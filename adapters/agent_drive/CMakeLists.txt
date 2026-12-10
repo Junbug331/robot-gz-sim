@@ -51,14 +51,18 @@ target_link_libraries(gazebo_sim_motor PRIVATE yaml_read zlac_drive moons_actuat
 target_link_libraries(motor_backend PRIVATE gazebo_sim_motor)
 
 # Camera source "gazebo" (camera_source in the robot profile): the simulator's camera streams and controls.
-find_package(OpenCV REQUIRED COMPONENTS core)
-add_library(gazebo_sim_camera STATIC
-    src/GazeboCamera.cpp
-)
-target_include_directories(gazebo_sim_camera PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(gazebo_sim_camera PUBLIC gazebo_sim_link_client camera_controls opencv_core)
-target_link_libraries(gazebo_sim_camera PRIVATE spdlog::spdlog)
-target_link_libraries(camera_sources PRIVATE gazebo_sim_camera)
+if(TARGET camera_sources)
+    find_package(OpenCV REQUIRED COMPONENTS core)
+    add_library(gazebo_sim_camera STATIC
+        src/GazeboCamera.cpp
+    )
+    target_include_directories(gazebo_sim_camera PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(gazebo_sim_camera PUBLIC gazebo_sim_link_client camera_controls opencv_core)
+    target_link_libraries(gazebo_sim_camera PRIVATE spdlog::spdlog)
+    target_link_libraries(camera_sources PRIVATE gazebo_sim_camera)
+else()
+    message(STATUS "Skipping gazebo_sim_camera: target 'camera_sources' is not defined in this agent_drive tree (camera_source: gazebo hook not present)")
+endif()
 
 # Primary real-transport bridge for serial devices: GZS1 -> PTY speaking real STL-27L and WT901 wire protocols.
 add_library(gazebo_serial_emu STATIC

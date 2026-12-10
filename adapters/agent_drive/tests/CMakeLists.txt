@@ -45,12 +45,15 @@ target_link_libraries(test_gazebo_serial_bridge PRIVATE
     agent_drive_test_support GTest::gtest_main Threads::Threads)
 gtest_discover_tests(test_gazebo_serial_bridge PROPERTIES TIMEOUT 30)
 
-# 4. Optional GazeboLidarDriver + factory seam.
+# 4. Optional GazeboLidarDriver + factory seam (and GazeboCamera when camera_sources target is defined).
 add_executable(test_gazebo_lidar_driver gazebo_lidar_driver_tests.cpp)
 target_link_libraries(test_gazebo_lidar_driver PRIVATE
     gazebo_sim_lidar lidar_factory PkgConfig::LIBZMQ number_parse spdlog::spdlog agent_drive_test_support
-    GTest::gtest_main Threads::Threads
-    gazebo_sim_camera)   # the camera source "gazebo" over the same loopback fakes
+    GTest::gtest_main Threads::Threads)
+if(TARGET gazebo_sim_camera)
+    target_link_libraries(test_gazebo_lidar_driver PRIVATE gazebo_sim_camera)
+    target_compile_definitions(test_gazebo_lidar_driver PRIVATE GAZEBO_SIM_HAS_CAMERA_SOURCES=1)
+endif()
 gtest_discover_tests(test_gazebo_lidar_driver PROPERTIES TIMEOUT 30)
 
 # 5. Optional GazeboImuSource + factory seam.
@@ -132,6 +135,10 @@ agent_drive_add_python_test(
 agent_drive_add_python_test(
     NAME gazebo_sim_model_conformance_test
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/test_gazebo_model_conformance.py
+)
+agent_drive_add_python_test(
+    NAME gazebo_sim_adapter_camera_guard_test
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/test_adapter_cmake_camera_guard.py
 )
 if(TARGET gazebo_stop_bound_oracle)
     agent_drive_add_python_test(

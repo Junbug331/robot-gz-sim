@@ -2,14 +2,18 @@
 // "gazebo" (GazeboCamera.h) over the same loopback fakes: its read and control bounds when the simulator stalls.
 
 #include "fake_gazebo_endpoint.h"
+#ifdef GAZEBO_SIM_HAS_CAMERA_SOURCES
 #include "gazebo_sim/GazeboCamera.h"
+#endif
 #include "gazebo_sim/GazeboLidarDriver.h"
 #include "LidarFactory.h"
 #include "log_capture.h"
 
 #include <gtest/gtest.h>
 
+#ifdef GAZEBO_SIM_HAS_CAMERA_SOURCES
 #include <linux/videodev2.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -146,6 +150,7 @@ TEST(GazeboLidarDriver, FactoryStreamsOverLoopbackAndHonorsStopCheck)
     EXPECT_NE(logs.text().find("[LiDAR-Gazebo]"), std::string::npos);
 }
 
+#ifdef GAZEBO_SIM_HAS_CAMERA_SOURCES
 /// A simulator's camera catalog and controls on an ephemeral REP socket, answered on its own thread until stop(): the
 /// catalog holds camera 4 streaming at `frame_endpoint`; a set is read back by the next get.
 class FakeCameraServer
@@ -369,5 +374,6 @@ TEST(GazeboCamera, ARestartedSequenceLosesNoFrameAStaleFrameIsDroppedAndEachStre
     quit = true;
     publisher.join();
 }
+#endif  // GAZEBO_SIM_HAS_CAMERA_SOURCES
 
 }  // namespace
