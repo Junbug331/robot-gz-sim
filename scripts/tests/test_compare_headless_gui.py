@@ -160,7 +160,7 @@ class CompareHeadlessGuiTeardownTests(unittest.TestCase):
             self.assertEqual(os.listdir(caller_dir), [])
 
     def test_launcher_run_id_validation(self) -> None:
-        launcher = os.path.join(RUNTIME_DIR, "run_gazebo_sim.sh")
+        launcher = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "run_gazebo_sim.sh"))
         bad = subprocess.run(
             [launcher, "--dry-run", "--run-id", "bad id/with spaces"],
             capture_output=True,

@@ -25,7 +25,7 @@ source install/setup.bash
 1. Start the Gazebo Jetty simulator with `transport_mode:=gzs1 enable_sim_clock:=true`
    (and `enable_depth:=true` if depth topics are needed). When running under `--network=none`,
    relay the shared bridge UDS directory (`26549..26583`) into loopback inside the consumer
-   container using `sim/robot-gz-sim/scripts/tcp_uds_relay.py --mode tcp-to-uds`.
+   container using `sim/robot-gz-sim/scripts/runtime/tcp_uds_relay.py --mode tcp-to-uds`.
 2. Launch the adapter inside your Humble or Jazzy ROS 2 workspace:
 
 ```bash

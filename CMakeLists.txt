@@ -1,7 +1,7 @@
 # Standalone top-level CMake entry for the Gazebo simulator module (sim/robot-gz-sim).
 # Builds the ROS-free wire policy and C++17 ZeroMQ client libraries directly, and when
 # GAZEBO_SIM_BUILD_SIMULATOR=ON delegates the Gazebo Jetty plugins and ROS 2 Lyrical bridge
-# build to scripts/runtime/build_simulator.sh in an isolated child process.
+# build to scripts/build_simulator.sh in an isolated child process.
 
 cmake_minimum_required(VERSION 3.21)
 project(gazebo_sim VERSION 1.0.0 LANGUAGES CXX)
@@ -9,9 +9,9 @@ project(gazebo_sim VERSION 1.0.0 LANGUAGES CXX)
 option(GAZEBO_SIM_BUILD_TESTS "Build gazebo_sim standalone tests" ON)
 option(GAZEBO_SIM_BUILD_EXAMPLES "Build standalone gazebo_sim sample consumers" OFF)
 option(GAZEBO_SIM_BUILD_SIMULATOR
-    "Build Gazebo Jetty plugins and ROS 2 Lyrical bridge via scripts/runtime/build_simulator.sh" OFF)
+    "Build Gazebo Jetty plugins and ROS 2 Lyrical bridge via scripts/build_simulator.sh" OFF)
 set(GAZEBO_SIM_ROS_SETUP "/opt/ros/lyrical/setup.bash" CACHE FILEPATH
-    "Path to ROS 2 Lyrical setup script sourced inside scripts/runtime/build_simulator.sh")
+    "Path to ROS 2 Lyrical setup script sourced inside scripts/build_simulator.sh")
 
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
@@ -79,7 +79,7 @@ if(GAZEBO_SIM_BUILD_SIMULATOR)
         set(_gazebo_sim_build_type "Release")
     endif()
     add_custom_target(gazebo_sim_simulator ALL
-        COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/runtime/build_simulator.sh"
+        COMMAND /bin/bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_simulator.sh"
             --source-dir "${CMAKE_CURRENT_SOURCE_DIR}"
             --build-root "${CMAKE_CURRENT_BINARY_DIR}/simulator_build"
             --install-root "${CMAKE_CURRENT_BINARY_DIR}/simulator_install"

@@ -278,7 +278,7 @@ class SimGpuPreflightTests(unittest.TestCase):
             self.assertIn("reason=gpu_process_query_failed", proc_auto.stdout)
 
     def test_uses_nvidia_runtime_and_names_refusal_causes(self) -> None:
-        run_sim_sh = os.path.join(RUNTIME_DIR, "run_gazebo_sim.sh")
+        run_sim_sh = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "run_gazebo_sim.sh"))
         with tempfile.TemporaryDirectory(prefix="gpu_runtime_", dir=_temp_parent()) as scratch:
             bin_dir = _make_mock_bin_dir(scratch, _wrap_nvidia_smi_xml("<processes/>"))
             args_log = os.path.join(scratch, "docker_run.args")
@@ -469,7 +469,7 @@ class SimGpuPreflightTests(unittest.TestCase):
             self.assertIn("EGL init failed", proc_fallback.stdout)
 
     def test_auto_falls_back_on_container_egl_failure_and_refuses_camera_world_on_cpu(self) -> None:
-        run_sim_sh = os.path.join(RUNTIME_DIR, "run_gazebo_sim.sh")
+        run_sim_sh = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "run_gazebo_sim.sh"))
         with tempfile.TemporaryDirectory(prefix="gpu_auto_egl_", dir=_temp_parent()) as scratch:
             bin_dir = _make_mock_bin_dir(scratch, _wrap_nvidia_smi_xml("<processes/>"))
             egl_json = os.path.join(scratch, "10_nvidia.json")

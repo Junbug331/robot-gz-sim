@@ -146,7 +146,7 @@ if [ ! -f "$ROBOT_YAML" ]; then
     exit 2
 fi
 SIM_MODEL="$(gazebo_sim_model_for_profile "$ROBOT_YAML")" || exit 2
-AVAILABLE_MODELS="$("${SIM_SCRIPTS}/runtime/run_gazebo_sim.sh" --list-models)" || exit 2
+AVAILABLE_MODELS="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --list-models)" || exit 2
 if ! grep -Fx "$SIM_MODEL" >/dev/null <<<"$AVAILABLE_MODELS"; then
     echo "[run_gazebo_robot] REFUSED: simulator module does not provide model '${SIM_MODEL}' (from '${ROBOT_YAML}')" >&2
     exit 2
@@ -356,7 +356,7 @@ if [ "$WORLD_ARG" = "rolltainer_pick.sdf" ] || { [ "$WORLD_BASENAME" = "rolltain
     MAP_STEM="rolltainer_pick"
 elif [ -f "$WORLD_ARG" ]; then
     EFFECTIVE_WORLD="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
-elif EFFECTIVE_WORLD="$("${SIM_SCRIPTS}/runtime/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$EFFECTIVE_WORLD" ]; then
+elif EFFECTIVE_WORLD="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$EFFECTIVE_WORLD" ]; then
     :
 else
     echo "[run_gazebo_robot] REFUSED: world SDF '${WORLD_ARG}' not found" >&2
@@ -395,7 +395,7 @@ PY
 fi
 
 SIM_CMD=(
-    "${SIM_SCRIPTS}/runtime/run_gazebo_sim.sh"
+    "${SIM_SCRIPTS}/run_gazebo_sim.sh"
     "--${MODE}"
     --gpu "$GPU_ARG"
     --robot "$SIM_MODEL"

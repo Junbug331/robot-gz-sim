@@ -123,7 +123,7 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
     def test_world_cli_accepts_category_path_and_short_name(self) -> None:
         import subprocess
 
-        run_sim = SCRIPTS_ROOT / "runtime" / "run_gazebo_sim.sh"
+        run_sim = SCRIPTS_ROOT / "run_gazebo_sim.sh"
         pairs = (
             ("basic/calibration_room.sdf", "calibration_room.sdf"),
             ("warehouse/dynamic_logistics_warehouse.sdf", "dynamic_logistics_warehouse.sdf"),
@@ -166,6 +166,68 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
             'profiles: ["gui-nvidia"]',
         ):
             self.assertIn(needle, raw)
+
+    def test_no_stale_scripts_paths_in_tracked_files(self) -> None:
+        import re
+        import subprocess
+
+        module_root = SCRIPTS_ROOT.parent
+        dockerfile_text = (module_root / "docker" / "Dockerfile").read_text(encoding="utf-8")
+        baked_container_scripts = set(
+            re.findall(r"/opt/gazebo_sim/scripts/([A-Za-z0-9_.-]+)", dockerfile_text)
+        )
+
+        if (module_root / ".git").exists():
+            rels = subprocess.check_output(
+                ["git", "-C", str(module_root), "ls-files"], text=True
+            ).splitlines()
+        else:
+            rels = [
+                p.relative_to(module_root).as_posix()
+                for p in sorted(module_root.rglob("*"))
+                if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts
+            ]
+
+        pat = re.compile(
+            r"(?<![A-Za-z0-9_./-])"
+            r"(?:(?:/opt/gazebo_sim|/opt/gazebo_sim_build|/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge|"
+            r"ros2_ws/src/gazebo_sim_bridge|adapters/agent_drive|sim/robot-gz-sim|sim/gazebo_sim)/)?"
+            r"scripts/[A-Za-z0-9_./-]+"
+        )
+        binary_exts = {".pgm", ".png", ".stl", ".gpg", ".glb"}
+        missing: list[str] = []
+        for rel in rels:
+            path = module_root / rel
+            if path.suffix.lower() in binary_exts or not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                for m in pat.finditer(line):
+                    tok = m.group(0).rstrip(".,:;)`'\"")
+                    if any(ch in tok for ch in ("*", "<", ">", "{", "}", "$")):
+                        continue
+                    if tok.startswith("/opt/gazebo_sim/scripts/"):
+                        name = tok[len("/opt/gazebo_sim/scripts/"):]
+                        if name and name not in baked_container_scripts:
+                            missing.append(f"{rel}:{lineno}: {tok} (not copied in docker/Dockerfile)")
+                        continue
+                    if tok.startswith("/opt/gazebo_sim_build/"):
+                        target = module_root / tok[len("/opt/gazebo_sim_build/"):]
+                    elif tok.startswith("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/"):
+                        sub = tok[len("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/"):]
+                        target = module_root / "ros2_ws" / "src" / "gazebo_sim_bridge" / sub
+                    elif tok.startswith(("ros2_ws/src/gazebo_sim_bridge/", "adapters/agent_drive/")):
+                        target = module_root / tok
+                    elif tok.startswith("sim/robot-gz-sim/"):
+                        target = module_root / tok[len("sim/robot-gz-sim/"):]
+                    elif tok.startswith("sim/gazebo_sim/"):
+                        target = module_root / tok[len("sim/gazebo_sim/"):]
+                    else:
+                        target = module_root / tok
+                    if not target.exists():
+                        missing.append(f"{rel}:{lineno}: {tok} -> missing {target.relative_to(module_root)}")
+
+        self.assertEqual(missing, [], "Stale scripts/ paths found:\n  " + "\n  ".join(missing))
 
 
 if __name__ == "__main__":

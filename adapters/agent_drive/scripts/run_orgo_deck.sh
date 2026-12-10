@@ -169,7 +169,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-"$sim_scripts/runtime/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
+"$sim_scripts/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
     --world "$world" --can-lift-deck --web-relay-port "$port" \
     --timeout-s "$startup_timeout_s" \
     --image "$sim_image" --ready-file "$run/sim.ready" &

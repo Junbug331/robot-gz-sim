@@ -38,7 +38,7 @@ from process_guard import stop_process  # noqa: E402
 from process_guard import stop_stray  # noqa: E402
 from zmtp_parity_check import DEFAULT_MIN_RTF, DEFAULT_WARN_RTF  # noqa: E402
 
-LAUNCHER_PATH = os.path.join(RUNTIME_DIR, "run_gazebo_sim.sh")
+LAUNCHER_PATH = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "run_gazebo_sim.sh"))
 HEX_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
 
 # Explicit headless-vs-GUI parity tolerances:

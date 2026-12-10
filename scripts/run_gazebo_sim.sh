@@ -4,19 +4,20 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPTS_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CHECKS_DIR="${SCRIPTS_ROOT}/checks"
-SIM_DIR="$(cd "${SCRIPTS_ROOT}/.." && pwd)"
+RUNTIME_DIR="${SCRIPT_DIR}/runtime"
+CHECKS_DIR="${SCRIPT_DIR}/checks"
+SIM_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-# shellcheck source=./checked_mktemp.sh
-source "${SCRIPT_DIR}/checked_mktemp.sh"
-# shellcheck source=./pid_guard.sh
-source "${SCRIPT_DIR}/pid_guard.sh"
-# shellcheck source=./gui_screenshot.sh
-source "${SCRIPT_DIR}/gui_screenshot.sh"
-source "${SCRIPT_DIR}/orgo_deck_launch.sh"
-# shellcheck source=./sim_model_cli.sh
-source "${SCRIPT_DIR}/sim_model_cli.sh"
+# shellcheck source=./runtime/checked_mktemp.sh
+source "${RUNTIME_DIR}/checked_mktemp.sh"
+# shellcheck source=./runtime/pid_guard.sh
+source "${RUNTIME_DIR}/pid_guard.sh"
+# shellcheck source=./runtime/gui_screenshot.sh
+source "${RUNTIME_DIR}/gui_screenshot.sh"
+# shellcheck source=./runtime/orgo_deck_launch.sh
+source "${RUNTIME_DIR}/orgo_deck_launch.sh"
+# shellcheck source=./runtime/sim_model_cli.sh
+source "${RUNTIME_DIR}/sim_model_cli.sh"
 
 MODE="headless"
 GPU_ARG="auto"
@@ -212,7 +213,7 @@ PREFLIGHT_ARGS=(--gpu "$GPU_ARG" --print-env)
 if [ "$DRY_RUN" -eq 0 ] && [ "$MODE" != "gui-virtual" ]; then
     PREFLIGHT_ARGS+=(--image "$IMAGE" --check-container-egl)
 fi
-PREFLIGHT_OUT="$("${SCRIPT_DIR}/sim_gpu_preflight.sh" "${PREFLIGHT_ARGS[@]}")"
+PREFLIGHT_OUT="$("${RUNTIME_DIR}/sim_gpu_preflight.sh" "${PREFLIGHT_ARGS[@]}")"
 RESOLVED_GPU="$(grep '^RESOLVED_GPU=' <<<"$PREFLIGHT_OUT" | sed 's/^RESOLVED_GPU=//' || true)"
 GPU_RENDERER="$(grep '^GPU_RENDERER=' <<<"$PREFLIGHT_OUT" | sed 's/^GPU_RENDERER=//' || true)"
 GPU_REASON="$(grep '^GPU_REASON=' <<<"$PREFLIGHT_OUT" | sed 's/^GPU_REASON=//' || true)"
@@ -469,7 +470,7 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
 fi
 
 HOST_RELAY_CMD=(
-    python3 -B "${SCRIPT_DIR}/tcp_uds_relay.py"
+    python3 -B "${RUNTIME_DIR}/tcp_uds_relay.py"
     --mode tcp-to-uds
     --parent-pid "$$"
     --ready-file "${UDS_DIR}/host_relay.ready"
@@ -481,7 +482,7 @@ done
 X11_HOST_RELAY_CMD=()
 if [ -n "$X11_RELAY_TARGET_PORT" ]; then
     X11_HOST_RELAY_CMD=(
-        python3 -B "${SCRIPT_DIR}/tcp_uds_relay.py"
+        python3 -B "${RUNTIME_DIR}/tcp_uds_relay.py"
         --mode uds-to-tcp
         --parent-pid "$$"
         --ready-file "${UDS_DIR}/x11_host_relay.ready"
@@ -561,7 +562,7 @@ set -e
 if [ "$DOCKER_RC" -ne 0 ]; then
     DOCKER_ERR="$(tr '\r\n' '  ' <"$DOCKER_ERR_FILE" | sed 's/  */ /g; s/^ //; s/ $//')"
     if [ "$RESOLVED_GPU" = "nvidia" ] && [ "$MODE" != "gui-virtual" ]; then
-        GPU_CAUSE="$("${SCRIPT_DIR}/sim_gpu_preflight.sh" --image "$IMAGE" --diagnose-error "$DOCKER_ERR" 2>/dev/null || true)"
+        GPU_CAUSE="$("${RUNTIME_DIR}/sim_gpu_preflight.sh" --image "$IMAGE" --diagnose-error "$DOCKER_ERR" 2>/dev/null || true)"
         echo "[run_gazebo_sim] REFUSED: ${GPU_CAUSE:-GPU container start failed (see docker error)}" >&2
     fi
     echo "[run_gazebo_sim] FATAL: docker run exited ${DOCKER_RC}: ${DOCKER_ERR}" >&2

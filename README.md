@@ -41,17 +41,17 @@ Pass `--world` (or `GAZEBO_SIM_WORLD`) as either `category/name.sdf` or the old 
 
 ```bash
 # Basic calibration room (short name or category path)
-scripts/runtime/run_gazebo_sim.sh --headless --world basic/calibration_room.sdf
-scripts/runtime/run_gazebo_sim.sh --headless --world calibration_room.sdf
+scripts/run_gazebo_sim.sh --headless --world basic/calibration_room.sdf
+scripts/run_gazebo_sim.sh --headless --world calibration_room.sdf
 
 # Dynamic logistics warehouse (DART 1 ms, pre-exported Nav2 map in worlds/warehouse/)
-scripts/runtime/run_gazebo_sim.sh --headless --world warehouse/dynamic_logistics_warehouse.sdf
+scripts/run_gazebo_sim.sh --headless --world warehouse/dynamic_logistics_warehouse.sdf
 
 # Official gazebosim/jetty_demo warehouse + 7 walking workers (bullet-featherstone 1 ms, offline)
-scripts/runtime/run_gazebo_sim.sh --headless --world warehouse/jetty_warehouse_dynamic.sdf
+scripts/run_gazebo_sim.sh --headless --world warehouse/jetty_warehouse_dynamic.sdf
 
 # Upstream gazebosim/jetty_demo showcase world (baked into image)
-scripts/runtime/run_gazebo_sim.sh --headless --world warehouse/jetty_demo.sdf
+scripts/run_gazebo_sim.sh --headless --world warehouse/jetty_demo.sdf
 ```
 
 ## 4. Check Joystick Devices Inside Compose
@@ -87,5 +87,5 @@ ctest --test-dir build --output-on-failure --no-tests=error
 ## 7. Repository Layout
 
 - `docker/` — `Dockerfile`, `docker-compose.yml`, `entrypoint.sh`, `container_launch.sh`, `package_versions.env`, `patches/`, `zenoh/`
-- `scripts/` — `runtime/` (launch, build, relay, map export), `checks/` (guards, parity, GPU checks), `generators/` (world/map generators), `tests/` (unit/contract tests)
+- `scripts/` — `run_gazebo_sim.sh` and `build_simulator.sh` (top-level CLI), plus `runtime/` (helpers, relay, map export), `checks/` (guards, parity, GPU checks), `generators/` (world/map generators), `tests/` (unit/contract tests)
 - `worlds/` — `basic/`, `warehouse/`, `human_interaction/`, `rolltainer/`, `cp_on_cells/`

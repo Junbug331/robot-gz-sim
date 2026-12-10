@@ -4,7 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SRC_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd -P)"
+SRC_DIR="$(cd "${SCRIPT_DIR}/.." && pwd -P)"
 BUILD_ROOT="${SRC_DIR}/build_simulator"
 INSTALL_ROOT="${SRC_DIR}/install_simulator"
 ROS_SETUP="/opt/ros/lyrical/setup.bash"

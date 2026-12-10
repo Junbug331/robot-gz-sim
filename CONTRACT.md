@@ -6,9 +6,9 @@ This module (`sim/robot-gz-sim/`) is a standalone Gazebo Harmonic + ROS 2 Jazzy 
 
 | Layer | Version Source | Mismatch Behavior |
 |---|---|---|
-| **Module release** | `VERSION` (`1.0.0`), CMake `project(gazebo_sim VERSION 1.0.0)`, `project(gazebo_sim_link_client VERSION 1.0.0)`, OCI label `org.opencontainers.image.version` | Reported by `scripts/runtime/run_gazebo_sim.sh --version` and in the `READY` metadata line. |
-| **Wire protocol (`GZS1`)** | `kVersion = 1` in `cpp/include/gazebo_sim_link/GazeboSimLinkMessages.h`, `ros2_ws/src/gazebo_sim_bridge/include/gazebo_sim_bridge/Gzs1Codec.h`, `scripts/gzs1_wire.py`, OCI label `gazebo_sim.protocol_version=1` | Every decoder refuses `header.version != 1`; `scripts/runtime/run_gazebo_sim.sh` refuses container images whose `gazebo_sim.protocol_version` label is not `1`. |
-| **Model schema** | `model_schema_version: 1` in `models/<model>/model.yaml` | `scripts/runtime/run_gazebo_sim.sh`, `scripts/tests/test_stop_bound.py`, and `generic_diff_drive_sim.launch.py` fail closed on missing or unsupported `model_schema_version`. |
+| **Module release** | `VERSION` (`1.0.0`), CMake `project(gazebo_sim VERSION 1.0.0)`, `project(gazebo_sim_link_client VERSION 1.0.0)`, OCI label `org.opencontainers.image.version` | Reported by `scripts/run_gazebo_sim.sh --version` and in the `READY` metadata line. |
+| **Wire protocol (`GZS1`)** | `kVersion = 1` in `cpp/include/gazebo_sim_link/GazeboSimLinkMessages.h`, `ros2_ws/src/gazebo_sim_bridge/include/gazebo_sim_bridge/Gzs1Codec.h`, `ros2_ws/src/gazebo_sim_bridge/scripts/gzs1_wire.py`, OCI label `gazebo_sim.protocol_version=1` | Every decoder refuses `header.version != 1`; `scripts/run_gazebo_sim.sh` refuses container images whose `gazebo_sim.protocol_version` label is not `1`. |
+| **Model schema** | `model_schema_version: 1` in `models/<model>/model.yaml` | `scripts/run_gazebo_sim.sh`, `scripts/tests/test_stop_bound.py`, and `generic_diff_drive_sim.launch.py` fail closed on missing or unsupported `model_schema_version`. |
 
 ## 2. Wire Protocol (`"GZS1"`, Version 1)
 
@@ -37,15 +37,15 @@ Confined to loopback (`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, `ROS_DOMAIN_ID=
 
 External consumers query models and worlds strictly through these commands rather than reading `models/` or `worlds/` directly:
 
-- `scripts/runtime/run_gazebo_sim.sh --version` — print module, wire protocol, and model schema versions.
-- `scripts/runtime/run_gazebo_sim.sh --list-models` — list built-in model stems (`arm_amr`, `dual_lidar_amr`, `generic_diff_drive`, `lifter_amr`, `trolley_cart`).
-- `scripts/runtime/run_gazebo_sim.sh --describe-models --json` — emit machine-readable JSON specs for all built-in models.
-- `scripts/runtime/run_gazebo_sim.sh --export-urdf <model> --out <path> [-- <xacro_args...>]` — expand a built-in model's URDF via `xacro`.
-- `scripts/runtime/run_gazebo_sim.sh --resolve-world <name>` — print the absolute path of a built-in world SDF (accepts both `category/name.sdf` and short `name.sdf`).
-- `scripts/runtime/run_gazebo_sim.sh --print-resource-path` — print `GZ_SIM_RESOURCE_PATH` for local native launches.
+- `scripts/run_gazebo_sim.sh --version` — print module, wire protocol, and model schema versions.
+- `scripts/run_gazebo_sim.sh --list-models` — list built-in model stems (`arm_amr`, `dual_lidar_amr`, `generic_diff_drive`, `lifter_amr`, `trolley_cart`).
+- `scripts/run_gazebo_sim.sh --describe-models --json` — emit machine-readable JSON specs for all built-in models.
+- `scripts/run_gazebo_sim.sh --export-urdf <model> --out <path> [-- <xacro_args...>]` — expand a built-in model's URDF via `xacro`.
+- `scripts/run_gazebo_sim.sh --resolve-world <name>` — print the absolute path of a built-in world SDF (accepts both `category/name.sdf` and short `name.sdf`).
+- `scripts/run_gazebo_sim.sh --print-resource-path` — print `GZ_SIM_RESOURCE_PATH` for local native launches.
 - `scripts/generators/generate_world_map.py --world <name_or_path> --write-map <map.pcd> [--write-nodes <nodes.json>]` — generate a deterministic 2D ASCII PCD map and optionally stage the world's companion waypoint graph.
 
 ## 6. CMake & Standalone C++ Targets
 
 - Top-level `CMakeLists.txt` (`project(gazebo_sim VERSION 1.0.0 LANGUAGES CXX)`) builds the ROS-free C++17 `gazebo_sim_policy` header-only library and `gazebo_sim_link_client` static library offline.
-- Options: `GAZEBO_SIM_BUILD_TESTS` (default `ON`, requires local `GTest` and `spdlog`, zero network fetches), `GAZEBO_SIM_BUILD_SIMULATOR` (default `OFF`, builds plugins and ROS 2 bridge via `scripts/runtime/build_simulator.sh`).
+- Options: `GAZEBO_SIM_BUILD_TESTS` (default `ON`, requires local `GTest` and `spdlog`, zero network fetches), `GAZEBO_SIM_BUILD_SIMULATOR` (default `OFF`, builds plugins and ROS 2 bridge via `scripts/build_simulator.sh`).

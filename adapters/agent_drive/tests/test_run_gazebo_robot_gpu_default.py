@@ -14,7 +14,7 @@ GAZEBO_DIR = os.path.abspath(os.path.join(TEST_DIR, ".."))
 REPO_ROOT = os.path.abspath(os.path.join(GAZEBO_DIR, "..", "..", "..", ".."))
 LAUNCHER_SCRIPTS = os.path.join(GAZEBO_DIR, "scripts")
 SIM_SCRIPTS = os.path.join(REPO_ROOT, "sim", "robot-gz-sim", "scripts")
-REAL_RUN_SIM = os.path.join(SIM_SCRIPTS, "runtime", "run_gazebo_sim.sh")
+REAL_RUN_SIM = os.path.join(SIM_SCRIPTS, "run_gazebo_sim.sh")
 REAL_GEN_MAP = os.path.join(SIM_SCRIPTS, "generators", "generate_world_map.py")
 
 
@@ -63,7 +63,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
                 fh.write("robot:\n  description: generic_diff_drive\n")
             recorded = os.path.join(scratch, "sim_argv.txt")
             _write_executable(
-                os.path.join(fake_sim_scripts, "runtime", "run_gazebo_sim.sh"),
+                os.path.join(fake_sim_scripts, "run_gazebo_sim.sh"),
                 "#!/usr/bin/env bash\n"
                 'if [ "${1:-}" = "--list-models" ]; then echo generic_diff_drive; exit 0; fi\n'
                 f'if [ "${{1:-}}" = "--resolve-world" ]; then printf "%s/%s\\n" "{fake_stage_worlds}" "$2"; exit 0; fi\n'
@@ -135,7 +135,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
 
             snap_dir = os.path.join(scratch, "staged_maps_snap")
             _write_executable(
-                os.path.join(fake_sim_scripts, "runtime", "run_gazebo_sim.sh"),
+                os.path.join(fake_sim_scripts, "run_gazebo_sim.sh"),
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
                 'if [ "${1:-}" = "--list-models" ]; then echo generic_diff_drive; exit 0; fi\n'

@@ -305,7 +305,7 @@ snapshot_sockets "${WORK_DIR}/sock_before.json"
 VRAM_BEFORE_MB="$(read_gpu_vram_mb)"
 
 # Step 3: Start isolated launcher in background and wait for READY.
-DISPLAY="" "${RUNTIME_DIR}/run_gazebo_sim.sh" \
+DISPLAY="" "${SCRIPT_DIR}/../run_gazebo_sim.sh" \
     --headless \
     --gpu "$GPU_MODE" \
     --world "$WORLD" \
