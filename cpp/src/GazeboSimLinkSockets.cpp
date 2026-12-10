@@ -14,7 +14,6 @@ namespace
 {
 
 constexpr uint64_t    kRefusalLogEvery    = 1000;
-constexpr int         kReceiveQueueFrames = 1000;
 constexpr int         kSendQueueFrames    = 100;
 constexpr const char *kMonitorEndpoint    = "inproc://gazebo-sim-link-subscriber-monitor";
 
@@ -35,7 +34,12 @@ struct FrameSubscriber::Socket
     zmq::socket_t  monitor{context, zmq::socket_type::pair};
 };
 
-FrameSubscriber::FrameSubscriber(std::string endpoint) : endpoint_(std::move(endpoint)) {}
+FrameSubscriber::FrameSubscriber(std::string endpoint) : FrameSubscriber(std::move(endpoint), Options{}) {}
+
+FrameSubscriber::FrameSubscriber(std::string endpoint, Options options)
+    : endpoint_(std::move(endpoint)), options_(options)
+{
+}
 
 FrameSubscriber::~FrameSubscriber() { close(); }
 
@@ -46,7 +50,9 @@ bool FrameSubscriber::open(std::string &reason)
     {
         auto socket = std::make_unique<Socket>();
         socket->socket.set(zmq::sockopt::linger, 0);
-        socket->socket.set(zmq::sockopt::rcvhwm, kReceiveQueueFrames);
+        socket->socket.set(zmq::sockopt::rcvhwm, options_.receive_queue_frames);
+        socket->socket.set(zmq::sockopt::maxmsgsize, options_.max_message_bytes);
+        if (options_.conflate) socket->socket.set(zmq::sockopt::conflate, true);
         socket->socket.set(zmq::sockopt::subscribe, "");
         if (zmq_socket_monitor(socket->socket.handle(), kMonitorEndpoint,
                                ZMQ_EVENT_CONNECTED | ZMQ_EVENT_DISCONNECTED) != 0)
@@ -234,6 +240,47 @@ std::string CommandSender::lastError() const
 {
     std::lock_guard<std::mutex> lock(mutex_);
     return last_error_;
+}
+
+RequestClient::RequestClient(std::string endpoint) : endpoint_(std::move(endpoint)) {}
+
+bool RequestClient::request(const std::vector<uint8_t> &frame, std::chrono::milliseconds timeout,
+                            std::vector<uint8_t> &reply, std::string &failure)
+{
+    try
+    {
+        zmq::context_t context{1};
+        zmq::socket_t  socket{context, zmq::socket_type::req};
+        socket.set(zmq::sockopt::linger, 0);
+        socket.connect(endpoint_);
+        if (!socket.send(zmq::buffer(frame), zmq::send_flags::dontwait))
+        {
+            failure = "the request to " + endpoint_ + " could not be queued";
+            return false;
+        }
+        zmq::pollitem_t item{socket.handle(), 0, ZMQ_POLLIN, 0};
+        const auto      deadline = std::chrono::steady_clock::now() + timeout;
+        for (;;)
+        {
+            const auto left =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+            if (left.count() <= 0 || zmq::poll(&item, 1, left) == 0)
+            {
+                failure = "no answer from " + endpoint_ + " in " + std::to_string(timeout.count()) + " ms";
+                return false;
+            }
+            zmq::message_t message;
+            if (!socket.recv(message, zmq::recv_flags::dontwait)) continue;
+            reply.assign(message.data<uint8_t>(), message.data<uint8_t>() + message.size());
+            return true;
+        }
+    }
+    catch (const zmq::error_t &error)
+    {
+        if (interrupted(error)) failure = "interrupted waiting for " + endpoint_;
+        else failure = std::string("ZeroMQ: ") + error.what();
+        return false;
+    }
 }
 
 std::chrono::steady_clock::time_point steadyFromMonotonicNs(int64_t stamp_mono_ns)

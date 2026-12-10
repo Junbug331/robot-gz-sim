@@ -13,6 +13,10 @@ All timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching `st
   - IMU (`GZ_IMU_SAMPLE`): `tcp://127.0.0.1:26570`
   - Lift state fallback (`GZ_LIFT_FRAME`, Wave 2 CI when `vcan0` absent): `tcp://127.0.0.1:26580`
   - Manipulator arm state (`GZ_ARM_STATE`, optional): `tcp://127.0.0.1:26582`
+  - Camera frames (`GZ_CAMERA_FRAME`): the endpoint the camera catalog names per camera (`tcp://127.0.0.1:26586`
+    for the first camera, `26587` for a second camera)
+- **Camera catalog and controls (client `REQ` <-> simulator `REP`, one request per socket, linger 0):**
+  `tcp://127.0.0.1:26590` (`26591` reserved)
 - **Command channels (client `PUSH` with `ZMQ_IMMEDIATE=1` -> simulator `PULL`):** simulator binds, client connects.
   - Wheels command (`GZ_WHEEL_CMD`): `tcp://127.0.0.1:26551`
   - Lift command fallback (`GZ_LIFT_FRAME`, Wave 2 CI): `tcp://127.0.0.1:26581`
@@ -25,8 +29,8 @@ All timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching `st
 |---|---:|---|---|---|
 | 0 | 4 | `uint32` | `magic` | `0x31535A47` (ASCII bytes `"GZS1"`) |
 | 4 | 2 | `uint16` | `version` | `1` |
-| 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD` |
-| 8 | 2 | `uint16` | `sensor_id` | LiDAR index (`0`, `1`); `0` for wheels/IMU/lift |
+| 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `6`=`GZ_CAMERA_FRAME`, `7`=`GZ_CAMERA_REP`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD`, `103`=`GZ_CAMERA_REQ` |
+| 8 | 2 | `uint16` | `sensor_id` | LiDAR index (`0`, `1`); a camera frame's catalog `sensor_id`; a camera control request's `camera_devices` id; `0` for wheels/IMU/lift and the catalog |
 | 10 | 2 | `uint16` | `flags` | Reserved header flags (`0`) |
 | 12 | 4 | `uint32` | `seq` | Monotonically increasing sequence number per socket |
 | 16 | 8 | `int64` | `stamp_mono_ns` | `CLOCK_MONOTONIC` nanosecond timestamp of the data instant |
@@ -134,3 +138,43 @@ Joint-space manipulator command sent on `tcp://127.0.0.1:26583`.
 | 4 | 4 | `uint32` | `joint_count` | `N` (`1..12` for `MOVE_JOINTS`; `0` for all other kinds) |
 | 8 | 8 | `double` | `scalar` | `speed_fraction` in `(0, 1]` for `MOVE_JOINTS` or `override` in `(0, 1]` for `SPEED_OVERRIDE`; `0.0` otherwise (finite) |
 | 16 | `8*N` | `double[N]` | `target_rad` | Target joint angles `[J1..JN]` [rad] (finite; present iff `kind == 4`) |
+
+## Payload 8: `GZ_CAMERA_FRAME` (`type = 6`, 16 + `jpeg_bytes` Bytes)
+
+One camera frame as baseline JPEG bytes (the client checks and decodes it as a USB camera's own MJPG frame).
+`stamp_mono_ns` is the render instant. A decoder refuses `payload_bytes != 16 + jpeg_bytes`, `jpeg_bytes` outside
+`1..2097152`, a `fourcc` other than `MJPG` and an empty size. The client drops a message over 4 MiB unread.
+
+| Offset | Size | Type | Field | Description |
+|---|---:|---|---|---|
+| 0 | 4 | `uint32` | `width_px` | Picture width [px] |
+| 4 | 4 | `uint32` | `height_px` | Picture height [px] |
+| 8 | 4 | `uint32` | `fourcc` | `0x47504A4D` (`"MJPG"`) |
+| 12 | 4 | `uint32` | `jpeg_bytes` | `J` |
+| 16 | `J` | `uint8[J]` | `jpeg` | The JPEG bytes |
+
+## Payload 9: `GZ_CAMERA_REQ` (`type = 103`, 12 Bytes)
+
+| Offset | Size | Type | Field | Description |
+|---|---:|---|---|---|
+| 0 | 1 | `uint8` | `op` | `0` = catalog, `1` = get, `2` = set (other values refused) |
+| 1 | 3 | `uint8[3]` | `pad` | `0` |
+| 4 | 4 | `uint32` | `cid` | V4L2 control id (get, set): `V4L2_CID_EXPOSURE_AUTO`, `V4L2_CID_EXPOSURE_ABSOLUTE` |
+| 8 | 4 | `int32` | `value` | Set: the value (UVC units; `auto_exposure` 1 = manual, 3 = aperture priority) |
+
+## Payload 10: `GZ_CAMERA_REP` (`type = 7`, 16 + `T` + entries Bytes)
+
+| Offset | Size | Type | Field | Description |
+|---|---:|---|---|---|
+| 0 | 1 | `uint8` | `op` | The request's `op` |
+| 1 | 1 | `uint8` | `ok` | `1` done; `0` refused, `text` says why (values `> 1` refused) |
+| 2 | 2 | `uint8[2]` | `pad` | `0` |
+| 4 | 4 | `int32` | `value` | Get, set: the value the camera holds after the request |
+| 8 | 4 | `uint32` | `text_bytes` | `T` (`<= 1024`) |
+| 12 | 4 | `uint32` | `camera_count` | `C` (`<= 16`; catalog only) |
+| 16 | `T` | `char[T]` | `text` | Why not `ok` |
+| 16+`T` | | entries | `cameras` | `C` catalog entries, each below |
+
+Catalog entry (32 + `E` bytes): `int32 device_id` (its `camera_devices` id), `uint16 sensor_id` (of its frames),
+`uint16 pad`, `uint32 width_px`, `uint32 height_px`, `uint32 fourcc` (`MJPG`), `float64 rate_hz` (finite, `> 0`),
+`uint32 endpoint_bytes` `E` (`1..256`), `char[E] frame_endpoint`. A reply with bytes after its last entry is refused.

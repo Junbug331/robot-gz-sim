@@ -187,6 +187,9 @@ const char *messageTypeName(MessageType type)
     case MessageType::ArmState: return "GZ_ARM_STATE";
     case MessageType::WheelCmd: return "GZ_WHEEL_CMD";
     case MessageType::ArmCmd: return "GZ_ARM_CMD";
+    case MessageType::CameraFrame: return "GZ_CAMERA_FRAME";
+    case MessageType::CameraRep: return "GZ_CAMERA_REP";
+    case MessageType::CameraReq: return "GZ_CAMERA_REQ";
     }
     return "GZ_UNKNOWN";
 }
@@ -639,6 +642,232 @@ std::optional<Decoded<ArmCmdMsg>> decodeArmCmd(const uint8_t *frame, std::size_t
             refusal = "GZ_ARM_CMD target_rad[" + std::to_string(i) + "] is non-finite";
             return std::nullopt;
         }
+    }
+    return out;
+}
+
+namespace
+{
+
+constexpr std::size_t kCameraCatalogEntryFixedBytes = 32u;
+
+std::string fourccText(uint32_t fourcc)
+{
+    std::string text;
+    for (int shift = 0; shift < 32; shift += 8)
+    {
+        const char c = static_cast<char>((fourcc >> shift) & 0xFFu);
+        text += (c >= 32 && c < 127) ? c : '?';
+    }
+    return text;
+}
+
+bool cameraOpOf(uint8_t byte, CameraOp &op, const char *message, std::string &refusal)
+{
+    if (byte > static_cast<uint8_t>(CameraOp::Set))
+    {
+        refusal = std::string(message) + " op=" + std::to_string(byte) + " is not catalog (0), get (1) or set (2)";
+        return false;
+    }
+    op = static_cast<CameraOp>(byte);
+    return true;
+}
+
+}  // namespace
+
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraFrameMsg &payload)
+{
+    const auto           jpeg_bytes = static_cast<uint32_t>(payload.jpeg.size());
+    std::vector<uint8_t> out;
+    out.reserve(kHeaderBytes + kCameraFramePayloadHeaderBytes + jpeg_bytes);
+    writeHeader(out, origin, MessageType::CameraFrame,
+                static_cast<uint32_t>(kCameraFramePayloadHeaderBytes) + jpeg_bytes);
+    putU32(out, payload.width_px);
+    putU32(out, payload.height_px);
+    putU32(out, payload.fourcc);
+    putU32(out, jpeg_bytes);
+    out.insert(out.end(), payload.jpeg.begin(), payload.jpeg.end());
+    return out;
+}
+
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraReqMsg &payload)
+{
+    std::vector<uint8_t> out;
+    out.reserve(kHeaderBytes + kCameraReqPayloadBytes);
+    writeHeader(out, origin, MessageType::CameraReq, static_cast<uint32_t>(kCameraReqPayloadBytes));
+    putU8(out, static_cast<uint8_t>(payload.op));
+    putU8(out, 0u);
+    putU8(out, 0u);
+    putU8(out, 0u);
+    putU32(out, payload.cid);
+    putI32(out, payload.value);
+    return out;
+}
+
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraRepMsg &payload)
+{
+    std::vector<uint8_t> body;
+    putU8(body, static_cast<uint8_t>(payload.op));
+    putU8(body, payload.ok ? 1u : 0u);
+    putU16(body, 0u);
+    putI32(body, payload.value);
+    putU32(body, static_cast<uint32_t>(payload.text.size()));
+    putU32(body, static_cast<uint32_t>(payload.cameras.size()));
+    body.insert(body.end(), payload.text.begin(), payload.text.end());
+    for (const CameraCatalogEntry &camera : payload.cameras)
+    {
+        putI32(body, camera.device_id);
+        putU16(body, camera.sensor_id);
+        putU16(body, 0u);
+        putU32(body, camera.width_px);
+        putU32(body, camera.height_px);
+        putU32(body, camera.fourcc);
+        putF64(body, camera.rate_hz);
+        putU32(body, static_cast<uint32_t>(camera.frame_endpoint.size()));
+        body.insert(body.end(), camera.frame_endpoint.begin(), camera.frame_endpoint.end());
+    }
+    std::vector<uint8_t> out;
+    out.reserve(kHeaderBytes + body.size());
+    writeHeader(out, origin, MessageType::CameraRep, static_cast<uint32_t>(body.size()));
+    out.insert(out.end(), body.begin(), body.end());
+    return out;
+}
+
+std::optional<CameraFrameView> decodeCameraFrame(const uint8_t *frame, std::size_t size, std::string &refusal)
+{
+    CameraFrameView out;
+    if (!decodeHeader(frame, size, MessageType::CameraFrame, out.header, refusal)) return std::nullopt;
+    if (out.header.payload_bytes < kCameraFramePayloadHeaderBytes)
+    {
+        refusal = "GZ_CAMERA_FRAME payload_bytes=" + std::to_string(out.header.payload_bytes) +
+                  " is shorter than its " + std::to_string(kCameraFramePayloadHeaderBytes) + "-byte frame header";
+        return std::nullopt;
+    }
+    const uint8_t *p = frame + kHeaderBytes;
+    out.width_px     = getU32(p + 0);
+    out.height_px    = getU32(p + 4);
+    out.fourcc       = getU32(p + 8);
+    out.jpeg_bytes   = getU32(p + 12);
+    if (out.header.payload_bytes != kCameraFramePayloadHeaderBytes + out.jpeg_bytes)
+    {
+        refusal = "GZ_CAMERA_FRAME payload_bytes=" + std::to_string(out.header.payload_bytes) + " is not 16 + jpeg_bytes=" +
+                  std::to_string(out.jpeg_bytes);
+        return std::nullopt;
+    }
+    if (out.jpeg_bytes == 0u || out.jpeg_bytes > kMaxCameraJpegBytes)
+    {
+        refusal = "GZ_CAMERA_FRAME jpeg_bytes=" + std::to_string(out.jpeg_bytes) + " is outside 1.." +
+                  std::to_string(kMaxCameraJpegBytes);
+        return std::nullopt;
+    }
+    if (out.fourcc != kFourccMjpg)
+    {
+        refusal = "GZ_CAMERA_FRAME fourcc=" + fourccText(out.fourcc) + " is not MJPG";
+        return std::nullopt;
+    }
+    if (out.width_px == 0u || out.height_px == 0u)
+    {
+        refusal = "GZ_CAMERA_FRAME size=" + std::to_string(out.width_px) + "x" + std::to_string(out.height_px) +
+                  " is empty";
+        return std::nullopt;
+    }
+    out.jpeg = p + kCameraFramePayloadHeaderBytes;
+    return out;
+}
+
+std::optional<Decoded<CameraReqMsg>> decodeCameraReq(const uint8_t *frame, std::size_t size, std::string &refusal)
+{
+    Decoded<CameraReqMsg> out;
+    if (!decodeHeader(frame, size, MessageType::CameraReq, out.header, refusal)) return std::nullopt;
+    if (out.header.payload_bytes != kCameraReqPayloadBytes)
+    {
+        refusal = "GZ_CAMERA_REQ payload_bytes=" + std::to_string(out.header.payload_bytes) + " (expected " +
+                  std::to_string(kCameraReqPayloadBytes) + ")";
+        return std::nullopt;
+    }
+    const uint8_t *p = frame + kHeaderBytes;
+    if (!cameraOpOf(p[0], out.payload.op, "GZ_CAMERA_REQ", refusal)) return std::nullopt;
+    out.payload.cid   = getU32(p + 4);
+    out.payload.value = getI32(p + 8);
+    return out;
+}
+
+std::optional<Decoded<CameraRepMsg>> decodeCameraRep(const uint8_t *frame, std::size_t size, std::string &refusal)
+{
+    Decoded<CameraRepMsg> out;
+    if (!decodeHeader(frame, size, MessageType::CameraRep, out.header, refusal)) return std::nullopt;
+    const std::size_t payload = out.header.payload_bytes;
+    if (payload < kCameraRepPayloadHeaderBytes)
+    {
+        refusal = "GZ_CAMERA_REP payload_bytes=" + std::to_string(payload) + " is shorter than its " +
+                  std::to_string(kCameraRepPayloadHeaderBytes) + "-byte reply header";
+        return std::nullopt;
+    }
+    const uint8_t *p = frame + kHeaderBytes;
+    if (!cameraOpOf(p[0], out.payload.op, "GZ_CAMERA_REP", refusal)) return std::nullopt;
+    if (p[1] > 1u)
+    {
+        refusal = "GZ_CAMERA_REP ok=" + std::to_string(p[1]) + " is not a boolean byte";
+        return std::nullopt;
+    }
+    out.payload.ok          = p[1] == 1u;
+    out.payload.value       = getI32(p + 4);
+    const uint32_t text     = getU32(p + 8);
+    const uint32_t cameras  = getU32(p + 12);
+    if (text > kMaxCameraTextBytes || cameras > kMaxCameraCatalogEntries)
+    {
+        refusal = "GZ_CAMERA_REP text_bytes=" + std::to_string(text) + " cameras=" + std::to_string(cameras) +
+                  " exceed " + std::to_string(kMaxCameraTextBytes) + " / " + std::to_string(kMaxCameraCatalogEntries);
+        return std::nullopt;
+    }
+    std::size_t at = kCameraRepPayloadHeaderBytes;
+    if (payload - at < text)
+    {
+        refusal = "GZ_CAMERA_REP text_bytes=" + std::to_string(text) + " runs past its payload";
+        return std::nullopt;
+    }
+    out.payload.text.assign(reinterpret_cast<const char *>(p + at), text);
+    at += text;
+    for (uint32_t i = 0; i < cameras; ++i)
+    {
+        if (payload - at < kCameraCatalogEntryFixedBytes)
+        {
+            refusal = "GZ_CAMERA_REP camera " + std::to_string(i) + " runs past its payload";
+            return std::nullopt;
+        }
+        CameraCatalogEntry camera;
+        camera.device_id         = getI32(p + at + 0);
+        camera.sensor_id         = getU16(p + at + 4);
+        camera.width_px          = getU32(p + at + 8);
+        camera.height_px         = getU32(p + at + 12);
+        camera.fourcc            = getU32(p + at + 16);
+        camera.rate_hz           = getF64(p + at + 20);
+        const uint32_t endpoint  = getU32(p + at + 28);
+        at += kCameraCatalogEntryFixedBytes;
+        if (endpoint == 0u || endpoint > kMaxCameraEndpointBytes || payload - at < endpoint)
+        {
+            refusal = "GZ_CAMERA_REP camera " + std::to_string(i) + " endpoint_bytes=" + std::to_string(endpoint) +
+                      " is empty, over " + std::to_string(kMaxCameraEndpointBytes) + " or past its payload";
+            return std::nullopt;
+        }
+        camera.frame_endpoint.assign(reinterpret_cast<const char *>(p + at), endpoint);
+        at += endpoint;
+        if (!std::isfinite(camera.rate_hz) || camera.rate_hz <= 0.0 || camera.width_px == 0u ||
+            camera.height_px == 0u || camera.fourcc != kFourccMjpg)
+        {
+            refusal = "GZ_CAMERA_REP camera " + std::to_string(camera.device_id) + " rate_hz=" +
+                      std::to_string(camera.rate_hz) + " size=" + std::to_string(camera.width_px) + "x" +
+                      std::to_string(camera.height_px) + " fourcc=" + fourccText(camera.fourcc) +
+                      ": a camera streams MJPG at a positive rate and size";
+            return std::nullopt;
+        }
+        out.payload.cameras.push_back(std::move(camera));
+    }
+    if (at != payload)
+    {
+        refusal = "GZ_CAMERA_REP payload_bytes=" + std::to_string(payload) + " holds " + std::to_string(payload - at) +
+                  " bytes after its last camera";
+        return std::nullopt;
     }
     return out;
 }

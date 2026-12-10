@@ -28,16 +28,26 @@ inline constexpr std::size_t kArmStatePayloadHeaderBytes = 32u;
 inline constexpr std::size_t kArmCmdPayloadHeaderBytes   = 16u;
 inline constexpr std::size_t kArmModelIdBytes            = 16u;
 inline constexpr uint32_t    kMaxArmJoints               = 12u;
+inline constexpr std::size_t kCameraFramePayloadHeaderBytes = 16u;
+inline constexpr uint32_t    kMaxCameraJpegBytes            = 2u * 1024u * 1024u;  ///< 2 MiB
+inline constexpr std::size_t kCameraReqPayloadBytes         = 12u;
+inline constexpr std::size_t kCameraRepPayloadHeaderBytes   = 16u;
+inline constexpr uint32_t    kMaxCameraCatalogEntries       = 16u;
+inline constexpr uint32_t    kMaxCameraTextBytes            = 1024u;
+inline constexpr uint32_t    kMaxCameraEndpointBytes        = 256u;
 
 enum class MessageType : uint16_t
 {
-    WheelState = 1,
-    LidarScan  = 2,
-    ImuSample  = 3,
-    LiftFrame  = 4,
-    ArmState   = 5,
-    WheelCmd   = 101,
-    ArmCmd     = 102,
+    WheelState  = 1,
+    LidarScan   = 2,
+    ImuSample   = 3,
+    LiftFrame   = 4,
+    ArmState    = 5,
+    CameraFrame = 6,
+    CameraRep   = 7,
+    WheelCmd    = 101,
+    ArmCmd      = 102,
+    CameraReq   = 103,
 };
 
 /// Wire name of `type` ("GZ_WHEEL_STATE", ...).
@@ -165,6 +175,67 @@ struct ArmCmdMsg
     std::vector<double> target_rad;
 };
 
+/// "MJPG" as a little-endian four-character code.
+inline constexpr uint32_t kFourccMjpg = 0x47504A4Du;
+
+/// GZ_CAMERA_FRAME payload as the simulator sends it: one camera's frame as JPEG bytes.
+struct CameraFrameMsg
+{
+    uint32_t             width_px  = 0;
+    uint32_t             height_px = 0;
+    uint32_t             fourcc    = kFourccMjpg;
+    std::vector<uint8_t> jpeg;
+};
+
+/// A decoded GZ_CAMERA_FRAME that holds no bytes of its own: `jpeg` points into the frame it was decoded from and is
+/// valid only while that frame is.
+struct CameraFrameView
+{
+    Header         header;
+    uint32_t       width_px   = 0;
+    uint32_t       height_px  = 0;
+    uint32_t       fourcc     = 0;
+    const uint8_t *jpeg       = nullptr;
+    uint32_t       jpeg_bytes = 0;
+};
+
+enum class CameraOp : uint8_t
+{
+    Catalog = 0,  ///< every simulated camera and its frame endpoint
+    Get     = 1,  ///< one control of camera `sensor_id`, by its V4L2 control id
+    Set     = 2,  ///< the same, set to `value` and read back
+};
+
+/// GZ_CAMERA_REQ payload (client -> simulator, REQ/REP).
+struct CameraReqMsg
+{
+    CameraOp op    = CameraOp::Catalog;
+    uint32_t cid   = 0;   ///< V4L2 control id (Get, Set)
+    int32_t  value = 0;   ///< Set
+};
+
+/// One simulated camera of the catalog.
+struct CameraCatalogEntry
+{
+    int32_t     device_id = -1;  ///< its camera_devices id in the robot profile
+    uint16_t    sensor_id = 0;   ///< GZS1 sensor_id of its frames (a control request names the device_id)
+    uint32_t    width_px  = 0;
+    uint32_t    height_px = 0;
+    uint32_t    fourcc    = kFourccMjpg;
+    double      rate_hz   = 0.0;
+    std::string frame_endpoint;  ///< where its GZ_CAMERA_FRAME stream is published
+};
+
+/// GZ_CAMERA_REP payload (simulator -> client).
+struct CameraRepMsg
+{
+    CameraOp                        op    = CameraOp::Catalog;
+    bool                            ok    = false;
+    int32_t                         value = 0;  ///< Get, Set: the value the camera holds
+    std::string                     text;       ///< why not ok
+    std::vector<CameraCatalogEntry> cameras;    ///< Catalog
+};
+
 template <typename Payload>
 struct Decoded
 {
@@ -179,6 +250,9 @@ std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const ImuSampleMsg &
 std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const LiftFrameMsg &payload);
 std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const ArmStateMsg &payload);
 std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const ArmCmdMsg &payload);
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraFrameMsg &payload);
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraReqMsg &payload);
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraRepMsg &payload);
 
 std::optional<Decoded<WheelStateMsg>> decodeWheelState(const uint8_t *frame, std::size_t size, std::string &refusal);
 std::optional<Decoded<WheelCmdMsg>>   decodeWheelCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
@@ -187,6 +261,10 @@ std::optional<Decoded<ImuSampleMsg>>  decodeImuSample(const uint8_t *frame, std:
 std::optional<Decoded<LiftFrameMsg>>  decodeLiftFrame(const uint8_t *frame, std::size_t size, std::string &refusal);
 std::optional<Decoded<ArmStateMsg>>   decodeArmState(const uint8_t *frame, std::size_t size, std::string &refusal);
 std::optional<Decoded<ArmCmdMsg>>     decodeArmCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
+/// No copy of the JPEG bytes: the view points into `frame`.
+std::optional<CameraFrameView>        decodeCameraFrame(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<CameraReqMsg>>  decodeCameraReq(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<CameraRepMsg>>  decodeCameraRep(const uint8_t *frame, std::size_t size, std::string &refusal);
 
 std::optional<uint16_t> frameType(const uint8_t *frame, std::size_t size);
 

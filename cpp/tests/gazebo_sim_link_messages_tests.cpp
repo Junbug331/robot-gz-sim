@@ -1,10 +1,11 @@
-// Unit tests for the GZS1 binary codec: literal round-trips for all 5 message types and
+// Unit tests for the GZS1 binary codec: literal round-trips for all message types and
 // refusal checks for every header and payload invariant.
 
 #include "gazebo_sim_link/GazeboSimLinkMessages.h"
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -173,6 +174,70 @@ TEST(GazeboSimLinkMessages, RefusesMalformedHeaderAndPayloadInvariants)
     const auto bad_lift_wire = encodeFrame({0, 3, 1000}, bad_lift);
     EXPECT_FALSE(decodeLiftFrame(bad_lift_wire.data(), bad_lift_wire.size(), refusal));
     EXPECT_NE(refusal.find("dlc=9"), std::string::npos) << refusal;
+}
+
+TEST(GazeboSimLinkMessages, CameraMessagesRoundTripTheFrameIsAViewAndEveryBadFieldIsRefusedByName)
+{
+    std::string    refusal;
+    CameraFrameMsg frame;
+    frame.width_px  = 1920;
+    frame.height_px = 1080;
+    frame.jpeg      = {0xFF, 0xD8, 0x10, 0x20, 0xFF, 0xD9};
+    const auto wire = encodeFrame({1, 77, 123456789LL}, frame);
+    const auto view = decodeCameraFrame(wire.data(), wire.size(), refusal);
+    ASSERT_TRUE(view) << refusal;
+    EXPECT_EQ(view->header.sensor_id, 1u);
+    EXPECT_EQ(view->header.seq, 77u);
+    EXPECT_EQ(view->width_px, 1920u);
+    EXPECT_EQ(view->jpeg, wire.data() + kHeaderBytes + kCameraFramePayloadHeaderBytes) << "no copy: a view into the frame";
+    EXPECT_EQ(std::vector<uint8_t>(view->jpeg, view->jpeg + view->jpeg_bytes), frame.jpeg);
+
+    const auto refusedFrame = [&](CameraFrameMsg bad, const std::string &named) {
+        const auto bytes = encodeFrame({}, bad);
+        EXPECT_FALSE(decodeCameraFrame(bytes.data(), bytes.size(), refusal)) << named;
+        EXPECT_NE(refusal.find(named), std::string::npos) << refusal;
+    };
+    CameraFrameMsg empty = frame;
+    empty.jpeg.clear();
+    refusedFrame(empty, "jpeg_bytes=0");
+    CameraFrameMsg huge = frame;
+    huge.jpeg.assign(kMaxCameraJpegBytes + 1u, 0u);
+    refusedFrame(huge, "jpeg_bytes=2097153");
+    CameraFrameMsg yuyv = frame;
+    yuyv.fourcc = 0x56595559u;
+    refusedFrame(yuyv, "fourcc=YUYV");
+    auto short_jpeg = wire;
+    short_jpeg[kHeaderBytes + 12] = 2;   // jpeg_bytes no longer matches the payload
+    EXPECT_FALSE(decodeCameraFrame(short_jpeg.data(), short_jpeg.size(), refusal));
+    EXPECT_NE(refusal.find("is not 16 + jpeg_bytes=2"), std::string::npos) << refusal;
+
+    const auto req = encodeFrame({4, 3, 0}, CameraReqMsg{CameraOp::Set, 0x009a0902u, 15});
+    const auto req_dec = decodeCameraReq(req.data(), req.size(), refusal);
+    ASSERT_TRUE(req_dec) << refusal;
+    EXPECT_EQ(req_dec->header.sensor_id, 4u);
+    EXPECT_EQ(req_dec->payload.op, CameraOp::Set);
+    EXPECT_EQ(req_dec->payload.cid, 0x009a0902u);
+    EXPECT_EQ(req_dec->payload.value, 15);
+    auto bad_op = req;
+    bad_op[kHeaderBytes] = 7;
+    EXPECT_FALSE(decodeCameraReq(bad_op.data(), bad_op.size(), refusal));
+    EXPECT_NE(refusal.find("op=7"), std::string::npos) << refusal;
+
+    CameraRepMsg catalog;
+    catalog.ok      = true;
+    catalog.cameras = {{0, 0, 1920, 1080, kFourccMjpg, 30.0, "tcp://127.0.0.1:26586"},
+                       {4, 1, 1920, 1080, kFourccMjpg, 30.0, "tcp://127.0.0.1:26587"}};
+    const auto rep     = encodeFrame({}, catalog);
+    const auto rep_dec = decodeCameraRep(rep.data(), rep.size(), refusal);
+    ASSERT_TRUE(rep_dec) << refusal;
+    ASSERT_EQ(rep_dec->payload.cameras.size(), 2u);
+    EXPECT_EQ(rep_dec->payload.cameras[1].device_id, 4);
+    EXPECT_EQ(rep_dec->payload.cameras[1].frame_endpoint, "tcp://127.0.0.1:26587");
+    CameraRepMsg no_rate = catalog;
+    no_rate.cameras[0].rate_hz = std::nan("");
+    const auto no_rate_wire = encodeFrame({}, no_rate);
+    EXPECT_FALSE(decodeCameraRep(no_rate_wire.data(), no_rate_wire.size(), refusal));
+    EXPECT_NE(refusal.find("rate_hz=nan"), std::string::npos) << refusal;
 }
 
 TEST(GazeboSimLinkMessages, ArmStateAndCmdRoundTripAndRefusals)

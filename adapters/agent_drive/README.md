@@ -22,7 +22,7 @@ The simulator container ALWAYS runs with **`--network=none`**, `--rm`, `--pull=n
 | LiDAR 0 / LiDAR 1 | `tcp://127.0.0.1:26560` / `26561` | `gazebo_serial_bridge` PTY (real `stl27l`) or `type: gazebo` |
 | IMU | `tcp://127.0.0.1:26570` | `gazebo_serial_bridge` PTY (real `wt901`) or `imu.vendor: gazebo` |
 | ORGO-30 (ULAMR) | Simulator-private SocketCAN `can2` (`type vcan`), request `0x607`, reply `0x587` | Launch `run_orgo_deck.sh` on a host with `vcan` loaded. Per-run tool settings seed `interface: "can2"` and `start_at_boot: true` (`allow_motion: false`), so the real tool connects at boot and reads the measured deck position. |
-| Cameras (optional) | Dynamic `v4l2loopback-ctl add` + UDP ctrl `26590` / `26591` | Never reloads `v4l2loopback` |
+| Cameras (optional) | Catalog and controls `tcp://127.0.0.1:26590` (REQ/REP); frames on the catalog's endpoints (`26586` / `26587` for cameras 0 / 4); `26591` reserved | `camera_source: gazebo` in the robot profile (PROTOCOL.md, camera source); no host change |
 | Ground truth & faults | `tcp://127.0.0.1:26595` (OFF by default; `--expose-ground-truth`) | Verification harness only; never read by `agent_drive` |
 
 All ports (`26550..26595`) are disjoint from the e2e lease pool (`27000..65535`). Running a second `agent_drive_web_live` requires overriding product ZMQ ports (`5556`/`5557`) and the web HTTP port in the Gazebo launch config.

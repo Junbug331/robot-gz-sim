@@ -49,7 +49,8 @@ gtest_discover_tests(test_gazebo_serial_bridge PROPERTIES TIMEOUT 30)
 add_executable(test_gazebo_lidar_driver gazebo_lidar_driver_tests.cpp)
 target_link_libraries(test_gazebo_lidar_driver PRIVATE
     gazebo_sim_lidar lidar_factory PkgConfig::LIBZMQ number_parse spdlog::spdlog agent_drive_test_support
-    GTest::gtest_main Threads::Threads)
+    GTest::gtest_main Threads::Threads
+    gazebo_sim_camera)   # the camera source "gazebo" over the same loopback fakes
 gtest_discover_tests(test_gazebo_lidar_driver PROPERTIES TIMEOUT 30)
 
 # 5. Optional GazeboImuSource + factory seam.

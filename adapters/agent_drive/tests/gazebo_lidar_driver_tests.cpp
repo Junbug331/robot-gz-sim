@@ -1,14 +1,21 @@
-// Unit tests for optional GazeboLidarDriver and lidar::makeLidarDriver("gazebo") seam.
+// Unit tests for optional GazeboLidarDriver and lidar::makeLidarDriver("gazebo") seam, and for the camera source
+// "gazebo" (GazeboCamera.h) over the same loopback fakes: its read and control bounds when the simulator stalls.
 
 #include "fake_gazebo_endpoint.h"
+#include "gazebo_sim/GazeboCamera.h"
 #include "gazebo_sim/GazeboLidarDriver.h"
 #include "LidarFactory.h"
 #include "log_capture.h"
 
 #include <gtest/gtest.h>
 
+#include <linux/videodev2.h>
+
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -137,6 +144,230 @@ TEST(GazeboLidarDriver, FactoryStreamsOverLoopbackAndHonorsStopCheck)
     ASSERT_FALSE(scans.empty());
     EXPECT_FLOAT_EQ(scans.front().angles_rad[0], 0.5f);  // upside_down negated -0.5f -> +0.5f
     EXPECT_NE(logs.text().find("[LiDAR-Gazebo]"), std::string::npos);
+}
+
+/// A simulator's camera catalog and controls on an ephemeral REP socket, answered on its own thread until stop(): the
+/// catalog holds camera 4 streaming at `frame_endpoint`; a set is read back by the next get.
+class FakeCameraServer
+{
+public:
+    explicit FakeCameraServer(const std::string &frame_endpoint) : socket_(context_, zmq::socket_type::rep)
+    {
+        socket_.set(zmq::sockopt::linger, 0);
+        socket_.bind("tcp://127.0.0.1:*");
+        endpoint_ = fake::boundEndpoint(socket_);
+        thread_   = std::thread([this, frame_endpoint] { serve(frame_endpoint); });
+    }
+    ~FakeCameraServer() { stop(); }
+
+    const std::string &endpoint() const { return endpoint_; }
+
+    /// The simulator goes away: no request is answered from now on.
+    void stop()
+    {
+        if (!thread_.joinable()) return;
+        stop_ = true;
+        thread_.join();
+        socket_.close();
+    }
+
+private:
+    void serve(const std::string &frame_endpoint)
+    {
+        namespace gzl = gazebo_sim_link;
+        std::map<uint32_t, int32_t> controls;
+        while (!stop_)
+        {
+            zmq::pollitem_t item{socket_.handle(), 0, ZMQ_POLLIN, 0};
+            if (zmq::poll(&item, 1, std::chrono::milliseconds(20)) == 0) continue;
+            zmq::message_t request;
+            if (!socket_.recv(request, zmq::recv_flags::dontwait)) continue;
+            std::string        why;
+            const auto         asked = gzl::decodeCameraReq(request.data<uint8_t>(), request.size(), why);
+            gzl::CameraRepMsg reply;
+            if (asked)
+            {
+                reply.op = asked->payload.op;
+                reply.ok = true;
+                if (asked->payload.op == gzl::CameraOp::Catalog)
+                    reply.cameras = {{4, 1, 1920, 1080, gzl::kFourccMjpg, 30.0, frame_endpoint}};
+                if (asked->payload.op == gzl::CameraOp::Set) controls[asked->payload.cid] = asked->payload.value;
+                reply.value = controls[asked->payload.cid];
+            }
+            else
+                reply.text = why;
+            const auto out = gzl::encodeFrame({}, reply);
+            socket_.send(zmq::buffer(out), zmq::send_flags::none);
+        }
+    }
+
+    zmq::context_t    context_{1};
+    zmq::socket_t     socket_;
+    std::string       endpoint_;
+    std::atomic<bool> stop_{false};
+    std::thread       thread_;
+};
+
+std::chrono::milliseconds msSince(std::chrono::steady_clock::time_point start)
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+}
+
+TEST(GazeboCamera, AStalledStreamFailsTheReadInItsBoundAndTheControlsAskNothingOnceUnanswered)
+{
+    using Clock = std::chrono::steady_clock;
+    using namespace std::chrono_literals;
+    fake::LogCapture logs;
+    auto             frames = std::make_unique<fake::FakeStatePublisher>();
+    FakeCameraServer server(frames->endpoint());
+    const gz::GazeboCameraTimes times;
+    gz::GazeboCameraCapture     capture(server.endpoint(), times);
+    agent_drive::camera::CaptureRequest request;
+    request.device_id = 4;
+    ASSERT_TRUE(capture.open(request));
+    EXPECT_EQ(capture.negotiatedWidth(), 1920);
+    EXPECT_DOUBLE_EQ(capture.negotiatedFps(), 30.0);
+
+    // The simulator publishes a frame every 20 ms while `streaming`, each sequence number 5 past the one before.
+    gazebo_sim_link::CameraFrameMsg sent;
+    sent.width_px  = 1920;
+    sent.height_px = 1080;
+    sent.jpeg      = {0xFF, 0xD8, 0x01, 0x02, 0x03, 0xFF, 0xD9};
+    std::atomic<bool> streaming{true};
+    std::atomic<bool> quit{false};
+    std::thread       publisher([&] {
+        uint32_t seq = 0;
+        while (!quit)
+        {
+            if (streaming) frames->publish(gazebo_sim_link::encodeFrame({1, seq += 5, fake::monotonicNowNs()}, sent));
+            std::this_thread::sleep_for(20ms);
+        }
+    });
+    cv::Mat frame;
+    bool    got = false;
+    for (int read = 0; read < 40 && !got; ++read) got = capture.read(frame);  // the subscription joins first
+    ASSERT_TRUE(got);
+    EXPECT_EQ(std::vector<uint8_t>(frame.data, frame.data + frame.total()), sent.jpeg);
+    ASSERT_TRUE(capture.read(frame));
+    EXPECT_GE(capture.seqGaps(), 4u) << "the frames' sequence numbers jump by 5";
+
+    streaming = false;
+    bool              stalled_read = true;
+    Clock::time_point started;
+    for (int read = 0; read < 5 && stalled_read; ++read)   // the newest frame already queued is read first
+    {
+        started      = Clock::now();
+        stalled_read = capture.read(frame);
+    }
+    EXPECT_FALSE(stalled_read) << "a stream with no frame must fail the read: the camera goes offline";
+    EXPECT_LT(msSince(started).count(), 400) << "the read bound is " << times.read.count() << " ms";
+    streaming = true;
+    got       = false;
+    for (int read = 0; read < 20 && !got; ++read) got = capture.read(frame);
+    EXPECT_TRUE(got) << "the stream resumes on the same subscription";
+
+    gz::GazeboCameraControls controls(server.endpoint(), 4, times);
+    EXPECT_EQ(controls.set(V4L2_CID_EXPOSURE_ABSOLUTE, 15), "");
+    int value = 0;
+    EXPECT_TRUE(controls.get(V4L2_CID_EXPOSURE_ABSOLUTE, value));
+    EXPECT_EQ(value, 15);
+
+    quit = true;
+    publisher.join();
+    server.stop();
+    frames.reset();
+    started = Clock::now();
+    EXPECT_FALSE(controls.get(V4L2_CID_EXPOSURE_ABSOLUTE, value));
+    EXPECT_LT(msSince(started).count(), 300) << "the control bound is " << times.control.count() << " ms";
+    EXPECT_TRUE(controls.dead());
+    EXPECT_NE(logs.text().find("[Camera-Gazebo] camera_source gazebo: camera 4 controls stop asking: simulator camera "
+                               "controls no answer from " + server.endpoint() + " in 100 ms (bound 100 ms)"),
+              std::string::npos) << logs.text();
+    started = Clock::now();
+    EXPECT_NE(controls.set(V4L2_CID_EXPOSURE_ABSOLUTE, 20), "");
+    EXPECT_LT(msSince(started).count(), 20) << "a dead control port asks nothing more";
+
+    std::string why;
+    started = Clock::now();
+    EXPECT_TRUE(gz::makeGazeboCameraSource(server.endpoint(), times).controls(4, "", why)) << why;
+    EXPECT_LT(msSince(started).count(), 20) << "opening the control port asks the simulator nothing";
+    started = Clock::now();
+    capture.close();
+    EXPECT_LT(msSince(started).count(), 50) << "a close with the simulator gone never waits for it";
+    started = Clock::now();
+    EXPECT_FALSE(capture.open(request));
+    EXPECT_LT(msSince(started).count(), 400) << "the catalog bound is " << times.catalog.count() << " ms";
+}
+
+std::size_t occurrences(const std::string &text, const std::string &needle)
+{
+    std::size_t found = 0;
+    for (std::size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1)) ++found;
+    return found;
+}
+
+// A simulator restarted within one read starts its sequence again: no frame counts as lost. A frame that took longer
+// than a stall from render to read is dropped, not handed on as fresh; each change of the stream (stale, fresh again,
+// stalled, sending again) is said once.
+TEST(GazeboCamera, ARestartedSequenceLosesNoFrameAStaleFrameIsDroppedAndEachStreamChangeIsSaidOnce)
+{
+    using namespace std::chrono_literals;
+    fake::LogCapture         logs;
+    fake::FakeStatePublisher frames;
+    FakeCameraServer         server(frames.endpoint());
+    gz::GazeboCameraCapture  capture(server.endpoint());
+    agent_drive::camera::CaptureRequest request;
+    request.device_id = 4;
+    ASSERT_TRUE(capture.open(request));
+
+    gazebo_sim_link::CameraFrameMsg sent;
+    sent.width_px  = 1920;
+    sent.height_px = 1080;
+    sent.jpeg      = {0xFF, 0xD8, 0x01, 0xFF, 0xD9};
+    std::atomic<uint32_t> next_seq{1000};
+    std::atomic<int64_t>  stamp_age_ns{0};
+    std::atomic<bool>     streaming{true};
+    std::atomic<bool>     quit{false};
+    std::thread           publisher([&] {
+        while (!quit)
+        {
+            if (streaming)
+                frames.publish(gazebo_sim_link::encodeFrame(
+                    {1, next_seq++, fake::monotonicNowNs() - stamp_age_ns.load()}, sent));
+            std::this_thread::sleep_for(20ms);
+        }
+    });
+    cv::Mat    frame;
+    const auto readsAFrame = [&](int tries) {
+        for (int read = 0; read < tries; ++read)
+            if (capture.read(frame)) return true;
+        return false;
+    };
+    ASSERT_TRUE(readsAFrame(40));
+    next_seq = 5;   // the simulator restarted within one read
+    ASSERT_TRUE(readsAFrame(10));
+    ASSERT_TRUE(readsAFrame(10));
+    EXPECT_LT(capture.seqGaps(), 1000u) << "a sequence that went back counted as lost frames";
+    EXPECT_NE(logs.text().find("sequence restarted at"), std::string::npos) << logs.text();
+
+    stamp_age_ns = 1'000'000'000LL;   // every frame now waited 1 s between render and read
+    EXPECT_FALSE(readsAFrame(4)) << "a frame older than a stall was handed on";
+    EXPECT_GT(capture.staleDropped(), 0u);
+    stamp_age_ns = 0;
+    EXPECT_TRUE(readsAFrame(10));
+    EXPECT_EQ(occurrences(logs.text(), "dropping frames older than 250 ms from render to read"), 1u) << logs.text();
+    EXPECT_EQ(occurrences(logs.text(), "frames are fresh again after"), 1u) << logs.text();
+
+    streaming = false;
+    capture.read(frame);   // the newest frame already queued
+    EXPECT_FALSE(capture.read(frame));
+    EXPECT_FALSE(capture.read(frame));
+    EXPECT_EQ(occurrences(logs.text(), "no frame from " + frames.endpoint() + " in 250 ms"), 1u) << logs.text();
+    streaming = true;
+    EXPECT_TRUE(readsAFrame(10));
+    EXPECT_EQ(occurrences(logs.text(), "sends frames again"), 1u) << logs.text();
+    quit = true;
+    publisher.join();
 }
 
 }  // namespace

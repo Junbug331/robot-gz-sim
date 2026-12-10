@@ -43,7 +43,16 @@ public:
 
     static constexpr int kMaxFramesPerPass = 1000;
 
+    /// The receive side of the socket; the defaults are every sample and state stream's.
+    struct Options
+    {
+        int          receive_queue_frames = 1000;  ///< ZMQ_RCVHWM
+        std::int64_t max_message_bytes    = -1;    ///< ZMQ_MAXMSGSIZE: a larger message drops the connection; -1: none
+        bool         conflate             = false; ///< ZMQ_CONFLATE: keep only the newest message, drop the rest unread
+    };
+
     explicit FrameSubscriber(std::string endpoint);
+    FrameSubscriber(std::string endpoint, Options options);
     ~FrameSubscriber();
     FrameSubscriber(const FrameSubscriber &)            = delete;
     FrameSubscriber &operator=(const FrameSubscriber &) = delete;
@@ -62,6 +71,7 @@ private:
     void readMonitorEvents();
 
     const std::string       endpoint_;
+    const Options           options_;
     std::unique_ptr<Socket> socket_;
     std::atomic<int>        connected_peers_{0};
 };
@@ -98,6 +108,23 @@ private:
     mutable std::mutex      mutex_;
     std::unique_ptr<Socket> socket_;
     std::string             last_error_;
+};
+
+/// One request and its reply over a REQ socket made for that request alone and closed after it (linger 0), so a lost
+/// reply never holds the next request and a close never waits for an absent peer. Not thread-safe; one per caller.
+class RequestClient
+{
+public:
+    explicit RequestClient(std::string endpoint);
+
+    /// Sends `frame` and waits up to `timeout` for the reply; false with `failure` when none came in time.
+    bool request(const std::vector<uint8_t> &frame, std::chrono::milliseconds timeout, std::vector<uint8_t> &reply,
+                 std::string &failure);
+
+    const std::string &endpoint() const { return endpoint_; }
+
+private:
+    const std::string endpoint_;
 };
 
 std::chrono::steady_clock::time_point steadyFromMonotonicNs(int64_t stamp_mono_ns);
