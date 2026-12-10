@@ -85,6 +85,7 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
                 f"jetty_demo include {inc.findtext('name')} must be <static>true</static>",
             )
         self.assertNotIn("gz-sim-sensors-system", raw)
+        self.assertIn("gz-physics-bullet-featherstone-plugin", raw)
         uris = {(inc.findtext("uri") or "").strip() for inc in includes}
         for required in ("Distribution_Warehouse", "Pallet_Rack", "Pallet_Rack_Section", "Forklift", "Pallet_Jack"):
             self.assertIn(required, uris)
