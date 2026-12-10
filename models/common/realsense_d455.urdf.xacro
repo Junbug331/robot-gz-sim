@@ -1,0 +1,319 @@
+<?xml version="1.0"?>
+<!-- Reusable Intel RealSense D455 macro for Gazebo Jetty / ROS 2.
+     Mechanical & optical parameters: Intel D400 Series Product Family Datasheet & realsense2_description/_d455.urdf.xacro.
+     Dimensions: 124 x 26 x 29 mm, mass 0.116 kg, stereo baseline 95 mm, depth-to-color -59 mm along +Y,
+     depth-to-IMU (-0.01602, -0.03022, +0.0074) m, Bosch BMI055 internal IMU.
+     All GPU sensors (color, depth, infra1, infra2) and internal IMU are opt-in (default false). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="d455_common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+  <xacro:property name="d455_deg_to_rad" value="0.017453292519943295"/>
+
+  <xacro:macro name="realsense_d455" params="
+      name:=camera
+      parent:=base_link
+      root_link:=__default__
+      root_joint:=__default__
+      xyz:='0 0 0'
+      rpy:='0 0 0'
+      topic_ns:=__default__
+      enable_color:=false
+      enable_depth:=false
+      enable_infra1:=false
+      enable_infra2:=false
+      enable_imu:=false
+      depth_width:=848
+      depth_height:=480
+      depth_fps:=30
+      depth_hfov_deg:=87.0
+      depth_min_m:=0.35
+      depth_clip_far_m:=10.0
+      color_width:=848
+      color_height:=480
+      color_fps:=30
+      color_hfov_deg:=90.0
+      imu_fps:=200">
+
+    <xacro:property name="_rlink" value="${name + '_link' if root_link == '__default__' else root_link}"/>
+    <xacro:property name="_rjoint" value="${name + '_joint' if root_joint == '__default__' else root_joint}"/>
+    <xacro:property name="_ns" value="${'/' + name if topic_ns == '__default__' else topic_ns}"/>
+    <xacro:property name="_en_color" value="${str(enable_color).lower() == 'true'}"/>
+    <xacro:property name="_en_depth" value="${str(enable_depth).lower() == 'true'}"/>
+    <xacro:property name="_en_ir1" value="${str(enable_infra1).lower() == 'true'}"/>
+    <xacro:property name="_en_ir2" value="${str(enable_infra2).lower() == 'true'}"/>
+    <xacro:property name="_en_imu" value="${str(enable_imu).lower() == 'true'}"/>
+    <xacro:property name="_depth_hfov_rad" value="${float(depth_hfov_deg) * d455_deg_to_rad}"/>
+    <xacro:property name="_color_hfov_rad" value="${float(color_hfov_deg) * d455_deg_to_rad}"/>
+
+    <!-- Physical Left-IR / depth reference link holding the 124 x 26 x 29 mm procedural D455 housing. -->
+    <link name="${_rlink}">
+      <inertial>
+        <origin xyz="-0.0084 -0.0475 0.0" rpy="0 0 0"/>
+        <mass value="0.116"/>
+        <inertia ixx="0.0001568" ixy="0.0" ixz="0.0" iyy="0.0000147" iyz="0.0" izz="0.0001552"/>
+      </inertial>
+      <visual name="${name}_body">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${d455_common_mesh_root}/realsense_d455_body.stl"/></geometry>
+        <material name="d455_aluminum"><color rgba="0.72 0.75 0.78 1.0"/></material>
+      </visual>
+      <visual name="${name}_glass">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${d455_common_mesh_root}/realsense_d455_glass.stl"/></geometry>
+        <material name="d455_front_glass"><color rgba="0.07 0.08 0.10 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="${_rjoint}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${_rlink}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${_rjoint}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <!-- Optional <name>_link alias when mounted onto an existing named root_link (e.g. front_depth_link).
+         Omit preserveFixedJoint on massless optical/sensor child links so urdf2sdf lumps sensors onto ${_rlink}
+         at their exact joint offsets while robot_state_publisher still broadcasts every fixed frame on /tf_static. -->
+    <xacro:if value="${_rlink != name + '_link'}">
+      <link name="${name}_link"/>
+      <joint name="${name}_link_joint" type="fixed">
+        <parent link="${_rlink}"/>
+        <child link="${name}_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+    </xacro:if>
+
+    <!-- realsense2_camera optical frame tree: depth, infra1 (0 mm), infra2 (-95 mm), color (-59 mm), IMU. -->
+    <link name="${name}_depth_frame"/>
+    <joint name="${name}_depth_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_depth_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_depth_optical_frame"/>
+    <joint name="${name}_depth_optical_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_depth_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_infra1_frame"/>
+    <joint name="${name}_infra1_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_infra1_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_infra1_optical_frame"/>
+    <joint name="${name}_infra1_optical_joint" type="fixed">
+      <parent link="${name}_infra1_frame"/>
+      <child link="${name}_infra1_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_infra2_frame"/>
+    <joint name="${name}_infra2_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_infra2_frame"/>
+      <origin xyz="0 -0.095 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_infra2_optical_frame"/>
+    <joint name="${name}_infra2_optical_joint" type="fixed">
+      <parent link="${name}_infra2_frame"/>
+      <child link="${name}_infra2_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_color_frame"/>
+    <joint name="${name}_color_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_color_frame"/>
+      <origin xyz="0 -0.059 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_color_optical_frame"/>
+    <joint name="${name}_color_optical_joint" type="fixed">
+      <parent link="${name}_color_frame"/>
+      <child link="${name}_color_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_imu_frame"/>
+    <joint name="${name}_imu_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_imu_frame"/>
+      <origin xyz="-0.01602 -0.03022 0.0074" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_imu_optical_frame"/>
+    <joint name="${name}_imu_optical_joint" type="fixed">
+      <parent link="${name}_imu_frame"/>
+      <child link="${name}_imu_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_accel_frame"/>
+    <joint name="${name}_accel_joint" type="fixed">
+      <parent link="${name}_imu_frame"/>
+      <child link="${name}_accel_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_accel_optical_frame"/>
+    <joint name="${name}_accel_optical_joint" type="fixed">
+      <parent link="${name}_accel_frame"/>
+      <child link="${name}_accel_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_gyro_frame"/>
+    <joint name="${name}_gyro_joint" type="fixed">
+      <parent link="${name}_imu_frame"/>
+      <child link="${name}_gyro_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_gyro_optical_frame"/>
+    <joint name="${name}_gyro_optical_joint" type="fixed">
+      <parent link="${name}_gyro_frame"/>
+      <child link="${name}_gyro_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <!-- Opt-in GPU RGB global-shutter sensor (default OFF). -->
+    <xacro:if value="${_en_color}">
+      <gazebo reference="${name}_color_frame">
+        <sensor name="${name}_color" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${color_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/color/image_raw</topic>
+          <frame_id>${name}_color_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_color_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/color/camera_info</camera_info_topic>
+            <horizontal_fov>${_color_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${color_width}</width>
+              <height>${color_height}</height>
+              <format>RGB_INT8</format>
+            </image>
+            <clip>
+              <near>0.05</near>
+              <far>20.0</far>
+            </clip>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in GPU depth sensor (default OFF; D455DepthProcessorNode adds stereo Z^2 noise, alignment, PointCloud2). -->
+    <xacro:if value="${_en_depth}">
+      <gazebo reference="${name}_depth_frame">
+        <sensor name="${name}_depth" type="depth_camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/gz_depth_raw</topic>
+          <frame_id>${name}_depth_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_depth_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/gz_depth_raw/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>R_FLOAT32</format>
+            </image>
+            <clip>
+              <near>${depth_min_m}</near>
+              <far>${depth_clip_far_m}</far>
+            </clip>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in GPU Left IR (infra1) sensor (default OFF). -->
+    <xacro:if value="${_en_ir1}">
+      <gazebo reference="${name}_infra1_frame">
+        <sensor name="${name}_infra1" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/infra1/image_rect_raw</topic>
+          <frame_id>${name}_infra1_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_infra1_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/infra1/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>L_INT8</format>
+            </image>
+            <clip>
+              <near>0.05</near>
+              <far>20.0</far>
+            </clip>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in GPU Right IR (infra2, 95 mm baseline) sensor (default OFF). -->
+    <xacro:if value="${_en_ir2}">
+      <gazebo reference="${name}_infra2_frame">
+        <sensor name="${name}_infra2" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/infra2/image_rect_raw</topic>
+          <frame_id>${name}_infra2_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_infra2_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/infra2/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>L_INT8</format>
+            </image>
+            <clip>
+              <near>0.05</near>
+              <far>20.0</far>
+            </clip>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in internal Bosch BMI055 6-axis IMU (default OFF; never enabled together with WT901 by default). -->
+    <xacro:if value="${_en_imu}">
+      <gazebo reference="${name}_imu_frame">
+        <sensor name="${name}_imu" type="imu">
+          <always_on>1</always_on>
+          <update_rate>${imu_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/imu</topic>
+          <frame_id>${name}_imu_optical_frame</frame_id>
+          <imu>
+            <angular_velocity>
+              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev></noise></x>
+              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev></noise></y>
+              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev></noise></z>
+            </angular_velocity>
+            <linear_acceleration>
+              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev></noise></x>
+              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev></noise></y>
+              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev></noise></z>
+            </linear_acceleration>
+          </imu>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

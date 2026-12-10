@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<!-- Reusable WitMotion WT901C enclosed IMU macro (51.3 x 36.0 x 15.0 mm, 0.014 kg).
+     Raw Gazebo IMU publishes noiseless samples to ${topic}; ImuNoiseDelayNode applies
+     the robot's calibrated noise, scale, bias random walk, turn-on bias, and latency
+     from models/<robot>/launch_defaults.yaml so noise is never injected twice. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="wt901_common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+
+  <xacro:macro name="wt901_imu" params="
+      parent:=base_link
+      link_name:=wt901_imu_link
+      joint_name:=wt901_imu_joint
+      alias_imu_link:=true
+      xyz:='0 0 0'
+      rpy:='0 0 0'
+      update_rate:=106.26
+      topic:=/imu/raw
+      enable_sensor:=true">
+
+    <xacro:property name="_en_wt901" value="${str(enable_sensor).lower() == 'true'}"/>
+    <xacro:property name="_alias_imu" value="${str(alias_imu_link).lower() == 'true'}"/>
+
+    <link name="${link_name}">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.014"/>
+        <inertia ixx="0.00000177" ixy="0.0" ixz="0.0" iyy="0.00000333" iyz="0.0" izz="0.00000458"/>
+      </inertial>
+      <visual name="${link_name}_housing">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${wt901_common_mesh_root}/wt901_housing.stl"/></geometry>
+        <material name="wt901_enclosure_dark"><color rgba="0.12 0.13 0.15 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="${joint_name}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${link_name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${joint_name}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <xacro:if value="${_alias_imu and link_name != 'imu_link'}">
+      <link name="imu_link"/>
+      <joint name="imu_joint" type="fixed">
+        <parent link="${link_name}"/>
+        <child link="imu_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+    </xacro:if>
+
+    <xacro:if value="${_en_wt901}">
+      <gazebo reference="${link_name}">
+        <sensor name="wt901_imu_sensor" type="imu">
+          <always_on>1</always_on>
+          <update_rate>${update_rate}</update_rate>
+          <visualize>false</visualize>
+          <topic>${topic}</topic>
+          <frame_id>${link_name}</frame_id>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

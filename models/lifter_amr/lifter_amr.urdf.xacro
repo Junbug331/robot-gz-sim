@@ -5,6 +5,9 @@
      lowered deck top 0.155 m (step A), scan plane 0.120 m (step E 12-13 cm), stroke 0.100 m (ORGO-30-2-100 catalog p. 12). -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="lifter_amr">
 
+  <xacro:include filename="../common/realsense_d455.urdf.xacro"/>
+  <xacro:include filename="../common/wt901_imu.urdf.xacro"/>
+
   <xacro:arg name="slices_per_rev" default="20"/>
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="watchdog_ms" default="300"/>
@@ -13,6 +16,22 @@
   <xacro:arg name="enable_lidar_1" default="true"/>
   <xacro:arg name="enable_depth_cameras" default="true"/>
   <xacro:arg name="depth_noise_std_m" default="0.005"/>
+  <xacro:arg name="enable_d455_full_streams" default="false"/>
+  <xacro:arg name="enable_front_d455_color" default="false"/>
+  <xacro:arg name="enable_front_d455_depth" default="false"/>
+  <xacro:arg name="enable_front_d455_infra" default="false"/>
+  <xacro:arg name="enable_front_d455_imu" default="false"/>
+  <xacro:arg name="enable_back_d455_color" default="false"/>
+  <xacro:arg name="enable_back_d455_depth" default="false"/>
+  <xacro:arg name="enable_back_d455_infra" default="false"/>
+  <xacro:arg name="enable_back_d455_imu" default="false"/>
+  <xacro:arg name="d455_depth_width" default="848"/>
+  <xacro:arg name="d455_depth_height" default="480"/>
+  <xacro:arg name="d455_depth_fps" default="30"/>
+  <xacro:arg name="d455_color_width" default="848"/>
+  <xacro:arg name="d455_color_height" default="480"/>
+  <xacro:arg name="d455_color_fps" default="30"/>
+  <xacro:arg name="enable_wt901_imu" default="true"/>
   <xacro:arg name="rig93_calibrated_lidar_mounts" default="false"/>
   <xacro:arg name="lidar_scan_z_m" default="0.120"/>
   <xacro:arg name="initial_lift_height_m" default="0.0"/>
@@ -50,6 +69,15 @@
   <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
   <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
   <xacro:property name="mesh_root" value="file:///opt/gazebo_sim/models/lifter_amr/meshes"/>
+  <xacro:property name="d455_all" value="${str('$(arg enable_d455_full_streams)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_color" value="${d455_all or str('$(arg enable_front_d455_color)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_depth" value="${d455_all or str('$(arg enable_front_d455_depth)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_infra" value="${d455_all or str('$(arg enable_front_d455_infra)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_imu" value="${str('$(arg enable_front_d455_imu)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_color" value="${d455_all or str('$(arg enable_back_d455_color)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_depth" value="${d455_all or str('$(arg enable_back_d455_depth)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_infra" value="${d455_all or str('$(arg enable_back_d455_infra)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_imu" value="${str('$(arg enable_back_d455_imu)').lower() == 'true'}"/>
 
   <link name="base_link">
     <inertial>
@@ -89,21 +117,11 @@
       <material name="rig_mech_dark"><color rgba="0.20 0.22 0.25 1.0"/></material>
     </visual>
 
-    <!-- Front (+X) and rear (-X) RealSense D455 bezels and front red E-stop button. -->
-    <visual name="front_camera_bezel">
-      <origin xyz="0.650 0 0.082" rpy="0 0 0"/>
-      <geometry><mesh filename="${mesh_root}/rig_camera_bezel.stl"/></geometry>
-      <material name="rig_cam_dark"><color rgba="0.10 0.11 0.13 1.0"/></material>
-    </visual>
+    <!-- Front red E-stop button (positioned clear of the front D455 recessed bay and TiM571 corner pocket). -->
     <visual name="front_estop_button">
-      <origin xyz="0.650 -0.110 0.082" rpy="0 ${pi/2} 0"/>
+      <origin xyz="0.650 -0.180 0.082" rpy="0 ${pi/2} 0"/>
       <geometry><cylinder radius="0.015" length="0.014"/></geometry>
       <material name="rig_estop_red"><color rgba="0.82 0.12 0.12 1.0"/></material>
-    </visual>
-    <visual name="rear_camera_bezel">
-      <origin xyz="-0.650 0 0.082" rpy="0 0 ${pi}"/>
-      <geometry><mesh filename="${mesh_root}/rig_camera_bezel.stl"/></geometry>
-      <material name="rig_cam_dark"><color rgba="0.10 0.11 0.13 1.0"/></material>
     </visual>
 
     <!-- Side recessed tie-down sockets (two per long side). -->
@@ -304,56 +322,61 @@
                                  x="${l1_x}" y="${l1_y}" z="$(arg lidar_scan_z_m)" yaw="${l1_yaw}"/>
   </xacro:if>
 
-  <!-- RealSense D455 front (-5) and back (-6) depth sensor mounts measured on rig .93 (collision_config.json). -->
+  <!-- RealSense D455 front (-5) and back (-6) 3D models at exact rig .93 depth mounts (collision_config.json).
+       Default keeps only the light CPU depth hook (DepthCameraPlugin); full GPU RGB/depth/IR and D455 IMU are opt-in. -->
   <xacro:if value="$(arg enable_depth_cameras)">
-    <link name="front_depth_link">
-      <inertial>
-        <mass value="0.05"/>
-        <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
-      </inertial>
-    </link>
-    <joint name="front_depth_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="front_depth_link"/>
-      <origin xyz="0.562 0.059 0.045" rpy="0 -0.033161 0"/>
-    </joint>
-    <gazebo reference="front_depth_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <xacro:realsense_d455
+        name="front_d455"
+        parent="base_link"
+        root_link="front_depth_link"
+        root_joint="front_depth_joint"
+        xyz="0.562 0.059 0.045"
+        rpy="0 -0.033161 0"
+        topic_ns="/front_d455"
+        enable_color="${f_d455_color}"
+        enable_depth="${f_d455_depth}"
+        enable_infra1="${f_d455_infra}"
+        enable_infra2="${f_d455_infra}"
+        enable_imu="${f_d455_imu}"
+        depth_width="$(arg d455_depth_width)"
+        depth_height="$(arg d455_depth_height)"
+        depth_fps="$(arg d455_depth_fps)"
+        color_width="$(arg d455_color_width)"
+        color_height="$(arg d455_color_height)"
+        color_fps="$(arg d455_color_fps)"/>
 
-    <link name="back_depth_link">
-      <inertial>
-        <mass value="0.05"/>
-        <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
-      </inertial>
-    </link>
-    <joint name="back_depth_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="back_depth_link"/>
-      <origin xyz="-0.562 -0.059 0.207" rpy="0 0.008727 3.141593"/>
-    </joint>
-    <gazebo reference="back_depth_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <xacro:realsense_d455
+        name="back_d455"
+        parent="base_link"
+        root_link="back_depth_link"
+        root_joint="back_depth_joint"
+        xyz="-0.562 -0.059 0.207"
+        rpy="0 0.008727 3.141593"
+        topic_ns="/back_d455"
+        enable_color="${b_d455_color}"
+        enable_depth="${b_d455_depth}"
+        enable_infra1="${b_d455_infra}"
+        enable_infra2="${b_d455_infra}"
+        enable_imu="${b_d455_imu}"
+        depth_width="$(arg d455_depth_width)"
+        depth_height="$(arg d455_depth_height)"
+        depth_fps="$(arg d455_depth_fps)"
+        color_width="$(arg d455_color_width)"
+        color_height="$(arg d455_color_height)"
+        color_fps="$(arg d455_color_fps)"/>
   </xacro:if>
 
-  <!-- Auxiliary IMU sensor for Gazebo bridge liveness; robot profile disables IMU (imu.vendor: "none"). -->
-  <link name="imu_link">
-    <inertial>
-      <mass value="0.05"/>
-      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
-    </inertial>
-  </link>
-  <joint name="imu_joint" type="fixed">
-    <parent link="base_link"/>
-    <child link="imu_link"/>
-    <origin xyz="0.0 0.0 0.120" rpy="0 0 0"/>
-  </joint>
-  <gazebo reference="imu_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
-  <gazebo reference="imu_link">
-    <sensor name="imu_sensor" type="imu">
-      <always_on>1</always_on>
-      <update_rate>100</update_rate>
-      <visualize>false</visualize>
-      <topic>/imu/raw</topic>
-    </sensor>
-  </gazebo>
+  <!-- Dedicated WitMotion WT901 IMU (sim-owned mount atop rear electronics box; calibrated noise/scale/latency in launch_defaults.yaml). -->
+  <xacro:wt901_imu
+      parent="base_link"
+      link_name="wt901_imu_link"
+      joint_name="wt901_imu_joint"
+      alias_imu_link="true"
+      xyz="-0.460 0.000 0.2925"
+      rpy="0 0 0"
+      update_rate="106.26"
+      topic="/imu/raw"
+      enable_sensor="$(arg enable_wt901_imu)"/>
 
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">

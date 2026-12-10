@@ -92,10 +92,25 @@ target_link_libraries(ros2_standard_adapter_node PRIVATE
 )
 target_compile_options(ros2_standard_adapter_node PRIVATE -Wall -Wextra -Werror=switch)
 
+add_executable(d455_depth_processor_node
+    src/D455DepthProcessorNode.cpp
+    src/d455_depth_processor_main.cpp
+)
+target_include_directories(d455_depth_processor_node PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(d455_depth_processor_node PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+)
+target_compile_options(d455_depth_processor_node PRIVATE -Wall -Wextra -Werror=switch)
+
 install(TARGETS
     imu_noise_delay_node
     gazebo_sim_link_bridge_node
     ros2_standard_adapter_node
+    d455_depth_processor_node
     DESTINATION lib/${PROJECT_NAME}
 )
 install(DIRECTORY launch scripts

@@ -96,6 +96,15 @@ class GazeboModelConformanceTests(unittest.TestCase):
         # Deck dimensions and stroke agree exactly.
         for key in ("lift_deck_length_m", "lift_deck_width_m", "lift_deck_down_top_z_m", "lift_deck_stroke_m"):
             self.assertAlmostEqual(float(mod["geometry"][key]), float(ad["geometry"][key]), places=6)
+        # Dedicated WT901 IMU and front/back D455 mounts agree between robot.yaml and model.yaml.
+        self.assertEqual(ad["sensors"]["imu"]["model"], "wt901")
+        self.assertEqual(mod["sensors"]["imu"]["model"], "wt901")
+        self.assertAlmostEqual(float(ad["sensors"]["imu"]["rate_hz"]), float(mod["sensors"]["imu"]["rate_hz"]), places=2)
+        for sensor in ("front_depth", "back_depth"):
+            self.assertEqual(ad["sensors"][sensor]["model"], "realsense_d455")
+            self.assertEqual(mod["sensors"][sensor]["model"], "realsense_d455")
+            for a, b in zip(ad["sensors"][sensor]["mount_xyz_m"], mod["sensors"][sensor]["mount_xyz_m"]):
+                self.assertAlmostEqual(float(a), float(b), places=6)
 
     def test_kt_cart_deck_height_agrees_with_agent_drive_sim_robots_evidence(self) -> None:
         dims_py = REPO_ROOT / "sim" / "robots" / "kt_cart" / "dimensions.py"

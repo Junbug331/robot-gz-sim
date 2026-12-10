@@ -1,0 +1,165 @@
+#include <gazebo_sim_policy/StereoDepthNoiseModel.h>
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace
+{
+using gazebo_sim::StereoDepthNoiseConfig;
+using gazebo_sim::StereoPinholeIntrinsics;
+using gazebo_sim::StereoPointXYZRGB;
+using gazebo_sim::alignDepthMmToColor;
+using gazebo_sim::applyStereoDepthNoiseToMm;
+using gazebo_sim::buildPointCloudFromDepthMm;
+using gazebo_sim::packRgb8;
+using gazebo_sim::stereoDepthSigmaM;
+
+TEST(StereoDepthNoiseModel, RejectsInvalidConfig)
+{
+    std::string why;
+    StereoDepthNoiseConfig bad{};
+    bad.baseline_m = 0.0;
+    EXPECT_FALSE(bad.validate(why));
+
+    bad = StereoDepthNoiseConfig{};
+    bad.focal_length_px = -10.0;
+    EXPECT_FALSE(bad.validate(why));
+
+    bad = StereoDepthNoiseConfig{};
+    bad.min_depth_m = 5.0;
+    bad.max_depth_m = 4.0;
+    EXPECT_FALSE(bad.validate(why));
+
+    bad = StereoDepthNoiseConfig{};
+    bad.subpixel_rms_px = -0.1;
+    EXPECT_FALSE(bad.validate(why));
+}
+
+TEST(StereoDepthNoiseModel, MatchesIntelD455UnderTwoPercentAtFourMetres)
+{
+    // Intel RealSense D455: B = 95 mm, subpixel RMS = 0.08 px, 848x480 BKM fx = 446.80 px.
+    StereoDepthNoiseConfig cfg{};
+    std::string why;
+    ASSERT_TRUE(cfg.validate(why)) << why;
+
+    const double s1 = stereoDepthSigmaM(cfg, 1.0);
+    const double s2 = stereoDepthSigmaM(cfg, 2.0);
+    const double s4 = stereoDepthSigmaM(cfg, 4.0);
+
+    EXPECT_NEAR(s1, 0.00195, 0.0001);
+    EXPECT_NEAR(s2, 0.00755, 0.0002);
+    EXPECT_NEAR(s4, 0.03016, 0.0005);
+    EXPECT_LT(s4 / 4.0, 0.02);  // Intel datasheet: < 2% RMS at 4 m.
+    EXPECT_NEAR(s4 / s2, 4.0, 0.05);
+}
+
+TEST(StereoDepthNoiseModel, MonteCarloNoiseGrowsQuadraticallyWithDistance)
+{
+    StereoDepthNoiseConfig cfg{};
+    cfg.floor_noise_std_m = 0.0;
+    cfg.min_depth_m       = 0.35;
+    cfg.max_depth_m       = 6.0;
+
+    constexpr std::size_t kSamples = 20000u;
+    std::vector<float> raw1(kSamples, 1.0f);
+    std::vector<float> raw4(kSamples, 4.0f);
+    std::vector<uint16_t> out1, out4;
+    std::mt19937 rng1(12345u);
+    std::mt19937 rng4(67890u);
+    std::string why;
+
+    ASSERT_TRUE(applyStereoDepthNoiseToMm(raw1.data(), raw1.size(), cfg, &rng1, out1, why)) << why;
+    ASSERT_TRUE(applyStereoDepthNoiseToMm(raw4.data(), raw4.size(), cfg, &rng4, out4, why)) << why;
+
+    auto sampleStdM = [](const std::vector<uint16_t> &mm) {
+        double mean = 0.0;
+        std::size_t n = 0;
+        for (uint16_t v : mm)
+        {
+            if (v == 0u) continue;
+            mean += static_cast<double>(v) * 0.001;
+            ++n;
+        }
+        mean /= static_cast<double>(n);
+        double var = 0.0;
+        for (uint16_t v : mm)
+        {
+            if (v == 0u) continue;
+            const double d = static_cast<double>(v) * 0.001 - mean;
+            var += d * d;
+        }
+        return std::sqrt(var / static_cast<double>(n));
+    };
+
+    const double std1 = sampleStdM(out1);
+    const double std4 = sampleStdM(out4);
+    EXPECT_NEAR(std1, stereoDepthSigmaM(cfg, 1.0), 0.00025);
+    EXPECT_NEAR(std4, stereoDepthSigmaM(cfg, 4.0), 0.0015);
+    EXPECT_NEAR(std4 / std1, 16.0, 1.5);
+}
+
+TEST(StereoDepthNoiseModel, InvalidatesOutOfRangeAndNonFinitePixels)
+{
+    StereoDepthNoiseConfig cfg{};
+    const float raw[] = {
+        0.10f,
+        0.34f,
+        1.50f,
+        6.50f,
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+    };
+    std::vector<uint16_t> out;
+    std::string why;
+    ASSERT_TRUE(applyStereoDepthNoiseToMm(raw, 6u, cfg, nullptr, out, why)) << why;
+    ASSERT_EQ(out.size(), 6u);
+    EXPECT_EQ(out[0], 0u);
+    EXPECT_EQ(out[1], 0u);
+    EXPECT_EQ(out[2], 1500u);
+    EXPECT_EQ(out[3], 0u);
+    EXPECT_EQ(out[4], 0u);
+    EXPECT_EQ(out[5], 0u);
+}
+
+TEST(StereoDepthNoiseModel, AlignsDepthToColorWithD455BaselineOffsetAndZBuffer)
+{
+    StereoPinholeIntrinsics intr{100u, 80u, 400.0, 400.0, 50.0, 40.0};
+    std::vector<uint16_t> depth(100u * 80u, 0u);
+    // Point directly in front of RGB lens at Z = 2.0 m sits at X_d = +0.059 m in depth optical frame:
+    // u_d = cx + fx * 0.059 / 2.0 = 50 + 11.8 = 62 -> projects onto color center (50, 40).
+    depth[40u * 100u + 62u] = 2000u;
+
+    std::vector<uint16_t> aligned;
+    std::string why;
+    ASSERT_TRUE(alignDepthMmToColor(depth, intr, intr, {-0.059, 0.0, 0.0}, aligned, why)) << why;
+    EXPECT_EQ(aligned[40u * 100u + 50u], 2000u);
+    EXPECT_EQ(aligned[40u * 100u + 62u], 0u);
+}
+
+TEST(StereoDepthNoiseModel, BuildsColoredPointCloudWithStereoNoise)
+{
+    StereoPinholeIntrinsics intr{4u, 4u, 400.0, 400.0, 2.0, 2.0};
+    std::vector<uint16_t> depth(16u, 0u);
+    depth[2u * 4u + 2u] = 2500u;
+    std::vector<uint8_t> rgb(16u * 3u, 0u);
+    rgb[(2u * 4u + 2u) * 3u + 0u] = 12u;
+    rgb[(2u * 4u + 2u) * 3u + 1u] = 34u;
+    rgb[(2u * 4u + 2u) * 3u + 2u] = 56u;
+
+    std::vector<StereoPointXYZRGB> pts;
+    std::string why;
+    ASSERT_TRUE(buildPointCloudFromDepthMm(depth, intr, rgb.data(), intr, {0.0, 0.0, 0.0}, true, pts, why)) << why;
+    ASSERT_EQ(pts.size(), 1u);
+    EXPECT_NEAR(pts[0].x, 0.0f, 1e-5f);
+    EXPECT_NEAR(pts[0].y, 0.0f, 1e-5f);
+    EXPECT_NEAR(pts[0].z, 2.5f, 1e-5f);
+    EXPECT_EQ(pts[0].rgb_packed, packRgb8(12u, 34u, 56u));
+}
+
+}  // namespace

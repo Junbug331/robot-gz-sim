@@ -165,6 +165,48 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
                         if sha256_file(Path(tmp) / name) != sha256_file(trolley_meshes / name):
                             problems.append(f"TROLLEY_DETERMINISM: byte drift on models/trolley_cart/meshes/{name}")
 
+    # 4. Verify generate_realsense_d455_meshes.py deterministic regeneration matches committed common sensor STLs.
+    d455_gen = models_root / "common" / "generate_realsense_d455_meshes.py"
+    common_meshes = models_root / "common" / "meshes"
+    if check_determinism and d455_gen.is_file():
+        with tempfile.TemporaryDirectory(prefix="d455_det_") as tmp:
+            proc = subprocess.run(
+                [sys.executable, "-B", str(d455_gen), "--out-dir", tmp],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                problems.append(f"D455_DETERMINISM: generator failed rc={proc.returncode}: {proc.stderr.strip()}")
+            else:
+                for gen_path in sorted(Path(tmp).glob("*.stl")):
+                    cur_path = common_meshes / gen_path.name
+                    if not cur_path.is_file():
+                        problems.append(f"D455_DETERMINISM: missing committed models/common/meshes/{gen_path.name}")
+                    elif sha256_file(gen_path) != sha256_file(cur_path):
+                        problems.append(f"D455_DETERMINISM: byte drift on models/common/meshes/{gen_path.name}")
+
+    # 5. Verify generate_rig_cart_meshes.py deterministic regeneration matches committed lifter_amr & rolltainer STLs.
+    rig_gen = models_root / "lifter_amr" / "generate_rig_cart_meshes.py"
+    if check_determinism and rig_gen.is_file():
+        with tempfile.TemporaryDirectory(prefix="rig_det_") as tmp:
+            proc = subprocess.run(
+                [sys.executable, "-B", str(rig_gen), "--models-root", tmp],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                problems.append(f"RIG_DETERMINISM: generator failed rc={proc.returncode}: {proc.stderr.strip()}")
+            else:
+                for gen_path in sorted(Path(tmp).rglob("*.stl")):
+                    rel_stl = gen_path.relative_to(Path(tmp))
+                    cur_path = models_root / rel_stl
+                    if not cur_path.is_file():
+                        problems.append(f"RIG_DETERMINISM: missing committed models/{rel_stl.as_posix()}")
+                    elif sha256_file(gen_path) != sha256_file(cur_path):
+                        problems.append(f"RIG_DETERMINISM: byte drift on models/{rel_stl.as_posix()}")
+
     return problems, counts
 
 

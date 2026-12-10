@@ -9,6 +9,7 @@ ImuNoiseDelayNode + GazeboSimLinkBridge (GZS1 ZeroMQ on 127.0.0.1:26550..26595).
 import math
 import os
 import re
+import tempfile
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -42,6 +43,34 @@ def _resolve_can_lift_auto_raise_script() -> str:
         if os.path.isfile(cand):
             return cand
     raise RuntimeError(f"can_lift_auto_raise.py not found (checked: {', '.join(candidates)})")
+
+
+def _ensure_world_sensors_plugin(world_path: str) -> str:
+    """Return a world SDF path with gz-sim-sensors-system (ogre2) present when GPU camera streams are opted in."""
+    if not world_path or not os.path.isfile(world_path):
+        return world_path
+    with open(world_path, encoding="utf-8") as fh:
+        text = fh.read()
+    if "gz-sim-sensors-system" in text or "gz::sim::systems::Sensors" in text:
+        return world_path
+    m = _WORLD_NAME_RE.search(text)
+    if not m:
+        return world_path
+    insert_at = text.find(">", m.start())
+    if insert_at < 0:
+        return world_path
+    snippet = (
+        '\n    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">'
+        "\n      <render_engine>ogre2</render_engine>"
+        "\n    </plugin>\n"
+    )
+    patched = text[: insert_at + 1] + snippet + text[insert_at + 1 :]
+    tmp_dir = os.environ.get("ROS_HOME") or tempfile.gettempdir()
+    os.makedirs(tmp_dir, exist_ok=True)
+    fd, out_path = tempfile.mkstemp(prefix="gz_sensors_world_", suffix=".sdf", dir=tmp_dir)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(patched)
+    return out_path
 
 
 def _read_world_pose_meta(world_path: str) -> tuple[str, dict[str, float]]:
@@ -161,6 +190,40 @@ def _build_robot_nodes(context, *args, **kwargs):
     enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
     enable_depth = LaunchConfiguration("enable_depth").perform(context).strip().lower() == "true"
     publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() != "false"
+    enable_d455_full = LaunchConfiguration("enable_d455_full_streams").perform(context).strip().lower() == "true"
+    f_color = enable_d455_full or (LaunchConfiguration("enable_front_d455_color").perform(context).strip().lower() == "true")
+    f_depth = enable_d455_full or (LaunchConfiguration("enable_front_d455_depth").perform(context).strip().lower() == "true")
+    f_aligned = enable_d455_full or (LaunchConfiguration("enable_front_d455_aligned_depth").perform(context).strip().lower() == "true")
+    f_pc = enable_d455_full or (LaunchConfiguration("enable_front_d455_pointcloud").perform(context).strip().lower() == "true")
+    f_infra = enable_d455_full or (LaunchConfiguration("enable_front_d455_infra").perform(context).strip().lower() == "true")
+    f_imu = LaunchConfiguration("enable_front_d455_imu").perform(context).strip().lower() == "true"
+    b_color = enable_d455_full or (LaunchConfiguration("enable_back_d455_color").perform(context).strip().lower() == "true")
+    b_depth = enable_d455_full or (LaunchConfiguration("enable_back_d455_depth").perform(context).strip().lower() == "true")
+    b_aligned = enable_d455_full or (LaunchConfiguration("enable_back_d455_aligned_depth").perform(context).strip().lower() == "true")
+    b_pc = enable_d455_full or (LaunchConfiguration("enable_back_d455_pointcloud").perform(context).strip().lower() == "true")
+    b_infra = enable_d455_full or (LaunchConfiguration("enable_back_d455_infra").perform(context).strip().lower() == "true")
+    b_imu = LaunchConfiguration("enable_back_d455_imu").perform(context).strip().lower() == "true"
+    enable_wt901_imu = LaunchConfiguration("enable_wt901_imu").perform(context).strip().lower() != "false"
+    d455_depth_w = LaunchConfiguration("d455_depth_width").perform(context).strip() or "848"
+    d455_depth_h = LaunchConfiguration("d455_depth_height").perform(context).strip() or "480"
+    d455_depth_fps = LaunchConfiguration("d455_depth_fps").perform(context).strip() or "30"
+    d455_color_w = LaunchConfiguration("d455_color_width").perform(context).strip() or "848"
+    d455_color_h = LaunchConfiguration("d455_color_height").perform(context).strip() or "480"
+    d455_color_fps = LaunchConfiguration("d455_color_fps").perform(context).strip() or "30"
+    d455_subpixel_rms_px = float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08")
+    if f_aligned:
+        f_depth = True
+        f_color = True
+    if f_pc:
+        f_depth = True
+    if b_aligned:
+        b_depth = True
+        b_color = True
+    if b_pc:
+        b_depth = True
+    any_d455_gpu_stream = kinematics["has_depth"] and (f_color or f_depth or f_infra or b_color or b_depth or b_infra)
+    if any_d455_gpu_stream:
+        world_path = _ensure_world_sensors_plugin(world_path)
     enable_lidar_1 = _resolve_arg(context, "enable_lidar_1", defaults["enable_lidar_1"])
     enable_arm = _resolve_arg(context, "enable_arm", defaults["enable_arm"])
     imu_latency_s = _resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"])
@@ -205,6 +268,24 @@ def _build_robot_nodes(context, *args, **kwargs):
             xacro_args.append(f"slip_map_uri:={slip_map_uri}")
     if initial_lift_h > 1e-6:
         xacro_args.append(f"initial_lift_height_m:={initial_lift_h:.4f}")
+    if kinematics["has_depth"]:
+        xacro_args.extend([
+            f"enable_front_d455_color:={'true' if f_color else 'false'}",
+            f"enable_front_d455_depth:={'true' if f_depth else 'false'}",
+            f"enable_front_d455_infra:={'true' if f_infra else 'false'}",
+            f"enable_front_d455_imu:={'true' if f_imu else 'false'}",
+            f"enable_back_d455_color:={'true' if b_color else 'false'}",
+            f"enable_back_d455_depth:={'true' if b_depth else 'false'}",
+            f"enable_back_d455_infra:={'true' if b_infra else 'false'}",
+            f"enable_back_d455_imu:={'true' if b_imu else 'false'}",
+            f"d455_depth_width:={d455_depth_w}",
+            f"d455_depth_height:={d455_depth_h}",
+            f"d455_depth_fps:={d455_depth_fps}",
+            f"d455_color_width:={d455_color_w}",
+            f"d455_color_height:={d455_color_h}",
+            f"d455_color_fps:={d455_color_fps}",
+            f"enable_wt901_imu:={'true' if enable_wt901_imu else 'false'}",
+        ])
     if defaults["requires_body_visual_xacro"]:
         if not body_visual_xacro or not os.path.isfile(body_visual_xacro):
             raise RuntimeError(
@@ -336,6 +417,67 @@ def _build_robot_nodes(context, *args, **kwargs):
             output="screen",
         )
         actions.extend([ros2_adapter, ros2_sensor_bridge])
+
+    if kinematics["has_depth"]:
+        d455_bridge_args = []
+        cam_specs = (
+            ("front_d455", f_color, f_depth, f_aligned, f_pc, f_infra, f_imu, 0x44343501),
+            ("back_d455", b_color, b_depth, b_aligned, b_pc, b_infra, b_imu, 0x44343502),
+        )
+        for cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed in cam_specs:
+            ns = f"/{cname}"
+            if c_col:
+                d455_bridge_args.extend([
+                    f"{ns}/color/image_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/color/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ])
+            if c_dep:
+                d455_bridge_args.extend([
+                    f"{ns}/gz_depth_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/gz_depth_raw/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ])
+                actions.append(
+                    Node(
+                        package="gazebo_sim_bridge",
+                        executable="d455_depth_processor_node",
+                        name=f"{cname}_depth_processor",
+                        parameters=[
+                            {
+                                "topic_ns": ns,
+                                "depth_optical_frame": f"{cname}_depth_optical_frame",
+                                "color_optical_frame": f"{cname}_color_optical_frame",
+                                "enable_aligned_depth": c_al,
+                                "enable_pointcloud": c_pc,
+                                "enable_color": c_col,
+                                "baseline_m": 0.095,
+                                "subpixel_rms_px": d455_subpixel_rms_px,
+                                "min_depth_m": 0.35,
+                                "max_depth_m": 6.0,
+                                "rng_seed": c_seed,
+                            }
+                        ],
+                        output="screen",
+                    )
+                )
+            if c_ir:
+                d455_bridge_args.extend([
+                    f"{ns}/infra1/image_rect_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/infra1/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                    f"{ns}/infra2/image_rect_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/infra2/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ])
+            if c_imu:
+                d455_bridge_args.append(f"{ns}/imu@sensor_msgs/msg/Imu[gz.msgs.IMU")
+        if d455_bridge_args:
+            actions.append(
+                Node(
+                    package="ros_gz_bridge",
+                    executable="parameter_bridge",
+                    name="d455_sensor_bridge",
+                    arguments=d455_bridge_args,
+                    output="screen",
+                )
+            )
     if start_paused:
         unpause_proc = ExecuteProcess(
             cmd=[
@@ -457,6 +599,29 @@ def generate_launch_description():
         default_value="true",
         description="Publish dynamic odom -> base_link TF from ros2_standard_adapter_node (false when external EKF publishes it).",
     )
+    d455_extra_args = [
+        DeclareLaunchArgument("enable_d455_full_streams", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_color", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_depth", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_aligned_depth", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_pointcloud", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_infra", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_imu", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_color", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_depth", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_aligned_depth", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_pointcloud", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_infra", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_imu", default_value="false"),
+        DeclareLaunchArgument("enable_wt901_imu", default_value="true"),
+        DeclareLaunchArgument("d455_depth_width", default_value="848"),
+        DeclareLaunchArgument("d455_depth_height", default_value="480"),
+        DeclareLaunchArgument("d455_depth_fps", default_value="30"),
+        DeclareLaunchArgument("d455_color_width", default_value="848"),
+        DeclareLaunchArgument("d455_color_height", default_value="480"),
+        DeclareLaunchArgument("d455_color_fps", default_value="30"),
+        DeclareLaunchArgument("d455_subpixel_rms_px", default_value="0.08"),
+    ]
 
     gz_bridge = Node(
         package="ros_gz_bridge",
@@ -476,7 +641,7 @@ def generate_launch_description():
             imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
             lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
-            enable_depth_arg, publish_odom_tf_arg, gz_bridge,
+            enable_depth_arg, publish_odom_tf_arg, *d455_extra_args, gz_bridge,
             OpaqueFunction(function=_build_robot_nodes),
         ]
     )

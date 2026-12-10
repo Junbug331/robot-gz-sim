@@ -199,6 +199,33 @@ def tube_path(points: list[Vec3], radius: float, segs: int = 12) -> list[Tri]:
     return tris
 
 
+def transform_tris(tris: list[Tri], xyz: Vec3, rpy: Vec3 = (0.0, 0.0, 0.0)) -> list[Tri]:
+    """Rigidly transform triangles by URDF Z-Y-X RPY rotation then translation xyz."""
+    cr, sr = math.cos(rpy[0]), math.sin(rpy[0])
+    cp, sp = math.cos(rpy[1]), math.sin(rpy[1])
+    cy, sy = math.cos(rpy[2]), math.sin(rpy[2])
+    r00 = cy * cp
+    r01 = cy * sp * sr - sy * cr
+    r02 = cy * sp * cr + sy * sr
+    r10 = sy * cp
+    r11 = sy * sp * sr + cy * cr
+    r12 = sy * sp * cr - cy * sr
+    r20 = -sp
+    r21 = cp * sr
+    r22 = cp * cr
+    tx, ty, tz = xyz
+
+    def xform(v: Vec3) -> Vec3:
+        x, y, z = v
+        return (
+            r00 * x + r01 * y + r02 * z + tx,
+            r10 * x + r11 * y + r12 * z + ty,
+            r20 * x + r21 * y + r22 * z + tz,
+        )
+
+    return [(xform(a), xform(b), xform(c)) for a, b, c in tris]
+
+
 def write_binary_stl(path: Path, tris: list[Tri], label: str) -> int:
     if not tris:
         raise ValueError(f"cannot write empty mesh to {path}")

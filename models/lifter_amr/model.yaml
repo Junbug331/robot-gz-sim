@@ -38,7 +38,11 @@ sensors:
     mount_xyz_m: [-0.580, 0.290, 0.120]
     mount_yaw_rad: 0.785398
   imu:
-    rate_hz: 0.0
+    model: wt901
+    rate_hz: 106.26
+    stamp_latency_s: 0.011
+    mount_xyz_m: [-0.460, 0.000, 0.2925]
+    mount_rpy_rad: [0.0, 0.0, 0.0]
   front_depth:
     model: realsense_d455
     topic: /depth_0/image
@@ -63,7 +67,9 @@ sensors:
     rate_hz: 30.0
     mount_xyz_m: [-0.562, -0.059, 0.207]
     mount_rpy_deg: [0.0, 0.5, 180.0]
+profile_model_stl: model.stl
 meshes:
+  - model.stl
   - meshes/rig_hull_main.stl
   - meshes/rig_hull_bumpers.stl
   - meshes/rig_electronics_box.stl
@@ -72,4 +78,6 @@ meshes:
   - meshes/rig_lift_deck_pad.stl
   - meshes/rig_lift_base_mech.stl
   - meshes/rig_lift_upper_mech.stl
-  - meshes/rig_camera_bezel.stl
+  - ../common/meshes/realsense_d455_body.stl
+  - ../common/meshes/realsense_d455_glass.stl
+  - ../common/meshes/wt901_housing.stl

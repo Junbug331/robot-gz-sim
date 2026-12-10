@@ -169,4 +169,14 @@ if(GAZEBO_SIM_BUILD_TESTS)
     )
     target_link_libraries(test_ros2_camera_and_arm_policy PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_ros2_camera_and_arm_policy_test COMMAND test_ros2_camera_and_arm_policy)
+
+    add_executable(test_stereo_depth_noise_model
+        tests/test_stereo_depth_noise_model.cpp
+    )
+    target_compile_features(test_stereo_depth_noise_model PRIVATE cxx_std_17)
+    target_include_directories(test_stereo_depth_noise_model PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_stereo_depth_noise_model PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_stereo_depth_noise_model_test COMMAND test_stereo_depth_noise_model)
 endif()

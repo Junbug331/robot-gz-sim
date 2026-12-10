@@ -340,6 +340,10 @@ if [ -d "${RUN_DIR}/profile/tools" ]; then
     cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
     rm -rf "${RUN_DIR}/profile/tools"
 fi
+MODEL_STL_SRC="${SIM_DIR}/models/${SIM_MODEL}/model.stl"
+if [ -f "$MODEL_STL_SRC" ]; then
+    cp "$MODEL_STL_SRC" "${RUN_DIR}/profile/model.stl"
+fi
 
 WORLD_BASENAME="$(basename "$WORLD_ARG")"
 EFFECTIVE_WORLD=""
@@ -393,6 +397,10 @@ with open(path, "w", encoding="utf-8") as fh:
 PY
     CP_STATE="$CP_MODE"
 fi
+# Mirror staged profile (including model.stl and toggled CP file) under config/<profile_name>/
+# so GET /api/models/<name>/mesh returns 200 in hardware mode without touching adapters/agent_drive/config/.
+mkdir -p "${RUN_DIR}/config/${profile_name}"
+cp -R "${RUN_DIR}/profile/." "${RUN_DIR}/config/${profile_name}/"
 
 SIM_CMD=(
     "${SIM_SCRIPTS}/run_gazebo_sim.sh"

@@ -19,6 +19,10 @@ for _p in (str(_HERE), str(_COMMON_DIR)):
         sys.path.insert(0, _p)
 
 from rig_params import DEFAULT_REAL_RACK, DEFAULT_RIG, RealRackParams, RigParams  # noqa: E402
+from generate_realsense_d455_meshes import (  # noqa: E402
+    build_realsense_d455_combined_tris as _build_d455_combined_tris,
+    build_wt901_housing_tris as _build_wt901_housing_tris,
+)
 from stl_primitives import (  # noqa: E402
     Tri,
     Vec3,
@@ -29,9 +33,29 @@ from stl_primitives import (  # noqa: E402
     extrude_polygon_y as _extrude_polygon_y,
     extrude_polygon_z as _extrude_polygon_z,
     rounded_rect_ring as _rounded_rect_ring,
+    transform_tris as _transform_tris,
     tube_path as _tube_path,
     write_binary_stl as _write_binary_stl,
 )
+
+# Measured rig .93 D455 poses (collision_config.json) and sim-owned WT901 mount pose (base_link, metres/rad).
+FRONT_D455_XYZ: Vec3 = (0.562, 0.059, 0.045)
+FRONT_D455_RPY: Vec3 = (0.0, -0.033161, 0.0)
+BACK_D455_XYZ: Vec3 = (-0.562, -0.059, 0.207)
+BACK_D455_RPY: Vec3 = (0.0, 0.008727, 3.141593)
+WT901_IMU_XYZ: Vec3 = (-0.460, 0.000, 0.2925)
+WT901_IMU_RPY: Vec3 = (0.0, 0.0, 0.0)
+
+# Visual-only recessed camera bay envelopes (0% self-occlusion for 87x58 deg depth/IR & 90x65 deg RGB).
+FRONT_CAM_BAY_X_MIN = 0.535
+FRONT_CAM_BAY_Y_MIN = -0.145
+FRONT_CAM_BAY_Y_MAX = 0.165
+FRONT_CAM_BAY_Z_MAX = 0.120
+
+REAR_CAM_BAY_X_MAX = -0.535
+REAR_CAM_BAY_Y_MIN = -0.165
+REAR_CAM_BAY_Y_MAX = 0.145
+REAR_CAM_BAY_Z_MAX = 0.275
 
 
 # ---------------------------------------------------------------------------
@@ -40,47 +64,64 @@ from stl_primitives import (  # noqa: E402
 
 
 def _build_rig_hull_main(rig: RigParams) -> list[Tri]:
-    """Main dark-slate lower chassis body with recessed diagonal TiM571 corner pockets."""
+    """Main dark-slate lower chassis body with TiM571 corner pockets and front D455 recessed bay."""
     hx = rig.hull_len_m * 0.5
     hy = rig.hull_wid_m * 0.5
     z_bot = rig.hull_bottom_z_m
     z_top = rig.hull_top_z_m
     z_pocket_bot = rig.lidar_scan_z_m - 0.036  # lower bumper shelf beneath TiM571 window
-
-    # Full lower base below the laser pockets (solid rounded rectangle).
-    lower_ring = _rounded_rect_ring(-hx, hx, -hy, hy, rig.hull_corner_r_m, rig.hull_corner_r_m,
-                                    rig.hull_corner_r_m, rig.hull_corner_r_m, segs=8)
-    tris = _extrude_polygon_z(lower_ring, z_bot, z_pocket_bot)
-
-    # Upper chassis layer with diagonal corner cutouts at (+X,-Y) and (-X,+Y) for the two TiM571s.
+    z_bay_top = min(FRONT_CAM_BAY_Z_MAX, z_top - 0.015)
+    r = rig.hull_corner_r_m
     cut_x = hx - 0.145
     cut_y = hy - 0.135
-    r = rig.hull_corner_r_m
+
+    tris: list[Tri] = []
+
+    # 1. Lower hull layer (z_bot .. z_pocket_bot): convex pieces leaving the front D455 bay open.
+    lower_main = _rounded_rect_ring(-hx, FRONT_CAM_BAY_X_MIN, -hy, hy, r, 0.0, 0.0, r, segs=8)
+    tris.extend(_extrude_polygon_z(lower_main, z_bot, z_pocket_bot))
+    lower_fr = _rounded_rect_ring(FRONT_CAM_BAY_X_MIN, hx, -hy, FRONT_CAM_BAY_Y_MIN, 0.0, r, 0.0, 0.0, segs=8)
+    lower_fl = _rounded_rect_ring(FRONT_CAM_BAY_X_MIN, hx, FRONT_CAM_BAY_Y_MAX, hy, 0.0, 0.0, r, 0.0, segs=8)
+    tris.extend(_extrude_polygon_z(lower_fr, z_bot, z_pocket_bot))
+    tris.extend(_extrude_polygon_z(lower_fl, z_bot, z_pocket_bot))
+
+    # 2. Mid hull layer (z_pocket_bot .. z_bay_top): TiM571 corner cutouts + front D455 bay open.
+    #    Rear-left (-X,+Y) pocket sits at x < -cut_x, y > cut_y; front-right (+X,-Y) pocket at x > cut_x, y < -cut_y.
+    mid_center = _rounded_rect_ring(-cut_x, cut_x, -hy, hy, 0.0, 0.0, 0.0, 0.0, segs=4)
+    tris.extend(_extrude_polygon_z(mid_center, z_pocket_bot, z_bay_top))
+    mid_rear = _rounded_rect_ring(-hx, -cut_x, -hy, cut_y, r, 0.0, 0.0, 0.0, segs=8)
+    tris.extend(_extrude_polygon_z(mid_rear, z_pocket_bot, z_bay_top))
+    mid_front_spine = _rounded_rect_ring(cut_x, FRONT_CAM_BAY_X_MIN, -cut_y, hy, 0.0, 0.0, 0.0, 0.0, segs=4)
+    tris.extend(_extrude_polygon_z(mid_front_spine, z_pocket_bot, z_bay_top))
+    mid_fr_cheek = _rounded_rect_ring(FRONT_CAM_BAY_X_MIN, hx, -cut_y, FRONT_CAM_BAY_Y_MIN, 0.0, 0.0, 0.0, 0.0, segs=4)
+    mid_fl_cheek = _rounded_rect_ring(FRONT_CAM_BAY_X_MIN, hx, FRONT_CAM_BAY_Y_MAX, hy, 0.0, 0.0, r, 0.0, segs=8)
+    tris.extend(_extrude_polygon_z(mid_fr_cheek, z_pocket_bot, z_bay_top))
+    tris.extend(_extrude_polygon_z(mid_fl_cheek, z_pocket_bot, z_bay_top))
+
+    # 3. Top structural bridge (z_bay_top .. z_top): continuous across front above the camera bay,
+    #    preserving the diagonal TiM571 corner cutouts.
     upper_ring: list[tuple[float, float]] = [
         (cut_x, -hy),
         (cut_x, -cut_y),
         (hx, -cut_y),
     ]
-    # Front-left (+X,+Y) rounded corner
     for k in range(9):
         a = (math.pi * 0.5) * (k / 8.0)
         upper_ring.append((hx - r + r * math.cos(a), hy - r + r * math.sin(a)))
-    # Rear-left (-X,+Y) cutout
     upper_ring.extend([
         (-cut_x, hy),
         (-cut_x, cut_y),
         (-hx, cut_y),
     ])
-    # Rear-right (-X,-Y) rounded corner
     for k in range(9):
         a = math.pi + (math.pi * 0.5) * (k / 8.0)
         upper_ring.append((-hx + r + r * math.cos(a), -hy + r + r * math.sin(a)))
-    tris.extend(_extrude_polygon_z(upper_ring, z_pocket_bot, z_top))
+    tris.extend(_extrude_polygon_z(upper_ring, z_bay_top, z_top))
     return tris
 
 
 def _build_rig_hull_bumpers(rig: RigParams) -> list[Tri]:
-    """Light-grey corner bumper end-caps matching the two-tone exterior trim in rig photos."""
+    """Light-grey corner bumper end-caps split cleanly around the front D455 bay."""
     hx = rig.hull_len_m * 0.5 + 0.002
     hy = rig.hull_wid_m * 0.5 + 0.002
     z_bot = rig.hull_bottom_z_m + 0.002
@@ -90,10 +131,12 @@ def _build_rig_hull_bumpers(rig: RigParams) -> list[Tri]:
     r = rig.hull_corner_r_m
 
     tris: list[Tri] = []
-    # Lower wrap bands at front and rear ends (continuous beneath the laser pockets).
-    front_low = _rounded_rect_ring(hx - cap_len, hx, -hy, hy, 0.0, r, r, 0.0, segs=8)
+    # Front lower bumper split left/right of the front D455 bay (y in [FRONT_CAM_BAY_Y_MIN, FRONT_CAM_BAY_Y_MAX]).
+    front_low_r = _rounded_rect_ring(hx - cap_len, hx, -hy, FRONT_CAM_BAY_Y_MIN, 0.0, r, 0.0, 0.0, segs=8)
+    front_low_l = _rounded_rect_ring(hx - cap_len, hx, FRONT_CAM_BAY_Y_MAX, hy, 0.0, 0.0, r, 0.0, segs=8)
     rear_low = _rounded_rect_ring(-hx, -hx + cap_len, -hy, hy, r, 0.0, 0.0, r, segs=8)
-    tris.extend(_extrude_polygon_z(front_low, z_bot, z_mid))
+    tris.extend(_extrude_polygon_z(front_low_r, z_bot, z_mid))
+    tris.extend(_extrude_polygon_z(front_low_l, z_bot, z_mid))
     tris.extend(_extrude_polygon_z(rear_low, z_bot, z_mid))
 
     # Full-height corner caps on the two non-lidar corners: (+X,+Y) and (-X,-Y).
@@ -105,23 +148,33 @@ def _build_rig_hull_bumpers(rig: RigParams) -> list[Tri]:
 
 
 def _build_rig_electronics_box(rig: RigParams) -> list[Tri]:
-    """Tall grey rear electronics enclosure with rounded rear corners and recessed top hatch."""
+    """Tall grey rear electronics enclosure with rear D455 recessed bay and top hatch."""
     x0 = -rig.hull_len_m * 0.5
     x1 = x0 + rig.box_len_m
     hy = rig.box_wid_m * 0.5
     z0 = rig.hull_top_z_m
     z1 = rig.box_top_z_m
+    z_bay_top = min(REAR_CAM_BAY_Z_MAX, z1 - 0.008)
     r = rig.box_corner_r_m
 
-    # Main enclosure shell (rounded at -X rear corners, crisp 0.012 m fillet on deck-facing +X corners).
+    tris: list[Tri] = []
+    # Main enclosure walls around the rear D455 bay (z0 .. z_bay_top): 3 convex blocks.
+    front_block = _rounded_rect_ring(REAR_CAM_BAY_X_MAX, x1, -hy, hy, 0.0, 0.012, 0.012, 0.0, segs=6)
+    rear_right_cheek = _rounded_rect_ring(x0, REAR_CAM_BAY_X_MAX, -hy, REAR_CAM_BAY_Y_MIN, r, 0.0, 0.0, 0.0, segs=8)
+    rear_left_cheek = _rounded_rect_ring(x0, REAR_CAM_BAY_X_MAX, REAR_CAM_BAY_Y_MAX, hy, 0.0, 0.0, 0.0, r, segs=8)
+    tris.extend(_extrude_polygon_z(front_block, z0, z_bay_top))
+    tris.extend(_extrude_polygon_z(rear_right_cheek, z0, z_bay_top))
+    tris.extend(_extrude_polygon_z(rear_left_cheek, z0, z_bay_top))
+
+    # Full-width top bridge above the rear D455 bay (z_bay_top .. z1 - 0.005).
     body_ring = _rounded_rect_ring(x0, x1, -hy, hy, r, 0.012, 0.012, r, segs=8)
-    tris = _extrude_polygon_z(body_ring, z0, z1 - 0.005)
+    tris.extend(_extrude_polygon_z(body_ring, z_bay_top, z1 - 0.005))
     # Slightly beveled top cap plate.
     top_ring = _rounded_rect_ring(x0 + 0.003, x1 - 0.003, -hy + 0.003, hy - 0.003,
                                   r - 0.003, 0.010, 0.010, r - 0.003, segs=8)
     tris.extend(_extrude_polygon_z(top_ring, z1 - 0.005, z1))
 
-    # Recessed top access hatch panel (+0.002 m crisp step lip).
+    # Recessed top access hatch panel (+0.0025 m crisp step lip).
     hatch_ring = _rounded_rect_ring(x0 + 0.055, x1 - 0.045, -hy + 0.070, hy - 0.070,
                                     0.015, 0.015, 0.015, 0.015, segs=5)
     tris.extend(_extrude_polygon_z(hatch_ring, z1, z1 + 0.0025))
@@ -220,11 +273,59 @@ def _build_rig_lift_upper_mech(rig: RigParams) -> list[Tri]:
     return tris
 
 
-def _build_rig_camera_bezel() -> list[Tri]:
-    """Compact RealSense D455 oval bezel mounted on front (+X) and rear (-X) hull faces."""
-    ring = _rounded_rect_ring(-0.045, 0.045, -0.014, 0.014, 0.012, 0.012, 0.012, 0.012, segs=6)
-    # Extrude along X (local +X points outward from face); convert (y, z) -> extrude_x.
-    return _extrude_polygon_x(ring, -0.010, 0.008)
+def _build_sick_tim_tris() -> list[Tri]:
+    """Upright SICK TiM571 housing matching sick_tim_upright_link in lifter_amr.urdf.xacro."""
+    tris = _box_tris(0.0, 0.0, -0.0365, 0.060, 0.061, 0.046)
+    tris.extend(_cylinder_axis((0.0, 0.0, -0.014), (0.0, 0.0, 0.022), 0.029, segs=18))
+    tris.extend(_cylinder_axis((0.0, 0.0, 0.021), (0.0, 0.0, 0.027), 0.030, segs=18))
+    return tris
+
+
+def _build_rig_combined_model_stl(rig: RigParams) -> list[Tri]:
+    """Single-mesh binary model.stl of lifter_amr at rest in base_link metres (for GET /api/models/<name>/mesh)."""
+    tris: list[Tri] = []
+    tris.extend(_build_rig_hull_main(rig))
+    tris.extend(_build_rig_hull_bumpers(rig))
+    tris.extend(_build_rig_electronics_box(rig))
+    tris.extend(_build_rig_box_handle(rig))
+    tris.extend(_build_rig_lift_base_mech(rig))
+
+    # Lowered lift deck at rest (lift_deck_joint origin = (deck_center_x, 0, deck_down_top - deck_thick/2)).
+    deck_xyz = (rig.deck_center_x_m, 0.0, rig.deck_down_top_z_m - rig.deck_thick_m * 0.5)
+    tris.extend(_transform_tris(_build_rig_deck_plate(rig), deck_xyz))
+    tris.extend(_transform_tris(_build_rig_deck_pad(rig), deck_xyz))
+    tris.extend(_transform_tris(_build_rig_lift_upper_mech(rig), deck_xyz))
+
+    # Drive wheels (y = +/- wheel_base/2, z = wheel_radius) touching z = 0 floor.
+    for sy in (-1.0, 1.0):
+        wy = sy * rig.wheel_base_m * 0.5
+        tris.extend(_cylinder_axis((0.0, wy - 0.021, rig.wheel_radius_m), (0.0, wy + 0.021, rig.wheel_radius_m),
+                                   rig.wheel_radius_m, segs=20))
+
+    # Four corner support casters touching z = 0 floor.
+    for cx in (-0.520, 0.520):
+        for cy in (-0.240, 0.240):
+            tris.extend(_cylinder_axis((cx, cy - 0.014, 0.030), (cx, cy + 0.014, 0.030), 0.030, segs=14))
+
+    # Front red E-stop button (moved clear of front D455 bay to y = -0.180).
+    tris.extend(_cylinder_axis((rig.hull_len_m * 0.5 - 0.007, -0.180, 0.082),
+                               (rig.hull_len_m * 0.5 + 0.007, -0.180, 0.082), 0.015, segs=14))
+
+    # Dual diagonal upright SICK TiM571 LiDARs.
+    tim = _build_sick_tim_tris()
+    tris.extend(_transform_tris(tim, (rig.lidar_0_x_m, rig.lidar_0_y_m, rig.lidar_scan_z_m),
+                                (0.0, 0.0, rig.lidar_0_yaw_rad)))
+    tris.extend(_transform_tris(tim, (rig.lidar_1_x_m, rig.lidar_1_y_m, rig.lidar_scan_z_m),
+                                (0.0, 0.0, rig.lidar_1_yaw_rad)))
+
+    # Front and rear RealSense D455 housings at exact rig .93 depth joint poses.
+    d455 = _build_d455_combined_tris()
+    tris.extend(_transform_tris(d455, FRONT_D455_XYZ, FRONT_D455_RPY))
+    tris.extend(_transform_tris(d455, BACK_D455_XYZ, BACK_D455_RPY))
+
+    # Dedicated WitMotion WT901C IMU housing at sim-owned mount pose on rear electronics box.
+    tris.extend(_transform_tris(_build_wt901_housing_tris(), WT901_IMU_XYZ, WT901_IMU_RPY))
+    return tris
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +525,8 @@ def generate_all(
 ) -> dict[Path, int]:
     """Generate all lifter rig and real-rack binary STLs under sim/robot-gz-sim/models/; returns {path: bytes}."""
     root = models_root or _HERE.parent
-    rig_dir = root / "lifter_amr" / "meshes"
+    rig_model_dir = root / "lifter_amr"
+    rig_dir = rig_model_dir / "meshes"
     rack_dir = root / "rolltainers" / "meshes"
 
     specs: list[tuple[Path, list[Tri], str]] = [
@@ -436,7 +538,7 @@ def generate_all(
         (rig_dir / "rig_lift_deck_pad.stl", _build_rig_deck_pad(rig), "rig_lift_deck_pad"),
         (rig_dir / "rig_lift_base_mech.stl", _build_rig_lift_base_mech(rig), "rig_lift_base_mech"),
         (rig_dir / "rig_lift_upper_mech.stl", _build_rig_lift_upper_mech(rig), "rig_lift_upper_mech"),
-        (rig_dir / "rig_camera_bezel.stl", _build_rig_camera_bezel(), "rig_camera_bezel"),
+        (rig_model_dir / "model.stl", _build_rig_combined_model_stl(rig), "lifter_amr_model"),
         (rack_dir / "rack_steel_frame.stl", _build_rack_steel_frame(cart), "rack_steel_frame"),
         (rack_dir / "rack_bolster_rails.stl", _build_rack_bolster_rails(cart), "rack_bolster_rails"),
         (rack_dir / "rack_divider.stl", _build_rack_divider(cart), "rack_divider"),

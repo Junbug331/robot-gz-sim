@@ -230,6 +230,16 @@ if(BUILD_TESTING)
     target_compile_options(test_ros2_camera_and_arm_policy PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_ros2_camera_and_arm_policy COMMAND test_ros2_camera_and_arm_policy)
 
+    add_executable(test_stereo_depth_noise_model
+        ../cpp/tests/test_stereo_depth_noise_model.cpp
+    )
+    target_link_libraries(test_stereo_depth_noise_model PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_stereo_depth_noise_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_stereo_depth_noise_model COMMAND test_stereo_depth_noise_model)
+
     add_executable(test_diff_drive_plugin_policy
         tests/test_diff_drive_plugin_policy.cpp
     )
