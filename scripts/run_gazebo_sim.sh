@@ -22,7 +22,12 @@ source "${RUNTIME_DIR}/sim_model_cli.sh"
 MODE="headless"
 GPU_ARG="auto"
 WORLD_ARG="calibration_room.sdf"
+WORLD_ARG_EXPLICIT=0
 ROBOT_STEM="generic_diff_drive"
+FLEET_YAML=""
+FLEET_BIND_IP=""
+FLEET_BIND_HOST="127.0.0.1"
+FLEET_RESOLVED_JSON_TEXT=""
 EXPOSE_GT=0
 ENABLE_ARM=0
 CAN_LIFT_DECK=0
@@ -59,6 +64,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --gpu cpu|nvidia|auto   GPU selection (default: auto; fail-closed gate, CPU fallback logged in one line)
   --world <sdf>           World SDF category/name, short name, or host path (default: calibration_room.sdf)
   --robot <stem>          Built-in model stem under sim/robot-gz-sim/models/ (default: generic_diff_drive)
+  --fleet <fleet.yaml>    Opt-in multi-robot fleet mode (schema v1, N >= 2; single-robot default stays zero-overhead)
+  --fleet-bind-ip <ip>    Opt-in fleet-only host relay bind IP (explicit RFC1918 IPv4 only; never 0.0.0.0/::/public)
   --version               Print module, wire protocol, and model schema versions and exit 0
   --list-models           List built-in model stems under sim/robot-gz-sim/models/ and exit 0
   --describe-models       Print built-in model specs (pass --json for machine-readable JSON) and exit 0
@@ -91,8 +98,10 @@ while [ $# -gt 0 ]; do
         --gui) MODE="gui"; shift ;;
         --gui-virtual) MODE="gui-virtual"; shift ;;
         --gpu) GPU_ARG="${2:-}"; shift 2 ;;
-        --world) WORLD_ARG="${2:-}"; shift 2 ;;
+        --world) WORLD_ARG="${2:-}"; WORLD_ARG_EXPLICIT=1; shift 2 ;;
         --robot) ROBOT_STEM="${2:-}"; shift 2 ;;
+        --fleet) FLEET_YAML="${2:-}"; shift 2 ;;
+        --fleet-bind-ip) FLEET_BIND_IP="${2:-}"; shift 2 ;;
         --version) SHOW_VERSION=1; shift ;;
         --list-models) LIST_MODELS=1; shift ;;
         --describe-models) DESCRIBE_MODELS=1; shift ;;
@@ -146,17 +155,32 @@ if [ -z "$MIN_RTF" ]; then
     MIN_RTF="$(python3 -B "${CHECKS_DIR}/zmtp_parity_check.py" --print-default-min-rtf)"
 fi
 
-# Validate built-in model registration, schema version, lift capability, and matching xacro.
-MODEL_YAML="${SIM_DIR}/models/${ROBOT_STEM}/model.yaml"
-if [ ! -f "$MODEL_YAML" ]; then
-    echo "[run_gazebo_sim] REFUSED: model spec '${MODEL_YAML}' not found" >&2
+if [ -z "$FLEET_YAML" ] && [ -n "$FLEET_BIND_IP" ]; then
+    echo "[run_gazebo_sim] REFUSED: --fleet-bind-ip is allowed in --fleet mode only (single-robot mode is loopback-only)" >&2
     exit 2
 fi
-validate_model_spec "$MODEL_YAML" "$CAN_LIFT_DECK"
-ROBOT_XACRO="${SIM_DIR}/models/${ROBOT_STEM}/${ROBOT_STEM}.urdf.xacro"
-if [ ! -f "$ROBOT_XACRO" ]; then
-    echo "[run_gazebo_sim] REFUSED: robot xacro '${ROBOT_XACRO}' not found" >&2
-    exit 2
+
+if [ -n "$FLEET_YAML" ]; then
+    FLEET_CHECK_ARGS=("$FLEET_YAML" --sim-dir "$SIM_DIR" --json)
+    [ -z "$FLEET_BIND_IP" ] || FLEET_CHECK_ARGS+=(--bind-host "$FLEET_BIND_IP")
+    FLEET_RESOLVED_JSON_TEXT="$(python3 -B "${CHECKS_DIR}/check_fleet_config.py" "${FLEET_CHECK_ARGS[@]}")" || exit $?
+    FLEET_BIND_HOST="$(python3 -B -c 'import json,sys; print(json.loads(sys.argv[1])["network"]["bind_host"])' "$FLEET_RESOLVED_JSON_TEXT")"
+    if [ "$WORLD_ARG_EXPLICIT" -eq 0 ]; then
+        WORLD_ARG="$(python3 -B -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["world_host_path"] or d["world_arg"])' "$FLEET_RESOLVED_JSON_TEXT")"
+    fi
+else
+    # Validate built-in model registration, schema version, lift capability, and matching xacro.
+    MODEL_YAML="${SIM_DIR}/models/${ROBOT_STEM}/model.yaml"
+    if [ ! -f "$MODEL_YAML" ]; then
+        echo "[run_gazebo_sim] REFUSED: model spec '${MODEL_YAML}' not found" >&2
+        exit 2
+    fi
+    validate_model_spec "$MODEL_YAML" "$CAN_LIFT_DECK"
+    ROBOT_XACRO="${SIM_DIR}/models/${ROBOT_STEM}/${ROBOT_STEM}.urdf.xacro"
+    if [ ! -f "$ROBOT_XACRO" ]; then
+        echo "[run_gazebo_sim] REFUSED: robot xacro '${ROBOT_XACRO}' not found" >&2
+        exit 2
+    fi
 fi
 if [ -n "$CAMERA_POSE" ]; then
     if ! python3 -c 'import math, sys; vals = [float(x) for x in sys.argv[1].split()]; sys.exit(0 if len(vals) == 6 and all(math.isfinite(v) for v in vals) else 1)' "$CAMERA_POSE" 2>/dev/null; then
@@ -264,17 +288,24 @@ if [ -n "$CAMERA_SENSORS" ] && { [ "$RESOLVED_GPU" = "cpu" ] || [ "$MODE" = "gui
     echo "[run_gazebo_sim] VOID: world/robot has GPU-rendering sensor(s) [${CAMERA_SENSORS}] on CPU (llvmpipe); run is invalid for timing claims (measured RTF 0.49-0.59, LiDAR ~6 Hz)" >&2
 fi
 
-# Guard 3: refuse startup immediately if any target loopback port is already bound.
-TARGET_PORTS=(26550 26551 26560 26561 26570)
-if [ "$ENABLE_ARM" -eq 1 ]; then
-    TARGET_PORTS+=(26582 26583)
+# Guard 3: refuse startup immediately if any target host relay port is already bound.
+if [ -n "$FLEET_YAML" ]; then
+    TARGET_PORTS=()
+    while IFS= read -r _fp; do
+        [ -n "$_fp" ] && TARGET_PORTS+=("$_fp")
+    done < <(python3 -B -c 'import json,sys; [print(p) for p in json.loads(sys.argv[1])["all_active_ports"]]' "$FLEET_RESOLVED_JSON_TEXT")
+else
+    TARGET_PORTS=(26550 26551 26560 26561 26570)
+    if [ "$ENABLE_ARM" -eq 1 ]; then
+        TARGET_PORTS+=(26582 26583)
+    fi
+    if [ "$EXPOSE_GT" -eq 1 ]; then
+        TARGET_PORTS+=(26595)
+    fi
+    [ -z "$WEB_RELAY_PORT" ] || TARGET_PORTS+=("$WEB_RELAY_PORT")
 fi
-if [ "$EXPOSE_GT" -eq 1 ]; then
-    TARGET_PORTS+=(26595)
-fi
-[ -z "$WEB_RELAY_PORT" ] || TARGET_PORTS+=("$WEB_RELAY_PORT")
 PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
-python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --ports "$PORTS_CSV"
+python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --host "$FLEET_BIND_HOST" --ports "$PORTS_CSV"
 
 # Per-run ephemeral 0700 socket folder (and optional per-run 0600 Xauth file).
 TMP_BASE="${TMPDIR:-/tmp}"
@@ -445,6 +476,14 @@ fi
 if [ -n "$WORLD_MOUNT_ARG" ]; then
     DOCKER_ARGS+=(-v "$WORLD_MOUNT_ARG")
 fi
+if [ -n "$FLEET_YAML" ]; then
+    printf '%s\n' "$FLEET_RESOLVED_JSON_TEXT" > "${UDS_DIR}/fleet_resolved.json"
+    chmod 0644 "${UDS_DIR}/fleet_resolved.json"
+    DOCKER_ARGS+=(
+        -v "${UDS_DIR}/fleet_resolved.json:/run/gazebo_sim_fleet.json:ro"
+        -e "GAZEBO_SIM_FLEET_JSON=/run/gazebo_sim_fleet.json"
+    )
+fi
 if [ "$RESOLVED_GPU" = "nvidia" ] && [ "$MODE" != "gui-virtual" ]; then
     DOCKER_ARGS+=(
         --runtime=nvidia
@@ -475,8 +514,11 @@ HOST_RELAY_CMD=(
     --parent-pid "$$"
     --ready-file "${UDS_DIR}/host_relay.ready"
 )
+if [ -n "$FLEET_YAML" ] && [ "$FLEET_BIND_HOST" != "127.0.0.1" ] && [ "$FLEET_BIND_HOST" != "::1" ]; then
+    HOST_RELAY_CMD+=(--allow-lan-bind)
+fi
 for port in "${TARGET_PORTS[@]}"; do
-    HOST_RELAY_CMD+=(--map "127.0.0.1:${port}=${UDS_DIR}/${port}.sock")
+    HOST_RELAY_CMD+=(--map "${FLEET_BIND_HOST}:${port}=${UDS_DIR}/${port}.sock")
 done
 
 X11_HOST_RELAY_CMD=()

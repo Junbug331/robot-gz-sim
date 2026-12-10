@@ -25,7 +25,7 @@ struct WheelEncoderOutput
 class DiffDriveEncoderModel
 {
 public:
-    void reset();
+    void reset(uint32_t seed = 0x44445256u);
     void step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
               double dt_s, double slip_multiplier, bool encoder_dropout);
 

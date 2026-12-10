@@ -67,11 +67,13 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     if (!ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointVelocity::typeId))
         ecm.CreateComponent(right_joint_, gz::sim::components::JointVelocity({0.0}));
 
+    encoder_model_.reset(cfg_.noise_seed);
     state_period_ns_ = static_cast<int64_t>(std::llround(1e9 / cfg_.state_rate_hz));
     state_pub_       = node_.Advertise<gz::msgs::Bytes>(cfg_.state_topic);
     gt_pub_          = node_.Advertise<gz::msgs::StringMsg>(cfg_.gt_topic);
     node_.Subscribe(cfg_.cmd_topic, &DiffDriveFidelityPlugin::onWheelCmd, this);
     node_.Subscribe(cfg_.fault_topic, &DiffDriveFidelityPlugin::onWheelFault, this);
+    if (!cfg_.reset_topic.empty()) node_.Subscribe(cfg_.reset_topic, &DiffDriveFidelityPlugin::onResetMsg, this);
 
     gzmsg << "[DiffDriveFidelityPlugin] configured model=" << model_.Name(ecm)
           << " r=" << cfg_.wheel_radius_m << " sep=" << cfg_.wheel_separation_m
@@ -217,6 +219,11 @@ void DiffDriveFidelityPlugin::onWheelFault(const gz::msgs::StringMsg &msg)
           << " enc_drop=" << enc_drop << " silence=" << silence << " duration_s=" << duration_s << std::endl;
 }
 
+void DiffDriveFidelityPlugin::onResetMsg(const gz::msgs::Empty &)
+{
+    pending_reset_.store(true, std::memory_order_release);
+}
+
 double DiffDriveFidelityPlugin::stepAxisVelocity(double current, double target,
                                                  double accel_lim, double decel_lim, double dt_s) const
 {
@@ -233,6 +240,10 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
                                         gz::sim::EntityComponentManager &ecm)
 {
     if (left_joint_ == gz::sim::kNullEntity || right_joint_ == gz::sim::kNullEntity) return;
+    if (pending_reset_.exchange(false, std::memory_order_acq_rel))
+    {
+        resetState(&ecm);
+    }
     if (info.paused)
     {
         {
@@ -388,7 +399,7 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     oversized_step_active_     = false;
     last_published_fault_mask_ = 0u;
     ramped_left_rad_s_ = ramped_right_rad_s_ = applied_left_rad_s_ = applied_right_rad_s_ = 0.0;
-    encoder_model_.reset();
+    encoder_model_.reset(cfg_.noise_seed);
     gt_formatter_.reset();
     {
         std::lock_guard<std::mutex> lock(fault_mutex_);

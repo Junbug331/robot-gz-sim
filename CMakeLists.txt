@@ -61,6 +61,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_realsense_d455_and_wt901.py"
     )
     set_tests_properties(gazebo_sim_realsense_d455_and_wt901_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_fleet_suite_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_fleet_suite.py"
+    )
+    set_tests_properties(gazebo_sim_fleet_suite_test PROPERTIES TIMEOUT 30)
     if(PROJECT_IS_TOP_LEVEL AND TARGET gazebo_stop_bound_oracle)
         add_test(NAME gazebo_sim_stop_bound_test
             COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_stop_bound.py"

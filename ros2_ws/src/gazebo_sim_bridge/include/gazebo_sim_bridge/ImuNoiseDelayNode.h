@@ -11,6 +11,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
 
 #include "gazebo_sim_policy/ImuNoiseModel.h"
@@ -32,10 +33,14 @@ private:
 
     void onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg);
     void onFault(const std_msgs::msg::String::SharedPtr msg);
+    void onReset(const std_msgs::msg::Empty::SharedPtr msg);
     void drainDelayQueue();
     static int64_t steadyNowNs();
 
-    gazebo_sim::ImuNoiseModel model_{0x494D5531u};
+    gazebo_sim::ImuNoiseConfig cfg_{};
+    gazebo_sim::ImuNoiseModel  model_{0x494D5531u};
+    uint32_t                   noise_seed_  = 0x494D5531u;
+    uint32_t                   jitter_seed_ = 0x494D5531u;
     double                    stamp_latency_s_  = 0.011;
     double                    latency_jitter_s_ = 0.001;
     int64_t                   last_sample_mono_ns_ = 0;
@@ -52,6 +57,7 @@ private:
 
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr raw_sub_;
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr fault_sub_;
+    rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr  reset_sub_;
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr    out_pub_;
     rclcpp::TimerBase::SharedPtr                           drain_timer_;
 };

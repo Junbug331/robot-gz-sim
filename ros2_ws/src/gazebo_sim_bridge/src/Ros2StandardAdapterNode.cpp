@@ -35,6 +35,13 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
     const int    depth_h       = declare_parameter<int>("depth_height", 48);
     const double depth_fov_h   = declare_parameter<double>("depth_fov_h_deg", 75.0);
     const double depth_fov_v   = declare_parameter<double>("depth_fov_v_deg", 62.0);
+    std::string  topic_prefix  = declare_parameter<std::string>("topic_prefix", "");
+    while (!topic_prefix.empty() && topic_prefix.back() == '/') topic_prefix.pop_back();
+    if (!topic_prefix.empty() && topic_prefix.front() != '/') topic_prefix.insert(topic_prefix.begin(), '/');
+    const auto scoped = [&](const std::string &legacy_root, const std::string &suffix) -> std::string {
+        return topic_prefix.empty() ? (legacy_root + suffix) : (topic_prefix + suffix);
+    };
+    const std::string frame_prefix = declare_parameter<std::string>("frame_prefix", "");
     default_watchdog_ms_       = gazebo_sim::clampWatchdogMs(
                                0u, raw_wd > 0 ? static_cast<uint32_t>(raw_wd) : 400u)
                                .effective_ms;
@@ -47,10 +54,12 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
     }
 
     // Create all publishers before any Gazebo or ROS 2 subscription callback can fire.
-    odom_pub_        = create_publisher<nav_msgs::msg::Odometry>("/odom", rclcpp::QoS(20));
+    odom_pub_        = create_publisher<nav_msgs::msg::Odometry>(scoped("", "/odom"), rclcpp::QoS(20));
     tf_pub_          = create_publisher<tf2_msgs::msg::TFMessage>("/tf", rclcpp::QoS(20));
-    joint_state_pub_ = create_publisher<sensor_msgs::msg::JointState>("/joint_states", rclcpp::QoS(20));
-    gz_wheel_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>("/gazebo_sim/wheel_cmd");
+    joint_state_pub_ = create_publisher<sensor_msgs::msg::JointState>(scoped("", "/joint_states"), rclcpp::QoS(20));
+    gz_wheel_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
+    gz_wheel_state_topic_ = scoped("/gazebo_sim", "/wheel_state");
+    gz_arm_state_topic_   = scoped("/gazebo_sim", "/arm_state");
 
     if (has_depth_)
     {
@@ -59,9 +68,9 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
             static_cast<uint32_t>(depth_h > 0 ? depth_h : 48),
             depth_fov_h * kDegToRad,
             depth_fov_v * kDegToRad);
-        const char *frames[2]     = {"front_depth_link", "back_depth_link"};
-        const char *info_topics[2] = {"/depth_0/camera_info", "/depth_1/camera_info"};
-        const char *img_topics[2]  = {"/depth_0/image", "/depth_1/image"};
+        const std::string frames[2]      = {frame_prefix + "front_depth_link", frame_prefix + "back_depth_link"};
+        const std::string info_topics[2] = {scoped("", "/depth_0/camera_info"), scoped("", "/depth_1/camera_info")};
+        const std::string img_topics[2]  = {scoped("", "/depth_0/image"), scoped("", "/depth_1/image")};
         for (std::size_t i = 0; i < 2u; ++i)
         {
             if (!gazebo_sim::buildRos2CameraInfoFromLens(lens, frames[i], depth_info_templates_[i], why))
@@ -81,16 +90,16 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
 
     if (enable_arm_)
     {
-        gz_arm_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>("/gazebo_sim/arm_cmd");
-        gz_node_.Subscribe("/gazebo_sim/arm_state", &Ros2StandardAdapterNode::onGzArmState, this);
+        gz_arm_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/arm_cmd"));
+        gz_node_.Subscribe(gz_arm_state_topic_, &Ros2StandardAdapterNode::onGzArmState, this);
         arm_traj_sub_ = create_subscription<trajectory_msgs::msg::JointTrajectory>(
-            "/arm_controller/joint_trajectory", rclcpp::QoS(10),
+            scoped("", "/arm_controller/joint_trajectory"), rclcpp::QoS(10),
             [this](const trajectory_msgs::msg::JointTrajectory::SharedPtr msg) { onArmTrajectory(msg); });
     }
 
-    gz_node_.Subscribe("/gazebo_sim/wheel_state", &Ros2StandardAdapterNode::onGzWheelState, this);
+    gz_node_.Subscribe(gz_wheel_state_topic_, &Ros2StandardAdapterNode::onGzWheelState, this);
     cmd_vel_sub_ = create_subscription<geometry_msgs::msg::Twist>(
-        "/cmd_vel", rclcpp::QoS(10),
+        scoped("", "/cmd_vel"), rclcpp::QoS(10),
         [this](const geometry_msgs::msg::Twist::SharedPtr msg) { onCmdVel(msg); });
 
     RCLCPP_INFO(get_logger(),
@@ -101,8 +110,8 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
 
 Ros2StandardAdapterNode::~Ros2StandardAdapterNode()
 {
-    gz_node_.Unsubscribe("/gazebo_sim/wheel_state");
-    gz_node_.Unsubscribe("/gazebo_sim/arm_state");
+    gz_node_.Unsubscribe(gz_wheel_state_topic_);
+    gz_node_.Unsubscribe(gz_arm_state_topic_);
 }
 
 int64_t Ros2StandardAdapterNode::steadyNowNs()

@@ -80,8 +80,8 @@ def _map_inodes_to_pids(target_inodes: set[str]) -> dict[str, tuple[int, str]]:
     return found
 
 
-def find_port_holders(ports: list[int]) -> list[tuple[int, str]]:
-    """Check each loopback TCP port; return [(port, holder_description)] for any bound port."""
+def find_port_holders(ports: list[int], bind_host: str = "127.0.0.1") -> list[tuple[int, str]]:
+    """Check each TCP port on bind_host; return [(port, holder_description)] for any bound port."""
     tcp4 = _parse_proc_tcp_listeners("/proc/net/tcp", is_v6=False)
     tcp6 = _parse_proc_tcp_listeners("/proc/net/tcp6", is_v6=True)
     needed_inodes: set[str] = set()
@@ -90,23 +90,26 @@ def find_port_holders(ports: list[int]) -> list[tuple[int, str]]:
             needed_inodes.add(inode)
     inode_owners = _map_inodes_to_pids(needed_inodes)
 
+    fam = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
+    clean_host = bind_host.strip("[]")
     conflicts: list[tuple[int, str]] = []
     for port in ports:
-        entries = tcp4.get(port, []) + tcp6.get(port, [])
-        if entries:
-            descs = []
-            for inode, uid in entries:
-                if inode in inode_owners:
-                    pid, cmd = inode_owners[inode]
-                    descs.append(f"pid={pid} cmd={cmd}")
-                else:
-                    descs.append(f"pid=unreadable(uid={uid}) inode={inode}")
-            conflicts.append((port, "; ".join(descs)))
-            continue
-        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if bind_host in ("127.0.0.1", "::1", "[::1]"):
+            entries = tcp4.get(port, []) + tcp6.get(port, [])
+            if entries:
+                descs = []
+                for inode, uid in entries:
+                    if inode in inode_owners:
+                        pid, cmd = inode_owners[inode]
+                        descs.append(f"pid={pid} cmd={cmd}")
+                    else:
+                        descs.append(f"pid=unreadable(uid={uid}) inode={inode}")
+                conflicts.append((port, "; ".join(descs)))
+                continue
+        probe = socket.socket(fam, socket.SOCK_STREAM)
         try:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            probe.bind(("127.0.0.1", port))
+            probe.bind((clean_host, port))
         except OSError as exc:
             conflicts.append((port, f"bind_failed={exc}"))
         finally:
@@ -119,7 +122,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--ports",
         required=True,
-        help="Comma-separated loopback TCP ports to verify free.",
+        help="Comma-separated TCP ports to verify free.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind address to probe (default: 127.0.0.1).",
     )
     args = parser.parse_args(argv)
     try:
@@ -131,16 +139,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[check_loopback_ports] REFUSED: port list out of range '{args.ports}'", file=sys.stderr)
         return 2
 
-    conflicts = find_port_holders(ports)
+    conflicts = find_port_holders(ports, bind_host=args.host)
     if conflicts:
         for port, desc in conflicts:
             print(
-                f"[check_loopback_ports] REFUSED: loopback port {port} already bound ({desc})",
+                f"[check_loopback_ports] REFUSED: {args.host}:{port} already bound ({desc})",
                 file=sys.stderr,
                 flush=True,
             )
         return 1
-    print(f"[check_loopback_ports] PORTS_FREE: {','.join(str(p) for p in ports)}", flush=True)
+    print(f"[check_loopback_ports] PORTS_FREE: {args.host} {','.join(str(p) for p in ports)}", flush=True)
     return 0
 
 

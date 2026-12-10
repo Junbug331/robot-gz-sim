@@ -9,29 +9,54 @@ watchdog so relays self-terminate even if the launcher receives SIGKILL.
 import argparse
 import asyncio
 import ctypes
+import ipaddress
 import os
 import signal
 import socket
 import sys
 
 ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "[::1]"})
+RFC1918_NETWORKS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+)
 CHUNK_BYTES = 65536
 PR_SET_PDEATHSIG = 1
 
 
-def validate_loopback_host(host: str) -> str:
-    """Accept only explicit loopback IP literals; refuse wildcard, LAN, and hostnames."""
-    if host not in ALLOWED_LOOPBACK_HOSTS:
+def validate_bind_host(host: str, *, allow_lan_bind: bool = False) -> str:
+    """Accept explicit loopback literals by default; opt-in --allow-lan-bind also accepts explicit RFC1918 IPv4."""
+    if host in ALLOWED_LOOPBACK_HOSTS:
+        return "::1" if host == "[::1]" else host
+    if not allow_lan_bind:
         raise ValueError(
             f"non-loopback bind host '{host}' is forbidden (allowed: 127.0.0.1, ::1, [::1])"
         )
-    if host == "[::1]":
-        return "::1"
-    return host
+    if host in ("0.0.0.0", "::", "[::]", "*", "localhost"):
+        raise ValueError(f"wildcard or hostname bind host '{host}' is forbidden")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise ValueError(f"hostname or invalid bind host '{host}' is forbidden") from exc
+    if not isinstance(addr, ipaddress.IPv4Address):
+        raise ValueError(f"non-loopback IPv6 bind host '{host}' is forbidden")
+    if addr.is_unspecified or addr.is_multicast or addr.is_link_local:
+        raise ValueError(f"unspecified/multicast/link-local bind host '{host}' is forbidden")
+    if any(addr in net for net in RFC1918_NETWORKS):
+        return str(addr)
+    raise ValueError(
+        f"public or non-RFC1918 bind host '{host}' is forbidden (allowed: loopback or RFC1918 IPv4)"
+    )
 
 
-def parse_host_port(endpoint: str) -> tuple[str, int]:
-    """Parse HOST:PORT or [::1]:PORT and enforce explicit loopback host allowlist."""
+def validate_loopback_host(host: str) -> str:
+    """Accept only explicit loopback IP literals; refuse wildcard, LAN, and hostnames."""
+    return validate_bind_host(host, allow_lan_bind=False)
+
+
+def parse_host_port(endpoint: str, *, allow_lan_bind: bool = False) -> tuple[str, int]:
+    """Parse HOST:PORT or [::1]:PORT and enforce loopback (or opt-in RFC1918 IPv4) allowlist."""
     if endpoint.startswith("["):
         close_idx = endpoint.find("]")
         if close_idx < 0 or close_idx + 1 >= len(endpoint) or endpoint[close_idx + 1] != ":":
@@ -42,7 +67,7 @@ def parse_host_port(endpoint: str) -> tuple[str, int]:
         if ":" not in endpoint:
             raise ValueError(f"missing ':port' in '{endpoint}'")
         raw_host, port_text = endpoint.rsplit(":", 1)
-    host = validate_loopback_host(raw_host)
+    host = validate_bind_host(raw_host, allow_lan_bind=allow_lan_bind)
     try:
         port = int(port_text)
     except ValueError as exc:
@@ -52,7 +77,7 @@ def parse_host_port(endpoint: str) -> tuple[str, int]:
     return host, port
 
 
-def parse_mapping(mode: str, spec: str) -> tuple[str, int, str]:
+def parse_mapping(mode: str, spec: str, *, allow_lan_bind: bool = False) -> tuple[str, int, str]:
     """Parse --map into (host, port, uds_path) according to relay direction."""
     if "=" not in spec:
         raise ValueError(f"mapping '{spec}' must contain '='")
@@ -60,10 +85,11 @@ def parse_mapping(mode: str, spec: str) -> tuple[str, int, str]:
     if not lhs or not rhs:
         raise ValueError(f"mapping '{spec}' has an empty endpoint")
     if mode == "tcp-to-uds":
-        host, port = parse_host_port(lhs)
+        host, port = parse_host_port(lhs, allow_lan_bind=allow_lan_bind)
         return host, port, rhs
     if mode == "uds-to-tcp":
-        host, port = parse_host_port(rhs)
+        # Container-side uds-to-tcp always targets container loopback only.
+        host, port = parse_host_port(rhs, allow_lan_bind=False)
         return host, port, lhs
     raise ValueError(f"unsupported relay mode '{mode}'")
 
@@ -265,7 +291,7 @@ def _write_ready_file(path: str) -> None:
 
 
 async def run_relay_main(args: argparse.Namespace) -> int:
-    mappings = [parse_mapping(args.mode, spec) for spec in args.map]
+    mappings = [parse_mapping(args.mode, spec, allow_lan_bind=args.allow_lan_bind) for spec in args.map]
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -310,6 +336,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--parent-pid", type=int, default=0, help="Self-exit when this parent PID dies.")
     parser.add_argument("--ready-file", default="", help="Write READY atomically once all sockets bind.")
+    parser.add_argument(
+        "--allow-lan-bind",
+        action="store_true",
+        help="Fleet mode only: allow tcp-to-uds binding to an explicit RFC1918 IPv4 literal (never 0.0.0.0/::/public/hostname).",
+    )
     return parser
 
 
@@ -319,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         for spec in args.map:
-            parse_mapping(args.mode, spec)
+            parse_mapping(args.mode, spec, allow_lan_bind=args.allow_lan_bind)
     except ValueError as exc:
         print(f"[tcp_uds_relay] REFUSED: {exc}", file=sys.stderr, flush=True)
         return 2

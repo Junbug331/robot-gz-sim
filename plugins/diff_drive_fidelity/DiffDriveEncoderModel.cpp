@@ -21,14 +21,14 @@ double wrapPi(double angle_rad)
 
 }  // namespace
 
-void DiffDriveEncoderModel::reset()
+void DiffDriveEncoderModel::reset(uint32_t seed)
 {
     have_joint_pos_     = false;
     prev_phys_left_     = 0.0;
     prev_phys_right_    = 0.0;
     prev_diff_rate_rad_ = 0.0;
     out_                = WheelEncoderOutput{};
-    noise_model_.reset(0x44445256u);
+    noise_model_.reset(seed);
 }
 
 void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,

@@ -174,6 +174,7 @@ COPY cpp/tests/test_arm_kinematics_and_encoder.cpp /opt/gazebo_sim_build/cpp/tes
 COPY cpp/tests/test_ros2_diff_drive_adapter_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_ros2_diff_drive_adapter_policy.cpp
 COPY cpp/tests/test_ros2_camera_and_arm_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_ros2_camera_and_arm_policy.cpp
 COPY cpp/tests/test_stereo_depth_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_stereo_depth_noise_model.cpp
+COPY cpp/tests/test_primitive_raycaster_parity.cpp /opt/gazebo_sim_build/cpp/tests/test_primitive_raycaster_parity.cpp
 COPY models/ /opt/gazebo_sim_build/models/
 COPY worlds/ /opt/gazebo_sim_build/worlds/
 COPY scripts/tests/test_stop_bound.py /opt/gazebo_sim_build/scripts/tests/test_stop_bound.py
@@ -262,7 +263,11 @@ COPY --from=jetty_demo_assets /opt/jetty_demo_stage/worlds/ /opt/gazebo_sim/worl
 COPY ros2_examples/ /opt/gazebo_sim/ros2_examples/
 COPY examples/ros2_probe/ /opt/gazebo_sim/examples/ros2_probe/
 COPY docker/zenoh/ /opt/gazebo_sim/zenoh/
+COPY fleets/ /opt/gazebo_sim/fleets/
 COPY scripts/runtime/can_lift_auto_raise.py /opt/gazebo_sim/scripts/can_lift_auto_raise.py
+COPY scripts/runtime/fleet_seed.py /opt/gazebo_sim/scripts/fleet_seed.py
+COPY scripts/runtime/fleet_ctl.py /opt/gazebo_sim/scripts/fleet_ctl.py
+COPY scripts/checks/check_fleet_config.py /opt/gazebo_sim/scripts/check_fleet_config.py
 COPY scripts/checks/check_camera_sensors.py /opt/gazebo_sim/scripts/check_camera_sensors.py
 COPY scripts/checks/check_world_primitives.py /opt/gazebo_sim/scripts/check_world_primitives.py
 COPY scripts/runtime/export_occupancy_grid.py /opt/gazebo_sim/scripts/export_occupancy_grid.py

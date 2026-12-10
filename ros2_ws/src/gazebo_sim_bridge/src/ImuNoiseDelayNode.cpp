@@ -17,6 +17,9 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     const std::string raw_topic   = declare_parameter<std::string>("raw_topic", "/gazebo_sim/imu_raw");
     const std::string out_topic   = declare_parameter<std::string>("out_topic", "/gazebo_sim/imu");
     const std::string fault_topic = declare_parameter<std::string>("fault_topic", "/gazebo_sim/fault/imu");
+    const std::string reset_topic = declare_parameter<std::string>("reset_topic", "");
+    noise_seed_  = static_cast<uint32_t>(declare_parameter<int64_t>("noise_seed", 0x494D5531LL));
+    jitter_seed_ = static_cast<uint32_t>(declare_parameter<int64_t>("jitter_seed", static_cast<int64_t>(noise_seed_)));
 
     gazebo_sim::ImuNoiseConfig cfg{};
     cfg.accel_noise_std_mps2     = std::max(0.0, declare_parameter<double>("accel_noise_std_mps2", 0.02));
@@ -35,12 +38,14 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     const auto rpy = declare_parameter<std::vector<double>>("mount_rpy_rad", {0.0, 0.0, 0.0});
     if (rpy.size() == 3u) cfg.mount_rpy_rad = {rpy[0], rpy[1], rpy[2]};
 
+    cfg_ = cfg;
     std::string cfg_why;
-    if (!model_.configure(cfg, cfg_why, 0x494D5531u))
+    if (!model_.configure(cfg_, cfg_why, noise_seed_))
     {
         RCLCPP_FATAL(get_logger(), "[ImuNoiseDelay] refused config: %s", cfg_why.c_str());
         throw std::invalid_argument("ImuNoiseDelayNode: " + cfg_why);
     }
+    rng_.seed(jitter_seed_);
 
     stamp_latency_s_  = std::max(0.0, declare_parameter<double>("stamp_latency_s", 0.011));
     latency_jitter_s_ = std::max(0.0, declare_parameter<double>("latency_jitter_s", 0.001));
@@ -51,6 +56,12 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     fault_sub_ = create_subscription<std_msgs::msg::String>(
         fault_topic, rclcpp::QoS(10),
         [this](const std_msgs::msg::String::SharedPtr msg) { onFault(msg); });
+    if (!reset_topic.empty())
+    {
+        reset_sub_ = create_subscription<std_msgs::msg::Empty>(
+            reset_topic, rclcpp::QoS(10),
+            [this](const std_msgs::msg::Empty::SharedPtr msg) { onReset(msg); });
+    }
     // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
     // and RELIABLE (default ros2 topic echo / Nav2 consumers) match under DDS RxO rules.
     out_pub_     = create_publisher<sensor_msgs::msg::Imu>(out_topic, rclcpp::QoS(20));
@@ -115,6 +126,21 @@ void ImuNoiseDelayNode::onFault(const std_msgs::msg::String::SharedPtr msg)
     }
     RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] fault update gz_step=%.4f ax_step=%.4f silence=%d duration_s=%.2f",
                 fault_gyro_z_step_, fault_accel_x_step_, silence, dur_s);
+}
+
+void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
+{
+    std::string cfg_why;
+    model_.configure(cfg_, cfg_why, noise_seed_);
+    rng_.seed(jitter_seed_);
+    normal_.reset();
+    queue_.clear();
+    last_sample_mono_ns_ = 0;
+    fault_gyro_z_step_   = 0.0;
+    fault_accel_x_step_  = 0.0;
+    fault_silence_       = false;
+    fault_has_expiry_    = false;
+    RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] reset state noise_seed=%u jitter_seed=%u", noise_seed_, jitter_seed_);
 }
 
 void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)

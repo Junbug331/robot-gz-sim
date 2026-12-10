@@ -1,0 +1,320 @@
+"""Multi-robot ROS 2 launch file for Gazebo Jetty fleet simulation (opt-in via --fleet <fleet.yaml>).
+
+Starts one Gazebo server, one shared /clock bridge, and N isolated per-robot namespaces
+(/<robot.name>/...) with independent GZS1 port blocks, independent noise seeds, frame_prefix TF,
+and per-robot bridge fault isolation (only gz sim exiting triggers fleet shutdown).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+
+import yaml
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    EmitEvent,
+    ExecuteProcess,
+    GroupAction,
+    OpaqueFunction,
+    RegisterEventHandler,
+)
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
+from launch.substitutions import Command, LaunchConfiguration
+from launch_ros.actions import Node, PushRosNamespace
+from launch_ros.parameter_descriptions import ParameterValue
+
+MODELS_ROOT = os.environ.get("GAZEBO_SIM_MODELS_ROOT", "/opt/gazebo_sim/models")
+
+
+def _load_robot_defaults(model: str) -> dict:
+    path = os.path.join(MODELS_ROOT, model, "launch_defaults.yaml")
+    with open(path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    return {
+        "imu_latency_s": float(data.get("imu_latency_s", 0.011)),
+        "watchdog_ms": int(data.get("watchdog_ms", 400)),
+        "lidar_noise_std_m": str(data.get("lidar_noise_std_m", "0.003")),
+        "requires_body_visual_xacro": bool(data.get("requires_body_visual_xacro", False)),
+        "body_visual_generator": str(data.get("body_visual_generator", "")).strip(),
+        "body_visual_output": str(data.get("body_visual_output", "")).strip(),
+        "imu_accel_noise_std_mps2": float(data.get("imu_accel_noise_std_mps2", 0.02)),
+        "imu_gyro_noise_std_rad_s": float(data.get("imu_gyro_noise_std_rad_s", 0.002)),
+        "imu_accel_bias_rw_std": float(data.get("imu_accel_bias_rw_std", 0.001)),
+        "imu_gyro_bias_rw_std": float(data.get("imu_gyro_bias_rw_std", 0.0002)),
+        "imu_accel_bias_init_std_mps2": float(data.get("imu_accel_bias_init_std_mps2", 0.0)),
+        "imu_gyro_bias_init_std_rad_s": float(data.get("imu_gyro_bias_init_std_rad_s", 0.0)),
+        "imu_latency_jitter_s": float(data.get("imu_latency_jitter_s", 0.001)),
+        "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
+        "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
+    }
+
+
+def _load_robot_kinematics(model: str) -> dict:
+    path = os.path.join(MODELS_ROOT, model, "model.yaml")
+    with open(path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    geom = data.get("geometry", {}) or {}
+    limits = data.get("limits", {}) or {}
+    sensors = data.get("sensors", {}) or {}
+    return {
+        "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
+        "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
+        "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
+        "has_depth": ("front_depth" in sensors) or ("back_depth" in sensors),
+    }
+
+
+def _build_fleet_actions(context, *args, **kwargs):
+    fleet_json_path = LaunchConfiguration("fleet_json").perform(context).strip()
+    world_override = LaunchConfiguration("world").perform(context).strip()
+    headless = LaunchConfiguration("headless").perform(context).strip().lower() != "false"
+
+    if not fleet_json_path or not os.path.isfile(fleet_json_path):
+        raise RuntimeError(f"fleet_json '{fleet_json_path}' not found")
+    with open(fleet_json_path, encoding="utf-8") as fh:
+        fleet = json.load(fh)
+
+    world_path = world_override or fleet["world_container_path"]
+    transport_mode = fleet.get("transport_mode", "gzs1")
+    use_gzs1 = transport_mode in ("gzs1", "both")
+    use_ros2 = transport_mode in ("ros2", "both")
+    sim_clock_cfg = fleet.get("sim_clock", {}) or {}
+    sim_clock_enabled = bool(sim_clock_cfg.get("enabled", True))
+    sim_clock_rate_hz = float(sim_clock_cfg.get("rate_hz", 100.0))
+
+    gz_cmd = ["stdbuf", "-oL", "-eL", "gz", "sim", "-v", "3", "-r"]
+    if headless:
+        gz_cmd.extend(["-s", "--headless-rendering"])
+    gz_cmd.append(world_path)
+    gz_proc = ExecuteProcess(cmd=gz_cmd, output="screen")
+
+    # Shared /clock bridge (single authoritative simulation clock for the entire fleet).
+    clock_bridge = Node(
+        package="ros_gz_bridge",
+        executable="parameter_bridge",
+        name="fleet_clock_bridge",
+        arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+        output="screen",
+        respawn=True,
+        respawn_delay=1.0,
+    )
+
+    actions = [
+        gz_proc,
+        clock_bridge,
+        # Failure isolation: ONLY gz sim server exit shuts down the fleet.
+        RegisterEventHandler(
+            OnProcessExit(
+                target_action=gz_proc,
+                on_exit=[EmitEvent(event=Shutdown(reason="Gazebo server exited"))],
+            )
+        ),
+    ]
+
+    # Cache generated body_visual_xacro per model stem (e.g. trolley_cart) once for the whole fleet.
+    body_vis_cache: dict[str, str] = {}
+    tmp_vis_root = tempfile.mkdtemp(prefix="gz_fleet_vis_", dir="/tmp")
+
+    for robot in fleet["robots"]:
+        rname = robot["name"]
+        model = robot["model"]
+        ns = f"/{rname}"
+        defaults = _load_robot_defaults(model)
+        kin = _load_robot_kinematics(model)
+        seeds = robot["sensor_seeds"]
+        ports = robot["ports"]
+        spawn = robot["spawn"]
+
+        xacro_path = os.path.join(MODELS_ROOT, model, f"{model}.urdf.xacro")
+        xacro_args = [
+            f"robot_ns:={rname}",
+            f"slices_per_rev:={robot['slices_per_rev']}",
+            f"watchdog_ms:={defaults['watchdog_ms']}",
+            f"lidar_noise_std_m:={defaults['lidar_noise_std_m']}",
+            f"enable_lidar_1:={'true' if robot['enable_lidar_1'] else 'false'}",
+            f"wheel_noise_seed:={seeds['wheel']}",
+            f"lidar_0_noise_seed:={seeds['lidar_0']}",
+            f"lidar_1_noise_seed:={seeds['lidar_1']}",
+            f"lidar_phase_offset_ns:={robot['lidar_phase_offset_ns']}",
+            f"depth_0_noise_seed:={seeds['depth_0']}",
+            f"depth_1_noise_seed:={seeds['depth_1']}",
+            f"arm_noise_seed:={seeds['arm']}",
+        ]
+        if robot["enable_arm"]:
+            xacro_args.append("enable_arm:=true")
+        if defaults["requires_body_visual_xacro"]:
+            if model not in body_vis_cache:
+                gen_dir = os.path.join(tmp_vis_root, model)
+                os.makedirs(gen_dir, exist_ok=True)
+                subprocess.run(
+                    ["python3", "-B", os.path.join(MODELS_ROOT, model, defaults["body_visual_generator"]), "--out-dir", gen_dir],
+                    check=True,
+                )
+                body_vis_cache[model] = os.path.join(gen_dir, defaults["body_visual_output"])
+            xacro_args.append(f"body_visual_xacro:={body_vis_cache[model]}")
+
+        xacro_cmd = ["xacro", " ", xacro_path]
+        for item in xacro_args:
+            xacro_cmd.extend([" ", item])
+        robot_description = ParameterValue(Command(xacro_cmd), value_type=str)
+
+        rsp_node = Node(
+            package="robot_state_publisher",
+            executable="robot_state_publisher",
+            parameters=[
+                {
+                    "robot_description": robot_description,
+                    "use_sim_time": True,
+                    "frame_prefix": f"{rname}/",
+                }
+            ],
+            output="screen",
+            respawn=True,
+            respawn_delay=1.0,
+        )
+
+        spawn_node = Node(
+            package="ros_gz_sim",
+            executable="create",
+            name=f"spawn_{rname}",
+            arguments=[
+                "-topic", f"{ns}/robot_description",
+                "-name", rname,
+                "-x", f"{spawn['x']:.4f}",
+                "-y", f"{spawn['y']:.4f}",
+                "-z", f"{spawn['z']:.4f}",
+                "-Y", f"{spawn['yaw']:.6f}",
+            ],
+            output="screen",
+        )
+
+        bridge_args = [f"{ns}/imu/raw@sensor_msgs/msg/Imu[gz.msgs.IMU"]
+        bridge_remaps = [(f"{ns}/imu/raw", f"{ns}/imu_raw")]
+        if use_ros2:
+            bridge_args.append(f"{ns}/lidar_0/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+            bridge_remaps.append((f"{ns}/lidar_0/scan", f"{ns}/scan"))
+            if robot["enable_lidar_1"]:
+                bridge_args.append(f"{ns}/lidar_1/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+                bridge_remaps.append((f"{ns}/lidar_1/scan", f"{ns}/scan_1"))
+
+        gz_sensor_bridge = Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="sensor_bridge",
+            arguments=bridge_args,
+            remappings=bridge_remaps,
+            output="screen",
+            respawn=True,
+            respawn_delay=1.0,
+        )
+
+        imu_out_topic = f"{ns}/imu"
+        imu_node = Node(
+            package="gazebo_sim_bridge",
+            executable="imu_noise_delay_node",
+            parameters=[
+                {
+                    "raw_topic": f"{ns}/imu_raw",
+                    "out_topic": imu_out_topic,
+                    "fault_topic": f"{ns}/fault/imu",
+                    "reset_topic": f"{ns}/reset",
+                    "noise_seed": int(seeds["imu_model"]),
+                    "jitter_seed": int(seeds["imu_jitter"]),
+                    "stamp_latency_s": defaults["imu_latency_s"],
+                    "latency_jitter_s": defaults["imu_latency_jitter_s"],
+                    "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
+                    "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
+                    "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
+                    "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
+                    "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
+                    "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
+                    "accel_scale": defaults["imu_accel_scale"],
+                    "gyro_scale": defaults["imu_gyro_scale"],
+                }
+            ],
+            output="screen",
+            respawn=True,
+            respawn_delay=1.0,
+        )
+
+        group_nodes = [PushRosNamespace(rname), rsp_node, spawn_node, gz_sensor_bridge, imu_node]
+
+        if use_gzs1:
+            link_bridge = Node(
+                package="gazebo_sim_bridge",
+                executable="gazebo_sim_link_bridge_node",
+                parameters=[
+                    {
+                        "bind_host": "127.0.0.1",
+                        "topic_prefix": ns,
+                        "sim_clock_port": int(ports["sim_clock"]),
+                        "clock_sync_port": int(ports["clock_sync"]),
+                        "wheel_state_port": int(ports["wheel_state"]),
+                        "wheel_cmd_port": int(ports["wheel_cmd"]),
+                        "lidar0_port": int(ports["lidar_0"]),
+                        "lidar1_port": int(ports["lidar_1"]),
+                        "imu_port": int(ports["imu"]),
+                        "depth0_port": int(ports["depth_0"]),
+                        "depth1_port": int(ports["depth_1"]),
+                        "arm_state_port": int(ports["arm_state"]),
+                        "arm_cmd_port": int(ports["arm_cmd"]),
+                        "ground_truth_port": int(ports["ground_truth"]),
+                        "enable_lidar_1": bool(robot["enable_lidar_1"]),
+                        "enable_arm": bool(robot["enable_arm"]),
+                        "enable_sim_clock": sim_clock_enabled,
+                        "sim_clock_rate_hz": sim_clock_rate_hz,
+                        "enable_depth": bool(robot["enable_depth"]),
+                        "default_watchdog_ms": defaults["watchdog_ms"],
+                    }
+                ],
+                output="screen",
+                respawn=True,
+                respawn_delay=1.0,
+            )
+            group_nodes.append(link_bridge)
+
+        if use_ros2:
+            ros2_adapter = Node(
+                package="gazebo_sim_bridge",
+                executable="ros2_standard_adapter_node",
+                parameters=[
+                    {
+                        "use_sim_time": True,
+                        "topic_prefix": ns,
+                        "frame_prefix": f"{rname}/",
+                        "odom_frame": f"{rname}/odom",
+                        "base_frame": f"{rname}/base_link",
+                        "wheel_radius_m": kin["wheel_radius_m"],
+                        "wheel_separation_m": kin["wheel_separation_m"],
+                        "max_wheel_speed_rad_s": kin["max_wheel_speed_rad_s"],
+                        "default_watchdog_ms": defaults["watchdog_ms"],
+                        "publish_tf": True,
+                        "enable_arm": bool(robot["enable_arm"]),
+                        "has_depth": kin["has_depth"],
+                    }
+                ],
+                output="screen",
+                respawn=True,
+                respawn_delay=1.0,
+            )
+            group_nodes.append(ros2_adapter)
+
+        actions.append(GroupAction(group_nodes))
+
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("fleet_json", default_value="/run/gazebo_sim_fleet.json"),
+            DeclareLaunchArgument("world", default_value=""),
+            DeclareLaunchArgument("headless", default_value="true"),
+            OpaqueFunction(function=_build_fleet_actions),
+        ]
+    )

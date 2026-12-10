@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #include <gz/msgs/bytes.pb.h>
 #include <gz/msgs/clock.pb.h>
@@ -43,6 +44,7 @@ private:
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
     void pollWheelCommands();
     void pollArmCommands();
+    void runClockSyncLoop();
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
                            std::shared_ptr<srv::InjectFault::Response> res);
 
@@ -56,10 +58,11 @@ private:
     void *imu_pub_       = nullptr;
     void *arm_pub_       = nullptr;
     void *arm_cmd_sub_   = nullptr;
-    void *gt_pub_        = nullptr;
-    void *clock_pub_     = nullptr;
-    void *depth0_pub_    = nullptr;
-    void *depth1_pub_    = nullptr;
+    void *gt_pub_          = nullptr;
+    void *clock_pub_       = nullptr;
+    void *clock_sync_rep_  = nullptr;
+    void *depth0_pub_      = nullptr;
+    void *depth1_pub_      = nullptr;
 
     std::mutex wheel_pub_mtx_;
     std::mutex lidar0_pub_mtx_;
@@ -81,8 +84,13 @@ private:
     std::atomic<uint32_t> depth0_seq_{0};
     std::atomic<uint32_t> depth1_seq_{0};
 
+    std::atomic<bool> clock_sync_stop_{false};
+    std::thread       clock_sync_thread_;
+
     uint32_t default_watchdog_ms_          = 400u;
     int64_t  last_forwarded_stamp_mono_ns_ = 0;
+    int64_t  sim_clock_period_ns_          = 10000000LL;
+    int64_t  last_sim_clock_sim_ns_        = -1;
 
     gz::transport::Node            gz_node_;
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;

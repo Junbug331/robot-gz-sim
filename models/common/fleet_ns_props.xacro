@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<!-- Shared multi-robot namespace, reset-topic, noise-seed, and phase-stagger xacro properties.
+     When robot_ns is empty (single-robot default), all topics and seeds match legacy single-robot defaults exactly. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="robot_ns" default=""/>
+  <xacro:arg name="wheel_noise_seed" default="1145328214"/>
+  <xacro:arg name="lidar_0_noise_seed" default="1398228304"/>
+  <xacro:arg name="lidar_1_noise_seed" default="1398228304"/>
+  <xacro:arg name="lidar_phase_offset_ns" default="0"/>
+  <xacro:arg name="depth_0_noise_seed" default="101"/>
+  <xacro:arg name="depth_1_noise_seed" default="102"/>
+  <xacro:arg name="arm_noise_seed" default="1179792688"/>
+
+  <xacro:property name="_rns_raw" value="${str('$(arg robot_ns)').strip().strip('/')}"/>
+  <xacro:property name="fleet_has_ns" value="${_rns_raw != ''}"/>
+  <xacro:property name="fleet_ns_prefix" value="${'/' + _rns_raw if fleet_has_ns else ''}"/>
+  <xacro:property name="fleet_imu_raw_topic" value="${fleet_ns_prefix + '/imu/raw'}"/>
+  <xacro:property name="fleet_lidar0_scan_topic" value="${fleet_ns_prefix + '/lidar_0/scan'}"/>
+  <xacro:property name="fleet_lidar0_swept_topic" value="${fleet_ns_prefix + '/lidar_0/swept'}"/>
+  <xacro:property name="fleet_lidar1_scan_topic" value="${fleet_ns_prefix + '/lidar_1/scan'}"/>
+  <xacro:property name="fleet_lidar1_swept_topic" value="${fleet_ns_prefix + '/lidar_1/swept'}"/>
+  <xacro:property name="fleet_lidar_fault_topic" value="${fleet_ns_prefix + '/fault/lidar' if fleet_has_ns else '/gazebo_sim/fault/lidar'}"/>
+  <xacro:property name="fleet_wheel_cmd_topic" value="${fleet_ns_prefix + '/wheel_cmd' if fleet_has_ns else '/gazebo_sim/wheel_cmd'}"/>
+  <xacro:property name="fleet_wheel_state_topic" value="${fleet_ns_prefix + '/wheel_state' if fleet_has_ns else '/gazebo_sim/wheel_state'}"/>
+  <xacro:property name="fleet_gt_topic" value="${fleet_ns_prefix + '/ground_truth' if fleet_has_ns else '/gazebo_sim/ground_truth'}"/>
+  <xacro:property name="fleet_wheel_fault_topic" value="${fleet_ns_prefix + '/fault/wheel' if fleet_has_ns else '/gazebo_sim/fault/wheel'}"/>
+  <xacro:property name="fleet_reset_topic" value="${fleet_ns_prefix + '/reset' if fleet_has_ns else ''}"/>
+  <xacro:property name="fleet_marker_ns_prefix" value="${_rns_raw if fleet_has_ns else ''}"/>
+  <xacro:property name="fleet_depth0_topic" value="${fleet_ns_prefix + '/depth_0/image'}"/>
+  <xacro:property name="fleet_depth1_topic" value="${fleet_ns_prefix + '/depth_1/image'}"/>
+  <xacro:property name="fleet_front_d455_ns" value="${fleet_ns_prefix + '/front_d455'}"/>
+  <xacro:property name="fleet_back_d455_ns" value="${fleet_ns_prefix + '/back_d455'}"/>
+  <xacro:property name="fleet_arm_cmd_topic" value="${fleet_ns_prefix + '/arm_cmd' if fleet_has_ns else '/gazebo_sim/arm_cmd'}"/>
+  <xacro:property name="fleet_arm_state_topic" value="${fleet_ns_prefix + '/arm_state' if fleet_has_ns else '/gazebo_sim/arm_state'}"/>
+
+</robot>

@@ -5,8 +5,10 @@
 // moving ego pose and moving world collisions, emitting both gz::msgs::LaserScan (for GUI
 // VisualizeLidar) and a per-beam timed binary packet for gazebo_sim_link_bridge (GZS1).
 
+#include <gazebo_sim_policy/PrimitiveRaycaster.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -18,6 +20,7 @@
 #include <gz/math/Pose3.hh>
 #include <gz/math/Vector3.hh>
 #include <gz/msgs/bytes.pb.h>
+#include <gz/msgs/empty.pb.h>
 #include <gz/msgs/laserscan.pb.h>
 #include <gz/msgs/marker.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
@@ -53,20 +56,6 @@ public:
     const std::vector<float> &lastRangesM() const { return ranges_buf_; }
 
 private:
-    enum class PrimitiveKind : uint8_t
-    {
-        Box      = 0,
-        Cylinder = 1,
-        Sphere   = 2,
-    };
-
-    struct ColliderSnapshot
-    {
-        gz::math::Pose3d   inv_world_pose;
-        PrimitiveKind      kind = PrimitiveKind::Box;
-        gz::math::Vector3d dims;  // Box: half-extents; Cylinder: (r, half_len, 0); Sphere: (r, 0, 0)
-    };
-
     struct LidarFaultState
     {
         double  dropout_override = -1.0;
@@ -77,13 +66,9 @@ private:
     void resetState();
     int64_t sliceOffsetNs(uint32_t slice) const;
     void castSlice(uint32_t slice, int32_t offset_us, const gz::math::Pose3d &lidar_pose,
-                   const SweptTwist2D &twist, double active_dropout);
+                   const SweptTwist2D &twist, double active_dropout, const RayGrid2D &static_grid);
     void onFaultMessage(const gz::msgs::StringMsg &msg);
-    void collectColliders(const gz::sim::EntityComponentManager &ecm,
-                          std::vector<ColliderSnapshot> &out) const;
-    double castRay(const gz::math::Vector3d &origin_w,
-                   const gz::math::Vector3d &dir_w,
-                   const std::vector<ColliderSnapshot> &colliders) const;
+    void onResetMessage(const gz::msgs::Empty &msg);
     bool beamInsideSimView(double bearing_rad) const;
     void publishCompletedScan(int64_t scan_end_sim_ns, bool silenced, const gz::math::Pose3d &lidar_pose);
 
@@ -97,7 +82,12 @@ private:
     std::string     gz_topic_{"/lidar_0/scan"};
     std::string     swept_topic_{"/lidar_0/swept"};
     std::string     fault_topic_{"/gazebo_sim/fault/lidar"};
+    std::string     reset_topic_;
+    std::string     marker_ns_prefix_;
     uint16_t        sensor_id_ = 0;
+    uint32_t        noise_seed_ = 0x53574550u;
+    int64_t         scan_phase_offset_ns_ = 0;
+    std::atomic<bool> pending_reset_{false};
 
     double   fov_min_deg_       = -180.0;
     double   fov_max_deg_       = 180.0;
@@ -133,10 +123,13 @@ private:
     int64_t              prev_slice_sim_ns_    = 0;
     gz::math::Pose3d     prev_slice_pose_{};
     uint64_t             published_scan_count_ = 0u;
-    std::vector<float>   ranges_buf_;
-    std::vector<float>   intensities_buf_;
-    std::vector<int32_t> offsets_us_buf_;
-    std::vector<ColliderSnapshot> colliders_scratch_;
+    std::vector<float>                ranges_buf_;
+    std::vector<float>                intensities_buf_;
+    std::vector<int32_t>              offsets_us_buf_;
+    std::vector<double>               beam_cos_;
+    std::vector<double>               beam_sin_;
+    std::vector<uint8_t>              beam_inside_view_;
+    std::vector<RayCollider>          dynamic_colliders_scratch_;
 
     std::mt19937                    rng_{0x53574550u};
     std::normal_distribution<double> noise_dist_{0.0, 1.0};

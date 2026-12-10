@@ -5,6 +5,7 @@
      lowered deck top 0.155 m (step A), scan plane 0.120 m (step E 12-13 cm), stroke 0.100 m (ORGO-30-2-100 catalog p. 12). -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="lifter_amr">
 
+  <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/realsense_d455.urdf.xacro"/>
   <xacro:include filename="../common/wt901_imu.urdf.xacro"/>
 
@@ -332,7 +333,7 @@
         root_joint="front_depth_joint"
         xyz="0.562 0.059 0.045"
         rpy="0 -0.033161 0"
-        topic_ns="/front_d455"
+        topic_ns="${fleet_front_d455_ns}"
         enable_color="${f_d455_color}"
         enable_depth="${f_d455_depth}"
         enable_infra1="${f_d455_infra}"
@@ -352,7 +353,7 @@
         root_joint="back_depth_joint"
         xyz="-0.562 -0.059 0.207"
         rpy="0 0.008727 3.141593"
-        topic_ns="/back_d455"
+        topic_ns="${fleet_back_d455_ns}"
         enable_color="${b_d455_color}"
         enable_depth="${b_d455_depth}"
         enable_infra1="${b_d455_infra}"
@@ -375,7 +376,7 @@
       xyz="-0.460 0.000 0.2925"
       rpy="0 0 0"
       update_rate="106.26"
-      topic="/imu/raw"
+      topic="${fleet_imu_raw_topic}"
       enable_sensor="$(arg enable_wt901_imu)"/>
 
   <gazebo>
@@ -383,6 +384,14 @@
       <left_joint>left_wheel_joint</left_joint>
       <right_joint>right_wheel_joint</right_joint>
       <base_link>base_link</base_link>
+      <cmd_topic>${fleet_wheel_cmd_topic}</cmd_topic>
+      <state_topic>${fleet_wheel_state_topic}</state_topic>
+      <ground_truth_topic>${fleet_gt_topic}</ground_truth_topic>
+      <fault_topic>${fleet_wheel_fault_topic}</fault_topic>
+      <xacro:if value="${fleet_has_ns}">
+        <reset_topic>${fleet_reset_topic}</reset_topic>
+        <noise_seed>$(arg wheel_noise_seed)</noise_seed>
+      </xacro:if>
       <wheel_radius_m>${wr}</wheel_radius_m>
       <wheel_separation_m>${wb}</wheel_separation_m>
       <delta_r_left>${dr_l}</delta_r_left>
@@ -410,9 +419,15 @@
     <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
       <link_name>lidar_0_link</link_name>
       <sensor_id>0</sensor_id>
-      <topic>/lidar_0/scan</topic>
-      <swept_topic>/lidar_0/swept</swept_topic>
-      <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+      <topic>${fleet_lidar0_scan_topic}</topic>
+      <swept_topic>${fleet_lidar0_swept_topic}</swept_topic>
+      <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
+      <xacro:if value="${fleet_has_ns}">
+        <reset_topic>${fleet_reset_topic}</reset_topic>
+        <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
+        <noise_seed>$(arg lidar_0_noise_seed)</noise_seed>
+        <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
+      </xacro:if>
       <fov_min_deg>-45.0</fov_min_deg>
       <fov_max_deg>225.0</fov_max_deg>
       <num_beams>811</num_beams>
@@ -430,9 +445,15 @@
       <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
         <link_name>lidar_1_link</link_name>
         <sensor_id>1</sensor_id>
-        <topic>/lidar_1/scan</topic>
-        <swept_topic>/lidar_1/swept</swept_topic>
-        <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+        <topic>${fleet_lidar1_scan_topic}</topic>
+        <swept_topic>${fleet_lidar1_swept_topic}</swept_topic>
+        <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
+        <xacro:if value="${fleet_has_ns}">
+          <reset_topic>${fleet_reset_topic}</reset_topic>
+          <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
+          <noise_seed>$(arg lidar_1_noise_seed)</noise_seed>
+          <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
+        </xacro:if>
         <fov_min_deg>-45.0</fov_min_deg>
         <fov_max_deg>225.0</fov_max_deg>
         <num_beams>811</num_beams>
@@ -450,7 +471,7 @@
     <xacro:if value="$(arg enable_depth_cameras)">
       <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
         <link_name>front_depth_link</link_name>
-        <topic>/depth_0/image</topic>
+        <topic>${fleet_depth0_topic}</topic>
         <cols>64</cols>
         <rows>48</rows>
         <fov_h_deg>75.0</fov_h_deg>
@@ -459,11 +480,11 @@
         <max_depth_m>6.0</max_depth_m>
         <rate_hz>30.0</rate_hz>
         <noise_std_m>$(arg depth_noise_std_m)</noise_std_m>
-        <rng_seed>101</rng_seed>
+        <rng_seed>$(arg depth_0_noise_seed)</rng_seed>
       </plugin>
       <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
         <link_name>back_depth_link</link_name>
-        <topic>/depth_1/image</topic>
+        <topic>${fleet_depth1_topic}</topic>
         <cols>64</cols>
         <rows>48</rows>
         <fov_h_deg>75.0</fov_h_deg>
@@ -472,7 +493,7 @@
         <max_depth_m>6.0</max_depth_m>
         <rate_hz>30.0</rate_hz>
         <noise_std_m>$(arg depth_noise_std_m)</noise_std_m>
-        <rng_seed>102</rng_seed>
+        <rng_seed>$(arg depth_1_noise_seed)</rng_seed>
       </plugin>
     </xacro:if>
   </gazebo>

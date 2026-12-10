@@ -179,4 +179,14 @@ if(GAZEBO_SIM_BUILD_TESTS)
     )
     target_link_libraries(test_stereo_depth_noise_model PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_stereo_depth_noise_model_test COMMAND test_stereo_depth_noise_model)
+
+    add_executable(test_primitive_raycaster_parity
+        tests/test_primitive_raycaster_parity.cpp
+    )
+    target_compile_features(test_primitive_raycaster_parity PRIVATE cxx_std_17)
+    target_include_directories(test_primitive_raycaster_parity PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_primitive_raycaster_parity PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_primitive_raycaster_parity_test COMMAND test_primitive_raycaster_parity)
 endif()

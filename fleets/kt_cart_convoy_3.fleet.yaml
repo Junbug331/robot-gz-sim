@@ -1,0 +1,48 @@
+# Three-cart KT-Cart-OCI convoy (demonstrates same-host + remote-host follower and impaired D2D option).
+fleet_schema_version: 1
+world: warehouse/dynamic_logistics_warehouse.sdf
+fleet_seed: 20261212
+transport_mode: gzs1
+
+sim_clock:
+  enabled: true
+  rate_hz: 100.0
+  stale_timeout_ms: 100
+
+network:
+  bind_host: "127.0.0.1"
+  port_stride: 100
+
+d2d:
+  mode: passthrough
+  latency_ms: 15.0
+  jitter_ms: 5.0
+  loss_prob: 0.01
+  burst_prob: 0.002
+  burst_duration_ms: 250.0
+  max_range_m: 25.0
+
+robots:
+  - name: cart_0
+    role: lead
+    model: trolley_cart
+    profile: kt_cart_oci
+    host: local
+    spawn: { x: 4.0, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: cart_1
+    role: follower
+    model: trolley_cart
+    profile: kt_cart_oci
+    host: local
+    spawn: { x: 2.0, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: cart_2
+    role: follower
+    model: trolley_cart
+    profile: kt_cart_oci
+    host: remote
+    spawn: { x: 0.0, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true

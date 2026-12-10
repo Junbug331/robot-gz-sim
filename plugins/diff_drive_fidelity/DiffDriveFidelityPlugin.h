@@ -12,6 +12,7 @@
 
 #include <gz/math/Pose3.hh>
 #include <gz/msgs/bytes.pb.h>
+#include <gz/msgs/empty.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
@@ -83,6 +84,7 @@ private:
     void   resetState(gz::sim::EntityComponentManager *ecm);
     void   onWheelCmd(const gz::msgs::Bytes &msg);
     void   onWheelFault(const gz::msgs::StringMsg &msg);
+    void   onResetMsg(const gz::msgs::Empty &msg);
     void   warnWheelCmdRefused(const std::string &detail);
     double stepAxisVelocity(double current, double target, double accel_lim, double decel_lim, double dt_s) const;
     void   publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask);
@@ -121,6 +123,7 @@ private:
     std::mutex      refusal_log_mutex_;
     SteadyRateLimiter cmd_refusal_limiter_{std::chrono::seconds(2)};
     std::atomic<uint64_t> refusal_log_count_{0u};
+    std::atomic<bool>     pending_reset_{false};
 
     std::mutex      fault_mutex_;
     WheelFaultState fault_;

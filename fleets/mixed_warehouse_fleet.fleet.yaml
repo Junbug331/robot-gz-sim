@@ -1,0 +1,42 @@
+# Mixed warehouse fleet: ULAMR-A600-VESC lifter + KT-Cart-OCI trolley + dual-LiDAR AMR.
+fleet_schema_version: 1
+world: warehouse/dynamic_logistics_warehouse.sdf
+fleet_seed: 20261213
+transport_mode: gzs1
+
+sim_clock:
+  enabled: true
+  rate_hz: 100.0
+  stale_timeout_ms: 100
+
+network:
+  bind_host: "127.0.0.1"
+  port_stride: 100
+
+d2d:
+  mode: passthrough
+
+robots:
+  - name: lifter_0
+    role: peer
+    model: lifter_amr
+    profile: ulamr_a600_vesc
+    host: local
+    spawn: { x: 4.0, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: cart_0
+    role: peer
+    model: trolley_cart
+    profile: kt_cart_oci
+    host: local
+    spawn: { x: 1.5, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: amr_0
+    role: peer
+    model: dual_lidar_amr
+    profile: leadshine1
+    host: local
+    spawn: { x: -1.5, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true

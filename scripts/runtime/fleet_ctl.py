@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Per-robot fleet lifecycle control (reset, despawn, spawn, status) inside a running Gazebo fleet."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+SIM_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+CHECKS_DIR = os.path.join(SIM_DIR, "scripts", "checks")
+if CHECKS_DIR not in sys.path:
+    sys.path.insert(0, CHECKS_DIR)
+
+from check_fleet_config import load_fleet_file  # noqa: E402
+
+
+def _run_cmd(cmd: list[str], container: str = "") -> str:
+    full = cmd
+    if container:
+        full = ["docker", "exec", container, "/usr/local/bin/gazebo_sim_entrypoint.sh", *cmd]
+    res = subprocess.run(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"command failed (rc={res.returncode}): {' '.join(cmd)}\n{res.stderr.strip()}")
+    return res.stdout
+
+
+def _yaw_to_quat(yaw: float) -> tuple[float, float, float, float]:
+    return (0.0, 0.0, math.sin(yaw * 0.5), math.cos(yaw * 0.5))
+
+
+def _resolve_world_name(world_path: str) -> str:
+    import re
+
+    if world_path and os.path.isfile(world_path):
+        with open(world_path, encoding="utf-8") as fh:
+            m = re.search(r'<world\s+name="([^"]+)"', fh.read())
+            if m:
+                return m.group(1)
+    return "calibration_room"
+
+
+def cmd_reset(world_name: str, robot: dict, pose_override: list[float] | None, container: str) -> None:
+    name = robot["name"]
+    if pose_override is not None:
+        x, y, z, yaw = pose_override
+    else:
+        sp = robot["spawn"]
+        x, y, z, yaw = sp["x"], sp["y"], sp["z"], sp["yaw"]
+    qx, qy, qz, qw = _yaw_to_quat(yaw)
+    # 1. Reset DiffDrive + SweptLidar plugins on /<name>/reset.
+    _run_cmd(["gz", "topic", "-t", f"/{name}/reset", "-m", "gz.msgs.Empty", "-p", "unused: true"], container)
+    # 2. Reset ImuNoiseDelayNode on ROS 2 topic /<name>/reset.
+    _run_cmd(["ros2", "topic", "pub", "--once", f"/{name}/reset", "std_msgs/msg/Empty", "{}"], container)
+    # 3. Teleport model entity via Gazebo UserCommands /world/<w>/set_pose.
+    req = (
+        f'name: "{name}" position {{ x: {x:.6f} y: {y:.6f} z: {z:.6f} }} '
+        f'orientation {{ x: {qx:.6f} y: {qy:.6f} z: {qz:.6f} w: {qw:.6f} }}'
+    )
+    _run_cmd(
+        [
+            "gz", "service", "-s", f"/world/{world_name}/set_pose",
+            "--reqtype", "gz.msgs.Pose", "--reptype", "gz.msgs.Boolean",
+            "--timeout", "5000", "--req", req,
+        ],
+        container,
+    )
+    print(f"[fleet_ctl] RESET_OK robot={name} world={world_name} pose=({x:.3f},{y:.3f},{z:.3f},{yaw:.4f})")
+
+
+def cmd_despawn(world_name: str, robot: dict, container: str) -> None:
+    name = robot["name"]
+    req = f'name: "{name}" type: MODEL'
+    _run_cmd(
+        [
+            "gz", "service", "-s", f"/world/{world_name}/remove",
+            "--reqtype", "gz.msgs.Entity", "--reptype", "gz.msgs.Boolean",
+            "--timeout", "5000", "--req", req,
+        ],
+        container,
+    )
+    print(f"[fleet_ctl] DESPAWN_OK robot={name} world={world_name}")
+
+
+def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, container: str) -> None:
+    name = robot["name"]
+    model = robot["model"]
+    if pose_override is not None:
+        x, y, z, yaw = pose_override
+    else:
+        sp = robot["spawn"]
+        x, y, z, yaw = sp["x"], sp["y"], sp["z"], sp["yaw"]
+    seeds = robot["sensor_seeds"]
+    xacro_args = [
+        f"robot_ns:={name}",
+        f"enable_lidar_1:={'true' if robot['enable_lidar_1'] else 'false'}",
+        f"slices_per_rev:={robot['slices_per_rev']}",
+        f"wheel_noise_seed:={seeds['wheel']}",
+        f"lidar_0_noise_seed:={seeds['lidar_0']}",
+        f"lidar_1_noise_seed:={seeds['lidar_1']}",
+        f"lidar_phase_offset_ns:={robot['lidar_phase_offset_ns']}",
+        f"depth_0_noise_seed:={seeds['depth_0']}",
+        f"depth_1_noise_seed:={seeds['depth_1']}",
+        f"arm_noise_seed:={seeds['arm']}",
+    ]
+    if robot["enable_arm"]:
+        xacro_args.append("enable_arm:=true")
+    # Expand URDF -> SDF inside container (so trolley_body_visual.xacro and models root resolve cleanly),
+    # invoke /world/<w>/create, and wait for the model to appear in `gz model --list` before removing temp files.
+    py_spawn = "\n".join([
+        "import math, os, re, shutil, subprocess, sys, tempfile, time",
+        f"model = {model!r}",
+        f"name = {name!r}",
+        f"wname = {world_name!r}",
+        f"xargs = {xacro_args!r}",
+        f"pose = ({x:.6f}, {y:.6f}, {z:.6f}, {yaw:.6f})",
+        "mroot = '/opt/gazebo_sim/models'",
+        "tdir = tempfile.mkdtemp(prefix='fleet_spawn_', dir='/tmp')",
+        "try:",
+        "    if model == 'trolley_cart':",
+        "        subprocess.run(['python3', '-B', f'{mroot}/trolley_cart/trolley_visuals.py', '--out-dir', tdir], check=True)",
+        "        xargs.append(f'body_visual_xacro:={tdir}/trolley_body_visual.xacro')",
+        "    urdf = subprocess.check_output(['xacro', f'{mroot}/{model}/{model}.urdf.xacro', *xargs], text=True)",
+        "    urdf = re.sub(r'<robot\\s+name=\"[^\"]+\"', f'<robot name=\"{name}\"', urdf, count=1)",
+        "    ufile = os.path.join(tdir, f'{name}.urdf')",
+        "    open(ufile, 'w', encoding='utf-8').write(urdf)",
+        "    sdf = subprocess.check_output(['gz', 'sdf', '-p', ufile], text=True)",
+        "    sfile = os.path.join(tdir, f'{name}.sdf')",
+        "    open(sfile, 'w', encoding='utf-8').write(sdf)",
+        "    qx, qy, qz, qw = 0.0, 0.0, math.sin(pose[3] / 2.0), math.cos(pose[3] / 2.0)",
+        "    req = f'sdf_filename: \"{sfile}\" name: \"{name}\" pose {{ position {{ x: {pose[0]} y: {pose[1]} z: {pose[2]} }} orientation {{ x: {qx} y: {qy} z: {qz} w: {qw} }} }}'",
+        "    out = subprocess.check_output(['gz', 'service', '-s', f'/world/{wname}/create', '--reqtype', 'gz.msgs.EntityFactory', '--reptype', 'gz.msgs.Boolean', '--timeout', '5000', '--req', req], text=True)",
+        "    if 'data: true' not in out:",
+        "        sys.exit(f'EntityFactory create failed: {out!r}')",
+        "    deadline = time.monotonic() + 8.0",
+        "    while time.monotonic() < deadline:",
+        "        mlist = subprocess.check_output(['gz', 'model', '--list'], text=True)",
+        "        if any(ln.strip() == f'- {name}' for ln in mlist.splitlines()):",
+        "            break",
+        "        time.sleep(0.1)",
+        "    else:",
+        "        sys.exit(f'spawned model {name!r} did not appear in gz model --list')",
+        "finally:",
+        "    shutil.rmtree(tdir, ignore_errors=True)",
+    ])
+    _run_cmd(["python3", "-B", "-c", py_spawn], container)
+    print(f"[fleet_ctl] SPAWN_OK robot={name} model={model} world={world_name} pose=({x:.3f},{y:.3f},{z:.3f},{yaw:.4f})")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fleet", required=True, help="Path to fleet.yaml.")
+    parser.add_argument("--container", default="", help="Optional Docker container name/ID (omit when inside container).")
+    parser.add_argument("--world-name", default="", help="Override Gazebo world name.")
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    for act in ("reset", "spawn"):
+        sp = sub.add_parser(act)
+        sp.add_argument("robot", help="Robot name from fleet.yaml.")
+        sp.add_argument("--pose", nargs=4, type=float, metavar=("X", "Y", "Z", "YAW"), default=None)
+
+    dp = sub.add_parser("despawn")
+    dp.add_argument("robot", help="Robot name from fleet.yaml.")
+
+    sub.add_parser("status")
+
+    args = parser.parse_args(argv)
+    resolved = load_fleet_file(args.fleet, allow_single=True)
+    world_name = args.world_name or _resolve_world_name(resolved["world_host_path"] or resolved["world_container_path"])
+
+    if args.action == "status":
+        out = _run_cmd(["gz", "model", "--list"], args.container)
+        print(json.dumps({"world": world_name, "robots": [r["name"] for r in resolved["robots"]], "gz_models": out.strip().splitlines()}, indent=2))
+        return 0
+
+    by_name = {r["name"]: r for r in resolved["robots"]}
+    if args.robot not in by_name:
+        print(f"[fleet_ctl] REFUSED: unknown robot '{args.robot}' (known: {', '.join(sorted(by_name))})", file=sys.stderr)
+        return 2
+    robot = by_name[args.robot]
+    if args.action == "reset":
+        cmd_reset(world_name, robot, args.pose, args.container)
+    elif args.action == "despawn":
+        cmd_despawn(world_name, robot, args.container)
+    elif args.action == "spawn":
+        cmd_spawn(world_name, robot, args.pose, args.container)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

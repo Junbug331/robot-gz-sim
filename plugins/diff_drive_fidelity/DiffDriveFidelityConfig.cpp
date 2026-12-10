@@ -21,6 +21,8 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     if (sdf->HasElement("state_topic")) cfg.state_topic = sdf->Get<std::string>("state_topic");
     if (sdf->HasElement("ground_truth_topic")) cfg.gt_topic = sdf->Get<std::string>("ground_truth_topic");
     if (sdf->HasElement("fault_topic")) cfg.fault_topic = sdf->Get<std::string>("fault_topic");
+    if (sdf->HasElement("reset_topic")) cfg.reset_topic = sdf->Get<std::string>("reset_topic");
+    if (sdf->HasElement("noise_seed")) cfg.noise_seed = sdf->Get<unsigned int>("noise_seed");
 
     if (sdf->HasElement("wheel_radius_m"))
         cfg.wheel_radius_m = std::max(0.01, sdf->Get<double>("wheel_radius_m"));

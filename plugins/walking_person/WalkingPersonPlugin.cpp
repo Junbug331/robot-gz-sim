@@ -67,6 +67,20 @@ public:
         cfg.gait_taper_m = sdf->Get<double>("gait_taper_m", cfg.gait_taper_m).first;
         cfg.z_m = sdf->Get<double>("z_m", cfg.z_m).first;
         cfg.loop = sdf->Get<bool>("loop", cfg.loop).first;
+        update_rate_hz_ = sdf->Get<double>("update_rate_hz", update_rate_hz_).first;
+        if (!std::isfinite(update_rate_hz_) || update_rate_hz_ < 0.0) update_rate_hz_ = 50.0;
+        min_update_dt_s_ = update_rate_hz_ > 0.0 ? (1.0 / update_rate_hz_) : 0.0;
+        // Spread multi-worker kinematic updates evenly across the update period to avoid
+        // synchronous DART skeleton-reset spikes when many workers share one world.
+        uint32_t name_hash = 2166136261u;
+        for (unsigned char c : model_.Name(ecm))
+        {
+            name_hash ^= c;
+            name_hash *= 16777619u;
+        }
+        phase_offset_s_ = min_update_dt_s_ > 0.0
+                              ? (static_cast<double>(name_hash % 10u) * 0.1 * min_update_dt_s_)
+                              : 0.0;
 
         auto sdf_mut = std::const_pointer_cast<sdf::Element>(sdf);
         if (auto wps_el = sdf_mut->FindElement("waypoints"))
@@ -107,8 +121,11 @@ public:
         }
 
         sim_time_s_ = 0.0;
+        last_apply_sim_s_ = -phase_offset_s_;
+        has_last_sample_ = false;
         configured_ = true;
-        applySample(trajectory_.sample(0.0), ecm);
+        applySample(trajectory_.sample(0.0), ecm, /*force=*/true);
+        last_apply_sim_s_ = -phase_offset_s_;
 
         spdlog::info("[Gazebo/WalkingPerson] configured model={} waypoints={} speed_mps={:.2f} period_s={:.2f} loop={} kinematic_toggle_topic={}",
                      model_.Name(ecm),
@@ -123,6 +140,8 @@ public:
     {
         if (!configured_) return;
         sim_time_s_ = 0.0;
+        last_apply_sim_s_ = -phase_offset_s_;
+        has_last_sample_ = false;
         {
             std::lock_guard<std::mutex> lock(toggle_mutex_);
             has_pending_kinematic_ = false;
@@ -135,7 +154,8 @@ public:
             }
             kinematic_toggled_ = false;
         }
-        applySample(trajectory_.sample(0.0), ecm);
+        applySample(trajectory_.sample(0.0), ecm, /*force=*/true);
+        last_apply_sim_s_ = -phase_offset_s_;
     }
 
     void PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityComponentManager &ecm) override
@@ -148,7 +168,12 @@ public:
         {
             sim_time_s_ += dt_s;
         }
-        applySample(trajectory_.sample(sim_time_s_), ecm);
+        if (min_update_dt_s_ > 0.0 && has_last_sample_ &&
+            (sim_time_s_ - last_apply_sim_s_) < (min_update_dt_s_ - 1e-9))
+        {
+            return;
+        }
+        applySample(trajectory_.sample(sim_time_s_), ecm, /*force=*/false);
     }
 
 private:
@@ -176,8 +201,23 @@ private:
         spdlog::info("[Gazebo/WalkingPerson] model={} SetKinematic({}) on {} links",
                      model_.Name(ecm), desired, model_links_.size());
     }
-    void applySample(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm)
+    void applySample(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm, bool force)
     {
+        last_apply_sim_s_ = sim_time_s_;
+        if (!force && has_last_sample_ &&
+            std::abs(s.x_m - last_sample_.x_m) < 1e-6 &&
+            std::abs(s.y_m - last_sample_.y_m) < 1e-6 &&
+            std::abs(s.z_m - last_sample_.z_m) < 1e-6 &&
+            std::abs(s.yaw_rad - last_sample_.yaw_rad) < 1e-6 &&
+            std::abs(s.left_hip_rad - last_sample_.left_hip_rad) < 1e-6 &&
+            std::abs(s.right_hip_rad - last_sample_.right_hip_rad) < 1e-6 &&
+            std::abs(s.left_shoulder_rad - last_sample_.left_shoulder_rad) < 1e-6 &&
+            std::abs(s.right_shoulder_rad - last_sample_.right_shoulder_rad) < 1e-6)
+        {
+            return;
+        }
+        last_sample_ = s;
+        has_last_sample_ = true;
         model_.SetWorldPoseCmd(ecm, gz::math::Pose3d(s.x_m, s.y_m, s.z_m, 0.0, 0.0, s.yaw_rad));
         if (left_hip_ != gz::sim::kNullEntity)
         {
@@ -204,6 +244,12 @@ private:
     gz::sim::Entity right_shoulder_{gz::sim::kNullEntity};
     WalkingPersonTrajectory trajectory_{};
     double sim_time_s_ = 0.0;
+    double update_rate_hz_ = 50.0;
+    double min_update_dt_s_ = 0.02;
+    double phase_offset_s_ = 0.0;
+    double last_apply_sim_s_ = -1.0;
+    WalkingPersonSample last_sample_{};
+    bool has_last_sample_ = false;
     bool configured_ = false;
     std::string kinematic_toggle_topic_;
     std::vector<gz::sim::Entity> model_links_;

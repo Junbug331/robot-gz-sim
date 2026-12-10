@@ -1,5 +1,4 @@
 #include "SweptLidarPlugin.h"
-#include "PrimitiveRayIntersect.h"
 #include "gazebo_sim_policy/FaultPolicy.h"
 #include "gazebo_sim_policy/ThreadSignalStack.h"
 
@@ -8,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <ostream>
 #include <sstream>
 
@@ -16,8 +16,12 @@
 #include <gz/sim/Util.hh>
 #include <gz/sim/components/Collision.hh>
 #include <gz/sim/components/Geometry.hh>
+#include <gz/sim/components/Link.hh>
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Pose.hh>
+#include <gz/sim/components/Static.hh>
+#include <gz/sim/components/World.hh>
 #include <sdf/Box.hh>
 #include <sdf/Cylinder.hh>
 #include <sdf/Geometry.hh>
@@ -54,6 +58,249 @@ gz::sim::Entity owningModelOf(gz::sim::Entity entity, const gz::sim::EntityCompo
     return gz::sim::kNullEntity;
 }
 
+bool extractPrimitiveShape(const sdf::Geometry &g, RayPrimitiveKind &kind, RayVec3 &dims)
+{
+    if (g.Type() == sdf::GeometryType::BOX && g.BoxShape())
+    {
+        const gz::math::Vector3d h = g.BoxShape()->Size() * 0.5;
+        kind                       = RayPrimitiveKind::Box;
+        dims                       = {h.X(), h.Y(), h.Z()};
+        return true;
+    }
+    if (g.Type() == sdf::GeometryType::CYLINDER && g.CylinderShape())
+    {
+        kind = RayPrimitiveKind::Cylinder;
+        dims = {g.CylinderShape()->Radius(), g.CylinderShape()->Length() * 0.5, 0.0};
+        return true;
+    }
+    if (g.Type() == sdf::GeometryType::SPHERE && g.SphereShape())
+    {
+        kind = RayPrimitiveKind::Sphere;
+        dims = {g.SphereShape()->Radius(), 0.0, 0.0};
+        return true;
+    }
+    return false;
+}
+
+// Process-wide shared static/dynamic collider cache keyed by ECM pointer and sim_ns.
+// Every SweptLidarPlugin instance in a multi-robot world shares one static RayGrid2D and one
+// per-step dynamic collider pose snapshot instead of rebuilding and calling worldPose() N times.
+struct SharedWorldCache
+{
+    struct DynamicEntry
+    {
+        gz::sim::Entity  entity      = gz::sim::kNullEntity;
+        gz::sim::Entity  parent_link = gz::sim::kNullEntity;
+        gz::sim::Entity  owner_model = gz::sim::kNullEntity;
+        gz::math::Pose3d col_local_pose{};
+        bool             direct_link_child = false;
+        RayPrimitiveKind kind              = RayPrimitiveKind::Box;
+        RayVec3          dims{};
+        bool             has_cached        = false;
+        gz::math::Pose3d last_world_pose{};
+        RayCollider      cached_collider{};
+    };
+
+    std::mutex                                      mutex;
+    const gz::sim::EntityComponentManager          *ecm                = nullptr;
+    uint64_t                                        built_epoch        = 0;
+    bool                                            dirty              = true;
+    int64_t                                         dirty_check_sim_ns = -1;
+    const SweptLidarPlugin                         *dirty_check_caller = nullptr;
+    std::shared_ptr<const RayGrid2D>                static_grid;
+    std::vector<DynamicEntry>                       dynamic_entries;
+    int64_t                                         dynamic_sim_ns     = -1;
+    const SweptLidarPlugin                         *dynamic_updater    = nullptr;
+    std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
+};
+
+SharedWorldCache &sharedWorldCache()
+{
+    static SharedWorldCache cache;
+    return cache;
+}
+
+std::atomic<uint64_t> g_scene_config_epoch{1};
+
+void invalidateSharedWorldCache()
+{
+    g_scene_config_epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void noteEcmTopologyChanges(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
+                            const SweptLidarPlugin *caller)
+{
+    auto &cache = sharedWorldCache();
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    const uint64_t epoch = g_scene_config_epoch.load(std::memory_order_acquire);
+    if (cache.ecm != &ecm || cache.built_epoch != epoch)
+    {
+        cache.dirty = true;
+        return;
+    }
+    if (cache.dirty) return;
+    if (cache.dirty_check_sim_ns == sim_ns && cache.dirty_check_caller != caller) return;
+    cache.dirty_check_sim_ns = sim_ns;
+    cache.dirty_check_caller = caller;
+
+    bool changed = false;
+    ecm.EachNew<gz::sim::components::Collision, gz::sim::components::Geometry>(
+        [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
+            const gz::sim::components::Geometry *) -> bool {
+            changed = true;
+            return false;
+        });
+    if (!changed)
+    {
+        ecm.EachRemoved<gz::sim::components::Collision, gz::sim::components::Geometry>(
+            [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
+                const gz::sim::components::Geometry *) -> bool {
+                changed = true;
+                return false;
+            });
+    }
+    if (changed) cache.dirty = true;
+}
+
+std::pair<std::shared_ptr<const RayGrid2D>, std::shared_ptr<const std::vector<RayCollider>>>
+acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
+                     const SweptLidarPlugin *caller)
+{
+    auto &cache = sharedWorldCache();
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    const uint64_t epoch = g_scene_config_epoch.load(std::memory_order_acquire);
+    if (cache.dirty || cache.ecm != &ecm || cache.built_epoch != epoch || !cache.static_grid)
+    {
+        std::vector<RayCollider> static_cols;
+        cache.dynamic_entries.clear();
+        ecm.Each<gz::sim::components::Collision, gz::sim::components::Geometry>(
+            [&](const gz::sim::Entity &col_ent,
+                const gz::sim::components::Collision *,
+                const gz::sim::components::Geometry *geom_comp) -> bool {
+                const gz::sim::Entity owner = owningModelOf(col_ent, ecm);
+                RayPrimitiveKind      kind  = RayPrimitiveKind::Box;
+                RayVec3               dims{};
+                if (!extractPrimitiveShape(geom_comp->Data(), kind, dims)) return true;
+
+                const auto *static_comp = ecm.Component<gz::sim::components::Static>(owner);
+                if (static_comp && static_comp->Data())
+                {
+                    const gz::math::Pose3d wp  = gz::sim::worldPose(col_ent, ecm);
+                    const gz::math::Pose3d inv = wp.Inverse();
+                    RayCollider            col = makeRayColliderFromWorldAndInverse(
+                        kind,
+                        {wp.Pos().X(), wp.Pos().Y(), wp.Pos().Z()},
+                        {wp.Rot().X(), wp.Rot().Y(), wp.Rot().Z(), wp.Rot().W()},
+                        {inv.Pos().X(), inv.Pos().Y(), inv.Pos().Z()},
+                        {inv.Rot().X(), inv.Rot().Y(), inv.Rot().Z(), inv.Rot().W()},
+                        dims);
+                    col.owner_id = static_cast<uint64_t>(owner);
+                    static_cols.push_back(col);
+                }
+                else
+                {
+                    SharedWorldCache::DynamicEntry entry{};
+                    entry.entity      = col_ent;
+                    entry.owner_model = owner;
+                    entry.kind        = kind;
+                    entry.dims        = dims;
+                    const auto *p_col = ecm.Component<gz::sim::components::ParentEntity>(col_ent);
+                    if (p_col && ecm.EntityHasComponentType(p_col->Data(), gz::sim::components::Link::typeId))
+                    {
+                        const auto *p_link  = ecm.Component<gz::sim::components::ParentEntity>(p_col->Data());
+                        const auto *p_model = ecm.Component<gz::sim::components::ParentEntity>(owner);
+                        if (p_link && p_link->Data() == owner && p_model &&
+                            ecm.EntityHasComponentType(p_model->Data(), gz::sim::components::World::typeId))
+                        {
+                            entry.parent_link       = p_col->Data();
+                            entry.direct_link_child = true;
+                            if (const auto *cpose = ecm.Component<gz::sim::components::Pose>(col_ent))
+                            {
+                                entry.col_local_pose = cpose->Data();
+                            }
+                        }
+                    }
+                    cache.dynamic_entries.push_back(entry);
+                }
+                return true;
+            });
+
+        auto grid = std::make_shared<RayGrid2D>();
+        grid->build(static_cols, 2.0);
+        cache.static_grid    = std::move(grid);
+        cache.ecm            = &ecm;
+        cache.built_epoch    = epoch;
+        cache.dirty          = false;
+        cache.dynamic_sim_ns = -1;
+        cache.dynamic_colliders.reset();
+    }
+
+    if (!cache.dynamic_colliders || cache.dynamic_sim_ns != sim_ns || cache.dynamic_updater == caller)
+    {
+        auto dyn = std::make_shared<std::vector<RayCollider>>();
+        dyn->reserve(cache.dynamic_entries.size());
+        for (auto &entry : cache.dynamic_entries)
+        {
+            gz::math::Pose3d wp;
+            if (entry.direct_link_child)
+            {
+                const auto *mp = ecm.Component<gz::sim::components::Pose>(entry.owner_model);
+                const auto *lp = ecm.Component<gz::sim::components::Pose>(entry.parent_link);
+                const gz::math::Pose3d model_p = mp ? mp->Data() : gz::math::Pose3d::Zero;
+                const gz::math::Pose3d link_p  = lp ? lp->Data() : gz::math::Pose3d::Zero;
+                wp                             = model_p * link_p * entry.col_local_pose;
+            }
+            else
+            {
+                wp = gz::sim::worldPose(entry.entity, ecm);
+            }
+            if (!entry.has_cached || wp != entry.last_world_pose)
+            {
+                const gz::math::Pose3d inv = wp.Inverse();
+                RayCollider            col = makeRayColliderFromWorldAndInverse(
+                    entry.kind,
+                    {wp.Pos().X(), wp.Pos().Y(), wp.Pos().Z()},
+                    {wp.Rot().X(), wp.Rot().Y(), wp.Rot().Z(), wp.Rot().W()},
+                    {inv.Pos().X(), inv.Pos().Y(), inv.Pos().Z()},
+                    {inv.Rot().X(), inv.Rot().Y(), inv.Rot().Z(), inv.Rot().W()},
+                    entry.dims);
+                col.owner_id          = static_cast<uint64_t>(entry.owner_model);
+                entry.last_world_pose = wp;
+                entry.cached_collider = col;
+                entry.has_cached      = true;
+            }
+            dyn->push_back(entry.cached_collider);
+        }
+        cache.dynamic_colliders = std::move(dyn);
+        cache.dynamic_sim_ns    = sim_ns;
+        cache.dynamic_updater   = caller;
+    }
+
+    return {cache.static_grid, cache.dynamic_colliders};
+}
+
+// Single shared /marker service discovery probe across all SweptLidarPlugin instances so an
+// 8-robot (16-LiDAR) fleet does not launch 16 concurrent gz-transport ServiceList() sweeps.
+bool sharedMarkerServicePresent()
+{
+    using Clock = std::chrono::steady_clock;
+    static std::mutex          mu;
+    static Clock::time_point   next_check = Clock::time_point::min();
+    static bool                cached     = false;
+    static gz::transport::Node probe_node;
+
+    std::lock_guard<std::mutex> lock(mu);
+    const auto now = Clock::now();
+    if (now >= next_check)
+    {
+        std::vector<std::string> services;
+        probe_node.ServiceList(services);
+        cached     = std::find(services.begin(), services.end(), "/marker") != services.end();
+        next_check = now + std::chrono::milliseconds(1500);
+    }
+    return cached;
+}
+
 }  // namespace
 
 SweptLidarPlugin::~SweptLidarPlugin()
@@ -84,7 +331,12 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("topic")) gz_topic_ = sdf->Get<std::string>("topic");
         if (sdf->HasElement("swept_topic")) swept_topic_ = sdf->Get<std::string>("swept_topic");
         if (sdf->HasElement("fault_topic")) fault_topic_ = sdf->Get<std::string>("fault_topic");
+        if (sdf->HasElement("reset_topic")) reset_topic_ = sdf->Get<std::string>("reset_topic");
+        if (sdf->HasElement("marker_ns_prefix")) marker_ns_prefix_ = sdf->Get<std::string>("marker_ns_prefix");
         if (sdf->HasElement("sensor_id")) sensor_id_ = static_cast<uint16_t>(sdf->Get<unsigned int>("sensor_id"));
+        if (sdf->HasElement("noise_seed")) noise_seed_ = sdf->Get<unsigned int>("noise_seed");
+        if (sdf->HasElement("scan_phase_offset_ns"))
+            scan_phase_offset_ns_ = static_cast<int64_t>(sdf->Get<uint64_t>("scan_phase_offset_ns"));
         if (sdf->HasElement("fov_min_deg")) fov_min_deg_ = sdf->Get<double>("fov_min_deg");
         if (sdf->HasElement("fov_max_deg")) fov_max_deg_ = sdf->Get<double>("fov_max_deg");
         if (sdf->HasElement("num_beams")) num_beams_ = std::max<uint32_t>(2u, sdf->Get<unsigned int>("num_beams"));
@@ -144,13 +396,29 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     have_prev_slice_pose_        = false;
     prev_slice_sim_ns_           = 0;
 
+    rng_.seed(noise_seed_);
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
     offsets_us_buf_.assign(num_beams_, 0);
+    beam_cos_.resize(num_beams_);
+    beam_sin_.resize(num_beams_);
+    beam_inside_view_.resize(num_beams_);
+    for (uint32_t i = 0; i < num_beams_; ++i)
+    {
+        const double dev_bearing = static_cast<double>(angle_min_rad_) +
+                                   static_cast<double>(i) * static_cast<double>(sweep_direction_) *
+                                       static_cast<double>(angle_increment_rad_);
+        const double phys_bearing = upside_down_ ? -dev_bearing : dev_bearing;
+        beam_cos_[i]              = std::cos(phys_bearing);
+        beam_sin_[i]              = std::sin(phys_bearing);
+        beam_inside_view_[i]      = beamInsideSimView(phys_bearing) ? 1u : 0u;
+    }
+    invalidateSharedWorldCache();
 
     laser_pub_ = node_.Advertise<gz::msgs::LaserScan>(gz_topic_);
     swept_pub_ = node_.Advertise<gz::msgs::Bytes>(swept_topic_);
     node_.Subscribe(fault_topic_, &SweptLidarPlugin::onFaultMessage, this);
+    if (!reset_topic_.empty()) node_.Subscribe(reset_topic_, &SweptLidarPlugin::onResetMessage, this);
 
     marker_worker_ = std::thread([this] {
         const gazebo_sim::ThreadSignalStack signal_stack;
@@ -205,69 +473,9 @@ void SweptLidarPlugin::onFaultMessage(const gz::msgs::StringMsg &msg)
           << " dropout=" << dropout << " silence=" << silence << " duration_s=" << dur_s << std::endl;
 }
 
-void SweptLidarPlugin::collectColliders(const gz::sim::EntityComponentManager &ecm,
-                                        std::vector<ColliderSnapshot> &out) const
+void SweptLidarPlugin::onResetMessage(const gz::msgs::Empty &)
 {
-    out.clear();
-    ecm.Each<gz::sim::components::Collision, gz::sim::components::Geometry>(
-        [&](const gz::sim::Entity &col_ent,
-            const gz::sim::components::Collision *,
-            const gz::sim::components::Geometry *geom_comp) -> bool {
-            if (owningModelOf(col_ent, ecm) == model_.Entity()) return true;
-            const sdf::Geometry &g = geom_comp->Data();
-            ColliderSnapshot snap;
-            if (g.Type() == sdf::GeometryType::BOX && g.BoxShape())
-            {
-                snap.kind = PrimitiveKind::Box;
-                snap.dims = g.BoxShape()->Size() * 0.5;
-            }
-            else if (g.Type() == sdf::GeometryType::CYLINDER && g.CylinderShape())
-            {
-                snap.kind = PrimitiveKind::Cylinder;
-                snap.dims = {g.CylinderShape()->Radius(), g.CylinderShape()->Length() * 0.5, 0.0};
-            }
-            else if (g.Type() == sdf::GeometryType::SPHERE && g.SphereShape())
-            {
-                snap.kind = PrimitiveKind::Sphere;
-                snap.dims = {g.SphereShape()->Radius(), 0.0, 0.0};
-            }
-            else
-            {
-                return true;
-            }
-            snap.inv_world_pose = gz::sim::worldPose(col_ent, ecm).Inverse();
-            out.push_back(snap);
-            return true;
-        });
-}
-
-double SweptLidarPlugin::castRay(const gz::math::Vector3d &origin_w,
-                                 const gz::math::Vector3d &dir_w,
-                                 const std::vector<ColliderSnapshot> &colliders) const
-{
-    double best = max_range_m_ + 1.0;
-    for (const ColliderSnapshot &col : colliders)
-    {
-        const gz::math::Vector3d o_c = col.inv_world_pose.Pos() + col.inv_world_pose.Rot().RotateVector(origin_w);
-        const gz::math::Vector3d d_c = col.inv_world_pose.Rot().RotateVector(dir_w);
-        double hit = best;
-        bool ok    = false;
-        switch (col.kind)
-        {
-            case PrimitiveKind::Box:
-                ok = intersectBox(o_c, d_c, col.dims, min_range_m_, std::min(best, max_range_m_), hit);
-                break;
-            case PrimitiveKind::Cylinder:
-                ok = intersectCylinder(o_c, d_c, col.dims.X(), col.dims.Y(),
-                                       min_range_m_, std::min(best, max_range_m_), hit);
-                break;
-            case PrimitiveKind::Sphere:
-                ok = intersectSphere(o_c, d_c, col.dims.X(), min_range_m_, std::min(best, max_range_m_), hit);
-                break;
-        }
-        if (ok && hit < best) best = hit;
-    }
-    return best <= max_range_m_ ? best : 0.0;
+    pending_reset_.store(true, std::memory_order_release);
 }
 
 bool SweptLidarPlugin::beamInsideSimView(double bearing_rad) const
@@ -292,7 +500,8 @@ void SweptLidarPlugin::resetState()
     have_prev_slice_pose_ = false;
     prev_slice_sim_ns_    = 0;
     prev_slice_pose_      = gz::math::Pose3d{};
-    rng_.seed(0x53574550u);
+    rng_.seed(noise_seed_);
+    invalidateSharedWorldCache();
     noise_dist_.reset();
     unit_dist_.reset();
     ranges_buf_.assign(num_beams_, 0.0f);
@@ -320,7 +529,12 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 {
     if (info.paused || sensor_link_ == gz::sim::kNullEntity) return;
     const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    noteEcmTopologyChanges(ecm, sim_ns, this);
     if (sim_ns <= 0) return;
+    if (pending_reset_.exchange(false, std::memory_order_acq_rel))
+    {
+        resetState();
+    }
     if (sim_ns < last_sim_ns_)
     {
         gzmsg << "[SweptLidarPlugin] sim time rewound id=" << sensor_id_
@@ -352,7 +566,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     if (!scan_active_)
     {
         scan_active_       = true;
-        scan_start_sim_ns_ = sim_ns;
+        scan_start_sim_ns_ = sim_ns + scan_phase_offset_ns_;
         next_slice_idx_    = 0;
     }
 
@@ -367,8 +581,28 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     int64_t target_ns = scan_start_sim_ns_ + sliceOffsetNs(next_slice_idx_);
     if (sim_ns < target_ns) return;
 
-    collectColliders(ecm, colliders_scratch_);
-    const gz::math::Pose3d lidar_pose = gz::sim::worldPose(sensor_link_, ecm);
+    const auto [static_grid, shared_dyn] = acquireWorldSnapshot(ecm, sim_ns, this);
+    const gz::math::Pose3d lidar_pose    = gz::sim::worldPose(sensor_link_, ecm);
+
+    // Filter shared dynamic colliders by owning model (exclude self) and slice Z-band.
+    dynamic_colliders_scratch_.clear();
+    if (shared_dyn && !shared_dyn->empty())
+    {
+        const uint64_t           self_owner    = static_cast<uint64_t>(model_.Entity());
+        const gz::math::Vector3d c0            = lidar_pose.Rot().RotateVector(gz::math::Vector3d::UnitX);
+        const gz::math::Vector3d c1            = lidar_pose.Rot().RotateVector(gz::math::Vector3d::UnitY);
+        const double             max_abs_dir_z = std::hypot(c0.Z(), c1.Z());
+        const double             z_tol         = max_range_m_ * max_abs_dir_z + 0.01;
+        const double             z_lo          = lidar_pose.Pos().Z() - z_tol;
+        const double             z_hi          = lidar_pose.Pos().Z() + z_tol;
+        for (const RayCollider &col : *shared_dyn)
+        {
+            if (col.owner_id == self_owner) continue;
+            if (col.max_z < z_lo || col.min_z > z_hi) continue;
+            dynamic_colliders_scratch_.push_back(col);
+        }
+    }
+
     SweptTwist2D slice_twist{};
     if (have_prev_slice_pose_ && sim_ns > prev_slice_sim_ns_)
     {
@@ -389,7 +623,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     {
         const int64_t sample_ns = full_circle_ ? sim_ns : target_ns;
         const int32_t offset_us = slices_per_rev_ == 1u ? 0 : (sample_ns - scan_start_sim_ns_) / 1000;
-        castSlice(next_slice_idx_, offset_us, lidar_pose, slice_twist, active_dropout);
+        castSlice(next_slice_idx_, offset_us, lidar_pose, slice_twist, active_dropout, *static_grid);
         if (++next_slice_idx_ == slices_per_rev_)
         {
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_);
@@ -416,44 +650,53 @@ int64_t SweptLidarPlugin::sliceOffsetNs(uint32_t slice) const
 }
 
 void SweptLidarPlugin::castSlice(uint32_t slice, int32_t offset_us, const gz::math::Pose3d &lidar_pose,
-                                 const SweptTwist2D &twist, double active_dropout)
+                                 const SweptTwist2D &twist, double active_dropout, const RayGrid2D &static_grid)
 {
+    const uint64_t    self_owner   = static_cast<uint64_t>(model_.Entity());
+    const bool        interp       = continuous_beam_interp_ && slices_per_rev_ > 1u;
     const SweptPose2D ref_2d{lidar_pose.Pos().X(), lidar_pose.Pos().Y(), lidar_pose.Rot().Yaw()};
-    const double origin_z = lidar_pose.Pos().Z();
-    const double slice_t_s = static_cast<double>(offset_us) * 1e-6;
-    const int64_t scan_span_ns = slices_per_rev_ == 1u ? 0 : sliceOffsetNs(slices_per_rev_ - 1u);
-    const int64_t cur_slice_ns = static_cast<int64_t>(offset_us) * 1000LL;
-    const int64_t next_slice_ns =
+    const double      origin_z     = lidar_pose.Pos().Z();
+    const double      slice_t_s    = static_cast<double>(offset_us) * 1e-6;
+    const int64_t     scan_span_ns = slices_per_rev_ == 1u ? 0 : sliceOffsetNs(slices_per_rev_ - 1u);
+    const int64_t     cur_slice_ns = static_cast<int64_t>(offset_us) * 1000LL;
+    const int64_t     next_slice_ns =
         (slice + 1u < slices_per_rev_) ? sliceOffsetNs(slice + 1u) : scan_span_ns;
     const uint32_t i_begin = (static_cast<uint64_t>(slice) * num_beams_) / slices_per_rev_;
-    const uint32_t i_end = ((static_cast<uint64_t>(slice) + 1u) * num_beams_) / slices_per_rev_;
+    const uint32_t i_end   = ((static_cast<uint64_t>(slice) + 1u) * num_beams_) / slices_per_rev_;
+    const RayVec3  static_origin{lidar_pose.Pos().X(), lidar_pose.Pos().Y(), origin_z};
+    const gz::math::Quaterniond &base_rot = lidar_pose.Rot();
+
     for (uint32_t i = i_begin; i < i_end; ++i)
     {
-        const double dev_bearing = static_cast<double>(angle_min_rad_) +
-                                   static_cast<double>(i) * static_cast<double>(sweep_direction_) *
-                                       static_cast<double>(angle_increment_rad_);
-        const double phys_bearing = upside_down_ ? -dev_bearing : dev_bearing;
-        const int32_t beam_us = (!continuous_beam_interp_ || slices_per_rev_ == 1u)
+        const int32_t beam_us = !interp
                                     ? offset_us
                                     : computeSliceBeamOffsetUs(
                                           i, i_begin, i_end, cur_slice_ns, next_slice_ns, scan_span_ns);
         offsets_us_buf_[i] = beam_us;
 
-        if (!beamInsideSimView(phys_bearing) || (active_dropout > 0.0 && unit_dist_(rng_) < active_dropout))
+        if (!beam_inside_view_[i] || (active_dropout > 0.0 && unit_dist_(rng_) < active_dropout))
         {
             ranges_buf_[i]      = 0.0f;
             intensities_buf_[i] = 0.0f;
             continue;
         }
-        const double dt_beam_s = (!continuous_beam_interp_ || slices_per_rev_ == 1u)
-                                     ? 0.0
-                                     : (static_cast<double>(beam_us) * 1e-6 - slice_t_s);
-        const SweptPose2D beam_2d = interpolateSweptPose2D(ref_2d, twist, dt_beam_s);
-        const gz::math::Vector3d beam_origin(beam_2d.x_m, beam_2d.y_m, origin_z);
-        const gz::math::Quaterniond d_yaw_q(0.0, 0.0, twist.wz_rad_s * dt_beam_s);
-        const gz::math::Vector3d dir_local(std::cos(phys_bearing), std::sin(phys_bearing), 0.0);
-        const gz::math::Vector3d dir_w = (d_yaw_q * lidar_pose.Rot()).RotateVector(dir_local);
-        double range = castRay(beam_origin, dir_w, colliders_scratch_);
+        const gz::math::Vector3d dir_local(beam_cos_[i], beam_sin_[i], 0.0);
+        RayVec3                  origin_w = static_origin;
+        gz::math::Vector3d       dir_w;
+        if (interp)
+        {
+            const double             dt_beam_s = static_cast<double>(beam_us) * 1e-6 - slice_t_s;
+            const SweptPose2D        beam_2d   = interpolateSweptPose2D(ref_2d, twist, dt_beam_s);
+            origin_w                           = {beam_2d.x_m, beam_2d.y_m, origin_z};
+            const gz::math::Quaterniond d_yaw_q(0.0, 0.0, twist.wz_rad_s * dt_beam_s);
+            dir_w = (d_yaw_q * base_rot).RotateVector(dir_local);
+        }
+        else
+        {
+            dir_w = base_rot.RotateVector(dir_local);
+        }
+        double range = static_grid.castRay(origin_w, {dir_w.X(), dir_w.Y(), dir_w.Z()},
+                                           min_range_m_, max_range_m_, dynamic_colliders_scratch_, self_owner);
         if (range > 0.0 && (noise_cfg_.range_noise_std_m > 0.0 || noise_cfg_.range_noise_per_m > 0.0))
         {
             range = applyRangeNoise(noise_cfg_, range, noise_dist_(rng_));
@@ -468,26 +711,29 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, bool silenc
 {
     if (silenced) return;
 
-    gz::msgs::LaserScan vis;
-    vis.mutable_header()->mutable_stamp()->set_sec(scan_end_sim_ns / 1000000000);
-    vis.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(scan_end_sim_ns % 1000000000));
-    auto *frame_data = vis.mutable_header()->add_data();
-    frame_data->set_key("frame_id");
-    frame_data->add_value(link_name_);
-    vis.set_frame(link_name_);
-    vis.set_angle_min(angle_min_rad_);
-    vis.set_angle_step(static_cast<double>(sweep_direction_) * static_cast<double>(angle_increment_rad_));
-    vis.set_angle_max(angle_min_rad_ + static_cast<double>(num_beams_ - 1u) * vis.angle_step());
-    vis.set_count(num_beams_);
-    vis.set_range_min(min_range_m_);
-    vis.set_range_max(max_range_m_);
-    vis.set_vertical_count(1);
-    for (uint32_t i = 0; i < num_beams_; ++i)
+    if (laser_pub_.HasConnections())
     {
-        vis.add_ranges(ranges_buf_[i] > 0.0f ? ranges_buf_[i] : std::numeric_limits<double>::infinity());
-        vis.add_intensities(intensities_buf_[i]);
+        gz::msgs::LaserScan vis;
+        vis.mutable_header()->mutable_stamp()->set_sec(scan_end_sim_ns / 1000000000);
+        vis.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(scan_end_sim_ns % 1000000000));
+        auto *frame_data = vis.mutable_header()->add_data();
+        frame_data->set_key("frame_id");
+        frame_data->add_value(link_name_);
+        vis.set_frame(link_name_);
+        vis.set_angle_min(angle_min_rad_);
+        vis.set_angle_step(static_cast<double>(sweep_direction_) * static_cast<double>(angle_increment_rad_));
+        vis.set_angle_max(angle_min_rad_ + static_cast<double>(num_beams_ - 1u) * vis.angle_step());
+        vis.set_count(num_beams_);
+        vis.set_range_min(min_range_m_);
+        vis.set_range_max(max_range_m_);
+        vis.set_vertical_count(1);
+        for (uint32_t i = 0; i < num_beams_; ++i)
+        {
+            vis.add_ranges(ranges_buf_[i] > 0.0f ? ranges_buf_[i] : std::numeric_limits<double>::infinity());
+            vis.add_intensities(intensities_buf_[i]);
+        }
+        laser_pub_.Publish(vis);
     }
-    laser_pub_.Publish(vis);
 
     {
         std::lock_guard<std::mutex> lock(marker_mutex_);
@@ -532,7 +778,7 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, bool silenc
 void SweptLidarPlugin::runMarkerWorker()
 {
     using Clock = std::chrono::steady_clock;
-    gz::transport::Node node;
+    std::unique_ptr<gz::transport::Node> pub_node;
     auto next_discovery = Clock::time_point::min();
     std::vector<float> ranges;
     std::unique_lock<std::mutex> lock(marker_mutex_);
@@ -541,11 +787,10 @@ void SweptLidarPlugin::runMarkerWorker()
         if (Clock::now() >= next_discovery)
         {
             lock.unlock();
-            std::vector<std::string> services;
-            node.ServiceList(services);
-            next_discovery = Clock::now() + std::chrono::seconds(2);
+            const bool active = sharedMarkerServicePresent();
+            next_discovery    = Clock::now() + std::chrono::milliseconds(1500);
             lock.lock();
-            marker_active_ = std::find(services.begin(), services.end(), "/marker") != services.end();
+            marker_active_ = active;
         }
         if (marker_active_ && !marker_ranges_.empty() && !marker_stop_)
         {
@@ -553,7 +798,8 @@ void SweptLidarPlugin::runMarkerWorker()
             ranges.clear();
             ranges.swap(marker_ranges_);
             lock.unlock();
-            publishMarker(node, pose, ranges);
+            if (!pub_node) pub_node = std::make_unique<gz::transport::Node>();
+            publishMarker(*pub_node, pose, ranges);
             lock.lock();
         }
         marker_wake_.wait_for(lock, std::chrono::milliseconds(200), [this] { return marker_stop_; });
@@ -564,7 +810,10 @@ void SweptLidarPlugin::publishMarker(gz::transport::Node &node, const gz::math::
                                      const std::vector<float> &ranges) const
 {
     gz::msgs::Marker rays;
-    rays.set_ns("swept_lidar_" + std::to_string(sensor_id_));
+    const std::string ns = marker_ns_prefix_.empty()
+                               ? ("swept_lidar_" + std::to_string(sensor_id_))
+                               : (marker_ns_prefix_ + "_swept_lidar_" + std::to_string(sensor_id_));
+    rays.set_ns(ns);
     rays.set_id(1);
     rays.set_action(gz::msgs::Marker::ADD_MODIFY);
     rays.set_type(gz::msgs::Marker::LINE_LIST);

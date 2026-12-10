@@ -34,6 +34,7 @@
   <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
   <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
 
+  <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="$(arg body_visual_xacro)"/>
 
   <link name="base_link">
@@ -180,7 +181,7 @@
       <always_on>1</always_on>
       <update_rate>106.21</update_rate>
       <visualize>false</visualize>
-      <topic>/imu/raw</topic>
+      <topic>${fleet_imu_raw_topic}</topic>
     </sensor>
   </gazebo>
 
@@ -189,6 +190,14 @@
       <left_joint>left_wheel_joint</left_joint>
       <right_joint>right_wheel_joint</right_joint>
       <base_link>base_link</base_link>
+      <cmd_topic>${fleet_wheel_cmd_topic}</cmd_topic>
+      <state_topic>${fleet_wheel_state_topic}</state_topic>
+      <ground_truth_topic>${fleet_gt_topic}</ground_truth_topic>
+      <fault_topic>${fleet_wheel_fault_topic}</fault_topic>
+      <xacro:if value="${fleet_has_ns}">
+        <reset_topic>${fleet_reset_topic}</reset_topic>
+        <noise_seed>$(arg wheel_noise_seed)</noise_seed>
+      </xacro:if>
       <wheel_radius_m>${wr}</wheel_radius_m>
       <wheel_separation_m>${wb}</wheel_separation_m>
       <delta_r_left>${dr_l}</delta_r_left>
@@ -215,9 +224,15 @@
     <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
       <link_name>lidar_0_link</link_name>
       <sensor_id>0</sensor_id>
-      <topic>/lidar_0/scan</topic>
-      <swept_topic>/lidar_0/swept</swept_topic>
-      <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+      <topic>${fleet_lidar0_scan_topic}</topic>
+      <swept_topic>${fleet_lidar0_swept_topic}</swept_topic>
+      <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
+      <xacro:if value="${fleet_has_ns}">
+        <reset_topic>${fleet_reset_topic}</reset_topic>
+        <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
+        <noise_seed>$(arg lidar_0_noise_seed)</noise_seed>
+        <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
+      </xacro:if>
       <fov_min_deg>-180.0</fov_min_deg>
       <fov_max_deg>180.0</fov_max_deg>
       <num_beams>2160</num_beams>

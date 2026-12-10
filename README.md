@@ -73,7 +73,38 @@ docker run --rm --network=none --pull=never -v "$PWD/out:/out" gazebo_sim:local 
     --out-prefix /out/map --width 360 --height 260 --resolution 0.10
 ```
 
-## 6. Build and Test Standalone C++ SDK
+## 6. Multi-Robot Fleet Mode (`fleet.yaml`, Opt-In)
+
+Single-robot runs stay the zero-overhead default. Pass `--fleet <fleet.yaml>` to spawn `N >= 2` robots in one world with per-robot namespaces, TF `frame_prefix`, stride-`100` GZS1 port blocks (`26550 + 100*i`), independent noise seeds, and `--network=none` kept inside the simulator container:
+
+```bash
+# Validate a fleet config and inspect resolved port blocks
+python3 -B scripts/checks/check_fleet_config.py fleets/kt_cart_convoy_3.fleet.yaml --json
+
+# Run a 2-cart or 3-cart KT-Cart convoy (same-host loopback)
+scripts/run_gazebo_sim.sh --headless --fleet fleets/kt_cart_convoy_2.fleet.yaml
+scripts/run_gazebo_sim.sh --headless --fleet fleets/kt_cart_convoy_3.fleet.yaml
+
+# Multi-host follower attachment (B1 default: SSH loopback tunnel + clock translation + 100 ms SimClock gate)
+python3 -B scripts/runtime/gzs1_edge_relay.py \
+  --ssh-host <sim_host> --sim-port-base 26750 --local-port-base 26550
+
+# Opt-in fleet-only LAN bind (B2: explicit RFC1918 IPv4 only; 0.0.0.0/::/hostnames/public IPs refused)
+scripts/run_gazebo_sim.sh --headless --fleet fleets/kt_cart_convoy_3.fleet.yaml --fleet-bind-ip 192.168.1.50
+
+# Opt-in unprivileged D2D wireless impairment proxy (default d2d.mode is passthrough)
+python3 -B scripts/runtime/d2d_link_impair.py --mode udp \
+  --listen 127.0.0.1:5600 --target 127.0.0.1:5557 --latency-ms 15 --jitter-ms 5 --loss-prob 0.01
+
+# Per-robot reset / despawn / spawn without disturbing other robots
+python3 -B scripts/runtime/fleet_ctl.py --fleet fleets/kt_cart_convoy_3.fleet.yaml --container <name> reset cart_1
+```
+
+**What is real vs simulated in fleet mode:**
+- **Real:** each cart's unmodified hardware-mode `agent_drive` (`simulation_enabled: false`), RoviSlam2D SLAM, collision prevention, planner/follow controller, and D2D application sockets (`d2d.mode: passthrough` by default).
+- **Simulated:** Gazebo 3D physics, wheel slip/encoders, 2D swept LiDAR rays with inter-robot occlusion, IMU noise/bias/latency, optional D455 streams, and optional D2D RF impairment (`d2d.mode: impaired` via `scripts/runtime/d2d_link_impair.py`).
+
+## 7. Build and Test Standalone C++ SDK
 
 Build and run all ROS-free C++ and Python unit tests without a parent repo:
 
@@ -84,8 +115,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure --no-tests=error
 ```
 
-## 7. Repository Layout
+## 8. Repository Layout
 
 - `docker/` — `Dockerfile`, `docker-compose.yml`, `entrypoint.sh`, `container_launch.sh`, `package_versions.env`, `patches/`, `zenoh/`
-- `scripts/` — `run_gazebo_sim.sh` and `build_simulator.sh` (top-level CLI), plus `runtime/` (helpers, relay, map export), `checks/` (guards, parity, GPU checks), `generators/` (world/map generators), `tests/` (unit/contract tests)
+- `fleets/` — example `fleet.yaml` files (`kt_cart_convoy_2.fleet.yaml`, `kt_cart_convoy_3.fleet.yaml`, `mixed_warehouse_fleet.fleet.yaml`)
+- `scripts/` — `run_gazebo_sim.sh` and `build_simulator.sh` (top-level CLI), plus `runtime/` (helpers, relay, edge proxy, D2D impairment, fleet_ctl, map export), `checks/` (guards, fleet validator, parity, GPU checks), `generators/` (world/map generators), `tests/` (unit/contract tests)
 - `worlds/` — `basic/`, `warehouse/`, `human_interaction/`, `rolltainer/`, `cp_on_cells/`

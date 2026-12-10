@@ -240,6 +240,16 @@ if(BUILD_TESTING)
     target_compile_options(test_stereo_depth_noise_model PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_stereo_depth_noise_model COMMAND test_stereo_depth_noise_model)
 
+    add_executable(test_primitive_raycaster_parity
+        ../cpp/tests/test_primitive_raycaster_parity.cpp
+    )
+    target_link_libraries(test_primitive_raycaster_parity PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_primitive_raycaster_parity PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_primitive_raycaster_parity COMMAND test_primitive_raycaster_parity)
+
     add_executable(test_diff_drive_plugin_policy
         tests/test_diff_drive_plugin_policy.cpp
     )

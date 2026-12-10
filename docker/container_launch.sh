@@ -34,6 +34,7 @@ EXPOSE_GT="${GAZEBO_SIM_EXPOSE_GT:-0}"
 ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"
 ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
 ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
+FLEET_JSON="${GAZEBO_SIM_FLEET_JSON:-}"
 SIM_RMW="${GAZEBO_SIM_RMW:-fastrtps}"
 BRIDGE_DIR="${GAZEBO_SIM_BRIDGE_DIR:-/run/gazebo_sim_bridge}"
 X11_RELAY_PORT="${GAZEBO_SIM_X11_RELAY_PORT:-}"
@@ -98,12 +99,24 @@ RELAY_ARGS=(
     --mode uds-to-tcp
     --parent-pid "$$"
     --ready-file "${BRIDGE_DIR}/container_relay.ready"
-    --map "${BRIDGE_DIR}/26550.sock=127.0.0.1:26550"
-    --map "${BRIDGE_DIR}/26551.sock=127.0.0.1:26551"
-    --map "${BRIDGE_DIR}/26560.sock=127.0.0.1:26560"
-    --map "${BRIDGE_DIR}/26561.sock=127.0.0.1:26561"
-    --map "${BRIDGE_DIR}/26570.sock=127.0.0.1:26570"
 )
+if [ -n "$FLEET_JSON" ]; then
+    if [ ! -f "$FLEET_JSON" ]; then
+        echo "[gazebo_sim_container_launch] FATAL: GAZEBO_SIM_FLEET_JSON '${FLEET_JSON}' not found" >&2
+        exit 1
+    fi
+    while IFS= read -r _p; do
+        [ -n "$_p" ] && RELAY_ARGS+=(--map "${BRIDGE_DIR}/${_p}.sock=127.0.0.1:${_p}")
+    done < <(python3 -B -c 'import json,sys; [print(p) for p in json.load(open(sys.argv[1]))["all_active_ports"]]' "$FLEET_JSON")
+else
+    RELAY_ARGS+=(
+        --map "${BRIDGE_DIR}/26550.sock=127.0.0.1:26550"
+        --map "${BRIDGE_DIR}/26551.sock=127.0.0.1:26551"
+        --map "${BRIDGE_DIR}/26560.sock=127.0.0.1:26560"
+        --map "${BRIDGE_DIR}/26561.sock=127.0.0.1:26561"
+        --map "${BRIDGE_DIR}/26570.sock=127.0.0.1:26570"
+    )
+fi
 if [ "${GAZEBO_SIM_ORGO_DECK:-false}" = true ]; then
     private_can2_is_up() {
         local link
@@ -118,23 +131,25 @@ if [ "${GAZEBO_SIM_ORGO_DECK:-false}" = true ]; then
         RELAY_ARGS+=(--map "${BRIDGE_DIR}/${GAZEBO_SIM_WEB_PORT}.sock=127.0.0.1:${GAZEBO_SIM_WEB_PORT}")
     fi
 fi
-if [ "$EXPOSE_GT" = "1" ]; then
-    RELAY_ARGS+=(--map "${BRIDGE_DIR}/26595.sock=127.0.0.1:26595")
-fi
-if [ "$ENABLE_ARM" = "1" ]; then
-    RELAY_ARGS+=(
-        --map "${BRIDGE_DIR}/26582.sock=127.0.0.1:26582"
-        --map "${BRIDGE_DIR}/26583.sock=127.0.0.1:26583"
-    )
-fi
-if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
-    RELAY_ARGS+=(--map "${BRIDGE_DIR}/26549.sock=127.0.0.1:26549")
-fi
-if [ "$ENABLE_DEPTH" = "1" ]; then
-    RELAY_ARGS+=(
-        --map "${BRIDGE_DIR}/26575.sock=127.0.0.1:26575"
-        --map "${BRIDGE_DIR}/26576.sock=127.0.0.1:26576"
-    )
+if [ -z "$FLEET_JSON" ]; then
+    if [ "$EXPOSE_GT" = "1" ]; then
+        RELAY_ARGS+=(--map "${BRIDGE_DIR}/26595.sock=127.0.0.1:26595")
+    fi
+    if [ "$ENABLE_ARM" = "1" ]; then
+        RELAY_ARGS+=(
+            --map "${BRIDGE_DIR}/26582.sock=127.0.0.1:26582"
+            --map "${BRIDGE_DIR}/26583.sock=127.0.0.1:26583"
+        )
+    fi
+    if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
+        RELAY_ARGS+=(--map "${BRIDGE_DIR}/26549.sock=127.0.0.1:26549")
+    fi
+    if [ "$ENABLE_DEPTH" = "1" ]; then
+        RELAY_ARGS+=(
+            --map "${BRIDGE_DIR}/26575.sock=127.0.0.1:26575"
+            --map "${BRIDGE_DIR}/26576.sock=127.0.0.1:26576"
+        )
+    fi
 fi
 
 python3 -B /usr/local/bin/tcp_uds_relay.py "${RELAY_ARGS[@]}" &
@@ -250,16 +265,25 @@ elif [ "$SIM_RMW" != "fastrtps" ]; then
     exit 2
 fi
 
-LAUNCH_EXTRA=()
-if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
-    LAUNCH_EXTRA+=("enable_sim_clock:=true")
-fi
-if [ "$ENABLE_DEPTH" = "1" ]; then
-    LAUNCH_EXTRA+=("enable_depth:=true")
-fi
-DEFAULTS_FILE="/opt/gazebo_sim/models/${ROBOT}/launch_defaults.yaml"
-if [ -f "$DEFAULTS_FILE" ]; then
-    VIS_SPEC="$(python3 -B - "$DEFAULTS_FILE" <<'PY'
+if [ -n "$FLEET_JSON" ]; then
+    ros2 launch gazebo_sim_bridge fleet_sim.launch.py \
+        "fleet_json:=${FLEET_JSON}" \
+        "world:=${WORLD}" \
+        "headless:=${HEADLESS_BOOL}" \
+        "$@" &
+    LAUNCH_PID=$!
+    record_child "$LAUNCH_PID" "ros2" "fleet_sim.launch.py"
+else
+    LAUNCH_EXTRA=()
+    if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
+        LAUNCH_EXTRA+=("enable_sim_clock:=true")
+    fi
+    if [ "$ENABLE_DEPTH" = "1" ]; then
+        LAUNCH_EXTRA+=("enable_depth:=true")
+    fi
+    DEFAULTS_FILE="/opt/gazebo_sim/models/${ROBOT}/launch_defaults.yaml"
+    if [ -f "$DEFAULTS_FILE" ]; then
+        VIS_SPEC="$(python3 -B - "$DEFAULTS_FILE" <<'PY'
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
 if d.get("requires_body_visual_xacro"):
@@ -270,25 +294,26 @@ if d.get("requires_body_visual_xacro"):
     print(f"{gen}\t{out}")
 PY
 )"
-    if [ -n "$VIS_SPEC" ]; then
-        VIS_GEN="${VIS_SPEC%%	*}"
-        VIS_OUT="${VIS_SPEC#*	}"
-        GEN_VIS_DIR="/tmp/gazebo_body_vis_$$"
-        mkdir -p "$GEN_VIS_DIR"
-        chmod 0700 "$GEN_VIS_DIR"
-        python3 -B "/opt/gazebo_sim/models/${ROBOT}/${VIS_GEN}" \
-            --out-dir "$GEN_VIS_DIR"
-        LAUNCH_EXTRA+=("body_visual_xacro:=${GEN_VIS_DIR}/${VIS_OUT}")
+        if [ -n "$VIS_SPEC" ]; then
+            VIS_GEN="${VIS_SPEC%%	*}"
+            VIS_OUT="${VIS_SPEC#*	}"
+            GEN_VIS_DIR="/tmp/gazebo_body_vis_$$"
+            mkdir -p "$GEN_VIS_DIR"
+            chmod 0700 "$GEN_VIS_DIR"
+            python3 -B "/opt/gazebo_sim/models/${ROBOT}/${VIS_GEN}" \
+                --out-dir "$GEN_VIS_DIR"
+            LAUNCH_EXTRA+=("body_visual_xacro:=${GEN_VIS_DIR}/${VIS_OUT}")
+        fi
     fi
-fi
 
-ros2 launch gazebo_sim_bridge generic_diff_drive_sim.launch.py \
-    "world:=${WORLD}" \
-    "robot:=${ROBOT}" \
-    "headless:=${HEADLESS_BOOL}" \
-    "${LAUNCH_EXTRA[@]}" \
-    "$@" &
-LAUNCH_PID=$!
-record_child "$LAUNCH_PID" "ros2" "generic_diff_drive_sim.launch.py"
+    ros2 launch gazebo_sim_bridge generic_diff_drive_sim.launch.py \
+        "world:=${WORLD}" \
+        "robot:=${ROBOT}" \
+        "headless:=${HEADLESS_BOOL}" \
+        "${LAUNCH_EXTRA[@]}" \
+        "$@" &
+    LAUNCH_PID=$!
+    record_child "$LAUNCH_PID" "ros2" "generic_diff_drive_sim.launch.py"
+fi
 
 wait "$LAUNCH_PID"

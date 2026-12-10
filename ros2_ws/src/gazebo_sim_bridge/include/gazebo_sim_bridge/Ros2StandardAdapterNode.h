@@ -57,6 +57,8 @@ private:
     std::string                         base_frame_{"base_link"};
     std::string                         left_joint_{"left_wheel_joint"};
     std::string                         right_joint_{"right_wheel_joint"};
+    std::string                         gz_wheel_state_topic_{"/gazebo_sim/wheel_state"};
+    std::string                         gz_arm_state_topic_{"/gazebo_sim/arm_state"};
 
     std::mutex          state_mtx_;
     std::vector<double> last_arm_pos_;
