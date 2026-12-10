@@ -156,7 +156,7 @@ PY
 start_speed_monitor() {
     parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
     : > "${LOG_DIR}/sim_speed.log"
-    python3 -uB "${SIM_SCRIPTS:-${SCRIPT_DIR}/../../../scripts}/sim_clock_ratio.py" --container "$META_CONTAINER_ID" \
+    python3 -uB "${SIM_SCRIPTS:-${SCRIPT_DIR}/../../../scripts}/checks/sim_clock_ratio.py" --container "$META_CONTAINER_ID" \
         --startup-timeout-s "$TIMEOUT_S" --stopping-file "${RUN_DIR}/gazebo.meta.stopping" \
         --monitor "${LOG_DIR}/sim_speed.log" >&2 &
     SPEED_PID=$!

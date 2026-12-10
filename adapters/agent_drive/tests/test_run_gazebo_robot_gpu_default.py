@@ -50,7 +50,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
                 os.makedirs(d, exist_ok=True)
             os.symlink(os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh"),
                        os.path.join(fake_shell, "checked_mktemp.sh"))
-            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh"):
+            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "stage_robot_profile.py"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
             for sub, name in (("runtime", "pid_guard.sh"), ("checks", "check_loopback_ports.py"),
                               ("generators", "generate_world_map.py")):
@@ -109,7 +109,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
                 os.makedirs(d, exist_ok=True)
             os.symlink(os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh"),
                        os.path.join(fake_shell, "checked_mktemp.sh"))
-            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh"):
+            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "stage_robot_profile.py"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
             for sub, name in (
                 ("runtime", "pid_guard.sh"),

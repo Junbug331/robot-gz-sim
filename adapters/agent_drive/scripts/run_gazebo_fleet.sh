@@ -107,7 +107,7 @@ resolved = json.load(open(sys.argv[1], encoding="utf-8"))
 gazebo_dir, sim_dir, run_dir = sys.argv[2], sys.argv[3], sys.argv[4]
 bind_host = resolved["network"]["bind_host"]
 
-for robot in resolved["robots"]:
+for idx, robot in enumerate(resolved["robots"]):
     name = robot["name"]
     profile = robot.get("profile") or ""
     model = robot["model"]
@@ -115,6 +115,9 @@ for robot in resolved["robots"]:
         continue
     dst_profile = os.path.join(run_dir, "robots", name, "config", profile)
     os.makedirs(os.path.dirname(dst_profile), exist_ok=True)
+    os.makedirs(os.path.join(run_dir, "robots", name, "home"), exist_ok=True)
+    os.makedirs(os.path.join(run_dir, "robots", name, "tools"), exist_ok=True)
+    os.makedirs(os.path.join(run_dir, "robots", name, "maps"), exist_ok=True)
     import subprocess
     subprocess.run(
         [
@@ -145,6 +148,10 @@ for robot in resolved["robots"]:
         imu = main_cfg.get("imu")
         if isinstance(imu, dict) and isinstance(imu.get("gazebo"), dict):
             imu["gazebo"]["endpoint"] = f"tcp://{target_ip}:{int(ports['imu'])}"
+        main_cfg["zmq"] = {
+            "pub_endpoint": f"tcp://127.0.0.1:{5556 + idx * 100}",
+            "sub_endpoint": f"tcp://127.0.0.1:{5557 + idx * 100}",
+        }
         with open(main_path, "w", encoding="utf-8") as fh:
             yaml.safe_dump(main_cfg, fh, sort_keys=False)
 
@@ -206,10 +213,22 @@ while IFS=$'\t' read -r rname rprofile rweb rhost; do
     [ -n "$rprofile" ] || continue
     rdir="${RUN_DIR}/robots/${rname}"
     rlog="${LOG_DIR}/web_${rname}.log"
+    rmain="${rdir}/config/${rprofile}/main.yaml"
     if [ "$AGENT_CONTAINER" != "none" ]; then
-        docker exec "$AGENT_CONTAINER" "$WEB_BIN" --config-dir "${rdir}/config" --profile "$rprofile" --port "$rweb" >"$rlog" 2>&1 &
+        docker exec -i -u "$(id -u):$(id -g)" "$AGENT_CONTAINER" bash -c '
+            set -euo pipefail
+            cd "$1"
+            export HOME="$1/home"
+            export AGENT_DRIVE_TOOLS_DIR="$1/tools"
+            exec "$2" "$3" --port="$4"
+        ' _ "$rdir" "$WEB_BIN" "$rmain" "$rweb" >"$rlog" 2>&1 &
     else
-        "$WEB_BIN" --config-dir "${rdir}/config" --profile "$rprofile" --port "$rweb" >"$rlog" 2>&1 &
+        (
+            cd "$rdir"
+            export HOME="${rdir}/home"
+            export AGENT_DRIVE_TOOLS_DIR="${rdir}/tools"
+            exec "$WEB_BIN" "$rmain" --port="$rweb"
+        ) >"$rlog" 2>&1 &
     fi
     ROBOT_PIDS["$rname"]=$!
     echo "[run_gazebo_fleet] STARTED_AGENT robot=${rname} pid=${ROBOT_PIDS[$rname]} port=${rweb} log=${rlog}"
