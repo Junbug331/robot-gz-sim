@@ -1,0 +1,236 @@
+<?xml version="1.0"?>
+<!-- Trolley-cart 3D Gazebo model (measured geometry from local geometry/trolley_parts.py). -->
+<!-- Visual body is generated from models/trolley_cart/geometry/trolley_parts.py; collisions are primitives only. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="trolley_cart">
+
+  <xacro:arg name="body_visual_xacro" default="/opt/gazebo_sim/models/trolley_cart/meshes/trolley_body_visual.xacro"/>
+  <xacro:arg name="slices_per_rev" default="20"/>
+  <xacro:arg name="zero_slip" default="false"/>
+  <xacro:arg name="watchdog_ms" default="300"/>
+  <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.0019"/>
+  <xacro:arg name="enable_lidar_1" default="false"/>
+  <xacro:arg name="delta_r_left" default="0.003"/>
+  <xacro:arg name="delta_r_right" default="-0.002"/>
+  <xacro:arg name="effective_wheelbase_scale" default="1.015"/>
+  <xacro:arg name="slip_noise_lon_std" default="0.006"/>
+  <xacro:arg name="slip_noise_yaw_std" default="0.010"/>
+  <xacro:arg name="slip_bias_lon_rw_std" default="0.001"/>
+  <xacro:arg name="slip_bias_yaw_rw_std" default="0.001"/>
+  <xacro:arg name="slip_bias_corr_len_rad" default="20.0"/>
+  <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
+
+  <xacro:property name="wb" value="0.284"/>
+  <xacro:property name="wr" value="0.0855"/>
+  <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 5470}"/>
+  <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
+  <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
+  <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
+  <xacro:property name="slip_lon" value="${0.0 if zs else float('$(arg slip_noise_lon_std)')}"/>
+  <xacro:property name="slip_yaw" value="${0.0 if zs else float('$(arg slip_noise_yaw_std)')}"/>
+  <xacro:property name="bias_lon_rw" value="${0.0 if zs else float('$(arg slip_bias_lon_rw_std)')}"/>
+  <xacro:property name="bias_yaw_rw" value="${0.0 if zs else float('$(arg slip_bias_yaw_rw_std)')}"/>
+  <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
+  <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
+
+  <xacro:include filename="$(arg body_visual_xacro)"/>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0.1505" rpy="0 0 0"/>
+      <mass value="25.0"/>
+      <inertia ixx="0.425" ixy="0.0" ixz="0.0" iyy="1.175" iyz="0.0" izz="1.594"/>
+    </inertial>
+
+    <!-- Generated 3D trolley deck, push handle (front-module end), front camera/LiDAR module, and fittings. -->
+    <xacro:trolley_cart_body_visuals/>
+
+    <!-- Primitive DART colliders (deck, front sensor housing, push handle). -->
+    <collision name="deck_col">
+      <origin xyz="0 0 0.1505" rpy="0 0 0"/>
+      <geometry><box size="0.750 0.450 0.041"/></geometry>
+    </collision>
+    <collision name="front_module_col">
+      <origin xyz="0.4075 0 0.158" rpy="0 0 0"/>
+      <geometry><box size="0.065 0.190 0.072"/></geometry>
+    </collision>
+    <collision name="handle_frame_col">
+      <origin xyz="0.352 0 0.460" rpy="0 0 0"/>
+      <geometry><box size="0.050 0.415 0.576"/></geometry>
+    </collision>
+  </link>
+
+  <xacro:macro name="drive_wheel" params="prefix y_sign">
+    <link name="${prefix}_wheel_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <mass value="1.5"/>
+        <inertia ixx="0.003" ixy="0" ixz="0" iyy="0.003" iyz="0" izz="0.0055"/>
+      </inertial>
+      <visual name="${prefix}_tire">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wr}" length="0.042"/></geometry>
+        <material name="trolley_tire_dark"><color rgba="0.10 0.10 0.11 1.0"/></material>
+      </visual>
+      <visual name="${prefix}_hub">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="0.048" length="0.044"/></geometry>
+        <material name="trolley_hub_alloy"><color rgba="0.58 0.60 0.63 1.0"/></material>
+      </visual>
+      <visual name="${prefix}_spoke">
+        <origin xyz="0 ${y_sign * 0.023} 0" rpy="0 0 0"/>
+        <geometry><box size="0.080 0.004 0.010"/></geometry>
+        <material name="trolley_spoke_light"><color rgba="0.88 0.88 0.90 1.0"/></material>
+      </visual>
+      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> friction/contact properties. -->
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="${wr}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0 ${y_sign * wb * 0.5} ${wr}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.05" friction="0.02"/>
+    </joint>
+    <gazebo reference="${prefix}_wheel_link">
+      <mu1>1.4</mu1>
+      <mu2>1.2</mu2>
+      <kp>500000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:drive_wheel prefix="left" y_sign="1.0"/>
+  <xacro:drive_wheel prefix="right" y_sign="-1.0"/>
+
+  <!-- Four corner caster collision spheres (visual treads, hubs, and forks come from trolley_parts.py). -->
+  <xacro:macro name="caster_collider" params="prefix x_pos y_pos">
+    <link name="${prefix}_caster_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.25"/>
+        <inertia ixx="0.0002" ixy="0" ixz="0" iyy="0.0002" iyz="0" izz="0.0002"/>
+      </inertial>
+      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> low-friction caster properties. -->
+      <collision>
+        <geometry><sphere radius="0.045"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_caster_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_caster_link"/>
+      <origin xyz="${x_pos} ${y_pos} 0.045" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${prefix}_caster_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <gazebo reference="${prefix}_caster_link">
+      <mu1>0.01</mu1>
+      <mu2>0.01</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:caster_collider prefix="front_left" x_pos="0.302" y_pos="0.170"/>
+  <xacro:caster_collider prefix="front_right" x_pos="0.302" y_pos="-0.170"/>
+  <xacro:caster_collider prefix="rear_left" x_pos="-0.302" y_pos="0.170"/>
+  <xacro:caster_collider prefix="rear_right" x_pos="-0.302" y_pos="-0.170"/>
+
+  <!-- Upside-down STL-27L at calibrated b_T_l0 (0.415885, 0.001126, 0.135), yaw = -90.873 deg. -->
+  <link name="lidar_0_link">
+    <inertial>
+      <mass value="0.15"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+    <visual name="stl27l_base">
+      <origin xyz="0 0 0.019" rpy="0 0 0"/>
+      <geometry><box size="0.0463 0.0540 0.0140"/></geometry>
+      <material name="stl27l_body"><color rgba="0.12 0.13 0.14 1.0"/></material>
+    </visual>
+    <visual name="stl27l_turret">
+      <origin xyz="0 0 0.001" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.021" length="0.020"/></geometry>
+      <material name="stl27l_window"><color rgba="0.04 0.05 0.07 1.0"/></material>
+    </visual>
+  </link>
+  <joint name="lidar_0_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_0_link"/>
+    <origin xyz="0.415885 0.001126 0.135" rpy="0 0 -1.586029"/>
+  </joint>
+  <gazebo reference="lidar_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+  <!-- WT901-protocol IMU (XIAO nRF52840 Sense): inverted 180 deg roll + 2.6 deg tilt matching Isaac B-I5
+       (resting specific force ~(-0.336, -0.268, -9.481) m/s^2 with accel_scale=0.9684; gyro_z = -base_yaw_rate). -->
+  <link name="imu_link">
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
+    </inertial>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0.0 0.0 0.0" rpy="-3.113311 0.035447 0.000501"/>
+  </joint>
+  <gazebo reference="imu_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>1</always_on>
+      <update_rate>106.21</update_rate>
+      <visualize>false</visualize>
+      <topic>/imu/raw</topic>
+    </sensor>
+  </gazebo>
+
+  <gazebo>
+    <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <base_link>base_link</base_link>
+      <wheel_radius_m>${wr}</wheel_radius_m>
+      <wheel_separation_m>${wb}</wheel_separation_m>
+      <delta_r_left>${dr_l}</delta_r_left>
+      <delta_r_right>${dr_r}</delta_r_right>
+      <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
+      <accel_limit_rad_s2>59.064</accel_limit_rad_s2>
+      <decel_limit_rad_s2>59.064</decel_limit_rad_s2>
+      <max_wheel_speed_rad_s>37.638</max_wheel_speed_rad_s>
+      <tau_motor_s>0.03</tau_motor_s>
+      <deadband_rad_s>0.01</deadband_rad_s>
+      <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
+      <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
+      <encoder_ticks_per_rev>${enc_ticks}</encoder_ticks_per_rev>
+      <slip_noise_lon_std>${slip_lon}</slip_noise_lon_std>
+      <slip_noise_yaw_std>${slip_yaw}</slip_noise_yaw_std>
+      <slip_bias_lon_rw_std>${bias_lon_rw}</slip_bias_lon_rw_std>
+      <slip_bias_yaw_rw_std>${bias_yaw_rw}</slip_bias_yaw_rw_std>
+      <slip_bias_corr_len_rad>${bias_corr_len}</slip_bias_corr_len_rad>
+      <start_stop_lurch_bias_rad>${lurch_bias}</start_stop_lurch_bias_rad>
+      <bus_voltage_v>31.62</bus_voltage_v>
+      <state_rate_hz>100.0</state_rate_hz>
+    </plugin>
+
+    <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+      <link_name>lidar_0_link</link_name>
+      <sensor_id>0</sensor_id>
+      <topic>/lidar_0/scan</topic>
+      <swept_topic>/lidar_0/swept</swept_topic>
+      <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+      <fov_min_deg>-180.0</fov_min_deg>
+      <fov_max_deg>180.0</fov_max_deg>
+      <num_beams>2160</num_beams>
+      <scan_rate_hz>10.0</scan_rate_hz>
+      <sweep_direction>-1</sweep_direction>
+      <min_range_m>0.03</min_range_m>
+      <max_range_m>25.0</max_range_m>
+      <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+      <dropout_prob>0.0</dropout_prob>
+      <upside_down>true</upside_down>
+      <sim_view_deg>2.8 181.0</sim_view_deg>
+      <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+    </plugin>
+  </gazebo>
+
+</robot>

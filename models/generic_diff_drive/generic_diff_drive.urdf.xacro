@@ -1,0 +1,322 @@
+<?xml version="1.0"?>
+<!-- Generic configurable diff-drive rig (claims nothing about any physical robot). -->
+<!-- Dimensions match models/generic_diff_drive/model.yaml. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="generic_diff_drive">
+
+  <xacro:arg name="wheel_base_m" default="0.50"/>
+  <xacro:arg name="wheel_radius_m" default="0.08"/>
+  <xacro:arg name="chassis_length_m" default="0.60"/>
+  <xacro:arg name="chassis_width_m" default="0.45"/>
+  <xacro:arg name="chassis_height_m" default="0.25"/>
+  <xacro:arg name="slices_per_rev" default="20"/>
+  <xacro:arg name="zero_slip" default="false"/>
+  <xacro:arg name="use_slip_map" default="false"/>
+  <xacro:arg name="slip_map_uri" default="/opt/gazebo_sim/worlds/warehouse_slip_map.png"/>
+  <xacro:arg name="slip_map_size_x" default="20.0"/>
+  <xacro:arg name="slip_map_size_y" default="20.0"/>
+  <xacro:arg name="watchdog_ms" default="400"/>
+  <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
+  <xacro:arg name="lidar_num_beams" default="720"/>
+  <xacro:arg name="lidar_rate_hz" default="10.0"/>
+  <xacro:arg name="lidar_fov_min_deg" default="-180.0"/>
+  <xacro:arg name="lidar_fov_max_deg" default="180.0"/>
+  <xacro:arg name="lidar_sweep_direction" default="1"/>
+  <xacro:arg name="lidar_upside_down" default="false"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.008"/>
+  <xacro:arg name="enable_lidar_1" default="false"/>
+  <xacro:arg name="enable_cameras" default="false"/>
+  <xacro:arg name="delta_r_left" default="0.006"/>
+  <xacro:arg name="delta_r_right" default="-0.005"/>
+  <xacro:arg name="effective_wheelbase_scale" default="1.05"/>
+  <xacro:arg name="slip_noise_lon_std" default="0.008"/>
+  <xacro:arg name="slip_noise_yaw_std" default="0.015"/>
+  <xacro:arg name="slip_bias_lon_rw_std" default="0.0"/>
+  <xacro:arg name="slip_bias_yaw_rw_std" default="0.0"/>
+  <xacro:arg name="slip_bias_corr_len_rad" default="20.0"/>
+  <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
+
+  <xacro:property name="wb" value="$(arg wheel_base_m)"/>
+  <xacro:property name="wr" value="$(arg wheel_radius_m)"/>
+  <xacro:property name="cl" value="$(arg chassis_length_m)"/>
+  <xacro:property name="cw" value="$(arg chassis_width_m)"/>
+  <xacro:property name="ch" value="$(arg chassis_height_m)"/>
+  <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
+  <xacro:property name="sm" value="${str('$(arg use_slip_map)').lower() == 'true'}"/>
+
+  <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
+  <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
+  <xacro:property name="wb_scale" value="${1.0 if zs else (1.0 if sm else float('$(arg effective_wheelbase_scale)'))}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 4096}"/>
+  <xacro:property name="slip_lon" value="${0.0 if zs else (0.0 if sm else float('$(arg slip_noise_lon_std)'))}"/>
+  <xacro:property name="slip_yaw" value="${0.0 if zs else (0.0 if sm else float('$(arg slip_noise_yaw_std)'))}"/>
+  <xacro:property name="bias_lon_rw" value="${0.0 if zs else (0.0 if sm else float('$(arg slip_bias_lon_rw_std)'))}"/>
+  <xacro:property name="bias_yaw_rw" value="${0.0 if zs else (0.0 if sm else float('$(arg slip_bias_yaw_rw_std)'))}"/>
+  <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
+  <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 ${wr + ch * 0.5}" rpy="0 0 0"/>
+      <mass value="22.0"/>
+      <inertia ixx="0.48" ixy="0.0" ixz="0.0" iyy="0.78" iyz="0.0" izz="1.03"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 ${wr + ch * 0.5}" rpy="0 0 0"/>
+      <geometry><box size="${cl} ${cw} ${ch}"/></geometry>
+      <material name="chassis_slate"><color rgba="0.18 0.34 0.54 1.0"/></material>
+    </visual>
+    <visual>
+      <origin xyz="${cl * 0.5 + 0.01} 0 ${wr + ch * 0.5}" rpy="0 0 0"/>
+      <geometry><box size="0.02 ${cw * 0.8} 0.06"/></geometry>
+      <material name="front_stripe"><color rgba="0.95 0.65 0.10 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${wr + ch * 0.5}" rpy="0 0 0"/>
+      <geometry><box size="${cl} ${cw} ${ch}"/></geometry>
+    </collision>
+  </link>
+
+  <xacro:macro name="drive_wheel" params="prefix y_sign">
+    <link name="${prefix}_wheel_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <mass value="1.5"/>
+        <inertia ixx="0.003" ixy="0" ixz="0" iyy="0.003" iyz="0" izz="0.005"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wr}" length="0.045"/></geometry>
+        <material name="tire_dark"><color rgba="0.12 0.12 0.14 1.0"/></material>
+      </visual>
+      <visual>
+        <origin xyz="0 ${y_sign * 0.024} 0" rpy="0 0 0"/>
+        <geometry><box size="${wr * 1.4} 0.005 0.014"/></geometry>
+        <material name="spoke_white"><color rgba="0.92 0.92 0.95 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="${wr}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0 ${y_sign * wb * 0.5} ${wr}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.05" friction="0.02"/>
+    </joint>
+    <gazebo reference="${prefix}_wheel_link">
+      <mu1>1.4</mu1>
+      <mu2>1.2</mu2>
+      <kp>500000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:drive_wheel prefix="left" y_sign="1.0"/>
+  <xacro:drive_wheel prefix="right" y_sign="-1.0"/>
+
+  <xacro:macro name="caster_wheel" params="prefix x_pos">
+    <link name="${prefix}_caster_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.3"/>
+        <inertia ixx="0.0002" ixy="0" ixz="0" iyy="0.0002" iyz="0" izz="0.0002"/>
+      </inertial>
+      <visual>
+        <geometry><sphere radius="0.04"/></geometry>
+        <material name="caster_gray"><color rgba="0.45 0.45 0.48 1.0"/></material>
+      </visual>
+      <collision>
+        <geometry><sphere radius="0.04"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_caster_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_caster_link"/>
+      <origin xyz="${x_pos} 0 0.04" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${prefix}_caster_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <gazebo reference="${prefix}_caster_link">
+      <mu1>0.01</mu1>
+      <mu2>0.01</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:caster_wheel prefix="front" x_pos="${cl * 0.38}"/>
+  <xacro:caster_wheel prefix="rear" x_pos="${-cl * 0.38}"/>
+
+  <link name="lidar_0_link">
+    <inertial>
+      <mass value="0.20"/>
+      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0004"/>
+    </inertial>
+    <visual>
+      <geometry><cylinder radius="0.045" length="0.06"/></geometry>
+      <material name="lidar_orange"><color rgba="0.92 0.38 0.12 1.0"/></material>
+    </visual>
+  </link>
+  <joint name="lidar_0_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_0_link"/>
+    <origin xyz="0.18 0.0 ${wr + ch + 0.03}" rpy="0 0 0"/>
+  </joint>
+  <gazebo reference="lidar_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+  <xacro:if value="$(arg enable_lidar_1)">
+    <link name="lidar_1_link">
+      <inertial>
+        <mass value="0.20"/>
+        <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0004"/>
+      </inertial>
+      <visual>
+        <geometry><cylinder radius="0.045" length="0.06"/></geometry>
+        <material name="lidar_orange"><color rgba="0.92 0.38 0.12 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="lidar_1_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="lidar_1_link"/>
+      <origin xyz="-0.18 0.0 ${wr + ch + 0.03}" rpy="0 0 ${pi}"/>
+    </joint>
+    <gazebo reference="lidar_1_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  </xacro:if>
+
+  <link name="imu_link">
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
+    </inertial>
+    <visual>
+      <geometry><box size="0.04 0.04 0.02"/></geometry>
+      <material name="imu_green"><color rgba="0.16 0.68 0.32 1.0"/></material>
+    </visual>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0.0 0.0 ${wr + ch + 0.01}" rpy="0 0 0"/>
+  </joint>
+  <gazebo reference="imu_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>1</always_on>
+      <update_rate>100</update_rate>
+      <visualize>false</visualize>
+      <topic>/imu/raw</topic>
+    </sensor>
+  </gazebo>
+
+  <!-- Optional camera mount stub (default OFF). -->
+  <xacro:if value="$(arg enable_cameras)">
+    <link name="camera_mount_stub">
+      <inertial>
+        <mass value="0.05"/>
+        <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
+      </inertial>
+    </link>
+    <joint name="camera_mount_stub_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="camera_mount_stub"/>
+      <origin xyz="${cl * 0.48} 0 ${wr + ch}" rpy="0 0 0"/>
+    </joint>
+  </xacro:if>
+
+  <gazebo>
+    <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <base_link>base_link</base_link>
+      <wheel_radius_m>${wr}</wheel_radius_m>
+      <wheel_separation_m>${wb}</wheel_separation_m>
+      <delta_r_left>${dr_l}</delta_r_left>
+      <delta_r_right>${dr_r}</delta_r_right>
+      <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
+      <accel_limit_rad_s2>14.0</accel_limit_rad_s2>
+      <decel_limit_rad_s2>18.0</decel_limit_rad_s2>
+      <max_wheel_speed_rad_s>25.0</max_wheel_speed_rad_s>
+      <tau_motor_s>0.03</tau_motor_s>
+      <deadband_rad_s>0.04</deadband_rad_s>
+      <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
+      <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
+      <encoder_ticks_per_rev>${enc_ticks}</encoder_ticks_per_rev>
+      <slip_noise_lon_std>${slip_lon}</slip_noise_lon_std>
+      <slip_noise_yaw_std>${slip_yaw}</slip_noise_yaw_std>
+      <slip_bias_lon_rw_std>${bias_lon_rw}</slip_bias_lon_rw_std>
+      <slip_bias_yaw_rw_std>${bias_yaw_rw}</slip_bias_yaw_rw_std>
+      <slip_bias_corr_len_rad>${bias_corr_len}</slip_bias_corr_len_rad>
+      <start_stop_lurch_bias_rad>${lurch_bias}</start_stop_lurch_bias_rad>
+      <bus_voltage_v>48.0</bus_voltage_v>
+      <state_rate_hz>100.0</state_rate_hz>
+    </plugin>
+
+    <xacro:if value="${sm}">
+      <plugin filename="gz-sim-wheel-slip-system" name="gz::sim::systems::WheelSlip">
+        <wheel link_name="left_wheel_link">
+          <slip_compliance_lateral>0.02</slip_compliance_lateral>
+          <slip_compliance_longitudinal>0.01</slip_compliance_longitudinal>
+          <wheel_normal_force>100.0</wheel_normal_force>
+          <wheel_radius>${wr}</wheel_radius>
+        </wheel>
+        <wheel link_name="right_wheel_link">
+          <slip_compliance_lateral>0.02</slip_compliance_lateral>
+          <slip_compliance_longitudinal>0.01</slip_compliance_longitudinal>
+          <wheel_normal_force>100.0</wheel_normal_force>
+          <wheel_radius>${wr}</wheel_radius>
+        </wheel>
+      </plugin>
+
+      <plugin filename="gz-sim-lookup-wheel-slip-system" name="gz::sim::systems::LookupWheelSlip">
+        <slip_map>$(arg slip_map_uri)</slip_map>
+        <size_x>$(arg slip_map_size_x)</size_x>
+        <size_y>$(arg slip_map_size_y)</size_y>
+        <slip_compliance_lateral_delta>0.005</slip_compliance_lateral_delta>
+        <slip_compliance_longitudinal_delta>0.005</slip_compliance_longitudinal_delta>
+        <friction_delta>0.01</friction_delta>
+        <wheel_link_name>left_wheel_link</wheel_link_name>
+        <wheel_link_name>right_wheel_link</wheel_link_name>
+      </plugin>
+    </xacro:if>
+
+    <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+      <link_name>lidar_0_link</link_name>
+      <sensor_id>0</sensor_id>
+      <topic>/lidar_0/scan</topic>
+      <swept_topic>/lidar_0/swept</swept_topic>
+      <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+      <fov_min_deg>$(arg lidar_fov_min_deg)</fov_min_deg>
+      <fov_max_deg>$(arg lidar_fov_max_deg)</fov_max_deg>
+      <num_beams>$(arg lidar_num_beams)</num_beams>
+      <scan_rate_hz>$(arg lidar_rate_hz)</scan_rate_hz>
+      <sweep_direction>$(arg lidar_sweep_direction)</sweep_direction>
+      <min_range_m>0.05</min_range_m>
+      <max_range_m>25.0</max_range_m>
+      <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+      <dropout_prob>0.0</dropout_prob>
+      <upside_down>$(arg lidar_upside_down)</upside_down>
+      <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+    </plugin>
+
+    <xacro:if value="$(arg enable_lidar_1)">
+      <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+        <link_name>lidar_1_link</link_name>
+        <sensor_id>1</sensor_id>
+        <topic>/lidar_1/scan</topic>
+        <swept_topic>/lidar_1/swept</swept_topic>
+        <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+        <fov_min_deg>$(arg lidar_fov_min_deg)</fov_min_deg>
+        <fov_max_deg>$(arg lidar_fov_max_deg)</fov_max_deg>
+        <num_beams>$(arg lidar_num_beams)</num_beams>
+        <scan_rate_hz>$(arg lidar_rate_hz)</scan_rate_hz>
+        <sweep_direction>$(arg lidar_sweep_direction)</sweep_direction>
+        <min_range_m>0.05</min_range_m>
+        <max_range_m>25.0</max_range_m>
+        <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+        <dropout_prob>0.0</dropout_prob>
+        <upside_down>$(arg lidar_upside_down)</upside_down>
+        <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+      </plugin>
+    </xacro:if>
+  </gazebo>
+
+</robot>

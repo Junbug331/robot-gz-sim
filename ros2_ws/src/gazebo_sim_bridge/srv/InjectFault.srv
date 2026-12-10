@@ -1,0 +1,17 @@
+# Runtime fault injection request for /gazebo_sim/inject_fault.
+# Supported fault_type values:
+#   wheel_slip_burst     (magnitude = slip multiplier, e.g. 8.0)
+#   encoder_dropout      (magnitude ignored; freezes wheel encoder counts)
+#   wheel_stream_silence (magnitude ignored; pauses GZ_WHEEL_STATE)
+#   lidar_beam_dropout   (magnitude = dropout probability 0..1)
+#   lidar_silence        (magnitude ignored; pauses GZ_LIDAR_SCAN)
+#   imu_bias_step        (magnitude = gyro z bias step [rad/s])
+#   imu_silence          (magnitude ignored; pauses GZ_IMU_SAMPLE)
+#   clear_all            (resets all active faults immediately)
+string fault_type
+float64 magnitude
+float64 duration_s
+uint16 sensor_id
+---
+bool accepted
+string message

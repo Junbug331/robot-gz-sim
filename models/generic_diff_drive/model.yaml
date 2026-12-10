@@ -1,0 +1,25 @@
+model_schema_version: 1
+model: generic_diff_drive
+kind: generic_rig
+disclaimer: "Generic diff-drive rig model -- claims nothing about any physical robot."
+capabilities:
+  can_lift_deck: false
+  has_arm: false
+geometry:
+  wheel_base_m: 0.50
+  wheel_radius_m: 0.08
+  chassis_length_m: 0.60
+  chassis_width_m: 0.45
+  chassis_height_m: 0.25
+limits:
+  max_wheel_speed_rad_s: 25.0
+  default_stop_decel_rad_s2: 18.0
+  max_watchdog_stop_s: 1.578
+sensors:
+  lidar_0:
+    fov_deg: 360.0
+    rate_hz: 10.0
+    beams: 2160
+  imu:
+    rate_hz: 100.0
+meshes: []

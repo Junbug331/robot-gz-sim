@@ -1,0 +1,48 @@
+# Dual-LiDAR AMR robot description for Gazebo Harmonic (shared sim/robots/moons/body.stl and config/leadshine1).
+robot: leadshine1
+sim_model: dual_lidar_amr
+kind: physical_robot
+source_profile: config/leadshine1
+shared_body_source: sim/robots/moons/body.stl
+link:
+  wheel_state_endpoint: "tcp://127.0.0.1:26550"
+  wheel_command_endpoint: "tcp://127.0.0.1:26551"
+  lidar_0_endpoint: "tcp://127.0.0.1:26560"
+  lidar_1_endpoint: "tcp://127.0.0.1:26561"
+  imu_endpoint: "tcp://127.0.0.1:26570"
+  ground_truth_endpoint: "tcp://127.0.0.1:26595"
+geometry:
+  wheel_base_m: 0.552
+  wheel_radius_m: 0.080
+  gear_ratio: 18.8569
+  chassis_length_m: 0.800
+  chassis_width_m: 0.600
+  chassis_height_m: 0.2745
+limits:
+  max_wheel_speed_rad_s: 16.660
+  default_stop_decel_rad_s2: 9.9961
+  max_watchdog_stop_s: 1.839
+sensors:
+  lidar_0:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.375396, -0.277527, 0.211]
+    mount_yaw_rad: 2.363027
+  lidar_1:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.367606, 0.271892, 0.211]
+    mount_yaw_rad: -0.780788
+  imu:
+    model: yost
+    transport: gazebo
+    rate_hz: 100.0
+    stamp_latency_s: 0.011

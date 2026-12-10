@@ -1,0 +1,30 @@
+# Generic configurable diff-drive rig description (claims nothing about any physical robot).
+robot: generic_diff_drive
+sim_model: generic_diff_drive
+kind: generic_rig
+disclaimer: "Generic diff-drive rig result — claims nothing about any physical robot."
+link:
+  wheel_state_endpoint: "tcp://127.0.0.1:26550"
+  wheel_command_endpoint: "tcp://127.0.0.1:26551"
+  lidar_0_endpoint: "tcp://127.0.0.1:26560"
+  imu_endpoint: "tcp://127.0.0.1:26570"
+  ground_truth_endpoint: "tcp://127.0.0.1:26595"
+geometry:
+  wheel_base_m: 0.50
+  wheel_radius_m: 0.08
+  chassis_length_m: 0.60
+  chassis_width_m: 0.45
+  chassis_height_m: 0.25
+limits:
+  max_wheel_speed_rad_s: 25.0
+  default_stop_decel_rad_s2: 18.0
+  max_watchdog_stop_s: 1.578
+sensors:
+  lidar_0:
+    transport: pty_stl27l_or_gazebo
+    fov_deg: 360.0
+    rate_hz: 10.0
+    beams: 2160
+  imu:
+    transport: pty_wt901_or_gazebo
+    rate_hz: 100.0

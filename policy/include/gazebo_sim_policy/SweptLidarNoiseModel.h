@@ -1,0 +1,194 @@
+#pragma once
+
+// Pure C++17 2D swept LiDAR continuous motion-distortion, distance-dependent
+// range noise, and mixed-pixel / edge-veiling ghost model for SweptLidarPlugin.
+// ROS-free and Gazebo-free so host and simulator ctest share one implementation.
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace gazebo_sim
+{
+
+struct SweptLidarNoiseConfig
+{
+    double min_range_m = 0.05;
+    double max_range_m = 25.0;
+    double range_noise_std_m = 0.003;     // Base white noise sigma_0 [m] (e.g., SICK TiM571 0.003 m)
+    double range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
+    double edge_veiling_prob = 0.0;       // Mixed-pixel probability at sharp depth jumps (0.0 = disabled)
+    double edge_jump_m = 0.25;            // Minimum range discontinuity [m] to qualify as a depth edge
+    double edge_veiling_min_frac = 0.15;  // Min interpolation fraction from foreground toward background
+    double edge_veiling_max_frac = 0.70;  // Max interpolation fraction from foreground toward background
+
+    bool validate(std::string &error) const
+    {
+        if (!std::isfinite(min_range_m) || !std::isfinite(max_range_m) ||
+            min_range_m <= 0.0 || max_range_m <= min_range_m)
+        {
+            error = "invalid [min_range_m, max_range_m]";
+            return false;
+        }
+        if (!std::isfinite(range_noise_std_m) || range_noise_std_m < 0.0 ||
+            !std::isfinite(range_noise_per_m) || range_noise_per_m < 0.0)
+        {
+            error = "range noise sigmas must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(edge_veiling_prob) || edge_veiling_prob < 0.0 || edge_veiling_prob > 1.0)
+        {
+            error = "edge_veiling_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(edge_jump_m) || edge_jump_m <= 0.0)
+        {
+            error = "edge_jump_m must be finite and > 0";
+            return false;
+        }
+        if (!std::isfinite(edge_veiling_min_frac) || !std::isfinite(edge_veiling_max_frac) ||
+            edge_veiling_min_frac < 0.0 || edge_veiling_max_frac > 1.0 ||
+            edge_veiling_min_frac > edge_veiling_max_frac)
+        {
+            error = "edge veiling fractions must satisfy 0 <= min <= max <= 1";
+            return false;
+        }
+        return true;
+    }
+};
+
+struct SweptPose2D
+{
+    double x_m = 0.0;
+    double y_m = 0.0;
+    double yaw_rad = 0.0;
+};
+
+struct SweptTwist2D
+{
+    double vx_world_mps = 0.0;
+    double vy_world_mps = 0.0;
+    double wz_rad_s = 0.0;
+};
+
+inline double wrapPiSwept(double angle_rad)
+{
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kTwoPi = 6.28318530717958647692;
+    double w = std::fmod(angle_rad + kPi, kTwoPi);
+    if (w < 0.0) w += kTwoPi;
+    return w - kPi;
+}
+
+inline SweptPose2D interpolateSweptPose2D(const SweptPose2D &ref_pose,
+                                          const SweptTwist2D &twist,
+                                          double dt_s)
+{
+    if (!std::isfinite(dt_s)) return ref_pose;
+    return {
+        ref_pose.x_m + twist.vx_world_mps * dt_s,
+        ref_pose.y_m + twist.vy_world_mps * dt_s,
+        wrapPiSwept(ref_pose.yaw_rad + twist.wz_rad_s * dt_s),
+    };
+}
+
+inline int32_t computeBeamOffsetUs(uint32_t beam_idx,
+                                   uint32_t num_beams,
+                                   int64_t active_sweep_ns,
+                                   bool full_circle)
+{
+    if (num_beams <= 1u || active_sweep_ns <= 0) return 0;
+    const uint32_t denom = full_circle ? num_beams : (num_beams - 1u);
+    const double frac = static_cast<double>(std::min(beam_idx, denom)) / static_cast<double>(denom);
+    const int64_t ns = std::llround(frac * static_cast<double>(active_sweep_ns));
+    return static_cast<int32_t>(ns / 1000LL);
+}
+
+// Compute a continuous, strictly monotonic microsecond offset for beam `beam_idx` within
+// slice [i_begin, i_end) anchored at [slice_offset_ns, next_slice_offset_ns] and clamped to
+// scan_span_ns so:
+//   - beam i_begin lands on exact slice_offset_ns / 1000
+//   - final slice lands on scan_span_ns / 1000 (never exceeds scan_end_sim_ns)
+//   - offsets across the whole scan stay sorted and satisfy ActiveFanTimingAndRevolutionCadence.
+inline int32_t computeSliceBeamOffsetUs(uint32_t beam_idx,
+                                        uint32_t i_begin,
+                                        uint32_t i_end,
+                                        int64_t slice_offset_ns,
+                                        int64_t next_slice_offset_ns,
+                                        int64_t scan_span_ns)
+{
+    if (scan_span_ns <= 0) return 0;
+    const int64_t t0 = std::clamp<int64_t>(slice_offset_ns, 0, scan_span_ns);
+    const int64_t t1 = std::clamp<int64_t>(next_slice_offset_ns, t0, scan_span_ns);
+    if (i_end <= i_begin + 1u || beam_idx <= i_begin || t1 <= t0)
+    {
+        return static_cast<int32_t>(t0 / 1000LL);
+    }
+    const uint32_t local_idx = std::min(beam_idx - i_begin, i_end - i_begin - 1u);
+    const double frac = static_cast<double>(local_idx) / static_cast<double>(i_end - i_begin);
+    const int64_t t_ns = std::clamp<int64_t>(
+        t0 + std::llround(frac * static_cast<double>(t1 - t0)), t0, t1);
+    return static_cast<int32_t>(t_ns / 1000LL);
+}
+
+inline double rangeNoiseSigma(const SweptLidarNoiseConfig &cfg, double true_range_m)
+{
+    if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
+    const double s0 = cfg.range_noise_std_m;
+    const double s1 = cfg.range_noise_per_m * true_range_m;
+    return std::sqrt(s0 * s0 + s1 * s1);
+}
+
+inline double applyRangeNoise(const SweptLidarNoiseConfig &cfg,
+                              double true_range_m,
+                              double z_standard_normal)
+{
+    if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
+    const double sigma = rangeNoiseSigma(cfg, true_range_m);
+    const double noisy = true_range_m + (std::isfinite(z_standard_normal) ? z_standard_normal * sigma : 0.0);
+    if (!std::isfinite(noisy) || noisy < cfg.min_range_m || noisy > cfg.max_range_m)
+    {
+        return 0.0;
+    }
+    return noisy;
+}
+
+inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
+                                 std::vector<float> &ranges_m,
+                                 std::mt19937 &rng)
+{
+    if (cfg.edge_veiling_prob <= 0.0 || ranges_m.size() < 2u) return;
+    const std::vector<float> orig = ranges_m;
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::uniform_real_distribution<double> ufrac(cfg.edge_veiling_min_frac, cfg.edge_veiling_max_frac);
+
+    for (std::size_t i = 0; i < orig.size(); ++i)
+    {
+        const double r = static_cast<double>(orig[i]);
+        if (r <= 0.0) continue;
+
+        double best_far = 0.0;
+        if (i > 0 && orig[i - 1] > 0.0 && static_cast<double>(orig[i - 1]) - r >= cfg.edge_jump_m)
+        {
+            best_far = std::max(best_far, static_cast<double>(orig[i - 1]));
+        }
+        if (i + 1 < orig.size() && orig[i + 1] > 0.0 && static_cast<double>(orig[i + 1]) - r >= cfg.edge_jump_m)
+        {
+            best_far = std::max(best_far, static_cast<double>(orig[i + 1]));
+        }
+        if (best_far <= 0.0) continue;
+        if (u01(rng) >= cfg.edge_veiling_prob) continue;
+
+        const double mixed = r + ufrac(rng) * (best_far - r);
+        if (mixed >= cfg.min_range_m && mixed <= cfg.max_range_m)
+        {
+            ranges_m[i] = static_cast<float>(mixed);
+        }
+    }
+}
+
+}  // namespace gazebo_sim

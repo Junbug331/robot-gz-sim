@@ -1,0 +1,214 @@
+#pragma once
+
+// Simulator-side GZS1 binary wire codec matching sim/robot-gz-sim/PROTOCOL.md and
+// GazeboSimLinkMessages.h byte-for-byte (verified against golden_frames.json in C++ GTest).
+
+#include "gazebo_sim_policy/PluginWireCodec.h"
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace gazebo_sim_bridge
+{
+
+inline constexpr uint32_t    kGzs1Magic                   = 0x31535A47u;  // "GZS1" LE
+inline constexpr uint16_t    kGzs1Version                 = 1u;
+inline constexpr std::size_t kGzs1HeaderBytes             = 32u;
+inline constexpr uint32_t    kGzs1MaxScanBeams            = 65535u;
+inline constexpr std::size_t kWheelStatePayloadBytes      = 64u;
+inline constexpr std::size_t kWheelCmdPayloadBytes        = 40u;
+inline constexpr std::size_t kLidarScanPayloadHeaderBytes = 48u;
+inline constexpr std::size_t kImuSamplePayloadBytes       = 88u;
+inline constexpr std::size_t kLiftFramePayloadBytes       = 16u;
+inline constexpr std::size_t kArmStatePayloadHeaderBytes  = 32u;
+inline constexpr std::size_t kArmCmdPayloadHeaderBytes    = 16u;
+inline constexpr std::size_t kArmModelIdBytes             = 16u;
+inline constexpr uint32_t    kMaxArmJoints                = 12u;
+inline constexpr uint32_t    kImuFlagOrientationValid     = 1u << 0;
+inline constexpr uint32_t    kArmStatusReady              = 1u << 0;
+inline constexpr uint32_t    kArmStatusEnabled            = 1u << 1;
+inline constexpr uint32_t    kArmStatusMoving             = 1u << 2;
+inline constexpr uint32_t    kArmStatusFault              = 1u << 3;
+inline constexpr uint32_t    kArmStatusKnownMask =
+    kArmStatusReady | kArmStatusEnabled | kArmStatusMoving | kArmStatusFault;
+
+enum class Gzs1MessageType : uint16_t
+{
+    WheelState = 1,
+    LidarScan  = 2,
+    ImuSample  = 3,
+    LiftFrame  = 4,
+    ArmState   = 5,
+    WheelCmd   = 101,
+    ArmCmd     = 102,
+};
+
+enum class ArmCmdKind : uint32_t
+{
+    Enable        = 1,
+    Disable       = 2,
+    Stop          = 3,
+    MoveJoints    = 4,
+    ClearFault    = 5,
+    SpeedOverride = 6,
+};
+
+struct Gzs1Origin
+{
+    uint16_t sensor_id     = 0;
+    uint32_t seq           = 0;
+    int64_t  stamp_mono_ns = 0;
+};
+
+struct Gzs1Header
+{
+    uint32_t magic         = kGzs1Magic;
+    uint16_t version       = kGzs1Version;
+    uint16_t type          = 0;
+    uint16_t sensor_id     = 0;
+    uint16_t flags         = 0;
+    uint32_t seq           = 0;
+    int64_t  stamp_mono_ns = 0;
+    uint32_t payload_bytes = 0;
+    uint32_t reserved      = 0;
+};
+
+struct WheelStatePayload
+{
+    double   left_pos_rad    = 0.0;
+    double   right_pos_rad   = 0.0;
+    double   left_vel_rad_s  = 0.0;
+    double   right_vel_rad_s = 0.0;
+    double   left_effort_nm  = 0.0;
+    double   right_effort_nm = 0.0;
+    double   bus_voltage_v   = 0.0;
+    bool     enabled         = false;
+    uint32_t fault_mask      = 0;
+};
+
+struct WheelCmdPayload
+{
+    bool     enable             = false;
+    uint32_t watchdog_ms        = 0;
+    double   left_vel_rad_s     = 0.0;
+    double   right_vel_rad_s    = 0.0;
+    double   accel_limit_rad_s2 = 0.0;
+    double   decel_limit_rad_s2 = 0.0;
+};
+
+struct LidarScanPayload
+{
+    int64_t              scan_start_ns       = 0;
+    int64_t              scan_end_ns         = 0;
+    float                angle_min_rad       = 0.0f;
+    float                angle_increment_rad = 0.0f;
+    float                range_min_m         = 0.0f;
+    float                range_max_m         = 0.0f;
+    int32_t              sweep_direction     = 1;
+    std::vector<float>   ranges_m;
+    std::vector<float>   intensities;
+    std::vector<int32_t> beam_time_offset_us;
+};
+
+struct ImuSamplePayload
+{
+    std::array<double, 3> accel_mps2{};
+    std::array<double, 3> gyro_rad_s{};
+    std::array<double, 4> quat_xyzw{0.0, 0.0, 0.0, 1.0};
+    uint32_t              flags = 0;
+};
+
+struct LiftFramePayload
+{
+    uint32_t               can_id = 0;
+    uint8_t                dlc    = 0;
+    std::array<uint8_t, 8> data{};
+};
+
+struct ArmStatePayload
+{
+    uint32_t            status_bits      = 0;
+    std::string         model_id;
+    uint32_t            digital_in_bits  = 0;
+    uint32_t            digital_out_bits = 0;
+    std::vector<double> pos_rad;
+    std::vector<double> vel_rad_s;
+    std::vector<double> effort_nm;
+};
+
+struct ArmCmdPayload
+{
+    ArmCmdKind          kind   = ArmCmdKind::Stop;
+    double              scalar = 0.0;
+    std::vector<double> target_rad;
+};
+
+template <typename T>
+struct DecodedFrame
+{
+    Gzs1Header header;
+    T          payload;
+};
+
+std::vector<uint8_t> encodeWheelState(const Gzs1Origin &origin, const WheelStatePayload &p);
+std::vector<uint8_t> encodeWheelCmd(const Gzs1Origin &origin, const WheelCmdPayload &p);
+std::vector<uint8_t> encodeLidarScan(const Gzs1Origin &origin, const LidarScanPayload &p);
+std::vector<uint8_t> encodeImuSample(const Gzs1Origin &origin, const ImuSamplePayload &p);
+std::vector<uint8_t> encodeLiftFrame(const Gzs1Origin &origin, const LiftFramePayload &p);
+std::vector<uint8_t> encodeArmState(const Gzs1Origin &origin, const ArmStatePayload &p);
+std::vector<uint8_t> encodeArmCmd(const Gzs1Origin &origin, const ArmCmdPayload &p);
+
+std::optional<DecodedFrame<WheelCmdPayload>>   decodeWheelCmd(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<WheelStatePayload>> decodeWheelState(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<LidarScanPayload>>  decodeLidarScan(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<ImuSamplePayload>>  decodeImuSample(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<LiftFramePayload>>  decodeLiftFrame(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<ArmStatePayload>>   decodeArmState(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<ArmCmdPayload>>     decodeArmCmd(const uint8_t *data, std::size_t size, std::string &why);
+
+bool isAllowedBindHost(const std::string &host, std::string &why);
+
+class WheelCmdDrainSelector
+{
+public:
+    WheelCmdDrainSelector(int64_t now_mono_ns, uint32_t default_watchdog_ms, int64_t min_stamp_mono_ns);
+
+    bool consider(const DecodedFrame<WheelCmdPayload> &frame, std::string &why);
+
+    const std::optional<DecodedFrame<WheelCmdPayload>> &newest() const { return newest_; }
+
+private:
+    int64_t                                      now_mono_ns_         = 0;
+    uint32_t                                     default_watchdog_ms_ = 400u;
+    int64_t                                      min_stamp_mono_ns_   = 0;
+    std::optional<DecodedFrame<WheelCmdPayload>> newest_;
+};
+
+class WheelStateForwarder
+{
+public:
+    std::vector<uint8_t> forward(const gazebo_sim::PluginWheelStatePacket &raw, int64_t wall_ns)
+    {
+        WheelStatePayload p;
+        p.left_pos_rad    = raw.left_pos_rad;
+        p.right_pos_rad   = raw.right_pos_rad;
+        p.left_vel_rad_s  = raw.left_vel_rad_s;
+        p.right_vel_rad_s = raw.right_vel_rad_s;
+        p.left_effort_nm  = raw.left_effort_nm;
+        p.right_effort_nm = raw.right_effort_nm;
+        p.bus_voltage_v   = raw.bus_voltage_v;
+        p.enabled         = raw.enabled_byte != 0u;
+        p.fault_mask      = raw.fault_mask;
+        return encodeWheelState({0u, ++seq_, wall_ns}, p);
+    }
+
+private:
+    std::atomic<uint32_t> seq_{0};
+};
+
+}  // namespace gazebo_sim_bridge

@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <world name="corridor_corner">
+    <physics name="1ms" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.55 0.55 0.55</ambient_light>
+        <background_color>0.85 0.88 0.92</background_color>
+        <camera_pose>-3.5 -6.0 9.0 0 0.65 0.65</camera_pose>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager"/>
+      <plugin filename="InteractiveViewControl" name="Interactive view control"/>
+      <plugin filename="WorldControl" name="World control">
+        <play_pause>true</play_pause>
+        <step>true</step>
+      </plugin>
+      <plugin filename="WorldStats" name="World stats"/>
+      <plugin filename="MarkerManager" name="Marker manager">
+        <gz-gui>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">floating</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="VisualizeLidar" name="Visualize Lidar">
+        <gz-gui><property type="string" key="state">docked</property></gz-gui>
+      </plugin>
+      <plugin filename="Screenshot" name="Screenshot">
+        <gz-gui>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">floating</property>
+        </gz-gui>
+      </plugin>
+    </gui>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 12 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.3 0.2 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>60 60</size></plane></geometry>
+          <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>60 60</size></plane></geometry>
+          <material><ambient>0.70 0.72 0.74 1</ambient><diffuse>0.70 0.72 0.74 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- L-corridor: 3.0 m wide straight leg x in [-2, 14] + 90-deg turn y in [-1.5, 11.5]. -->
+    <model name="l_corridor_walls">
+      <static>true</static>
+      <link name="walls">
+        <collision name="west_cap_col"><pose>-2.1 0 1.25 0 0 0</pose><geometry><box><size>0.2 3.4 2.5</size></box></geometry></collision>
+        <visual name="west_cap_vis"><pose>-2.1 0 1.25 0 0 0</pose><geometry><box><size>0.2 3.4 2.5</size></box></geometry>
+          <material><ambient>0.78 0.80 0.82 1</ambient><diffuse>0.78 0.80 0.82 1</diffuse></material></visual>
+
+        <collision name="south_wall_col"><pose>6.0 -1.6 1.25 0 0 0</pose><geometry><box><size>16.4 0.2 2.5</size></box></geometry></collision>
+        <visual name="south_wall_vis"><pose>6.0 -1.6 1.25 0 0 0</pose><geometry><box><size>16.4 0.2 2.5</size></box></geometry>
+          <material><ambient>0.78 0.80 0.82 1</ambient><diffuse>0.78 0.80 0.82 1</diffuse></material></visual>
+
+        <collision name="north_straight_col"><pose>4.5 1.6 1.25 0 0 0</pose><geometry><box><size>13.4 0.2 2.5</size></box></geometry></collision>
+        <visual name="north_straight_vis"><pose>4.5 1.6 1.25 0 0 0</pose><geometry><box><size>13.4 0.2 2.5</size></box></geometry>
+          <material><ambient>0.78 0.80 0.82 1</ambient><diffuse>0.78 0.80 0.82 1</diffuse></material></visual>
+
+        <collision name="east_outer_col"><pose>14.1 5.0 1.25 0 0 0</pose><geometry><box><size>0.2 13.4 2.5</size></box></geometry></collision>
+        <visual name="east_outer_vis"><pose>14.1 5.0 1.25 0 0 0</pose><geometry><box><size>0.2 13.4 2.5</size></box></geometry>
+          <material><ambient>0.78 0.80 0.82 1</ambient><diffuse>0.78 0.80 0.82 1</diffuse></material></visual>
+
+        <collision name="inner_turn_col"><pose>11.1 6.6 1.25 0 0 0</pose><geometry><box><size>0.2 10.2 2.5</size></box></geometry></collision>
+        <visual name="inner_turn_vis"><pose>11.1 6.6 1.25 0 0 0</pose><geometry><box><size>0.2 10.2 2.5</size></box></geometry>
+          <material><ambient>0.78 0.80 0.82 1</ambient><diffuse>0.78 0.80 0.82 1</diffuse></material></visual>
+
+        <collision name="north_cap_col"><pose>12.6 11.6 1.25 0 0 0</pose><geometry><box><size>3.2 0.2 2.5</size></box></geometry></collision>
+        <visual name="north_cap_vis"><pose>12.6 11.6 1.25 0 0 0</pose><geometry><box><size>3.2 0.2 2.5</size></box></geometry>
+          <material><ambient>0.78 0.80 0.82 1</ambient><diffuse>0.78 0.80 0.82 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- Discrete 0.10 m steel pallet-rack upright posts along the straight aisle edges (y = +-1.25 m). -->
+    <model name="rack_upright_posts">
+      <static>true</static>
+      <link name="posts">
+        <collision name="p1l"><pose>2.0 1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry></collision>
+        <visual name="v1l"><pose>2.0 1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry>
+          <material><ambient>0.15 0.35 0.72 1</ambient><diffuse>0.15 0.35 0.72 1</diffuse></material></visual>
+        <collision name="p1r"><pose>2.0 -1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry></collision>
+        <visual name="v1r"><pose>2.0 -1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry>
+          <material><ambient>0.15 0.35 0.72 1</ambient><diffuse>0.15 0.35 0.72 1</diffuse></material></visual>
+
+        <collision name="p2l"><pose>5.0 1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry></collision>
+        <visual name="v2l"><pose>5.0 1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry>
+          <material><ambient>0.15 0.35 0.72 1</ambient><diffuse>0.15 0.35 0.72 1</diffuse></material></visual>
+        <collision name="p2r"><pose>5.0 -1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry></collision>
+        <visual name="v2r"><pose>5.0 -1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry>
+          <material><ambient>0.15 0.35 0.72 1</ambient><diffuse>0.15 0.35 0.72 1</diffuse></material></visual>
+
+        <collision name="p3l"><pose>8.0 1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry></collision>
+        <visual name="v3l"><pose>8.0 1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry>
+          <material><ambient>0.15 0.35 0.72 1</ambient><diffuse>0.15 0.35 0.72 1</diffuse></material></visual>
+        <collision name="p3r"><pose>8.0 -1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry></collision>
+        <visual name="v3r"><pose>8.0 -1.25 1.1 0 0 0</pose><geometry><box><size>0.10 0.10 2.2</size></box></geometry>
+          <material><ambient>0.15 0.35 0.72 1</ambient><diffuse>0.15 0.35 0.72 1</diffuse></material></visual>
+      </link>
+    </model>
+  </world>
+</sdf>

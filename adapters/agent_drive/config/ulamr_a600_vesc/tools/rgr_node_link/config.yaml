@@ -1,0 +1,7 @@
+# Loopback-only RGR node link listener on port 5610.
+port: 5610
+listen: local
+robot_id: [0, 0]
+tx_mode: request_reply
+client_policy: reject_new
+idle_timeout_s: 15

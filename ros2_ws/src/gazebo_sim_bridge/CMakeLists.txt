@@ -1,0 +1,118 @@
+cmake_minimum_required(VERSION 3.21)
+project(gazebo_sim_bridge LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(ament_cmake REQUIRED)
+find_package(gazebo_sim_policy REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(tf2_msgs REQUIRED)
+find_package(trajectory_msgs REQUIRED)
+find_package(gz_transport_vendor QUIET)
+find_package(gz_msgs_vendor QUIET)
+find_package(gz-transport REQUIRED)
+find_package(gz-msgs REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(ZMQ REQUIRED IMPORTED_TARGET libzmq)
+
+rosidl_generate_interfaces(${PROJECT_NAME}
+    "srv/InjectFault.srv"
+)
+
+add_library(gzs1_codec STATIC
+    src/Gzs1Codec.cpp
+)
+target_include_directories(gzs1_codec PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(gzs1_codec PUBLIC
+    gazebo_sim_policy::gazebo_sim_policy
+)
+target_compile_options(gzs1_codec PRIVATE -Wall -Wextra -Werror=switch)
+
+add_executable(imu_noise_delay_node
+    src/ImuNoiseDelayNode.cpp
+    src/imu_noise_delay_main.cpp
+)
+target_include_directories(imu_noise_delay_node PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(imu_noise_delay_node PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+    ${std_msgs_TARGETS}
+)
+target_compile_options(imu_noise_delay_node PRIVATE -Wall -Wextra -Werror=switch)
+
+add_executable(gazebo_sim_link_bridge_node
+    src/GazeboSimLinkBridge.cpp
+    src/gazebo_sim_link_bridge_main.cpp
+)
+target_include_directories(gazebo_sim_link_bridge_node PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
+target_link_libraries(gazebo_sim_link_bridge_node PRIVATE
+    gzs1_codec
+    PkgConfig::ZMQ
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+    ${std_msgs_TARGETS}
+    "${cpp_typesupport_target}"
+)
+target_compile_options(gazebo_sim_link_bridge_node PRIVATE -Wall -Wextra -Werror=switch)
+
+add_executable(ros2_standard_adapter_node
+    src/Ros2StandardAdapterNode.cpp
+    src/ros2_standard_adapter_main.cpp
+)
+target_include_directories(ros2_standard_adapter_node PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(ros2_standard_adapter_node PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    rclcpp::rclcpp
+    ${sensor_msgs_TARGETS}
+    ${geometry_msgs_TARGETS}
+    ${nav_msgs_TARGETS}
+    ${tf2_msgs_TARGETS}
+    ${trajectory_msgs_TARGETS}
+)
+target_compile_options(ros2_standard_adapter_node PRIVATE -Wall -Wextra -Werror=switch)
+
+install(TARGETS
+    imu_noise_delay_node
+    gazebo_sim_link_bridge_node
+    ros2_standard_adapter_node
+    DESTINATION lib/${PROJECT_NAME}
+)
+install(DIRECTORY launch scripts
+    DESTINATION share/${PROJECT_NAME}
+)
+
+if(BUILD_TESTING)
+    find_package(ament_cmake_gtest REQUIRED)
+    ament_add_gtest(test_gzs1_golden_parity
+        test/test_gzs1_golden_parity.cpp
+    )
+    if(NOT TARGET test_gzs1_golden_parity)
+        message(FATAL_ERROR "ament_add_gtest failed to register test_gzs1_golden_parity")
+    endif()
+    target_link_libraries(test_gzs1_golden_parity gzs1_codec)
+    target_compile_options(test_gzs1_golden_parity PRIVATE -Wall -Wextra -Werror=switch)
+endif()
+
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()

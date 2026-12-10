@@ -1,0 +1,1037 @@
+<?xml version="1.0"?>
+<!-- Primitive-only Gazebo Harmonic warehouse world (static obstacles only; no moving-path plugin in gazebo_sim). -->
+<sdf version="1.9">
+  <world name="warehouse">
+    <physics name="1ms" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui><title>3D View</title><property type="bool" key="showTitleBar">false</property><property type="string" key="state">docked</property></gz-gui>
+        <engine>ogre2</engine><scene>scene</scene>
+        <ambient_light>0.60 0.60 0.60</ambient_light><background_color>0.86 0.89 0.93</background_color>
+        <camera_pose>-20.0 -18.0 16.0 0 0.523 0.733</camera_pose>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager"/>
+      <plugin filename="InteractiveViewControl" name="Interactive view control"/>
+      <plugin filename="CameraTracking" name="Camera Tracking"><gz-gui><property type="bool" key="showTitleBar">false</property><property type="string" key="state">floating</property></gz-gui></plugin>
+      <plugin filename="WorldControl" name="World control"><play_pause>true</play_pause><step>true</step></plugin>
+      <plugin filename="WorldStats" name="World stats"/>
+      <plugin filename="MarkerManager" name="Marker manager"><gz-gui><property type="bool" key="showTitleBar">false</property><property type="string" key="state">floating</property></gz-gui></plugin>
+      <plugin filename="VisualizeLidar" name="Visualize Lidar"><gz-gui><property type="string" key="state">docked</property></gz-gui></plugin>
+      <plugin filename="Screenshot" name="Screenshot"><gz-gui><property type="bool" key="showTitleBar">false</property><property type="string" key="state">floating</property></gz-gui></plugin>
+    </gui>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows><pose>0 0 14 0 0 0</pose>
+      <diffuse>0.88 0.88 0.88</diffuse><specular>0.20 0.20 0.20</specular><direction>-0.35 0.25 -0.90</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>60 60</size></plane></geometry><surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface></collision>
+        <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>60 60</size></plane></geometry><material><ambient>0.72 0.74 0.76 1</ambient><diffuse>0.74 0.76 0.78 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <model name="warehouse_walls">
+      <static>true</static>
+      <link name="walls">
+        <collision name="north_col"><pose>0.0000 13.1000 3.0000 0 0 0.000000</pose><geometry><box><size>32.4000 0.2000 6.0000</size></box></geometry></collision>
+        <visual name="north_vis"><pose>0.0000 13.1000 3.0000 0 0 0.000000</pose><geometry><box><size>32.4000 0.2000 6.0000</size></box></geometry><material><ambient>0.71 0.72 0.73 1</ambient><diffuse>0.84 0.85 0.86 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="west_col"><pose>-16.1000 0.0000 3.0000 0 0 0.000000</pose><geometry><box><size>0.2000 26.4000 6.0000</size></box></geometry></collision>
+        <visual name="west_vis"><pose>-16.1000 0.0000 3.0000 0 0 0.000000</pose><geometry><box><size>0.2000 26.4000 6.0000</size></box></geometry><material><ambient>0.68 0.70 0.72 1</ambient><diffuse>0.80 0.82 0.85 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="east_col"><pose>16.1000 0.0000 3.0000 0 0 0.000000</pose><geometry><box><size>0.2000 26.4000 6.0000</size></box></geometry></collision>
+        <visual name="east_vis"><pose>16.1000 0.0000 3.0000 0 0 0.000000</pose><geometry><box><size>0.2000 26.4000 6.0000</size></box></geometry><material><ambient>0.68 0.70 0.72 1</ambient><diffuse>0.80 0.82 0.85 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="south_w_col"><pose>-9.0000 -13.1000 3.0000 0 0 0.000000</pose><geometry><box><size>14.4000 0.2000 6.0000</size></box></geometry></collision>
+        <visual name="south_w_vis"><pose>-9.0000 -13.1000 3.0000 0 0 0.000000</pose><geometry><box><size>14.4000 0.2000 6.0000</size></box></geometry><material><ambient>0.71 0.72 0.73 1</ambient><diffuse>0.84 0.85 0.86 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="south_e_col"><pose>9.0000 -13.1000 3.0000 0 0 0.000000</pose><geometry><box><size>14.4000 0.2000 6.0000</size></box></geometry></collision>
+        <visual name="south_e_vis"><pose>9.0000 -13.1000 3.0000 0 0 0.000000</pose><geometry><box><size>14.4000 0.2000 6.0000</size></box></geometry><material><ambient>0.71 0.72 0.73 1</ambient><diffuse>0.84 0.85 0.86 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="door_lintel_vis"><pose>0.0000 -13.1000 5.0000 0 0 0.000000</pose><geometry><box><size>3.6000 0.2000 2.0000</size></box></geometry><material><ambient>0.49 0.53 0.58 1</ambient><diffuse>0.58 0.62 0.68 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="door_jamb_w_vis"><pose>-1.8200 -13.1000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0600 0.2400 4.0000</size></box></geometry><material><ambient>0.77 0.61 0.07 1</ambient><diffuse>0.90 0.72 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="door_jamb_e_vis"><pose>1.8200 -13.1000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0600 0.2400 4.0000</size></box></geometry><material><ambient>0.77 0.61 0.07 1</ambient><diffuse>0.90 0.72 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="floor_markings">
+      <static>true</static>
+      <link name="markings">
+        <visual name="main_lane_n"><pose>0.0000 2.0000 0.0010 0 0 0.000000</pose><geometry><box><size>31.4000 0.1000 0.0020</size></box></geometry><material><ambient>0.75 0.61 0.10 1</ambient><diffuse>0.88 0.72 0.12 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="main_lane_s"><pose>0.0000 -2.0000 0.0010 0 0 0.000000</pose><geometry><box><size>31.4000 0.1000 0.0020</size></box></geometry><material><ambient>0.75 0.61 0.10 1</ambient><diffuse>0.88 0.72 0.12 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="dock_apron"><pose>-9.8000 -11.4000 0.0010 0 0 0.000000</pose><geometry><box><size>10.6000 2.6000 0.0020</size></box></geometry><material><ambient>0.54 0.58 0.61 1</ambient><diffuse>0.64 0.68 0.72 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_0_back"><pose>5.0000 -11.6500 0.0010 0 0 0.000000</pose><geometry><box><size>2.1000 0.0700 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_0_left"><pose>3.9500 -11.2000 0.0010 0 0 0.000000</pose><geometry><box><size>0.0700 0.9000 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_0_right"><pose>6.0500 -11.2000 0.0010 0 0 0.000000</pose><geometry><box><size>0.0700 0.9000 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_1_back"><pose>8.5000 -11.6500 0.0010 0 0 0.000000</pose><geometry><box><size>2.1000 0.0700 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_1_left"><pose>7.4500 -11.2000 0.0010 0 0 0.000000</pose><geometry><box><size>0.0700 0.9000 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_1_right"><pose>9.5500 -11.2000 0.0010 0 0 0.000000</pose><geometry><box><size>0.0700 0.9000 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_2_back"><pose>12.0000 -11.6500 0.0010 0 0 0.000000</pose><geometry><box><size>2.1000 0.0700 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_2_left"><pose>10.9500 -11.2000 0.0010 0 0 0.000000</pose><geometry><box><size>0.0700 0.9000 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="rt_bay_2_right"><pose>13.0500 -11.2000 0.0010 0 0 0.000000</pose><geometry><box><size>0.0700 0.9000 0.0020</size></box></geometry><material><ambient>0.78 0.65 0.09 1</ambient><diffuse>0.92 0.76 0.10 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="rack_row_0">
+      <static>true</static>
+      <pose>-10.0000 0.0000 0.0000 0 0 0</pose>
+      <link name="rack_link">
+        <collision name="r0_f0_p0_col"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f0_p0_vis"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f0_p1_col"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f0_p1_vis"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f0_brace0"><pose>0.0000 2.4000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f0_brace1"><pose>0.0000 2.4000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f1_p0_col"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f1_p0_vis"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f1_p1_col"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f1_p1_vis"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f1_brace0"><pose>0.0000 5.0000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f1_brace1"><pose>0.0000 5.0000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f2_p0_col"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f2_p0_vis"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f2_p1_col"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f2_p1_vis"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f2_brace0"><pose>0.0000 7.6000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f2_brace1"><pose>0.0000 7.6000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f3_p0_col"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f3_p0_vis"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r0_f3_p1_col"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r0_f3_p1_vis"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f3_brace0"><pose>0.0000 10.2000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_f3_brace1"><pose>0.0000 10.2000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_beam_0_0"><pose>-0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_beam_0_1"><pose>0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b0_p0"><pose>0.0000 3.1500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b0_c0"><pose>0.0000 3.1500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b0_p1"><pose>0.0000 4.2500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b0_c1"><pose>0.0000 4.2500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b1_p0"><pose>0.0000 5.7500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b1_c0"><pose>0.0000 5.7500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b1_p1"><pose>0.0000 6.8500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b1_c1"><pose>0.0000 6.8500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b2_p0"><pose>0.0000 8.3500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b2_c0"><pose>0.0000 8.3500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b2_p1"><pose>0.0000 9.4500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l0_b2_c1"><pose>0.0000 9.4500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_beam_1_0"><pose>-0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_beam_1_1"><pose>0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b0_p0"><pose>0.0000 3.1500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b0_c0"><pose>0.0000 3.1500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b0_p1"><pose>0.0000 4.2500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b0_c1"><pose>0.0000 4.2500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b1_p0"><pose>0.0000 5.7500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b1_c0"><pose>0.0000 5.7500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b1_p1"><pose>0.0000 6.8500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b1_c1"><pose>0.0000 6.8500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b2_p0"><pose>0.0000 8.3500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b2_c0"><pose>0.0000 8.3500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b2_p1"><pose>0.0000 9.4500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r0_l1_b2_c1"><pose>0.0000 9.4500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="rack_row_1">
+      <static>true</static>
+      <pose>-5.0000 0.0000 0.0000 0 0 0</pose>
+      <link name="rack_link">
+        <collision name="r1_f0_p0_col"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f0_p0_vis"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f0_p1_col"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f0_p1_vis"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f0_brace0"><pose>0.0000 2.4000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f0_brace1"><pose>0.0000 2.4000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f1_p0_col"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f1_p0_vis"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f1_p1_col"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f1_p1_vis"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f1_brace0"><pose>0.0000 5.0000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f1_brace1"><pose>0.0000 5.0000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f2_p0_col"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f2_p0_vis"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f2_p1_col"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f2_p1_vis"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f2_brace0"><pose>0.0000 7.6000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f2_brace1"><pose>0.0000 7.6000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f3_p0_col"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f3_p0_vis"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r1_f3_p1_col"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r1_f3_p1_vis"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f3_brace0"><pose>0.0000 10.2000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_f3_brace1"><pose>0.0000 10.2000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_beam_0_0"><pose>-0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_beam_0_1"><pose>0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b0_p0"><pose>0.0000 3.1500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b0_c0"><pose>0.0000 3.1500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b0_p1"><pose>0.0000 4.2500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b0_c1"><pose>0.0000 4.2500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b1_p0"><pose>0.0000 5.7500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b1_c0"><pose>0.0000 5.7500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b1_p1"><pose>0.0000 6.8500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b1_c1"><pose>0.0000 6.8500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b2_p0"><pose>0.0000 8.3500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b2_c0"><pose>0.0000 8.3500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b2_p1"><pose>0.0000 9.4500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l0_b2_c1"><pose>0.0000 9.4500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_beam_1_0"><pose>-0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_beam_1_1"><pose>0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b0_p0"><pose>0.0000 3.1500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b0_c0"><pose>0.0000 3.1500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b0_p1"><pose>0.0000 4.2500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b0_c1"><pose>0.0000 4.2500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b1_p0"><pose>0.0000 5.7500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b1_c0"><pose>0.0000 5.7500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b1_p1"><pose>0.0000 6.8500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b1_c1"><pose>0.0000 6.8500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b2_p0"><pose>0.0000 8.3500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b2_c0"><pose>0.0000 8.3500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b2_p1"><pose>0.0000 9.4500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r1_l1_b2_c1"><pose>0.0000 9.4500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="rack_row_2">
+      <static>true</static>
+      <pose>0.0000 0.0000 0.0000 0 0 0</pose>
+      <link name="rack_link">
+        <collision name="r2_f0_p0_col"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f0_p0_vis"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f0_p1_col"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f0_p1_vis"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f0_brace0"><pose>0.0000 2.4000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f0_brace1"><pose>0.0000 2.4000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f1_p0_col"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f1_p0_vis"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f1_p1_col"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f1_p1_vis"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f1_brace0"><pose>0.0000 5.0000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f1_brace1"><pose>0.0000 5.0000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f2_p0_col"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f2_p0_vis"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f2_p1_col"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f2_p1_vis"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f2_brace0"><pose>0.0000 7.6000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f2_brace1"><pose>0.0000 7.6000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f3_p0_col"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f3_p0_vis"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r2_f3_p1_col"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r2_f3_p1_vis"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f3_brace0"><pose>0.0000 10.2000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_f3_brace1"><pose>0.0000 10.2000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_beam_0_0"><pose>-0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_beam_0_1"><pose>0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b0_p0"><pose>0.0000 3.1500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b0_c0"><pose>0.0000 3.1500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b0_p1"><pose>0.0000 4.2500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b0_c1"><pose>0.0000 4.2500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b1_p0"><pose>0.0000 5.7500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b1_c0"><pose>0.0000 5.7500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b1_p1"><pose>0.0000 6.8500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b1_c1"><pose>0.0000 6.8500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b2_p0"><pose>0.0000 8.3500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b2_c0"><pose>0.0000 8.3500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b2_p1"><pose>0.0000 9.4500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l0_b2_c1"><pose>0.0000 9.4500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_beam_1_0"><pose>-0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_beam_1_1"><pose>0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b0_p0"><pose>0.0000 3.1500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b0_c0"><pose>0.0000 3.1500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b0_p1"><pose>0.0000 4.2500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b0_c1"><pose>0.0000 4.2500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b1_p0"><pose>0.0000 5.7500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b1_c0"><pose>0.0000 5.7500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b1_p1"><pose>0.0000 6.8500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b1_c1"><pose>0.0000 6.8500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b2_p0"><pose>0.0000 8.3500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b2_c0"><pose>0.0000 8.3500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b2_p1"><pose>0.0000 9.4500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r2_l1_b2_c1"><pose>0.0000 9.4500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="rack_row_3">
+      <static>true</static>
+      <pose>5.0000 0.0000 0.0000 0 0 0</pose>
+      <link name="rack_link">
+        <collision name="r3_f0_p0_col"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f0_p0_vis"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f0_p1_col"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f0_p1_vis"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f0_brace0"><pose>0.0000 2.4000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f0_brace1"><pose>0.0000 2.4000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f1_p0_col"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f1_p0_vis"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f1_p1_col"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f1_p1_vis"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f1_brace0"><pose>0.0000 5.0000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f1_brace1"><pose>0.0000 5.0000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f2_p0_col"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f2_p0_vis"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f2_p1_col"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f2_p1_vis"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f2_brace0"><pose>0.0000 7.6000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f2_brace1"><pose>0.0000 7.6000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f3_p0_col"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f3_p0_vis"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r3_f3_p1_col"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r3_f3_p1_vis"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f3_brace0"><pose>0.0000 10.2000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_f3_brace1"><pose>0.0000 10.2000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_beam_0_0"><pose>-0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_beam_0_1"><pose>0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b0_p0"><pose>0.0000 3.1500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b0_c0"><pose>0.0000 3.1500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b0_p1"><pose>0.0000 4.2500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b0_c1"><pose>0.0000 4.2500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b1_p0"><pose>0.0000 5.7500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b1_c0"><pose>0.0000 5.7500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b1_p1"><pose>0.0000 6.8500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b1_c1"><pose>0.0000 6.8500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b2_p0"><pose>0.0000 8.3500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b2_c0"><pose>0.0000 8.3500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b2_p1"><pose>0.0000 9.4500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l0_b2_c1"><pose>0.0000 9.4500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_beam_1_0"><pose>-0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_beam_1_1"><pose>0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b0_p0"><pose>0.0000 3.1500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b0_c0"><pose>0.0000 3.1500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b0_p1"><pose>0.0000 4.2500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b0_c1"><pose>0.0000 4.2500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b1_p0"><pose>0.0000 5.7500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b1_c0"><pose>0.0000 5.7500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b1_p1"><pose>0.0000 6.8500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b1_c1"><pose>0.0000 6.8500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b2_p0"><pose>0.0000 8.3500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b2_c0"><pose>0.0000 8.3500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b2_p1"><pose>0.0000 9.4500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r3_l1_b2_c1"><pose>0.0000 9.4500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="rack_row_4">
+      <static>true</static>
+      <pose>10.0000 0.0000 0.0000 0 0 0</pose>
+      <link name="rack_link">
+        <collision name="r4_f0_p0_col"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f0_p0_vis"><pose>-0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f0_p1_col"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f0_p1_vis"><pose>0.5100 2.4000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f0_brace0"><pose>0.0000 2.4000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f0_brace1"><pose>0.0000 2.4000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f1_p0_col"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f1_p0_vis"><pose>-0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f1_p1_col"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f1_p1_vis"><pose>0.5100 5.0000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f1_brace0"><pose>0.0000 5.0000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f1_brace1"><pose>0.0000 5.0000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f2_p0_col"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f2_p0_vis"><pose>-0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f2_p1_col"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f2_p1_vis"><pose>0.5100 7.6000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f2_brace0"><pose>0.0000 7.6000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f2_brace1"><pose>0.0000 7.6000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f3_p0_col"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f3_p0_vis"><pose>-0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="r4_f3_p1_col"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry></collision>
+        <visual name="r4_f3_p1_vis"><pose>0.5100 10.2000 2.0000 0 0 0.000000</pose><geometry><box><size>0.0800 0.0800 4.0000</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f3_brace0"><pose>0.0000 10.2000 1.3500 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_f3_brace1"><pose>0.0000 10.2000 2.7000 0 0 0.000000</pose><geometry><box><size>1.1000 0.0500 0.0500</size></box></geometry><material><ambient>0.10 0.24 0.49 1</ambient><diffuse>0.12 0.28 0.58 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_beam_0_0"><pose>-0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_beam_0_1"><pose>0.5100 6.3000 1.3500 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b0_p0"><pose>0.0000 3.1500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b0_c0"><pose>0.0000 3.1500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b0_p1"><pose>0.0000 4.2500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b0_c1"><pose>0.0000 4.2500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b1_p0"><pose>0.0000 5.7500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b1_c0"><pose>0.0000 5.7500 2.0250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b1_p1"><pose>0.0000 6.8500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b1_c1"><pose>0.0000 6.8500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b2_p0"><pose>0.0000 8.3500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b2_c0"><pose>0.0000 8.3500 1.8750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b2_p1"><pose>0.0000 9.4500 1.4750 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l0_b2_c1"><pose>0.0000 9.4500 1.9500 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_beam_1_0"><pose>-0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_beam_1_1"><pose>0.5100 6.3000 2.7000 0 0 0.000000</pose><geometry><box><size>0.0600 7.8000 0.1000</size></box></geometry><material><ambient>0.75 0.32 0.07 1</ambient><diffuse>0.88 0.38 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b0_p0"><pose>0.0000 3.1500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b0_c0"><pose>0.0000 3.1500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b0_p1"><pose>0.0000 4.2500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b0_c1"><pose>0.0000 4.2500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b1_p0"><pose>0.0000 5.7500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b1_c0"><pose>0.0000 5.7500 3.2250 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.6500</size></box></geometry><material><ambient>0.68 0.36 0.12 1</ambient><diffuse>0.80 0.42 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b1_p1"><pose>0.0000 6.8500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b1_c1"><pose>0.0000 6.8500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b2_p0"><pose>0.0000 8.3500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b2_c0"><pose>0.0000 8.3500 3.3000 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.8000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b2_p1"><pose>0.0000 9.4500 2.8250 0 0 0.000000</pose><geometry><box><size>1.1200 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="r4_l1_b2_c1"><pose>0.0000 9.4500 3.3750 0 0 0.000000</pose><geometry><box><size>1.0200 0.7200 0.9500</size></box></geometry><material><ambient>0.24 0.37 0.53 1</ambient><diffuse>0.28 0.44 0.62 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="dock_pallet_0">
+      <static>true</static>
+      <pose>-13.2000 -11.4000 0.0000 0 0 0.000000</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.4000 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.8000</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.4750 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.6500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="dock_pallet_1">
+      <static>true</static>
+      <pose>-11.0000 -11.4000 0.0000 0 0 0.000000</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.3500 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.7000</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.4250 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.5500</size></box></geometry><material><ambient>0.68 0.37 0.14 1</ambient><diffuse>0.80 0.44 0.16 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="dock_pallet_2">
+      <static>true</static>
+      <pose>-8.8000 -11.4000 0.0000 0 0 0.000000</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.4250 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.8500</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.5000 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.7000</size></box></geometry><material><ambient>0.24 0.39 0.54 1</ambient><diffuse>0.28 0.46 0.64 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="dock_pallet_3">
+      <static>true</static>
+      <pose>-6.6000 -11.4000 0.0000 0 0 0.000000</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.3250 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.6500</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.4000 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.5000</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="dock_pallet_4">
+      <static>true</static>
+      <pose>-11.2000 -4.2000 0.0000 0 0 0.000000</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.3750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.7500</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.4500 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.6000</size></box></geometry><material><ambient>0.66 0.44 0.24 1</ambient><diffuse>0.78 0.52 0.28 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="dock_pallet_5">
+      <static>true</static>
+      <pose>-9.2000 -4.2000 0.0000 0 0 0.000000</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.3500 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.7000</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.4250 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.5500</size></box></geometry><material><ambient>0.29 0.44 0.34 1</ambient><diffuse>0.34 0.52 0.40 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="aisle_pallet_0">
+      <static>true</static>
+      <pose>-3.8500 4.8000 0.0000 0 0 1.620796</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.3500 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.7000</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.4250 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.5500</size></box></geometry><material><ambient>0.71 0.39 0.12 1</ambient><diffuse>0.84 0.46 0.14 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="aisle_pallet_1">
+      <static>true</static>
+      <pose>-1.1500 8.2000 0.0000 0 0 1.510796</pose>
+      <link name="link">
+        <collision name="pallet_load_col"><pose>0.0000 0.0000 0.3000 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.6000</size></box></geometry></collision>
+        <visual name="pallet_vis"><pose>0.0000 0.0000 0.0750 0 0 0.000000</pose><geometry><box><size>1.2000 0.8000 0.1500</size></box></geometry><material><ambient>0.53 0.38 0.20 1</ambient><diffuse>0.62 0.45 0.24 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="cargo_vis"><pose>0.0000 0.0000 0.3750 0 0 0.000000</pose><geometry><box><size>1.1000 0.7200 0.4500</size></box></geometry><material><ambient>0.65 0.48 0.29 1</ambient><diffuse>0.76 0.56 0.34 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <model name="parked_pallet_jack">
+      <static>true</static>
+      <pose>-13.2000 -4.2000 0.0000 0 0 0.250000</pose>
+      <link name="link">
+        <collision name="pump_col"><pose>-0.6800 0.0000 0.2400 0 0 0.000000</pose><geometry><box><size>0.3800 0.5400 0.4800</size></box></geometry></collision>
+        <visual name="pump_vis"><pose>-0.6800 0.0000 0.2400 0 0 0.000000</pose><geometry><box><size>0.3800 0.5400 0.4800</size></box></geometry><material><ambient>0.80 0.61 0.07 1</ambient><diffuse>0.94 0.72 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="fork_l_col"><pose>0.0800 0.1900 0.0425 0 0 0.000000</pose><geometry><box><size>1.1500 0.1600 0.0850</size></box></geometry></collision>
+        <visual name="fork_l_vis"><pose>0.0800 0.1900 0.0425 0 0 0.000000</pose><geometry><box><size>1.1500 0.1600 0.0850</size></box></geometry><material><ambient>0.80 0.61 0.07 1</ambient><diffuse>0.94 0.72 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <collision name="fork_r_col"><pose>0.0800 -0.1900 0.0425 0 0 0.000000</pose><geometry><box><size>1.1500 0.1600 0.0850</size></box></geometry></collision>
+        <visual name="fork_r_vis"><pose>0.0800 -0.1900 0.0425 0 0 0.000000</pose><geometry><box><size>1.1500 0.1600 0.0850</size></box></geometry><material><ambient>0.80 0.61 0.07 1</ambient><diffuse>0.94 0.72 0.08 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="tiller_shaft_vis"><pose>-0.7800 0.0000 0.8200 0 0 0.000000</pose><geometry><box><size>0.0500 0.0500 0.6800</size></box></geometry><material><ambient>0.17 0.19 0.21 1</ambient><diffuse>0.20 0.22 0.25 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+        <visual name="tiller_handle_vis"><pose>-0.7800 0.0000 1.1800 0 0 0.000000</pose><geometry><box><size>0.0500 0.3400 0.0500</size></box></geometry><material><ambient>0.17 0.19 0.21 1</ambient><diffuse>0.20 0.22 0.25 1</diffuse><specular>0.15 0.15 0.15 1</specular></material></visual>
+      </link>
+    </model>
+
+    <!-- Dynamic real divider rack cart (excluded from static map.pcd; only casters cross z=0.120..0.130 m). -->
+    <model name="rolltainer_0">
+      <static>false</static>
+      <self_collide>false</self_collide>
+      <pose>5.0000 -11.2000 0.0000 0 0 0.0000000</pose>
+      <link name="rack_frame_link">
+        <pose>0 0 0 0 0 0</pose>
+        <inertial>
+          <pose>-0.030 0 0.4200 0 0 0</pose>
+          <mass>41.000</mass>
+          <inertia>
+            <ixx>2.9042</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>13.4945</iyy><iyz>0</iyz><izz>13.0503</izz>
+          </inertia>
+        </inertial>
+        <!-- Steel frame underside at z=0.180 m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
+        <collision name="frame_base_col">
+          <pose>0 0 0.1975 0 0 0</pose>
+          <geometry><box><size>1.8600 0.6000 0.0350</size></box></geometry>
+          <surface>
+            <friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <collision name="upper_rack_col">
+          <pose>0.040 0 0.4790 0 0 0</pose>
+          <geometry><box><size>1.7600 0.6000 0.5280</size></box></geometry>
+        </collision>
+        <collision name="headboard_col">
+          <pose>-0.9260 0 0.6650 0 0 0</pose>
+          <geometry><box><size>0.0980 0.6000 0.9000</size></box></geometry>
+        </collision>
+        <visual name="steel_frame_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_steel_frame.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.88 0.89 0.88 1</ambient>
+            <diffuse>0.92 0.93 0.92 1</diffuse>
+            <specular>0.25 0.25 0.25 1</specular>
+          </material>
+        </visual>
+        <visual name="bolster_rails_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_bolster_rails.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.74 0.70 0.62 1</ambient>
+            <diffuse>0.78 0.74 0.66 1</diffuse>
+            <specular>0.06 0.06 0.06 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_0_vis">
+          <pose>-0.6970 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_1_vis">
+          <pose>-0.5660 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_2_vis">
+          <pose>-0.4350 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_3_vis">
+          <pose>-0.3040 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_4_vis">
+          <pose>-0.1730 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_5_vis">
+          <pose>-0.0420 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_6_vis">
+          <pose>0.0890 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_7_vis">
+          <pose>0.2200 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_8_vis">
+          <pose>0.3510 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_9_vis">
+          <pose>0.4820 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_10_vis">
+          <pose>0.6130 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_11_vis">
+          <pose>0.7440 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="divider_12_vis">
+          <pose>0.8750 0 0.2572 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_divider.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.10 0.13 0.18 1</ambient>
+            <diffuse>0.11 0.14 0.20 1</diffuse>
+            <specular>0.12 0.12 0.14 1</specular>
+          </material>
+        </visual>
+        <visual name="headboard_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_headboard.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.22 0.24 0.28 1</ambient>
+            <diffuse>0.26 0.28 0.33 1</diffuse>
+            <specular>0.08 0.08 0.10 1</specular>
+          </material>
+        </visual>
+        <visual name="tow_handle_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_tow_handle.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.88 0.89 0.88 1</ambient>
+            <diffuse>0.92 0.92 0.90 1</diffuse>
+            <specular>0.20 0.20 0.20 1</specular>
+          </material>
+        </visual>
+      </link>
+      <link name="caster_0_swivel">
+        <pose>-0.7000 -0.2400 0.1800 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0529 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000680</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <collision name="caster_0_bearing_col">
+          <pose>0 0 -0.0130 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
+        </collision>
+        <collision name="caster_0_crown_col">
+          <pose>-0.0135 0 -0.0280 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_0_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <collision name="caster_0_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <visual name="caster_0_fork_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_fork.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.64 0.67 0.70 1</ambient>
+            <diffuse>0.70 0.73 0.76 1</diffuse>
+            <specular>0.35 0.35 0.35 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_0_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_0_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+      </axis>
+      </joint>
+
+      <link name="caster_0_wheel">
+        <pose>-0.7450 -0.2400 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_0_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_0_tire_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.84 0.65 0.10 1</ambient>
+            <diffuse>0.88 0.69 0.12 1</diffuse>
+            <specular>0.20 0.20 0.10 1</specular>
+          </material>
+        </visual>
+        <visual name="caster_0_hub_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.26 0.28 0.30 1</ambient>
+            <diffuse>0.30 0.32 0.35 1</diffuse>
+            <specular>0.25 0.25 0.25 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_0_wheel_joint" type="revolute">
+        <parent>caster_0_swivel</parent>
+        <child>caster_0_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_1_swivel">
+        <pose>-0.7000 0.2400 0.1800 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0529 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000680</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <collision name="caster_1_bearing_col">
+          <pose>0 0 -0.0130 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
+        </collision>
+        <collision name="caster_1_crown_col">
+          <pose>-0.0135 0 -0.0280 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_1_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <collision name="caster_1_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <visual name="caster_1_fork_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_fork.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.64 0.67 0.70 1</ambient>
+            <diffuse>0.70 0.73 0.76 1</diffuse>
+            <specular>0.35 0.35 0.35 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_1_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_1_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+      </axis>
+      </joint>
+
+      <link name="caster_1_wheel">
+        <pose>-0.7450 0.2400 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_1_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_1_tire_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.84 0.65 0.10 1</ambient>
+            <diffuse>0.88 0.69 0.12 1</diffuse>
+            <specular>0.20 0.20 0.10 1</specular>
+          </material>
+        </visual>
+        <visual name="caster_1_hub_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.26 0.28 0.30 1</ambient>
+            <diffuse>0.30 0.32 0.35 1</diffuse>
+            <specular>0.25 0.25 0.25 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_1_wheel_joint" type="revolute">
+        <parent>caster_1_swivel</parent>
+        <child>caster_1_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_2_swivel">
+        <pose>0.7000 -0.2400 0.1800 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0529 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000680</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <collision name="caster_2_bearing_col">
+          <pose>0 0 -0.0130 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
+        </collision>
+        <collision name="caster_2_crown_col">
+          <pose>-0.0135 0 -0.0280 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_2_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <collision name="caster_2_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <visual name="caster_2_fork_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_fork.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.64 0.67 0.70 1</ambient>
+            <diffuse>0.70 0.73 0.76 1</diffuse>
+            <specular>0.35 0.35 0.35 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_2_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_2_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+      </axis>
+      </joint>
+
+      <link name="caster_2_wheel">
+        <pose>0.6550 -0.2400 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_2_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_2_tire_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.84 0.65 0.10 1</ambient>
+            <diffuse>0.88 0.69 0.12 1</diffuse>
+            <specular>0.20 0.20 0.10 1</specular>
+          </material>
+        </visual>
+        <visual name="caster_2_hub_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.26 0.28 0.30 1</ambient>
+            <diffuse>0.30 0.32 0.35 1</diffuse>
+            <specular>0.25 0.25 0.25 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_2_wheel_joint" type="revolute">
+        <parent>caster_2_swivel</parent>
+        <child>caster_2_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_3_swivel">
+        <pose>0.7000 0.2400 0.1800 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0529 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000680</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <collision name="caster_3_bearing_col">
+          <pose>0 0 -0.0130 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
+        </collision>
+        <collision name="caster_3_crown_col">
+          <pose>-0.0135 0 -0.0280 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_3_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <collision name="caster_3_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+        </collision>
+        <visual name="caster_3_fork_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_fork.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.64 0.67 0.70 1</ambient>
+            <diffuse>0.70 0.73 0.76 1</diffuse>
+            <specular>0.35 0.35 0.35 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_3_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_3_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+      </axis>
+      </joint>
+
+      <link name="caster_3_wheel">
+        <pose>0.6550 0.2400 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_3_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_3_tire_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.84 0.65 0.10 1</ambient>
+            <diffuse>0.88 0.69 0.12 1</diffuse>
+            <specular>0.20 0.20 0.10 1</specular>
+          </material>
+        </visual>
+        <visual name="caster_3_hub_vis">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri></mesh></geometry>
+          <material>
+            <ambient>0.26 0.28 0.30 1</ambient>
+            <diffuse>0.30 0.32 0.35 1</diffuse>
+            <specular>0.25 0.25 0.25 1</specular>
+          </material>
+        </visual>
+      </link>
+      <joint name="caster_3_wheel_joint" type="revolute">
+        <parent>caster_3_swivel</parent>
+        <child>caster_3_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+        </axis>
+      </joint>
+    </model>
+  </world>
+</sdf>

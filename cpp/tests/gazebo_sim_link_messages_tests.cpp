@@ -1,0 +1,230 @@
+// Unit tests for the GZS1 binary codec: literal round-trips for all 5 message types and
+// refusal checks for every header and payload invariant.
+
+#include "gazebo_sim_link/GazeboSimLinkMessages.h"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace
+{
+
+using namespace gazebo_sim_link;
+
+TEST(GazeboSimLinkMessages, WheelStateRoundTrip)
+{
+    WheelStateMsg msg;
+    msg.left_pos_rad    = 1.25;
+    msg.right_pos_rad   = -2.5;
+    msg.left_vel_rad_s  = 3.0;
+    msg.right_vel_rad_s = -4.0;
+    msg.left_effort_nm  = 0.5;
+    msg.right_effort_nm = -0.75;
+    msg.bus_voltage_v   = 48.5;
+    msg.enabled         = true;
+    msg.fault_mask      = 0x0004u;
+
+    const auto  frame = encodeFrame({0, 7, 123456789000LL}, msg);
+    std::string refusal;
+    const auto  decoded = decodeWheelState(frame.data(), frame.size(), refusal);
+    ASSERT_TRUE(decoded) << refusal;
+    EXPECT_EQ(decoded->header.magic, kMagic);
+    EXPECT_EQ(decoded->header.version, kVersion);
+    EXPECT_EQ(decoded->header.seq, 7u);
+    EXPECT_EQ(decoded->header.stamp_mono_ns, 123456789000LL);
+    EXPECT_DOUBLE_EQ(decoded->payload.left_pos_rad, 1.25);
+    EXPECT_DOUBLE_EQ(decoded->payload.right_pos_rad, -2.5);
+    EXPECT_DOUBLE_EQ(decoded->payload.left_vel_rad_s, 3.0);
+    EXPECT_DOUBLE_EQ(decoded->payload.right_vel_rad_s, -4.0);
+    EXPECT_DOUBLE_EQ(decoded->payload.left_effort_nm, 0.5);
+    EXPECT_DOUBLE_EQ(decoded->payload.right_effort_nm, -0.75);
+    EXPECT_DOUBLE_EQ(decoded->payload.bus_voltage_v, 48.5);
+    EXPECT_TRUE(decoded->payload.enabled);
+    EXPECT_EQ(decoded->payload.fault_mask, 0x0004u);
+}
+
+TEST(GazeboSimLinkMessages, WheelCmdRoundTrip)
+{
+    WheelCmdMsg msg;
+    msg.enable             = true;
+    msg.left_vel_rad_s     = 1.5;
+    msg.right_vel_rad_s    = -1.5;
+    msg.accel_limit_rad_s2 = 4.0;
+    msg.decel_limit_rad_s2 = 8.0;
+    msg.watchdog_ms        = 200u;
+
+    const auto  frame = encodeFrame({0, 11, 223456789000LL}, msg);
+    std::string refusal;
+    const auto  decoded = decodeWheelCmd(frame.data(), frame.size(), refusal);
+    ASSERT_TRUE(decoded) << refusal;
+    EXPECT_EQ(decoded->header.seq, 11u);
+    EXPECT_TRUE(decoded->payload.enable);
+    EXPECT_EQ(decoded->payload.watchdog_ms, 200u);
+    EXPECT_DOUBLE_EQ(decoded->payload.left_vel_rad_s, 1.5);
+    EXPECT_DOUBLE_EQ(decoded->payload.right_vel_rad_s, -1.5);
+    EXPECT_DOUBLE_EQ(decoded->payload.accel_limit_rad_s2, 4.0);
+    EXPECT_DOUBLE_EQ(decoded->payload.decel_limit_rad_s2, 8.0);
+}
+
+TEST(GazeboSimLinkMessages, LidarScanRoundTripWithBeamOffsets)
+{
+    LidarScanMsg msg;
+    msg.scan_start_ns       = 300000000000LL;
+    msg.scan_end_ns         = 300099900000LL;
+    msg.angle_min_rad       = -1.5f;
+    msg.angle_increment_rad = 0.25f;
+    msg.sweep_direction     = -1;
+    msg.range_min_m         = 0.05f;
+    msg.range_max_m         = 25.0f;
+    msg.ranges_m            = {1.5f, 0.0f, 4.25f};
+    msg.intensities         = {100.0f, 0.0f, 215.0f};
+    msg.beam_time_offset_us = {0, 500, 1000};
+
+    const auto  frame = encodeFrame({1, 19, 300099900000LL}, msg);
+    std::string refusal;
+    const auto  decoded = decodeLidarScan(frame.data(), frame.size(), refusal);
+    ASSERT_TRUE(decoded) << refusal;
+    EXPECT_EQ(decoded->header.sensor_id, 1u);
+    EXPECT_EQ(decoded->payload.scan_start_ns, 300000000000LL);
+    EXPECT_EQ(decoded->payload.scan_end_ns, 300099900000LL);
+    EXPECT_FLOAT_EQ(decoded->payload.angle_min_rad, -1.5f);
+    EXPECT_FLOAT_EQ(decoded->payload.angle_increment_rad, 0.25f);
+    EXPECT_EQ(decoded->payload.sweep_direction, -1);
+    EXPECT_EQ(decoded->payload.ranges_m, msg.ranges_m);
+    EXPECT_EQ(decoded->payload.intensities, msg.intensities);
+    EXPECT_EQ(decoded->payload.beam_time_offset_us, msg.beam_time_offset_us);
+}
+
+TEST(GazeboSimLinkMessages, ImuSampleAndLiftFrameRoundTrip)
+{
+    ImuSampleMsg imu;
+    imu.accel_mps2 = {0.25, -0.5, 9.75};
+    imu.gyro_rad_s = {0.125, -0.25, 0.5};
+    imu.quat_xyzw  = {0.0, 0.0, 0.5, 0.8660254037844386};
+    imu.flags      = kImuFlagOrientationValid;
+
+    const auto  imu_frame = encodeFrame({0, 23, 400000000000LL}, imu);
+    std::string refusal;
+    const auto  imu_dec = decodeImuSample(imu_frame.data(), imu_frame.size(), refusal);
+    ASSERT_TRUE(imu_dec) << refusal;
+    EXPECT_EQ(imu_dec->payload.accel_mps2, imu.accel_mps2);
+    EXPECT_EQ(imu_dec->payload.gyro_rad_s, imu.gyro_rad_s);
+    EXPECT_EQ(imu_dec->payload.quat_xyzw, imu.quat_xyzw);
+    EXPECT_EQ(imu_dec->payload.flags, kImuFlagOrientationValid);
+
+    LiftFrameMsg lift;
+    lift.can_id = 0x607u;
+    lift.dlc    = 8u;
+    lift.data   = {0x2F, 0x60, 0x60, 0x00, 0x01, 0x00, 0x00, 0x00};
+
+    const auto lift_frame = encodeFrame({0, 31, 500000000000LL}, lift);
+    const auto lift_dec   = decodeLiftFrame(lift_frame.data(), lift_frame.size(), refusal);
+    ASSERT_TRUE(lift_dec) << refusal;
+    EXPECT_EQ(lift_dec->payload.can_id, 0x607u);
+    EXPECT_EQ(lift_dec->payload.dlc, 8u);
+    EXPECT_EQ(lift_dec->payload.data, lift.data);
+}
+
+TEST(GazeboSimLinkMessages, RefusesMalformedHeaderAndPayloadInvariants)
+{
+    std::string refusal;
+    const auto  good = encodeFrame({0, 1, 1000}, WheelStateMsg{});
+
+    // Truncated header
+    EXPECT_FALSE(decodeWheelState(good.data(), 10, refusal));
+    EXPECT_NE(refusal.find("size=10"), std::string::npos) << refusal;
+
+    // Bad magic
+    auto bad_magic = good;
+    bad_magic[0]   = 'I';
+    EXPECT_FALSE(decodeWheelState(bad_magic.data(), bad_magic.size(), refusal));
+    EXPECT_NE(refusal.find("magic="), std::string::npos) << refusal;
+
+    // Bad version
+    auto bad_ver = good;
+    bad_ver[4]   = 9;
+    EXPECT_FALSE(decodeWheelState(bad_ver.data(), bad_ver.size(), refusal));
+    EXPECT_NE(refusal.find("version=9"), std::string::npos) << refusal;
+
+    // Wrong message type
+    EXPECT_FALSE(decodeImuSample(good.data(), good.size(), refusal));
+    EXPECT_NE(refusal.find("GZ_IMU_SAMPLE"), std::string::npos) << refusal;
+
+    // Invalid enabled boolean byte
+    auto bad_en       = good;
+    bad_en[32 + 56]   = 2;
+    EXPECT_FALSE(decodeWheelState(bad_en.data(), bad_en.size(), refusal));
+    EXPECT_NE(refusal.find("enabled=2"), std::string::npos) << refusal;
+
+    // Invalid sweep_direction
+    LidarScanMsg bad_scan;
+    bad_scan.sweep_direction = 0;
+    bad_scan.ranges_m        = {1.0f};
+    const auto bad_scan_wire = encodeFrame({0, 2, 1000}, bad_scan);
+    EXPECT_FALSE(decodeLidarScan(bad_scan_wire.data(), bad_scan_wire.size(), refusal));
+    EXPECT_NE(refusal.find("sweep_direction=0"), std::string::npos) << refusal;
+
+    // Invalid lift DLC > 8
+    LiftFrameMsg bad_lift;
+    bad_lift.can_id          = 0x607;
+    bad_lift.dlc             = 9;
+    const auto bad_lift_wire = encodeFrame({0, 3, 1000}, bad_lift);
+    EXPECT_FALSE(decodeLiftFrame(bad_lift_wire.data(), bad_lift_wire.size(), refusal));
+    EXPECT_NE(refusal.find("dlc=9"), std::string::npos) << refusal;
+}
+
+TEST(GazeboSimLinkMessages, ArmStateAndCmdRoundTripAndRefusals)
+{
+    ArmStateMsg state;
+    state.status_bits = kArmStatusReady | kArmStatusEnabled;
+    state.model_id    = "arm";
+    state.pos_rad     = {0.0, -1.5, 1.75, -1.75, -1.5, 0.25};
+    state.vel_rad_s   = {0.1, -0.2, 0.3, -0.4, 0.5, -0.6};
+    state.effort_nm   = {1.0, 2.5, -1.5, 0.5, -0.25, 0.125};
+
+    const auto  state_frame = encodeFrame({0, 37, 600000000000LL}, state);
+    std::string refusal;
+    const auto  state_dec = decodeArmState(state_frame.data(), state_frame.size(), refusal);
+    ASSERT_TRUE(state_dec) << refusal;
+    EXPECT_EQ(state_dec->payload.status_bits, state.status_bits);
+    EXPECT_EQ(state_dec->payload.model_id, "arm");
+    EXPECT_EQ(state_dec->payload.pos_rad, state.pos_rad);
+    EXPECT_EQ(state_dec->payload.vel_rad_s, state.vel_rad_s);
+    EXPECT_EQ(state_dec->payload.effort_nm, state.effort_nm);
+
+    ArmCmdMsg cmd;
+    cmd.kind       = ArmCmdKind::MoveJoints;
+    cmd.scalar     = 0.3;
+    cmd.target_rad = {0.25, -1.25, 1.5, -1.5, -1.25, 0.5};
+    const auto cmd_frame = encodeFrame({0, 41, 650000000000LL}, cmd);
+    const auto cmd_dec   = decodeArmCmd(cmd_frame.data(), cmd_frame.size(), refusal);
+    ASSERT_TRUE(cmd_dec) << refusal;
+    EXPECT_EQ(cmd_dec->payload.kind, ArmCmdKind::MoveJoints);
+    EXPECT_DOUBLE_EQ(cmd_dec->payload.scalar, 0.3);
+    EXPECT_EQ(cmd_dec->payload.target_rad, cmd.target_rad);
+
+    // Refuses unknown arm status bits, zero joint_count, invalid cmd kind, and out-of-range speed scalar.
+    auto bad_bits    = state_frame;
+    bad_bits[32 + 0] = 0x10u;
+    EXPECT_FALSE(decodeArmState(bad_bits.data(), bad_bits.size(), refusal));
+
+    ArmStateMsg empty_state;
+    empty_state.model_id = "arm";
+    const auto empty_wire = encodeFrame({0, 1, 1000}, empty_state);
+    EXPECT_FALSE(decodeArmState(empty_wire.data(), empty_wire.size(), refusal));
+
+    ArmCmdMsg bad_speed = cmd;
+    bad_speed.scalar    = 1.5;
+    const auto bad_speed_wire = encodeFrame({0, 2, 1000}, bad_speed);
+    EXPECT_FALSE(decodeArmCmd(bad_speed_wire.data(), bad_speed_wire.size(), refusal));
+
+    ArmCmdMsg bad_stop;
+    bad_stop.kind       = ArmCmdKind::Stop;
+    bad_stop.target_rad = {0.0};
+    const auto bad_stop_wire = encodeFrame({0, 3, 1000}, bad_stop);
+    EXPECT_FALSE(decodeArmCmd(bad_stop_wire.data(), bad_stop_wire.size(), refusal));
+}
+
+}  // namespace

@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "world": "cp_on_carried_turn.sdf",
+  "scenario": "carried_turn",
+  "robot_model": "lifter_amr",
+  "robot_spawn": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0,
+    "lift_height_m": 0.1
+  },
+  "cart_pose": {
+    "x_m": 0.074,
+    "y_m": -0.035,
+    "z_m": 0.075,
+    "yaw_rad": 1.53589,
+    "provenance": "Measured hand-driven under-cart pose on .93 (rig93_near_rolltainer_20261209_under_standing_2044)"
+  },
+  "target_carry_turn_rate_rad_s_max": 0.15,
+  "caster_floor_clearance_m": 0.075,
+  "depth_acceptance": {
+    "front_depth": {
+      "range_m": [
+        0.35,
+        3.0
+      ],
+      "height_m": [
+        0.04,
+        2.0
+      ],
+      "hardware_min_depth_m": 0.32,
+      "mount_xyz_m": [
+        0.562,
+        0.059,
+        0.045
+      ],
+      "provenance": "rig93_near_rolltainer_20261209_cp_on_1928/collision_config.json (CP-DEPTH-BODY section 0.2)"
+    },
+    "back_depth": {
+      "range_m": [
+        0.35,
+        2.0
+      ],
+      "height_m": [
+        0.05,
+        2.0
+      ],
+      "hardware_min_depth_m": 0.32,
+      "mount_xyz_m": [
+        -0.562,
+        -0.059,
+        0.207
+      ],
+      "provenance": "rig93_near_rolltainer_20261209_cp_on_1928/collision_config.json (CP-DEPTH-BODY section 0.2)"
+    }
+  },
+  "rolltainer": {
+    "pin_length_m": 1.4,
+    "pin_width_m": 0.48,
+    "wheel_diam_m": 0.125,
+    "swivel_offset_m": 0.045,
+    "all_swivel": true,
+    "underside_z_m": 0.18,
+    "underside_z_provenance": "UNKNOWN (tape step 1; update once P0 captures CP-ON under cart on .93)",
+    "bolster_outer_wid_m": 0.84,
+    "bolster_outer_wid_provenance": "Derived from .93 front_depth rail 0.411-0.437 m from wheel-fit centre",
+    "frame_contact_mu": 0.3,
+    "frame_contact_mu_provenance": "UNKNOWN (placeholder allowing few-cm shift on raised deck during carry)"
+  }
+}

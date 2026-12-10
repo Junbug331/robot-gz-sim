@@ -1,0 +1,51 @@
+# ULAMR-A600-VESC lifter robot description for Gazebo Harmonic.
+# Fidelity register and evidence sources: ulamr_a600_vesc/FIDELITY.md.
+robot: ulamr_a600_vesc
+sim_model: lifter_amr
+kind: physical_robot
+source_profile: config/ULAMR-A600-VESC
+shared_body_source: sim/robots/ulamr_a600/body.stl
+link:
+  wheel_state_endpoint: "tcp://127.0.0.1:26550"
+  wheel_command_endpoint: "tcp://127.0.0.1:26551"
+  lidar_0_endpoint: "tcp://127.0.0.1:26560"
+  lidar_1_endpoint: "tcp://127.0.0.1:26561"
+  ground_truth_endpoint: "tcp://127.0.0.1:26595"
+geometry:
+  wheel_base_m: 0.613
+  wheel_radius_m: 0.050
+  gear_ratio: 14.6394
+  chassis_length_m: 1.360
+  chassis_width_m: 0.720
+  chassis_top_z_m: 0.140
+  electronics_box_top_z_m: 0.285
+  lift_deck_length_m: 1.000
+  lift_deck_width_m: 0.700
+  lift_deck_down_top_z_m: 0.155
+  lift_deck_stroke_m: 0.100
+limits:
+  max_wheel_speed_rad_s: 40.0
+  default_stop_decel_rad_s2: 10.0
+  max_watchdog_stop_s: 4.172
+sensors:
+  lidar_0:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.580, -0.290, 0.120]
+    mount_yaw_rad: -2.356194
+  lidar_1:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.580, 0.290, 0.120]
+    mount_yaw_rad: 0.785398
+  imu:
+    model: none
+    transport: none

@@ -1,0 +1,103 @@
+#include "DiffDriveFidelityConfig.h"
+#include "gazebo_sim_policy/WheelCommandPolicy.h"
+
+#include <algorithm>
+#include <cmath>
+#include <ostream>
+
+#include <gz/common/Console.hh>
+
+namespace gazebo_sim
+{
+
+void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg)
+{
+    if (!sdf) return;
+
+    if (sdf->HasElement("left_joint")) cfg.left_joint_name = sdf->Get<std::string>("left_joint");
+    if (sdf->HasElement("right_joint")) cfg.right_joint_name = sdf->Get<std::string>("right_joint");
+    if (sdf->HasElement("base_link")) cfg.base_link_name = sdf->Get<std::string>("base_link");
+    if (sdf->HasElement("cmd_topic")) cfg.cmd_topic = sdf->Get<std::string>("cmd_topic");
+    if (sdf->HasElement("state_topic")) cfg.state_topic = sdf->Get<std::string>("state_topic");
+    if (sdf->HasElement("ground_truth_topic")) cfg.gt_topic = sdf->Get<std::string>("ground_truth_topic");
+    if (sdf->HasElement("fault_topic")) cfg.fault_topic = sdf->Get<std::string>("fault_topic");
+
+    if (sdf->HasElement("wheel_radius_m"))
+        cfg.wheel_radius_m = std::max(0.01, sdf->Get<double>("wheel_radius_m"));
+    if (sdf->HasElement("wheel_separation_m"))
+        cfg.wheel_separation_m = std::max(0.05, sdf->Get<double>("wheel_separation_m"));
+    if (sdf->HasElement("delta_r_left")) cfg.delta_r_left = sdf->Get<double>("delta_r_left");
+    if (sdf->HasElement("delta_r_right")) cfg.delta_r_right = sdf->Get<double>("delta_r_right");
+    if (sdf->HasElement("effective_wheelbase_scale"))
+        cfg.effective_wheelbase_scale = std::max(0.5, sdf->Get<double>("effective_wheelbase_scale"));
+    if (sdf->HasElement("accel_limit_rad_s2"))
+        cfg.default_accel_rad_s2 = std::max(0.1, sdf->Get<double>("accel_limit_rad_s2"));
+    if (sdf->HasElement("decel_limit_rad_s2"))
+        cfg.default_decel_rad_s2 = std::max(0.1, sdf->Get<double>("decel_limit_rad_s2"));
+
+    if (sdf->HasElement("max_wheel_speed_rad_s"))
+    {
+        const double raw_max = sdf->Get<double>("max_wheel_speed_rad_s");
+        if (!std::isfinite(raw_max) || raw_max <= 0.0 || raw_max > kMaxWheelSpeedRadS)
+        {
+            cfg.max_wheel_speed_rad_s = kMaxWheelSpeedRadS;
+            gzwarn << "[DiffDriveFidelityPlugin] SDF max_wheel_speed_rad_s=" << raw_max
+                   << " clamped to " << cfg.max_wheel_speed_rad_s << " rad/s" << std::endl;
+        }
+        else
+        {
+            cfg.max_wheel_speed_rad_s = raw_max;
+        }
+    }
+
+    if (sdf->HasElement("tau_motor_s")) cfg.tau_motor_s = std::max(0.0, sdf->Get<double>("tau_motor_s"));
+    if (sdf->HasElement("deadband_rad_s")) cfg.deadband_rad_s = std::max(0.0, sdf->Get<double>("deadband_rad_s"));
+
+    if (sdf->HasElement("default_watchdog_ms"))
+    {
+        const uint32_t raw_default_ms = sdf->Get<unsigned int>("default_watchdog_ms");
+        cfg.default_watchdog_ms       = std::clamp(raw_default_ms, kMinWatchdogMs, kMaxWatchdogMs);
+        if (raw_default_ms != cfg.default_watchdog_ms)
+        {
+            gzwarn << "[DiffDriveFidelityPlugin] SDF default_watchdog_ms=" << raw_default_ms
+                   << " clamped to " << cfg.default_watchdog_ms << " ms (bounds ["
+                   << kMinWatchdogMs << ", " << kMaxWatchdogMs << "])" << std::endl;
+        }
+    }
+
+    if (sdf->HasElement("unsafe_disable_watchdog_for_red_test"))
+    {
+        cfg.unsafe_disable_watchdog_for_red = sdf->Get<bool>("unsafe_disable_watchdog_for_red_test");
+        if (cfg.unsafe_disable_watchdog_for_red)
+        {
+            gzwarn << "[DiffDriveFidelityPlugin] UNSAFE TEST MODE: watchdog disabled for RED verification"
+                   << std::endl;
+        }
+    }
+
+    if (sdf->HasElement("encoder_ticks_per_rev"))
+        cfg.encoder_ticks_per_rev = sdf->Get<unsigned int>("encoder_ticks_per_rev");
+    if (sdf->HasElement("slip_noise_lon_std"))
+        cfg.slip_noise_lon_std = std::max(0.0, sdf->Get<double>("slip_noise_lon_std"));
+    if (sdf->HasElement("slip_noise_yaw_std"))
+        cfg.slip_noise_yaw_std = std::max(0.0, sdf->Get<double>("slip_noise_yaw_std"));
+    if (sdf->HasElement("slip_bias_lon_rw_std"))
+        cfg.slip_bias_lon_rw_std = std::max(0.0, sdf->Get<double>("slip_bias_lon_rw_std"));
+    if (sdf->HasElement("slip_bias_yaw_rw_std"))
+        cfg.slip_bias_yaw_rw_std = std::max(0.0, sdf->Get<double>("slip_bias_yaw_rw_std"));
+    if (sdf->HasElement("slip_bias_corr_len_rad"))
+    {
+        const double raw_len = sdf->Get<double>("slip_bias_corr_len_rad");
+        if (std::isfinite(raw_len) && raw_len > 0.0) cfg.slip_bias_corr_len_rad = raw_len;
+    }
+    if (sdf->HasElement("start_stop_lurch_bias_rad"))
+    {
+        const double raw_lurch = sdf->Get<double>("start_stop_lurch_bias_rad");
+        if (std::isfinite(raw_lurch)) cfg.start_stop_lurch_bias_rad = raw_lurch;
+    }
+    if (sdf->HasElement("bus_voltage_v")) cfg.bus_voltage_v = sdf->Get<double>("bus_voltage_v");
+    if (sdf->HasElement("state_rate_hz"))
+        cfg.state_rate_hz = std::clamp(sdf->Get<double>("state_rate_hz"), 10.0, 250.0);
+}
+
+}  // namespace gazebo_sim

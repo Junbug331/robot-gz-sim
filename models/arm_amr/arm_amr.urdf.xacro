@@ -1,0 +1,466 @@
+<?xml version="1.0"?>
+<!-- Arm-ready dual-LiDAR AMR 3D Gazebo model using module-owned procedural bench_amr_hull.stl (0.800 x 0.600 x 0.233 m). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm_amr">
+
+  <xacro:arg name="slices_per_rev" default="20"/>
+  <xacro:arg name="zero_slip" default="false"/>
+  <xacro:arg name="watchdog_ms" default="400"/>
+  <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.003"/>
+  <xacro:arg name="enable_lidar_1" default="true"/>
+  <xacro:arg name="enable_arm" default="false"/>
+  <xacro:arg name="delta_r_left" default="0.003"/>
+  <xacro:arg name="delta_r_right" default="-0.002"/>
+  <xacro:arg name="effective_wheelbase_scale" default="1.015"/>
+  <xacro:arg name="slip_noise_lon_std" default="0.006"/>
+  <xacro:arg name="slip_noise_yaw_std" default="0.010"/>
+  <xacro:arg name="slip_bias_lon_rw_std" default="0.001"/>
+  <xacro:arg name="slip_bias_yaw_rw_std" default="0.001"/>
+  <xacro:arg name="slip_bias_corr_len_rad" default="20.0"/>
+  <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
+
+  <xacro:property name="wb" value="0.565"/>
+  <xacro:property name="wr" value="0.080"/>
+  <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 99609}"/>
+  <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
+  <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
+  <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
+  <xacro:property name="slip_lon" value="${0.0 if zs else float('$(arg slip_noise_lon_std)')}"/>
+  <xacro:property name="slip_yaw" value="${0.0 if zs else float('$(arg slip_noise_yaw_std)')}"/>
+  <xacro:property name="bias_lon_rw" value="${0.0 if zs else float('$(arg slip_bias_lon_rw_std)')}"/>
+  <xacro:property name="bias_yaw_rw" value="${0.0 if zs else float('$(arg slip_bias_yaw_rw_std)')}"/>
+  <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
+  <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0.150" rpy="0 0 0"/>
+      <mass value="150.0"/>
+      <inertia ixx="5.18" ixy="0.0" ixz="0.0" iyy="8.68" iyz="0.0" izz="12.50"/>
+    </inertial>
+    <visual name="arm_amr_body_mesh">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/common/meshes/bench_amr_hull.stl" scale="1 1 1"/>
+      </geometry>
+      <material name="arm_amr_chassis_silver"><color rgba="0.76 0.79 0.82 1.0"/></material>
+    </visual>
+    <!-- bench_amr_hull.stl outer extent: x +-0.400, y +-0.300, z from the shell underside 0.0415 to the top 0.2745 m. -->
+    <collision name="arm_amr_body_col">
+      <origin xyz="0 0 0.158" rpy="0 0 0"/>
+      <geometry><box size="0.800 0.600 0.233"/></geometry>
+    </collision>
+  </link>
+
+  <xacro:macro name="drive_wheel" params="prefix y_sign">
+    <link name="${prefix}_wheel_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <mass value="3.0"/>
+        <inertia ixx="0.005" ixy="0" ixz="0" iyy="0.005" iyz="0" izz="0.0096"/>
+      </inertial>
+      <visual name="${prefix}_tire">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wr}" length="0.036"/></geometry>
+        <material name="arm_amr_tire_dark"><color rgba="0.11 0.11 0.13 1.0"/></material>
+      </visual>
+      <visual name="${prefix}_hub">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="0.044" length="0.038"/></geometry>
+        <material name="arm_amr_hub_gray"><color rgba="0.52 0.55 0.58 1.0"/></material>
+      </visual>
+      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> friction/contact properties. -->
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="${wr}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0 ${y_sign * wb * 0.5} ${wr}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.05" friction="0.02"/>
+    </joint>
+    <gazebo reference="${prefix}_wheel_link">
+      <mu1>1.4</mu1>
+      <mu2>1.2</mu2>
+      <kp>500000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:drive_wheel prefix="left" y_sign="1.0"/>
+  <xacro:drive_wheel prefix="right" y_sign="-1.0"/>
+
+  <xacro:macro name="caster_wheel" params="prefix x_pos">
+    <link name="${prefix}_caster_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.5"/>
+        <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
+      </inertial>
+      <visual name="${prefix}_caster_vis">
+        <geometry><sphere radius="0.040"/></geometry>
+        <material name="arm_amr_caster_dark"><color rgba="0.30 0.32 0.34 1.0"/></material>
+      </visual>
+      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> low-friction caster properties. -->
+      <collision>
+        <geometry><sphere radius="0.040"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_caster_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_caster_link"/>
+      <origin xyz="${x_pos} 0 0.040" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${prefix}_caster_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <gazebo reference="${prefix}_caster_link">
+      <mu1>0.01</mu1>
+      <mu2>0.01</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:caster_wheel prefix="front" x_pos="0.300"/>
+  <xacro:caster_wheel prefix="rear" x_pos="-0.300"/>
+
+  <!-- Upside-down SICK TiM571 visual housing (60 x 61 x 85.75 mm, scan plane 62.46 mm from base). -->
+  <xacro:macro name="sick_tim_inverted_link" params="link_name joint_name x y z yaw">
+    <link name="${link_name}">
+      <inertial>
+        <mass value="0.25"/>
+        <inertia ixx="0.0002" ixy="0" ixz="0" iyy="0.0002" iyz="0" izz="0.0002"/>
+      </inertial>
+      <visual name="${link_name}_body">
+        <origin xyz="0 0 0.0365" rpy="0 0 0"/>
+        <geometry><box size="0.060 0.061 0.046"/></geometry>
+        <material name="sick_blue"><color rgba="0.06 0.36 0.72 1.0"/></material>
+      </visual>
+      <visual name="${link_name}_window">
+        <origin xyz="0 0 -0.004" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.029" length="0.036"/></geometry>
+        <material name="sick_optics"><color rgba="0.06 0.07 0.09 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="${joint_name}" type="fixed">
+      <parent link="base_link"/>
+      <child link="${link_name}"/>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 ${yaw}"/>
+    </joint>
+    <gazebo reference="${joint_name}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  </xacro:macro>
+
+  <xacro:sick_tim_inverted_link link_name="lidar_0_link" joint_name="lidar_0_joint"
+                                x="-0.332722" y="-0.249546" z="0.211" yaw="-0.785670"/>
+
+  <xacro:if value="$(arg enable_lidar_1)">
+    <xacro:sick_tim_inverted_link link_name="lidar_1_link" joint_name="lidar_1_joint"
+                                  x="0.336925" y="0.224190" z="0.211" yaw="2.366757"/>
+  </xacro:if>
+
+  <!-- Upside-down IMU (180 deg roll + 0.65 deg tilt). -->
+  <link name="imu_link">
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
+    </inertial>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0.0 0.0 0.15" rpy="-3.130267 -0.002188 -0.000012"/>
+  </joint>
+  <gazebo reference="imu_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>1</always_on>
+      <update_rate>100.11</update_rate>
+      <visualize>false</visualize>
+      <topic>/imu/raw</topic>
+    </sensor>
+  </gazebo>
+
+  <!-- Optional 6-DOF physics manipulator behind enable_arm (default false).
+       Modified-DH joint origins match ArmKinematicsAndEncoderModel.h; pedestal/masses/radii/torques are UNKNOWN placeholders
+       tracked in models/arm_amr/SPEC.md. Gravity stays ON; collision primitives only. -->
+  <xacro:if value="$(arg enable_arm)">
+    <link name="arm_pedestal_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="5.0"/>
+        <inertia ixx="0.058700" ixy="0" ixz="0" iyy="0.058700" iyz="0" izz="0.065333"/>
+      </inertial>
+      <visual name="arm_pedestal_vis">
+        <geometry><box size="0.280 0.280 0.250"/></geometry>
+        <material name="arm_amr_pedestal_dark"><color rgba="0.22 0.24 0.27 1.0"/></material>
+      </visual>
+      <collision name="arm_pedestal_col">
+        <geometry><box size="0.280 0.280 0.250"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_pedestal_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="arm_pedestal_link"/>
+      <origin xyz="-0.260 0.000 0.3995" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="arm_pedestal_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <link name="arm_base_link">
+      <inertial>
+        <origin xyz="0 0 0.020" rpy="0 0 0"/>
+        <mass value="0.5"/>
+        <inertia ixx="0.000770" ixy="0" ixz="0" iyy="0.000770" iyz="0" izz="0.001406"/>
+      </inertial>
+      <visual name="arm_base_vis">
+        <origin xyz="0 0 0.020" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.075" length="0.040"/></geometry>
+        <material name="arm_base_dark"><color rgba="0.16 0.18 0.20 1.0"/></material>
+      </visual>
+      <collision name="arm_base_col">
+        <origin xyz="0 0 0.020" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.075" length="0.040"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_base_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="arm_base_link"/>
+      <origin xyz="-0.260 0.000 0.5245" rpy="0 0 3.141592653590"/>
+    </joint>
+    <gazebo reference="arm_base_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <link name="arm_link1">
+      <inertial>
+        <origin xyz="0 0 -0.076" rpy="0 0 0"/>
+        <mass value="3.5"/>
+        <inertia ixx="0.009889" ixy="0" ixz="0" iyy="0.009889" iyz="0" izz="0.006300"/>
+      </inertial>
+      <visual name="arm_link1_vis">
+        <origin xyz="0 0 -0.076" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.060" length="0.152"/></geometry>
+        <material name="arm_silver"><color rgba="0.82 0.85 0.88 1.0"/></material>
+      </visual>
+      <collision name="arm_link1_col">
+        <origin xyz="0 0 -0.076" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.060" length="0.152"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_j1" type="revolute">
+      <parent link="arm_base_link"/>
+      <child link="arm_link1"/>
+      <origin xyz="0 0 0.152" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
+      <dynamics damping="0.5" friction="0.0"/>
+    </joint>
+
+    <link name="arm_link2">
+      <inertial>
+        <origin xyz="-0.2125 0 0" rpy="0 0 0"/>
+        <mass value="6.0"/>
+        <inertia ixx="0.006075" ixy="0" ixz="0" iyy="0.093350" iyz="0" izz="0.093350"/>
+      </inertial>
+      <visual name="arm_link2_vis">
+        <origin xyz="-0.2125 0 0" rpy="0 1.570796326795 0"/>
+        <geometry><cylinder radius="0.045" length="0.425"/></geometry>
+        <material name="arm_white"><color rgba="0.90 0.92 0.94 1.0"/></material>
+      </visual>
+      <collision name="arm_link2_col">
+        <origin xyz="-0.2125 0 0" rpy="0 1.570796326795 0"/>
+        <geometry><cylinder radius="0.045" length="0.425"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_j2" type="revolute">
+      <parent link="arm_link1"/>
+      <child link="arm_link2"/>
+      <origin xyz="0 0 0" rpy="1.570796326795 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
+      <dynamics damping="0.5" friction="0.0"/>
+    </joint>
+
+    <link name="arm_link3">
+      <inertial>
+        <origin xyz="-0.1975 0 0.051" rpy="0 0 0"/>
+        <mass value="2.8"/>
+        <inertia ixx="0.002240" ixy="0" ixz="0" iyy="0.037526" iyz="0" izz="0.037526"/>
+      </inertial>
+      <visual name="arm_link3_vis">
+        <origin xyz="-0.1975 0 0.051" rpy="0 1.570796326795 0"/>
+        <geometry><cylinder radius="0.040" length="0.395"/></geometry>
+        <material name="arm_white"/>
+      </visual>
+      <collision name="arm_link3_col">
+        <origin xyz="-0.1975 0 0.051" rpy="0 1.570796326795 0"/>
+        <geometry><cylinder radius="0.040" length="0.395"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_j3" type="revolute">
+      <parent link="arm_link2"/>
+      <child link="arm_link3"/>
+      <origin xyz="-0.425 0 0" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
+      <dynamics damping="0.5" friction="0.0"/>
+    </joint>
+
+    <link name="arm_link4">
+      <inertial>
+        <origin xyz="0 -0.051 0" rpy="0 0 0"/>
+        <mass value="1.2"/>
+        <inertia ixx="0.001408" ixy="0" ixz="0" iyy="0.000735" iyz="0" izz="0.001408"/>
+      </inertial>
+      <visual name="arm_link4_vis">
+        <origin xyz="0 -0.051 0" rpy="1.570796326795 0 0"/>
+        <geometry><cylinder radius="0.035" length="0.102"/></geometry>
+        <material name="arm_accent"><color rgba="0.16 0.44 0.72 1.0"/></material>
+      </visual>
+      <collision name="arm_link4_col">
+        <origin xyz="0 -0.051 0" rpy="1.570796326795 0 0"/>
+        <geometry><cylinder radius="0.035" length="0.102"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_j4" type="revolute">
+      <parent link="arm_link3"/>
+      <child link="arm_link4"/>
+      <origin xyz="-0.395 0 0.102" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
+      <dynamics damping="0.3" friction="0.0"/>
+    </joint>
+
+    <link name="arm_link5">
+      <inertial>
+        <origin xyz="0 0.050 0" rpy="0 0 0"/>
+        <mass value="1.2"/>
+        <inertia ixx="0.001368" ixy="0" ixz="0" iyy="0.000735" iyz="0" izz="0.001368"/>
+      </inertial>
+      <visual name="arm_link5_vis">
+        <origin xyz="0 0.050 0" rpy="1.570796326795 0 0"/>
+        <geometry><cylinder radius="0.035" length="0.100"/></geometry>
+        <material name="arm_silver"/>
+      </visual>
+      <collision name="arm_link5_col">
+        <origin xyz="0 0.050 0" rpy="1.570796326795 0 0"/>
+        <geometry><cylinder radius="0.035" length="0.100"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_j5" type="revolute">
+      <parent link="arm_link4"/>
+      <child link="arm_link5"/>
+      <origin xyz="0 -0.102 0" rpy="1.570796326795 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
+      <dynamics damping="0.3" friction="0.0"/>
+    </joint>
+
+    <link name="arm_link6">
+      <inertial>
+        <origin xyz="0 0 -0.020" rpy="0 0 0"/>
+        <mass value="0.5"/>
+        <inertia ixx="0.000220" ixy="0" ixz="0" iyy="0.000220" iyz="0" izz="0.000306"/>
+      </inertial>
+      <visual name="arm_link6_vis">
+        <origin xyz="0 0 -0.020" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.035" length="0.040"/></geometry>
+        <material name="arm_flange_dark"><color rgba="0.18 0.20 0.22 1.0"/></material>
+      </visual>
+      <collision name="arm_link6_col">
+        <origin xyz="0 0 -0.020" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.035" length="0.040"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_j6" type="revolute">
+      <parent link="arm_link5"/>
+      <child link="arm_link6"/>
+      <origin xyz="0 0.100 0" rpy="-1.570796326795 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
+      <dynamics damping="0.2" friction="0.0"/>
+    </joint>
+  </xacro:if>
+
+  <gazebo>
+    <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <base_link>base_link</base_link>
+      <wheel_radius_m>${wr}</wheel_radius_m>
+      <wheel_separation_m>${wb}</wheel_separation_m>
+      <delta_r_left>${dr_l}</delta_r_left>
+      <delta_r_right>${dr_r}</delta_r_right>
+      <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
+      <accel_limit_rad_s2>3.1539</accel_limit_rad_s2>
+      <decel_limit_rad_s2>18.9235</decel_limit_rad_s2>
+      <max_wheel_speed_rad_s>24.0855</max_wheel_speed_rad_s>
+      <tau_motor_s>0.03</tau_motor_s>
+      <deadband_rad_s>0.01</deadband_rad_s>
+      <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
+      <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
+      <encoder_ticks_per_rev>${enc_ticks}</encoder_ticks_per_rev>
+      <slip_noise_lon_std>${slip_lon}</slip_noise_lon_std>
+      <slip_noise_yaw_std>${slip_yaw}</slip_noise_yaw_std>
+      <slip_bias_lon_rw_std>${bias_lon_rw}</slip_bias_lon_rw_std>
+      <slip_bias_yaw_rw_std>${bias_yaw_rw}</slip_bias_yaw_rw_std>
+      <slip_bias_corr_len_rad>${bias_corr_len}</slip_bias_corr_len_rad>
+      <start_stop_lurch_bias_rad>${lurch_bias}</start_stop_lurch_bias_rad>
+      <bus_voltage_v>48.0</bus_voltage_v>
+      <state_rate_hz>100.0</state_rate_hz>
+    </plugin>
+
+    <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+      <link_name>lidar_0_link</link_name>
+      <sensor_id>0</sensor_id>
+      <topic>/lidar_0/scan</topic>
+      <swept_topic>/lidar_0/swept</swept_topic>
+      <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+      <fov_min_deg>-45.0</fov_min_deg>
+      <fov_max_deg>225.0</fov_max_deg>
+      <num_beams>811</num_beams>
+      <scan_rate_hz>15.0</scan_rate_hz>
+      <sweep_direction>1</sweep_direction>
+      <min_range_m>0.05</min_range_m>
+      <max_range_m>25.0</max_range_m>
+      <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+      <dropout_prob>0.0</dropout_prob>
+      <upside_down>true</upside_down>
+      <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+    </plugin>
+
+    <xacro:if value="$(arg enable_lidar_1)">
+      <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+        <link_name>lidar_1_link</link_name>
+        <sensor_id>1</sensor_id>
+        <topic>/lidar_1/scan</topic>
+        <swept_topic>/lidar_1/swept</swept_topic>
+        <fault_topic>/gazebo_sim/fault/lidar</fault_topic>
+        <fov_min_deg>-45.0</fov_min_deg>
+        <fov_max_deg>225.0</fov_max_deg>
+        <num_beams>811</num_beams>
+        <scan_rate_hz>15.0</scan_rate_hz>
+        <sweep_direction>1</sweep_direction>
+        <min_range_m>0.05</min_range_m>
+        <max_range_m>25.0</max_range_m>
+        <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+        <dropout_prob>0.0</dropout_prob>
+        <upside_down>true</upside_down>
+        <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+      </plugin>
+    </xacro:if>
+
+    <xacro:if value="$(arg enable_arm)">
+      <plugin filename="libGzs1ArmPlugin.so" name="gazebo_sim::Gzs1ArmPlugin">
+        <model_id>arm</model_id>
+        <joint_names>arm_j1 arm_j2 arm_j3 arm_j4 arm_j5 arm_j6</joint_names>
+        <init_pos_deg>0 -90 110 -110 -90 0</init_pos_deg>
+        <min_deg>-175 -175 -175 -175 -175 -175</min_deg>
+        <max_deg>175 175 175 175 175 175</max_deg>
+        <max_vel_deg_s>180 180 180 180 180 180</max_vel_deg_s>
+        <max_accel_deg_s2>180 180 180 180 180 180</max_accel_deg_s2>
+        <kp>25.0</kp>
+        <state_rate_hz>50.0</state_rate_hz>
+      </plugin>
+    </xacro:if>
+  </gazebo>
+
+</robot>

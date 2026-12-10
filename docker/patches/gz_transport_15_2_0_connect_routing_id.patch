@@ -1,0 +1,226 @@
+Subject: Replace NodeShared 100 ms ZeroMQ connect sleeps with ZMQ_CONNECT_ROUTING_ID
+
+What:
+  Replaces all three 100 ms ZeroMQ slow-joiner connect sleeps in NodeShared
+  (SendPendingRemoteReqs, OnNewSrvConnection, and RecvSrvRequest) with
+  per-endpoint local routing IDs assigned via ZMQ_CONNECT_ROUTING_ID
+  (NodeSharedPrivate::requestRoutes and NodeSharedPrivate::replyRoutes), while
+  preserving the gz-transport15 Zenoh code paths untouched.
+  Disconnects and replaces a cached route when a different process or peer
+  reuses the same TCP endpoint address.
+
+Why:
+  The 100 ms connect sleeps stall service discovery and first calls on both
+  request and reply paths (and held NodeShared::mutex on the request path),
+  while still permitting EHOSTUNREACH drops when a TCP handshake exceeds
+  100 ms. Assigning a socket-local connect_routing_id before connect() causes
+  libzmq (with ZMQ_IMMEDIATE unset) to create and attach the outgoing pipe
+  immediately so the first request or reply queues while the TCP handshake
+  completes, leaving wire framing unchanged.
+
+Upstream:
+  gazebosim/gz-transport tag gz-transport15_15.2.0
+  commit 7e600a5c1df367f6516bc5912316beabc7a74f75
+  (checked through gz-transport15_15.2.1 commit
+  3fce55eb9e4fef9322b11de4a7fbfff53bc8804f, which retains all three sleeps)
+
+Forwarded:
+  no (local pinned patch)
+
+--- a/src/NodeSharedPrivate.hh
++++ b/src/NodeSharedPrivate.hh
+@@ -190,6 +190,24 @@
+ #endif
+     }
+ 
++    public: struct RequestRoute
++    {
++      std::string process;
++      std::string routingId;
++    };
++
++    public: struct ReplyRoute
++    {
++      std::string peerId;
++      std::string routingId;
++    };
++
++    // Services advertised by one process share a ROUTER endpoint.
++    public: std::map<std::string, RequestRoute> requestRoutes;
++
++    // Replies to one requester process share a ROUTER endpoint.
++    public: std::map<std::string, ReplyRoute> replyRoutes;
++
+     /// \brief Initialize security
+     public: void SecurityInit();
+ 
+--- a/src/NodeShared.cc
++++ b/src/NodeShared.cc
+@@ -934,15 +934,28 @@
+     else
+       resultStr = "0";
+ 
++    // Send the reply.
++    try
+     {
+       std::lock_guard<std::recursive_mutex> lock(this->mutex);
+-      // I am still not connected to this address.
+-      if (std::find(this->srvConnections.begin(), this->srvConnections.end(),
+-            sender) == this->srvConnections.end())
+-      {
+-        this->dataPtr->replier->connect(sender.c_str());
+-        this->srvConnections.push_back(sender);
+-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
++
++      auto &routes = this->dataPtr->replyRoutes;
++      auto route = routes.find(sender);
++      if (route != routes.end() && route->second.peerId != dstId)
++      {
++        this->dataPtr->replier->disconnect(sender);
++        routes.erase(route);
++        route = routes.end();
++      }
++      if (route == routes.end())
++      {
++        // Give the pipe a local routing ID before connect so its first reply
++        // can be queued while ZeroMQ performs the TCP handshake.
++        NodeSharedPrivate::ReplyRoute peer{dstId, Uuid().ToString()};
++        this->dataPtr->replier->set(zmq::sockopt::connect_routing_id,
++            peer.routingId);
++        this->dataPtr->replier->connect(sender);
++        route = routes.emplace(sender, std::move(peer)).first;
+ 
+         if (this->dataPtr->verbose)
+         {
+@@ -950,16 +963,12 @@
+                     << "] for sending a response" << std::endl;
+         }
+       }
+-    }
++      const auto &replyRoutingId = route->second.routingId;
+ 
+-    // Send the reply.
+-    try
+-    {
+-      std::lock_guard<std::recursive_mutex> lock(this->mutex);
+       zmq::message_t response;
+ 
+-      response.rebuild(dstId.size());
+-      memcpy(response.data(), dstId.data(), dstId.size());
++      response.rebuild(replyRoutingId.size());
++      memcpy(response.data(), replyRoutingId.data(), replyRoutingId.size());
+ #ifdef GZ_ZMQ_POST_4_3_1
+       this->dataPtr->replier->send(response, zmq::send_flags::sndmore);
+ #else
+@@ -1126,6 +1135,7 @@
+   const std::string &_reqType, const std::string &_repType)
+ {
+   std::string responserAddr;
++  std::string process;
+   std::string responserId;
+   SrvAddresses_M addresses;
+   this->dataPtr->srvDiscovery->Publishers(_topic, addresses);
+@@ -1144,7 +1154,7 @@
+       {
+         found = true;
+         responserAddr = pub.Addr();
+-        responserId = pub.SocketId();
++        process = pub.PUuid();
+         break;
+       }
+     }
+@@ -1166,19 +1176,30 @@
+   std::string impl = this->GzImplementation();
+   if (impl == "zeromq")
+   {
+-    // I am still not connected to this address.
+-    if (std::find(this->srvConnections.begin(), this->srvConnections.end(),
+-          responserAddr) == this->srvConnections.end())
+-    {
+-      this->dataPtr->requester->connect(responserAddr.c_str());
+-      this->srvConnections.push_back(responserAddr);
+-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    auto &routes = this->dataPtr->requestRoutes;
++    auto route = routes.find(responserAddr);
++    if (route != routes.end() && route->second.process != process)
++    {
++      this->dataPtr->requester->disconnect(responserAddr);
++      routes.erase(route);
++      route = routes.end();
++    }
++    if (route == routes.end())
++    {
++      // Give the pipe a local routing ID before connect so its first message
++      // can be queued while ZeroMQ performs the TCP handshake.
++      NodeSharedPrivate::RequestRoute peer{process, Uuid().ToString()};
++      this->dataPtr->requester->set(zmq::sockopt::connect_routing_id,
++          peer.routingId);
++      this->dataPtr->requester->connect(responserAddr);
++      route = routes.emplace(responserAddr, std::move(peer)).first;
+       if (this->dataPtr->verbose)
+       {
+         std::cout << "\t* Connected to [" << responserAddr
+                   << "] for service requests" << std::endl;
+       }
+     }
++    responserId = route->second.routingId;
+   }
+ 
+   // Send all the pending REQs.
+@@ -1462,25 +1483,6 @@
+     std::cout << _pub;
+   }
+ 
+-  if (this->GzImplementation() == "zeromq")
+-  {
+-    std::string addr = _pub.Addr();
+-
+-    // I am still not connected to this address.
+-    if (std::find(this->srvConnections.begin(), this->srvConnections.end(),
+-          addr) == this->srvConnections.end())
+-    {
+-      this->dataPtr->requester->connect(addr.c_str());
+-      this->srvConnections.push_back(addr);
+-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+-      if (this->dataPtr->verbose)
+-      {
+-        std::cout << "\t* Connected to [" << addr
+-                  << "] for service requests" << std::endl;
+-      }
+-    }
+-  }
+-
+   // Check if there's a pending service request with this specific combination
+   // of request and response types.
+   IReqHandlerPtr handler;
+@@ -1498,14 +1500,24 @@
+ //////////////////////////////////////////////////
+ void NodeShared::OnNewSrvDisconnection(const ServicePublisher &_pub)
+ {
+-  std::string addr = _pub.Addr();
+-
+   std::lock_guard<std::recursive_mutex> lock(this->mutex);
+ 
+-  // Remove the address from the list of connected addresses.
+-  this->srvConnections.erase(std::remove(std::begin(this->srvConnections),
+-    std::end(this->srvConnections), addr.c_str()),
+-    std::end(this->srvConnections));
++  // A withdrawal names one service. A BYE or discovery timeout names
++  // only the process and retires its shared request pipe.
++  if (this->GzImplementation() == "zeromq" && _pub.Topic().empty())
++  {
++    auto &routes = this->dataPtr->requestRoutes;
++    for (auto it = routes.begin(); it != routes.end(); )
++    {
++      if (it->second.process == _pub.PUuid())
++      {
++        this->dataPtr->requester->disconnect(it->first);
++        it = routes.erase(it);
++      }
++      else
++        ++it;
++    }
++  }
+ 
+   if (this->dataPtr->verbose)
+   {

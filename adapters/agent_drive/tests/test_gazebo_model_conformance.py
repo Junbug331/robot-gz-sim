@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Conformance test: verify sim/robot-gz-sim built-in model specs agree with agent_drive robot profiles
+and sim/robots/ evidence without sharing files across the module boundary.
+
+Queries the simulator module strictly through its stated CLI (`run_gazebo_sim.sh --describe-models --json`).
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[5]
+RUN_SIM = REPO_ROOT / "sim" / "robot-gz-sim" / "scripts" / "run_gazebo_sim.sh"
+ROBOTS_DIR = REPO_ROOT / "sim" / "robot-gz-sim" / "adapters" / "agent_drive" / "robots"
+
+
+def query_module_models() -> dict:
+    proc = subprocess.run(
+        ["bash", str(RUN_SIM), "--describe-models", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"run_gazebo_sim.sh --describe-models --json failed rc={proc.returncode}: {proc.stderr}")
+    payload = json.loads(proc.stdout)
+    assert payload.get("model_schema_version") == 1, f"unexpected schema version: {payload}"
+    return payload["models"]
+
+
+class GazeboModelConformanceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.module_models = query_module_models()
+
+    def test_every_agent_drive_robot_profile_has_conforming_module_model(self) -> None:
+        robot_files = sorted(ROBOTS_DIR.glob("*.robot.yaml"))
+        self.assertGreaterEqual(len(robot_files), 5)
+        for ry in robot_files:
+            stem = ry.name[:-len(".robot.yaml")]
+            with self.subTest(robot=stem):
+                ad = yaml.safe_load(ry.read_text(encoding="utf-8"))
+                sim_model = ad.get("sim_model")
+                self.assertTrue(sim_model, f"{ry.name} missing sim_model mapping")
+                self.assertIn(sim_model, self.module_models, f"module missing built-in model '{sim_model}'")
+                mod = self.module_models[sim_model]
+                self.assertEqual(mod.get("model_schema_version"), 1)
+                self.assertEqual(mod.get("model"), sim_model)
+
+                # Wheel kinematics & limits must agree exactly.
+                for key in ("wheel_base_m", "wheel_radius_m"):
+                    self.assertAlmostEqual(
+                        float(ad["geometry"][key]),
+                        float(mod["geometry"][key]),
+                        places=6,
+                    )
+                for key in ("max_wheel_speed_rad_s", "default_stop_decel_rad_s2", "max_watchdog_stop_s"):
+                    self.assertAlmostEqual(
+                        float(ad["limits"][key]),
+                        float(mod["limits"][key]),
+                        places=6,
+                    )
+
+                # LiDAR mount extrinsics & scan rates must agree where present.
+                for sensor in ("lidar_0", "lidar_1"):
+                    if sensor in ad.get("sensors", {}):
+                        self.assertIn(sensor, mod.get("sensors", {}))
+                        for sk in ("fov_deg", "rate_hz", "beams"):
+                            self.assertAlmostEqual(
+                                float(ad["sensors"][sensor][sk]),
+                                float(mod["sensors"][sensor][sk]),
+                                places=6,
+                            )
+                        if "mount_xyz_m" in ad["sensors"][sensor]:
+                            for a, b in zip(ad["sensors"][sensor]["mount_xyz_m"], mod["sensors"][sensor]["mount_xyz_m"]):
+                                self.assertAlmostEqual(float(a), float(b), places=6)
+                            self.assertAlmostEqual(
+                                float(ad["sensors"][sensor]["mount_yaw_rad"]),
+                                float(mod["sensors"][sensor]["mount_yaw_rad"]),
+                                places=6,
+                            )
+
+    def test_lifter_approximate_tape_hull_fits_within_profile_footprint_and_matches_deck(self) -> None:
+        mod = self.module_models["lifter_amr"]
+        ad = yaml.safe_load((ROBOTS_DIR / "ulamr_a600_vesc.robot.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(ad["sim_model"], "lifter_amr")
+        # Approximate tape hull (1.300 x 0.700 m) sits strictly inside 1.360 x 0.720 m safety footprint.
+        self.assertAlmostEqual(float(mod["geometry"]["hull_length_m"]), 1.300, places=6)
+        self.assertAlmostEqual(float(mod["geometry"]["hull_width_m"]), 0.700, places=6)
+        self.assertLessEqual(float(mod["geometry"]["hull_length_m"]), float(ad["geometry"]["chassis_length_m"]))
+        self.assertLessEqual(float(mod["geometry"]["hull_width_m"]), float(ad["geometry"]["chassis_width_m"]))
+        # Deck dimensions and stroke agree exactly.
+        for key in ("lift_deck_length_m", "lift_deck_width_m", "lift_deck_down_top_z_m", "lift_deck_stroke_m"):
+            self.assertAlmostEqual(float(mod["geometry"][key]), float(ad["geometry"][key]), places=6)
+
+    def test_kt_cart_deck_height_agrees_with_agent_drive_sim_robots_evidence(self) -> None:
+        dims_py = REPO_ROOT / "sim" / "robots" / "kt_cart" / "dimensions.py"
+        if not dims_py.is_file():
+            self.skipTest("sim/robots/kt_cart/dimensions.py absent")
+        ns: dict = {}
+        exec(dims_py.read_text(encoding="utf-8"), ns)
+        mod = self.module_models["trolley_cart"]
+        self.assertAlmostEqual(float(mod["geometry"]["deck_top_z_m"]), float(ns["DECK_TOP_M"]), places=6)
+
+    def test_bench_amr_models_match_outer_envelope_exactly(self) -> None:
+        for stem in ("arm_amr", "dual_lidar_amr"):
+            mod = self.module_models[stem]
+            self.assertAlmostEqual(float(mod["geometry"]["chassis_length_m"]), 0.800, places=6)
+            self.assertAlmostEqual(float(mod["geometry"]["chassis_width_m"]), 0.600, places=6)
+            self.assertAlmostEqual(float(mod["geometry"]["chassis_height_m"]), 0.2745, places=6)
+            self.assertAlmostEqual(float(mod["geometry"]["chassis_bottom_z_m"]), 0.0415, places=6)
+
+
+if __name__ == "__main__":
+    unittest.main()

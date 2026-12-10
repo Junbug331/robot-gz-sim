@@ -1,0 +1,40 @@
+# KT-Cart-OCI robot description for Gazebo Harmonic (measured geometry from sim/robots/kt_cart and config/KT-Cart-OCI).
+robot: kt_cart_oci
+sim_model: trolley_cart
+kind: physical_robot
+source_profile: config/KT-Cart-OCI
+shared_body_source: sim/robots/kt_cart/trolley_parts.py
+link:
+  wheel_state_endpoint: "tcp://127.0.0.1:26550"
+  wheel_command_endpoint: "tcp://127.0.0.1:26551"
+  lidar_0_endpoint: "tcp://127.0.0.1:26560"
+  imu_endpoint: "tcp://127.0.0.1:26570"
+  ground_truth_endpoint: "tcp://127.0.0.1:26595"
+geometry:
+  wheel_base_m: 0.284
+  wheel_radius_m: 0.0855
+  gear_ratio: 1.3355
+  deck_length_m: 0.750
+  deck_width_m: 0.450
+  deck_top_z_m: 0.171
+  handle_top_z_m: 0.760
+limits:
+  max_wheel_speed_rad_s: 37.638
+  default_stop_decel_rad_s2: 59.064
+  max_watchdog_stop_s: 0.863
+sensors:
+  lidar_0:
+    model: stl27l
+    transport: pty_stl27l_or_gazebo
+    upside_down: true
+    fov_deg: 360.0
+    sim_view_deg: [2.8, 181.0]
+    rate_hz: 10.0
+    beams: 2160
+    mount_xyz_m: [0.415885, 0.001126, 0.135]
+    mount_yaw_rad: -1.586029
+  imu:
+    model: wt901
+    transport: pty_wt901_or_gazebo
+    rate_hz: 100.0
+    stamp_latency_s: 0.011

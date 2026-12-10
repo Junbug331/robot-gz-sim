@@ -1,0 +1,172 @@
+# gazebo_sim_link_client: standalone ROS-free GZS1 wire codec (PROTOCOL.md) and ZeroMQ client sockets.
+# Needs libzmq (pkg-config) and cppzmq (zmq.hpp); standalone tests need installed GoogleTest and spdlog.
+
+cmake_minimum_required(VERSION 3.21)
+project(gazebo_sim_link_client VERSION 1.0.0 LANGUAGES CXX)
+
+option(GAZEBO_SIM_BUILD_TESTS "Build gazebo_sim standalone tests" ON)
+
+if(NOT TARGET PkgConfig::LIBZMQ)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBZMQ REQUIRED IMPORTED_TARGET libzmq)
+endif()
+
+add_library(gazebo_sim_link_client STATIC
+    src/GazeboSimLinkMessages.cpp
+    src/GazeboSimLinkSockets.cpp
+)
+target_include_directories(gazebo_sim_link_client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(gazebo_sim_link_client PUBLIC cxx_std_17)
+target_link_libraries(gazebo_sim_link_client PRIVATE PkgConfig::LIBZMQ)
+
+if(PROJECT_IS_TOP_LEVEL)
+    enable_testing()
+endif()
+
+if(GAZEBO_SIM_BUILD_TESTS)
+    if(NOT TARGET GTest::gtest_main)
+        find_package(GTest REQUIRED)
+    endif()
+    if(NOT TARGET spdlog::spdlog)
+        find_package(spdlog REQUIRED)
+    endif()
+    include(GoogleTest)
+
+    if(PROJECT_IS_TOP_LEVEL OR gazebo_sim_IS_TOP_LEVEL)
+        add_executable(test_gazebo_sim_link_client
+            tests/gazebo_sim_link_messages_tests.cpp
+            tests/gazebo_sim_link_sockets_tests.cpp
+        )
+        target_link_libraries(test_gazebo_sim_link_client PRIVATE
+            gazebo_sim_link_client PkgConfig::LIBZMQ GTest::gtest_main)
+        gtest_discover_tests(test_gazebo_sim_link_client PROPERTIES TIMEOUT 30)
+
+        add_executable(gazebo_stop_bound_oracle
+            tests/gazebo_stop_bound_oracle.cpp
+        )
+        target_compile_features(gazebo_stop_bound_oracle PRIVATE cxx_std_17)
+        target_include_directories(gazebo_stop_bound_oracle PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+        )
+    endif()
+
+    add_executable(test_gazebo_sim_link_golden
+        tests/gazebo_sim_link_golden_tests.cpp
+    )
+    target_compile_features(test_gazebo_sim_link_golden PRIVATE cxx_std_17)
+    target_compile_definitions(test_gazebo_sim_link_golden PRIVATE
+        GAZEBO_SIM_GOLDEN_FRAMES="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden_frames.json"
+    )
+    target_link_libraries(test_gazebo_sim_link_golden PRIVATE
+        gazebo_sim_link_client GTest::gtest_main)
+    add_test(NAME test_gazebo_sim_link_golden COMMAND test_gazebo_sim_link_golden)
+
+    add_executable(test_gazebo_sim_link_ext_messages
+        tests/test_gazebo_sim_link_ext_messages.cpp
+    )
+    target_compile_features(test_gazebo_sim_link_ext_messages PRIVATE cxx_std_17)
+    target_link_libraries(test_gazebo_sim_link_ext_messages PRIVATE
+        gazebo_sim_link_client GTest::gtest_main)
+    add_test(NAME test_gazebo_sim_link_ext_messages COMMAND test_gazebo_sim_link_ext_messages)
+
+    add_executable(test_orgo_deck
+        tests/test_orgo_deck.cpp
+        orgo_lift/OrgoDeckController.cpp
+    )
+    target_compile_features(test_orgo_deck PRIVATE cxx_std_17)
+    target_compile_definitions(test_orgo_deck PRIVATE
+        ORGO30_GOLDEN_FRAMES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/tests/orgo30_golden_frames.json"
+    )
+    target_link_libraries(test_orgo_deck PRIVATE spdlog::spdlog GTest::gtest_main)
+    add_test(NAME test_orgo_deck COMMAND test_orgo_deck)
+
+    add_executable(test_walking_person_trajectory
+        tests/test_walking_person_trajectory.cpp
+    )
+    target_compile_features(test_walking_person_trajectory PRIVATE cxx_std_17)
+    target_include_directories(test_walking_person_trajectory PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_walking_person_trajectory PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_walking_person_trajectory_test COMMAND test_walking_person_trajectory)
+
+    add_executable(test_depth_camera_raycaster
+        tests/test_depth_camera_raycaster.cpp
+    )
+    target_compile_features(test_depth_camera_raycaster PRIVATE cxx_std_17)
+    target_include_directories(test_depth_camera_raycaster PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_depth_camera_raycaster PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_depth_camera_raycaster_test COMMAND test_depth_camera_raycaster)
+
+    add_executable(test_swept_lidar_noise_model
+        tests/test_swept_lidar_noise_model.cpp
+    )
+    target_compile_features(test_swept_lidar_noise_model PRIVATE cxx_std_17)
+    target_include_directories(test_swept_lidar_noise_model PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_swept_lidar_noise_model PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_swept_lidar_noise_model_test COMMAND test_swept_lidar_noise_model)
+
+    add_executable(test_diff_drive_odom_noise_model
+        tests/test_diff_drive_odom_noise_model.cpp
+    )
+    target_compile_features(test_diff_drive_odom_noise_model PRIVATE cxx_std_17)
+    target_include_directories(test_diff_drive_odom_noise_model PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_diff_drive_odom_noise_model PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_diff_drive_odom_noise_model_test COMMAND test_diff_drive_odom_noise_model)
+
+    add_executable(test_imu_noise_model
+        tests/test_imu_noise_model.cpp
+    )
+    target_compile_features(test_imu_noise_model PRIVATE cxx_std_17)
+    target_include_directories(test_imu_noise_model PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_imu_noise_model PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_imu_noise_model_test COMMAND test_imu_noise_model)
+
+    add_executable(test_camera_lens_distortion
+        tests/test_camera_lens_distortion.cpp
+    )
+    target_compile_features(test_camera_lens_distortion PRIVATE cxx_std_17)
+    target_include_directories(test_camera_lens_distortion PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_camera_lens_distortion PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_camera_lens_distortion_test COMMAND test_camera_lens_distortion)
+
+    add_executable(test_arm_kinematics_and_encoder
+        tests/test_arm_kinematics_and_encoder.cpp
+    )
+    target_compile_features(test_arm_kinematics_and_encoder PRIVATE cxx_std_17)
+    target_include_directories(test_arm_kinematics_and_encoder PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_arm_kinematics_and_encoder PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_arm_kinematics_and_encoder_test COMMAND test_arm_kinematics_and_encoder)
+
+    add_executable(test_ros2_diff_drive_adapter_policy
+        tests/test_ros2_diff_drive_adapter_policy.cpp
+    )
+    target_compile_features(test_ros2_diff_drive_adapter_policy PRIVATE cxx_std_17)
+    target_include_directories(test_ros2_diff_drive_adapter_policy PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_ros2_diff_drive_adapter_policy PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_ros2_diff_drive_adapter_policy_test COMMAND test_ros2_diff_drive_adapter_policy)
+
+    add_executable(test_ros2_camera_and_arm_policy
+        tests/test_ros2_camera_and_arm_policy.cpp
+    )
+    target_compile_features(test_ros2_camera_and_arm_policy PRIVATE cxx_std_17)
+    target_include_directories(test_ros2_camera_and_arm_policy PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_ros2_camera_and_arm_policy PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_ros2_camera_and_arm_policy_test COMMAND test_ros2_camera_and_arm_policy)
+endif()

@@ -1,0 +1,6 @@
+# In-process simulated ORGO-30 lift controller seed for Gazebo.
+interface: "sim"
+allow_motion: true
+model: "ORGO-30"
+move_timeout_s: 30
+start_at_boot: true

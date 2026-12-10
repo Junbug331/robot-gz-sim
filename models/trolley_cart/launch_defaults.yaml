@@ -1,0 +1,13 @@
+enable_lidar_1: "false"
+imu_latency_s: "0.011"
+imu_accel_noise_std_mps2: "0.00498"
+imu_gyro_noise_std_rad_s: "0.000532"
+imu_accel_scale: "0.9684"
+imu_gyro_scale: "0.9931"
+watchdog_ms: "300"
+lidar_noise_std_m: "0.0019"
+requires_body_visual_xacro: true
+body_visual_generator: "trolley_visuals.py"
+body_visual_output: "trolley_body_visual.xacro"
+body_visual_min_visuals: 90
+body_visual_min_meshes: 11

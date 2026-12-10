@@ -1,0 +1,34 @@
+# Generic diff-drive rig motor configuration — claims nothing about any physical robot.
+# Consumed by GazeboMotorStack (drivers/gazebo_sim/src/GazeboWheelLink.cpp) over GZS1; zero CAN keys.
+
+motor_type: zlac_can
+wheel_radius_m: 0.08
+wheel_base_m: 0.50
+gear_ratio: 1.0
+
+calibration:
+  invert_left: false
+  invert_right: false
+
+joystick:
+  max_v: 1.5
+  max_w: 1.0
+
+control:
+  loop_hz: 50
+  hold_at_dock: false
+  motor_detail_enabled: true
+
+zlac:
+  counts_per_motor_rev: 4096
+  cmd_units_per_motor_rev: 60
+  max_cmd_vel: 238
+  use_drive_velocity: true
+  feedback_stale_ms: 300
+
+gazebo:
+  state_endpoint: "tcp://127.0.0.1:26550"
+  command_endpoint: "tcp://127.0.0.1:26551"
+  watchdog_ms: 400
+  max_wheel_speed_rad_s: 25.0
+  drive_bus_voltage_v: 48.0

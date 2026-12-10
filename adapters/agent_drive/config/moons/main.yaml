@@ -1,0 +1,108 @@
+# MOONS MBDV hardware-mode profile for Gazebo Harmonic (simulation_enabled: false).
+# Geometry, dual upside-down TiM571 mounts, and WT901 IMU mount match drivers/gazebo_sim/robots/moons.robot.yaml
+# and moons.urdf.xacro; loopback-only simulator endpoints and zero external CAN/USB/network device addresses.
+
+simulation_enabled: false
+
+robot:
+  name: moons
+  description: moons
+
+wheel_base: 0.565
+wheel_radius: 0.080
+gear_ratio: 9.9609
+
+motor_type: moons_can
+motor_config: motor.yaml
+
+robot_footprint: [[0.40, 0.30], [-0.40, 0.30], [-0.40, -0.30], [0.40, -0.30]]
+surge_robot_radius_m: 0.50
+
+odom_mode: fuse
+imu_yaw_source: preintegrated
+deskew_mode: piecewise
+deskew_imu_time_offset_s: 0.016
+auto_start_slam: false
+joystick_type: none
+
+# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+resolutions: [150, 300, 500, 1500]
+data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
+minimum_number_of_points: 3
+alpha: 0.333
+weight_prev_p2p: 0.01
+weight_odom_theta: 0.01
+weight_odom_translation: 0.1
+apply_filter: true
+filter_window_size: 5
+filter_mode: fir
+fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
+iir_alpha: 0.2
+ceres_num_threads: 2
+
+lidar:
+  num_lidars: 2
+  lidar_0:
+    type: gazebo
+    simulated_model: tim571
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26560
+    min_range_m: 0.15
+    max_range_m: 25.0
+    cut_left_deg: 10.0
+    cut_right_deg: 10.0
+    upside_down: true
+    reconnect: true
+  lidar_1:
+    type: gazebo
+    simulated_model: tim571
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26561
+    min_range_m: 0.15
+    max_range_m: 25.0
+    cut_left_deg: 10.0
+    cut_right_deg: 10.0
+    upside_down: true
+    reconnect: true
+
+sensor_extrinsics:
+  b_T_l0: [0.70691454, 0.70729897, 0.0, -0.332722, -0.70729897, 0.70691454, 0.0, -0.249546, 0.0, 0.0, 1.0, 0.211, 0.0, 0.0, 0.0, 1.0]
+  l0_T_l1: [-0.99994131, 0.01083413, 0.0, 0.13831021, -0.01083413, -0.99994131, 0.0, 0.8085315, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+imu:
+  vendor: gazebo
+  gazebo:
+    endpoint: "tcp://127.0.0.1:26570"
+    stamp_path: "sample_clock"
+    b_T_imu: [0.99999761, 0.00001278, 0.00218799, 0.0, -0.000012, -0.99993587, 0.01132539, 0.0, 0.002188, -0.01132538, -0.99993347, 0.15, 0.0, 0.0, 0.0, 1.0]
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false
+
+nav_planner: rgr
+nav_params:
+  rgr:
+    max_v: 0.8
+    max_w: 0.8
+    accel: 0.5
+    base_speed: 0.1
+
+tool_capabilities:
+  arm: false
+  camera: false
+  io_board: false
+  st_tof: false
+  gripper: false
+
+worker_track:
+  shutter:
+    enabled: false

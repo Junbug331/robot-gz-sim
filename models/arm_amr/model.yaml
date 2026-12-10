@@ -1,0 +1,38 @@
+model_schema_version: 1
+model: arm_amr
+kind: arm_amr
+capabilities:
+  can_lift_deck: false
+  has_arm: true
+geometry:
+  wheel_base_m: 0.565
+  wheel_radius_m: 0.080
+  gear_ratio: 9.9609
+  chassis_length_m: 0.800
+  chassis_width_m: 0.600
+  chassis_height_m: 0.2745
+  chassis_bottom_z_m: 0.0415
+limits:
+  max_wheel_speed_rad_s: 24.0855
+  default_stop_decel_rad_s2: 18.9235
+  max_watchdog_stop_s: 1.464
+sensors:
+  lidar_0:
+    upside_down: true
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.332722, -0.249546, 0.211]
+    mount_yaw_rad: -0.785670
+  lidar_1:
+    upside_down: true
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.336925, 0.224190, 0.211]
+    mount_yaw_rad: 2.366757
+  imu:
+    rate_hz: 100.0
+    stamp_latency_s: 0.016
+meshes:
+  - ../common/meshes/bench_amr_hull.stl

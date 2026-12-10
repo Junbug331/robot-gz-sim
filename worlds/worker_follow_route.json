@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "world": "worker_follow.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": -4.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "walking_worker": {
+    "model_name": "walking_worker",
+    "speed_mps": 1.0,
+    "stride_length_m": 1.3,
+    "loop": true,
+    "perimeter_m": 48.0,
+    "total_period_s": 54.5,
+    "leg_cylinder_radius_m": 0.065,
+    "leg_center_to_center_m": 0.22,
+    "leg_z_range_m": [
+      0.02,
+      0.86
+    ],
+    "waypoints": [
+      {
+        "x_m": 2.0,
+        "y_m": -4.0,
+        "pause_s": 2.0
+      },
+      {
+        "x_m": 17.5,
+        "y_m": -4.0,
+        "pause_s": 2.0
+      },
+      {
+        "x_m": 17.5,
+        "y_m": 4.5,
+        "pause_s": 1.0
+      },
+      {
+        "x_m": 2.0,
+        "y_m": 4.5,
+        "pause_s": 1.5
+      }
+    ]
+  },
+  "bystander_worker": {
+    "model_name": "bystander_worker",
+    "x_m": 9.5,
+    "y_m": -5.6,
+    "z_m": 0.0,
+    "yaw_rad": 1.5708
+  }
+}

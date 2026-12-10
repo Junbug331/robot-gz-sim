@@ -1,0 +1,36 @@
+# MOONS MBDV Gazebo motor configuration (GazeboMotorStack over GZS1 loopback 26550/26551).
+# Drive ramps and counts match drivers/gazebo_sim/robots/moons/FIDELITY.md A-DYN-1; zero CAN keys.
+
+motor_type: moons_can
+wheel_radius_m: 0.080
+wheel_base_m: 0.565
+gear_ratio: 9.9609
+
+calibration:
+  invert_left: false
+  invert_right: false
+
+joystick:
+  max_v: 1.2
+  max_w: 1.0
+
+control:
+  loop_hz: 100
+  hold_at_dock: false
+  motor_detail_enabled: true
+
+moons:
+  counts_per_motor_rev: 10000
+  cmd_units_per_motor_rev: 10000
+  profile_acceleration: 50000
+  profile_deceleration: 300000
+
+gazebo:
+  state_endpoint: "tcp://127.0.0.1:26550"
+  command_endpoint: "tcp://127.0.0.1:26551"
+  watchdog_ms: 400
+  max_wheel_speed_rad_s: 24.0855
+  drive_bus_voltage_v: 48.0
+  pdo_cyclic: true
+  sync_hz: 50
+  pdo_stale_ms: 0

@@ -1,0 +1,216 @@
+#include <gazebo_sim_policy/SweptLidarNoiseModel.h>
+
+#include <cmath>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+TEST(SweptLidarNoiseModelTest, BeamOffsetsAreMonotonicAndMatchRealSensorSweeps)
+{
+    // SICK TiM571: 270 deg at 15 Hz -> 66.667 ms period, 50.000 ms active sweep across 811 beams.
+    const int64_t tim571_sweep_ns = 50000000LL;
+    EXPECT_EQ(computeBeamOffsetUs(0u, 811u, tim571_sweep_ns, false), 0);
+    EXPECT_EQ(computeBeamOffsetUs(810u, 811u, tim571_sweep_ns, false), 50000);
+    int32_t prev = -1;
+    for (uint32_t i = 0; i < 811u; ++i)
+    {
+        const int32_t us = computeBeamOffsetUs(i, 811u, tim571_sweep_ns, false);
+        EXPECT_GE(us, prev);
+        prev = us;
+    }
+
+    // STL-27L: 360 deg at 10 Hz -> 100.000 ms period across 720 beams.
+    const int64_t stl27l_sweep_ns = 100000000LL;
+    EXPECT_EQ(computeBeamOffsetUs(0u, 720u, stl27l_sweep_ns, true), 0);
+    EXPECT_EQ(computeBeamOffsetUs(360u, 720u, stl27l_sweep_ns, true), 50000);
+}
+
+TEST(SweptLidarNoiseModelTest, SliceBoundedContinuousOffsetsSatisfyPluginTimingContract)
+{
+    // Exact contract from test_diff_drive_plugin_policy.cpp ActiveFanTimingAndRevolutionCadence (MUST-F1-1).
+    auto check_case = [](uint32_t beams, double rate_hz, uint32_t slices, bool full_circle, int64_t active_ns,
+                         int64_t expected_span_ns) {
+        const int64_t period_ns = std::llround(1e9 / rate_hz);
+        auto slice_ns = [&](uint32_t k) -> int64_t {
+            if (slices == 1u) return 0;
+            if (full_circle) return static_cast<int64_t>(k) * std::max<int64_t>(1000000LL, period_ns / slices);
+            return std::llround(static_cast<double>(k) * static_cast<double>(active_ns) / (slices - 1u));
+        };
+        const int64_t span_ns = slices == 1u ? 0 : slice_ns(slices - 1u);
+        ASSERT_EQ(span_ns, expected_span_ns);
+
+        std::vector<int32_t> offsets(beams, -1);
+        for (uint32_t k = 0; k < slices; ++k)
+        {
+            const uint32_t i_begin = (static_cast<uint64_t>(k) * beams) / slices;
+            const uint32_t i_end = ((static_cast<uint64_t>(k) + 1u) * beams) / slices;
+            const int64_t t0 = slice_ns(k);
+            const int64_t t1 = (k + 1u < slices) ? slice_ns(k + 1u) : span_ns;
+            for (uint32_t i = i_begin; i < i_end; ++i)
+            {
+                offsets[i] = computeSliceBeamOffsetUs(i, i_begin, i_end, t0, t1, span_ns);
+            }
+        }
+        EXPECT_EQ(offsets.front(), 0);
+        EXPECT_EQ(offsets.back() - offsets.front(), span_ns / 1000);
+        EXPECT_TRUE(std::is_sorted(offsets.begin(), offsets.end()));
+        for (uint32_t k = 0; k < slices; ++k)
+        {
+            EXPECT_EQ(offsets[k * beams / slices], static_cast<int32_t>(slice_ns(k) / 1000));
+        }
+        if (slices > 1u)
+        {
+            // Non-final slice must produce strictly increasing intra-slice timestamps (continuous sweep).
+            EXPECT_GT(offsets[20], offsets[0]);
+            EXPECT_LT(offsets[20], offsets[beams / slices]);
+        }
+    };
+
+    check_case(811u, 15.0, 20u, false, 50000000LL, 50000000LL);
+    check_case(720u, 10.0, 20u, true, 100000000LL, 95000000LL);
+    check_case(811u, 15.0, 20u, false, 66481482LL, 66481482LL);
+    check_case(811u, 15.0, 1u, false, 50000000LL, 0LL);
+}
+
+TEST(SweptLidarNoiseModelTest, ContinuousMotionDistortionDeskewsStraightWallExactly)
+{
+    // Robot spins at 1.2 rad/s and translates at 0.8 m/s while scanning a straight wall at x = 3.5 m.
+    const SweptPose2D start_pose{0.0, 0.0, 0.0};
+    const SweptTwist2D twist{0.8, 0.0, 1.2};
+    const double wall_x_m = 3.5;
+    const uint32_t num_beams = 811u;
+    const int64_t active_sweep_ns = 50000000LL;
+    constexpr double kPi = 3.14159265358979323846;
+
+    double sq_err_raw = 0.0;
+    double sq_err_deskewed = 0.0;
+    int count = 0;
+
+    for (uint32_t i = 0; i < num_beams; ++i)
+    {
+        const double bearing = (-135.0 + (270.0 * static_cast<double>(i) / 810.0)) * kPi / 180.0;
+        const int32_t off_us = computeBeamOffsetUs(i, num_beams, active_sweep_ns, false);
+        const double dt_s = static_cast<double>(off_us) * 1e-6;
+        const SweptPose2D beam_pose = interpolateSweptPose2D(start_pose, twist, dt_s);
+        const double ray_yaw = beam_pose.yaw_rad + bearing;
+        const double cos_r = std::cos(ray_yaw);
+        if (cos_r <= 0.35) continue;
+
+        const double true_r = (wall_x_m - beam_pose.x_m) / cos_r;
+        if (true_r <= 0.1 || true_r >= 10.0) continue;
+
+        // Raw point projected assuming static start_pose shows real motion distortion.
+        const double x_raw = start_pose.x_m + true_r * std::cos(start_pose.yaw_rad + bearing);
+        const double err_raw = x_raw - wall_x_m;
+        sq_err_raw += err_raw * err_raw;
+
+        // Deskewed point using exact per-beam pose recovers the wall identically.
+        const double x_de = beam_pose.x_m + true_r * std::cos(beam_pose.yaw_rad + bearing);
+        const double err_de = x_de - wall_x_m;
+        sq_err_deskewed += err_de * err_de;
+        ++count;
+    }
+
+    ASSERT_GT(count, 200);
+    const double rms_raw = std::sqrt(sq_err_raw / count);
+    const double rms_de = std::sqrt(sq_err_deskewed / count);
+    EXPECT_GT(rms_raw, 0.05);
+    EXPECT_LT(rms_de, 1e-9);
+}
+
+TEST(SweptLidarNoiseModelTest, DistanceProportionalRangeNoiseMatchesAnalyticSigma)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.range_noise_std_m = 0.003;
+    cfg.range_noise_per_m = 0.001;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    std::mt19937 rng(12345u);
+    std::normal_distribution<double> zdist(0.0, 1.0);
+
+    for (double true_r : {1.0, 10.0})
+    {
+        const double expected_sigma = rangeNoiseSigma(cfg, true_r);
+        double sum = 0.0;
+        double sum_sq = 0.0;
+        constexpr int kSamples = 20000;
+        for (int i = 0; i < kSamples; ++i)
+        {
+            const double noisy = applyRangeNoise(cfg, true_r, zdist(rng));
+            const double diff = noisy - true_r;
+            sum += diff;
+            sum_sq += diff * diff;
+        }
+        const double mean = sum / kSamples;
+        const double emp_std = std::sqrt(sum_sq / kSamples - mean * mean);
+        EXPECT_NEAR(emp_std, expected_sigma, 0.05 * expected_sigma);
+    }
+
+    // Out-of-bounds hits return 0.0.
+    EXPECT_DOUBLE_EQ(applyRangeNoise(cfg, 0.02, 0.0), 0.0);
+    EXPECT_DOUBLE_EQ(applyRangeNoise(cfg, 30.0, 0.0), 0.0);
+}
+
+TEST(SweptLidarNoiseModelTest, EdgeVeilingPerturbsSharpDiscontinuityOnlyWhenEnabled)
+{
+    // Foreground caster at 1.10 m next to background wall at 4.50 m.
+    const std::vector<float> base_scan = {4.50f, 4.50f, 1.10f, 1.10f, 1.10f, 4.50f, 4.50f};
+
+    SweptLidarNoiseConfig off_cfg{};
+    off_cfg.edge_veiling_prob = 0.0;
+    auto scan_off = base_scan;
+    std::mt19937 rng1(77u);
+    applyEdgeVeilingPass(off_cfg, scan_off, rng1);
+    EXPECT_EQ(scan_off, base_scan);
+
+    SweptLidarNoiseConfig on_cfg{};
+    on_cfg.edge_veiling_prob = 1.0;
+    on_cfg.edge_jump_m = 0.25;
+    on_cfg.edge_veiling_min_frac = 0.20;
+    on_cfg.edge_veiling_max_frac = 0.60;
+    auto scan_on = base_scan;
+    std::mt19937 rng2(77u);
+    applyEdgeVeilingPass(on_cfg, scan_on, rng2);
+
+    // Edge beams (indices 2 and 4) become mixed-pixel returns strictly between 1.10 and 4.50 m;
+    // interior caster beam (index 3) and background wall beams stay untouched.
+    EXPECT_GT(scan_on[2], 1.10f + 0.19f * (4.50f - 1.10f));
+    EXPECT_LT(scan_on[2], 1.10f + 0.61f * (4.50f - 1.10f));
+    EXPECT_GT(scan_on[4], 1.10f + 0.19f * (4.50f - 1.10f));
+    EXPECT_LT(scan_on[4], 1.10f + 0.61f * (4.50f - 1.10f));
+    EXPECT_FLOAT_EQ(scan_on[3], 1.10f);
+    EXPECT_FLOAT_EQ(scan_on[0], 4.50f);
+    EXPECT_FLOAT_EQ(scan_on[6], 4.50f);
+}
+
+TEST(SweptLidarNoiseModelTest, RejectsInvalidConfigs)
+{
+    std::string err;
+    SweptLidarNoiseConfig bad_range{};
+    bad_range.max_range_m = bad_range.min_range_m;
+    EXPECT_FALSE(bad_range.validate(err));
+
+    SweptLidarNoiseConfig bad_sigma{};
+    bad_sigma.range_noise_per_m = -0.001;
+    EXPECT_FALSE(bad_sigma.validate(err));
+
+    SweptLidarNoiseConfig bad_prob{};
+    bad_prob.edge_veiling_prob = 1.5;
+    EXPECT_FALSE(bad_prob.validate(err));
+
+    SweptLidarNoiseConfig bad_frac{};
+    bad_frac.edge_veiling_min_frac = 0.8;
+    bad_frac.edge_veiling_max_frac = 0.2;
+    EXPECT_FALSE(bad_frac.validate(err));
+}
+
+}  // namespace
+}  // namespace gazebo_sim

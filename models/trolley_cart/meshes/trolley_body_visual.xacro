@@ -1,0 +1,923 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:macro name="trolley_cart_body_visuals">
+    <visual name="trolley_chin_left">
+      <origin xyz="0.421040 0.020126 0.154000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.026000 0.002000 0.021000" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_chin_right">
+      <origin xyz="0.421040 -0.017874 0.154000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.026000 0.002000 0.021000" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_front_electronics_case">
+      <origin xyz="0.331000 0.005000 0.093000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.071000 0.111000 0.041000" />
+      </geometry>
+      <material name="trolley_rgb_093_097_097">
+        <color rgba="0.3656 0.3811 0.3811 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_front_acrylic_panel">
+      <origin xyz="0.369000 0.028000 0.119000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.045000 0.072000 0.014000" />
+      </geometry>
+      <material name="trolley_rgb_044_139_063">
+        <color rgba="0.1718 0.5469 0.2478 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_deck_front">
+      <origin xyz="0.217500 0.000000 0.150500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.315000 0.450000 0.041000" />
+      </geometry>
+      <material name="trolley_rgb_030_069_047">
+        <color rgba="0.1177 0.2717 0.1828 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_deck_rear">
+      <origin xyz="-0.217500 0.000000 0.150500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.315000 0.450000 0.041000" />
+      </geometry>
+      <material name="trolley_rgb_030_069_047">
+        <color rgba="0.1177 0.2717 0.1828 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_deck_middle">
+      <origin xyz="0.000000 0.000000 0.150500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.120000 0.328000 0.041000" />
+      </geometry>
+      <material name="trolley_rgb_030_069_047">
+        <color rgba="0.1177 0.2717 0.1828 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_deck_rim_left">
+      <origin xyz="0.000000 0.206000 0.150500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.120000 0.038000 0.041000" />
+      </geometry>
+      <material name="trolley_rgb_030_069_047">
+        <color rgba="0.1177 0.2717 0.1828 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_deck_rim_right">
+      <origin xyz="0.000000 -0.206000 0.150500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.120000 0.038000 0.041000" />
+      </geometry>
+      <material name="trolley_rgb_030_069_047">
+        <color rgba="0.1177 0.2717 0.1828 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_drive_tray">
+      <origin xyz="0.000000 0.000000 0.123000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.660000 0.345000 0.014000" />
+      </geometry>
+      <material name="trolley_rgb_060_063_064">
+        <color rgba="0.2348 0.2453 0.2528 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_electronics">
+      <origin xyz="-0.195000 0.000000 0.091000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.135000 0.170000 0.050000" />
+      </geometry>
+      <material name="trolley_rgb_060_063_064">
+        <color rgba="0.2348 0.2453 0.2528 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_left">
+      <origin xyz="0.336000 0.194000 0.187000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.058000 0.038000 0.032000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_cheek_left_inner">
+      <origin xyz="0.336000 0.178000 0.204000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.037000 0.004000 0.047000" />
+      </geometry>
+      <material name="trolley_rgb_147_153_158">
+        <color rgba="0.5749 0.6012 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_cheek_left_outer">
+      <origin xyz="0.336000 0.210000 0.204000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.037000 0.004000 0.047000" />
+      </geometry>
+      <material name="trolley_rgb_147_153_158">
+        <color rgba="0.5749 0.6012 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_fork_front_left">
+      <origin xyz="0.290000 0.170000 0.099000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.047000 0.039000 0.042000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_fork_rear_left">
+      <origin xyz="-0.314000 0.170000 0.099000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.047000 0.039000 0.042000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_right">
+      <origin xyz="0.336000 -0.194000 0.187000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.058000 0.038000 0.032000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_cheek_right_inner">
+      <origin xyz="0.336000 -0.210000 0.204000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.037000 0.004000 0.047000" />
+      </geometry>
+      <material name="trolley_rgb_147_153_158">
+        <color rgba="0.5749 0.6012 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_cheek_right_outer">
+      <origin xyz="0.336000 -0.178000 0.204000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.037000 0.004000 0.047000" />
+      </geometry>
+      <material name="trolley_rgb_147_153_158">
+        <color rgba="0.5749 0.6012 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_fork_front_right">
+      <origin xyz="0.290000 -0.170000 0.099000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.047000 0.039000 0.042000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_fork_rear_right">
+      <origin xyz="-0.314000 -0.170000 0.099000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <box size="0.047000 0.039000 0.042000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ir_bezel">
+      <origin xyz="0.414853 0.050000 0.177792" rpy="0.000000 0.794155 0.000000" />
+      <geometry>
+        <cylinder radius="0.009000" length="0.001300" />
+      </geometry>
+      <material name="trolley_rgb_089_091_089">
+        <color rgba="0.3492 0.3575 0.3492 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ir_glass">
+      <origin xyz="0.415852 0.050000 0.178773" rpy="0.000000 0.794072 0.000000" />
+      <geometry>
+        <cylinder radius="0.006840" length="0.001500" />
+      </geometry>
+      <material name="trolley_rgb_013_022_029">
+        <color rgba="0.0507 0.0861 0.1121 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_fisheye_bezel">
+      <origin xyz="0.414853 -0.048100 0.177792" rpy="0.000000 0.794155 0.000000" />
+      <geometry>
+        <cylinder radius="0.007750" length="0.001300" />
+      </geometry>
+      <material name="trolley_rgb_089_091_089">
+        <color rgba="0.3492 0.3575 0.3492 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_fisheye_glass">
+      <origin xyz="0.415852 -0.048100 0.178773" rpy="0.000000 0.794072 0.000000" />
+      <geometry>
+        <cylinder radius="0.005890" length="0.001500" />
+      </geometry>
+      <material name="trolley_rgb_013_022_029">
+        <color rgba="0.0507 0.0861 0.1121 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_led_socket_top">
+      <origin xyz="0.407844 0.026400 0.184925" rpy="0.000000 0.794101 0.000000" />
+      <geometry>
+        <cylinder radius="0.003700" length="0.001300" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_led_socket_bottom">
+      <origin xyz="0.421862 0.026400 0.170660" rpy="0.000000 0.794155 0.000000" />
+      <geometry>
+        <cylinder radius="0.003700" length="0.001300" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_bolt_0_0">
+      <origin xyz="0.406631 0.059850 0.187658" rpy="0.000000 0.794001 0.000000" />
+      <geometry>
+        <cylinder radius="0.002800" length="0.000600" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_socket_0_0">
+      <origin xyz="0.406916 0.059850 0.187938" rpy="0.000000 0.794235 0.000000" />
+      <geometry>
+        <cylinder radius="0.001100" length="0.000200" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_bolt_0_1">
+      <origin xyz="0.424574 0.059850 0.169399" rpy="0.000000 0.794118 0.000000" />
+      <geometry>
+        <cylinder radius="0.002800" length="0.000600" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_socket_0_1">
+      <origin xyz="0.424859 0.059850 0.169679" rpy="0.000000 0.794241 0.000000" />
+      <geometry>
+        <cylinder radius="0.001100" length="0.000200" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_bolt_1_0">
+      <origin xyz="0.406631 0.000950 0.187658" rpy="0.000000 0.794001 0.000000" />
+      <geometry>
+        <cylinder radius="0.002800" length="0.000600" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_socket_1_0">
+      <origin xyz="0.406916 0.000950 0.187938" rpy="0.000000 0.794235 0.000000" />
+      <geometry>
+        <cylinder radius="0.001100" length="0.000200" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_bolt_1_1">
+      <origin xyz="0.424574 0.000950 0.169399" rpy="0.000000 0.794118 0.000000" />
+      <geometry>
+        <cylinder radius="0.002800" length="0.000600" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_socket_1_1">
+      <origin xyz="0.424859 0.000950 0.169679" rpy="0.000000 0.794241 0.000000" />
+      <geometry>
+        <cylinder radius="0.001100" length="0.000200" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_bolt_2_0">
+      <origin xyz="0.406631 -0.057950 0.187658" rpy="0.000000 0.794001 0.000000" />
+      <geometry>
+        <cylinder radius="0.002800" length="0.000600" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_socket_2_0">
+      <origin xyz="0.406916 -0.057950 0.187938" rpy="0.000000 0.794235 0.000000" />
+      <geometry>
+        <cylinder radius="0.001100" length="0.000200" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_bolt_2_1">
+      <origin xyz="0.424574 -0.057950 0.169399" rpy="0.000000 0.794118 0.000000" />
+      <geometry>
+        <cylinder radius="0.002800" length="0.000600" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_socket_2_1">
+      <origin xyz="0.424859 -0.057950 0.169679" rpy="0.000000 0.794241 0.000000" />
+      <geometry>
+        <cylinder radius="0.001100" length="0.000200" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ear_bolt_left_0">
+      <origin xyz="0.387050 0.085950 0.144500" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.004000" length="0.006500" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ear_bolt_left_1">
+      <origin xyz="0.387050 0.085950 0.162200" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.004000" length="0.006500" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_clamp_screw_left">
+      <origin xyz="0.401500 0.079950 0.170750" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <cylinder radius="0.002100" length="0.005500" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ear_bolt_right_0">
+      <origin xyz="0.387050 -0.084050 0.144500" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.004000" length="0.006500" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ear_bolt_right_1">
+      <origin xyz="0.387050 -0.084050 0.162200" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.004000" length="0.006500" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_clamp_screw_right">
+      <origin xyz="0.401500 -0.078050 0.170750" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <cylinder radius="0.002100" length="0.005500" />
+      </geometry>
+      <material name="trolley_rgb_158_160_158">
+        <color rgba="0.6180 0.6262 0.6180 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_front_bolt_0">
+      <origin xyz="0.432593 -0.050874 0.154000" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.002600" length="0.002000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_front_bolt_1">
+      <origin xyz="0.432593 -0.029874 0.154000" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.002600" length="0.002000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_front_bolt_2">
+      <origin xyz="0.432537 0.032126 0.154000" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.002600" length="0.002000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_front_bolt_3">
+      <origin xyz="0.432537 0.053126 0.154000" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.002600" length="0.002000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_panel_indicator">
+      <origin xyz="0.391500 0.013000 0.119000" rpy="0.000000 1.570796 0.000000" />
+      <geometry>
+        <cylinder radius="0.002000" length="0.001000" />
+      </geometry>
+      <material name="trolley_rgb_075_243_121">
+        <color rgba="0.2934 0.9547 0.4731 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_wire_supply">
+      <origin xyz="0.360500 -0.044000 0.121000" rpy="0.000000 2.196128 3.020969" />
+      <geometry>
+        <cylinder radius="0.001600" length="0.041000" />
+      </geometry>
+      <material name="trolley_rgb_160_044_036">
+        <color rgba="0.6262 0.1718 0.1428 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_wire_supply_tail">
+      <origin xyz="0.337500 -0.038500 0.108500" rpy="0.000000 1.638422 2.647651" />
+      <geometry>
+        <cylinder radius="0.001600" length="0.014799" />
+      </geometry>
+      <material name="trolley_rgb_160_044_036">
+        <color rgba="0.6262 0.1718 0.1428 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_wire_return">
+      <origin xyz="0.360500 -0.049000 0.121000" rpy="0.000000 2.196128 3.020969" />
+      <geometry>
+        <cylinder radius="0.001600" length="0.041000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_wire_return_tail">
+      <origin xyz="0.337500 -0.043500 0.108500" rpy="0.000000 1.638422 2.647651" />
+      <geometry>
+        <cylinder radius="0.001600" length="0.014799" />
+      </geometry>
+      <material name="trolley_rgb_024_025_027">
+        <color rgba="0.0932 0.0999 0.1061 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_0">
+      <origin xyz="0.270500 -0.089500 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.159806" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_1">
+      <origin xyz="0.210500 -0.029500 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.329512" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_2">
+      <origin xyz="0.120000 0.000000 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.412950" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_3">
+      <origin xyz="0.000000 0.000000 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.412950" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_4">
+      <origin xyz="-0.120000 -0.000000 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.412950" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_5">
+      <origin xyz="-0.210500 0.029500 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.329512" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_up_6">
+      <origin xyz="-0.270500 0.089500 0.171100" rpy="0.000000 1.570796 0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.159806" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_0">
+      <origin xyz="0.270500 0.089500 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.159806" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_1">
+      <origin xyz="0.210500 0.029500 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.329512" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_2">
+      <origin xyz="0.120000 -0.000000 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.412950" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_3">
+      <origin xyz="0.000000 0.000000 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.412950" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_4">
+      <origin xyz="-0.120000 0.000000 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.412950" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_5">
+      <origin xyz="-0.210500 -0.029500 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.329512" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_rib_down_6">
+      <origin xyz="-0.270500 -0.089500 0.171100" rpy="0.000000 1.570796 -0.785398" />
+      <geometry>
+        <cylinder radius="0.000650" length="0.159806" />
+      </geometry>
+      <material name="trolley_rgb_034_074_051">
+        <color rgba="0.1334 0.2913 0.1997 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_pin_left">
+      <origin xyz="0.336000 0.194000 0.212000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.007500" length="0.046000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_left">
+      <origin xyz="0.335000 0.194000 0.402500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <cylinder radius="0.012000" length="0.423000" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_bend_left">
+      <origin xyz="0.352000 0.194000 0.680750" rpy="0.000000 0.249380 0.000000" />
+      <geometry>
+        <cylinder radius="0.012500" length="0.137762" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_tread_front_left">
+      <origin xyz="0.302000 0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.043000" length="0.026000" />
+      </geometry>
+      <material name="trolley_rgb_189_182_164">
+        <color rgba="0.7419 0.7152 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_hub_front_left">
+      <origin xyz="0.302000 0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.016000" length="0.028000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_tread_rear_left">
+      <origin xyz="-0.302000 0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.043000" length="0.026000" />
+      </geometry>
+      <material name="trolley_rgb_189_182_164">
+        <color rgba="0.7419 0.7152 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_hub_rear_left">
+      <origin xyz="-0.302000 0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.016000" length="0.028000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_hinge_pin_right">
+      <origin xyz="0.336000 -0.194000 0.212000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.007500" length="0.046000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_right">
+      <origin xyz="0.335000 -0.194000 0.402500" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <cylinder radius="0.012000" length="0.423000" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_bend_right">
+      <origin xyz="0.352000 -0.194000 0.680750" rpy="0.000000 0.249380 0.000000" />
+      <geometry>
+        <cylinder radius="0.012500" length="0.137762" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_tread_front_right">
+      <origin xyz="0.302000 -0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.043000" length="0.026000" />
+      </geometry>
+      <material name="trolley_rgb_189_182_164">
+        <color rgba="0.7419 0.7152 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_hub_front_right">
+      <origin xyz="0.302000 -0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.016000" length="0.028000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_tread_rear_right">
+      <origin xyz="-0.302000 -0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.043000" length="0.026000" />
+      </geometry>
+      <material name="trolley_rgb_189_182_164">
+        <color rgba="0.7419 0.7152 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_caster_hub_rear_right">
+      <origin xyz="-0.302000 -0.170000 0.045000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.016000" length="0.028000" />
+      </geometry>
+      <material name="trolley_rgb_175_182_188">
+        <color rgba="0.6872 0.7152 0.7354 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_top">
+      <origin xyz="0.369000 0.000000 0.747500" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.012500" length="0.388000" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_grip_sleeve_left">
+      <origin xyz="0.369000 0.112000 0.746500" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.013500" length="0.032000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_024">
+        <color rgba="0.0932 0.0999 0.0932 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_grip_sleeve_right">
+      <origin xyz="0.369000 -0.112000 0.746500" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.013500" length="0.032000" />
+      </geometry>
+      <material name="trolley_rgb_024_025_024">
+        <color rgba="0.0932 0.0999 0.0932 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_crossbar_lower">
+      <origin xyz="0.335000 0.000000 0.330000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.007000" length="0.388000" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_handle_crossbar_upper">
+      <origin xyz="0.335000 0.000000 0.485000" rpy="0.000000 1.570796 1.570796" />
+      <geometry>
+        <cylinder radius="0.007000" length="0.388000" />
+      </geometry>
+      <material name="trolley_rgb_241_243_240">
+        <color rgba="0.9453 0.9547 0.9405 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_ir_lens">
+      <origin xyz="0.412606 0.050000 0.175584" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <sphere radius="0.006000" />
+      </geometry>
+      <material name="trolley_rgb_013_022_029">
+        <color rgba="0.0507 0.0861 0.1121 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_fisheye_lens">
+      <origin xyz="0.412606 -0.048100 0.175584" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <sphere radius="0.006000" />
+      </geometry>
+      <material name="trolley_rgb_013_022_029">
+        <color rgba="0.0507 0.0861 0.1121 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_led_top">
+      <origin xyz="0.407951 0.026400 0.185030" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <sphere radius="0.003000" />
+      </geometry>
+      <material name="trolley_rgb_221_177_184">
+        <color rgba="0.8650 0.6944 0.7220 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_led_bottom">
+      <origin xyz="0.421969 0.026400 0.170765" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <sphere radius="0.003000" />
+      </geometry>
+      <material name="trolley_rgb_221_177_184">
+        <color rgba="0.8650 0.6944 0.7220 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_camera_plate">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/camera_plate.stl" />
+      </geometry>
+      <material name="trolley_rgb_199_200_197">
+        <color rgba="0.7797 0.7858 0.7736 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_camera_module">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/camera_module.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_module_right">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/module_right.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_module_bridge">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/module_bridge.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_mount_ear_left">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/mount_ear_left.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_clamp_left">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/lid_clamp_left.stl" />
+      </geometry>
+      <material name="trolley_rgb_199_200_197">
+        <color rgba="0.7797 0.7858 0.7736 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_mount_ear_right">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/mount_ear_right.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_lid_clamp_right">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/lid_clamp_right.stl" />
+      </geometry>
+      <material name="trolley_rgb_199_200_197">
+        <color rgba="0.7797 0.7858 0.7736 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_chin_front">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/chin_front.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_scanner_chin">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/scanner_chin.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+    <visual name="trolley_scanner_guard">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/scanner_guard.stl" />
+      </geometry>
+      <material name="trolley_rgb_164_166_164">
+        <color rgba="0.6422 0.6500 0.6422 1.0" />
+      </material>
+    </visual>
+  </xacro:macro>
+</robot>

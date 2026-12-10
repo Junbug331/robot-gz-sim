@@ -1,0 +1,468 @@
+{
+  "applies_to": "all",
+  "auto_signals": {
+    "charging": "charging",
+    "dock_final_approach": "docking",
+    "lift_up": "lift_up"
+  },
+  "enabled": true,
+  "field_sets": [
+    {
+      "cases": [
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  0.73,
+                  -0.41
+                ],
+                [
+                  0.73,
+                  0.41
+                ],
+                [
+                  0.66,
+                  0.41
+                ],
+                [
+                  0.66,
+                  -0.41
+                ]
+              ],
+              "type": "protective"
+            }
+          ],
+          "id": "dock_forward",
+          "motion": "forward",
+          "name": "Forward creep",
+          "v_max_mps": 0.1,
+          "w_max_radps": 0.2
+        },
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  -0.66,
+                  -0.41
+                ],
+                [
+                  -0.66,
+                  0.41
+                ],
+                [
+                  -0.73,
+                  0.41
+                ],
+                [
+                  -0.73,
+                  -0.41
+                ]
+              ],
+              "type": "protective"
+            }
+          ],
+          "id": "dock_backward",
+          "motion": "backward",
+          "name": "Backward creep",
+          "v_max_mps": 0.1,
+          "w_max_radps": 0.2
+        },
+        {
+          "fields": [
+            {
+              "circle": {
+                "radius_m": 1.02,
+                "width_m": 1.34
+              },
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "type": "protective"
+            }
+          ],
+          "id": "dock_rotate",
+          "motion": "rotate",
+          "name": "Turn in place",
+          "v_max_mps": 0.0,
+          "w_max_radps": 0.2
+        }
+      ],
+      "id": "docking",
+      "multiple_sampling": 2,
+      "name": "Docking / charging",
+      "warning_multiple_sampling": 2,
+      "when": {
+        "all": [],
+        "any": [
+          "docking",
+          "charging"
+        ],
+        "none": []
+      }
+    },
+    {
+      "cases": [
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  1.149,
+                  -0.41
+                ],
+                [
+                  1.149,
+                  0.41
+                ],
+                [
+                  0.66,
+                  0.41
+                ],
+                [
+                  0.66,
+                  -0.41
+                ]
+              ],
+              "type": "protective"
+            },
+            {
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.15,
+                "w_radps": 0.5
+              },
+              "name": "Warning",
+              "polygon": [
+                [
+                  2.149,
+                  -0.56
+                ],
+                [
+                  2.149,
+                  0.56
+                ],
+                [
+                  0.66,
+                  0.56
+                ],
+                [
+                  0.66,
+                  -0.56
+                ]
+              ],
+              "type": "warning"
+            }
+          ],
+          "id": "forward_1",
+          "motion": "forward",
+          "name": "Forward up to 0.3 m/s",
+          "v_max_mps": 0.3,
+          "w_max_radps": 0.6
+        },
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  1.372,
+                  -0.41
+                ],
+                [
+                  1.372,
+                  0.41
+                ],
+                [
+                  0.66,
+                  0.41
+                ],
+                [
+                  0.66,
+                  -0.41
+                ]
+              ],
+              "type": "protective"
+            },
+            {
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.3,
+                "w_radps": 0.5
+              },
+              "name": "Warning",
+              "polygon": [
+                [
+                  2.372,
+                  -0.56
+                ],
+                [
+                  2.372,
+                  0.56
+                ],
+                [
+                  0.66,
+                  0.56
+                ],
+                [
+                  0.66,
+                  -0.56
+                ]
+              ],
+              "type": "warning"
+            }
+          ],
+          "id": "forward_2",
+          "motion": "forward",
+          "name": "Forward up to 0.5 m/s",
+          "v_max_mps": 0.5,
+          "w_max_radps": 0.6
+        },
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  -0.66,
+                  -0.41
+                ],
+                [
+                  -0.66,
+                  0.41
+                ],
+                [
+                  -1.071,
+                  0.41
+                ],
+                [
+                  -1.071,
+                  -0.41
+                ]
+              ],
+              "type": "protective"
+            }
+          ],
+          "id": "backward_1",
+          "motion": "backward",
+          "name": "Backward up to 0.2 m/s",
+          "v_max_mps": 0.2,
+          "w_max_radps": 0.5
+        },
+        {
+          "fields": [
+            {
+              "circle": {
+                "radius_m": 1.02,
+                "width_m": 1.76
+              },
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "type": "protective"
+            },
+            {
+              "circle": {
+                "radius_m": 1.17,
+                "width_m": 2.06
+              },
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.0,
+                "w_radps": 0.2
+              },
+              "name": "Warning",
+              "type": "warning"
+            }
+          ],
+          "id": "rotate_1",
+          "motion": "rotate",
+          "name": "Turn in place",
+          "v_max_mps": 0.0,
+          "w_max_radps": 0.6
+        }
+      ],
+      "id": "normal",
+      "multiple_sampling": 2,
+      "name": "Normal",
+      "warning_multiple_sampling": 2,
+      "when": {
+        "all": [],
+        "any": [],
+        "none": []
+      }
+    }
+  ],
+  "format": "agent_drive.collision_prevention",
+  "ignore_zones": [],
+  "sensors": [
+    {
+      "enabled": true,
+      "frame_rate_hz": 0.0,
+      "id": "lidar_0",
+      "kind": "lidar2d",
+      "mount": {
+        "pitch_deg": 0.0,
+        "roll_deg": 0.0,
+        "x": 0.0,
+        "y": 0.0,
+        "yaw_deg": 0.0,
+        "z": 0.0
+      },
+      "name": "LiDAR 0",
+      "rules": {
+        "angle_deg": [
+          -180.0,
+          180.0
+        ],
+        "feeds": "all",
+        "height_m": [
+          0.03,
+          2.0
+        ],
+        "ignore_self": true,
+        "isolated_neighbours": 1,
+        "isolated_radius_m": 0.05,
+        "min_points": 2,
+        "multiple_sampling": 2,
+        "range_m": [
+          0.05,
+          10.0
+        ],
+        "required": true,
+        "self_returns": {
+          "bin_deg": 0.25,
+          "bins": [],
+          "taught_at": "",
+          "tolerance_m": 0.03
+        },
+        "stride": 4,
+        "timeout_s": 0.3,
+        "valid_status": [
+          5,
+          9
+        ],
+        "veiling_jump_m": 0.1
+      },
+      "source": {
+        "lidar_index": 0
+      }
+    },
+    {
+      "enabled": true,
+      "frame_rate_hz": 0.0,
+      "id": "lidar_1",
+      "kind": "lidar2d",
+      "mount": {
+        "pitch_deg": 0.0,
+        "roll_deg": 0.0,
+        "x": 0.0,
+        "y": 0.0,
+        "yaw_deg": 0.0,
+        "z": 0.0
+      },
+      "name": "LiDAR 1",
+      "rules": {
+        "angle_deg": [
+          -180.0,
+          180.0
+        ],
+        "feeds": "all",
+        "height_m": [
+          0.03,
+          2.0
+        ],
+        "ignore_self": true,
+        "isolated_neighbours": 1,
+        "isolated_radius_m": 0.05,
+        "min_points": 2,
+        "multiple_sampling": 2,
+        "range_m": [
+          0.05,
+          10.0
+        ],
+        "required": true,
+        "self_returns": {
+          "bin_deg": 0.25,
+          "bins": [],
+          "taught_at": "",
+          "tolerance_m": 0.03
+        },
+        "stride": 4,
+        "timeout_s": 0.3,
+        "valid_status": [
+          5,
+          9
+        ],
+        "veiling_jump_m": 0.1
+      },
+      "source": {
+        "lidar_index": 1
+      }
+    }
+  ],
+  "signals": [
+    {
+      "label": "Docking",
+      "max_lease_s": 120.0,
+      "name": "docking",
+      "sources": [
+        "dock",
+        "workflow",
+        "api"
+      ]
+    },
+    {
+      "label": "Charging",
+      "max_lease_s": 60.0,
+      "name": "charging",
+      "sources": [
+        "charging",
+        "workflow",
+        "api"
+      ]
+    },
+    {
+      "label": "Lift up",
+      "max_lease_s": 60.0,
+      "name": "lift_up",
+      "sources": [
+        "lift",
+        "workflow",
+        "api"
+      ]
+    }
+  ],
+  "stopping": {
+    "brake_wear_fraction": 0.1,
+    "decel_mps2": 0.5,
+    "ground_clearance_m": 0.1,
+    "measurement_supplement_m": 0.1,
+    "system_response_s": 0.1
+  },
+  "timing": {
+    "decision_timeout_s": 0.3,
+    "protective_release_s": 1.0,
+    "standstill_v_mps": 0.01,
+    "standstill_w_radps": 0.02,
+    "warning_release_s": 0.5
+  },
+  "version": 1
+}

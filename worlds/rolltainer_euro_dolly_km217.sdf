@@ -1,0 +1,190 @@
+<?xml version="1.0"?>
+<!-- Primitive-collision rolltainer pick room (preset=euro_dolly_km217: Class 3 boundary Kongamek KM217 open steel dolly (1.200 x 0.800 m, 200 x 50 mm 2F+2S, open frame)). -->
+<sdf version="1.9">
+  <world name="rolltainer_pick">
+    <!-- rig_pose_spec: spawn_x=0.0000 spawn_y=0.0000 spawn_z=0.0200 spawn_yaw=0.000000 lift_height_m=0.0000 -->
+    <physics name="1ms" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui><title>3D View</title><property type="bool" key="showTitleBar">false</property><property type="string" key="state">docked</property></gz-gui>
+        <engine>ogre2</engine><scene>scene</scene>
+        <ambient_light>0.62 0.62 0.62</ambient_light><background_color>0.88 0.90 0.93</background_color>
+        <camera_pose>-1.8 -2.6 1.8 0 0.42 0.78</camera_pose>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager"/>
+      <plugin filename="InteractiveViewControl" name="Interactive view control"/>
+      <plugin filename="CameraTracking" name="Camera Tracking"><gz-gui><property type="bool" key="showTitleBar">false</property><property type="string" key="state">floating</property></gz-gui></plugin>
+      <plugin filename="WorldControl" name="World control"><play_pause>true</play_pause><step>true</step></plugin>
+      <plugin filename="WorldStats" name="World stats"/>
+      <plugin filename="MarkerManager" name="Marker manager"><gz-gui><property type="bool" key="showTitleBar">false</property><property type="string" key="state">floating</property></gz-gui></plugin>
+      <plugin filename="VisualizeLidar" name="Visualize Lidar"><gz-gui><property type="string" key="state">docked</property></gz-gui></plugin>
+      <plugin filename="Screenshot" name="Screenshot"><gz-gui><property type="bool" key="showTitleBar">false</property><property type="string" key="state">floating</property></gz-gui></plugin>
+    </gui>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows><pose>0 0 10 0 0 0</pose>
+      <diffuse>0.88 0.88 0.88</diffuse><specular>0.22 0.22 0.22</specular><direction>-0.35 0.25 -0.90</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry><surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface></collision>
+        <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry><material><ambient>0.72 0.74 0.76 1</ambient><diffuse>0.74 0.76 0.78 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- Asymmetric 12 m x 10 m hall (inner walls x in [-3.90, +7.90], y in [-4.90, +4.90]). -->
+    <model name="room_walls">
+      <static>true</static>
+      <link name="walls">
+        <collision name="north_col"><pose>8.0 0 1.25 0 0 0</pose><geometry><box><size>0.2 10.2 2.5</size></box></geometry></collision>
+        <visual name="north_vis"><pose>8.0 0 1.25 0 0 0</pose><geometry><box><size>0.2 10.2 2.5</size></box></geometry><material><ambient>0.84 0.84 0.82 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse></material></visual>
+        <collision name="south_col"><pose>-4.0 0 1.25 0 0 0</pose><geometry><box><size>0.2 10.2 2.5</size></box></geometry></collision>
+        <visual name="south_vis"><pose>-4.0 0 1.25 0 0 0</pose><geometry><box><size>0.2 10.2 2.5</size></box></geometry><material><ambient>0.84 0.84 0.82 1</ambient><diffuse>0.86 0.86 0.84 1</diffuse></material></visual>
+        <collision name="east_col"><pose>2.0 5.0 1.25 0 0 0</pose><geometry><box><size>12.2 0.2 2.5</size></box></geometry></collision>
+        <visual name="east_vis"><pose>2.0 5.0 1.25 0 0 0</pose><geometry><box><size>12.2 0.2 2.5</size></box></geometry><material><ambient>0.80 0.82 0.85 1</ambient><diffuse>0.82 0.84 0.87 1</diffuse></material></visual>
+        <collision name="west_col"><pose>2.0 -5.0 1.25 0 0 0</pose><geometry><box><size>12.2 0.2 2.5</size></box></geometry></collision>
+        <visual name="west_vis"><pose>2.0 -5.0 1.25 0 0 0</pose><geometry><box><size>12.2 0.2 2.5</size></box></geometry><material><ambient>0.80 0.82 0.85 1</ambient><diffuse>0.82 0.84 0.87 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- Asymmetric SLAM localization pillars well clear of the rolltainer bay. -->
+    <model name="ref_pillar_ne"><static>true</static><pose>6.6 3.7 0.8 0 0 0</pose><link name="link"><collision name="col"><geometry><cylinder><radius>0.24</radius><length>1.6</length></cylinder></geometry></collision><visual name="vis"><geometry><cylinder><radius>0.24</radius><length>1.6</length></cylinder></geometry><material><ambient>0.78 0.28 0.22 1</ambient><diffuse>0.78 0.28 0.22 1</diffuse></material></visual></link></model>
+    <model name="ref_pillar_se"><static>true</static><pose>5.8 -3.8 0.8 0 0 0</pose><link name="link"><collision name="col"><geometry><box><size>0.45 0.35 1.6</size></box></geometry></collision><visual name="vis"><geometry><box><size>0.45 0.35 1.6</size></box></geometry><material><ambient>0.32 0.48 0.68 1</ambient><diffuse>0.32 0.48 0.68 1</diffuse></material></visual></link></model>
+    <model name="ref_pillar_nw"><static>true</static><pose>-2.7 3.4 0.8 0 0 0</pose><link name="link"><collision name="col"><geometry><box><size>0.35 0.55 1.6</size></box></geometry></collision><visual name="vis"><geometry><box><size>0.35 0.55 1.6</size></box></geometry><material><ambient>0.46 0.62 0.44 1</ambient><diffuse>0.46 0.62 0.44 1</diffuse></material></visual></link></model>
+
+    <!-- Dynamic catalog rolltainer (euro_dolly_km217 / rt_kongamek_km217; primitive collisions only). -->
+    <model name="rolltainer_0">
+      <static>false</static>
+      <self_collide>false</self_collide>
+      <pose>1.5000 0.0000 0.0000 0 0 1.5707963</pose>
+      <link name="rack_frame_link">
+        <pose>0 0 0 0 0 0</pose>
+        <inertial>
+          <pose>0 0 0.2715 0 0 0</pose>
+          <mass>16.780</mass>
+          <inertia><ixx>0.9012</ixx><ixy>0</ixy><ixz>0</ixz><iyy>2.0199</iyy><iyz>0</iyz><izz>2.9085</izz></inertia>
+        </inertial>
+        <collision name="base_side_neg_col"><pose>0.0000 -0.3725 0.2715 0 0 0</pose><geometry><box><size>1.2000 0.0550 0.0670</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface></collision>
+        <collision name="base_side_pos_col"><pose>0.0000 0.3725 0.2715 0 0 0</pose><geometry><box><size>1.2000 0.0550 0.0670</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface></collision>
+        <collision name="base_end_neg_col"><pose>-0.5725 0.0000 0.2715 0 0 0</pose><geometry><box><size>0.0550 0.6900 0.0670</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface></collision>
+        <collision name="base_end_pos_col"><pose>0.5725 0.0000 0.2715 0 0 0</pose><geometry><box><size>0.0550 0.6900 0.0670</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface></collision>
+        <collision name="base_cross_mid_col"><pose>0.0000 0.0000 0.2715 0 0 0</pose><geometry><box><size>0.0550 0.6900 0.0670</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface></collision>
+        <collision name="caster_0_fixed_crown_col"><pose>-0.5200 -0.3200 0.2310 0 0 0</pose><geometry><box><size>0.0790 0.0760 0.0140</size></box></geometry></collision>
+        <collision name="caster_0_fork_leg_l_col"><pose>-0.5200 -0.2855 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry></collision>
+        <collision name="caster_0_fork_leg_r_col"><pose>-0.5200 -0.3545 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry></collision>
+        <collision name="caster_1_fixed_crown_col"><pose>-0.5200 0.3200 0.2310 0 0 0</pose><geometry><box><size>0.0790 0.0760 0.0140</size></box></geometry></collision>
+        <collision name="caster_1_fork_leg_l_col"><pose>-0.5200 0.3545 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry></collision>
+        <collision name="caster_1_fork_leg_r_col"><pose>-0.5200 0.2855 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry></collision>
+        <visual name="base_side_neg_vis"><pose>0.0000 -0.3725 0.2715 0 0 0</pose><geometry><box><size>1.2000 0.0550 0.0670</size></box></geometry><material><ambient>0.16 0.40 0.65 1.00</ambient><diffuse>0.18 0.44 0.72 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="base_side_pos_vis"><pose>0.0000 0.3725 0.2715 0 0 0</pose><geometry><box><size>1.2000 0.0550 0.0670</size></box></geometry><material><ambient>0.16 0.40 0.65 1.00</ambient><diffuse>0.18 0.44 0.72 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="base_end_neg_vis"><pose>-0.5725 0.0000 0.2715 0 0 0</pose><geometry><box><size>0.0550 0.6900 0.0670</size></box></geometry><material><ambient>0.16 0.40 0.65 1.00</ambient><diffuse>0.18 0.44 0.72 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="base_end_pos_vis"><pose>0.5725 0.0000 0.2715 0 0 0</pose><geometry><box><size>0.0550 0.6900 0.0670</size></box></geometry><material><ambient>0.16 0.40 0.65 1.00</ambient><diffuse>0.18 0.44 0.72 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="base_cross_mid_vis"><pose>0.0000 0.0000 0.2715 0 0 0</pose><geometry><box><size>0.0550 0.6900 0.0670</size></box></geometry><material><ambient>0.16 0.40 0.65 1.00</ambient><diffuse>0.18 0.44 0.72 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="caster_0_fixed_plate_vis"><pose>-0.5200 -0.3200 0.2310 0 0 0</pose><geometry><box><size>0.0890 0.0880 0.0140</size></box></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+        <visual name="caster_0_fork_leg_l_vis"><pose>-0.5200 -0.2855 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+        <visual name="caster_0_fork_leg_r_vis"><pose>-0.5200 -0.3545 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+        <visual name="caster_1_fixed_plate_vis"><pose>-0.5200 0.3200 0.2310 0 0 0</pose><geometry><box><size>0.0890 0.0880 0.0140</size></box></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+        <visual name="caster_1_fork_leg_l_vis"><pose>-0.5200 0.3545 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+        <visual name="caster_1_fork_leg_r_vis"><pose>-0.5200 0.2855 0.1620 0 0 0</pose><geometry><box><size>0.0650 0.0070 0.1240</size></box></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+      </link>
+      <link name="caster_0_wheel">
+        <pose>-0.5200 -0.3200 0.1000 0 0 0</pose>
+        <inertial><mass>1.280</mass><inertia><ixx>0.003467</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.006400</iyy><iyz>0</iyz><izz>0.003467</izz></inertia></inertial>
+        <collision name="caster_0_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.1000</radius><length>0.0500</length></cylinder></geometry>
+          <surface><friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact></surface>
+        </collision>
+        <visual name="caster_0_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.16 0.17 0.19 1.00</ambient><diffuse>0.18 0.19 0.21 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="caster_0_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
+      </link>
+      <joint name="caster_0_wheel_joint" type="revolute">
+        <parent>rack_frame_link</parent><child>caster_0_wheel</child>
+        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.01</damping><friction>0.01</friction></dynamics></axis>
+      </joint>
+      <link name="caster_1_wheel">
+        <pose>-0.5200 0.3200 0.1000 0 0 0</pose>
+        <inertial><mass>1.280</mass><inertia><ixx>0.003467</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.006400</iyy><iyz>0</iyz><izz>0.003467</izz></inertia></inertial>
+        <collision name="caster_1_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.1000</radius><length>0.0500</length></cylinder></geometry>
+          <surface><friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact></surface>
+        </collision>
+        <visual name="caster_1_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.16 0.17 0.19 1.00</ambient><diffuse>0.18 0.19 0.21 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="caster_1_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
+      </link>
+      <joint name="caster_1_wheel_joint" type="revolute">
+        <parent>rack_frame_link</parent><child>caster_1_wheel</child>
+        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.01</damping><friction>0.01</friction></dynamics></axis>
+      </joint>
+      <link name="caster_2_swivel">
+        <pose>0.5200 -0.3200 0.2380 0 0 0.00000</pose>
+        <inertial><pose>-0.0325 0 -0.0621 0 0 0</pose><mass>0.800</mass><inertia><ixx>0.001551</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001810</iyy><iyz>0</iyz><izz>0.000822</izz></inertia></inertial>
+        <collision name="caster_2_bearing_col"><pose>0 0 -0.0104 0 0 0</pose><geometry><cylinder><radius>0.0480</radius><length>0.0209</length></cylinder></geometry></collision>
+        <collision name="caster_2_crown_col"><pose>-0.0195 0 -0.0275 0 0 0</pose><geometry><box><size>0.0800 0.0760 0.0133</size></box></geometry></collision>
+        <collision name="caster_2_fork_leg_l_col"><pose>-0.0325 0.0345 -0.0828 0 0.53192 0</pose><geometry><box><size>0.0650 0.0070 0.1282</size></box></geometry></collision>
+        <collision name="caster_2_fork_leg_r_col"><pose>-0.0325 -0.0345 -0.0828 0 0.53192 0</pose><geometry><box><size>0.0650 0.0070 0.1282</size></box></geometry></collision>
+        <visual name="caster_2_fork_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_fork.stl</uri><scale>1.4444 1.2258 1.1745</scale></mesh></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+      </link>
+      <joint name="caster_2_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent><child>caster_2_swivel</child>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.08</damping><friction>0.02</friction></dynamics></axis>
+      </joint>
+      <link name="caster_2_wheel">
+        <pose>0.4550 -0.3200 0.1000 0 0 0.00000</pose>
+        <inertial><mass>1.280</mass><inertia><ixx>0.003467</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.006400</iyy><iyz>0</iyz><izz>0.003467</izz></inertia></inertial>
+        <collision name="caster_2_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.1000</radius><length>0.0500</length></cylinder></geometry>
+          <surface><friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact></surface>
+        </collision>
+        <visual name="caster_2_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.16 0.17 0.19 1.00</ambient><diffuse>0.18 0.19 0.21 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="caster_2_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
+      </link>
+      <joint name="caster_2_wheel_joint" type="revolute">
+        <parent>caster_2_swivel</parent><child>caster_2_wheel</child>
+        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.01</damping><friction>0.01</friction></dynamics></axis>
+      </joint>
+      <link name="caster_3_swivel">
+        <pose>0.5200 0.3200 0.2380 0 0 0.00000</pose>
+        <inertial><pose>-0.0325 0 -0.0621 0 0 0</pose><mass>0.800</mass><inertia><ixx>0.001551</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.001810</iyy><iyz>0</iyz><izz>0.000822</izz></inertia></inertial>
+        <collision name="caster_3_bearing_col"><pose>0 0 -0.0104 0 0 0</pose><geometry><cylinder><radius>0.0480</radius><length>0.0209</length></cylinder></geometry></collision>
+        <collision name="caster_3_crown_col"><pose>-0.0195 0 -0.0275 0 0 0</pose><geometry><box><size>0.0800 0.0760 0.0133</size></box></geometry></collision>
+        <collision name="caster_3_fork_leg_l_col"><pose>-0.0325 0.0345 -0.0828 0 0.53192 0</pose><geometry><box><size>0.0650 0.0070 0.1282</size></box></geometry></collision>
+        <collision name="caster_3_fork_leg_r_col"><pose>-0.0325 -0.0345 -0.0828 0 0.53192 0</pose><geometry><box><size>0.0650 0.0070 0.1282</size></box></geometry></collision>
+        <visual name="caster_3_fork_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_fork.stl</uri><scale>1.4444 1.2258 1.1745</scale></mesh></geometry><material><ambient>0.59 0.62 0.65 1.00</ambient><diffuse>0.66 0.69 0.72 1.00</diffuse><specular>0.35 0.35 0.35 1</specular></material></visual>
+      </link>
+      <joint name="caster_3_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent><child>caster_3_swivel</child>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.08</damping><friction>0.02</friction></dynamics></axis>
+      </joint>
+      <link name="caster_3_wheel">
+        <pose>0.4550 0.3200 0.1000 0 0 0.00000</pose>
+        <inertial><mass>1.280</mass><inertia><ixx>0.003467</ixx><ixy>0</ixy><ixz>0</ixz><iyy>0.006400</iyy><iyz>0</iyz><izz>0.003467</izz></inertia></inertial>
+        <collision name="caster_3_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.1000</radius><length>0.0500</length></cylinder></geometry>
+          <surface><friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact></surface>
+        </collision>
+        <visual name="caster_3_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.16 0.17 0.19 1.00</ambient><diffuse>0.18 0.19 0.21 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
+        <visual name="caster_3_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>1.6000 1.3889 1.6000</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
+      </link>
+      <joint name="caster_3_wheel_joint" type="revolute">
+        <parent>caster_3_swivel</parent><child>caster_3_wheel</child>
+        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.01</damping><friction>0.01</friction></dynamics></axis>
+      </joint>
+    </model>
+  </world>
+</sdf>

@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+# In-container launcher for Gazebo Jetty under --network=none.
+# Starts container-side uds-to-tcp relay (and optional ssh -X tcp-to-uds relay),
+# starts Xvfb ONLY when GAZEBO_SIM_MODE=gui-virtual, and launches ROS 2 + gz sim.
+set -euo pipefail
+
+MODE="${GAZEBO_SIM_MODE:-headless}"
+WORLD="${GAZEBO_SIM_WORLD:-/opt/gazebo_sim/worlds/calibration_room.sdf}"
+ROBOT="${GAZEBO_SIM_ROBOT:-generic_diff_drive}"
+EXPOSE_GT="${GAZEBO_SIM_EXPOSE_GT:-0}"
+ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"
+ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
+ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
+SIM_RMW="${GAZEBO_SIM_RMW:-fastrtps}"
+BRIDGE_DIR="${GAZEBO_SIM_BRIDGE_DIR:-/run/gazebo_sim_bridge}"
+X11_RELAY_PORT="${GAZEBO_SIM_X11_RELAY_PORT:-}"
+GEN_VIS_DIR=""
+
+# Ensure writable container-local home/runtime dirs for any non-root --user uid:gid.
+export HOME="/tmp/gazebo_home_$$"
+export XDG_RUNTIME_DIR="/tmp/gazebo_xdg_$$"
+export ROS_HOME="/tmp/gazebo_ros_$$"
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
+chmod 0700 "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
+
+# shellcheck source=/usr/local/bin/pid_guard.sh
+source /usr/local/bin/pid_guard.sh
+
+CHILD_PIDS=()
+CHILD_NEEDLE1=()
+CHILD_NEEDLE2=()
+SIGNAL_RC=0
+
+record_child() {
+    CHILD_PIDS+=("$1")
+    CHILD_NEEDLE1+=("$2")
+    CHILD_NEEDLE2+=("$3")
+}
+
+on_sigint() {
+    SIGNAL_RC=130
+    exit 130
+}
+
+on_sigterm() {
+    SIGNAL_RC=143
+    exit 143
+}
+
+cleanup() {
+    local rc=$?
+    trap - EXIT INT TERM
+    if [ "$SIGNAL_RC" -ne 0 ]; then
+        rc="$SIGNAL_RC"
+    fi
+    local idx
+    for ((idx = ${#CHILD_PIDS[@]} - 1; idx >= 0; idx--)); do
+        stop_pid_if_cmdline_matches "${CHILD_PIDS[$idx]}" 10 "${CHILD_NEEDLE1[$idx]}" "${CHILD_NEEDLE2[$idx]}"
+    done
+    rm -f "${BRIDGE_DIR}/container_relay.ready" "${BRIDGE_DIR}/x11_container_relay.ready"
+    [ -n "$GEN_VIS_DIR" ] && [ -d "$GEN_VIS_DIR" ] && rm -rf "$GEN_VIS_DIR"
+    exit "$rc"
+}
+trap on_sigint INT
+trap on_sigterm TERM
+trap cleanup EXIT
+
+if [ ! -d "$BRIDGE_DIR" ]; then
+    echo "[gazebo_sim_container_launch] FATAL: bridge socket dir '${BRIDGE_DIR}' is not mounted" >&2
+    exit 1
+fi
+
+RELAY_ARGS=(
+    --mode uds-to-tcp
+    --parent-pid "$$"
+    --ready-file "${BRIDGE_DIR}/container_relay.ready"
+    --map "${BRIDGE_DIR}/26550.sock=127.0.0.1:26550"
+    --map "${BRIDGE_DIR}/26551.sock=127.0.0.1:26551"
+    --map "${BRIDGE_DIR}/26560.sock=127.0.0.1:26560"
+    --map "${BRIDGE_DIR}/26561.sock=127.0.0.1:26561"
+    --map "${BRIDGE_DIR}/26570.sock=127.0.0.1:26570"
+)
+if [ "${GAZEBO_SIM_ORGO_DECK:-false}" = true ]; then
+    private_can2_is_up() {
+        local link
+        link="$(ip -o link show up dev can2)" && [[ $link == *can2* ]]
+    }
+    for _ in $(seq 1 100); do
+        [ -e /sys/class/net/can2 ] && private_can2_is_up && break
+        sleep 0.1
+    done
+    private_can2_is_up || { echo "[Gazebo/OrgoDeck] private can2 is unavailable" >&2; exit 1; }
+    if [ -n "${GAZEBO_SIM_WEB_PORT:-}" ]; then
+        RELAY_ARGS+=(--map "${BRIDGE_DIR}/${GAZEBO_SIM_WEB_PORT}.sock=127.0.0.1:${GAZEBO_SIM_WEB_PORT}")
+    fi
+fi
+if [ "$EXPOSE_GT" = "1" ]; then
+    RELAY_ARGS+=(--map "${BRIDGE_DIR}/26595.sock=127.0.0.1:26595")
+fi
+if [ "$ENABLE_ARM" = "1" ]; then
+    RELAY_ARGS+=(
+        --map "${BRIDGE_DIR}/26582.sock=127.0.0.1:26582"
+        --map "${BRIDGE_DIR}/26583.sock=127.0.0.1:26583"
+    )
+fi
+if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
+    RELAY_ARGS+=(--map "${BRIDGE_DIR}/26549.sock=127.0.0.1:26549")
+fi
+if [ "$ENABLE_DEPTH" = "1" ]; then
+    RELAY_ARGS+=(
+        --map "${BRIDGE_DIR}/26575.sock=127.0.0.1:26575"
+        --map "${BRIDGE_DIR}/26576.sock=127.0.0.1:26576"
+    )
+fi
+
+python3 -B /usr/local/bin/tcp_uds_relay.py "${RELAY_ARGS[@]}" &
+RELAY_PID=$!
+record_child "$RELAY_PID" "tcp_uds_relay.py" "${BRIDGE_DIR}/container_relay.ready"
+
+for _ in $(seq 1 50); do
+    if [ -f "${BRIDGE_DIR}/container_relay.ready" ]; then
+        break
+    fi
+    if [ ! -d "/proc/${RELAY_PID}" ]; then
+        echo "[gazebo_sim_container_launch] FATAL: container UDS relay exited before binding" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
+if [ ! -f "${BRIDGE_DIR}/container_relay.ready" ]; then
+    echo "[gazebo_sim_container_launch] FATAL: container UDS relay did not reach ready state" >&2
+    exit 1
+fi
+
+if [ -n "$X11_RELAY_PORT" ]; then
+    python3 -B /usr/local/bin/tcp_uds_relay.py \
+        --mode tcp-to-uds \
+        --parent-pid "$$" \
+        --ready-file "${BRIDGE_DIR}/x11_container_relay.ready" \
+        --map "127.0.0.1:${X11_RELAY_PORT}=${BRIDGE_DIR}/x11.sock" &
+    X11_RELAY_PID=$!
+    record_child "$X11_RELAY_PID" "tcp_uds_relay.py" "${BRIDGE_DIR}/x11_container_relay.ready"
+    for _ in $(seq 1 50); do
+        if [ -f "${BRIDGE_DIR}/x11_container_relay.ready" ]; then
+            break
+        fi
+        if [ ! -d "/proc/${X11_RELAY_PID}" ]; then
+            echo "[gazebo_sim_container_launch] FATAL: container X11 relay exited before binding" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+    if [ ! -f "${BRIDGE_DIR}/x11_container_relay.ready" ]; then
+        echo "[gazebo_sim_container_launch] FATAL: container X11 relay did not reach ready state" >&2
+        exit 1
+    fi
+fi
+
+HEADLESS_BOOL="true"
+if [ "$MODE" = "gui" ]; then
+    HEADLESS_BOOL="false"
+elif [ "$MODE" = "gui-virtual" ]; then
+    HEADLESS_BOOL="false"
+    # Xvfb is started ONLY in --gui-virtual proof mode, never in --headless or real --gui.
+    Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
+    XVFB_PID=$!
+    record_child "$XVFB_PID" "Xvfb" ":99"
+    for _ in $(seq 1 50); do
+        if [ -S /tmp/.X11-unix/X99 ]; then
+            break
+        fi
+        if [ ! -d "/proc/${XVFB_PID}" ]; then
+            echo "[gazebo_sim_container_launch] FATAL: Xvfb exited before creating :99" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+    if [ ! -S /tmp/.X11-unix/X99 ]; then
+        echo "[gazebo_sim_container_launch] FATAL: Xvfb did not create /tmp/.X11-unix/X99" >&2
+        exit 1
+    fi
+    export DISPLAY=":99"
+    # Xvfb provides software GLX; select Mesa GLX/EGL inside virtual proof mode.
+    export LIBGL_ALWAYS_SOFTWARE=1
+    export __GLX_VENDOR_LIBRARY_NAME=mesa
+    unset __NV_PRIME_RENDER_OFFLOAD __EGL_VENDOR_LIBRARY_FILENAMES
+elif [ "$MODE" != "headless" ]; then
+    echo "[gazebo_sim_container_launch] FATAL: unsupported GAZEBO_SIM_MODE='${MODE}'" >&2
+    exit 2
+fi
+
+if [ "${LIBGL_ALWAYS_SOFTWARE:-}" = "1" ]; then
+    export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
+fi
+
+if [ "$SIM_RMW" = "zenoh" ]; then
+    export ZENOH_ROUTER_CONFIG_URI="/opt/gazebo_sim/zenoh/router_local.json5"
+    export ZENOH_SESSION_CONFIG_URI="/opt/gazebo_sim/zenoh/session_local.json5"
+    export RMW_IMPLEMENTATION="rmw_zenoh_cpp"
+    ZENOHD_BIN="$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd"
+    if [ ! -x "$ZENOHD_BIN" ]; then
+        echo "[gazebo_sim_container_launch] FATAL: rmw_zenohd executable not found at '${ZENOHD_BIN}'" >&2
+        exit 1
+    fi
+    "$ZENOHD_BIN" &
+    ZENOH_PID=$!
+    record_child "$ZENOH_PID" "rmw_zenohd" "rmw_zenoh_cpp"
+    ZENOH_READY=0
+    for _ in $(seq 1 50); do
+        if python3 -B -c "import socket; s=socket.create_connection(('127.0.0.1', 7447), 0.2); s.close()" 2>/dev/null; then
+            ZENOH_READY=1
+            break
+        fi
+        if [ ! -d "/proc/${ZENOH_PID}" ]; then
+            echo "[gazebo_sim_container_launch] FATAL: rmw_zenohd exited before listening on 127.0.0.1:7447" >&2
+            exit 1
+        fi
+        sleep 0.1
+    done
+    if [ "$ZENOH_READY" != "1" ]; then
+        echo "[gazebo_sim_container_launch] FATAL: rmw_zenohd did not listen on 127.0.0.1:7447" >&2
+        exit 1
+    fi
+elif [ "$SIM_RMW" != "fastrtps" ]; then
+    echo "[gazebo_sim_container_launch] FATAL: unsupported GAZEBO_SIM_RMW='${SIM_RMW}' (expected fastrtps|zenoh)" >&2
+    exit 2
+fi
+
+LAUNCH_EXTRA=()
+if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
+    LAUNCH_EXTRA+=("enable_sim_clock:=true")
+fi
+if [ "$ENABLE_DEPTH" = "1" ]; then
+    LAUNCH_EXTRA+=("enable_depth:=true")
+fi
+DEFAULTS_FILE="/opt/gazebo_sim/models/${ROBOT}/launch_defaults.yaml"
+if [ -f "$DEFAULTS_FILE" ]; then
+    VIS_SPEC="$(python3 -B - "$DEFAULTS_FILE" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
+if d.get("requires_body_visual_xacro"):
+    gen = str(d.get("body_visual_generator", "")).strip()
+    out = str(d.get("body_visual_output", "")).strip()
+    if not gen or not out or "/" in gen or "\\" in gen or "/" in out or "\\" in out or gen in (".", "..") or out in (".", ".."):
+        sys.exit(f"invalid body_visual_generator/output in {sys.argv[1]}")
+    print(f"{gen}\t{out}")
+PY
+)"
+    if [ -n "$VIS_SPEC" ]; then
+        VIS_GEN="${VIS_SPEC%%	*}"
+        VIS_OUT="${VIS_SPEC#*	}"
+        GEN_VIS_DIR="/tmp/gazebo_body_vis_$$"
+        mkdir -p "$GEN_VIS_DIR"
+        chmod 0700 "$GEN_VIS_DIR"
+        python3 -B "/opt/gazebo_sim/models/${ROBOT}/${VIS_GEN}" \
+            --out-dir "$GEN_VIS_DIR"
+        LAUNCH_EXTRA+=("body_visual_xacro:=${GEN_VIS_DIR}/${VIS_OUT}")
+    fi
+fi
+
+ros2 launch gazebo_sim_bridge generic_diff_drive_sim.launch.py \
+    "world:=${WORLD}" \
+    "robot:=${ROBOT}" \
+    "headless:=${HEADLESS_BOOL}" \
+    "${LAUNCH_EXTRA[@]}" \
+    "$@" &
+LAUNCH_PID=$!
+record_child "$LAUNCH_PID" "ros2" "generic_diff_drive_sim.launch.py"
+
+wait "$LAUNCH_PID"

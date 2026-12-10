@@ -1,0 +1,234 @@
+#pragma once
+
+// Pure-math, ROS-free and Gazebo-free 6-axis IMU noise, bias random walk, turn-on bias,
+// scale factor, b_T_imu mount rotation, and fault-step model.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <random>
+#include <string>
+
+namespace gazebo_sim
+{
+
+struct ImuNoiseConfig
+{
+    double                accel_noise_std_mps2      = 0.02;
+    double                gyro_noise_std_rad_s      = 0.002;
+    double                accel_bias_rw_std         = 0.001;   // m/s^2 / sqrt(s)
+    double                gyro_bias_rw_std          = 0.0002;  // rad/s / sqrt(s)
+    double                accel_scale               = 1.0;
+    double                gyro_scale                = 1.0;
+    std::array<double, 3> accel_bias_init_mps2{0.0, 0.0, 0.0};
+    std::array<double, 3> gyro_bias_init_rad_s{0.0, 0.0, 0.0};
+    double                accel_bias_init_std_mps2  = 0.0;     // Per-axis turn-on draw std at configure()
+    double                gyro_bias_init_std_rad_s  = 0.0;     // Per-axis turn-on draw std at configure()
+    std::array<double, 3> mount_rpy_rad{0.0, 0.0, 0.0};        // Z-Y-X RPY rotation from imu to body
+};
+
+struct ImuSampleInput
+{
+    std::array<double, 3> accel_mps2{0.0, 0.0, 9.80665};
+    std::array<double, 3> gyro_rad_s{0.0, 0.0, 0.0};
+    std::array<double, 4> orientation_xyzw{0.0, 0.0, 0.0, 1.0};
+    double                dt_s               = 0.01;
+    double                fault_gyro_z_step  = 0.0;
+    double                fault_accel_x_step = 0.0;
+};
+
+struct ImuSampleOutput
+{
+    std::array<double, 3> accel_mps2{0.0, 0.0, 0.0};
+    std::array<double, 3> gyro_rad_s{0.0, 0.0, 0.0};
+    std::array<double, 4> orientation_xyzw{0.0, 0.0, 0.0, 1.0};
+    std::array<double, 3> accel_bias_mps2{0.0, 0.0, 0.0};
+    std::array<double, 3> gyro_bias_rad_s{0.0, 0.0, 0.0};
+};
+
+inline bool validateImuNoiseConfig(const ImuNoiseConfig &cfg, std::string &why)
+{
+    auto finite3 = [](const std::array<double, 3> &v) {
+        return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+    };
+    if (!std::isfinite(cfg.accel_scale) || cfg.accel_scale <= 0.0)
+    {
+        why = "accel_scale must be finite and > 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.gyro_scale) || cfg.gyro_scale <= 0.0)
+    {
+        why = "gyro_scale must be finite and > 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.accel_noise_std_mps2) || cfg.accel_noise_std_mps2 < 0.0)
+    {
+        why = "accel_noise_std_mps2 must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.gyro_noise_std_rad_s) || cfg.gyro_noise_std_rad_s < 0.0)
+    {
+        why = "gyro_noise_std_rad_s must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.accel_bias_rw_std) || cfg.accel_bias_rw_std < 0.0)
+    {
+        why = "accel_bias_rw_std must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.gyro_bias_rw_std) || cfg.gyro_bias_rw_std < 0.0)
+    {
+        why = "gyro_bias_rw_std must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.accel_bias_init_std_mps2) || cfg.accel_bias_init_std_mps2 < 0.0)
+    {
+        why = "accel_bias_init_std_mps2 must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.gyro_bias_init_std_rad_s) || cfg.gyro_bias_init_std_rad_s < 0.0)
+    {
+        why = "gyro_bias_init_std_rad_s must be finite and >= 0";
+        return false;
+    }
+    if (!finite3(cfg.accel_bias_init_mps2) || !finite3(cfg.gyro_bias_init_rad_s) || !finite3(cfg.mount_rpy_rad))
+    {
+        why = "bias_init and mount_rpy_rad entries must all be finite";
+        return false;
+    }
+    return true;
+}
+
+inline std::array<double, 9> imuRotFromRpy(double r, double p, double y)
+{
+    const double cr = std::cos(r);
+    const double sr = std::sin(r);
+    const double cp = std::cos(p);
+    const double sp = std::sin(p);
+    const double cy = std::cos(y);
+    const double sy = std::sin(y);
+    return {
+        cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr,
+        sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr,
+        -sp,     cp * sr,                cp * cr,
+    };
+}
+
+inline std::array<double, 4> imuQuatFromRpy(double r, double p, double y)
+{
+    const double cr = std::cos(0.5 * r);
+    const double sr = std::sin(0.5 * r);
+    const double cp = std::cos(0.5 * p);
+    const double sp = std::sin(0.5 * p);
+    const double cy = std::cos(0.5 * y);
+    const double sy = std::sin(0.5 * y);
+    return {
+        sr * cp * cy - cr * sp * sy,
+        cr * sp * cy + sr * cp * sy,
+        cr * cp * sy - sr * sp * cy,
+        cr * cp * cy + sr * sp * sy,
+    };
+}
+
+inline std::array<double, 3> imuRotateVec(const std::array<double, 9> &R, const std::array<double, 3> &v)
+{
+    return {
+        R[0] * v[0] + R[1] * v[1] + R[2] * v[2],
+        R[3] * v[0] + R[4] * v[1] + R[5] * v[2],
+        R[6] * v[0] + R[7] * v[1] + R[8] * v[2],
+    };
+}
+
+inline std::array<double, 4> imuQuatMul(const std::array<double, 4> &a, const std::array<double, 4> &b)
+{
+    return {
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    };
+}
+
+class ImuNoiseModel
+{
+public:
+    explicit ImuNoiseModel(uint32_t seed = 0x494D5531u) : rng_(seed) {}
+
+    bool configure(const ImuNoiseConfig &cfg, std::string &why, uint32_t seed = 0x494D5531u)
+    {
+        if (!validateImuNoiseConfig(cfg, why)) return false;
+        cfg_     = cfg;
+        b_R_imu_ = imuRotFromRpy(cfg_.mount_rpy_rad[0], cfg_.mount_rpy_rad[1], cfg_.mount_rpy_rad[2]);
+        b_q_imu_ = imuQuatFromRpy(cfg_.mount_rpy_rad[0], cfg_.mount_rpy_rad[1], cfg_.mount_rpy_rad[2]);
+        rng_.seed(seed);
+        normal_.reset();
+        accel_bias_ = cfg_.accel_bias_init_mps2;
+        gyro_bias_  = cfg_.gyro_bias_init_rad_s;
+        if (cfg_.accel_bias_init_std_mps2 > 0.0)
+        {
+            for (std::size_t k = 0; k < 3u; ++k)
+                accel_bias_[k] += cfg_.accel_bias_init_std_mps2 * normal_(rng_);
+        }
+        if (cfg_.gyro_bias_init_std_rad_s > 0.0)
+        {
+            for (std::size_t k = 0; k < 3u; ++k)
+                gyro_bias_[k] += cfg_.gyro_bias_init_std_rad_s * normal_(rng_);
+        }
+        return true;
+    }
+
+    // Advance one IMU sample:
+    //   1. Bias random walk over clamped dt_s in [1e-4, 0.1] s:
+    //        b_{k+1} = b_k + sigma_rw * sqrt(dt_s) * z_k
+    //   2. Rotate raw accel, gyro, and orientation into body frame via b_T_imu.
+    //   3. Apply scale factor, bias, fault step, and white Gaussian measurement noise.
+    ImuSampleOutput step(const ImuSampleInput &in)
+    {
+        const double dt_s    = (in.dt_s > 0.0 && std::isfinite(in.dt_s)) ? std::clamp(in.dt_s, 1e-4, 0.1) : 0.01;
+        const double root_dt = std::sqrt(dt_s);
+
+        for (std::size_t k = 0; k < 3u; ++k)
+        {
+            accel_bias_[k] += cfg_.accel_bias_rw_std * root_dt * normal_(rng_);
+            gyro_bias_[k] += cfg_.gyro_bias_rw_std * root_dt * normal_(rng_);
+        }
+
+        const auto a_rot = imuRotateVec(b_R_imu_, in.accel_mps2);
+        const auto g_rot = imuRotateVec(b_R_imu_, in.gyro_rad_s);
+        const auto q_rot = imuQuatMul(in.orientation_xyzw, b_q_imu_);
+
+        ImuSampleOutput out;
+        out.accel_mps2 = {
+            cfg_.accel_scale * a_rot[0] + accel_bias_[0] + in.fault_accel_x_step +
+                cfg_.accel_noise_std_mps2 * normal_(rng_),
+            cfg_.accel_scale * a_rot[1] + accel_bias_[1] + cfg_.accel_noise_std_mps2 * normal_(rng_),
+            cfg_.accel_scale * a_rot[2] + accel_bias_[2] + cfg_.accel_noise_std_mps2 * normal_(rng_),
+        };
+        out.gyro_rad_s = {
+            cfg_.gyro_scale * g_rot[0] + gyro_bias_[0] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
+            cfg_.gyro_scale * g_rot[1] + gyro_bias_[1] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
+            cfg_.gyro_scale * g_rot[2] + gyro_bias_[2] + in.fault_gyro_z_step +
+                cfg_.gyro_noise_std_rad_s * normal_(rng_),
+        };
+        out.orientation_xyzw = q_rot;
+        out.accel_bias_mps2  = accel_bias_;
+        out.gyro_bias_rad_s  = gyro_bias_;
+        return out;
+    }
+
+    const ImuNoiseConfig        &config() const { return cfg_; }
+    const std::array<double, 3> &accelBias() const { return accel_bias_; }
+    const std::array<double, 3> &gyroBias() const { return gyro_bias_; }
+
+private:
+    ImuNoiseConfig                   cfg_{};
+    std::array<double, 9>            b_R_imu_{1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0};
+    std::array<double, 4>            b_q_imu_{0.0, 0.0, 0.0, 1.0};
+    std::array<double, 3>            accel_bias_{0.0, 0.0, 0.0};
+    std::array<double, 3>            gyro_bias_{0.0, 0.0, 0.0};
+    std::mt19937                     rng_;
+    std::normal_distribution<double> normal_{0.0, 1.0};
+};
+
+}  // namespace gazebo_sim

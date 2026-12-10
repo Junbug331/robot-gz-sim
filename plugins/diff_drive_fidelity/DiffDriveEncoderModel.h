@@ -1,0 +1,55 @@
+#pragma once
+
+// Wheel encoder fidelity model (tire radius asymmetry, effective wheelbase scrub, slip noise,
+// quantization) and ground-truth pose/twist JSON formatter for DiffDriveFidelityPlugin.
+
+#include <cstdint>
+#include <string>
+
+#include <gz/math/Pose3.hh>
+
+#include "DiffDriveFidelityConfig.h"
+#include "gazebo_sim_policy/DiffDriveOdomNoiseModel.h"
+
+namespace gazebo_sim
+{
+
+struct WheelEncoderOutput
+{
+    double enc_left_rad  = 0.0;
+    double enc_right_rad = 0.0;
+    double enc_left_vel  = 0.0;
+    double enc_right_vel = 0.0;
+};
+
+class DiffDriveEncoderModel
+{
+public:
+    void reset();
+    void step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
+              double dt_s, double slip_multiplier, bool encoder_dropout);
+
+    double                    quantize(uint32_t ticks_per_rev, double pos_rad) const;
+    const WheelEncoderOutput &output() const { return out_; }
+
+private:
+    bool                    have_joint_pos_     = false;
+    double                  prev_phys_left_     = 0.0;
+    double                  prev_phys_right_    = 0.0;
+    double                  prev_diff_rate_rad_ = 0.0;
+    WheelEncoderOutput      out_;
+    DiffDriveOdomNoiseModel noise_model_{0x44445256u};
+};
+
+class GroundTruthJsonFormatter
+{
+public:
+    void        reset();
+    std::string format(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s);
+
+private:
+    bool             have_pose_ = false;
+    gz::math::Pose3d prev_pose_;
+};
+
+}  // namespace gazebo_sim

@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Unit tests for the self-contained walking-person world (worker_follow.sdf)."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import sys
+import unittest
+import xml.etree.ElementTree as ET
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+WORLDS_DIR = SCRIPT_DIR.parent / "worlds"
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import check_world_primitives  # noqa: E402
+import worker_follow_world_gen as gen  # noqa: E402
+
+
+class WorkerFollowWorldTests(unittest.TestCase):
+    def test_generated_files_match_generator_deterministically(self) -> None:
+        sdf_path = WORLDS_DIR / "worker_follow.sdf"
+        json_path = WORLDS_DIR / "worker_follow_route.json"
+        self.assertTrue(sdf_path.is_file(), f"missing {sdf_path}")
+        self.assertTrue(json_path.is_file(), f"missing {json_path}")
+        self.assertEqual(sdf_path.read_text(encoding="utf-8"), gen.render_worker_follow_sdf())
+        self.assertEqual(
+            json.loads(json_path.read_text(encoding="utf-8")),
+            gen.build_route_metadata(),
+        )
+
+    def test_passes_world_primitives_guard_with_no_external_uris(self) -> None:
+        sdf_path = WORLDS_DIR / "worker_follow.sdf"
+        count, violations = check_world_primitives.inspect_sdf_collisions(str(sdf_path))
+        self.assertGreaterEqual(count, 20)
+        self.assertEqual(violations, [], f"unexpected primitive violations: {violations}")
+        raw = sdf_path.read_text(encoding="utf-8")
+        self.assertNotIn("<uri>", raw)
+        self.assertNotIn("<mesh>", raw)
+
+    def test_walking_worker_legs_visible_to_2d_lidar_and_plugin_configured(self) -> None:
+        sdf_path = WORLDS_DIR / "worker_follow.sdf"
+        root = ET.parse(sdf_path).getroot()
+        models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
+        self.assertIn("walking_worker", models)
+        self.assertIn("bystander_worker", models)
+
+        walker = models["walking_worker"]
+        plugin = walker.find("./plugin[@name='gazebo_sim::WalkingPersonPlugin']")
+        self.assertIsNotNone(plugin, "walking_worker missing WalkingPersonPlugin")
+        self.assertEqual(plugin.attrib.get("filename"), "libWalkingPersonPlugin.so")
+        waypoints = plugin.findall("./waypoint")
+        self.assertEqual(len(waypoints), len(gen.WALK_WAYPOINTS))
+
+        # Check both leg cylinders intersect all 2D LiDAR scan planes (0.12 m - 0.21 m) with clear lateral gap.
+        links = {l.attrib["name"]: l for l in walker.findall("./link")}
+        leg_ys = []
+        for leg_name in ("left_leg", "right_leg"):
+            link = links[leg_name]
+            link_pose = [float(v) for v in link.findtext("./pose").split()]
+            col = link.find("./collision")
+            col_pose = [float(v) for v in col.findtext("./pose").split()]
+            cyl = col.find("./geometry/cylinder")
+            r = float(cyl.findtext("./radius"))
+            length = float(cyl.findtext("./length"))
+            z_center = link_pose[2] + col_pose[2]
+            z_min = z_center - 0.5 * length
+            z_max = z_center + 0.5 * length
+            self.assertLess(z_min, 0.10, f"{leg_name} bottom too high for low 2D LiDAR")
+            self.assertGreater(z_max, 0.30, f"{leg_name} top too low for 2D LiDAR")
+            self.assertGreater(z_min, 0.0, f"{leg_name} clips ground plane")
+            leg_ys.append((link_pose[1] + col_pose[1], r))
+        gap_m = abs(leg_ys[0][0] - leg_ys[1][0]) - (leg_ys[0][1] + leg_ys[1][1])
+        self.assertGreaterEqual(gap_m, 0.05, "legs must stay separated at 2D LiDAR height")
+
+    def test_robot_start_path_and_bystander_clearances(self) -> None:
+        rx, ry, _, _ = gen.ROBOT_START_POSE
+        wx0, wy0, _ = gen.WALK_WAYPOINTS[0]
+        init_dist = math.hypot(wx0 - rx, wy0 - ry)
+        self.assertGreaterEqual(init_dist, 1.5)
+        self.assertLessEqual(init_dist, 2.5)
+
+        bx, by, _, _ = gen.BYSTANDER_POSE
+        # Bystander sits clearly beside the south straightaway (y=-4.0), inside hall walls.
+        self.assertGreater(bx, gen.HALL_X_MIN_M + 1.0)
+        self.assertLess(bx, gen.HALL_X_MAX_M - 1.0)
+        self.assertGreater(by, gen.HALL_Y_MIN_M + 1.0)
+        self.assertGreaterEqual(abs(by - wy0), 1.2)
+
+        # Every waypoint stays >= 1.5 m clear of outer walls and the central island.
+        for wx, wy, _ in gen.WALK_WAYPOINTS:
+            self.assertGreaterEqual(wx - gen.HALL_X_MIN_M, 1.5)
+            self.assertGreaterEqual(gen.HALL_X_MAX_M - wx, 1.5)
+            self.assertGreaterEqual(wy - gen.HALL_Y_MIN_M, 1.5)
+            self.assertGreaterEqual(gen.HALL_Y_MAX_M - wy, 1.5)
+            in_island_x = gen.ISLAND_X_MIN_M - 1.5 < wx < gen.ISLAND_X_MAX_M + 1.5
+            in_island_y = gen.ISLAND_Y_MIN_M - 1.5 < wy < gen.ISLAND_Y_MAX_M + 1.5
+            self.assertFalse(in_island_x and in_island_y, f"waypoint ({wx},{wy}) too close to central island")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,135 @@
+#pragma once
+
+// Gazebo Harmonic differential-drive fidelity plugin: applies motor ramp, first-order velocity lag,
+// deadband, and command watchdog to DART wheel joints while modeling wheel radius asymmetry,
+// effective wheelbase scrub, encoder quantization, and speed/yaw-proportional slip noise.
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <string>
+
+#include <gz/math/Pose3.hh>
+#include <gz/msgs/bytes.pb.h>
+#include <gz/msgs/stringmsg.pb.h>
+#include <gz/sim/Model.hh>
+#include <gz/sim/System.hh>
+#include <gz/transport/Node.hh>
+
+#include "DiffDriveEncoderModel.h"
+#include "DiffDriveFidelityConfig.h"
+#include "gazebo_sim_policy/WheelCommandPolicy.h"
+
+namespace gazebo_sim
+{
+
+class DiffDriveFidelityPlugin final
+    : public gz::sim::System,
+      public gz::sim::ISystemConfigure,
+      public gz::sim::ISystemPreUpdate,
+      public gz::sim::ISystemPostUpdate,
+      public gz::sim::ISystemReset
+{
+public:
+    DiffDriveFidelityPlugin()           = default;
+    ~DiffDriveFidelityPlugin() override = default;
+
+    void Configure(const gz::sim::Entity &entity,
+                   const std::shared_ptr<const sdf::Element> &sdf,
+                   gz::sim::EntityComponentManager &ecm,
+                   gz::sim::EventManager &event_mgr) override;
+
+    void PreUpdate(const gz::sim::UpdateInfo &info,
+                   gz::sim::EntityComponentManager &ecm) override;
+
+    void PostUpdate(const gz::sim::UpdateInfo &info,
+                    const gz::sim::EntityComponentManager &ecm) override;
+
+    void Reset(const gz::sim::UpdateInfo &info,
+               gz::sim::EntityComponentManager &ecm) override;
+
+    bool     lastAppliedEnabled() const { return last_applied_enabled_; }
+    uint64_t wheelCmdRefusalLogCount() const { return refusal_log_count_.load(); }
+    uint64_t publishedWheelStateCount() const { return published_state_count_; }
+    uint32_t lastPublishedFaultMask() const { return last_published_fault_mask_; }
+
+private:
+    friend struct DiffDriveFidelityPluginTestAccess;
+
+    void handleWheelCmd(const gz::msgs::Bytes &msg);
+    void handleWheelFault(const gz::msgs::StringMsg &msg);
+    struct CommandState
+    {
+        bool     enable             = false;
+        double   left_vel_rad_s     = 0.0;
+        double   right_vel_rad_s    = 0.0;
+        double   accel_limit_rad_s2 = 0.0;
+        double   decel_limit_rad_s2 = 0.0;
+        uint32_t watchdog_ms        = 0u;
+        int64_t  stamp_mono_ns      = 0;
+        bool     received           = false;
+    };
+
+    struct WheelFaultState
+    {
+        double  slip_multiplier = 1.0;
+        bool    encoder_dropout = false;
+        bool    stream_silence  = false;
+        int64_t expire_sim_ns   = 0;
+    };
+
+    static int64_t steadyNowNs();
+    void   resetState(gz::sim::EntityComponentManager *ecm);
+    void   onWheelCmd(const gz::msgs::Bytes &msg);
+    void   onWheelFault(const gz::msgs::StringMsg &msg);
+    void   warnWheelCmdRefused(const std::string &detail);
+    double stepAxisVelocity(double current, double target, double accel_lim, double decel_lim, double dt_s) const;
+    void   publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask);
+    void   publishGroundTruth(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s);
+
+    DiffDriveFidelityConfig cfg_;
+
+    gz::sim::Model  model_{gz::sim::kNullEntity};
+    gz::sim::Entity left_joint_{gz::sim::kNullEntity};
+    gz::sim::Entity right_joint_{gz::sim::kNullEntity};
+    gz::sim::Entity base_link_{gz::sim::kNullEntity};
+
+    int64_t  state_period_ns_       = 10000000;
+    int64_t  last_state_ns_         = 0;
+    int64_t  last_cmd_sim_ns_       = 0;
+    uint32_t last_clamped_req_ms_   = 0u;
+    bool     cmd_arrived_flag_      = false;
+    bool     sim_paused_            = false;
+    bool     last_applied_enabled_      = false;
+    bool     was_active_                = false;
+    bool     oversized_step_active_     = false;
+    uint64_t published_state_count_     = 0u;
+    uint32_t last_published_fault_mask_ = 0u;
+
+    double ramped_left_rad_s_   = 0.0;
+    double ramped_right_rad_s_  = 0.0;
+    double applied_left_rad_s_  = 0.0;
+    double applied_right_rad_s_ = 0.0;
+
+    DiffDriveEncoderModel    encoder_model_;
+    GroundTruthJsonFormatter gt_formatter_;
+
+    std::mutex      cmd_mutex_;
+    CommandState    pending_cmd_;
+    CommandState    active_cmd_;
+    std::mutex      refusal_log_mutex_;
+    SteadyRateLimiter cmd_refusal_limiter_{std::chrono::seconds(2)};
+    std::atomic<uint64_t> refusal_log_count_{0u};
+
+    std::mutex      fault_mutex_;
+    WheelFaultState fault_;
+    bool            pending_fault_duration_ = false;
+    double          pending_fault_dur_s_    = 0.0;
+
+    gz::transport::Node            node_;
+    gz::transport::Node::Publisher state_pub_;
+    gz::transport::Node::Publisher gt_pub_;
+};
+
+}  // namespace gazebo_sim

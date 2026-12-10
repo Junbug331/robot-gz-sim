@@ -1,0 +1,69 @@
+# sim/robot-gz-sim/adapters/agent_drive: ROS-free agent_drive side of the optional Gazebo simulator (DESIGN.md, PROTOCOL.md).
+# Read only when BUILD_ROS_GAZEBO_SIM=ON; mutually exclusive with BUILD_SIM_ONLY.
+
+if(BUILD_SIM_ONLY)
+    message(FATAL_ERROR "BUILD_ROS_GAZEBO_SIM runs agent_drive in hardware mode, which BUILD_SIM_ONLY refuses")
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(LIBZMQ REQUIRED IMPORTED_TARGET libzmq)
+find_package(yaml-cpp REQUIRED)
+if(TARGET yaml-cpp::yaml-cpp)
+    set(GAZEBO_SIM_YAML_CPP yaml-cpp::yaml-cpp)
+else()
+    set(GAZEBO_SIM_YAML_CPP yaml-cpp)
+endif()
+
+# ROS-free wire codec library (plain C++17 + libzmq, no ROS or Gazebo dependencies).
+if(NOT TARGET gazebo_sim_link_client)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/cpp ${CMAKE_BINARY_DIR}/gazebo_sim_cpp)
+endif()
+
+add_library(gazebo_sim_link STATIC
+    src/GazeboSimLinkReceiver.cpp
+)
+target_include_directories(gazebo_sim_link PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(gazebo_sim_link PUBLIC gazebo_sim_link_client)
+target_link_libraries(gazebo_sim_link PRIVATE thread_signal_stack)
+
+# Optional LiDAR type "gazebo" (generic rig or explicit INTENDED FIDELITY.md row only).
+add_library(gazebo_sim_lidar STATIC
+    src/GazeboLidarDriver.cpp
+)
+target_link_libraries(gazebo_sim_lidar PUBLIC gazebo_sim_link lidar_abstract)
+target_link_libraries(gazebo_sim_lidar PRIVATE spdlog::spdlog)
+target_link_libraries(lidar_factory PRIVATE gazebo_sim_lidar)
+
+# Optional IMU vendor "gazebo" (generic rig or explicit INTENDED FIDELITY.md row only).
+target_sources(imu_driver PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/GazeboImuSource.cpp)
+target_link_libraries(imu_driver PRIVATE gazebo_sim_link)
+
+# Optional wheel stack selected by motor.yaml gazebo: block (generic rig or explicit INTENDED FIDELITY.md row only).
+add_library(gazebo_sim_motor STATIC
+    src/GazeboDriveLaw.cpp
+    src/GazeboWheelLink.cpp
+    src/GazeboActuator.cpp
+    src/GazeboMotorStack.cpp
+)
+target_include_directories(gazebo_sim_motor PRIVATE ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/policy/include)
+target_link_libraries(gazebo_sim_motor PUBLIC gazebo_sim_link motor_factory ${GAZEBO_SIM_YAML_CPP})
+target_link_libraries(gazebo_sim_motor PRIVATE yaml_read zlac_drive moons_actuator leadshine_actuator vesc_drive vesc_actuator spdlog::spdlog)
+target_link_libraries(motor_backend PRIVATE gazebo_sim_motor)
+
+# Primary real-transport bridge for serial devices: GZS1 -> PTY speaking real STL-27L and WT901 wire protocols.
+add_library(gazebo_serial_emu STATIC
+    src/GazeboStl27lWireEncoder.cpp
+    src/GazeboWt901WireEncoder.cpp
+    src/GazeboSerialPtyEndpoint.cpp
+    src/GazeboSerialDeviceBridge.cpp
+)
+target_link_libraries(gazebo_serial_emu PUBLIC gazebo_sim_link)
+target_link_libraries(gazebo_serial_emu PRIVATE stl27l_lib spdlog::spdlog)
+
+add_executable(gazebo_serial_bridge src/gazebo_serial_bridge_main.cpp)
+target_link_libraries(gazebo_serial_bridge PRIVATE gazebo_serial_emu spdlog::spdlog)
+agent_drive_tool_program(gazebo_serial_bridge)
+
+if(BUILD_TESTS)
+    add_subdirectory(tests)
+endif()

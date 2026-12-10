@@ -1,0 +1,120 @@
+#include "DiffDriveEncoderModel.h"
+
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+constexpr double kTwoPi = 6.28318530717958647692;
+constexpr double kPi    = 3.14159265358979323846;
+
+double wrapPi(double angle_rad)
+{
+    double wrapped = std::fmod(angle_rad + kPi, kTwoPi);
+    if (wrapped < 0.0) wrapped += kTwoPi;
+    return wrapped - kPi;
+}
+
+}  // namespace
+
+void DiffDriveEncoderModel::reset()
+{
+    have_joint_pos_     = false;
+    prev_phys_left_     = 0.0;
+    prev_phys_right_    = 0.0;
+    prev_diff_rate_rad_ = 0.0;
+    out_                = WheelEncoderOutput{};
+    noise_model_.reset(0x44445256u);
+}
+
+void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
+                                 double dt_s, double slip_multiplier, bool encoder_dropout)
+{
+    if (!have_joint_pos_)
+    {
+        prev_phys_left_  = phys_left_rad;
+        prev_phys_right_ = phys_right_rad;
+        have_joint_pos_  = true;
+    }
+
+    const double d_phys_l = phys_left_rad - prev_phys_left_;
+    const double d_phys_r = phys_right_rad - prev_phys_right_;
+    prev_phys_left_       = phys_left_rad;
+    prev_phys_right_      = phys_right_rad;
+
+    if (encoder_dropout)
+    {
+        out_.enc_left_vel  = 0.0;
+        out_.enc_right_vel = 0.0;
+        return;
+    }
+
+    DiffDriveOdomNoiseConfig ncfg{};
+    ncfg.delta_r_left              = cfg.delta_r_left;
+    ncfg.delta_r_right             = cfg.delta_r_right;
+    ncfg.effective_wheelbase_scale = cfg.effective_wheelbase_scale;
+    ncfg.slip_noise_lon_std        = cfg.slip_noise_lon_std;
+    ncfg.slip_noise_yaw_std        = cfg.slip_noise_yaw_std;
+    ncfg.slip_bias_lon_rw_std      = cfg.slip_bias_lon_rw_std;
+    ncfg.slip_bias_yaw_rw_std      = cfg.slip_bias_yaw_rw_std;
+    ncfg.slip_bias_corr_len_rad    = cfg.slip_bias_corr_len_rad;
+    ncfg.start_stop_lurch_bias_rad = cfg.start_stop_lurch_bias_rad;
+    ncfg.encoder_ticks_per_rev     = cfg.encoder_ticks_per_rev;
+
+    const double diff_rate_rad_s = (dt_s > 1e-6) ? (0.5 * (d_phys_r - d_phys_l) / dt_s) : 0.0;
+    const bool   spin_stop_event = (cfg.start_stop_lurch_bias_rad != 0.0) &&
+                                   (std::abs(prev_diff_rate_rad_) >= 0.5) &&
+                                   (std::abs(diff_rate_rad_s) < 0.05);
+    prev_diff_rate_rad_ = diff_rate_rad_s;
+
+    const DiffDriveEncoderStepResult res =
+        noise_model_.step(ncfg, d_phys_l, d_phys_r, slip_multiplier, spin_stop_event);
+    out_.enc_left_rad += res.d_enc_left_rad;
+    out_.enc_right_rad += res.d_enc_right_rad;
+    out_.enc_left_vel  = res.d_enc_left_rad / dt_s;
+    out_.enc_right_vel = res.d_enc_right_rad / dt_s;
+}
+
+double DiffDriveEncoderModel::quantize(uint32_t ticks_per_rev, double pos_rad) const
+{
+    return quantizeEncoderRad(ticks_per_rev, pos_rad);
+}
+
+void GroundTruthJsonFormatter::reset()
+{
+    have_pose_ = false;
+}
+
+std::string GroundTruthJsonFormatter::format(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s)
+{
+    double vx = 0.0;
+    double vy = 0.0;
+    double wz = 0.0;
+    if (have_pose_ && dt_s > 1e-6)
+    {
+        const double dx      = pose.Pos().X() - prev_pose_.Pos().X();
+        const double dy      = pose.Pos().Y() - prev_pose_.Pos().Y();
+        const double yaw     = pose.Rot().Yaw();
+        const double cos_yaw = std::cos(yaw);
+        const double sin_yaw = std::sin(yaw);
+        vx                   = (cos_yaw * dx + sin_yaw * dy) / dt_s;
+        vy                   = (-sin_yaw * dx + cos_yaw * dy) / dt_s;
+        wz                   = wrapPi(yaw - prev_pose_.Rot().Yaw()) / dt_s;
+    }
+    prev_pose_ = pose;
+    have_pose_ = true;
+
+    std::ostringstream js;
+    js << std::fixed << std::setprecision(6)
+       << "{\"sim_time_ns\":" << sim_ns << ",\"x\":" << pose.Pos().X() << ",\"y\":" << pose.Pos().Y()
+       << ",\"z\":" << pose.Pos().Z() << ",\"yaw\":" << pose.Rot().Yaw() << ",\"qx\":" << pose.Rot().X()
+       << ",\"qy\":" << pose.Rot().Y() << ",\"qz\":" << pose.Rot().Z() << ",\"qw\":" << pose.Rot().W()
+       << ",\"vx\":" << vx << ",\"vy\":" << vy << ",\"wz\":" << wz << "}";
+    return js.str();
+}
+
+}  // namespace gazebo_sim

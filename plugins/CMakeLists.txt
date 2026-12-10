@@ -1,0 +1,260 @@
+cmake_minimum_required(VERSION 3.21)
+project(gazebo_sim_plugins LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(gazebo_sim_policy REQUIRED)
+find_package(gz_sim_vendor QUIET)
+find_package(gz_plugin_vendor QUIET)
+find_package(gz_transport_vendor QUIET)
+find_package(gz_msgs_vendor QUIET)
+find_package(gz_math_vendor QUIET)
+find_package(gz_common_vendor QUIET)
+find_package(sdformat_vendor QUIET)
+
+find_package(gz-sim REQUIRED)
+find_package(gz-plugin REQUIRED COMPONENTS register)
+find_package(gz-transport REQUIRED)
+find_package(gz-msgs REQUIRED)
+find_package(gz-math REQUIRED)
+find_package(gz-common REQUIRED)
+find_package(sdformat REQUIRED)
+
+add_library(SweptLidarPlugin SHARED
+    swept_lidar/SweptLidarPlugin.cpp
+)
+target_include_directories(SweptLidarPlugin PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
+)
+target_link_libraries(SweptLidarPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-math::gz-math
+    gz-common::gz-common
+    sdformat::sdformat
+)
+target_compile_options(SweptLidarPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+add_library(DiffDriveFidelityPlugin SHARED
+    diff_drive_fidelity/DiffDriveEncoderModel.cpp
+    diff_drive_fidelity/DiffDriveFidelityConfig.cpp
+    diff_drive_fidelity/DiffDriveFidelityPlugin.cpp
+)
+target_include_directories(DiffDriveFidelityPlugin PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/diff_drive_fidelity
+)
+target_link_libraries(DiffDriveFidelityPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-math::gz-math
+    gz-common::gz-common
+    sdformat::sdformat
+)
+target_compile_options(DiffDriveFidelityPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+find_package(spdlog REQUIRED)
+add_library(OrgoDeckPlugin SHARED orgo_lift/OrgoDeckPlugin.cpp ../cpp/orgo_lift/OrgoDeckController.cpp)
+target_include_directories(OrgoDeckPlugin PRIVATE ../cpp/orgo_lift)
+target_link_libraries(OrgoDeckPlugin PRIVATE gz-sim::gz-sim gz-plugin::register spdlog::spdlog)
+target_compile_options(OrgoDeckPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+add_library(Gzs1ArmPlugin SHARED gazebo_arm/Gzs1ArmPlugin.cpp)
+target_include_directories(Gzs1ArmPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_arm)
+target_link_libraries(Gzs1ArmPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-common::gz-common
+    sdformat::sdformat
+)
+target_compile_options(Gzs1ArmPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+add_library(WalkingPersonPlugin SHARED walking_person/WalkingPersonPlugin.cpp)
+target_link_libraries(WalkingPersonPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-math::gz-math
+    sdformat::sdformat
+    spdlog::spdlog
+)
+target_compile_options(WalkingPersonPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+add_library(DepthCameraPlugin SHARED depth_camera/DepthCameraPlugin.cpp)
+target_link_libraries(DepthCameraPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-math::gz-math
+    sdformat::sdformat
+    spdlog::spdlog
+)
+target_compile_options(DepthCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin WalkingPersonPlugin DepthCameraPlugin
+    LIBRARY DESTINATION lib
+)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(GTest REQUIRED)
+    add_executable(test_orgo_deck ../cpp/tests/test_orgo_deck.cpp ../cpp/orgo_lift/OrgoDeckController.cpp)
+    target_compile_definitions(test_orgo_deck PRIVATE
+        ORGO30_GOLDEN_FRAMES_JSON="${CMAKE_CURRENT_SOURCE_DIR}/../cpp/tests/orgo30_golden_frames.json"
+    )
+    target_link_libraries(test_orgo_deck PRIVATE spdlog::spdlog GTest::gtest_main)
+    target_compile_options(test_orgo_deck PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_orgo_deck COMMAND test_orgo_deck)
+
+    add_executable(test_watchdog_policy
+        tests/test_watchdog_policy.cpp
+    )
+    target_link_libraries(test_watchdog_policy PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_watchdog_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_watchdog_policy COMMAND test_watchdog_policy)
+
+    add_executable(test_arm_trajectory_policy
+        tests/test_arm_trajectory_policy.cpp
+    )
+    target_link_libraries(test_arm_trajectory_policy PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_arm_trajectory_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_arm_trajectory_policy COMMAND test_arm_trajectory_policy)
+
+    add_executable(test_walking_person_trajectory
+        ../cpp/tests/test_walking_person_trajectory.cpp
+    )
+    target_link_libraries(test_walking_person_trajectory PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_walking_person_trajectory PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_walking_person_trajectory COMMAND test_walking_person_trajectory)
+
+    add_executable(test_depth_camera_raycaster
+        ../cpp/tests/test_depth_camera_raycaster.cpp
+    )
+    target_link_libraries(test_depth_camera_raycaster PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_depth_camera_raycaster PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_depth_camera_raycaster COMMAND test_depth_camera_raycaster)
+
+    add_executable(test_swept_lidar_noise_model
+        ../cpp/tests/test_swept_lidar_noise_model.cpp
+    )
+    target_link_libraries(test_swept_lidar_noise_model PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_swept_lidar_noise_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_swept_lidar_noise_model COMMAND test_swept_lidar_noise_model)
+
+    add_executable(test_diff_drive_odom_noise_model
+        ../cpp/tests/test_diff_drive_odom_noise_model.cpp
+    )
+    target_link_libraries(test_diff_drive_odom_noise_model PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_diff_drive_odom_noise_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_diff_drive_odom_noise_model COMMAND test_diff_drive_odom_noise_model)
+
+    add_executable(test_imu_noise_model
+        ../cpp/tests/test_imu_noise_model.cpp
+    )
+    target_link_libraries(test_imu_noise_model PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_imu_noise_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_imu_noise_model COMMAND test_imu_noise_model)
+
+    add_executable(test_camera_lens_distortion
+        ../cpp/tests/test_camera_lens_distortion.cpp
+    )
+    target_link_libraries(test_camera_lens_distortion PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_camera_lens_distortion PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_camera_lens_distortion COMMAND test_camera_lens_distortion)
+
+    add_executable(test_arm_kinematics_and_encoder
+        ../cpp/tests/test_arm_kinematics_and_encoder.cpp
+    )
+    target_link_libraries(test_arm_kinematics_and_encoder PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_arm_kinematics_and_encoder PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_arm_kinematics_and_encoder COMMAND test_arm_kinematics_and_encoder)
+
+    add_executable(test_ros2_diff_drive_adapter_policy
+        ../cpp/tests/test_ros2_diff_drive_adapter_policy.cpp
+    )
+    target_link_libraries(test_ros2_diff_drive_adapter_policy PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_ros2_diff_drive_adapter_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_ros2_diff_drive_adapter_policy COMMAND test_ros2_diff_drive_adapter_policy)
+
+    add_executable(test_ros2_camera_and_arm_policy
+        ../cpp/tests/test_ros2_camera_and_arm_policy.cpp
+    )
+    target_link_libraries(test_ros2_camera_and_arm_policy PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_ros2_camera_and_arm_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_ros2_camera_and_arm_policy COMMAND test_ros2_camera_and_arm_policy)
+
+    add_executable(test_diff_drive_plugin_policy
+        tests/test_diff_drive_plugin_policy.cpp
+    )
+    target_include_directories(test_diff_drive_plugin_policy PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/diff_drive_fidelity
+        ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
+    )
+    target_link_libraries(test_diff_drive_plugin_policy PRIVATE
+        DiffDriveFidelityPlugin
+        SweptLidarPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest
+    )
+    target_compile_options(test_diff_drive_plugin_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_diff_drive_plugin_policy COMMAND test_diff_drive_plugin_policy)
+
+    add_executable(gazebo_stop_bound_oracle
+        ../cpp/tests/gazebo_stop_bound_oracle.cpp
+    )
+    target_link_libraries(gazebo_stop_bound_oracle PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+    )
+    target_compile_options(gazebo_stop_bound_oracle PRIVATE -Wall -Wextra -Werror=switch)
+endif()

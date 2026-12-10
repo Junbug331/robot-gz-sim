@@ -1,0 +1,6 @@
+enable_lidar_1: "true"
+imu_latency_s: "0.016"
+watchdog_ms: "400"
+lidar_noise_std_m: "0.003"
+enable_arm: "false"
+requires_body_visual_xacro: false

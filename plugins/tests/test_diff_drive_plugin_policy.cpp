@@ -1,0 +1,929 @@
+// Integration tests linking DiffDriveFidelityPlugin and SweptLidarPlugin directly against a real
+// gz::sim::EntityComponentManager to pin plugin invocation of WheelCommandPolicy, oversized-step
+// zeroing, pause/resume command discard, refusal log rate limiting, and world-reset scan recovery.
+
+#include "DiffDriveFidelityPlugin.h"
+#include "SweptLidarPlugin.h"
+#include "gazebo_sim_policy/PluginWireCodec.h"
+#include "gazebo_sim_policy/WheelCommandPolicy.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include <gtest/gtest.h>
+#include <gz/math/Pose3.hh>
+#include <gz/msgs/bytes.pb.h>
+#include <gz/msgs/stringmsg.pb.h>
+#include <gz/sim/EntityComponentManager.hh>
+#include <gz/sim/EventManager.hh>
+#include <gz/sim/components/Collision.hh>
+#include <gz/sim/components/Geometry.hh>
+#include <gz/sim/components/Joint.hh>
+#include <gz/sim/components/JointPosition.hh>
+#include <gz/sim/components/JointVelocityCmd.hh>
+#include <gz/sim/components/Link.hh>
+#include <gz/sim/components/Model.hh>
+#include <gz/sim/components/Name.hh>
+#include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Pose.hh>
+#include <gz/transport/NodeOptions.hh>
+#include <gz/transport/Uuid.hh>
+#include <sdf/Box.hh>
+#include <sdf/Geometry.hh>
+#include <sdf/Root.hh>
+
+namespace gazebo_sim
+{
+
+struct DiffDriveFidelityPluginTestAccess
+{
+    static void handleWheelCmd(DiffDriveFidelityPlugin &plugin, const gz::msgs::Bytes &msg)
+    {
+        plugin.handleWheelCmd(msg);
+    }
+
+    static void handleWheelFault(DiffDriveFidelityPlugin &plugin, const gz::msgs::StringMsg &msg)
+    {
+        plugin.handleWheelFault(msg);
+    }
+};
+
+}  // namespace gazebo_sim
+
+namespace
+{
+
+using namespace gazebo_sim;
+using PluginTestAccess = gazebo_sim::DiffDriveFidelityPluginTestAccess;
+
+int64_t steadyNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+std::shared_ptr<sdf::Element> parsePluginElement(const std::string &plugin_xml)
+{
+    const std::string full =
+        "<sdf version='1.9'><world name='w'><model name='m'><link name='base_link'/>" + plugin_xml +
+        "</model></world></sdf>";
+    sdf::Root root;
+    const sdf::Errors errs = root.LoadSdfString(full);
+    EXPECT_TRUE(errs.empty()) << (errs.empty() ? "" : errs.front().Message());
+    auto world = root.Element()->GetElement("world");
+    auto model = world->GetElement("model");
+    return model->GetElement("plugin");
+}
+
+struct RigFixture
+{
+    gz::sim::EntityComponentManager ecm;
+    gz::sim::EventManager           event_mgr;
+    gz::sim::Entity                 model_ent{gz::sim::kNullEntity};
+    gz::sim::Entity                 left_joint{gz::sim::kNullEntity};
+    gz::sim::Entity                 right_joint{gz::sim::kNullEntity};
+    gz::sim::Entity                 base_link{gz::sim::kNullEntity};
+    gz::sim::Entity                 lidar_link{gz::sim::kNullEntity};
+
+    RigFixture()
+    {
+        model_ent = ecm.CreateEntity();
+        ecm.CreateComponent(model_ent, gz::sim::components::Model());
+        ecm.CreateComponent(model_ent, gz::sim::components::Name("test_rig"));
+        ecm.CreateComponent(model_ent, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+
+        left_joint = ecm.CreateEntity();
+        ecm.CreateComponent(left_joint, gz::sim::components::Joint());
+        ecm.CreateComponent(left_joint, gz::sim::components::Name("left_wheel_joint"));
+        ecm.CreateComponent(left_joint, gz::sim::components::ParentEntity(model_ent));
+
+        right_joint = ecm.CreateEntity();
+        ecm.CreateComponent(right_joint, gz::sim::components::Joint());
+        ecm.CreateComponent(right_joint, gz::sim::components::Name("right_wheel_joint"));
+        ecm.CreateComponent(right_joint, gz::sim::components::ParentEntity(model_ent));
+
+        base_link = ecm.CreateEntity();
+        ecm.CreateComponent(base_link, gz::sim::components::Link());
+        ecm.CreateComponent(base_link, gz::sim::components::Name("base_link"));
+        ecm.CreateComponent(base_link, gz::sim::components::ParentEntity(model_ent));
+        ecm.CreateComponent(base_link, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+
+        lidar_link = ecm.CreateEntity();
+        ecm.CreateComponent(lidar_link, gz::sim::components::Link());
+        ecm.CreateComponent(lidar_link, gz::sim::components::Name("lidar_0_link"));
+        ecm.CreateComponent(lidar_link, gz::sim::components::ParentEntity(model_ent));
+        ecm.CreateComponent(lidar_link, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+    }
+
+    void addWall(const std::string &name, double cx, double cy, double sx, double sy)
+    {
+        const auto m = ecm.CreateEntity();
+        ecm.CreateComponent(m, gz::sim::components::Model());
+        ecm.CreateComponent(m, gz::sim::components::Name(name));
+        ecm.CreateComponent(m, gz::sim::components::Pose(gz::math::Pose3d(cx, cy, 0.5, 0, 0, 0)));
+        const auto l = ecm.CreateEntity();
+        ecm.CreateComponent(l, gz::sim::components::Link());
+        ecm.CreateComponent(l, gz::sim::components::ParentEntity(m));
+        ecm.CreateComponent(l, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+        const auto c = ecm.CreateEntity();
+        ecm.CreateComponent(c, gz::sim::components::Collision());
+        ecm.CreateComponent(c, gz::sim::components::ParentEntity(l));
+        ecm.CreateComponent(c, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+        sdf::Geometry geom;
+        geom.SetType(sdf::GeometryType::BOX);
+        sdf::Box box;
+        box.SetSize(gz::math::Vector3d(sx, sy, 2.0));
+        geom.SetBoxShape(box);
+        ecm.CreateComponent(c, gz::sim::components::Geometry(geom));
+    }
+
+    double jointCmd(gz::sim::Entity joint) const
+    {
+        const auto *comp = ecm.Component<gz::sim::components::JointVelocityCmd>(joint);
+        if (!comp || comp->Data().empty()) return 0.0;
+        return comp->Data()[0];
+    }
+};
+
+gz::msgs::Bytes makeCmdMsg(uint8_t enable_byte, uint32_t watchdog_ms, double left_vel_rad_s,
+                           double right_vel_rad_s, double accel_limit_rad_s2, double decel_limit_rad_s2,
+                           int64_t stamp_mono_ns)
+{
+    PluginWheelCmdPacket pkt;
+    pkt.enable_byte        = enable_byte;
+    pkt.watchdog_ms        = watchdog_ms;
+    pkt.left_vel_rad_s     = left_vel_rad_s;
+    pkt.right_vel_rad_s    = right_vel_rad_s;
+    pkt.accel_limit_rad_s2 = accel_limit_rad_s2;
+    pkt.decel_limit_rad_s2 = decel_limit_rad_s2;
+    pkt.stamp_mono_ns      = stamp_mono_ns;
+    gz::msgs::Bytes msg;
+    msg.set_data(encodePluginWheelCmd(pkt));
+    return msg;
+}
+
+gz::sim::UpdateInfo makeStep(int64_t sim_ms, int64_t dt_ms, bool paused = false)
+{
+    gz::sim::UpdateInfo info;
+    info.simTime = std::chrono::milliseconds(sim_ms);
+    info.dt      = std::chrono::milliseconds(dt_ms);
+    info.paused  = paused;
+    return info;
+}
+
+void configureDefaultPlugin(RigFixture &rig, DiffDriveFidelityPlugin &plugin, const std::string &tag,
+                            double decel_limit_rad_s2 = 18.0, double tau_motor_s = 0.03)
+{
+    const std::string decel_tag =
+        decel_limit_rad_s2 > 0.0
+            ? ("<decel_limit_rad_s2>" + std::to_string(decel_limit_rad_s2) + "</decel_limit_rad_s2>")
+            : std::string();
+    const std::string tau_tag =
+        tau_motor_s > 0.0 ? ("<tau_motor_s>" + std::to_string(tau_motor_s) + "</tau_motor_s>") : std::string();
+    const std::string xml =
+        "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+        "<cmd_topic>/test/" + tag + "/cmd</cmd_topic>"
+        "<state_topic>/test/" + tag + "/state</state_topic>"
+        "<ground_truth_topic>/test/" + tag + "/gt</ground_truth_topic>"
+        "<fault_topic>/test/" + tag + "/fault</fault_topic>"
+        "<accel_limit_rad_s2>14.0</accel_limit_rad_s2>" +
+        decel_tag +
+        "<max_wheel_speed_rad_s>25.0</max_wheel_speed_rad_s>" +
+        tau_tag +
+        "<deadband_rad_s>0.04</deadband_rad_s>"
+        "<default_watchdog_ms>400</default_watchdog_ms>"
+        "</plugin>";
+    plugin.Configure(rig.model_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+}
+
+TEST(DiffDrivePluginPolicy, RejectsOverspeedAndRateLimitsRefusalLogs)
+{
+    RigFixture              rig;
+    DiffDriveFidelityPlugin plugin;
+    configureDefaultPlugin(rig, plugin, "overspeed");
+
+    const int64_t now_ns = steadyNowNs();
+    for (int k = 0; k < 10; ++k)
+    {
+        PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 50u, 500.0, 500.0, 1e9, 0.0, now_ns + k));
+    }
+    plugin.PreUpdate(makeStep(10, 1), rig.ecm);
+
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.right_joint), 0.0);
+    EXPECT_EQ(plugin.wheelCmdRefusalLogCount(), 1u);
+}
+
+TEST(DiffDrivePluginPolicy, ZeroesWheelsOnOversizedPhysicsStep)
+{
+    RigFixture              rig;
+    DiffDriveFidelityPlugin plugin;
+    configureDefaultPlugin(rig, plugin, "oversized_step");
+
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 6.0, 6.0, 50.0, 18.0, steadyNowNs()));
+    for (int ms = 1; ms <= 50; ++ms)
+    {
+        plugin.PreUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_TRUE(plugin.lastAppliedEnabled());
+    ASSERT_GT(rig.jointCmd(rig.left_joint), 1.0);
+
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 6.0, 6.0, 50.0, 18.0, steadyNowNs()));
+    plugin.PreUpdate(makeStep(200, 150), rig.ecm);
+
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.right_joint), 0.0);
+}
+
+TEST(DiffDrivePluginPolicy, EnforcesWatchdogClampAndAnalyticalStopBoundInSimTime)
+{
+    const auto verify_for_cfg = [](const std::string &tag, double sdf_decel_rad_s2, double sdf_tau_s,
+                                   double effective_decel_rad_s2, double effective_tau_s) {
+        RigFixture              rig;
+        DiffDriveFidelityPlugin plugin;
+        configureDefaultPlugin(rig, plugin, tag, sdf_decel_rad_s2, sdf_tau_s);
+
+        constexpr double kRigMaxRadS = 25.0;
+        int64_t          sim_ms      = 0;
+        for (int k = 0; k < 800; ++k)
+        {
+            if (k % 20 == 0)
+            {
+                PluginTestAccess::handleWheelCmd(
+                    plugin, makeCmdMsg(1u, 30000u, -kRigMaxRadS, kRigMaxRadS, 100.0, 0.0,
+                                       steadyNowNs()));
+            }
+            ++sim_ms;
+            plugin.PreUpdate(makeStep(sim_ms, 1), rig.ecm);
+        }
+        const int64_t last_cmd_ms = sim_ms;
+        ASSERT_TRUE(plugin.lastAppliedEnabled());
+        ASSERT_GT(std::abs(rig.jointCmd(rig.left_joint)), 24.5);
+
+        int64_t disable_ms = -1;
+        int64_t zero_ms    = -1;
+        for (int k = 0; k < 4000; ++k)
+        {
+            ++sim_ms;
+            plugin.PreUpdate(makeStep(sim_ms, 1), rig.ecm);
+            if (disable_ms < 0 && !plugin.lastAppliedEnabled()) disable_ms = sim_ms;
+            if (disable_ms >= 0 && zero_ms < 0 && rig.jointCmd(rig.left_joint) == 0.0 &&
+                rig.jointCmd(rig.right_joint) == 0.0)
+            {
+                zero_ms = sim_ms;
+                break;
+            }
+        }
+
+        const int64_t derived_bound_ms = static_cast<int64_t>(std::llround(
+            computePostWatchdogStopBoundS(kRigMaxRadS, effective_decel_rad_s2, effective_tau_s, 0.001) *
+            1000.0));
+        ASSERT_GT(disable_ms, 0);
+        ASSERT_GT(zero_ms, 0);
+        EXPECT_LE(disable_ms - last_cmd_ms, static_cast<int64_t>(kMaxWatchdogMs) + 20);
+        EXPECT_LE(zero_ms - disable_ms, derived_bound_ms);
+    };
+
+    const DiffDriveFidelityConfig defaults{};
+    // Generic rig configured ramp & lag (18 rad/s^2, tau=0.03 s -> 1.578 s).
+    verify_for_cfg("wd_stop_18_tau03", 18.0, 0.03, 18.0, 0.03);
+    // Compiled plugin defaults (default_decel_rad_s2=16.0, tau_motor_s=0.04 -> 1.822 s).
+    verify_for_cfg("wd_stop_compiled_defaults", 0.0, 0.0, defaults.default_decel_rad_s2, defaults.tau_motor_s);
+}
+
+TEST(DiffDrivePluginPolicy, RefusesStaleWireTimestampAndDiscardsPausedCommands)
+{
+    RigFixture              rig;
+    DiffDriveFidelityPlugin plugin;
+    configureDefaultPlugin(rig, plugin, "fresh_pause");
+
+    // 1. Stale wire timestamp (> 400 ms old) must never enable the drive.
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 5.0, 5.0, 14.0, 18.0, steadyNowNs() - 900000000LL));
+    plugin.PreUpdate(makeStep(10, 1), rig.ecm);
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+
+    // 2. Command arriving while paused must be discarded and stay disabled on resume.
+    plugin.PreUpdate(makeStep(20, 1, /*paused=*/true), rig.ecm);
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 6.0, 6.0, 14.0, 18.0, steadyNowNs()));
+    plugin.PreUpdate(makeStep(21, 1, /*paused=*/false), rig.ecm);
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+
+    // 3. Fresh command after resume enables normally.
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 6.0, 6.0, 50.0, 18.0, steadyNowNs()));
+    for (int ms = 22; ms <= 40; ++ms)
+    {
+        plugin.PreUpdate(makeStep(ms, 1, /*paused=*/false), rig.ecm);
+    }
+    EXPECT_TRUE(plugin.lastAppliedEnabled());
+    EXPECT_GT(rig.jointCmd(rig.left_joint), 0.2);
+
+    // 4. Huge fault duration (> 86400 s) is refused without activating encoder dropout.
+    gz::msgs::StringMsg huge_fault;
+    huge_fault.set_data("8.0 1 0 1e12");
+    PluginTestAccess::handleWheelFault(plugin, huge_fault);
+    plugin.PostUpdate(makeStep(50, 10, /*paused=*/false), rig.ecm);
+    EXPECT_GE(plugin.publishedWheelStateCount(), 1u);
+    EXPECT_EQ(plugin.lastPublishedFaultMask(), 0u);
+}
+
+TEST(SweptLidarPolicy, ResumesPublishingImmediatelyAfterWorldReset)
+{
+    RigFixture       rig;
+    SweptLidarPlugin lidar;
+    const std::string swept_topic = "/test/lidar_reset/swept";
+    const std::string xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name>"
+        "<sensor_id>0</sensor_id>"
+        "<topic>/test/lidar_reset/scan</topic>"
+        "<swept_topic>" + swept_topic + "</swept_topic>"
+        "<fault_topic>/test/lidar_reset/fault</fault_topic>"
+        "<num_beams>16</num_beams>"
+        "<scan_rate_hz>10.0</scan_rate_hz>"
+        "<slices_per_rev>2</slices_per_rev>"
+        "</plugin>";
+    lidar.Configure(rig.model_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+
+    // Advance to 500 ms -> emits scans.
+    for (int ms = 10; ms <= 500; ms += 10)
+    {
+        lidar.PostUpdate(makeStep(ms, 10), rig.ecm);
+    }
+    const uint64_t before_reset = lidar.publishedScanCount();
+    ASSERT_GE(before_reset, 1u);
+
+    // Rewind simTime back to 10 ms (world reset) and run only up to 250 ms (< 500 ms!).
+    for (int ms = 10; ms <= 250; ms += 10)
+    {
+        lidar.PostUpdate(makeStep(ms, 10), rig.ecm);
+    }
+    EXPECT_GT(lidar.publishedScanCount(), before_reset);
+}
+
+TEST(SweptLidarPolicy, UpsideDownSimViewKeepsForwardArcAcross180Deg)
+{
+    RigFixture rig;
+    // Mount lidar_0 at KT-Cart-OCI yaw (-90.873 deg) with upside_down=true and sim_view_deg [2.8, 181.0].
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(
+        rig.lidar_link, gz::math::Pose3d(0.415885, 0.001126, 0.135, 0.0, 0.0, -1.586029));
+
+    rig.addWall("front_wall", 3.0, 0.0, 0.2, 8.0);   // forward (+X): inside [2.8, 181.0]
+    rig.addWall("left_wall", 0.0, 3.0, 8.0, 0.2);    // left (+Y): crosses 180..181 deg edge
+    rig.addWall("rear_wall", -3.0, 0.0, 0.2, 8.0);   // rear (-X): outside [2.8, 181.0], must stay 0
+
+    SweptLidarPlugin lidar;
+    const std::string xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name>"
+        "<sensor_id>0</sensor_id>"
+        "<topic>/test/lidar_simview/scan</topic>"
+        "<swept_topic>/test/lidar_simview/swept</swept_topic>"
+        "<fault_topic>/test/lidar_simview/fault</fault_topic>"
+        "<fov_min_deg>-180.0</fov_min_deg>"
+        "<fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>720</num_beams>"
+        "<scan_rate_hz>10.0</scan_rate_hz>"
+        "<sweep_direction>-1</sweep_direction>"
+        "<range_noise_std_m>0.0</range_noise_std_m>"
+        "<upside_down>true</upside_down>"
+        "<sim_view_deg>2.8 181.0</sim_view_deg>"
+        "<slices_per_rev>1</slices_per_rev>"
+        "</plugin>";
+    lidar.Configure(rig.model_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+
+    for (int ms = 10; ms <= 120; ms += 10)
+    {
+        lidar.PostUpdate(makeStep(ms, 10), rig.ecm);
+    }
+    ASSERT_GE(lidar.publishedScanCount(), 1u);
+    const auto &ranges = lidar.lastRangesM();
+    ASSERT_EQ(ranges.size(), 720u);
+
+    // Beam index for dev_bearing = +180 - i*0.5; phys_bearing = -dev_bearing = -180 + i*0.5.
+    // Forward (+X in base) is phys_bearing = +90.873 deg -> i = 542 -> hits front_wall (~2.48 m).
+    EXPECT_NEAR(ranges[542], 2.484, 0.05);
+    // Past-180 edge: phys_bearing = +180.5 deg (dev=-180.5 -> i=1 -> phys=-179.5 deg = +180.5 deg) -> hits left_wall!
+    EXPECT_GT(ranges[1], 2.0f);
+    // Rear (-X in base) is phys_bearing = -90 deg -> i = 180 -> outside [2.8, 181.0], must be 0.
+    EXPECT_FLOAT_EQ(ranges[180], 0.0f);
+
+    // Full-circle edge: sim_view_deg [-180, 180] has span 360 deg (not 0) and passes both front and rear walls.
+    SweptLidarPlugin full_circle_lidar;
+    const std::string full_xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name>"
+        "<sensor_id>0</sensor_id>"
+        "<topic>/test/lidar_simview_full/scan</topic>"
+        "<swept_topic>/test/lidar_simview_full/swept</swept_topic>"
+        "<fault_topic>/test/lidar_simview_full/fault</fault_topic>"
+        "<fov_min_deg>-180.0</fov_min_deg>"
+        "<fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>720</num_beams>"
+        "<scan_rate_hz>10.0</scan_rate_hz>"
+        "<sweep_direction>-1</sweep_direction>"
+        "<range_noise_std_m>0.0</range_noise_std_m>"
+        "<upside_down>true</upside_down>"
+        "<sim_view_deg>-180.0 180.0</sim_view_deg>"
+        "<slices_per_rev>1</slices_per_rev>"
+        "</plugin>";
+    full_circle_lidar.Configure(rig.model_ent, parsePluginElement(full_xml), rig.ecm, rig.event_mgr);
+    for (int ms = 10; ms <= 120; ms += 10)
+    {
+        full_circle_lidar.PostUpdate(makeStep(ms, 10), rig.ecm);
+    }
+    ASSERT_GE(full_circle_lidar.publishedScanCount(), 1u);
+    const auto &full_ranges = full_circle_lidar.lastRangesM();
+    ASSERT_EQ(full_ranges.size(), 720u);
+    EXPECT_NEAR(full_ranges[542], 2.484, 0.05);
+    EXPECT_GT(full_ranges[180], 2.0f);
+}
+
+TEST(SweptLidarPolicy, ActiveFanTimingAndRevolutionCadence)
+{
+    auto check = [](int min_deg, double max_deg, uint32_t beams, int hz, uint32_t slices,
+                    int64_t span_ns, int64_t period_ns) {
+        SCOPED_TRACE(::testing::Message() << beams << " beams, " << slices << " slices");
+        RigFixture rig;
+        std::mutex mutex;
+        std::condition_variable received;
+        std::vector<std::string> packets;
+        gz::transport::Node observer;
+        const auto topic = "/test/timing_" + std::to_string(beams) + "_" + std::to_string(slices);
+        std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+            std::lock_guard<std::mutex> lock(mutex);
+            packets.push_back(msg.data());
+            received.notify_one();
+        };
+        ASSERT_TRUE(observer.Subscribe(topic, on_scan));
+        SweptLidarPlugin lidar;
+        lidar.Configure(rig.model_ent, parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<swept_topic>" + topic + "</swept_topic><fov_min_deg>" + std::to_string(min_deg) +
+            "</fov_min_deg><fov_max_deg>" + std::to_string(max_deg) +
+            "</fov_max_deg><num_beams>" + std::to_string(beams) +
+            "</num_beams><scan_rate_hz>" + std::to_string(hz) +
+            "</scan_rate_hz><slices_per_rev>" + std::to_string(slices) + "</slices_per_rev></plugin>"),
+            rig.ecm, rig.event_mgr);
+
+        std::vector<int> published_ms;
+        for (int ms = 1; ms <= 220 && published_ms.size() < 2; ++ms)
+        {
+            lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+            if (lidar.publishedScanCount() > published_ms.size()) published_ms.push_back(ms);
+        }
+        ASSERT_EQ(published_ms.size(), 2u);
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return packets.size() == 2; }));
+        int64_t expected_start_ns = 1000000 + (slices == 1 ? period_ns : 0);
+        for (size_t frame = 0; frame < packets.size(); ++frame)
+        {
+            const auto &packet = packets[frame];
+            ASSERT_EQ(packet.size(), 48u + 12u * beams);
+            size_t cursor = 8;  // SWPT magic, sensor id and padding
+            int64_t start_ns, end_ns;
+            ASSERT_TRUE(detail::readLittleEndian(packet, cursor, start_ns));
+            ASSERT_TRUE(detail::readLittleEndian(packet, cursor, end_ns));
+            EXPECT_EQ(start_ns, expected_start_ns);
+            EXPECT_EQ(end_ns - start_ns, span_ns);
+            EXPECT_EQ(published_ms[frame], (expected_start_ns + span_ns + 999999) / 1000000);
+            cursor = 28;  // angular increment
+            float angle_step;
+            ASSERT_TRUE(detail::readLittleEndian(packet, cursor, angle_step));
+            cursor = 48 + 8 * beams;  // range and intensity arrays precede the offsets
+            std::vector<int32_t> offsets(beams);
+            for (auto &offset : offsets) ASSERT_TRUE(detail::readLittleEndian(packet, cursor, offset));
+            EXPECT_EQ(offsets.front(), 0);
+            EXPECT_EQ(offsets.back() - offsets.front(), span_ns / 1000);
+            EXPECT_TRUE(std::is_sorted(offsets.begin(), offsets.end()));
+            if (min_deg == -45 && slices > 1)
+            {
+                const double beam_us = double(offsets.back() - offsets.front()) / (beams - 1);
+                EXPECT_NEAR(beam_us, 61.7284, 0.0001);
+                EXPECT_NEAR(angle_step * 1e6 / (2 * M_PI * beam_us), 15.0, 0.0001);
+                for (uint32_t k = 0; k < slices; ++k)
+                    EXPECT_EQ(offsets[k * beams / slices], std::llround(k * 50000000.0 / (slices - 1)) / 1000);
+            }
+            expected_start_ns += period_ns;
+        }
+    };
+    check(-45, 225, 811, 15, 20, 50000000, 66666667);
+    check(-180, 180, 720, 10, 20, 95000000, 100000000);
+    check(0, 359, 811, 15, 20, 66481482, 66666667);
+    check(-45, 225, 811, 15, 1, 0, 66666667);
+}
+
+TEST(SweptLidarPolicy, MovingRigCastsEachSliceAtItsOwnTick)
+{
+    RigFixture rig;
+    rig.addWall("north_wall", 0.0, 3.1, 20.0, 0.2);   // near face y = +3.0 m
+    rig.addWall("south_wall", 0.0, -3.1, 20.0, 0.2);  // near face y = -3.0 m
+
+    std::mutex mutex;
+    std::condition_variable received;
+    std::string packet;
+    gz::transport::Node observer;
+    const std::string topic = "/test/moving_slices/swept";
+    std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        packet = msg.data();
+        received.notify_one();
+    };
+    ASSERT_TRUE(observer.Subscribe(topic, on_scan));
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>" + topic + "</swept_topic>"
+        "<fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
+        "<num_beams>811</num_beams><scan_rate_hz>15.0</scan_rate_hz>"
+        "<slices_per_rev>20</slices_per_rev><range_noise_std_m>0.0</range_noise_std_m>"
+        "</plugin>"), rig.ecm, rig.event_mgr);
+
+    for (int ms = 1; ms <= 60 && lidar.publishedScanCount() == 0; ++ms)
+    {
+        rig.ecm.SetComponentData<gz::sim::components::Pose>(
+            rig.model_ent, gz::math::Pose3d(0.0, 0.001 * ms, 0.0, 0.0, 0.0, 0.0));
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return !packet.empty(); }));
+    ASSERT_EQ(packet.size(), 48u + 12u * 811u);
+
+    std::vector<float> ranges(811);
+    size_t cursor = 48;
+    for (float &r : ranges) ASSERT_TRUE(detail::readLittleEndian(packet, cursor, r));
+
+    // Check early, mid, and late slices against the rig's y = 0.001 * cast_ms pose.
+    const std::pair<uint32_t, uint32_t> samples[] = {
+        {0u, 0u}, {6u, 270u}, {10u, 405u}, {13u, 540u}, {19u, 810u},
+    };
+    for (const auto &[slice, beam] : samples)
+    {
+        ASSERT_GE(beam, (slice * 811u) / 20u);
+        ASSERT_LT(beam, ((slice + 1u) * 811u) / 20u);
+        const int64_t target_ns = 1000000 + std::llround(static_cast<double>(slice) * 50000000.0 / 19.0);
+        const int64_t cast_ms = (target_ns + 999999) / 1000000;
+        const double y_m = 0.001 * static_cast<double>(cast_ms);
+        const double bearing_rad = (-45.0 + static_cast<double>(beam) * (270.0 / 810.0)) * (M_PI / 180.0);
+        const double sin_b = std::sin(bearing_rad);
+        const double expected_m = (sin_b > 0.0 ? (3.0 - y_m) : (3.0 + y_m)) / std::abs(sin_b);
+        EXPECT_NEAR(ranges[beam], expected_m, 1e-4) << "beam=" << beam << " slice=" << slice;
+    }
+}
+
+TEST(SweptLidarPolicy, SingleSlicePartialFovSkipsMissedRevolutions)
+{
+    RigFixture rig;
+    std::mutex mutex;
+    std::condition_variable received;
+    std::vector<std::string> packets;
+    gz::transport::Node observer;
+    const std::string topic = "/test/single_slice_jump/swept";
+    std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        packets.push_back(msg.data());
+        received.notify_one();
+    };
+    ASSERT_TRUE(observer.Subscribe(topic, on_scan));
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>" + topic + "</swept_topic>"
+        "<fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
+        "<num_beams>811</num_beams><scan_rate_hz>15.0</scan_rate_hz>"
+        "<slices_per_rev>1</slices_per_rev></plugin>"), rig.ecm, rig.event_mgr);
+
+    for (int ms = 1; ms <= 68; ++ms) lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+
+    // Jump 500 ms ahead: must publish one current-revolution scan and not burst stale scans.
+    lidar.PostUpdate(makeStep(568, 500), rig.ecm);
+    ASSERT_EQ(lidar.publishedScanCount(), 2u);
+    for (int ms = 569; ms <= 600; ++ms) lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    EXPECT_EQ(lidar.publishedScanCount(), 2u);
+    for (int ms = 601; ms <= 602; ++ms) lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    ASSERT_EQ(lidar.publishedScanCount(), 3u);
+
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return packets.size() == 3u; }));
+    const int64_t expected_stamps_ns[] = {67666667, 534333336, 601000003};
+    for (size_t k = 0; k < 3u; ++k)
+    {
+        size_t cursor = 8;
+        int64_t start_ns = 0, end_ns = 0;
+        ASSERT_TRUE(detail::readLittleEndian(packets[k], cursor, start_ns));
+        ASSERT_TRUE(detail::readLittleEndian(packets[k], cursor, end_ns));
+        EXPECT_EQ(start_ns, expected_stamps_ns[k]);
+        EXPECT_EQ(end_ns, expected_stamps_ns[k]);
+    }
+}
+
+TEST(SweptLidarPolicy, NearFullArcCastsNextSliceZeroOnPublishTick)
+{
+    RigFixture rig;
+    rig.addWall("east_wall", 3.1, 0.0, 0.2, 8.0);  // near face x = +3.0 m
+
+    std::mutex mutex;
+    std::condition_variable received;
+    std::vector<std::string> packets;
+    gz::transport::Node observer;
+    const std::string topic = "/test/near_full_nonslip/swept";
+    std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        packets.push_back(msg.data());
+        received.notify_one();
+    };
+    ASSERT_TRUE(observer.Subscribe(topic, on_scan));
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>" + topic + "</swept_topic>"
+        "<fov_min_deg>0.0</fov_min_deg><fov_max_deg>359.0</fov_max_deg>"
+        "<num_beams>811</num_beams><scan_rate_hz>15.0</scan_rate_hz>"
+        "<slices_per_rev>20</slices_per_rev><range_noise_std_m>0.0</range_noise_std_m>"
+        "</plugin>"), rig.ecm, rig.event_mgr);
+
+    std::vector<int> published_ms;
+    for (int ms = 1; ms <= 140 && published_ms.size() < 2u; ++ms)
+    {
+        rig.ecm.SetComponentData<gz::sim::components::Pose>(
+            rig.model_ent, gz::math::Pose3d(0.001 * ms, 0.0, 0.0, 0.0, 0.0, 0.0));
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+        if (lidar.publishedScanCount() > published_ms.size()) published_ms.push_back(ms);
+    }
+    ASSERT_EQ(published_ms.size(), 2u);
+    EXPECT_EQ(published_ms[0], 68);
+    EXPECT_EQ(published_ms[1], 135);
+
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return packets.size() == 2u; }));
+    float rev1_beam0 = 0.0f, rev2_beam0 = 0.0f;
+    size_t cursor = 48;
+    ASSERT_TRUE(detail::readLittleEndian(packets[0], cursor, rev1_beam0));
+    cursor = 48;
+    ASSERT_TRUE(detail::readLittleEndian(packets[1], cursor, rev2_beam0));
+    lock.unlock();
+    // Rev 1 slice 0 cast at ms=1 (x=0.001 m); rev 2 slice 0 due at 67.667 ms -> cast on publish tick ms=68 (x=0.068 m).
+    EXPECT_NEAR(rev1_beam0, 2.999, 1e-4);
+    EXPECT_NEAR(rev2_beam0, 2.932, 1e-4);
+
+    // An oversized 150 ms step must still publish at most one scan on that tick.
+    const uint64_t before_jump = lidar.publishedScanCount();
+    lidar.PostUpdate(makeStep(285, 150), rig.ecm);
+    EXPECT_LE(lidar.publishedScanCount() - before_jump, 1u);
+}
+
+TEST(SweptLidarPolicy, MarkerServicePreservesSweptPacket)
+{
+    using namespace std::chrono_literals;
+    RigFixture rig;
+    rig.addWall("wall", 3.0, 0.0, 0.2, 8.0);
+    std::mutex mutex;
+    std::condition_variable received;
+    std::string packet;
+    bool saw_rays = false;
+    gz::transport::Node observer;
+    std::vector<std::string> services;
+    gz::transport::NodeOptions local_partition;
+    ASSERT_TRUE(local_partition.SetPartition("gazebo_sim_local"));
+    gz::transport::Node local_gui(local_partition);
+    gz::transport::AdvertiseServiceOptions local_only;
+    local_only.SetScope(gz::transport::Scope_t::PROCESS);
+    std::function<void(const gz::msgs::Marker &)> ignore_marker = [](const auto &) {};
+    ASSERT_TRUE(local_gui.Advertise("/marker", ignore_marker, local_only));
+    local_gui.ServiceList(services);
+    ASSERT_NE(std::find(services.begin(), services.end(), "/marker"), services.end());
+    observer.ServiceList(services);
+    ASSERT_EQ(std::count(services.begin(), services.end(), "/marker"), 0);
+
+    std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        packet = msg.data();
+        received.notify_one();
+    };
+    ASSERT_TRUE(observer.Subscribe("/lidar_0/swept", on_scan));
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<num_beams>32</num_beams><slices_per_rev>2</slices_per_rev>"
+        "<range_noise_std_m>0</range_noise_std_m></plugin>"), rig.ecm, rig.event_mgr);
+
+    // Replay the same two simulation instants so every wire timestamp and beam offset matches.
+    auto scan = [&] {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            packet.clear();
+        }
+        lidar.PostUpdate(makeStep(10, 1), rig.ecm);
+        lidar.PostUpdate(makeStep(60, 1), rig.ecm);
+        std::unique_lock<std::mutex> lock(mutex);
+        received.wait_for(lock, 2s, [&] { return !packet.empty(); });
+        return packet;
+    };
+    const std::string without_marker = scan();
+    ASSERT_FALSE(without_marker.empty());
+    std::function<void(const gz::msgs::Marker &)> on_marker = [&](const auto &marker) {
+        std::lock_guard<std::mutex> lock(mutex);
+        saw_rays = marker.point_size() >= 2;
+        received.notify_one();
+    };
+    ASSERT_TRUE(observer.Advertise("/marker", on_marker));
+    const auto deadline = std::chrono::steady_clock::now() + 6s;
+    do
+    {
+        ASSERT_FALSE(scan().empty());
+        std::unique_lock<std::mutex> lock(mutex);
+        if (received.wait_for(lock, 100ms, [&] { return saw_rays; })) break;
+    } while (std::chrono::steady_clock::now() < deadline);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        ASSERT_TRUE(saw_rays);
+    }
+    EXPECT_EQ(scan(), without_marker);
+}
+
+TEST(DiffDriveFidelityPolicy, ResetClearsCommandRampEncoderAndPersistentFault)
+{
+    using namespace std::chrono_literals;
+    RigFixture rig;
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::vector<PluginWheelStatePacket> states;
+    gz::transport::Node observer;
+    std::function<void(const gz::msgs::Bytes &)> on_state = [&](const auto &msg) {
+        PluginWheelStatePacket pkt;
+        if (decodePluginWheelState(msg.data(), pkt))
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            states.push_back(pkt);
+            cv.notify_all();
+        }
+    };
+    ASSERT_TRUE(observer.Subscribe("/gazebo_sim/wheel_state", on_state));
+
+    DiffDriveFidelityPlugin plugin;
+    plugin.Configure(
+        rig.model_ent,
+        parsePluginElement(
+            "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+            "<delta_r_left>0.006</delta_r_left><delta_r_right>-0.005</delta_r_right>"
+            "<slip_noise_lon_std>0.02</slip_noise_lon_std><slip_noise_yaw_std>0.03</slip_noise_yaw_std>"
+            "<encoder_ticks_per_rev>4096</encoder_ticks_per_rev><state_rate_hz>100.0</state_rate_hz>"
+            "</plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // Episode 1: drive wheels, advance encoders, and inject a persistent fault (duration_s = 0).
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 8.0, 8.0, 20.0, 20.0, steadyNowNs()));
+    gz::msgs::StringMsg persistent_fault;
+    persistent_fault.set_data("3.0 1 0 0");
+    PluginTestAccess::handleWheelFault(plugin, persistent_fault);
+    for (int ms = 1; ms <= 100; ++ms)
+    {
+        plugin.PreUpdate(makeStep(ms, 1), rig.ecm);
+        const double pos = 0.02 * static_cast<double>(ms);
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {pos});
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {pos});
+        plugin.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_GT(rig.jointCmd(rig.left_joint), 1.0);
+    ASSERT_NE(plugin.lastPublishedFaultMask(), 0u);
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        cv.wait_for(lock, 2s, [&] {
+            return !states.empty() && states.back().sim_ns == 100000000LL;
+        });
+    }
+
+    // Reset must zero velocity cmd, ramp/applied state, encoder baseline, and persistent faults.
+    plugin.Reset(makeStep(0, 0), rig.ecm);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.right_joint), 0.0);
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_EQ(plugin.lastPublishedFaultMask(), 0u);
+
+    // Stepping without a new command must remain at exact zero (no leaked pending/ramped command).
+    plugin.PreUpdate(makeStep(1, 1), rig.ecm);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.right_joint), 0.0);
+
+    // Episodes 2 and 3 with identical inputs must produce bit-for-bit identical encoder telemetry.
+    auto run_episode = [&]() -> PluginWheelStatePacket {
+        plugin.Reset(makeStep(0, 0), rig.ecm);
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {0.0});
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {0.0});
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            states.clear();
+        }
+        PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 6.0, 5.0, 20.0, 20.0, steadyNowNs()));
+        for (int ms = 1; ms <= 20; ++ms)
+        {
+            plugin.PreUpdate(makeStep(ms, 1), rig.ecm);
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {0.01 * ms});
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {0.008 * ms});
+            plugin.PostUpdate(makeStep(ms, 1), rig.ecm);
+        }
+        std::unique_lock<std::mutex> lock(mutex);
+        cv.wait_for(lock, 2s, [&] {
+            return !states.empty() && states.back().sim_ns == 20000000LL;
+        });
+        EXPECT_FALSE(states.empty());
+        return states.empty() ? PluginWheelStatePacket{} : states.back();
+    };
+
+    const PluginWheelStatePacket ep2 = run_episode();
+    const PluginWheelStatePacket ep3 = run_episode();
+    EXPECT_EQ(ep2.fault_mask, 0u);
+    EXPECT_EQ(ep3.fault_mask, 0u);
+    EXPECT_LT(ep2.left_pos_rad, 0.4);  // Started from 0.0, not Episode 1's 1.5 rad.
+    EXPECT_DOUBLE_EQ(ep2.left_pos_rad, ep3.left_pos_rad);
+    EXPECT_DOUBLE_EQ(ep2.right_pos_rad, ep3.right_pos_rad);
+    EXPECT_DOUBLE_EQ(ep2.left_vel_rad_s, ep3.left_vel_rad_s);
+    EXPECT_DOUBLE_EQ(ep2.right_vel_rad_s, ep3.right_vel_rad_s);
+}
+
+TEST(SweptLidarPolicy, ResetRestoresDeterminismAndClearsPersistentFault)
+{
+    using namespace std::chrono_literals;
+    RigFixture rig;
+    rig.addWall("wall", 3.0, 0.0, 0.2, 8.0);
+    gz::transport::Node fault_pub_node;
+    auto fault_pub = fault_pub_node.Advertise<gz::msgs::StringMsg>("/gazebo_sim/fault/lidar");
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(
+        rig.model_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<num_beams>32</num_beams><slices_per_rev>2</slices_per_rev>"
+            "<range_noise_std_m>0.02</range_noise_std_m><edge_veiling_prob>0.1</edge_veiling_prob>"
+            "</plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    auto run_scan = [&]() -> std::vector<float> {
+        lidar.PostUpdate(makeStep(10, 1), rig.ecm);
+        lidar.PostUpdate(makeStep(60, 1), rig.ecm);
+        return lidar.lastRangesM();
+    };
+
+    const std::vector<float> ep1 = run_scan();
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    ASSERT_GT(ep1.size(), 0u);
+
+    // Inject a persistent silence + 100% dropout fault and wait briefly for transport delivery.
+    gz::msgs::StringMsg fault_msg;
+    fault_msg.set_data("0 1.0 1 0");
+    for (int i = 0; i < 10; ++i)
+    {
+        fault_pub.Publish(fault_msg);
+        std::this_thread::sleep_for(10ms);
+    }
+    const uint64_t before_silenced = lidar.publishedScanCount();
+    lidar.PostUpdate(makeStep(110, 1), rig.ecm);
+    lidar.PostUpdate(makeStep(160, 1), rig.ecm);
+    EXPECT_EQ(lidar.publishedScanCount(), before_silenced);
+
+    // Reset must clear scan buffers, persistent fault, and RNG state for bit-for-bit repeatability.
+    lidar.Reset(makeStep(0, 0), rig.ecm);
+    for (float r : lidar.lastRangesM()) EXPECT_FLOAT_EQ(r, 0.0f);
+
+    const std::vector<float> ep2 = run_scan();
+    EXPECT_EQ(lidar.publishedScanCount(), before_silenced + 1u);
+    EXPECT_EQ(ep2, ep1);
+
+    lidar.Reset(makeStep(0, 0), rig.ecm);
+    const std::vector<float> ep3 = run_scan();
+    EXPECT_EQ(lidar.publishedScanCount(), before_silenced + 2u);
+    EXPECT_EQ(ep3, ep1);
+}
+
+}  // namespace
+
+int main(int argc, char **argv)
+{
+    if (setenv("GZ_PARTITION", "gazebo_sim_local", 0) != 0 ||
+        setenv("GZ_PARTITION", gz::transport::Uuid().ToString().c_str(), 1) != 0)
+    {
+        std::perror("setenv GZ_PARTITION");
+        return 1;
+    }
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}

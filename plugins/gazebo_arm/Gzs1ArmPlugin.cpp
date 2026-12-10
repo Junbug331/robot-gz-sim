@@ -1,0 +1,260 @@
+#include "Gzs1ArmPlugin.h"
+
+#include <chrono>
+#include <cmath>
+#include <sstream>
+
+#include <gz/common/Console.hh>
+#include <gz/plugin/Register.hh>
+#include <gz/sim/components/JointPosition.hh>
+#include <gz/sim/components/JointPositionReset.hh>
+#include <gz/sim/components/JointVelocity.hh>
+#include <gz/sim/components/JointVelocityCmd.hh>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+
+std::vector<std::string> splitWords(const std::string &s)
+{
+    std::istringstream       iss(s);
+    std::vector<std::string> out;
+    std::string              tok;
+    while (iss >> tok) out.push_back(tok);
+    return out;
+}
+
+std::vector<double> parseDegList(const std::string &s, std::size_t n, double fallback_deg)
+{
+    std::istringstream  iss(s);
+    std::vector<double> out;
+    double              v = 0.0;
+    while (iss >> v) out.push_back(v * kDegToRad);
+    if (out.size() != n) out.assign(n, fallback_deg * kDegToRad);
+    return out;
+}
+
+}  // namespace
+
+int64_t Gzs1ArmPlugin::steadyNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_ptr<const sdf::Element> &sdf,
+                              gz::sim::EntityComponentManager &ecm, gz::sim::EventManager &)
+{
+    model_ = gz::sim::Model(entity);
+    if (!model_.Valid(ecm))
+    {
+        gzerr << "[Gzs1ArmPlugin] must be attached to a valid model entity" << std::endl;
+        return;
+    }
+
+    std::vector<std::string> joint_names = {"arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"};
+    std::string              init_deg_str = "0 -90 110 -110 -90 0";
+    std::string              min_deg_str  = "-175 -175 -175 -175 -175 -175";
+    std::string              max_deg_str  = "175 175 175 175 175 175";
+    std::string              vel_deg_str  = "180 180 180 180 180 180";
+    std::string              acc_deg_str  = "180 180 180 180 180 180";
+
+    if (sdf)
+    {
+        if (sdf->HasElement("model_id")) model_id_ = sdf->Get<std::string>("model_id");
+        if (sdf->HasElement("cmd_topic")) cmd_topic_ = sdf->Get<std::string>("cmd_topic");
+        if (sdf->HasElement("state_topic")) state_topic_ = sdf->Get<std::string>("state_topic");
+        if (sdf->HasElement("joint_names"))
+        {
+            const auto parsed = splitWords(sdf->Get<std::string>("joint_names"));
+            if (!parsed.empty()) joint_names = parsed;
+        }
+        if (sdf->HasElement("init_pos_deg")) init_deg_str = sdf->Get<std::string>("init_pos_deg");
+        if (sdf->HasElement("min_deg")) min_deg_str = sdf->Get<std::string>("min_deg");
+        if (sdf->HasElement("max_deg")) max_deg_str = sdf->Get<std::string>("max_deg");
+        if (sdf->HasElement("max_vel_deg_s")) vel_deg_str = sdf->Get<std::string>("max_vel_deg_s");
+        if (sdf->HasElement("max_accel_deg_s2")) acc_deg_str = sdf->Get<std::string>("max_accel_deg_s2");
+        if (sdf->HasElement("kp")) cfg_.kp = std::max(1.0, sdf->Get<double>("kp"));
+        if (sdf->HasElement("state_rate_hz")) state_rate_hz_ = std::max(1.0, sdf->Get<double>("state_rate_hz"));
+        if (sdf->HasElement("joint_pos_noise_std_rad"))
+            sensor_cfg_.pos_noise_std_rad = std::max(0.0, sdf->Get<double>("joint_pos_noise_std_rad"));
+        if (sdf->HasElement("joint_vel_noise_std_rad_s"))
+            sensor_cfg_.vel_noise_std_rad_s = std::max(0.0, sdf->Get<double>("joint_vel_noise_std_rad_s"));
+        if (sdf->HasElement("joint_backlash_half_rad"))
+            sensor_cfg_.backlash_half_rad = std::max(0.0, sdf->Get<double>("joint_backlash_half_rad"));
+        if (sdf->HasElement("joint_encoder_ticks_per_rev"))
+            sensor_cfg_.encoder_ticks_per_rev = sdf->Get<unsigned int>("joint_encoder_ticks_per_rev");
+        if (sdf->HasElement("rng_seed")) rng_seed_ = sdf->Get<unsigned int>("rng_seed");
+    }
+
+    const std::size_t n = joint_names.size();
+    joints_.clear();
+    joints_.reserve(n);
+    for (const std::string &jname : joint_names)
+    {
+        const gz::sim::Entity je = model_.JointByName(ecm, jname);
+        if (je == gz::sim::kNullEntity)
+        {
+            gzerr << "[Gzs1ArmPlugin] missing joint '" << jname << "' in model '" << model_.Name(ecm) << "'"
+                  << std::endl;
+            return;
+        }
+        joints_.push_back(je);
+    }
+
+    cfg_.init_pos_rad     = parseDegList(init_deg_str, n, 0.0);
+    cfg_.min_rad          = parseDegList(min_deg_str, n, -175.0);
+    cfg_.max_rad          = parseDegList(max_deg_str, n, 175.0);
+    cfg_.max_vel_rad_s    = parseDegList(vel_deg_str, n, 180.0);
+    cfg_.max_accel_rad_s2 = parseDegList(acc_deg_str, n, 180.0);
+    controller_.configure(cfg_);
+    std::string sensor_why;
+    if (!sensor_model_.configure(n, sensor_cfg_, sensor_why, rng_seed_))
+    {
+        gzerr << "[Gzs1ArmPlugin] invalid joint sensor config: " << sensor_why << std::endl;
+        return;
+    }
+
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double q0 = cfg_.init_pos_rad[i];
+        if (!ecm.EntityHasComponentType(joints_[i], gz::sim::components::JointPosition::typeId))
+            ecm.CreateComponent(joints_[i], gz::sim::components::JointPosition({q0}));
+        if (!ecm.EntityHasComponentType(joints_[i], gz::sim::components::JointVelocity::typeId))
+            ecm.CreateComponent(joints_[i], gz::sim::components::JointVelocity({0.0}));
+        ecm.SetComponentData<gz::sim::components::JointPositionReset>(joints_[i], {q0});
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {0.0});
+    }
+
+    state_period_ns_   = static_cast<int64_t>(std::llround(1e9 / state_rate_hz_));
+    next_state_sim_ns_ = 0;
+    state_pub_         = node_.Advertise<gz::msgs::Bytes>(state_topic_);
+    node_.Subscribe(cmd_topic_, &Gzs1ArmPlugin::onArmCmd, this);
+    configured_ = true;
+
+    gzmsg << "[Gzs1ArmPlugin] configured model=" << model_.Name(ecm) << " model_id=" << model_id_
+          << " joints=" << n << " kp=" << cfg_.kp << " state_rate_hz=" << state_rate_hz_ << std::endl;
+}
+
+void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm)
+{
+    if (!configured_) return;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        pending_cmds_.clear();
+    }
+    controller_.resetToInit();
+    sensor_model_.reset(rng_seed_);
+    next_state_sim_ns_ = 0;
+    for (std::size_t i = 0; i < joints_.size(); ++i)
+    {
+        ecm.SetComponentData<gz::sim::components::JointPositionReset>(joints_[i], {cfg_.init_pos_rad[i]});
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {0.0});
+    }
+}
+
+void Gzs1ArmPlugin::onArmCmd(const gz::msgs::Bytes &msg)
+{
+    PluginArmCmdPacket pkt;
+    std::string        why;
+    if (!decodePluginArmCmd(msg.data(), pkt, why))
+    {
+        gzwarn << "[Gzs1ArmPlugin] refused arm_cmd: " << why << std::endl;
+        return;
+    }
+    if (!checkArmCmdFreshness(pkt.stamp_mono_ns, steadyNowNs(), why))
+    {
+        gzwarn << "[Gzs1ArmPlugin] dropped arm_cmd: " << why << std::endl;
+        return;
+    }
+    std::lock_guard<std::mutex> lock(cmd_mutex_);
+    if (pending_cmds_.size() >= 64u) pending_cmds_.pop_front();
+    pending_cmds_.push_back(std::move(pkt));
+}
+
+void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityComponentManager &ecm)
+{
+    if (!configured_ || info.paused) return;
+    const std::size_t   n = joints_.size();
+    std::vector<double> q_meas(n, 0.0);
+    std::vector<double> q_vel(n, 0.0);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (const auto *pos = ecm.Component<gz::sim::components::JointPosition>(joints_[i]);
+            pos && !pos->Data().empty())
+            q_meas[i] = pos->Data()[0];
+        if (const auto *vel = ecm.Component<gz::sim::components::JointVelocity>(joints_[i]);
+            vel && !vel->Data().empty())
+            q_vel[i] = vel->Data()[0];
+    }
+
+    std::deque<PluginArmCmdPacket> cmds;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        cmds.swap(pending_cmds_);
+    }
+    for (const auto &pkt : cmds)
+    {
+        std::string why;
+        if (!controller_.applyCommand(pkt.kind, pkt.scalar, pkt.target_rad, q_meas, why))
+        {
+            gzwarn << "[Gzs1ArmPlugin] rejected arm command kind=" << pkt.kind << ": " << why << std::endl;
+        }
+    }
+
+    const double        dt_s = std::chrono::duration<double>(info.dt).count();
+    std::vector<double> v_cmd;
+    controller_.step(dt_s, q_meas, q_vel, v_cmd);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {v_cmd[i]});
+    }
+}
+
+void Gzs1ArmPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::EntityComponentManager &ecm)
+{
+    if (!configured_ || info.paused) return;
+    const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    if (sim_ns < next_state_sim_ns_) return;
+    next_state_sim_ns_ = sim_ns + state_period_ns_;
+
+    const std::size_t    n = joints_.size();
+    PluginArmStatePacket pkt;
+    pkt.sim_ns      = sim_ns;
+    pkt.status_bits = controller_.statusBits();
+    pkt.model_id    = model_id_;
+    pkt.pos_rad.assign(n, 0.0);
+    pkt.vel_rad_s.assign(n, 0.0);
+    // Gazebo's JointVelocityCmd servo does not populate JointForce constraint torque; wire effort_nm stays 0.0
+    // and GazeboManipulator leaves State::effort empty per manipulator.h.
+    pkt.effort_nm.assign(n, 0.0);
+    std::vector<double> phys_pos(n, 0.0);
+    std::vector<double> phys_vel(n, 0.0);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        if (const auto *pos = ecm.Component<gz::sim::components::JointPosition>(joints_[i]);
+            pos && !pos->Data().empty())
+            phys_pos[i] = pos->Data()[0];
+        if (const auto *vel = ecm.Component<gz::sim::components::JointVelocity>(joints_[i]);
+            vel && !vel->Data().empty())
+            phys_vel[i] = vel->Data()[0];
+    }
+    sensor_model_.measure(phys_pos, phys_vel, pkt.pos_rad, pkt.vel_rad_s);
+
+    gz::msgs::Bytes out;
+    out.set_data(encodePluginArmState(pkt));
+    state_pub_.Publish(out);
+}
+
+}  // namespace gazebo_sim
+
+GZ_ADD_PLUGIN(gazebo_sim::Gzs1ArmPlugin,
+              gz::sim::System,
+              gazebo_sim::Gzs1ArmPlugin::ISystemConfigure,
+              gazebo_sim::Gzs1ArmPlugin::ISystemPreUpdate,
+              gazebo_sim::Gzs1ArmPlugin::ISystemPostUpdate,
+              gazebo_sim::Gzs1ArmPlugin::ISystemReset)

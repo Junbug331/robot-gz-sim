@@ -1,0 +1,482 @@
+"""Unified ROS 2 launch file for the Gazebo Harmonic diff-drive simulator.
+
+Starts one Gazebo Harmonic simulation server (headless default or GUI viewer attached to the
+same server), spawns the selected robot from /opt/gazebo_sim/models/<robot>/ (reading per-robot
+defaults from launch_defaults.yaml), bridges /clock and /imu/raw via ros_gz_bridge, and runs
+ImuNoiseDelayNode + GazeboSimLinkBridge (GZS1 ZeroMQ on 127.0.0.1:26550..26595).
+"""
+
+import math
+import os
+import re
+
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument, EmitEvent, ExecuteProcess,
+    IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler,
+)
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import Command, LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+MODELS_ROOT = os.environ.get("GAZEBO_SIM_MODELS_ROOT", "/opt/gazebo_sim/models")
+WORLDS_ROOT = os.environ.get("GAZEBO_SIM_WORLDS_ROOT", "/opt/gazebo_sim/worlds")
+SCRIPTS_ROOT = os.environ.get("GAZEBO_SIM_SCRIPTS_ROOT", "/opt/gazebo_sim/scripts")
+REQUIRED_DEFAULT_KEYS = ("enable_lidar_1", "imu_latency_s", "watchdog_ms", "lidar_noise_std_m")
+EXPECTED_MODEL_SCHEMA_VERSION = 1
+_POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
+_WORLD_NAME_RE = re.compile(r'<world\s+name="([^"]+)"')
+
+
+def _resolve_can_lift_auto_raise_script() -> str:
+    candidates = [
+        os.path.join(SCRIPTS_ROOT, "can_lift_auto_raise.py"),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "scripts", "can_lift_auto_raise.py")),
+    ]
+    for cand in candidates:
+        if os.path.isfile(cand):
+            return cand
+    raise RuntimeError(f"can_lift_auto_raise.py not found (checked: {', '.join(candidates)})")
+
+
+def _read_world_pose_meta(world_path: str) -> tuple[str, dict[str, float]]:
+    """Read <world name='...'> and optional <!-- rig_pose_spec: ... --> from a world SDF."""
+    if not world_path or not os.path.isfile(world_path):
+        return ("default", {})
+    with open(world_path, encoding="utf-8") as fh:
+        text = fh.read()
+    wm = _WORLD_NAME_RE.search(text)
+    world_name = wm.group(1) if wm else "default"
+    pm = _POSE_SPEC_RE.search(text)
+    if not pm:
+        if "rig_pose_spec:" in text:
+            raise RuntimeError(f"malformed rig_pose_spec comment in {world_path}")
+        return (world_name, {})
+    body = pm.group(1).strip()
+    if not body:
+        raise RuntimeError(f"empty rig_pose_spec comment in {world_path}")
+    spec: dict[str, float] = {}
+    for tok in body.split():
+        k, sep, v = tok.partition("=")
+        if not sep:
+            raise RuntimeError(f"invalid rig_pose_spec token '{tok}' in {world_path}")
+        fv = float(v)
+        if not math.isfinite(fv):
+            raise RuntimeError(f"non-finite rig_pose_spec {k}={v!r} in {world_path}")
+        spec[k] = fv
+    return (world_name, spec)
+
+
+def _yaml_scalar_to_arg(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _load_robot_defaults(robot: str) -> dict:
+    if not robot or "/" in robot or "\\" in robot or robot in (".", ".."):
+        raise RuntimeError(f"invalid robot stem '{robot}'")
+    defaults_path = os.path.join(MODELS_ROOT, robot, "launch_defaults.yaml")
+    if not os.path.isfile(defaults_path):
+        available = sorted(
+            d for d in os.listdir(MODELS_ROOT)
+            if os.path.isfile(os.path.join(MODELS_ROOT, d, "launch_defaults.yaml"))
+        ) if os.path.isdir(MODELS_ROOT) else []
+        raise RuntimeError(
+            f"unsupported robot '{robot}': missing '{defaults_path}' (available: {', '.join(available)})"
+        )
+    with open(defaults_path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict):
+        raise RuntimeError(f"invalid launch_defaults.yaml for robot '{robot}': expected mapping")
+    missing = [k for k in REQUIRED_DEFAULT_KEYS if k not in data]
+    if missing:
+        raise RuntimeError(f"launch_defaults.yaml for '{robot}' missing required keys: {', '.join(missing)}")
+    return {k: _yaml_scalar_to_arg(data[k]) for k in REQUIRED_DEFAULT_KEYS} | {
+        "requires_body_visual_xacro": bool(data.get("requires_body_visual_xacro", False)),
+        "enable_arm": _yaml_scalar_to_arg(data.get("enable_arm", False)),
+        "imu_accel_noise_std_mps2": float(data.get("imu_accel_noise_std_mps2", 0.02)),
+        "imu_gyro_noise_std_rad_s": float(data.get("imu_gyro_noise_std_rad_s", 0.002)),
+        "imu_accel_bias_rw_std": float(data.get("imu_accel_bias_rw_std", 0.001)),
+        "imu_gyro_bias_rw_std": float(data.get("imu_gyro_bias_rw_std", 0.0002)),
+        "imu_accel_bias_init_std_mps2": float(data.get("imu_accel_bias_init_std_mps2", 0.0)),
+        "imu_gyro_bias_init_std_rad_s": float(data.get("imu_gyro_bias_init_std_rad_s", 0.0)),
+        "imu_latency_jitter_s": float(data.get("imu_latency_jitter_s", 0.001)),
+        "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
+        "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
+    }
+
+
+def _load_robot_kinematics(robot: str) -> dict:
+    model_path = os.path.join(MODELS_ROOT, robot, "model.yaml")
+    if not os.path.isfile(model_path):
+        raise RuntimeError(f"missing model spec '{model_path}'")
+    with open(model_path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict):
+        raise RuntimeError(f"invalid model.yaml for robot '{robot}': expected mapping")
+    schema_ver = data.get("model_schema_version")
+    if schema_ver != EXPECTED_MODEL_SCHEMA_VERSION or isinstance(schema_ver, bool):
+        raise RuntimeError(
+            f"unsupported model_schema_version={schema_ver!r} in '{model_path}' "
+            f"(required {EXPECTED_MODEL_SCHEMA_VERSION})"
+        )
+    geom = data.get("geometry", {}) or {}
+    limits = data.get("limits", {}) or {}
+    sensors = data.get("sensors", {}) or {}
+    return {
+        "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
+        "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
+        "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
+        "has_depth": ("front_depth" in sensors) or ("back_depth" in sensors),
+    }
+
+
+def _resolve_arg(context, name: str, fallback: str) -> str:
+    val = LaunchConfiguration(name).perform(context).strip()
+    return fallback if (not val or val == "auto") else val
+
+
+def _build_robot_nodes(context, *args, **kwargs):
+    world_path = LaunchConfiguration("world").perform(context).strip()
+    headless = LaunchConfiguration("headless").perform(context).strip().lower() != "false"
+    world_name, pose_spec = _read_world_pose_meta(world_path)
+
+    robot = LaunchConfiguration("robot").perform(context).strip() or "generic_diff_drive"
+    defaults = _load_robot_defaults(robot)
+    kinematics = _load_robot_kinematics(robot)
+    transport_mode = LaunchConfiguration("transport_mode").perform(context).strip().lower() or "gzs1"
+    if transport_mode not in ("gzs1", "ros2", "both"):
+        raise RuntimeError(f"invalid transport_mode '{transport_mode}' (expected gzs1|ros2|both)")
+    sim_backend = LaunchConfiguration("sim_backend").perform(context).strip().lower() or "cli"
+    if sim_backend not in ("cli", "gzserver"):
+        raise RuntimeError(f"invalid sim_backend '{sim_backend}' (expected cli|gzserver)")
+    use_gzs1 = transport_mode in ("gzs1", "both")
+    use_ros2 = transport_mode in ("ros2", "both")
+    enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
+    enable_depth = LaunchConfiguration("enable_depth").perform(context).strip().lower() == "true"
+    publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() != "false"
+    enable_lidar_1 = _resolve_arg(context, "enable_lidar_1", defaults["enable_lidar_1"])
+    enable_arm = _resolve_arg(context, "enable_arm", defaults["enable_arm"])
+    imu_latency_s = _resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"])
+    watchdog_ms = _resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"])
+    lidar_noise_std_m = _resolve_arg(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"])
+    lidar_scan_z_m = LaunchConfiguration("lidar_scan_z_m").perform(context).strip()
+    slices_per_rev = LaunchConfiguration("slices_per_rev").perform(context)
+    zero_slip = LaunchConfiguration("zero_slip").perform(context)
+    use_slip_map = LaunchConfiguration("use_slip_map").perform(context).strip()
+    slip_map_uri = LaunchConfiguration("slip_map_uri").perform(context).strip()
+    unsafe_wd = LaunchConfiguration("unsafe_disable_watchdog_for_red_test").perform(context)
+    bind_host = LaunchConfiguration("bind_host").perform(context)
+    spawn_x = _resolve_arg(context, "spawn_x", f"{pose_spec.get('spawn_x', 0.0):.4f}")
+    spawn_y = _resolve_arg(context, "spawn_y", f"{pose_spec.get('spawn_y', 0.0):.4f}")
+    spawn_z = _resolve_arg(context, "spawn_z", f"{pose_spec.get('spawn_z', 0.02):.4f}")
+    spawn_yaw = _resolve_arg(context, "spawn_yaw", f"{pose_spec.get('spawn_yaw', 0.0):.6f}")
+    lift_h_str = _resolve_arg(context, "initial_lift_height_m", f"{pose_spec.get('lift_height_m', 0.0):.4f}")
+    initial_lift_h = float(lift_h_str)
+    if not math.isfinite(initial_lift_h) or initial_lift_h < 0.0:
+        raise RuntimeError(f"invalid initial_lift_height_m '{lift_h_str}'")
+    body_visual_xacro = LaunchConfiguration("body_visual_xacro").perform(context).strip()
+
+    xacro_path = os.path.join(MODELS_ROOT, robot, f"{robot}.urdf.xacro")
+    if not os.path.isfile(xacro_path):
+        raise RuntimeError(f"robot xacro not found: '{xacro_path}'")
+
+    xacro_args = [
+        f"slices_per_rev:={slices_per_rev}",
+        f"zero_slip:={zero_slip}",
+        f"watchdog_ms:={watchdog_ms}",
+        f"unsafe_disable_watchdog_for_red_test:={unsafe_wd}",
+        f"lidar_noise_std_m:={lidar_noise_std_m}",
+        f"enable_lidar_1:={enable_lidar_1}",
+    ]
+    if lidar_scan_z_m and lidar_scan_z_m != "auto":
+        xacro_args.append(f"lidar_scan_z_m:={lidar_scan_z_m}")
+    if enable_arm.lower() == "true":
+        xacro_args.append("enable_arm:=true")
+    if use_slip_map.lower() == "true":
+        xacro_args.append("use_slip_map:=true")
+        if slip_map_uri:
+            xacro_args.append(f"slip_map_uri:={slip_map_uri}")
+    if initial_lift_h > 1e-6:
+        xacro_args.append(f"initial_lift_height_m:={initial_lift_h:.4f}")
+    if defaults["requires_body_visual_xacro"]:
+        if not body_visual_xacro or not os.path.isfile(body_visual_xacro):
+            raise RuntimeError(
+                f"robot '{robot}' requires generated body_visual_xacro file (got '{body_visual_xacro}')"
+            )
+        xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
+
+    xacro_cmd = ["xacro", " ", xacro_path]
+    for item in xacro_args:
+        xacro_cmd.extend([" ", item])
+    robot_description = ParameterValue(Command(xacro_cmd), value_type=str)
+
+    rsp_node = Node(
+        package="robot_state_publisher",
+        executable="robot_state_publisher",
+        parameters=[{"robot_description": robot_description, "use_sim_time": True}],
+        output="screen",
+    )
+
+    orgo_deck_on = os.environ.get("GAZEBO_SIM_ORGO_DECK", "false").lower() == "true"
+    start_paused = (initial_lift_h > 1e-6) and (not orgo_deck_on)
+    if sim_backend == "gzserver":
+        gz_actions = [
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(get_package_share_directory("ros_gz_sim"), "launch", "gz_server.launch.py")
+                ),
+                launch_arguments={"world_sdf_file": world_path, "verbosity_level": "3"}.items(),
+            )
+        ]
+        if not headless:
+            gz_actions.append(ExecuteProcess(cmd=["stdbuf", "-oL", "-eL", "gz", "sim", "-g", "-v", "3"], output="screen"))
+    else:
+        gz_cmd = ["stdbuf", "-oL", "-eL", "gz", "sim", "-v", "3"]
+        if not start_paused:
+            gz_cmd.append("-r")
+        if headless:
+            gz_cmd.extend(["-s", "--headless-rendering"])
+        gz_cmd.append(world_path)
+        gz_actions = [ExecuteProcess(cmd=gz_cmd, output="screen")]
+
+    spawn_entity = Node(
+        package="ros_gz_sim",
+        executable="create",
+        arguments=[
+            "-topic", "robot_description",
+            "-name", robot,
+            "-x", spawn_x,
+            "-y", spawn_y,
+            "-z", spawn_z,
+            "-Y", spawn_yaw,
+        ],
+        output="screen",
+    )
+
+    imu_remappings = [("/gazebo_sim/imu", "/imu")] if (use_ros2 and not use_gzs1) else []
+    imu_node = Node(
+        package="gazebo_sim_bridge",
+        executable="imu_noise_delay_node",
+        parameters=[
+            {
+                "stamp_latency_s": float(imu_latency_s),
+                "latency_jitter_s": defaults["imu_latency_jitter_s"],
+                "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
+                "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
+                "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
+                "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
+                "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
+                "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
+                "accel_scale": defaults["imu_accel_scale"],
+                "gyro_scale": defaults["imu_gyro_scale"],
+            }
+        ],
+        remappings=imu_remappings,
+        output="screen",
+    )
+
+    actions = [*gz_actions, rsp_node, spawn_entity, imu_node]
+    if use_gzs1:
+        link_bridge = Node(
+            package="gazebo_sim_bridge",
+            executable="gazebo_sim_link_bridge_node",
+            parameters=[
+                {
+                    "bind_host": bind_host,
+                    "enable_lidar_1": enable_lidar_1.lower() == "true",
+                    "enable_arm": enable_arm.lower() == "true",
+                    "enable_sim_clock": enable_sim_clock,
+                    "enable_depth": enable_depth,
+                    "default_watchdog_ms": int(watchdog_ms),
+                }
+            ],
+            output="screen",
+        )
+        actions.append(link_bridge)
+
+    if use_ros2:
+        ros2_adapter = Node(
+            package="gazebo_sim_bridge",
+            executable="ros2_standard_adapter_node",
+            parameters=[
+                {
+                    "use_sim_time": True,
+                    "wheel_radius_m": kinematics["wheel_radius_m"],
+                    "wheel_separation_m": kinematics["wheel_separation_m"],
+                    "max_wheel_speed_rad_s": kinematics["max_wheel_speed_rad_s"],
+                    "default_watchdog_ms": int(watchdog_ms),
+                    "publish_tf": publish_odom_tf,
+                    "enable_arm": enable_arm.lower() == "true",
+                    "has_depth": kinematics["has_depth"],
+                }
+            ],
+            output="screen",
+        )
+        bridge_args = ["/lidar_0/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan"]
+        bridge_remaps = [("/lidar_0/scan", "/scan")]
+        if enable_lidar_1.lower() == "true":
+            bridge_args.append("/lidar_1/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+            bridge_remaps.append(("/lidar_1/scan", "/scan_1"))
+        if kinematics["has_depth"]:
+            bridge_args.append("/depth_0/image@sensor_msgs/msg/Image[gz.msgs.Image")
+            bridge_args.append("/depth_1/image@sensor_msgs/msg/Image[gz.msgs.Image")
+        ros2_sensor_bridge = Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="ros2_sensor_bridge",
+            arguments=bridge_args,
+            remappings=bridge_remaps,
+            output="screen",
+        )
+        actions.extend([ros2_adapter, ros2_sensor_bridge])
+    if start_paused:
+        unpause_proc = ExecuteProcess(
+            cmd=[
+                "gz", "service", "-s", f"/world/{world_name}/control",
+                "--reqtype", "gz.msgs.WorldControl",
+                "--reptype", "gz.msgs.Boolean",
+                "--timeout", "5000",
+                "--req", "pause: false",
+            ],
+            output="screen",
+        )
+        actions.append(RegisterEventHandler(OnProcessExit(target_action=spawn_entity, on_exit=[unpause_proc])))
+    elif initial_lift_h > 1e-6 and orgo_deck_on:
+        auto_raise_script = _resolve_can_lift_auto_raise_script()
+        auto_raise_proc = ExecuteProcess(cmd=["python3", "-B", auto_raise_script], output="screen")
+        actions.append(RegisterEventHandler(OnProcessExit(target_action=spawn_entity, on_exit=[auto_raise_proc])))
+
+        def _on_auto_raise_exit(event, _context):
+            if event.returncode != 0:
+                return [EmitEvent(event=Shutdown(reason="ORGO_AUTO_RAISE: FAILED -- can2 auto-raise failed"))]
+            return []
+
+        actions.append(RegisterEventHandler(OnProcessExit(target_action=auto_raise_proc, on_exit=_on_auto_raise_exit)))
+    return actions
+
+
+def generate_launch_description():
+    world_arg = DeclareLaunchArgument(
+        "world",
+        default_value=os.path.join(WORLDS_ROOT, "calibration_room.sdf"),
+        description="Path to Gazebo Harmonic SDF world file.",
+    )
+    robot_arg = DeclareLaunchArgument(
+        "robot",
+        default_value="generic_diff_drive",
+        description="Robot model stem under /opt/gazebo_sim/models/<robot>/.",
+    )
+    body_visual_arg = DeclareLaunchArgument(
+        "body_visual_xacro",
+        default_value="",
+        description="Generated body visual xacro fragment path (when requires_body_visual_xacro is true).",
+    )
+    headless_arg = DeclareLaunchArgument(
+        "headless",
+        default_value="true",
+        description="Run gz sim server headless (--headless-rendering); false attaches GUI viewer.",
+    )
+    slices_arg = DeclareLaunchArgument(
+        "slices_per_rev",
+        default_value="20",
+        description="Angular sub-sectors per LiDAR revolution (1 = snapshot control, 15..30 = swept).",
+    )
+    zero_slip_arg = DeclareLaunchArgument(
+        "zero_slip",
+        default_value="false",
+        description="Disable wheel asymmetry, scrub, slip noise, and encoder quantization.",
+    )
+    use_slip_map_arg = DeclareLaunchArgument(
+        "use_slip_map",
+        default_value="false",
+        description="Attach WheelSlip + LookupWheelSlip and zero synthetic floor-slip noise (opt-in).",
+    )
+    slip_map_uri_arg = DeclareLaunchArgument(
+        "slip_map_uri",
+        default_value="",
+        description="Optional override path to square 8-bit RGB slip-map PNG when use_slip_map=true.",
+    )
+    watchdog_arg = DeclareLaunchArgument(
+        "watchdog_ms",
+        default_value="auto",
+        description="Default wheel watchdog timeout ms (auto = robot default; clamped to 50..2000).",
+    )
+    unsafe_wd_arg = DeclareLaunchArgument(
+        "unsafe_disable_watchdog_for_red_test",
+        default_value="false",
+        description="Test-only flag disabling the wheel watchdog for RED verification.",
+    )
+    imu_latency_arg = DeclareLaunchArgument(
+        "imu_latency_s",
+        default_value="auto",
+        description="Configured IMU transport delay in seconds (auto = robot default).",
+    )
+    lidar_noise_arg = DeclareLaunchArgument(
+        "lidar_noise_std_m",
+        default_value="auto",
+        description="Per-beam Gaussian range noise std in metres (auto = robot default).",
+    )
+    enable_lidar1_arg = DeclareLaunchArgument(
+        "enable_lidar_1",
+        default_value="auto",
+        description="Enable second swept LiDAR on port 26561 (auto = robot default).",
+    )
+    enable_arm_arg = DeclareLaunchArgument(
+        "enable_arm",
+        default_value="auto",
+        description="Enable physics manipulator arm on ports 26582/26583 (auto = robot default, false).",
+    )
+    bind_host_arg = DeclareLaunchArgument(
+        "bind_host",
+        default_value="127.0.0.1",
+        description="Bind address for GZS1 ZeroMQ sockets (127.0.0.1 default; never 0.0.0.0).",
+    )
+    spawn_x_arg = DeclareLaunchArgument("spawn_x", default_value="auto")
+    spawn_y_arg = DeclareLaunchArgument("spawn_y", default_value="auto")
+    spawn_z_arg = DeclareLaunchArgument("spawn_z", default_value="auto")
+    spawn_yaw_arg = DeclareLaunchArgument("spawn_yaw", default_value="auto")
+    initial_lift_arg = DeclareLaunchArgument("initial_lift_height_m", default_value="auto")
+    lidar_scan_z_arg = DeclareLaunchArgument("lidar_scan_z_m", default_value="auto")
+    transport_mode_arg = DeclareLaunchArgument(
+        "transport_mode",
+        default_value="gzs1",
+        description="External transport front-end: gzs1 (ZeroMQ GZS1 wire protocol), ros2 (standard Nav2/SLAM topics), or both.",
+    )
+    sim_backend_arg = DeclareLaunchArgument("sim_backend", default_value="cli")
+    enable_sim_clock_arg = DeclareLaunchArgument("enable_sim_clock", default_value="false")
+    enable_depth_arg = DeclareLaunchArgument("enable_depth", default_value="false")
+    publish_odom_tf_arg = DeclareLaunchArgument(
+        "publish_odom_tf",
+        default_value="true",
+        description="Publish dynamic odom -> base_link TF from ros2_standard_adapter_node (false when external EKF publishes it).",
+    )
+
+    gz_bridge = Node(
+        package="ros_gz_bridge",
+        executable="parameter_bridge",
+        arguments=[
+            "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
+            "/imu/raw@sensor_msgs/msg/Imu[gz.msgs.IMU",
+        ],
+        remappings=[("/imu/raw", "/gazebo_sim/imu_raw")],
+        output="screen",
+    )
+
+    return LaunchDescription(
+        [
+            world_arg, robot_arg, body_visual_arg, headless_arg, slices_arg,
+            zero_slip_arg, use_slip_map_arg, slip_map_uri_arg, watchdog_arg, unsafe_wd_arg,
+            imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
+            spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
+            lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
+            enable_depth_arg, publish_odom_tf_arg, gz_bridge,
+            OpaqueFunction(function=_build_robot_nodes),
+        ]
+    )

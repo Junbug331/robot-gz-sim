@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <!-- Offline-only occupancy-grid probe carrying FreeSpaceExplorer + noiseless 360-deg SweptLidarPlugin.
+       Used exclusively by scripts/export_occupancy_grid.py to generate Nav2 planner/costmap fixtures;
+       never attached to driving robots and never used to replace noisy LiDAR SLAM validation. -->
+  <model name="map_probe">
+    <static>false</static>
+    <pose>0 0 0.30 0 0 0</pose>
+    <link name="probe_link">
+      <gravity>false</gravity>
+      <kinematic>true</kinematic>
+      <inertial>
+        <mass>0.5</mass>
+        <inertia>
+          <ixx>0.001</ixx><iyy>0.001</iyy><izz>0.001</izz>
+          <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+        </inertia>
+      </inertial>
+      <visual name="probe_vis">
+        <geometry>
+          <cylinder><radius>0.05</radius><length>0.08</length></cylinder>
+        </geometry>
+      </visual>
+    </link>
+
+    <plugin filename="SweptLidarPlugin" name="gazebo_sim::SweptLidarPlugin">
+      <link_name>probe_link</link_name>
+      <topic>/map_probe/scan</topic>
+      <swept_topic>/map_probe/swept</swept_topic>
+      <fov_min_deg>-180.0</fov_min_deg>
+      <fov_max_deg>180.0</fov_max_deg>
+      <num_beams>720</num_beams>
+      <scan_rate_hz>50.0</scan_rate_hz>
+      <slices_per_rev>1</slices_per_rev>
+      <min_range_m>0.05</min_range_m>
+      <max_range_m>25.0</max_range_m>
+      <range_noise_std_m>0.0</range_noise_std_m>
+      <range_noise_per_m>0.0</range_noise_per_m>
+      <edge_veiling_prob>0.0</edge_veiling_prob>
+      <dropout_prob>0.0</dropout_prob>
+      <continuous_beam_interp>false</continuous_beam_interp>
+    </plugin>
+
+    <plugin filename="gz-sim-free-space-explorer-system" name="gz::sim::systems::FreeSpaceExplorer">
+      <lidar_topic>/map_probe/scan</lidar_topic>
+      <image_topic>/scan_image</image_topic>
+      <start_topic>/start_exploration</start_topic>
+      <sensor_link>probe_link</sensor_link>
+      <width>240</width>
+      <height>240</height>
+      <resolution>0.05</resolution>
+    </plugin>
+  </model>
+</sdf>

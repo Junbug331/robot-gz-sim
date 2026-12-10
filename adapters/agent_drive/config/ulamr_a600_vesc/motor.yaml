@@ -1,0 +1,33 @@
+# ULAMR-A600-VESC Gazebo motor configuration (GazeboMotorStack over GZS1 loopback 26550/26551).
+# Keeps motor_type: vesc_can with zero CAN interface keys so OrgoLiftPorts claims no bus.
+
+motor_type: vesc_can
+wheel_radius_m: 0.050
+wheel_base_m: 0.613
+gear_ratio: 14.6394
+
+calibration:
+  invert_left: false
+  invert_right: false
+
+joystick:
+  max_v: 1.5
+  max_w: 1.0
+
+control:
+  loop_hz: 50
+  hold_at_dock: false
+  motor_detail_enabled: true
+
+vesc:
+  pole_pairs: 10
+  max_erpm: 84000
+  min_erpm: 900
+  hold_current_a: 0.0
+
+gazebo:
+  state_endpoint: "tcp://127.0.0.1:26550"
+  command_endpoint: "tcp://127.0.0.1:26551"
+  watchdog_ms: 300
+  max_wheel_speed_rad_s: 40.0
+  drive_bus_voltage_v: 56.9

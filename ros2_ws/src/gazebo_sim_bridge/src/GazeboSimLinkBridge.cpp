@@ -1,0 +1,491 @@
+#include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
+#include "gazebo_sim_bridge/Gzs1ExtCodec.h"
+#include "gazebo_sim_policy/ArmTrajectoryController.h"
+#include "gazebo_sim_policy/FaultPolicy.h"
+#include "gazebo_sim_policy/PluginWireCodec.h"
+#include "gazebo_sim_policy/WheelCommandPolicy.h"
+
+#include <zmq.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <sstream>
+#include <stdexcept>
+#include <vector>
+
+namespace gazebo_sim_bridge
+{
+namespace
+{
+
+constexpr uint32_t kSweptMagic            = 0x54505753u;  // "SWPT" from SweptLidarPlugin
+constexpr int      kMaxWheelCmdDrainBatch = 4096;
+
+template <typename T>
+bool readLe(const std::string &buf, std::size_t &off, T &out)
+{
+    if (off + sizeof(T) > buf.size()) return false;
+    std::memcpy(&out, &buf[off], sizeof(T));
+    off += sizeof(T);
+    return true;
+}
+
+}  // namespace
+
+GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
+    : rclcpp::Node("gazebo_sim_link_bridge_node", options)
+{
+    const std::string host = declare_parameter<std::string>("bind_host", "127.0.0.1");
+    std::string       bind_why;
+    if (!isAllowedBindHost(host, bind_why))
+    {
+        RCLCPP_FATAL(get_logger(), "[GazeboSimLinkBridge] refused bind_host='%s': %s", host.c_str(), bind_why.c_str());
+        throw std::invalid_argument("GazeboSimLinkBridge: " + bind_why);
+    }
+    const int wheel_state_port = declare_parameter<int>("wheel_state_port", 26550);
+    const int wheel_cmd_port   = declare_parameter<int>("wheel_cmd_port", 26551);
+    const int lidar0_port      = declare_parameter<int>("lidar0_port", 26560);
+    const int lidar1_port      = declare_parameter<int>("lidar1_port", 26561);
+    const int imu_port         = declare_parameter<int>("imu_port", 26570);
+    const int arm_state_port   = declare_parameter<int>("arm_state_port", 26582);
+    const int  arm_cmd_port     = declare_parameter<int>("arm_cmd_port", 26583);
+    const int  gt_port          = declare_parameter<int>("ground_truth_port", 26595);
+    const int  sim_clock_port   = declare_parameter<int>("sim_clock_port", 26549);
+    const int  depth0_port      = declare_parameter<int>("depth0_port", 26575);
+    const int  depth1_port      = declare_parameter<int>("depth1_port", 26576);
+    const bool enable_lidar1    = declare_parameter<bool>("enable_lidar_1", false);
+    const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
+    const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false);
+    const bool enable_depth     = declare_parameter<bool>("enable_depth", false);
+    const int raw_default_wd   = declare_parameter<int>("default_watchdog_ms", 400);
+    default_watchdog_ms_       = gazebo_sim::clampWatchdogMs(
+                               0u, raw_default_wd > 0 ? static_cast<uint32_t>(raw_default_wd) : 400u)
+                               .effective_ms;
+
+    zmq_ctx_ = zmq_ctx_new();
+    if (!zmq_ctx_) throw std::runtime_error("zmq_ctx_new failed");
+
+    const auto ep = [&](int port) { return "tcp://" + host + ":" + std::to_string(port); };
+    wheel_pub_     = bindSocket(ZMQ_PUB, ep(wheel_state_port));
+    wheel_cmd_sub_ = bindSocket(ZMQ_PULL, ep(wheel_cmd_port));
+    lidar0_pub_    = bindSocket(ZMQ_PUB, ep(lidar0_port));
+    if (enable_lidar1) lidar1_pub_ = bindSocket(ZMQ_PUB, ep(lidar1_port));
+    imu_pub_ = bindSocket(ZMQ_PUB, ep(imu_port));
+    if (enable_arm)
+    {
+        arm_pub_     = bindSocket(ZMQ_PUB, ep(arm_state_port));
+        arm_cmd_sub_ = bindSocket(ZMQ_PULL, ep(arm_cmd_port));
+    }
+    gt_pub_  = bindSocket(ZMQ_PUB, ep(gt_port));
+    if (enable_sim_clock) clock_pub_ = bindSocket(ZMQ_PUB, ep(sim_clock_port));
+    if (enable_depth)
+    {
+        depth0_pub_ = bindSocket(ZMQ_PUB, ep(depth0_port));
+        depth1_pub_ = bindSocket(ZMQ_PUB, ep(depth1_port));
+    }
+
+    gz_wheel_cmd_pub_   = gz_node_.Advertise<gz::msgs::Bytes>("/gazebo_sim/wheel_cmd");
+    if (enable_arm) gz_arm_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>("/gazebo_sim/arm_cmd");
+    gz_wheel_fault_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>("/gazebo_sim/fault/wheel");
+    gz_lidar_fault_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>("/gazebo_sim/fault/lidar");
+
+    gz_node_.Subscribe("/gazebo_sim/wheel_state", &GazeboSimLinkBridge::onGzWheelState, this);
+    if (enable_arm) gz_node_.Subscribe("/gazebo_sim/arm_state", &GazeboSimLinkBridge::onGzArmState, this);
+    gz_node_.Subscribe("/gazebo_sim/ground_truth", &GazeboSimLinkBridge::onGzGroundTruth, this);
+    if (enable_sim_clock) gz_node_.Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
+    if (enable_depth)
+    {
+        const std::function<void(const gz::msgs::Image &)> on_d0 = [this](const gz::msgs::Image &m) { onGzDepthImage(0u, m); };
+        const std::function<void(const gz::msgs::Image &)> on_d1 = [this](const gz::msgs::Image &m) { onGzDepthImage(1u, m); };
+        gz_node_.Subscribe("/depth_0/image", on_d0);
+        gz_node_.Subscribe("/depth_1/image", on_d1);
+    }
+    const std::function<void(const gz::msgs::Bytes &)> on_lidar0 = [this](const gz::msgs::Bytes &m) {
+        onGzSweptLidar(0u, m);
+    };
+    gz_node_.Subscribe("/lidar_0/swept", on_lidar0);
+    if (enable_lidar1)
+    {
+        const std::function<void(const gz::msgs::Bytes &)> on_lidar1 = [this](const gz::msgs::Bytes &m) {
+            onGzSweptLidar(1u, m);
+        };
+        gz_node_.Subscribe("/lidar_1/swept", on_lidar1);
+    }
+
+    imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
+        "/gazebo_sim/imu", rclcpp::SensorDataQoS(),
+        [this](const sensor_msgs::msg::Imu::SharedPtr m) { onRosImu(m); });
+    imu_fault_pub_ = create_publisher<std_msgs::msg::String>("/gazebo_sim/fault/imu", rclcpp::QoS(10));
+    fault_srv_     = create_service<srv::InjectFault>(
+        "/gazebo_sim/inject_fault",
+        [this](const std::shared_ptr<srv::InjectFault::Request> req,
+               std::shared_ptr<srv::InjectFault::Response> res) { handleInjectFault(req, res); });
+    cmd_poll_timer_ = create_wall_timer(std::chrono::milliseconds(5), [this]() {
+        pollWheelCommands();
+        pollArmCommands();
+    });
+
+    RCLCPP_INFO(get_logger(),
+                "[GazeboSimLinkBridge] bound host=%s wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gt=%d clk=%d(en=%d) depth=%d/%d(en=%d) default_wd_ms=%u",
+                host.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port, imu_port, arm_state_port, arm_cmd_port,
+                enable_arm ? 1 : 0, gt_port, sim_clock_port, enable_sim_clock ? 1 : 0, depth0_port, depth1_port,
+                enable_depth ? 1 : 0, default_watchdog_ms_);
+}
+
+GazeboSimLinkBridge::~GazeboSimLinkBridge()
+{
+    const auto close_sock = [](void *&s) {
+        if (!s) return;
+        const int linger = 0;
+        zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_close(s);
+        s = nullptr;
+    };
+    close_sock(wheel_pub_);
+    close_sock(wheel_cmd_sub_);
+    close_sock(lidar0_pub_);
+    close_sock(lidar1_pub_);
+    close_sock(imu_pub_);
+    close_sock(arm_pub_);
+    close_sock(arm_cmd_sub_);
+    close_sock(gt_pub_);
+    close_sock(clock_pub_);
+    close_sock(depth0_pub_);
+    close_sock(depth1_pub_);
+    if (zmq_ctx_)
+    {
+        zmq_ctx_term(zmq_ctx_);
+        zmq_ctx_ = nullptr;
+    }
+}
+
+void *GazeboSimLinkBridge::bindSocket(int zmq_type, const std::string &endpoint)
+{
+    void *s = zmq_socket(zmq_ctx_, zmq_type);
+    if (!s) throw std::runtime_error("zmq_socket failed for " + endpoint);
+    const int     linger        = 0;
+    const int     snd_hwm       = 64;
+    const int     rcv_hwm       = (zmq_type == ZMQ_PULL) ? 1024 : 64;
+    const int64_t max_msg_bytes = 4096;
+    zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(s, ZMQ_SNDHWM, &snd_hwm, sizeof(snd_hwm));
+    zmq_setsockopt(s, ZMQ_RCVHWM, &rcv_hwm, sizeof(rcv_hwm));
+    // Bounds inbound peer frames on both ZMQ_PULL (commands) and ZMQ_PUB (subscriber prefix frames).
+    zmq_setsockopt(s, ZMQ_MAXMSGSIZE, &max_msg_bytes, sizeof(max_msg_bytes));
+    if (zmq_bind(s, endpoint.c_str()) != 0)
+    {
+        const std::string err = zmq_strerror(zmq_errno());
+        zmq_close(s);
+        throw std::runtime_error("zmq_bind(" + endpoint + ") failed: " + err);
+    }
+    return s;
+}
+
+int64_t GazeboSimLinkBridge::steadyNowNs()
+{
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+void GazeboSimLinkBridge::sendFrame(void *sock, std::mutex &mtx, const std::vector<uint8_t> &frame)
+{
+    if (!sock || frame.empty()) return;
+    sendBytes(sock, mtx, frame.data(), frame.size());
+}
+
+void GazeboSimLinkBridge::sendBytes(void *sock, std::mutex &mtx, const void *data, std::size_t size)
+{
+    if (!sock || !data || size == 0u) return;
+    std::lock_guard<std::mutex> lock(mtx);
+    zmq_send(sock, data, size, ZMQ_DONTWAIT);
+}
+
+void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
+{
+    gazebo_sim::PluginWheelStatePacket raw;
+    if (!gazebo_sim::decodePluginWheelState(msg.data(), raw)) return;
+
+    sendFrame(wheel_pub_, wheel_pub_mtx_, wheel_forwarder_.forward(raw, steadyNowNs()));
+}
+
+void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
+{
+    if (!arm_pub_) return;
+    gazebo_sim::PluginArmStatePacket raw;
+    if (!gazebo_sim::decodePluginArmState(msg.data(), raw)) return;
+    ArmStatePayload p;
+    p.status_bits      = raw.status_bits;
+    p.model_id         = raw.model_id;
+    p.digital_in_bits  = raw.digital_in_bits;
+    p.digital_out_bits = raw.digital_out_bits;
+    p.pos_rad          = raw.pos_rad;
+    p.vel_rad_s        = raw.vel_rad_s;
+    p.effort_nm        = raw.effort_nm;
+    sendFrame(arm_pub_, arm_pub_mtx_, encodeArmState({0u, ++arm_seq_, steadyNowNs()}, p));
+}
+
+void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg)
+{
+    const std::string &d            = msg.data();
+    std::size_t        off          = 0;
+    uint32_t           magic        = 0;
+    uint16_t           pkt_id       = 0;
+    uint16_t           pad          = 0;
+    int64_t            sim_start_ns = 0;
+    int64_t            sim_end_ns   = 0;
+    LidarScanPayload   p;
+    uint32_t           n = 0;
+    if (!readLe(d, off, magic) || magic != kSweptMagic || !readLe(d, off, pkt_id) || !readLe(d, off, pad) ||
+        !readLe(d, off, sim_start_ns) || !readLe(d, off, sim_end_ns) || !readLe(d, off, p.angle_min_rad) ||
+        !readLe(d, off, p.angle_increment_rad) || !readLe(d, off, p.range_min_m) || !readLe(d, off, p.range_max_m) ||
+        !readLe(d, off, p.sweep_direction) || !readLe(d, off, n) || n == 0u || n > kGzs1MaxScanBeams)
+        return;
+
+    const std::size_t need = n * (2u * sizeof(float) + sizeof(int32_t));
+    if (off + need > d.size()) return;
+    p.ranges_m.resize(n);
+    p.intensities.resize(n);
+    p.beam_time_offset_us.resize(n);
+    std::memcpy(p.ranges_m.data(), &d[off], n * sizeof(float));
+    off += n * sizeof(float);
+    std::memcpy(p.intensities.data(), &d[off], n * sizeof(float));
+    off += n * sizeof(float);
+    std::memcpy(p.beam_time_offset_us.data(), &d[off], n * sizeof(int32_t));
+
+    const int64_t end_mono_ns = steadyNowNs();
+    const int64_t dur_ns      = sim_end_ns >= sim_start_ns ? (sim_end_ns - sim_start_ns) : 0;
+    p.scan_end_ns             = end_mono_ns;
+    p.scan_start_ns           = end_mono_ns - dur_ns;
+
+    Gzs1Origin origin;
+    origin.sensor_id     = sensor_id;
+    origin.seq           = sensor_id == 0u ? ++lidar0_seq_ : ++lidar1_seq_;
+    origin.stamp_mono_ns = end_mono_ns;
+    const auto frame     = encodeLidarScan(origin, p);
+    if (sensor_id == 0u) sendFrame(lidar0_pub_, lidar0_pub_mtx_, frame);
+    else if (lidar1_pub_) sendFrame(lidar1_pub_, lidar1_pub_mtx_, frame);
+}
+
+void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
+{
+    const std::string &js = msg.data();
+    if (js.empty()) return;
+    sendBytes(gt_pub_, gt_pub_mtx_, js.data(), js.size());
+}
+
+void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
+{
+    if (!clock_pub_) return;
+    const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
+                           static_cast<int64_t>(msg.sim().nsec());
+    sendFrame(clock_pub_, clock_pub_mtx_, encodeSimClockExt({0u, ++clock_seq_, steadyNowNs()}, sim_ns, false));
+}
+
+void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg)
+{
+    void *sock = (sensor_id == 0u) ? depth0_pub_ : depth1_pub_;
+    if (!sock) return;
+    const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++depth0_seq_ : ++depth1_seq_, steadyNowNs()};
+    std::vector<uint8_t> frame;
+    if (msg.pixel_format_type() == gz::msgs::PixelFormatType::L_INT16)
+        frame = encodeDepthFrame16UC1MmExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
+    else if (msg.pixel_format_type() == gz::msgs::PixelFormatType::R_FLOAT32)
+        frame = encodeDepthFrameFloatMetersExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
+    sendFrame(sock, sensor_id == 0u ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
+}
+
+void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
+{
+    ImuSamplePayload p;
+    p.accel_mps2 = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
+    p.gyro_rad_s = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
+    p.quat_xyzw  = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+    const double qn = p.quat_xyzw[0] * p.quat_xyzw[0] + p.quat_xyzw[1] * p.quat_xyzw[1] +
+                      p.quat_xyzw[2] * p.quat_xyzw[2] + p.quat_xyzw[3] * p.quat_xyzw[3];
+    p.flags = (std::isfinite(qn) && qn > 0.5) ? kImuFlagOrientationValid : 0u;
+
+    const int64_t stamped_ns = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+                               static_cast<int64_t>(msg->header.stamp.nanosec);
+    Gzs1Origin origin;
+    origin.sensor_id     = 0u;
+    origin.seq           = ++imu_seq_;
+    origin.stamp_mono_ns = stamped_ns > 0 ? stamped_ns : steadyNowNs();
+    sendFrame(imu_pub_, imu_pub_mtx_, encodeImuSample(origin, p));
+}
+
+void GazeboSimLinkBridge::pollWheelCommands()
+{
+    if (!wheel_cmd_sub_) return;
+    const int64_t         now_mono_ns = steadyNowNs();
+    WheelCmdDrainSelector selector(now_mono_ns, default_watchdog_ms_, last_forwarded_stamp_mono_ns_);
+    int                   drained = 0;
+    for (; drained < kMaxWheelCmdDrainBatch; ++drained)
+    {
+        zmq_msg_t zmsg;
+        zmq_msg_init(&zmsg);
+        const int rc = zmq_msg_recv(&zmsg, wheel_cmd_sub_, ZMQ_DONTWAIT);
+        if (rc < 0)
+        {
+            zmq_msg_close(&zmsg);
+            break;
+        }
+        std::string why;
+        const auto  decoded = decodeWheelCmd(
+            static_cast<const uint8_t *>(zmq_msg_data(&zmsg)), zmq_msg_size(&zmsg), why);
+        zmq_msg_close(&zmsg);
+        if (!decoded)
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "[GazeboSimLinkBridge] refused GZ_WHEEL_CMD frame: %s", why.c_str());
+            continue;
+        }
+        if (!selector.consider(*decoded, why))
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "[GazeboSimLinkBridge] refused stale GZ_WHEEL_CMD frame: %s", why.c_str());
+            continue;
+        }
+    }
+    if (drained >= kMaxWheelCmdDrainBatch)
+    {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                             "[GazeboSimLinkBridge] wheel_cmd backlog hit drain cap (%d frames)", drained);
+    }
+    if (!selector.newest()) return;
+
+    const auto &newest            = *selector.newest();
+    last_forwarded_stamp_mono_ns_ = newest.header.stamp_mono_ns;
+
+    gazebo_sim::PluginWheelCmdPacket pkt;
+    pkt.enable_byte        = newest.payload.enable ? 1u : 0u;
+    pkt.watchdog_ms        = newest.payload.watchdog_ms;
+    pkt.left_vel_rad_s     = newest.payload.left_vel_rad_s;
+    pkt.right_vel_rad_s    = newest.payload.right_vel_rad_s;
+    pkt.accel_limit_rad_s2 = newest.payload.accel_limit_rad_s2;
+    pkt.decel_limit_rad_s2 = newest.payload.decel_limit_rad_s2;
+    pkt.stamp_mono_ns      = newest.header.stamp_mono_ns;
+
+    gz::msgs::Bytes out;
+    out.set_data(gazebo_sim::encodePluginWheelCmd(pkt));
+    gz_wheel_cmd_pub_.Publish(out);
+}
+
+void GazeboSimLinkBridge::pollArmCommands()
+{
+    if (!arm_cmd_sub_) return;
+    const int64_t now_mono_ns = steadyNowNs();
+    for (int drained = 0; drained < 64; ++drained)
+    {
+        zmq_msg_t zmsg;
+        zmq_msg_init(&zmsg);
+        const int rc = zmq_msg_recv(&zmsg, arm_cmd_sub_, ZMQ_DONTWAIT);
+        if (rc < 0)
+        {
+            zmq_msg_close(&zmsg);
+            break;
+        }
+        std::string why;
+        const auto  decoded = decodeArmCmd(
+            static_cast<const uint8_t *>(zmq_msg_data(&zmsg)), zmq_msg_size(&zmsg), why);
+        zmq_msg_close(&zmsg);
+        if (!decoded)
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "[GazeboSimLinkBridge] refused GZ_ARM_CMD frame: %s", why.c_str());
+            continue;
+        }
+        if (!gazebo_sim::checkArmCmdFreshness(decoded->header.stamp_mono_ns, now_mono_ns, why))
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "[GazeboSimLinkBridge] dropped GZ_ARM_CMD frame: %s", why.c_str());
+            continue;
+        }
+        gazebo_sim::PluginArmCmdPacket pkt;
+        pkt.kind          = static_cast<uint32_t>(decoded->payload.kind);
+        pkt.scalar        = decoded->payload.scalar;
+        pkt.stamp_mono_ns = decoded->header.stamp_mono_ns;
+        pkt.target_rad    = decoded->payload.target_rad;
+        gz::msgs::Bytes out;
+        out.set_data(gazebo_sim::encodePluginArmCmd(pkt));
+        gz_arm_cmd_pub_.Publish(out);
+    }
+}
+
+void GazeboSimLinkBridge::handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
+                                            std::shared_ptr<srv::InjectFault::Response> res)
+{
+    const std::string &ft  = req->fault_type;
+    const double       mag = req->magnitude;
+    if (!std::isfinite(mag))
+    {
+        std::ostringstream oss;
+        oss << "magnitude=" << mag << " (non-finite)";
+        res->accepted = false;
+        res->message  = oss.str();
+        RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] rejected fault_type='%s': %s", ft.c_str(), res->message.c_str());
+        return;
+    }
+    std::string dur_why;
+    if (!gazebo_sim::validateFaultDurationS(req->duration_s, dur_why))
+    {
+        res->accepted = false;
+        res->message  = dur_why;
+        RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] rejected fault_type='%s': %s", ft.c_str(), res->message.c_str());
+        return;
+    }
+    const double dur = req->duration_s;
+
+    const auto pub_wheel = [&](double slip, int enc_drop, int silence, double d) {
+        std::ostringstream os;
+        os << slip << " " << enc_drop << " " << silence << " " << d;
+        gz::msgs::StringMsg m;
+        m.set_data(os.str());
+        gz_wheel_fault_pub_.Publish(m);
+    };
+    const auto pub_lidar = [&](int sid, double drop, int silence, double d) {
+        std::ostringstream os;
+        os << sid << " " << drop << " " << silence << " " << d;
+        gz::msgs::StringMsg m;
+        m.set_data(os.str());
+        gz_lidar_fault_pub_.Publish(m);
+    };
+    const auto pub_imu = [&](double gz_step, double ax_step, int silence, double d) {
+        std::ostringstream os;
+        os << gz_step << " " << ax_step << " " << silence << " " << d;
+        std_msgs::msg::String m;
+        m.data = os.str();
+        imu_fault_pub_->publish(m);
+    };
+
+    if (ft == "wheel_slip_burst")          pub_wheel(mag > 0.0 ? mag : 8.0, 0, 0, dur);
+    else if (ft == "encoder_dropout")      pub_wheel(1.0, 1, 0, dur);
+    else if (ft == "wheel_stream_silence") pub_wheel(1.0, 0, 1, dur);
+    else if (ft == "lidar_beam_dropout")   pub_lidar(static_cast<int>(req->sensor_id), std::clamp(mag, 0.0, 1.0), 0, dur);
+    else if (ft == "lidar_silence")        pub_lidar(static_cast<int>(req->sensor_id), -1.0, 1, dur);
+    else if (ft == "imu_bias_step")        pub_imu(mag, 0.0, 0, dur);
+    else if (ft == "imu_silence")          pub_imu(0.0, 0.0, 1, dur);
+    else if (ft == "clear_all")
+    {
+        pub_wheel(1.0, 0, 0, 0.0);
+        pub_lidar(-1, -1.0, 0, 0.0);
+        pub_imu(0.0, 0.0, 0, 0.0);
+    }
+    else
+    {
+        res->accepted = false;
+        res->message  = "unknown fault_type: " + ft;
+        RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] rejected fault_type=%s", ft.c_str());
+        return;
+    }
+
+    res->accepted = true;
+    res->message  = "injected " + ft;
+    RCLCPP_INFO(get_logger(), "[GazeboSimLinkBridge] injected fault=%s mag=%.4f dur=%.2fs sensor_id=%u",
+                ft.c_str(), mag, dur, static_cast<unsigned int>(req->sensor_id));
+}
+
+}  // namespace gazebo_sim_bridge

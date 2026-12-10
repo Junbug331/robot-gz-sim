@@ -1,0 +1,97 @@
+# ULAMR-A600-VESC hardware-mode profile for Gazebo Harmonic (simulation_enabled: false).
+# Wheel geometry matches ULAMR-A600-VESC kinematics; dual TiM571 mounts match ulamr_a600_vesc.urdf.xacro.
+# Zero CAN, USB, or external network device addresses so no host hardware is opened.
+
+simulation_enabled: false
+
+robot:
+  name: ulamr_a600_vesc
+  description: ulamr_a600_vesc
+
+wheel_base: 0.613
+wheel_radius: 0.050
+gear_ratio: 14.6394
+
+motor_type: vesc_can
+motor_config: motor.yaml
+
+robot_footprint: [[0.68, 0.36], [-0.68, 0.36], [-0.68, -0.36], [0.68, -0.36]]
+surge_robot_radius_m: 0.77
+
+odom_mode: wheel
+auto_start_slam: false
+joystick_type: none
+
+# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+resolutions: [150, 300, 500, 1500]
+data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
+minimum_number_of_points: 3
+alpha: 0.333
+weight_prev_p2p: 0.01
+weight_odom_theta: 0.01
+weight_odom_translation: 0.1
+apply_filter: true
+filter_window_size: 5
+filter_mode: fir
+fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
+iir_alpha: 0.2
+ceres_num_threads: 2
+
+lidar:
+  num_lidars: 2
+  lidar_0:
+    type: gazebo
+    simulated_model: tim571
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26560
+    min_range_m: 0.05
+    max_range_m: 25.0
+    upside_down: false
+    reconnect: true
+  lidar_1:
+    type: gazebo
+    simulated_model: tim571
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26561
+    min_range_m: 0.05
+    max_range_m: 25.0
+    upside_down: false
+    reconnect: true
+
+sensor_extrinsics:
+  b_T_l0: [-0.70710678, 0.70710678, 0.0, 0.58, -0.70710678, -0.70710678, 0.0, -0.29, 0.0, 0.0, 1.0, 0.12, 0.0, 0.0, 0.0, 1.0]
+  l0_T_l1: [-1.0, 0.0, 0.0, 0.41012193, 0.0, -1.0, 0.0, -1.2303658, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+imu:
+  vendor: "none"
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false
+
+nav_planner: rgr
+nav_params:
+  rgr:
+    max_v: 0.8
+    max_w: 0.6
+    accel: 0.5
+    base_speed: 0.1
+
+tool_capabilities:
+  arm: false
+  camera: false
+  io_board: false
+  st_tof: false
+  gripper: false
+
+worker_track:
+  shutter:
+    enabled: false

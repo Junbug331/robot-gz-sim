@@ -1,0 +1,6 @@
+# Device-free Gazebo seed: empty serial port disables host device probing.
+port: ""
+auto_register: false
+health_check_s: 0
+silence_timeout_s: 120
+bells: {}

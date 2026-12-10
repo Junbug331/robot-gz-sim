@@ -1,0 +1,34 @@
+# KT-Cart-OCI Gazebo motor configuration (GazeboMotorStack over GZS1 loopback 26550/26551).
+# ZLAC8015D counts, speed ceiling, and rail match drivers/gazebo_sim/robots/kt_cart_oci/FIDELITY.md; zero CAN keys.
+
+motor_type: zlac_can
+wheel_radius_m: 0.0855
+wheel_base_m: 0.284
+gear_ratio: 1.3355
+
+calibration:
+  invert_left: false
+  invert_right: false
+
+joystick:
+  max_v: 1.2
+  max_w: 1.0
+
+control:
+  loop_hz: 50
+  hold_at_dock: false
+  motor_detail_enabled: true
+
+zlac:
+  counts_per_motor_rev: 4096
+  cmd_units_per_motor_rev: 60
+  max_cmd_vel: 480
+  use_drive_velocity: true
+  feedback_stale_ms: 300
+
+gazebo:
+  state_endpoint: "tcp://127.0.0.1:26550"
+  command_endpoint: "tcp://127.0.0.1:26551"
+  watchdog_ms: 300
+  max_wheel_speed_rad_s: 37.638
+  drive_bus_voltage_v: 31.62

@@ -1,0 +1,48 @@
+# MOONS MBDV robot description for Gazebo Harmonic (shared sim/robots/moons/body.stl and config/moons).
+robot: moons
+sim_model: arm_amr
+kind: physical_robot
+source_profile: config/moons
+shared_body_source: sim/robots/moons/body.stl
+link:
+  wheel_state_endpoint: "tcp://127.0.0.1:26550"
+  wheel_command_endpoint: "tcp://127.0.0.1:26551"
+  lidar_0_endpoint: "tcp://127.0.0.1:26560"
+  lidar_1_endpoint: "tcp://127.0.0.1:26561"
+  imu_endpoint: "tcp://127.0.0.1:26570"
+  ground_truth_endpoint: "tcp://127.0.0.1:26595"
+geometry:
+  wheel_base_m: 0.565
+  wheel_radius_m: 0.080
+  gear_ratio: 9.9609
+  chassis_length_m: 0.800
+  chassis_width_m: 0.600
+  chassis_height_m: 0.2745
+limits:
+  max_wheel_speed_rad_s: 24.0855
+  default_stop_decel_rad_s2: 18.9235
+  max_watchdog_stop_s: 1.464
+sensors:
+  lidar_0:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: true
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.332722, -0.249546, 0.211]
+    mount_yaw_rad: -0.785670
+  lidar_1:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: true
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.336925, 0.224190, 0.211]
+    mount_yaw_rad: 2.366757
+  imu:
+    model: wt901
+    transport: pty_wt901_or_gazebo
+    rate_hz: 100.0
+    stamp_latency_s: 0.016

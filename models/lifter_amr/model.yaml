@@ -1,0 +1,75 @@
+model_schema_version: 1
+model: lifter_amr
+kind: lifter_amr
+capabilities:
+  can_lift_deck: true
+  has_arm: false
+geometry:
+  wheel_base_m: 0.613
+  wheel_radius_m: 0.050
+  gear_ratio: 14.6394
+  hull_length_m: 1.300
+  hull_width_m: 0.700
+  footprint_length_m: 1.360
+  footprint_width_m: 0.720
+  chassis_top_z_m: 0.140
+  electronics_box_top_z_m: 0.285
+  lift_deck_length_m: 1.000
+  lift_deck_width_m: 0.700
+  lift_deck_down_top_z_m: 0.155
+  lift_deck_stroke_m: 0.100
+limits:
+  max_wheel_speed_rad_s: 40.0
+  default_stop_decel_rad_s2: 10.0
+  max_watchdog_stop_s: 4.172
+sensors:
+  lidar_0:
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.580, -0.290, 0.120]
+    mount_yaw_rad: -2.356194
+  lidar_1:
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.580, 0.290, 0.120]
+    mount_yaw_rad: 0.785398
+  imu:
+    rate_hz: 0.0
+  front_depth:
+    model: realsense_d455
+    topic: /depth_0/image
+    cols: 64
+    rows: 48
+    fov_h_deg: 75.0
+    fov_v_deg: 62.0
+    min_depth_m: 0.32
+    max_depth_m: 6.0
+    rate_hz: 30.0
+    mount_xyz_m: [0.562, 0.059, 0.045]
+    mount_rpy_deg: [0.0, -1.9, 0.0]
+  back_depth:
+    model: realsense_d455
+    topic: /depth_1/image
+    cols: 64
+    rows: 48
+    fov_h_deg: 75.0
+    fov_v_deg: 62.0
+    min_depth_m: 0.32
+    max_depth_m: 6.0
+    rate_hz: 30.0
+    mount_xyz_m: [-0.562, -0.059, 0.207]
+    mount_rpy_deg: [0.0, 0.5, 180.0]
+meshes:
+  - meshes/rig_hull_main.stl
+  - meshes/rig_hull_bumpers.stl
+  - meshes/rig_electronics_box.stl
+  - meshes/rig_box_handle.stl
+  - meshes/rig_lift_deck_plate.stl
+  - meshes/rig_lift_deck_pad.stl
+  - meshes/rig_lift_base_mech.stl
+  - meshes/rig_lift_upper_mech.stl
+  - meshes/rig_camera_bezel.stl

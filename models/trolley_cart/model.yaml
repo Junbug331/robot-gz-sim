@@ -1,0 +1,42 @@
+model_schema_version: 1
+model: trolley_cart
+kind: trolley_cart
+capabilities:
+  can_lift_deck: false
+  has_arm: false
+geometry:
+  wheel_base_m: 0.284
+  wheel_radius_m: 0.0855
+  gear_ratio: 1.3355
+  deck_length_m: 0.750
+  deck_width_m: 0.450
+  deck_top_z_m: 0.171
+  handle_top_z_m: 0.760
+limits:
+  max_wheel_speed_rad_s: 37.638
+  default_stop_decel_rad_s2: 59.064
+  max_watchdog_stop_s: 0.863
+sensors:
+  lidar_0:
+    upside_down: true
+    fov_deg: 360.0
+    sim_view_deg: [2.8, 181.0]
+    rate_hz: 10.0
+    beams: 2160
+    mount_xyz_m: [0.415885, 0.001126, 0.135]
+    mount_yaw_rad: -1.586029
+  imu:
+    rate_hz: 100.0
+    stamp_latency_s: 0.011
+meshes:
+  - meshes/camera_module.stl
+  - meshes/camera_plate.stl
+  - meshes/chin_front.stl
+  - meshes/lid_clamp_left.stl
+  - meshes/lid_clamp_right.stl
+  - meshes/module_bridge.stl
+  - meshes/module_right.stl
+  - meshes/mount_ear_left.stl
+  - meshes/mount_ear_right.stl
+  - meshes/scanner_chin.stl
+  - meshes/scanner_guard.stl
