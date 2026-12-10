@@ -10,6 +10,10 @@
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.0019"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
+  <xacro:arg name="enable_cameras" default="false"/>
+  <xacro:arg name="camera_width" default="640"/>
+  <xacro:arg name="camera_height" default="360"/>
+  <xacro:arg name="camera_fps" default="30"/>
   <xacro:arg name="delta_r_left" default="0.003"/>
   <xacro:arg name="delta_r_right" default="-0.002"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.015"/>
@@ -184,6 +188,125 @@
       <topic>${fleet_imu_raw_topic}</topic>
     </sensor>
   </gazebo>
+
+  <!-- Opt-in KT-Cart-OCI dual front cameras (enable_cameras:=false default keeps headless/fleet RTF >= 0.99).
+       Measured poses from config/KT-Cart-OCI/camera{0,4}_calibration.json (device_id 0 standard pinhole +
+       Brown-Conrady k1/k2; device_id 4 fisheye equidistant approximating Kannala-Brandt, 99.26 mm baseline). -->
+  <xacro:if value="$(arg enable_cameras)">
+    <link name="camera_0_link">
+      <inertial>
+        <mass value="0.040"/>
+        <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+      </inertial>
+      <visual name="camera_0_lens">
+        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.011" length="0.016"/></geometry>
+        <material name="trolley_cam_optics"><color rgba="0.05 0.06 0.08 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="camera_0_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="camera_0_link"/>
+      <origin xyz="0.410000 0.050000 0.162941" rpy="0.038676 -0.820906 -0.043652"/>
+    </joint>
+    <gazebo reference="camera_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <link name="camera_0_optical_frame"/>
+    <joint name="camera_0_optical_joint" type="fixed">
+      <parent link="camera_0_link"/>
+      <child link="camera_0_optical_frame"/>
+      <origin xyz="0 0 0" rpy="-1.570796326795 0 -1.570796326795"/>
+    </joint>
+    <gazebo reference="camera_0_link">
+      <sensor name="camera_0_sensor" type="camera">
+        <always_on>1</always_on>
+        <update_rate>$(arg camera_fps)</update_rate>
+        <visualize>false</visualize>
+        <topic>/camera_0/image</topic>
+        <camera name="camera_0">
+          <camera_info_topic>/camera_0/camera_info</camera_info_topic>
+          <horizontal_fov>1.2322</horizontal_fov>
+          <image>
+            <width>$(arg camera_width)</width>
+            <height>$(arg camera_height)</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>30.0</far>
+          </clip>
+          <distortion>
+            <k1>-0.417129</k1>
+            <k2>0.144704</k2>
+            <k3>0.0</k3>
+            <p1>0.0</p1>
+            <p2>0.0</p2>
+            <center>0.52875 0.52158</center>
+          </distortion>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.005</stddev>
+          </noise>
+        </camera>
+      </sensor>
+    </gazebo>
+
+    <link name="camera_4_link">
+      <inertial>
+        <mass value="0.045"/>
+        <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+      </inertial>
+      <visual name="camera_4_lens">
+        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.013" length="0.018"/></geometry>
+        <material name="trolley_cam_optics"/>
+      </visual>
+    </link>
+    <joint name="camera_4_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="camera_4_link"/>
+      <origin xyz="0.413114 -0.049176 0.165668" rpy="-0.002689 -0.805118 0.001758"/>
+    </joint>
+    <gazebo reference="camera_4_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <link name="camera_4_optical_frame"/>
+    <joint name="camera_4_optical_joint" type="fixed">
+      <parent link="camera_4_link"/>
+      <child link="camera_4_optical_frame"/>
+      <origin xyz="0 0 0" rpy="-1.570796326795 0 -1.570796326795"/>
+    </joint>
+    <gazebo reference="camera_4_link">
+      <sensor name="camera_4_sensor" type="wideanglecamera">
+        <always_on>1</always_on>
+        <update_rate>$(arg camera_fps)</update_rate>
+        <visualize>false</visualize>
+        <topic>/camera_4/image</topic>
+        <camera name="camera_4">
+          <camera_info_topic>/camera_4/camera_info</camera_info_topic>
+          <horizontal_fov>2.2650</horizontal_fov>
+          <image>
+            <width>$(arg camera_width)</width>
+            <height>$(arg camera_height)</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>30.0</far>
+          </clip>
+          <lens>
+            <type>equidistant</type>
+            <scale_to_hfov>true</scale_to_hfov>
+            <cutoff_angle>1.5707</cutoff_angle>
+            <env_texture_size>512</env_texture_size>
+          </lens>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.005</stddev>
+          </noise>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:if>
 
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">

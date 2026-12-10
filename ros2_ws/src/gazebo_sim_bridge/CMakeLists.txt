@@ -127,6 +127,15 @@ if(BUILD_TESTING)
     endif()
     target_link_libraries(test_gzs1_golden_parity gzs1_codec)
     target_compile_options(test_gzs1_golden_parity PRIVATE -Wall -Wextra -Werror=switch)
+
+    ament_add_gtest(test_gzs1_camera_codec
+        test/test_gzs1_camera_codec.cpp
+    )
+    if(NOT TARGET test_gzs1_camera_codec)
+        message(FATAL_ERROR "ament_add_gtest failed to register test_gzs1_camera_codec")
+    endif()
+    target_link_libraries(test_gzs1_camera_codec gzs1_codec)
+    target_compile_options(test_gzs1_camera_codec PRIVATE -Wall -Wextra -Werror=switch)
 endif()
 
 ament_export_dependencies(rosidl_default_runtime)

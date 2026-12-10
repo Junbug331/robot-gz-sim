@@ -28,6 +28,24 @@ sensors:
   imu:
     rate_hz: 100.0
     stamp_latency_s: 0.011
+  camera_0:
+    device_id: 0
+    sensor_id: 0
+    model: usb_standard_pinhole
+    lens: brown_conrady
+    opt_in: true
+    mount_xyz_m: [0.410000, 0.050000, 0.162941]
+    mount_rpy_rad: [0.038676, -0.820906, -0.043652]
+    hfov_rad: 1.2322
+  camera_4:
+    device_id: 4
+    sensor_id: 1
+    model: usb_fisheye_wideangle
+    lens: equidistant
+    opt_in: true
+    mount_xyz_m: [0.413114, -0.049176, 0.165668]
+    mount_rpy_rad: [-0.002689, -0.805118, 0.001758]
+    hfov_rad: 2.2650
 meshes:
   - meshes/camera_module.stl
   - meshes/camera_plate.stl

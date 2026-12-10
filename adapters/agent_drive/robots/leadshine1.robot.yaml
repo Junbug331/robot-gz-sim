@@ -4,6 +4,7 @@ sim_model: dual_lidar_amr
 kind: physical_robot
 source_profile: config/leadshine1
 shared_body_source: sim/robots/moons/body.stl
+profile_model_stl: models/dual_lidar_amr/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"
   wheel_command_endpoint: "tcp://127.0.0.1:26551"

@@ -12,7 +12,7 @@ import unittest
 import yaml
 
 MODELS_DIR = pathlib.Path(__file__).resolve().parents[2] / "models"
-ALL_ROBOTS = ("lifter_amr", "trolley_cart", "arm_amr", "dual_lidar_amr", "generic_diff_drive")
+ALL_ROBOTS = ("lifter_amr", "trolley_cart", "arm_amr", "dual_lidar_amr", "leadshine2_amr", "leadshine3_amr", "generic_diff_drive")
 
 
 class RobotImuDefaultsTests(unittest.TestCase):

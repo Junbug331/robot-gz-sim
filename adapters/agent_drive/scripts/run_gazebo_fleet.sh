@@ -113,15 +113,20 @@ for robot in resolved["robots"]:
     model = robot["model"]
     if not profile:
         continue
-    src_dir = os.path.join(gazebo_dir, "config", profile)
-    if not os.path.isdir(src_dir):
-        raise SystemExit(f"[run_gazebo_fleet] REFUSED: profile '{profile}' not found under {gazebo_dir}/config/")
     dst_profile = os.path.join(run_dir, "robots", name, "config", profile)
     os.makedirs(os.path.dirname(dst_profile), exist_ok=True)
-    shutil.copytree(src_dir, dst_profile)
-    stl_src = os.path.join(sim_dir, "models", model, "model.stl")
-    if os.path.isfile(stl_src):
-        shutil.copy2(stl_src, os.path.join(dst_profile, "model.stl"))
+    import subprocess
+    subprocess.run(
+        [
+            sys.executable, "-B", os.path.join(gazebo_dir, "scripts", "stage_robot_profile.py"),
+            "--gazebo-dir", gazebo_dir,
+            "--sim-dir", sim_dir,
+            "--profile", profile,
+            "--robot", profile,
+            "--out-dir", dst_profile,
+        ],
+        check=True,
+    )
 
     ports = robot["ports"]
     target_ip = "127.0.0.1" if robot["host"] == "local" else bind_host

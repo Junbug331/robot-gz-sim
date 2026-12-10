@@ -15,6 +15,8 @@ One fidelity register per robot description under `sim/robot-gz-sim/adapters/age
 | `robots/kt_cart_oci.robot.yaml` | `robots/kt_cart_oci/FIDELITY.md` | KT-Cart-OCI 3D trolley (`sim_model: trolley_cart`, ZLAC8015D, upside-down STL-27L, WT901) |
 | `robots/moons.robot.yaml` | `robots/moons/FIDELITY.md` | MOONS MBDV 3D AMR (`sim_model: arm_amr`, dual upside-down SICK TiM571, WT901, optional 6-DOF arm) |
 | `robots/leadshine1.robot.yaml` | `robots/leadshine1/FIDELITY.md` | LoadRunner 1 (`leadshine1`) 3D AMR (`sim_model: dual_lidar_amr`, dual upright SICK TiM571, Yost IMU) |
+| `robots/leadshine2.robot.yaml` | `robots/leadshine2/FIDELITY.md` | LoadRunner 2 (`leadshine2`) 3D AMR (`sim_model: leadshine2_amr`, compact hull, opposite-diagonal upright SICK TiM571, Yost IMU) |
+| `robots/leadshine3.robot.yaml` | `robots/leadshine3/FIDELITY.md` | LoadRunner 3 (`leadshine3`) 3D AMR (`sim_model: leadshine3_amr`, compact hull, opposite-diagonal upright SICK TiM571, Yost IMU) |
 | `robots/ulamr_a600_vesc.robot.yaml` | `robots/ulamr_a600_vesc/FIDELITY.md` | ULAMR-A600-VESC lifter AMR (`sim_model: lifter_amr`, `.93` wheel geometry, dual diagonal SICK TiM571, Orgo ORGO-30 deck joint, `real_rack` dynamic cart) |
 
 Every physical robot MUST ship its `FIDELITY.md` before its first Gazebo result is reported.

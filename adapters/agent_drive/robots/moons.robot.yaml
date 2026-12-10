@@ -4,6 +4,7 @@ sim_model: arm_amr
 kind: physical_robot
 source_profile: config/moons
 shared_body_source: sim/robots/moons/body.stl
+profile_model_stl: models/arm_amr/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"
   wheel_command_endpoint: "tcp://127.0.0.1:26551"

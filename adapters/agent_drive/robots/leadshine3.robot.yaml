@@ -1,0 +1,78 @@
+# LoadRunner 3 (leadshine3) robot description for Gazebo Jetty (numbers from config/leadshine3).
+# Fidelity register and evidence sources: leadshine3/FIDELITY.md.
+robot: leadshine3
+sim_model: leadshine3_amr
+kind: physical_robot
+source_profile: config/leadshine3
+base_profile: leadshine1
+profile_model_stl: models/leadshine3_amr/model.stl
+link:
+  wheel_state_endpoint: "tcp://127.0.0.1:26550"
+  wheel_command_endpoint: "tcp://127.0.0.1:26551"
+  lidar_0_endpoint: "tcp://127.0.0.1:26560"
+  lidar_1_endpoint: "tcp://127.0.0.1:26561"
+  imu_endpoint: "tcp://127.0.0.1:26570"
+  ground_truth_endpoint: "tcp://127.0.0.1:26595"
+geometry:
+  wheel_base_m: 0.461
+  wheel_radius_m: 0.080
+  gear_ratio: 9.9156
+  chassis_length_m: 0.820
+  chassis_width_m: 0.520
+  chassis_height_m: 0.2745
+  robot_footprint: [[0.41, 0.26], [-0.41, 0.26], [-0.41, -0.26], [0.41, -0.26]]
+  surge_robot_radius_m: 0.49
+limits:
+  max_wheel_speed_rad_s: 31.6833
+  default_stop_decel_rad_s2: 19.0100
+  max_watchdog_stop_s: 1.858
+motor:
+  motor_type: leadshine_can
+  control_loop_hz: 50
+  joystick_max_v: 0.8
+  joystick_max_w: 1.0
+  counts_per_motor_rev: 131072
+  cmd_units_per_motor_rev: 10000
+  profile_acceleration: 200000
+  profile_deceleration: 300000
+  real_invert_right: true
+  real_invert_left: false
+  sim_invert_right: false
+  sim_invert_left: false
+  drive_bus_voltage_v: 48.0
+sensors:
+  lidar_0:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: false
+    fov_deg: 270.0
+    fov_crop_deg: 30.0
+    min_range_m: 0.15
+    max_range_m: 25.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.382335, 0.232542, 0.211]
+    mount_yaw_rad: 0.788392
+  lidar_1:
+    model: sick_tim571
+    transport: gazebo
+    upside_down: false
+    fov_deg: 270.0
+    fov_crop_deg: 30.0
+    min_range_m: 0.15
+    max_range_m: 25.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.359798, -0.227328, 0.211]
+    mount_yaw_rad: -2.356972
+  extrinsics:
+    b_T_l0: [0.704987, -0.709221, 0.0, -0.382335, 0.709221, 0.704987, 0.0, 0.232542, 0.0, 0.0, 1.0, 0.211, 0.0, 0.0, 0.0, 1.0]
+    l0_T_l1: [-0.999992, -0.003771, 0.0, 0.197044, 0.003771, -0.999992, 0.0, -0.850538, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+  imu:
+    model: yost
+    transport: gazebo
+    rate_hz: 100.0
+    stamp_latency_s: 0.011
+    mount_xyz_m: [0.0, 0.0, 0.15]
+    mount_rpy_rad: [0.0, 0.0, 0.0]
+    hold_gyro_p99_dps_max: 2.5

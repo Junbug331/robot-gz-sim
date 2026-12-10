@@ -30,6 +30,7 @@ FLEET_BIND_HOST="127.0.0.1"
 FLEET_RESOLVED_JSON_TEXT=""
 EXPOSE_GT=0
 ENABLE_ARM=0
+ENABLE_CAMERAS=0
 CAN_LIFT_DECK=0
 WEB_RELAY_PORT=""
 DRY_RUN=0
@@ -74,6 +75,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --resolve-world <name>  Print absolute path of a built-in world SDF and exit 0
   --print-resource-path   Print GZ_SIM_RESOURCE_PATH for local native runs and exit 0
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
+  --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
   --can-lift-deck         Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
   --web-relay-port <N>    Relay an external HTTP port to loopback when --can-lift-deck is active
   --expose-ground-truth   Expose loopback TCP 127.0.0.1:26595 for verification harnesses (default: OFF)
@@ -111,6 +113,7 @@ while [ $# -gt 0 ]; do
         --resolve-world) RESOLVE_WORLD="${2:-}"; shift 2 ;;
         --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
         --enable-arm) ENABLE_ARM=1; shift ;;
+        --enable-cameras) ENABLE_CAMERAS=1; shift ;;
         --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
         --web-relay-port) WEB_RELAY_PORT="${2:-}"; shift 2 ;;
         --expose-ground-truth) EXPOSE_GT=1; shift ;;
@@ -274,9 +277,12 @@ fi
 if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
     for _arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
         if [[ "${_arg,,}" == "enable_cameras:=true" ]]; then
-            CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}enable_cameras:=true"
+            ENABLE_CAMERAS=1
         fi
     done
+fi
+if [ "$ENABLE_CAMERAS" -eq 1 ]; then
+    CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}enable_cameras:=true"
 fi
 if [ -n "$CAMERA_SENSORS" ] && { [ "$RESOLVED_GPU" = "cpu" ] || [ "$MODE" = "gui-virtual" ]; }; then
     CAM_CPU_REASON="${GPU_REASON:-unknown}"
@@ -298,6 +304,9 @@ else
     TARGET_PORTS=(26550 26551 26560 26561 26570)
     if [ "$ENABLE_ARM" -eq 1 ]; then
         TARGET_PORTS+=(26582 26583)
+    fi
+    if [ "$ENABLE_CAMERAS" -eq 1 ]; then
+        TARGET_PORTS+=(26586 26587 26590)
     fi
     if [ "$EXPOSE_GT" -eq 1 ]; then
         TARGET_PORTS+=(26595)
@@ -467,6 +476,7 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_ROBOT=${ROBOT_STEM}"
     -e "GAZEBO_SIM_EXPOSE_GT=${EXPOSE_GT}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
+    -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
     -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells"
 )
@@ -503,6 +513,9 @@ fi
 DOCKER_ARGS+=("$IMAGE" /usr/local/bin/gazebo_sim_container_launch.sh)
 if [ "$ENABLE_ARM" -eq 1 ]; then
     DOCKER_ARGS+=("enable_arm:=true")
+fi
+if [ "$ENABLE_CAMERAS" -eq 1 ]; then
+    DOCKER_ARGS+=("enable_cameras:=true")
 fi
 if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
     DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}")

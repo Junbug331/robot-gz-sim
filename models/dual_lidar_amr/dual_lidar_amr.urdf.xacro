@@ -23,7 +23,7 @@
   <xacro:property name="wb" value="0.552"/>
   <xacro:property name="wr" value="0.080"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
-  <xacro:property name="enc_ticks" value="${0 if zs else 2471614}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 2471612}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
   <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
   <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
@@ -160,12 +160,17 @@
                                  x="0.367606" y="0.271892" z="0.211" yaw="-0.780788"/>
   </xacro:if>
 
-  <!-- Yost IMU placeholder mount (native left-handed det -1 frame gap documented in FIDELITY.md). -->
+  <!-- Yost 3-Space IMU at chosen sim-owned mount (0, 0, 0.15) right-handed (native det -1 gap in FIDELITY.md). -->
   <link name="imu_link">
     <inertial>
-      <mass value="0.05"/>
-      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
+      <mass value="0.028"/>
+      <inertia ixx="0.00000338" ixy="0" ixz="0" iyy="0.00000893" iyz="0" izz="0.00001126"/>
     </inertial>
+    <visual name="yost_imu_housing">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.060 0.035 0.015"/></geometry>
+      <material name="yost_enclosure_dark"><color rgba="0.14 0.16 0.20 1.0"/></material>
+    </visual>
   </link>
   <joint name="imu_joint" type="fixed">
     <parent link="base_link"/>

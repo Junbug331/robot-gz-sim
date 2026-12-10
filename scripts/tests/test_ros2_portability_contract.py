@@ -21,7 +21,7 @@ import yaml
 SIM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 BRIDGE_DIR = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge"
 MODELS_DIR = SIM_ROOT / "models"
-ALL_ROBOTS = ("lifter_amr", "trolley_cart", "arm_amr", "dual_lidar_amr", "generic_diff_drive")
+ALL_ROBOTS = ("lifter_amr", "trolley_cart", "arm_amr", "dual_lidar_amr", "leadshine2_amr", "leadshine3_amr", "generic_diff_drive")
 
 
 class Ros2PortabilityContractTests(unittest.TestCase):

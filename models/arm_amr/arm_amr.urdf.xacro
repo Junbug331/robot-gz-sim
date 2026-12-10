@@ -3,6 +3,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm_amr">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
+  <xacro:include filename="../common/wt901_imu.urdf.xacro"/>
 
   <xacro:arg name="slices_per_rev" default="20"/>
   <xacro:arg name="zero_slip" default="false"/>
@@ -161,27 +162,16 @@
                                   x="0.336925" y="0.224190" z="0.211" yaw="2.366757"/>
   </xacro:if>
 
-  <!-- Upside-down IMU (180 deg roll + 0.65 deg tilt). -->
-  <link name="imu_link">
-    <inertial>
-      <mass value="0.05"/>
-      <inertia ixx="0.00005" ixy="0" ixz="0" iyy="0.00005" iyz="0" izz="0.00005"/>
-    </inertial>
-  </link>
-  <joint name="imu_joint" type="fixed">
-    <parent link="base_link"/>
-    <child link="imu_link"/>
-    <origin xyz="0.0 0.0 0.15" rpy="-3.130267 -0.002188 -0.000012"/>
-  </joint>
-  <gazebo reference="imu_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
-  <gazebo reference="imu_link">
-    <sensor name="imu_sensor" type="imu">
-      <always_on>1</always_on>
-      <update_rate>100.11</update_rate>
-      <visualize>false</visualize>
-      <topic>${fleet_imu_raw_topic}</topic>
-    </sensor>
-  </gazebo>
+  <!-- Upside-down WT901 IMU (180 deg roll + 0.65 deg tilt, reusable wt901_imu macro + housing). -->
+  <xacro:wt901_imu parent="base_link"
+                   link_name="wt901_imu_link"
+                   joint_name="wt901_imu_joint"
+                   alias_imu_link="true"
+                   xyz="0.0 0.0 0.15"
+                   rpy="-3.130267 -0.002188 -0.000012"
+                   update_rate="100.11"
+                   topic="${fleet_imu_raw_topic}"
+                   enable_sensor="true"/>
 
   <!-- Optional 6-DOF physics manipulator behind enable_arm (default false).
        Modified-DH joint origins match ArmKinematicsAndEncoderModel.h; pedestal/masses/radii/torques are UNKNOWN placeholders

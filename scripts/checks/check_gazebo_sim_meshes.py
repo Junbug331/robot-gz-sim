@@ -207,6 +207,43 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
                     elif sha256_file(gen_path) != sha256_file(cur_path):
                         problems.append(f"RIG_DETERMINISM: byte drift on models/{rel_stl.as_posix()}")
 
+    # 6. Verify generate_bench_amr_hull.py --all-models deterministic regeneration matches committed AMR hulls & model.stl.
+    amr_gen = models_root / "common" / "generate_bench_amr_hull.py"
+    if check_determinism and amr_gen.is_file():
+        with tempfile.TemporaryDirectory(prefix="amr_det_") as tmp:
+            proc = subprocess.run(
+                [sys.executable, "-B", str(amr_gen), "--all-models", "--models-root", tmp],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                problems.append(f"AMR_DETERMINISM: generator failed rc={proc.returncode}: {proc.stderr.strip()}")
+            else:
+                for gen_path in sorted(Path(tmp).rglob("*.stl")):
+                    rel_stl = gen_path.relative_to(Path(tmp))
+                    cur_path = models_root / rel_stl
+                    if not cur_path.is_file():
+                        problems.append(f"AMR_DETERMINISM: missing committed models/{rel_stl.as_posix()}")
+                    elif sha256_file(gen_path) != sha256_file(cur_path):
+                        problems.append(f"AMR_DETERMINISM: byte drift on models/{rel_stl.as_posix()}")
+
+    # 7. Verify trolley_visuals.py --export-model-stl matches committed models/trolley_cart/model.stl.
+    trolley_model_stl = models_root / "trolley_cart" / "model.stl"
+    if check_determinism and trolley_gen.is_file() and trolley_model_stl.is_file():
+        with tempfile.TemporaryDirectory(prefix="trolley_model_det_") as tmp:
+            gen_stl = Path(tmp) / "model.stl"
+            proc = subprocess.run(
+                [sys.executable, "-B", str(trolley_gen), "--export-model-stl", str(gen_stl)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                problems.append(f"TROLLEY_MODEL_DETERMINISM: generator failed rc={proc.returncode}: {proc.stderr.strip()}")
+            elif sha256_file(gen_stl) != sha256_file(trolley_model_stl):
+                problems.append("TROLLEY_MODEL_DETERMINISM: byte drift on models/trolley_cart/model.stl")
+
     return problems, counts
 
 

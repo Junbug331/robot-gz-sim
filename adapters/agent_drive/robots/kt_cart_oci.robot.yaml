@@ -4,11 +4,15 @@ sim_model: trolley_cart
 kind: physical_robot
 source_profile: config/KT-Cart-OCI
 shared_body_source: sim/robots/kt_cart/trolley_parts.py
+profile_model_stl: models/trolley_cart/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"
   wheel_command_endpoint: "tcp://127.0.0.1:26551"
   lidar_0_endpoint: "tcp://127.0.0.1:26560"
   imu_endpoint: "tcp://127.0.0.1:26570"
+  camera_control_endpoint: "tcp://127.0.0.1:26590"
+  camera_0_endpoint: "tcp://127.0.0.1:26586"
+  camera_4_endpoint: "tcp://127.0.0.1:26587"
   ground_truth_endpoint: "tcp://127.0.0.1:26595"
 geometry:
   wheel_base_m: 0.284
@@ -38,3 +42,23 @@ sensors:
     transport: pty_wt901_or_gazebo
     rate_hz: 100.0
     stamp_latency_s: 0.011
+  camera_0:
+    device_id: 0
+    sensor_id: 0
+    model: usb_standard_pinhole
+    transport: gazebo_gzs1_or_ros2
+    opt_in: true
+    mount_xyz_m: [0.410000, 0.050000, 0.162941]
+    mount_rpy_rad: [0.038676, -0.820906, -0.043652]
+    hfov_deg: 70.60
+    native_resolution: [1920, 1080]
+  camera_4:
+    device_id: 4
+    sensor_id: 1
+    model: usb_fisheye_wideangle
+    transport: gazebo_gzs1_or_ros2
+    opt_in: true
+    mount_xyz_m: [0.413114, -0.049176, 0.165668]
+    mount_rpy_rad: [-0.002689, -0.805118, 0.001758]
+    hfov_deg: 129.77
+    native_resolution: [1920, 1080]

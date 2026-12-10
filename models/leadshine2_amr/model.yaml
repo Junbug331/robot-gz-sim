@@ -1,0 +1,38 @@
+model_schema_version: 1
+model: leadshine2_amr
+kind: dual_lidar_amr
+capabilities:
+  can_lift_deck: false
+  has_arm: false
+geometry:
+  wheel_base_m: 0.474
+  wheel_radius_m: 0.080
+  gear_ratio: 9.8535
+  chassis_length_m: 0.820
+  chassis_width_m: 0.520
+  chassis_height_m: 0.2745
+  chassis_bottom_z_m: 0.0415
+limits:
+  max_wheel_speed_rad_s: 31.8830
+  default_stop_decel_rad_s2: 19.1298
+  max_watchdog_stop_s: 1.858
+sensors:
+  lidar_0:
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [-0.382227, 0.225045, 0.211]
+    mount_yaw_rad: 0.798967
+  lidar_1:
+    upside_down: false
+    fov_deg: 270.0
+    rate_hz: 15.0
+    beams: 811
+    mount_xyz_m: [0.385541, -0.230343, 0.211]
+    mount_yaw_rad: -2.351115
+  imu:
+    rate_hz: 100.0
+    stamp_latency_s: 0.011
+meshes:
+  - meshes/leadshine_compact_hull.stl

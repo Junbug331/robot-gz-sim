@@ -38,11 +38,29 @@ if selected.is_file():
         refuse(f"profile '{requested}' has invalid robot.description '{model}'")
     print(requested, model)
 else:
+    robots_dir = root.parent / "robots"
+    staged_yaml = robots_dir / f"{requested}.robot.yaml"
+    if staged_yaml.is_file():
+        try:
+            rdata = yaml.safe_load(staged_yaml.read_text(encoding="utf-8")) or {}
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+            refuse(f"cannot read robot descriptor '{staged_yaml}': {exc}")
+        base_prof = str(rdata.get("base_profile", "")).strip() if isinstance(rdata, dict) else ""
+        if base_prof and (root / base_prof / "main.yaml").is_file():
+            print(requested, requested)
+            sys.exit(0)
     matches = [p.parent.name for p in profiles if model_name(p) == requested]
     if len(matches) > 1:
         refuse(f"model '{requested}' matches multiple profiles: {' '.join(matches)}")
     if not matches:
-        refuse(f"unknown profile or model '{requested}' (profiles: {' '.join(p.parent.name for p in profiles)})")
+        staged_names = sorted(
+            p.name[:-len(".robot.yaml")]
+            for p in robots_dir.glob("*.robot.yaml")
+            if isinstance((yaml.safe_load(p.read_text(encoding="utf-8")) or {}), dict)
+            and (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("base_profile")
+        ) if robots_dir.is_dir() else []
+        all_names = sorted({p.parent.name for p in profiles} | set(staged_names))
+        refuse(f"unknown profile or model '{requested}' (profiles: {' '.join(all_names)})")
     print(matches[0], requested)
 PY
 }

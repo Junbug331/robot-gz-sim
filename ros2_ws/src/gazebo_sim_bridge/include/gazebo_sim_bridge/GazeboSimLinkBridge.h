@@ -3,11 +3,13 @@
 // ROS 2 Jazzy + Gazebo Transport <-> ZeroMQ GZS1 bridge node and /gazebo_sim/inject_fault service.
 // All ZeroMQ sockets bind strictly to 127.0.0.1 by default on ports 26550..26570 and 26595.
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <gz/msgs/bytes.pb.h>
 #include <gz/msgs/clock.pb.h>
@@ -41,10 +43,12 @@ private:
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
     void onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg);
+    void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
     void pollWheelCommands();
     void pollArmCommands();
     void runClockSyncLoop();
+    void runCameraControlLoop();
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
                            std::shared_ptr<srv::InjectFault::Response> res);
 
@@ -63,6 +67,9 @@ private:
     void *clock_sync_rep_  = nullptr;
     void *depth0_pub_      = nullptr;
     void *depth1_pub_      = nullptr;
+    void *camera_rep_      = nullptr;
+    void *camera0_pub_     = nullptr;
+    void *camera1_pub_     = nullptr;
 
     std::mutex wheel_pub_mtx_;
     std::mutex lidar0_pub_mtx_;
@@ -73,6 +80,23 @@ private:
     std::mutex clock_pub_mtx_;
     std::mutex depth0_pub_mtx_;
     std::mutex depth1_pub_mtx_;
+    std::mutex camera0_pub_mtx_;
+    std::mutex camera1_pub_mtx_;
+    std::mutex camera_ctrl_mtx_;
+
+    struct CameraStreamConfig
+    {
+        int32_t     device_id         = -1;
+        uint16_t    sensor_id         = 0;
+        uint32_t    width_px          = 640;
+        uint32_t    height_px         = 360;
+        double      rate_hz           = 30.0;
+        std::string frame_endpoint;
+        int32_t     exposure_auto     = 3;    // V4L2_EXPOSURE_APERTURE_PRIORITY
+        int32_t     exposure_absolute = 157;  // 15.7 ms (100 us units)
+    };
+    std::vector<CameraStreamConfig> camera_streams_;
+    int                             camera_jpeg_quality_ = 80;
 
     WheelStateForwarder wheel_forwarder_;
 
@@ -83,9 +107,14 @@ private:
     std::atomic<uint32_t> clock_seq_{0};
     std::atomic<uint32_t> depth0_seq_{0};
     std::atomic<uint32_t> depth1_seq_{0};
+    std::atomic<uint32_t> camera0_seq_{0};
+    std::atomic<uint32_t> camera1_seq_{0};
+    std::atomic<uint32_t> camera_rep_seq_{0};
 
     std::atomic<bool> clock_sync_stop_{false};
     std::thread       clock_sync_thread_;
+    std::atomic<bool> camera_ctrl_stop_{false};
+    std::thread       camera_ctrl_thread_;
 
     uint32_t default_watchdog_ms_          = 400u;
     int64_t  last_forwarded_stamp_mono_ns_ = 0;

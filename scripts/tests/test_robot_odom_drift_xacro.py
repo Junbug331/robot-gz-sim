@@ -18,7 +18,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 MODELS_DIR = pathlib.Path(__file__).resolve().parents[2] / "models"
-REAL_ROBOTS = ("lifter_amr", "trolley_cart", "arm_amr", "dual_lidar_amr")
+REAL_ROBOTS = ("lifter_amr", "trolley_cart", "arm_amr", "dual_lidar_amr", "leadshine2_amr", "leadshine3_amr")
 ALL_ROBOTS = REAL_ROBOTS + ("generic_diff_drive",)
 XACRO_NS = "http://www.ros.org/wiki/xacro"
 

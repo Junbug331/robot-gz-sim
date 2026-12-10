@@ -38,6 +38,7 @@ SCREENSHOT_OUT=""
 CAMERA_POSE=""
 SIM_ONLY=0
 ENABLE_ARM=0
+ENABLE_CAMERAS=0
 DRY_RUN=0
 EXTRA_SIM_ARGS=()
 LOG_SAVE_KEYS=(LOG_SAVE SLAM_LOG_SAVE MOTOR_LOG_SAVE NAV_LOG_SAVE FMS_LOG_SAVE CALIB_LOG_SAVE DATASET_LOG_SAVE)
@@ -83,6 +84,7 @@ and comes later with the moving lift deck.
   --camera-pose "<6>"         Optional GUI camera pose "x y z roll pitch yaw" for screenshot
   --sim-only                  Stage world + map and run Gazebo only (skip agent_drive_web_live)
   --enable-arm                Enable optional physics arm and relay/check ports 26582,26583 (default: OFF)
+  --enable-cameras            Enable optional robot RGB/fisheye cameras and relay/check ports 26586,26587,26590 (default: OFF; requires GPU)
   --dry-run                   Validate config/world/ports, stage+verify map, print commands, and exit 0
 
 Exit codes: 0 success, 1 launch or measurement failure, 2 invalid invocation,
@@ -122,6 +124,7 @@ while [ $# -gt 0 ]; do
         --camera-pose) require_val "$@"; CAMERA_POSE="$2"; shift 2 ;;
         --sim-only) SIM_ONLY=1; shift ;;
         --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
+        --enable-cameras) ENABLE_CAMERAS=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --) shift; EXTRA_SIM_ARGS=("$@"); break ;;
         -h|--help) usage; exit 0 ;;
@@ -217,6 +220,9 @@ fi
 CHECK_PORTS="26550,26551,26560,26561,26570"
 if [ "$ENABLE_ARM" -eq 1 ]; then
     CHECK_PORTS="${CHECK_PORTS},26582,26583"
+fi
+if [ "$ENABLE_CAMERAS" -eq 1 ]; then
+    CHECK_PORTS="${CHECK_PORTS},26586,26587,26590"
 fi
 if [ "$NEED_WEB" -eq 1 ]; then
     CHECK_PORTS="${CHECK_PORTS},${WEB_PORT}"
@@ -335,14 +341,15 @@ fi
 
 # Stage per-run profile and device-free tools folder (never mutating sim/robot-gz-sim/adapters/agent_drive/config/).
 mkdir -p "${RUN_DIR}/profile" "${RUN_DIR}/tools" "${RUN_DIR}/maps"
-cp -R "${PROFILE_SRC_DIR}/." "${RUN_DIR}/profile/"
+python3 -B "${SCRIPT_DIR}/stage_robot_profile.py" \
+    --gazebo-dir "$GAZEBO_DIR" \
+    --sim-dir "$SIM_DIR" \
+    --profile "$profile_name" \
+    --robot "$ROBOT_STEM" \
+    --out-dir "${RUN_DIR}/profile"
 if [ -d "${RUN_DIR}/profile/tools" ]; then
     cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
     rm -rf "${RUN_DIR}/profile/tools"
-fi
-MODEL_STL_SRC="${SIM_DIR}/models/${SIM_MODEL}/model.stl"
-if [ -f "$MODEL_STL_SRC" ]; then
-    cp "$MODEL_STL_SRC" "${RUN_DIR}/profile/model.stl"
 fi
 
 WORLD_BASENAME="$(basename "$WORLD_ARG")"
@@ -415,6 +422,7 @@ SIM_CMD=(
 [ -n "$CAMERA_POSE" ] && SIM_CMD+=(--camera-pose "$CAMERA_POSE")
 [ -n "$SCREENSHOT_OUT" ] && SIM_CMD+=(--screenshot-out "$SCREENSHOT_OUT")
 [ "$ENABLE_ARM" -eq 1 ] && SIM_CMD+=(--enable-arm)
+[ "$ENABLE_CAMERAS" -eq 1 ] && SIM_CMD+=(--enable-cameras)
 [ "${#EXTRA_SIM_ARGS[@]}" -gt 0 ] && SIM_CMD+=("${EXTRA_SIM_ARGS[@]}")
 
 if [ "$DRY_RUN" -eq 1 ]; then

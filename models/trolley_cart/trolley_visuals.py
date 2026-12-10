@@ -250,6 +250,54 @@ def generate_trolley_visuals(out_dir: Path, mesh_uri_prefix: str = "") -> dict[s
     return counts
 
 
+def export_trolley_model_stl(out_path: Path) -> int:
+    """Export combined watertight binary model.stl (metres) for KT-Cart-OCI browser rendering."""
+    here = Path(__file__).resolve().parent
+    common_dir = here.parent / "common"
+    for p in (str(here), str(common_dir)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+    from geometry.trolley_parts import trolley_parts
+    from stl_primitives import box_tris, cylinder_axis, transform_tris, write_binary_stl
+
+    parts = trolley_parts(TROLLEY_SCANNER_POSE, TROLLEY_SCAN_Z_M, half_beam_deg=STL27L_HALF_BEAM_DEG)
+    tris = []
+    for box in parts["boxes"]:
+        if box.get("group") == "ray_only":
+            continue
+        cx, cy, cz = (float(v) for v in box["center_m"])
+        sx, sy, sz = (float(v) for v in box["size_m"])
+        tris.extend(box_tris(cx, cy, cz, sx, sy, sz))
+    for rod in parts["rods"]:
+        if rod.get("group") == "ray_only":
+            continue
+        s = tuple(float(v) for v in rod["start_m"])
+        e = tuple(float(v) for v in rod["end_m"])
+        tris.extend(cylinder_axis(s, e, float(rod["radius_m"]), segs=12))
+    for dome in parts["domes"]:
+        cx, cy, cz = (float(v) for v in dome["center_m"])
+        r = float(dome["radius_m"])
+        tris.extend(cylinder_axis((cx, cy, cz - r), (cx, cy, cz + r), r, segs=12))
+    for prism in parts["prisms"]:
+        arr = _triangulate_prism(prism)
+        for tri in arr:
+            tris.append((
+                (float(tri[0, 0]), float(tri[0, 1]), float(tri[0, 2])),
+                (float(tri[1, 0]), float(tri[1, 1]), float(tri[1, 2])),
+                (float(tri[2, 0]), float(tri[2, 1]), float(tri[2, 2])),
+            ))
+    # Drive wheels & hubs (wb=0.284 m, wr=0.0855 m) and upside-down STL-27L housing.
+    for y_sign in (1.0, -1.0):
+        yc = y_sign * 0.142
+        tris.extend(cylinder_axis((0.0, yc - 0.021, 0.0855), (0.0, yc + 0.021, 0.0855), 0.0855, segs=24))
+        tris.extend(cylinder_axis((0.0, yc - 0.022, 0.0855), (0.0, yc + 0.022, 0.0855), 0.048, segs=16))
+    stl_local = box_tris(0.0, 0.0, 0.019, 0.0463, 0.0540, 0.0140)
+    stl_local.extend(cylinder_axis((0.0, 0.0, -0.009), (0.0, 0.0, 0.011), 0.021, segs=16))
+    tris.extend(transform_tris(stl_local, (0.415885, 0.001126, 0.135), (0.0, 0.0, -1.586029)))
+    return write_binary_stl(out_path.resolve(), tris, "trolley_cart_model")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -262,7 +310,16 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="Optional URI prefix for <mesh filename=...> (default: file://<out_dir>)",
     )
+    parser.add_argument(
+        "--export-model-stl",
+        default="",
+        help="Optional output path to export combined browser model.stl in metres",
+    )
     args = parser.parse_args(argv)
+    if args.export_model_stl:
+        size = export_trolley_model_stl(Path(args.export_model_stl))
+        print(f"TROLLEY_MODEL_STL: {os.path.abspath(args.export_model_stl)} ({size} bytes, {(size - 84) // 50} tris)", flush=True)
+        return 0
     counts = generate_trolley_visuals(Path(args.out_dir), mesh_uri_prefix=args.mesh_uri_prefix)
     print(
         f"TROLLEY_VISUALS: GENERATED boxes={counts['boxes']} rods={counts['rods']} "

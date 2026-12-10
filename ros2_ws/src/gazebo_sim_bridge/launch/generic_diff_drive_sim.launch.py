@@ -163,6 +163,7 @@ def _load_robot_kinematics(robot: str) -> dict:
         "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
         "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
         "has_depth": ("front_depth" in sensors) or ("back_depth" in sensors),
+        "has_cameras": any(str(k).startswith("camera_") for k in sensors),
     }
 
 
@@ -189,6 +190,10 @@ def _build_robot_nodes(context, *args, **kwargs):
     use_ros2 = transport_mode in ("ros2", "both")
     enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
     enable_depth = LaunchConfiguration("enable_depth").perform(context).strip().lower() == "true"
+    enable_cameras = LaunchConfiguration("enable_cameras").perform(context).strip().lower() == "true"
+    camera_width = LaunchConfiguration("camera_width").perform(context).strip() or "640"
+    camera_height = LaunchConfiguration("camera_height").perform(context).strip() or "360"
+    camera_fps = LaunchConfiguration("camera_fps").perform(context).strip() or "30"
     publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() != "false"
     enable_d455_full = LaunchConfiguration("enable_d455_full_streams").perform(context).strip().lower() == "true"
     f_color = enable_d455_full or (LaunchConfiguration("enable_front_d455_color").perform(context).strip().lower() == "true")
@@ -222,7 +227,8 @@ def _build_robot_nodes(context, *args, **kwargs):
     if b_pc:
         b_depth = True
     any_d455_gpu_stream = kinematics["has_depth"] and (f_color or f_depth or f_infra or b_color or b_depth or b_infra)
-    if any_d455_gpu_stream:
+    any_robot_camera_stream = kinematics["has_cameras"] and enable_cameras
+    if any_d455_gpu_stream or any_robot_camera_stream:
         world_path = _ensure_world_sensors_plugin(world_path)
     enable_lidar_1 = _resolve_arg(context, "enable_lidar_1", defaults["enable_lidar_1"])
     enable_arm = _resolve_arg(context, "enable_arm", defaults["enable_arm"])
@@ -285,6 +291,13 @@ def _build_robot_nodes(context, *args, **kwargs):
             f"d455_color_height:={d455_color_h}",
             f"d455_color_fps:={d455_color_fps}",
             f"enable_wt901_imu:={'true' if enable_wt901_imu else 'false'}",
+        ])
+    if any_robot_camera_stream:
+        xacro_args.extend([
+            "enable_cameras:=true",
+            f"camera_width:={camera_width}",
+            f"camera_height:={camera_height}",
+            f"camera_fps:={camera_fps}",
         ])
     if defaults["requires_body_visual_xacro"]:
         if not body_visual_xacro or not os.path.isfile(body_visual_xacro):
@@ -375,6 +388,10 @@ def _build_robot_nodes(context, *args, **kwargs):
                     "enable_arm": enable_arm.lower() == "true",
                     "enable_sim_clock": enable_sim_clock,
                     "enable_depth": enable_depth,
+                    "enable_cameras": any_robot_camera_stream,
+                    "camera_width_px": int(camera_width),
+                    "camera_height_px": int(camera_height),
+                    "camera_rate_hz": float(camera_fps),
                     "default_watchdog_ms": int(watchdog_ms),
                 }
             ],
@@ -478,6 +495,21 @@ def _build_robot_nodes(context, *args, **kwargs):
                     output="screen",
                 )
             )
+    if any_robot_camera_stream:
+        actions.append(
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                name="robot_camera_bridge",
+                arguments=[
+                    "/camera_0/image@sensor_msgs/msg/Image[gz.msgs.Image",
+                    "/camera_0/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                    "/camera_4/image@sensor_msgs/msg/Image[gz.msgs.Image",
+                    "/camera_4/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ],
+                output="screen",
+            )
+        )
     if start_paused:
         unpause_proc = ExecuteProcess(
             cmd=[
@@ -594,6 +626,10 @@ def generate_launch_description():
     sim_backend_arg = DeclareLaunchArgument("sim_backend", default_value="cli")
     enable_sim_clock_arg = DeclareLaunchArgument("enable_sim_clock", default_value="false")
     enable_depth_arg = DeclareLaunchArgument("enable_depth", default_value="false")
+    enable_cameras_arg = DeclareLaunchArgument("enable_cameras", default_value="false")
+    camera_width_arg = DeclareLaunchArgument("camera_width", default_value="640")
+    camera_height_arg = DeclareLaunchArgument("camera_height", default_value="360")
+    camera_fps_arg = DeclareLaunchArgument("camera_fps", default_value="30")
     publish_odom_tf_arg = DeclareLaunchArgument(
         "publish_odom_tf",
         default_value="true",
@@ -641,7 +677,8 @@ def generate_launch_description():
             imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
             lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
-            enable_depth_arg, publish_odom_tf_arg, *d455_extra_args, gz_bridge,
+            enable_depth_arg, enable_cameras_arg, camera_width_arg, camera_height_arg, camera_fps_arg,
+            publish_odom_tf_arg, *d455_extra_args, gz_bridge,
             OpaqueFunction(function=_build_robot_nodes),
         ]
     )

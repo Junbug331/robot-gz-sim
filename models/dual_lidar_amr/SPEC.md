@@ -5,9 +5,10 @@ Self-contained dual-LiDAR differential-drive AMR model. Visual hull uses the mod
 | Parameter | Value | Basis / Provenance |
 |---|---|---|
 | Outer hull envelope | `0.800 x 0.600 x 0.233 m` (`z in [0.0415, 0.2745] m`) | Measured outer chassis envelope (`bench_amr_hull.stl` + box collider) |
-| Drive kinematics | `wheel_base = 0.552 m`, `wheel_radius = 0.080 m`, `gear_ratio = 18.8569`, `enc_ticks = 2471614` | Calibrated wheel geometry |
+| Drive kinematics | `wheel_base = 0.552 m`, `wheel_radius = 0.080 m`, `gear_ratio = 18.8569`, `enc_ticks = 2471612` | Calibrated wheel geometry (`round(131072 * 18.8569)`) |
 | Wheel odometry drift (`zero_slip=false`) | `delta_r_left/right = +0.003/-0.002`, `effective_wheelbase_scale = 1.015`, `slip_noise_lon/yaw = 0.006/0.010 rad/sqrt(rad)`, `slip_bias_lon/yaw_rw = 0.001/0.001` | **`UNKNOWN`** conservative placeholders — settle via 10 m straight + 360 deg smooth-spin wheel-vs-SLAM run |
 | Dual diagonal LiDARs | `lidar_0 (-0.375396, -0.277527, 0.211) yaw=2.363027`, `lidar_1 (0.367606, 0.271892, 0.211) yaw=-0.780788`, 270 deg 811 beams @ 15 Hz | Calibrated dual-LiDAR extrinsics |
-| IMU | `100.0 Hz`, `stamp_latency_s = 0.011 s` | Configured IMU cadence |
+| IMU | `100.0 Hz`, `stamp_latency_s = 0.011 s`, Yost 3-Space datasheet noise (`0.010 m/s^2`, `0.0015 rad/s`), chosen mount `(0, 0, 0.15)` right-handed | Datasheet noise baseline; native left-handed Yost `det -1` difference and exact lever arm documented in `FIDELITY.md` |
+| Browser 3D mesh | `models/dual_lidar_amr/model.stl` (metres) | Procedural watertight hull + wheels + TiM571s + Yost housing for `GET /api/models/leadshine1/mesh` |
 | Wheel limits | `max_wheel_speed = 16.660 rad/s`, `decel = 9.9961 rad/s^2`, `max_watchdog_stop_s = 1.839 s` | Derived by `stop_bound_policy.py` |
 | `UNKNOWN` items | Visual corner fillet radius (`0.045 m`), LiDAR corner pocket cutout depths (`0.115 m`), exact mass (`150.0 kg` placeholder) and inertia tensor | Tape corner radii / pocket cutouts and weigh chassis |
