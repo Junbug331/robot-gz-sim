@@ -5,7 +5,30 @@
 set -euo pipefail
 
 MODE="${GAZEBO_SIM_MODE:-headless}"
-WORLD="${GAZEBO_SIM_WORLD:-/opt/gazebo_sim/worlds/calibration_room.sdf}"
+WORLD="${GAZEBO_SIM_WORLD:-/opt/gazebo_sim/worlds/basic/calibration_room.sdf}"
+resolve_container_world() {
+    local w="$1"
+    if [ -f "$w" ]; then
+        printf '%s\n' "$w"
+        return 0
+    fi
+    if [ -f "/opt/gazebo_sim/worlds/${w}" ]; then
+        printf '%s\n' "/opt/gazebo_sim/worlds/${w}"
+        return 0
+    fi
+    local base="${w##*/}"
+    local matches=()
+    local cand
+    for cand in /opt/gazebo_sim/worlds/*/"${base}"; do
+        [ -f "$cand" ] && matches+=("$cand")
+    done
+    if [ "${#matches[@]}" -eq 1 ]; then
+        printf '%s\n' "${matches[0]}"
+        return 0
+    fi
+    printf '%s\n' "$w"
+}
+WORLD="$(resolve_container_world "$WORLD")"
 ROBOT="${GAZEBO_SIM_ROBOT:-generic_diff_drive}"
 EXPOSE_GT="${GAZEBO_SIM_EXPOSE_GT:-0}"
 ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"
@@ -20,7 +43,7 @@ GEN_VIS_DIR=""
 export HOME="/tmp/gazebo_home_$$"
 export XDG_RUNTIME_DIR="/tmp/gazebo_xdg_$$"
 export ROS_HOME="/tmp/gazebo_ros_$$"
-export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 chmod 0700 "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 

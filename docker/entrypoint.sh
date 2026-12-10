@@ -71,6 +71,6 @@ fi
 set -u
 
 export GZ_SIM_SYSTEM_PLUGIN_PATH="/opt/gazebo_sim_install/lib${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
-export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
 
 exec "$@"

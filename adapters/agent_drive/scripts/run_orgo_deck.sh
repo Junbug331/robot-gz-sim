@@ -169,7 +169,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-"$sim_scripts/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
+"$sim_scripts/runtime/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
     --world "$world" --can-lift-deck --web-relay-port "$port" \
     --timeout-s "$startup_timeout_s" \
     --image "$sim_image" --ready-file "$run/sim.ready" &
@@ -279,7 +279,7 @@ print(port)
     exit 2
 fi
 wheel_endpoint="$(cat "$run/wheel_endpoint")"
-PYTHONPATH="$sim_scripts" python3 -B - "$wheel_endpoint" "$wheel_port" "$sim_pid" "$startup_timeout_s" <<'PY' &
+PYTHONPATH="$sim_scripts/checks" python3 -B - "$wheel_endpoint" "$wheel_port" "$sim_pid" "$startup_timeout_s" <<'PY' &
 import os, select, struct, sys, time
 from contextlib import closing
 from zmtp_parity_check import CannotRunError, ZmtpClient, decode_wheel_state

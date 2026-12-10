@@ -13,8 +13,8 @@ SIM_SCRIPTS="${SIM_DIR}/scripts"
 
 # shellcheck source=../../../../../tools/shell/checked_mktemp.sh
 source "${REPO_ROOT}/tools/shell/checked_mktemp.sh"
-# shellcheck source=../../../scripts/pid_guard.sh
-source "${SIM_SCRIPTS}/pid_guard.sh"
+# shellcheck source=../../../scripts/runtime/pid_guard.sh
+source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
 # shellcheck source=./gazebo_robot_helpers.sh
 source "${SCRIPT_DIR}/gazebo_robot_helpers.sh"
 
@@ -146,7 +146,7 @@ if [ ! -f "$ROBOT_YAML" ]; then
     exit 2
 fi
 SIM_MODEL="$(gazebo_sim_model_for_profile "$ROBOT_YAML")" || exit 2
-AVAILABLE_MODELS="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --list-models)" || exit 2
+AVAILABLE_MODELS="$("${SIM_SCRIPTS}/runtime/run_gazebo_sim.sh" --list-models)" || exit 2
 if ! grep -Fx "$SIM_MODEL" >/dev/null <<<"$AVAILABLE_MODELS"; then
     echo "[run_gazebo_robot] REFUSED: simulator module does not provide model '${SIM_MODEL}' (from '${ROBOT_YAML}')" >&2
     exit 2
@@ -221,7 +221,7 @@ fi
 if [ "$NEED_WEB" -eq 1 ]; then
     CHECK_PORTS="${CHECK_PORTS},${WEB_PORT}"
 fi
-python3 -B "${SIM_SCRIPTS}/check_loopback_ports.py" --ports "$CHECK_PORTS"
+python3 -B "${SIM_SCRIPTS}/checks/check_loopback_ports.py" --ports "$CHECK_PORTS"
 
 RUN_DIR=""
 CONT_RUN_DIR=""
@@ -347,7 +347,7 @@ NODES_STAGED=0
 MAP_STEM="${WORLD_BASENAME%.sdf}"
 if [ "$WORLD_ARG" = "rolltainer_pick.sdf" ] || { [ "$WORLD_BASENAME" = "rolltainer_pick.sdf" ] && [ -f "$WORLD_ARG" ] && { [ "$CART_SET" -eq 1 ] || [ "$CASTER_Z_SET" -eq 1 ]; }; }; then
     mkdir -p "${RUN_DIR}/tools/rolltainer_pose"
-    python3 -B "${SIM_SCRIPTS}/generate_world_map.py" \
+    python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
         --cart "$SIM_CART" \
         --caster-z-offset "$CASTER_Z_OFFSET" \
         --write-world "${RUN_DIR}/world.sdf" \
@@ -356,7 +356,7 @@ if [ "$WORLD_ARG" = "rolltainer_pick.sdf" ] || { [ "$WORLD_BASENAME" = "rolltain
     MAP_STEM="rolltainer_pick"
 elif [ -f "$WORLD_ARG" ]; then
     EFFECTIVE_WORLD="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
-elif EFFECTIVE_WORLD="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$EFFECTIVE_WORLD" ]; then
+elif EFFECTIVE_WORLD="$("${SIM_SCRIPTS}/runtime/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$EFFECTIVE_WORLD" ]; then
     :
 else
     echo "[run_gazebo_robot] REFUSED: world SDF '${WORLD_ARG}' not found" >&2
@@ -365,7 +365,7 @@ fi
 
 NODES_DST="${RUN_DIR}/maps/${MAP_STEM}_nodes.json"
 rm -f -- "$NODES_DST"
-MAP_OUT="$(python3 -B "${SIM_SCRIPTS}/generate_world_map.py" \
+MAP_OUT="$(python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
     --world "$EFFECTIVE_WORLD" \
     --write-map "${RUN_DIR}/map.pcd" \
     --write-nodes "$NODES_DST")" || exit $?
@@ -395,7 +395,7 @@ PY
 fi
 
 SIM_CMD=(
-    "${SIM_SCRIPTS}/run_gazebo_sim.sh"
+    "${SIM_SCRIPTS}/runtime/run_gazebo_sim.sh"
     "--${MODE}"
     --gpu "$GPU_ARG"
     --robot "$SIM_MODEL"

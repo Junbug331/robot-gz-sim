@@ -26,7 +26,7 @@ WHEEL_RADIUS_M = 0.08
 WHEEL_BASE_M = 0.50
 ROOM_HALF_M = 4.90
 DEFAULT_XACRO_PATH = "/opt/gazebo_sim/models/generic_diff_drive/generic_diff_drive.urdf.xacro"
-DEFAULT_WORLD_SDF_PATH = "/opt/gazebo_sim/worlds/calibration_room.sdf"
+DEFAULT_WORLD_SDF_PATH = "/opt/gazebo_sim/worlds/basic/calibration_room.sdf"
 
 
 def derive_rig_watchdog_limits(xacro_path=DEFAULT_XACRO_PATH, world_sdf_path=DEFAULT_WORLD_SDF_PATH):

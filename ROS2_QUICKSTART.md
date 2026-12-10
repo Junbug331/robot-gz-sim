@@ -62,7 +62,7 @@ docker run --rm --network=host \
   gazebo_sim:local \
   ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py \
     robot:=generic_diff_drive \
-    world:=/opt/gazebo_sim/worlds/warehouse.sdf \
+    world:=/opt/gazebo_sim/worlds/warehouse/warehouse.sdf \
     headless:=true
 
 # Terminal 2 (host with ROS 2 Lyrical): verify topics on the matching domain

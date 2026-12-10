@@ -14,8 +14,8 @@ GAZEBO_DIR = os.path.abspath(os.path.join(TEST_DIR, ".."))
 REPO_ROOT = os.path.abspath(os.path.join(GAZEBO_DIR, "..", "..", "..", ".."))
 LAUNCHER_SCRIPTS = os.path.join(GAZEBO_DIR, "scripts")
 SIM_SCRIPTS = os.path.join(REPO_ROOT, "sim", "robot-gz-sim", "scripts")
-REAL_RUN_SIM = os.path.join(SIM_SCRIPTS, "run_gazebo_sim.sh")
-REAL_GEN_MAP = os.path.join(SIM_SCRIPTS, "generate_world_map.py")
+REAL_RUN_SIM = os.path.join(SIM_SCRIPTS, "runtime", "run_gazebo_sim.sh")
+REAL_GEN_MAP = os.path.join(SIM_SCRIPTS, "generators", "generate_world_map.py")
 
 
 def _temp_parent() -> str:
@@ -42,15 +42,19 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
             fake_robots = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "robots")
             fake_cfg = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "config", "gazebo_generic")
             fake_shell = os.path.join(fake_repo, "tools", "shell")
-            for d in (fake_launcher_scripts, fake_sim_scripts, fake_stage_worlds,
-                      fake_robots, fake_cfg, fake_shell):
+            for d in (fake_launcher_scripts, fake_sim_scripts,
+                      os.path.join(fake_sim_scripts, "runtime"),
+                      os.path.join(fake_sim_scripts, "checks"),
+                      os.path.join(fake_sim_scripts, "generators"),
+                      fake_stage_worlds, fake_robots, fake_cfg, fake_shell):
                 os.makedirs(d, exist_ok=True)
             os.symlink(os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh"),
                        os.path.join(fake_shell, "checked_mktemp.sh"))
             for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
-            for name in ("pid_guard.sh", "check_loopback_ports.py", "generate_world_map.py"):
-                os.symlink(os.path.join(SIM_SCRIPTS, name), os.path.join(fake_sim_scripts, name))
+            for sub, name in (("runtime", "pid_guard.sh"), ("checks", "check_loopback_ports.py"),
+                              ("generators", "generate_world_map.py")):
+                os.symlink(os.path.join(SIM_SCRIPTS, sub, name), os.path.join(fake_sim_scripts, sub, name))
             shutil.copyfile(_resolve_world_via_cli("calibration_room.sdf"),
                             os.path.join(fake_stage_worlds, "calibration_room.sdf"))
             os.symlink(os.path.join(GAZEBO_DIR, "robots", "generic_diff_drive.robot.yaml"),
@@ -59,7 +63,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
                 fh.write("robot:\n  description: generic_diff_drive\n")
             recorded = os.path.join(scratch, "sim_argv.txt")
             _write_executable(
-                os.path.join(fake_sim_scripts, "run_gazebo_sim.sh"),
+                os.path.join(fake_sim_scripts, "runtime", "run_gazebo_sim.sh"),
                 "#!/usr/bin/env bash\n"
                 'if [ "${1:-}" = "--list-models" ]; then echo generic_diff_drive; exit 0; fi\n'
                 f'if [ "${{1:-}}" = "--resolve-world" ]; then printf "%s/%s\\n" "{fake_stage_worlds}" "$2"; exit 0; fi\n'
@@ -97,20 +101,26 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
             fake_robots = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "robots")
             fake_cfg = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "config", "gazebo_generic")
             fake_shell = os.path.join(fake_repo, "tools", "shell")
-            for d in (fake_launcher_scripts, fake_sim_scripts, fake_stage_worlds,
-                      fake_robots, fake_cfg, fake_shell):
+            for d in (fake_launcher_scripts, fake_sim_scripts,
+                      os.path.join(fake_sim_scripts, "runtime"),
+                      os.path.join(fake_sim_scripts, "checks"),
+                      os.path.join(fake_sim_scripts, "generators"),
+                      fake_stage_worlds, fake_robots, fake_cfg, fake_shell):
                 os.makedirs(d, exist_ok=True)
             os.symlink(os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh"),
                        os.path.join(fake_shell, "checked_mktemp.sh"))
             for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
-            for name in (
-                "pid_guard.sh",
-                "check_loopback_ports.py", "generate_world_map.py",
-                "rolltainer_world_gen.py", "rolltainer_catalog_presets.py",
-                "rolltainer_catalog_sdf.py", "rolltainer_real_rack_sdf.py",
+            for sub, name in (
+                ("runtime", "pid_guard.sh"),
+                ("checks", "check_loopback_ports.py"),
+                ("generators", "generate_world_map.py"),
+                ("generators", "rolltainer_world_gen.py"),
+                ("generators", "rolltainer_catalog_presets.py"),
+                ("generators", "rolltainer_catalog_sdf.py"),
+                ("generators", "rolltainer_real_rack_sdf.py"),
             ):
-                os.symlink(os.path.join(SIM_SCRIPTS, name), os.path.join(fake_sim_scripts, name))
+                os.symlink(os.path.join(SIM_SCRIPTS, sub, name), os.path.join(fake_sim_scripts, sub, name))
             for wname in ("calibration_room.sdf", "warehouse.sdf", "rolltainer_pick.sdf"):
                 shutil.copyfile(_resolve_world_via_cli(wname), os.path.join(fake_stage_worlds, wname))
             expected_nodes_file = os.path.join(fake_stage_worlds, "warehouse_nodes.json")
@@ -125,7 +135,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
 
             snap_dir = os.path.join(scratch, "staged_maps_snap")
             _write_executable(
-                os.path.join(fake_sim_scripts, "run_gazebo_sim.sh"),
+                os.path.join(fake_sim_scripts, "runtime", "run_gazebo_sim.sh"),
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
                 'if [ "${1:-}" = "--list-models" ]; then echo generic_diff_drive; exit 0; fi\n'

@@ -11,7 +11,7 @@
   <xacro:arg name="slices_per_rev" default="20"/>
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="use_slip_map" default="false"/>
-  <xacro:arg name="slip_map_uri" default="/opt/gazebo_sim/worlds/warehouse_slip_map.png"/>
+  <xacro:arg name="slip_map_uri" default="/opt/gazebo_sim/worlds/warehouse/warehouse_slip_map.png"/>
   <xacro:arg name="slip_map_size_x" default="20.0"/>
   <xacro:arg name="slip_map_size_y" default="20.0"/>
   <xacro:arg name="watchdog_ms" default="400"/>

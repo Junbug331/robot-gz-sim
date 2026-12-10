@@ -75,6 +75,7 @@ def _resolve_and_launch(context):
 def generate_launch_description():
     default_world = os.path.join(
         os.environ.get("GAZEBO_SIM_WORLDS_ROOT", "/opt/gazebo_sim/worlds"),
+        "warehouse",
         "warehouse.sdf",
     )
     return LaunchDescription(

@@ -365,7 +365,7 @@ def _build_robot_nodes(context, *args, **kwargs):
 def generate_launch_description():
     world_arg = DeclareLaunchArgument(
         "world",
-        default_value=os.path.join(WORLDS_ROOT, "calibration_room.sdf"),
+        default_value=os.path.join(WORLDS_ROOT, "basic", "calibration_room.sdf"),
         description="Path to Gazebo Harmonic SDF world file.",
     )
     robot_arg = DeclareLaunchArgument(

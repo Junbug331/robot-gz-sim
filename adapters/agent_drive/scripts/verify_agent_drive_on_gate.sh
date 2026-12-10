@@ -11,8 +11,8 @@ SIM_SCRIPTS="${REPO_ROOT}/sim/robot-gz-sim/scripts"
 
 # shellcheck source=../../../../../tools/shell/checked_mktemp.sh
 source "${REPO_ROOT}/tools/shell/checked_mktemp.sh"
-# shellcheck source=../../../scripts/pid_guard.sh
-source "${SIM_SCRIPTS}/pid_guard.sh"
+# shellcheck source=../../../scripts/runtime/pid_guard.sh
+source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
 
 BUILD_DIR=""
 JOBS="6"

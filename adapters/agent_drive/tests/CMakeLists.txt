@@ -93,19 +93,19 @@ target_include_directories(gazebo_stop_bound_oracle PRIVATE
 # 8. Standalone Python unit tests for relay, port census, SDF guard, GPU preflight, teardown, and stop-bound oracle.
 agent_drive_add_python_test(
     NAME gazebo_sim_tcp_uds_relay_test
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_tcp_uds_relay.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_tcp_uds_relay.py
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_loopback_ports_test
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_check_loopback_ports.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_check_loopback_ports.py
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_world_primitives_test
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_check_world_primitives.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_check_world_primitives.py
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_gpu_preflight_test
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_sim_gpu_preflight.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_sim_gpu_preflight.py
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_robot_gpu_default_test
@@ -113,20 +113,20 @@ agent_drive_add_python_test(
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_compare_teardown_test
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_compare_headless_gui.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_compare_headless_gui.py
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_arm_amr_fk_test
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_arm_amr_fk.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_arm_amr_fk.py
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_meshes_law
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/check_gazebo_sim_meshes.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/checks/check_gazebo_sim_meshes.py
     ARGS --module-root ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim
 )
 agent_drive_add_python_test(
     NAME gazebo_sim_meshes_law_selftest
-    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/check_gazebo_sim_meshes.py
+    SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/checks/check_gazebo_sim_meshes.py
     ARGS --module-root ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim --selftest
 )
 agent_drive_add_python_test(
@@ -136,7 +136,7 @@ agent_drive_add_python_test(
 if(TARGET gazebo_stop_bound_oracle)
     agent_drive_add_python_test(
         NAME gazebo_sim_stop_bound_test
-        SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/test_stop_bound.py
+        SCRIPT ${CMAKE_SOURCE_DIR}/sim/robot-gz-sim/scripts/tests/test_stop_bound.py
         ARGS --cpp-oracle $<TARGET_FILE:gazebo_stop_bound_oracle>
     )
 endif()

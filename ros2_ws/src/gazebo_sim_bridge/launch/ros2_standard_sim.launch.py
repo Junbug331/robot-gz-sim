@@ -20,6 +20,7 @@ def generate_launch_description():
     base_launch = os.path.join(pkg_share, "launch", "generic_diff_drive_sim.launch.py")
     default_world = os.path.join(
         os.environ.get("GAZEBO_SIM_WORLDS_ROOT", "/opt/gazebo_sim/worlds"),
+        "warehouse",
         "warehouse.sdf",
     )
 

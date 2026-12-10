@@ -56,6 +56,7 @@ def generate_launch_description():
     default_params = os.path.join(examples_dir, "slam_toolbox_online_async.yaml")
     default_world = os.path.join(
         os.environ.get("GAZEBO_SIM_WORLDS_ROOT", "/opt/gazebo_sim/worlds"),
+        "warehouse",
         "warehouse.sdf",
     )
 

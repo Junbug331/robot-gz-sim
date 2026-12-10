@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <sdf version="1.9">
   <!-- Offline-only occupancy-grid probe carrying FreeSpaceExplorer + noiseless 360-deg SweptLidarPlugin.
-       Used exclusively by scripts/export_occupancy_grid.py to generate Nav2 planner/costmap fixtures;
+       Used exclusively by scripts/runtime/export_occupancy_grid.py to generate Nav2 planner/costmap fixtures;
        never attached to driving robots and never used to replace noisy LiDAR SLAM validation. -->
   <model name="map_probe">
     <static>false</static>

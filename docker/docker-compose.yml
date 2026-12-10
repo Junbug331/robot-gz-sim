@@ -1,0 +1,91 @@
+# Docker Compose definitions for the Gazebo Jetty + ROS 2 Lyrical simulator.
+# Profiles: cpu, gui-cpu, nvidia, gui-nvidia.
+# Uses network_mode: none, pull_policy: never, privileged: true, X11 socket, /dev:/dev (joystick/uinput),
+# repo mount (..:/opt/robot-gz-sim), and workspace mount (${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace).
+
+x-gazebo-sim-volumes: &gazebo_sim_volumes
+  - /tmp/.X11-unix:/tmp/.X11-unix:rw
+  - /dev:/dev
+  - ..:/opt/robot-gz-sim
+  - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
+  - ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}:/run/gazebo_sim_bridge
+
+x-gazebo-sim-common: &gazebo_sim_common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: ${GAZEBO_SIM_IMAGE:-gazebo_sim:local}
+  pull_policy: never
+  network_mode: none
+  privileged: true
+  user: "${GAZEBO_SIM_UID:-0}:${GAZEBO_SIM_GID:-0}"
+  working_dir: /workspace
+  volumes: *gazebo_sim_volumes
+  command:
+    - /usr/local/bin/gazebo_sim_container_launch.sh
+
+x-gazebo-sim-env: &gazebo_sim_env
+  ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+  ROS_DOMAIN_ID: "77"
+  GZ_IP: 127.0.0.1
+  GZ_PARTITION: gazebo_sim_local
+  GAZEBO_SIM_WORLD: ${GAZEBO_SIM_WORLD:-basic/calibration_room.sdf}
+  GAZEBO_SIM_ROBOT: ${GAZEBO_SIM_ROBOT:-generic_diff_drive}
+  GAZEBO_SIM_EXPOSE_GT: ${GAZEBO_SIM_EXPOSE_GT:-0}
+  GAZEBO_SIM_BRIDGE_DIR: /run/gazebo_sim_bridge
+
+x-gazebo-sim-nvidia-env: &gazebo_sim_nvidia_env
+  NVIDIA_VISIBLE_DEVICES: all
+  NVIDIA_DRIVER_CAPABILITIES: graphics,utility,compute
+  __NV_PRIME_RENDER_OFFLOAD: "1"
+  __GLX_VENDOR_LIBRARY_NAME: nvidia
+  __EGL_VENDOR_LIBRARY_FILENAMES: /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+
+x-gazebo-sim-nvidia-deploy: &gazebo_sim_nvidia_deploy
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [gpu]
+
+services:
+  gazebo_sim_cpu:
+    <<: *gazebo_sim_common
+    profiles: ["cpu"]
+    environment:
+      <<: *gazebo_sim_env
+      GAZEBO_SIM_MODE: headless
+      DISPLAY: ""
+      LIBGL_ALWAYS_SOFTWARE: "1"
+
+  gazebo_sim_gui_cpu:
+    <<: *gazebo_sim_common
+    profiles: ["gui-cpu"]
+    environment:
+      <<: *gazebo_sim_env
+      GAZEBO_SIM_MODE: gui
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+
+  gazebo_sim_nvidia:
+    <<: *gazebo_sim_common
+    profiles: ["nvidia"]
+    environment:
+      <<: [*gazebo_sim_env, *gazebo_sim_nvidia_env]
+      GAZEBO_SIM_MODE: headless
+      DISPLAY: ""
+    deploy:
+      <<: *gazebo_sim_nvidia_deploy
+
+  gazebo_sim_gui_nvidia:
+    <<: *gazebo_sim_common
+    profiles: ["gui-nvidia"]
+    environment:
+      <<: [*gazebo_sim_env, *gazebo_sim_nvidia_env]
+      GAZEBO_SIM_MODE: gui
+      DISPLAY: ${DISPLAY:-:0}
+      QT_X11_NO_MITSHM: "1"
+    deploy:
+      <<: *gazebo_sim_nvidia_deploy
