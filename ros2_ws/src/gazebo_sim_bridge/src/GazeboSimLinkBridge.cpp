@@ -70,7 +70,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int  camera_width_px     = declare_parameter<int>("camera_width_px", 640);
     const int  camera_height_px    = declare_parameter<int>("camera_height_px", 360);
     const double camera_rate_hz    = declare_parameter<double>("camera_rate_hz", 30.0);
-    camera_jpeg_quality_           = std::clamp(declare_parameter<int>("camera_jpeg_quality", 80), 10, 95);
+    camera_jpeg_quality_           = std::clamp(static_cast<int>(declare_parameter<int>("camera_jpeg_quality", 80)), 10, 95);
     const bool enable_lidar1       = declare_parameter<bool>("enable_lidar_1", false);
     const bool enable_arm          = declare_parameter<bool>("enable_arm", false);
     const bool enable_sim_clock    = declare_parameter<bool>("enable_sim_clock", false);
