@@ -76,7 +76,16 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
         self.assertNotIn("https://", raw)
         self.assertNotIn("fuel.gazebosim.org", raw)
         root = ET.parse(jetty_path).getroot()
-        uris = {(inc.findtext("uri") or "").strip() for inc in root.findall(".//world/include")}
+        includes = root.findall(".//world/include")
+        self.assertGreaterEqual(len(includes), 100)
+        for inc in includes:
+            self.assertEqual(
+                (inc.findtext("static") or "").strip().lower(),
+                "true",
+                f"jetty_demo include {inc.findtext('name')} must be <static>true</static>",
+            )
+        self.assertNotIn("gz-sim-sensors-system", raw)
+        uris = {(inc.findtext("uri") or "").strip() for inc in includes}
         for required in ("Distribution_Warehouse", "Pallet_Rack", "Pallet_Rack_Section", "Forklift", "Pallet_Jack"):
             self.assertIn(required, uris)
         workers = [

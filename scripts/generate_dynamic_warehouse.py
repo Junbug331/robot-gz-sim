@@ -500,12 +500,14 @@ def render_dynamic_logistics_warehouse_sdf() -> str:
 """
 
 
-def _jetty_include_xml(uri: str, name: str, pose: str) -> str:
+def _jetty_include_xml(uri: str, name: str, pose: str, *, static: bool = True) -> str:
+    static_line = "      <static>true</static>\n" if static else ""
     return (
         f"    <include>\n"
         f"      <uri>{uri}</uri>\n"
         f"      <name>{name}</name>\n"
         f"      <pose>{pose}</pose>\n"
+        f"{static_line}"
         f"    </include>"
     )
 
@@ -578,9 +580,6 @@ def render_jetty_warehouse_dynamic_sdf() -> str:
     </physics>
 
     <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
-    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
-      <render_engine>ogre2</render_engine>
-    </plugin>
     <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
