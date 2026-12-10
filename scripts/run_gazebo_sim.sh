@@ -166,13 +166,24 @@ fi
 WORLD_HOST_PATH=""
 WORLD_CONT_PATH=""
 WORLD_MOUNT_ARG=""
+WORLD_IMAGE_BAKED=0
+WORLD_USES_JETTY_DEMO=0
 if [ -f "${SIM_DIR}/worlds/${WORLD_ARG}" ]; then
     WORLD_HOST_PATH="${SIM_DIR}/worlds/${WORLD_ARG}"
     WORLD_CONT_PATH="/opt/gazebo_sim/worlds/${WORLD_ARG}"
+    if [ "$WORLD_ARG" = "jetty_warehouse_dynamic.sdf" ]; then
+        WORLD_USES_JETTY_DEMO=1
+    fi
+elif [ "$WORLD_ARG" = "jetty_demo.sdf" ]; then
+    WORLD_CONT_PATH="/opt/gazebo_sim/worlds/jetty_demo.sdf"
+    WORLD_IMAGE_BAKED=1
 elif [ -f "$WORLD_ARG" ]; then
     WORLD_HOST_PATH="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
     if [[ "$WORLD_HOST_PATH" == "${SIM_DIR}/worlds/"* ]]; then
         WORLD_CONT_PATH="/opt/gazebo_sim/worlds/${WORLD_HOST_PATH#"${SIM_DIR}/worlds/"}"
+        if [ "$(basename "$WORLD_HOST_PATH")" = "jetty_warehouse_dynamic.sdf" ]; then
+            WORLD_USES_JETTY_DEMO=1
+        fi
     else
         WORLD_CONT_PATH="/run/gazebo_sim_world.sdf"
         WORLD_MOUNT_ARG="${WORLD_HOST_PATH}:${WORLD_CONT_PATH}:ro"
@@ -183,7 +194,17 @@ else
 fi
 
 # Guard 1: refuse any world with <collision><mesh> before starting Docker.
-python3 -B "${SCRIPT_DIR}/check_world_primitives.py" "$WORLD_HOST_PATH"
+# Image-baked jetty_demo worlds resolve models from /opt/gazebo_sim/models/jetty_demo inside the image.
+if [ "$WORLD_IMAGE_BAKED" -eq 0 ] && [ "$WORLD_USES_JETTY_DEMO" -eq 0 ]; then
+    python3 -B "${SCRIPT_DIR}/check_world_primitives.py" "$WORLD_HOST_PATH"
+elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ -d "/opt/gazebo_sim/models/jetty_demo" ]; then
+    GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models/jetty_demo${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}" \
+        python3 -B "${SCRIPT_DIR}/check_world_primitives.py" "$WORLD_HOST_PATH"
+elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+    docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+        --security-opt no-new-privileges:true --cap-drop ALL \
+        "$IMAGE" python3 -B /opt/gazebo_sim/scripts/check_world_primitives.py "$WORLD_CONT_PATH"
+fi
 
 # Guard 2: GPU preflight (runs container EGL probe for headless and real GUI when not --dry-run).
 PREFLIGHT_ARGS=(--gpu "$GPU_ARG" --print-env)
@@ -204,12 +225,24 @@ fi
 
 # Guard 2b: Worlds containing GPU-rendering sensors (or explicit enable_cameras:=true) are invalid on CPU
 # (RTF 0.49-0.59, LiDAR ~6 Hz). Fails closed on parse errors, xacro includes, or unexpanded xacro.
-set +e
-CAMERA_SENSORS="$(python3 -B "${SCRIPT_DIR}/check_camera_sensors.py" --world "$WORLD_HOST_PATH" --models-dir "${SIM_DIR}/models")"
-CAM_CHECK_RC=$?
-set -e
+CAMERA_SENSORS=""
+CAM_CHECK_RC=0
+if [ "$WORLD_IMAGE_BAKED" -eq 0 ] && [ "$WORLD_USES_JETTY_DEMO" -eq 0 ]; then
+    set +e
+    CAMERA_SENSORS="$(python3 -B "${SCRIPT_DIR}/check_camera_sensors.py" --world "$WORLD_HOST_PATH" --models-dir "${SIM_DIR}/models")"
+    CAM_CHECK_RC=$?
+    set -e
+elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+    set +e
+    CAMERA_SENSORS="$(docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+        --security-opt no-new-privileges:true --cap-drop ALL \
+        "$IMAGE" python3 -B /opt/gazebo_sim/scripts/check_camera_sensors.py \
+        --world "$WORLD_CONT_PATH" --models-dir /opt/gazebo_sim/models)"
+    CAM_CHECK_RC=$?
+    set -e
+fi
 if [ "$CAM_CHECK_RC" -ne 0 ]; then
-    echo "[run_gazebo_sim] REFUSED: camera-sensor guard failed closed on '${WORLD_HOST_PATH}'" >&2
+    echo "[run_gazebo_sim] REFUSED: camera-sensor guard failed closed on '${WORLD_HOST_PATH:-$WORLD_CONT_PATH}'" >&2
     exit 1
 fi
 if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
@@ -402,7 +435,7 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_EXPOSE_GT=${EXPOSE_GT}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
-    -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/worlds"
+    -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds"
 )
 if [ "$CAN_LIFT_DECK" = 1 ]; then
     DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
@@ -456,7 +489,7 @@ if [ -n "$X11_RELAY_TARGET_PORT" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT}"
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -18,7 +19,45 @@ struct WalkingWaypoint2D
     double x_m = 0.0;
     double y_m = 0.0;
     double pause_s = 0.0;
+    bool has_dwell_yaw = false;
+    double dwell_yaw_rad = 0.0;
 };
+
+// Parse `<waypoint>` text in 2-field (`x y`), 3-field (`x y pause_s`),
+// or 4-field (`x y yaw_rad dwell_s`) format.
+inline bool parseWalkingWaypointLine(const std::string &text, WalkingWaypoint2D &out)
+{
+    std::istringstream iss(text);
+    std::vector<double> vals;
+    vals.reserve(4);
+    double v = 0.0;
+    while (iss >> v)
+    {
+        if (!std::isfinite(v) || vals.size() >= 4)
+        {
+            return false;
+        }
+        vals.push_back(v);
+    }
+    if (!iss.eof() || vals.size() < 2)
+    {
+        return false;
+    }
+    if (vals.size() == 2)
+    {
+        out = WalkingWaypoint2D{vals[0], vals[1], 0.0, false, 0.0};
+        return true;
+    }
+    if (vals.size() == 3)
+    {
+        if (vals[2] < 0.0) return false;
+        out = WalkingWaypoint2D{vals[0], vals[1], vals[2], false, 0.0};
+        return true;
+    }
+    if (vals[3] < 0.0) return false;
+    out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2]};
+    return true;
+}
 
 struct WalkingPersonConfig
 {
@@ -93,9 +132,10 @@ public:
         {
             const auto &wp = cfg.waypoints[i];
             if (!std::isfinite(wp.x_m) || !std::isfinite(wp.y_m) ||
-                !std::isfinite(wp.pause_s) || wp.pause_s < 0.0)
+                !std::isfinite(wp.pause_s) || wp.pause_s < 0.0 ||
+                (wp.has_dwell_yaw && !std::isfinite(wp.dwell_yaw_rad)))
             {
-                error_ = "waypoint " + std::to_string(i) + " has non-finite coordinate or negative pause_s";
+                error_ = "waypoint " + std::to_string(i) + " has non-finite coordinate/yaw or negative pause_s";
                 return false;
             }
         }
@@ -144,7 +184,7 @@ public:
                 p.y0_m = a.y_m;
                 p.x1_m = a.x_m;
                 p.y1_m = a.y_m;
-                p.yaw_rad = (i == 0) ? seg_yaw_rad : current_yaw_rad;
+                p.yaw_rad = a.has_dwell_yaw ? a.dwell_yaw_rad : ((i == 0) ? seg_yaw_rad : current_yaw_rad);
                 p.length_m = 0.0;
                 p.walk_dist_start_m = walk_dist_m;
                 p.paused = true;
@@ -172,6 +212,9 @@ public:
             }
         }
 
+        const double last_yaw_rad = cfg.waypoints.back().has_dwell_yaw
+                                        ? cfg.waypoints.back().dwell_yaw_rad
+                                        : current_yaw_rad;
         if (!cfg.loop && cfg.waypoints.back().pause_s > 0.0)
         {
             const auto &last = cfg.waypoints.back();
@@ -182,7 +225,7 @@ public:
             p.y0_m = last.y_m;
             p.x1_m = last.x_m;
             p.y1_m = last.y_m;
-            p.yaw_rad = current_yaw_rad;
+            p.yaw_rad = last_yaw_rad;
             p.length_m = 0.0;
             p.walk_dist_start_m = walk_dist_m;
             p.paused = true;
@@ -193,7 +236,7 @@ public:
         total_period_s_ = t_cursor;
         final_x_m_ = cfg.waypoints.back().x_m;
         final_y_m_ = cfg.waypoints.back().y_m;
-        final_yaw_rad_ = current_yaw_rad;
+        final_yaw_rad_ = last_yaw_rad;
         valid_ = (total_period_s_ > 0.0 && !phases_.empty());
         if (!valid_)
         {

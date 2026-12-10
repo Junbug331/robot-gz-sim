@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cmath>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -24,34 +23,19 @@ namespace gazebo_sim
 namespace
 {
 
-bool parseWaypointLine(const std::string &text, WalkingWaypoint2D &out)
+bool collectWaypointsFromElement(const sdf::ElementPtr &parent, std::vector<WalkingWaypoint2D> &out)
 {
-    std::istringstream iss(text);
-    double x = 0.0;
-    double y = 0.0;
-    double pause_s = 0.0;
-    if (!(iss >> x >> y))
+    for (auto wp_el = parent->FindElement("waypoint"); wp_el; wp_el = wp_el->GetNextElement("waypoint"))
     {
-        return false;
+        WalkingWaypoint2D wp{};
+        const std::string raw = wp_el->Get<std::string>();
+        if (!parseWalkingWaypointLine(raw, wp))
+        {
+            spdlog::error("[Gazebo/WalkingPerson] invalid <waypoint> '{}'", raw);
+            return false;
+        }
+        out.push_back(wp);
     }
-    if (iss >> pause_s)
-    {
-        // Optional third value accepted; reject trailing tokens.
-    }
-    else if (!iss.eof())
-    {
-        return false;
-    }
-    std::string trailing;
-    if (iss >> trailing)
-    {
-        return false;
-    }
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(pause_s) || pause_s < 0.0)
-    {
-        return false;
-    }
-    out = WalkingWaypoint2D{x, y, pause_s};
     return true;
 }
 
@@ -85,16 +69,16 @@ public:
         cfg.loop = sdf->Get<bool>("loop", cfg.loop).first;
 
         auto sdf_mut = std::const_pointer_cast<sdf::Element>(sdf);
-        for (auto wp_el = sdf_mut->FindElement("waypoint"); wp_el; wp_el = wp_el->GetNextElement("waypoint"))
+        if (auto wps_el = sdf_mut->FindElement("waypoints"))
         {
-            WalkingWaypoint2D wp{};
-            const std::string raw = wp_el->Get<std::string>();
-            if (!parseWaypointLine(raw, wp))
+            if (!collectWaypointsFromElement(wps_el, cfg.waypoints))
             {
-                spdlog::error("[Gazebo/WalkingPerson] invalid <waypoint> '{}'", raw);
                 return;
             }
-            cfg.waypoints.push_back(wp);
+        }
+        if (!collectWaypointsFromElement(sdf_mut, cfg.waypoints))
+        {
+            return;
         }
 
         if (!trajectory_.configure(cfg))

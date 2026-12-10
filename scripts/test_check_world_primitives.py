@@ -32,6 +32,7 @@ class WorldPrimitivesGuardTests(unittest.TestCase):
             "cp_on_person_beside_caster.sdf",
             "warehouse_slip_patches.sdf",
             "walking_person_kinematic_contacts.sdf",
+            "dynamic_logistics_warehouse.sdf",
         ):
             world_path = os.path.join(WORLDS_DIR, name)
             self.assertTrue(os.path.isfile(world_path), f"missing world {world_path}")

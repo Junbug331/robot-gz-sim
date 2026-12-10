@@ -20,6 +20,7 @@ GEN_VIS_DIR=""
 export HOME="/tmp/gazebo_home_$$"
 export XDG_RUNTIME_DIR="/tmp/gazebo_xdg_$$"
 export ROS_HOME="/tmp/gazebo_ros_$$"
+export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 chmod 0700 "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 

@@ -45,19 +45,25 @@ def _tag_namespace(tag: str) -> str:
 def _resolve_include_uri(uri: str, base_dir: str, models_dir: Optional[str]) -> Optional[str]:
     if not uri:
         return None
+    resource_dirs = [d for d in os.environ.get("GZ_SIM_RESOURCE_PATH", "").split(":") if d and os.path.isdir(d)]
     if uri.startswith("model://"):
         rel = uri[len("model://"):].strip("/")
-        if not models_dir or not rel:
+        if not rel:
             return None
-        for cand in (os.path.join(models_dir, rel, "model.sdf"), os.path.join(models_dir, rel)):
-            if os.path.isfile(cand):
-                return os.path.abspath(cand)
+        roots = ([models_dir] if models_dir else []) + resource_dirs
+        for root in roots:
+            for cand in (os.path.join(root, rel, "model.sdf"), os.path.join(root, rel)):
+                if os.path.isfile(cand):
+                    return os.path.abspath(cand)
         return None
     if uri.startswith("file://"):
         cand = uri[len("file://"):]
         return os.path.abspath(cand) if os.path.isfile(cand) else None
-    cand = os.path.join(base_dir, uri)
-    return os.path.abspath(cand) if os.path.isfile(cand) else None
+    for root in [base_dir] + ([models_dir] if models_dir else []) + resource_dirs:
+        for cand in (os.path.join(root, uri, "model.sdf"), os.path.join(root, uri)):
+            if os.path.isfile(cand):
+                return os.path.abspath(cand)
+    return None
 
 
 def scan_file(

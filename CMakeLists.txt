@@ -33,6 +33,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_worker_follow_world.py"
     )
     set_tests_properties(gazebo_sim_worker_follow_world_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_dynamic_warehouse_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_dynamic_warehouse.py"
+    )
+    set_tests_properties(gazebo_sim_dynamic_warehouse_test PROPERTIES TIMEOUT 30)
     add_test(NAME gazebo_sim_cp_on_cell_worlds_test
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_cp_on_cell_worlds.py"
     )

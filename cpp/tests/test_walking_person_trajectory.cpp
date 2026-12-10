@@ -150,5 +150,88 @@ TEST(WalkingPersonTrajectoryTest, RejectsInvalidConfigsAndClampsBadSimTime)
     EXPECT_NEAR(nan_s.x_m, 2.0, 1e-9);
 }
 
+TEST(WalkingPersonTrajectoryTest, ParsesTwoThreeAndFourFieldWaypointsAndAppliesDwellYawAndReset)
+{
+    WalkingWaypoint2D wp{};
+    ASSERT_TRUE(parseWalkingWaypointLine("1.5 -2.25", wp));
+    EXPECT_NEAR(wp.x_m, 1.5, 1e-9);
+    EXPECT_NEAR(wp.y_m, -2.25, 1e-9);
+    EXPECT_NEAR(wp.pause_s, 0.0, 1e-9);
+    EXPECT_FALSE(wp.has_dwell_yaw);
+
+    ASSERT_TRUE(parseWalkingWaypointLine("3.0 4.0 1.25", wp));
+    EXPECT_NEAR(wp.pause_s, 1.25, 1e-9);
+    EXPECT_FALSE(wp.has_dwell_yaw);
+
+    ASSERT_TRUE(parseWalkingWaypointLine("5.0 -1.0 1.5707963 2.5  ", wp));
+    EXPECT_NEAR(wp.x_m, 5.0, 1e-9);
+    EXPECT_NEAR(wp.y_m, -1.0, 1e-9);
+    EXPECT_TRUE(wp.has_dwell_yaw);
+    EXPECT_NEAR(wp.dwell_yaw_rad, 1.5707963, 1e-7);
+    EXPECT_NEAR(wp.pause_s, 2.5, 1e-9);
+
+    EXPECT_FALSE(parseWalkingWaypointLine("", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 -0.1", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 -0.5", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 1.0 9.0", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 abc", wp));
+
+    // Four-field multi-waypoint trajectory: explicit dwell yaw during pause, travel heading while walking,
+    // and exact reset back to waypoint 0 (pos_err == 0).
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 2.0;
+    cfg.loop = true;
+    WalkingWaypoint2D w0{}, w1{}, w2{}, w3{};
+    ASSERT_TRUE(parseWalkingWaypointLine("0.0 0.0 -1.5707963268 1.0", w0));
+    ASSERT_TRUE(parseWalkingWaypointLine("4.0 0.0 0.7853981634 1.5", w1));
+    ASSERT_TRUE(parseWalkingWaypointLine("4.0 4.0 3.1415926536 0.5", w2));
+    ASSERT_TRUE(parseWalkingWaypointLine("0.0 4.0 0.0 0.0", w3));
+    cfg.waypoints = {w0, w1, w2, w3};
+
+    WalkingPersonTrajectory traj(cfg);
+    ASSERT_TRUE(traj.valid()) << traj.error();
+    // Perimeter 16 m at 2 m/s = 8.0 s; pauses = 1.0 + 1.5 + 0.5 + 0.0 = 3.0 s -> 11.0 s.
+    EXPECT_NEAR(traj.totalPeriodSec(), 11.0, 1e-9);
+
+    const auto at_start = traj.sample(0.0);
+    EXPECT_TRUE(at_start.paused);
+    EXPECT_NEAR(at_start.x_m, 0.0, 1e-9);
+    EXPECT_NEAR(at_start.y_m, 0.0, 1e-9);
+    EXPECT_NEAR(at_start.yaw_rad, -1.5707963268, 1e-9);
+
+    // Mid-segment 0->1 (t=2.0 s -> 1.0 s into walk = 2.0 m along +X): faces travel heading 0.0 rad.
+    const auto mid_walk = traj.sample(2.0);
+    EXPECT_FALSE(mid_walk.paused);
+    EXPECT_NEAR(mid_walk.x_m, 2.0, 1e-9);
+    EXPECT_NEAR(mid_walk.y_m, 0.0, 1e-9);
+    EXPECT_NEAR(mid_walk.yaw_rad, 0.0, 1e-9);
+
+    // Dwell at waypoint 1 (t in [3.0, 4.5)): applies explicit dwell yaw pi/4.
+    const auto dwell1 = traj.sample(3.5);
+    EXPECT_TRUE(dwell1.paused);
+    EXPECT_NEAR(dwell1.x_m, 4.0, 1e-9);
+    EXPECT_NEAR(dwell1.y_m, 0.0, 1e-9);
+    EXPECT_NEAR(dwell1.yaw_rad, 0.7853981634, 1e-9);
+
+    // Exact reset back to t=0.0 matches initial pose and neutral limbs bit-for-bit.
+    const auto reset_s = traj.sample(0.0);
+    EXPECT_DOUBLE_EQ(reset_s.x_m, at_start.x_m);
+    EXPECT_DOUBLE_EQ(reset_s.y_m, at_start.y_m);
+    EXPECT_DOUBLE_EQ(reset_s.yaw_rad, at_start.yaw_rad);
+    EXPECT_DOUBLE_EQ(reset_s.left_hip_rad, 0.0);
+    EXPECT_DOUBLE_EQ(reset_s.right_hip_rad, 0.0);
+
+    // Non-looping terminal explicit dwell yaw persists into finished state.
+    cfg.loop = false;
+    cfg.waypoints = {w0, w1};
+    WalkingPersonTrajectory open_traj(cfg);
+    ASSERT_TRUE(open_traj.valid());
+    const auto finished = open_traj.sample(100.0);
+    EXPECT_TRUE(finished.finished);
+    EXPECT_NEAR(finished.x_m, 4.0, 1e-9);
+    EXPECT_NEAR(finished.yaw_rad, 0.7853981634, 1e-9);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

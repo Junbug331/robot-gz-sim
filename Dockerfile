@@ -217,6 +217,25 @@ RUN . /opt/ros/lyrical/setup.bash \
         /opt/gazebo_sim_build/golden_frames.json
 
 # ---------------------------------------------------------------------------
+# Stage 2b: pinned official gazebosim/jetty_demo (Apache-2.0) warehouse assets
+# ---------------------------------------------------------------------------
+FROM runtime_base AS jetty_demo_assets
+ARG INCLUDE_JETTY_DEMO=1
+RUN mkdir -p /opt/jetty_demo_stage/licenses /opt/jetty_demo_stage/models/jetty_demo /opt/jetty_demo_stage/worlds \
+    && if [ "${INCLUDE_JETTY_DEMO}" = "1" ]; then \
+        . /etc/gazebo_sim_versions.env \
+        && [ -n "${JETTY_DEMO_COMMIT}" ] && [ -n "${JETTY_DEMO_URL}" ] && [ -n "${JETTY_DEMO_SHA256}" ] \
+        && curl --fail --silent --show-error --location "${JETTY_DEMO_URL}" -o /tmp/jetty_demo.tar.gz \
+        && echo "${JETTY_DEMO_SHA256}  /tmp/jetty_demo.tar.gz" | sha256sum -c - \
+        && mkdir -p /tmp/jetty_demo_src \
+        && tar -xzf /tmp/jetty_demo.tar.gz --strip-components=1 -C /tmp/jetty_demo_src \
+        && install -m 0644 /tmp/jetty_demo_src/LICENSE /opt/jetty_demo_stage/licenses/jetty_demo_LICENSE \
+        && cp -a /tmp/jetty_demo_src/jetty_demo/models/. /opt/jetty_demo_stage/models/jetty_demo/ \
+        && install -m 0644 /tmp/jetty_demo_src/jetty_demo/worlds/jetty.sdf /opt/jetty_demo_stage/worlds/jetty_demo.sdf \
+        && rm -rf /tmp/jetty_demo.tar.gz /tmp/jetty_demo_src; \
+    fi
+
+# ---------------------------------------------------------------------------
 # Stage 3: lean non-root runtime image with localhost-confined ROS 2 & Gazebo
 # ---------------------------------------------------------------------------
 FROM runtime_base AS runtime
@@ -236,10 +255,15 @@ COPY VERSION /opt/gazebo_sim/VERSION
 COPY cpp/tests/golden_frames.json /opt/gazebo_sim/golden_frames.json
 COPY models/ /opt/gazebo_sim/models/
 COPY worlds/ /opt/gazebo_sim/worlds/
+COPY --from=jetty_demo_assets /opt/jetty_demo_stage/licenses/ /opt/gazebo_sim/licenses/
+COPY --from=jetty_demo_assets /opt/jetty_demo_stage/models/jetty_demo/ /opt/gazebo_sim/models/jetty_demo/
+COPY --from=jetty_demo_assets /opt/jetty_demo_stage/worlds/ /opt/gazebo_sim/worlds/
 COPY ros2_examples/ /opt/gazebo_sim/ros2_examples/
 COPY examples/ros2_probe/ /opt/gazebo_sim/examples/ros2_probe/
 COPY docker/zenoh/ /opt/gazebo_sim/zenoh/
 COPY scripts/can_lift_auto_raise.py /opt/gazebo_sim/scripts/can_lift_auto_raise.py
+COPY scripts/check_camera_sensors.py /opt/gazebo_sim/scripts/check_camera_sensors.py
+COPY scripts/check_world_primitives.py /opt/gazebo_sim/scripts/check_world_primitives.py
 COPY scripts/export_occupancy_grid.py /opt/gazebo_sim/scripts/export_occupancy_grid.py
 COPY docker/entrypoint.sh /usr/local/bin/gazebo_sim_entrypoint.sh
 COPY docker/container_launch.sh /usr/local/bin/gazebo_sim_container_launch.sh
@@ -257,7 +281,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
     && chown -R 1234:1234 /opt/gazebo_sim_install /opt/gazebo_sim_ws /opt/gazebo_sim
 
 ENV GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/gazebo_sim_install/lib \
-    GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/worlds \
+    GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds \
     NVIDIA_DRIVER_CAPABILITIES=graphics,utility,compute \
     PYTHONUNBUFFERED=1 \
     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
