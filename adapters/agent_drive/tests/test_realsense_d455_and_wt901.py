@@ -30,13 +30,13 @@ from pathlib import Path
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 LIFTER_XACRO = REPO_ROOT / "models" / "lifter_amr" / "lifter_amr.urdf.xacro"
 D455_XACRO = REPO_ROOT / "models" / "common" / "realsense_d455.urdf.xacro"
 WT901_XACRO = REPO_ROOT / "models" / "common" / "wt901_imu.urdf.xacro"
 LIFTER_MODEL_YAML = REPO_ROOT / "models" / "lifter_amr" / "model.yaml"
 LIFTER_MODEL_STL = REPO_ROOT / "models" / "lifter_amr" / "model.stl"
-ULAMR_ROBOT_YAML = REPO_ROOT / "adapters" / ("agent_" + "drive") / "robots" / "ulamr_a600_vesc.robot.yaml"
+ULAMR_ROBOT_YAML = REPO_ROOT / "adapters" / "agent_drive" / "robots" / "ulamr_a600_vesc.robot.yaml"
 CHECK_CAM_SCRIPT = REPO_ROOT / "scripts" / "checks" / "check_camera_sensors.py"
 CALIB_WORLD = REPO_ROOT / "worlds" / "basic" / "calibration_room.sdf"
 BASELINE_COMMIT = "34fcd31c04"
@@ -210,7 +210,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertEqual(my["profile_model_stl"], "model.stl")
 
         # Protected path adapter config directory must not carry generated model.stl.
-        cfg_stls = list((REPO_ROOT / "adapters" / ("agent_" + "drive") / "config").rglob("model.stl"))
+        cfg_stls = list((REPO_ROOT / "adapters" / "agent_drive" / "config").rglob("model.stl"))
         self.assertEqual(cfg_stls, [], f"unexpected model.stl under protected cfg/: {cfg_stls}")
 
     def test_xacro_expansion_and_camera_sensor_gate_when_xacro_available(self) -> None:

@@ -160,8 +160,8 @@ def discover_fleets(sim_dir: Path) -> list[dict]:
     return fleets
 
 
-def find_free_web_port(start: int = 9090, count: int = 100) -> int:
-    """Find the next available loopback port starting at start."""
+def find_free_web_port(start: int = 9090, count: int = 100) -> int | None:
+    """Return the first bindable loopback port in [start, start+count), or None when every one is taken."""
     for p in range(start, start + count):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -170,7 +170,45 @@ def find_free_web_port(start: int = 9090, count: int = 100) -> int:
                 return p
             except OSError:
                 continue
-    return start
+    return None
+
+
+def web_port_is_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def discover_adapters(sim_dir: Path) -> dict[str, Path]:
+    """Map adapter folder name -> adapter folder for every adapters/<name>/ that ships run_gazebo_robot.sh."""
+    adapters_dir = sim_dir / "adapters"
+    if not adapters_dir.is_dir():
+        return {}
+    return {
+        entry.name: entry
+        for entry in sorted(adapters_dir.iterdir())
+        if (entry / "scripts" / "run_gazebo_robot.sh").is_file()
+    }
+
+
+def select_adapter(adapters: dict[str, Path], requested: str | None) -> Path:
+    """Pick the adapter folder: the requested one, or the only one found. Exits with a message otherwise."""
+    if requested:
+        if requested not in adapters:
+            names = " ".join(adapters) or "(none)"
+            raise SystemExit(f"[sim_launcher] REFUSED: no adapter '{requested}' under adapters/ (found: {names})")
+        return adapters[requested]
+    if len(adapters) == 1:
+        return next(iter(adapters.values()))
+    if not adapters:
+        raise SystemExit("[sim_launcher] REFUSED: no adapter under adapters/ provides a robot launch script; use --sim-only")
+    raise SystemExit(
+        "[sim_launcher] REFUSED: several adapters found (" + " ".join(adapters) + "); pass --adapter <name> or set GAZEBO_SIM_ADAPTER"
+    )
 
 
 def probe_nvidia_gpu() -> str:
@@ -287,14 +325,14 @@ def print_fleets_table(fleets: list[dict]) -> None:
     print()
 
 
-def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict], gpu_name: str, free_port: int) -> dict:
+def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict], gpu_name: str, free_port: int | None) -> dict:
     """Display interactive numbered menu for easy selection."""
     print(f"{BOLD}===================================================={RESET}")
     print(f"  {GREEN}ROBOT-GZ-SIM: Dynamic Simulation Launcher{RESET}")
     print(f"{BOLD}===================================================={RESET}")
     if gpu_name:
         print(f"  {DIM}GPU Detected:{RESET} {GREEN}{gpu_name}{RESET}")
-    print(f"  {DIM}Default Web Port:{RESET} {CYAN}{free_port}{RESET}")
+    print(f"  {DIM}Default Web Port:{RESET} {CYAN}{free_port if free_port is not None else 'none free in 9090..9199'}{RESET}")
     print()
 
     # Step 1: Mode selection
@@ -378,6 +416,7 @@ def main() -> int:
     worlds = discover_worlds(SIM_DIR)
     fleets = discover_fleets(SIM_DIR)
     gpu_name = probe_nvidia_gpu()
+    adapters = discover_adapters(SIM_DIR)
     free_port = find_free_web_port(9090)
 
     parser = argparse.ArgumentParser(
@@ -387,7 +426,8 @@ def main() -> int:
     parser.add_argument("--robot", "-r", default=None, help="Robot model stem or alias (e.g. lifter, trolley, compact, arm, dual)")
     parser.add_argument("--world", "-w", default=None, help="Simulation world name or keyword (e.g. dynamic, jetty, warehouse, pick, calib)")
     parser.add_argument("--fleet", "-f", default=None, help="Path or name of fleet.yaml configuration")
-    parser.add_argument("--port", "-p", type=int, default=None, help=f"Web UI port (default: auto -> {free_port})")
+    parser.add_argument("--port", "-p", type=int, default=None, help=f"Web UI port (default: first free from 9090; now {free_port})")
+    parser.add_argument("--adapter", default=os.environ.get("GAZEBO_SIM_ADAPTER"), help="Client adapter folder under adapters/ (default: the only one found)")
     parser.add_argument("--sim-only", action="store_true", help="Launch standalone Gazebo 3D simulation only (no client app)")
     parser.add_argument("--headless", action="store_true", help="Run simulation in background without opening 3D GUI window")
     parser.add_argument("--gpu", choices=["auto", "nvidia", "cpu"], default="auto", help="GPU acceleration mode (default: auto)")
@@ -410,7 +450,14 @@ def main() -> int:
 
     # If no robot/world/fleet specified on CLI, open interactive menu
     if args.robot is None and args.world is None and args.fleet is None and not args.dry_run:
-        selection = interactive_menu(robots, worlds, fleets, gpu_name, free_port)
+        if not sys.stdin.isatty():
+            print("[sim_launcher] REFUSED: no terminal for the interactive menu; pass --robot/--world/--fleet or --sim-only", file=sys.stderr)
+            return 2
+        try:
+            selection = interactive_menu(robots, worlds, fleets, gpu_name, free_port)
+        except EOFError:
+            print("[sim_launcher] REFUSED: input closed during the interactive menu", file=sys.stderr)
+            return 2
         target = selection["target"]
         resolved_robot = selection.get("robot", "dual_lidar_amr")
         resolved_world = selection.get("world", "warehouse/dynamic_logistics_warehouse.sdf")
@@ -447,13 +494,24 @@ def main() -> int:
             chosen_profile = r["adapter_profiles"][0]
             break
 
+    adapter_dir = None
+    if target in ("fleet", "adapter"):
+        adapter_dir = select_adapter(adapters, args.adapter)
+    if target == "adapter":
+        if web_port is None:
+            print("[sim_launcher] REFUSED: no free web port in 9090..9199 on 127.0.0.1; stop a running page or pass --port", file=sys.stderr)
+            return 2
+        if not web_port_is_free(web_port):
+            print(f"[sim_launcher] REFUSED: web port {web_port} is already in use on 127.0.0.1", file=sys.stderr)
+            return 2
+
     print(f"\n{BOLD}>>> Launching Gazebo Simulation:{RESET}")
     if target == "fleet":
         print(f"  {CYAN}Target:{RESET}   Multi-Robot Fleet Convoy")
         print(f"  {CYAN}Fleet:{RESET}    {resolved_fleet}")
         print(f"  {CYAN}GPU:{RESET}      {gpu}")
         cmd = [
-            "bash", str(SIM_DIR / "adapters" / ("agent_" + "drive") / "scripts" / "run_gazebo_fleet.sh"),
+            "bash", str(adapter_dir / "scripts" / "run_gazebo_fleet.sh"),
             "--fleet", str(resolved_fleet),
             "--gpu", gpu,
             f"--{mode}",
@@ -466,7 +524,7 @@ def main() -> int:
         print(f"  {CYAN}Mode:{RESET}     {mode}")
         print(f"  {CYAN}GPU:{RESET}      {gpu} {DIM}({gpu_name or 'CPU fallback'}){RESET}")
         cmd = [
-            "bash", str(SIM_DIR / "adapters" / ("agent_" + "drive") / "scripts" / "run_gazebo_robot.sh"),
+            "bash", str(adapter_dir / "scripts" / "run_gazebo_robot.sh"),
             "--robot", chosen_profile,
             "--world", f"worlds/{resolved_world}",
             "--port", str(web_port),

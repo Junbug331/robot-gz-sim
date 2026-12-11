@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""sim_launcher finds its client adapter by discovery and refuses instead of blocking or colliding.
+
+Runs the real launcher copied into a temporary module tree whose adapters are stubs, so the test names no project.
+"""
+from __future__ import annotations
+
+import importlib.util
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SIM_ROOT = Path(__file__).resolve().parents[2]
+LAUNCHER_SRC = SIM_ROOT / "scripts" / "runtime" / "sim_launcher.py"
+
+STUB_SCRIPT = '#!/usr/bin/env bash\necho "STUB_ADAPTER_RAN {name} $*"\n'
+
+
+def load_launcher():
+    spec = importlib.util.spec_from_file_location("sim_launcher_under_test", LAUNCHER_SRC)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def make_tree(root: Path, adapter_names: list[str]) -> Path:
+    runtime = root / "scripts" / "runtime"
+    runtime.mkdir(parents=True)
+    shutil.copy(LAUNCHER_SRC, runtime / "sim_launcher.py")
+    (root / "models").mkdir()
+    (root / "worlds").mkdir()
+    for name in adapter_names:
+        scripts = root / "adapters" / name / "scripts"
+        scripts.mkdir(parents=True)
+        for script in ("run_gazebo_robot.sh", "run_gazebo_fleet.sh"):
+            (scripts / script).write_text(STUB_SCRIPT.format(name=name))
+    return runtime / "sim_launcher.py"
+
+
+def run_launcher(launcher: Path, *args: str, stdin_null: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-B", str(launcher), *args],
+        capture_output=True, text=True, timeout=60,
+        stdin=subprocess.DEVNULL if stdin_null else None,
+    )
+
+
+class AdapterDiscoveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="sim_launcher_test_"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_single_adapter_is_discovered_and_launched(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        proc = run_launcher(launcher, "--robot", "r1", "--world", "w1", "--port", "9391")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("STUB_ADAPTER_RAN alpha_client --robot r1 --world worlds/w1 --port 9391", proc.stdout)
+
+    def test_fleet_target_uses_the_discovered_adapter(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        proc = run_launcher(launcher, "--fleet", "f.yaml")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("STUB_ADAPTER_RAN alpha_client --fleet", proc.stdout)
+
+    def test_two_adapters_need_a_choice(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client", "beta_client"])
+        refused = run_launcher(launcher, "--robot", "r1", "--world", "w1")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("several adapters found (alpha_client beta_client)", refused.stderr)
+        chosen = run_launcher(launcher, "--robot", "r1", "--world", "w1", "--port", "9392", "--adapter", "beta_client")
+        self.assertEqual(chosen.returncode, 0, chosen.stderr)
+        self.assertIn("STUB_ADAPTER_RAN beta_client", chosen.stdout)
+
+    def test_unknown_adapter_and_no_adapter_are_refused_by_name(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        unknown = run_launcher(launcher, "--robot", "r1", "--world", "w1", "--adapter", "nope")
+        self.assertIn("no adapter 'nope' under adapters/ (found: alpha_client)", unknown.stderr)
+        empty = make_tree(self.tmp / "empty", [])
+        none_found = run_launcher(empty, "--robot", "r1", "--world", "w1")
+        self.assertNotEqual(none_found.returncode, 0)
+        self.assertIn("no adapter under adapters/ provides a robot launch script", none_found.stderr)
+
+    def test_no_terminal_refuses_the_menu_instead_of_blocking(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        proc = run_launcher(launcher)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("no terminal for the interactive menu", proc.stderr)
+
+    def test_busy_requested_port_is_refused(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
+            holder.bind(("127.0.0.1", 0))
+            holder.listen(1)
+            busy = holder.getsockname()[1]
+            proc = run_launcher(launcher, "--robot", "r1", "--world", "w1", "--port", str(busy))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn(f"web port {busy} is already in use", proc.stderr)
+
+    def test_no_free_port_in_range_is_none_not_the_start_port(self) -> None:
+        module = load_launcher()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
+            holder.bind(("127.0.0.1", 0))
+            holder.listen(1)
+            busy = holder.getsockname()[1]
+            self.assertIsNone(module.find_free_web_port(busy, 1))
+        self.assertEqual(module.find_free_web_port(busy, 1), busy)
+
+
+if __name__ == "__main__":
+    unittest.main()

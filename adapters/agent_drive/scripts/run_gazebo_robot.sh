@@ -223,10 +223,14 @@ for p in range(9090, 9200):
             continue
 PY
 )
-        if [ -n "$AVAILABLE_PORT" ] && [ "$AVAILABLE_PORT" != "9090" ] && [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
+        if [ -z "$AVAILABLE_PORT" ]; then
+            echo "[run_gazebo_robot] REFUSED: no free web port in 9090..9199 on 127.0.0.1; stop a running page or pass --port" >&2
+            exit 2
+        fi
+        if [ "$AVAILABLE_PORT" != "9090" ] && [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
             echo "[run_gazebo_robot] NOTE: Default port 9090 is in use; automatically selected port ${AVAILABLE_PORT}"
             WEB_PORT="$AVAILABLE_PORT"
-        elif [ "$WEB_PORT" = "auto" ] && [ -n "$AVAILABLE_PORT" ]; then
+        elif [ "$WEB_PORT" = "auto" ]; then
             WEB_PORT="$AVAILABLE_PORT"
         fi
     fi

@@ -6,7 +6,7 @@ Verifies:
      launch_defaults.yaml, SPEC.md, xacro, and watertight binary model.stl in metres (maxDim <= 50).
   2. Staged leadshine2 & leadshine3 run profiles (built by stage_robot_profile.py with zero writes
      to adapter config directory) list and match EVERY robot-specific number against that robot's
-     own real profile (read via `git show "main:" + "conf" + "ig/<robot>/...` when parent repo is adjacent, and
+     own real profile (read via `git show "main:config/<robot>/...` when parent repo is adjacent, and
      against pinned real-profile values offline), never inheriting leadshine1's robot numbers.
   3. stage_robot_profile.py stages byte-identical model.stl for all 6 physical robots so hardware-mode
      GET /api/models/<name>/mesh returns 200.
@@ -32,9 +32,9 @@ from pathlib import Path
 
 import yaml
 
-SIM_ROOT = Path(__file__).resolve().parents[2]
+SIM_ROOT = Path(__file__).resolve().parents[3]
 MODELS_DIR = SIM_ROOT / "models"
-ADAPTER_DIR = SIM_ROOT / "adapters" / ("agent_" + "drive")
+ADAPTER_DIR = SIM_ROOT / "adapters" / "agent_drive"
 ROBOTS_DIR = ADAPTER_DIR / "robots"
 STAGE_SCRIPT = ADAPTER_DIR / "scripts" / "stage_robot_profile.py"
 RUN_SIM = SIM_ROOT / "scripts" / "run_gazebo_sim.sh"
@@ -44,11 +44,11 @@ SIX_ROBOTS = {
     "leadshine2": ("leadshine2_amr", (0.820, 0.520, 0.2745)),
     "leadshine3": ("leadshine3_amr", (0.820, 0.520, 0.2745)),
     "ulamr_a600_vesc": ("lifter_amr", (1.360, 0.720, 0.300)),
-    ("mo" + "ons"): ("arm_amr", (0.800, 0.600, 0.2745)),
+    "moons": ("arm_amr", (0.800, 0.600, 0.2745)),
     "kt_cart_oci": ("trolley_cart", (0.820, 0.450, 0.760)),
 }
 
-# Pinned real-profile source numbers from git show "main:" + "conf" + "ig/servo{2,3}/{main,motor}.yaml.
+# Pinned real-profile source numbers from git show "main:config/servo{2,3}/{main,motor}.yaml.
 REAL_LEADSHINE_PINNED = {
     "leadshine2": {
         "wheel_base": 0.474,
@@ -117,10 +117,10 @@ def _stl_bounds_and_tris(path: Path) -> tuple[int, list[float], list[float]]:
 
 
 def _find_agent_drive_repo() -> Path | None:
-    for cand in (SIM_ROOT.parent / ("agent_" + "drive"), SIM_ROOT.parents[1]):
+    for cand in (SIM_ROOT.parent / "agent_drive", SIM_ROOT.parents[1]):
         if (cand / ".git").exists() and (cand / "CMakeLists.txt").is_file():
             proc = subprocess.run(
-                ["git", "-C", str(cand), "cat-file", "-e", "main:" + "conf" + "ig/leadshine2/main.yaml"],
+                ["git", "-C", str(cand), "cat-file", "-e", "main:config/leadshine2/main.yaml"],
                 capture_output=True,
                 check=False,
             )
@@ -257,18 +257,18 @@ class SixRobotsSuiteTests(unittest.TestCase):
                      float(real_motor["joystick"]["max_v"]) if real_motor else None),
                     ("motor.joystick.max_w", float(st_motor["joystick"]["max_w"]), expected["joystick_max_w"],
                      float(real_motor["joystick"]["max_w"]) if real_motor else None),
-                    ("motor." + ("lead" + "shine.") + "counts_per_motor_rev", int(st_motor[("lead" + "shine")]["counts_per_motor_rev"]),
+                    ("motor.leadshine." + "counts_per_motor_rev", int(st_motor["leadshine"]["counts_per_motor_rev"]),
                      expected["counts_per_motor_rev"],
-                     int(real_motor[("lead" + "shine")]["counts_per_motor_rev"]) if real_motor else None),
-                    ("motor." + ("lead" + "shine.") + "cmd_units_per_motor_rev", int(st_motor[("lead" + "shine")]["cmd_units_per_motor_rev"]),
+                     int(real_motor["leadshine"]["counts_per_motor_rev"]) if real_motor else None),
+                    ("motor.leadshine." + "cmd_units_per_motor_rev", int(st_motor["leadshine"]["cmd_units_per_motor_rev"]),
                      expected["cmd_units_per_motor_rev"],
-                     int(real_motor[("lead" + "shine")]["cmd_units_per_motor_rev"]) if real_motor else None),
-                    ("motor." + ("lead" + "shine.") + "profile_acceleration", int(st_motor[("lead" + "shine")]["profile_acceleration"]),
+                     int(real_motor["leadshine"]["cmd_units_per_motor_rev"]) if real_motor else None),
+                    ("motor.leadshine." + "profile_acceleration", int(st_motor["leadshine"]["profile_acceleration"]),
                      expected["profile_acceleration"],
-                     int(real_motor[("lead" + "shine")]["profile_acceleration"]) if real_motor else None),
-                    ("motor." + ("lead" + "shine.") + "profile_deceleration", int(st_motor[("lead" + "shine")]["profile_deceleration"]),
+                     int(real_motor["leadshine"]["profile_acceleration"]) if real_motor else None),
+                    ("motor.leadshine." + "profile_deceleration", int(st_motor["leadshine"]["profile_deceleration"]),
                      expected["profile_deceleration"],
-                     int(real_motor[("lead" + "shine")]["profile_deceleration"]) if real_motor else None),
+                     int(real_motor["leadshine"]["profile_deceleration"]) if real_motor else None),
                     ("motor.gazebo.max_wheel_speed_rad_s", float(st_motor["gazebo"]["max_wheel_speed_rad_s"]),
                      expected["max_wheel_speed_rad_s"], None),
                 ]

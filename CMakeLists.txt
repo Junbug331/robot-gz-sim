@@ -62,15 +62,19 @@ if(GAZEBO_SIM_BUILD_TESTS)
     )
     set_tests_properties(gazebo_sim_ros2_examples_contract_test PROPERTIES TIMEOUT 30)
     add_test(NAME gazebo_sim_realsense_d455_and_wt901_test
-        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_realsense_d455_and_wt901.py"
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/adapters/agent_drive/tests/test_realsense_d455_and_wt901.py"
     )
     set_tests_properties(gazebo_sim_realsense_d455_and_wt901_test PROPERTIES TIMEOUT 30)
     add_test(NAME gazebo_sim_fleet_suite_test
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_fleet_suite.py"
     )
     set_tests_properties(gazebo_sim_fleet_suite_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_launcher_adapter_discovery_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_sim_launcher_adapter_discovery.py"
+    )
+    set_tests_properties(gazebo_sim_launcher_adapter_discovery_test PROPERTIES TIMEOUT 120)
     add_test(NAME gazebo_sim_six_robots_suite_test
-        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_six_robots_suite.py"
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/adapters/agent_drive/tests/test_six_robots_suite.py"
     )
     set_tests_properties(gazebo_sim_six_robots_suite_test PROPERTIES TIMEOUT 30)
     if(PROJECT_IS_TOP_LEVEL AND TARGET gazebo_stop_bound_oracle)

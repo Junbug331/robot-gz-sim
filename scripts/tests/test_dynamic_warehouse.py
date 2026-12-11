@@ -250,7 +250,7 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
         pat = re.compile(
             r"(?<![A-Za-z0-9_./-])"
             r"(?:(?:/opt/gazebo_sim|/opt/gazebo_sim_build|/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge|"
-            r"ros2_ws/src/gazebo_sim_bridge|adapters/" + "agent" + "_drive|" + r"sim/robot-gz-sim|sim/gazebo_sim)/)?"
+            r"ros2_ws/src/gazebo_sim_bridge|adapters/[A-Za-z0-9_-]+|" + r"sim/robot-gz-sim|sim/gazebo_sim)/)?"
             r"scripts/[A-Za-z0-9_./-]+"
         )
         binary_exts = {".pgm", ".png", ".stl", ".gpg", ".glb"}
@@ -275,7 +275,7 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
                     elif tok.startswith("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/"):
                         sub = tok[len("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/"):]
                         target = module_root / "ros2_ws" / "src" / "gazebo_sim_bridge" / sub
-                    elif tok.startswith(("ros2_ws/src/gazebo_sim_bridge/", "adapters/" + ("agent_" + "drive/"))):
+                    elif tok.startswith("ros2_ws/src/gazebo_sim_bridge/") or tok.startswith("adapters/"):
                         target = module_root / tok
                     elif tok.startswith("sim/robot-gz-sim/"):
                         target = module_root / tok[len("sim/robot-gz-sim/"):]
