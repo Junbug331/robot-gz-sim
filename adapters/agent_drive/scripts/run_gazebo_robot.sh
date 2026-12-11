@@ -466,6 +466,10 @@ stage_map_from_image() {
         --resource-path "${SIM_DIR}/models:${SIM_DIR}/models/jetty_demo" \
         --ignore-unresolved-includes \
         --write-map "${RUN_DIR}/map.pcd" >/dev/null 2>&1 || true
+    if [ ! -s "${RUN_DIR}/map.pcd" ]; then
+        echo "[run_gazebo_robot] REFUSED: no 2D map generated for world '${EFFECTIVE_WORLD}' (container and host generators both failed)" >&2
+        return 1
+    fi
 }
 
 MAP_OUT=""

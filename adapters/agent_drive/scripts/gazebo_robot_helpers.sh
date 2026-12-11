@@ -50,7 +50,12 @@ else:
             print(requested, requested)
             sys.exit(0)
     matches = [p.parent.name for p in profiles if model_name(p) == requested]
-    if not matches and robots_dir.is_dir():
+    if matches:
+        if len(matches) > 1:
+            refuse(f"model '{requested}' matches multiple profiles: {' '.join(matches)}")
+        print(matches[0], requested)
+        sys.exit(0)
+    if robots_dir.is_dir():
         for r_yaml in sorted(robots_dir.glob("*.robot.yaml")):
             try:
                 r_data = yaml.safe_load(r_yaml.read_text(encoding="utf-8")) or {}

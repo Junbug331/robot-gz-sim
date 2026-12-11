@@ -181,6 +181,7 @@ def probe_nvidia_gpu() -> str:
             capture_output=True,
             text=True,
             check=False,
+            timeout=10,
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return proc.stdout.strip().splitlines()[0]
