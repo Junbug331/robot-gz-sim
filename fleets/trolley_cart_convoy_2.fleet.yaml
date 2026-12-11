@@ -1,4 +1,4 @@
-# Two-cart KT-Cart-OCI convoy in the dynamic logistics warehouse central aisle.
+# Two-cart trolley cart convoy in the dynamic logistics warehouse central aisle.
 # Lead cart (cart_0) tracks a target or runs a route; follower (cart_1) runs SLAM + D2D following.
 fleet_schema_version: 1
 world: warehouse/dynamic_logistics_warehouse.sdf
@@ -21,7 +21,7 @@ robots:
   - name: cart_0
     role: lead
     model: trolley_cart
-    profile: kt_cart_oci
+    profile: trolley_cart
     host: local
     spawn: { x: 2.0, y: 0.0, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true
@@ -29,7 +29,7 @@ robots:
   - name: cart_1
     role: follower
     model: trolley_cart
-    profile: kt_cart_oci
+    profile: trolley_cart
     host: local
     spawn: { x: 0.0, y: 0.0, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true

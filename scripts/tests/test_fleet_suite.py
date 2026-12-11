@@ -39,8 +39,8 @@ from tcp_uds_relay import parse_mapping  # noqa: E402
 class FleetSuiteTests(unittest.TestCase):
     def test_example_fleets_validate_with_disjoint_ports_and_phase_rules(self) -> None:
         examples = (
-            ("fleets/kt_cart_convoy_2.fleet.yaml", 2),
-            ("fleets/kt_cart_convoy_3.fleet.yaml", 3),
+            ("fleets/trolley_cart_convoy_2.fleet.yaml", 2),
+            ("fleets/trolley_cart_convoy_3.fleet.yaml", 3),
             ("fleets/mixed_warehouse_fleet.fleet.yaml", 3),
         )
         for rel, expected_n in examples:
@@ -122,7 +122,7 @@ class FleetSuiteTests(unittest.TestCase):
         self.assertIn("REFUSED", proc.stderr)
 
     def test_fleet_config_collision_and_separation_refusals(self) -> None:
-        with open(os.path.join(SIM_DIR, "fleets", "kt_cart_convoy_2.fleet.yaml"), encoding="utf-8") as fh:
+        with open(os.path.join(SIM_DIR, "fleets", "trolley_cart_convoy_2.fleet.yaml"), encoding="utf-8") as fh:
             base_raw = yaml.safe_load(fh)
         # Overlapping port blocks refused even when optional ports are off.
         bad_ports = copy.deepcopy(base_raw)
@@ -252,7 +252,7 @@ class FleetSuiteTests(unittest.TestCase):
                 "--gpu",
                 "cpu",
                 "--fleet",
-                os.path.join(SIM_DIR, "fleets", "kt_cart_convoy_2.fleet.yaml"),
+                os.path.join(SIM_DIR, "fleets", "trolley_cart_convoy_2.fleet.yaml"),
                 "--dry-run",
             ],
             stdout=subprocess.PIPE,
@@ -274,7 +274,7 @@ class FleetSuiteTests(unittest.TestCase):
                 "--gpu",
                 "cpu",
                 "--fleet",
-                os.path.join(SIM_DIR, "fleets", "kt_cart_convoy_2.fleet.yaml"),
+                os.path.join(SIM_DIR, "fleets", "trolley_cart_convoy_2.fleet.yaml"),
                 "--fleet-bind-ip",
                 "192.168.1.50",
                 "--dry-run",

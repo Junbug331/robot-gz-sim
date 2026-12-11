@@ -190,7 +190,7 @@
   </gazebo>
 
   <!-- Opt-in KT-Cart-OCI dual front cameras (enable_cameras:=false default keeps headless/fleet RTF >= 0.99).
-       Measured poses from config/KT-Cart-OCI/camera{0,4}_calibration.json (device_id 0 standard pinhole +
+       Measured poses from calibrated camera{0,4}_calibration.json (device_id 0 standard pinhole +
        Brown-Conrady k1/k2; device_id 4 fisheye equidistant approximating Kannala-Brandt, 99.26 mm baseline). -->
   <xacro:if value="$(arg enable_cameras)">
     <link name="camera_0_link">

@@ -252,28 +252,24 @@ bool RequestClient::request(const std::vector<uint8_t> &frame, std::chrono::mill
         zmq::context_t context{1};
         zmq::socket_t  socket{context, zmq::socket_type::req};
         socket.set(zmq::sockopt::linger, 0);
+        const int timeout_ms = static_cast<int>(std::max<int64_t>(1, timeout.count()));
+        socket.set(zmq::sockopt::rcvtimeo, timeout_ms);
+        socket.set(zmq::sockopt::sndtimeo, timeout_ms);
         socket.connect(endpoint_);
         if (!socket.send(zmq::buffer(frame), zmq::send_flags::dontwait))
         {
             failure = "the request to " + endpoint_ + " could not be queued";
             return false;
         }
-        zmq::pollitem_t item{socket.handle(), 0, ZMQ_POLLIN, 0};
-        const auto      deadline = std::chrono::steady_clock::now() + timeout;
-        for (;;)
+        zmq::message_t message;
+        const auto res = socket.recv(message, zmq::recv_flags::none);
+        if (!res || !res.has_value())
         {
-            const auto left =
-                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-            if (left.count() <= 0 || zmq::poll(&item, 1, left) == 0)
-            {
-                failure = "no answer from " + endpoint_ + " in " + std::to_string(timeout.count()) + " ms";
-                return false;
-            }
-            zmq::message_t message;
-            if (!socket.recv(message, zmq::recv_flags::dontwait)) continue;
-            reply.assign(message.data<uint8_t>(), message.data<uint8_t>() + message.size());
-            return true;
+            failure = "no answer from " + endpoint_ + " in " + std::to_string(timeout.count()) + " ms";
+            return false;
         }
+        reply.assign(message.data<uint8_t>(), message.data<uint8_t>() + message.size());
+        return true;
     }
     catch (const zmq::error_t &error)
     {

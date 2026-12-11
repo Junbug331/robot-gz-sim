@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- LoadRunner 2 (leadshine2) 3D Gazebo model: procedural 0.820 x 0.520 x 0.233 m compact hull with opposite-diagonal TiM571s. -->
+<!-- compact dual-LiDAR AMR (leadshine2) 3D Gazebo model: procedural 0.820 x 0.520 x 0.233 m compact hull with opposite-diagonal TiM571s. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="leadshine2_amr">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>

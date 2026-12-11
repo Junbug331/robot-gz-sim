@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Multi-host GZS1 edge relay with Cristian/NTP CLOCK_MONOTONIC translation and SimClock freshness gate.
 
-Runs on a remote agent_drive host so unmodified hardware-mode agent_drive connects to
+Runs on a remote client host so unmodified hardware-mode client software connects to
 127.0.0.1:<local_port_base + offset> while the simulator runs on another host (default B1:
 SSH loopback tunnel; opt-in B2: direct RFC1918 LAN IP). Zero external dependencies (pure stdlib ZMTP 3.0).
 """
@@ -557,7 +557,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--ssh-host", default="", help="B1 multi-host SSH target (forwards remote loopback ports).")
     p.add_argument("--ssh-tunnel-base", type=int, default=31550, help="Local tunnel base port when --ssh-host is set.")
     p.add_argument("--sim-port-base", type=int, default=26550, help="Robot port_base on simulator host.")
-    p.add_argument("--local-port-base", type=int, default=26550, help="Local 127.0.0.1 port_base for agent_drive.")
+    p.add_argument("--local-port-base", type=int, default=26550, help="Local 127.0.0.1 port_base for client software.")
     p.add_argument("--stale-timeout-ms", type=float, default=100.0, help="SimClock freshness gate limit (ms).")
     p.add_argument("--ready-file", default="", help="Write READY atomically once bound.")
     p.add_argument("--probe-drift-s", type=float, default=0.0, help="Run clock-sync drift probe for N seconds and exit.")

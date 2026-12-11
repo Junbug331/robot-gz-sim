@@ -111,7 +111,15 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
         motor_path.write_text(yaml.safe_dump(motor_cfg, sort_keys=False), encoding="utf-8")
 
 
+PROFILE_ALIASES = {
+    "trolley_cart": "kt_cart_oci",
+    "lifter_amr": "ulamr_a600_vesc",
+    "dual_lidar_amr": "leadshine1",
+}
+
 def stage_profile(gazebo_dir: Path, sim_dir: Path, profile_name: str, robot_stem: str, out_dir: Path) -> None:
+    profile_name = PROFILE_ALIASES.get(profile_name, profile_name)
+    robot_stem = PROFILE_ALIASES.get(robot_stem, robot_stem)
     robot_yaml_path = gazebo_dir / "robots" / f"{robot_stem}.robot.yaml"
     if not robot_yaml_path.is_file():
         raise SystemExit(f"[stage_robot_profile] REFUSED: missing robot descriptor '{robot_yaml_path}'")

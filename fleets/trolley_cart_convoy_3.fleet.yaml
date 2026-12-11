@@ -1,4 +1,4 @@
-# Three-cart KT-Cart-OCI convoy (demonstrates same-host + remote-host follower and impaired D2D option).
+# Three-cart trolley cart convoy (demonstrates same-host + remote-host follower and impaired D2D option).
 fleet_schema_version: 1
 world: warehouse/dynamic_logistics_warehouse.sdf
 fleet_seed: 20261212
@@ -26,7 +26,7 @@ robots:
   - name: cart_0
     role: lead
     model: trolley_cart
-    profile: kt_cart_oci
+    profile: trolley_cart
     host: local
     spawn: { x: 4.0, y: 0.0, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true
@@ -34,7 +34,7 @@ robots:
   - name: cart_1
     role: follower
     model: trolley_cart
-    profile: kt_cart_oci
+    profile: trolley_cart
     host: local
     spawn: { x: 2.0, y: 0.0, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true
@@ -42,7 +42,7 @@ robots:
   - name: cart_2
     role: follower
     model: trolley_cart
-    profile: kt_cart_oci
+    profile: trolley_cart
     host: remote
     spawn: { x: 0.0, y: 0.0, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true

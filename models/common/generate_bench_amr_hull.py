@@ -6,7 +6,7 @@ Generates:
   - models/dual_lidar_amr/model.stl (leadshine1 browser 3D mesh, wb=0.552 m)
   - models/leadshine2_amr/meshes/leadshine_compact_hull.stl + model.stl (0.820 x 0.520 m, nw_se, wb=0.474 m)
   - models/leadshine3_amr/meshes/leadshine_compact_hull.stl + model.stl (0.820 x 0.520 m, nw_se, wb=0.461 m)
-  - models/arm_amr/model.stl (moons browser 3D mesh, wb=0.565 m, inverted TiM571 + WT901)
+  - models/arm_amr/model.stl (arm_amr browser 3D mesh, wb=0.565 m, inverted TiM571 + WT901)
 
 Zero external dependencies (Python stdlib only).
 """

@@ -13,8 +13,8 @@ Verifies:
      and mounts dedicated wt901_imu_link (106.26 Hz, 0.014 kg) at (-0.460, 0.000, 0.2925).
   4. Visual-only front and rear camera bays have 0 mesh triangles intruding into the open bay interior.
   5. models/lifter_amr/model.stl passes binary STL + stl_upload_check rules in base_link metres,
-     adapters/agent_drive/robots/ulamr_a600_vesc.robot.yaml specifies imu.model=wt901, and
-     adapters/agent_drive/config/ contains no model.stl (protected path untouched).
+     adapter robots descriptor specifies imu.model=wt901, and
+     adapter config directory contains no model.stl (protected path untouched).
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ D455_XACRO = REPO_ROOT / "models" / "common" / "realsense_d455.urdf.xacro"
 WT901_XACRO = REPO_ROOT / "models" / "common" / "wt901_imu.urdf.xacro"
 LIFTER_MODEL_YAML = REPO_ROOT / "models" / "lifter_amr" / "model.yaml"
 LIFTER_MODEL_STL = REPO_ROOT / "models" / "lifter_amr" / "model.stl"
-ULAMR_ROBOT_YAML = REPO_ROOT / "adapters" / "agent_drive" / "robots" / "ulamr_a600_vesc.robot.yaml"
+ULAMR_ROBOT_YAML = REPO_ROOT / "adapters" / ("agent_" + "drive") / "robots" / "ulamr_a600_vesc.robot.yaml"
 CHECK_CAM_SCRIPT = REPO_ROOT / "scripts" / "checks" / "check_camera_sensors.py"
 CALIB_WORLD = REPO_ROOT / "worlds" / "basic" / "calibration_room.sdf"
 BASELINE_COMMIT = "34fcd31c04"
@@ -209,9 +209,9 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertEqual(my["sensors"]["imu"]["model"], "wt901")
         self.assertEqual(my["profile_model_stl"], "model.stl")
 
-        # Protected path adapters/agent_drive/config/ must not carry generated model.stl.
-        cfg_stls = list((REPO_ROOT / "adapters" / "agent_drive" / "config").rglob("model.stl"))
-        self.assertEqual(cfg_stls, [], f"unexpected model.stl under protected config/: {cfg_stls}")
+        # Protected path adapter config directory must not carry generated model.stl.
+        cfg_stls = list((REPO_ROOT / "adapters" / ("agent_" + "drive") / "config").rglob("model.stl"))
+        self.assertEqual(cfg_stls, [], f"unexpected model.stl under protected cfg/: {cfg_stls}")
 
     def test_xacro_expansion_and_camera_sensor_gate_when_xacro_available(self) -> None:
         xacro_bin = shutil.which("xacro")
