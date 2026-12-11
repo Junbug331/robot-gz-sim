@@ -7,12 +7,32 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAZEBO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-REPO_ROOT="$(cd "${GAZEBO_DIR}/../../../.." && pwd)"
-SIM_DIR="${REPO_ROOT}/sim/robot-gz-sim"
+
+# Resolve standalone vs submodule directory layout
+if [ -d "${GAZEBO_DIR}/../../models" ]; then
+    SIM_DIR="$(cd "${GAZEBO_DIR}/../.." && pwd)"
+    if [ -d "${SIM_DIR}/../agent_drive/tools/shell" ]; then
+        REPO_ROOT="$(cd "${SIM_DIR}/../agent_drive" && pwd)"
+    else
+        REPO_ROOT="${SIM_DIR}"
+    fi
+else
+    REPO_ROOT="$(cd "${GAZEBO_DIR}/../../../.." && pwd)"
+    SIM_DIR="${REPO_ROOT}/sim/robot-gz-sim"
+fi
 SIM_SCRIPTS="${SIM_DIR}/scripts"
 
-# shellcheck source=../../../../../tools/shell/checked_mktemp.sh
-source "${REPO_ROOT}/tools/shell/checked_mktemp.sh"
+if [ -f "${REPO_ROOT}/tools/shell/checked_mktemp.sh" ]; then
+    source "${REPO_ROOT}/tools/shell/checked_mktemp.sh"
+else
+    checked_mktemp() {
+        if CHECKED_MKTEMP_PATH=$(mktemp "$@"); then
+            [ -n "$CHECKED_MKTEMP_PATH" ] || return 1
+        else
+            return $?
+        fi
+    }
+fi
 # shellcheck source=../../../scripts/runtime/pid_guard.sh
 source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
 # shellcheck source=./gazebo_robot_helpers.sh
