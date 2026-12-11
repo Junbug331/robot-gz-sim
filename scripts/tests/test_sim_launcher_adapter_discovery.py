@@ -100,6 +100,19 @@ class AdapterDiscoveryTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn(f"web port {busy} is already in use", proc.stderr)
 
+    def test_fleet_refused_when_the_adapter_has_no_fleet_script(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        (self.tmp / "adapters" / "alpha_client" / "scripts" / "run_gazebo_fleet.sh").unlink()
+        proc = run_launcher(launcher, "--fleet", "f.yaml")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("adapter 'alpha_client' provides no fleet launch script", proc.stderr)
+
+    def test_menu_answers_outside_the_list_select_the_first_entry(self) -> None:
+        module = load_launcher()
+        self.assertEqual(module.pick_index("2", 3), 1)
+        for raw in ("0", "-1", "9", "x", ""):
+            self.assertEqual(module.pick_index(raw, 3), 0, raw)
+
     def test_no_free_port_in_range_is_none_not_the_start_port(self) -> None:
         module = load_launcher()
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:

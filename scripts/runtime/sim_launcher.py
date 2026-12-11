@@ -173,6 +173,15 @@ def find_free_web_port(start: int = 9090, count: int = 100) -> int | None:
     return None
 
 
+def pick_index(raw: str, count: int) -> int:
+    """Zero-based index for a 1-based menu answer; anything outside 1..count selects the first entry."""
+    try:
+        index = int(raw) - 1
+    except ValueError:
+        return 0
+    return index if 0 <= index < count else 0
+
+
 def web_port_is_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -348,11 +357,7 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
         for idx, fl in enumerate(fleets, 1):
             print(f"  {idx}) {fl['filename']} ({fl['robot_count']} robots: {', '.join(fl['robots'])})")
         raw_f = input(f"Enter choice [1-{len(fleets)}, default 1]: ").strip() or "1"
-        try:
-            f_idx = int(raw_f) - 1
-            chosen_fleet = fleets[f_idx]["full_path"]
-        except Exception:
-            chosen_fleet = fleets[0]["full_path"]
+        chosen_fleet = fleets[pick_index(raw_f, len(fleets))]["full_path"]
         return {"target": "fleet", "fleet": chosen_fleet, "mode": "gui", "gpu": "auto", "port": free_port}
 
     target = "standalone" if raw_mode == "3" else "adapter"
@@ -369,11 +374,7 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
         feat_str = f" [{', '.join(features)}]" if features else ""
         print(f"  {idx}) {CYAN}{r['stem']}{RESET}{feat_str} - {DIM}{r['title'][:45]}{RESET}")
     raw_r = input(f"Enter choice [1-{len(robots)}, default 1]: ").strip() or "1"
-    try:
-        r_idx = int(raw_r) - 1
-        chosen_robot = robots[r_idx]["stem"]
-    except Exception:
-        chosen_robot = robots[0]["stem"]
+    chosen_robot = robots[pick_index(raw_r, len(robots))]["stem"]
 
     # Step 3: World selection (categorized / prioritized)
     popular_stems = ("dynamic_logistics_warehouse", "jetty_warehouse_dynamic", "warehouse", "calibration_room", "rolltainer_pick")
@@ -391,15 +392,9 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
         for idx, w in enumerate(worlds, 1):
             print(f"  {idx:2d}) {CYAN}{w['rel_path']}{RESET}")
         raw_w2 = input(f"Enter world number [1-{len(worlds)}, default 1]: ").strip() or "1"
-        try:
-            chosen_world = worlds[int(raw_w2) - 1]["rel_path"]
-        except Exception:
-            chosen_world = worlds[0]["rel_path"]
+        chosen_world = worlds[pick_index(raw_w2, len(worlds))]["rel_path"]
     else:
-        try:
-            chosen_world = popular_worlds[int(raw_w) - 1]["rel_path"]
-        except Exception:
-            chosen_world = popular_worlds[0]["rel_path"]
+        chosen_world = popular_worlds[pick_index(raw_w, len(popular_worlds))]["rel_path"]
 
     return {
         "target": target,
@@ -497,6 +492,9 @@ def main() -> int:
     adapter_dir = None
     if target in ("fleet", "adapter"):
         adapter_dir = select_adapter(adapters, args.adapter)
+    if target == "fleet" and not (adapter_dir / "scripts" / "run_gazebo_fleet.sh").is_file():
+        print(f"[sim_launcher] REFUSED: adapter '{adapter_dir.name}' provides no fleet launch script", file=sys.stderr)
+        return 2
     if target == "adapter":
         if web_port is None:
             print("[sim_launcher] REFUSED: no free web port in 9090..9199 on 127.0.0.1; stop a running page or pass --port", file=sys.stderr)
