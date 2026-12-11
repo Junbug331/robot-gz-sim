@@ -270,6 +270,8 @@ COPY scripts/runtime/fleet_ctl.py /opt/gazebo_sim/scripts/fleet_ctl.py
 COPY scripts/checks/check_fleet_config.py /opt/gazebo_sim/scripts/check_fleet_config.py
 COPY scripts/checks/check_camera_sensors.py /opt/gazebo_sim/scripts/check_camera_sensors.py
 COPY scripts/checks/check_world_primitives.py /opt/gazebo_sim/scripts/check_world_primitives.py
+COPY scripts/generators/generate_world_map.py /opt/gazebo_sim/scripts/generate_world_map.py
+COPY scripts/generators/simplify_jetty_collisions.py /opt/gazebo_sim/scripts/simplify_jetty_collisions.py
 COPY scripts/runtime/export_occupancy_grid.py /opt/gazebo_sim/scripts/export_occupancy_grid.py
 COPY docker/entrypoint.sh /usr/local/bin/gazebo_sim_entrypoint.sh
 COPY docker/container_launch.sh /usr/local/bin/gazebo_sim_container_launch.sh
@@ -280,8 +282,25 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
         /usr/local/bin/pid_guard.sh \
         /usr/local/bin/tcp_uds_relay.py \
         /opt/gazebo_sim/scripts/can_lift_auto_raise.py \
+        /opt/gazebo_sim/scripts/generate_world_map.py \
+        /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
         /opt/gazebo_sim/scripts/export_occupancy_grid.py \
         /opt/gazebo_sim/examples/ros2_probe/ros2_sample_probe.py \
+    && if [ -d /opt/gazebo_sim/models/jetty_demo/Distribution_Warehouse ]; then \
+        python3 -B /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
+            --src /opt/gazebo_sim/models/jetty_demo \
+            --dst /opt/gazebo_sim/models/jetty_demo_dart \
+            --report-json /opt/gazebo_sim/models/jetty_demo_dart/collision_audit.json \
+        && python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            --world /opt/gazebo_sim/worlds/warehouse/jetty_warehouse_dynamic.sdf \
+            --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
+            --write-map /opt/gazebo_sim/worlds/warehouse/jetty_warehouse_dynamic.pcd \
+        && python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            --world /opt/gazebo_sim/worlds/warehouse/jetty_demo.sdf \
+            --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
+            --ignore-unresolved-includes \
+            --write-map /opt/gazebo_sim/worlds/warehouse/jetty_demo.pcd; \
+    fi \
     && groupadd --gid 1234 gazebo \
     && useradd --uid 1234 --gid 1234 --create-home --shell /bin/bash gazebo \
     && chown -R 1234:1234 /opt/gazebo_sim_install /opt/gazebo_sim_ws /opt/gazebo_sim

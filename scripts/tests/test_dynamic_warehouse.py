@@ -89,15 +89,74 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
                 f"jetty_demo include {inc.findtext('name')} must be <static>true</static>",
             )
         self.assertNotIn("gz-sim-sensors-system", raw)
-        self.assertIn("gz-physics-bullet-featherstone-plugin", raw)
+        self.assertNotIn("gz-physics-bullet-featherstone-plugin", raw)
+        phys = root.find(".//world/physics")
+        self.assertIsNotNone(phys)
+        self.assertEqual(phys.attrib.get("type"), "dart")
         uris = {(inc.findtext("uri") or "").strip() for inc in includes}
-        for required in ("Distribution_Warehouse", "Pallet_Rack", "Pallet_Rack_Section", "Forklift", "Pallet_Jack"):
+        for required in (
+            "jetty_demo_dart/Distribution_Warehouse",
+            "jetty_demo_dart/Pallet_Rack",
+            "jetty_demo_dart/Pallet_Rack_Section",
+            "jetty_demo_dart/Forklift",
+            "jetty_demo_dart/Pallet_Jack",
+        ):
             self.assertIn(required, uris)
         workers = [
             m for m in root.findall(".//world/model")
             if m.find("./plugin[@name='gazebo_sim::WalkingPersonPlugin']") is not None
         ]
         self.assertGreaterEqual(len(workers), 6)
+
+    def test_simplify_jetty_collisions_preserves_rack_posts_and_enforces_visual_tolerance(self) -> None:
+        import tempfile
+        import simplify_jetty_collisions as sjc
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "jetty_demo"
+            dst = Path(td) / "jetty_demo_dart"
+
+            # Synthetic Pallet_Rack with 4 upright posts intersecting z=0.12 m plus 2 upper beams
+            rack_dir = src / "Pallet_Rack"
+            rack_dir.mkdir(parents=True)
+            (rack_dir / "model.config").write_text("<model><name>Pallet_Rack</name></model>\n", encoding="utf-8")
+            (rack_dir / "model.sdf").write_text(
+                """<?xml version="1.0"?>
+<sdf version="1.9"><model name="Pallet_Rack"><link name="link">
+  <collision name="post_0"><pose>-1.25 -0.65 1.50 0 0 0</pose><geometry><box><size>0.08 0.08 3.00</size></box></geometry></collision>
+  <collision name="post_1"><pose>1.25 -0.65 1.50 0 0 0</pose><geometry><box><size>0.08 0.08 3.00</size></box></geometry></collision>
+  <collision name="post_2"><pose>-1.25 0.65 1.50 0 0 0</pose><geometry><box><size>0.08 0.08 3.00</size></box></geometry></collision>
+  <collision name="post_3"><pose>1.25 0.65 1.50 0 0 0</pose><geometry><box><size>0.08 0.08 3.00</size></box></geometry></collision>
+  <collision name="beam_lo"><pose>0 0 1.20 0 0 0</pose><geometry><box><size>2.50 1.30 0.10</size></box></geometry></collision>
+  <collision name="beam_hi"><pose>0 0 2.40 0 0 0</pose><geometry><box><size>2.50 1.30 0.10</size></box></geometry></collision>
+</link></model></sdf>
+""",
+                encoding="utf-8",
+            )
+
+            # Synthetic Picking_Shelves collapsed to 1 box
+            shelf_dir = src / "Picking_Shelves"
+            shelf_dir.mkdir(parents=True)
+            (shelf_dir / "model.config").write_text("<model><name>Picking_Shelves</name></model>\n", encoding="utf-8")
+            (shelf_dir / "model.sdf").write_text(
+                """<?xml version="1.0"?>
+<sdf version="1.9"><model name="Picking_Shelves"><link name="link">
+  <collision name="leg_0"><pose>-0.43 -0.20 0.95 0 0 0</pose><geometry><box><size>0.05 0.05 1.90</size></box></geometry></collision>
+  <collision name="leg_1"><pose>0.43 0.20 0.95 0 0 0</pose><geometry><box><size>0.05 0.05 1.90</size></box></geometry></collision>
+  <collision name="shelf_0"><pose>0 0 0.50 0 0 0</pose><geometry><box><size>0.91 0.45 0.03</size></box></geometry></collision>
+</link></model></sdf>
+""",
+                encoding="utf-8",
+            )
+
+            report = sjc.simplify_jetty_models(src, dst)
+            by_name = {m["model"]: m for m in report["models"]}
+            self.assertEqual(by_name["Pallet_Rack"]["rule"], "keep_lidar_posts")
+            self.assertEqual(by_name["Pallet_Rack"]["new_collisions"], 4)
+            self.assertEqual(by_name["Picking_Shelves"]["rule"], "collapse_single_box")
+            self.assertEqual(by_name["Picking_Shelves"]["new_collisions"], 1)
+            rack_out = ET.parse(dst / "Pallet_Rack" / "model.sdf").getroot()
+            self.assertEqual(len(rack_out.findall(".//collision")), 4)
 
     def test_nav2_occupancy_map_files_valid(self) -> None:
         pgm_path = WORLDS_DIR / "dynamic_logistics_warehouse.pgm"

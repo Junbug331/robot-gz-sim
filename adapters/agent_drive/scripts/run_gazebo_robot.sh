@@ -354,6 +354,7 @@ fi
 
 WORLD_BASENAME="$(basename "$WORLD_ARG")"
 EFFECTIVE_WORLD=""
+IMAGE_BAKED_WORLD=0
 NODES_STAGED=0
 MAP_STEM="${WORLD_BASENAME%.sdf}"
 if [ "$WORLD_ARG" = "rolltainer_pick.sdf" ] || { [ "$WORLD_BASENAME" = "rolltainer_pick.sdf" ] && [ -f "$WORLD_ARG" ] && { [ "$CART_SET" -eq 1 ] || [ "$CASTER_Z_SET" -eq 1 ]; }; }; then
@@ -365,6 +366,10 @@ if [ "$WORLD_ARG" = "rolltainer_pick.sdf" ] || { [ "$WORLD_BASENAME" = "rolltain
         --write-tool-yaml "${RUN_DIR}/tools/rolltainer_pose/config.yaml" >/dev/null
     EFFECTIVE_WORLD="${RUN_DIR}/world.sdf"
     MAP_STEM="rolltainer_pick"
+elif [ "$WORLD_ARG" = "jetty_demo.sdf" ] || [ "$WORLD_ARG" = "warehouse/jetty_demo.sdf" ]; then
+    EFFECTIVE_WORLD="warehouse/jetty_demo.sdf"
+    IMAGE_BAKED_WORLD=1
+    MAP_STEM="jetty_demo"
 elif [ -f "$WORLD_ARG" ]; then
     EFFECTIVE_WORLD="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
 elif EFFECTIVE_WORLD="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$EFFECTIVE_WORLD" ]; then
@@ -376,10 +381,58 @@ fi
 
 NODES_DST="${RUN_DIR}/maps/${MAP_STEM}_nodes.json"
 rm -f -- "$NODES_DST"
-MAP_OUT="$(python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
-    --world "$EFFECTIVE_WORLD" \
-    --write-map "${RUN_DIR}/map.pcd" \
-    --write-nodes "$NODES_DST")" || exit $?
+stage_map_from_image() {
+    local baked_pcd="/opt/gazebo_sim/worlds/warehouse/${MAP_STEM}.pcd"
+    if [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then
+        if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
+            --security-opt no-new-privileges:true --cap-drop ALL \
+            "$IMAGE" test -s "$baked_pcd" 2>/dev/null; then
+            docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
+                --security-opt no-new-privileges:true --cap-drop ALL \
+                "$IMAGE" cat "$baked_pcd" > "${RUN_DIR}/map.pcd"
+            return 0
+        fi
+    fi
+    if [ "$IMAGE_BAKED_WORLD" -eq 1 ]; then
+        docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
+            --security-opt no-new-privileges:true --cap-drop ALL \
+            "$IMAGE" python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            --world "/opt/gazebo_sim/worlds/${EFFECTIVE_WORLD}" \
+            --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
+            --ignore-unresolved-includes \
+            --write-map - > "${RUN_DIR}/map.pcd"
+    else
+        docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
+            --security-opt no-new-privileges:true --cap-drop ALL \
+            -v "${EFFECTIVE_WORLD}:/run/world.sdf:ro" \
+            "$IMAGE" python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            --world /run/world.sdf \
+            --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
+            --write-map - > "${RUN_DIR}/map.pcd"
+    fi
+}
+
+MAP_OUT=""
+if [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then
+    stage_map_from_image || exit $?
+else
+    set +e
+    MAP_ERR_FILE="${RUN_DIR}/generate_world_map.err"
+    MAP_OUT="$(python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
+        --world "$EFFECTIVE_WORLD" \
+        --write-map "${RUN_DIR}/map.pcd" \
+        --write-nodes "$NODES_DST" 2>"$MAP_ERR_FILE")"
+    MAP_RC=$?
+    set -e
+    if [ "$MAP_RC" -ne 0 ]; then
+        if grep -q "unresolved <include>" "$MAP_ERR_FILE" 2>/dev/null && command -v docker >/dev/null 2>&1; then
+            stage_map_from_image || exit $?
+        else
+            cat "$MAP_ERR_FILE" >&2 || true
+            exit "$MAP_RC"
+        fi
+    fi
+fi
 cp "${RUN_DIR}/map.pcd" "${RUN_DIR}/maps/${MAP_STEM}.pcd"
 MAP_SHA256="$(sha256sum "${RUN_DIR}/map.pcd" | awk '{print $1}')"
 

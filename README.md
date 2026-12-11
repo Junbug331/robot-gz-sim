@@ -37,7 +37,7 @@ GAZEBO_SIM_SOCKET_DIR=/tmp/gz_sock ROBOT_GZ_SIM_WORKSPACE_DIR="$PWD" DISPLAY="$D
 
 ## 3. Select Worlds (`category/name.sdf` or Short Name)
 
-Pass `--world` (or `GAZEBO_SIM_WORLD`) as either `category/name.sdf` or the old short name; `jetty_warehouse_dynamic.sdf` uses `bullet-featherstone` (`1 ms`) while the other worlds use `DART` (`1 ms`) (plus `walking_person_kinematic_contacts.sdf` on `bullet-featherstone`):
+Pass `--world` (or `GAZEBO_SIM_WORLD`) as either `category/name.sdf` or the old short name; all AMR worlds (including `jetty_warehouse_dynamic.sdf`) use `DART` (`1 ms`), while `walking_person_kinematic_contacts.sdf` and the view-only upstream showcase `jetty_demo.sdf` use `bullet-featherstone`:
 
 ```bash
 # Basic calibration room (short name or category path)
@@ -47,10 +47,10 @@ scripts/run_gazebo_sim.sh --headless --world calibration_room.sdf
 # Dynamic logistics warehouse (DART 1 ms, pre-exported Nav2 map in worlds/warehouse/)
 scripts/run_gazebo_sim.sh --headless --world warehouse/dynamic_logistics_warehouse.sdf
 
-# Official gazebosim/jetty_demo warehouse + 7 walking workers (bullet-featherstone 1 ms, offline)
+# Official gazebosim/jetty_demo warehouse + 7 walking workers (DART 1 ms with simplified static colliders, offline)
 scripts/run_gazebo_sim.sh --headless --world warehouse/jetty_warehouse_dynamic.sdf
 
-# Upstream gazebosim/jetty_demo showcase world (baked into image)
+# Upstream gazebosim/jetty_demo showcase world (baked into image, bullet-featherstone, view-only for robots)
 scripts/run_gazebo_sim.sh --headless --world warehouse/jetty_demo.sdf
 ```
 
