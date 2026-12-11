@@ -50,6 +50,14 @@ else:
             print(requested, requested)
             sys.exit(0)
     matches = [p.parent.name for p in profiles if model_name(p) == requested]
+    if not matches and robots_dir.is_dir():
+        for r_yaml in sorted(robots_dir.glob("*.robot.yaml")):
+            try:
+                r_data = yaml.safe_load(r_yaml.read_text(encoding="utf-8")) or {}
+                if isinstance(r_data, dict) and r_data.get("sim_model") == requested:
+                    matches.append(r_yaml.name[:-len(".robot.yaml")])
+            except Exception:
+                pass
     if len(matches) > 1:
         refuse(f"model '{requested}' matches multiple profiles: {' '.join(matches)}")
     if not matches:
@@ -61,7 +69,7 @@ else:
         ) if robots_dir.is_dir() else []
         all_names = sorted({p.parent.name for p in profiles} | set(staged_names))
         refuse(f"unknown profile or model '{requested}' (profiles: {' '.join(all_names)})")
-    print(matches[0], requested)
+    print(matches[0], matches[0])
 PY
 }
 

@@ -48,6 +48,7 @@ CP_MODE="on"
 MODE="gui"
 GPU_ARG="auto"
 WEB_PORT="9090"
+WEB_PORT_EXPLICIT=0
 WEB_BIN_ARG=""
 AGENT_CONTAINER_ARG="auto"
 IMAGE="gazebo_sim:local"
@@ -133,7 +134,7 @@ while [ $# -gt 0 ]; do
         --headless) MODE="headless"; shift ;;
         --gui-virtual) MODE="gui-virtual"; shift ;;
         --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
-        --port) require_val "$@"; WEB_PORT="$2"; shift 2 ;;
+        --port) require_val "$@"; WEB_PORT="$2"; WEB_PORT_EXPLICIT=1; shift 2 ;;
         --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
         --agent-container) require_val "$@"; AGENT_CONTAINER_ARG="$2"; shift 2 ;;
         --log-dir) require_val "$@"; LOG_DIR_ARG="$2"; shift 2 ;;
@@ -202,14 +203,38 @@ if ! python3 -c 'import math, sys; v = float(sys.argv[1]); sys.exit(0 if math.is
     echo "[run_gazebo_robot] REFUSED: --timeout-s must be a finite number in (0, 600] (got '${TIMEOUT_S}')" >&2
     exit 2
 fi
-if ! [[ "$WEB_PORT" =~ ^[0-9]+$ ]] || [ "$WEB_PORT" -lt 1 ] || [ "$WEB_PORT" -gt 65535 ]; then
-    echo "[run_gazebo_robot] REFUSED: --port must be an integer in 1..65535 (got '${WEB_PORT}')" >&2
-    exit 2
-fi
-
 NEED_WEB=1
 if [ "$SIM_ONLY" -eq 1 ] || [ -n "$SCREENSHOT_OUT" ]; then
     NEED_WEB=0
+fi
+
+if [ "$NEED_WEB" -eq 1 ]; then
+    if [ "$WEB_PORT" = "auto" ] || [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
+        AVAILABLE_PORT=$(python3 -B - <<'PY'
+import socket
+for p in range(9090, 9200):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", p))
+            print(p)
+            break
+        except OSError:
+            continue
+PY
+)
+        if [ -n "$AVAILABLE_PORT" ] && [ "$AVAILABLE_PORT" != "9090" ] && [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
+            echo "[run_gazebo_robot] NOTE: Default port 9090 is in use; automatically selected port ${AVAILABLE_PORT}"
+            WEB_PORT="$AVAILABLE_PORT"
+        elif [ "$WEB_PORT" = "auto" ] && [ -n "$AVAILABLE_PORT" ]; then
+            WEB_PORT="$AVAILABLE_PORT"
+        fi
+    fi
+fi
+
+if ! [[ "$WEB_PORT" =~ ^[0-9]+$ ]] || [ "$WEB_PORT" -lt 1 ] || [ "$WEB_PORT" -gt 65535 ]; then
+    echo "[run_gazebo_robot] REFUSED: --port must be an integer in 1..65535 (got '${WEB_PORT}')" >&2
+    exit 2
 fi
 
 AGENT_CONTAINER=""
