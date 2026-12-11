@@ -438,7 +438,7 @@ stage_map_from_image() {
             return 0
         fi
     fi
-    local gen_cmd='for p in /opt/gazebo_sim/scripts/generators/generate_world_map.py /opt/gazebo_sim/scripts/generate_world_map.py; do if [ -f "$p" ]; then exec python3 -B "$p" "$@"; fi; done; exit 127'
+    local gen_cmd='python3 -B /opt/gazebo_sim/scripts/generate_world_map.py "$@"'
     if [ "$IMAGE_BAKED_WORLD" -eq 1 ]; then
         if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
             --security-opt no-new-privileges:true --cap-drop ALL \
