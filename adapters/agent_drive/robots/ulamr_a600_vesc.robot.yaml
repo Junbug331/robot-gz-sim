@@ -4,7 +4,7 @@ robot: ulamr_a600_vesc
 sim_model: lifter_amr
 kind: physical_robot
 source_profile: config/ULAMR-A600-VESC
-shared_body_source: sim/robot-gz-sim/models/lifter_amr/model.stl
+shared_body_source: models/lifter_amr/model.stl
 profile_model_stl: models/lifter_amr/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"
