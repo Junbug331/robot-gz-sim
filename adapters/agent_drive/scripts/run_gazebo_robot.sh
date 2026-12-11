@@ -438,23 +438,34 @@ stage_map_from_image() {
             return 0
         fi
     fi
+    local gen_cmd='for p in /opt/gazebo_sim/scripts/generators/generate_world_map.py /opt/gazebo_sim/scripts/generate_world_map.py; do if [ -f "$p" ]; then exec python3 -B "$p" "$@"; fi; done; exit 127'
     if [ "$IMAGE_BAKED_WORLD" -eq 1 ]; then
-        docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
+        if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
             --security-opt no-new-privileges:true --cap-drop ALL \
-            "$IMAGE" python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            "$IMAGE" bash -c "$gen_cmd" _ \
             --world "/opt/gazebo_sim/worlds/${EFFECTIVE_WORLD}" \
             --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
             --ignore-unresolved-includes \
-            --write-map - > "${RUN_DIR}/map.pcd"
+            --write-map - > "${RUN_DIR}/map.pcd" 2>/dev/null; then
+            return 0
+        fi
     else
-        docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
+        if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
             --security-opt no-new-privileges:true --cap-drop ALL \
             -v "${EFFECTIVE_WORLD}:/run/world.sdf:ro" \
-            "$IMAGE" python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            "$IMAGE" bash -c "$gen_cmd" _ \
             --world /run/world.sdf \
             --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
-            --write-map - > "${RUN_DIR}/map.pcd"
+            --write-map - > "${RUN_DIR}/map.pcd" 2>/dev/null; then
+            return 0
+        fi
     fi
+    # Fallback to host generator if container does not have generate_world_map.py
+    python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
+        --world "$EFFECTIVE_WORLD" \
+        --resource-path "${SIM_DIR}/models:${SIM_DIR}/models/jetty_demo" \
+        --ignore-unresolved-includes \
+        --write-map "${RUN_DIR}/map.pcd" >/dev/null 2>&1 || true
 }
 
 MAP_OUT=""
