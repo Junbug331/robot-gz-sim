@@ -35,12 +35,29 @@ DIM = "\033[2m"
 RESET = "\033[0m"
 
 
-def discover_robots(sim_dir: Path) -> list[dict]:
-    """Scan models/ directory and discover all available 3D robot models."""
+def adapter_profiles_by_model(adapter_dir: Path | None) -> dict[str, list[str]]:
+    """Map sim_model stem -> robot profile names declared by ONE adapter's robots/*.robot.yaml."""
+    profiles: dict[str, list[str]] = {}
+    if adapter_dir is None:
+        return profiles
+    for desc in sorted(adapter_dir.rglob("*.robot.yaml")):
+        try:
+            data = yaml.safe_load(desc.read_text(encoding="utf-8")) or {}
+        except Exception:
+            continue
+        profile_name = desc.name[: -len(".robot.yaml")]
+        model_stem = data.get("sim_model") or profile_name
+        profiles.setdefault(model_stem, []).append(profile_name)
+    return profiles
+
+
+def discover_robots(sim_dir: Path, adapter_dir: Path | None = None) -> list[dict]:
+    """Scan models/ and list every 3D robot model; adapter_profiles come only from adapter_dir."""
     robots: list[dict] = []
     models_path = sim_dir / "models"
     if not models_path.is_dir():
         return robots
+    profiles_of = adapter_profiles_by_model(adapter_dir)
 
     for entry in sorted(models_path.iterdir()):
         if not entry.is_dir() or entry.name in ("common", "jetty_demo", "jetty_demo_dart", "map_probe", "rolltainers", "__pycache__"):
@@ -70,18 +87,6 @@ def discover_robots(sim_dir: Path) -> list[dict]:
                     title = line.lstrip("# ").strip()
                     break
 
-        # Check adapter descriptors matching this sim_model
-        adapter_profiles: list[str] = []
-        adapters_root = sim_dir / "adapters"
-        if adapters_root.is_dir():
-            for desc in adapters_root.rglob("*.robot.yaml"):
-                try:
-                    d_data = yaml.safe_load(desc.read_text(encoding="utf-8")) or {}
-                    if d_data.get("sim_model") == model_stem or desc.stem == model_stem:
-                        adapter_profiles.append(desc.name[:-len(".robot.yaml")])
-                except Exception:
-                    pass
-
         robots.append({
             "stem": model_stem,
             "title": title or model_stem,
@@ -91,7 +96,7 @@ def discover_robots(sim_dir: Path) -> list[dict]:
             "has_arm": capabilities.get("has_arm", False),
             "can_lift_deck": capabilities.get("can_lift_deck", False),
             "has_stl": stl_path.is_file(),
-            "adapter_profiles": sorted(set(adapter_profiles)),
+            "adapter_profiles": sorted(set(profiles_of.get(model_stem, []))),
         })
     return robots
 
@@ -218,6 +223,24 @@ def select_adapter(adapters: dict[str, Path], requested: str | None) -> Path:
     raise SystemExit(
         "[sim_launcher] REFUSED: several adapters found (" + " ".join(adapters) + "); pass --adapter <name> or set GAZEBO_SIM_ADAPTER"
     )
+
+
+def adapter_if_unambiguous(adapters: dict[str, Path], requested: str | None) -> Path | None:
+    """The requested adapter, or the only one found; None when there is no single answer (no exit)."""
+    if requested:
+        return select_adapter(adapters, requested)
+    return next(iter(adapters.values())) if len(adapters) == 1 else None
+
+
+def web_port_number(raw: str) -> int:
+    """argparse type: a TCP port in 1..65535."""
+    try:
+        port = int(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{raw}' is not a port number")
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"port {port} is outside 1..65535")
+    return port
 
 
 def probe_nvidia_gpu() -> str:
@@ -407,7 +430,6 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
 
 
 def main() -> int:
-    robots = discover_robots(SIM_DIR)
     worlds = discover_worlds(SIM_DIR)
     fleets = discover_fleets(SIM_DIR)
     gpu_name = probe_nvidia_gpu()
@@ -421,7 +443,7 @@ def main() -> int:
     parser.add_argument("--robot", "-r", default=None, help="Robot model stem or alias (e.g. lifter, trolley, compact, arm, dual)")
     parser.add_argument("--world", "-w", default=None, help="Simulation world name or keyword (e.g. dynamic, jetty, warehouse, pick, calib)")
     parser.add_argument("--fleet", "-f", default=None, help="Path or name of fleet.yaml configuration")
-    parser.add_argument("--port", "-p", type=int, default=None, help=f"Web UI port (default: first free from 9090; now {free_port})")
+    parser.add_argument("--port", "-p", type=web_port_number, default=None, help=f"Web UI port (default: first free from 9090; now {free_port})")
     parser.add_argument("--adapter", default=os.environ.get("GAZEBO_SIM_ADAPTER"), help="Client adapter folder under adapters/ (default: the only one found)")
     parser.add_argument("--sim-only", action="store_true", help="Launch standalone Gazebo 3D simulation only (no client app)")
     parser.add_argument("--headless", action="store_true", help="Run simulation in background without opening 3D GUI window")
@@ -433,8 +455,9 @@ def main() -> int:
 
     args, extra_args = parser.parse_known_args()
 
+    listing_adapter = adapter_if_unambiguous(adapters, args.adapter)
     if args.list_robots:
-        print_robots_table(robots)
+        print_robots_table(discover_robots(SIM_DIR, listing_adapter))
         return 0
     if args.list_worlds:
         print_worlds_table(worlds)
@@ -449,7 +472,7 @@ def main() -> int:
             print("[sim_launcher] REFUSED: no terminal for the interactive menu; pass --robot/--world/--fleet or --sim-only", file=sys.stderr)
             return 2
         try:
-            selection = interactive_menu(robots, worlds, fleets, gpu_name, free_port)
+            selection = interactive_menu(discover_robots(SIM_DIR, listing_adapter), worlds, fleets, gpu_name, free_port)
         except EOFError:
             print("[sim_launcher] REFUSED: input closed during the interactive menu", file=sys.stderr)
             return 2
@@ -460,11 +483,15 @@ def main() -> int:
         mode = selection["mode"]
         gpu = selection["gpu"]
         web_port = selection["port"]
+        adapter_dir = select_adapter(adapters, args.adapter) if target in ("fleet", "adapter") else None
+        robots = discover_robots(SIM_DIR, adapter_dir)
     else:
         target = "fleet" if args.fleet else ("standalone" if args.sim_only else "adapter")
         mode = "headless" if args.headless else "gui"
         gpu = args.gpu
-        web_port = args.port or free_port
+        web_port = args.port if args.port is not None else free_port
+        adapter_dir = select_adapter(adapters, args.adapter) if target in ("fleet", "adapter") else None
+        robots = discover_robots(SIM_DIR, adapter_dir)
 
         # Resolve robot
         r_query = args.robot or "dual_lidar_amr"
@@ -489,9 +516,6 @@ def main() -> int:
             chosen_profile = r["adapter_profiles"][0]
             break
 
-    adapter_dir = None
-    if target in ("fleet", "adapter"):
-        adapter_dir = select_adapter(adapters, args.adapter)
     if target == "fleet" and not (adapter_dir / "scripts" / "run_gazebo_fleet.sh").is_file():
         print(f"[sim_launcher] REFUSED: adapter '{adapter_dir.name}' provides no fleet launch script", file=sys.stderr)
         return 2

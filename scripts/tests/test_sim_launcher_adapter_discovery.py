@@ -107,6 +107,34 @@ class AdapterDiscoveryTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("adapter 'alpha_client' provides no fleet launch script", proc.stderr)
 
+    def test_robot_profile_comes_only_from_the_selected_adapter(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client", "beta_client"])
+        (self.tmp / "models" / "robot_one").mkdir()
+        for adapter, profile in (("alpha_client", "alpha_profile"), ("beta_client", "beta_profile")):
+            robots = self.tmp / "adapters" / adapter / "robots"
+            robots.mkdir()
+            (robots / f"{profile}.robot.yaml").write_text("sim_model: robot_one\n")
+        for adapter, profile in (("alpha_client", "alpha_profile"), ("beta_client", "beta_profile")):
+            proc = run_launcher(launcher, "--robot", "robot_one", "--world", "w1", "--port", "9393", "--adapter", adapter)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(f"STUB_ADAPTER_RAN {adapter} --robot {profile} ", proc.stdout)
+        foreign = run_launcher(launcher, "--robot", "alpha_profile", "--world", "w1", "--port", "9393", "--adapter", "beta_client")
+        self.assertIn("STUB_ADAPTER_RAN beta_client --robot alpha_profile ", foreign.stdout)
+        self.assertNotIn("--robot beta_profile", foreign.stdout)
+
+    def test_listing_robots_with_several_adapters_needs_no_choice(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client", "beta_client"])
+        proc = run_launcher(launcher, "--list-robots")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_port_outside_the_tcp_range_is_refused(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        for bad in ("0", "-5", "65536", "abc"):
+            proc = run_launcher(launcher, "--robot", "r1", "--world", "w1", "--port", bad)
+            self.assertEqual(proc.returncode, 2, bad)
+            self.assertNotIn("STUB_ADAPTER_RAN", proc.stdout, bad)
+            self.assertIn("--port", proc.stderr, bad)
+
     def test_menu_answers_outside_the_list_select_the_first_entry(self) -> None:
         module = load_launcher()
         self.assertEqual(module.pick_index("2", 3), 1)
