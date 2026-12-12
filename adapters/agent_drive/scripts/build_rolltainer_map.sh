@@ -51,7 +51,7 @@ cp "$scratch/extracted/map.pcd" "$folder/${name}_2d.pcd"
 sha256sum "$extractor" > "$folder/extractor.sha256"
 sed -i "s|^source_pcd: .*|source_pcd: $name.pcd|" "$folder/map.yaml"
 printf 'format: agent_drive_map_folder\nversion: 1\n' >> "$folder/map.yaml"
-(cd "$folder" && sha256sum -- *.pcd map.yaml world.sha256 tiles/* topology/topo_map.yaml > inputs.sha256)
+(cd "$folder" && sha256sum -- *.pcd map.yaml world.sha256 extractor.sha256 floor_report.txt provenance.yaml render.yaml tiles/* topology/* > inputs.sha256)
 mkdir -p "$(dirname "$dest")"
 mkdir "$dest"
 cp -R "$folder/." "$dest/"

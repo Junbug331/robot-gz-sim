@@ -11,7 +11,7 @@ def stage(source: Path, world: Path, maps: Path):
     name = source.name
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", name) or name == "3d":
         raise ValueError("Invalid map folder name")
-    if any(path.is_symlink() for path in source.rglob("*")):
+    if source.is_symlink() or any(path.is_symlink() for path in source.rglob("*")):
         raise ValueError("Expected a self-contained map folder")
     expected = {}
     for line in (source / "inputs.sha256").read_text().splitlines():
@@ -25,6 +25,11 @@ def stage(source: Path, world: Path, maps: Path):
     tiles = {p for p in files if p.startswith("tiles/") and p.endswith(".bin")}
     if not tiles or not tiles <= expected.keys():
         raise ValueError("Missing or unverified obstacle tiles")
+    reports = {"inputs.sha256", "extractor.sha256", "floor_report.txt", "provenance.yaml", "render.yaml", "sim.pcd"}
+    reports.update("topology/" + f for f in ("grid.yaml", "floor_z.npy", "grid.png", "overlay.png", "build.log"))
+    allowed = required | reports | tiles
+    if files.keys() - allowed or any(not re.fullmatch(r"tiles/t_-?[0-9]+_-?[0-9]+[.]bin", t) for t in tiles):
+        raise ValueError("Unexpected file in room export")
     for file, digest in expected.items():
         if hashlib.sha256(files[file].read_bytes()).hexdigest() != digest:
             raise ValueError(f"Map content changed: {file}")

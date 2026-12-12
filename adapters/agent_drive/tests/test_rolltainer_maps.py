@@ -70,6 +70,9 @@ class RoomTest(unittest.TestCase):
             (src / "tiles/t_0_0.bin").write_text("stale")
             with self.assertRaisesRegex(ValueError, "content changed"):
                 stage(src, WORLD, Path(tmp) / "bad")
+            (src / "unrelated.txt").write_text("unexpected")
+            with self.assertRaisesRegex(ValueError, "Unexpected file"):
+                stage(src, WORLD, Path(tmp) / "extra")
 
 
 if __name__ == "__main__":
