@@ -1,11 +1,11 @@
 # LoadRunner 3 (leadshine3) robot description for Gazebo Jetty (numbers from config/leadshine3).
 # Fidelity register and evidence sources: leadshine3/FIDELITY.md.
 robot: leadshine3
-sim_model: leadshine3_amr
+sim_model: compact_amr_wb461
 kind: physical_robot
 source_profile: config/leadshine3
 base_profile: leadshine1
-profile_model_stl: models/leadshine3_amr/model.stl
+profile_model_stl: models/compact_amr_wb461/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"
   wheel_command_endpoint: "tcp://127.0.0.1:26551"

@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<!-- compact dual-LiDAR AMR (leadshine2) 3D Gazebo model: procedural 0.820 x 0.520 x 0.233 m compact hull with opposite-diagonal TiM571s. -->
-<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="leadshine2_amr">
+<!-- compact dual-LiDAR AMR 3D Gazebo model: procedural 0.820 x 0.520 x 0.233 m compact hull with opposite-diagonal TiM571s. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="compact_amr_wb461">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
 
@@ -20,10 +20,10 @@
   <xacro:arg name="slip_bias_corr_len_rad" default="20.0"/>
   <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
 
-  <xacro:property name="wb" value="0.474"/>
+  <xacro:property name="wb" value="0.461"/>
   <xacro:property name="wr" value="0.080"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
-  <xacro:property name="enc_ticks" value="${0 if zs else 1291518}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 1299658}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
   <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
   <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
@@ -40,15 +40,15 @@
       <mass value="140.0"/>
       <inertia ixx="3.80" ixy="0.0" ixz="0.0" iyy="8.48" iyz="0.0" izz="10.99"/>
     </inertial>
-    <visual name="leadshine2_amr_body_mesh">
+    <visual name="compact_amr_wb461_body_mesh">
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry>
-        <mesh filename="file:///opt/gazebo_sim/models/leadshine2_amr/meshes/leadshine_compact_hull.stl" scale="1 1 1"/>
+        <mesh filename="file:///opt/gazebo_sim/models/compact_amr_wb461/meshes/compact_hull.stl" scale="1 1 1"/>
       </geometry>
-      <material name="leadshine2_amr_chassis_teal"><color rgba="0.26 0.42 0.48 1.0"/></material>
+      <material name="compact_amr_wb461_chassis_steel"><color rgba="0.32 0.38 0.46 1.0"/></material>
     </visual>
     <!-- Chosen/derived compact envelope: x +-0.410, y +-0.260, z in [0.0415, 0.2745] m. -->
-    <collision name="leadshine2_amr_body_col">
+    <collision name="compact_amr_wb461_body_col">
       <origin xyz="0 0 0.158" rpy="0 0 0"/>
       <geometry><box size="0.820 0.520 0.233"/></geometry>
     </collision>
@@ -64,12 +64,12 @@
       <visual name="${prefix}_tire">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry><cylinder radius="${wr}" length="0.036"/></geometry>
-        <material name="leadshine2_amr_tire_dark"><color rgba="0.11 0.11 0.13 1.0"/></material>
+        <material name="compact_amr_wb461_tire_dark"><color rgba="0.11 0.11 0.13 1.0"/></material>
       </visual>
       <visual name="${prefix}_hub">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry><cylinder radius="0.044" length="0.038"/></geometry>
-        <material name="leadshine2_amr_hub_gray"><color rgba="0.52 0.55 0.58 1.0"/></material>
+        <material name="compact_amr_wb461_hub_gray"><color rgba="0.52 0.55 0.58 1.0"/></material>
       </visual>
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -103,7 +103,7 @@
       </inertial>
       <visual name="${prefix}_caster_vis">
         <geometry><sphere radius="0.040"/></geometry>
-        <material name="leadshine2_amr_caster_dark"><color rgba="0.30 0.32 0.34 1.0"/></material>
+        <material name="compact_amr_wb461_caster_dark"><color rgba="0.30 0.32 0.34 1.0"/></material>
       </visual>
       <collision>
         <geometry><sphere radius="0.040"/></geometry>
@@ -151,11 +151,11 @@
   </xacro:macro>
 
   <xacro:sick_tim_upright_link link_name="lidar_0_link" joint_name="lidar_0_joint"
-                               x="-0.382227" y="0.225045" z="0.211" yaw="0.798967"/>
+                               x="-0.382335" y="0.232542" z="0.211" yaw="0.788392"/>
 
   <xacro:if value="$(arg enable_lidar_1)">
     <xacro:sick_tim_upright_link link_name="lidar_1_link" joint_name="lidar_1_joint"
-                                 x="0.385541" y="-0.230343" z="0.211" yaw="-2.351115"/>
+                                 x="0.359798" y="-0.227328" z="0.211" yaw="-2.356972"/>
   </xacro:if>
 
   <!-- Yost 3-Space IMU at chosen sim-owned mount (0, 0, 0.15) right-handed (native det -1 gap in FIDELITY.md). -->
@@ -203,9 +203,9 @@
       <delta_r_left>${dr_l}</delta_r_left>
       <delta_r_right>${dr_r}</delta_r_right>
       <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
-      <accel_limit_rad_s2>12.7532</accel_limit_rad_s2>
-      <decel_limit_rad_s2>19.1298</decel_limit_rad_s2>
-      <max_wheel_speed_rad_s>31.8830</max_wheel_speed_rad_s>
+      <accel_limit_rad_s2>12.6733</accel_limit_rad_s2>
+      <decel_limit_rad_s2>19.0100</decel_limit_rad_s2>
+      <max_wheel_speed_rad_s>31.6833</max_wheel_speed_rad_s>
       <tau_motor_s>0.03</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>

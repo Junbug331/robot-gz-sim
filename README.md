@@ -53,13 +53,15 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 
 | Model Stem | Common Aliases | Sensors & Features |
 |---|---|---|
-| `dual_lidar_amr` | `dual`, `lead1` | Dual SICK TiM571 LiDARs, Yost IMU |
-| `leadshine2_amr` | `compact2`, `lead2` | Opposite-diagonal TiM571 LiDARs, Yost IMU |
-| `leadshine3_amr` | `compact3`, `lead3` | Opposite-diagonal TiM571 LiDARs, Yost IMU |
+| `dual_lidar_amr` | `dual` | Dual SICK TiM571 LiDARs, Yost IMU |
+| `compact_amr_wb474` | `wb474` | Opposite-diagonal TiM571 LiDARs, Yost IMU |
+| `compact_amr_wb461` | `wb461` | Opposite-diagonal TiM571 LiDARs, Yost IMU |
 | `lifter_amr` | `lifter` | Dual LiDARs, dual RealSense D455 depth, CAN lift |
 | `trolley_cart` | `trolley` | Dual LiDARs, dual wideangle/fisheye cameras |
 | `arm_amr` | `arm` | Dual LiDARs, inverted WT901 IMU, 6-DOF arm |
 | `generic_diff_drive` | `generic`, `diff` | Configurable baseline differential-drive rig |
+
+A keyword is any unique part of a model stem. The robot profile names of the selected client adapter (`--adapter`) work too.
 
 ---
 

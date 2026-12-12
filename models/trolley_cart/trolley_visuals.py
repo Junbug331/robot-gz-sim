@@ -251,7 +251,7 @@ def generate_trolley_visuals(out_dir: Path, mesh_uri_prefix: str = "") -> dict[s
 
 
 def export_trolley_model_stl(out_path: Path) -> int:
-    """Export combined watertight binary model.stl (metres) for KT-Cart-OCI browser rendering."""
+    """Export combined watertight binary model.stl (metres) for browser rendering."""
     here = Path(__file__).resolve().parent
     common_dir = here.parent / "common"
     for p in (str(here), str(common_dir)):

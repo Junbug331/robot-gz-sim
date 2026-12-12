@@ -41,8 +41,8 @@ RUN_SIM = SIM_ROOT / "scripts" / "run_gazebo_sim.sh"
 
 SIX_ROBOTS = {
     "leadshine1": ("dual_lidar_amr", (0.800, 0.600, 0.2745)),
-    "leadshine2": ("leadshine2_amr", (0.820, 0.520, 0.2745)),
-    "leadshine3": ("leadshine3_amr", (0.820, 0.520, 0.2745)),
+    "leadshine2": ("compact_amr_wb474", (0.820, 0.520, 0.2745)),
+    "leadshine3": ("compact_amr_wb461", (0.820, 0.520, 0.2745)),
     "ulamr_a600_vesc": ("lifter_amr", (1.360, 0.720, 0.300)),
     "moons": ("arm_amr", (0.800, 0.600, 0.2745)),
     "kt_cart_oci": ("trolley_cart", (0.820, 0.450, 0.760)),
@@ -335,9 +335,9 @@ class SixRobotsSuiteTests(unittest.TestCase):
         proc = subprocess.run(["bash", str(RUN_SIM), "--describe-models", "--json"], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         models = json.loads(proc.stdout)["models"]
-        for expected_model in ("dual_lidar_amr", "leadshine2_amr", "leadshine3_amr", "lifter_amr", "arm_amr", "trolley_cart", "generic_diff_drive"):
+        for expected_model in ("dual_lidar_amr", "compact_amr_wb474", "compact_amr_wb461", "lifter_amr", "arm_amr", "trolley_cart", "generic_diff_drive"):
             self.assertIn(expected_model, models)
-        for m in ("leadshine2_amr", "leadshine3_amr", "trolley_cart"):
+        for m in ("compact_amr_wb474", "compact_amr_wb461", "trolley_cart"):
             dr = subprocess.run(
                 ["bash", str(RUN_SIM), "--headless", "--gpu", "cpu", "--robot", m, "--world", "calibration_room.sdf", "--dry-run"],
                 capture_output=True,

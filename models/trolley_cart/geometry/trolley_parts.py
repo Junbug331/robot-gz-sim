@@ -1,4 +1,4 @@
-"""KT trolley fittings in the axle frame. The deck follows the video fit and the handle top follows the size table."""
+"""Trolley fittings in the axle frame. The deck follows the video fit and the handle top follows the size table."""
 
 from .dimensions import DECK_CENTRE_Z_M, DECK_RIM_M, DECK_TOP_M
 from .front_module import front_module_parts

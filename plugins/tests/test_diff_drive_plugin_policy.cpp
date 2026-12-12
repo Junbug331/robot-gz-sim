@@ -377,7 +377,7 @@ TEST(SweptLidarPolicy, ResumesPublishingImmediatelyAfterWorldReset)
 TEST(SweptLidarPolicy, UpsideDownSimViewKeepsForwardArcAcross180Deg)
 {
     RigFixture rig;
-    // Mount lidar_0 at KT-Cart-OCI yaw (-90.873 deg) with upside_down=true and sim_view_deg [2.8, 181.0].
+    // Mount lidar_0 at a measured trolley yaw (-90.873 deg) with upside_down=true and sim_view_deg [2.8, 181.0].
     rig.ecm.SetComponentData<gz::sim::components::Pose>(
         rig.lidar_link, gz::math::Pose3d(0.415885, 0.001126, 0.135, 0.0, 0.0, -1.586029));
 

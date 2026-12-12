@@ -1,4 +1,4 @@
-"""KT front module in the floor frame, with optical offsets on its tilted camera plate."""
+"""Trolley front module in the floor frame, with optical offsets on its tilted camera plate."""
 
 import math
 

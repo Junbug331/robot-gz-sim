@@ -3,9 +3,9 @@
 
 Generates:
   - models/common/meshes/bench_amr_hull.stl (0.800 x 0.600 x 0.233 m, sw_ne recesses)
-  - models/dual_lidar_amr/model.stl (leadshine1 browser 3D mesh, wb=0.552 m)
-  - models/leadshine2_amr/meshes/leadshine_compact_hull.stl + model.stl (0.820 x 0.520 m, nw_se, wb=0.474 m)
-  - models/leadshine3_amr/meshes/leadshine_compact_hull.stl + model.stl (0.820 x 0.520 m, nw_se, wb=0.461 m)
+  - models/dual_lidar_amr/model.stl (browser 3D mesh, wb=0.552 m)
+  - models/compact_amr_wb474/meshes/compact_hull.stl + model.stl (0.820 x 0.520 m, nw_se, wb=0.474 m)
+  - models/compact_amr_wb461/meshes/compact_hull.stl + model.stl (0.820 x 0.520 m, nw_se, wb=0.461 m)
   - models/arm_amr/model.stl (arm_amr browser 3D mesh, wb=0.565 m, inverted TiM571 + WT901)
 
 Zero external dependencies (Python stdlib only).
@@ -155,32 +155,32 @@ def generate_all_amr_meshes(models_root: Path) -> list[tuple[Path, int]]:
             "dual_lidar_amr_model",
         ),
         (
-            models_root / "leadshine2_amr" / "meshes" / "leadshine_compact_hull.stl",
+            models_root / "compact_amr_wb474" / "meshes" / "compact_hull.stl",
             build_bench_amr_hull(0.820, 0.520, "nw_se"),
-            "leadshine2_compact_hull",
+            "compact_amr_wb474_hull",
         ),
         (
-            models_root / "leadshine2_amr" / "model.stl",
+            models_root / "compact_amr_wb474" / "model.stl",
             build_amr_model_stl(
                 0.820, 0.520, "nw_se", 0.474, 0.080,
                 [(-0.382227, 0.225045, 0.211, 0.798967), (0.385541, -0.230343, 0.211, -2.351115)],
                 lidar_upside_down=False,
             ),
-            "leadshine2_amr_model",
+            "compact_amr_wb474_model",
         ),
         (
-            models_root / "leadshine3_amr" / "meshes" / "leadshine_compact_hull.stl",
+            models_root / "compact_amr_wb461" / "meshes" / "compact_hull.stl",
             build_bench_amr_hull(0.820, 0.520, "nw_se"),
-            "leadshine3_compact_hull",
+            "compact_amr_wb461_hull",
         ),
         (
-            models_root / "leadshine3_amr" / "model.stl",
+            models_root / "compact_amr_wb461" / "model.stl",
             build_amr_model_stl(
                 0.820, 0.520, "nw_se", 0.461, 0.080,
                 [(-0.382335, 0.232542, 0.211, 0.788392), (0.359798, -0.227328, 0.211, -2.356972)],
                 lidar_upside_down=False,
             ),
-            "leadshine3_amr_model",
+            "compact_amr_wb461_model",
         ),
         (
             models_root / "arm_amr" / "model.stl",

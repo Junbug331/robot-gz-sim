@@ -1,6 +1,6 @@
 # Model Sheet: `lifter_amr`
 
-Self-contained low-profile lifting AMR model with prismatic lift deck (`100 mm` stroke). All 8 chassis/deck visual meshes (`meshes/rig_*.stl`), combined `model.stl` (staged by `run_gazebo_robot.sh` for `GET /api/models/ulamr_a600_vesc/mesh`), 3 shared sensor meshes (`../common/meshes/{realsense_d455_body,realsense_d455_glass,wt901_housing}.stl`), and 9 companion rolltainer rack meshes (`../rolltainers/meshes/rack_*.stl`) are generated procedurally by `generate_rig_cart_meshes.py` and `../common/generate_realsense_d455_meshes.py` (zero external CAD provenance).
+Self-contained low-profile lifting AMR model with prismatic lift deck (`100 mm` stroke). All 8 chassis/deck visual meshes (`meshes/rig_*.stl`), combined `model.stl` (staged by the client adapter for its browser model-mesh endpoint), 3 shared sensor meshes (`../common/meshes/{realsense_d455_body,realsense_d455_glass,wt901_housing}.stl`), and 9 companion rolltainer rack meshes (`../rolltainers/meshes/rack_*.stl`) are generated procedurally by `generate_rig_cart_meshes.py` and `../common/generate_realsense_d455_meshes.py` (zero external CAD provenance).
 
 | Parameter | Value | Basis / Provenance |
 |---|---|---|
