@@ -17,6 +17,9 @@ if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
 endif()
 
+# Every test registered in this directory tree carries the label `gazebo`: ctest -L gazebo.
+set_directory_properties(PROPERTIES LABELS gazebo)
+
 if(NOT TARGET gazebo_sim_policy)
     add_subdirectory(policy)
 endif()

@@ -1,6 +1,9 @@
 # sim/robot-gz-sim/adapters/agent_drive: ROS-free agent_drive side of the optional Gazebo simulator (DESIGN.md, PROTOCOL.md).
 # Read only when BUILD_ROS_GAZEBO_SIM=ON; mutually exclusive with BUILD_SIM_ONLY.
 
+# Every test registered in this directory tree carries the label `gazebo`: ctest -L gazebo.
+set_directory_properties(PROPERTIES LABELS gazebo)
+
 if(BUILD_SIM_ONLY)
     message(FATAL_ERROR "BUILD_ROS_GAZEBO_SIM runs agent_drive in hardware mode, which BUILD_SIM_ONLY refuses")
 endif()
