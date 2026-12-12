@@ -132,6 +132,38 @@ def _cylinder_inertia_y(mass: float, radius: float, length: float) -> tuple[floa
     return (i_perp, i_axis, i_perp)
 
 
+def _rack_contacts(cart, divider_x, div_z, mu):
+    """Static shapes on the dynamic frame link, matching the steel, bolster and divider meshes."""
+    shapes = []
+    contact = (f"<surface><friction><ode><mu>{mu:g}</mu><mu2>{mu:g}</mu2></ode></friction>"
+               "<contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>")
+
+    def box(name, x, y, z, length, width, height, surface=""):
+        shapes.append(f'        <collision name="{name}_col">\n'
+                      f'          <pose>{x:.5f} {y:.5f} {z:.5f} 0 0 0</pose>\n'
+                      f'          <geometry><box><size>{length:.5f} {width:.5f} {height:.5f}</size></box></geometry>'
+                      f'{surface}\n        </collision>')
+
+    length, width = cart.frame_len_m, cart.frame_wid_m
+    rw, rh = cart.frame_rail_w_m, cart.frame_rail_h_m
+    z = cart.underside_z_m
+    bw, bh = cart.bolster_w_m, cart.bolster_h_m
+    for i, sign in enumerate((-1, 1)):
+        box(f"long_rail_{i}", 0, sign*(width-rw)/2, z+rh/2, length, rw, rh, contact)
+        box(f"end_rail_{i}", sign*(length-rw)/2, 0, z+rh/2, rw, width-2*rw, rh, contact)
+        for j, side in enumerate((-1, 1)):
+            box(f"mount_{i}_{j}", sign*cart.length_nom_m/2, side*cart.width_m/2,
+                z+0.004, 0.095, 0.080, 0.008, contact)
+        box(f"bolster_{i}", cart.headboard_thick_m/2, sign*((width-bw)/2+0.006),
+            z+rh+bh/2, length-cart.headboard_thick_m-0.030, bw, bh)
+    for i, x in enumerate((-cart.length_nom_m/2, 0, cart.length_nom_m/2)):
+        box(f"cross_{i}", x, 0, z+rh/2, 0.055, width-2*rw, rh, contact)
+    for i, x in enumerate(divider_x):
+        box(f"divider_{i}", x, 0, div_z+cart.divider_h_m/2,
+            cart.divider_thick_m, cart.divider_wid_m, cart.divider_h_m)
+    return "\n".join(shapes)
+
+
 def render_real_rack_model_xml(
     cart: RealRackParams = DEFAULT_REAL_RACK,
     cart_x_m: float = 1.500,
@@ -195,10 +227,12 @@ def render_real_rack_model_xml(
     div_x0 = -cart.frame_len_m * 0.5 + cart.headboard_thick_m + 0.175
     div_x1 = cart.frame_len_m * 0.5 - 0.055
     div_z = uz + rh + cart.bolster_h_m * 0.62
+    divider_x = []
     div_visuals: list[str] = []
     for idx in range(cart.divider_count):
         frac = idx / float(max(1, cart.divider_count - 1))
         dx = div_x0 + frac * (div_x1 - div_x0)
+        divider_x.append(dx)
         div_visuals.append(
             f"""        <visual name="divider_{idx}_vis">
           <pose>{dx:.4f} 0 {div_z:.4f} 0 0 0</pose>
@@ -368,6 +402,23 @@ def render_real_rack_model_xml(
             f"</collision>"
         )
 
+    if bolster_outer_wid_m is None:
+        frame_collisions = _rack_contacts(cart, divider_x, div_z, frame_contact_mu)
+    else:
+        # The widened obstacle fixture has a separate contact contract.
+        frame_collisions = f"""        <collision name="frame_base_col">
+          <pose>0 0 {frame_base_zc:.4f} 0 0 0</pose>
+          <geometry><box><size>{cart.frame_len_m:.4f} {cart.frame_wid_m:.4f} {rh:.4f}</size></box></geometry>
+          <surface>
+            <friction><ode><mu>{frame_contact_mu:g}</mu><mu2>{frame_contact_mu:g}</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact>
+          </surface>
+        </collision>{extra_rail_cols_xml}
+        <collision name="upper_rack_col">
+          <pose>0.040 0 {upper_zc:.4f} 0 0 0</pose>
+          <geometry><box><size>{cart.frame_len_m - 0.10:.4f} {cart.frame_wid_m:.4f} {upper_h:.4f}</size></box></geometry>
+        </collision>"""
+
     return f"""    <!-- Dynamic real divider rack cart (excluded from static map.pcd; only casters cross z=0.120..0.130 m). -->
     <model name="rolltainer_0">
       <static>false</static>
@@ -384,18 +435,7 @@ def render_real_rack_model_xml(
           </inertia>
         </inertial>
         <!-- Steel frame underside at z={uz:.3f} m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
-        <collision name="frame_base_col">
-          <pose>0 0 {frame_base_zc:.4f} 0 0 0</pose>
-          <geometry><box><size>{cart.frame_len_m:.4f} {cart.frame_wid_m:.4f} {rh:.4f}</size></box></geometry>
-          <surface>
-            <friction><ode><mu>{frame_contact_mu:g}</mu><mu2>{frame_contact_mu:g}</mu2></ode></friction>
-            <contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact>
-          </surface>
-        </collision>{extra_rail_cols_xml}
-        <collision name="upper_rack_col">
-          <pose>0.040 0 {upper_zc:.4f} 0 0 0</pose>
-          <geometry><box><size>{cart.frame_len_m - 0.10:.4f} {cart.frame_wid_m:.4f} {upper_h:.4f}</size></box></geometry>
-        </collision>
+{frame_collisions}
         <collision name="headboard_col">
           <pose>{head_x:.4f} 0 {head_zc:.4f} 0 0 0</pose>
           <geometry><box><size>{cart.headboard_thick_m + 0.04:.4f} {cart.frame_wid_m:.4f} {cart.headboard_h_m:.4f}</size></box></geometry>

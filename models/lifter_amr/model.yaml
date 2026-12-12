@@ -13,7 +13,8 @@ geometry:
   footprint_length_m: 1.360
   footprint_width_m: 0.720
   chassis_top_z_m: 0.140
-  electronics_box_top_z_m: 0.285
+  electronics_box_length_m: 0.295
+  electronics_box_top_z_m: 0.265
   lift_deck_length_m: 1.000
   lift_deck_width_m: 0.700
   lift_deck_down_top_z_m: 0.155
@@ -41,7 +42,7 @@ sensors:
     model: wt901
     rate_hz: 106.26
     stamp_latency_s: 0.011
-    mount_xyz_m: [-0.460, 0.000, 0.2925]
+    mount_xyz_m: [-0.460, 0.000, 0.2725]
     mount_rpy_rad: [0.0, 0.0, 0.0]
   front_depth:
     model: realsense_d455

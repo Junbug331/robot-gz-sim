@@ -44,10 +44,10 @@ class RigParams:
     deck_plate_thick_m: float = 0.012   # UNKNOWN (aluminum plate thickness visual estimate)
     deck_pad_thick_m: float = 0.003     # UNKNOWN (blue-green anti-slip pad thickness estimate)
     deck_corner_r_m: float = 0.058      # UNKNOWN (visual corner radius from rig top photo)
-    deck_box_gap_m: float = 0.016       # UNKNOWN (clearance between rear box and deck)
+    deck_box_gap_m: float = 0.005       # hull minus deck and 295 mm enclosure
 
     # Rear electronics box (-X end; stays outside rolltainer during long-side pick).
-    box_top_z_m: float = 0.285          # UNKNOWN — tape step B
+    box_top_z_m: float = 0.265          # rear-part-height_265mm.jpg
     box_wid_m: float = 0.700            # ASSUMED (photo; visually aligns with deck width, not measured by tape step D)
     box_corner_r_m: float = 0.062       # UNKNOWN (visual rear corner radius)
     box_handle_len_m: float = 0.110     # UNKNOWN (top hatch pull handle span)

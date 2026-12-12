@@ -264,6 +264,13 @@ def _build_robot_nodes(context, *args, **kwargs):
         f"lidar_noise_std_m:={lidar_noise_std_m}",
         f"enable_lidar_1:={enable_lidar_1}",
     ]
+    calibrated = LaunchConfiguration("rig93_calibrated_lidar_mounts").perform(context).strip().lower()
+    if calibrated not in ("true", "false"):
+        raise RuntimeError("rig93_calibrated_lidar_mounts must be true or false")
+    if calibrated == "true":
+        if robot != "lifter_amr":
+            raise RuntimeError("rig93_calibrated_lidar_mounts requires lifter_amr")
+        xacro_args.append("rig93_calibrated_lidar_mounts:=true")
     if lidar_scan_z_m and lidar_scan_z_m != "auto":
         xacro_args.append(f"lidar_scan_z_m:={lidar_scan_z_m}")
     if enable_arm.lower() == "true":
@@ -617,6 +624,10 @@ def generate_launch_description():
     spawn_z_arg = DeclareLaunchArgument("spawn_z", default_value="auto")
     spawn_yaw_arg = DeclareLaunchArgument("spawn_yaw", default_value="auto")
     initial_lift_arg = DeclareLaunchArgument("initial_lift_height_m", default_value="auto")
+    calibrated_lidar_arg = DeclareLaunchArgument(
+        "rig93_calibrated_lidar_mounts", default_value="false",
+        description="Lifter only. Use rear-left LiDAR 0 and front-right LiDAR 1 with matching consumer transforms.",
+    )
     lidar_scan_z_arg = DeclareLaunchArgument("lidar_scan_z_m", default_value="auto")
     transport_mode_arg = DeclareLaunchArgument(
         "transport_mode",
@@ -676,7 +687,7 @@ def generate_launch_description():
             zero_slip_arg, use_slip_map_arg, slip_map_uri_arg, watchdog_arg, unsafe_wd_arg,
             imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
-            lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
+            calibrated_lidar_arg, lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
             enable_depth_arg, enable_cameras_arg, camera_width_arg, camera_height_arg, camera_fps_arg,
             publish_odom_tf_arg, *d455_extra_args, gz_bridge,
             OpaqueFunction(function=_build_robot_nodes),

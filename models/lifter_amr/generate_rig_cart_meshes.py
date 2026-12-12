@@ -18,7 +18,7 @@ for _p in (str(_HERE), str(_COMMON_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from rig_params import DEFAULT_REAL_RACK, DEFAULT_RIG, RealRackParams, RigParams  # noqa: E402
+from rig_params import DEFAULT_REAL_RACK, RealRackParams, RigParams  # noqa: E402
 from generate_realsense_d455_meshes import (  # noqa: E402
     build_realsense_d455_combined_tris as _build_d455_combined_tris,
     build_wt901_housing_tris as _build_wt901_housing_tris,
@@ -37,6 +37,9 @@ from stl_primitives import (  # noqa: E402
     tube_path as _tube_path,
     write_binary_stl as _write_binary_stl,
 )
+
+# The archived browser STL has a taller enclosure and raised hatch. Gazebo uses rear_panel.xacro.
+PREVIEW_RIG = RigParams(box_top_z_m=0.285, deck_box_gap_m=0.016)
 
 # Measured rig .93 D455 poses (collision_config.json) and sim-owned WT901 mount pose (base_link, metres/rad).
 FRONT_D455_XYZ: Vec3 = (0.562, 0.059, 0.045)
@@ -519,7 +522,7 @@ def _build_rack_wire_panel() -> list[Tri]:
 
 
 def generate_all(
-    rig: RigParams = DEFAULT_RIG,
+    rig: RigParams = PREVIEW_RIG,
     cart: RealRackParams = DEFAULT_REAL_RACK,
     models_root: Path | None = None,
 ) -> dict[Path, int]:

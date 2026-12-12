@@ -2,7 +2,7 @@
 """Contract, collision-invariance, visual-bay clearance, and model.stl tests for D455 + WT901 on lifter_amr.
 
 Verifies:
-  1. Every <collision> element in lifter_amr.urdf.xacro is byte-identical against baseline commit 34fcd31c04
+  1. Every non-enclosure <collision> element in lifter_amr.urdf.xacro is byte-identical against baseline commit 34fcd31c04
      (and pinned when run from a git-archive tree without .git).
   2. Reusable realsense_d455.urdf.xacro defines exact Intel D455 dimensions (124x26x29 mm), 0.116 kg mass,
      95 mm stereo baseline, -59 mm depth-to-color offset, (-0.01602, -0.03022, +0.0074) m IMU offset,
@@ -10,7 +10,7 @@ Verifies:
   3. Default lifter_amr has 0 GPU sensors (check_camera_sensors.py clean when xacro is present),
      keeps front_depth_joint (0.562, 0.059, 0.045, pitch=-1.9 deg) and back_depth_joint
      (-0.562, -0.059, 0.207, pitch=+0.5 deg, yaw=180 deg) exact, keeps D455 IMU off by default,
-     and mounts dedicated wt901_imu_link (106.26 Hz, 0.014 kg) at (-0.460, 0.000, 0.2925).
+     and mounts dedicated wt901_imu_link (106.26 Hz, 0.014 kg) at (-0.460, 0.000, 0.2725).
   4. Visual-only front and rear camera bays have 0 mesh triangles intruding into the open bay interior.
   5. models/lifter_amr/model.stl passes binary STL + stl_upload_check rules in base_link metres,
      adapter robots descriptor specifies imu.model=wt901, and
@@ -76,7 +76,7 @@ def _read_stl_triangles(path: Path) -> list[tuple[tuple[float, float, float], ..
 
 
 class RealsenseD455AndWt901Tests(unittest.TestCase):
-    def test_collision_elements_unchanged_against_34fcd31c04(self) -> None:
+    def test_lifter_collision_envelopes(self) -> None:
         cur_cols = _normalize_collision_elements(LIFTER_XACRO.read_text(encoding="utf-8"))
         # Always assert exact pinned colliders (works even in git-archive trees without .git).
         self.assertEqual(len(cur_cols), 5)
@@ -86,8 +86,8 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertIn('xyz="0 0 0.081"', cur_cols[0][1])
         self.assertEqual(cur_cols[1][0], "base_link")
         self.assertIn('name="rear_electronics_box_col"', cur_cols[1][1])
-        self.assertIn('size="0.284 0.700 0.145"', cur_cols[1][1])
-        self.assertIn('xyz="-0.508 0 0.2125"', cur_cols[1][1])
+        self.assertIn('size="0.295 0.700 0.125"', cur_cols[1][1])
+        self.assertIn('xyz="-0.5025 0 0.2025"', cur_cols[1][1])
         self.assertEqual(cur_cols[2][0], "lift_deck_link")
         self.assertIn('size="1.000 0.700 0.015"', cur_cols[2][1])
         self.assertEqual(cur_cols[3][0], "${prefix}_wheel_link")
@@ -105,7 +105,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             )
             if proc.returncode == 0:
                 base_cols = _normalize_collision_elements(proc.stdout)
-                self.assertEqual(cur_cols, base_cols, "lifter_amr <collision> elements drifted vs 34fcd31c04")
+                self.assertEqual(cur_cols[:1] + cur_cols[2:], base_cols[:1] + base_cols[2:])
 
     def test_reusable_d455_and_wt901_xacros_pin_datasheet_geometry_and_frames(self) -> None:
         d455_text = D455_XACRO.read_text(encoding="utf-8")
@@ -154,7 +154,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertIn('name="enable_front_d455_imu" default="false"', text)
         self.assertIn('name="enable_back_d455_imu" default="false"', text)
         self.assertIn('name="enable_wt901_imu" default="true"', text)
-        self.assertIn('xyz="-0.460 0.000 0.2925"', text)
+        self.assertIn('xyz="-0.460 0.000 0.2725"', text)
 
     def test_visual_recessed_bays_clear_of_hull_and_box_triangles(self) -> None:
         # Front bay interior: x > 0.536, y in (-0.144, +0.164), z in (0.023, 0.119)
@@ -166,13 +166,30 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
                 intrudes = (cx > 0.536) and (-0.144 < cy < 0.164) and (0.023 < cz < 0.119)
                 self.assertFalse(intrudes, f"{rel} triangle centroid ({cx:.4f},{cy:.4f},{cz:.4f}) intrudes front bay")
 
-        # Rear bay interior: x < -0.536, y in (-0.164, +0.144), z in (0.141, 0.274)
-        for tri in _read_stl_triangles(REPO_ROOT / "models/lifter_amr/meshes/rig_electronics_box.stl"):
-            cx = sum(v[0] for v in tri) / 3.0
-            cy = sum(v[1] for v in tri) / 3.0
-            cz = sum(v[2] for v in tri) / 3.0
-            intrudes = (cx < -0.536) and (-0.164 < cy < 0.144) and (0.141 < cz < 0.274)
-            self.assertFalse(intrudes, f"rig_electronics_box triangle centroid ({cx:.4f},{cy:.4f},{cz:.4f}) intrudes rear bay")
+        panel = ET.parse(LIFTER_XACRO.with_name("rear_panel.xacro"))
+        parts = {e.get("name"): e for e in panel.iter() if e.tag.endswith("}panel_part")}
+        for name in ("rear_spine", "rear_left", "rear_right", "rear_left_face", "rear_right_face"):
+            box = parts[name]
+            x, y, z = map(float, box.get("xyz").split())
+            dx, dy, dz = map(float, box.get("size").split())
+            self.assertAlmostEqual(z + dz/2, 0.262)
+            self.assertTrue(x - dx/2 >= -0.535001 or y - dy/2 >= 0.144999 or y + dy/2 <= -0.164999)
+
+    def test_rear_box_and_imu_share_the_same_roof(self) -> None:
+        root = ET.parse(LIFTER_XACRO).getroot()
+        roof = root.find("./link[@name='base_link']/visual[@name='rear_roof']")
+        self.assertIsNotNone(roof)
+        x, y, z = map(float, roof.find("origin").get("xyz").split())
+        length, width, height = map(float, roof.find("geometry/box").get("size").split())
+        self.assertAlmostEqual(x - length / 2, -0.650)
+        self.assertAlmostEqual(x + length / 2, -0.355)
+        self.assertAlmostEqual(width, 0.700)
+        self.assertAlmostEqual(z - height / 2, 0.262)
+        self.assertAlmostEqual(z + height / 2, 0.265)
+        for path in (ULAMR_ROBOT_YAML, LIFTER_MODEL_YAML):
+            data = yaml.safe_load(path.read_text())
+            self.assertAlmostEqual(data["geometry"]["electronics_box_top_z_m"], z + height / 2)
+            self.assertAlmostEqual(data["sensors"]["imu"]["mount_xyz_m"][2] - 0.0075, z + height / 2)
 
     def test_exported_model_stl_and_robot_yaml_contract(self) -> None:
         self.assertTrue(LIFTER_MODEL_STL.is_file(), "models/lifter_amr/model.stl missing")
@@ -223,6 +240,16 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             proc = subprocess.run([xacro_bin, str(LIFTER_XACRO)], capture_output=True, text=True, check=False)
             self.assertEqual(proc.returncode, 0, f"default xacro failed: {proc.stderr}")
             default_urdf.write_text(proc.stdout, encoding="utf-8")
+
+            robot = ET.fromstring(proc.stdout)
+            lasers = robot.findall(".//plugin[@filename='libSweptLidarPlugin.so']")
+            self.assertEqual(len(lasers), 2)
+            seeds = [int(laser.findtext("noise_seed", "1398228304")) for laser in lasers]
+            self.assertNotEqual(*seeds)
+            for name, xyz in (("lidar_0_link", (0.58, -0.29, 0.12)),
+                              ("lidar_1_link", (-0.58, 0.29, 0.12))):
+                joint = robot.find(f"./joint/child[@link='{name}']/..")
+                self.assertEqual(tuple(map(float, joint.find("origin").get("xyz").split())), xyz)
 
             # Default lifter_amr must emit ZERO GPU rendering sensors.
             cam = subprocess.run(

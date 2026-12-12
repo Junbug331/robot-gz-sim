@@ -6,6 +6,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="lifter_amr">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
+  <xacro:include filename="rear_panel.xacro"/>
   <xacro:include filename="../common/realsense_d455.urdf.xacro"/>
   <xacro:include filename="../common/wt901_imu.urdf.xacro"/>
 
@@ -91,24 +92,19 @@
     <visual name="rig_hull_main">
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="${mesh_root}/rig_hull_main.stl"/></geometry>
-      <material name="rig_hull_slate"><color rgba="0.38 0.40 0.44 1.0"/></material>
+      <material name="rig_hull_slate"><color rgba="0.35 0.36 0.39 1.0"/></material>
     </visual>
     <visual name="rig_hull_bumpers">
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="${mesh_root}/rig_hull_bumpers.stl"/></geometry>
-      <material name="rig_bumper_light"><color rgba="0.68 0.70 0.73 1.0"/></material>
+      <material name="rig_bumper_light"><color rgba="0.64 0.66 0.68 1.0"/></material>
     </visual>
 
-    <!-- Rear tall grey electronics enclosure (-X end, x in [-0.650, -0.366], z in [0.140, 0.285] m; top UNKNOWN step B). -->
-    <visual name="rig_electronics_box">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="${mesh_root}/rig_electronics_box.stl"/></geometry>
-      <material name="rig_box_grey"><color rgba="0.60 0.63 0.68 1.0"/></material>
-    </visual>
-    <visual name="rig_box_handle">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="${mesh_root}/rig_box_handle.stl"/></geometry>
-      <material name="rig_chrome"><color rgba="0.86 0.88 0.91 1.0"/></material>
+    <xacro:rear_panel/>
+    <visual name="rear_roof">
+      <origin xyz="-0.5025 0 0.2635"/>
+      <geometry><box size="0.295 0.700 0.003"/></geometry>
+      <material name="rig_box_grey"><color rgba="0.62 0.65 0.71 1.0"/></material>
     </visual>
 
     <!-- Lower ORGO-30 actuator housings inside chassis well beneath the lift deck. -->
@@ -144,8 +140,8 @@
       <geometry><box size="1.300 0.700 0.118"/></geometry>
     </collision>
     <collision name="rear_electronics_box_col">
-      <origin xyz="-0.508 0 0.2125" rpy="0 0 0"/>
-      <geometry><box size="0.284 0.700 0.145"/></geometry>
+      <origin xyz="-0.5025 0 0.2025" rpy="0 0 0"/>
+      <geometry><box size="0.295 0.700 0.125"/></geometry>
     </collision>
   </link>
 
@@ -165,7 +161,7 @@
     <visual name="lift_deck_pad">
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="${mesh_root}/rig_lift_deck_pad.stl"/></geometry>
-      <material name="lift_deck_teal"><color rgba="0.06 0.25 0.31 1.0"/></material>
+      <material name="lift_deck_teal"><color rgba="0.055 0.245 0.215 1.0"/></material>
     </visual>
     <visual name="lift_upper_mech">
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -185,10 +181,10 @@
         <material name="rig_chrome"><color rgba="0.86 0.88 0.91 1.0"/></material>
       </visual>
     </xacro:macro>
-    <xacro:deck_bolt_pair prefix="bolt_fl" bx="0.28" by="0.18"/>
-    <xacro:deck_bolt_pair prefix="bolt_fr" bx="0.28" by="-0.18"/>
-    <xacro:deck_bolt_pair prefix="bolt_rl" bx="-0.28" by="0.18"/>
-    <xacro:deck_bolt_pair prefix="bolt_rr" bx="-0.28" by="-0.18"/>
+    <xacro:deck_bolt_pair prefix="bolt_fl" bx="0.30" by="0.15"/>
+    <xacro:deck_bolt_pair prefix="bolt_fr" bx="0.30" by="-0.15"/>
+    <xacro:deck_bolt_pair prefix="bolt_rl" bx="-0.28" by="0.21"/>
+    <xacro:deck_bolt_pair prefix="bolt_rr" bx="-0.28" by="-0.21"/>
     <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> high-friction pad contact properties. -->
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -373,7 +369,7 @@
       link_name="wt901_imu_link"
       joint_name="wt901_imu_joint"
       alias_imu_link="true"
-      xyz="-0.460 0.000 0.2925"
+      xyz="-0.460 0.000 0.2725"
       rpy="0 0 0"
       update_rate="106.26"
       topic="${fleet_imu_raw_topic}"
@@ -454,6 +450,10 @@
           <noise_seed>$(arg lidar_1_noise_seed)</noise_seed>
           <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
         </xacro:if>
+        <!-- Independent single-robot noise. Fleet seeds are assigned by the launcher. -->
+        <xacro:unless value="${fleet_has_ns}">
+          <noise_seed>1398228305</noise_seed>
+        </xacro:unless>
         <fov_min_deg>-45.0</fov_min_deg>
         <fov_max_deg>225.0</fov_max_deg>
         <num_beams>811</num_beams>
