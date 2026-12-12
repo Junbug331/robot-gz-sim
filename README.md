@@ -34,6 +34,17 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 
 ---
 
+## Stationary lifter with a rolltainer
+
+```bash
+./sim.sh --sim-only --headless --gpu cpu --robot lifter --world rolltainer/rolltainer_real_rack.sdf --local-assets --enable-depth --enable-sim-clock
+```
+
+`--local-assets` mounts the checkout's models, worlds and launch files read-only.
+The selected image still supplies the compiled plugins and bridge. Use a compatible
+Jetty image. The two optional [depth and clock streams](PROTOCOL.md#optional-depth-and-simulation-time-streams)
+use loopback. Append `--dry-run` to check the command without starting Gazebo.
+
 ## Discover Available Resources
 
 ```bash

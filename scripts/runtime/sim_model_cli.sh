@@ -15,7 +15,7 @@ read_module_version() {
 
 validate_model_spec() {
     local model_yaml="$1" require_lift="$2"
-    python3 -B - "$model_yaml" "$EXPECTED_MODEL_SCHEMA_VERSION" "$require_lift" <<'PY'
+    python3 -B - "$model_yaml" "$EXPECTED_MODEL_SCHEMA_VERSION" "$require_lift" "${3:-0}" <<'PY'
 import sys, yaml
 path, want_schema, need_lift = sys.argv[1], int(sys.argv[2]), sys.argv[3] == "1"
 try:
@@ -34,6 +34,11 @@ if ver != want_schema or isinstance(ver, bool):
         file=sys.stderr,
     )
     sys.exit(2)
+if sys.argv[4] == "1":
+    sensors = data.get("sensors") or {}
+    if not isinstance(sensors, dict) or not all(isinstance(sensors.get(key), dict) for key in ("front_depth", "back_depth")):
+        print(f"[run_gazebo_sim] REFUSED: --enable-depth requires front_depth and back_depth in '{path}'", file=sys.stderr)
+        sys.exit(2)
 if need_lift:
     caps = data.get("capabilities") if isinstance(data.get("capabilities"), dict) else {}
     if caps.get("can_lift_deck") is not True:

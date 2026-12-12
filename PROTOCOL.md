@@ -2,7 +2,7 @@
 
 One ZeroMQ single-part frame per message. All integers and IEEE-754 floats/doubles are **little-endian**. No struct padding is assumed on the wire; fields are serialized at exact byte offsets.
 
-All timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching `std::chrono::steady_clock` on Linux.
+Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching `std::chrono::steady_clock` on Linux.
 
 ## Transport & Default Endpoints
 
@@ -178,3 +178,20 @@ One camera frame as baseline JPEG bytes (the client checks and decodes it as a U
 Catalog entry (32 + `E` bytes): `int32 device_id` (its `camera_devices` id), `uint16 sensor_id` (of its frames),
 `uint16 pad`, `uint32 width_px`, `uint32 height_px`, `uint32 fourcc` (`MJPG`), `float64 rate_hz` (finite, `> 0`),
 `uint32 endpoint_bytes` `E` (`1..256`), `char[E] frame_endpoint`. A reply with bytes after its last entry is refused.
+
+## Optional depth and simulation time streams
+
+For a single robot, subscribe to these ZeroMQ PUB streams with an empty subscription.
+The 32-byte header carries the bridge's monotonic timestamp in nanoseconds. Compare
+it with the receiver's monotonic clock only when both share the same timebase.
+The simulation clock payload advances with the simulated world.
+
+| Launch option | Loopback port | Type | Sensor ID | Payload in wire order |
+|---|---:|---:|---:|---|
+| `--enable-depth` | 26575 | 8 | 0 front | Four uint32 values (width, height, encoding 1, reserved 0), then width × height uint16 depth values in mm |
+| `--enable-depth` | 26576 | 8 | 1 rear | Same layout as front |
+| `--enable-sim-clock` | 26549 | 9 | 0 | int64 simulation time in ns, uint32 paused flag, uint32 reserved 0 |
+
+The lifter's plugin outputs 64 × 48 depth images. Zero indicates missing depth.
+The bridge currently writes zero for the paused flag. Monitor timestamp progression
+and message freshness to detect a stalled stream.

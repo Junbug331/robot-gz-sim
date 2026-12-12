@@ -31,6 +31,9 @@ FLEET_RESOLVED_JSON_TEXT=""
 EXPOSE_GT=0
 ENABLE_ARM=0
 ENABLE_CAMERAS=0
+LOCAL_ASSETS=0
+ENABLE_DEPTH=0
+ENABLE_SIM_CLOCK=0
 CAN_LIFT_DECK=0
 WEB_RELAY_PORT=""
 DRY_RUN=0
@@ -74,6 +77,9 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --out <path>            Output path for --export-urdf
   --resolve-world <name>  Print absolute path of a built-in world SDF and exit 0
   --print-resource-path   Print GZ_SIM_RESOURCE_PATH for local native runs and exit 0
+  --local-assets          Mount local models, worlds and launch scripts read-only (single robot)
+  --enable-depth          Relay front and rear depth in single-robot mode (26575/26576)
+  --enable-sim-clock      Relay the simulated clock in single-robot mode (26549)
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
   --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
   --can-lift-deck         Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
@@ -112,6 +118,9 @@ while [ $# -gt 0 ]; do
         --out) EXPORT_OUT="${2:-}"; shift 2 ;;
         --resolve-world) RESOLVE_WORLD="${2:-}"; shift 2 ;;
         --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
+        --local-assets) LOCAL_ASSETS=1; shift ;;
+        --enable-depth) ENABLE_DEPTH=1; shift ;;
+        --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
         --enable-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
         --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
@@ -143,6 +152,33 @@ done
 
 MODULE_VERSION="$(read_module_version)"
 handle_sim_query_cli
+
+transport_mode=gzs1
+for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
+    value="${arg#*:=}"
+    case "${arg%%:=*}" in
+        enable_depth|enable_sim_clock)
+            case "${value,,}" in
+                true) enabled=1 ;;
+                false) enabled=0 ;;
+                *) echo "[run_gazebo_sim] REFUSED: expected true or false for $arg" >&2; exit 2 ;;
+            esac
+            if [[ "$arg" == enable_depth:=* ]]; then
+                ENABLE_DEPTH=$enabled
+            else
+                ENABLE_SIM_CLOCK=$enabled
+            fi ;;
+        transport_mode) transport_mode="${value,,}" ;;
+    esac
+done
+if (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
+    echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2
+    exit 2
+fi
+if [ -n "$FLEET_YAML" ] && (( LOCAL_ASSETS || ENABLE_DEPTH || ENABLE_SIM_CLOCK )); then
+    echo "[run_gazebo_sim] REFUSED: local assets and depth/clock relays require single-robot mode" >&2
+    exit 2
+fi
 
 if [ -n "$WEB_RELAY_PORT" ] && { [ "$CAN_LIFT_DECK" != 1 ] || ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
     echo "[Gazebo/OrgoDeck] invalid web relay port" >&2
@@ -178,7 +214,7 @@ else
         echo "[run_gazebo_sim] REFUSED: model spec '${MODEL_YAML}' not found" >&2
         exit 2
     fi
-    validate_model_spec "$MODEL_YAML" "$CAN_LIFT_DECK"
+    validate_model_spec "$MODEL_YAML" "$CAN_LIFT_DECK" "$ENABLE_DEPTH"
     ROBOT_XACRO="${SIM_DIR}/models/${ROBOT_STEM}/${ROBOT_STEM}.urdf.xacro"
     if [ ! -f "$ROBOT_XACRO" ]; then
         echo "[run_gazebo_sim] REFUSED: robot xacro '${ROBOT_XACRO}' not found" >&2
@@ -219,6 +255,11 @@ elif [ -f "$WORLD_ARG" ]; then
     fi
 else
     echo "[run_gazebo_sim] REFUSED: world SDF '${WORLD_ARG}' not found" >&2
+    exit 2
+fi
+
+if (( LOCAL_ASSETS && (WORLD_IMAGE_BAKED || WORLD_USES_JETTY_DEMO) )); then
+    echo "[run_gazebo_sim] REFUSED: this world requires models from the image, omit --local-assets" >&2
     exit 2
 fi
 
@@ -302,6 +343,8 @@ if [ -n "$FLEET_YAML" ]; then
     done < <(python3 -B -c 'import json,sys; [print(p) for p in json.loads(sys.argv[1])["all_active_ports"]]' "$FLEET_RESOLVED_JSON_TEXT")
 else
     TARGET_PORTS=(26550 26551 26560 26561 26570)
+    if (( ENABLE_DEPTH )); then TARGET_PORTS+=(26575 26576); fi
+    if (( ENABLE_SIM_CLOCK )); then TARGET_PORTS+=(26549); fi
     if [ "$ENABLE_ARM" -eq 1 ]; then
         TARGET_PORTS+=(26582 26583)
     fi
@@ -475,6 +518,8 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_WORLD=${WORLD_CONT_PATH}"
     -e "GAZEBO_SIM_ROBOT=${ROBOT_STEM}"
     -e "GAZEBO_SIM_EXPOSE_GT=${EXPOSE_GT}"
+    -e "GAZEBO_SIM_ENABLE_DEPTH=${ENABLE_DEPTH}"
+    -e "GAZEBO_SIM_ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
     -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
@@ -482,6 +527,14 @@ DOCKER_ARGS=(
 )
 if [ "$CAN_LIFT_DECK" = 1 ]; then
     DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
+fi
+if (( LOCAL_ASSETS )); then
+    DOCKER_ARGS+=(
+        -v "${SIM_DIR}/models:/opt/gazebo_sim/models:ro"
+        -v "${SIM_DIR}/worlds:/opt/gazebo_sim/worlds:ro"
+        -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/launch:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/launch:ro"
+        -v "${SIM_DIR}/docker/container_launch.sh:/usr/local/bin/gazebo_sim_container_launch.sh:ro"
+    )
 fi
 if [ -n "$WORLD_MOUNT_ARG" ]; then
     DOCKER_ARGS+=(-v "$WORLD_MOUNT_ARG")
@@ -647,6 +700,13 @@ if [ ! -f "${UDS_DIR}/container_relay.ready" ]; then
     docker logs "$CONTAINER_ID" >&2 || true
     exit 1
 fi
+
+for port in "${TARGET_PORTS[@]}"; do
+    if [ ! -S "${UDS_DIR}/${port}.sock" ]; then
+        echo "[run_gazebo_sim] FATAL: image did not create the relay socket for port $port" >&2
+        exit 1
+    fi
+done
 
 # Start host loopback TCP -> UDS relay.
 "${HOST_RELAY_CMD[@]}" &
