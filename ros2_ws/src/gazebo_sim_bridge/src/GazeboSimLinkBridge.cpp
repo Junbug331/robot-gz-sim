@@ -141,13 +141,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     if (enable_arm) gz_node_.Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
     gz_node_.Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
     if (enable_sim_clock) gz_node_.Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
-    if (enable_depth)
-    {
-        const std::function<void(const gz::msgs::Image &)> on_d0 = [this](const gz::msgs::Image &m) { onGzDepthImage(0u, m); };
-        const std::function<void(const gz::msgs::Image &)> on_d1 = [this](const gz::msgs::Image &m) { onGzDepthImage(1u, m); };
-        gz_node_.Subscribe(scoped("", "/depth_0/image"), on_d0);
-        gz_node_.Subscribe(scoped("", "/depth_1/image"), on_d1);
-    }
+    if (enable_depth) subscribeDepth(topic_prefix);
     if (enable_cameras)
     {
         const std::function<void(const gz::msgs::Image &)> on_c0 = [this](const gz::msgs::Image &m) { onGzCameraImage(0u, m); };
@@ -350,19 +344,6 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     }
     last_sim_clock_sim_ns_ = sim_ns;
     sendFrame(clock_pub_, clock_pub_mtx_, encodeSimClockExt({0u, ++clock_seq_, steadyNowNs()}, sim_ns, false));
-}
-
-void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg)
-{
-    void *sock = (sensor_id == 0u) ? depth0_pub_ : depth1_pub_;
-    if (!sock) return;
-    const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++depth0_seq_ : ++depth1_seq_, steadyNowNs()};
-    std::vector<uint8_t> frame;
-    if (msg.pixel_format_type() == gz::msgs::PixelFormatType::L_INT16)
-        frame = encodeDepthFrame16UC1MmExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
-    else if (msg.pixel_format_type() == gz::msgs::PixelFormatType::R_FLOAT32)
-        frame = encodeDepthFrameFloatMetersExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
-    sendFrame(sock, sensor_id == 0u ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
 }
 
 void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg)

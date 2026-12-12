@@ -187,6 +187,8 @@ public:
         if (accum_s_ + 1e-9 < period_s_) return;
         accum_s_ = std::fmod(accum_s_, period_s_);
 
+        const auto capture_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
         collectPrimitives(ecm);
         const DepthPose3 sensor_pose = toDepthPose3(gz::sim::worldPose(link_entity_, ecm));
         raycaster_.renderDepthMm(sensor_pose, primitives_, depth_mm_, &rng_);
@@ -195,6 +197,9 @@ public:
         const auto sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
         msg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
         msg.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+        auto *capture = msg.mutable_header()->add_data();
+        capture->set_key("capture_steady_ns");
+        capture->add_value(std::to_string(capture_ns));
         msg.set_width(raycaster_.config().cols);
         msg.set_height(raycaster_.config().rows);
         msg.set_step(raycaster_.config().cols * static_cast<uint32_t>(sizeof(uint16_t)));

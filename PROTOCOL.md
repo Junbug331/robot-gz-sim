@@ -195,3 +195,30 @@ The simulation clock payload advances with the simulated world.
 The lifter's plugin outputs 64 × 48 depth images. Zero indicates missing depth.
 The bridge currently writes zero for the paused flag. Monitor timestamp progression
 and message freshness to detect a stalled stream.
+
+### Selecting a single lifter depth source
+
+The ROS launch arguments `enable_depth:=true depth_source:=analytic` select the
+64 × 48 raycaster. `enable_depth:=true depth_source:=d455 d455_depth_width:=640`
+selects both rendered cameras at 640 × 480, nominal 30 Hz, 75° horizontal,
+0.32–6 m. Width 848 selects the 87° comparator at 0.35–6 m. No resampling.
+The bridge subscribes to one producer per ID. It never switches on stream loss.
+For rendered depth use the matching ROS `/{front,back}_d455/depth/camera_info`
+with `image_rect_raw` (16UC1 mm). Intrinsics and optical transforms are external
+to type 8. A receiver restricted to the analytic grid must reject rendered frames.
+
+The type 8 header stamps bridge callback receipt on the steady clock, including
+when processing rendered ROS images. Collect these optional Gazebo StringMsg
+records before starting a measurement. Fields are decimal CSV in this order.
+
+| Topic | Fields |
+|---|---|
+| `/depth/timing_v1` | sensor_id, seq, sim_ns, raycast_start_steady_ns, bridge_receipt_steady_ns |
+| `/depth/render_timing_v1` | sensor_id, seq, sim_ns, bridge_receipt_steady_ns |
+
+Join within one run by sensor ID, sequence and matching receipt stamp. The
+analytic plugin supplies `capture_steady_ns` before collecting primitives.
+The lifter launch rejects analytic messages without this metadata. Rendered
+images carry the simulation sample stamp. Steady exposure time is unknown.
+Record receiver arrival independently. Never subtract simulation time from
+host time. A dropped timing record leaves a gap in the evidence.

@@ -37,6 +37,7 @@ private:
     std::string color_optical_frame_;
     bool        enable_aligned_depth_ = false;
     bool        enable_pointcloud_    = false;
+    bool        require_depth_info_ = false;
     bool        enable_color_         = false;
 
     gazebo_sim::StereoDepthNoiseConfig noise_cfg_{};

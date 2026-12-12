@@ -18,6 +18,7 @@
 #include <gz/transport/Node.hh>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
 
 #include "gazebo_sim_bridge/Gzs1Codec.h"
@@ -42,6 +43,7 @@ private:
     void onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
+    void subscribeDepth(const std::string &prefix);
     void onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
@@ -127,6 +129,9 @@ private:
     gz::transport::Node::Publisher gz_wheel_fault_pub_;
     gz::transport::Node::Publisher gz_lidar_fault_pub_;
 
+    gz::transport::Node::Publisher depth_timing_pub_;
+    bool require_depth_stamp_ = false;
+    rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr depth_sub_[2];
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr    imu_fault_pub_;
     rclcpp::Service<srv::InjectFault>::SharedPtr           fault_srv_;

@@ -31,6 +31,7 @@ D455DepthProcessorNode::D455DepthProcessorNode(const rclcpp::NodeOptions &option
     color_optical_frame_ = declare_parameter<std::string>("color_optical_frame", "front_d455_color_optical_frame");
     enable_aligned_depth_ = declare_parameter<bool>("enable_aligned_depth", false);
     enable_pointcloud_    = declare_parameter<bool>("enable_pointcloud", false);
+    require_depth_info_ = declare_parameter<bool>("require_depth_info", false);
     enable_color_         = declare_parameter<bool>("enable_color", false);
 
     noise_cfg_.baseline_m        = declare_parameter<double>("baseline_m", 0.095);
@@ -99,10 +100,10 @@ void D455DepthProcessorNode::onDepthInfo(const sensor_msgs::msg::CameraInfo::Sha
     depth_info_              = *msg;
     depth_info_.header.frame_id = depth_optical_frame_;
     depth_intr_              = intrinsicsFromCameraInfo(*msg);
-    if (depth_intr_.valid())
+    has_depth_info_ = depth_intr_.valid();
+    if (has_depth_info_)
     {
         noise_cfg_.focal_length_px = depth_intr_.fx;
-        has_depth_info_            = true;
     }
 }
 
@@ -154,6 +155,11 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         if (have_c_img) c_rgb = latest_color_rgb8_;
     }
 
+    if (require_depth_info_ && (!have_d_info || d_info.width != msg->width || d_info.height != msg->height))
+    {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Waiting for matching depth CameraInfo");
+        return;
+    }
     if (!have_d_info)
     {
         constexpr double kDefaultHfovRad = 87.0 * 3.14159265358979323846 / 180.0;

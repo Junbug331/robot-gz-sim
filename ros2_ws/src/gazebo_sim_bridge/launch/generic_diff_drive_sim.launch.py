@@ -216,6 +216,15 @@ def _build_robot_nodes(context, *args, **kwargs):
     d455_color_h = LaunchConfiguration("d455_color_height").perform(context).strip() or "480"
     d455_color_fps = LaunchConfiguration("d455_color_fps").perform(context).strip() or "30"
     d455_subpixel_rms_px = float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08")
+    depth_source = LaunchConfiguration("depth_source").perform(context)
+    if depth_source not in ("analytic", "d455"):
+        raise RuntimeError("depth_source must be analytic or d455")
+    if depth_source == "d455":
+        if not (use_gzs1 and enable_depth and robot == "lifter_amr"):
+            raise RuntimeError("depth_source:=d455 requires the lifter and GZS1 depth relay")
+        if d455_depth_w not in ("640", "848") or d455_depth_h != "480":
+            raise RuntimeError("D455 relay expects 640x480 or 848x480")
+        f_depth = b_depth = True
     if f_aligned:
         f_depth = True
         f_color = True
@@ -395,6 +404,9 @@ def _build_robot_nodes(context, *args, **kwargs):
                     "enable_arm": enable_arm.lower() == "true",
                     "enable_sim_clock": enable_sim_clock,
                     "enable_depth": enable_depth,
+                    "depth_source": depth_source,
+                    "depth_width": int(d455_depth_w),
+                    "require_depth_stamp": robot == "lifter_amr" and depth_source == "analytic",
                     "enable_cameras": any_robot_camera_stream,
                     "camera_width_px": int(camera_width),
                     "camera_height_px": int(camera_height),
@@ -475,7 +487,8 @@ def _build_robot_nodes(context, *args, **kwargs):
                                 "enable_color": c_col,
                                 "baseline_m": 0.095,
                                 "subpixel_rms_px": d455_subpixel_rms_px,
-                                "min_depth_m": 0.35,
+                                "min_depth_m": 0.32 if robot == "lifter_amr" and (d455_depth_w, d455_depth_h) == ("640", "480") else 0.35,
+                                "require_depth_info": depth_source == "d455",
                                 "max_depth_m": 6.0,
                                 "rng_seed": c_seed,
                             }
@@ -688,6 +701,7 @@ def generate_launch_description():
             imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
             calibrated_lidar_arg, lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
+            DeclareLaunchArgument("depth_source", default_value="analytic"),
             enable_depth_arg, enable_cameras_arg, camera_width_arg, camera_height_arg, camera_fps_arg,
             publish_odom_tf_arg, *d455_extra_args, gz_bridge,
             OpaqueFunction(function=_build_robot_nodes),

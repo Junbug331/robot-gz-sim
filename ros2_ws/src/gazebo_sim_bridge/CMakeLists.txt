@@ -54,6 +54,7 @@ target_compile_options(imu_noise_delay_node PRIVATE -Wall -Wextra -Werror=switch
 
 add_executable(gazebo_sim_link_bridge_node
     src/GazeboSimLinkBridge.cpp
+    src/DepthRelay.cpp
     src/gazebo_sim_link_bridge_main.cpp
 )
 target_include_directories(gazebo_sim_link_bridge_node PRIVATE
