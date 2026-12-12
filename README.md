@@ -41,8 +41,10 @@ From the standalone checkout on a host with the agent_drive dev image and the of
 `../agent_drive/maps/gz_rolltainer/` folder. An optional first argument selects a fresh destination.
 Set `AGENT_DRIVE_ROOT` if the product lives elsewhere. The builder refuses an existing destination.
 
-Choose `maps/gz_rolltainer/gz_rolltainer_2d.pcd` for localization. The scan slice is at 120 mm,
-flattened to z=0. The companion binary `gz_rolltainer.pcd` includes floor points and obstacle surfaces.
+Choose `maps/gz_rolltainer/gz_rolltainer_2d.pcd` for localization. The product's
+`p2d_extract_map` reads the 3D PCD and cuts a slab 120 ± 50 mm above the fitted floor,
+flattened to z=0. Set `P2D_EXTRACT_MAP` to override the binary in the product build tree.
+The direct slice stays in scratch for comparison. The companion binary `gz_rolltainer.pcd` includes floor points and obstacle surfaces.
 SURGE uses the generated tiles and topology in the same folder. Both clouds use world XY in meters,
 with no leveling or origin shift. Initialize the robot at the SDF spawn pose (0, 0, 0 yaw).
 The cart and robot are dynamic and stay out of the static maps. This small room tests local navigation.
