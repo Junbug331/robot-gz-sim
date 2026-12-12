@@ -34,6 +34,24 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 
 ---
 
+## Rolltainer room for localization and SURGE
+
+From the standalone checkout on a host with the agent_drive dev image and the offline SURGE builder, run
+`adapters/agent_drive/scripts/build_rolltainer_map.sh`. This creates a new
+`../agent_drive/maps/gz_rolltainer/` folder. An optional first argument selects a fresh destination.
+Set `AGENT_DRIVE_ROOT` if the product lives elsewhere. The builder refuses an existing destination.
+
+Choose `maps/gz_rolltainer/gz_rolltainer_2d.pcd` for localization. The scan slice is at 120 mm,
+flattened to z=0. The companion binary `gz_rolltainer.pcd` includes floor points and obstacle surfaces.
+SURGE uses the generated tiles and topology in the same folder. Both clouds use world XY in meters,
+with no leveling or origin shift. Initialize the robot at the SDF spawn pose (0, 0, 0 yaw).
+The cart and robot are dynamic and stay out of the static maps. This small room tests local navigation.
+
+For an isolated adapter run, pass `--world worlds/rolltainer/rolltainer_real_rack.sdf` and
+`--map-folder ../agent_drive/maps/gz_rolltainer` to `adapters/agent_drive/scripts/run_gazebo_robot.sh`.
+The adapter checks the SDF and map hashes before staging the whole folder. Without this option
+the existing 2D-only flow remains available.
+
 ## Stationary lifter with a rolltainer
 
 ```bash

@@ -40,6 +40,7 @@ source "${SCRIPT_DIR}/gazebo_robot_helpers.sh"
 
 ROBOT_STEM="ulamr_a600_vesc"
 WORLD_ARG=""
+MAP_FOLDER=""
 CART_PRESET="reference"
 CART_SET=0
 CASTER_Z_OFFSET="0.0"
@@ -77,6 +78,7 @@ and comes later with the moving lift deck.
 
   --robot <stem>              Gazebo profile name or uniquely matching robot.description
                               (default: ulamr_a600_vesc)
+  --map-folder <path>        Stage the paired rolltainer map and SURGE tiles for this exact SDF
   --world <sdf>               World SDF basename or host path
                               (default: rolltainer_pick.sdf for ulamr_a600_vesc, else calibration_room.sdf)
   --cart reference|narrow_long|t_rax_83
@@ -126,6 +128,7 @@ require_val() {
 while [ $# -gt 0 ]; do
     case "$1" in
         --robot) require_val "$@"; ROBOT_STEM="$2"; shift 2 ;;
+        --map-folder) require_val "$@"; MAP_FOLDER="$2"; shift 2 ;;
         --world) require_val "$@"; WORLD_ARG="$2"; shift 2 ;;
         --cart) require_val "$@"; CART_PRESET="$2"; CART_SET=1; shift 2 ;;
         --caster-z-offset) require_val "$@"; CASTER_Z_OFFSET="$2"; CASTER_Z_SET=1; shift 2 ;;
@@ -477,7 +480,12 @@ stage_map_from_image() {
 }
 
 MAP_OUT=""
-if [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then
+MAP_FILE="maps/${MAP_STEM}.pcd"
+if [ -n "$MAP_FOLDER" ]; then
+    staged="$(python3 -B "$SCRIPT_DIR/stage_rolltainer_map.py" "$MAP_FOLDER" "$EFFECTIVE_WORLD" "$RUN_DIR/maps")"
+    MAP_FILE="${staged#"$RUN_DIR"/}"
+    cp "$staged" "$RUN_DIR/map.pcd"
+elif [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then
     stage_map_from_image || exit $?
 else
     set +e
@@ -497,7 +505,9 @@ else
         fi
     fi
 fi
-cp "${RUN_DIR}/map.pcd" "${RUN_DIR}/maps/${MAP_STEM}.pcd"
+if [ -z "$MAP_FOLDER" ]; then
+    cp "${RUN_DIR}/map.pcd" "${RUN_DIR}/$MAP_FILE"
+fi
 MAP_SHA256="$(sha256sum "${RUN_DIR}/map.pcd" | awk '{print $1}')"
 
 if [ -f "$NODES_DST" ]; then
@@ -631,7 +641,7 @@ else
 fi
 
 wait_for_web_and_robot "$WEB_PORT" "$TIMEOUT_S" "$WEB_PID" "$SIM_PID" "$WEB_LOG" "$GAZEBO_LOG" || exit 1
-preselect_deterministic_map "$WEB_PORT" "maps/${MAP_STEM}.pcd" || exit 1
+preselect_deterministic_map "$WEB_PORT" "$MAP_FILE" || exit 1
 if [ "$NODES_STAGED" -eq 1 ]; then
     # Bind the staged map while SLAM is stopped so web_live loads maps/<stem>_nodes.json immediately.
     python3 -B - "$WEB_PORT" "$MAP_STEM" <<'PY' || exit 1
@@ -673,7 +683,7 @@ GAZEBO_ROBOT_RUNNING
   World / Cart:        ${MAP_STEM} (cart=${CART_PRESET}, caster_z_offset=${CASTER_Z_OFFSET} m)
   Collision Prev:      ${CP_STATE}
   Simulator Speed:     ${LOG_DIR}/sim_speed.log
-  Deterministic Map:   ${MAP_STEM}.pcd (sha256=${MAP_SHA256})
+  Deterministic Map:   ${MAP_FILE} (sha256=${MAP_SHA256})
   Web UI:              http://127.0.0.1:${WEB_PORT} (WARNING: web_live listens on 0.0.0.0:${WEB_PORT} on all host interfaces)
   SSH forward hint:    ssh -X -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} ${USER:-rovi}@${HOST_NAME}
   Surviving Logs:      ${LOG_DIR}/ (gazebo.log, web_live.log, agent_drive_logs/${LOG_LIMIT_NOTE})
