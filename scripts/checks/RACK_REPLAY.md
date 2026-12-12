@@ -85,3 +85,71 @@ Transfer only consistently pseudonymized run tokens. The observer checks frame
 identity, stable calibration, gaps and missing joins on the measured interval.
 Independent truth is for scoring only. Record the sample interval used for each
 scene and exclude sweeps spanning a scene change.
+
+## Stationary controls with private Zenoh
+
+Use one fresh disposable simulator per case, network none, no exposed ports,
+devices, capabilities or host mounts, non-root with no-new-privileges. Stage
+the source and matching installed runtime before launch. Use loopback alone
+or loopback and the isolated virtual lift bus. Keep all drive and lift
+commands off. Never run on a shared simulator. Discard the instance on error.
+
+Set these in **every** simulator shell, including observers, before starting
+ROS. The direct launch above needs one router already running. Skip manual
+router startup if the container launcher already owns it.
+
+```bash
+test -z "${ZENOH_CONFIG_OVERRIDE:-}" || exit 1
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+export ZENOH_ROUTER_CONFIG_URI=/opt/gazebo_sim/zenoh/router_local.json5
+export ZENOH_SESSION_CONFIG_URI=/opt/gazebo_sim/zenoh/session_local.json5
+cmp docker/zenoh/router_local.json5 "$ZENOH_ROUTER_CONFIG_URI" || exit 1
+cmp docker/zenoh/session_local.json5 "$ZENOH_SESSION_CONFIG_URI" || exit 1
+exec "$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd"
+```
+
+From another shell with the same exports, check the local router and middleware
+before starting the stock 640×480 launch above.
+
+```bash
+python3 -B -c 'import socket; socket.create_connection(("127.0.0.1",7447),1).close(); from rclpy.utilities import get_rmw_implementation_identifier as rmw; print(rmw())'
+```
+
+Require rmw_zenoh_cpp. Start the independent truth and timing observers and
+the full packet tap as above with a shared run token. Allow 150 seconds for
+the observers and 120 for the tap. Keep the same run directory across shells.
+Once the streams are live, run one of these commands in a separate shell.
+
+```bash
+python3 -B scripts/checks/rack_stationary.py front "$run/front"
+# In a separate fresh instance and run directory
+python3 -B scripts/checks/rack_stationary.py rear-loss "$run/rear"
+```
+
+The front sequence holds rack X at 1.500, 1.353 and 1.500 m, then adds and
+removes an elevated box. The rear sequence leaves the rack at 1.500 m,
+adds and removes the rear box, then requests four **scene seconds** of
+silence on front-right scanner 0 at (+0.580, −0.290, 0.120) m. The box
+near face is at X = ±1.000 m, Y within ±0.120 m and Z = 0.170–0.250 m.
+All dimensions are synthetic. The fixture writes target.sdf, tf.json and
+holds.jsonl with boundary poses, scene time and local monotonic receipt.
+The fault attempt is saved in attempt.json before dispatch. The reply or
+timeout is in event.json. A bounded wait for five scene seconds follows
+acceptance before the recovery hold. Retain the simulator timer
+expiry log and any independent virtual deck telemetry separately.
+
+These are stimuli. Check the following independently before scoring.
+
+- Verify the timing join above, unchanged base and deck poses, measured
+  wheel speeds, actual mount matrices, rack and target positions. Exclude
+  transition sweeps. Use original calibrated pixels to verify target returns
+  only while present. The 120 mm scans should miss the elevated box.
+- Compare scanner 0's last and next arrivals with clock brackets and the
+  timer expiry. A sequence can stay consecutive through a time gap. Require
+  a settled post-expiry interval with advancing scans. Record both cameras,
+  rear-left scans, IMU, wheels and deck during the loss. A service acceptance
+  or a hold label alone cannot prove loss or recovery.
+- A separate passive consumer can record source ages, field winners and
+  limits before, during and after each change. Keep the first failure.
+  Never use simulator truth as a consumer input or infer protection from
+  raw visibility. Preserve every missing timing or calibration join.
