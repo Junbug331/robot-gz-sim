@@ -22,6 +22,8 @@ class D455DepthProcessorNode final : public rclcpp::Node
 public:
     explicit D455DepthProcessorNode(const rclcpp::NodeOptions &options = rclcpp::NodeOptions());
 
+    uint32_t resolvedSeed() const { return rng_seed_; }
+
 private:
     void onDepthInfo(const sensor_msgs::msg::CameraInfo::SharedPtr msg);
     void onColorInfo(const sensor_msgs::msg::CameraInfo::SharedPtr msg);
@@ -42,7 +44,17 @@ private:
 
     gazebo_sim::StereoDepthNoiseConfig noise_cfg_{};
     std::array<double, 3>              t_color_from_depth_opt_m_{-0.059, 0.0, 0.0};
-    std::mt19937                       rng_{0x44343535u};
+    uint32_t                           rng_seed_ = 0u;
+    std::mt19937                       rng_{};
+
+    // Preallocated scratch and output buffers reused across frames to avoid per-frame heap churn.
+    std::vector<float>                         raw_floats_buf_;
+    std::vector<uint16_t>                      noisy_mm_buf_;
+    sensor_msgs::msg::Image                    depth_out_msg_;
+    std::vector<uint16_t>                      aligned_mm_buf_;
+    sensor_msgs::msg::Image                    aligned_out_msg_;
+    std::vector<gazebo_sim::StereoPointXYZRGB> pc_pts_buf_;
+    sensor_msgs::msg::PointCloud2              pc_out_msg_;
 
     std::mutex                             mtx_;
     bool                                   has_depth_info_ = false;

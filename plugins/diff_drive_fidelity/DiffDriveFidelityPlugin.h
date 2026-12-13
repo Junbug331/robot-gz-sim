@@ -54,6 +54,7 @@ public:
     uint64_t wheelCmdRefusalLogCount() const { return refusal_log_count_.load(); }
     uint64_t publishedWheelStateCount() const { return published_state_count_; }
     uint32_t lastPublishedFaultMask() const { return last_published_fault_mask_; }
+    uint32_t resolvedNoiseSeed() const { return cfg_.noise_seed; }
 
 private:
     friend struct DiffDriveFidelityPluginTestAccess;

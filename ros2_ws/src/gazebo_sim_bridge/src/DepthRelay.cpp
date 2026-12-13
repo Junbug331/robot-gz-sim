@@ -48,8 +48,10 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
     for (uint16_t id : {0, 1})
     {
         const std::string camera = id == 0 ? "front_d455" : "back_d455";
+        rclcpp::SubscriptionOptions sub_opts;
+        sub_opts.callback_group = (id == 0u) ? depth0_cb_group_ : depth1_cb_group_;
         depth_sub_[id] = create_subscription<sensor_msgs::msg::Image>(
-            prefix + "/" + camera + "/depth/image_rect_raw", rclcpp::SensorDataQoS(),
+            prefix + "/" + camera + "/depth/image_rect_raw", rclcpp::SensorDataQoS().keep_last(2),
             [this, id, camera, width](sensor_msgs::msg::Image::ConstSharedPtr msg) {
                 const auto now = steadyNowNs();
                 if (msg->header.frame_id != camera + "_depth_optical_frame" ||
@@ -57,7 +59,12 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
                     msg->width != static_cast<uint32_t>(width) || msg->height != 480 ||
                     msg->data.size() != msg->width * 480 * 2)
                 {
-                    RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000, "Invalid %s depth frame", camera.c_str());
+                    int64_t prev = last_depth_err_ns_[id].load(std::memory_order_relaxed);
+                    if (now - prev >= 5000000000LL &&
+                        last_depth_err_ns_[id].compare_exchange_strong(prev, now, std::memory_order_relaxed))
+                    {
+                        RCLCPP_ERROR(get_logger(), "Invalid %s depth frame", camera.c_str());
+                    }
                     return;
                 }
                 const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
@@ -65,7 +72,8 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
                                                               msg->data.data(), msg->data.size());
                 if (frame.empty()) return;
                 sendFrame(id == 0 ? depth0_pub_ : depth1_pub_, id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
-                if (depth_timing_pub_.HasConnections())
+                std::lock_guard<std::mutex> timing_lock(depth_timing_pub_mtx_);
+                if (!shutting_down_.load(std::memory_order_acquire) && depth_timing_pub_.HasConnections())
                 {
                     const auto &sim = msg->header.stamp;
                     const int64_t sim_ns = static_cast<int64_t>(sim.sec) * 1000000000LL + sim.nanosec;
@@ -74,21 +82,29 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
                                     std::to_string(sim_ns) + "," + std::to_string(now));
                     depth_timing_pub_.Publish(record);
                 }
-            });
+            },
+            sub_opts);
     }
     RCLCPP_INFO(get_logger(), "Depth relay source=d455 %dx480 stamp=ROS callback receipt", static_cast<int>(width));
 }
 
 void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire)) return;
     const auto now = steadyNowNs();
     void *sock = sensor_id == 0 ? depth0_pub_ : depth1_pub_;
     if (!sock) return;
     const auto stamp = captureStamp(msg);
     if (stamp < 0 || stamp > now || (!stamp && require_depth_stamp_))
     {
-        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000,
-                              "Depth %u missing or invalid capture_steady_ns, check DepthCameraPlugin", sensor_id);
+        const std::size_t slot = sensor_id == 0u ? 0u : 1u;
+        int64_t prev = last_depth_err_ns_[slot].load(std::memory_order_relaxed);
+        if (now - prev >= 5000000000LL &&
+            last_depth_err_ns_[slot].compare_exchange_strong(prev, now, std::memory_order_relaxed))
+        {
+            RCLCPP_ERROR(get_logger(), "Depth %u missing or invalid capture_steady_ns, check DepthCameraPlugin",
+                         sensor_id);
+        }
         return;
     }
     if (!stamp)
@@ -103,14 +119,18 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
         frame = encodeDepthFrameFloatMetersExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
     if (frame.empty()) return;
     sendFrame(sock, sensor_id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
-    if (stamp && depth_timing_pub_.HasConnections())
+    if (stamp)
     {
-        const auto &sim = msg.header().stamp();
-        const int64_t sim_ns = static_cast<int64_t>(sim.sec()) * 1000000000LL + sim.nsec();
-        gz::msgs::StringMsg record;
-        record.set_data(std::to_string(sensor_id) + "," + std::to_string(origin.seq) + "," +
-                        std::to_string(sim_ns) + "," + std::to_string(stamp) + "," + std::to_string(now));
-        depth_timing_pub_.Publish(record);
+        std::lock_guard<std::mutex> timing_lock(depth_timing_pub_mtx_);
+        if (!shutting_down_.load(std::memory_order_acquire) && depth_timing_pub_.HasConnections())
+        {
+            const auto &sim = msg.header().stamp();
+            const int64_t sim_ns = static_cast<int64_t>(sim.sec()) * 1000000000LL + sim.nsec();
+            gz::msgs::StringMsg record;
+            record.set_data(std::to_string(sensor_id) + "," + std::to_string(origin.seq) + "," +
+                            std::to_string(sim_ns) + "," + std::to_string(stamp) + "," + std::to_string(now));
+            depth_timing_pub_.Publish(record);
+        }
     }
 }
 }  // namespace gazebo_sim_bridge

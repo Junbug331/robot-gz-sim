@@ -1,5 +1,6 @@
 #include "SweptLidarPlugin.h"
 #include "gazebo_sim_policy/FaultPolicy.h"
+#include "gazebo_sim_policy/RngSeedPolicy.h"
 #include "gazebo_sim_policy/ThreadSignalStack.h"
 
 #include <algorithm>
@@ -325,6 +326,8 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         return;
     }
 
+    uint32_t    requested_seed   = 0u;
+    bool        sdf_had_seed     = false;
     if (sdf)
     {
         if (sdf->HasElement("link_name")) link_name_ = sdf->Get<std::string>("link_name");
@@ -334,7 +337,11 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("reset_topic")) reset_topic_ = sdf->Get<std::string>("reset_topic");
         if (sdf->HasElement("marker_ns_prefix")) marker_ns_prefix_ = sdf->Get<std::string>("marker_ns_prefix");
         if (sdf->HasElement("sensor_id")) sensor_id_ = static_cast<uint16_t>(sdf->Get<unsigned int>("sensor_id"));
-        if (sdf->HasElement("noise_seed")) noise_seed_ = sdf->Get<unsigned int>("noise_seed");
+        if (sdf->HasElement("noise_seed"))
+        {
+            requested_seed = sdf->Get<unsigned int>("noise_seed");
+            sdf_had_seed   = true;
+        }
         if (sdf->HasElement("scan_phase_offset_ns"))
             scan_phase_offset_ns_ = static_cast<int64_t>(sdf->Get<uint64_t>("scan_phase_offset_ns"));
         if (sdf->HasElement("fov_min_deg")) fov_min_deg_ = sdf->Get<double>("fov_min_deg");
@@ -396,6 +403,28 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     have_prev_slice_pose_        = false;
     prev_slice_sim_ns_           = 0;
 
+    constexpr uint32_t kLegacySingleRobotLidar1Seed = 1398228305u;
+    const std::string  env_seed_var                 = "GAZEBO_SIM_SEED_LIDAR_" + std::to_string(sensor_id_);
+    uint32_t           env_seed                     = 0u;
+    const bool         has_env_seed                 = parseEnvSeed32(env_seed_var.c_str(), env_seed);
+    const char        *seed_source                  = "explicit";
+    if (sdf_had_seed && requested_seed != 0u &&
+        !(has_env_seed && requested_seed == kLegacySingleRobotLidar1Seed))
+    {
+        noise_seed_ = requested_seed;
+        seed_source = "explicit";
+    }
+    else if (has_env_seed)
+    {
+        noise_seed_ = env_seed;
+        seed_source = "launch";
+    }
+    else
+    {
+        bool from_entropy = false;
+        noise_seed_       = resolveSeed32(0u, &from_entropy);
+        seed_source       = from_entropy ? "entropy" : "explicit";
+    }
     rng_.seed(noise_seed_);
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
@@ -433,6 +462,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     gzmsg << "[SweptLidarPlugin] id=" << sensor_id_ << " link=" << link_name_
           << " beams=" << num_beams_ << " rate=" << scan_rate_hz_ << "Hz slices=" << slices_per_rev_
           << " sweep=" << sweep_direction_ << " upside_down=" << upside_down_
+          << " noise_seed=" << noise_seed_ << "(" << seed_source << ")"
           << " topic=" << gz_topic_ << " swept=" << swept_topic_ << std::endl;
 }
 

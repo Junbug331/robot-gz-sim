@@ -1,5 +1,6 @@
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
 #include "gazebo_sim_policy/FaultPolicy.h"
+#include "gazebo_sim_policy/RngSeedPolicy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -18,8 +19,44 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     const std::string out_topic   = declare_parameter<std::string>("out_topic", "/gazebo_sim/imu");
     const std::string fault_topic = declare_parameter<std::string>("fault_topic", "/gazebo_sim/fault/imu");
     const std::string reset_topic = declare_parameter<std::string>("reset_topic", "");
-    noise_seed_  = static_cast<uint32_t>(declare_parameter<int64_t>("noise_seed", 0x494D5531LL));
-    jitter_seed_ = static_cast<uint32_t>(declare_parameter<int64_t>("jitter_seed", static_cast<int64_t>(noise_seed_)));
+
+    const int64_t raw_noise_seed  = declare_parameter<int64_t>("noise_seed", 0LL);
+    const int64_t raw_jitter_seed = declare_parameter<int64_t>("jitter_seed", -1LL);
+    if (raw_noise_seed < 0LL || raw_noise_seed > 0xFFFFFFFFLL)
+    {
+        RCLCPP_FATAL(get_logger(), "[ImuNoiseDelay] invalid noise_seed=%lld (expected 0..4294967295)",
+                     static_cast<long long>(raw_noise_seed));
+        throw std::invalid_argument("ImuNoiseDelayNode: noise_seed out of uint32 range");
+    }
+    if (raw_jitter_seed < -1LL || raw_jitter_seed > 0xFFFFFFFFLL)
+    {
+        RCLCPP_FATAL(get_logger(), "[ImuNoiseDelay] invalid jitter_seed=%lld (expected -1 or 0..4294967295)",
+                     static_cast<long long>(raw_jitter_seed));
+        throw std::invalid_argument("ImuNoiseDelayNode: jitter_seed out of range");
+    }
+
+    bool noise_from_entropy = false;
+    noise_seed_ = gazebo_sim::resolveSeed32(static_cast<uint32_t>(raw_noise_seed), &noise_from_entropy);
+    const char *jitter_src = "explicit";
+    if (raw_jitter_seed == -1LL)
+    {
+        if (noise_from_entropy)
+        {
+            jitter_seed_ = gazebo_sim::drawEntropySeed32();
+            jitter_src   = "entropy";
+        }
+        else
+        {
+            jitter_seed_ = gazebo_sim::deriveSensorSeed(noise_seed_, gazebo_sim::SensorSeedStream::ImuJitter);
+            jitter_src   = "derived";
+        }
+    }
+    else
+    {
+        bool jitter_from_entropy = false;
+        jitter_seed_ = gazebo_sim::resolveSeed32(static_cast<uint32_t>(raw_jitter_seed), &jitter_from_entropy);
+        jitter_src   = jitter_from_entropy ? "entropy" : "explicit";
+    }
 
     gazebo_sim::ImuNoiseConfig cfg{};
     cfg.accel_noise_std_mps2     = std::max(0.0, declare_parameter<double>("accel_noise_std_mps2", 0.02));
@@ -50,6 +87,12 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     stamp_latency_s_  = std::max(0.0, declare_parameter<double>("stamp_latency_s", 0.011));
     latency_jitter_s_ = std::max(0.0, declare_parameter<double>("latency_jitter_s", 0.001));
 
+    // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
+    // and RELIABLE (default ros2 topic echo / Nav2 consumers) match under DDS/Zenoh RxO rules.
+    out_pub_ = create_publisher<sensor_msgs::msg::Imu>(out_topic, rclcpp::QoS(20));
+    release_queue_ = std::make_unique<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>>(
+        [this](sensor_msgs::msg::Imu &&sample) { out_pub_->publish(sample); }, 512u);
+
     raw_sub_ = create_subscription<sensor_msgs::msg::Imu>(
         raw_topic, rclcpp::SensorDataQoS(),
         [this](const sensor_msgs::msg::Imu::SharedPtr msg) { onRawImu(msg); });
@@ -62,17 +105,23 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
             reset_topic, rclcpp::QoS(10),
             [this](const std_msgs::msg::Empty::SharedPtr msg) { onReset(msg); });
     }
-    // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
-    // and RELIABLE (default ros2 topic echo / Nav2 consumers) match under DDS RxO rules.
-    out_pub_     = create_publisher<sensor_msgs::msg::Imu>(out_topic, rclcpp::QoS(20));
-    drain_timer_ = create_wall_timer(std::chrono::milliseconds(2), [this]() { drainDelayQueue(); });
 
     RCLCPP_INFO(get_logger(),
                 "[ImuNoiseDelay] raw=%s out=%s accel_std=%.5f gyro_std=%.6f accel_scale=%.4f gyro_scale=%.4f "
-                "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) latency=%.4fs jitter=%.4fs",
+                "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) latency=%.4fs jitter=%.4fs "
+                "noise_seed=%u(%s) jitter_seed=%u(%s)",
                 raw_topic.c_str(), out_topic.c_str(), cfg.accel_noise_std_mps2, cfg.gyro_noise_std_rad_s,
                 cfg.accel_scale, cfg.gyro_scale, cfg.accel_bias_rw_std, cfg.gyro_bias_rw_std,
-                cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, stamp_latency_s_, latency_jitter_s_);
+                cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, stamp_latency_s_, latency_jitter_s_,
+                noise_seed_, noise_from_entropy ? "entropy" : "explicit", jitter_seed_, jitter_src);
+}
+
+ImuNoiseDelayNode::~ImuNoiseDelayNode()
+{
+    raw_sub_.reset();
+    fault_sub_.reset();
+    reset_sub_.reset();
+    if (release_queue_) release_queue_->stop();
 }
 
 int64_t ImuNoiseDelayNode::steadyNowNs()
@@ -114,32 +163,38 @@ void ImuNoiseDelayNode::onFault(const std_msgs::msg::String::SharedPtr msg)
         return;
     }
 
-    fault_gyro_z_step_  = gz_step;
-    fault_accel_x_step_ = ax_step;
-    fault_silence_      = silence != 0;
-    fault_has_expiry_   = dur_s > 0.0;
-    if (fault_has_expiry_)
     {
-        fault_expire_at_ = std::chrono::steady_clock::now() +
-                           std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                               std::chrono::duration<double>(dur_s));
+        std::lock_guard<std::mutex> lock(state_mtx_);
+        fault_gyro_z_step_  = gz_step;
+        fault_accel_x_step_ = ax_step;
+        fault_silence_      = silence != 0;
+        fault_has_expiry_   = dur_s > 0.0;
+        if (fault_has_expiry_)
+        {
+            fault_expire_at_ = std::chrono::steady_clock::now() +
+                               std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                   std::chrono::duration<double>(dur_s));
+        }
     }
     RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] fault update gz_step=%.4f ax_step=%.4f silence=%d duration_s=%.2f",
-                fault_gyro_z_step_, fault_accel_x_step_, silence, dur_s);
+                gz_step, ax_step, silence, dur_s);
 }
 
 void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
 {
-    std::string cfg_why;
-    model_.configure(cfg_, cfg_why, noise_seed_);
-    rng_.seed(jitter_seed_);
-    normal_.reset();
-    queue_.clear();
-    last_sample_mono_ns_ = 0;
-    fault_gyro_z_step_   = 0.0;
-    fault_accel_x_step_  = 0.0;
-    fault_silence_       = false;
-    fault_has_expiry_    = false;
+    {
+        std::lock_guard<std::mutex> lock(state_mtx_);
+        std::string cfg_why;
+        model_.configure(cfg_, cfg_why, noise_seed_);
+        rng_.seed(jitter_seed_);
+        normal_.reset();
+        last_sample_mono_ns_ = 0;
+        fault_gyro_z_step_   = 0.0;
+        fault_accel_x_step_  = 0.0;
+        fault_silence_       = false;
+        fault_has_expiry_    = false;
+    }
+    if (release_queue_) release_queue_->clear();
     RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] reset state noise_seed=%u jitter_seed=%u", noise_seed_, jitter_seed_);
 }
 
@@ -148,31 +203,39 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
     const auto    now_tp = std::chrono::steady_clock::now();
     const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now_tp.time_since_epoch()).count();
 
-    if (fault_has_expiry_ && now_tp >= fault_expire_at_)
+    gazebo_sim::ImuSampleOutput sample_out{};
+    double                      delay_s = 0.0;
     {
-        RCLCPP_INFO(get_logger(),
-                    "[ImuNoiseDelay] imu fault timer expired (cleared gz_step=%.4f ax_step=%.4f silence=%d)",
-                    fault_gyro_z_step_, fault_accel_x_step_, fault_silence_ ? 1 : 0);
-        fault_gyro_z_step_  = 0.0;
-        fault_accel_x_step_ = 0.0;
-        fault_silence_      = false;
-        fault_has_expiry_   = false;
+        std::lock_guard<std::mutex> lock(state_mtx_);
+        if (fault_has_expiry_ && now_tp >= fault_expire_at_)
+        {
+            RCLCPP_INFO(get_logger(),
+                        "[ImuNoiseDelay] imu fault timer expired (cleared gz_step=%.4f ax_step=%.4f silence=%d)",
+                        fault_gyro_z_step_, fault_accel_x_step_, fault_silence_ ? 1 : 0);
+            fault_gyro_z_step_  = 0.0;
+            fault_accel_x_step_ = 0.0;
+            fault_silence_      = false;
+            fault_has_expiry_   = false;
+        }
+        if (fault_silence_) return;
+
+        const double dt_s = last_sample_mono_ns_ > 0
+                                ? std::clamp(static_cast<double>(now_ns - last_sample_mono_ns_) * 1e-9, 1e-4, 0.1)
+                                : 0.01;
+        last_sample_mono_ns_ = now_ns;
+
+        gazebo_sim::ImuSampleInput sample_in{};
+        sample_in.accel_mps2         = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
+        sample_in.gyro_rad_s         = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
+        sample_in.orientation_xyzw   = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+        sample_in.dt_s               = dt_s;
+        sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
+        sample_in.fault_accel_x_step = fault_accel_x_step_;
+        sample_out                   = model_.step(sample_in);
+
+        const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;
+        delay_s               = std::max(0.0, stamp_latency_s_ + jitter_s);
     }
-    if (fault_silence_) return;
-
-    const double dt_s = last_sample_mono_ns_ > 0
-                            ? std::clamp(static_cast<double>(now_ns - last_sample_mono_ns_) * 1e-9, 1e-4, 0.1)
-                            : 0.01;
-    last_sample_mono_ns_ = now_ns;
-
-    gazebo_sim::ImuSampleInput sample_in{};
-    sample_in.accel_mps2         = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
-    sample_in.gyro_rad_s         = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
-    sample_in.orientation_xyzw   = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
-    sample_in.dt_s               = dt_s;
-    sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
-    sample_in.fault_accel_x_step = fault_accel_x_step_;
-    const gazebo_sim::ImuSampleOutput sample_out = model_.step(sample_in);
 
     sensor_msgs::msg::Imu out = *msg;
     // Stamp with exact CLOCK_MONOTONIC capture instant; release after stamp_latency_s_ + jitter.
@@ -192,23 +255,9 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
     out.orientation.z = sample_out.orientation_xyzw[2];
     out.orientation.w = sample_out.orientation_xyzw[3];
 
-    const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;
-    const double delay_s  = std::max(0.0, stamp_latency_s_ + jitter_s);
-    const auto   release  = now_tp + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                       std::chrono::duration<double>(delay_s));
-    queue_.push_back(DelayedSample{release, std::move(out)});
-    if (queue_.size() > 512u) queue_.pop_front();
-    drainDelayQueue();
-}
-
-void ImuNoiseDelayNode::drainDelayQueue()
-{
-    const auto now_tp = std::chrono::steady_clock::now();
-    while (!queue_.empty() && queue_.front().release_at <= now_tp)
-    {
-        out_pub_->publish(queue_.front().msg);
-        queue_.pop_front();
-    }
+    const auto release = now_tp + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                      std::chrono::duration<double>(delay_s));
+    if (release_queue_) release_queue_->push(release, std::move(out));
 }
 
 }  // namespace gazebo_sim_bridge

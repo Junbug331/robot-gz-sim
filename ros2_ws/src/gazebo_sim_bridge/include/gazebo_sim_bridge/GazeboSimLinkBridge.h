@@ -33,6 +33,14 @@ public:
     explicit GazeboSimLinkBridge(const rclcpp::NodeOptions &options = rclcpp::NodeOptions());
     ~GazeboSimLinkBridge() override;
 
+    rclcpp::CallbackGroup::SharedPtr depthCallbackGroup(uint16_t sensor_id) const
+    {
+        return sensor_id == 0u ? depth0_cb_group_ : depth1_cb_group_;
+    }
+    rclcpp::CallbackGroup::SharedPtr imuCallbackGroup() const { return imu_cb_group_; }
+    rclcpp::CallbackGroup::SharedPtr cmdCallbackGroup() const { return cmd_cb_group_; }
+    rclcpp::CallbackGroup::SharedPtr serviceCallbackGroup() const { return service_cb_group_; }
+
 private:
     void *bindSocket(int zmq_type, const std::string &endpoint);
     void  sendFrame(void *sock, std::mutex &mtx, const std::vector<uint8_t> &frame);
@@ -85,6 +93,9 @@ private:
     std::mutex camera0_pub_mtx_;
     std::mutex camera1_pub_mtx_;
     std::mutex camera_ctrl_mtx_;
+    std::mutex depth_timing_pub_mtx_;
+    std::mutex wheel_cmd_poll_mtx_;
+    std::mutex arm_cmd_poll_mtx_;
 
     struct CameraStreamConfig
     {
@@ -113,6 +124,7 @@ private:
     std::atomic<uint32_t> camera1_seq_{0};
     std::atomic<uint32_t> camera_rep_seq_{0};
 
+    std::atomic<bool> shutting_down_{false};
     std::atomic<bool> clock_sync_stop_{false};
     std::thread       clock_sync_thread_;
     std::atomic<bool> camera_ctrl_stop_{false};
@@ -130,12 +142,18 @@ private:
     gz::transport::Node::Publisher gz_lidar_fault_pub_;
 
     gz::transport::Node::Publisher depth_timing_pub_;
-    bool require_depth_stamp_ = false;
+    bool                           require_depth_stamp_ = false;
+    std::atomic<int64_t>           last_depth_err_ns_[2]{{0}, {0}};
+    rclcpp::CallbackGroup::SharedPtr depth0_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr depth1_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr imu_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr cmd_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr service_cb_group_;
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr depth_sub_[2];
-    rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
-    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr    imu_fault_pub_;
-    rclcpp::Service<srv::InjectFault>::SharedPtr           fault_srv_;
-    rclcpp::TimerBase::SharedPtr                           cmd_poll_timer_;
+    rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr   imu_sub_;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      imu_fault_pub_;
+    rclcpp::Service<srv::InjectFault>::SharedPtr             fault_srv_;
+    rclcpp::TimerBase::SharedPtr                             cmd_poll_timer_;
 };
 
 }  // namespace gazebo_sim_bridge

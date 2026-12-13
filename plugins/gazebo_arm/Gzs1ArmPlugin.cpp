@@ -1,4 +1,5 @@
 #include "Gzs1ArmPlugin.h"
+#include "gazebo_sim_policy/RngSeedPolicy.h"
 
 #include <chrono>
 #include <cmath>
@@ -112,6 +113,22 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     cfg_.max_vel_rad_s    = parseDegList(vel_deg_str, n, 180.0);
     cfg_.max_accel_rad_s2 = parseDegList(acc_deg_str, n, 180.0);
     controller_.configure(cfg_);
+    const char *seed_source = "explicit";
+    if (rng_seed_ == 0u)
+    {
+        uint32_t env_seed = 0u;
+        if (parseEnvSeed32("GAZEBO_SIM_SEED_ARM", env_seed))
+        {
+            rng_seed_   = env_seed;
+            seed_source = "launch";
+        }
+        else
+        {
+            bool from_entropy = false;
+            rng_seed_         = resolveSeed32(0u, &from_entropy);
+            seed_source       = from_entropy ? "entropy" : "explicit";
+        }
+    }
     std::string sensor_why;
     if (!sensor_model_.configure(n, sensor_cfg_, sensor_why, rng_seed_))
     {
@@ -137,7 +154,8 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     configured_ = true;
 
     gzmsg << "[Gzs1ArmPlugin] configured model=" << model_.Name(ecm) << " model_id=" << model_id_
-          << " joints=" << n << " kp=" << cfg_.kp << " state_rate_hz=" << state_rate_hz_ << std::endl;
+          << " joints=" << n << " kp=" << cfg_.kp << " state_rate_hz=" << state_rate_hz_
+          << " rng_seed=" << rng_seed_ << "(" << seed_source << ")" << std::endl;
 }
 
 void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm)
