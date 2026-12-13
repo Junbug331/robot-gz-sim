@@ -5,8 +5,8 @@ Verifies:
   1. docker/docker-compose.yml preserves least-privilege defaults (no privileged: true,
      no /dev:/dev, network_mode: none, cap_drop: [ALL], security_opt: [no-new-privileges:true],
      non-root default user) across all 4 profiles.
-  2. docker/docker-compose.joystick.yml layers opt-in /dev/input bind mount + cgroup
-     rule `c 13:* rmw` + host input GID without weakening least-privilege defaults, and
+  2. docker/docker-compose.joystick.yml layers opt-in /dev/input:ro bind mount + cgroup
+     rule `c 13:* rw` + required numeric host input GID without weakening least-privilege defaults, and
      (when `docker` CLI is present) passes `docker compose config` for every profile.
   3. scripts/run_gazebo_sim.sh and discovered adapter launchers preserve least-privilege
      defaults, emit opt-in hotplug flags under --joystick / --joystick-device, and cleanly
@@ -147,14 +147,17 @@ class ComposeJoystickContractTests(unittest.TestCase):
                 self.assertIs(svc.get("privileged"), False)
                 self.assertEqual(svc.get("network_mode"), "none")
                 self.assertNotIn("cap_add", svc)
-                self.assertIn("c 13:* rmw", svc.get("device_cgroup_rules", []))
+                self.assertIn("c 13:* rw", svc.get("device_cgroup_rules", []))
                 group_add = [str(g) for g in svc.get("group_add", [])]
-                self.assertTrue(any("GAZEBO_SIM_INPUT_GID" in g for g in group_add), group_add)
+                self.assertTrue(any("GAZEBO_SIM_INPUT_GID:?" in g for g in group_add), group_add)
 
                 volumes = svc.get("volumes", [])
                 input_mounts = [
                     v for v in volumes
-                    if isinstance(v, dict) and v.get("source") == "/dev/input" and v.get("target") == "/dev/input"
+                    if isinstance(v, dict)
+                    and v.get("source") == "/dev/input"
+                    and v.get("target") == "/dev/input"
+                    and v.get("read_only") is True
                 ]
                 self.assertEqual(len(input_mounts), 1, f"expected single /dev/input bind mount, got {volumes}")
                 self.assertEqual(input_mounts[0].get("type"), "bind")
@@ -210,7 +213,7 @@ class ComposeJoystickContractTests(unittest.TestCase):
                 self.assertEqual(joy_cfg.get("network_mode"), "none")
                 self.assertIn("ALL", joy_cfg.get("cap_drop", []))
                 self.assertIn("no-new-privileges:true", joy_cfg.get("security_opt", []))
-                self.assertIn("c 13:* rmw", joy_cfg.get("device_cgroup_rules", []))
+                self.assertIn("c 13:* rw", joy_cfg.get("device_cgroup_rules", []))
                 self.assertIn("994", [str(g) for g in joy_cfg.get("group_add", [])])
                 sources = {v.get("source") for v in joy_cfg.get("volumes", []) if isinstance(v, dict)}
                 self.assertIn("/dev/input", sources)
@@ -251,8 +254,8 @@ class LauncherJoystickDryRunTests(unittest.TestCase):
         self.assertIn("joystick=on joystick_device=/dev/input/js0", proc.stdout)
         tokens = _extract_dry_run_docker_tokens(proc.stdout)
         _assert_least_privilege_docker_tokens(self, tokens)
-        self.assertEqual(_flag_pairs(tokens, "--device-cgroup-rule"), ["c 13:* rmw"])
-        self.assertIn("/dev/input:/dev/input", _flag_pairs(tokens, "-v"))
+        self.assertEqual(_flag_pairs(tokens, "--device-cgroup-rule"), ["c 13:* rw"])
+        self.assertIn("/dev/input:/dev/input:ro", _flag_pairs(tokens, "-v"))
         self.assertEqual(_flag_pairs(tokens, "--group-add"), ["994"])
         env_args = _flag_pairs(tokens, "-e")
         self.assertIn("GAZEBO_SIM_JOYSTICK_ENABLED=1", env_args)
@@ -272,8 +275,8 @@ class LauncherJoystickDryRunTests(unittest.TestCase):
                 self.assertIn(f"joystick=on joystick_device={dev}", proc.stdout)
                 tokens = _extract_dry_run_docker_tokens(proc.stdout)
                 _assert_least_privilege_docker_tokens(self, tokens)
-                self.assertIn("c 13:* rmw", _flag_pairs(tokens, "--device-cgroup-rule"))
-                self.assertIn("/dev/input:/dev/input", _flag_pairs(tokens, "-v"))
+                self.assertIn("c 13:* rw", _flag_pairs(tokens, "--device-cgroup-rule"))
+                self.assertIn("/dev/input:/dev/input:ro", _flag_pairs(tokens, "-v"))
                 self.assertIn(f"GAZEBO_SIM_JOYSTICK_DEVICE={dev}", _flag_pairs(tokens, "-e"))
 
     def test_run_gazebo_sim_refuses_invalid_device_paths_and_missing_value(self) -> None:
@@ -303,7 +306,7 @@ class LauncherJoystickDryRunTests(unittest.TestCase):
             if Path("/dev/input").is_dir():
                 self.assertEqual(unplugged.returncode, 0, unplugged.stderr)
                 self.assertIn("WARN:", unplugged.stderr)
-                self.assertIn("c 13:* rmw", unplugged.stderr)
+                self.assertIn("c 13:* rw", unplugged.stderr)
 
             # Live check against a regular file (simulated symlink escape outside /dev/input) refuses with exit 2.
             escaped = subprocess.run(
@@ -345,8 +348,8 @@ class LauncherJoystickDryRunTests(unittest.TestCase):
                 self.assertIn("joystick=on joystick_device=/dev/input/js1", proc_on.stdout)
                 tokens_on = _extract_dry_run_docker_tokens(proc_on.stdout)
                 _assert_least_privilege_docker_tokens(self, tokens_on)
-                self.assertEqual(_flag_pairs(tokens_on, "--device-cgroup-rule"), ["c 13:* rmw"])
-                self.assertIn("/dev/input:/dev/input", _flag_pairs(tokens_on, "-v"))
+                self.assertEqual(_flag_pairs(tokens_on, "--device-cgroup-rule"), ["c 13:* rw"])
+                self.assertIn("/dev/input:/dev/input:ro", _flag_pairs(tokens_on, "-v"))
                 self.assertIn("GAZEBO_SIM_JOYSTICK_DEVICE=/dev/input/js1", _flag_pairs(tokens_on, "-e"))
 
                 for bad in ("/dev/uinput", "/dev/input/../sda", "/dev/input/js*", ""):

@@ -65,17 +65,24 @@ def _parse_model_geometry_scalars(model_yaml: Path) -> dict[str, float]:
     """Stdlib-only parser for numeric scalar keys inside top-level `geometry:` of model.yaml."""
     geom: dict[str, float] = {}
     in_geometry = False
+    child_indent: int | None = None
     for raw in model_yaml.read_text(encoding="utf-8").splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#"):
+        no_comment = raw.split("#", 1)[0].rstrip()
+        stripped = no_comment.strip()
+        if not stripped:
             continue
-        indent = len(raw) - len(raw.lstrip(" "))
+        indent = len(no_comment) - len(no_comment.lstrip(" "))
         if indent == 0:
             in_geometry = stripped == "geometry:"
+            child_indent = None
             continue
-        if in_geometry and indent == 2 and ":" in stripped:
+        if in_geometry and ":" in stripped:
+            if child_indent is None:
+                child_indent = indent
+            if indent != child_indent:
+                continue
             key, _, val = stripped.partition(":")
-            val = val.split("#", 1)[0].strip()
+            val = val.strip()
             try:
                 fval = float(val)
             except ValueError:
@@ -101,7 +108,7 @@ def load_robot_footprint(robot: str, models_root: Path | None = None) -> tuple[f
 
 
 def load_robot_footprints(models_root: Path | None = None) -> dict[str, tuple[float, float]]:
-    """Discover robot footprints dynamically from models/<stem>/model.yaml (with fallback)."""
+    """Discover robot footprints dynamically from models/<stem>/model.yaml (fallback only when default root)."""
     root = Path(models_root) if models_root is not None else DEFAULT_MODELS_ROOT
     found: dict[str, tuple[float, float]] = {}
     if root.is_dir():
@@ -111,7 +118,9 @@ def load_robot_footprints(models_root: Path | None = None) -> dict[str, tuple[fl
             fp = load_robot_footprint(entry.name, models_root=root)
             if fp is not None:
                 found[entry.name] = fp
-    return found if found else dict(_FALLBACK_ROBOT_FOOTPRINTS_M)
+    if found or models_root is not None:
+        return found
+    return dict(_FALLBACK_ROBOT_FOOTPRINTS_M)
 
 
 # Collision-free robot start poses (x_m, y_m, z_m, yaw_rad) and dynamically loaded footprints (len_m, wid_m).

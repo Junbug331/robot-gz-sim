@@ -241,7 +241,8 @@ def _xacro_declares_arg(xacro_path: str, arg_name: str) -> bool:
             text = fh.read()
     except OSError:
         return False
-    return bool(re.search(rf'<xacro:arg\s+[^>]*name="{re.escape(arg_name)}"', text))
+    stripped = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    return bool(re.search(rf"""<xacro:arg\s+[^>]*name=["']{re.escape(arg_name)}["']""", stripped))
 
 
 def _resolve_d455_min_depth_m(model_min_depth_m: float, width: str, height: str) -> float:

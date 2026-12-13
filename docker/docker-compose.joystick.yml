@@ -12,22 +12,26 @@
 #   1. Host Linux kernel provides joydev/input char major 13 (/dev/input/js*, /dev/input/event*).
 #   2. Host udev assigns group `input` with mode 0660/0664 on plug/replug, e.g.:
 #        SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"
-#   3. Pass numeric host GAZEBO_SIM_INPUT_GID so non-root UID matches host devtmpfs GID even if
-#      the container's /etc/group maps `input` to a different number.
-#   4. Bind-mounting /dev/input (not all of /dev, never /dev/uinput) + cgroup rule `c 13:* rmw`
-#      exposes /dev/input/js0 and newly replugged /dev/input/js* nodes without container restart.
+#   3. Pass numeric host GAZEBO_SIM_INPUT_GID (required; never falls back to a container group name)
+#      so non-root UID matches host devtmpfs GID cleanly.
+#   4. Bind-mounting /dev/input read-only (not all of /dev, never /dev/uinput) + cgroup rule
+#      `c 13:* rw` exposes /dev/input/js0 and newly replugged /dev/input/js* nodes without restart.
+#   SECURITY NOTICE: char major 13 + host `input` GID also grants read/write access to other host
+#   `/dev/input/event*` devices owned by group `input` (including host keyboards/mice). Enable this
+#   overlay only on trusted local workstations.
 
 x-gazebo-sim-joystick: &gazebo_sim_joystick
   privileged: false
   network_mode: none
   group_add:
-    - "${GAZEBO_SIM_INPUT_GID:-input}"
+    - "${GAZEBO_SIM_INPUT_GID:?Set GAZEBO_SIM_INPUT_GID to host numeric input GID, e.g. GAZEBO_SIM_INPUT_GID=$(getent group input | cut -d: -f3)}"
   device_cgroup_rules:
-    - "c 13:* rmw"
+    - "c 13:* rw"
   volumes:
     - type: bind
       source: /dev/input
       target: /dev/input
+      read_only: true
       bind:
         create_host_path: false
   environment:

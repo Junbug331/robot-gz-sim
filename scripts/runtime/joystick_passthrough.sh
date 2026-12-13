@@ -4,7 +4,7 @@
 # Sourced by launchers under set -euo pipefail.
 
 JOYSTICK_DEFAULT_DEVICE="/dev/input/js0"
-JOYSTICK_CGROUP_RULE="c 13:* rmw"
+JOYSTICK_CGROUP_RULE="c 13:* rw"
 
 # Allowlist only canonical Linux input device paths under /dev/input/.
 # Rejects relative paths, path traversal, wildcards, /dev/uinput, block/TTY devices, and shell metachars.
@@ -78,10 +78,11 @@ resolve_joystick_input_gid() {
     local dev="${1:-$JOYSTICK_DEFAULT_DEVICE}"
     local gid=""
     if [ -n "${GAZEBO_SIM_INPUT_GID:-}" ]; then
-        if [[ "${GAZEBO_SIM_INPUT_GID}" =~ ^[1-9][0-9]*$ ]]; then
+        if [[ "${GAZEBO_SIM_INPUT_GID}" =~ ^[1-9][0-9]{0,9}$ ]] && [ "${GAZEBO_SIM_INPUT_GID}" -le 4294967295 ]; then
             printf '%s\n' "${GAZEBO_SIM_INPUT_GID}"
             return 0
         fi
+        echo "[joystick_passthrough] WARN: ignoring invalid GAZEBO_SIM_INPUT_GID='${GAZEBO_SIM_INPUT_GID}' (expected numeric 1..4294967295)" >&2
     fi
     if [ -e "$dev" ]; then
         gid="$(stat -L -c '%g' "$dev" 2>/dev/null || true)"
@@ -108,7 +109,7 @@ append_joystick_docker_args() {
     local -n _target_arr="$_arr_name"
     _target_arr+=(
         --device-cgroup-rule "$JOYSTICK_CGROUP_RULE"
-        -v /dev/input:/dev/input
+        -v /dev/input:/dev/input:ro
     )
     if [[ "$input_gid" =~ ^[1-9][0-9]*$ ]]; then
         _target_arr+=(--group-add "$input_gid")

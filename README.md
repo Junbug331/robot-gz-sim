@@ -137,9 +137,11 @@ docker compose -f docker/docker-compose.yml -f docker/docker-compose.joystick.ym
   --profile gui-nvidia run --rm gazebo_sim_gui_nvidia
 ```
 
-Host requirements for non-root USB hotplug/replug:
-- Kernel `joydev`/input subsystem exposes `/dev/input/js*` under char major `13` (scoped by cgroup rule `c 13:* rmw` and `/dev/input` bind mount; `/dev/uinput` is intentionally excluded).
-- Host udev assigns group `input` (`0660`/`0664`) to `/dev/input/js*` on plug/replug (e.g., `SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"`), and `GAZEBO_SIM_INPUT_GID` matches the host numeric `input` GID (resolved automatically by the launchers).
+Host requirements and security note for non-root USB hotplug/replug:
+- Pre-create `${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}` owned by your UID:GID before running Docker Compose.
+- Kernel `joydev`/input subsystem exposes `/dev/input/js*` under char major `13` (scoped by cgroup rule `c 13:* rw` and read-only `/dev/input:ro` bind mount; `/dev/uinput` is intentionally excluded).
+- Host udev assigns group `input` (`0660`/`0664`) to `/dev/input/js*` on plug/replug (e.g., `SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"`), and `GAZEBO_SIM_INPUT_GID` must be set to the host numeric `input` GID (resolved automatically by the launchers).
+- **Security notice:** Enabling opt-in `/dev/input` + `c 13:* rw` with group `input` also allows the container to read other host `/dev/input/event*` devices owned by group `input` (including host keyboards/mice). Enable only on trusted local workstations.
 
 ---
 

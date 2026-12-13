@@ -162,7 +162,7 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
         if "control_loop_hz" in motor:
             ctrl["loop_hz"] = int(motor["control_loop_hz"])
         if target_vendor is not None:
-            if prev_vendor and prev_vendor != target_vendor:
+            if prev_vendor != target_vendor:
                 for other_vendor in _VENDOR_MOTOR_FIELDS:
                     if other_vendor != target_vendor:
                         motor_cfg.pop(other_vendor, None)
@@ -173,16 +173,34 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
                 for k in field_specs
                 if k in nested or k in motor
             }
-            if merged_overrides or (prev_vendor and prev_vendor != target_vendor):
+            if merged_overrides or (prev_vendor != target_vendor):
                 vendor_blk = motor_cfg.setdefault(target_vendor, {})
                 for k, val in merged_overrides.items():
-                    vendor_blk[k] = field_specs[k](val)
+                    cast = field_specs[k]
+                    if cast is bool:
+                        if isinstance(val, bool):
+                            vendor_blk[k] = val
+                        elif isinstance(val, str) and val.strip().lower() in ("true", "false", "1", "0"):
+                            vendor_blk[k] = val.strip().lower() in ("true", "1")
+                        else:
+                            raise ValueError(f"invalid boolean for motor.{target_vendor}.{k}: {val!r}")
+                    else:
+                        vendor_blk[k] = cast(val)
         gz = motor_cfg.setdefault("gazebo", {})
         if "max_wheel_speed_rad_s" in limits:
             gz["max_wheel_speed_rad_s"] = float(limits["max_wheel_speed_rad_s"])
         for k, cast in _GAZEBO_MOTOR_FIELDS.items():
             if k in motor:
-                gz[k] = cast(motor[k])
+                val = motor[k]
+                if cast is bool:
+                    if isinstance(val, bool):
+                        gz[k] = val
+                    elif isinstance(val, str) and val.strip().lower() in ("true", "false", "1", "0"):
+                        gz[k] = val.strip().lower() in ("true", "1")
+                    else:
+                        raise ValueError(f"invalid boolean for motor.gazebo.{k}: {val!r}")
+                else:
+                    gz[k] = cast(val)
         motor_path.write_text(yaml.safe_dump(motor_cfg, sort_keys=False), encoding="utf-8")
 
 

@@ -64,7 +64,11 @@ else:
             except Exception:
                 pass
     if len(matches) > 1:
-        refuse(f"model '{requested}' matches multiple profiles: {' '.join(matches)}")
+        direct_matches = [m for m in matches if (root / m / "main.yaml").is_file()]
+        if len(direct_matches) == 1:
+            matches = direct_matches
+        else:
+            refuse(f"model '{requested}' matches multiple profiles: {' '.join(matches)}")
     if not matches:
         staged_names = sorted(
             p.name[:-len(".robot.yaml")]

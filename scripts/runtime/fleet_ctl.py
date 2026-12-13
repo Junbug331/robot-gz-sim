@@ -100,8 +100,10 @@ def resolve_body_visual_spec(models_root: str, model: str) -> tuple[str, str] | 
         data = yaml.safe_load(fh) or {}
     if not isinstance(data, dict) or not data.get("requires_body_visual_xacro"):
         return None
-    gen = str(data.get("body_visual_generator", "")).strip()
-    out = str(data.get("body_visual_output", "")).strip()
+    raw_gen = data.get("body_visual_generator")
+    raw_out = data.get("body_visual_output")
+    gen = raw_gen.strip() if isinstance(raw_gen, str) else ""
+    out = raw_out.strip() if isinstance(raw_out, str) else ""
     for label, val in (("body_visual_generator", gen), ("body_visual_output", out)):
         if not val or "/" in val or "\\" in val or val in (".", ".."):
             raise ValueError(f"invalid {label}='{val}' in {defaults_path}")
@@ -160,14 +162,23 @@ def _build_spawn_script(
         "try:",
         "    dpath = os.path.join(mroot, model, 'launch_defaults.yaml')",
         "    if os.path.isfile(dpath):",
-        "        ddata = yaml.safe_load(open(dpath, encoding='utf-8')) or {}",
+        "        with open(dpath, encoding='utf-8') as _dfh:",
+        "            ddata = yaml.safe_load(_dfh) or {}",
         "        if isinstance(ddata, dict) and ddata.get('requires_body_visual_xacro'):",
-        "            gen = str(ddata.get('body_visual_generator', '')).strip()",
-        "            out = str(ddata.get('body_visual_output', '')).strip()",
+        "            raw_gen = ddata.get('body_visual_generator')",
+        "            raw_out = ddata.get('body_visual_output')",
+        "            gen = raw_gen.strip() if isinstance(raw_gen, str) else ''",
+        "            out = raw_out.strip() if isinstance(raw_out, str) else ''",
         "            if not gen or not out or '/' in gen or '\\\\' in gen or '/' in out or '\\\\' in out or gen in ('.', '..') or out in ('.', '..'):",
         "                sys.exit(f'invalid body_visual_generator/output in {dpath}')",
-        "            subprocess.run([sys.executable, '-B', os.path.join(mroot, model, gen), '--out-dir', tdir], check=True)",
-        "            xargs.append(f'body_visual_xacro:={os.path.join(tdir, out)}')",
+        "            gpath = os.path.join(mroot, model, gen)",
+        "            if not os.path.isfile(gpath):",
+        "                sys.exit(f'body visual generator not found: {gpath}')",
+        "            subprocess.run([sys.executable, '-B', gpath, '--out-dir', tdir], check=True)",
+        "            opath = os.path.join(tdir, out)",
+        "            if not os.path.isfile(opath):",
+        "                sys.exit(f'body visual output not produced: {opath}')",
+        "            xargs.append(f'body_visual_xacro:={opath}')",
         "    urdf = subprocess.check_output(['xacro', f'{mroot}/{model}/{model}.urdf.xacro', *xargs], text=True)",
         "    urdf = re.sub(r'<robot\\s+name=\"[^\"]+\"', f'<robot name=\"{name}\"', urdf, count=1)",
         "    ufile = os.path.join(tdir, f'{name}.urdf')",

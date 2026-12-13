@@ -3,19 +3,29 @@
 # Defaults: network_mode: none, pull_policy: never, privileged: false, cap_drop: [ALL],
 # security_opt: [no-new-privileges:true], non-root UID:GID, repo mount (..:/opt/robot-gz-sim),
 # workspace mount (${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace), and bridge socket dir.
+# Pre-create the bridge socket dir owned by GAZEBO_SIM_UID:GAZEBO_SIM_GID before compose up/run
+# (e.g. `mkdir -p "${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}"`).
 # For opt-in host joystick (/dev/input/js*) passthrough and USB hotplug, layer
 # `-f docker/docker-compose.joystick.yml`.
 
 x-gazebo-sim-volumes-headless: &gazebo_sim_volumes_headless
   - ..:/opt/robot-gz-sim
   - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
-  - ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}:/run/gazebo_sim_bridge
+  - type: bind
+    source: ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}
+    target: /run/gazebo_sim_bridge
+    bind:
+      create_host_path: false
 
 x-gazebo-sim-volumes-gui: &gazebo_sim_volumes_gui
   - /tmp/.X11-unix:/tmp/.X11-unix:rw
   - ..:/opt/robot-gz-sim
   - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
-  - ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}:/run/gazebo_sim_bridge
+  - type: bind
+    source: ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}
+    target: /run/gazebo_sim_bridge
+    bind:
+      create_host_path: false
 
 x-gazebo-sim-common: &gazebo_sim_common
   build:
