@@ -178,8 +178,15 @@ esac
 SIM_SEED="0"
 if [ -z "$SEED_ARG" ] || [ "${SEED_ARG,,}" = "random" ] || [ "$SEED_ARG" = "0" ]; then
     SIM_SEED="0"
-elif [[ "$SEED_ARG" =~ ^[0-9]+$ ]] && [ "$((10#$SEED_ARG))" -ge 1 ] && [ "$((10#$SEED_ARG))" -le 4294967295 ]; then
-    SIM_SEED="$((10#$SEED_ARG))"
+elif [[ "$SEED_ARG" =~ ^[0-9]+$ ]]; then
+    _seed_trimmed="${SEED_ARG#"${SEED_ARG%%[!0]*}"}"
+    if [ -n "$_seed_trimmed" ] && [ "${#_seed_trimmed}" -le 10 ] && [ "$((10#$_seed_trimmed))" -ge 1 ] && [ "$((10#$_seed_trimmed))" -le 4294967295 ]; then
+        SIM_SEED="$((10#$_seed_trimmed))"
+    else
+        emit_sim_fail SEED_INVALID "invalid --seed / GAZEBO_SIM_SEED '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)"
+        echo "[run_gazebo_sim] REFUSED: invalid --seed '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)" >&2
+        exit 2
+    fi
 else
     emit_sim_fail SEED_INVALID "invalid --seed / GAZEBO_SIM_SEED '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)"
     echo "[run_gazebo_sim] REFUSED: invalid --seed '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)" >&2

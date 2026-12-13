@@ -166,6 +166,12 @@ public:
             auto response = controller_.handle(request, height_m);
             if (!response) continue;
             const auto sent = write(socket_, &*response, sizeof(*response));
+            if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR))
+            {
+                spdlog::warn("[Gazebo/OrgoDeck] transient CAN write backpressure on '{}': {}",
+                             interface_, std::strerror(errno));
+                break;
+            }
             if (sent < 0)
             {
                 fail("write");

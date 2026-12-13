@@ -80,6 +80,7 @@ private:
 
     std::atomic<bool> open_{false};
     std::atomic<bool> stop_requested_{false};
+    std::atomic<bool> reader_failed_{false};
 
     std::function<bool()>                             stop_check_;
     std::unique_ptr<gazebo_sim_link::FrameSubscriber> subscriber_;

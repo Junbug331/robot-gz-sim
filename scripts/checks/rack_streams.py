@@ -1,6 +1,7 @@
 """Record original loopback sensor messages and a monotonic arrival index."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -49,6 +50,13 @@ def collect(folder, duration, width):
                     w, h, enc, reserved = struct.unpack_from("<4I", packet, 32)
                     if (w, h, reserved) != (width, 48 if width == 64 else 480, 0) or enc not in (1, 2):
                         raise ValueError("Unexpected depth producer")
+                    pixel_offset = 88 if enc == 2 else 48
+                    if len(packet) != pixel_offset + 2 * w * h:
+                        raise ValueError("Unexpected depth frame length")
+                    if enc == 2:
+                        fx, fy, cx, cy, cap_ns = struct.unpack_from("<4dq", packet, 48)
+                        if not (math.isfinite(fx) and math.isfinite(fy) and math.isfinite(cx) and math.isfinite(cy) and fx > 0.0 and fy > 0.0 and 0 < cap_ns <= stamp):
+                            raise ValueError("Unexpected depth pinhole metadata")
                 if kind in (2, 8):
                     row["file"] = f"{port}-{seq}.gzs1"
                     with (folder / row["file"]).open("xb") as out:

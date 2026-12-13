@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -44,8 +45,8 @@ public:
 
 private:
     void *bindSocket(int zmq_type, const std::string &endpoint);
-    void  sendFrame(void *sock, std::mutex &mtx, const std::vector<uint8_t> &frame);
-    void  sendBytes(void *sock, std::mutex &mtx, const void *data, std::size_t size);
+    void  sendFrame(void *&sock, std::mutex &mtx, const std::vector<uint8_t> &frame);
+    void  sendBytes(void *&sock, std::mutex &mtx, const void *data, std::size_t size);
 
     void onGzWheelState(const gz::msgs::Bytes &msg);
     void onGzArmState(const gz::msgs::Bytes &msg);
@@ -136,7 +137,6 @@ private:
     int64_t  sim_clock_period_ns_          = 10000000LL;
     int64_t  last_sim_clock_sim_ns_        = -1;
 
-    gz::transport::Node            gz_node_;
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;
     gz::transport::Node::Publisher gz_wheel_fault_pub_;
@@ -168,6 +168,7 @@ private:
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      imu_fault_pub_;
     rclcpp::Service<srv::InjectFault>::SharedPtr             fault_srv_;
     rclcpp::TimerBase::SharedPtr                             cmd_poll_timer_;
+    std::optional<gz::transport::Node>                       gz_node_;
 };
 
 }  // namespace gazebo_sim_bridge

@@ -454,10 +454,57 @@ def _pearson_r(xs: list[float], ys: list[float]) -> float | None:
     return num / denom
 
 
+def compute_lidar_beam_residuals(
+    scans: list[tuple[int, dict[int, float]]],
+) -> list[tuple[int, float]]:
+    """Subtract each beam's temporal mean across stationary scans so static geometry cancels."""
+    if len(scans) < 2:
+        return []
+    beam_sums: dict[int, float] = {}
+    beam_counts: dict[int, int] = {}
+    for _, beams in scans:
+        for slot, rv in beams.items():
+            beam_sums[slot] = beam_sums.get(slot, 0.0) + rv
+            beam_counts[slot] = beam_counts.get(slot, 0) + 1
+    beam_means = {
+        slot: beam_sums[slot] / beam_counts[slot]
+        for slot in beam_sums
+        if beam_counts[slot] >= 2
+    }
+    residuals: list[tuple[int, float]] = []
+    for seq, beams in scans:
+        for slot in sorted(beams):
+            mean_val = beam_means.get(slot)
+            if mean_val is not None:
+                residuals.append((seq * 100 + slot, beams[slot] - mean_val))
+    return residuals
+
+
+def _align_series(
+    run_a: list[Any],
+    run_b: list[Any],
+    deterministic: bool,
+) -> tuple[list[float], list[float]]:
+    if not run_a or not run_b:
+        return [], []
+    if isinstance(run_a[0], (tuple, list)) and isinstance(run_b[0], (tuple, list)):
+        map_a = {int(k): float(v) for k, v in run_a}
+        map_b = {int(k): float(v) for k, v in run_b}
+        common = sorted(set(map_a) & set(map_b))
+        if deterministic or len(common) >= 30:
+            return [map_a[k] for k in common], [map_b[k] for k in common]
+        vals_a = [float(v) for _, v in run_a]
+        vals_b = [float(v) for _, v in run_b]
+        n = min(len(vals_a), len(vals_b))
+        return vals_a[:n], vals_b[:n]
+    n = min(len(run_a), len(run_b))
+    return [float(x) for x in run_a[:n]], [float(y) for y in run_b[:n]]
+
+
 def compare_noise_series(
     sensor_name: str,
-    run_a: list[float],
-    run_b: list[float],
+    run_a: list[Any],
+    run_b: list[Any],
     *,
     repeat_a: int,
     repeat_b: int,
@@ -466,15 +513,14 @@ def compare_noise_series(
     identical_eps: float = NOISE_IDENTICAL_EPS,
 ) -> tuple[dict[str, Any], list[FailureRecord]]:
     """Compare two consecutive runs' noise series for non-repetition or deterministic replay."""
-    n = min(len(run_a), len(run_b))
+    a, b = _align_series(run_a, run_b, deterministic)
+    n = len(a)
     if n < 30:
         fclass = "SEED_DIVERGE" if deterministic else "NOISE_REPEAT"
         return (
             {"sensor": sensor_name, "samples": n, "pearson_r": None, "max_abs_diff": None},
             [FailureRecord(fclass, repeat_b, f"sensor={sensor_name} insufficient samples n={n} (<30)")],
         )
-    a = run_a[:n]
-    b = run_b[:n]
     max_abs_diff = max(abs(x - y) for x, y in zip(a, b))
     r_val = _pearson_r(a, b)
     metrics = {
@@ -528,9 +574,9 @@ class StreamCollector:
         self.wire_errors: dict[str, list[str]] = {s[0]: [] for s in STREAM_SPECS}
         self.clock_rows: list[tuple[int, int, bool]] = []
         self.gt_rows: list[tuple[int, int, float, float, float]] = []
-        self.imu_gyro_z: list[float] = []
-        self.imu_accel_z: list[float] = []
-        self.lidar0_ranges: list[float] = []
+        self.imu_gyro_z: list[tuple[int, float]] = []
+        self.imu_accel_z: list[tuple[int, float]] = []
+        self.lidar0_scans: list[tuple[int, dict[int, float]]] = []
         self.depth_dims: dict[str, tuple[int, int]] = {}
         self.warmup_end_ns: int = 0
         self.window_end_ns: int = 0
@@ -587,14 +633,19 @@ class StreamCollector:
                                 name == "lidar_0"
                                 and self.warmup_end_ns > 0
                                 and receipt_ns >= self.warmup_end_ns
-                                and len(self.lidar0_ranges) < MAX_LIDAR_FINGERPRINT * 32
+                                and len(self.lidar0_scans) < MAX_LIDAR_FINGERPRINT
                             ):
-                                # Sample 32 evenly spaced beams per scan for noise comparison.
+                                # Sample 32 fixed beam slots per scan; static wall ranges are removed via per-beam temporal mean.
                                 step = max(1, len(ranges) // 32)
-                                for idx in range(0, len(ranges), step):
+                                sampled: dict[int, float] = {}
+                                for slot, idx in enumerate(range(0, len(ranges), step)):
+                                    if slot >= 32:
+                                        break
                                     rv = ranges[idx]
                                     if math.isfinite(rv) and 0.1 < rv < 20.0:
-                                        self.lidar0_ranges.append(rv)
+                                        sampled[slot] = rv
+                                if sampled:
+                                    self.lidar0_scans.append((int(msg["seq"]), sampled))
                         self.samples[name].append((receipt_ns, msg["stamp_ns"], msg["seq"]))
                     elif gzs1_type == 3:
                         msg = decode_imu(raw)
@@ -612,8 +663,8 @@ class StreamCollector:
                                 and receipt_ns >= self.warmup_end_ns
                                 and len(self.imu_gyro_z) < MAX_IMU_FINGERPRINT
                             ):
-                                self.imu_gyro_z.append(gyro[2])
-                                self.imu_accel_z.append(accel[2])
+                                self.imu_gyro_z.append((int(msg["seq"]), float(gyro[2])))
+                                self.imu_accel_z.append((int(msg["seq"]), float(accel[2])))
                         self.samples[name].append((receipt_ns, msg["stamp_ns"], msg["seq"]))
                     elif gzs1_type == 8:
                         msg = decode_depth_frame_meta(raw, expected_sid)
@@ -861,7 +912,7 @@ def build_launcher_cmd(
             str(os.getpid()),
         ])
     if seed is not None:
-        cmd.extend(["--", f"noise_seed:={seed}"])
+        cmd.extend(["--seed", str(seed)])
     return cmd
 
 
@@ -1074,7 +1125,7 @@ def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) 
             result["fingerprints"] = {
                 "imu_gyro_z": collector.imu_gyro_z,
                 "imu_accel_z": collector.imu_accel_z,
-                "lidar0_ranges": collector.lidar0_ranges,
+                "lidar0_ranges": compute_lidar_beam_residuals(collector.lidar0_scans),
             }
 
             if not args.no_lift:
@@ -1192,6 +1243,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--min-rtf must be in (0, 2]")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", args.robot):
         raise ValueError(f"invalid --robot stem: {args.robot!r}")
+    if args.seed is not None and not (1 <= args.seed <= 0xFFFFFFFF):
+        raise ValueError(f"--seed must be in 1..4294967295 (got {args.seed!r})")
 
 
 def _require(condition: bool, message: str) -> None:

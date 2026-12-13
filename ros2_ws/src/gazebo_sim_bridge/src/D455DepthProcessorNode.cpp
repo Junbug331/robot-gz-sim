@@ -170,12 +170,13 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         if (enable_pointcloud_ && have_c_img && have_c_info) c_rgb = latest_color_rgb8_;
     }
 
-    if (require_depth_info_ && (!have_d_info || d_info.width != msg->width || d_info.height != msg->height))
+    const bool depth_info_matches = have_d_info && d_info.width == msg->width && d_info.height == msg->height;
+    if (require_depth_info_ && !depth_info_matches)
     {
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Waiting for matching depth CameraInfo");
         return;
     }
-    if (!have_d_info)
+    if (!depth_info_matches)
     {
         constexpr double kDefaultHfovRad = 87.0 * 3.14159265358979323846 / 180.0;
         const double fx = static_cast<double>(msg->width) / (2.0 * std::tan(0.5 * kDefaultHfovRad));
@@ -242,7 +243,12 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
 
     if (enable_pointcloud_ && pc_pub_)
     {
-        const uint8_t *rgb_ptr = (have_c_img && have_c_info) ? c_rgb.data() : nullptr;
+        const std::size_t expected_rgb_bytes =
+            static_cast<std::size_t>(c_intr.width) * static_cast<std::size_t>(c_intr.height) * 3u;
+        const uint8_t *rgb_ptr =
+            (have_c_img && have_c_info && expected_rgb_bytes > 0u && c_rgb.size() == expected_rgb_bytes)
+                ? c_rgb.data()
+                : nullptr;
         std_msgs::msg::Header pc_hdr;
         pc_hdr.stamp = msg->header.stamp;
         bool ok      = false;

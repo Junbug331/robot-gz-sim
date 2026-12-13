@@ -39,7 +39,8 @@ int GazeboDepthSdkCamera::extraDisplaySlot(const std::vector<int> &, bool) const
 
 bool GazeboDepthSdkCamera::needsReopen(bool want_depth) const
 {
-    return open_.load(std::memory_order_acquire) && !want_depth;
+    return (open_.load(std::memory_order_acquire) && !want_depth) ||
+           reader_failed_.load(std::memory_order_acquire);
 }
 
 bool GazeboDepthSdkCamera::isOpen() const { return open_.load(std::memory_order_acquire); }
@@ -104,6 +105,7 @@ bool GazeboDepthSdkCamera::open(bool want_depth)
     }
     subscriber_ = std::move(subscriber);
     stop_requested_.store(false, std::memory_order_release);
+    reader_failed_.store(false, std::memory_order_release);
     open_.store(true, std::memory_order_release);
     reader_thread_ = std::thread([this] {
         const agent_drive::ThreadSignalStack signal_stack;
@@ -117,8 +119,9 @@ bool GazeboDepthSdkCamera::open(bool want_depth)
 void GazeboDepthSdkCamera::close()
 {
     std::lock_guard<std::mutex> lifecycle_lock(lifecycle_mtx_);
-    const bool                  was_open = open_.exchange(false, std::memory_order_acq_rel);
+    const bool was_open = open_.exchange(false, std::memory_order_acq_rel);
     stop_requested_.store(true, std::memory_order_release);
+    reader_failed_.store(false, std::memory_order_release);
     if (reader_thread_.joinable()) reader_thread_.join();
     if (subscriber_)
     {
@@ -193,6 +196,7 @@ void GazeboDepthSdkCamera::readerLoop()
             stop_requested_, failure);
         if (!ok)
         {
+            reader_failed_.store(true, std::memory_order_release);
             if (refused_.note())
             {
                 spdlog::warn("[Camera-Gazebo] depth camera {} ({}): receive failed: {}", endpoint_.camera_id,
@@ -316,25 +320,10 @@ void GazeboDepthSdkCamera::onFrame(const uint8_t *bytes, std::size_t size)
     if (stop_requested_.load(std::memory_order_acquire)) return;
 
     const uint32_t wire_seq = decoded->header.seq;
-    if (last_wire_seq_.has_value())
+    if (last_wire_seq_.has_value() && wire_seq == *last_wire_seq_)
     {
-        if (wire_seq == *last_wire_seq_)
-        {
-            ++stream_.repeats;
-            return;
-        }
-        const int64_t step = static_cast<int64_t>(wire_seq) - static_cast<int64_t>(*last_wire_seq_);
-        if (step > 1)
-        {
-            ++stream_.gaps;
-            stream_.missed += static_cast<uint64_t>(step - 1);
-        }
-        else if (step <= 0)
-        {
-            ++stream_.renumbered;
-            spdlog::info("[Camera-Gazebo] depth camera {}: wire sequence restarted at {} after {}",
-                         endpoint_.camera_id, wire_seq, *last_wire_seq_);
-        }
+        ++stream_.repeats;
+        return;
     }
 
     if (last_accepted_capture_ns_ > 0 && capture_ns <= last_accepted_capture_ns_)
@@ -348,6 +337,22 @@ void GazeboDepthSdkCamera::onFrame(const uint8_t *bytes, std::size_t size)
                          endpoint_.camera_id, refused_.total(), capture_ns, last_accepted_capture_ns_);
         }
         return;
+    }
+
+    if (last_wire_seq_.has_value())
+    {
+        const int64_t step = static_cast<int64_t>(wire_seq) - static_cast<int64_t>(*last_wire_seq_);
+        if (step > 1)
+        {
+            ++stream_.gaps;
+            stream_.missed += static_cast<uint64_t>(step - 1);
+        }
+        else if (step <= 0)
+        {
+            ++stream_.renumbered;
+            spdlog::info("[Camera-Gazebo] depth camera {}: wire sequence restarted at {} after {}",
+                         endpoint_.camera_id, wire_seq, *last_wire_seq_);
+        }
     }
 
     last_wire_seq_            = wire_seq;

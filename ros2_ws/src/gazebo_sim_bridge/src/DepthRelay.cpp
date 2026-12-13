@@ -108,12 +108,12 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
     require_depth_stamp_ = declare_parameter<bool>("require_depth_stamp", false);
     if (source == "analytic")
     {
-        depth_timing_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>(prefix + "/depth/timing_v1");
+        depth_timing_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(prefix + "/depth/timing_v1");
         for (uint16_t id : {0, 1})
         {
             const std::function<void(const gz::msgs::Image &)> cb =
                 [this, id](const auto &msg) { onGzDepthImage(id, msg); };
-            gz_node_.Subscribe(prefix + "/depth_" + std::to_string(id) + "/image", cb);
+            gz_node_->Subscribe(prefix + "/depth_" + std::to_string(id) + "/image", cb);
         }
         return;
     }
@@ -121,7 +121,7 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
         throw std::invalid_argument("D455 relay requires ROS receipt timing");
     const auto width = declare_parameter<int>("depth_width", 848);
     if (width != 640 && width != 848) throw std::invalid_argument("Unsupported D455 depth width");
-    depth_timing_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>(prefix + "/depth/render_timing_v1");
+    depth_timing_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(prefix + "/depth/render_timing_v1");
     for (uint16_t id : {0, 1})
     {
         const std::string camera = id == 0 ? "front_d455" : "back_d455";
@@ -222,8 +222,6 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
 {
     if (shutting_down_.load(std::memory_order_acquire)) return;
     const auto now = steadyNowNs();
-    void *sock = sensor_id == 0 ? depth0_pub_ : depth1_pub_;
-    if (!sock) return;
     const auto stamp = captureStamp(msg);
     if (stamp < 0 || stamp > now || (!stamp && require_depth_stamp_))
     {
@@ -277,7 +275,8 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
                 encodeDepthFrameFloatMetersExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
     }
     if (frame.empty()) return;
-    sendFrame(sock, sensor_id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
+    sendFrame(sensor_id == 0 ? depth0_pub_ : depth1_pub_,
+              sensor_id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
     if (stamp)
     {
         std::lock_guard<std::mutex> timing_lock(depth_timing_pub_mtx_);

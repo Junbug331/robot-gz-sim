@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
+#include <locale>
 #include <random>
 #include <sstream>
 #include <string>
@@ -218,6 +219,7 @@ public:
         {
             const auto add_num = [&msg](const char *key, double val) {
                 std::ostringstream os;
+                os.imbue(std::locale::classic());
                 os << std::setprecision(17) << val;
                 auto *kv = msg.mutable_header()->add_data();
                 kv->set_key(key);

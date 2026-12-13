@@ -110,7 +110,6 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     {
         clock_pub_      = bindSocket(ZMQ_PUB, ep(sim_clock_port));
         clock_sync_rep_ = bindSocket(ZMQ_REP, ep(clock_sync_port));
-        clock_sync_thread_ = std::thread([this]() { runClockSyncLoop(); });
     }
     if (enable_depth)
     {
@@ -126,10 +125,9 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
                                                      kV4l2ExposureAperturePriority, 157});
         camera_streams_.push_back(CameraStreamConfig{camera1_device_id, 1u, w, h, r, ep(camera1_port),
                                                      kV4l2ExposureAperturePriority, 157});
-        camera0_pub_        = bindSocket(ZMQ_PUB, ep(camera0_port));
-        camera1_pub_        = bindSocket(ZMQ_PUB, ep(camera1_port));
-        camera_rep_         = bindSocket(ZMQ_REP, ep(camera_control_port));
-        camera_ctrl_thread_ = std::thread([this]() { runCameraControlLoop(); });
+        camera0_pub_ = bindSocket(ZMQ_PUB, ep(camera0_port));
+        camera1_pub_ = bindSocket(ZMQ_PUB, ep(camera1_port));
+        camera_rep_  = bindSocket(ZMQ_REP, ep(camera_control_port));
     }
 
     depth0_cb_group_  = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -138,33 +136,34 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     cmd_cb_group_     = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     service_cb_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
-    gz_wheel_cmd_pub_   = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
-    if (enable_arm) gz_arm_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/arm_cmd"));
-    gz_wheel_fault_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/wheel"));
-    gz_lidar_fault_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/lidar"));
+    gz_node_.emplace();
+    gz_wheel_cmd_pub_   = gz_node_->Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
+    if (enable_arm) gz_arm_cmd_pub_ = gz_node_->Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/arm_cmd"));
+    gz_wheel_fault_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/wheel"));
+    gz_lidar_fault_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/lidar"));
 
-    gz_node_.Subscribe(scoped("/gazebo_sim", "/wheel_state"), &GazeboSimLinkBridge::onGzWheelState, this);
-    if (enable_arm) gz_node_.Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
-    gz_node_.Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
-    if (enable_sim_clock) gz_node_.Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
+    gz_node_->Subscribe(scoped("/gazebo_sim", "/wheel_state"), &GazeboSimLinkBridge::onGzWheelState, this);
+    if (enable_arm) gz_node_->Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
+    gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
+    if (enable_sim_clock) gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
     if (enable_depth) subscribeDepth(topic_prefix);
     if (enable_cameras)
     {
         const std::function<void(const gz::msgs::Image &)> on_c0 = [this](const gz::msgs::Image &m) { onGzCameraImage(0u, m); };
         const std::function<void(const gz::msgs::Image &)> on_c1 = [this](const gz::msgs::Image &m) { onGzCameraImage(1u, m); };
-        gz_node_.Subscribe(scoped("", camera0_topic), on_c0);
-        gz_node_.Subscribe(scoped("", camera1_topic), on_c1);
+        gz_node_->Subscribe(scoped("", camera0_topic), on_c0);
+        gz_node_->Subscribe(scoped("", camera1_topic), on_c1);
     }
     const std::function<void(const gz::msgs::Bytes &)> on_lidar0 = [this](const gz::msgs::Bytes &m) {
         onGzSweptLidar(0u, m);
     };
-    gz_node_.Subscribe(scoped("", "/lidar_0/swept"), on_lidar0);
+    gz_node_->Subscribe(scoped("", "/lidar_0/swept"), on_lidar0);
     if (enable_lidar1)
     {
         const std::function<void(const gz::msgs::Bytes &)> on_lidar1 = [this](const gz::msgs::Bytes &m) {
             onGzSweptLidar(1u, m);
         };
-        gz_node_.Subscribe(scoped("", "/lidar_1/swept"), on_lidar1);
+        gz_node_->Subscribe(scoped("", "/lidar_1/swept"), on_lidar1);
     }
 
     rclcpp::SubscriptionOptions imu_sub_opts;
@@ -186,6 +185,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         },
         cmd_cb_group_);
 
+    // Spawn worker threads only after all throwing setup completes so partial construction never leaves joinable threads.
+    if (enable_sim_clock) clock_sync_thread_ = std::thread([this]() { runClockSyncLoop(); });
+    if (enable_cameras) camera_ctrl_thread_ = std::thread([this]() { runCameraControlLoop(); });
+
     RCLCPP_INFO(get_logger(),
                 "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d) cam=%d/%d/%d(en=%d) default_wd_ms=%u",
                 host.c_str(), topic_prefix.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port, imu_port,
@@ -197,6 +200,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 GazeboSimLinkBridge::~GazeboSimLinkBridge()
 {
     shutting_down_.store(true, std::memory_order_release);
+    gz_node_.reset();
     if (cmd_poll_timer_) cmd_poll_timer_->cancel();
     depth_sub_[0].reset();
     depth_sub_[1].reset();
@@ -271,15 +275,15 @@ int64_t GazeboSimLinkBridge::steadyNowNs()
         .count();
 }
 
-void GazeboSimLinkBridge::sendFrame(void *sock, std::mutex &mtx, const std::vector<uint8_t> &frame)
+void GazeboSimLinkBridge::sendFrame(void *&sock, std::mutex &mtx, const std::vector<uint8_t> &frame)
 {
-    if (!sock || frame.empty()) return;
+    if (frame.empty()) return;
     sendBytes(sock, mtx, frame.data(), frame.size());
 }
 
-void GazeboSimLinkBridge::sendBytes(void *sock, std::mutex &mtx, const void *data, std::size_t size)
+void GazeboSimLinkBridge::sendBytes(void *&sock, std::mutex &mtx, const void *data, std::size_t size)
 {
-    if (!sock || !data || size == 0u || shutting_down_.load(std::memory_order_acquire)) return;
+    if (!data || size == 0u || shutting_down_.load(std::memory_order_acquire)) return;
     std::lock_guard<std::mutex> lock(mtx);
     if (!sock || shutting_down_.load(std::memory_order_acquire)) return;
     zmq_send(sock, data, size, ZMQ_DONTWAIT);
@@ -299,7 +303,7 @@ void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
 
 void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
 {
-    if (!arm_pub_) return;
+    if (shutting_down_.load(std::memory_order_acquire)) return;
     gazebo_sim::PluginArmStatePacket raw;
     if (!gazebo_sim::decodePluginArmState(msg.data(), raw)) return;
     ArmStatePayload p;
@@ -352,7 +356,7 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     origin.stamp_mono_ns = end_mono_ns;
     const auto frame     = encodeLidarScan(origin, p);
     if (sensor_id == 0u) sendFrame(lidar0_pub_, lidar0_pub_mtx_, frame);
-    else if (lidar1_pub_) sendFrame(lidar1_pub_, lidar1_pub_mtx_, frame);
+    else sendFrame(lidar1_pub_, lidar1_pub_mtx_, frame);
 }
 
 void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
@@ -381,8 +385,9 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
 
 void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg)
 {
-    void *sock = (sensor_id == 0u) ? camera0_pub_ : camera1_pub_;
-    if (!sock || msg.width() == 0u || msg.height() == 0u || msg.data().empty()) return;
+    if (shutting_down_.load(std::memory_order_acquire) || msg.width() == 0u || msg.height() == 0u ||
+        msg.data().empty())
+        return;
 
     BaselineJpegEncoder::PixelLayout layout = BaselineJpegEncoder::PixelLayout::Rgb8;
     std::size_t                      bpp    = 3u;
@@ -433,7 +438,8 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
     if (jpeg.empty()) return;
     const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, steadyNowNs()};
     const auto       frame = encodeCameraFrame(origin, msg.width(), msg.height(), jpeg);
-    sendFrame(sock, sensor_id == 0u ? camera0_pub_mtx_ : camera1_pub_mtx_, frame);
+    sendFrame(sensor_id == 0u ? camera0_pub_ : camera1_pub_,
+              sensor_id == 0u ? camera0_pub_mtx_ : camera1_pub_mtx_, frame);
 }
 
 void GazeboSimLinkBridge::runCameraControlLoop()

@@ -265,6 +265,28 @@ class NoiseComparisonTests(unittest.TestCase):
         _, div_fails = gate.compare_noise_series("lidar0_ranges", s1, s2, repeat_a=1, repeat_b=2, deterministic=True)
         self.assertEqual([f.fail_class for f in div_fails], ["SEED_DIVERGE"])
 
+    def test_stationary_room_lidar_residuals_cancel_geometry_and_align_by_seq(self) -> None:
+        # 32 fixed beams spanning 1.2..8.0 m static room walls + 0.003 m independent noise.
+        room_baseline = [1.2 + (6.8 * i / 31.0) for i in range(32)]
+        rng_a = random.Random(101)
+        rng_b = random.Random(202)
+        scans_a = [(seq, {slot: room_baseline[slot] + rng_a.gauss(0.0, 0.003) for slot in range(32)}) for seq in range(10, 30)]
+        scans_b = [(seq, {slot: room_baseline[slot] + rng_b.gauss(0.0, 0.003) for slot in range(32)}) for seq in range(12, 32)]
+        res_a = gate.compute_lidar_beam_residuals(scans_a)
+        res_b = gate.compute_lidar_beam_residuals(scans_b)
+        metrics_ent, fails_ent = gate.compare_noise_series("lidar0_ranges", res_a, res_b, repeat_a=1, repeat_b=2, deterministic=False)
+        self.assertEqual(fails_ent, [], f"independent stationary room noise must pass entropy check: {metrics_ent}")
+
+        # Identical noise shifted by 2 scans must still pass deterministic --seed check via seq alignment.
+        scans_a_shifted = scans_a[2:]
+        res_a_shifted = gate.compute_lidar_beam_residuals(scans_a_shifted)
+        _, fails_seed = gate.compare_noise_series("lidar0_ranges", res_a, res_a_shifted, repeat_a=1, repeat_b=2, deterministic=True)
+        self.assertEqual(fails_seed, [])
+
+        # Identical un-reseeded noise must fail entropy mode.
+        _, fails_rep = gate.compare_noise_series("lidar0_ranges", res_a, list(res_a), repeat_a=1, repeat_b=2, deterministic=False)
+        self.assertEqual([f.fail_class for f in fails_rep], ["NOISE_REPEAT"])
+
 
 class AttributionAndCliTests(unittest.TestCase):
     def test_sim_fail_formatting_and_unknown_class_rejected(self) -> None:
@@ -315,6 +337,9 @@ class AttributionAndCliTests(unittest.TestCase):
             ["--max-gap-ms", "-5"],
             ["--min-rtf", "2.5"],
             ["--robot", "../escape"],
+            ["--seed", "0"],
+            ["--seed", "-1"],
+            ["--seed", "4294967296"],
         ):
             args = parser.parse_args(bad_argv)
             with self.assertRaises(ValueError, msg=f"expected ValueError for {bad_argv}"):
@@ -342,7 +367,8 @@ class AttributionAndCliTests(unittest.TestCase):
             "--container-log",
             "--run-meta-file",
             "--run-id",
-            "noise_seed:=42",
+            "--seed",
+            "42",
         ):
             self.assertIn(flag, cmd)
 

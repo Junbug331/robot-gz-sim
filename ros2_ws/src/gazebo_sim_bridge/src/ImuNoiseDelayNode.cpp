@@ -84,14 +84,33 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     }
     rng_.seed(jitter_seed_);
 
-    stamp_latency_s_  = std::max(0.0, declare_parameter<double>("stamp_latency_s", 0.011));
-    latency_jitter_s_ = std::max(0.0, declare_parameter<double>("latency_jitter_s", 0.001));
+    stamp_latency_s_  = declare_parameter<double>("stamp_latency_s", 0.011);
+    latency_jitter_s_ = declare_parameter<double>("latency_jitter_s", 0.001);
+    if (!std::isfinite(stamp_latency_s_) || stamp_latency_s_ < 0.0 || stamp_latency_s_ > 10.0)
+    {
+        throw std::invalid_argument("ImuNoiseDelayNode: stamp_latency_s must be finite in [0.0, 10.0]");
+    }
+    if (!std::isfinite(latency_jitter_s_) || latency_jitter_s_ < 0.0 || latency_jitter_s_ > 10.0)
+    {
+        throw std::invalid_argument("ImuNoiseDelayNode: latency_jitter_s must be finite in [0.0, 10.0]");
+    }
 
     // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
     // and RELIABLE (default ros2 topic echo / Nav2 consumers) match under DDS/Zenoh RxO rules.
     out_pub_ = create_publisher<sensor_msgs::msg::Imu>(out_topic, rclcpp::QoS(20));
     release_queue_ = std::make_unique<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>>(
-        [this](sensor_msgs::msg::Imu &&sample) { out_pub_->publish(sample); }, 512u);
+        [this](sensor_msgs::msg::Imu &&sample) {
+            if (!rclcpp::ok()) return;
+            try
+            {
+                out_pub_->publish(sample);
+            }
+            catch (const rclcpp::exceptions::RCLError &)
+            {
+                // Context shut down concurrently while draining delayed IMU samples.
+            }
+        },
+        512u);
 
     raw_sub_ = create_subscription<sensor_msgs::msg::Imu>(
         raw_topic, rclcpp::SensorDataQoS(),
@@ -234,7 +253,7 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
         sample_out                   = model_.step(sample_in);
 
         const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;
-        delay_s               = std::max(0.0, stamp_latency_s_ + jitter_s);
+        delay_s               = std::clamp(stamp_latency_s_ + jitter_s, 0.0, 10.0);
     }
 
     sensor_msgs::msg::Imu out = *msg;
