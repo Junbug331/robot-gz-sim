@@ -207,16 +207,19 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
 
     def test_docker_compose_layout_and_profiles(self) -> None:
         compose_path = SCRIPTS_ROOT.parent / "docker" / "docker-compose.yml"
+        joystick_overlay = SCRIPTS_ROOT.parent / "docker" / "docker-compose.joystick.yml"
         dockerfile_path = SCRIPTS_ROOT.parent / "docker" / "Dockerfile"
         self.assertTrue(compose_path.is_file(), f"missing {compose_path}")
+        self.assertTrue(joystick_overlay.is_file(), f"missing {joystick_overlay}")
         self.assertTrue(dockerfile_path.is_file(), f"missing {dockerfile_path}")
         raw = compose_path.read_text(encoding="utf-8")
         for needle in (
             "context: ..",
             "dockerfile: docker/Dockerfile",
-            "privileged: true",
+            "privileged: false",
+            "no-new-privileges:true",
+            "cap_drop:",
             "/tmp/.X11-unix:/tmp/.X11-unix:rw",
-            "/dev:/dev",
             "..:/opt/robot-gz-sim",
             ":/workspace",
             'profiles: ["cpu"]',
@@ -225,6 +228,8 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
             'profiles: ["gui-nvidia"]',
         ):
             self.assertIn(needle, raw)
+        self.assertNotIn("privileged: true", raw)
+        self.assertNotIn("/dev:/dev", raw)
 
     def test_no_stale_scripts_paths_in_tracked_files(self) -> None:
         import re

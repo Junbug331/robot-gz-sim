@@ -1,0 +1,45 @@
+# Opt-in least-privilege host joystick (/dev/input/js*) passthrough and USB hotplug overlay.
+# Layer on top of docker/docker-compose.yml without weakening network_mode: none,
+# privileged: false, cap_drop: [ALL], or security_opt: [no-new-privileges:true].
+#
+# Usage:
+#   GAZEBO_SIM_UID=$(id -u) GAZEBO_SIM_GID=$(id -g) \
+#   GAZEBO_SIM_INPUT_GID=$(getent group input | cut -d: -f3) \
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.joystick.yml \
+#     --profile gui-nvidia run --rm gazebo_sim_gui_nvidia
+#
+# Host requirements for non-root USB joystick hotplug/replug:
+#   1. Host Linux kernel provides joydev/input char major 13 (/dev/input/js*, /dev/input/event*).
+#   2. Host udev assigns group `input` with mode 0660/0664 on plug/replug, e.g.:
+#        SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"
+#   3. Pass numeric host GAZEBO_SIM_INPUT_GID so non-root UID matches host devtmpfs GID even if
+#      the container's /etc/group maps `input` to a different number.
+#   4. Bind-mounting /dev/input (not all of /dev, never /dev/uinput) + cgroup rule `c 13:* rmw`
+#      exposes /dev/input/js0 and newly replugged /dev/input/js* nodes without container restart.
+
+x-gazebo-sim-joystick: &gazebo_sim_joystick
+  privileged: false
+  network_mode: none
+  group_add:
+    - "${GAZEBO_SIM_INPUT_GID:-input}"
+  device_cgroup_rules:
+    - "c 13:* rmw"
+  volumes:
+    - type: bind
+      source: /dev/input
+      target: /dev/input
+      bind:
+        create_host_path: false
+  environment:
+    GAZEBO_SIM_JOYSTICK_ENABLED: "1"
+    GAZEBO_SIM_JOYSTICK_DEVICE: ${GAZEBO_SIM_JOYSTICK_DEVICE:-/dev/input/js0}
+
+services:
+  gazebo_sim_cpu:
+    <<: *gazebo_sim_joystick
+  gazebo_sim_gui_cpu:
+    <<: *gazebo_sim_joystick
+  gazebo_sim_nvidia:
+    <<: *gazebo_sim_joystick
+  gazebo_sim_gui_nvidia:
+    <<: *gazebo_sim_joystick

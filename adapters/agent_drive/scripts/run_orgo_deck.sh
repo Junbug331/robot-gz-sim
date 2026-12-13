@@ -5,6 +5,8 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$script_dir/../../../../.." && pwd)"
 sim_scripts="$repo/sim/robot-gz-sim/scripts"
+# shellcheck source=../../../scripts/runtime/joystick_passthrough.sh
+source "$(cd "$script_dir/../../../scripts" && pwd)/runtime/joystick_passthrough.sh"
 port=9090
 mode=--headless
 gpu=auto
@@ -13,6 +15,8 @@ sim_image=gazebo_sim:local
 web_image=rovifylab/agent_drive_dev:latest
 binary=build/app/agent_drive_web_live
 startup_timeout_s=45
+enable_joystick=0
+joystick_device="$JOYSTICK_DEFAULT_DEVICE"
 min_timeout_s=0.1
 max_timeout_s=600
 kill_grace_s=2
@@ -33,13 +37,19 @@ while (($#)); do
         --world) require_opt_val $# "$1"; world="$2"; shift 2 ;;
         --port) require_opt_val $# "$1"; port="$2"; shift 2 ;;
         --timeout-s) require_opt_val $# "$1"; startup_timeout_s="$2"; shift 2 ;;
-        --help|-h) echo "Usage: run_orgo_deck.sh [--headless|--gui|--gui-virtual] [--gpu cpu|nvidia|auto] [--world rolltainer_pick.sdf] [--image TAG] [--web-image TAG] [--binary checkout/relative/path] [--port 9090] [--timeout-s 45]"; exit ;;
+        --joystick) enable_joystick=1; shift ;;
+        --joystick-device) require_opt_val $# "$1"; enable_joystick=1; joystick_device="$2"; shift 2 ;;
+        --help|-h) echo "Usage: run_orgo_deck.sh [--headless|--gui|--gui-virtual] [--gpu cpu|nvidia|auto] [--world rolltainer_pick.sdf] [--image TAG] [--web-image TAG] [--binary checkout/relative/path] [--port 9090] [--timeout-s 45] [--joystick] [--joystick-device /dev/input/js0]"; exit ;;
         *) echo "[Gazebo/OrgoDeck] REFUSED: unknown option '$1'" >&2; exit 2 ;;
     esac
 done
 if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
     echo "[Gazebo/OrgoDeck] REFUSED: --port must be an integer in 1..65535 (got '${port}')" >&2
     exit 2
+fi
+if [ "$enable_joystick" -eq 1 ]; then
+    validate_joystick_device_path "$joystick_device" "Gazebo/OrgoDeck" || exit $?
+    validate_joystick_host_state "$joystick_device" 0 "Gazebo/OrgoDeck" || exit $?
 fi
 if ! command -v python3 >/dev/null 2>&1; then
     echo "[Gazebo/OrgoDeck] REFUSED: python3 command not found in PATH" >&2
@@ -169,10 +179,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
+sim_joystick_args=()
+web_joystick_args=()
+if [ "$enable_joystick" -eq 1 ]; then
+    sim_joystick_args=(--joystick --joystick-device "$joystick_device")
+    append_joystick_docker_args web_joystick_args "$joystick_device"
+fi
 "$sim_scripts/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
     --world "$world" --can-lift-deck --web-relay-port "$port" \
     --timeout-s "$startup_timeout_s" \
-    --image "$sim_image" --ready-file "$run/sim.ready" &
+    --image "$sim_image" --ready-file "$run/sim.ready" "${sim_joystick_args[@]}" &
 sim_pid=$!
 deadline="$(monotonic_deadline "$startup_timeout_s")"
 while [ ! -s "$run/sim.ready" ]; do
@@ -328,6 +344,7 @@ fi
 # The profile is a read-only input to the application. Its writable tool settings are per run.
 docker run --rm --pull=never --cidfile "$run/web.cid" --network "container:$sim_id" \
     --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
+    "${web_joystick_args[@]}" \
     --mount "type=bind,src=$repo,dst=/opt/agent_drive,readonly" \
     --tmpfs "/run/orgo-deck:uid=$(id -u),gid=$(id -g),mode=0700" \
     --workdir /run/orgo-deck -e ROBOT_MANIPULATOR_OBSERVE_ONLY=1 \

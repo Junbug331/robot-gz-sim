@@ -35,6 +35,32 @@ else
 fi
 # shellcheck source=../../../scripts/runtime/pid_guard.sh
 source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
+if [ -f "${SIM_SCRIPTS}/runtime/joystick_passthrough.sh" ]; then
+    # shellcheck source=../../../scripts/runtime/joystick_passthrough.sh
+    source "${SIM_SCRIPTS}/runtime/joystick_passthrough.sh"
+else
+    JOYSTICK_DEFAULT_DEVICE="/dev/input/js0"
+    validate_joystick_device_path() {
+        local dev="$1" caller="${2:-run_gazebo_robot}"
+        case "$dev" in
+            ""|*$'\n'*|*$'\r'*|*$'\t'*|*" "*)
+                echo "[${caller}] REFUSED: invalid joystick device path '${dev}'" >&2
+                return 2
+                ;;
+        esac
+        if [[ "$dev" =~ ^/dev/input/(js|event)[0-9]+$ ]]; then
+            return 0
+        fi
+        if [[ "$dev" =~ ^/dev/input/(by-id|by-path)/([A-Za-z0-9._:+-]+)$ ]]; then
+            local leaf="${BASH_REMATCH[2]}"
+            if [ "$leaf" != "." ] && [ "$leaf" != ".." ] && [[ "$leaf" != *..* ]]; then
+                return 0
+            fi
+        fi
+        echo "[${caller}] REFUSED: invalid joystick device path '${dev}'" >&2
+        return 2
+    }
+fi
 # shellcheck source=./gazebo_robot_helpers.sh
 source "${SCRIPT_DIR}/gazebo_robot_helpers.sh"
 
@@ -61,6 +87,8 @@ CAMERA_POSE=""
 SIM_ONLY=0
 ENABLE_ARM=0
 ENABLE_CAMERAS=0
+ENABLE_JOYSTICK=0
+JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
 DRY_RUN=0
 EXTRA_SIM_ARGS=()
 LOG_SAVE_KEYS=(LOG_SAVE SLAM_LOG_SAVE MOTOR_LOG_SAVE NAV_LOG_SAVE FMS_LOG_SAVE CALIB_LOG_SAVE DATASET_LOG_SAVE)
@@ -108,6 +136,8 @@ and comes later with the moving lift deck.
   --sim-only                  Stage world + map and run Gazebo only (skip agent_drive_web_live)
   --enable-arm                Enable optional physics arm and relay/check ports 26582,26583 (default: OFF)
   --enable-cameras            Enable optional robot RGB/fisheye cameras and relay/check ports 26586,26587,26590 (default: OFF; requires GPU)
+  --joystick                  Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rmw)
+  --joystick-device <path>    Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick; default: /dev/input/js0)
   --dry-run                   Validate config/world/ports, stage+verify map, print commands, and exit 0
 
 Exit codes: 0 success, 1 launch or measurement failure, 2 invalid invocation,
@@ -149,6 +179,8 @@ while [ $# -gt 0 ]; do
         --sim-only) SIM_ONLY=1; shift ;;
         --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+        --joystick) ENABLE_JOYSTICK=1; shift ;;
+        --joystick-device) require_val "$@"; ENABLE_JOYSTICK=1; JOYSTICK_DEVICE="$2"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --) shift; EXTRA_SIM_ARGS=("$@"); break ;;
         -h|--help) usage; exit 0 ;;
@@ -163,6 +195,9 @@ done
 if ! [[ "$ROBOT_STEM" =~ ^[A-Za-z0-9_.-]+$ ]]; then
     echo "[run_gazebo_robot] REFUSED: invalid --robot '${ROBOT_STEM}'" >&2
     exit 2
+fi
+if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+    validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_robot" || exit $?
 fi
 selection="$(gazebo_profile_model "${GAZEBO_DIR}/config" "$ROBOT_STEM")" || exit 2
 read -r profile_name ROBOT_STEM <<< "$selection"
@@ -550,11 +585,16 @@ SIM_CMD=(
 [ -n "$SCREENSHOT_OUT" ] && SIM_CMD+=(--screenshot-out "$SCREENSHOT_OUT")
 [ "$ENABLE_ARM" -eq 1 ] && SIM_CMD+=(--enable-arm)
 [ "$ENABLE_CAMERAS" -eq 1 ] && SIM_CMD+=(--enable-cameras)
+[ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
 [ "${#EXTRA_SIM_ARGS[@]}" -gt 0 ] && SIM_CMD+=("${EXTRA_SIM_ARGS[@]}")
 
 if [ "$DRY_RUN" -eq 1 ]; then
     "${SIM_CMD[@]}" --dry-run
-    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${AGENT_CONTAINER:-host} binary=${WEB_BIN:-none}"
+    ROBOT_JOYSTICK_SUMMARY="joystick=off"
+    if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+        ROBOT_JOYSTICK_SUMMARY="joystick=on joystick_device=${JOYSTICK_DEVICE}"
+    fi
+    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${AGENT_CONTAINER:-host} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
     if [ "$NEED_WEB" -eq 1 ]; then
         echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (note: web_live binds 0.0.0.0:${WEB_PORT})"
     fi
@@ -612,6 +652,11 @@ for _log_key in "${LOG_SAVE_KEYS[@]}"; do
 done
 
 echo "[run_gazebo_robot] Starting agent_drive_web_live (hardware mode, cp=${CP_STATE}, port=${WEB_PORT}, binary=${WEB_BIN})..."
+if [ "$ENABLE_JOYSTICK" -eq 1 ] && [ -n "$AGENT_CONTAINER" ]; then
+    if ! docker exec "$AGENT_CONTAINER" test -d /dev/input 2>/dev/null; then
+        echo "[run_gazebo_robot] WARN: --joystick requested, but container '${AGENT_CONTAINER}' has no /dev/input mount; recreate it with '-v /dev/input:/dev/input --device-cgroup-rule=\"c 13:* rmw\" --group-add <host_input_gid>' (not --privileged) for product-side joystick hotplug" >&2
+    fi
+fi
 if [ -n "$AGENT_CONTAINER" ]; then
     docker exec -i -u "$(id -u):$(id -g)" "${LOG_ENV_ARGS[@]}" "$AGENT_CONTAINER" bash -c '
         set -euo pipefail

@@ -9,6 +9,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAZEBO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SIM_DIR="$(cd "${GAZEBO_DIR}/../.." && pwd)"
 SIM_SCRIPTS="${SIM_DIR}/scripts"
+# shellcheck source=../../../scripts/runtime/joystick_passthrough.sh
+source "${SIM_SCRIPTS}/runtime/joystick_passthrough.sh"
 
 FLEET_YAML=""
 MODE="headless"
@@ -18,6 +20,8 @@ IMAGE="gazebo_sim:local"
 WEB_BIN=""
 AGENT_CONTAINER="none"
 SIM_ONLY=0
+ENABLE_JOYSTICK=0
+JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
 DRY_RUN=0
 LOG_DIR_ARG=""
 TIMEOUT_S="60"
@@ -35,6 +39,8 @@ Usage: run_gazebo_fleet.sh --fleet <fleet.yaml> [options]
   --log-dir <path>         Persistent log folder (default: per-run temp dir under workspace)
   --timeout-s <float>      Startup wait timeout seconds (default: 60)
   --sim-only               Launch Gazebo fleet container only (skip local agent_drive instances)
+  --joystick               Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug
+  --joystick-device <path> Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick)
   --dry-run                Validate fleet.yaml, stage per-robot profiles, print commands, and exit 0
 EOF
 }
@@ -52,6 +58,16 @@ while [ $# -gt 0 ]; do
         --log-dir) LOG_DIR_ARG="${2:-}"; shift 2 ;;
         --timeout-s) TIMEOUT_S="${2:-}"; shift 2 ;;
         --sim-only) SIM_ONLY=1; shift ;;
+        --joystick) ENABLE_JOYSTICK=1; shift ;;
+        --joystick-device)
+            if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+                echo "[run_gazebo_fleet] REFUSED: --joystick-device requires a non-empty /dev/input/* path" >&2
+                exit 2
+            fi
+            ENABLE_JOYSTICK=1
+            JOYSTICK_DEVICE="$2"
+            shift 2
+            ;;
         --dry-run) DRY_RUN=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "[run_gazebo_fleet] REFUSED: unknown option '$1'" >&2; exit 2 ;;
@@ -61,6 +77,9 @@ done
 if [ -z "$FLEET_YAML" ] || [ ! -f "$FLEET_YAML" ]; then
     echo "[run_gazebo_fleet] REFUSED: --fleet <fleet.yaml> is required and must exist" >&2
     exit 2
+fi
+if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+    validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_fleet" || exit $?
 fi
 
 RUN_BASE="${TMPDIR:-$(dirname "$SIM_DIR")}"
@@ -181,6 +200,7 @@ SIM_CMD=(
     --ready-file "${RUN_DIR}/sim.ready"
 )
 [ -z "$BIND_IP" ] || SIM_CMD+=(--fleet-bind-ip "$BIND_IP")
+[ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
 
 if [ "$DRY_RUN" -eq 1 ]; then
     "${SIM_CMD[@]}" --dry-run
