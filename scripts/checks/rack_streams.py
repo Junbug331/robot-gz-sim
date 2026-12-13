@@ -45,8 +45,10 @@ def collect(folder, duration, width):
                     if len(scan["ranges"]) != 811:
                         raise ValueError("Expected 811 beams")
                     row.update(start_ns=scan["scan_start_ns"], end_ns=scan["scan_end_ns"])
-                if kind == 8 and struct.unpack_from("<4I", packet, 32) != (width, 48 if width == 64 else 480, 1, 0):
-                    raise ValueError("Unexpected depth producer")
+                if kind == 8:
+                    w, h, enc, reserved = struct.unpack_from("<4I", packet, 32)
+                    if (w, h, reserved) != (width, 48 if width == 64 else 480, 0) or enc not in (1, 2):
+                        raise ValueError("Unexpected depth producer")
                 if kind in (2, 8):
                     row["file"] = f"{port}-{seq}.gzs1"
                     with (folder / row["file"]).open("xb") as out:

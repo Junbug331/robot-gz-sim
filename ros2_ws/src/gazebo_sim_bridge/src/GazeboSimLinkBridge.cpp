@@ -200,6 +200,8 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     if (cmd_poll_timer_) cmd_poll_timer_->cancel();
     depth_sub_[0].reset();
     depth_sub_[1].reset();
+    depth_info_sub_[0].reset();
+    depth_info_sub_[1].reset();
     imu_sub_.reset();
     fault_srv_.reset();
 

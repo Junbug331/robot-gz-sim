@@ -195,6 +195,12 @@ inline void toRosDepthMessages(const gazebo_sim_link::DepthFrameMsg &p,
     info.k                = tmpl.k;
     info.r                = tmpl.r;
     info.p                = tmpl.p;
+    if (p.intrinsics.has_value() && p.intrinsics->valid())
+    {
+        info.k = {p.intrinsics->fx, 0.0, p.intrinsics->cx, 0.0, p.intrinsics->fy, p.intrinsics->cy, 0.0, 0.0, 1.0};
+        info.p = {p.intrinsics->fx, 0.0, p.intrinsics->cx, 0.0, 0.0, p.intrinsics->fy, p.intrinsics->cy, 0.0,
+                  0.0,              0.0, 1.0,              0.0};
+    }
 }
 
 }  // namespace gzs1_ros2_adapter

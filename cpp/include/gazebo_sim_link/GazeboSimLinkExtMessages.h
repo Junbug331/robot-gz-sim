@@ -6,6 +6,7 @@
 
 #include "gazebo_sim_link/GazeboSimLinkMessages.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -24,10 +25,12 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__,
 namespace gazebo_sim_link
 {
 
-inline constexpr std::size_t kDepthFramePayloadHeaderBytes = 16u;
-inline constexpr uint32_t    kDepthEncoding16UC1Mm         = 1u;
-inline constexpr uint32_t    kMaxDepthPixels               = 4194304u;
-inline constexpr std::size_t kSimClockPayloadBytes         = 16u;
+inline constexpr std::size_t kDepthFramePayloadHeaderBytes        = 16u;
+inline constexpr std::size_t kDepthFramePinholePayloadHeaderBytes = 56u;
+inline constexpr uint32_t    kDepthEncoding16UC1Mm                = 1u;
+inline constexpr uint32_t    kDepthEncoding16UC1MmPinhole         = 2u;
+inline constexpr uint32_t    kMaxDepthPixels                      = 4194304u;
+inline constexpr std::size_t kSimClockPayloadBytes                = 16u;
 
 enum class ExtMessageType : uint16_t
 {
@@ -35,12 +38,27 @@ enum class ExtMessageType : uint16_t
     SimClock   = 9,
 };
 
+struct DepthPinholeIntrinsics
+{
+    double fx = 0.0;
+    double fy = 0.0;
+    double cx = 0.0;
+    double cy = 0.0;
+
+    bool valid() const
+    {
+        return std::isfinite(fx) && std::isfinite(fy) && std::isfinite(cx) && std::isfinite(cy) && fx > 0.0 && fy > 0.0;
+    }
+};
+
 struct DepthFrameMsg
 {
-    uint32_t              width       = 0u;
-    uint32_t              height      = 0u;
-    uint32_t              encoding_id = kDepthEncoding16UC1Mm;
-    std::vector<uint16_t> data_mm;
+    uint32_t                              width           = 0u;
+    uint32_t                              height          = 0u;
+    uint32_t                              encoding_id     = kDepthEncoding16UC1Mm;
+    std::optional<DepthPinholeIntrinsics> intrinsics;
+    int64_t                               capture_mono_ns = 0;
+    std::vector<uint16_t>                 data_mm;
 };
 
 struct SimClockMsg
@@ -135,19 +153,42 @@ inline bool parseExtHeader(const uint8_t *data, std::size_t size, ExtMessageType
 inline std::vector<uint8_t> encodeExtFrame(const FrameOrigin &origin, const DepthFrameMsg &p)
 {
     const uint64_t pixels = static_cast<uint64_t>(p.width) * static_cast<uint64_t>(p.height);
-    if (p.width == 0u || p.height == 0u || pixels > kMaxDepthPixels || p.encoding_id != kDepthEncoding16UC1Mm ||
+    if (p.width == 0u || p.height == 0u || pixels > kMaxDepthPixels ||
         p.data_mm.size() != static_cast<std::size_t>(pixels))
     {
         return {};
     }
+    const bool with_pinhole = (p.encoding_id == kDepthEncoding16UC1MmPinhole);
+    if (!with_pinhole && p.encoding_id != kDepthEncoding16UC1Mm)
+    {
+        return {};
+    }
+    if (with_pinhole)
+    {
+        if (!p.intrinsics.has_value() || !p.intrinsics->valid() || p.capture_mono_ns <= 0 ||
+            origin.stamp_mono_ns <= 0 || p.capture_mono_ns > origin.stamp_mono_ns)
+        {
+            return {};
+        }
+    }
+    const std::size_t hdr_bytes =
+        with_pinhole ? kDepthFramePinholePayloadHeaderBytes : kDepthFramePayloadHeaderBytes;
     const uint32_t payload_bytes =
-        static_cast<uint32_t>(kDepthFramePayloadHeaderBytes + p.data_mm.size() * sizeof(uint16_t));
+        static_cast<uint32_t>(hdr_bytes + p.data_mm.size() * sizeof(uint16_t));
     std::vector<uint8_t> buf;
     detail::writeExtHeader(buf, origin, ExtMessageType::DepthFrame, payload_bytes);
     detail::putExtLe<uint32_t>(buf, p.width);
     detail::putExtLe<uint32_t>(buf, p.height);
     detail::putExtLe<uint32_t>(buf, p.encoding_id);
     detail::putExtLe<uint32_t>(buf, 0u);
+    if (with_pinhole)
+    {
+        detail::putExtLe<double>(buf, p.intrinsics->fx);
+        detail::putExtLe<double>(buf, p.intrinsics->fy);
+        detail::putExtLe<double>(buf, p.intrinsics->cx);
+        detail::putExtLe<double>(buf, p.intrinsics->cy);
+        detail::putExtLe<int64_t>(buf, p.capture_mono_ns);
+    }
     const std::size_t off = buf.size();
     buf.resize(off + p.data_mm.size() * sizeof(uint16_t));
     std::memcpy(&buf[off], p.data_mm.data(), p.data_mm.size() * sizeof(uint16_t));
@@ -197,9 +238,10 @@ inline std::optional<Decoded<DepthFrameMsg>> decodeDepthFrame(const uint8_t *fra
                   std::to_string(kMaxDepthPixels);
         return std::nullopt;
     }
-    if (msg.encoding_id != kDepthEncoding16UC1Mm)
+    if (msg.encoding_id != kDepthEncoding16UC1Mm && msg.encoding_id != kDepthEncoding16UC1MmPinhole)
     {
-        refusal = "DepthFrame encoding_id=" + std::to_string(msg.encoding_id) + " (expected 1=16UC1_MM)";
+        refusal = "DepthFrame encoding_id=" + std::to_string(msg.encoding_id) +
+                  " (expected 1=16UC1_MM or 2=16UC1_MM_PINHOLE)";
         return std::nullopt;
     }
     if (reserved != 0u)
@@ -207,12 +249,40 @@ inline std::optional<Decoded<DepthFrameMsg>> decodeDepthFrame(const uint8_t *fra
         refusal = "DepthFrame reserved=" + std::to_string(reserved) + " (expected 0)";
         return std::nullopt;
     }
-    const std::size_t expected_payload = kDepthFramePayloadHeaderBytes + static_cast<std::size_t>(pixels) * sizeof(uint16_t);
+    const bool        with_pinhole = (msg.encoding_id == kDepthEncoding16UC1MmPinhole);
+    const std::size_t hdr_bytes =
+        with_pinhole ? kDepthFramePinholePayloadHeaderBytes : kDepthFramePayloadHeaderBytes;
+    const std::size_t expected_payload = hdr_bytes + static_cast<std::size_t>(pixels) * sizeof(uint16_t);
     if (hdr.payload_bytes != expected_payload)
     {
         refusal = "DepthFrame payload_bytes=" + std::to_string(hdr.payload_bytes) +
                   " != expected " + std::to_string(expected_payload);
         return std::nullopt;
+    }
+    if (with_pinhole)
+    {
+        DepthPinholeIntrinsics intr{};
+        int64_t                capture_ns = 0;
+        if (!detail::getExtLe(frame, size, off, intr.fx) || !detail::getExtLe(frame, size, off, intr.fy) ||
+            !detail::getExtLe(frame, size, off, intr.cx) || !detail::getExtLe(frame, size, off, intr.cy) ||
+            !detail::getExtLe(frame, size, off, capture_ns))
+        {
+            refusal = "truncated DepthFrame pinhole metadata";
+            return std::nullopt;
+        }
+        if (!intr.valid())
+        {
+            refusal = "DepthFrame pinhole intrinsics must be finite with fx>0 and fy>0";
+            return std::nullopt;
+        }
+        if (hdr.stamp_mono_ns <= 0 || capture_ns <= 0 || capture_ns > hdr.stamp_mono_ns)
+        {
+            refusal = "DepthFrame capture_mono_ns=" + std::to_string(capture_ns) +
+                      " violates 0 < capture_mono_ns <= stamp_mono_ns=" + std::to_string(hdr.stamp_mono_ns);
+            return std::nullopt;
+        }
+        msg.intrinsics      = intr;
+        msg.capture_mono_ns = capture_ns;
     }
     msg.data_mm.resize(static_cast<std::size_t>(pixels));
     std::memcpy(msg.data_mm.data(), frame + off, static_cast<std::size_t>(pixels) * sizeof(uint16_t));

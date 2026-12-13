@@ -15,12 +15,14 @@
 namespace gazebo_sim_bridge
 {
 
-inline constexpr uint16_t    kGzs1ExtTypeDepthFrame         = 8u;
-inline constexpr uint16_t    kGzs1ExtTypeSimClock           = 9u;
-inline constexpr uint32_t    kGzs1DepthEncoding16UC1Mm      = 1u;
-inline constexpr uint32_t    kGzs1MaxDepthPixels            = 4194304u;
-inline constexpr std::size_t kGzs1DepthPayloadHeaderBytes   = 16u;
-inline constexpr std::size_t kGzs1SimClockPayloadBytes      = 16u;
+inline constexpr uint16_t    kGzs1ExtTypeDepthFrame              = 8u;
+inline constexpr uint16_t    kGzs1ExtTypeSimClock                = 9u;
+inline constexpr uint32_t    kGzs1DepthEncoding16UC1Mm           = 1u;
+inline constexpr uint32_t    kGzs1DepthEncoding16UC1MmPinhole    = 2u;
+inline constexpr uint32_t    kGzs1MaxDepthPixels                 = 4194304u;
+inline constexpr std::size_t kGzs1DepthPayloadHeaderBytes        = 16u;
+inline constexpr std::size_t kGzs1DepthPinholePayloadHeaderBytes = 56u;
+inline constexpr std::size_t kGzs1SimClockPayloadBytes           = 16u;
 
 namespace detail
 {
@@ -104,6 +106,66 @@ inline std::vector<uint8_t> encodeDepthFrameFloatMetersExt(const Gzs1Origin &ori
         }
     }
     return encodeDepthFrame16UC1MmExt(origin, width, height, mm.data(), mm.size() * sizeof(uint16_t));
+}
+
+inline std::vector<uint8_t> encodeDepthFrame16UC1MmPinholeExt(const Gzs1Origin &origin, uint32_t width, uint32_t height,
+                                                              double fx, double fy, double cx, double cy,
+                                                              int64_t capture_mono_ns, const void *mm_bytes,
+                                                              std::size_t mm_byte_len)
+{
+    const uint64_t pixels = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+    const uint64_t need   = pixels * sizeof(uint16_t);
+    if (width == 0u || height == 0u || pixels > kGzs1MaxDepthPixels || !mm_bytes || mm_byte_len != need ||
+        !std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(cx) || !std::isfinite(cy) || fx <= 0.0 ||
+        fy <= 0.0 || capture_mono_ns <= 0 || origin.stamp_mono_ns <= 0 || capture_mono_ns > origin.stamp_mono_ns)
+    {
+        return {};
+    }
+    const uint32_t       payload_bytes = static_cast<uint32_t>(kGzs1DepthPinholePayloadHeaderBytes + need);
+    std::vector<uint8_t> buf;
+    detail::writeExtHeader(buf, origin, kGzs1ExtTypeDepthFrame, payload_bytes);
+    detail::putExtLe<uint32_t>(buf, width);
+    detail::putExtLe<uint32_t>(buf, height);
+    detail::putExtLe<uint32_t>(buf, kGzs1DepthEncoding16UC1MmPinhole);
+    detail::putExtLe<uint32_t>(buf, 0u);
+    detail::putExtLe<double>(buf, fx);
+    detail::putExtLe<double>(buf, fy);
+    detail::putExtLe<double>(buf, cx);
+    detail::putExtLe<double>(buf, cy);
+    detail::putExtLe<int64_t>(buf, capture_mono_ns);
+    const std::size_t off = buf.size();
+    buf.resize(off + static_cast<std::size_t>(need));
+    std::memcpy(&buf[off], mm_bytes, static_cast<std::size_t>(need));
+    return buf;
+}
+
+inline std::vector<uint8_t> encodeDepthFrameFloatMetersPinholeExt(const Gzs1Origin &origin, uint32_t width,
+                                                                  uint32_t height, double fx, double fy, double cx,
+                                                                  double cy, int64_t capture_mono_ns,
+                                                                  const void *float_bytes, std::size_t float_byte_len)
+{
+    const uint64_t pixels = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+    if (width == 0u || height == 0u || pixels > kGzs1MaxDepthPixels || !float_bytes ||
+        float_byte_len != pixels * sizeof(float) || !std::isfinite(fx) || !std::isfinite(fy) ||
+        !std::isfinite(cx) || !std::isfinite(cy) || fx <= 0.0 || fy <= 0.0 || capture_mono_ns <= 0 ||
+        origin.stamp_mono_ns <= 0 || capture_mono_ns > origin.stamp_mono_ns)
+    {
+        return {};
+    }
+    std::vector<uint16_t> mm(static_cast<std::size_t>(pixels), 0u);
+    const auto           *src = static_cast<const uint8_t *>(float_bytes);
+    for (std::size_t i = 0; i < mm.size(); ++i)
+    {
+        float m = 0.0f;
+        std::memcpy(&m, src + i * sizeof(float), sizeof(float));
+        if (std::isfinite(m) && m > 0.0f)
+        {
+            const double scaled = std::clamp(static_cast<double>(m) * 1000.0, 0.0, 65535.0);
+            mm[i]               = static_cast<uint16_t>(std::llround(scaled));
+        }
+    }
+    return encodeDepthFrame16UC1MmPinholeExt(origin, width, height, fx, fy, cx, cy, capture_mono_ns, mm.data(),
+                                             mm.size() * sizeof(uint16_t));
 }
 
 }  // namespace gazebo_sim_bridge

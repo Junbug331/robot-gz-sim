@@ -53,6 +53,15 @@ target_link_libraries(test_gazebo_lidar_driver PRIVATE
 if(TARGET gazebo_sim_camera)
     target_link_libraries(test_gazebo_lidar_driver PRIVATE gazebo_sim_camera)
     target_compile_definitions(test_gazebo_lidar_driver PRIVATE GAZEBO_SIM_HAS_CAMERA_SOURCES=1)
+
+    add_executable(test_gazebo_depth_sdk_camera
+        gazebo_depth_sdk_camera_tests.cpp
+        ${CMAKE_SOURCE_DIR}/app/collision/DepthImage.cpp
+    )
+    target_link_libraries(test_gazebo_depth_sdk_camera PRIVATE
+        gazebo_sim_camera PkgConfig::LIBZMQ number_parse spdlog::spdlog agent_drive_test_support
+        GTest::gtest_main Threads::Threads)
+    gtest_discover_tests(test_gazebo_depth_sdk_camera PROPERTIES TIMEOUT 30)
 endif()
 gtest_discover_tests(test_gazebo_lidar_driver PROPERTIES TIMEOUT 30)
 

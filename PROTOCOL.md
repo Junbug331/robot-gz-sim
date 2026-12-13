@@ -188,11 +188,12 @@ The simulation clock payload advances with the simulated world.
 
 | Launch option | Loopback port | Type | Sensor ID | Payload in wire order |
 |---|---:|---:|---:|---|
-| `--enable-depth` | 26575 | 8 | 0 front | Four uint32 values (width, height, encoding 1, reserved 0), then width × height uint16 depth values in mm |
+| `--enable-depth` | 26575 | 8 | 0 front | Four uint32 values (`width`, `height`, `encoding_id`, `reserved=0`); for `encoding_id=1` (legacy): `width × height` uint16 axial depth in mm; for `encoding_id=2` (rectified pinhole): four little-endian `float64` (`fx`, `fy`, `cx`, `cy` in pixels, `fx > 0`, `fy > 0`, all finite) + `int64 capture_mono_ns` (`0 < capture_mono_ns <= header.stamp_mono_ns`), then `width × height` uint16 axial depth in mm |
 | `--enable-depth` | 26576 | 8 | 1 rear | Same layout as front |
 | `--enable-sim-clock` | 26549 | 9 | 0 | int64 simulation time in ns, uint32 paused flag, uint32 reserved 0 |
 
 The lifter's plugin outputs 64 × 48 depth images. Zero indicates missing depth.
+When `encoding_id=2` is used, the payload header is 56 bytes (total header before pixels = 88 bytes, 8-byte aligned) and carries the actual rectified pinhole intrinsics matching the image alongside the monotonic exposure/capture timestamp `capture_mono_ns` (`capture_steady_ns` for the analytic raycaster; bridge callback receipt on `CLOCK_MONOTONIC` for rendered ROS images). Encoders and decoders MUST reject non-finite or non-positive focal lengths, non-finite principal point coordinates, non-zero `reserved`, or `capture_mono_ns` outside `(0, header.stamp_mono_ns]`.
 The bridge currently writes zero for the paused flag. Monitor timestamp progression
 and message freshness to detect a stalled stream.
 
@@ -203,9 +204,12 @@ The ROS launch arguments `enable_depth:=true depth_source:=analytic` select the
 selects both rendered cameras at 640 × 480, nominal 30 Hz, 75° horizontal,
 0.32–6 m. Width 848 selects the 87° comparator at 0.35–6 m. No resampling.
 The bridge subscribes to one producer per ID. It never switches on stream loss.
-For rendered depth use the matching ROS `/{front,back}_d455/depth/camera_info`
-with `image_rect_raw` (16UC1 mm). Intrinsics and optical transforms are external
-to type 8. A receiver restricted to the analytic grid must reject rendered frames.
+For rendered depth the relay subscribes to both `/{front,back}_d455/depth/camera_info`
+and `image_rect_raw` (16UC1 mm) and emits `encoding_id=2` frames carrying the
+actual rectified pinhole `(fx, fy, cx, cy)` from the matching `CameraInfo`
+(refusing frames when matching valid `CameraInfo` is absent or non-finite; never
+substituting a nominal lens). Optical transforms remain external to type 8. A
+receiver restricted to the analytic grid must reject rendered frames.
 
 The type 8 header stamps bridge callback receipt on the steady clock, including
 when processing rendered ROS images. Collect these optional Gazebo StringMsg

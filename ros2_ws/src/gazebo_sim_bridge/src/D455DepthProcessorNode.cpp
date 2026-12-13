@@ -201,6 +201,10 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         return;
     }
 
+    d_info.header.stamp    = msg->header.stamp;
+    d_info.header.frame_id = depth_optical_frame_;
+    depth_info_pub_->publish(d_info);
+
     depth_out_msg_.header.stamp    = msg->header.stamp;
     depth_out_msg_.header.frame_id = depth_optical_frame_;
     depth_out_msg_.height          = msg->height;
@@ -211,10 +215,6 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
     depth_out_msg_.data.resize(noisy_mm_buf_.size() * sizeof(uint16_t));
     std::memcpy(depth_out_msg_.data.data(), noisy_mm_buf_.data(), depth_out_msg_.data.size());
     depth_pub_->publish(depth_out_msg_);
-
-    d_info.header.stamp    = msg->header.stamp;
-    d_info.header.frame_id = depth_optical_frame_;
-    depth_info_pub_->publish(d_info);
 
     bool published_aligned = false;
     if (enable_aligned_depth_ && aligned_pub_ && have_c_info)

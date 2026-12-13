@@ -134,6 +134,28 @@ class StreamFreshnessTests(unittest.TestCase):
         zero_depth = _pack_gzs1(8, 0, 10, 200_000_000, struct.pack("<4I", 2, 2, 1, 0) + b"\x00" * 8)
         self.assertFalse(gate.decode_depth_frame_meta(zero_depth, expected_sid=0)["has_valid_depth"])
 
+        pinhole_payload = struct.pack("<4I4dq", 2, 2, 2, 0, 415.0, 416.0, 320.0, 240.0, 199_000_000) + depth_pixels
+        pinhole_raw = _pack_gzs1(8, 1, 11, 200_000_000, pinhole_payload)
+        pinhole = gate.decode_depth_frame_meta(pinhole_raw, expected_sid=1)
+        self.assertEqual(pinhole["encoding_id"], 2)
+        self.assertEqual(pinhole["intrinsics"], (415.0, 416.0, 320.0, 240.0))
+        self.assertEqual(pinhole["capture_mono_ns"], 199_000_000)
+        self.assertTrue(pinhole["has_valid_depth"])
+
+        bad_nan = _pack_gzs1(
+            8, 1, 12, 200_000_000,
+            struct.pack("<4I4dq", 2, 2, 2, 0, math.nan, 416.0, 320.0, 240.0, 199_000_000) + depth_pixels,
+        )
+        with self.assertRaises(ValueError):
+            gate.decode_depth_frame_meta(bad_nan, expected_sid=1)
+
+        bad_cap = _pack_gzs1(
+            8, 1, 13, 200_000_000,
+            struct.pack("<4I4dq", 2, 2, 2, 0, 415.0, 416.0, 320.0, 240.0, 200_000_001) + depth_pixels,
+        )
+        with self.assertRaises(ValueError):
+            gate.decode_depth_frame_meta(bad_cap, expected_sid=1)
+
         # RTF healthy vs low vs paused.
         t0 = 1_000_000_000
         rows_ok = [(t0 + i * 100_000_000, 5_000_000_000 + i * 98_000_000, False) for i in range(10)]

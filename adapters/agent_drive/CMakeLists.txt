@@ -53,15 +53,22 @@ target_link_libraries(gazebo_sim_motor PUBLIC gazebo_sim_link motor_factory ${GA
 target_link_libraries(gazebo_sim_motor PRIVATE yaml_read zlac_drive moons_actuator leadshine_actuator vesc_drive vesc_actuator spdlog::spdlog)
 target_link_libraries(motor_backend PRIVATE gazebo_sim_motor)
 
-# Camera source "gazebo" (camera_source in the robot profile): the simulator's camera streams and controls.
+# Camera source "gazebo" (camera_source in the robot profile): the simulator's camera streams, depth SDK cameras, and controls.
 if(TARGET camera_sources)
     find_package(OpenCV REQUIRED COMPONENTS core)
+    if(NOT TARGET Eigen3::Eigen)
+        find_package(Eigen3 REQUIRED)
+    endif()
     add_library(gazebo_sim_camera STATIC
         src/GazeboCamera.cpp
+        src/GazeboDepthSdkCamera.cpp
     )
-    target_include_directories(gazebo_sim_camera PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(gazebo_sim_camera PUBLIC gazebo_sim_link_client camera_controls opencv_core)
-    target_link_libraries(gazebo_sim_camera PRIVATE spdlog::spdlog)
+    target_include_directories(gazebo_sim_camera PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/app
+    )
+    target_link_libraries(gazebo_sim_camera PUBLIC gazebo_sim_link camera_controls opencv_core Eigen3::Eigen)
+    target_link_libraries(gazebo_sim_camera PRIVATE spdlog::spdlog thread_signal_stack)
     target_link_libraries(camera_sources PRIVATE gazebo_sim_camera)
 else()
     message(STATUS "Skipping gazebo_sim_camera: target 'camera_sources' is not defined in this agent_drive tree (camera_source: gazebo hook not present)")

@@ -4,18 +4,22 @@
 
 #include "gazebo_sim_bridge/D455DepthProcessorNode.h"
 #include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
+#include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
 
 #include <gtest/gtest.h>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <zmq.h>
 
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -264,6 +268,131 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeIsolatesFiveMutuallyExclusiveCallbackGrou
         EXPECT_EQ(g->type(), rclcpp::CallbackGroupType::MutuallyExclusive);
         EXPECT_TRUE(unique_ptrs.insert(g.get()).second);
     }
+}
+
+TEST_F(Ros2Fixture, DepthRelayRequiresValidCameraInfoAndEncodesPinholeIntrinsics)
+{
+    rclcpp::NodeOptions opts;
+    opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_depth_pinhole"),
+        rclcpp::Parameter("wheel_state_port", 37550),
+        rclcpp::Parameter("wheel_cmd_port", 37551),
+        rclcpp::Parameter("lidar0_port", 37560),
+        rclcpp::Parameter("imu_port", 37570),
+        rclcpp::Parameter("ground_truth_port", 37595),
+        rclcpp::Parameter("depth0_port", 37575),
+        rclcpp::Parameter("depth1_port", 37576),
+        rclcpp::Parameter("enable_depth", true),
+        rclcpp::Parameter("depth_source", "d455"),
+        rclcpp::Parameter("depth_width", 640),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opts);
+    auto driver = std::make_shared<rclcpp::Node>("test_depth_pinhole_driver");
+    auto info_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>(
+        "/test_depth_pinhole/front_d455/depth/camera_info", rclcpp::QoS(2).reliable());
+    auto img_pub = driver->create_publisher<sensor_msgs::msg::Image>(
+        "/test_depth_pinhole/front_d455/depth/image_rect_raw", rclcpp::QoS(2).reliable());
+
+    void *zctx = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+    void *zsub = zmq_socket(zctx, ZMQ_SUB);
+    ASSERT_NE(zsub, nullptr);
+    const int linger = 0;
+    zmq_setsockopt(zsub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(zsub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(zsub, "tcp://127.0.0.1:37575"), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    sensor_msgs::msg::Image img;
+    img.header.frame_id = "front_d455_depth_optical_frame";
+    img.width           = 640u;
+    img.height          = 480u;
+    img.encoding        = "16UC1";
+    img.is_bigendian    = 0u;
+    img.step            = 640u * 2u;
+    img.data.assign(640u * 480u * 2u, 0u);
+    const uint16_t sample_mm = 1234u;
+    std::memcpy(img.data.data(), &sample_mm, sizeof(sample_mm));
+
+    // 1. Without CameraInfo, image must be dropped (no nominal-lens substitution).
+    img_pub->publish(img);
+    zmq_pollitem_t item{zsub, 0, ZMQ_POLLIN, 0};
+    EXPECT_EQ(zmq_poll(&item, 1, 150), 0);
+
+    // 2. With NaN CameraInfo, image must still be dropped.
+    sensor_msgs::msg::CameraInfo bad_info;
+    bad_info.header.frame_id = "front_d455_depth_optical_frame";
+    bad_info.width           = 640u;
+    bad_info.height          = 480u;
+    bad_info.k               = {std::numeric_limits<double>::quiet_NaN(), 0.0, 320.0, 0.0, 415.0, 240.0, 0.0, 0.0, 1.0};
+    bad_info.p               = {std::numeric_limits<double>::quiet_NaN(), 0.0, 320.0, 0.0, 0.0, 415.0, 240.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    info_pub->publish(bad_info);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    img_pub->publish(img);
+    EXPECT_EQ(zmq_poll(&item, 1, 150), 0);
+
+    // 3. With valid CameraInfo, bridge emits encoding_id=2 with exact rectified pinhole intrinsics.
+    sensor_msgs::msg::CameraInfo good_info;
+    good_info.header.frame_id = "front_d455_depth_optical_frame";
+    good_info.width           = 640u;
+    good_info.height          = 480u;
+    good_info.k               = {416.5, 0.0, 319.25, 0.0, 417.25, 239.75, 0.0, 0.0, 1.0};
+    good_info.p               = {416.5, 0.0, 319.25, 0.0, 0.0, 417.25, 239.75, 0.0, 0.0, 0.0, 1.0, 0.0};
+    info_pub->publish(good_info);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    std::vector<uint8_t> received;
+    for (int i = 0; i < 10 && received.empty(); ++i)
+    {
+        img_pub->publish(img);
+        if (zmq_poll(&item, 1, 100) > 0 && (item.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t msg;
+            zmq_msg_init(&msg);
+            if (zmq_msg_recv(&msg, zsub, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&msg));
+                received.assign(ptr, ptr + zmq_msg_size(&msg));
+            }
+            zmq_msg_close(&msg);
+        }
+    }
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(zsub);
+    zmq_ctx_term(zctx);
+
+    ASSERT_EQ(received.size(), 32u + gazebo_sim_bridge::kGzs1DepthPinholePayloadHeaderBytes + 640u * 480u * 2u);
+    uint32_t w = 0, h = 0, enc = 0, res = 0;
+    std::memcpy(&w, received.data() + 32u, 4u);
+    std::memcpy(&h, received.data() + 36u, 4u);
+    std::memcpy(&enc, received.data() + 40u, 4u);
+    std::memcpy(&res, received.data() + 44u, 4u);
+    EXPECT_EQ(w, 640u);
+    EXPECT_EQ(h, 480u);
+    EXPECT_EQ(enc, gazebo_sim_bridge::kGzs1DepthEncoding16UC1MmPinhole);
+    EXPECT_EQ(res, 0u);
+    double fx = 0, fy = 0, cx = 0, cy = 0;
+    int64_t cap_ns = 0, hdr_ns = 0;
+    std::memcpy(&hdr_ns, received.data() + 16u, 8u);
+    std::memcpy(&fx, received.data() + 48u, 8u);
+    std::memcpy(&fy, received.data() + 56u, 8u);
+    std::memcpy(&cx, received.data() + 64u, 8u);
+    std::memcpy(&cy, received.data() + 72u, 8u);
+    std::memcpy(&cap_ns, received.data() + 80u, 8u);
+    EXPECT_DOUBLE_EQ(fx, 416.5);
+    EXPECT_DOUBLE_EQ(fy, 417.25);
+    EXPECT_DOUBLE_EQ(cx, 319.25);
+    EXPECT_DOUBLE_EQ(cy, 239.75);
+    EXPECT_GT(cap_ns, 0);
+    EXPECT_LE(cap_ns, hdr_ns);
 }
 
 }  // namespace
