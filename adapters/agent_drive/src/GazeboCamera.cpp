@@ -1,4 +1,5 @@
 #include "gazebo_sim/GazeboCamera.h"
+#include "gazebo_sim/GazeboDepthSdkCamera.h"
 
 #include <linux/videodev2.h>
 #include <spdlog/spdlog.h>
@@ -320,6 +321,7 @@ camera::CameraSource makeGazeboCameraSource(const std::string &endpoint, GazeboC
         }
         return std::make_unique<GazeboCameraControls>(endpoint, camera_id, times);
     };
+    assignSdkCamerasIfSupported(source, [] { return makeGazeboDepthSdkCameras(); });
     return source;
 }
 

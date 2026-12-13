@@ -115,9 +115,10 @@ def capture(folder, width, seconds, count, timing_path, node, info, poller, came
             receipt = time.monotonic_ns()
             kind, sid, seq, bridge = decode_header(packet)
             w, h, enc, reserved = struct.unpack_from("<4I", packet, 32)
-            if (kind, sid, w, h, enc, reserved) != (8, cameras[socket], width, 48 if width == 64 else 480, 1, 0):
+            if (kind, sid, w, h, reserved) != (8, cameras[socket], width, 48 if width == 64 else 480, 0) or enc not in (1, 2):
                 raise ValueError("Unexpected depth source")
-            if len(packet) != 48 + 2*w*h or not 0 < bridge <= receipt:
+            pixel_offset = 88 if enc == 2 else 48
+            if len(packet) != pixel_offset + 2*w*h or not 0 < bridge <= receipt:
                 raise ValueError("Bad frame length or timestamp")
             if len(frames[sid]) < count:
                 pending[sid, seq] = (bridge, receipt, packet)
@@ -157,8 +158,12 @@ def score(folder, width, frames, transforms):
     for sid, stream in enumerate(frames):
         camera = ("front", "back")[sid] + "_d455_depth_optical_frame"
         matrix = np.array(transforms[camera])
-        images = np.stack([np.fromfile(folder / f["file"], dtype="<u2", offset=48).reshape(-1, width)
-                           for f in stream])
+        def _load_depth(path):
+            raw = path.read_bytes()
+            _, _, enc, _ = struct.unpack_from("<4I", raw, 32)
+            offset = 88 if enc == 2 else 48
+            return np.frombuffer(raw, dtype="<u2", offset=offset).reshape(-1, width)
+        images = np.stack([_load_depth(folder / f["file"]) for f in stream])
         if width == 64:
             fx, fy = 32 / math.tan(math.radians(37.5)), 24 / math.tan(math.radians(31))
             cx, cy, step, offset = 31.5, 23.5, 1, 0

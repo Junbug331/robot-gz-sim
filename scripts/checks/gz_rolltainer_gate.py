@@ -120,21 +120,35 @@ def decode_depth_frame_meta(buf: bytes, expected_sid: int) -> dict[str, Any]:
     if len(buf) < 48:
         raise ValueError(f"short depth frame len={len(buf)}")
     width, height, encoding_id, reserved = struct.unpack_from("<4I", buf, 32)
-    expected_len = 48 + 2 * width * height
-    if width == 0 or height == 0 or encoding_id != 1 or reserved != 0 or len(buf) != expected_len:
+    if width == 0 or height == 0 or encoding_id not in (1, 2) or reserved != 0:
         raise ValueError(
-            f"bad depth header width={width} height={height} enc={encoding_id} "
-            f"reserved={reserved} len={len(buf)} expected={expected_len}"
+            f"bad depth header width={width} height={height} enc={encoding_id} reserved={reserved} len={len(buf)}"
         )
-    has_valid_depth = buf[48:].strip(b"\x00") != b""
-    return {
+    pixel_offset = 88 if encoding_id == 2 else 48
+    expected_len = pixel_offset + 2 * width * height
+    if len(buf) != expected_len:
+        raise ValueError(
+            f"bad depth length width={width} height={height} enc={encoding_id} "
+            f"len={len(buf)} expected={expected_len}"
+        )
+    meta: dict[str, Any] = {
         "sensor_id": sid,
         "seq": seq,
         "stamp_ns": stamp_ns,
         "width": width,
         "height": height,
-        "has_valid_depth": has_valid_depth,
+        "encoding_id": encoding_id,
     }
+    if encoding_id == 2:
+        fx, fy, cx, cy, capture_ns = struct.unpack_from("<4dq", buf, 48)
+        if not (all(math.isfinite(v) for v in (fx, fy, cx, cy)) and fx > 0.0 and fy > 0.0):
+            raise ValueError(f"invalid depth pinhole intrinsics fx={fx} fy={fy} cx={cx} cy={cy}")
+        if not (0 < capture_ns <= stamp_ns):
+            raise ValueError(f"invalid depth capture_mono_ns={capture_ns} stamp_ns={stamp_ns}")
+        meta["intrinsics"] = (fx, fy, cx, cy)
+        meta["capture_mono_ns"] = capture_ns
+    meta["has_valid_depth"] = buf[pixel_offset:].strip(b"\x00") != b""
+    return meta
 
 
 @dataclass

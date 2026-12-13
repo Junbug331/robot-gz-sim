@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iomanip>
 #include <random>
 #include <sstream>
 #include <string>
@@ -160,6 +161,14 @@ public:
             spdlog::error("[Gazebo/DepthCamera] invalid config for '{}': {}", topic_, err);
             return;
         }
+        if (!cfg.use_lens_model)
+        {
+            pinhole_valid_ = true;
+            pinhole_fx_    = 0.5 * static_cast<double>(cfg.cols) / std::tan(0.5 * cfg.fov_h_rad);
+            pinhole_fy_    = 0.5 * static_cast<double>(cfg.rows) / std::tan(0.5 * cfg.fov_v_rad);
+            pinhole_cx_    = 0.5 * static_cast<double>(cfg.cols) - 0.5;
+            pinhole_cy_    = 0.5 * static_cast<double>(cfg.rows) - 0.5;
+        }
 
         pub_ = node_.Advertise<gz::msgs::Image>(topic_);
         const uint32_t requested_seed = static_cast<uint32_t>(sdf->Get<unsigned int>("rng_seed", 0u).first);
@@ -205,6 +214,20 @@ public:
         auto *capture = msg.mutable_header()->add_data();
         capture->set_key("capture_steady_ns");
         capture->add_value(std::to_string(capture_ns));
+        if (pinhole_valid_)
+        {
+            const auto add_num = [&msg](const char *key, double val) {
+                std::ostringstream os;
+                os << std::setprecision(17) << val;
+                auto *kv = msg.mutable_header()->add_data();
+                kv->set_key(key);
+                kv->add_value(os.str());
+            };
+            add_num("pinhole_fx", pinhole_fx_);
+            add_num("pinhole_fy", pinhole_fy_);
+            add_num("pinhole_cx", pinhole_cx_);
+            add_num("pinhole_cy", pinhole_cy_);
+        }
         msg.set_width(raycaster_.config().cols);
         msg.set_height(raycaster_.config().rows);
         msg.set_step(raycaster_.config().cols * static_cast<uint32_t>(sizeof(uint16_t)));
@@ -269,6 +292,11 @@ private:
     double rate_hz_ = 30.0;
     double period_s_ = 1.0 / 30.0;
     double accum_s_ = 0.0;
+    bool   pinhole_valid_ = false;
+    double pinhole_fx_ = 0.0;
+    double pinhole_fy_ = 0.0;
+    double pinhole_cx_ = 0.0;
+    double pinhole_cy_ = 0.0;
     bool configured_ = false;
 };
 

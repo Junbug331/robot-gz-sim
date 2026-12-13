@@ -17,6 +17,7 @@
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/transport/Node.hh>
 #include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
@@ -143,13 +144,26 @@ private:
 
     gz::transport::Node::Publisher depth_timing_pub_;
     bool                           require_depth_stamp_ = false;
-    std::atomic<int64_t>           last_depth_err_ns_[2]{{0}, {0}};
-    rclcpp::CallbackGroup::SharedPtr depth0_cb_group_;
-    rclcpp::CallbackGroup::SharedPtr depth1_cb_group_;
-    rclcpp::CallbackGroup::SharedPtr imu_cb_group_;
-    rclcpp::CallbackGroup::SharedPtr cmd_cb_group_;
-    rclcpp::CallbackGroup::SharedPtr service_cb_group_;
-    rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr depth_sub_[2];
+    struct DepthIntrinsicsCache
+    {
+        bool     valid  = false;
+        uint32_t width  = 0u;
+        uint32_t height = 0u;
+        double   fx     = 0.0;
+        double   fy     = 0.0;
+        double   cx     = 0.0;
+        double   cy     = 0.0;
+    };
+    std::mutex                                                      depth_info_mtx_[2];
+    DepthIntrinsicsCache                                            depth_info_[2];
+    std::atomic<int64_t>                                            last_depth_err_ns_[2]{{0}, {0}};
+    rclcpp::CallbackGroup::SharedPtr                                depth0_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr                                depth1_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr                                imu_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr                                cmd_cb_group_;
+    rclcpp::CallbackGroup::SharedPtr                                service_cb_group_;
+    rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr   depth_info_sub_[2];
+    rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr        depth_sub_[2];
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr   imu_sub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      imu_fault_pub_;
     rclcpp::Service<srv::InjectFault>::SharedPtr             fault_srv_;

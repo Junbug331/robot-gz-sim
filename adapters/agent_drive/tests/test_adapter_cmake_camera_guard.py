@@ -47,6 +47,16 @@ def _write_fake_packages(prefix_dir: pathlib.Path, pkgconfig_dir: pathlib.Path) 
         encoding="utf-8",
     )
 
+    eigen_dir = prefix_dir / "lib" / "cmake" / "Eigen3"
+    eigen_dir.mkdir(parents=True, exist_ok=True)
+    (eigen_dir / "Eigen3Config.cmake").write_text(
+        "if(NOT TARGET Eigen3::Eigen)\n"
+        "    add_library(Eigen3::Eigen INTERFACE IMPORTED)\n"
+        "endif()\n"
+        "set(Eigen3_FOUND TRUE)\n",
+        encoding="utf-8",
+    )
+
 
 def _configure_adapter(*, with_camera_sources: bool) -> subprocess.CompletedProcess[str]:
     cmake_bin = shutil.which("cmake")
