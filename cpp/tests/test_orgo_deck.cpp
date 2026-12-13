@@ -9,12 +9,14 @@
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <memory>
 #include <regex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -320,5 +322,185 @@ TEST(OrgoDeck, GoldenTranscriptAndRejectionsMatchProtocolFixture)
     EXPECT_NE(log_text.find("phase change: home_down -> idle trigger=homing_done"), std::string::npos);
     EXPECT_NE(log_text.find("phase change: braking -> idle trigger=braking_done"), std::string::npos);
     EXPECT_NE(log_text.find("phase change: travel -> idle trigger=arrival"), std::string::npos);
+}
+
+TEST(OrgoDeck, QuantizedPulseAndLimitSwitchStayConsistentAtBoundaries)
+{
+    const auto &fx = loadFixture();
+    gazebo_sim::OrgoDeckController deck;
+
+    auto readPulseAndPos = [&](double pulses_continuous) {
+        const double height_m = pulses_continuous / gazebo_sim::OrgoDeckController::kPulsesPerM;
+        const auto status     = deck.handle(makeRequest(fx.requests.at("query_status")), height_m);
+        const auto position   = deck.handle(makeRequest(fx.requests.at("query_position")), height_m);
+        EXPECT_TRUE(status.has_value());
+        EXPECT_TRUE(position.has_value());
+        const auto pos1 = status->data[6];
+        const auto pos2 = status->data[7];
+        EXPECT_EQ(pos1, pos2);
+        const auto c1 = static_cast<int16_t>(position->data[4] | (position->data[5] << 8));
+        const auto c2 = static_cast<int16_t>(position->data[6] | (position->data[7] << 8));
+        EXPECT_EQ(c1, c2);
+        return std::pair<int16_t, uint8_t>{c1, pos1};
+    };
+
+    // Bottom boundary: 3.6, 4.0, and 4.4 all round to 4 counts and must report bottom (2).
+    for (double p : {3.6, 3.7, 4.0, 4.3, 4.4})
+    {
+        const auto [counts, pos] = readPulseAndPos(p);
+        EXPECT_EQ(counts, 4) << "pulse=" << p;
+        EXPECT_EQ(pos, 2u) << "pulse=" << p;
+    }
+    {
+        const auto [counts, pos] = readPulseAndPos(4.6);
+        EXPECT_EQ(counts, 5);
+        EXPECT_EQ(pos, 1u);
+    }
+
+    // Top boundary: 11995.4 -> 11995 (mid=1); 11995.6, 11996.0, 11996.4 -> 11996 (top=4).
+    {
+        const auto [counts, pos] = readPulseAndPos(11995.4);
+        EXPECT_EQ(counts, 11995);
+        EXPECT_EQ(pos, 1u);
+    }
+    for (double p : {11995.6, 11995.7, 11996.0, 11996.3, 11996.4})
+    {
+        const auto [counts, pos] = readPulseAndPos(p);
+        EXPECT_EQ(counts, 11996) << "pulse=" << p;
+        EXPECT_EQ(pos, 4u) << "pulse=" << p;
+    }
+}
+
+TEST(OrgoDeck, SafeHomingFromZeroMidAndTopNeverReportsPrematureHomed)
+{
+    const auto &fx = loadFixture();
+
+    auto runFullHome = [&](double start_m, double expected_min_s, double expected_max_s) {
+        gazebo_sim::OrgoDeckController deck;
+        double h = start_m;
+        const auto init_status = deck.handle(makeRequest(fx.requests.at("query_status")), h);
+        ASSERT_TRUE(init_status.has_value());
+        EXPECT_EQ(init_status->data[4], 0x00u);  // unhomed at startup
+        EXPECT_EQ(init_status->data[5], 0x00u);  // idle
+
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("set_origin")), h).has_value());
+
+        const double dt_s = 0.01;
+        double elapsed_s  = 0.0;
+        bool reached_top  = (start_m >= gazebo_sim::OrgoDeckController::kTravelM - 0.0001);
+        for (int step = 0; step < 3000; ++step)
+        {
+            const auto st = deck.handle(makeRequest(fx.requests.at("query_status")), h);
+            ASSERT_TRUE(st.has_value());
+            const double v = deck.velocity(h, dt_s);
+            if (v == 0.0)
+            {
+                const auto done = deck.handle(makeRequest(fx.requests.at("query_status")), h);
+                ASSERT_TRUE(done.has_value());
+                EXPECT_TRUE(reached_top) << "start_m=" << start_m;
+                EXPECT_EQ(done->data[4], 0xf0u) << "start_m=" << start_m;
+                EXPECT_EQ(done->data[5], 0x00u) << "start_m=" << start_m;
+                EXPECT_EQ(done->data[6], 2u) << "start_m=" << start_m;
+                EXPECT_LE(gazebo_sim::OrgoDeckController::quantizePulses(h), 4);
+                EXPECT_GE(elapsed_s, expected_min_s) << "start_m=" << start_m;
+                EXPECT_LE(elapsed_s, expected_max_s) << "start_m=" << start_m;
+                return;
+            }
+            EXPECT_EQ(st->data[4], 0x0fu) << "must remain homing until arrival (start_m=" << start_m << ")";
+            EXPECT_NE(st->data[5], 0x00u) << "must not report idle mid-homing (start_m=" << start_m << ")";
+            h += v * dt_s;
+            elapsed_s += dt_s;
+            if (gazebo_sim::OrgoDeckController::quantizePulses(h) >= 11996) reached_top = true;
+        }
+        FAIL() << "homing did not converge from start_m=" << start_m;
+    };
+
+    // Rig-calibrated defaults: 0.100 m up in ~9.3 s, down in ~8.9 s.
+    runFullHome(0.0, 18.0, 18.4);
+    runFullHome(0.050, 13.3, 13.8);
+    runFullHome(0.100, 8.7, 9.1);
+
+    // Interrupting homing with stop or EMG must leave homed == false.
+    {
+        gazebo_sim::OrgoDeckController deck;
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("set_origin")), 0.0).has_value());
+        EXPECT_GT(deck.velocity(0.030, 0.01), 0.0);
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("stop")), 0.030).has_value());
+        EXPECT_EQ(deck.velocity(0.0325, 0.01), 0.0);
+        EXPECT_FALSE(deck.homed());
+    }
+    {
+        gazebo_sim::OrgoDeckController deck;
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("set_origin")), 0.0).has_value());
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("emg_stop")), 0.030).has_value());
+        EXPECT_EQ(deck.velocity(0.030, 0.01), 0.0);
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("emg_stop_clear")), 0.030).has_value());
+        EXPECT_FALSE(deck.homed());
+    }
+}
+
+TEST(OrgoDeck, AsymmetricSpeedsStrokeTimingAndNoOpAtLimit)
+{
+    const auto &fx = loadFixture();
+
+    // Default speeds match rig .93 measured stroke times (~9.3 s up, ~8.9 s down).
+    {
+        gazebo_sim::OrgoDeckController deck;
+        EXPECT_NEAR(deck.upSpeedMps(), 0.100 / 9.3, 1e-9);
+        EXPECT_NEAR(deck.downSpeedMps(), 0.100 / 8.9, 1e-9);
+
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), 0.0).has_value());
+        double h = 0.0;
+        double t_up = 0.0;
+        while (true)
+        {
+            const double v = deck.velocity(h, 0.01);
+            if (v == 0.0) break;
+            EXPECT_LE(v, deck.upSpeedMps() + 1e-12);
+            h += v * 0.01;
+            t_up += 0.01;
+        }
+        EXPECT_NEAR(t_up, 9.3, 0.05);
+        EXPECT_GE(gazebo_sim::OrgoDeckController::quantizePulses(h), 11996);
+
+        // Sending UP while already at top stays idle cleanly.
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), h).has_value());
+        const auto st_top = deck.handle(makeRequest(fx.requests.at("query_status")), h);
+        ASSERT_TRUE(st_top.has_value());
+        EXPECT_EQ(st_top->data[5], 0x00u);
+        EXPECT_EQ(st_top->data[6], 4u);
+
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("down")), h).has_value());
+        double t_down = 0.0;
+        while (true)
+        {
+            const double v = deck.velocity(h, 0.01);
+            if (v == 0.0) break;
+            EXPECT_GE(v, -deck.downSpeedMps() - 1e-12);
+            h += v * 0.01;
+            t_down += 0.01;
+        }
+        EXPECT_NEAR(t_down, 8.9, 0.05);
+        EXPECT_LE(gazebo_sim::OrgoDeckController::quantizePulses(h), 4);
+    }
+
+    // Custom asymmetric speeds and sanitization of invalid configs.
+    {
+        gazebo_sim::OrgoDeckController::Config cfg{0, 0.008, 0.014};
+        gazebo_sim::OrgoDeckController custom(cfg);
+        EXPECT_DOUBLE_EQ(custom.upSpeedMps(), 0.008);
+        EXPECT_DOUBLE_EQ(custom.downSpeedMps(), 0.014);
+        ASSERT_TRUE(custom.handle(makeRequest(fx.requests.at("up")), 0.0).has_value());
+        EXPECT_NEAR(custom.velocity(0.010, 0.01), 0.008, 1e-9);
+        ASSERT_TRUE(custom.handle(makeRequest(fx.requests.at("emg_stop")), 0.010).has_value());
+        ASSERT_TRUE(custom.handle(makeRequest(fx.requests.at("emg_stop_clear")), 0.010).has_value());
+        ASSERT_TRUE(custom.handle(makeRequest(fx.requests.at("down")), 0.050).has_value());
+        EXPECT_NEAR(custom.velocity(0.050, 0.01), -0.014, 1e-9);
+
+        gazebo_sim::OrgoDeckController::Config bad{0, -1.0, std::numeric_limits<double>::quiet_NaN()};
+        gazebo_sim::OrgoDeckController sanitized(bad);
+        EXPECT_NEAR(sanitized.upSpeedMps(), gazebo_sim::OrgoDeckController::kDefaultUpSpeedMps, 1e-9);
+        EXPECT_NEAR(sanitized.downSpeedMps(), gazebo_sim::OrgoDeckController::kDefaultDownSpeedMps, 1e-9);
+    }
 }
 }  // namespace

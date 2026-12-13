@@ -10,14 +10,18 @@ namespace gazebo_sim
 {
 namespace
 {
-constexpr double kTravelM                      = 0.100;
-constexpr double kSpeedMps                     = 0.010; // ORGO catalog, ORGO-30-2-100
-constexpr double kPulsesPerM                   = 120000.0;
-constexpr double kToleranceM                   = 4.0 / kPulsesPerM;
-constexpr double kStopDistanceM                = 300.0 / kPulsesPerM;
-constexpr double kBrakeMps2                    = kSpeedMps * kSpeedMps / (2.0 * kStopDistanceM);
+constexpr double kToleranceM                   = OrgoDeckController::kTolerancePulses / OrgoDeckController::kPulsesPerM;
+constexpr double kStopDistanceM                = 300.0 / OrgoDeckController::kPulsesPerM;
+constexpr double kFloatBoundaryEpsM            = 1e-12;
 constexpr int16_t kUpCurrentPerChannelCounts   = 118;   // half of ~235 no-load raw sum (10 mA/count)
 constexpr int16_t kDownCurrentPerChannelCounts = 152;   // half of ~305 no-load raw sum (10 mA/count)
+
+uint8_t limitSwitchWord(int16_t pulses)
+{
+    if (pulses <= OrgoDeckController::kTolerancePulses) return 2;
+    if (pulses >= OrgoDeckController::kTravelPulses - OrgoDeckController::kTolerancePulses) return 4;
+    return 1;
+}
 
 can_frame reply(const can_frame &request, bool ack)
 {
@@ -38,6 +42,28 @@ void encodePair(can_frame &frame, int16_t count)
     frame.data[5] = frame.data[7] = bits >> 8;
 }
 }// namespace
+
+OrgoDeckController::OrgoDeckController(uint8_t alarm)
+    : OrgoDeckController(Config{alarm, kDefaultUpSpeedMps, kDefaultDownSpeedMps})
+{
+}
+
+OrgoDeckController::OrgoDeckController(const Config &config)
+    : alarm_(config.alarm),
+      up_speed_mps_(std::isfinite(config.up_speed_mps) && config.up_speed_mps > 0.0 ? config.up_speed_mps
+                                                                                   : kDefaultUpSpeedMps),
+      down_speed_mps_(std::isfinite(config.down_speed_mps) && config.down_speed_mps > 0.0 ? config.down_speed_mps
+                                                                                          : kDefaultDownSpeedMps)
+{
+}
+
+int16_t OrgoDeckController::quantizePulses(double measured_m)
+{
+    const double clamped = std::clamp(measured_m * kPulsesPerM,
+                                      static_cast<double>(std::numeric_limits<int16_t>::min()),
+                                      static_cast<double>(std::numeric_limits<int16_t>::max()));
+    return static_cast<int16_t>(std::lround(clamped));
+}
 
 const char *OrgoDeckController::phaseName(Phase phase)
 {
@@ -103,15 +129,13 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
             if (phase_ == Phase::Emergency) frame.data[5] = 0x10;
             else if (direction_ > 0) frame.data[5] = 2;
             else if (direction_ < 0) frame.data[5] = 1;
-            const int pos = measured_m <= kToleranceM ? 2 : (measured_m >= kTravelM - kToleranceM ? 4 : 1);
+            const int16_t pulses = quantizePulses(measured_m);
+            const uint8_t pos    = limitSwitchWord(pulses);
             frame.data[6] = frame.data[7] = pos;
         }
         else if (d[1] == 0x11 && d[3] == 2)
         {
-            const double pulses = std::clamp(measured_m * kPulsesPerM,
-                                             double(std::numeric_limits<int16_t>::min()),
-                                             double(std::numeric_limits<int16_t>::max()));
-            encodePair(frame, static_cast<int16_t>(std::lround(pulses)));
+            encodePair(frame, quantizePulses(measured_m));
         }
         else if (d[1] == 0x11 && d[3] == 1)
         {
@@ -156,10 +180,21 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
         }
         else
         {
-            const double target = std::min(kTravelM, raw_pulses / kPulsesPerM);
-            spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd=move_to target_pulses={} target_m={:.5f} height_m={:.5f}",
-                         raw_pulses, target, measured_m);
-            move(Phase::Travel, target, target >= measured_m ? 1 : -1);
+            const int target_pulses   = std::min(kTravelPulses, raw_pulses);
+            const double target       = target_pulses / kPulsesPerM;
+            const int measured_pulses = static_cast<int>(quantizePulses(measured_m));
+            if (std::abs(target_pulses - measured_pulses) <= kTolerancePulses)
+            {
+                spdlog::info("[Gazebo/OrgoDeck] motion command already at target: cmd=move_to target_pulses={} measured_pulses={} height_m={:.5f}",
+                             target_pulses, measured_pulses, measured_m);
+                halt();
+            }
+            else
+            {
+                spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd=move_to target_pulses={} target_m={:.5f} height_m={:.5f}",
+                             raw_pulses, target, measured_m);
+                move(Phase::Travel, target, target >= measured_m ? 1 : -1);
+            }
         }
     }
     else if (d[3] != 0)
@@ -222,10 +257,22 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
         }
         else
         {
-            const double target = is_up ? kTravelM : 0.0;
-            spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd={} target_m={:.5f} height_m={:.5f}",
-                         cmd, target, measured_m);
-            move(Phase::Travel, target, is_up ? 1 : -1);
+            const double target       = is_up ? kTravelM : 0.0;
+            const int16_t pulses      = quantizePulses(measured_m);
+            const bool already_at_end = is_up ? (pulses >= kTravelPulses - kTolerancePulses)
+                                              : (pulses <= kTolerancePulses);
+            if (already_at_end)
+            {
+                spdlog::info("[Gazebo/OrgoDeck] motion command already at limit: cmd={} pulses={} height_m={:.5f}",
+                             cmd, pulses, measured_m);
+                halt();
+            }
+            else
+            {
+                spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd={} target_m={:.5f} height_m={:.5f}",
+                             cmd, target, measured_m);
+                move(Phase::Travel, target, is_up ? 1 : -1);
+            }
         }
     }
     else if (d[5] == 0 && d[6] == 2 && d[7] == 0xcc)
@@ -237,9 +284,19 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
         }
         else
         {
-            spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd=origin height_m={:.5f}", measured_m);
-            homed_ = false;
-            move(Phase::HomeUp, kTravelM, 1);
+            homed_               = false;
+            const int16_t pulses = quantizePulses(measured_m);
+            if (pulses >= kTravelPulses - kTolerancePulses)
+            {
+                spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd=origin starting_at_top=true height_m={:.5f}",
+                             measured_m);
+                move(Phase::HomeDown, 0.0, -1);
+            }
+            else
+            {
+                spdlog::info("[Gazebo/OrgoDeck] motion command accepted: cmd=origin height_m={:.5f}", measured_m);
+                move(Phase::HomeUp, kTravelM, 1);
+            }
         }
     }
     else
@@ -254,7 +311,7 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
 double OrgoDeckController::velocity(double measured_m, double dt_s)
 {
     if (!std::isfinite(measured_m) || !std::isfinite(dt_s) || dt_s <= 0 || !direction_) return 0.0;
-    if ((target_m_ - measured_m) * direction_ <= kToleranceM)
+    if ((target_m_ - measured_m) * direction_ <= kToleranceM + kFloatBoundaryEpsM)
     {
         if (phase_ == Phase::HomeUp)
         {
@@ -285,9 +342,11 @@ double OrgoDeckController::velocity(double measured_m, double dt_s)
             return 0.0;
         }
     }
+    const double cruise_mps = direction_ > 0 ? up_speed_mps_ : down_speed_mps_;
+    const double brake_mps2 = cruise_mps * cruise_mps / (2.0 * kStopDistanceM);
     const double distance_m = std::abs(target_m_ - measured_m);
-    const double speed      = phase_ == Phase::Braking ? std::sqrt(2.0 * kBrakeMps2 * distance_m) : kSpeedMps;
-    return direction_ * std::min({kSpeedMps, speed, distance_m / dt_s});
+    const double speed      = phase_ == Phase::Braking ? std::sqrt(2.0 * brake_mps2 * distance_m) : cruise_mps;
+    return direction_ * std::min({cruise_mps, speed, distance_m / dt_s});
 }
 
 }// namespace gazebo_sim

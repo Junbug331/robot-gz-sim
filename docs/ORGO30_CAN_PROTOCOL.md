@@ -19,8 +19,8 @@ Wire-level CAN 2.0A specification for the ORGO-30-2-100 dual-channel BLDC scisso
 | Quantity | Value |
 |---|---|
 | Mechanical stroke | `0.100 m` (`100 mm`) = `12,000` quadrature pulses (`120 pulses/mm`, `120,000 pulses/m`) |
-| Nominal travel speed | `0.010 m/s` (`10 mm/s`, `1,200 pulses/s`) |
-| Arrival tolerance | `+-4` pulses (`4 / 120000 m`) |
+| Nominal travel speed | `0.100 / 9.3 ≈ 0.01075 m/s` UP (`~9.3 s` stroke), `0.100 / 8.9 ≈ 0.01124 m/s` DOWN (`~8.9 s` stroke), configurable via SDF `<up_speed_mps>` / `<down_speed_mps>` (ORGO catalog nominal `0.010 m/s`) |
+| Arrival tolerance | `+-4` quantized pulses (`<= 4` -> bottom `2`, `>= 11996` -> top `4`, else mid `1`; derived from the same rounded integer count as `0x2711:02`) |
 | Stop deceleration distance | `~300` pulses (`2.5 mm`) |
 | Current scaling | `10 mA / count` per channel (signed 16-bit LE per channel) |
 | Nominal no-load current per channel | `0` counts idle, `118` counts (`1180 mA`) UP, `152` counts (`1520 mA`) DOWN |

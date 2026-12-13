@@ -53,8 +53,22 @@ public:
             spdlog::error("[Gazebo/OrgoDeck] invalid can_interface '{}' (length {})", iface_, iface_.size());
             return;
         }
-        initial_alarm_ = alarm;
-        controller_    = OrgoDeckController(initial_alarm_);
+        const double up_speed_mps =
+            sdf->Get<double>("up_speed_mps", OrgoDeckController::kDefaultUpSpeedMps).first;
+        const double down_speed_mps =
+            sdf->Get<double>("down_speed_mps", OrgoDeckController::kDefaultDownSpeedMps).first;
+        if (!std::isfinite(up_speed_mps) || up_speed_mps <= 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid up_speed_mps {}", up_speed_mps);
+            return;
+        }
+        if (!std::isfinite(down_speed_mps) || down_speed_mps <= 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid down_speed_mps {}", down_speed_mps);
+            return;
+        }
+        config_     = OrgoDeckController::Config{static_cast<uint8_t>(alarm), up_speed_mps, down_speed_mps};
+        controller_ = OrgoDeckController(config_);
 
         socket_ = socket(PF_CAN, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, CAN_RAW);
         if (socket_ < 0)
@@ -81,7 +95,8 @@ public:
             fail("bind");
             return;
         }
-        spdlog::info("[Gazebo/OrgoDeck] listening on {} for lift_deck_joint", iface_);
+        spdlog::info("[Gazebo/OrgoDeck] listening on {} for lift_deck_joint (up={:.6f} m/s, down={:.6f} m/s)",
+                     iface_, config_.up_speed_mps, config_.down_speed_mps);
     }
 
     void Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm) override
@@ -101,7 +116,7 @@ public:
             }
         }
         position_invalid_ = false;
-        controller_       = OrgoDeckController(initial_alarm_);
+        controller_       = OrgoDeckController(config_);
         if (joint_ != gz::sim::kNullEntity) ecm.SetComponentData<comp::JointVelocityCmd>(joint_, {0.0});
     }
 
@@ -187,11 +202,11 @@ private:
         closeSocketAndHalt();
     }
 
-    gz::sim::Entity joint_ = gz::sim::kNullEntity;
-    int socket_            = -1;
-    uint8_t initial_alarm_ = 0;
-    bool position_invalid_ = false;
-    std::string iface_     = "can2";
+    gz::sim::Entity joint_            = gz::sim::kNullEntity;
+    int socket_                       = -1;
+    OrgoDeckController::Config config_{};
+    bool position_invalid_            = false;
+    std::string iface_                = "can2";
     OrgoDeckController controller_;
 };
 }// namespace gazebo_sim
