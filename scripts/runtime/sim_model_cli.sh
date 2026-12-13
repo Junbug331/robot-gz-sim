@@ -59,6 +59,10 @@ resolve_builtin_world() {
         printf '%s\n' "${SIM_DIR}/worlds/${arg}"
         return 0
     fi
+    if [[ "$arg" == worlds/* ]] && [ -f "${SIM_DIR}/${arg}" ]; then
+        printf '%s\n' "${SIM_DIR}/${arg}"
+        return 0
+    fi
     if [[ "$arg" != */* ]]; then
         local matches=()
         local cand
