@@ -398,6 +398,73 @@ class AttributionAndCliTests(unittest.TestCase):
         self.assertIn("GAZEBO_SIM_ENABLE_SIM_CLOCK=1", res_dr.stdout)
         self.assertIn("GAZEBO_SIM_EXPOSE_GT=1", res_dr.stdout)
 
+    def test_robot_profile_resolution_for_all_models_and_non_depth_dry_run(self) -> None:
+        lifter = gate.resolve_robot_gate_profile("lifter_amr")
+        self.assertTrue(lifter.can_lift_deck)
+        self.assertTrue(lifter.has_depth)
+        self.assertTrue(lifter.has_lidar_1)
+        self.assertEqual(len(lifter.stream_specs), 8)
+        self.assertEqual(lifter.target_ports, gate.ALL_TARGET_PORTS)
+
+        cart = gate.resolve_robot_gate_profile("trolley_cart")
+        self.assertFalse(cart.can_lift_deck)
+        self.assertFalse(cart.has_depth)
+        self.assertFalse(cart.has_lidar_1)
+        self.assertEqual([s[0] for s in cart.stream_specs], ["sim_clock", "wheel_state", "lidar_0", "imu", "ground_truth"])
+        self.assertEqual(cart.target_ports, (26549, 26550, 26551, 26560, 26570, 26595))
+
+        for dual_stem in ("arm_amr", "dual_lidar_amr", "compact_amr_wb474", "compact_amr_wb461"):
+            prof = gate.resolve_robot_gate_profile(dual_stem)
+            self.assertFalse(prof.can_lift_deck)
+            self.assertFalse(prof.has_depth)
+            self.assertTrue(prof.has_lidar_1)
+            self.assertEqual(len(prof.stream_specs), 6)
+
+        generic = gate.resolve_robot_gate_profile("generic_diff_drive")
+        self.assertFalse(generic.can_lift_deck)
+        self.assertFalse(generic.has_depth)
+        self.assertFalse(generic.has_lidar_1)
+        self.assertEqual(len(generic.stream_specs), 5)
+
+        script = str(CHECKS_DIR / "gz_rolltainer_gate.py")
+        res_cart = subprocess.run(
+            [
+                sys.executable, "-B", script,
+                "--repeats", "1",
+                "--robot", "trolley_cart",
+                "--world", "basic/calibration_room.sdf",
+                "--gpu", "cpu",
+                "--dry-run",
+            ],
+            text=True,
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertEqual(res_cart.returncode, 0, res_cart.stderr)
+        self.assertIn("G6_DRY_RUN: PASS", res_cart.stdout)
+        self.assertIn("depth=off lift=off streams=5", res_cart.stdout)
+
+    def test_port_leak_check_detects_active_listener(self) -> None:
+        import socket
+
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        port = srv.getsockname()[1]
+        srv.listen(1)
+        try:
+            busy = gate._check_ports_free((port,))
+            self.assertEqual(len(busy), 1)
+            self.assertEqual(busy[0][0], port)
+        finally:
+            srv.close()
+        self.assertEqual(gate._check_ports_free((port,)), [])
+
+    def test_lift_probe_waits_for_stop_idle_before_down(self) -> None:
+        self.assertIn('out["snapshots"]["stopped"]', gate._CAN_PROBE_PY)
+        self.assertNotIn("time.sleep(0.35)", gate._CAN_PROBE_PY)
+
+
 
 if __name__ == "__main__":
     unittest.main()

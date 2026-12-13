@@ -31,6 +31,7 @@ for _p in (str(BRIDGE_SCRIPTS), str(CHECKS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from check_loopback_ports import find_port_holders  # noqa: E402
 from gzs1_wire import decode_header, decode_imu, decode_lidar_scan, decode_wheel_state  # noqa: E402
 from zmtp_parity_check import CannotRunError, ZmtpClient  # noqa: E402
 
@@ -69,6 +70,82 @@ STREAM_SPECS: tuple[tuple[str, int, int | None, int, float], ...] = (
 )
 
 ALL_TARGET_PORTS = (26549, 26550, 26551, 26560, 26561, 26570, 26575, 26576, 26595)
+
+
+@dataclass(frozen=True)
+class RobotGateProfile:
+    robot: str
+    can_lift_deck: bool
+    has_lidar_1: bool
+    has_front_depth: bool
+    has_back_depth: bool
+    stream_specs: tuple[tuple[str, int, int | None, int, float], ...]
+    target_ports: tuple[int, ...]
+
+    @property
+    def has_depth(self) -> bool:
+        return self.has_front_depth or self.has_back_depth
+
+
+def _parse_model_yaml_sections(path: Path) -> tuple[dict[str, str], set[str]]:
+    """Stdlib parser for top-level capabilities booleans and sensors subkeys in model.yaml."""
+    capabilities: dict[str, str] = {}
+    sensors: set[str] = set()
+    section: str | None = None
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        stripped = raw.split("#", 1)[0].rstrip()
+        if not stripped:
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            key = stripped.split(":", 1)[0].strip()
+            section = key if stripped.endswith(":") else None
+        elif indent == 2 and ":" in stripped:
+            key, val = stripped.strip().split(":", 1)
+            key = key.strip()
+            val = val.strip()
+            if section == "capabilities":
+                capabilities[key] = val.lower()
+            elif section == "sensors":
+                sensors.add(key)
+    return capabilities, sensors
+
+
+def resolve_robot_gate_profile(robot: str, sim_root: Path = SIM_ROOT) -> RobotGateProfile:
+    """Derive active GZS1 streams, depth, and lift capabilities from models/<robot>/model.yaml."""
+    model_yaml = sim_root / "models" / robot / "model.yaml"
+    if not model_yaml.is_file():
+        raise ValueError(f"model.yaml not found for --robot {robot!r}: {model_yaml}")
+    capabilities, sensors = _parse_model_yaml_sections(model_yaml)
+    can_lift_deck = capabilities.get("can_lift_deck", "false") == "true"
+    has_lidar_1 = "lidar_1" in sensors
+    has_front_depth = "front_depth" in sensors
+    has_back_depth = "back_depth" in sensors
+
+    specs: list[tuple[str, int, int | None, int, float]] = [
+        ("sim_clock", 26549, 9, 0, 5.0),
+        ("wheel_state", 26550, 1, 0, 50.0),
+        ("lidar_0", 26560, 2, 0, 8.0),
+    ]
+    if has_lidar_1:
+        specs.append(("lidar_1", 26561, 2, 1, 8.0))
+    specs.append(("imu", 26570, 3, 0, 50.0))
+    if has_front_depth:
+        specs.append(("depth_0", 26575, 8, 0, 5.0))
+    if has_back_depth:
+        specs.append(("depth_1", 26576, 8, 1, 5.0))
+    specs.append(("ground_truth", 26595, None, 0, 5.0))
+
+    ports = sorted({s[1] for s in specs} | {26551})
+    return RobotGateProfile(
+        robot=robot,
+        can_lift_deck=can_lift_deck,
+        has_lidar_1=has_lidar_1,
+        has_front_depth=has_front_depth,
+        has_back_depth=has_back_depth,
+        stream_specs=tuple(specs),
+        target_ports=tuple(ports),
+    )
 DEFAULT_MIN_RTF = 0.90
 DEFAULT_MAX_GAP_MS = 300.0
 DEFAULT_WARMUP_S = 2.0
@@ -562,20 +639,27 @@ def compare_noise_series(
 # ---------------------------------------------------------------------------
 
 class StreamCollector:
-    """Reads all 8 simulator TCP streams concurrently in dedicated threads."""
+    """Reads all active simulator TCP streams concurrently in dedicated threads."""
 
-    def __init__(self, host: str = "127.0.0.1", connect_timeout_s: float = 15.0) -> None:
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        connect_timeout_s: float = 15.0,
+        stream_specs: tuple[tuple[str, int, int | None, int, float], ...] = STREAM_SPECS,
+    ) -> None:
         self.host = host
         self.connect_timeout_s = connect_timeout_s
+        self.stream_specs = stream_specs
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._clients: list[ZmtpClient] = []
-        self.samples: dict[str, list[tuple[int, int, int]]] = {s[0]: [] for s in STREAM_SPECS}
-        self.wire_errors: dict[str, list[str]] = {s[0]: [] for s in STREAM_SPECS}
+        self.samples: dict[str, list[tuple[int, int, int]]] = {s[0]: [] for s in stream_specs}
+        self.wire_errors: dict[str, list[str]] = {s[0]: [] for s in stream_specs}
         self.clock_rows: list[tuple[int, int, bool]] = []
         self.gt_rows: list[tuple[int, int, float, float, float]] = []
         self.imu_gyro_z: list[tuple[int, float]] = []
         self.imu_accel_z: list[tuple[int, float]] = []
+        self.imu_post_warmup_accel_norms: list[float] = []
         self.lidar0_scans: list[tuple[int, dict[int, float]]] = []
         self.depth_dims: dict[str, tuple[int, int]] = {}
         self.warmup_end_ns: int = 0
@@ -654,15 +738,13 @@ class StreamCollector:
                         quat = msg["quat"]
                         if not all(math.isfinite(v) for v in (*accel, *gyro, *quat)):
                             self._record_error(name, "non-finite imu sample")
-                        else:
+                        elif self.warmup_end_ns > 0 and receipt_ns >= self.warmup_end_ns:
+                            # Evaluate stationary gravity norm only post-warmup so spawn drop free-fall/landing is excluded.
                             anorm = math.sqrt(accel[0] ** 2 + accel[1] ** 2 + accel[2] ** 2)
+                            self.imu_post_warmup_accel_norms.append(anorm)
                             if abs(anorm - 9.81) > 1.5:
                                 self._record_error(name, f"unexpected stationary |accel|={anorm:.3f}")
-                            if (
-                                self.warmup_end_ns > 0
-                                and receipt_ns >= self.warmup_end_ns
-                                and len(self.imu_gyro_z) < MAX_IMU_FINGERPRINT
-                            ):
+                            if len(self.imu_gyro_z) < MAX_IMU_FINGERPRINT:
                                 self.imu_gyro_z.append((int(msg["seq"]), float(gyro[2])))
                                 self.imu_accel_z.append((int(msg["seq"]), float(accel[2])))
                         self.samples[name].append((receipt_ns, msg["stamp_ns"], msg["seq"]))
@@ -680,7 +762,7 @@ class StreamCollector:
 
     def collect(self, warmup_s: float, hold_s: float) -> None:
         try:
-            for spec in STREAM_SPECS:
+            for spec in self.stream_specs:
                 client = ZmtpClient(self.host, spec[1], "SUB", timeout_s=self.connect_timeout_s)
                 self._clients.append(client)
                 th = threading.Thread(target=self._reader_loop, args=(spec, client), daemon=True)
@@ -756,10 +838,18 @@ try:
         out["snapshots"]["mid_up"] = snapshot(sock)
         _, ack_stop = xfer(sock, bytes((0x23, 0x00, 0x27, 0x00, 0, 0, 0, 0)))
         out["acks"]["stop"] = ack_stop
-        time.sleep(0.35)
+        stop_deadline = time.monotonic() + 5.0
+        stopped = None
+        while time.monotonic() < stop_deadline:
+            cur = snapshot(sock)
+            if cur["status"][5] == 0:
+                stopped = cur
+                break
+            time.sleep(0.05)
+        out["snapshots"]["stopped"] = stopped or snapshot(sock)
         _, ack_down = xfer(sock, bytes((0x23, 0x00, 0x27, 0x00, 0, 0x0F, 0, 0)))
         out["acks"]["down"] = ack_down
-        deadline = time.monotonic() + 8.0
+        deadline = time.monotonic() + 15.0
         settled = None
         while time.monotonic() < deadline:
             cur = snapshot(sock)
@@ -872,6 +962,7 @@ def build_launcher_cmd(
     image: str,
     gpu: str,
     enable_lift: bool,
+    enable_depth: bool = True,
     ready_file: Path,
     container_log: Path,
     run_meta_file: Path,
@@ -890,10 +981,11 @@ def build_launcher_cmd(
         image,
         "--gpu",
         gpu,
-        "--enable-depth",
         "--enable-sim-clock",
         "--expose-ground-truth",
     ]
+    if enable_depth:
+        cmd.append("--enable-depth")
     if enable_lift:
         cmd.append("--can-lift-deck")
     if dry_run:
@@ -938,17 +1030,9 @@ def _pid_matches_relay(pid: int, uds_dir: str) -> bool:
     return "tcp_uds_relay.py" in cmdline and (not uds_dir or uds_dir in cmdline)
 
 
-def _check_ports_free(ports: tuple[int, ...]) -> list[int]:
-    busy: list[int] = []
-    for port in ports:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            sock.bind(("127.0.0.1", port))
-        except OSError:
-            busy.append(port)
-        finally:
-            sock.close()
-    return busy
+def _check_ports_free(ports: tuple[int, ...]) -> list[tuple[int, str]]:
+    """Return [(port, holder_desc)] for active LISTEN/bound sockets (ignores TIME_WAIT)."""
+    return find_port_holders(list(ports), bind_host="127.0.0.1")
 
 
 def teardown_and_check_leaks(
@@ -956,6 +1040,7 @@ def teardown_and_check_leaks(
     run_id: str,
     run_meta_file: Path,
     repeat: int,
+    target_ports: tuple[int, ...] = ALL_TARGET_PORTS,
 ) -> list[FailureRecord]:
     failures: list[FailureRecord] = []
     if proc is not None and proc.poll() is None:
@@ -997,19 +1082,27 @@ def teardown_and_check_leaks(
             except OSError:
                 pass
 
-    # Brief settle for TCP socket release, then verify all target ports are free.
-    busy: list[int] = []
+    # Brief settle for socket release, then verify no LISTEN sockets remain on target ports.
+    busy: list[tuple[int, str]] = []
     for _ in range(15):
-        busy = _check_ports_free(ALL_TARGET_PORTS)
+        busy = _check_ports_free(target_ports)
         if not busy:
             break
         time.sleep(0.2)
     if busy:
-        failures.append(FailureRecord("TEARDOWN_LEAK", repeat, f"loopback port(s) still bound: {busy}"))
+        detail = ", ".join(f"{p}({desc})" for p, desc in busy)
+        failures.append(FailureRecord("TEARDOWN_LEAK", repeat, f"loopback port(s) still bound: [{detail}]"))
     return failures
 
 
-def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) -> dict[str, Any]:
+def run_single_iteration(
+    args: argparse.Namespace,
+    repeat: int,
+    work_dir: Path,
+    profile: RobotGateProfile | None = None,
+) -> dict[str, Any]:
+    prof = profile or resolve_robot_gate_profile(args.robot)
+    enable_lift = prof.can_lift_deck and not args.no_lift
     run_id = f"gz_g6_{os.getpid()}_{int(time.time())}_r{repeat}"
     iter_dir = work_dir / f"repeat_{repeat}"
     iter_dir.mkdir(parents=True, exist_ok=True)
@@ -1023,7 +1116,8 @@ def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) 
         world=args.world,
         image=args.image,
         gpu=args.gpu,
-        enable_lift=not args.no_lift,
+        enable_lift=enable_lift,
+        enable_depth=prof.has_depth,
         ready_file=ready_file,
         container_log=container_log,
         run_meta_file=run_meta_file,
@@ -1077,13 +1171,17 @@ def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) 
 
         if not failures:
             result["wall_to_ready_s"] = round(time.monotonic() - t_launch, 3)
-            collector = StreamCollector(host="127.0.0.1", connect_timeout_s=min(15.0, args.ready_timeout_s))
+            collector = StreamCollector(
+                host="127.0.0.1",
+                connect_timeout_s=min(15.0, args.ready_timeout_s),
+                stream_specs=prof.stream_specs,
+            )
             try:
                 collector.collect(warmup_s=args.warmup_s, hold_s=args.hold_s)
             except CannotRunError as exc:
                 failures.append(FailureRecord("STREAM_MISSING", repeat, str(exc)))
 
-            for name, port, _, _, min_hz in STREAM_SPECS:
+            for name, port, _, _, min_hz in prof.stream_specs:
                 analysis = analyze_stream_series(
                     name,
                     port,
@@ -1112,6 +1210,9 @@ def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) 
                 }
                 if name in collector.depth_dims:
                     result["streams"][name]["dims"] = list(collector.depth_dims[name])
+                if name == "imu" and collector.imu_post_warmup_accel_norms:
+                    mean_a = sum(collector.imu_post_warmup_accel_norms) / len(collector.imu_post_warmup_accel_norms)
+                    result["streams"][name]["mean_accel_norm_mps2"] = round(mean_a, 4)
                 failures.extend(analysis.failures)
 
             rtf, rtf_failures = verify_sim_clock_rtf(
@@ -1128,7 +1229,7 @@ def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) 
                 "lidar0_ranges": compute_lidar_beam_residuals(collector.lidar0_scans),
             }
 
-            if not args.no_lift:
+            if enable_lift:
                 meta = parse_kv_file(run_meta_file)
                 cid = meta.get("container_id", "")
                 if not re.fullmatch(r"[0-9a-f]{12,64}", cid):
@@ -1138,7 +1239,9 @@ def run_single_iteration(args: argparse.Namespace, repeat: int, work_dir: Path) 
                     result["lift"] = lift_data
                     failures.extend(lift_failures)
     finally:
-        teardown_failures = teardown_and_check_leaks(proc, run_id, run_meta_file, repeat)
+        teardown_failures = teardown_and_check_leaks(
+            proc, run_id, run_meta_file, repeat, target_ports=prof.target_ports
+        )
         failures.extend(teardown_failures)
 
     result["failures"] = [f.format_line() for f in failures]
@@ -1297,13 +1400,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test:
         return run_self_test()
 
+    try:
+        profile = resolve_robot_gate_profile(args.robot)
+    except ValueError as exc:
+        print(f"[gz_rolltainer_gate] REFUSED: {exc}", file=sys.stderr)
+        return 2
+    effective_lift = profile.can_lift_deck and not args.no_lift
+
     if args.dry_run:
         cmd = build_launcher_cmd(
             robot=args.robot,
             world=args.world,
             image=args.image,
             gpu=args.gpu,
-            enable_lift=not args.no_lift,
+            enable_lift=effective_lift,
+            enable_depth=profile.has_depth,
             ready_file=Path("/tmp/unused_ready"),
             container_log=Path("/tmp/unused_container.log"),
             run_meta_file=Path("/tmp/unused.meta"),
@@ -1320,7 +1431,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(
             f"G6_DRY_RUN: PASS repeats={args.repeats} robot={args.robot} world={args.world} "
-            f"lift={'off' if args.no_lift else args.lift_mode} seed={args.seed}"
+            f"depth={'on' if profile.has_depth else 'off'} lift={args.lift_mode if effective_lift else 'off'} "
+            f"streams={len(profile.stream_specs)} seed={args.seed}"
         )
         return 0
 
@@ -1335,7 +1447,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repeat_results: list[dict[str, Any]] = []
         for idx in range(1, args.repeats + 1):
-            repeat_results.append(run_single_iteration(args, idx, work_dir))
+            repeat_results.append(run_single_iteration(args, idx, work_dir, profile=profile))
 
         cross_comparisons: list[dict[str, Any]] = []
         cross_failures: list[FailureRecord] = []
@@ -1375,8 +1487,8 @@ def main(argv: list[str] | None = None) -> int:
             "warmup_s": args.warmup_s,
             "max_gap_ms": args.max_gap_ms,
             "min_rtf": args.min_rtf,
-            "no_lift": args.no_lift,
-            "lift_mode": None if args.no_lift else args.lift_mode,
+            "no_lift": not effective_lift,
+            "lift_mode": args.lift_mode if effective_lift else None,
             "seed": args.seed,
             "repeats": serializable_repeats,
             "noise_comparisons": cross_comparisons,
