@@ -64,6 +64,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_ros2_portability_contract.py"
     )
     set_tests_properties(gazebo_sim_ros2_portability_contract_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_launch_sensor_params_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_launch_sensor_params.py"
+    )
+    set_tests_properties(gazebo_sim_launch_sensor_params_test PROPERTIES TIMEOUT 30)
     add_test(NAME gazebo_sim_ros2_examples_contract_test
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_ros2_examples_contract.py"
     )

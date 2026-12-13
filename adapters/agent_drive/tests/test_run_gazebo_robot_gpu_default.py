@@ -11,11 +11,30 @@ import unittest
 
 TEST_DIR = os.path.dirname(os.path.abspath(__file__))
 GAZEBO_DIR = os.path.abspath(os.path.join(TEST_DIR, ".."))
-REPO_ROOT = os.path.abspath(os.path.join(GAZEBO_DIR, "..", "..", "..", ".."))
+SIM_ROOT = os.path.abspath(os.path.join(GAZEBO_DIR, "..", ".."))
+REPO_ROOT = os.path.abspath(os.path.join(SIM_ROOT, "..", ".."))
 LAUNCHER_SCRIPTS = os.path.join(GAZEBO_DIR, "scripts")
-SIM_SCRIPTS = os.path.join(REPO_ROOT, "sim", "robot-gz-sim", "scripts")
+SIM_SCRIPTS = os.path.join(SIM_ROOT, "scripts")
 REAL_RUN_SIM = os.path.join(SIM_SCRIPTS, "run_gazebo_sim.sh")
 REAL_GEN_MAP = os.path.join(SIM_SCRIPTS, "generators", "generate_world_map.py")
+REAL_CHECKED_MKTEMP = os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh")
+
+
+def _stage_checked_mktemp(fake_shell: str) -> None:
+    dst = os.path.join(fake_shell, "checked_mktemp.sh")
+    if os.path.isfile(REAL_CHECKED_MKTEMP):
+        os.symlink(REAL_CHECKED_MKTEMP, dst)
+        return
+    with open(dst, "w", encoding="utf-8") as fh:
+        fh.write(
+            "checked_mktemp() {\n"
+            '    if CHECKED_MKTEMP_PATH=$(mktemp "$@"); then\n'
+            '        [ -n "$CHECKED_MKTEMP_PATH" ] || return 1\n'
+            "    else\n"
+            "        return $?\n"
+            "    fi\n"
+            "}\n"
+        )
 
 
 def _temp_parent() -> str:
@@ -48,8 +67,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
                       os.path.join(fake_sim_scripts, "generators"),
                       fake_stage_worlds, fake_robots, fake_cfg, fake_shell):
                 os.makedirs(d, exist_ok=True)
-            os.symlink(os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh"),
-                       os.path.join(fake_shell, "checked_mktemp.sh"))
+            _stage_checked_mktemp(fake_shell)
             for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "stage_robot_profile.py"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
             for sub, name in (("runtime", "pid_guard.sh"), ("checks", "check_loopback_ports.py"),
@@ -107,8 +125,7 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
                       os.path.join(fake_sim_scripts, "generators"),
                       fake_stage_worlds, fake_robots, fake_cfg, fake_shell):
                 os.makedirs(d, exist_ok=True)
-            os.symlink(os.path.join(REPO_ROOT, "tools", "shell", "checked_mktemp.sh"),
-                       os.path.join(fake_shell, "checked_mktemp.sh"))
+            _stage_checked_mktemp(fake_shell)
             for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "stage_robot_profile.py"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
             for sub, name in (

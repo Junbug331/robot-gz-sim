@@ -45,6 +45,7 @@ public:
 
 private:
     void *bindSocket(int zmq_type, const std::string &endpoint);
+    void  closeZmqSockets();
     void  sendFrame(void *&sock, std::mutex &mtx, const std::vector<uint8_t> &frame);
     void  sendBytes(void *&sock, std::mutex &mtx, const void *data, std::size_t size);
 

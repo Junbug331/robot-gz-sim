@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -392,6 +393,218 @@ TEST_F(Ros2Fixture, DepthRelayRequiresValidCameraInfoAndEncodesPinholeIntrinsics
     EXPECT_DOUBLE_EQ(cy, 239.75);
     EXPECT_GT(cap_ns, 0);
     EXPECT_LE(cap_ns, hdr_ns);
+}
+
+TEST_F(Ros2Fixture, DepthRelayHonorsCustomRosNsAndDimensionsAndRejectsInvalidParams)
+{
+    const auto make_opts = [](std::vector<rclcpp::Parameter> extra) {
+        std::vector<rclcpp::Parameter> params = {
+            rclcpp::Parameter("bind_host", "127.0.0.1"),
+            rclcpp::Parameter("topic_prefix", "/test_depth_custom"),
+            rclcpp::Parameter("wheel_state_port", 38550),
+            rclcpp::Parameter("wheel_cmd_port", 38551),
+            rclcpp::Parameter("lidar0_port", 38560),
+            rclcpp::Parameter("imu_port", 38570),
+            rclcpp::Parameter("ground_truth_port", 38595),
+            rclcpp::Parameter("depth0_port", 38575),
+            rclcpp::Parameter("depth1_port", 38576),
+            rclcpp::Parameter("enable_depth", true),
+        };
+        params.insert(params.end(), extra.begin(), extra.end());
+        rclcpp::NodeOptions opts;
+        opts.parameter_overrides(params);
+        return opts;
+    };
+
+    // 1. Reject invalid ROS namespaces, Gazebo topics, and depth dimensions fail-closed.
+    const std::vector<std::vector<rclcpp::Parameter>> invalid_cases = {
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth0_ros_ns", "")},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth0_ros_ns", "front/d455")},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth1_ros_ns", "/back_d455")},
+        {rclcpp::Parameter("depth_source", "analytic"), rclcpp::Parameter("depth0_gz_topic", "depth_0/image")},
+        {rclcpp::Parameter("depth_source", "analytic"), rclcpp::Parameter("depth1_gz_topic", "")},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_height", 0)},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_height", 2049)},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_width", 0)},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_width", 4097)},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_width", 3000),
+         rclcpp::Parameter("depth_height", 2000)},
+    };
+    for (const auto &bad : invalid_cases)
+    {
+        EXPECT_THROW(std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(bad)), std::invalid_argument);
+    }
+
+    // 2. Honor custom depth0_ros_ns / depth1_ros_ns and custom 320x240 dimensions.
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts({
+        rclcpp::Parameter("depth_source", "d455"),
+        rclcpp::Parameter("depth0_ros_ns", "custom_front"),
+        rclcpp::Parameter("depth1_ros_ns", "custom_rear"),
+        rclcpp::Parameter("depth_width", 320),
+        rclcpp::Parameter("depth_height", 240),
+    }));
+    auto driver = std::make_shared<rclcpp::Node>("test_depth_custom_driver");
+    auto info0_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>(
+        "/test_depth_custom/custom_front/depth/camera_info", rclcpp::QoS(2).reliable());
+    auto img0_pub = driver->create_publisher<sensor_msgs::msg::Image>(
+        "/test_depth_custom/custom_front/depth/image_rect_raw", rclcpp::QoS(2).reliable());
+    auto info1_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>(
+        "/test_depth_custom/custom_rear/depth/camera_info", rclcpp::QoS(2).reliable());
+    auto img1_pub = driver->create_publisher<sensor_msgs::msg::Image>(
+        "/test_depth_custom/custom_rear/depth/image_rect_raw", rclcpp::QoS(2).reliable());
+
+    void *zctx = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+    const auto make_sub = [&](const char *endpoint) {
+        void *s = zmq_socket(zctx, ZMQ_SUB);
+        EXPECT_NE(s, nullptr);
+        const int linger = 0;
+        zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(s, ZMQ_SUBSCRIBE, "", 0);
+        EXPECT_EQ(zmq_connect(s, endpoint), 0);
+        return s;
+    };
+    void *zsub0 = make_sub("tcp://127.0.0.1:38575");
+    void *zsub1 = make_sub("tcp://127.0.0.1:38576");
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    const auto make_info = [](const std::string &frame_id, uint32_t w, uint32_t h, double fx, double fy, double cx,
+                              double cy) {
+        sensor_msgs::msg::CameraInfo info;
+        info.header.frame_id = frame_id;
+        info.width           = w;
+        info.height          = h;
+        info.k               = {fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0};
+        info.p               = {fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0};
+        return info;
+    };
+    const auto make_img = [](const std::string &frame_id, uint32_t w, uint32_t h, uint16_t sample_mm) {
+        sensor_msgs::msg::Image img;
+        img.header.frame_id = frame_id;
+        img.width           = w;
+        img.height          = h;
+        img.encoding        = "16UC1";
+        img.is_bigendian    = 0u;
+        img.step            = w * 2u;
+        img.data.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 2u, 0u);
+        std::memcpy(img.data.data(), &sample_mm, sizeof(sample_mm));
+        return img;
+    };
+
+    zmq_pollitem_t item0{zsub0, 0, ZMQ_POLLIN, 0};
+    zmq_pollitem_t item1{zsub1, 0, ZMQ_POLLIN, 0};
+
+    // Mismatched frame_id must be refused.
+    info0_pub->publish(make_info("front_d455_depth_optical_frame", 320u, 240u, 210.5, 211.25, 159.5, 119.5));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    img0_pub->publish(make_img("front_d455_depth_optical_frame", 320u, 240u, 1500u));
+    EXPECT_EQ(zmq_poll(&item0, 1, 150), 0);
+
+    // Mismatched height (480 vs configured 240) must be refused.
+    info0_pub->publish(make_info("custom_front_depth_optical_frame", 320u, 480u, 210.5, 211.25, 159.5, 239.5));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    img0_pub->publish(make_img("custom_front_depth_optical_frame", 320u, 480u, 1500u));
+    EXPECT_EQ(zmq_poll(&item0, 1, 150), 0);
+
+    // Matching custom_front 320x240 CameraInfo + Image relays on depth0_port.
+    info0_pub->publish(make_info("custom_front_depth_optical_frame", 320u, 240u, 210.5, 211.25, 159.5, 119.5));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto           good_img0 = make_img("custom_front_depth_optical_frame", 320u, 240u, 2345u);
+    std::vector<uint8_t> recv0;
+    for (int i = 0; i < 10 && recv0.empty(); ++i)
+    {
+        img0_pub->publish(good_img0);
+        if (zmq_poll(&item0, 1, 100) > 0 && (item0.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t msg;
+            zmq_msg_init(&msg);
+            if (zmq_msg_recv(&msg, zsub0, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&msg));
+                recv0.assign(ptr, ptr + zmq_msg_size(&msg));
+            }
+            zmq_msg_close(&msg);
+        }
+    }
+
+    // Drain any in-flight retry copy of good_img0 before testing mismatched-height drop.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    while (zmq_poll(&item0, 1, 0) > 0 && (item0.revents & ZMQ_POLLIN))
+    {
+        zmq_msg_t drain;
+        zmq_msg_init(&drain);
+        (void)zmq_msg_recv(&drain, zsub0, ZMQ_DONTWAIT);
+        zmq_msg_close(&drain);
+    }
+
+    // Mismatched image height after valid CameraInfo must still be dropped.
+    img0_pub->publish(make_img("custom_front_depth_optical_frame", 320u, 239u, 2345u));
+    EXPECT_EQ(zmq_poll(&item0, 1, 150), 0);
+
+    // Matching custom_rear 320x240 CameraInfo + Image relays on depth1_port.
+    info1_pub->publish(make_info("custom_rear_depth_optical_frame", 320u, 240u, 212.0, 213.0, 160.0, 120.0));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto           good_img1 = make_img("custom_rear_depth_optical_frame", 320u, 240u, 3456u);
+    std::vector<uint8_t> recv1;
+    for (int i = 0; i < 10 && recv1.empty(); ++i)
+    {
+        img1_pub->publish(good_img1);
+        if (zmq_poll(&item1, 1, 100) > 0 && (item1.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t msg;
+            zmq_msg_init(&msg);
+            if (zmq_msg_recv(&msg, zsub1, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&msg));
+                recv1.assign(ptr, ptr + zmq_msg_size(&msg));
+            }
+            zmq_msg_close(&msg);
+        }
+    }
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(zsub0);
+    zmq_close(zsub1);
+    zmq_ctx_term(zctx);
+
+    const std::size_t expected_frame_bytes =
+        32u + gazebo_sim_bridge::kGzs1DepthPinholePayloadHeaderBytes + 320u * 240u * 2u;
+    ASSERT_EQ(recv0.size(), expected_frame_bytes);
+    ASSERT_EQ(recv1.size(), expected_frame_bytes);
+
+    const auto check_frame = [](const std::vector<uint8_t> &buf, uint16_t exp_sid, double exp_fx, double exp_fy,
+                                double exp_cx, double exp_cy, uint16_t exp_px0) {
+        uint16_t sid = 0;
+        uint32_t w = 0, h = 0, enc = 0;
+        double   fx = 0, fy = 0, cx = 0, cy = 0;
+        uint16_t px0 = 0;
+        std::memcpy(&sid, buf.data() + 8u, 2u);
+        std::memcpy(&w, buf.data() + 32u, 4u);
+        std::memcpy(&h, buf.data() + 36u, 4u);
+        std::memcpy(&enc, buf.data() + 40u, 4u);
+        std::memcpy(&fx, buf.data() + 48u, 8u);
+        std::memcpy(&fy, buf.data() + 56u, 8u);
+        std::memcpy(&cx, buf.data() + 64u, 8u);
+        std::memcpy(&cy, buf.data() + 72u, 8u);
+        std::memcpy(&px0, buf.data() + 32u + gazebo_sim_bridge::kGzs1DepthPinholePayloadHeaderBytes, 2u);
+        EXPECT_EQ(sid, exp_sid);
+        EXPECT_EQ(w, 320u);
+        EXPECT_EQ(h, 240u);
+        EXPECT_EQ(enc, gazebo_sim_bridge::kGzs1DepthEncoding16UC1MmPinhole);
+        EXPECT_DOUBLE_EQ(fx, exp_fx);
+        EXPECT_DOUBLE_EQ(fy, exp_fy);
+        EXPECT_DOUBLE_EQ(cx, exp_cx);
+        EXPECT_DOUBLE_EQ(cy, exp_cy);
+        EXPECT_EQ(px0, exp_px0);
+    };
+    check_frame(recv0, 0u, 210.5, 211.25, 159.5, 119.5, 2345u);
+    check_frame(recv1, 1u, 212.0, 213.0, 160.0, 120.0, 3456u);
 }
 
 }  // namespace

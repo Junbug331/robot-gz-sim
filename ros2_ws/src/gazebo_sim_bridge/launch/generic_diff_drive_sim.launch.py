@@ -10,6 +10,7 @@ import math
 import os
 import re
 import tempfile
+from typing import NamedTuple
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
@@ -33,7 +34,17 @@ REQUIRED_DEFAULT_KEYS = ("enable_lidar_1", "imu_latency_s", "watchdog_ms", "lida
 EXPECTED_MODEL_SCHEMA_VERSION = 1
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 _WORLD_NAME_RE = re.compile(r'<world\s+name="([^"]+)"')
+_ROS_NS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_MAX_DEPTH_WIDTH = 4096
+_MAX_DEPTH_HEIGHT = 2048
+_MAX_DEPTH_PIXELS = 4194304
 _UINT64_MASK = 0xFFFFFFFFFFFFFFFF
+
+
+class CameraSensorSpec(NamedTuple):
+    sensor_id: int
+    device_id: int
+    topic: str
 _SENSOR_SEED_STREAMS = {
     "wheel": 1,
     "lidar_0": 2,
@@ -197,6 +208,111 @@ def _load_robot_defaults(robot: str) -> dict:
     }
 
 
+def _validate_ros_ns(value, field_name: str, model_path: str) -> str:
+    if not isinstance(value, str) or not _ROS_NS_RE.match(value):
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return value
+
+
+def _validate_gz_topic(value, field_name: str, model_path: str) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) < 2
+        or not value.startswith("/")
+        or value.endswith("/")
+        or "//" in value
+        or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    ):
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return value
+
+
+def _validate_positive_float(value, field_name: str, model_path: str) -> float:
+    if isinstance(value, bool):
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    try:
+        out = float(value)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'") from exc
+    if not math.isfinite(out) or out <= 0.0:
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return out
+
+
+def _validate_non_negative_int(value, field_name: str, model_path: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return value
+
+
+def _camera_info_topic_for(image_topic: str) -> str:
+    if image_topic.endswith("/image"):
+        return image_topic[: -len("/image")] + "/camera_info"
+    parent, _, _ = image_topic.rpartition("/")
+    return f"{parent}/camera_info" if parent else "/camera_info"
+
+
+def _parse_depth_sensor(
+    sensors: dict,
+    key: str,
+    default_ros_ns: str,
+    default_topic: str,
+    default_min_m: float,
+    default_max_m: float,
+    model_path: str,
+) -> dict:
+    present = key in sensors and sensors[key] is not None
+    raw = sensors.get(key)
+    if raw is None:
+        cfg = {}
+    elif isinstance(raw, dict):
+        cfg = raw
+    else:
+        raise RuntimeError(f"invalid sensors.{key} in '{model_path}': expected mapping")
+    ros_ns = _validate_ros_ns(cfg.get("ros_ns", default_ros_ns), f"sensors.{key}.ros_ns", model_path)
+    topic = _validate_gz_topic(cfg.get("topic", default_topic), f"sensors.{key}.topic", model_path)
+    baseline_m = _validate_positive_float(cfg.get("baseline_m", 0.095), f"sensors.{key}.baseline_m", model_path)
+    min_depth_m = _validate_positive_float(cfg.get("min_depth_m", default_min_m), f"sensors.{key}.min_depth_m", model_path)
+    max_depth_m = _validate_positive_float(cfg.get("max_depth_m", default_max_m), f"sensors.{key}.max_depth_m", model_path)
+    if min_depth_m >= max_depth_m:
+        raise RuntimeError(f"invalid sensors.{key} depth range [{min_depth_m}, {max_depth_m}] in '{model_path}'")
+    return {
+        "present": present,
+        "ros_ns": ros_ns,
+        "topic": topic,
+        "baseline_m": baseline_m,
+        "min_depth_m": min_depth_m,
+        "max_depth_m": max_depth_m,
+    }
+
+
+def _parse_camera_sensors(sensors: dict, model_path: str) -> list[CameraSensorSpec]:
+    cameras: list[CameraSensorSpec] = []
+    seen_sensor_ids: set[int] = set()
+    seen_device_ids: set[int] = set()
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera:
+            continue
+        if not isinstance(raw, dict):
+            raise RuntimeError(f"invalid sensors.{key_str} in '{model_path}': expected mapping")
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        device_id = _validate_non_negative_int(raw.get("device_id"), f"sensors.{key_str}.device_id", model_path)
+        if sensor_id in seen_sensor_ids:
+            raise RuntimeError(f"duplicate camera sensor_id={sensor_id} in '{model_path}'")
+        if device_id in seen_device_ids:
+            raise RuntimeError(f"duplicate camera device_id={device_id} in '{model_path}'")
+        seen_sensor_ids.add(sensor_id)
+        seen_device_ids.add(device_id)
+        topic = _validate_gz_topic(raw.get("topic", f"/{key_str}/image"), f"sensors.{key_str}.topic", model_path)
+        cameras.append(CameraSensorSpec(sensor_id=sensor_id, device_id=device_id, topic=topic))
+    cameras.sort(key=lambda item: item.sensor_id)
+    return cameras
+
+
 def _load_robot_kinematics(robot: str) -> dict:
     model_path = os.path.join(MODELS_ROOT, robot, "model.yaml")
     if not os.path.isfile(model_path):
@@ -213,25 +329,41 @@ def _load_robot_kinematics(robot: str) -> dict:
         )
     geom = data.get("geometry", {}) or {}
     limits = data.get("limits", {}) or {}
-    sensors = data.get("sensors", {}) or {}
+    raw_sensors = data.get("sensors")
+    if raw_sensors is None:
+        sensors = {}
+    elif isinstance(raw_sensors, dict):
+        sensors = raw_sensors
+    else:
+        raise RuntimeError(f"invalid sensors section in '{model_path}': expected mapping")
     capabilities = data.get("capabilities", {}) or {}
-    front_depth = sensors.get("front_depth", {}) or {}
-    back_depth = sensors.get("back_depth", {}) or {}
-    front_min_m = float(front_depth.get("min_depth_m", 0.35))
-    back_min_m = float(back_depth.get("min_depth_m", front_min_m))
-    front_max_m = float(front_depth.get("max_depth_m", 6.0))
-    back_max_m = float(back_depth.get("max_depth_m", front_max_m))
+    front_depth = _parse_depth_sensor(
+        sensors, "front_depth", "front_d455", "/depth_0/image", 0.35, 6.0, model_path
+    )
+    back_depth = _parse_depth_sensor(
+        sensors,
+        "back_depth",
+        "back_d455",
+        "/depth_1/image",
+        front_depth["min_depth_m"],
+        front_depth["max_depth_m"],
+        model_path,
+    )
+    cameras = _parse_camera_sensors(sensors, model_path)
     return {
         "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
         "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
         "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
-        "has_depth": ("front_depth" in sensors) or ("back_depth" in sensors),
-        "has_cameras": any(str(k).startswith("camera_") for k in sensors),
+        "has_depth": front_depth["present"] or back_depth["present"],
+        "has_cameras": bool(cameras),
         "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
-        "front_depth_min_m": front_min_m,
-        "back_depth_min_m": back_min_m,
-        "front_depth_max_m": front_max_m,
-        "back_depth_max_m": back_max_m,
+        "cameras": cameras,
+        "front_depth": front_depth,
+        "back_depth": back_depth,
+        "front_depth_min_m": front_depth["min_depth_m"],
+        "back_depth_min_m": back_depth["min_depth_m"],
+        "front_depth_max_m": front_depth["max_depth_m"],
+        "back_depth_max_m": back_depth["max_depth_m"],
     }
 
 
@@ -305,6 +437,22 @@ def _build_robot_nodes(context, *args, **kwargs):
     enable_wt901_imu = LaunchConfiguration("enable_wt901_imu").perform(context).strip().lower() != "false"
     d455_depth_w = LaunchConfiguration("d455_depth_width").perform(context).strip() or "848"
     d455_depth_h = LaunchConfiguration("d455_depth_height").perform(context).strip() or "480"
+    try:
+        d455_depth_w_int = int(d455_depth_w)
+        d455_depth_h_int = int(d455_depth_h)
+    except ValueError as exc:
+        raise RuntimeError(f"invalid depth dimensions {d455_depth_w!r}x{d455_depth_h!r}") from exc
+    if (
+        d455_depth_w_int <= 0
+        or d455_depth_w_int > _MAX_DEPTH_WIDTH
+        or d455_depth_h_int <= 0
+        or d455_depth_h_int > _MAX_DEPTH_HEIGHT
+        or d455_depth_w_int * d455_depth_h_int > _MAX_DEPTH_PIXELS
+    ):
+        raise RuntimeError(
+            f"unsupported depth dimensions {d455_depth_w_int}x{d455_depth_h_int} "
+            f"(expected 1..{_MAX_DEPTH_WIDTH} x 1..{_MAX_DEPTH_HEIGHT} with pixels <= {_MAX_DEPTH_PIXELS})"
+        )
     d455_depth_fps = LaunchConfiguration("d455_depth_fps").perform(context).strip() or "30"
     d455_color_w = LaunchConfiguration("d455_color_width").perform(context).strip() or "848"
     d455_color_h = LaunchConfiguration("d455_color_height").perform(context).strip() or "480"
@@ -313,12 +461,13 @@ def _build_robot_nodes(context, *args, **kwargs):
     depth_source = LaunchConfiguration("depth_source").perform(context)
     if depth_source not in ("analytic", "d455"):
         raise RuntimeError("depth_source must be analytic or d455")
+    front_depth_cfg = kinematics["front_depth"]
+    back_depth_cfg = kinematics["back_depth"]
     if depth_source == "d455":
         if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
             raise RuntimeError("depth_source:=d455 requires a depth-capable robot model and GZS1 depth relay")
-        if d455_depth_w not in ("640", "848") or d455_depth_h != "480":
-            raise RuntimeError("D455 relay expects 640x480 or 848x480")
-        f_depth = b_depth = True
+        f_depth = f_depth or front_depth_cfg["present"]
+        b_depth = b_depth or back_depth_cfg["present"]
     if f_aligned:
         f_depth = True
         f_color = True
@@ -505,26 +654,38 @@ def _build_robot_nodes(context, *args, **kwargs):
     ]
     actions = [*seed_env_actions, *gz_actions, rsp_node, spawn_entity, imu_node]
     if use_gzs1:
+        link_bridge_params = {
+            "bind_host": bind_host,
+            "enable_lidar_1": enable_lidar_1.lower() == "true",
+            "enable_arm": enable_arm.lower() == "true",
+            "enable_sim_clock": enable_sim_clock,
+            "enable_depth": enable_depth,
+            "depth_source": depth_source,
+            "depth_width": d455_depth_w_int,
+            "depth_height": d455_depth_h_int,
+            "depth0_ros_ns": front_depth_cfg["ros_ns"],
+            "depth1_ros_ns": back_depth_cfg["ros_ns"],
+            "depth0_gz_topic": front_depth_cfg["topic"],
+            "depth1_gz_topic": back_depth_cfg["topic"],
+            "require_depth_stamp": kinematics["has_depth"] and depth_source == "analytic",
+            "enable_cameras": any_robot_camera_stream,
+            "camera_width_px": int(camera_width),
+            "camera_height_px": int(camera_height),
+            "camera_rate_hz": float(camera_fps),
+            "default_watchdog_ms": int(watchdog_ms),
+        }
+        if kinematics["cameras"]:
+            cam0 = kinematics["cameras"][0]
+            link_bridge_params["camera0_device_id"] = cam0.device_id
+            link_bridge_params["camera0_topic"] = cam0.topic
+            if len(kinematics["cameras"]) > 1:
+                cam1 = kinematics["cameras"][1]
+                link_bridge_params["camera1_device_id"] = cam1.device_id
+                link_bridge_params["camera1_topic"] = cam1.topic
         link_bridge = Node(
             package="gazebo_sim_bridge",
             executable="gazebo_sim_link_bridge_node",
-            parameters=[
-                {
-                    "bind_host": bind_host,
-                    "enable_lidar_1": enable_lidar_1.lower() == "true",
-                    "enable_arm": enable_arm.lower() == "true",
-                    "enable_sim_clock": enable_sim_clock,
-                    "enable_depth": enable_depth,
-                    "depth_source": depth_source,
-                    "depth_width": int(d455_depth_w),
-                    "require_depth_stamp": kinematics["has_depth"] and depth_source == "analytic",
-                    "enable_cameras": any_robot_camera_stream,
-                    "camera_width_px": int(camera_width),
-                    "camera_height_px": int(camera_height),
-                    "camera_rate_hz": float(camera_fps),
-                    "default_watchdog_ms": int(watchdog_ms),
-                }
-            ],
+            parameters=[link_bridge_params],
             output="screen",
         )
         actions.append(link_bridge)
@@ -553,8 +714,10 @@ def _build_robot_nodes(context, *args, **kwargs):
             bridge_args.append("/lidar_1/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
             bridge_remaps.append(("/lidar_1/scan", "/scan_1"))
         if kinematics["has_depth"]:
-            bridge_args.append("/depth_0/image@sensor_msgs/msg/Image[gz.msgs.Image")
-            bridge_args.append("/depth_1/image@sensor_msgs/msg/Image[gz.msgs.Image")
+            if front_depth_cfg["present"]:
+                bridge_args.append(f"{front_depth_cfg['topic']}@sensor_msgs/msg/Image[gz.msgs.Image")
+            if back_depth_cfg["present"]:
+                bridge_args.append(f"{back_depth_cfg['topic']}@sensor_msgs/msg/Image[gz.msgs.Image")
         ros2_sensor_bridge = Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",
@@ -568,12 +731,16 @@ def _build_robot_nodes(context, *args, **kwargs):
     if kinematics["has_depth"]:
         d455_bridge_args = []
         cam_specs = (
-            ("front_d455", f_color, f_depth, f_aligned, f_pc, f_infra, f_imu, int(derived_seeds["d455_front"]),
-             kinematics["front_depth_min_m"], kinematics["front_depth_max_m"]),
-            ("back_d455", b_color, b_depth, b_aligned, b_pc, b_infra, b_imu, int(derived_seeds["d455_back"]),
-             kinematics["back_depth_min_m"], kinematics["back_depth_max_m"]),
+            (front_depth_cfg["present"], front_depth_cfg["ros_ns"], f_color, f_depth, f_aligned, f_pc, f_infra, f_imu,
+             int(derived_seeds["d455_front"]), front_depth_cfg["baseline_m"],
+             front_depth_cfg["min_depth_m"], front_depth_cfg["max_depth_m"]),
+            (back_depth_cfg["present"], back_depth_cfg["ros_ns"], b_color, b_depth, b_aligned, b_pc, b_infra, b_imu,
+             int(derived_seeds["d455_back"]), back_depth_cfg["baseline_m"],
+             back_depth_cfg["min_depth_m"], back_depth_cfg["max_depth_m"]),
         )
-        for cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_min_m, c_max_m in cam_specs:
+        for c_present, cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_baseline_m, c_min_m, c_max_m in cam_specs:
+            if not c_present:
+                continue
             ns = f"/{cname}"
             if c_col:
                 d455_bridge_args.extend([
@@ -598,7 +765,7 @@ def _build_robot_nodes(context, *args, **kwargs):
                                 "enable_aligned_depth": c_al,
                                 "enable_pointcloud": c_pc,
                                 "enable_color": c_col,
-                                "baseline_m": 0.095,
+                                "baseline_m": c_baseline_m,
                                 "subpixel_rms_px": d455_subpixel_rms_px,
                                 "min_depth_m": _resolve_d455_min_depth_m(c_min_m, d455_depth_w, d455_depth_h),
                                 "require_depth_info": depth_source == "d455",
@@ -629,17 +796,19 @@ def _build_robot_nodes(context, *args, **kwargs):
                 )
             )
     if any_robot_camera_stream:
+        cam_bridge_args = []
+        for cam in kinematics["cameras"]:
+            info_topic = _camera_info_topic_for(cam.topic)
+            cam_bridge_args.extend([
+                f"{cam.topic}@sensor_msgs/msg/Image[gz.msgs.Image",
+                f"{info_topic}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+            ])
         actions.append(
             Node(
                 package="ros_gz_bridge",
                 executable="parameter_bridge",
                 name="robot_camera_bridge",
-                arguments=[
-                    "/camera_0/image@sensor_msgs/msg/Image[gz.msgs.Image",
-                    "/camera_0/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
-                    "/camera_4/image@sensor_msgs/msg/Image[gz.msgs.Image",
-                    "/camera_4/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
-                ],
+                arguments=cam_bridge_args,
                 output="screen",
             )
         )
