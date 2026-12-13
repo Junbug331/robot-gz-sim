@@ -768,6 +768,13 @@ class StreamCollector:
                 th = threading.Thread(target=self._reader_loop, args=(spec, client), daemon=True)
                 self._threads.append(th)
                 th.start()
+            # Wait until every active stream delivers its first frame (robot spawned and sensors live)
+            # before starting the warmup + steady hold measurement window.
+            first_deadline = time.monotonic() + self.connect_timeout_s
+            while time.monotonic() < first_deadline:
+                if all(self.samples[s[0]] for s in self.stream_specs):
+                    break
+                time.sleep(0.05)
             t0_ns = time.monotonic_ns()
             self.warmup_end_ns = t0_ns + int(warmup_s * 1e9)
             end_s = time.monotonic() + warmup_s + hold_s
