@@ -8,6 +8,7 @@ Only the 4 swivel forks and yellow wheels cross the z=0.120..0.130 m 2D LiDAR sc
 
 from __future__ import annotations
 
+import argparse
 import math
 from pathlib import Path
 import random
@@ -135,8 +136,11 @@ def _cylinder_inertia_y(mass: float, radius: float, length: float) -> tuple[floa
 def _rack_contacts(cart, divider_x, div_z, mu):
     """Static shapes on the dynamic frame link, matching the steel, bolster and divider meshes."""
     shapes = []
+    # High-stiffness, damped deck-to-rail contact holds the 41 kg rack cleanly across lift,
+    # loaded travel, turning, and emergency braking without spurious slip or chatter.
     contact = (f"<surface><friction><ode><mu>{mu:g}</mu><mu2>{mu:g}</mu2></ode></friction>"
-               "<contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>")
+               "<contact><ode><kp>1000000.0</kp><kd>1000.0</kd>"
+               "<min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>")
 
     def box(name, x, y, z, length, width, height, surface=""):
         shapes.append(f'        <collision name="{name}_col">\n'
@@ -154,7 +158,9 @@ def _rack_contacts(cart, divider_x, div_z, mu):
         for j, side in enumerate((-1, 1)):
             box(f"mount_{i}_{j}", sign*cart.length_nom_m/2, side*cart.width_m/2,
                 z+0.004, 0.095, 0.080, 0.008, contact)
-        box(f"bolster_{i}", cart.headboard_thick_m/2, sign*((width-bw)/2+0.006),
+        # Align padded bolsters flush with the 0.600 m steel frame outer edge (y = +-0.300 m)
+        # so rear-enclosure clearance matches the steel perimeter without 6 mm overhang interference.
+        box(f"bolster_{i}", cart.headboard_thick_m/2, sign*(width-bw)/2,
             z+rh+bh/2, length-cart.headboard_thick_m-0.030, bw, bh)
     for i, x in enumerate((-cart.length_nom_m/2, 0, cart.length_nom_m/2)):
         box(f"cross_{i}", x, 0, z+rh/2, 0.055, width-2*rw, rh, contact)
@@ -489,6 +495,8 @@ def render_real_rack_world_sdf(
     swivel_pattern: str | None = None, swivel_seed: int | None = None, check_meshes: bool = True,
     robot_spawn_xyz: tuple[float, float, float] = (0.0, 0.0, 0.02),
     robot_spawn_yaw_rad: float = 0.0, lift_height_m: float = 0.0,
+    extra_models_xml: str = "",
+    world_name: str = "rolltainer_pick",
 ) -> str:
     """Wrap the dynamic real_rack rolltainer model in the asymmetric 12 x 10 m Gazebo Harmonic hall."""
     if len(robot_spawn_xyz) != 3 or any(not math.isfinite(float(v)) for v in robot_spawn_xyz):
@@ -507,10 +515,11 @@ def render_real_rack_world_sdf(
         f"<!-- rig_pose_spec: spawn_x={sx:.4f} spawn_y={sy:.4f} spawn_z={sz:.4f} "
         f"spawn_yaw={robot_spawn_yaw_rad:.6f} lift_height_m={lift_height_m:.4f} -->"
     )
+    extra_block = f"\n\n{extra_models_xml}" if extra_models_xml else ""
     return f"""<?xml version="1.0"?>
 <!-- Primitive-collision rolltainer pick room (preset={preset_name}: {preset_description}). -->
 <sdf version="1.9">
-  <world name="rolltainer_pick">
+  <world name="{world_name}">
     {pose_comment}
     <physics name="1ms" type="dart">
       <max_step_size>0.001</max_step_size>
@@ -573,7 +582,416 @@ def render_real_rack_world_sdf(
     <model name="ref_pillar_se"><static>true</static><pose>5.8 -3.8 0.8 0 0 0</pose><link name="link"><collision name="col"><geometry><box><size>0.45 0.35 1.6</size></box></geometry></collision><visual name="vis"><geometry><box><size>0.45 0.35 1.6</size></box></geometry><material><ambient>0.32 0.48 0.68 1</ambient><diffuse>0.32 0.48 0.68 1</diffuse></material></visual></link></model>
     <model name="ref_pillar_nw"><static>true</static><pose>-2.7 3.4 0.8 0 0 0</pose><link name="link"><collision name="col"><geometry><box><size>0.35 0.55 1.6</size></box></geometry></collision><visual name="vis"><geometry><box><size>0.35 0.55 1.6</size></box></geometry><material><ambient>0.46 0.62 0.44 1</ambient><diffuse>0.46 0.62 0.44 1</diffuse></material></visual></link></model>
 
-{cart_xml}
+{cart_xml}{extra_block}
   </world>
 </sdf>
 """
+
+
+# ---------------------------------------------------------------------------
+# Repeatable G2/G3/G4 and real-rig diagnostic rolltainer validation scenes
+# ---------------------------------------------------------------------------
+
+# G3 crossing-person scene: rack sits at x=1.800 m (near edge x=1.500 m) leaving an 820 mm corridor
+# ahead of the 1.36 m footprint (+0.680 m). A kinematic walker crosses at x=1.090 m (arm span
+# [0.815, 1.365] m: >= 165 mm clear of hull, >= 135 mm clear of footprint and rack steel).
+CROSSING_CART_X_M = 1.800
+CROSSING_PERSON_SPEED_MPS = 0.75
+CROSSING_PERSON_WAYPOINTS = (
+    (1.0900, 2.8000, 3.00),
+    (1.0900, 0.0000, 3.00),
+    (1.0900, -2.8000, 0.00),
+)
+
+# G4 loaded carry & flank obstacle scene: rack centered on raised deck (x=+0.150 m, lift=0.100 m,
+# spawn z_offset=0.095 m settling to 0.075 m floor clearance). Side obstacle box matches the
+# documented flank obstacle geometry (0.115 x 0.085 x 0.125 m at (0.120, +0.645, 0.0625) m):
+# 5 mm above the 0.120 m LiDAR plane, 130 mm below the raised rack underside (0.255 m),
+# 252.5 mm outside the AMR hull, and 134.5 mm ahead of rear-left tire 3 (-0.090, +0.655 m).
+LOADED_CART_X_M = DEFAULT_RIG.deck_center_x_m
+LOADED_CASTER_Z_OFFSET_M = 0.095
+LOADED_LIFT_HEIGHT_M = DEFAULT_RIG.deck_stroke_m
+SIDE_OBSTACLE_SIZE_M = (0.115, 0.085, 0.125)
+SIDE_OBSTACLE_CENTER_M = (0.120, 0.645, 0.0625)
+
+# Opt-in real-rig front-right caster extra-return diagnostic variant: two 11 x 11 x 200 mm vertical
+# posts in the 90-150 mm band from Caster 0 pivot (127.5 mm and 138.8 mm) plus an 11 mm floor tie
+# below the 0.120 m scan plane. Relative offsets match the documented rig replay target.
+CASTER_RETURN_POST_SIZE_M = (0.011, 0.011, 0.200)
+CASTER_RETURN_POST_A_REL_XY_M = (-0.0744, 0.1035)
+CASTER_RETURN_POST_B_REL_XY_M = (0.1386, 0.0080)
+CASTER_RETURN_TIE_HEIGHT_M = 0.011
+CASTER_RETURN_TIE_Z_CENTER_M = 0.006
+
+
+def _render_crossing_person_xml(
+    model_name: str,
+    waypoints: tuple[tuple[float, float, float], ...],
+    speed_mps: float,
+) -> str:
+    """Render a kinematic WalkingPersonPlugin pedestrian with primitive-only collisions."""
+    x0, y0, _ = waypoints[0]
+    x1, y1, _ = waypoints[1]
+    yaw0 = math.atan2(y1 - y0, x1 - x0)
+    wp_lines = "\n".join(
+        f"        <waypoint>{wx:.4f} {wy:.4f} {pause:.2f}</waypoint>" for wx, wy, pause in waypoints
+    )
+    return f"""    <!-- Kinematic crossing pedestrian (G3 stop-and-resume validation; primitive collisions only). -->
+    <model name="{model_name}">
+      <static>false</static>
+      <self_collide>false</self_collide>
+      <pose>{x0:.4f} {y0:.4f} 0.0000 0 0 {yaw0:.6f}</pose>
+      <link name="torso">
+        <gravity>false</gravity>
+        <kinematic>true</kinematic>
+        <inertial>
+          <pose>0 0 1.160 0 0 0</pose>
+          <mass>40.00</mass>
+          <inertia><ixx>1.6000</ixx><iyy>1.6000</iyy><izz>0.6500</izz></inertia>
+        </inertial>
+        <collision name="torso_col">
+          <pose>0 0 1.160 0 0 0</pose>
+          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
+        </collision>
+        <visual name="torso_vis">
+          <pose>0 0 1.160 0 0 0</pose>
+          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
+          <material><ambient>0.85 0.92 0.10 1</ambient><diffuse>0.85 0.92 0.10 1</diffuse></material>
+        </visual>
+        <visual name="vest_band_vis">
+          <pose>0 0 1.200 0 0 0</pose>
+          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
+          <material><ambient>0.95 0.42 0.05 1</ambient><diffuse>0.95 0.42 0.05 1</diffuse></material>
+        </visual>
+        <collision name="head_col">
+          <pose>0 0 1.590 0 0 0</pose>
+          <geometry><sphere><radius>0.110</radius></sphere></geometry>
+        </collision>
+        <visual name="head_vis">
+          <pose>0 0 1.590 0 0 0</pose>
+          <geometry><sphere><radius>0.110</radius></sphere></geometry>
+          <material><ambient>0.88 0.72 0.58 1</ambient><diffuse>0.88 0.72 0.58 1</diffuse></material>
+        </visual>
+        <visual name="helmet_vis">
+          <pose>0 0 1.640 0 0 0</pose>
+          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
+          <material><ambient>0.95 0.80 0.08 1</ambient><diffuse>0.95 0.80 0.08 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="left_leg">
+        <pose>0.000 0.110 0.860 0 0 0</pose>
+        <gravity>false</gravity>
+        <kinematic>true</kinematic>
+        <inertial>
+          <pose>0 0 -0.420 0 0 0</pose>
+          <mass>11.00</mass>
+          <inertia><ixx>0.6584</ixx><iyy>0.6584</iyy><izz>0.0232</izz></inertia>
+        </inertial>
+        <collision name="left_leg_col">
+          <pose>0 0 -0.420 0 0 0</pose>
+          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
+        </collision>
+        <visual name="left_leg_vis">
+          <pose>0 0 -0.420 0 0 0</pose>
+          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
+          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="right_leg">
+        <pose>0.000 -0.110 0.860 0 0 0</pose>
+        <gravity>false</gravity>
+        <kinematic>true</kinematic>
+        <inertial>
+          <pose>0 0 -0.420 0 0 0</pose>
+          <mass>11.00</mass>
+          <inertia><ixx>0.6584</ixx><iyy>0.6584</iyy><izz>0.0232</izz></inertia>
+        </inertial>
+        <collision name="right_leg_col">
+          <pose>0 0 -0.420 0 0 0</pose>
+          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
+        </collision>
+        <visual name="right_leg_vis">
+          <pose>0 0 -0.420 0 0 0</pose>
+          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
+          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="left_arm">
+        <pose>0.000 0.230 1.420 0 0 0</pose>
+        <gravity>false</gravity>
+        <kinematic>true</kinematic>
+        <inertial>
+          <pose>0 0 -0.290 0 0 0</pose>
+          <mass>4.00</mass>
+          <inertia><ixx>0.1142</ixx><iyy>0.1142</iyy><izz>0.0040</izz></inertia>
+        </inertial>
+        <collision name="left_arm_col">
+          <pose>0 0 -0.290 0 0 0</pose>
+          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
+        </collision>
+        <visual name="left_arm_vis">
+          <pose>0 0 -0.290 0 0 0</pose>
+          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
+          <material><ambient>0.22 0.26 0.32 1</ambient><diffuse>0.22 0.26 0.32 1</diffuse></material>
+        </visual>
+      </link>
+      <link name="right_arm">
+        <pose>0.000 -0.230 1.420 0 0 0</pose>
+        <gravity>false</gravity>
+        <kinematic>true</kinematic>
+        <inertial>
+          <pose>0 0 -0.290 0 0 0</pose>
+          <mass>4.00</mass>
+          <inertia><ixx>0.1142</ixx><iyy>0.1142</iyy><izz>0.0040</izz></inertia>
+        </inertial>
+        <collision name="right_arm_col">
+          <pose>0 0 -0.290 0 0 0</pose>
+          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
+        </collision>
+        <visual name="right_arm_vis">
+          <pose>0 0 -0.290 0 0 0</pose>
+          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
+          <material><ambient>0.22 0.26 0.32 1</ambient><diffuse>0.22 0.26 0.32 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="left_hip_joint" type="revolute">
+        <parent>torso</parent>
+        <child>left_leg</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-0.700</lower><upper>0.700</upper></limit>
+        </axis>
+      </joint>
+      <joint name="right_hip_joint" type="revolute">
+        <parent>torso</parent>
+        <child>right_leg</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-0.700</lower><upper>0.700</upper></limit>
+        </axis>
+      </joint>
+      <joint name="left_shoulder_joint" type="revolute">
+        <parent>torso</parent>
+        <child>left_arm</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-0.700</lower><upper>0.700</upper></limit>
+        </axis>
+      </joint>
+      <joint name="right_shoulder_joint" type="revolute">
+        <parent>torso</parent>
+        <child>right_arm</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-0.700</lower><upper>0.700</upper></limit>
+        </axis>
+      </joint>
+      <plugin filename="libWalkingPersonPlugin.so" name="gazebo_sim::WalkingPersonPlugin">
+        <speed_mps>{speed_mps:.2f}</speed_mps>
+        <stride_length_m>1.30</stride_length_m>
+        <max_leg_swing_rad>0.35</max_leg_swing_rad>
+        <max_arm_swing_rad>0.25</max_arm_swing_rad>
+        <z_m>0.00</z_m>
+        <loop>false</loop>
+{wp_lines}
+      </plugin>
+    </model>"""
+
+
+def _render_side_obstacle_xml(
+    model_name: str = "side_obstacle_box",
+    center_xyz_m: tuple[float, float, float] = SIDE_OBSTACLE_CENTER_M,
+    size_xyz_m: tuple[float, float, float] = SIDE_OBSTACLE_SIZE_M,
+) -> str:
+    """Render the static flank obstacle beside the raised cart's left caster path (G4)."""
+    cx, cy, cz = center_xyz_m
+    sx, sy, sz = size_xyz_m
+    return f"""    <!-- Separate static flank obstacle in the raised left caster path (0.115 x 0.085 x 0.125 m). -->
+    <model name="{model_name}">
+      <static>true</static>
+      <pose>{cx:.4f} {cy:.4f} {cz:.4f} 0 0 0</pose>
+      <link name="box_link">
+        <collision name="box_col">
+          <geometry><box><size>{sx:.4f} {sy:.4f} {sz:.4f}</size></box></geometry>
+        </collision>
+        <visual name="box_vis">
+          <geometry><box><size>{sx:.4f} {sy:.4f} {sz:.4f}</size></box></geometry>
+          <material><ambient>0.82 0.24 0.14 1</ambient><diffuse>0.86 0.28 0.16 1</diffuse></material>
+        </visual>
+      </link>
+    </model>"""
+
+
+def _render_caster_returns_xml(
+    cart_x_m: float = 1.500,
+    cart_y_m: float = 0.000,
+    cart: RealRackParams = DEFAULT_REAL_RACK,
+    model_name: str = "front_right_caster_returns",
+) -> str:
+    """Render opt-in diagnostic posts beside Caster 0 (front-right pivot at cart yaw=+pi/2)."""
+    # At cart yaw=+pi/2, Caster 0 (-hl, -hw) sits at (cart_x + hw, cart_y - hl).
+    pivot_x = cart_x_m + cart.width_m * 0.5
+    pivot_y = cart_y_m - cart.length_nom_m * 0.5
+    ax = pivot_x + CASTER_RETURN_POST_A_REL_XY_M[0]
+    ay = pivot_y + CASTER_RETURN_POST_A_REL_XY_M[1]
+    bx = pivot_x + CASTER_RETURN_POST_B_REL_XY_M[0]
+    by = pivot_y + CASTER_RETURN_POST_B_REL_XY_M[1]
+    psx, psy, psz = CASTER_RETURN_POST_SIZE_M
+    pz = psz * 0.5
+    tie_x = 0.5 * (ax + bx)
+    tie_y = 0.5 * (ay + by)
+    tie_len = math.hypot(bx - ax, by - ay)
+    tie_yaw = math.atan2(by - ay, bx - ax)
+    return f"""    <!-- Opt-in real-rig diagnostic target: two 11 x 11 x 200 mm posts in the 90-150 mm band from Caster 0. -->
+    <model name="{model_name}">
+      <static>true</static>
+      <pose>0 0 0 0 0 0</pose>
+      <link name="posts_link">
+        <collision name="post_a_col">
+          <pose>{ax:.4f} {ay:.4f} {pz:.4f} 0 0 0</pose>
+          <geometry><box><size>{psx:.4f} {psy:.4f} {psz:.4f}</size></box></geometry>
+        </collision>
+        <visual name="post_a_vis">
+          <pose>{ax:.4f} {ay:.4f} {pz:.4f} 0 0 0</pose>
+          <geometry><box><size>{psx:.4f} {psy:.4f} {psz:.4f}</size></box></geometry>
+          <material><ambient>0.85 0.52 0.12 1</ambient><diffuse>0.88 0.56 0.14 1</diffuse></material>
+        </visual>
+        <collision name="post_b_col">
+          <pose>{bx:.4f} {by:.4f} {pz:.4f} 0 0 0</pose>
+          <geometry><box><size>{psx:.4f} {psy:.4f} {psz:.4f}</size></box></geometry>
+        </collision>
+        <visual name="post_b_vis">
+          <pose>{bx:.4f} {by:.4f} {pz:.4f} 0 0 0</pose>
+          <geometry><box><size>{psx:.4f} {psy:.4f} {psz:.4f}</size></box></geometry>
+          <material><ambient>0.85 0.52 0.12 1</ambient><diffuse>0.88 0.56 0.14 1</diffuse></material>
+        </visual>
+        <collision name="low_tie_col">
+          <pose>{tie_x:.4f} {tie_y:.4f} {CASTER_RETURN_TIE_Z_CENTER_M:.4f} 0 0 {tie_yaw:.5f}</pose>
+          <geometry><box><size>{tie_len:.4f} {psy:.4f} {CASTER_RETURN_TIE_HEIGHT_M:.4f}</size></box></geometry>
+        </collision>
+        <visual name="low_tie_vis">
+          <pose>{tie_x:.4f} {tie_y:.4f} {CASTER_RETURN_TIE_Z_CENTER_M:.4f} 0 0 {tie_yaw:.5f}</pose>
+          <geometry><box><size>{tie_len:.4f} {psy:.4f} {CASTER_RETURN_TIE_HEIGHT_M:.4f}</size></box></geometry>
+          <material><ambient>0.42 0.44 0.48 1</ambient><diffuse>0.46 0.48 0.52 1</diffuse></material>
+        </visual>
+      </link>
+    </model>"""
+
+
+def build_rolltainer_validation_worlds(
+    cart_params: RealRackParams = DEFAULT_REAL_RACK,
+    check_meshes: bool = True,
+) -> dict[str, str]:
+    """Build all five repeatable real-rack rolltainer validation world SDFs."""
+    nominal_desc = (
+        "Real narrow divider rack rolltainer (0.48 x 1.40 m approximate user tape 12-08, "
+        "dynamic swivel casters, long-side entry)"
+    )
+    nominal_sdf = render_real_rack_world_sdf(
+        preset_name="real_rack",
+        preset_description=nominal_desc,
+        cart_x_m=1.500,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=0.0,
+        cart_params=cart_params,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=0.0,
+    )
+    crossing_sdf = render_real_rack_world_sdf(
+        preset_name="real_rack_crossing_person",
+        preset_description="G3 pick room with WalkingPersonPlugin crossing the approach corridor for stop-and-resume",
+        cart_x_m=CROSSING_CART_X_M,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=0.0,
+        cart_params=cart_params,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=0.0,
+        extra_models_xml=_render_crossing_person_xml(
+            "crossing_person", CROSSING_PERSON_WAYPOINTS, CROSSING_PERSON_SPEED_MPS
+        ),
+        world_name="rolltainer_crossing_person",
+    )
+    loaded_turn_sdf = render_real_rack_world_sdf(
+        preset_name="real_rack",
+        preset_description=nominal_desc,
+        cart_x_m=LOADED_CART_X_M,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=LOADED_CASTER_Z_OFFSET_M,
+        cart_params=cart_params,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=LOADED_LIFT_HEIGHT_M,
+    )
+    loaded_side_obstacle_sdf = render_real_rack_world_sdf(
+        preset_name="real_rack_loaded_side_obstacle",
+        preset_description="G4 raised carry pose with static flank obstacle beside left caster path",
+        cart_x_m=LOADED_CART_X_M,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=LOADED_CASTER_Z_OFFSET_M,
+        cart_params=cart_params,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=LOADED_LIFT_HEIGHT_M,
+        extra_models_xml=_render_side_obstacle_xml(),
+        world_name="rolltainer_loaded_side_obstacle",
+    )
+    caster_returns_sdf = render_real_rack_world_sdf(
+        preset_name="real_rack_caster_returns",
+        preset_description="Opt-in real-rig diagnostic scene with front-right caster extra-return posts",
+        cart_x_m=1.500,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=0.0,
+        cart_params=cart_params,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=0.0,
+        extra_models_xml=_render_caster_returns_xml(cart_x_m=1.500, cart_y_m=0.000, cart=cart_params),
+        world_name="rolltainer_caster_returns",
+    )
+    return {
+        "rolltainer_real_rack": nominal_sdf,
+        "rolltainer_crossing_person": crossing_sdf,
+        "rolltainer_loaded_turn": loaded_turn_sdf,
+        "rolltainer_loaded_side_obstacle": loaded_side_obstacle_sdf,
+        "rolltainer_caster_returns": caster_returns_sdf,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Generate deterministic real-rack rolltainer validation world SDFs."
+    )
+    default_out = _SIM_ROOT / "worlds" / "rolltainer"
+    parser.add_argument("--out-dir", type=Path, default=default_out, help="Output directory for world SDFs")
+    parser.add_argument(
+        "--scene",
+        choices=("all", "rolltainer_real_rack", "rolltainer_crossing_person",
+                 "rolltainer_loaded_turn", "rolltainer_loaded_side_obstacle", "rolltainer_caster_returns"),
+        default="all",
+        help="Scene stem to write (default: all)",
+    )
+    args = parser.parse_args(argv)
+    worlds = build_rolltainer_validation_worlds()
+    selected = worlds.items() if args.scene == "all" else [(args.scene, worlds[args.scene])]
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    for stem, sdf_text in selected:
+        out_path = args.out_dir / f"{stem}.sdf"
+        out_path.write_text(sdf_text, encoding="utf-8")
+        print(f"Wrote {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

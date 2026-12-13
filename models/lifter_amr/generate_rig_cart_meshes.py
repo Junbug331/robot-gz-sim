@@ -374,7 +374,7 @@ def _build_rack_bolster_rails(cart: RealRackParams) -> list[Tri]:
 
     tris: list[Tri] = []
     for sy in (-1.0, 1.0):
-        yc = sy * (hw - bw * 0.5 + 0.006)
+        yc = sy * (hw - bw * 0.5)
         ring_yz = _rounded_rect_ring(yc - bw * 0.5, yc + bw * 0.5, z_base, z_base + bh,
                                      0.008, 0.008, r, r, segs=6)
         tris.extend(_extrude_polygon_x(ring_yz, x0, x1))

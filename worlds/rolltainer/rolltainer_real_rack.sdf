@@ -82,55 +82,55 @@
         <!-- Steel frame underside at z=0.180 m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
         <collision name="long_rail_0_col">
           <pose>0.00000 -0.28250 0.19750 0 0 0</pose>
-          <geometry><box><size>1.86000 0.03500 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>1.86000 0.03500 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="end_rail_0_col">
           <pose>-0.91250 0.00000 0.19750 0 0 0</pose>
-          <geometry><box><size>0.03500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.03500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="mount_0_0_col">
           <pose>-0.70000 -0.24000 0.18400 0 0 0</pose>
-          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="mount_0_1_col">
           <pose>-0.70000 0.24000 0.18400 0 0 0</pose>
-          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="bolster_0_col">
-          <pose>0.02900 -0.24850 0.24900 0 0 0</pose>
+          <pose>0.02900 -0.24250 0.24900 0 0 0</pose>
           <geometry><box><size>1.77200 0.11500 0.06800</size></box></geometry>
         </collision>
         <collision name="long_rail_1_col">
           <pose>0.00000 0.28250 0.19750 0 0 0</pose>
-          <geometry><box><size>1.86000 0.03500 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>1.86000 0.03500 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="end_rail_1_col">
           <pose>0.91250 0.00000 0.19750 0 0 0</pose>
-          <geometry><box><size>0.03500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.03500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="mount_1_0_col">
           <pose>0.70000 -0.24000 0.18400 0 0 0</pose>
-          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="mount_1_1_col">
           <pose>0.70000 0.24000 0.18400 0 0 0</pose>
-          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.09500 0.08000 0.00800</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="bolster_1_col">
-          <pose>0.02900 0.24850 0.24900 0 0 0</pose>
+          <pose>0.02900 0.24250 0.24900 0 0 0</pose>
           <geometry><box><size>1.77200 0.11500 0.06800</size></box></geometry>
         </collision>
         <collision name="cross_0_col">
           <pose>-0.70000 0.00000 0.19750 0 0 0</pose>
-          <geometry><box><size>0.05500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.05500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="cross_1_col">
           <pose>0.00000 0.00000 0.19750 0 0 0</pose>
-          <geometry><box><size>0.05500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.05500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="cross_2_col">
           <pose>0.70000 0.00000 0.19750 0 0 0</pose>
-          <geometry><box><size>0.05500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>100.0</kd></ode></contact></surface>
+          <geometry><box><size>0.05500 0.53000 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <collision name="divider_0_col">
           <pose>-0.69700 0.00000 0.49716 0 0 0</pose>

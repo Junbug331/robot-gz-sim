@@ -28,6 +28,7 @@ from rolltainer_catalog_sdf import (  # noqa: E402
 )
 from rolltainer_real_rack_sdf import (  # noqa: E402
     DEFAULT_REAL_RACK,
+    DEFAULT_RIG,
     SWIVEL_PATTERNS,
     RealRackParams,
     parse_world_pose_spec,
@@ -162,7 +163,7 @@ NAMED_POSES: dict[str, PoseSpec] = {
         description="Real_rack rolltainer centered on the raised lift deck (0.255 m top, wheels 0.075 m clear at rest) for turn-in-place carrying",
         robot_spawn_xyz=(0.0, 0.0, 0.02),
         robot_spawn_yaw_rad=0.0,
-        cart_x_m=0.178,
+        cart_x_m=DEFAULT_RIG.deck_center_x_m,
         cart_y_m=0.000,
         cart_yaw_rad=math.pi / 2.0,
         caster_z_offset_m=0.095,
