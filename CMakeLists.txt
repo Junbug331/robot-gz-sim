@@ -76,6 +76,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_lifter_relay.py"
     )
     set_tests_properties(gazebo_sim_lifter_relay_test PROPERTIES TIMEOUT 120)
+    add_test(NAME gazebo_sim_gz_rolltainer_gate_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_gz_rolltainer_gate.py"
+    )
+    set_tests_properties(gazebo_sim_gz_rolltainer_gate_test PROPERTIES TIMEOUT 60)
     add_test(NAME gazebo_sim_launcher_adapter_discovery_test
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_sim_launcher_adapter_discovery.py"
     )
