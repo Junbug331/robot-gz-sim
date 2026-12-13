@@ -169,7 +169,7 @@ public:
             if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS || errno == EINTR))
             {
                 spdlog::warn("[Gazebo/OrgoDeck] transient CAN write backpressure on '{}': {}",
-                             interface_, std::strerror(errno));
+                             iface_, std::strerror(errno));
                 break;
             }
             if (sent < 0)
