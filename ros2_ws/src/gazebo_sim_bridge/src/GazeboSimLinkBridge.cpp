@@ -132,6 +132,12 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         camera_ctrl_thread_ = std::thread([this]() { runCameraControlLoop(); });
     }
 
+    depth0_cb_group_  = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    depth1_cb_group_  = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    imu_cb_group_     = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    cmd_cb_group_     = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    service_cb_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+
     gz_wheel_cmd_pub_   = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
     if (enable_arm) gz_arm_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/arm_cmd"));
     gz_wheel_fault_pub_ = gz_node_.Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/wheel"));
@@ -161,18 +167,24 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         gz_node_.Subscribe(scoped("", "/lidar_1/swept"), on_lidar1);
     }
 
+    rclcpp::SubscriptionOptions imu_sub_opts;
+    imu_sub_opts.callback_group = imu_cb_group_;
     imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
         scoped("/gazebo_sim", "/imu"), rclcpp::SensorDataQoS(),
-        [this](const sensor_msgs::msg::Imu::SharedPtr m) { onRosImu(m); });
+        [this](const sensor_msgs::msg::Imu::SharedPtr m) { onRosImu(m); }, imu_sub_opts);
     imu_fault_pub_ = create_publisher<std_msgs::msg::String>(scoped("/gazebo_sim", "/fault/imu"), rclcpp::QoS(10));
     fault_srv_     = create_service<srv::InjectFault>(
         scoped("/gazebo_sim", "/inject_fault"),
         [this](const std::shared_ptr<srv::InjectFault::Request> req,
-               std::shared_ptr<srv::InjectFault::Response> res) { handleInjectFault(req, res); });
-    cmd_poll_timer_ = create_wall_timer(std::chrono::milliseconds(5), [this]() {
-        pollWheelCommands();
-        pollArmCommands();
-    });
+               std::shared_ptr<srv::InjectFault::Response> res) { handleInjectFault(req, res); },
+        rclcpp::ServicesQoS(), service_cb_group_);
+    cmd_poll_timer_ = create_wall_timer(
+        std::chrono::milliseconds(5),
+        [this]() {
+            pollWheelCommands();
+            pollArmCommands();
+        },
+        cmd_cb_group_);
 
     RCLCPP_INFO(get_logger(),
                 "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d) cam=%d/%d/%d(en=%d) default_wd_ms=%u",
@@ -184,6 +196,13 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 
 GazeboSimLinkBridge::~GazeboSimLinkBridge()
 {
+    shutting_down_.store(true, std::memory_order_release);
+    if (cmd_poll_timer_) cmd_poll_timer_->cancel();
+    depth_sub_[0].reset();
+    depth_sub_[1].reset();
+    imu_sub_.reset();
+    fault_srv_.reset();
+
     clock_sync_stop_.store(true, std::memory_order_release);
     if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
     camera_ctrl_stop_.store(true, std::memory_order_release);
@@ -195,21 +214,25 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
         zmq_close(s);
         s = nullptr;
     };
-    close_sock(wheel_pub_);
-    close_sock(wheel_cmd_sub_);
-    close_sock(lidar0_pub_);
-    close_sock(lidar1_pub_);
-    close_sock(imu_pub_);
-    close_sock(arm_pub_);
-    close_sock(arm_cmd_sub_);
-    close_sock(gt_pub_);
-    close_sock(clock_pub_);
+    const auto close_locked = [&](void *&s, std::mutex &mtx) {
+        std::lock_guard<std::mutex> lock(mtx);
+        close_sock(s);
+    };
+    close_locked(wheel_pub_, wheel_pub_mtx_);
+    close_locked(wheel_cmd_sub_, wheel_cmd_poll_mtx_);
+    close_locked(lidar0_pub_, lidar0_pub_mtx_);
+    close_locked(lidar1_pub_, lidar1_pub_mtx_);
+    close_locked(imu_pub_, imu_pub_mtx_);
+    close_locked(arm_pub_, arm_pub_mtx_);
+    close_locked(arm_cmd_sub_, arm_cmd_poll_mtx_);
+    close_locked(gt_pub_, gt_pub_mtx_);
+    close_locked(clock_pub_, clock_pub_mtx_);
     close_sock(clock_sync_rep_);
-    close_sock(depth0_pub_);
-    close_sock(depth1_pub_);
+    close_locked(depth0_pub_, depth0_pub_mtx_);
+    close_locked(depth1_pub_, depth1_pub_mtx_);
     close_sock(camera_rep_);
-    close_sock(camera0_pub_);
-    close_sock(camera1_pub_);
+    close_locked(camera0_pub_, camera0_pub_mtx_);
+    close_locked(camera1_pub_, camera1_pub_mtx_);
     if (zmq_ctx_)
     {
         zmq_ctx_term(zmq_ctx_);
@@ -254,17 +277,22 @@ void GazeboSimLinkBridge::sendFrame(void *sock, std::mutex &mtx, const std::vect
 
 void GazeboSimLinkBridge::sendBytes(void *sock, std::mutex &mtx, const void *data, std::size_t size)
 {
-    if (!sock || !data || size == 0u) return;
+    if (!sock || !data || size == 0u || shutting_down_.load(std::memory_order_acquire)) return;
     std::lock_guard<std::mutex> lock(mtx);
+    if (!sock || shutting_down_.load(std::memory_order_acquire)) return;
     zmq_send(sock, data, size, ZMQ_DONTWAIT);
 }
 
 void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire)) return;
     gazebo_sim::PluginWheelStatePacket raw;
     if (!gazebo_sim::decodePluginWheelState(msg.data(), raw)) return;
 
-    sendFrame(wheel_pub_, wheel_pub_mtx_, wheel_forwarder_.forward(raw, steadyNowNs()));
+    std::lock_guard<std::mutex> lock(wheel_pub_mtx_);
+    if (!wheel_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+    const auto frame = wheel_forwarder_.forward(raw, steadyNowNs());
+    if (!frame.empty()) zmq_send(wheel_pub_, frame.data(), frame.size(), ZMQ_DONTWAIT);
 }
 
 void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
@@ -334,16 +362,19 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
 
 void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
 {
-    if (!clock_pub_) return;
+    if (shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
                            static_cast<int64_t>(msg.sim().nsec());
+    std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+    if (!clock_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
     if (sim_clock_period_ns_ > 0 && last_sim_clock_sim_ns_ >= 0 && sim_ns >= last_sim_clock_sim_ns_ &&
         (sim_ns - last_sim_clock_sim_ns_) < sim_clock_period_ns_)
     {
         return;
     }
     last_sim_clock_sim_ns_ = sim_ns;
-    sendFrame(clock_pub_, clock_pub_mtx_, encodeSimClockExt({0u, ++clock_seq_, steadyNowNs()}, sim_ns, false));
+    const auto frame       = encodeSimClockExt({0u, ++clock_seq_, steadyNowNs()}, sim_ns, false);
+    if (!frame.empty()) zmq_send(clock_pub_, frame.data(), frame.size(), ZMQ_DONTWAIT);
 }
 
 void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg)
@@ -531,7 +562,8 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
 
 void GazeboSimLinkBridge::pollWheelCommands()
 {
-    if (!wheel_cmd_sub_) return;
+    std::lock_guard<std::mutex> lock(wheel_cmd_poll_mtx_);
+    if (!wheel_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t         now_mono_ns = steadyNowNs();
     WheelCmdDrainSelector selector(now_mono_ns, default_watchdog_ms_, last_forwarded_stamp_mono_ns_);
     int                   drained = 0;
@@ -588,7 +620,8 @@ void GazeboSimLinkBridge::pollWheelCommands()
 
 void GazeboSimLinkBridge::pollArmCommands()
 {
-    if (!arm_cmd_sub_) return;
+    std::lock_guard<std::mutex> lock(arm_cmd_poll_mtx_);
+    if (!arm_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t now_mono_ns = steadyNowNs();
     for (int drained = 0; drained < 64; ++drained)
     {

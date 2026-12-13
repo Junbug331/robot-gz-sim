@@ -258,6 +258,7 @@ fi
 if [ "$NVSMI_OK" -ne 1 ]; then
     if [ "$GPU_MODE" = "nvidia" ]; then
         echo "[sim_gpu_preflight] REFUSED: --gpu nvidia requested but nvidia-smi failed: ${NVSMI_OUT}" >&2
+        echo "SIM_FAIL[GPU_GATE]: --gpu nvidia requested but nvidia-smi failed: ${NVSMI_OUT}" >&2
         if grep -qi "version mismatch" <<<"$NVSMI_OUT"; then
             echo "[sim_gpu_preflight] ACTION: host kernel/user NVIDIA NVML mismatch detected; reboot host (user step) or run with --gpu cpu / --gpu auto" >&2
         else
@@ -280,6 +281,7 @@ set -e
 if [ "$GPU_PROC_RC" -eq 2 ]; then
     if [ "$GPU_MODE" = "nvidia" ]; then
         echo "[sim_gpu_preflight] REFUSED: GPU process query (nvidia-smi -q -x) failed: ${GPU_PROC_OUT}" >&2
+        echo "SIM_FAIL[GPU_GATE]: GPU process query failed: ${GPU_PROC_OUT}" >&2
         echo "[sim_gpu_preflight] ACTION: fix nvidia-smi query on host or run with --gpu cpu" >&2
         exit 1
     fi
@@ -289,6 +291,7 @@ if [ "$GPU_PROC_RC" -eq 2 ]; then
 elif [ "$GPU_PROC_RC" -ne 0 ]; then
     if [ "$GPU_MODE" = "nvidia" ]; then
         echo "[sim_gpu_preflight] REFUSED: GPU holds a foreign or unreadable process: ${GPU_PROC_OUT}" >&2
+        echo "SIM_FAIL[GPU_GATE]: GPU holds a foreign or unreadable process: ${GPU_PROC_OUT}" >&2
         echo "[sim_gpu_preflight] ACTION: use --gpu cpu or run on a host whose GPU is not held by another workload" >&2
         exit 1
     fi
@@ -302,6 +305,7 @@ EGL_NVIDIA_JSON="${SIM_GPU_EGL_VENDOR_JSON:-/usr/share/glvnd/egl_vendor.d/10_nvi
 if [ ! -f "$EGL_NVIDIA_JSON" ]; then
     if [ "$GPU_MODE" = "nvidia" ]; then
         echo "[sim_gpu_preflight] REFUSED: missing host EGL vendor file '${EGL_NVIDIA_JSON}' (install is a user step; zero host changes)" >&2
+        echo "SIM_FAIL[GPU_GATE]: missing host EGL vendor file '${EGL_NVIDIA_JSON}'" >&2
         exit 1
     fi
     echo "[sim_gpu_preflight] INFO: falling back to CPU (llvmpipe): missing ${EGL_NVIDIA_JSON}" >&2
@@ -314,6 +318,7 @@ DOCKER_RUNTIMES="$(docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{e
 if ! grep -qw "nvidia" <<<"$DOCKER_RUNTIMES"; then
     if [ "$GPU_MODE" = "nvidia" ]; then
         echo "[sim_gpu_preflight] REFUSED: NVIDIA Container Toolkit runtime 'nvidia' missing in docker info (found: '${DOCKER_RUNTIMES}')" >&2
+        echo "SIM_FAIL[GPU_GATE]: NVIDIA Container Toolkit runtime 'nvidia' missing in docker info" >&2
         exit 1
     fi
     echo "[sim_gpu_preflight] INFO: falling back to CPU (llvmpipe): docker nvidia runtime absent" >&2
@@ -356,6 +361,7 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
         fi
         echo "[sim_gpu_preflight] REFUSED: ${REFUSAL_CAUSE}" >&2
         echo "[sim_gpu_preflight] DOCKER_ERROR: ${EGL_OUT}" >&2
+        echo "SIM_FAIL[GPU_GATE]: ${REFUSAL_CAUSE}" >&2
         exit 1
     fi
     if grep -qiE 'llvmpipe|softpipe|Intel' <<<"$RENDERER_LINE"; then
@@ -365,6 +371,7 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
             exit 0
         fi
         echo "[sim_gpu_preflight] REFUSED: active in-container EGL renderer is non-NVIDIA (software/Intel): ${RENDERER_LINE}" >&2
+        echo "SIM_FAIL[GPU_GATE]: active in-container EGL renderer is non-NVIDIA: ${RENDERER_LINE}" >&2
         exit 1
     fi
     if ! grep -qi 'NVIDIA' <<<"$RENDERER_LINE"; then
@@ -374,6 +381,7 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
             exit 0
         fi
         echo "[sim_gpu_preflight] REFUSED: active in-container EGL renderer is not NVIDIA: ${EGL_OUT}" >&2
+        echo "SIM_FAIL[GPU_GATE]: active in-container EGL renderer is not NVIDIA" >&2
         exit 1
     fi
     FIRST_RENDERER="$(grep -i 'NVIDIA' <<<"$RENDERER_LINE" | sed -n '1,1p')"

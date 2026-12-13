@@ -914,6 +914,77 @@ TEST(SweptLidarPolicy, ResetRestoresDeterminismAndClearsPersistentFault)
     EXPECT_EQ(ep3, ep1);
 }
 
+TEST(PluginSeedPolicy, EntropyDefaultDiffersAcrossInstancesAndExplicitOrEnvSeedReplays)
+{
+    unsetenv("GAZEBO_SIM_SEED_LIDAR_0");
+    unsetenv("GAZEBO_SIM_SEED_LIDAR_1");
+    unsetenv("GAZEBO_SIM_SEED_WHEEL");
+
+    RigFixture rig;
+    rig.addWall("wall", 3.0, 0.0, 0.2, 8.0);
+
+    const std::string lidar_xml_no_seed =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><num_beams>32</num_beams><slices_per_rev>1</slices_per_rev>"
+        "<range_noise_std_m>0.03</range_noise_std_m></plugin>";
+    SweptLidarPlugin l_a;
+    SweptLidarPlugin l_b;
+    l_a.Configure(rig.model_ent, parsePluginElement(lidar_xml_no_seed), rig.ecm, rig.event_mgr);
+    l_b.Configure(rig.model_ent, parsePluginElement(lidar_xml_no_seed), rig.ecm, rig.event_mgr);
+    EXPECT_NE(l_a.resolvedNoiseSeed(), 0u);
+    EXPECT_NE(l_b.resolvedNoiseSeed(), 0u);
+    EXPECT_NE(l_a.resolvedNoiseSeed(), l_b.resolvedNoiseSeed());
+    l_a.PostUpdate(makeStep(10, 1), rig.ecm);
+    l_a.PostUpdate(makeStep(110, 1), rig.ecm);
+    l_b.PostUpdate(makeStep(10, 1), rig.ecm);
+    l_b.PostUpdate(makeStep(110, 1), rig.ecm);
+    EXPECT_NE(l_a.lastRangesM(), l_b.lastRangesM());
+
+    const std::string lidar_xml_explicit =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><noise_seed>77777</noise_seed><num_beams>32</num_beams>"
+        "<slices_per_rev>1</slices_per_rev><range_noise_std_m>0.03</range_noise_std_m></plugin>";
+    SweptLidarPlugin l_exp1;
+    SweptLidarPlugin l_exp2;
+    l_exp1.Configure(rig.model_ent, parsePluginElement(lidar_xml_explicit), rig.ecm, rig.event_mgr);
+    l_exp2.Configure(rig.model_ent, parsePluginElement(lidar_xml_explicit), rig.ecm, rig.event_mgr);
+    EXPECT_EQ(l_exp1.resolvedNoiseSeed(), 77777u);
+    EXPECT_EQ(l_exp2.resolvedNoiseSeed(), 77777u);
+    l_exp1.PostUpdate(makeStep(10, 1), rig.ecm);
+    l_exp1.PostUpdate(makeStep(110, 1), rig.ecm);
+    l_exp2.PostUpdate(makeStep(10, 1), rig.ecm);
+    l_exp2.PostUpdate(makeStep(110, 1), rig.ecm);
+    EXPECT_EQ(l_exp1.lastRangesM(), l_exp2.lastRangesM());
+
+    // Launch env seed overrides legacy single-robot lidar 1 fallback (1398228305).
+    setenv("GAZEBO_SIM_SEED_LIDAR_1", "98765", 1);
+    SweptLidarPlugin l_env;
+    l_env.Configure(
+        rig.model_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>1</sensor_id><noise_seed>1398228305</noise_seed><num_beams>16</num_beams>"
+            "<slices_per_rev>1</slices_per_rev></plugin>"),
+        rig.ecm, rig.event_mgr);
+    unsetenv("GAZEBO_SIM_SEED_LIDAR_1");
+    EXPECT_EQ(l_env.resolvedNoiseSeed(), 98765u);
+
+    // DiffDriveFidelityPlugin draws distinct non-zero entropy by default and honors env / explicit seeds.
+    DiffDriveFidelityPlugin d_a;
+    DiffDriveFidelityPlugin d_b;
+    configureDefaultPlugin(rig, d_a, "seed_a");
+    configureDefaultPlugin(rig, d_b, "seed_b");
+    EXPECT_NE(d_a.resolvedNoiseSeed(), 0u);
+    EXPECT_NE(d_b.resolvedNoiseSeed(), 0u);
+    EXPECT_NE(d_a.resolvedNoiseSeed(), d_b.resolvedNoiseSeed());
+
+    setenv("GAZEBO_SIM_SEED_WHEEL", "13579", 1);
+    DiffDriveFidelityPlugin d_env;
+    configureDefaultPlugin(rig, d_env, "seed_env");
+    unsetenv("GAZEBO_SIM_SEED_WHEEL");
+    EXPECT_EQ(d_env.resolvedNoiseSeed(), 13579u);
+}
+
 }  // namespace
 
 int main(int argc, char **argv)

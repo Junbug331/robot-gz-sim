@@ -1,8 +1,16 @@
 #include "gazebo_sim_policy/ImuNoiseModel.h"
+#include "gazebo_sim_policy/RngSeedPolicy.h"
+#include "gazebo_sim_policy/TimedReleaseQueue.h"
 
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <limits>
+#include <mutex>
+#include <set>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -232,6 +240,145 @@ TEST(ImuNoiseModelTest, RejectsInvalidConfigsAndNonPositiveScales)
     expectBad([](auto &c) { c.accel_bias_init_std_mps2 = -0.01; });
     expectBad([](auto &c) { c.gyro_bias_init_std_rad_s = -0.001; });
     expectBad([](auto &c) { c.mount_rpy_rad = {0.0, std::numeric_limits<double>::infinity(), 0.0}; });
+}
+
+TEST(ImuNoiseModelTest, EntropySeedsAreUncorrelatedAndExplicitSeedsReplayBitIdentically)
+{
+    ImuNoiseConfig cfg{};
+    cfg.accel_noise_std_mps2 = 0.01;
+    cfg.gyro_noise_std_rad_s = 0.002;
+    cfg.accel_bias_rw_std    = 0.0;
+    cfg.gyro_bias_rw_std     = 0.0;
+
+    bool           from_ent_a = false;
+    bool           from_ent_b = false;
+    const uint32_t seed_a     = resolveSeed32(0u, &from_ent_a);
+    const uint32_t seed_b     = resolveSeed32(0u, &from_ent_b);
+    EXPECT_TRUE(from_ent_a);
+    EXPECT_TRUE(from_ent_b);
+    EXPECT_NE(seed_a, 0u);
+    EXPECT_NE(seed_b, 0u);
+    EXPECT_NE(seed_a, seed_b);
+
+    // SplitMix64 derivation produces distinct non-zero seeds across all sensor streams.
+    std::set<uint32_t> derived;
+    for (uint64_t idx = 1u; idx <= 10u; ++idx)
+    {
+        const uint32_t s = deriveSensorSeed(42u, idx);
+        EXPECT_NE(s, 0u);
+        EXPECT_TRUE(derived.insert(s).second);
+    }
+    // Pin SplitMix64 golden vector (cross-checked with Python launch derivation).
+    EXPECT_EQ(deriveSensorSeed(42u, SensorSeedStream::Wheel), 0x094A8555u);
+    EXPECT_EQ(deriveSensorSeed(42u, SensorSeedStream::D455Front), 0x9F53740Cu);
+
+    auto collectGz = [&](uint32_t seed) {
+        ImuNoiseModel model;
+        std::string   why;
+        EXPECT_TRUE(model.configure(cfg, why, seed)) << why;
+        ImuSampleInput in{};
+        in.dt_s = 0.01;
+        std::vector<double> vals;
+        vals.reserve(2000u);
+        for (int i = 0; i < 2000; ++i) vals.push_back(model.step(in).gyro_rad_s[2]);
+        return vals;
+    };
+
+    const auto seq_a = collectGz(seed_a);
+    const auto seq_b = collectGz(seed_b);
+    ASSERT_EQ(seq_a.size(), seq_b.size());
+
+    double mean_a = 0.0;
+    double mean_b = 0.0;
+    for (std::size_t i = 0; i < seq_a.size(); ++i)
+    {
+        mean_a += seq_a[i];
+        mean_b += seq_b[i];
+    }
+    mean_a /= static_cast<double>(seq_a.size());
+    mean_b /= static_cast<double>(seq_b.size());
+    double cov = 0.0, var_a = 0.0, var_b = 0.0;
+    for (std::size_t i = 0; i < seq_a.size(); ++i)
+    {
+        const double da = seq_a[i] - mean_a;
+        const double db = seq_b[i] - mean_b;
+        cov += da * db;
+        var_a += da * da;
+        var_b += db * db;
+    }
+    const double corr = cov / std::sqrt(var_a * var_b);
+    EXPECT_LT(std::abs(corr), 0.15) << "distinct entropy seeds produced correlated noise r=" << corr;
+
+    // Explicit identical seeds replay bit-for-bit identically.
+    bool           from_ent_exp = true;
+    const uint32_t explicit_s   = resolveSeed32(123456789u, &from_ent_exp);
+    EXPECT_FALSE(from_ent_exp);
+    EXPECT_EQ(explicit_s, 123456789u);
+    const auto replay_1 = collectGz(explicit_s);
+    const auto replay_2 = collectGz(explicit_s);
+    EXPECT_EQ(replay_1, replay_2);
+}
+
+TEST(ImuNoiseModelTest, TimedReleaseQueueHasSubMillisecondJitterAndHonorsClear)
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr int  kSamples   = 40;
+    constexpr auto kPeriod    = std::chrono::milliseconds(10);
+    constexpr auto kDelay     = std::chrono::milliseconds(11);
+
+    std::mutex                               mtx;
+    std::condition_variable                  done_cv;
+    std::vector<std::pair<int, Clock::time_point>> released;
+    released.reserve(kSamples);
+
+    TimedReleaseQueue<int> queue([&](int &&seq) {
+        const auto now = Clock::now();
+        std::lock_guard<std::mutex> lock(mtx);
+        released.emplace_back(seq, now);
+        if (released.size() == static_cast<std::size_t>(kSamples)) done_cv.notify_one();
+    });
+
+    const auto t0 = Clock::now() + std::chrono::milliseconds(5);
+    for (int i = 0; i < kSamples; ++i)
+    {
+        const auto scheduled = t0 + i * kPeriod + kDelay;
+        queue.push(scheduled, int{i});
+    }
+
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(done_cv.wait_for(lock, std::chrono::seconds(5),
+                                     [&]() { return released.size() == static_cast<std::size_t>(kSamples); }));
+    }
+
+    std::vector<double> intervals_ms;
+    intervals_ms.reserve(kSamples - 1);
+    for (int i = 0; i < kSamples; ++i)
+    {
+        EXPECT_EQ(released[i].first, i);
+        if (i > 0)
+        {
+            const double dt_ms =
+                std::chrono::duration<double, std::milli>(released[i].second - released[i - 1].second).count();
+            intervals_ms.push_back(dt_ms);
+        }
+    }
+    double mean_ms = 0.0;
+    for (double v : intervals_ms) mean_ms += v;
+    mean_ms /= static_cast<double>(intervals_ms.size());
+    double var_ms = 0.0;
+    for (double v : intervals_ms) var_ms += (v - mean_ms) * (v - mean_ms);
+    const double std_ms = std::sqrt(var_ms / static_cast<double>(intervals_ms.size()));
+
+    EXPECT_NEAR(mean_ms, 10.0, 0.5);
+    EXPECT_LT(std_ms, 0.5) << "release interval std dev exceeded 0.5 ms: " << std_ms << " ms";
+
+    // clear() discards queued future items cleanly without publishing them.
+    queue.push(Clock::now() + std::chrono::seconds(30), 999);
+    EXPECT_EQ(queue.pendingCount(), 1u);
+    queue.clear();
+    EXPECT_EQ(queue.pendingCount(), 0u);
+    queue.stop();
 }
 
 }  // namespace

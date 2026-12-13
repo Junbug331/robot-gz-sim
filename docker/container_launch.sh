@@ -36,10 +36,17 @@ ENABLE_CAMERAS="${GAZEBO_SIM_ENABLE_CAMERAS:-0}"
 ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
 ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
 FLEET_JSON="${GAZEBO_SIM_FLEET_JSON:-}"
-SIM_RMW="${GAZEBO_SIM_RMW:-fastrtps}"
+RAW_RMW="${GAZEBO_SIM_RMW:-auto}"
+SIM_SEED="${GAZEBO_SIM_SEED:-0}"
 BRIDGE_DIR="${GAZEBO_SIM_BRIDGE_DIR:-/run/gazebo_sim_bridge}"
 X11_RELAY_PORT="${GAZEBO_SIM_X11_RELAY_PORT:-}"
 GEN_VIS_DIR=""
+
+emit_sim_fail() {
+    local fail_class="$1"
+    shift
+    echo "SIM_FAIL[${fail_class}]: $*" >&2
+}
 
 # Ensure writable container-local home/runtime dirs for any non-root --user uid:gid.
 export HOME="/tmp/gazebo_home_$$"
@@ -92,7 +99,14 @@ trap on_sigterm TERM
 trap cleanup EXIT
 
 if [ ! -d "$BRIDGE_DIR" ]; then
+    emit_sim_fail BRIDGE_READY_TIMEOUT "bridge socket dir '${BRIDGE_DIR}' is not mounted"
     echo "[gazebo_sim_container_launch] FATAL: bridge socket dir '${BRIDGE_DIR}' is not mounted" >&2
+    exit 1
+fi
+
+if [ -z "$FLEET_JSON" ] && [ ! -f "$WORLD" ]; then
+    emit_sim_fail WORLD_MISSING "world SDF '${WORLD}' not found inside container"
+    echo "[gazebo_sim_container_launch] FATAL: world SDF '${WORLD}' not found" >&2
     exit 1
 fi
 
@@ -121,13 +135,18 @@ fi
 if [ "${GAZEBO_SIM_ORGO_DECK:-false}" = true ]; then
     private_can2_is_up() {
         local link
-        link="$(ip -o link show up dev can2)" && [[ $link == *can2* ]]
+        link="$(ip -d -o link show up dev can2 2>/dev/null)" || return 1
+        [[ "$link" == *can2* ]] && [[ "$link" == *vcan* ]]
     }
     for _ in $(seq 1 100); do
         [ -e /sys/class/net/can2 ] && private_can2_is_up && break
         sleep 0.1
     done
-    private_can2_is_up || { echo "[Gazebo/OrgoDeck] private can2 is unavailable" >&2; exit 1; }
+    if ! private_can2_is_up; then
+        emit_sim_fail VCAN_SETUP "private vcan interface can2 did not reach UP state within 10 s"
+        echo "[Gazebo/OrgoDeck] private can2 is unavailable" >&2
+        exit 1
+    fi
     if [ -n "${GAZEBO_SIM_WEB_PORT:-}" ]; then
         RELAY_ARGS+=(--map "${BRIDGE_DIR}/${GAZEBO_SIM_WEB_PORT}.sock=127.0.0.1:${GAZEBO_SIM_WEB_PORT}")
     fi
@@ -169,12 +188,14 @@ for _ in $(seq 1 50); do
         break
     fi
     if [ ! -d "/proc/${RELAY_PID}" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "container UDS relay exited before binding"
         echo "[gazebo_sim_container_launch] FATAL: container UDS relay exited before binding" >&2
         exit 1
     fi
     sleep 0.1
 done
 if [ ! -f "${BRIDGE_DIR}/container_relay.ready" ]; then
+    emit_sim_fail BRIDGE_READY_TIMEOUT "container UDS relay did not reach ready state"
     echo "[gazebo_sim_container_launch] FATAL: container UDS relay did not reach ready state" >&2
     exit 1
 fi
@@ -192,12 +213,14 @@ if [ -n "$X11_RELAY_PORT" ]; then
             break
         fi
         if [ ! -d "/proc/${X11_RELAY_PID}" ]; then
+            emit_sim_fail BRIDGE_READY_TIMEOUT "container X11 relay exited before binding"
             echo "[gazebo_sim_container_launch] FATAL: container X11 relay exited before binding" >&2
             exit 1
         fi
         sleep 0.1
     done
     if [ ! -f "${BRIDGE_DIR}/x11_container_relay.ready" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "container X11 relay did not reach ready state"
         echo "[gazebo_sim_container_launch] FATAL: container X11 relay did not reach ready state" >&2
         exit 1
     fi
@@ -240,15 +263,68 @@ if [ "${LIBGL_ALWAYS_SOFTWARE:-}" = "1" ]; then
     export LP_NUM_THREADS="${LP_NUM_THREADS:-2}"
 fi
 
-if [ "$SIM_RMW" = "zenoh" ]; then
-    export ZENOH_ROUTER_CONFIG_URI="/opt/gazebo_sim/zenoh/router_local.json5"
-    export ZENOH_SESSION_CONFIG_URI="/opt/gazebo_sim/zenoh/session_local.json5"
-    export RMW_IMPLEMENTATION="rmw_zenoh_cpp"
-    ZENOHD_BIN="$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd"
-    if [ ! -x "$ZENOHD_BIN" ]; then
-        echo "[gazebo_sim_container_launch] FATAL: rmw_zenohd executable not found at '${ZENOHD_BIN}'" >&2
-        exit 1
+ZENOH_ROUTER_CFG="/opt/gazebo_sim/zenoh/router_local.json5"
+ZENOH_SESSION_CFG="/opt/gazebo_sim/zenoh/session_local.json5"
+find_zenohd_bin() {
+    local prefix
+    prefix="$(ros2 pkg prefix rmw_zenoh_cpp 2>/dev/null || true)"
+    if [ -n "$prefix" ] && [ -x "${prefix}/lib/rmw_zenoh_cpp/rmw_zenohd" ]; then
+        printf '%s\n' "${prefix}/lib/rmw_zenoh_cpp/rmw_zenohd"
+        return 0
     fi
+    return 1
+}
+has_rmw_fastrtps() {
+    ros2 pkg prefix rmw_fastrtps_cpp >/dev/null 2>&1
+}
+
+SIM_RMW=""
+ZENOHD_BIN=""
+case "$RAW_RMW" in
+    ""|auto)
+        if ZENOHD_BIN="$(find_zenohd_bin)" && [ -f "$ZENOH_ROUTER_CFG" ] && [ -f "$ZENOH_SESSION_CFG" ]; then
+            SIM_RMW="zenoh"
+        elif has_rmw_fastrtps; then
+            SIM_RMW="fastrtps"
+            echo "[gazebo_sim_container_launch] WARN: rmw_zenoh_cpp unavailable; falling back to rmw_fastrtps_cpp" >&2
+        else
+            emit_sim_fail RMW_ROUTER "neither rmw_zenoh_cpp nor rmw_fastrtps_cpp is installed"
+            echo "[gazebo_sim_container_launch] FATAL: neither rmw_zenoh_cpp nor rmw_fastrtps_cpp is installed" >&2
+            exit 1
+        fi
+        ;;
+    zenoh)
+        if ! ZENOHD_BIN="$(find_zenohd_bin)"; then
+            emit_sim_fail RMW_ROUTER "requested RMW 'zenoh' unavailable: rmw_zenoh_cpp / rmw_zenohd not installed"
+            echo "[gazebo_sim_container_launch] FATAL: rmw_zenoh_cpp / rmw_zenohd not found" >&2
+            exit 1
+        fi
+        if [ ! -f "$ZENOH_ROUTER_CFG" ] || [ ! -f "$ZENOH_SESSION_CFG" ]; then
+            emit_sim_fail RMW_ROUTER "requested RMW 'zenoh' unavailable: missing loopback zenoh config in /opt/gazebo_sim/zenoh/"
+            echo "[gazebo_sim_container_launch] FATAL: missing zenoh loopback config files" >&2
+            exit 1
+        fi
+        SIM_RMW="zenoh"
+        ;;
+    fastrtps)
+        if ! has_rmw_fastrtps; then
+            emit_sim_fail RMW_ROUTER "requested RMW 'fastrtps' unavailable: rmw_fastrtps_cpp not installed"
+            echo "[gazebo_sim_container_launch] FATAL: rmw_fastrtps_cpp not found" >&2
+            exit 1
+        fi
+        SIM_RMW="fastrtps"
+        ;;
+    *)
+        emit_sim_fail RMW_ROUTER "unsupported GAZEBO_SIM_RMW='${RAW_RMW}' (expected zenoh|fastrtps|auto)"
+        echo "[gazebo_sim_container_launch] FATAL: unsupported GAZEBO_SIM_RMW='${RAW_RMW}' (expected zenoh|fastrtps|auto)" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$SIM_RMW" = "zenoh" ]; then
+    export ZENOH_ROUTER_CONFIG_URI="$ZENOH_ROUTER_CFG"
+    export ZENOH_SESSION_CONFIG_URI="$ZENOH_SESSION_CFG"
+    export RMW_IMPLEMENTATION="rmw_zenoh_cpp"
     "$ZENOHD_BIN" &
     ZENOH_PID=$!
     record_child "$ZENOH_PID" "rmw_zenohd" "rmw_zenoh_cpp"
@@ -259,19 +335,21 @@ if [ "$SIM_RMW" = "zenoh" ]; then
             break
         fi
         if [ ! -d "/proc/${ZENOH_PID}" ]; then
+            emit_sim_fail RMW_ROUTER "rmw_zenohd exited before listening on 127.0.0.1:7447"
             echo "[gazebo_sim_container_launch] FATAL: rmw_zenohd exited before listening on 127.0.0.1:7447" >&2
             exit 1
         fi
         sleep 0.1
     done
     if [ "$ZENOH_READY" != "1" ]; then
+        emit_sim_fail RMW_ROUTER "rmw_zenohd did not listen on 127.0.0.1:7447 within 5 s"
         echo "[gazebo_sim_container_launch] FATAL: rmw_zenohd did not listen on 127.0.0.1:7447" >&2
         exit 1
     fi
-elif [ "$SIM_RMW" != "fastrtps" ]; then
-    echo "[gazebo_sim_container_launch] FATAL: unsupported GAZEBO_SIM_RMW='${SIM_RMW}' (expected fastrtps|zenoh)" >&2
-    exit 2
+else
+    export RMW_IMPLEMENTATION="rmw_fastrtps_cpp"
 fi
+echo "[gazebo_sim_container_launch] RMW=${SIM_RMW} (${RMW_IMPLEMENTATION}) seed=${SIM_SEED}"
 
 if [ -n "$FLEET_JSON" ]; then
     ros2 launch gazebo_sim_bridge fleet_sim.launch.py \
@@ -315,6 +393,16 @@ PY
                 --out-dir "$GEN_VIS_DIR"
             LAUNCH_EXTRA+=("body_visual_xacro:=${GEN_VIS_DIR}/${VIS_OUT}")
         fi
+    fi
+
+    HAS_SIM_SEED_ARG=0
+    for _a in "$@"; do
+        case "$_a" in
+            sim_seed:=*) HAS_SIM_SEED_ARG=1 ;;
+        esac
+    done
+    if [ "$HAS_SIM_SEED_ARG" -eq 0 ]; then
+        LAUNCH_EXTRA+=("sim_seed:=${SIM_SEED}")
     fi
 
     ros2 launch gazebo_sim_bridge generic_diff_drive_sim.launch.py \

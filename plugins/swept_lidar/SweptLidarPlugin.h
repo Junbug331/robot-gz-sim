@@ -54,6 +54,7 @@ public:
 
     uint64_t                  publishedScanCount() const { return published_scan_count_; }
     const std::vector<float> &lastRangesM() const { return ranges_buf_; }
+    uint32_t                  resolvedNoiseSeed() const { return noise_seed_; }
 
 private:
     struct LidarFaultState
@@ -85,7 +86,7 @@ private:
     std::string     reset_topic_;
     std::string     marker_ns_prefix_;
     uint16_t        sensor_id_ = 0;
-    uint32_t        noise_seed_ = 0x53574550u;
+    uint32_t        noise_seed_ = 0u;
     int64_t         scan_phase_offset_ns_ = 0;
     std::atomic<bool> pending_reset_{false};
 
@@ -131,7 +132,7 @@ private:
     std::vector<uint8_t>              beam_inside_view_;
     std::vector<RayCollider>          dynamic_colliders_scratch_;
 
-    std::mt19937                    rng_{0x53574550u};
+    std::mt19937                    rng_{};
     std::normal_distribution<double> noise_dist_{0.0, 1.0};
     std::uniform_real_distribution<double> unit_dist_{0.0, 1.0};
 

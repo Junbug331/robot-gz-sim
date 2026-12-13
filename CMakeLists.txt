@@ -84,6 +84,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_sim_launcher_adapter_discovery.py"
     )
     set_tests_properties(gazebo_sim_launcher_adapter_discovery_test PROPERTIES TIMEOUT 120)
+    add_test(NAME gazebo_sim_transport_timing_failures_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_transport_timing_and_failures.py"
+    )
+    set_tests_properties(gazebo_sim_transport_timing_failures_test PROPERTIES TIMEOUT 30)
     foreach(adapter_test_stem IN ITEMS realsense_d455_and_wt901 six_robots_suite)
         file(GLOB adapter_test_scripts "${CMAKE_CURRENT_SOURCE_DIR}/adapters/*/tests/test_${adapter_test_stem}.py")
         foreach(adapter_test_script IN LISTS adapter_test_scripts)

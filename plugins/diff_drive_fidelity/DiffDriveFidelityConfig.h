@@ -21,7 +21,7 @@ struct DiffDriveFidelityConfig
     std::string gt_topic{"/gazebo_sim/ground_truth"};
     std::string fault_topic{"/gazebo_sim/fault/wheel"};
     std::string reset_topic;
-    uint32_t    noise_seed = 0x44445256u;
+    uint32_t    noise_seed = 0u;
 
     double   wheel_radius_m                   = 0.08;
     double   wheel_separation_m               = 0.50;

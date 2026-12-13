@@ -1,6 +1,7 @@
 #include "DiffDriveFidelityPlugin.h"
 #include "gazebo_sim_policy/FaultPolicy.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
+#include "gazebo_sim_policy/RngSeedPolicy.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 #include <algorithm>
@@ -67,6 +68,23 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     if (!ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointVelocity::typeId))
         ecm.CreateComponent(right_joint_, gz::sim::components::JointVelocity({0.0}));
 
+    const char *seed_source = "explicit";
+    if (cfg_.noise_seed == 0u)
+    {
+        uint32_t env_seed = 0u;
+        if (parseEnvSeed32("GAZEBO_SIM_SEED_WHEEL", env_seed))
+        {
+            cfg_.noise_seed = env_seed;
+            seed_source     = "launch";
+        }
+        else
+        {
+            bool from_entropy = false;
+            cfg_.noise_seed   = resolveSeed32(0u, &from_entropy);
+            seed_source       = from_entropy ? "entropy" : "explicit";
+        }
+    }
+
     encoder_model_.reset(cfg_.noise_seed);
     state_period_ns_ = static_cast<int64_t>(std::llround(1e9 / cfg_.state_rate_hz));
     state_pub_       = node_.Advertise<gz::msgs::Bytes>(cfg_.state_topic);
@@ -79,7 +97,8 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " r=" << cfg_.wheel_radius_m << " sep=" << cfg_.wheel_separation_m
           << " dr_L=" << cfg_.delta_r_left << " dr_R=" << cfg_.delta_r_right
           << " wb_scale=" << cfg_.effective_wheelbase_scale
-          << " ticks=" << cfg_.encoder_ticks_per_rev << std::endl;
+          << " ticks=" << cfg_.encoder_ticks_per_rev
+          << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
 }
 
 void DiffDriveFidelityPlugin::warnWheelCmdRefused(const std::string &detail)

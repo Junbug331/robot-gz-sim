@@ -21,6 +21,8 @@ source "${RUNTIME_DIR}/sim_model_cli.sh"
 
 MODE="headless"
 GPU_ARG="auto"
+RMW_ARG="${GAZEBO_SIM_RMW:-auto}"
+SEED_ARG="${GAZEBO_SIM_SEED:-0}"
 WORLD_ARG="calibration_room.sdf"
 WORLD_ARG_EXPLICIT=0
 ROBOT_STEM="generic_diff_drive"
@@ -66,6 +68,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --gui                   Attach GUI viewer to real local (:N) or ssh -X (localhost:N.M) display
   --gui-virtual           Run GUI viewer inside in-container Xvfb virtual display (proof mode only)
   --gpu cpu|nvidia|auto   GPU selection (default: auto; fail-closed gate, CPU fallback logged in one line)
+  --rmw zenoh|fastrtps    ROS 2 RMW implementation (default: auto -> zenoh when rmw_zenoh_cpp is installed)
+  --seed <uint32|random>  Master RNG seed (default: 0/random = fresh OS entropy; 1..4294967295 = deterministic)
   --world <sdf>           World SDF category/name, short name, or host path (default: calibration_room.sdf)
   --robot <stem>          Built-in model stem under sim/robot-gz-sim/models/ (default: generic_diff_drive)
   --fleet <fleet.yaml>    Opt-in multi-robot fleet mode (schema v1, N >= 2; single-robot default stays zero-overhead)
@@ -106,6 +110,8 @@ while [ $# -gt 0 ]; do
         --gui) MODE="gui"; shift ;;
         --gui-virtual) MODE="gui-virtual"; shift ;;
         --gpu) GPU_ARG="${2:-}"; shift 2 ;;
+        --rmw) RMW_ARG="${2:-}"; shift 2 ;;
+        --seed) SEED_ARG="${2:-}"; shift 2 ;;
         --world) WORLD_ARG="${2:-}"; WORLD_ARG_EXPLICIT=1; shift 2 ;;
         --robot) ROBOT_STEM="${2:-}"; shift 2 ;;
         --fleet) FLEET_YAML="${2:-}"; shift 2 ;;
@@ -152,6 +158,33 @@ done
 
 MODULE_VERSION="$(read_module_version)"
 handle_sim_query_cli
+
+emit_sim_fail() {
+    local fail_class="$1"
+    shift
+    echo "SIM_FAIL[${fail_class}]: $*" >&2
+}
+
+case "$RMW_ARG" in
+    ""|auto) RMW_ARG="auto" ;;
+    zenoh|fastrtps) ;;
+    *)
+        emit_sim_fail RMW_ROUTER "unsupported --rmw / GAZEBO_SIM_RMW '${RMW_ARG}' (expected zenoh|fastrtps|auto)"
+        echo "[run_gazebo_sim] REFUSED: unsupported --rmw '${RMW_ARG}' (expected zenoh|fastrtps|auto)" >&2
+        exit 2
+        ;;
+esac
+
+SIM_SEED="0"
+if [ -z "$SEED_ARG" ] || [ "${SEED_ARG,,}" = "random" ] || [ "$SEED_ARG" = "0" ]; then
+    SIM_SEED="0"
+elif [[ "$SEED_ARG" =~ ^[0-9]+$ ]] && [ "$((10#$SEED_ARG))" -ge 1 ] && [ "$((10#$SEED_ARG))" -le 4294967295 ]; then
+    SIM_SEED="$((10#$SEED_ARG))"
+else
+    emit_sim_fail SEED_INVALID "invalid --seed / GAZEBO_SIM_SEED '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)"
+    echo "[run_gazebo_sim] REFUSED: invalid --seed '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)" >&2
+    exit 2
+fi
 
 transport_mode=gzs1
 for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
@@ -211,12 +244,14 @@ else
     # Validate built-in model registration, schema version, lift capability, and matching xacro.
     MODEL_YAML="${SIM_DIR}/models/${ROBOT_STEM}/model.yaml"
     if [ ! -f "$MODEL_YAML" ]; then
+        emit_sim_fail WORLD_MISSING "model spec '${MODEL_YAML}' not found"
         echo "[run_gazebo_sim] REFUSED: model spec '${MODEL_YAML}' not found" >&2
         exit 2
     fi
     validate_model_spec "$MODEL_YAML" "$CAN_LIFT_DECK" "$ENABLE_DEPTH"
     ROBOT_XACRO="${SIM_DIR}/models/${ROBOT_STEM}/${ROBOT_STEM}.urdf.xacro"
     if [ ! -f "$ROBOT_XACRO" ]; then
+        emit_sim_fail WORLD_MISSING "robot xacro '${ROBOT_XACRO}' not found"
         echo "[run_gazebo_sim] REFUSED: robot xacro '${ROBOT_XACRO}' not found" >&2
         exit 2
     fi
@@ -254,6 +289,7 @@ elif [ -f "$WORLD_ARG" ]; then
         WORLD_MOUNT_ARG="${WORLD_HOST_PATH}:${WORLD_CONT_PATH}:ro"
     fi
 else
+    emit_sim_fail WORLD_MISSING "world SDF '${WORLD_ARG}' not found"
     echo "[run_gazebo_sim] REFUSED: world SDF '${WORLD_ARG}' not found" >&2
     exit 2
 fi
@@ -286,6 +322,7 @@ RESOLVED_GPU="$(grep '^RESOLVED_GPU=' <<<"$PREFLIGHT_OUT" | sed 's/^RESOLVED_GPU
 GPU_RENDERER="$(grep '^GPU_RENDERER=' <<<"$PREFLIGHT_OUT" | sed 's/^GPU_RENDERER=//' || true)"
 GPU_REASON="$(grep '^GPU_REASON=' <<<"$PREFLIGHT_OUT" | sed 's/^GPU_REASON=//' || true)"
 if [ -z "$RESOLVED_GPU" ]; then
+    emit_sim_fail GPU_GATE "failed to parse sim_gpu_preflight.sh output"
     echo "[run_gazebo_sim] FATAL: failed to parse sim_gpu_preflight.sh output" >&2
     exit 1
 fi
@@ -312,6 +349,7 @@ elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
     set -e
 fi
 if [ "$CAM_CHECK_RC" -ne 0 ]; then
+    emit_sim_fail GPU_GATE "camera-sensor guard failed closed on '${WORLD_HOST_PATH:-$WORLD_CONT_PATH}'"
     echo "[run_gazebo_sim] REFUSED: camera-sensor guard failed closed on '${WORLD_HOST_PATH:-$WORLD_CONT_PATH}'" >&2
     exit 1
 fi
@@ -329,6 +367,7 @@ if [ -n "$CAMERA_SENSORS" ] && { [ "$RESOLVED_GPU" = "cpu" ] || [ "$MODE" = "gui
     CAM_CPU_REASON="${GPU_REASON:-unknown}"
     [ "$MODE" = "gui-virtual" ] && CAM_CPU_REASON="gui-virtual forces CPU software rendering"
     if [ "$GPU_ARG" = "auto" ]; then
+        emit_sim_fail GPU_GATE "world/robot requires GPU for [${CAMERA_SENSORS}] but GPU resolved to CPU (${CAM_CPU_REASON})"
         echo "[run_gazebo_sim] REFUSED: world/robot has GPU-rendering sensor(s) [${CAMERA_SENSORS}] but GPU resolved to CPU (${CAM_CPU_REASON}); CPU camera runs are VOID (RTF 0.49-0.59, LiDAR ~6 Hz) — fix GPU or pass --gpu cpu explicitly" >&2
         exit 1
     fi
@@ -522,6 +561,8 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
     -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
+    -e "GAZEBO_SIM_RMW=${RMW_ARG}"
+    -e "GAZEBO_SIM_SEED=${SIM_SEED}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
     -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells"
 )
@@ -599,7 +640,7 @@ if [ -n "$X11_RELAY_TARGET_PORT" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT}"
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} rmw=${RMW_ARG} seed=${SIM_SEED}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi
@@ -620,6 +661,7 @@ fi
 # Guard 4: verify simulator image wire protocol label matches before launching container.
 IMG_PROTO="$(docker image inspect --format '{{index .Config.Labels "gazebo_sim.protocol_version"}}' "$IMAGE" 2>/dev/null || true)"
 if [ "$IMG_PROTO" != "$EXPECTED_PROTOCOL_VERSION" ]; then
+    emit_sim_fail BRIDGE_READY_TIMEOUT "image '${IMAGE}' gazebo_sim.protocol_version='${IMG_PROTO}' (required '${EXPECTED_PROTOCOL_VERSION}')"
     echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' gazebo_sim.protocol_version='${IMG_PROTO}' (required '${EXPECTED_PROTOCOL_VERSION}'; rebuild image)" >&2
     exit 2
 fi
@@ -629,11 +671,13 @@ wait_host_relay_ready() {
     for _ in $(seq 1 50); do
         [ -f "$ready_path" ] && return 0
         if [ ! -d "/proc/${relay_pid}" ]; then
+            emit_sim_fail BRIDGE_READY_TIMEOUT "${label} exited unexpectedly"
             echo "[run_gazebo_sim] FATAL: ${label} exited unexpectedly" >&2
             return 1
         fi
         sleep 0.1
     done
+    emit_sim_fail BRIDGE_READY_TIMEOUT "${label} did not reach ready state"
     echo "[run_gazebo_sim] FATAL: ${label} did not reach ready state" >&2
     return 1
 }
@@ -672,23 +716,42 @@ if [ "$DOCKER_RC" -ne 0 ]; then
     if [ "$RESOLVED_GPU" = "nvidia" ] && [ "$MODE" != "gui-virtual" ]; then
         GPU_CAUSE="$("${RUNTIME_DIR}/sim_gpu_preflight.sh" --image "$IMAGE" --diagnose-error "$DOCKER_ERR" 2>/dev/null || true)"
         echo "[run_gazebo_sim] REFUSED: ${GPU_CAUSE:-GPU container start failed (see docker error)}" >&2
+        echo "[run_gazebo_sim] FATAL: docker run exited ${DOCKER_RC}: ${DOCKER_ERR}" >&2
+        emit_sim_fail GPU_GATE "${GPU_CAUSE:-GPU container start failed} (rc=${DOCKER_RC})"
+    else
+        echo "[run_gazebo_sim] FATAL: docker run exited ${DOCKER_RC}: ${DOCKER_ERR}" >&2
+        emit_sim_fail BRIDGE_READY_TIMEOUT "docker run exited ${DOCKER_RC}: ${DOCKER_ERR}"
     fi
-    echo "[run_gazebo_sim] FATAL: docker run exited ${DOCKER_RC}: ${DOCKER_ERR}" >&2
     exit "$DOCKER_RC"
 fi
 [ -s "$DOCKER_ERR_FILE" ] && cat "$DOCKER_ERR_FILE" >&2
 if ! [[ "$CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]; then
+    emit_sim_fail BRIDGE_READY_TIMEOUT "docker run -d returned invalid container ID '${CONTAINER_ID}'"
     echo "[run_gazebo_sim] FATAL: docker run -d returned invalid container ID '${CONTAINER_ID}'" >&2
     exit 1
 fi
 write_run_meta
 
-if [ "$CAN_LIFT_DECK" = 1 ]; then setup_orgo_vcan "$CONTAINER_ID"; fi
+if [ "$CAN_LIFT_DECK" = 1 ]; then
+    if ! setup_orgo_vcan "$CONTAINER_ID"; then
+        docker logs "$CONTAINER_ID" >&2 || true
+        exit 1
+    fi
+fi
 
-for _ in $(seq 1 100); do
+RELAY_WAIT_TICKS="$(python3 -B -c 'import math,sys
+try:
+    t = float(sys.argv[1])
+    t = t if math.isfinite(t) and t > 0 else 10.0
+except Exception:
+    t = 10.0
+print(max(100, int(math.ceil(t * 10.0))))
+' "$TIMEOUT_S")"
+for _ in $(seq 1 "$RELAY_WAIT_TICKS"); do
     [ -f "${UDS_DIR}/container_relay.ready" ] && break
     STATUS="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
     if [ "$STATUS" != "true" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "simulator container exited before container relay became ready"
         echo "[run_gazebo_sim] FATAL: simulator container exited early:" >&2
         docker logs "$CONTAINER_ID" >&2 || true
         exit 1
@@ -696,13 +759,15 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if [ ! -f "${UDS_DIR}/container_relay.ready" ]; then
-    echo "[run_gazebo_sim] FATAL: container relay did not become ready within 10 s" >&2
+    emit_sim_fail BRIDGE_READY_TIMEOUT "container relay did not become ready within $((RELAY_WAIT_TICKS / 10)) s"
+    echo "[run_gazebo_sim] FATAL: container relay did not become ready within $((RELAY_WAIT_TICKS / 10)) s" >&2
     docker logs "$CONTAINER_ID" >&2 || true
     exit 1
 fi
 
 for port in "${TARGET_PORTS[@]}"; do
     if [ ! -S "${UDS_DIR}/${port}.sock" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "image did not create relay socket for port ${port}"
         echo "[run_gazebo_sim] FATAL: image did not create the relay socket for port $port" >&2
         exit 1
     fi
@@ -741,6 +806,9 @@ if [ -n "$CHECK_MODE" ]; then
             --timeout-s "$TIMEOUT_S"
         CHECK_RC=$?
         set -e
+    fi
+    if [ "$CHECK_RC" -ne 0 ]; then
+        emit_sim_fail STREAM_STALE "check_mode=${CHECK_MODE} failed (rc=${CHECK_RC})"
     fi
     if [ -n "$SCREENSHOT_OUT" ] && [ "$CHECK_RC" -eq 0 ]; then
         capture_gui_screenshot "$SCREENSHOT_OUT"

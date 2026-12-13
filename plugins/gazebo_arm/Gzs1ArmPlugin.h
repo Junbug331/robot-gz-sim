@@ -50,8 +50,8 @@ private:
     ArmControllerConfig          cfg_;
     ArmTrajectoryController      controller_;
     ArmJointSensorConfig         sensor_cfg_;
-    ArmJointSensorModel          sensor_model_{0x46523530u};
-    uint32_t                     rng_seed_ = 0x46523530u;
+    ArmJointSensorModel          sensor_model_{};
+    uint32_t                     rng_seed_ = 0u;
 
     std::mutex                      cmd_mutex_;
     std::deque<PluginArmCmdPacket>  pending_cmds_;

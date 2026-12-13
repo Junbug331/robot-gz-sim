@@ -1,4 +1,5 @@
 #include <gazebo_sim_policy/DepthCameraRaycaster.h>
+#include <gazebo_sim_policy/RngSeedPolicy.h>
 
 #include <chrono>
 #include <cmath>
@@ -161,12 +162,16 @@ public:
         }
 
         pub_ = node_.Advertise<gz::msgs::Image>(topic_);
-        rng_seed_ = static_cast<uint32_t>(sdf->Get<unsigned int>("rng_seed", 42u).first);
+        const uint32_t requested_seed = static_cast<uint32_t>(sdf->Get<unsigned int>("rng_seed", 0u).first);
+        bool           from_entropy   = false;
+        rng_seed_                     = resolveSeed32(requested_seed, &from_entropy);
         rng_.seed(rng_seed_);
         accum_s_ = period_s_;
         configured_ = true;
-        spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m",
-                     link_name, topic_, cfg.cols, cfg.rows, rate_hz_, cfg.min_depth_m, cfg.max_depth_m);
+        spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m "
+                     "rng_seed={}({})",
+                     link_name, topic_, cfg.cols, cfg.rows, rate_hz_, cfg.min_depth_m, cfg.max_depth_m,
+                     rng_seed_, from_entropy ? "entropy" : "explicit");
     }
 
     void Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &) override
@@ -258,8 +263,8 @@ private:
     DepthCameraRaycaster raycaster_;
     std::vector<DepthPrimitive> primitives_;
     std::vector<uint16_t> depth_mm_;
-    uint32_t rng_seed_ = 42u;
-    std::mt19937 rng_{42u};
+    uint32_t rng_seed_ = 0u;
+    std::mt19937 rng_{};
     std::string topic_;
     double rate_hz_ = 30.0;
     double period_s_ = 1.0 / 30.0;

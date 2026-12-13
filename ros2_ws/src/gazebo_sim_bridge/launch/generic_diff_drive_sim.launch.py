@@ -17,6 +17,7 @@ from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument, EmitEvent, ExecuteProcess,
     IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler,
+    SetEnvironmentVariable,
 )
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
@@ -32,6 +33,61 @@ REQUIRED_DEFAULT_KEYS = ("enable_lidar_1", "imu_latency_s", "watchdog_ms", "lida
 EXPECTED_MODEL_SCHEMA_VERSION = 1
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 _WORLD_NAME_RE = re.compile(r'<world\s+name="([^"]+)"')
+_UINT64_MASK = 0xFFFFFFFFFFFFFFFF
+_SENSOR_SEED_STREAMS = {
+    "wheel": 1,
+    "lidar_0": 2,
+    "lidar_1": 3,
+    "imu_model": 4,
+    "imu_jitter": 5,
+    "depth_0": 6,
+    "depth_1": 7,
+    "d455_front": 8,
+    "d455_back": 9,
+    "arm": 10,
+}
+
+
+def _splitmix64_next(state: int) -> tuple[int, int]:
+    state = (state + 0x9E3779B97F4A7C15) & _UINT64_MASK
+    z = state
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _UINT64_MASK
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _UINT64_MASK
+    return state, (z ^ (z >> 31)) & _UINT64_MASK
+
+
+def _derive_sensor_seed(master_seed: int, stream_index: int) -> int:
+    """Derive a deterministic non-zero uint32 sensor seed matching RngSeedPolicy.h."""
+    state = ((int(master_seed) << 32) ^ ((int(stream_index) * 0x9E3779B97F4A7C15) & _UINT64_MASK)) & _UINT64_MASK
+    state, val = _splitmix64_next(state)
+    seed = (val >> 32) & 0xFFFFFFFF
+    if seed == 0:
+        _, val = _splitmix64_next(state)
+        seed = val & 0xFFFFFFFF
+    return seed if seed != 0 else 1
+
+
+def _resolve_sim_seed(raw_seed: str) -> tuple[int, str, dict[str, int]]:
+    """Resolve sim_seed ('0'/'random' -> OS entropy; '1..4294967295' -> explicit) and derive sensor seeds."""
+    token = (raw_seed or "").strip().lower()
+    if token in ("", "0", "random"):
+        master = 0
+        while master == 0:
+            master = int.from_bytes(os.urandom(4), "little")
+        source = "entropy"
+    else:
+        if not token.isdigit():
+            raise RuntimeError(
+                f"SIM_FAIL[SEED_INVALID]: invalid sim_seed '{raw_seed}' (expected 0, random, or uint32 1..4294967295)"
+            )
+        master = int(token, 10)
+        if master < 1 or master > 0xFFFFFFFF:
+            raise RuntimeError(
+                f"SIM_FAIL[SEED_INVALID]: sim_seed {master} out of range 1..4294967295"
+            )
+        source = "explicit"
+    derived = {name: _derive_sensor_seed(master, idx) for name, idx in _SENSOR_SEED_STREAMS.items()}
+    return master, source, derived
 
 
 def _resolve_can_lift_auto_raise_script() -> str:
@@ -178,6 +234,16 @@ def _build_robot_nodes(context, *args, **kwargs):
     world_name, pose_spec = _read_world_pose_meta(world_path)
 
     robot = LaunchConfiguration("robot").perform(context).strip() or "generic_diff_drive"
+    sim_seed_raw = LaunchConfiguration("sim_seed").perform(context).strip()
+    master_seed, seed_source, derived_seeds = _resolve_sim_seed(sim_seed_raw)
+    print(
+        f"[gazebo_sim_launch] sim_seed={master_seed}({seed_source}) "
+        f"wheel={derived_seeds['wheel']} lidar={derived_seeds['lidar_0']}/{derived_seeds['lidar_1']} "
+        f"imu={derived_seeds['imu_model']}/{derived_seeds['imu_jitter']} "
+        f"depth={derived_seeds['depth_0']}/{derived_seeds['depth_1']} "
+        f"d455={derived_seeds['d455_front']}/{derived_seeds['d455_back']} arm={derived_seeds['arm']}",
+        flush=True,
+    )
     defaults = _load_robot_defaults(robot)
     kinematics = _load_robot_kinematics(robot)
     transport_mode = LaunchConfiguration("transport_mode").perform(context).strip().lower() or "gzs1"
@@ -272,6 +338,12 @@ def _build_robot_nodes(context, *args, **kwargs):
         f"unsafe_disable_watchdog_for_red_test:={unsafe_wd}",
         f"lidar_noise_std_m:={lidar_noise_std_m}",
         f"enable_lidar_1:={enable_lidar_1}",
+        f"wheel_noise_seed:={derived_seeds['wheel']}",
+        f"lidar_0_noise_seed:={derived_seeds['lidar_0']}",
+        f"lidar_1_noise_seed:={derived_seeds['lidar_1']}",
+        f"depth_0_noise_seed:={derived_seeds['depth_0']}",
+        f"depth_1_noise_seed:={derived_seeds['depth_1']}",
+        f"arm_noise_seed:={derived_seeds['arm']}",
     ]
     calibrated = LaunchConfiguration("rig93_calibrated_lidar_mounts").perform(context).strip().lower()
     if calibrated not in ("true", "false"):
@@ -376,6 +448,8 @@ def _build_robot_nodes(context, *args, **kwargs):
         executable="imu_noise_delay_node",
         parameters=[
             {
+                "noise_seed": int(derived_seeds["imu_model"]),
+                "jitter_seed": int(derived_seeds["imu_jitter"]),
                 "stamp_latency_s": float(imu_latency_s),
                 "latency_jitter_s": defaults["imu_latency_jitter_s"],
                 "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
@@ -392,7 +466,13 @@ def _build_robot_nodes(context, *args, **kwargs):
         output="screen",
     )
 
-    actions = [*gz_actions, rsp_node, spawn_entity, imu_node]
+    seed_env_actions = [
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_WHEEL", str(derived_seeds["wheel"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_LIDAR_0", str(derived_seeds["lidar_0"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_LIDAR_1", str(derived_seeds["lidar_1"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_ARM", str(derived_seeds["arm"])),
+    ]
+    actions = [*seed_env_actions, *gz_actions, rsp_node, spawn_entity, imu_node]
     if use_gzs1:
         link_bridge = Node(
             package="gazebo_sim_bridge",
@@ -457,8 +537,8 @@ def _build_robot_nodes(context, *args, **kwargs):
     if kinematics["has_depth"]:
         d455_bridge_args = []
         cam_specs = (
-            ("front_d455", f_color, f_depth, f_aligned, f_pc, f_infra, f_imu, 0x44343501),
-            ("back_d455", b_color, b_depth, b_aligned, b_pc, b_infra, b_imu, 0x44343502),
+            ("front_d455", f_color, f_depth, f_aligned, f_pc, f_infra, f_imu, int(derived_seeds["d455_front"])),
+            ("back_d455", b_color, b_depth, b_aligned, b_pc, b_infra, b_imu, int(derived_seeds["d455_back"])),
         )
         for cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed in cam_specs:
             ns = f"/{cname}"
@@ -648,6 +728,11 @@ def generate_launch_description():
         description="External transport front-end: gzs1 (ZeroMQ GZS1 wire protocol), ros2 (standard Nav2/SLAM topics), or both.",
     )
     sim_backend_arg = DeclareLaunchArgument("sim_backend", default_value="cli")
+    sim_seed_arg = DeclareLaunchArgument(
+        "sim_seed",
+        default_value="0",
+        description="Master RNG seed: 0 or random = fresh OS entropy; 1..4294967295 = deterministic replay.",
+    )
     enable_sim_clock_arg = DeclareLaunchArgument("enable_sim_clock", default_value="false")
     enable_depth_arg = DeclareLaunchArgument("enable_depth", default_value="false")
     enable_cameras_arg = DeclareLaunchArgument("enable_cameras", default_value="false")
@@ -700,7 +785,8 @@ def generate_launch_description():
             zero_slip_arg, use_slip_map_arg, slip_map_uri_arg, watchdog_arg, unsafe_wd_arg,
             imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
-            calibrated_lidar_arg, lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, enable_sim_clock_arg,
+            calibrated_lidar_arg, lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, sim_seed_arg,
+            enable_sim_clock_arg,
             DeclareLaunchArgument("depth_source", default_value="analytic"),
             enable_depth_arg, enable_cameras_arg, camera_width_arg, camera_height_arg, camera_fps_arg,
             publish_odom_tf_arg, *d455_extra_args, gz_bridge,
