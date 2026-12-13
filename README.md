@@ -122,6 +122,25 @@ Or build locally:
 docker build -f docker/Dockerfile -t gazebo_sim:local .
 ```
 
+### Opt-in Host Joystick Passthrough & USB Hotplug
+
+Both `scripts/run_gazebo_sim.sh` and `docker/docker-compose.yml` default to least-privilege isolation (`--network=none`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, non-root `--user`, no `/dev` mount). To expose host `/dev/input/js*` with USB replug support without `--privileged`:
+
+```bash
+# Launcher (single robot or standalone)
+./sim.sh --sim-only --robot generic_diff_drive --world calib --joystick --joystick-device /dev/input/js0
+
+# Docker Compose overlay
+GAZEBO_SIM_UID=$(id -u) GAZEBO_SIM_GID=$(id -g) \
+GAZEBO_SIM_INPUT_GID=$(getent group input | cut -d: -f3) \
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.joystick.yml \
+  --profile gui-nvidia run --rm gazebo_sim_gui_nvidia
+```
+
+Host requirements for non-root USB hotplug/replug:
+- Kernel `joydev`/input subsystem exposes `/dev/input/js*` under char major `13` (scoped by cgroup rule `c 13:* rmw` and `/dev/input` bind mount; `/dev/uinput` is intentionally excluded).
+- Host udev assigns group `input` (`0660`/`0664`) to `/dev/input/js*` on plug/replug (e.g., `SUBSYSTEM=="input", KERNEL=="js*", GROUP="input", MODE="0660"`), and `GAZEBO_SIM_INPUT_GID` matches the host numeric `input` GID (resolved automatically by the launchers).
+
 ---
 
 ## Specifications

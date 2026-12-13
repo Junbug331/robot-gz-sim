@@ -18,6 +18,8 @@ source "${RUNTIME_DIR}/gui_screenshot.sh"
 source "${RUNTIME_DIR}/orgo_deck_launch.sh"
 # shellcheck source=./runtime/sim_model_cli.sh
 source "${RUNTIME_DIR}/sim_model_cli.sh"
+# shellcheck source=./runtime/joystick_passthrough.sh
+source "${RUNTIME_DIR}/joystick_passthrough.sh"
 
 MODE="headless"
 GPU_ARG="auto"
@@ -37,6 +39,8 @@ LOCAL_ASSETS=0
 ENABLE_DEPTH=0
 ENABLE_SIM_CLOCK=0
 CAN_LIFT_DECK=0
+ENABLE_JOYSTICK=0
+JOYSTICK_DEVICE="$JOYSTICK_DEFAULT_DEVICE"
 WEB_RELAY_PORT=""
 DRY_RUN=0
 MIN_RTF=""
@@ -87,6 +91,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
   --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
   --can-lift-deck         Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
+  --joystick              Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rmw)
+  --joystick-device <p>   Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick; default: /dev/input/js0)
   --web-relay-port <N>    Relay an external HTTP port to loopback when --can-lift-deck is active
   --expose-ground-truth   Expose loopback TCP 127.0.0.1:26595 for verification harnesses (default: OFF)
   --dry-run               Validate world/preflight/ports and print exact container + relay arguments
@@ -130,6 +136,16 @@ while [ $# -gt 0 ]; do
         --enable-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
         --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
+        --joystick) ENABLE_JOYSTICK=1; shift ;;
+        --joystick-device)
+            if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+                echo "[run_gazebo_sim] REFUSED: --joystick-device requires a non-empty /dev/input/* path" >&2
+                exit 2
+            fi
+            ENABLE_JOYSTICK=1
+            JOYSTICK_DEVICE="$2"
+            shift 2
+            ;;
         --web-relay-port) WEB_RELAY_PORT="${2:-}"; shift 2 ;;
         --expose-ground-truth) EXPOSE_GT=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
@@ -228,6 +244,11 @@ fi
 if [ -n "$RUN_ID_ARG" ] && ! [[ "$RUN_ID_ARG" =~ ^[A-Za-z0-9_.-]{6,64}$ ]]; then
     echo "[run_gazebo_sim] REFUSED: invalid --run-id '${RUN_ID_ARG}' (expected 6..64 chars [A-Za-z0-9_.-])" >&2
     exit 2
+fi
+
+if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+    validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_sim" || exit $?
+    validate_joystick_host_state "$JOYSTICK_DEVICE" "$DRY_RUN" "run_gazebo_sim" || exit $?
 fi
 
 if [ -z "$MIN_RTF" ]; then
@@ -576,6 +597,9 @@ DOCKER_ARGS=(
 if [ "$CAN_LIFT_DECK" = 1 ]; then
     DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
 fi
+if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+    append_joystick_docker_args DOCKER_ARGS "$JOYSTICK_DEVICE"
+fi
 if (( LOCAL_ASSETS )); then
     DOCKER_ARGS+=(
         -v "${SIM_DIR}/models:/opt/gazebo_sim/models:ro"
@@ -647,7 +671,11 @@ if [ -n "$X11_RELAY_TARGET_PORT" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} rmw=${RMW_ARG} seed=${SIM_SEED}"
+    JOYSTICK_SUMMARY="joystick=off"
+    if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+        JOYSTICK_SUMMARY="joystick=on joystick_device=${JOYSTICK_DEVICE}"
+    fi
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} rmw=${RMW_ARG} seed=${SIM_SEED} ${JOYSTICK_SUMMARY}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi

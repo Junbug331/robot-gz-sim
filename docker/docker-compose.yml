@@ -1,11 +1,18 @@
-# Docker Compose definitions for the Gazebo Jetty + ROS 2 Lyrical simulator.
+# Least-privilege Docker Compose definitions for the Gazebo Jetty + ROS 2 Lyrical simulator.
 # Profiles: cpu, gui-cpu, nvidia, gui-nvidia.
-# Uses network_mode: none, pull_policy: never, privileged: true, X11 socket, /dev:/dev (joystick/uinput),
-# repo mount (..:/opt/robot-gz-sim), and workspace mount (${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace).
+# Defaults: network_mode: none, pull_policy: never, privileged: false, cap_drop: [ALL],
+# security_opt: [no-new-privileges:true], non-root UID:GID, repo mount (..:/opt/robot-gz-sim),
+# workspace mount (${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace), and bridge socket dir.
+# For opt-in host joystick (/dev/input/js*) passthrough and USB hotplug, layer
+# `-f docker/docker-compose.joystick.yml`.
 
-x-gazebo-sim-volumes: &gazebo_sim_volumes
+x-gazebo-sim-volumes-headless: &gazebo_sim_volumes_headless
+  - ..:/opt/robot-gz-sim
+  - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
+  - ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}:/run/gazebo_sim_bridge
+
+x-gazebo-sim-volumes-gui: &gazebo_sim_volumes_gui
   - /tmp/.X11-unix:/tmp/.X11-unix:rw
-  - /dev:/dev
   - ..:/opt/robot-gz-sim
   - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
   - ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}:/run/gazebo_sim_bridge
@@ -17,10 +24,13 @@ x-gazebo-sim-common: &gazebo_sim_common
   image: ${GAZEBO_SIM_IMAGE:-gazebo_sim:local}
   pull_policy: never
   network_mode: none
-  privileged: true
-  user: "${GAZEBO_SIM_UID:-0}:${GAZEBO_SIM_GID:-0}"
+  privileged: false
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  user: "${GAZEBO_SIM_UID:-1000}:${GAZEBO_SIM_GID:-1000}"
   working_dir: /workspace
-  volumes: *gazebo_sim_volumes
   command:
     - /usr/local/bin/gazebo_sim_container_launch.sh
 
@@ -53,6 +63,7 @@ services:
   gazebo_sim_cpu:
     <<: *gazebo_sim_common
     profiles: ["cpu"]
+    volumes: *gazebo_sim_volumes_headless
     environment:
       <<: *gazebo_sim_env
       GAZEBO_SIM_MODE: headless
@@ -62,6 +73,7 @@ services:
   gazebo_sim_gui_cpu:
     <<: *gazebo_sim_common
     profiles: ["gui-cpu"]
+    volumes: *gazebo_sim_volumes_gui
     environment:
       <<: *gazebo_sim_env
       GAZEBO_SIM_MODE: gui
@@ -72,6 +84,7 @@ services:
   gazebo_sim_nvidia:
     <<: *gazebo_sim_common
     profiles: ["nvidia"]
+    volumes: *gazebo_sim_volumes_headless
     environment:
       <<: [*gazebo_sim_env, *gazebo_sim_nvidia_env]
       GAZEBO_SIM_MODE: headless
@@ -82,6 +95,7 @@ services:
   gazebo_sim_gui_nvidia:
     <<: *gazebo_sim_common
     profiles: ["gui-nvidia"]
+    volumes: *gazebo_sim_volumes_gui
     environment:
       <<: [*gazebo_sim_env, *gazebo_sim_nvidia_env]
       GAZEBO_SIM_MODE: gui
