@@ -2,7 +2,6 @@
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
@@ -103,48 +102,71 @@ bool extractRectifiedPinhole(const sensor_msgs::msg::CameraInfo &info, ParsedPin
            out.fx > 0.0 && out.fy > 0.0;
 }
 
-bool isValidRosNs(const std::string &ns)
+constexpr bool isAsciiAlpha(unsigned char c)
+{
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+constexpr bool isAsciiDigit(unsigned char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+}  // namespace
+
+bool GazeboSimLinkBridge::isValidRosNs(const std::string &ns)
 {
     if (ns.empty()) return false;
     const unsigned char first = static_cast<unsigned char>(ns[0]);
-    if (!std::isalpha(first) && first != '_') return false;
+    if (!isAsciiAlpha(first) && first != '_') return false;
     for (unsigned char c : ns)
     {
-        if (!std::isalnum(c) && c != '_') return false;
+        if (!isAsciiAlpha(c) && !isAsciiDigit(c) && c != '_') return false;
     }
     return true;
 }
 
-bool isValidGzTopic(const std::string &topic)
+bool GazeboSimLinkBridge::isValidGzTopic(const std::string &topic)
 {
     if (topic.size() < 2u || topic.front() != '/' || topic.back() == '/') return false;
     if (topic.find("//") != std::string::npos) return false;
     for (unsigned char c : topic)
     {
-        if (std::isspace(c) || std::iscntrl(c)) return false;
+        if (c <= 0x20u || c >= 0x7fu) return false;
     }
     return true;
 }
 
-}  // namespace
-
-void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
+void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_depth_0, bool enable_depth_1)
 {
+    const std::array<bool, 2> slot_enabled = {enable_depth_0, enable_depth_1};
+    if (!slot_enabled[0] && !slot_enabled[1])
+    {
+        throw std::invalid_argument("enable_depth requires enable_depth_0 or enable_depth_1");
+    }
     const auto source    = declare_parameter<std::string>("depth_source", "analytic");
     require_depth_stamp_ = declare_parameter<bool>("require_depth_stamp", false);
     const std::array<std::string, 2> gz_topics = {
         declare_parameter<std::string>("depth0_gz_topic", "/depth_0/image"),
         declare_parameter<std::string>("depth1_gz_topic", "/depth_1/image"),
     };
-    if (!isValidGzTopic(gz_topics[0]) || !isValidGzTopic(gz_topics[1]))
+    for (std::size_t id = 0; id < 2u; ++id)
     {
-        throw std::invalid_argument("Invalid depth Gazebo topic parameter");
+        if (slot_enabled[id] && !isValidGzTopic(gz_topics[id]))
+        {
+            throw std::invalid_argument("Invalid depth Gazebo topic parameter");
+        }
     }
     if (source == "analytic")
     {
+        if (slot_enabled[0] && slot_enabled[1] && gz_topics[0] == gz_topics[1])
+        {
+            throw std::invalid_argument("Duplicate depth Gazebo topic parameters");
+        }
         depth_timing_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(prefix + "/depth/timing_v1");
         for (uint16_t id : {0, 1})
         {
+            if (!slot_enabled[id]) continue;
             const std::function<void(const gz::msgs::Image &)> cb =
                 [this, id](const auto &msg) { onGzDepthImage(id, msg); };
             gz_node_->Subscribe(prefix + gz_topics[id], cb);
@@ -157,9 +179,16 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
         declare_parameter<std::string>("depth0_ros_ns", "front_d455"),
         declare_parameter<std::string>("depth1_ros_ns", "back_d455"),
     };
-    if (!isValidRosNs(ros_ns[0]) || !isValidRosNs(ros_ns[1]))
+    for (std::size_t id = 0; id < 2u; ++id)
     {
-        throw std::invalid_argument("Invalid depth ROS namespace parameter");
+        if (slot_enabled[id] && !isValidRosNs(ros_ns[id]))
+        {
+            throw std::invalid_argument("Invalid depth ROS namespace parameter");
+        }
+    }
+    if (slot_enabled[0] && slot_enabled[1] && ros_ns[0] == ros_ns[1])
+    {
+        throw std::invalid_argument("Duplicate depth ROS namespace parameters");
     }
     const auto width  = declare_parameter<int>("depth_width", 848);
     const auto height = declare_parameter<int>("depth_height", 480);
@@ -174,6 +203,7 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
     depth_timing_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(prefix + "/depth/render_timing_v1");
     for (uint16_t id : {0, 1})
     {
+        if (!slot_enabled[id]) continue;
         const std::string camera = ros_ns[id];
         rclcpp::SubscriptionOptions sub_opts;
         sub_opts.callback_group = (id == 0u) ? depth0_cb_group_ : depth1_cb_group_;
@@ -278,10 +308,12 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
             },
             sub_opts);
     }
+    const std::string ns0_log = slot_enabled[0] ? ros_ns[0] : "disabled";
+    const std::string ns1_log = slot_enabled[1] ? ros_ns[1] : "disabled";
     RCLCPP_INFO(get_logger(),
                 "Depth relay source=d455 %ux%u ns=%s,%s encoding=pinhole(2) stamp=sim_clock_mapped_exposure",
                 static_cast<unsigned int>(expected_w), static_cast<unsigned int>(expected_h),
-                ros_ns[0].c_str(), ros_ns[1].c_str());
+                ns0_log.c_str(), ns1_log.c_str());
 }
 
 void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg)

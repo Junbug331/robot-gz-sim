@@ -4,6 +4,7 @@
 
 #include "gazebo_sim_bridge/D455DepthProcessorNode.h"
 #include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
+#include "gazebo_sim_bridge/Gzs1CameraCodec.h"
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
 
@@ -25,6 +26,7 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -421,8 +423,14 @@ TEST_F(Ros2Fixture, DepthRelayHonorsCustomRosNsAndDimensionsAndRejectsInvalidPar
         {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth0_ros_ns", "")},
         {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth0_ros_ns", "front/d455")},
         {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth1_ros_ns", "/back_d455")},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth0_ros_ns", "same_ns"),
+         rclcpp::Parameter("depth1_ros_ns", "same_ns")},
+        {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("enable_depth_0", false),
+         rclcpp::Parameter("enable_depth_1", false)},
         {rclcpp::Parameter("depth_source", "analytic"), rclcpp::Parameter("depth0_gz_topic", "depth_0/image")},
         {rclcpp::Parameter("depth_source", "analytic"), rclcpp::Parameter("depth1_gz_topic", "")},
+        {rclcpp::Parameter("depth_source", "analytic"), rclcpp::Parameter("depth0_gz_topic", "/same/depth"),
+         rclcpp::Parameter("depth1_gz_topic", "/same/depth")},
         {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_height", 0)},
         {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_height", 2049)},
         {rclcpp::Parameter("depth_source", "d455"), rclcpp::Parameter("depth_width", 0)},
@@ -605,6 +613,204 @@ TEST_F(Ros2Fixture, DepthRelayHonorsCustomRosNsAndDimensionsAndRejectsInvalidPar
     };
     check_frame(recv0, 0u, 210.5, 211.25, 159.5, 119.5, 2345u);
     check_frame(recv1, 1u, 212.0, 213.0, 160.0, 120.0, 3456u);
+}
+
+TEST_F(Ros2Fixture, SingleDepthAndSingleCameraSlotsDisableAbsentSlotAndRejectDuplicates)
+{
+    const auto make_opts = [](std::vector<rclcpp::Parameter> extra) {
+        std::vector<rclcpp::Parameter> params = {
+            rclcpp::Parameter("bind_host", "127.0.0.1"),
+            rclcpp::Parameter("topic_prefix", "/test_single_slots"),
+            rclcpp::Parameter("wheel_state_port", 39550),
+            rclcpp::Parameter("wheel_cmd_port", 39551),
+            rclcpp::Parameter("lidar0_port", 39560),
+            rclcpp::Parameter("imu_port", 39570),
+            rclcpp::Parameter("ground_truth_port", 39595),
+            rclcpp::Parameter("depth0_port", 39575),
+            rclcpp::Parameter("depth1_port", 39576),
+            rclcpp::Parameter("camera_control_port", 39590),
+            rclcpp::Parameter("camera0_port", 39586),
+            rclcpp::Parameter("camera1_port", 39587),
+        };
+        params.insert(params.end(), extra.begin(), extra.end());
+        rclcpp::NodeOptions opts;
+        opts.parameter_overrides(params);
+        return opts;
+    };
+
+    // 1. Reject invalid or duplicate camera configurations fail-closed.
+    const std::vector<std::vector<rclcpp::Parameter>> invalid_cam_cases = {
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("enable_camera_0", false),
+         rclcpp::Parameter("enable_camera_1", false)},
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("camera0_device_id", -1)},
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("camera1_device_id", -1)},
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("camera0_topic", "camera_0/image")},
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("camera1_topic", "/camera 4/image")},
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("camera0_device_id", 4),
+         rclcpp::Parameter("camera1_device_id", 4)},
+        {rclcpp::Parameter("enable_cameras", true), rclcpp::Parameter("camera0_topic", "/same/image"),
+         rclcpp::Parameter("camera1_topic", "/same/image")},
+    };
+    for (const auto &bad : invalid_cam_cases)
+    {
+        EXPECT_THROW(std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(bad)), std::invalid_argument);
+    }
+
+    // 2. Single-depth (depth0_ros_ns="back_d455", enable_depth_1=false) + single-camera
+    //    (camera0_device_id=4, enable_camera_1=false) succeed with zero slot-1 collision and no phantom slot 1.
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts({
+        rclcpp::Parameter("enable_depth", true),
+        rclcpp::Parameter("enable_depth_0", true),
+        rclcpp::Parameter("enable_depth_1", false),
+        rclcpp::Parameter("depth_source", "d455"),
+        rclcpp::Parameter("depth0_ros_ns", "back_d455"),
+        rclcpp::Parameter("depth0_gz_topic", "/depth_1/image"),
+        rclcpp::Parameter("depth_width", 320),
+        rclcpp::Parameter("depth_height", 240),
+        rclcpp::Parameter("enable_cameras", true),
+        rclcpp::Parameter("enable_camera_0", true),
+        rclcpp::Parameter("enable_camera_1", false),
+        rclcpp::Parameter("camera0_device_id", 4),
+        rclcpp::Parameter("camera0_topic", "/cam_main/image"),
+    }));
+
+    void *zctx = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+
+    // Absent slot-1 ports must remain unbound.
+    for (const char *unused_ep : {"tcp://127.0.0.1:39576", "tcp://127.0.0.1:39587"})
+    {
+        void *probe = zmq_socket(zctx, ZMQ_PUB);
+        ASSERT_NE(probe, nullptr);
+        const int linger = 0;
+        zmq_setsockopt(probe, ZMQ_LINGER, &linger, sizeof(linger));
+        EXPECT_EQ(zmq_bind(probe, unused_ep), 0) << "disabled slot port unexpectedly bound: " << unused_ep;
+        zmq_close(probe);
+    }
+
+    // CameraOp::Catalog must return exactly 1 camera entry (device_id=4, sensor_id=0), with no phantom slot 1.
+    void *zreq = zmq_socket(zctx, ZMQ_REQ);
+    ASSERT_NE(zreq, nullptr);
+    const int linger = 0;
+    const int rcv_to = 2000;
+    zmq_setsockopt(zreq, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(zreq, ZMQ_RCVTIMEO, &rcv_to, sizeof(rcv_to));
+    ASSERT_EQ(zmq_connect(zreq, "tcp://127.0.0.1:39590"), 0);
+
+    std::vector<uint8_t> req_frame;
+    gazebo_sim_bridge::detail::writeExtHeader(
+        req_frame, {0u, 1u, 1}, gazebo_sim_bridge::kGzs1TypeCameraReq,
+        static_cast<uint32_t>(gazebo_sim_bridge::kGzs1CameraReqPayloadBytes));
+    req_frame.resize(req_frame.size() + gazebo_sim_bridge::kGzs1CameraReqPayloadBytes, 0u);
+    ASSERT_EQ(zmq_send(zreq, req_frame.data(), req_frame.size(), 0), static_cast<int>(req_frame.size()));
+
+    std::vector<uint8_t> rep_bytes;
+    zmq_msg_t            rep_msg;
+    zmq_msg_init(&rep_msg);
+    const int rep_rc = zmq_msg_recv(&rep_msg, zreq, 0);
+    if (rep_rc > 0)
+    {
+        const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&rep_msg));
+        rep_bytes.assign(ptr, ptr + zmq_msg_size(&rep_msg));
+    }
+    zmq_msg_close(&rep_msg);
+    zmq_close(zreq);
+
+    ASSERT_GE(rep_bytes.size(), gazebo_sim_bridge::kGzs1HeaderBytes + 16u);
+    const std::size_t off0      = gazebo_sim_bridge::kGzs1HeaderBytes;
+    const uint8_t     rep_op    = rep_bytes[off0 + 0u];
+    const uint8_t     rep_ok    = rep_bytes[off0 + 1u];
+    uint32_t          text_len  = 0u;
+    uint32_t          cam_count = 0u;
+    std::memcpy(&text_len, rep_bytes.data() + off0 + 8u, 4u);
+    std::memcpy(&cam_count, rep_bytes.data() + off0 + 12u, 4u);
+    EXPECT_EQ(rep_op, static_cast<uint8_t>(gazebo_sim_bridge::CameraOp::Catalog));
+    EXPECT_EQ(rep_ok, 1u);
+    ASSERT_EQ(cam_count, 1u);
+
+    const std::size_t entry_off = off0 + 16u + text_len;
+    ASSERT_GE(rep_bytes.size(), entry_off + 32u);
+    int32_t  dev_id = -1;
+    uint16_t sid    = 99u;
+    uint32_t ep_len = 0u;
+    std::memcpy(&dev_id, rep_bytes.data() + entry_off + 0u, 4u);
+    std::memcpy(&sid, rep_bytes.data() + entry_off + 4u, 2u);
+    std::memcpy(&ep_len, rep_bytes.data() + entry_off + 28u, 4u);
+    ASSERT_EQ(rep_bytes.size(), entry_off + 32u + ep_len);
+    const std::string cam_ep(reinterpret_cast<const char *>(rep_bytes.data() + entry_off + 32u), ep_len);
+    EXPECT_EQ(dev_id, 4);
+    EXPECT_EQ(sid, 0u);
+    EXPECT_EQ(cam_ep, "tcp://127.0.0.1:39586");
+
+    // Single-depth slot 0 (depth0_ros_ns="back_d455") relays frames cleanly on depth0_port.
+    auto driver = std::make_shared<rclcpp::Node>("test_single_slots_driver");
+    auto info_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>(
+        "/test_single_slots/back_d455/depth/camera_info", rclcpp::QoS(2).reliable());
+    auto img_pub = driver->create_publisher<sensor_msgs::msg::Image>(
+        "/test_single_slots/back_d455/depth/image_rect_raw", rclcpp::QoS(2).reliable());
+
+    void *zsub0 = zmq_socket(zctx, ZMQ_SUB);
+    ASSERT_NE(zsub0, nullptr);
+    zmq_setsockopt(zsub0, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(zsub0, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(zsub0, "tcp://127.0.0.1:39575"), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    sensor_msgs::msg::CameraInfo info;
+    info.header.frame_id = "back_d455_depth_optical_frame";
+    info.width           = 320u;
+    info.height          = 240u;
+    info.k               = {215.0, 0.0, 160.0, 0.0, 215.0, 120.0, 0.0, 0.0, 1.0};
+    info.p               = {215.0, 0.0, 160.0, 0.0, 0.0, 215.0, 120.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    info_pub->publish(info);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    sensor_msgs::msg::Image img;
+    img.header.frame_id = "back_d455_depth_optical_frame";
+    img.width           = 320u;
+    img.height          = 240u;
+    img.encoding        = "16UC1";
+    img.is_bigendian    = 0u;
+    img.step            = 320u * 2u;
+    img.data.assign(320u * 240u * 2u, 0u);
+    const uint16_t sample_mm = 1987u;
+    std::memcpy(img.data.data(), &sample_mm, sizeof(sample_mm));
+
+    zmq_pollitem_t       item0{zsub0, 0, ZMQ_POLLIN, 0};
+    std::vector<uint8_t> recv0;
+    for (int i = 0; i < 10 && recv0.empty(); ++i)
+    {
+        img_pub->publish(img);
+        if (zmq_poll(&item0, 1, 100) > 0 && (item0.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t msg;
+            zmq_msg_init(&msg);
+            if (zmq_msg_recv(&msg, zsub0, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&msg));
+                recv0.assign(ptr, ptr + zmq_msg_size(&msg));
+            }
+            zmq_msg_close(&msg);
+        }
+    }
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(zsub0);
+    zmq_ctx_term(zctx);
+
+    ASSERT_EQ(recv0.size(), 32u + gazebo_sim_bridge::kGzs1DepthPinholePayloadHeaderBytes + 320u * 240u * 2u);
+    uint16_t depth_sid = 99u;
+    uint16_t px0       = 0u;
+    std::memcpy(&depth_sid, recv0.data() + 8u, 2u);
+    std::memcpy(&px0, recv0.data() + 32u + gazebo_sim_bridge::kGzs1DepthPinholePayloadHeaderBytes, 2u);
+    EXPECT_EQ(depth_sid, 0u);
+    EXPECT_EQ(px0, sample_mm);
 }
 
 }  // namespace

@@ -35,9 +35,11 @@ EXPECTED_MODEL_SCHEMA_VERSION = 1
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 _WORLD_NAME_RE = re.compile(r'<world\s+name="([^"]+)"')
 _ROS_NS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 _MAX_DEPTH_WIDTH = 4096
 _MAX_DEPTH_HEIGHT = 2048
 _MAX_DEPTH_PIXELS = 4194304
+_MAX_DEPTH_RANGE_M = 65.0
 _UINT64_MASK = 0xFFFFFFFFFFFFFFFF
 
 
@@ -221,7 +223,7 @@ def _validate_gz_topic(value, field_name: str, model_path: str) -> str:
         or not value.startswith("/")
         or value.endswith("/")
         or "//" in value
-        or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value)
+        or any(ord(ch) <= 0x20 or ord(ch) >= 0x7F for ch in value)
     ):
         raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
     return value
@@ -269,15 +271,26 @@ def _parse_depth_sensor(
         cfg = raw
     else:
         raise RuntimeError(f"invalid sensors.{key} in '{model_path}': expected mapping")
+    raw_model = cfg.get("model")
+    if raw_model is None:
+        sensor_model = None
+    elif isinstance(raw_model, str) and raw_model.strip():
+        sensor_model = raw_model.strip()
+    else:
+        raise RuntimeError(f"invalid sensors.{key}.model={raw_model!r} in '{model_path}'")
     ros_ns = _validate_ros_ns(cfg.get("ros_ns", default_ros_ns), f"sensors.{key}.ros_ns", model_path)
     topic = _validate_gz_topic(cfg.get("topic", default_topic), f"sensors.{key}.topic", model_path)
     baseline_m = _validate_positive_float(cfg.get("baseline_m", 0.095), f"sensors.{key}.baseline_m", model_path)
     min_depth_m = _validate_positive_float(cfg.get("min_depth_m", default_min_m), f"sensors.{key}.min_depth_m", model_path)
     max_depth_m = _validate_positive_float(cfg.get("max_depth_m", default_max_m), f"sensors.{key}.max_depth_m", model_path)
-    if min_depth_m >= max_depth_m:
-        raise RuntimeError(f"invalid sensors.{key} depth range [{min_depth_m}, {max_depth_m}] in '{model_path}'")
+    if min_depth_m >= max_depth_m or max_depth_m > _MAX_DEPTH_RANGE_M:
+        raise RuntimeError(
+            f"invalid sensors.{key} depth range [{min_depth_m}, {max_depth_m}] in '{model_path}' "
+            f"(expected 0 < min_depth_m < max_depth_m <= {_MAX_DEPTH_RANGE_M})"
+        )
     return {
         "present": present,
+        "model": sensor_model,
         "ros_ns": ros_ns,
         "topic": topic,
         "baseline_m": baseline_m,
@@ -290,6 +303,8 @@ def _parse_camera_sensors(sensors: dict, model_path: str) -> list[CameraSensorSp
     cameras: list[CameraSensorSpec] = []
     seen_sensor_ids: set[int] = set()
     seen_device_ids: set[int] = set()
+    seen_topics: set[str] = set()
+    seen_info_topics: set[str] = set()
     for key, raw in sensors.items():
         key_str = str(key)
         is_camera = key_str.startswith("camera_") or (
@@ -305,9 +320,20 @@ def _parse_camera_sensors(sensors: dict, model_path: str) -> list[CameraSensorSp
             raise RuntimeError(f"duplicate camera sensor_id={sensor_id} in '{model_path}'")
         if device_id in seen_device_ids:
             raise RuntimeError(f"duplicate camera device_id={device_id} in '{model_path}'")
+        topic = _validate_gz_topic(raw.get("topic", f"/{key_str}/image"), f"sensors.{key_str}.topic", model_path)
+        info_topic = _camera_info_topic_for(topic)
+        if topic == info_topic:
+            raise RuntimeError(f"camera topic={topic!r} collides with its own camera_info topic in '{model_path}'")
+        if topic in seen_topics or topic in seen_info_topics:
+            raise RuntimeError(f"duplicate camera topic={topic!r} in '{model_path}'")
+        if info_topic in seen_info_topics or info_topic in seen_topics:
+            raise RuntimeError(
+                f"duplicate derived camera_info topic={info_topic!r} (from topic={topic!r}) in '{model_path}'"
+            )
         seen_sensor_ids.add(sensor_id)
         seen_device_ids.add(device_id)
-        topic = _validate_gz_topic(raw.get("topic", f"/{key_str}/image"), f"sensors.{key_str}.topic", model_path)
+        seen_topics.add(topic)
+        seen_info_topics.add(info_topic)
         cameras.append(CameraSensorSpec(sensor_id=sensor_id, device_id=device_id, topic=topic))
     cameras.sort(key=lambda item: item.sensor_id)
     return cameras
@@ -349,6 +375,15 @@ def _load_robot_kinematics(robot: str) -> dict:
         front_depth["max_depth_m"],
         model_path,
     )
+    if front_depth["present"] and back_depth["present"]:
+        if front_depth["ros_ns"] == back_depth["ros_ns"]:
+            raise RuntimeError(
+                f"duplicate depth ros_ns={front_depth['ros_ns']!r} between front_depth and back_depth in '{model_path}'"
+            )
+        if front_depth["topic"] == back_depth["topic"]:
+            raise RuntimeError(
+                f"duplicate depth topic={front_depth['topic']!r} between front_depth and back_depth in '{model_path}'"
+            )
     cameras = _parse_camera_sensors(sensors, model_path)
     return {
         "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
@@ -377,10 +412,21 @@ def _xacro_declares_arg(xacro_path: str, arg_name: str) -> bool:
     return bool(re.search(rf"""<xacro:arg\s+[^>]*name=["']{re.escape(arg_name)}["']""", stripped))
 
 
-def _resolve_d455_min_depth_m(model_min_depth_m: float, width: str, height: str) -> float:
+def _resolve_d455_min_depth_m(
+    model_min_depth_m: float,
+    width: str,
+    height: str,
+    sensor_model: str | None = "realsense_d455",
+    ros_ns: str | None = None,
+) -> float:
+    min_m = float(model_min_depth_m)
     if (width, height) == ("640", "480"):
-        return float(model_min_depth_m)
-    return max(float(model_min_depth_m), 0.35)
+        return min_m
+    if sensor_model == "realsense_d455":
+        return max(min_m, 0.35)
+    if sensor_model is None and (width, height) == ("848", "480") and ros_ns in (None, "front_d455", "back_d455"):
+        return max(min_m, 0.35)
+    return min_m
 
 
 def _resolve_arg(context, name: str, fallback: str) -> str:
@@ -435,13 +481,12 @@ def _build_robot_nodes(context, *args, **kwargs):
     b_infra = enable_d455_full or (LaunchConfiguration("enable_back_d455_infra").perform(context).strip().lower() == "true")
     b_imu = LaunchConfiguration("enable_back_d455_imu").perform(context).strip().lower() == "true"
     enable_wt901_imu = LaunchConfiguration("enable_wt901_imu").perform(context).strip().lower() != "false"
-    d455_depth_w = LaunchConfiguration("d455_depth_width").perform(context).strip() or "848"
-    d455_depth_h = LaunchConfiguration("d455_depth_height").perform(context).strip() or "480"
-    try:
-        d455_depth_w_int = int(d455_depth_w)
-        d455_depth_h_int = int(d455_depth_h)
-    except ValueError as exc:
-        raise RuntimeError(f"invalid depth dimensions {d455_depth_w!r}x{d455_depth_h!r}") from exc
+    d455_depth_w_raw = LaunchConfiguration("d455_depth_width").perform(context).strip() or "848"
+    d455_depth_h_raw = LaunchConfiguration("d455_depth_height").perform(context).strip() or "480"
+    if not _ASCII_DIGITS_RE.fullmatch(d455_depth_w_raw) or not _ASCII_DIGITS_RE.fullmatch(d455_depth_h_raw):
+        raise RuntimeError(f"invalid depth dimensions {d455_depth_w_raw!r}x{d455_depth_h_raw!r}")
+    d455_depth_w_int = int(d455_depth_w_raw, 10)
+    d455_depth_h_int = int(d455_depth_h_raw, 10)
     if (
         d455_depth_w_int <= 0
         or d455_depth_w_int > _MAX_DEPTH_WIDTH
@@ -453,6 +498,8 @@ def _build_robot_nodes(context, *args, **kwargs):
             f"unsupported depth dimensions {d455_depth_w_int}x{d455_depth_h_int} "
             f"(expected 1..{_MAX_DEPTH_WIDTH} x 1..{_MAX_DEPTH_HEIGHT} with pixels <= {_MAX_DEPTH_PIXELS})"
         )
+    d455_depth_w = str(d455_depth_w_int)
+    d455_depth_h = str(d455_depth_h_int)
     d455_depth_fps = LaunchConfiguration("d455_depth_fps").perform(context).strip() or "30"
     d455_color_w = LaunchConfiguration("d455_color_width").perform(context).strip() or "848"
     d455_color_h = LaunchConfiguration("d455_color_height").perform(context).strip() or "480"
@@ -654,27 +701,38 @@ def _build_robot_nodes(context, *args, **kwargs):
     ]
     actions = [*seed_env_actions, *gz_actions, rsp_node, spawn_entity, imu_node]
     if use_gzs1:
+        if any_robot_camera_stream and len(kinematics["cameras"]) > 2:
+            raise RuntimeError(
+                f"GZS1 link bridge supports at most 2 camera streams; robot '{robot}' defines "
+                f"{len(kinematics['cameras'])}"
+            )
         link_bridge_params = {
             "bind_host": bind_host,
             "enable_lidar_1": enable_lidar_1.lower() == "true",
             "enable_arm": enable_arm.lower() == "true",
             "enable_sim_clock": enable_sim_clock,
             "enable_depth": enable_depth,
+            "enable_depth_0": front_depth_cfg["present"],
+            "enable_depth_1": back_depth_cfg["present"],
             "depth_source": depth_source,
             "depth_width": d455_depth_w_int,
             "depth_height": d455_depth_h_int,
-            "depth0_ros_ns": front_depth_cfg["ros_ns"],
-            "depth1_ros_ns": back_depth_cfg["ros_ns"],
-            "depth0_gz_topic": front_depth_cfg["topic"],
-            "depth1_gz_topic": back_depth_cfg["topic"],
             "require_depth_stamp": kinematics["has_depth"] and depth_source == "analytic",
             "enable_cameras": any_robot_camera_stream,
+            "enable_camera_0": any_robot_camera_stream and len(kinematics["cameras"]) >= 1,
+            "enable_camera_1": any_robot_camera_stream and len(kinematics["cameras"]) >= 2,
             "camera_width_px": int(camera_width),
             "camera_height_px": int(camera_height),
             "camera_rate_hz": float(camera_fps),
             "default_watchdog_ms": int(watchdog_ms),
         }
-        if kinematics["cameras"]:
+        if front_depth_cfg["present"]:
+            link_bridge_params["depth0_ros_ns"] = front_depth_cfg["ros_ns"]
+            link_bridge_params["depth0_gz_topic"] = front_depth_cfg["topic"]
+        if back_depth_cfg["present"]:
+            link_bridge_params["depth1_ros_ns"] = back_depth_cfg["ros_ns"]
+            link_bridge_params["depth1_gz_topic"] = back_depth_cfg["topic"]
+        if any_robot_camera_stream:
             cam0 = kinematics["cameras"][0]
             link_bridge_params["camera0_device_id"] = cam0.device_id
             link_bridge_params["camera0_topic"] = cam0.topic
@@ -731,14 +789,14 @@ def _build_robot_nodes(context, *args, **kwargs):
     if kinematics["has_depth"]:
         d455_bridge_args = []
         cam_specs = (
-            (front_depth_cfg["present"], front_depth_cfg["ros_ns"], f_color, f_depth, f_aligned, f_pc, f_infra, f_imu,
-             int(derived_seeds["d455_front"]), front_depth_cfg["baseline_m"],
+            (front_depth_cfg["present"], front_depth_cfg["model"], front_depth_cfg["ros_ns"], f_color, f_depth,
+             f_aligned, f_pc, f_infra, f_imu, int(derived_seeds["d455_front"]), front_depth_cfg["baseline_m"],
              front_depth_cfg["min_depth_m"], front_depth_cfg["max_depth_m"]),
-            (back_depth_cfg["present"], back_depth_cfg["ros_ns"], b_color, b_depth, b_aligned, b_pc, b_infra, b_imu,
-             int(derived_seeds["d455_back"]), back_depth_cfg["baseline_m"],
+            (back_depth_cfg["present"], back_depth_cfg["model"], back_depth_cfg["ros_ns"], b_color, b_depth,
+             b_aligned, b_pc, b_infra, b_imu, int(derived_seeds["d455_back"]), back_depth_cfg["baseline_m"],
              back_depth_cfg["min_depth_m"], back_depth_cfg["max_depth_m"]),
         )
-        for c_present, cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_baseline_m, c_min_m, c_max_m in cam_specs:
+        for c_present, c_model, cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_baseline_m, c_min_m, c_max_m in cam_specs:
             if not c_present:
                 continue
             ns = f"/{cname}"
@@ -767,7 +825,9 @@ def _build_robot_nodes(context, *args, **kwargs):
                                 "enable_color": c_col,
                                 "baseline_m": c_baseline_m,
                                 "subpixel_rms_px": d455_subpixel_rms_px,
-                                "min_depth_m": _resolve_d455_min_depth_m(c_min_m, d455_depth_w, d455_depth_h),
+                                "min_depth_m": _resolve_d455_min_depth_m(
+                                    c_min_m, d455_depth_w, d455_depth_h, c_model, cname
+                                ),
                                 "require_depth_info": depth_source == "d455",
                                 "max_depth_m": c_max_m,
                                 "rng_seed": c_seed,

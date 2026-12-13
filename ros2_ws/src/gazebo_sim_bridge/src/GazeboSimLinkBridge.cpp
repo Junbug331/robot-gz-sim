@@ -75,7 +75,11 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const bool enable_arm          = declare_parameter<bool>("enable_arm", false);
     const bool enable_sim_clock    = declare_parameter<bool>("enable_sim_clock", false);
     const bool enable_depth        = declare_parameter<bool>("enable_depth", false);
+    const bool enable_depth_0      = declare_parameter<bool>("enable_depth_0", true);
+    const bool enable_depth_1      = declare_parameter<bool>("enable_depth_1", true);
     const bool enable_cameras      = declare_parameter<bool>("enable_cameras", false);
+    const bool enable_camera_0     = declare_parameter<bool>("enable_camera_0", true);
+    const bool enable_camera_1     = declare_parameter<bool>("enable_camera_1", true);
     const double sim_clock_hz   = declare_parameter<double>("sim_clock_rate_hz", 100.0);
     sim_clock_period_ns_        = sim_clock_hz > 0.0
                                       ? static_cast<int64_t>(std::llround(1e9 / std::clamp(sim_clock_hz, 1.0, 1000.0)))
@@ -115,21 +119,68 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         }
         if (enable_depth)
         {
-            depth0_pub_ = bindSocket(ZMQ_PUB, ep(depth0_port));
-            depth1_pub_ = bindSocket(ZMQ_PUB, ep(depth1_port));
+            if (!enable_depth_0 && !enable_depth_1)
+            {
+                throw std::invalid_argument("enable_depth requires enable_depth_0 or enable_depth_1");
+            }
+            if (enable_depth_0) depth0_pub_ = bindSocket(ZMQ_PUB, ep(depth0_port));
+            if (enable_depth_1) depth1_pub_ = bindSocket(ZMQ_PUB, ep(depth1_port));
         }
         if (enable_cameras)
         {
+            if (!enable_camera_0 && !enable_camera_1)
+            {
+                throw std::invalid_argument("enable_cameras requires enable_camera_0 or enable_camera_1");
+            }
+            if (enable_camera_0)
+            {
+                if (camera0_device_id < 0)
+                {
+                    throw std::invalid_argument("camera0_device_id must be >= 0");
+                }
+                if (!isValidGzTopic(camera0_topic))
+                {
+                    throw std::invalid_argument("Invalid camera0_topic parameter");
+                }
+            }
+            if (enable_camera_1)
+            {
+                if (camera1_device_id < 0)
+                {
+                    throw std::invalid_argument("camera1_device_id must be >= 0");
+                }
+                if (!isValidGzTopic(camera1_topic))
+                {
+                    throw std::invalid_argument("Invalid camera1_topic parameter");
+                }
+            }
+            if (enable_camera_0 && enable_camera_1)
+            {
+                if (camera0_device_id == camera1_device_id)
+                {
+                    throw std::invalid_argument("Duplicate camera device_id parameters");
+                }
+                if (camera0_topic == camera1_topic)
+                {
+                    throw std::invalid_argument("Duplicate camera topic parameters");
+                }
+            }
             const uint32_t w = static_cast<uint32_t>(std::max(1, camera_width_px));
             const uint32_t h = static_cast<uint32_t>(std::max(1, camera_height_px));
             const double   r = camera_rate_hz > 0.0 ? camera_rate_hz : 30.0;
-            camera_streams_.push_back(CameraStreamConfig{camera0_device_id, 0u, w, h, r, ep(camera0_port),
-                                                         kV4l2ExposureAperturePriority, 157});
-            camera_streams_.push_back(CameraStreamConfig{camera1_device_id, 1u, w, h, r, ep(camera1_port),
-                                                         kV4l2ExposureAperturePriority, 157});
-            camera0_pub_ = bindSocket(ZMQ_PUB, ep(camera0_port));
-            camera1_pub_ = bindSocket(ZMQ_PUB, ep(camera1_port));
-            camera_rep_  = bindSocket(ZMQ_REP, ep(camera_control_port));
+            if (enable_camera_0)
+            {
+                camera_streams_.push_back(CameraStreamConfig{camera0_device_id, 0u, w, h, r, ep(camera0_port),
+                                                             kV4l2ExposureAperturePriority, 157});
+                camera0_pub_ = bindSocket(ZMQ_PUB, ep(camera0_port));
+            }
+            if (enable_camera_1)
+            {
+                camera_streams_.push_back(CameraStreamConfig{camera1_device_id, 1u, w, h, r, ep(camera1_port),
+                                                             kV4l2ExposureAperturePriority, 157});
+                camera1_pub_ = bindSocket(ZMQ_PUB, ep(camera1_port));
+            }
+            camera_rep_ = bindSocket(ZMQ_REP, ep(camera_control_port));
         }
 
         depth0_cb_group_  = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -148,13 +199,23 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         if (enable_arm) gz_node_->Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
         gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
         if (enable_sim_clock || enable_depth) gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
-        if (enable_depth) subscribeDepth(topic_prefix);
+        if (enable_depth) subscribeDepth(topic_prefix, enable_depth_0, enable_depth_1);
         if (enable_cameras)
         {
-            const std::function<void(const gz::msgs::Image &)> on_c0 = [this](const gz::msgs::Image &m) { onGzCameraImage(0u, m); };
-            const std::function<void(const gz::msgs::Image &)> on_c1 = [this](const gz::msgs::Image &m) { onGzCameraImage(1u, m); };
-            gz_node_->Subscribe(scoped("", camera0_topic), on_c0);
-            gz_node_->Subscribe(scoped("", camera1_topic), on_c1);
+            if (enable_camera_0)
+            {
+                const std::function<void(const gz::msgs::Image &)> on_c0 = [this](const gz::msgs::Image &m) {
+                    onGzCameraImage(0u, m);
+                };
+                gz_node_->Subscribe(scoped("", camera0_topic), on_c0);
+            }
+            if (enable_camera_1)
+            {
+                const std::function<void(const gz::msgs::Image &)> on_c1 = [this](const gz::msgs::Image &m) {
+                    onGzCameraImage(1u, m);
+                };
+                gz_node_->Subscribe(scoped("", camera1_topic), on_c1);
+            }
         }
         const std::function<void(const gz::msgs::Bytes &)> on_lidar0 = [this](const gz::msgs::Bytes &m) {
             onGzSweptLidar(0u, m);
@@ -211,11 +272,14 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
 
     RCLCPP_INFO(get_logger(),
-                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d) cam=%d/%d/%d(en=%d) default_wd_ms=%u",
+                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(en=%d:%d/%d) default_wd_ms=%u",
                 host.c_str(), topic_prefix.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port, imu_port,
                 arm_state_port, arm_cmd_port, enable_arm ? 1 : 0, gt_port, sim_clock_port, clock_sync_port,
-                enable_sim_clock ? 1 : 0, depth0_port, depth1_port, enable_depth ? 1 : 0, camera_control_port,
-                camera0_port, camera1_port, enable_cameras ? 1 : 0, default_watchdog_ms_);
+                enable_sim_clock ? 1 : 0, depth0_port, depth1_port, enable_depth ? 1 : 0,
+                (enable_depth && enable_depth_0) ? 1 : 0, (enable_depth && enable_depth_1) ? 1 : 0,
+                camera_control_port, camera0_port, camera1_port, enable_cameras ? 1 : 0,
+                (enable_cameras && enable_camera_0) ? 1 : 0, (enable_cameras && enable_camera_1) ? 1 : 0,
+                default_watchdog_ms_);
 }
 
 GazeboSimLinkBridge::~GazeboSimLinkBridge()

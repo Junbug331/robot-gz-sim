@@ -54,7 +54,7 @@ private:
     void onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
-    void subscribeDepth(const std::string &prefix);
+    void subscribeDepth(const std::string &prefix, bool enable_depth_0, bool enable_depth_1);
     void onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
@@ -65,6 +65,8 @@ private:
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
                            std::shared_ptr<srv::InjectFault::Response> res);
 
+    static bool    isValidRosNs(const std::string &ns);
+    static bool    isValidGzTopic(const std::string &topic);
     static int64_t steadyNowNs();
 
     void *zmq_ctx_       = nullptr;

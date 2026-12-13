@@ -16,6 +16,7 @@ SIM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 BRIDGE_DIR = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge"
 LAUNCH_PY = BRIDGE_DIR / "launch" / "generic_diff_drive_sim.launch.py"
 DEPTH_RELAY_CPP = BRIDGE_DIR / "src" / "DepthRelay.cpp"
+LINK_BRIDGE_CPP = BRIDGE_DIR / "src" / "GazeboSimLinkBridge.cpp"
 MODELS_DIR = SIM_ROOT / "models"
 ALL_MODELS = (
     "lifter_amr",
@@ -202,6 +203,7 @@ class LaunchSensorParamsTests(unittest.TestCase):
                             kin["front_depth"],
                             {
                                 "present": True,
+                                "model": "realsense_d455",
                                 "ros_ns": "front_d455",
                                 "topic": "/depth_0/image",
                                 "baseline_m": 0.095,
@@ -213,6 +215,7 @@ class LaunchSensorParamsTests(unittest.TestCase):
                             kin["back_depth"],
                             {
                                 "present": True,
+                                "model": "realsense_d455",
                                 "ros_ns": "back_d455",
                                 "topic": "/depth_1/image",
                                 "baseline_m": 0.095,
@@ -271,10 +274,14 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 bp = bridge.parameters[0]
                 self.assertEqual(bp["depth_width"], 848)
                 self.assertEqual(bp["depth_height"], 480)
+                self.assertTrue(bp["enable_depth_0"])
+                self.assertTrue(bp["enable_depth_1"])
                 self.assertEqual(bp["depth0_ros_ns"], "front_d455")
                 self.assertEqual(bp["depth1_ros_ns"], "back_d455")
                 self.assertEqual(bp["depth0_gz_topic"], "/depth_0/image")
                 self.assertEqual(bp["depth1_gz_topic"], "/depth_1/image")
+                self.assertFalse(bp["enable_camera_0"])
+                self.assertFalse(bp["enable_camera_1"])
                 self.assertNotIn("camera0_device_id", bp)
                 self.assertNotIn("camera1_device_id", bp)
 
@@ -304,6 +311,10 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 )
                 cart_bridge = _nodes_by_exec(cart_actions, "gazebo_sim_link_bridge_node")[0]
                 cp = cart_bridge.parameters[0]
+                self.assertTrue(cp["enable_camera_0"])
+                self.assertTrue(cp["enable_camera_1"])
+                self.assertFalse(cp["enable_depth_0"])
+                self.assertFalse(cp["enable_depth_1"])
                 self.assertEqual(cp["camera0_device_id"], 0)
                 self.assertEqual(cp["camera0_topic"], "/camera_0/image")
                 self.assertEqual(cp["camera1_device_id"], 4)
@@ -421,6 +432,10 @@ class LaunchSensorParamsTests(unittest.TestCase):
                     )
                 )
                 bp = _nodes_by_exec(actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertTrue(bp["enable_camera_0"])
+                self.assertTrue(bp["enable_camera_1"])
+                self.assertTrue(bp["enable_depth_0"])
+                self.assertTrue(bp["enable_depth_1"])
                 self.assertEqual(bp["camera0_device_id"], 2)
                 self.assertEqual(bp["camera0_topic"], "/camera_2/image")
                 self.assertEqual(bp["camera1_device_id"], 7)
@@ -437,10 +452,12 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 self.assertEqual(f_proc["topic_ns"], "/front_stereo")
                 self.assertEqual(f_proc["depth_optical_frame"], "front_stereo_depth_optical_frame")
                 self.assertAlmostEqual(f_proc["baseline_m"], 0.055, places=6)
+                self.assertAlmostEqual(f_proc["min_depth_m"], 0.25, places=6)
                 self.assertAlmostEqual(f_proc["max_depth_m"], 8.5, places=6)
                 self.assertEqual(b_proc["topic_ns"], "/rear_tof")
                 self.assertEqual(b_proc["depth_optical_frame"], "rear_tof_depth_optical_frame")
                 self.assertAlmostEqual(b_proc["baseline_m"], 0.120, places=6)
+                self.assertAlmostEqual(b_proc["min_depth_m"], 0.40, places=6)
                 self.assertAlmostEqual(b_proc["max_depth_m"], 5.0, places=6)
 
                 d455_bridge = _node_by_name(actions, "d455_sensor_bridge")
@@ -474,11 +491,21 @@ class LaunchSensorParamsTests(unittest.TestCase):
                     )
                 )
                 sbp = _nodes_by_exec(single_actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertTrue(sbp["enable_depth_0"])
+                self.assertFalse(sbp["enable_depth_1"])
+                self.assertEqual(sbp["depth0_ros_ns"], "mono_depth")
+                self.assertEqual(sbp["depth0_gz_topic"], "/mono_depth/image")
+                self.assertNotIn("depth1_ros_ns", sbp)
+                self.assertNotIn("depth1_gz_topic", sbp)
+                self.assertTrue(sbp["enable_camera_0"])
+                self.assertFalse(sbp["enable_camera_1"])
                 self.assertEqual(sbp["camera0_device_id"], 9)
                 self.assertEqual(sbp["camera0_topic"], "/front_cam/rgb/image")
                 self.assertNotIn("camera1_device_id", sbp)
                 self.assertNotIn("camera1_topic", sbp)
-                self.assertEqual(len(_nodes_by_exec(single_actions, "d455_depth_processor_node")), 1)
+                mono_procs = _nodes_by_exec(single_actions, "d455_depth_processor_node")
+                self.assertEqual(len(mono_procs), 1)
+                self.assertAlmostEqual(mono_procs[0].parameters[0]["min_depth_m"], 0.20, places=6)
                 self.assertEqual(
                     _node_by_name(single_actions, "robot_camera_bridge").arguments,
                     [
@@ -503,6 +530,16 @@ class LaunchSensorParamsTests(unittest.TestCase):
             ("negative_baseline", {"front_depth": {"baseline_m": -0.095}}),
             ("bool_baseline", {"front_depth": {"baseline_m": True}}),
             ("inverted_depth_range", {"front_depth": {"min_depth_m": 5.0, "max_depth_m": 4.0}}),
+            ("over_65m_depth_100", {"front_depth": {"min_depth_m": 0.35, "max_depth_m": 100.0}}),
+            ("over_65m_depth_65_1", {"back_depth": {"min_depth_m": 0.35, "max_depth_m": 65.1}}),
+            ("dup_depth_ros_ns", {
+                "front_depth": {"ros_ns": "same_ns", "topic": "/depth_0/image"},
+                "back_depth": {"ros_ns": "same_ns", "topic": "/depth_1/image"},
+            }),
+            ("dup_depth_topic", {
+                "front_depth": {"ros_ns": "front_d455", "topic": "/same/depth"},
+                "back_depth": {"ros_ns": "back_d455", "topic": "/same/depth"},
+            }),
             ("negative_cam_device_id", {"camera_0": {"sensor_id": 0, "device_id": -1}}),
             ("bool_cam_sensor_id", {"camera_0": {"sensor_id": True, "device_id": 0}}),
             ("duplicate_cam_sensor_id", {
@@ -513,7 +550,19 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 "camera_0": {"sensor_id": 0, "device_id": 2},
                 "camera_4": {"sensor_id": 1, "device_id": 2},
             }),
+            ("dup_cam_topic", {
+                "camera_0": {"sensor_id": 0, "device_id": 0, "topic": "/shared/image"},
+                "camera_4": {"sensor_id": 1, "device_id": 4, "topic": "/shared/image"},
+            }),
+            ("dup_cam_info_topic", {
+                "camera_0": {"sensor_id": 0, "device_id": 0, "topic": "/cams/left_raw"},
+                "camera_4": {"sensor_id": 1, "device_id": 4, "topic": "/cams/right_raw"},
+            }),
+            ("cam_topic_self_info_collision", {
+                "camera_0": {"sensor_id": 0, "device_id": 0, "topic": "/camera_info"},
+            }),
             ("invalid_cam_topic", {"camera_0": {"sensor_id": 0, "device_id": 0, "topic": "camera_0/image"}}),
+            ("invalid_depth_model_empty", {"front_depth": {"model": "   "}}),
         ]
         with tempfile.TemporaryDirectory(prefix="launch_invalid_models_") as tmp:
             tmp_path = pathlib.Path(tmp)
@@ -548,7 +597,17 @@ class LaunchSensorParamsTests(unittest.TestCase):
                         "sensors": {"front_depth": {"topic": "/depth_0/image"}},
                     },
                 )
-                for bad_w, bad_h in (("0", "480"), ("4097", "480"), ("640", "0"), ("640", "2049"), ("3000", "2000"), ("abc", "480")):
+                for bad_w, bad_h in (
+                    ("0", "480"),
+                    ("4097", "480"),
+                    ("640", "0"),
+                    ("640", "2049"),
+                    ("3000", "2000"),
+                    ("abc", "480"),
+                    ("6_40", "480"),
+                    ("+640", "480"),
+                    ("640", "-480"),
+                ):
                     with self.subTest(dims=f"{bad_w}x{bad_h}"):
                         with self.assertRaises(RuntimeError):
                             mod._build_robot_nodes(
@@ -562,12 +621,176 @@ class LaunchSensorParamsTests(unittest.TestCase):
                                 )
                             )
 
+    def test_review_adversarial_probes_single_slots_three_cams_tof_and_normalization(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="launch_adversarial_probes_") as tmp:
+            tmp_path = pathlib.Path(tmp)
+            world = tmp_path / "world.sdf"
+            world.write_text(
+                '<sdf version="1.9"><world name="default">'
+                '<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"/>'
+                "</world></sdf>\n",
+                encoding="utf-8",
+            )
+
+            # Probe: single_collide — front_depth uses default back_d455 ns & /depth_1/image while back_depth is absent.
+            _write_synthetic_model(
+                tmp_path,
+                "single_collide",
+                {
+                    "model_schema_version": 1,
+                    "model": "single_collide",
+                    "geometry": {"wheel_base_m": 0.5, "wheel_radius_m": 0.08},
+                    "limits": {"max_wheel_speed_rad_s": 25.0},
+                    "sensors": {
+                        "front_depth": {
+                            "ros_ns": "back_d455",
+                            "topic": "/depth_1/image",
+                            "max_depth_m": 65.0,
+                        }
+                    },
+                },
+            )
+
+            # Probe: single_cam_dev4 — single camera with device_id=4 disables slot 1 cleanly.
+            _write_synthetic_model(
+                tmp_path,
+                "single_cam_dev4",
+                {
+                    "model_schema_version": 1,
+                    "model": "single_cam_dev4",
+                    "geometry": {"wheel_base_m": 0.5, "wheel_radius_m": 0.08},
+                    "limits": {"max_wheel_speed_rad_s": 25.0},
+                    "sensors": {
+                        "camera_4": {
+                            "sensor_id": 0,
+                            "device_id": 4,
+                            "topic": "/cam_main/image",
+                        }
+                    },
+                },
+            )
+
+            # Probe: three_cams — 3 cameras must fail closed under GZS1 when cameras are enabled, but succeed under ROS 2.
+            _write_synthetic_model(
+                tmp_path,
+                "three_cams",
+                {
+                    "model_schema_version": 1,
+                    "model": "three_cams",
+                    "geometry": {"wheel_base_m": 0.5, "wheel_radius_m": 0.08},
+                    "limits": {"max_wheel_speed_rad_s": 25.0},
+                    "sensors": {
+                        "camera_0": {"sensor_id": 0, "device_id": 0, "topic": "/cam0/image"},
+                        "camera_1": {"sensor_id": 1, "device_id": 1, "topic": "/cam1/image"},
+                        "camera_2": {"sensor_id": 2, "device_id": 2, "topic": "/cam2/image"},
+                    },
+                },
+            )
+
+            # Probe: tof_short — non-D455 depth sensor keeps min_depth_m=0.15 m without 0.35 m clamping.
+            _write_synthetic_model(
+                tmp_path,
+                "tof_short",
+                {
+                    "model_schema_version": 1,
+                    "model": "tof_short",
+                    "geometry": {"wheel_base_m": 0.5, "wheel_radius_m": 0.08},
+                    "limits": {"max_wheel_speed_rad_s": 25.0},
+                    "sensors": {
+                        "front_depth": {
+                            "model": "custom_tof",
+                            "ros_ns": "short_tof",
+                            "topic": "/short_tof/depth",
+                            "min_depth_m": 0.15,
+                            "max_depth_m": 4.0,
+                        }
+                    },
+                },
+            )
+
+            with _load_launch_module(tmp_path) as mod:
+                # 1. single_collide succeeds with enable_depth_1=False and no depth1_* params; also checks 65.0 m upper bound.
+                sc_actions = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "single_collide",
+                        world,
+                        enable_depth="true",
+                        depth_source="d455",
+                        d455_depth_width="0640",
+                        d455_depth_height="0480",
+                    )
+                )
+                sc_bp = _nodes_by_exec(sc_actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertTrue(sc_bp["enable_depth_0"])
+                self.assertFalse(sc_bp["enable_depth_1"])
+                self.assertEqual(sc_bp["depth0_ros_ns"], "back_d455")
+                self.assertEqual(sc_bp["depth0_gz_topic"], "/depth_1/image")
+                self.assertNotIn("depth1_ros_ns", sc_bp)
+                self.assertNotIn("depth1_gz_topic", sc_bp)
+                self.assertEqual(sc_bp["depth_width"], 640)
+                self.assertEqual(sc_bp["depth_height"], 480)
+                rsp = _nodes_by_exec(sc_actions, "robot_state_publisher")[0]
+                xacro_cmd = rsp.parameters[0]["robot_description"].args[0].args[0]
+                self.assertIn("d455_depth_width:=640", xacro_cmd)
+                self.assertIn("d455_depth_height:=480", xacro_cmd)
+
+                # 2. single_cam_dev4 sets enable_camera_1=False and omits camera1_* params.
+                c4_actions = mod._build_robot_nodes(
+                    _base_launch_context("single_cam_dev4", world, transport_mode="gzs1", enable_cameras="true")
+                )
+                c4_bp = _nodes_by_exec(c4_actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertTrue(c4_bp["enable_cameras"])
+                self.assertTrue(c4_bp["enable_camera_0"])
+                self.assertFalse(c4_bp["enable_camera_1"])
+                self.assertEqual(c4_bp["camera0_device_id"], 4)
+                self.assertEqual(c4_bp["camera0_topic"], "/cam_main/image")
+                self.assertNotIn("camera1_device_id", c4_bp)
+                self.assertNotIn("camera1_topic", c4_bp)
+
+                # 3. three_cams fails closed under GZS1 ("gzs1" and "both") when cameras are enabled.
+                for mode in ("gzs1", "both"):
+                    with self.subTest(three_cams_mode=mode):
+                        with self.assertRaises(RuntimeError):
+                            mod._build_robot_nodes(
+                                _base_launch_context("three_cams", world, transport_mode=mode, enable_cameras="true")
+                            )
+                # Under ROS 2 transport (no GZS1 link bridge), all 3 cameras bridge cleanly.
+                ros2_3cam = mod._build_robot_nodes(
+                    _base_launch_context("three_cams", world, transport_mode="ros2", enable_cameras="true")
+                )
+                cam_bridge_3 = _node_by_name(ros2_3cam, "robot_camera_bridge")
+                self.assertEqual(len(cam_bridge_3.arguments), 6)
+
+                # 4. tof_short preserves 0.15 m at both 320x240 and 848x480 without 0.35 m clamping.
+                for w_str, h_str in (("320", "240"), ("848", "480")):
+                    with self.subTest(tof_dims=f"{w_str}x{h_str}"):
+                        tof_actions = mod._build_robot_nodes(
+                            _base_launch_context(
+                                "tof_short",
+                                world,
+                                enable_depth="true",
+                                depth_source="d455",
+                                d455_depth_width=w_str,
+                                d455_depth_height=h_str,
+                            )
+                        )
+                        tof_proc = _node_by_name(tof_actions, "short_tof_depth_processor").parameters[0]
+                        self.assertAlmostEqual(tof_proc["min_depth_m"], 0.15, places=6)
+
     def test_source_guards_for_parameterized_depth_relay_and_launch(self) -> None:
         relay_src = DEPTH_RELAY_CPP.read_text(encoding="utf-8")
         for param in ("depth0_ros_ns", "depth1_ros_ns", "depth0_gz_topic", "depth1_gz_topic", "depth_height"):
             self.assertIn(f'"{param}"', relay_src, f"DepthRelay.cpp missing parameter {param}")
         self.assertNotIn("msg->height != 480", relay_src)
         self.assertNotIn("info->height == 480u", relay_src)
+        for locale_fn in ("std::isalpha", "std::isalnum", "std::isspace", "std::iscntrl"):
+            self.assertNotIn(locale_fn, relay_src, f"DepthRelay.cpp must not use locale-dependent {locale_fn}")
+
+        bridge_src = LINK_BRIDGE_CPP.read_text(encoding="utf-8")
+        for param in ("enable_depth_0", "enable_depth_1", "enable_camera_0", "enable_camera_1"):
+            self.assertIn(f'"{param}"', bridge_src, f"GazeboSimLinkBridge.cpp missing parameter {param}")
+        for locale_fn in ("std::isalpha", "std::isalnum", "std::isspace", "std::iscntrl"):
+            self.assertNotIn(locale_fn, bridge_src, f"GazeboSimLinkBridge.cpp must not use locale-dependent {locale_fn}")
 
         launch_src = LAUNCH_PY.read_text(encoding="utf-8")
         self.assertNotIn('"baseline_m": 0.095', launch_src)
