@@ -101,6 +101,10 @@ private:
     double   range_noise_per_m_       = 0.0;
     double   edge_veiling_prob_       = 0.0;
     double   edge_jump_m_             = 0.25;
+    double   heavy_tail_prob_         = 0.0;
+    double   heavy_tail_std_m_        = 0.012;
+    double   burst_dropout_prob_      = 0.0;
+    uint32_t burst_dropout_max_len_   = 4u;
     bool     continuous_beam_interp_  = false;
     SweptLidarNoiseConfig noise_cfg_{};
     double   dropout_prob_      = 0.0;

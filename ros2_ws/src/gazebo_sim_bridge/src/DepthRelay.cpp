@@ -194,9 +194,24 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
                     }
                     return;
                 }
+                const int64_t frame_sim_ns =
+                    static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL + msg->header.stamp.nanosec;
+                int64_t capture_ns = now;
+                if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
+                {
+                    const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
+                    if (now - updated_ns <= 2000000000LL)
+                    {
+                        const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
+                        if (mapped > 0 && mapped <= now && (now - mapped) <= 5000000000LL)
+                        {
+                            capture_ns = mapped;
+                        }
+                    }
+                }
                 const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
                 const auto frame = encodeDepthFrame16UC1MmPinholeExt(
-                    origin, msg->width, msg->height, intr.fx, intr.fy, intr.cx, intr.cy, now,
+                    origin, msg->width, msg->height, intr.fx, intr.fy, intr.cx, intr.cy, capture_ns,
                     msg->data.data(), msg->data.size());
                 if (frame.empty()) return;
                 sendFrame(id == 0 ? depth0_pub_ : depth1_pub_, id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
@@ -214,7 +229,7 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix)
             sub_opts);
     }
     RCLCPP_INFO(get_logger(),
-                "Depth relay source=d455 %dx480 encoding=pinhole(2) stamp=ROS callback receipt",
+                "Depth relay source=d455 %dx480 encoding=pinhole(2) stamp=sim_clock_mapped_exposure",
                 static_cast<int>(width));
 }
 

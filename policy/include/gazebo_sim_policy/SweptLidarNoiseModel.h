@@ -23,8 +23,12 @@ struct SweptLidarNoiseConfig
     double range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
     double edge_veiling_prob = 0.0;       // Mixed-pixel probability at sharp depth jumps (0.0 = disabled)
     double edge_jump_m = 0.25;            // Minimum range discontinuity [m] to qualify as a depth edge
-    double edge_veiling_min_frac = 0.15;  // Min interpolation fraction from foreground toward background
-    double edge_veiling_max_frac = 0.70;  // Max interpolation fraction from foreground toward background
+    double   edge_veiling_min_frac = 0.15;  // Min interpolation fraction from foreground toward background
+    double   edge_veiling_max_frac = 0.70;  // Max interpolation fraction from foreground toward background
+    double   heavy_tail_prob       = 0.0;   // Probability of heavy-tail range outlier (TiM571: 0.005)
+    double   heavy_tail_std_m      = 0.012; // Heavy-tail range std dev [m] (TiM571: 0.012 m)
+    double   burst_dropout_prob    = 0.0;   // Probability of starting a contiguous dropout burst (TiM571: 0.001)
+    uint32_t burst_dropout_max_len = 4u;    // Max consecutive dropped beams per burst (TiM571: 4)
 
     bool validate(std::string &error) const
     {
@@ -55,6 +59,26 @@ struct SweptLidarNoiseConfig
             edge_veiling_min_frac > edge_veiling_max_frac)
         {
             error = "edge veiling fractions must satisfy 0 <= min <= max <= 1";
+            return false;
+        }
+        if (!std::isfinite(heavy_tail_prob) || heavy_tail_prob < 0.0 || heavy_tail_prob > 1.0)
+        {
+            error = "heavy_tail_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(heavy_tail_std_m) || heavy_tail_std_m < 0.0)
+        {
+            error = "heavy_tail_std_m must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(burst_dropout_prob) || burst_dropout_prob < 0.0 || burst_dropout_prob > 1.0)
+        {
+            error = "burst_dropout_prob must be in [0, 1]";
+            return false;
+        }
+        if (burst_dropout_prob > 0.0 && burst_dropout_max_len == 0u)
+        {
+            error = "burst_dropout_max_len must be >= 1 when burst_dropout_prob > 0";
             return false;
         }
         return true;
@@ -188,6 +212,52 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
         {
             ranges_m[i] = static_cast<float>(mixed);
         }
+    }
+}
+
+// Applies SICK TiM571 heavy-tail range perturbations and 1..N beam contiguous burst dropouts.
+inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
+                                              std::vector<float> &ranges_m,
+                                              std::mt19937 &rng)
+{
+    if (ranges_m.empty()) return;
+    if (cfg.heavy_tail_prob <= 0.0 && cfg.burst_dropout_prob <= 0.0) return;
+
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::normal_distribution<double>       norm(0.0, 1.0);
+    const uint32_t                         max_len = std::max<uint32_t>(1u, cfg.burst_dropout_max_len);
+    std::uniform_int_distribution<uint32_t> burst_len_dist(1u, max_len);
+
+    std::size_t i = 0;
+    while (i < ranges_m.size())
+    {
+        const double r = static_cast<double>(ranges_m[i]);
+        if (r <= 0.0)
+        {
+            ++i;
+            continue;
+        }
+        if (cfg.burst_dropout_prob > 0.0 && u01(rng) < cfg.burst_dropout_prob)
+        {
+            const uint32_t len = burst_len_dist(rng);
+            for (uint32_t k = 0; k < len && (i + k) < ranges_m.size(); ++k)
+            {
+                ranges_m[i + k] = 0.0f;
+            }
+            i += len;
+            continue;
+        }
+        if (cfg.heavy_tail_prob > 0.0 && cfg.heavy_tail_std_m > 0.0 && u01(rng) < cfg.heavy_tail_prob)
+        {
+            const double base_sigma = rangeNoiseSigma(cfg, r);
+            const double extra_var  = cfg.heavy_tail_std_m * cfg.heavy_tail_std_m - base_sigma * base_sigma;
+            const double extra_std  = extra_var > 0.0 ? std::sqrt(extra_var) : cfg.heavy_tail_std_m;
+            const double perturbed  = r + extra_std * norm(rng);
+            ranges_m[i] = (std::isfinite(perturbed) && perturbed >= cfg.min_range_m && perturbed <= cfg.max_range_m)
+                              ? static_cast<float>(perturbed)
+                              : 0.0f;
+        }
+        ++i;
     }
 }
 

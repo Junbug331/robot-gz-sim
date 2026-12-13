@@ -145,7 +145,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     gz_node_->Subscribe(scoped("/gazebo_sim", "/wheel_state"), &GazeboSimLinkBridge::onGzWheelState, this);
     if (enable_arm) gz_node_->Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
     gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
-    if (enable_sim_clock) gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
+    if (enable_sim_clock || enable_depth) gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
     if (enable_depth) subscribeDepth(topic_prefix);
     if (enable_cameras)
     {
@@ -371,6 +371,13 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     if (shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
                            static_cast<int64_t>(msg.sim().nsec());
+    const int64_t now_mono_ns = steadyNowNs();
+    if (sim_ns > 0)
+    {
+        sim_to_mono_offset_ns_.store(now_mono_ns - sim_ns, std::memory_order_relaxed);
+        sim_clock_mono_updated_ns_.store(now_mono_ns, std::memory_order_relaxed);
+        has_sim_clock_offset_.store(true, std::memory_order_release);
+    }
     std::lock_guard<std::mutex> lock(clock_pub_mtx_);
     if (!clock_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
     if (sim_clock_period_ns_ > 0 && last_sim_clock_sim_ns_ >= 0 && sim_ns >= last_sim_clock_sim_ns_ &&
@@ -379,7 +386,7 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
         return;
     }
     last_sim_clock_sim_ns_ = sim_ns;
-    const auto frame       = encodeSimClockExt({0u, ++clock_seq_, steadyNowNs()}, sim_ns, false);
+    const auto frame       = encodeSimClockExt({0u, ++clock_seq_, now_mono_ns}, sim_ns, false);
     if (!frame.empty()) zmq_send(clock_pub_, frame.data(), frame.size(), ZMQ_DONTWAIT);
 }
 

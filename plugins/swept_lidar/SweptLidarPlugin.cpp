@@ -357,6 +357,14 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("edge_veiling_prob"))
             edge_veiling_prob_ = std::clamp(sdf->Get<double>("edge_veiling_prob"), 0.0, 1.0);
         if (sdf->HasElement("edge_jump_m")) edge_jump_m_ = std::max(0.05, sdf->Get<double>("edge_jump_m"));
+        if (sdf->HasElement("heavy_tail_prob"))
+            heavy_tail_prob_ = std::clamp(sdf->Get<double>("heavy_tail_prob"), 0.0, 1.0);
+        if (sdf->HasElement("heavy_tail_std_m"))
+            heavy_tail_std_m_ = std::max(0.0, sdf->Get<double>("heavy_tail_std_m"));
+        if (sdf->HasElement("burst_dropout_prob"))
+            burst_dropout_prob_ = std::clamp(sdf->Get<double>("burst_dropout_prob"), 0.0, 1.0);
+        if (sdf->HasElement("burst_dropout_max_len"))
+            burst_dropout_max_len_ = std::clamp<uint32_t>(sdf->Get<unsigned int>("burst_dropout_max_len"), 1u, 16u);
         if (sdf->HasElement("continuous_beam_interp"))
             continuous_beam_interp_ = sdf->Get<bool>("continuous_beam_interp");
         if (sdf->HasElement("dropout_prob")) dropout_prob_ = std::clamp(sdf->Get<double>("dropout_prob"), 0.0, 1.0);
@@ -398,8 +406,12 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     noise_cfg_.max_range_m       = max_range_m_;
     noise_cfg_.range_noise_std_m = range_noise_std_m_;
     noise_cfg_.range_noise_per_m = range_noise_per_m_;
-    noise_cfg_.edge_veiling_prob = edge_veiling_prob_;
-    noise_cfg_.edge_jump_m       = edge_jump_m_;
+    noise_cfg_.edge_veiling_prob     = edge_veiling_prob_;
+    noise_cfg_.edge_jump_m           = edge_jump_m_;
+    noise_cfg_.heavy_tail_prob       = heavy_tail_prob_;
+    noise_cfg_.heavy_tail_std_m      = heavy_tail_std_m_;
+    noise_cfg_.burst_dropout_prob    = burst_dropout_prob_;
+    noise_cfg_.burst_dropout_max_len = burst_dropout_max_len_;
     have_prev_slice_pose_        = false;
     prev_slice_sim_ns_           = 0;
 
@@ -657,6 +669,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         if (++next_slice_idx_ == slices_per_rev_)
         {
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_);
+            applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_);
             publishCompletedScan(sample_ns, silenced, lidar_pose);
             scan_start_sim_ns_ = std::max(scan_start_sim_ns_ + scan_period_ns_, sample_ns);
             next_slice_idx_ = 0;

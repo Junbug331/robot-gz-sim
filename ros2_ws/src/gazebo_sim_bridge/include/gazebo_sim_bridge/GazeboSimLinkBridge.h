@@ -132,10 +132,13 @@ private:
     std::atomic<bool> camera_ctrl_stop_{false};
     std::thread       camera_ctrl_thread_;
 
-    uint32_t default_watchdog_ms_          = 400u;
-    int64_t  last_forwarded_stamp_mono_ns_ = 0;
-    int64_t  sim_clock_period_ns_          = 10000000LL;
-    int64_t  last_sim_clock_sim_ns_        = -1;
+    uint32_t             default_watchdog_ms_          = 400u;
+    int64_t              last_forwarded_stamp_mono_ns_ = 0;
+    int64_t              sim_clock_period_ns_          = 10000000LL;
+    int64_t              last_sim_clock_sim_ns_        = -1;
+    std::atomic<int64_t> sim_to_mono_offset_ns_{0};
+    std::atomic<int64_t> sim_clock_mono_updated_ns_{0};
+    std::atomic<bool>    has_sim_clock_offset_{false};
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;

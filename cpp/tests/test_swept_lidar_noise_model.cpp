@@ -210,6 +210,63 @@ TEST(SweptLidarNoiseModelTest, RejectsInvalidConfigs)
     bad_frac.edge_veiling_min_frac = 0.8;
     bad_frac.edge_veiling_max_frac = 0.2;
     EXPECT_FALSE(bad_frac.validate(err));
+
+    SweptLidarNoiseConfig bad_tail{};
+    bad_tail.heavy_tail_prob = 1.1;
+    EXPECT_FALSE(bad_tail.validate(err));
+
+    SweptLidarNoiseConfig bad_burst{};
+    bad_burst.burst_dropout_prob = 0.01;
+    bad_burst.burst_dropout_max_len = 0u;
+    EXPECT_FALSE(bad_burst.validate(err));
+}
+
+TEST(SweptLidarNoiseModelTest, Tim571HeavyTailAndBurstDropoutMatchSpec)
+{
+    const std::vector<float> base(4000u, 3.00f);
+
+    // Zero probability leaves scan untouched.
+    SweptLidarNoiseConfig off_cfg{};
+    auto scan_off = base;
+    std::mt19937 rng0(99u);
+    applyHeavyTailAndBurstDropoutPass(off_cfg, scan_off, rng0);
+    EXPECT_EQ(scan_off, base);
+
+    // TiM571 heavy-tail (0.5%, 12 mm) + burst dropout (0.1%, 1..4 beams).
+    SweptLidarNoiseConfig tim_cfg{};
+    tim_cfg.range_noise_std_m = 0.003;
+    tim_cfg.heavy_tail_prob = 0.05;   // elevated for statistical test power
+    tim_cfg.heavy_tail_std_m = 0.012;
+    tim_cfg.burst_dropout_prob = 0.02;
+    tim_cfg.burst_dropout_max_len = 4u;
+    std::string err;
+    ASSERT_TRUE(tim_cfg.validate(err)) << err;
+
+    auto scan = base;
+    std::mt19937 rng1(1234u);
+    applyHeavyTailAndBurstDropoutPass(tim_cfg, scan, rng1);
+
+    int zero_count = 0;
+    int tail_hits = 0;
+    int max_run = 0;
+    int cur_run = 0;
+    for (float r : scan)
+    {
+        if (r == 0.0f)
+        {
+            ++zero_count;
+            ++cur_run;
+            max_run = std::max(max_run, cur_run);
+        }
+        else
+        {
+            cur_run = 0;
+            if (std::abs(r - 3.00f) > 0.005f) ++tail_hits;
+        }
+    }
+    EXPECT_GT(zero_count, 40);
+    EXPECT_GE(max_run, 2);
+    EXPECT_GT(tail_hits, 50);
 }
 
 }  // namespace
