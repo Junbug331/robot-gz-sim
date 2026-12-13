@@ -777,6 +777,16 @@ class LaunchSensorParamsTests(unittest.TestCase):
                         tof_proc = _node_by_name(tof_actions, "short_tof_depth_processor").parameters[0]
                         self.assertAlmostEqual(tof_proc["min_depth_m"], 0.15, places=6)
 
+                # 5. Trailing newline in ros_ns rejected (_ROS_NS_RE.fullmatch parity with C++).
+                with self.assertRaises(RuntimeError):
+                    mod._validate_ros_ns("front_d455\n", "ros_ns", "synthetic.yaml")
+
+                # 6. Direct launch enable_depth:=true on non-depth model fails closed (analytic or d455).
+                with self.assertRaises(RuntimeError):
+                    mod._build_robot_nodes(
+                        _base_launch_context("single_cam_dev4", world, enable_depth="true", depth_source="analytic")
+                    )
+
     def test_source_guards_for_parameterized_depth_relay_and_launch(self) -> None:
         relay_src = DEPTH_RELAY_CPP.read_text(encoding="utf-8")
         for param in ("depth0_ros_ns", "depth1_ros_ns", "depth0_gz_topic", "depth1_gz_topic", "depth_height"):

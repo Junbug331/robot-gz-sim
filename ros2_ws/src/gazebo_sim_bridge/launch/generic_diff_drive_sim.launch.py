@@ -211,7 +211,7 @@ def _load_robot_defaults(robot: str) -> dict:
 
 
 def _validate_ros_ns(value, field_name: str, model_path: str) -> str:
-    if not isinstance(value, str) or not _ROS_NS_RE.match(value):
+    if not isinstance(value, str) or not _ROS_NS_RE.fullmatch(value):
         raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
     return value
 
@@ -510,6 +510,8 @@ def _build_robot_nodes(context, *args, **kwargs):
         raise RuntimeError("depth_source must be analytic or d455")
     front_depth_cfg = kinematics["front_depth"]
     back_depth_cfg = kinematics["back_depth"]
+    if enable_depth and not kinematics["has_depth"]:
+        raise RuntimeError(f"enable_depth:=true requires a depth-capable robot model (robot '{robot}' has no depth sensors)")
     if depth_source == "d455":
         if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
             raise RuntimeError("depth_source:=d455 requires a depth-capable robot model and GZS1 depth relay")
