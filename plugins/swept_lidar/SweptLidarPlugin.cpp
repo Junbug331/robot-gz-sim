@@ -11,6 +11,7 @@
 #include <memory>
 #include <ostream>
 #include <sstream>
+#include <unordered_set>
 
 #include <gz/common/Console.hh>
 #include <gz/plugin/Register.hh>
@@ -103,11 +104,12 @@ struct SharedWorldCache
     };
 
     std::mutex                                      mutex;
-    const gz::sim::EntityComponentManager          *ecm                = nullptr;
-    uint64_t                                        built_epoch        = 0;
-    bool                                            dirty              = true;
-    int64_t                                         dirty_check_sim_ns = -1;
-    const SweptLidarPlugin                         *dirty_check_caller = nullptr;
+    const gz::sim::EntityComponentManager          *ecm                    = nullptr;
+    uint64_t                                        built_epoch            = 0;
+    bool                                            dirty                  = true;
+    int64_t                                         dirty_check_sim_ns     = -1;
+    int64_t                                         pending_removal_sim_ns = -1;
+    const SweptLidarPlugin                         *dirty_check_caller     = nullptr;
     std::shared_ptr<const RayGrid2D>                static_grid;
     std::vector<DynamicEntry>                       dynamic_entries;
     int64_t                                         dynamic_sim_ns     = -1;
@@ -136,31 +138,56 @@ void noteEcmTopologyChanges(const gz::sim::EntityComponentManager &ecm, int64_t 
     const uint64_t epoch = g_scene_config_epoch.load(std::memory_order_acquire);
     if (cache.ecm != &ecm || cache.built_epoch != epoch)
     {
-        cache.dirty = true;
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = -1;
         return;
     }
-    if (cache.dirty) return;
+    // Any removal observed on an earlier sim step completes during ProcessRemoveEntityRequests()
+    // after PostUpdate, so force a post-removal rebuild once sim time advances past that step.
+    if (cache.pending_removal_sim_ns >= 0 && sim_ns != cache.pending_removal_sim_ns)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = -1;
+    }
+    if (cache.dirty && cache.pending_removal_sim_ns == sim_ns) return;
     if (cache.dirty_check_sim_ns == sim_ns && cache.dirty_check_caller != caller) return;
     cache.dirty_check_sim_ns = sim_ns;
     cache.dirty_check_caller = caller;
 
-    bool changed = false;
-    ecm.EachNew<gz::sim::components::Collision, gz::sim::components::Geometry>(
+    bool added   = false;
+    bool removed = false;
+    ecm.EachRemoved<gz::sim::components::Collision, gz::sim::components::Geometry>(
         [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
             const gz::sim::components::Geometry *) -> bool {
-            changed = true;
+            removed = true;
             return false;
         });
-    if (!changed)
+    if (!removed)
     {
-        ecm.EachRemoved<gz::sim::components::Collision, gz::sim::components::Geometry>(
-            [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
-                const gz::sim::components::Geometry *) -> bool {
-                changed = true;
+        ecm.EachRemoved<gz::sim::components::Model>(
+            [&](const gz::sim::Entity &, const gz::sim::components::Model *) -> bool {
+                removed = true;
                 return false;
             });
     }
-    if (changed) cache.dirty = true;
+    if (!removed && !cache.dirty)
+    {
+        ecm.EachNew<gz::sim::components::Collision, gz::sim::components::Geometry>(
+            [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
+                const gz::sim::components::Geometry *) -> bool {
+                added = true;
+                return false;
+            });
+    }
+    if (removed)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = sim_ns;
+    }
+    else if (added)
+    {
+        cache.dirty = true;
+    }
 }
 
 std::pair<std::shared_ptr<const RayGrid2D>, std::shared_ptr<const std::vector<RayCollider>>>
@@ -170,15 +197,39 @@ acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
     auto &cache = sharedWorldCache();
     std::lock_guard<std::mutex> lock(cache.mutex);
     const uint64_t epoch = g_scene_config_epoch.load(std::memory_order_acquire);
+    if (cache.pending_removal_sim_ns >= 0 && sim_ns != cache.pending_removal_sim_ns)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = -1;
+    }
     if (cache.dirty || cache.ecm != &ecm || cache.built_epoch != epoch || !cache.static_grid)
     {
+        // Entities queued via RequestRemoveEntity() remain visible to ecm.Each() during the same
+        // step's PostUpdate until ProcessRemoveEntityRequests() runs; exclude them immediately
+        // and retain dirty=true until a subsequent step confirms post-deletion topology.
+        std::unordered_set<gz::sim::Entity> removed_cols;
+        std::unordered_set<gz::sim::Entity> removed_models;
+        ecm.EachRemoved<gz::sim::components::Collision, gz::sim::components::Geometry>(
+            [&](const gz::sim::Entity &col_ent, const gz::sim::components::Collision *,
+                const gz::sim::components::Geometry *) -> bool {
+                removed_cols.insert(col_ent);
+                return true;
+            });
+        ecm.EachRemoved<gz::sim::components::Model>(
+            [&](const gz::sim::Entity &model_ent, const gz::sim::components::Model *) -> bool {
+                removed_models.insert(model_ent);
+                return true;
+            });
+
         std::vector<RayCollider> static_cols;
         cache.dynamic_entries.clear();
         ecm.Each<gz::sim::components::Collision, gz::sim::components::Geometry>(
             [&](const gz::sim::Entity &col_ent,
                 const gz::sim::components::Collision *,
                 const gz::sim::components::Geometry *geom_comp) -> bool {
+                if (!removed_cols.empty() && removed_cols.count(col_ent) != 0u) return true;
                 const gz::sim::Entity owner = owningModelOf(col_ent, ecm);
+                if (!removed_models.empty() && removed_models.count(owner) != 0u) return true;
                 RayPrimitiveKind      kind  = RayPrimitiveKind::Box;
                 RayVec3               dims{};
                 if (!extractPrimitiveShape(geom_comp->Data(), kind, dims)) return true;
@@ -231,7 +282,17 @@ acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
         cache.static_grid    = std::move(grid);
         cache.ecm            = &ecm;
         cache.built_epoch    = epoch;
-        cache.dirty          = false;
+        const bool had_pending_removal =
+            !removed_cols.empty() || !removed_models.empty() || (cache.pending_removal_sim_ns == sim_ns);
+        if (had_pending_removal)
+        {
+            cache.pending_removal_sim_ns = sim_ns;
+            cache.dirty                  = true;
+        }
+        else
+        {
+            cache.dirty = false;
+        }
         cache.dynamic_sim_ns = -1;
         cache.dynamic_colliders.reset();
     }

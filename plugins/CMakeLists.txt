@@ -270,6 +270,24 @@ if(BUILD_TESTING)
     target_compile_options(test_diff_drive_plugin_policy PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_diff_drive_plugin_policy COMMAND test_diff_drive_plugin_policy)
 
+    add_executable(test_swept_lidar_cache
+        tests/test_swept_lidar_cache.cpp
+    )
+    target_include_directories(test_swept_lidar_cache PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
+    )
+    target_link_libraries(test_swept_lidar_cache PRIVATE
+        SweptLidarPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest_main
+    )
+    target_compile_options(test_swept_lidar_cache PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_swept_lidar_cache COMMAND test_swept_lidar_cache)
+
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp
     )
