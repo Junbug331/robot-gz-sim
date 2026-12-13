@@ -509,11 +509,13 @@ def main() -> int:
             f_matches = [f for f in fleets if args.fleet.lower() in f["filename"].lower() or args.fleet == f["rel_path"]]
             resolved_fleet = f_matches[0]["full_path"] if f_matches else args.fleet
 
-    # Determine adapter profile name
+    # Determine adapter profile name (preserve exact profile match when multiple profiles share sim_model)
     chosen_profile = resolved_robot
+    q_lower = (args.robot or "").strip().lower()
     for r in robots:
         if r["stem"] == resolved_robot and r["adapter_profiles"]:
-            chosen_profile = r["adapter_profiles"][0]
+            exact = [p for p in r["adapter_profiles"] if p.lower() == q_lower]
+            chosen_profile = exact[0] if exact else r["adapter_profiles"][0]
             break
 
     if target == "fleet" and not (adapter_dir / "scripts" / "run_gazebo_fleet.sh").is_file():

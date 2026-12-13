@@ -1,6 +1,6 @@
-"""Conventional ROS 2 Jazzy entry launch for sim/robot-gz-sim (Nav2, slam_toolbox, ROS 2 planners).
+"""Conventional ROS 2 Lyrical entry launch for sim/robot-gz-sim (Nav2, slam_toolbox, ROS 2 planners).
 
-Starts the same Gazebo Harmonic physics & sensor simulator as generic_diff_drive_sim.launch.py
+Starts the same Gazebo Jetty physics & sensor simulator as generic_diff_drive_sim.launch.py
 with transport_mode:=ros2 so standard REP-103/REP-105 ROS 2 topics (/clock, /cmd_vel, /odom,
 /tf, /tf_static, /joint_states, /scan, /imu, and optional /scan_1, /depth_0/image, /depth_1/image)
 are exposed with zero GZS1 ZeroMQ sockets opened.

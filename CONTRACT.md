@@ -1,6 +1,6 @@
 # `gazebo_sim` Module Public Contract (v1.0.0)
 
-This module (`sim/robot-gz-sim/`) is a standalone Gazebo Harmonic + ROS 2 Jazzy mobile-robot simulator. Consumers interact with it strictly through the surfaces below; internal plugin code, model directories, and world files are private implementation details.
+This module (`sim/robot-gz-sim/`) is a standalone Gazebo Jetty + ROS 2 Lyrical mobile-robot simulator. Consumers interact with it strictly through the surfaces below; internal plugin code, model directories, and world files are private implementation details.
 
 ## 1. Versioning & Compatibility
 

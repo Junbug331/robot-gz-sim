@@ -112,7 +112,7 @@ Build a Gazebo-ON agent_drive_web_live for this checkout inside container '${con
     -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \\
     -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
     cmake --build ${src_dir}/build_gazebo --target agent_drive_web_live -j "\$(nproc)"'
-  (In a non-ROS container without /opt/ros/jazzy/setup.bash, also pass -DGAZEBO_SIM_BUILD_SIMULATOR=OFF.)
+  (In a non-ROS container without /opt/ros/lyrical/setup.bash, also pass -DGAZEBO_SIM_BUILD_SIMULATOR=OFF.)
 EOF
     else
         src_dir="$repo_root"
@@ -122,7 +122,7 @@ Build a Gazebo-ON agent_drive_web_live into ${src_dir}/build_gazebo/:
     -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \\
     -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
   cmake --build ${src_dir}/build_gazebo --target agent_drive_web_live -j "\$(nproc)"
-  (Without /opt/ros/jazzy/setup.bash, also pass -DGAZEBO_SIM_BUILD_SIMULATOR=OFF.)
+  (Without /opt/ros/lyrical/setup.bash, also pass -DGAZEBO_SIM_BUILD_SIMULATOR=OFF.)
 EOF
     fi
 }

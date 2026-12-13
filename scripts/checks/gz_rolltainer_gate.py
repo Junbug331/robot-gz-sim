@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Standalone one-command multi-cold-start regression gate (G6) for robot-gz-sim.
 
-Verifies repeated cold starts of the isolated Gazebo Harmonic simulator using only
+Verifies repeated cold starts of the isolated Gazebo Jetty simulator using only
 scripts/run_gazebo_sim.sh, loopback GZS1/ground-truth TCP streams, and container-private
 SocketCAN can2 (zero external runtime dependencies beyond Python 3 stdlib and Docker).
 """

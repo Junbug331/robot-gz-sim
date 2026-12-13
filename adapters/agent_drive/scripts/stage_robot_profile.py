@@ -20,6 +20,60 @@ from pathlib import Path
 import yaml
 
 
+_MOTOR_TYPE_TO_VENDOR: dict[str, str] = {
+    "leadshine": "leadshine",
+    "leadshine_can": "leadshine",
+    "zlac": "zlac",
+    "zlac_can": "zlac",
+    "moons": "moons",
+    "moons_can": "moons",
+    "vesc": "vesc",
+    "vesc_can": "vesc",
+}
+
+_VENDOR_MOTOR_FIELDS: dict[str, dict[str, type]] = {
+    "leadshine": {
+        "counts_per_motor_rev": int,
+        "cmd_units_per_motor_rev": int,
+        "profile_acceleration": int,
+        "profile_deceleration": int,
+    },
+    "moons": {
+        "counts_per_motor_rev": int,
+        "cmd_units_per_motor_rev": int,
+        "profile_acceleration": int,
+        "profile_deceleration": int,
+    },
+    "zlac": {
+        "counts_per_motor_rev": int,
+        "cmd_units_per_motor_rev": int,
+        "max_cmd_vel": int,
+        "use_drive_velocity": bool,
+        "feedback_stale_ms": int,
+    },
+    "vesc": {
+        "pole_pairs": int,
+        "max_erpm": int,
+        "min_erpm": int,
+        "hold_current_a": float,
+        "stale_ms": int,
+    },
+}
+
+_GAZEBO_MOTOR_FIELDS: dict[str, type] = {
+    "drive_bus_voltage_v": float,
+    "watchdog_ms": int,
+    "pdo_cyclic": bool,
+    "sync_hz": int,
+    "pdo_stale_ms": int,
+}
+
+
+def resolve_motor_vendor(motor_type: str) -> str | None:
+    """Map motor_type string to its vendor YAML block name (leadshine/zlac/moons/vesc)."""
+    return _MOTOR_TYPE_TO_VENDOR.get(str(motor_type or "").strip().lower())
+
+
 def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
     robot_name = str(robot_cfg["robot"])
     geom = robot_cfg.get("geometry", {}) or {}
@@ -37,6 +91,8 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
         main_cfg["wheel_base"] = float(geom["wheel_base_m"])
         main_cfg["wheel_radius"] = float(geom["wheel_radius_m"])
         main_cfg["gear_ratio"] = float(geom["gear_ratio"])
+        if "motor_type" in motor:
+            main_cfg["motor_type"] = str(motor["motor_type"])
         if "robot_footprint" in geom:
             main_cfg["robot_footprint"] = geom["robot_footprint"]
         if "surge_robot_radius_m" in geom:
@@ -53,12 +109,16 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
                 if lkey in sensors and isinstance(lidar_blk.get(lkey), dict):
                     lspec = sensors[lkey]
                     dst_l = lidar_blk[lkey]
-                    dst_l["min_range_m"] = float(lspec.get("min_range_m", 0.15))
-                    dst_l["max_range_m"] = float(lspec.get("max_range_m", 25.0))
-                    crop = float(lspec.get("fov_crop_deg", 30.0))
-                    dst_l["cut_left_deg"] = crop
-                    dst_l["cut_right_deg"] = crop
-                    dst_l["upside_down"] = bool(lspec.get("upside_down", False))
+                    if "min_range_m" in lspec:
+                        dst_l["min_range_m"] = float(lspec["min_range_m"])
+                    if "max_range_m" in lspec:
+                        dst_l["max_range_m"] = float(lspec["max_range_m"])
+                    if "fov_crop_deg" in lspec:
+                        crop = float(lspec["fov_crop_deg"])
+                        dst_l["cut_left_deg"] = crop
+                        dst_l["cut_right_deg"] = crop
+                    if "upside_down" in lspec:
+                        dst_l["upside_down"] = bool(lspec["upside_down"])
 
         if "b_T_l0" in extrinsics or "l0_T_l1" in extrinsics:
             se = main_cfg.setdefault("sensor_extrinsics", {})
@@ -82,8 +142,10 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
     motor_path = out_dir / "motor.yaml"
     if motor_path.is_file():
         motor_cfg = yaml.safe_load(motor_path.read_text(encoding="utf-8")) or {}
+        prev_vendor = resolve_motor_vendor(str(motor_cfg.get("motor_type", "")))
         if "motor_type" in motor:
             motor_cfg["motor_type"] = str(motor["motor_type"])
+        target_vendor = resolve_motor_vendor(str(motor_cfg.get("motor_type", "")))
         motor_cfg["wheel_radius_m"] = float(geom["wheel_radius_m"])
         motor_cfg["wheel_base_m"] = float(geom["wheel_base_m"])
         motor_cfg["gear_ratio"] = float(geom["gear_ratio"])
@@ -99,15 +161,28 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
         ctrl = motor_cfg.setdefault("control", {})
         if "control_loop_hz" in motor:
             ctrl["loop_hz"] = int(motor["control_loop_hz"])
-        ls = motor_cfg.setdefault("leadshine", {})
-        for k in ("counts_per_motor_rev", "cmd_units_per_motor_rev", "profile_acceleration", "profile_deceleration"):
-            if k in motor:
-                ls[k] = int(motor[k])
+        if target_vendor is not None:
+            if prev_vendor and prev_vendor != target_vendor:
+                for other_vendor in _VENDOR_MOTOR_FIELDS:
+                    if other_vendor != target_vendor:
+                        motor_cfg.pop(other_vendor, None)
+            field_specs = _VENDOR_MOTOR_FIELDS[target_vendor]
+            nested = motor.get(target_vendor) if isinstance(motor.get(target_vendor), dict) else {}
+            merged_overrides = {
+                k: nested[k] if k in nested else motor[k]
+                for k in field_specs
+                if k in nested or k in motor
+            }
+            if merged_overrides or (prev_vendor and prev_vendor != target_vendor):
+                vendor_blk = motor_cfg.setdefault(target_vendor, {})
+                for k, val in merged_overrides.items():
+                    vendor_blk[k] = field_specs[k](val)
         gz = motor_cfg.setdefault("gazebo", {})
         if "max_wheel_speed_rad_s" in limits:
             gz["max_wheel_speed_rad_s"] = float(limits["max_wheel_speed_rad_s"])
-        if "drive_bus_voltage_v" in motor:
-            gz["drive_bus_voltage_v"] = float(motor["drive_bus_voltage_v"])
+        for k, cast in _GAZEBO_MOTOR_FIELDS.items():
+            if k in motor:
+                gz[k] = cast(motor[k])
         motor_path.write_text(yaml.safe_dump(motor_cfg, sort_keys=False), encoding="utf-8")
 
 

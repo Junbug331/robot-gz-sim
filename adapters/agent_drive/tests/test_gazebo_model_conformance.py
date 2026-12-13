@@ -13,9 +13,10 @@ import unittest
 from pathlib import Path
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[5]
-RUN_SIM = REPO_ROOT / "sim" / "robot-gz-sim" / "scripts" / "run_gazebo_sim.sh"
-ROBOTS_DIR = REPO_ROOT / "sim" / "robot-gz-sim" / "adapters" / "agent_drive" / "robots"
+SIM_ROOT = Path(__file__).resolve().parents[3]
+RUN_SIM = SIM_ROOT / "scripts" / "run_gazebo_sim.sh"
+ROBOTS_DIR = SIM_ROOT / "adapters" / "agent_drive" / "robots"
+REPO_ROOT = SIM_ROOT.parents[1] if len(SIM_ROOT.parents) > 1 else SIM_ROOT
 
 
 def query_module_models() -> dict:

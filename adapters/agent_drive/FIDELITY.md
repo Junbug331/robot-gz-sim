@@ -12,6 +12,7 @@ One fidelity register per robot description under `sim/robot-gz-sim/adapters/age
 | Description | Register | Scope |
 |---|---|---|
 | `robots/generic_diff_drive.robot.yaml` | `robots/generic_diff_drive/FIDELITY.md` | Generic configurable diff-drive rig (claims nothing about any physical robot) |
+| `robots/kt_cart.robot.yaml` | `robots/kt_cart/FIDELITY.md` | KT-Cart (non-OCI) 3D trolley (`sim_model: trolley_cart`, `base_profile: kt_cart_oci`, ZLAC8015D, upside-down STL-27L, WT901) |
 | `robots/kt_cart_oci.robot.yaml` | `robots/kt_cart_oci/FIDELITY.md` | KT-Cart-OCI 3D trolley (`sim_model: trolley_cart`, ZLAC8015D, upside-down STL-27L, WT901) |
 | `robots/moons.robot.yaml` | `robots/moons/FIDELITY.md` | MOONS MBDV 3D AMR (`sim_model: arm_amr`, dual upside-down SICK TiM571, WT901, optional 6-DOF arm) |
 | `robots/leadshine1.robot.yaml` | `robots/leadshine1/FIDELITY.md` | LoadRunner 1 (`leadshine1`) 3D AMR (`sim_model: dual_lidar_amr`, dual upright SICK TiM571, Yost IMU) |

@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SIM_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 CHECKS_DIR = os.path.join(SIM_DIR, "scripts", "checks")
@@ -87,14 +89,50 @@ def cmd_despawn(world_name: str, robot: dict, container: str) -> None:
     print(f"[fleet_ctl] DESPAWN_OK robot={name} world={world_name}")
 
 
-def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, container: str) -> None:
+def resolve_body_visual_spec(models_root: str, model: str) -> tuple[str, str] | None:
+    """Return (generator_script, output_xacro) when launch_defaults.yaml requires generated visuals."""
+    if not model or "/" in model or "\\" in model or model in (".", ".."):
+        raise ValueError(f"invalid model stem '{model}'")
+    defaults_path = os.path.join(models_root, model, "launch_defaults.yaml")
+    if not os.path.isfile(defaults_path):
+        return None
+    with open(defaults_path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict) or not data.get("requires_body_visual_xacro"):
+        return None
+    gen = str(data.get("body_visual_generator", "")).strip()
+    out = str(data.get("body_visual_output", "")).strip()
+    for label, val in (("body_visual_generator", gen), ("body_visual_output", out)):
+        if not val or "/" in val or "\\" in val or val in (".", ".."):
+            raise ValueError(f"invalid {label}='{val}' in {defaults_path}")
+    return gen, out
+
+
+def prepare_body_visual_xacro(models_root: str, model: str, out_dir: str) -> str | None:
+    """Run the model's data-driven visual generator into out_dir and return the generated xacro path."""
+    spec = resolve_body_visual_spec(models_root, model)
+    if spec is None:
+        return None
+    gen, out = spec
+    gen_path = os.path.join(models_root, model, gen)
+    if not os.path.isfile(gen_path):
+        raise FileNotFoundError(f"body visual generator not found: {gen_path}")
+    subprocess.run([sys.executable, "-B", gen_path, "--out-dir", out_dir], check=True)
+    out_path = os.path.join(out_dir, out)
+    if not os.path.isfile(out_path):
+        raise FileNotFoundError(f"body visual generator did not produce expected file: {out_path}")
+    return out_path
+
+
+def _build_spawn_script(
+    world_name: str,
+    robot: dict,
+    pose: tuple[float, float, float, float],
+    models_root: str = "/opt/gazebo_sim/models",
+) -> str:
     name = robot["name"]
     model = robot["model"]
-    if pose_override is not None:
-        x, y, z, yaw = pose_override
-    else:
-        sp = robot["spawn"]
-        x, y, z, yaw = sp["x"], sp["y"], sp["z"], sp["yaw"]
+    x, y, z, yaw = pose
     seeds = robot["sensor_seeds"]
     xacro_args = [
         f"robot_ns:={name}",
@@ -110,21 +148,26 @@ def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, c
     ]
     if robot["enable_arm"]:
         xacro_args.append("enable_arm:=true")
-    # Expand URDF -> SDF inside container (so trolley_body_visual.xacro and models root resolve cleanly),
-    # invoke /world/<w>/create, and wait for the model to appear in `gz model --list` before removing temp files.
-    py_spawn = "\n".join([
-        "import math, os, re, shutil, subprocess, sys, tempfile, time",
+    return "\n".join([
+        "import math, os, re, shutil, subprocess, sys, tempfile, time, yaml",
         f"model = {model!r}",
         f"name = {name!r}",
         f"wname = {world_name!r}",
         f"xargs = {xacro_args!r}",
         f"pose = ({x:.6f}, {y:.6f}, {z:.6f}, {yaw:.6f})",
-        "mroot = '/opt/gazebo_sim/models'",
+        f"mroot = os.environ.get('GAZEBO_SIM_MODELS_ROOT', {models_root!r})",
         "tdir = tempfile.mkdtemp(prefix='fleet_spawn_', dir='/tmp')",
         "try:",
-        "    if model == 'trolley_cart':",
-        "        subprocess.run(['python3', '-B', f'{mroot}/trolley_cart/trolley_visuals.py', '--out-dir', tdir], check=True)",
-        "        xargs.append(f'body_visual_xacro:={tdir}/trolley_body_visual.xacro')",
+        "    dpath = os.path.join(mroot, model, 'launch_defaults.yaml')",
+        "    if os.path.isfile(dpath):",
+        "        ddata = yaml.safe_load(open(dpath, encoding='utf-8')) or {}",
+        "        if isinstance(ddata, dict) and ddata.get('requires_body_visual_xacro'):",
+        "            gen = str(ddata.get('body_visual_generator', '')).strip()",
+        "            out = str(ddata.get('body_visual_output', '')).strip()",
+        "            if not gen or not out or '/' in gen or '\\\\' in gen or '/' in out or '\\\\' in out or gen in ('.', '..') or out in ('.', '..'):",
+        "                sys.exit(f'invalid body_visual_generator/output in {dpath}')",
+        "            subprocess.run([sys.executable, '-B', os.path.join(mroot, model, gen), '--out-dir', tdir], check=True)",
+        "            xargs.append(f'body_visual_xacro:={os.path.join(tdir, out)}')",
         "    urdf = subprocess.check_output(['xacro', f'{mroot}/{model}/{model}.urdf.xacro', *xargs], text=True)",
         "    urdf = re.sub(r'<robot\\s+name=\"[^\"]+\"', f'<robot name=\"{name}\"', urdf, count=1)",
         "    ufile = os.path.join(tdir, f'{name}.urdf')",
@@ -148,6 +191,19 @@ def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, c
         "finally:",
         "    shutil.rmtree(tdir, ignore_errors=True)",
     ])
+
+
+def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, container: str) -> None:
+    name = robot["name"]
+    model = robot["model"]
+    if pose_override is not None:
+        x, y, z, yaw = pose_override
+    else:
+        sp = robot["spawn"]
+        x, y, z, yaw = sp["x"], sp["y"], sp["z"], sp["yaw"]
+    # Expand URDF -> SDF inside container (so generated body_visual_xacro and models root resolve cleanly),
+    # invoke /world/<w>/create, and wait for the model to appear in `gz model --list` before removing temp files.
+    py_spawn = _build_spawn_script(world_name, robot, (x, y, z, yaw))
     _run_cmd(["python3", "-B", "-c", py_spawn], container)
     print(f"[fleet_ctl] SPAWN_OK robot={name} model={model} world={world_name} pose=({x:.3f},{y:.3f},{z:.3f},{yaw:.4f})")
 

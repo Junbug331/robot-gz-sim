@@ -4,6 +4,7 @@ kind: lifter_amr
 capabilities:
   can_lift_deck: true
   has_arm: false
+  calibrated_lidar_mounts: true
 geometry:
   wheel_base_m: 0.613
   wheel_radius_m: 0.050

@@ -1,6 +1,6 @@
 # sim/robot-gz-sim/adapters/agent_drive — Contract
 
-`sim/robot-gz-sim/adapters/agent_drive` is the ROS-free `agent_drive` adapter for the standalone Gazebo Harmonic + ROS 2 Jazzy simulator module ([`sim/robot-gz-sim/CONTRACT.md`](../../CONTRACT.md)) over the `"GZS1"` ZeroMQ binary wire ([PROTOCOL.md](../../PROTOCOL.md)). Built only when `-DBUILD_ROS_GAZEBO_SIM=ON` (default `OFF`). Configuring `BUILD_SIM_ONLY=ON` and `BUILD_ROS_GAZEBO_SIM=ON` together is refused at configure time.
+`sim/robot-gz-sim/adapters/agent_drive` is the ROS-free `agent_drive` adapter for the standalone Gazebo Jetty + ROS 2 Lyrical simulator module ([`sim/robot-gz-sim/CONTRACT.md`](../../CONTRACT.md)) over the `"GZS1"` ZeroMQ binary wire ([PROTOCOL.md](../../PROTOCOL.md)). Built only when `-DBUILD_ROS_GAZEBO_SIM=ON` (default `OFF`). Configuring `BUILD_SIM_ONLY=ON` and `BUILD_ROS_GAZEBO_SIM=ON` together is refused at configure time.
 
 Gazebo Sim uses disjoint default loopback ports (`26550..26595`) and zero external simulator targets or headers.
 

@@ -1,6 +1,6 @@
-"""Unified ROS 2 launch file for the Gazebo Harmonic diff-drive simulator.
+"""Unified ROS 2 launch file for the Gazebo Jetty diff-drive simulator.
 
-Starts one Gazebo Harmonic simulation server (headless default or GUI viewer attached to the
+Starts one Gazebo Jetty simulation server (headless default or GUI viewer attached to the
 same server), spawns the selected robot from /opt/gazebo_sim/models/<robot>/ (reading per-robot
 defaults from launch_defaults.yaml), bridges /clock and /imu/raw via ros_gz_bridge, and runs
 ImuNoiseDelayNode + GazeboSimLinkBridge (GZS1 ZeroMQ on 127.0.0.1:26550..26595).
@@ -214,13 +214,40 @@ def _load_robot_kinematics(robot: str) -> dict:
     geom = data.get("geometry", {}) or {}
     limits = data.get("limits", {}) or {}
     sensors = data.get("sensors", {}) or {}
+    capabilities = data.get("capabilities", {}) or {}
+    front_depth = sensors.get("front_depth", {}) or {}
+    back_depth = sensors.get("back_depth", {}) or {}
+    front_min_m = float(front_depth.get("min_depth_m", 0.35))
+    back_min_m = float(back_depth.get("min_depth_m", front_min_m))
+    front_max_m = float(front_depth.get("max_depth_m", 6.0))
+    back_max_m = float(back_depth.get("max_depth_m", front_max_m))
     return {
         "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
         "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
         "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
         "has_depth": ("front_depth" in sensors) or ("back_depth" in sensors),
         "has_cameras": any(str(k).startswith("camera_") for k in sensors),
+        "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
+        "front_depth_min_m": front_min_m,
+        "back_depth_min_m": back_min_m,
+        "front_depth_max_m": front_max_m,
+        "back_depth_max_m": back_max_m,
     }
+
+
+def _xacro_declares_arg(xacro_path: str, arg_name: str) -> bool:
+    try:
+        with open(xacro_path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return False
+    return bool(re.search(rf'<xacro:arg\s+[^>]*name="{re.escape(arg_name)}"', text))
+
+
+def _resolve_d455_min_depth_m(model_min_depth_m: float, width: str, height: str) -> float:
+    if (width, height) == ("640", "480"):
+        return float(model_min_depth_m)
+    return max(float(model_min_depth_m), 0.35)
 
 
 def _resolve_arg(context, name: str, fallback: str) -> str:
@@ -286,8 +313,8 @@ def _build_robot_nodes(context, *args, **kwargs):
     if depth_source not in ("analytic", "d455"):
         raise RuntimeError("depth_source must be analytic or d455")
     if depth_source == "d455":
-        if not (use_gzs1 and enable_depth and robot == "lifter_amr"):
-            raise RuntimeError("depth_source:=d455 requires the lifter and GZS1 depth relay")
+        if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
+            raise RuntimeError("depth_source:=d455 requires a depth-capable robot model and GZS1 depth relay")
         if d455_depth_w not in ("640", "848") or d455_depth_h != "480":
             raise RuntimeError("D455 relay expects 640x480 or 848x480")
         f_depth = b_depth = True
@@ -349,8 +376,11 @@ def _build_robot_nodes(context, *args, **kwargs):
     if calibrated not in ("true", "false"):
         raise RuntimeError("rig93_calibrated_lidar_mounts must be true or false")
     if calibrated == "true":
-        if robot != "lifter_amr":
-            raise RuntimeError("rig93_calibrated_lidar_mounts requires lifter_amr")
+        if not (
+            kinematics["supports_calibrated_lidar_mounts"]
+            and _xacro_declares_arg(xacro_path, "rig93_calibrated_lidar_mounts")
+        ):
+            raise RuntimeError(f"rig93_calibrated_lidar_mounts is not supported by robot '{robot}'")
         xacro_args.append("rig93_calibrated_lidar_mounts:=true")
     if lidar_scan_z_m and lidar_scan_z_m != "auto":
         xacro_args.append(f"lidar_scan_z_m:={lidar_scan_z_m}")
@@ -486,7 +516,7 @@ def _build_robot_nodes(context, *args, **kwargs):
                     "enable_depth": enable_depth,
                     "depth_source": depth_source,
                     "depth_width": int(d455_depth_w),
-                    "require_depth_stamp": robot == "lifter_amr" and depth_source == "analytic",
+                    "require_depth_stamp": kinematics["has_depth"] and depth_source == "analytic",
                     "enable_cameras": any_robot_camera_stream,
                     "camera_width_px": int(camera_width),
                     "camera_height_px": int(camera_height),
@@ -537,10 +567,12 @@ def _build_robot_nodes(context, *args, **kwargs):
     if kinematics["has_depth"]:
         d455_bridge_args = []
         cam_specs = (
-            ("front_d455", f_color, f_depth, f_aligned, f_pc, f_infra, f_imu, int(derived_seeds["d455_front"])),
-            ("back_d455", b_color, b_depth, b_aligned, b_pc, b_infra, b_imu, int(derived_seeds["d455_back"])),
+            ("front_d455", f_color, f_depth, f_aligned, f_pc, f_infra, f_imu, int(derived_seeds["d455_front"]),
+             kinematics["front_depth_min_m"], kinematics["front_depth_max_m"]),
+            ("back_d455", b_color, b_depth, b_aligned, b_pc, b_infra, b_imu, int(derived_seeds["d455_back"]),
+             kinematics["back_depth_min_m"], kinematics["back_depth_max_m"]),
         )
-        for cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed in cam_specs:
+        for cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_min_m, c_max_m in cam_specs:
             ns = f"/{cname}"
             if c_col:
                 d455_bridge_args.extend([
@@ -567,9 +599,9 @@ def _build_robot_nodes(context, *args, **kwargs):
                                 "enable_color": c_col,
                                 "baseline_m": 0.095,
                                 "subpixel_rms_px": d455_subpixel_rms_px,
-                                "min_depth_m": 0.32 if robot == "lifter_amr" and (d455_depth_w, d455_depth_h) == ("640", "480") else 0.35,
+                                "min_depth_m": _resolve_d455_min_depth_m(c_min_m, d455_depth_w, d455_depth_h),
                                 "require_depth_info": depth_source == "d455",
-                                "max_depth_m": 6.0,
+                                "max_depth_m": c_max_m,
                                 "rng_seed": c_seed,
                             }
                         ],
@@ -640,7 +672,7 @@ def generate_launch_description():
     world_arg = DeclareLaunchArgument(
         "world",
         default_value=os.path.join(WORLDS_ROOT, "basic", "calibration_room.sdf"),
-        description="Path to Gazebo Harmonic SDF world file.",
+        description="Path to Gazebo Jetty SDF world file.",
     )
     robot_arg = DeclareLaunchArgument(
         "robot",
@@ -719,7 +751,7 @@ def generate_launch_description():
     initial_lift_arg = DeclareLaunchArgument("initial_lift_height_m", default_value="auto")
     calibrated_lidar_arg = DeclareLaunchArgument(
         "rig93_calibrated_lidar_mounts", default_value="false",
-        description="Lifter only. Use rear-left LiDAR 0 and front-right LiDAR 1 with matching consumer transforms.",
+        description="Models with capabilities.calibrated_lidar_mounts only. Use calibrated LiDAR mounts with matching consumer transforms.",
     )
     lidar_scan_z_arg = DeclareLaunchArgument("lidar_scan_z_m", default_value="auto")
     transport_mode_arg = DeclareLaunchArgument(

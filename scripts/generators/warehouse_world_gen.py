@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Primitive-only Gazebo Harmonic warehouse world and nav-graph generator.
+"""Primitive-only Gazebo Jetty warehouse world and nav-graph generator.
 
 Zero external dependencies (Python stdlib only). Rebuilds a warehouse hall from
 measured Isaac Sim full_warehouse.usd dimensions plus stated standard values,
@@ -47,13 +47,75 @@ DEFAULT_PALLET_WID_M = 0.80         # ASSUMED: EPAL / EUR-1 standard (EN 13698-1
 DEFAULT_PALLET_DECK_H_M = 0.15      # ASSUMED: EPAL / EUR-1 height (144 mm rounded)
 DEFAULT_OCCUPIED_ROLLTAINER_BAYS = (0,)  # Bay indices holding a dynamic real_rack rolltainer
 
-# Collision-free robot start poses (x_m, y_m, z_m, yaw_rad) and footprints (len_m, wid_m).
-# Sources: models/{arm_amr,trolley_cart,lifter_amr}/model.yaml.
-ROBOT_FOOTPRINTS_M: dict[str, tuple[float, float]] = {
+_FALLBACK_ROBOT_FOOTPRINTS_M: dict[str, tuple[float, float]] = {
     "arm_amr": (0.800, 0.600),
     "trolley_cart": (0.750, 0.450),
     "lifter_amr": (1.360, 0.720),
 }
+_FOOTPRINT_KEY_PAIRS: tuple[tuple[str, str], ...] = (
+    ("footprint_length_m", "footprint_width_m"),
+    ("chassis_length_m", "chassis_width_m"),
+    ("deck_length_m", "deck_width_m"),
+    ("hull_length_m", "hull_width_m"),
+)
+DEFAULT_MODELS_ROOT = Path(_SCRIPT_DIR).parents[1] / "models"
+
+
+def _parse_model_geometry_scalars(model_yaml: Path) -> dict[str, float]:
+    """Stdlib-only parser for numeric scalar keys inside top-level `geometry:` of model.yaml."""
+    geom: dict[str, float] = {}
+    in_geometry = False
+    for raw in model_yaml.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent == 0:
+            in_geometry = stripped == "geometry:"
+            continue
+        if in_geometry and indent == 2 and ":" in stripped:
+            key, _, val = stripped.partition(":")
+            val = val.split("#", 1)[0].strip()
+            try:
+                fval = float(val)
+            except ValueError:
+                continue
+            if math.isfinite(fval) and fval > 0.0:
+                geom[key.strip()] = fval
+    return geom
+
+
+def load_robot_footprint(robot: str, models_root: Path | None = None) -> tuple[float, float] | None:
+    """Load (length_m, width_m) footprint for one robot stem from models/<robot>/model.yaml."""
+    if not robot or "/" in robot or "\\" in robot or robot in (".", ".."):
+        return None
+    root = Path(models_root) if models_root is not None else DEFAULT_MODELS_ROOT
+    model_yaml = root / robot / "model.yaml"
+    if not model_yaml.is_file():
+        return None
+    geom = _parse_model_geometry_scalars(model_yaml)
+    for len_k, wid_k in _FOOTPRINT_KEY_PAIRS:
+        if len_k in geom and wid_k in geom:
+            return (geom[len_k], geom[wid_k])
+    return None
+
+
+def load_robot_footprints(models_root: Path | None = None) -> dict[str, tuple[float, float]]:
+    """Discover robot footprints dynamically from models/<stem>/model.yaml (with fallback)."""
+    root = Path(models_root) if models_root is not None else DEFAULT_MODELS_ROOT
+    found: dict[str, tuple[float, float]] = {}
+    if root.is_dir():
+        for entry in sorted(root.iterdir()):
+            if not entry.is_dir():
+                continue
+            fp = load_robot_footprint(entry.name, models_root=root)
+            if fp is not None:
+                found[entry.name] = fp
+    return found if found else dict(_FALLBACK_ROBOT_FOOTPRINTS_M)
+
+
+# Collision-free robot start poses (x_m, y_m, z_m, yaw_rad) and dynamically loaded footprints (len_m, wid_m).
+ROBOT_FOOTPRINTS_M: dict[str, tuple[float, float]] = load_robot_footprints()
 ROBOT_START_POSES: dict[str, tuple[float, float, float, float]] = {
     "arm_amr": (-4.0, 0.0, 0.02, 0.0),
     "trolley_cart": (0.0, 0.0, 0.02, 0.0),
@@ -391,7 +453,7 @@ def _rolltainers_xml(p: WarehouseParams, check_meshes: bool = True) -> str:
 
 
 def render_warehouse_world_sdf(params: WarehouseParams = DEFAULT_WAREHOUSE, check_meshes: bool = True) -> str:
-    """Render the complete primitive-only Gazebo Harmonic warehouse SDF."""
+    """Render the complete primitive-only Gazebo Jetty warehouse SDF."""
     if not isinstance(params, WarehouseParams):
         raise ValueError(f"params must be WarehouseParams, got {type(params).__name__}")
     walls_xml = _walls_xml(params)
@@ -590,15 +652,20 @@ def check_robot_pose_clearance(
     pose_xyzyaw: tuple[float, float, float, float],
     params: WarehouseParams = DEFAULT_WAREHOUSE,
     margin_m: float = 0.20,
+    models_root: Path | None = None,
 ) -> list[str]:
     """Return list of colliding obstacle names for robot at pose_xyzyaw (empty when clear)."""
-    if robot not in ROBOT_FOOTPRINTS_M:
-        raise ValueError(f"unknown robot '{robot}' (available: {', '.join(sorted(ROBOT_FOOTPRINTS_M))})")
+    footprints = load_robot_footprints(models_root) if models_root is not None else ROBOT_FOOTPRINTS_M
+    fp = footprints.get(robot)
+    if fp is None and models_root is None:
+        fp = load_robot_footprint(robot)
+    if fp is None:
+        raise ValueError(f"unknown robot '{robot}' (available: {', '.join(sorted(footprints))})")
     if len(pose_xyzyaw) != 4 or any(not math.isfinite(float(v)) for v in pose_xyzyaw):
         raise ValueError(f"invalid pose {pose_xyzyaw!r}")
     if not math.isfinite(margin_m) or margin_m < 0.0:
         raise ValueError(f"margin_m={margin_m!r} must be finite and >= 0")
-    flen, fwid = ROBOT_FOOTPRINTS_M[robot]
+    flen, fwid = fp
     rx, ry, _, ryaw = pose_xyzyaw
     robot_box = OrientedBox2D(robot, rx, ry, flen, fwid, ryaw)
     return [obs.name for obs in list_obstacle_boxes_2d(params) if obbs_overlap(robot_box, obs, pad_m=margin_m)]

@@ -13,7 +13,10 @@ Pure Python test (stdlib + PyYAML): confirms that:
 from __future__ import annotations
 
 import ast
+import importlib.util
 import pathlib
+import sys
+import types
 import unittest
 import xml.etree.ElementTree as ET
 import yaml
@@ -65,6 +68,69 @@ class Ros2PortabilityContractTests(unittest.TestCase):
                 self.assertGreater(float(data["geometry"]["wheel_radius_m"]), 0.0)
                 self.assertGreater(float(data["geometry"]["wheel_base_m"]), 0.0)
                 self.assertGreater(float(data["limits"]["max_wheel_speed_rad_s"]), 0.0)
+
+    def test_generic_launch_has_no_robot_name_hardcodes_and_matches_capabilities(self) -> None:
+        base_path = BRIDGE_DIR / "launch" / "generic_diff_drive_sim.launch.py"
+        base_src = base_path.read_text(encoding="utf-8")
+        self.assertNotIn('"lifter_amr"', base_src)
+        self.assertNotIn("'lifter_amr'", base_src)
+        self.assertIn("supports_calibrated_lidar_mounts", base_src)
+        self.assertIn("_xacro_declares_arg", base_src)
+        self.assertIn("_resolve_d455_min_depth_m", base_src)
+        for robot in ALL_ROBOTS:
+            data = yaml.safe_load((MODELS_DIR / robot / "model.yaml").read_text(encoding="utf-8"))
+            caps = data.get("capabilities", {}) or {}
+            xacro_src = (MODELS_DIR / robot / f"{robot}.urdf.xacro").read_text(encoding="utf-8")
+            if caps.get("calibrated_lidar_mounts"):
+                self.assertIn('name="rig93_calibrated_lidar_mounts"', xacro_src, robot)
+            sensors = data.get("sensors", {}) or {}
+            if "front_depth" in sensors:
+                self.assertGreater(float(sensors["front_depth"]["min_depth_m"]), 0.0, robot)
+
+        # Runtime-verify launch helper functions against real models/ (stubbing ROS 2 launch imports offline).
+        stub_names = (
+            "ament_index_python",
+            "ament_index_python.packages",
+            "launch",
+            "launch.actions",
+            "launch.event_handlers",
+            "launch.events",
+            "launch.launch_description_sources",
+            "launch.substitutions",
+            "launch_ros",
+            "launch_ros.actions",
+            "launch_ros.parameter_descriptions",
+        )
+        saved = {name: sys.modules.get(name) for name in stub_names}
+        try:
+            for name in stub_names:
+                if name not in sys.modules:
+                    mod = types.ModuleType(name)
+                    mod.__getattr__ = lambda _attr: object  # type: ignore[method-assign]
+                    sys.modules[name] = mod
+            spec = importlib.util.spec_from_file_location("generic_diff_drive_sim_launch_test", base_path)
+            launch_mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(launch_mod)
+            launch_mod.MODELS_ROOT = str(MODELS_ROOT := MODELS_DIR)
+            lifter = launch_mod._load_robot_kinematics("lifter_amr")
+            self.assertTrue(lifter["has_depth"])
+            self.assertTrue(lifter["supports_calibrated_lidar_mounts"])
+            self.assertAlmostEqual(lifter["front_depth_min_m"], 0.32, places=6)
+            self.assertAlmostEqual(lifter["back_depth_min_m"], 0.32, places=6)
+            self.assertAlmostEqual(launch_mod._resolve_d455_min_depth_m(0.32, "640", "480"), 0.32, places=6)
+            self.assertAlmostEqual(launch_mod._resolve_d455_min_depth_m(0.32, "848", "480"), 0.35, places=6)
+            self.assertAlmostEqual(launch_mod._resolve_d455_min_depth_m(0.40, "848", "480"), 0.40, places=6)
+            self.assertTrue(launch_mod._xacro_declares_arg(str(MODELS_ROOT / "lifter_amr" / "lifter_amr.urdf.xacro"), "rig93_calibrated_lidar_mounts"))
+            cart = launch_mod._load_robot_kinematics("trolley_cart")
+            self.assertFalse(cart["has_depth"])
+            self.assertFalse(cart["supports_calibrated_lidar_mounts"])
+            self.assertFalse(launch_mod._xacro_declares_arg(str(MODELS_ROOT / "trolley_cart" / "trolley_cart.urdf.xacro"), "rig93_calibrated_lidar_mounts"))
+        finally:
+            for name, orig in saved.items():
+                if orig is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = orig
 
 
 if __name__ == "__main__":

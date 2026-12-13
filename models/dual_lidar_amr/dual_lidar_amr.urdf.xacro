@@ -243,6 +243,10 @@
       <min_range_m>0.05</min_range_m>
       <max_range_m>25.0</max_range_m>
       <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+      <heavy_tail_prob>0.005</heavy_tail_prob>
+      <heavy_tail_std_m>0.012</heavy_tail_std_m>
+      <burst_dropout_prob>0.001</burst_dropout_prob>
+      <burst_dropout_max_len>4</burst_dropout_max_len>
       <dropout_prob>0.0</dropout_prob>
       <upside_down>false</upside_down>
       <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
@@ -269,6 +273,10 @@
         <min_range_m>0.05</min_range_m>
         <max_range_m>25.0</max_range_m>
         <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+        <heavy_tail_prob>0.005</heavy_tail_prob>
+        <heavy_tail_std_m>0.012</heavy_tail_std_m>
+        <burst_dropout_prob>0.001</burst_dropout_prob>
+        <burst_dropout_max_len>4</burst_dropout_max_len>
         <dropout_prob>0.0</dropout_prob>
         <upside_down>false</upside_down>
         <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>

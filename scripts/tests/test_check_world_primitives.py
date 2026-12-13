@@ -507,10 +507,30 @@ class WorldPrimitivesGuardTests(unittest.TestCase):
                 [],
                 f"{robot} start pose collides with an obstacle",
             )
+        for robot in (
+            "arm_amr",
+            "compact_amr_wb461",
+            "compact_amr_wb474",
+            "dual_lidar_amr",
+            "generic_diff_drive",
+            "lifter_amr",
+            "trolley_cart",
+        ):
+            self.assertIn(robot, wwg.ROBOT_FOOTPRINTS_M)
             self.assertEqual(
                 wwg.check_robot_pose_clearance(robot, (0.0, 0.0, 0.02, 0.0), margin_m=0.20),
                 [],
                 f"{robot} origin pose collides with an obstacle",
+            )
+        with tempfile.TemporaryDirectory(prefix="wwg_models_", dir=_temp_parent()) as custom_models:
+            custom_dir = os.path.join(custom_models, "custom_bot")
+            os.makedirs(custom_dir)
+            with open(os.path.join(custom_dir, "model.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("model_schema_version: 1\ngeometry:\n  chassis_length_m: 0.90\n  chassis_width_m: 0.55\n")
+            self.assertEqual(wwg.load_robot_footprints(custom_models), {"custom_bot": (0.90, 0.55)})
+            self.assertEqual(
+                wwg.check_robot_pose_clearance("custom_bot", (0.0, 0.0, 0.02, 0.0), margin_m=0.20, models_root=custom_models),
+                [],
             )
         rack_hit = wwg.check_robot_pose_clearance("arm_amr", (0.51, 2.40, 0.02, 0.0), margin_m=0.0)
         self.assertTrue(any(name.startswith("rack_") for name in rack_hit), f"expected rack collision, got {rack_hit}")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Multi-host GPU preflight for Gazebo Harmonic simulator (zero host modifications).
+# Multi-host GPU preflight for Gazebo Jetty simulator (zero host modifications).
 # Default is CPU (no GPU use unless caller opts in with --gpu nvidia or --gpu auto).
 # Checks nvidia-smi / NVML health, foreign-user GPU compute & graphics processes, EGL vendor JSON,
 # NVIDIA container toolkit, and (optionally) in-container surfaceless EGL renderer (--pull=never).

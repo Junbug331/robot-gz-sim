@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unified launcher for the isolated Gazebo Harmonic simulator (--network=none + loopback UDS relay).
+# Unified launcher for the isolated Gazebo Jetty simulator (--network=none + loopback UDS relay).
 # Modes: --headless (default), --gui (real display local or ssh -X), --gui-virtual (in-container Xvfb proof only).
 set -euo pipefail
 

@@ -347,6 +347,175 @@ class SixRobotsSuiteTests(unittest.TestCase):
             self.assertEqual(dr.returncode, 0, dr.stderr)
             self.assertIn(f"robot={m}", dr.stdout)
 
+    def test_all_tim571_models_wire_heavy_tail_and_burst_dropout_noise(self) -> None:
+        tim_models = ("lifter_amr", "dual_lidar_amr", "arm_amr", "compact_amr_wb474", "compact_amr_wb461")
+        required_tags = (
+            "<heavy_tail_prob>0.005</heavy_tail_prob>",
+            "<heavy_tail_std_m>0.012</heavy_tail_std_m>",
+            "<burst_dropout_prob>0.001</burst_dropout_prob>",
+            "<burst_dropout_max_len>4</burst_dropout_max_len>",
+        )
+        for model in tim_models:
+            with self.subTest(model=model):
+                text = (MODELS_DIR / model / f"{model}.urdf.xacro").read_text(encoding="utf-8")
+                for tag in required_tags:
+                    self.assertEqual(text.count(tag), 2, f"{model} expected 2 occurrences of {tag}")
+
+    def test_kt_cart_non_oci_profile_descriptor_fidelity_and_staging(self) -> None:
+        valid_status = ("SAME", "GAP", "INTENDED", "UNKNOWN")
+        valid_scope = ("GENERIC", "ROBOT")
+        ry = ROBOTS_DIR / "kt_cart.robot.yaml"
+        fm = ROBOTS_DIR / "kt_cart" / "FIDELITY.md"
+        self.assertTrue(ry.is_file())
+        self.assertTrue(fm.is_file())
+        self.assertFalse((ADAPTER_DIR / "config" / "kt_cart").exists())
+
+        rdata = yaml.safe_load(ry.read_text(encoding="utf-8"))
+        self.assertEqual(rdata["robot"], "kt_cart")
+        self.assertEqual(rdata["sim_model"], "trolley_cart")
+        self.assertEqual(rdata["base_profile"], "kt_cart_oci")
+        self.assertEqual(rdata["profile_model_stl"], "models/trolley_cart/model.stl")
+
+        row_count = 0
+        has_intended_cm1 = False
+        for line in fm.read_text(encoding="utf-8").splitlines():
+            if not re.match(r"^\|\s*[A-Z]-[A-Z0-9]+(?:-[0-9]+)?\s*\|", line):
+                continue
+            cols = [c.strip() for c in line.strip().strip("|").split("|")]
+            self.assertEqual(len(cols), 8, f"bad FIDELITY.md row in {fm}: {line}")
+            st_word = cols[6].split()[0].rstrip(":,;.")
+            sc_word = cols[7].split()[0].rstrip(":,;.")
+            self.assertIn(st_word, valid_status)
+            self.assertIn(sc_word, valid_scope)
+            if cols[0] == "C-M1" and st_word == "INTENDED":
+                has_intended_cm1 = True
+            row_count += 1
+        self.assertGreaterEqual(row_count, 5)
+        self.assertTrue(has_intended_cm1)
+
+        with tempfile.TemporaryDirectory(prefix="stage_kt_cart_") as td:
+            out_dir = Path(td) / "profile"
+            proc = subprocess.run(
+                [
+                    sys.executable, "-B", str(STAGE_SCRIPT),
+                    "--gazebo-dir", str(ADAPTER_DIR),
+                    "--sim-dir", str(SIM_ROOT),
+                    "--profile", "kt_cart",
+                    "--robot", "kt_cart",
+                    "--out-dir", str(out_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            st_main = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+            st_motor = yaml.safe_load((out_dir / "motor.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(st_main["robot"]["name"], "kt_cart")
+            self.assertEqual(st_main["robot"]["description"], "kt_cart")
+            self.assertEqual(st_main["motor_type"], "zlac_can")
+            self.assertNotIn("cut_left_deg", st_main["lidar"]["lidar_0"])
+            self.assertEqual(st_motor["motor_type"], "zlac_can")
+            self.assertNotIn("leadshine", st_motor)
+            self.assertEqual(st_motor["zlac"]["counts_per_motor_rev"], 4096)
+            self.assertEqual(st_motor["zlac"]["max_cmd_vel"], 480)
+            self.assertTrue(st_motor["zlac"]["use_drive_velocity"])
+            self.assertEqual(st_motor["zlac"]["feedback_stale_ms"], 300)
+            src_sha = hashlib.sha256((MODELS_DIR / "trolley_cart" / "model.stl").read_bytes()).hexdigest()
+            dst_sha = hashlib.sha256((out_dir / "model.stl").read_bytes()).hexdigest()
+            self.assertEqual(src_sha, dst_sha)
+
+    def test_stage_robot_profile_routes_motor_overrides_for_all_vendors(self) -> None:
+        sys.path.insert(0, str(ADAPTER_DIR / "scripts"))
+        import stage_robot_profile as srp  # noqa: E402
+
+        cases = (
+            (
+                "zlac_can",
+                "zlac",
+                "leadshine1",
+                {
+                    "motor_type": "zlac_can",
+                    "counts_per_motor_rev": 8192,
+                    "cmd_units_per_motor_rev": 60,
+                    "max_cmd_vel": 360,
+                    "use_drive_velocity": False,
+                    "feedback_stale_ms": 250,
+                    "drive_bus_voltage_v": 24.5,
+                },
+                {"counts_per_motor_rev": 8192, "cmd_units_per_motor_rev": 60, "max_cmd_vel": 360, "use_drive_velocity": False, "feedback_stale_ms": 250},
+            ),
+            (
+                "moons_can",
+                "moons",
+                "leadshine1",
+                {
+                    "motor_type": "moons_can",
+                    "counts_per_motor_rev": 10000,
+                    "cmd_units_per_motor_rev": 10000,
+                    "profile_acceleration": 60000,
+                    "profile_deceleration": 250000,
+                    "pdo_cyclic": True,
+                    "sync_hz": 100,
+                    "pdo_stale_ms": 150,
+                },
+                {"counts_per_motor_rev": 10000, "cmd_units_per_motor_rev": 10000, "profile_acceleration": 60000, "profile_deceleration": 250000},
+            ),
+            (
+                "vesc_can",
+                "vesc",
+                "leadshine1",
+                {
+                    "motor_type": "vesc_can",
+                    "pole_pairs": 14,
+                    "max_erpm": 72000,
+                    "min_erpm": 800,
+                    "hold_current_a": 1.5,
+                    "stale_ms": 200,
+                },
+                {"pole_pairs": 14, "max_erpm": 72000, "min_erpm": 800, "hold_current_a": 1.5, "stale_ms": 200},
+            ),
+            (
+                "leadshine_can",
+                "leadshine",
+                "kt_cart_oci",
+                {
+                    "motor_type": "leadshine_can",
+                    "counts_per_motor_rev": 131072,
+                    "cmd_units_per_motor_rev": 10000,
+                    "profile_acceleration": 180000,
+                    "profile_deceleration": 280000,
+                },
+                {"counts_per_motor_rev": 131072, "cmd_units_per_motor_rev": 10000, "profile_acceleration": 180000, "profile_deceleration": 280000},
+            ),
+        )
+        for motor_type, vendor_blk, base_prof, motor_dict, expected_vendor in cases:
+            with self.subTest(motor_type=motor_type), tempfile.TemporaryDirectory(prefix=f"stage_{vendor_blk}_") as td:
+                out_dir = Path(td) / "out"
+                src_dir = ADAPTER_DIR / "config" / base_prof
+                out_dir.mkdir(parents=True)
+                for fn in ("main.yaml", "motor.yaml"):
+                    (out_dir / fn).write_text((src_dir / fn).read_text(encoding="utf-8"), encoding="utf-8")
+                cfg = {
+                    "robot": f"test_{vendor_blk}",
+                    "geometry": {"wheel_base_m": 0.50, "wheel_radius_m": 0.08, "gear_ratio": 10.0},
+                    "limits": {"max_wheel_speed_rad_s": 25.0},
+                    "motor": motor_dict,
+                }
+                srp._stage_overrides(out_dir, cfg)
+                st_motor = yaml.safe_load((out_dir / "motor.yaml").read_text(encoding="utf-8"))
+                self.assertEqual(st_motor["motor_type"], motor_type)
+                self.assertIn(vendor_blk, st_motor)
+                for k, v in expected_vendor.items():
+                    self.assertEqual(st_motor[vendor_blk][k], v)
+                for other in ("leadshine", "zlac", "moons", "vesc"):
+                    if other != vendor_blk:
+                        self.assertNotIn(other, st_motor)
+                if motor_type == "moons_can":
+                    self.assertTrue(st_motor["gazebo"]["pdo_cyclic"])
+                    self.assertEqual(st_motor["gazebo"]["sync_hz"], 100)
+                    self.assertEqual(st_motor["gazebo"]["pdo_stale_ms"], 150)
+
 
 if __name__ == "__main__":
     unittest.main()

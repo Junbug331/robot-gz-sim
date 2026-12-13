@@ -122,6 +122,18 @@ class AdapterDiscoveryTests(unittest.TestCase):
         self.assertIn("STUB_ADAPTER_RAN beta_client --robot alpha_profile ", foreign.stdout)
         self.assertNotIn("--robot beta_profile", foreign.stdout)
 
+    def test_exact_profile_match_preserved_when_multiple_profiles_share_sim_model(self) -> None:
+        launcher = make_tree(self.tmp, ["alpha_client"])
+        (self.tmp / "models" / "trolley_cart").mkdir()
+        robots = self.tmp / "adapters" / "alpha_client" / "robots"
+        robots.mkdir()
+        (robots / "kt_cart.robot.yaml").write_text("sim_model: trolley_cart\n")
+        (robots / "kt_cart_oci.robot.yaml").write_text("sim_model: trolley_cart\n")
+        for profile in ("kt_cart", "kt_cart_oci"):
+            proc = run_launcher(launcher, "--robot", profile, "--world", "w1", "--port", "9394")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(f"STUB_ADAPTER_RAN alpha_client --robot {profile} ", proc.stdout)
+
     def test_listing_robots_with_several_adapters_needs_no_choice(self) -> None:
         launcher = make_tree(self.tmp, ["alpha_client", "beta_client"])
         proc = run_launcher(launcher, "--list-robots")

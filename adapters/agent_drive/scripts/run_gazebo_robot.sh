@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unified one-command launcher for a Gazebo Harmonic robot + hardware-mode agent_drive_web_live.
+# Unified one-command launcher for a Gazebo Jetty robot + hardware-mode agent_drive_web_live.
 # Stages a per-run deterministic 2D map, tool seed folder, and profile copy (zero repo writes),
 # launches run_gazebo_sim.sh (--network=none + loopback UDS relay), starts agent_drive_web_live
 # with LOG_SAVE forwarding into a surviving log folder, and cleans up staging/processes on exit.
@@ -69,7 +69,7 @@ ARM_INTERLOCK_KEY=ROBOT_MANIPULATOR_OBSERVE_ONLY
 usage() {
     cat <<'EOF'
 Usage: run_gazebo_robot.sh [options] [-- <extra run_gazebo_sim.sh args>]
-Launches Gazebo Harmonic + hardware-mode agent_drive_web_live with a per-run
+Launches Gazebo Jetty + hardware-mode agent_drive_web_live with a per-run
 deterministic 2D room map and device-free tool seeds. For ulamr_a600_vesc with
 rolltainer_pick.sdf, you can test live rolltainer detection (rolltainer_pose),
 SLAM localization, and driving under the cart (RGR align + dock drive, with

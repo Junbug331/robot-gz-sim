@@ -8,6 +8,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
 
 import yaml
@@ -22,6 +23,7 @@ for d in (CHECKS_DIR, RUNTIME_DIR):
 
 from check_fleet_config import load_fleet_file, validate_and_resolve_fleet, validate_bind_host  # noqa: E402
 from d2d_link_impair import LinkImpairmentModel  # noqa: E402
+import fleet_ctl  # noqa: E402
 from fleet_seed import SENSOR_TAGS, derive_robot_seed, derive_sensor_seeds  # noqa: E402
 from gzs1_edge_relay import (  # noqa: E402
     GZS1_MAGIC,
@@ -309,6 +311,66 @@ class FleetSuiteTests(unittest.TestCase):
         self.assertIn("--network=none", proc_single.stdout)
         self.assertNotIn("GAZEBO_SIM_FLEET_JSON", proc_single.stdout)
         self.assertNotIn("--allow-lan-bind", proc_single.stdout)
+
+    def test_fleet_ctl_body_visual_xacro_is_data_driven(self) -> None:
+        with open(os.path.join(RUNTIME_DIR, "fleet_ctl.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("trolley_cart", src)
+        self.assertNotIn("trolley_visuals", src)
+
+        models_root = os.path.join(SIM_DIR, "models")
+        self.assertEqual(
+            fleet_ctl.resolve_body_visual_spec(models_root, "trolley_cart"),
+            ("trolley_visuals.py", "trolley_body_visual.xacro"),
+        )
+        self.assertIsNone(fleet_ctl.resolve_body_visual_spec(models_root, "lifter_amr"))
+        self.assertIsNone(fleet_ctl.resolve_body_visual_spec(models_root, "arm_amr"))
+
+        with tempfile.TemporaryDirectory(prefix="fleet_vis_test_") as td:
+            custom_dir = os.path.join(td, "custom_rig")
+            os.makedirs(custom_dir)
+            with open(os.path.join(custom_dir, "launch_defaults.yaml"), "w", encoding="utf-8") as fh:
+                yaml.safe_dump(
+                    {
+                        "requires_body_visual_xacro": True,
+                        "body_visual_generator": "gen_custom.py",
+                        "body_visual_output": "custom_body.xacro",
+                    },
+                    fh,
+                )
+            with open(os.path.join(custom_dir, "gen_custom.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "import argparse, os\n"
+                    "p = argparse.ArgumentParser(); p.add_argument('--out-dir', required=True); a = p.parse_args()\n"
+                    "open(os.path.join(a.out_dir, 'custom_body.xacro'), 'w').write('<robot/>')\n"
+                )
+            out_dir = os.path.join(td, "out")
+            os.makedirs(out_dir)
+            generated = fleet_ctl.prepare_body_visual_xacro(td, "custom_rig", out_dir)
+            self.assertEqual(generated, os.path.join(out_dir, "custom_body.xacro"))
+            self.assertTrue(os.path.isfile(generated))
+
+            # Path traversal in launch_defaults.yaml must fail closed.
+            bad_dir = os.path.join(td, "bad_rig")
+            os.makedirs(bad_dir)
+            with open(os.path.join(bad_dir, "launch_defaults.yaml"), "w", encoding="utf-8") as fh:
+                yaml.safe_dump(
+                    {
+                        "requires_body_visual_xacro": True,
+                        "body_visual_generator": "../escape.py",
+                        "body_visual_output": "body.xacro",
+                    },
+                    fh,
+                )
+            with self.assertRaises(ValueError):
+                fleet_ctl.resolve_body_visual_spec(td, "bad_rig")
+
+            # Spawn script must reference launch_defaults.yaml generically (zero model hardcodes).
+            resolved = load_fleet_file(os.path.join(SIM_DIR, "fleets", "trolley_cart_convoy_2.fleet.yaml"), sim_dir=SIM_DIR)
+            script = fleet_ctl._build_spawn_script("warehouse", resolved["robots"][0], (0.0, 0.0, 0.02, 0.0))
+            self.assertIn("requires_body_visual_xacro", script)
+            self.assertIn("body_visual_generator", script)
+            self.assertNotIn("trolley_visuals", script)
 
 
 if __name__ == "__main__":
