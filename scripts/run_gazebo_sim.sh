@@ -91,7 +91,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
   --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
   --can-lift-deck         Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
-  --joystick              Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rmw)
+  --joystick              Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rw)
   --joystick-device <p>   Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick; default: /dev/input/js0)
   --web-relay-port <N>    Relay an external HTTP port to loopback when --can-lift-deck is active
   --expose-ground-truth   Expose loopback TCP 127.0.0.1:26595 for verification harnesses (default: OFF)
