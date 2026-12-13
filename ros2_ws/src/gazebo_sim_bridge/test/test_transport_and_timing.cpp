@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -54,14 +55,14 @@ TEST_F(Ros2Fixture, ImuNoiseDelayNodeEntropySeedsExplicitReplayAndSubMsReleaseJi
         rclcpp::Parameter("raw_topic", "/test_imu_ent1/raw"),
         rclcpp::Parameter("out_topic", "/test_imu_ent1/out"),
         rclcpp::Parameter("fault_topic", "/test_imu_ent1/fault"),
-        rclcpp::Parameter("noise_seed", 0LL),
+        rclcpp::Parameter("noise_seed", int64_t{0}),
     });
     rclcpp::NodeOptions opt_ent2;
     opt_ent2.parameter_overrides({
         rclcpp::Parameter("raw_topic", "/test_imu_ent2/raw"),
         rclcpp::Parameter("out_topic", "/test_imu_ent2/out"),
         rclcpp::Parameter("fault_topic", "/test_imu_ent2/fault"),
-        rclcpp::Parameter("noise_seed", 0LL),
+        rclcpp::Parameter("noise_seed", int64_t{0}),
     });
     auto node_ent1 = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt_ent1);
     auto node_ent2 = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt_ent2);
@@ -76,7 +77,7 @@ TEST_F(Ros2Fixture, ImuNoiseDelayNodeEntropySeedsExplicitReplayAndSubMsReleaseJi
         rclcpp::Parameter("raw_topic", "/test_imu_timing/raw"),
         rclcpp::Parameter("out_topic", "/test_imu_timing/out"),
         rclcpp::Parameter("fault_topic", "/test_imu_timing/fault"),
-        rclcpp::Parameter("noise_seed", 424242LL),
+        rclcpp::Parameter("noise_seed", int64_t{424242}),
         rclcpp::Parameter("stamp_latency_s", 0.011),
         rclcpp::Parameter("latency_jitter_s", 0.0),
     });
@@ -149,7 +150,7 @@ TEST_F(Ros2Fixture, D455DepthProcessorMatchesBothBestEffortAndReliableSubscriber
     rclcpp::NodeOptions opt_a;
     opt_a.parameter_overrides({
         rclcpp::Parameter("topic_ns", "/test_d455_qos"),
-        rclcpp::Parameter("rng_seed", 3000000000LL),  // > INT32_MAX verifies uint32 range without overflow
+        rclcpp::Parameter("rng_seed", int64_t{3000000000}),  // > INT32_MAX verifies uint32 range without overflow
     });
     auto proc_a = std::make_shared<gazebo_sim_bridge::D455DepthProcessorNode>(opt_a);
     EXPECT_EQ(proc_a->resolvedSeed(), 3000000000u);
@@ -157,12 +158,12 @@ TEST_F(Ros2Fixture, D455DepthProcessorMatchesBothBestEffortAndReliableSubscriber
     rclcpp::NodeOptions opt_ent1;
     opt_ent1.parameter_overrides({
         rclcpp::Parameter("topic_ns", "/test_d455_ent1"),
-        rclcpp::Parameter("rng_seed", 0LL),
+        rclcpp::Parameter("rng_seed", int64_t{0}),
     });
     rclcpp::NodeOptions opt_ent2;
     opt_ent2.parameter_overrides({
         rclcpp::Parameter("topic_ns", "/test_d455_ent2"),
-        rclcpp::Parameter("rng_seed", 0LL),
+        rclcpp::Parameter("rng_seed", int64_t{0}),
     });
     auto proc_e1 = std::make_shared<gazebo_sim_bridge::D455DepthProcessorNode>(opt_ent1);
     auto proc_e2 = std::make_shared<gazebo_sim_bridge::D455DepthProcessorNode>(opt_ent2);
