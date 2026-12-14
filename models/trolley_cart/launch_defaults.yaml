@@ -8,7 +8,7 @@ imu_gyro_bias_rw_std: "0.0002"
 imu_accel_scale: "0.9684"
 imu_gyro_scale: "0.9931"
 watchdog_ms: "300"
-lidar_noise_std_m: "0.0019"
+lidar_noise_std_m: "0.0014"
 requires_body_visual_xacro: true
 body_visual_generator: "trolley_visuals.py"
 body_visual_output: "trolley_body_visual.xacro"

@@ -699,8 +699,8 @@ def build_lidar_shroud(sy: float, scan_z_m: float) -> list[Tri]:
 
     tris = _loft_rings(rings, cap_start=True, cap_end=True)
 
-    # Rear vertical cradle side posts (behind the forward 180 deg scan window) connecting
-    # the vertical shroud down to the bottom scanner_guard shelf.
+    # Rear vertical cradle side posts and solid rear back-wall (behind the forward scan window)
+    # wrapping the rear half of the turret and tying the vertical shroud down to scanner_guard.
     post_z0 = scan_z_m - 0.0095
     post_z1 = z0 + 0.0006
     post_h = post_z1 - post_z0
@@ -712,4 +712,22 @@ def build_lidar_shroud(sy: float, scan_z_m: float) -> list[Tri]:
     for sign in (1.0, -1.0):
         post_cy = sy + sign * (half_w - 0.5 * post_thick)
         tris.extend(box_tris(post_cx, post_cy, post_cz, post_dx, post_thick, post_h))
+    # Solid rear housing wall and rounded rear inner pocket wrapping the rear half of the turret.
+    # Every rear ray hits the solid mount at 16.4-22.2 mm (> 10 mm OGRE2 near clip, > 5.5 sigma
+    # below the 30 mm STL-27L min_range_m so Gaussian sensor noise never leaks a close self-hit).
+    back_x0, back_x1 = 0.3750, 0.3995
+    tris.extend(box_tris(0.5 * (back_x0 + back_x1), sy, post_cz, back_x1 - back_x0, 2.0 * half_w, post_h))
+    # Curved concave pocket ribs in the two rear inner corners so diagonal rear rays also hit <= 22.2 mm.
+    sx_origin = 0.415885
+    pocket_r = 0.0215
+    for sign in (1.0, -1.0):
+        # Corner blocks stepping around the rear pocket so diagonal rear rays also hit <= 22.5 mm.
+        for x_step, y_in in ((0.4025, 0.0150), (0.4065, 0.0180)):
+            y_out = half_w
+            cy = sy + sign * 0.5 * (y_in + y_out)
+            dy = y_out - y_in
+            cx = 0.5 * (back_x0 + x_step)
+            dx = x_step - back_x0
+            if dx > 0.0 and dy > 0.0 and math.hypot(sx_origin - x_step, y_in) <= pocket_r + 0.002:
+                tris.extend(box_tris(cx, cy, post_cz, dx, dy, post_h))
     return tris

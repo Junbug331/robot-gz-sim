@@ -4,10 +4,10 @@ import math
 
 from .dimensions import DECK_CENTRE_Z_M, DECK_RIM_M, DECK_TOP_M
 
-# Raw local scanner window bearings: first and last returns past the side lips, and the last return of
-# the right lip's 51-71 mm self-return.
-SCANNER_WINDOW_DEG = (2.83, 181.03)
-SCANNER_RIGHT_LIP_LAST_RETURN_DEG = 6.31
+# Raw local scanner window bearings: clear room window past the side cheeks, and the last return of
+# the right lip's 51-72 mm self-return.
+SCANNER_WINDOW_DEG = (7.10, 175.80)
+SCANNER_RIGHT_LIP_LAST_RETURN_DEG = 7.11
 PLATE_ELEVATION_RAD = math.radians(44.5)
 FISHEYE_SPACING_M = .0981
 IR_LEDS_OPTICAL_M = ((.0236, -.010, 0.), (.0236, .010, 0.))

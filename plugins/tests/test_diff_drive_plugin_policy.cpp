@@ -147,6 +147,21 @@ struct RigFixture
         ecm.CreateComponent(c, gz::sim::components::Geometry(geom));
     }
 
+    void addSelfBox(const std::string &name, double cx, double cy, double cz, double sx, double sy, double sz)
+    {
+        const auto c = ecm.CreateEntity();
+        ecm.CreateComponent(c, gz::sim::components::Collision());
+        ecm.CreateComponent(c, gz::sim::components::Name(name));
+        ecm.CreateComponent(c, gz::sim::components::ParentEntity(base_link));
+        ecm.CreateComponent(c, gz::sim::components::Pose(gz::math::Pose3d(cx, cy, cz, 0, 0, 0)));
+        sdf::Geometry geom;
+        geom.SetType(sdf::GeometryType::BOX);
+        sdf::Box box;
+        box.SetSize(gz::math::Vector3d(sx, sy, sz));
+        geom.SetBoxShape(box);
+        ecm.CreateComponent(c, gz::sim::components::Geometry(geom));
+    }
+
     double jointCmd(gz::sim::Entity joint) const
     {
         const auto *comp = ecm.Component<gz::sim::components::JointVelocityCmd>(joint);
@@ -450,6 +465,81 @@ TEST(SweptLidarPolicy, UpsideDownSimViewKeepsForwardArcAcross180Deg)
     ASSERT_EQ(full_ranges.size(), 720u);
     EXPECT_NEAR(full_ranges[542], 2.484, 0.05);
     EXPECT_GT(full_ranges[180], 2.0f);
+}
+
+TEST(SweptLidarPolicy, PhysicalSelfOcclusionDropsBlindZoneAndPreservesForwardWindow)
+{
+    RigFixture rig;
+    // Calibrated upside-down trolley STL-27L pose at (0.415885, 0.001126, 0.135), yaw = -90.873 deg.
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(
+        rig.lidar_link, gz::math::Pose3d(0.415885, 0.001126, 0.135, 0.0, 0.0, -1.586029));
+
+    // Surrounding 4-wall room at +-3 m.
+    rig.addWall("front_wall", 3.0, 0.0, 0.2, 8.0);
+    rig.addWall("rear_wall", -3.0, 0.0, 0.2, 8.0);
+    rig.addWall("left_wall", 0.0, 3.0, 8.0, 0.2);
+    rig.addWall("right_wall", 0.0, -3.0, 8.0, 0.2);
+
+    // Physical 3D shroud occluders on base_link matching trolley_cart.urdf.xacro (all inside min_range=0.03 m).
+    rig.addSelfBox("base_link_collision_lidar_0_shroud_left", 0.396375, 0.034126, 0.135, 0.042749, 0.024, 0.019);
+    rig.addSelfBox("base_link_collision_lidar_0_shroud_right", 0.396588, -0.031874, 0.135, 0.043176, 0.024, 0.019);
+    rig.addSelfBox("base_link_collision_lidar_0_shroud_rear", 0.385943, 0.001126, 0.135, 0.021885, 0.045, 0.019);
+    // Unmatched self collider (e.g. front_module_col) must remain ignored.
+    rig.addSelfBox("front_module_col", 0.4075, 0.0, 0.158, 0.065, 0.190, 0.072);
+
+    SweptLidarPlugin lidar;
+    const std::string xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name>"
+        "<sensor_id>0</sensor_id>"
+        "<topic>/test/lidar_phys_occ/scan</topic>"
+        "<swept_topic>/test/lidar_phys_occ/swept</swept_topic>"
+        "<fault_topic>/test/lidar_phys_occ/fault</fault_topic>"
+        "<fov_min_deg>-180.0</fov_min_deg>"
+        "<fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>2160</num_beams>"
+        "<scan_rate_hz>10.0</scan_rate_hz>"
+        "<sweep_direction>-1</sweep_direction>"
+        "<min_range_m>0.03</min_range_m>"
+        "<max_range_m>25.0</max_range_m>"
+        "<range_noise_std_m>0.0</range_noise_std_m>"
+        "<upside_down>true</upside_down>"
+        "<self_occlude_collision_pattern>lidar_0_shroud_</self_occlude_collision_pattern>"
+        "<slices_per_rev>1</slices_per_rev>"
+        "</plugin>";
+    lidar.Configure(rig.model_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+
+    for (int ms = 10; ms <= 120; ms += 10)
+    {
+        lidar.PostUpdate(makeStep(ms, 10), rig.ecm);
+    }
+    ASSERT_GE(lidar.publishedScanCount(), 1u);
+    const auto &ranges = lidar.lastRangesM();
+    ASSERT_EQ(ranges.size(), 2160u);
+
+    int    valid_count = 0;
+    double min_deg     = 360.0;
+    double max_deg     = -360.0;
+    for (uint32_t i = 0; i < 2160u; ++i)
+    {
+        const double dev_deg  = 180.0 - static_cast<double>(i) * (360.0 / 2160.0);
+        double       phys_deg = std::fmod(-dev_deg, 360.0);
+        if (phys_deg < 0.0) phys_deg += 360.0;
+        if (ranges[i] > 0.0f)
+        {
+            ++valid_count;
+            EXPECT_GT(ranges[i], 2.0f) << "no spurious close self-hit at phys_deg=" << phys_deg;
+            min_deg = std::min(min_deg, phys_deg);
+            max_deg = std::max(max_deg, phys_deg);
+        }
+    }
+    EXPECT_EQ(valid_count, 1012);
+    EXPECT_NEAR(min_deg, 7.167, 0.25);
+    EXPECT_NEAR(max_deg, 175.667, 0.25);
+    // Forward beam (phys_deg = +90.873 -> i = 1625) sees front wall (~2.48 m).
+    EXPECT_NEAR(ranges[1625], 2.484, 0.05);
+    // Rear beam (phys_deg = 270 -> i = 540) physically blocked inside <0.03 m blind zone -> 0.0.
+    EXPECT_FLOAT_EQ(ranges[540], 0.0f);
 }
 
 TEST(SweptLidarPolicy, ActiveFanTimingAndRevolutionCadence)

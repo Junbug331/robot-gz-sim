@@ -85,6 +85,7 @@ private:
     std::string     fault_topic_{"/gazebo_sim/fault/lidar"};
     std::string     reset_topic_;
     std::string     marker_ns_prefix_;
+    std::string     self_occlude_collision_pattern_;
     uint16_t        sensor_id_ = 0;
     uint32_t        noise_seed_ = 0u;
     int64_t         scan_phase_offset_ns_ = 0;
@@ -139,6 +140,7 @@ private:
     std::vector<double>               beam_sin_;
     std::vector<uint8_t>              beam_inside_view_;
     std::vector<RayCollider>          dynamic_colliders_scratch_;
+    std::vector<RayCollider>          self_occluders_scratch_;
 
     std::mt19937                    rng_{};
     std::normal_distribution<double> noise_dist_{0.0, 1.0};

@@ -20,9 +20,15 @@ sensors:
   lidar_0:
     upside_down: true
     fov_deg: 360.0
-    sim_view_deg: [2.8, 181.0]
+    physical_clear_window_deg: [7.1, 175.8]
     rate_hz: 10.0
     beams: 2160
+    min_range_m: 0.03
+    max_range_m: 25.0
+    range_noise_std_m: 0.0014
+    range_noise_per_m: 0.0010
+    range_bias_rw_std: 0.0005
+    dropout_prob: 0.0018
     mount_xyz_m: [0.415885, 0.001126, 0.135]
     mount_yaw_rad: -1.586029
   imu:

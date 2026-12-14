@@ -20,6 +20,7 @@
 #include <gz/sim/components/Geometry.hh>
 #include <gz/sim/components/Link.hh>
 #include <gz/sim/components/Model.hh>
+#include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
 #include <gz/sim/components/Pose.hh>
 #include <gz/sim/components/Static.hh>
@@ -94,6 +95,7 @@ struct SharedWorldCache
         gz::sim::Entity  entity      = gz::sim::kNullEntity;
         gz::sim::Entity  parent_link = gz::sim::kNullEntity;
         gz::sim::Entity  owner_model = gz::sim::kNullEntity;
+        std::string      collision_name;
         gz::math::Pose3d col_local_pose{};
         bool             direct_link_child = false;
         RayPrimitiveKind kind              = RayPrimitiveKind::Box;
@@ -115,6 +117,14 @@ struct SharedWorldCache
     int64_t                                         dynamic_sim_ns     = -1;
     const SweptLidarPlugin                         *dynamic_updater    = nullptr;
     std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
+    std::shared_ptr<const std::vector<std::string>> dynamic_names;
+};
+
+struct WorldSnapshot
+{
+    std::shared_ptr<const RayGrid2D>                static_grid;
+    std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
+    std::shared_ptr<const std::vector<std::string>> dynamic_names;
 };
 
 SharedWorldCache &sharedWorldCache()
@@ -190,7 +200,7 @@ void noteEcmTopologyChanges(const gz::sim::EntityComponentManager &ecm, int64_t 
     }
 }
 
-std::pair<std::shared_ptr<const RayGrid2D>, std::shared_ptr<const std::vector<RayCollider>>>
+WorldSnapshot
 acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
                      const SweptLidarPlugin *caller)
 {
@@ -254,6 +264,10 @@ acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
                     SharedWorldCache::DynamicEntry entry{};
                     entry.entity      = col_ent;
                     entry.owner_model = owner;
+                    if (const auto *name_comp = ecm.Component<gz::sim::components::Name>(col_ent))
+                    {
+                        entry.collision_name = name_comp->Data();
+                    }
                     entry.kind        = kind;
                     entry.dims        = dims;
                     const auto *p_col = ecm.Component<gz::sim::components::ParentEntity>(col_ent);
@@ -295,12 +309,15 @@ acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
         }
         cache.dynamic_sim_ns = -1;
         cache.dynamic_colliders.reset();
+        cache.dynamic_names.reset();
     }
 
     if (!cache.dynamic_colliders || cache.dynamic_sim_ns != sim_ns || cache.dynamic_updater == caller)
     {
-        auto dyn = std::make_shared<std::vector<RayCollider>>();
+        auto dyn       = std::make_shared<std::vector<RayCollider>>();
+        auto dyn_names = std::make_shared<std::vector<std::string>>();
         dyn->reserve(cache.dynamic_entries.size());
+        dyn_names->reserve(cache.dynamic_entries.size());
         for (auto &entry : cache.dynamic_entries)
         {
             gz::math::Pose3d wp;
@@ -332,13 +349,15 @@ acquireWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
                 entry.has_cached      = true;
             }
             dyn->push_back(entry.cached_collider);
+            dyn_names->push_back(entry.collision_name);
         }
         cache.dynamic_colliders = std::move(dyn);
+        cache.dynamic_names     = std::move(dyn_names);
         cache.dynamic_sim_ns    = sim_ns;
         cache.dynamic_updater   = caller;
     }
 
-    return {cache.static_grid, cache.dynamic_colliders};
+    return {cache.static_grid, cache.dynamic_colliders, cache.dynamic_names};
 }
 
 // Single shared /marker service discovery probe across all SweptLidarPlugin instances so an
@@ -397,6 +416,8 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("fault_topic")) fault_topic_ = sdf->Get<std::string>("fault_topic");
         if (sdf->HasElement("reset_topic")) reset_topic_ = sdf->Get<std::string>("reset_topic");
         if (sdf->HasElement("marker_ns_prefix")) marker_ns_prefix_ = sdf->Get<std::string>("marker_ns_prefix");
+        if (sdf->HasElement("self_occlude_collision_pattern"))
+            self_occlude_collision_pattern_ = sdf->Get<std::string>("self_occlude_collision_pattern");
         if (sdf->HasElement("sensor_id")) sensor_id_ = static_cast<uint16_t>(sdf->Get<unsigned int>("sensor_id"));
         if (sdf->HasElement("noise_seed"))
         {
@@ -693,11 +714,15 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     int64_t target_ns = scan_start_sim_ns_ + sliceOffsetNs(next_slice_idx_);
     if (sim_ns < target_ns) return;
 
-    const auto [static_grid, shared_dyn] = acquireWorldSnapshot(ecm, sim_ns, this);
-    const gz::math::Pose3d lidar_pose    = gz::sim::worldPose(sensor_link_, ecm);
+    const WorldSnapshot    snapshot   = acquireWorldSnapshot(ecm, sim_ns, this);
+    const auto            &static_grid = snapshot.static_grid;
+    const auto            &shared_dyn  = snapshot.dynamic_colliders;
+    const auto            &shared_names = snapshot.dynamic_names;
+    const gz::math::Pose3d lidar_pose  = gz::sim::worldPose(sensor_link_, ecm);
 
-    // Filter shared dynamic colliders by owning model (exclude self) and slice Z-band.
+    // Filter shared dynamic colliders by owning model (exclude self except opt-in self-occluders) and slice Z-band.
     dynamic_colliders_scratch_.clear();
+    self_occluders_scratch_.clear();
     if (shared_dyn && !shared_dyn->empty())
     {
         const uint64_t           self_owner    = static_cast<uint64_t>(model_.Entity());
@@ -707,10 +732,19 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         const double             z_tol         = max_range_m_ * max_abs_dir_z + 0.01;
         const double             z_lo          = lidar_pose.Pos().Z() - z_tol;
         const double             z_hi          = lidar_pose.Pos().Z() + z_tol;
-        for (const RayCollider &col : *shared_dyn)
+        for (std::size_t idx = 0; idx < shared_dyn->size(); ++idx)
         {
-            if (col.owner_id == self_owner) continue;
+            const RayCollider &col = (*shared_dyn)[idx];
             if (col.max_z < z_lo || col.min_z > z_hi) continue;
+            if (col.owner_id == self_owner)
+            {
+                if (!self_occlude_collision_pattern_.empty() && shared_names && idx < shared_names->size() &&
+                    (*shared_names)[idx].find(self_occlude_collision_pattern_) != std::string::npos)
+                {
+                    self_occluders_scratch_.push_back(col);
+                }
+                continue;
+            }
             dynamic_colliders_scratch_.push_back(col);
         }
     }
@@ -813,8 +847,28 @@ void SweptLidarPlugin::castSlice(uint32_t slice, int32_t offset_us, const gz::ma
         {
             dir_w = base_rot.RotateVector(dir_local);
         }
-        double range = static_grid.castRay(origin_w, {dir_w.X(), dir_w.Y(), dir_w.Z()},
-                                           min_range_m_, max_range_m_, dynamic_colliders_scratch_, self_owner);
+        double self_hit = 0.0;
+        if (!self_occluders_scratch_.empty())
+        {
+            self_hit = castRayCulled(origin_w, {dir_w.X(), dir_w.Y(), dir_w.Z()},
+                                     1e-4, max_range_m_, self_occluders_scratch_);
+        }
+        double range = 0.0;
+        if (self_hit > 0.0 && self_hit < min_range_m_)
+        {
+            // Blocked by sensor mount/shroud inside close blind zone -> invalid dropout.
+            range = 0.0;
+        }
+        else
+        {
+            const double world_max = (self_hit > 0.0) ? std::min(max_range_m_, self_hit) : max_range_m_;
+            range = static_grid.castRay(origin_w, {dir_w.X(), dir_w.Y(), dir_w.Z()},
+                                        min_range_m_, world_max, dynamic_colliders_scratch_, self_owner);
+            if (self_hit > 0.0 && (range <= 0.0 || self_hit < range))
+            {
+                range = self_hit;
+            }
+        }
         if (range > 0.0 &&
             (noise_cfg_.range_noise_std_m > 0.0 || noise_cfg_.range_noise_per_m > 0.0 ||
              noise_cfg_.range_bias_m != 0.0 || active_range_bias_m_ != 0.0))

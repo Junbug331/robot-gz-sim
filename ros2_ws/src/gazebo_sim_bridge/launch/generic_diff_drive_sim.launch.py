@@ -442,6 +442,9 @@ def _load_robot_kinematics(robot: str) -> dict:
             "max_range_m": max_range_m,
             "upside_down": upside_down,
             "sim_view_deg": sim_view_str,
+            "range_noise_per_m": float(lcfg.get("range_noise_per_m", 0.0004)),
+            "range_bias_rw_std": float(lcfg.get("range_bias_rw_std", 0.0005)),
+            "dropout_prob": float(lcfg.get("dropout_prob", 0.0)),
             "heavy_tail_prob": 0.0 if full_circle else 0.005,
             "burst_dropout_prob": 0.0 if full_circle else 0.001,
         }
@@ -901,6 +904,7 @@ def _build_robot_nodes(context, *args, **kwargs):
         lidar_slots = [(0, "lidar_0", 26560, "/scan", derived_seeds["lidar_0"])]
         if enable_lidar_1.lower() == "true":
             lidar_slots.append((1, "lidar_1", 26561, "/scan_1", derived_seeds["lidar_1"]))
+        zero_lidar_noise = float(lidar_noise_std_m) <= 0.0
         for sid, lkey, gzs1_port, ros2_alias, lseed in lidar_slots:
             lspec = kinematics[lkey]
             cmd = [
@@ -919,8 +923,11 @@ def _build_robot_nodes(context, *args, **kwargs):
                 "--min-range-m", str(lspec["min_range_m"]),
                 "--max-range-m", str(lspec["max_range_m"]),
                 "--sub-sweeps-per-rev", str(gpu_lidar_sub_sweeps),
-                "--heavy-tail-prob", str(lspec["heavy_tail_prob"]),
-                "--burst-dropout-prob", str(lspec["burst_dropout_prob"]),
+                "--range-noise-per-m", str(0.0 if zero_lidar_noise else lspec["range_noise_per_m"]),
+                "--range-bias-rw-std", str(0.0 if zero_lidar_noise else lspec["range_bias_rw_std"]),
+                "--dropout-prob", str(0.0 if zero_lidar_noise else lspec["dropout_prob"]),
+                "--heavy-tail-prob", str(0.0 if zero_lidar_noise else lspec["heavy_tail_prob"]),
+                "--burst-dropout-prob", str(0.0 if zero_lidar_noise else lspec["burst_dropout_prob"]),
                 "--seed", str(lseed),
             ]
             if lspec["upside_down"]:

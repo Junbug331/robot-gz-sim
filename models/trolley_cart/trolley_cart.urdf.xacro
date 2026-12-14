@@ -11,7 +11,7 @@
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
-  <xacro:arg name="lidar_noise_std_m" default="0.0019"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.0014"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_cameras" default="false"/>
   <xacro:arg name="camera_width" default="640"/>
@@ -31,6 +31,10 @@
   <xacro:property name="wr" value="0.0855"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${10.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
+  <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
+  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0010}"/>
+  <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0005}"/>
+  <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0018}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="enc_ticks" value="${0 if zs else 5470}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
@@ -68,6 +72,20 @@
     <collision name="front_module_col">
       <origin xyz="0.4075 0 0.158" rpy="0 0 0"/>
       <geometry><box size="0.065 0.190 0.072"/></geometry>
+    </collision>
+    <!-- Physical LiDAR shroud/cheek occluders strictly inside front_module_col (zero external DART contact).
+         Rays in the rear arc hit these mount walls at 19.0-28.3 mm (< 0.03 m sensor min_range) and drop out. -->
+    <collision name="lidar_0_shroud_left">
+      <origin xyz="0.396375 0.034126 0.135" rpy="0 0 0"/>
+      <geometry><box size="0.042749 0.024 0.019"/></geometry>
+    </collision>
+    <collision name="lidar_0_shroud_right">
+      <origin xyz="0.396588 -0.031874 0.135" rpy="0 0 0"/>
+      <geometry><box size="0.043176 0.024 0.019"/></geometry>
+    </collision>
+    <collision name="lidar_0_shroud_rear">
+      <origin xyz="0.387250 0.001126 0.135" rpy="0 0 0"/>
+      <geometry><box size="0.024500 0.045 0.019"/></geometry>
     </collision>
     <collision name="handle_frame_col">
       <origin xyz="0.352 0 0.460" rpy="0 0 0"/>
@@ -157,7 +175,7 @@
     </inertial>
     <visual name="stl27l_turret">
       <origin xyz="0.000186 -0.012184 -0.001300" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.0175" length="0.016"/></geometry>
+      <geometry><cylinder radius="0.017645" length="0.016"/></geometry>
       <material name="stl27l_window"><color rgba="0.025 0.030 0.040 1.0"/></material>
     </visual>
   </link>
@@ -352,9 +370,12 @@
         <min_range_m>0.03</min_range_m>
         <max_range_m>25.0</max_range_m>
         <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
-        <dropout_prob>0.0</dropout_prob>
+        <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
+        <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
+        <range_bias_corr_time_s>120.0</range_bias_corr_time_s>
+        <dropout_prob>${lidar_dropout_prob}</dropout_prob>
         <upside_down>true</upside_down>
-        <sim_view_deg>2.8 181.0</sim_view_deg>
+        <self_occlude_collision_pattern>lidar_0_shroud_</self_occlude_collision_pattern>
         <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
       </plugin>
     </xacro:if>
@@ -371,7 +392,9 @@
       topic="${fleet_bumper_contacts_topic}"
       enable="$(arg enable_bumper_contact)"/>
 
-  <!-- Opt-in GPU-accelerated 2D LiDAR backend (lidar_backend:=gpu_lidar; STL-27L 2160 beams @ 10 Hz). -->
+  <!-- Opt-in GPU-accelerated 2D LiDAR backend (lidar_backend:=gpu_lidar; full-360 STL-27L 2160 beams @ 10 Hz).
+       Raw OGRE2 near clip is 0.010 m so the 16.4-22.2 mm physical shroud meshes occlude rear rays with
+       > 5.5 sigma margin below the STL-27L 0.03 m min_range_m enforced by gpu_lidar_swept_composer.py. -->
   <xacro:if value="${lidar_be == 'gpu_lidar'}">
     <xacro:gpu_lidar_2d
         link_name="lidar_0_link"
@@ -380,7 +403,7 @@
         samples="2160"
         min_angle="-3.1415926536"
         max_angle="3.1386837717"
-        range_min="0.03"
+        range_min="0.010"
         range_max="25.0"
         update_rate="${gpu_sub_rate_hz}"
         range_noise_stddev="$(arg lidar_noise_std_m)"/>
