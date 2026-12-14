@@ -34,5 +34,35 @@ sensors:
   imu:
     rate_hz: 100.0
     stamp_latency_s: 0.016
+profile_model_stl: model.stl
 meshes:
-  - ../common/meshes/bench_amr_hull.stl
+  - model.stl
+  - meshes/arm_amr_hull_lower.stl
+  - meshes/arm_amr_mid_channel.stl
+  - meshes/arm_amr_top_deck.stl
+  - meshes/arm_amr_bumpers.stl
+  - meshes/arm_amr_base_metal_details.stl
+  - meshes/arm_amr_base_red_details.stl
+  - meshes/arm_pedestal_cabinet.stl
+  - meshes/arm_pedestal_plate.stl
+  - meshes/arm_pedestal_dark.stl
+  - meshes/arm_base_flange.stl
+  - meshes/arm_base_collar.stl
+  - meshes/arm_link1_white.stl
+  - meshes/arm_link1_orange.stl
+  - meshes/arm_link1_collar.stl
+  - meshes/arm_link2_white.stl
+  - meshes/arm_link2_orange.stl
+  - meshes/arm_link2_collar.stl
+  - meshes/arm_link3_white.stl
+  - meshes/arm_link3_orange.stl
+  - meshes/arm_link3_collar.stl
+  - meshes/arm_link4_white.stl
+  - meshes/arm_link4_collar.stl
+  - meshes/arm_link5_white.stl
+  - meshes/arm_link5_orange.stl
+  - meshes/arm_wrist_silver.stl
+  - meshes/arm_wrist_led_green.stl
+  - meshes/arm_wrist_mount_grey.stl
+  - meshes/arm_wrist_dark.stl
+  - ../common/meshes/wt901_housing.stl

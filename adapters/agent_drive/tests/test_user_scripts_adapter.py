@@ -387,6 +387,13 @@ class StageRobotProfileAll15AndCapabilitiesTests(unittest.TestCase):
             self.assertEqual(proc_arm.returncode, 0, proc_arm.stderr)
             arm_main = yaml.safe_load((arm_dir / "main.yaml").read_text(encoding="utf-8"))
             self.assertTrue(arm_main["tool_capabilities"]["arm"])
+            arm_tool_cfg = yaml.safe_load(
+                (arm_dir / "tools" / "robot_manipulator" / "config.yaml").read_text(encoding="utf-8")
+            )
+            self.assertEqual(arm_tool_cfg["driver"], "gazebo")
+            self.assertEqual(arm_tool_cfg["address"], "127.0.0.1:26582")
+            self.assertEqual(arm_tool_cfg["model"], "fr5")
+            self.assertTrue(arm_tool_cfg["safety"]["allow_motion"])
 
 
 class RunGazeboRobotDryRunTests(unittest.TestCase):

@@ -13,10 +13,13 @@
 namespace gazebo_sim
 {
 
-inline constexpr uint32_t kPluginArmStatusReady   = 1u << 0;
-inline constexpr uint32_t kPluginArmStatusEnabled = 1u << 1;
-inline constexpr uint32_t kPluginArmStatusMoving  = 1u << 2;
-inline constexpr uint32_t kPluginArmStatusFault   = 1u << 3;
+inline constexpr uint32_t kPluginArmStatusReady          = 1u << 0;
+inline constexpr uint32_t kPluginArmStatusEnabled        = 1u << 1;
+inline constexpr uint32_t kPluginArmStatusMoving         = 1u << 2;
+inline constexpr uint32_t kPluginArmStatusFault          = 1u << 3;
+inline constexpr uint32_t kPluginArmStatusManualMode     = 1u << 4;
+inline constexpr uint32_t kPluginArmStatusEStop          = 1u << 5;
+inline constexpr uint32_t kPluginArmStatusProtectiveStop = 1u << 6;
 
 inline constexpr uint32_t kPluginArmCmdEnable        = 1u;
 inline constexpr uint32_t kPluginArmCmdDisable       = 2u;
@@ -24,6 +27,7 @@ inline constexpr uint32_t kPluginArmCmdStop          = 3u;
 inline constexpr uint32_t kPluginArmCmdMoveJoints    = 4u;
 inline constexpr uint32_t kPluginArmCmdClearFault    = 5u;
 inline constexpr uint32_t kPluginArmCmdSpeedOverride = 6u;
+inline constexpr uint32_t kPluginArmCmdSetMode       = 7u;
 
 inline constexpr int64_t kArmCmdMaxAheadNs = 50000000LL;   ///< 50 ms design choice
 inline constexpr int64_t kArmCmdMaxStaleNs = 500000000LL;  ///< 500 ms design choice
@@ -56,8 +60,11 @@ struct ArmControllerConfig
     std::vector<double> max_rad;
     std::vector<double> max_vel_rad_s;
     std::vector<double> max_accel_rad_s2;
-    double              kp                = 25.0;  ///< [1/s]
-    double              moving_vel_eps    = 0.01;  ///< [rad/s]
+    double              kp                         = 25.0;   ///< [1/s]
+    double              moving_vel_eps             = 0.01;   ///< [rad/s]
+    double              settling_pos_eps_rad       = 0.005;  ///< [rad] (~0.29 deg; keeps MOVING high until settled)
+    double              max_following_error_rad    = 0.20;   ///< [rad] (~11.5 deg; 0 disables protective collision stop)
+    double              following_error_debounce_s = 0.05;   ///< [s] sustained tracking error before protective stop
 };
 
 class ArmTrajectoryController
@@ -71,21 +78,38 @@ public:
         q_dot_ref_.assign(n, 0.0);
         q_start_ = q_ref_;
         dq_.assign(n, 0.0);
-        enabled_          = false;
-        fault_            = false;
-        moving_to_goal_   = false;
-        braking_          = false;
-        has_pending_goal_ = false;
-        brake_scale_      = 2.0;
-        override_         = 1.0;
-        speed_fraction_   = 1.0;
-        s_                = 1.0;
-        s_dot_            = 0.0;
-        v_s_base_         = 0.0;
-        a_s_              = 0.0;
+        enabled_            = false;
+        fault_              = false;
+        manual_mode_        = false;
+        e_stop_             = false;
+        protective_stop_    = false;
+        moving_to_goal_     = false;
+        braking_            = false;
+        has_pending_goal_   = false;
+        last_moving_        = false;
+        brake_scale_        = 2.0;
+        override_           = 1.0;
+        speed_fraction_     = 1.0;
+        s_                  = 1.0;
+        s_dot_              = 0.0;
+        v_s_base_           = 0.0;
+        a_s_                = 0.0;
+        following_err_time_ = 0.0;
     }
 
     void resetToInit() { configure(cfg_); }
+
+    void setEmergencyStop(bool active, const std::vector<double> &q_meas = {})
+    {
+        e_stop_ = active;
+        if (active)
+        {
+            enabled_            = false;
+            has_pending_goal_   = false;
+            following_err_time_ = 0.0;
+            beginBrake(2.0, q_meas);
+        }
+    }
 
     bool applyCommand(uint32_t kind, double scalar, const std::vector<double> &target_rad,
                       const std::vector<double> &q_meas, std::string &why)
@@ -99,6 +123,16 @@ public:
         switch (kind)
         {
         case kPluginArmCmdEnable:
+            if (e_stop_)
+            {
+                why = "cannot enable while emergency stop is active";
+                return false;
+            }
+            if (protective_stop_)
+            {
+                why = "cannot enable while protective stop is active (clear fault first)";
+                return false;
+            }
             if (fault_)
             {
                 why = "cannot enable while fault is latched";
@@ -106,11 +140,12 @@ public:
             }
             if (!enabled_)
             {
-                enabled_          = true;
-                moving_to_goal_   = false;
-                braking_          = false;
-                has_pending_goal_ = false;
-                q_ref_            = q_meas;
+                enabled_            = true;
+                moving_to_goal_     = false;
+                braking_            = false;
+                has_pending_goal_   = false;
+                following_err_time_ = 0.0;
+                snapRefToMeasured(q_meas);
                 q_dot_ref_.assign(n, 0.0);
                 s_     = 1.0;
                 s_dot_ = 0.0;
@@ -118,18 +153,32 @@ public:
             return true;
 
         case kPluginArmCmdDisable:
-            enabled_          = false;
-            has_pending_goal_ = false;
-            beginBrake(2.0);
+            enabled_            = false;
+            has_pending_goal_   = false;
+            following_err_time_ = 0.0;
+            beginBrake(2.0, q_meas);
             return true;
 
         case kPluginArmCmdStop:
-            has_pending_goal_ = false;
-            beginBrake(2.0);
+            has_pending_goal_   = false;
+            following_err_time_ = 0.0;
+            beginBrake(2.0, q_meas);
             return true;
 
         case kPluginArmCmdClearFault:
-            fault_ = false;
+            if (e_stop_)
+            {
+                why = "cannot clear fault while emergency stop is active";
+                return false;
+            }
+            fault_              = false;
+            protective_stop_    = false;
+            following_err_time_ = 0.0;
+            if (!moving_to_goal_ && !braking_)
+            {
+                snapRefToMeasured(q_meas);
+                q_dot_ref_.assign(n, 0.0);
+            }
             return true;
 
         case kPluginArmCmdSpeedOverride:
@@ -141,8 +190,32 @@ public:
             override_ = scalar;
             return true;
 
+        case kPluginArmCmdSetMode:
+            if (!std::isfinite(scalar) || (scalar != 0.0 && scalar != 1.0))
+            {
+                why = "operating mode scalar must be 0.0 (automatic) or 1.0 (manual)";
+                return false;
+            }
+            if (moving_to_goal_ || braking_)
+            {
+                why = "cannot switch operating mode while arm is moving";
+                return false;
+            }
+            manual_mode_ = (scalar >= 0.5);
+            return true;
+
         case kPluginArmCmdMoveJoints:
         {
+            if (e_stop_)
+            {
+                why = "emergency stop is active";
+                return false;
+            }
+            if (protective_stop_)
+            {
+                why = "protective stop is active (clear fault first)";
+                return false;
+            }
             if (!enabled_)
             {
                 why = "arm is disabled";
@@ -169,9 +242,10 @@ public:
                 if (!std::isfinite(target_rad[i]) || target_rad[i] < cfg_.min_rad[i] ||
                     target_rad[i] > cfg_.max_rad[i])
                 {
-                    fault_            = true;
-                    has_pending_goal_ = false;
-                    beginBrake(2.0);
+                    fault_              = true;
+                    has_pending_goal_   = false;
+                    following_err_time_ = 0.0;
+                    beginBrake(2.0, q_meas);
                     why = "joint " + std::to_string(i) + " target out of limits (fault latched)";
                     return false;
                 }
@@ -219,7 +293,7 @@ public:
             pending_target_rad_     = target_rad;
             pending_speed_fraction_ = scalar;
             has_pending_goal_       = true;
-            beginBrake(1.0);
+            beginBrake(1.0, q_meas);
             return true;
         }
 
@@ -235,6 +309,8 @@ public:
         const std::size_t n = cfg_.init_pos_rad.size();
         v_cmd_out.assign(n, 0.0);
         if (n == 0u || dt_s <= 0.0 || q_meas.size() != n) return;
+
+        const bool motion_allowed = enabled_ && !fault_ && !e_stop_ && !protective_stop_;
 
         if (braking_)
         {
@@ -256,10 +332,15 @@ public:
             if (!any_moving)
             {
                 braking_ = false;
-                if (has_pending_goal_ && enabled_ && !fault_)
+                if (has_pending_goal_ && motion_allowed)
                 {
                     has_pending_goal_ = false;
                     startSegment(pending_target_rad_, pending_speed_fraction_, 0.0);
+                }
+                else
+                {
+                    // Hold where the joint actually came to rest (no residual creep after stop/disable/fault).
+                    snapRefToMeasured(q_meas);
                 }
             }
         }
@@ -297,6 +378,36 @@ public:
             for (std::size_t i = 0; i < n; ++i) q_dot_ref_[i] = 0.0;
         }
 
+        // Sustained following-error collision / obstruction guard: halts immediately and latches protective stop.
+        if (motion_allowed && cfg_.max_following_error_rad > 0.0)
+        {
+            double max_err = 0.0;
+            for (std::size_t i = 0; i < n; ++i) max_err = std::max(max_err, std::abs(q_ref_[i] - q_meas[i]));
+            if (max_err > cfg_.max_following_error_rad)
+            {
+                following_err_time_ += dt_s;
+                if (following_err_time_ >= cfg_.following_error_debounce_s)
+                {
+                    protective_stop_  = true;
+                    moving_to_goal_   = false;
+                    braking_          = false;
+                    has_pending_goal_ = false;
+                    s_                = 1.0;
+                    s_dot_            = 0.0;
+                    snapRefToMeasured(q_meas);
+                    q_dot_ref_.assign(n, 0.0);
+                }
+            }
+            else
+            {
+                following_err_time_ = 0.0;
+            }
+        }
+        else
+        {
+            following_err_time_ = 0.0;
+        }
+
         for (std::size_t i = 0; i < n; ++i)
         {
             const double err = q_ref_[i] - q_meas[i];
@@ -305,11 +416,14 @@ public:
         }
 
         last_moving_ = moving_to_goal_ || braking_;
-        if (!last_moving_ && q_vel_meas.size() == n)
+        if (!last_moving_ && enabled_ && !fault_ && !e_stop_ && !protective_stop_)
         {
-            for (double v : q_vel_meas)
+            for (std::size_t i = 0; i < n; ++i)
             {
-                if (std::abs(v) > cfg_.moving_vel_eps)
+                const bool vel_active = q_vel_meas.size() == n && std::abs(q_vel_meas[i]) > cfg_.moving_vel_eps;
+                const bool pos_settling =
+                    cfg_.settling_pos_eps_rad > 0.0 && std::abs(q_ref_[i] - q_meas[i]) > cfg_.settling_pos_eps_rad;
+                if (vel_active || pos_settling)
                 {
                     last_moving_ = true;
                     break;
@@ -324,16 +438,33 @@ public:
         if (enabled_) bits |= kPluginArmStatusEnabled;
         if (last_moving_) bits |= kPluginArmStatusMoving;
         if (fault_) bits |= kPluginArmStatusFault;
+        if (manual_mode_) bits |= kPluginArmStatusManualMode;
+        if (e_stop_) bits |= kPluginArmStatusEStop;
+        if (protective_stop_) bits |= kPluginArmStatusProtectiveStop;
         return bits;
     }
 
     bool                       enabled() const { return enabled_; }
     bool                       fault() const { return fault_; }
+    bool                       manualMode() const { return manual_mode_; }
+    bool                       eStop() const { return e_stop_; }
+    bool                       protectiveStop() const { return protective_stop_; }
     bool                       moving() const { return last_moving_; }
     const std::vector<double> &qRef() const { return q_ref_; }
     const std::vector<double> &qDotRef() const { return q_dot_ref_; }
 
 private:
+    void snapRefToMeasured(const std::vector<double> &q_meas)
+    {
+        const std::size_t n = cfg_.init_pos_rad.size();
+        if (q_meas.size() != n) return;
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            if (std::isfinite(q_meas[i]))
+                q_ref_[i] = std::clamp(q_meas[i], cfg_.min_rad[i], cfg_.max_rad[i]);
+        }
+    }
+
     void startSegment(const std::vector<double> &target_rad, double scalar, double init_s_dot)
     {
         const std::size_t n = cfg_.init_pos_rad.size();
@@ -369,7 +500,7 @@ private:
         braking_        = false;
     }
 
-    void beginBrake(double scale)
+    void beginBrake(double scale, const std::vector<double> &q_meas)
     {
         moving_to_goal_ = false;
         brake_scale_    = scale;
@@ -381,10 +512,18 @@ private:
         braking_ = has_vel;
         s_       = 1.0;
         s_dot_   = 0.0;
-        if (!braking_ && has_pending_goal_ && enabled_ && !fault_)
+        if (!braking_)
         {
-            has_pending_goal_ = false;
-            startSegment(pending_target_rad_, pending_speed_fraction_, 0.0);
+            q_dot_ref_.assign(cfg_.init_pos_rad.size(), 0.0);
+            if (has_pending_goal_ && enabled_ && !fault_ && !e_stop_ && !protective_stop_)
+            {
+                has_pending_goal_ = false;
+                startSegment(pending_target_rad_, pending_speed_fraction_, 0.0);
+            }
+            else
+            {
+                snapRefToMeasured(q_meas);
+            }
         }
     }
 
@@ -396,6 +535,9 @@ private:
     std::vector<double> pending_target_rad_;
     bool                enabled_                = false;
     bool                fault_                  = false;
+    bool                manual_mode_            = false;
+    bool                e_stop_                 = false;
+    bool                protective_stop_        = false;
     bool                moving_to_goal_         = false;
     bool                braking_                = false;
     bool                has_pending_goal_       = false;
@@ -403,11 +545,12 @@ private:
     double              brake_scale_            = 2.0;
     double              pending_speed_fraction_ = 1.0;
     double              override_               = 1.0;
-    double              speed_fraction_ = 1.0;
-    double              s_              = 1.0;
-    double              s_dot_          = 0.0;
-    double              v_s_base_       = 0.0;
-    double              a_s_            = 0.0;
+    double              speed_fraction_         = 1.0;
+    double              s_                      = 1.0;
+    double              s_dot_                  = 0.0;
+    double              v_s_base_               = 0.0;
+    double              a_s_                    = 0.0;
+    double              following_err_time_     = 0.0;
 };
 
 }  // namespace gazebo_sim

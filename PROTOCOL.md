@@ -122,11 +122,11 @@ Joint-space manipulator state published at `50 Hz` (`N` in `1..12`, `N = 6` for 
 
 | Offset | Size | Type | Field | Description |
 |---|---:|---|---|---|
-| 0 | 4 | `uint32` | `status_bits` | Bit 0 (`0x1`): `READY`, bit 1 (`0x2`): `ENABLED`, bit 2 (`0x4`): `MOVING`, bit 3 (`0x8`): `FAULT` (other bits `0`) |
+| 0 | 4 | `uint32` | `status_bits` | Bit 0 (`0x01`): `READY`, bit 1 (`0x02`): `ENABLED`, bit 2 (`0x04`): `MOVING`, bit 3 (`0x08`): `FAULT`, bit 4 (`0x10`): `MANUAL_MODE` (`0`=Automatic, `1`=Manual), bit 5 (`0x20`): `E_STOP`, bit 6 (`0x40`): `PROTECTIVE_STOP` (other bits `0`) |
 | 4 | 4 | `uint32` | `joint_count` | `N` (`1..12`; `0` or `> 12` refused) |
 | 8 | 16 | `char[16]` | `model_id` | Null-padded ASCII manipulator catalog id (e.g. `"arm"`) |
-| 24 | 4 | `uint32` | `digital_in_bits` | Optional digital input bitmask (`0` in Round 1) |
-| 28 | 4 | `uint32` | `digital_out_bits` | Optional digital output bitmask (`0` in Round 1) |
+| 24 | 4 | `uint32` | `digital_in_bits` | Optional digital input bitmask (low 16 bits = DI0..DI15) |
+| 28 | 4 | `uint32` | `digital_out_bits` | Optional digital output bitmask (low 16 bits = DO0..DO15) |
 | 32 | `8*N` | `double[N]` | `pos_rad` | Joint angles `[J1..JN]` [rad] (finite) |
 | `32+8*N` | `8*N` | `double[N]` | `vel_rad_s` | Joint angular velocities `[J1..JN]` [rad/s] (finite) |
 | `32+16*N` | `8*N` | `double[N]` | `effort_nm` | `0.0` on the wire in Round 1 (the simulator applies no joint force under `JointVelocityCmd` and reports no constraint torque; clients should treat effort as unknown; finite) |
@@ -137,9 +137,9 @@ Joint-space manipulator command sent on `tcp://127.0.0.1:26583`.
 
 | Offset | Size | Type | Field | Description |
 |---|---:|---|---|---|
-| 0 | 4 | `uint32` | `kind` | `1`=`ENABLE`, `2`=`DISABLE`, `3`=`STOP`, `4`=`MOVE_JOINTS`, `5`=`CLEAR_FAULT`, `6`=`SPEED_OVERRIDE` (other values refused) |
+| 0 | 4 | `uint32` | `kind` | `1`=`ENABLE`, `2`=`DISABLE`, `3`=`STOP`, `4`=`MOVE_JOINTS`, `5`=`CLEAR_FAULT`, `6`=`SPEED_OVERRIDE`, `7`=`SET_MODE` (other values refused) |
 | 4 | 4 | `uint32` | `joint_count` | `N` (`1..12` for `MOVE_JOINTS`; `0` for all other kinds) |
-| 8 | 8 | `double` | `scalar` | `speed_fraction` in `(0, 1]` for `MOVE_JOINTS` or `override` in `(0, 1]` for `SPEED_OVERRIDE`; `0.0` otherwise (finite) |
+| 8 | 8 | `double` | `scalar` | `speed_fraction` in `(0, 1]` for `MOVE_JOINTS`, `override` in `(0, 1]` for `SPEED_OVERRIDE`, `0.0` (Automatic) or `1.0` (Manual) for `SET_MODE`; `0.0` otherwise (finite) |
 | 16 | `8*N` | `double[N]` | `target_rad` | Target joint angles `[J1..JN]` [rad] (finite; present iff `kind == 4`) |
 
 ## Payload 8: `GZ_CAMERA_FRAME` (`type = 6`, 16 + `jpeg_bytes` Bytes)

@@ -31,15 +31,22 @@ struct FakeArmServer
     zmq::socket_t  pull{ctx, zmq::socket_type::pull};
     int            state_port = 0;
 
-    std::atomic<bool> stop{false};
-    std::atomic<bool> mute{false};
-    std::atomic<bool> enabled{false};
-    std::atomic<bool> fault{false};
-    std::atomic<int>  move_count{0};
-    std::atomic<int>  stop_count{0};
-    std::atomic<int>  clear_count{0};
-    std::atomic<int>  override_count{0};
-    std::thread       worker;
+    std::atomic<bool>     stop{false};
+    std::atomic<bool>     mute{false};
+    std::atomic<bool>     enabled{false};
+    std::atomic<bool>     moving{false};
+    std::atomic<bool>     fault{false};
+    std::atomic<bool>     manual_mode{false};
+    std::atomic<bool>     e_stop{false};
+    std::atomic<bool>     protective_stop{false};
+    std::atomic<uint32_t> digital_in_bits{0u};
+    std::atomic<uint32_t> digital_out_bits{0u};
+    std::atomic<int>      move_count{0};
+    std::atomic<int>      stop_count{0};
+    std::atomic<int>      clear_count{0};
+    std::atomic<int>      override_count{0};
+    std::atomic<int>      mode_count{0};
+    std::thread           worker;
 
     FakeArmServer()
     {
@@ -92,16 +99,33 @@ struct FakeArmServer
                 if (!dec) continue;
                 switch (dec->payload.kind)
                 {
-                case ArmCmdKind::Enable: enabled.store(true); break;
-                case ArmCmdKind::Disable: enabled.store(false); break;
-                case ArmCmdKind::Stop: ++stop_count; break;
+                case ArmCmdKind::Enable:
+                    if (!fault.load() && !e_stop.load() && !protective_stop.load()) enabled.store(true);
+                    break;
+                case ArmCmdKind::Disable:
+                    enabled.store(false);
+                    moving.store(false);
+                    break;
+                case ArmCmdKind::Stop:
+                    moving.store(false);
+                    ++stop_count;
+                    break;
                 case ArmCmdKind::ClearFault:
-                    fault.store(false);
+                    if (!e_stop.load())
+                    {
+                        fault.store(false);
+                        protective_stop.store(false);
+                    }
                     ++clear_count;
                     break;
                 case ArmCmdKind::SpeedOverride: ++override_count; break;
+                case ArmCmdKind::SetMode:
+                    if (!moving.load()) manual_mode.store(dec->payload.scalar >= 0.5);
+                    ++mode_count;
+                    break;
                 case ArmCmdKind::MoveJoints:
-                    if (enabled.load() && dec->payload.target_rad.size() == 6u)
+                    if (enabled.load() && !fault.load() && !e_stop.load() && !protective_stop.load() &&
+                        dec->payload.target_rad.size() == 6u)
                     {
                         q = dec->payload.target_rad;
                         ++move_count;
@@ -113,11 +137,16 @@ struct FakeArmServer
             {
                 ArmStateMsg st;
                 st.status_bits = kArmStatusReady | (enabled.load() ? kArmStatusEnabled : 0u) |
-                                 (fault.load() ? kArmStatusFault : 0u);
-                st.model_id  = "fr5";
-                st.pos_rad   = q;
-                st.vel_rad_s = std::vector<double>(6, 0.0);
-                st.effort_nm = std::vector<double>(6, 0.0);
+                                 (moving.load() ? kArmStatusMoving : 0u) | (fault.load() ? kArmStatusFault : 0u) |
+                                 (manual_mode.load() ? kArmStatusManualMode : 0u) |
+                                 (e_stop.load() ? kArmStatusEStop : 0u) |
+                                 (protective_stop.load() ? kArmStatusProtectiveStop : 0u);
+                st.model_id         = "fr5";
+                st.digital_in_bits  = digital_in_bits.load();
+                st.digital_out_bits = digital_out_bits.load();
+                st.pos_rad          = q;
+                st.vel_rad_s        = std::vector<double>(6, 0.0);
+                st.effort_nm        = std::vector<double>(6, 0.0);
                 const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                            std::chrono::steady_clock::now().time_since_epoch())
                                            .count();
@@ -168,14 +197,14 @@ TEST(GazeboArmDriver, RoundTripCapabilitiesFkAndStaleness)
     EXPECT_TRUE(caps.move_joints);
     EXPECT_TRUE(caps.stop);
     EXPECT_TRUE(caps.enable);
+    EXPECT_TRUE(caps.set_mode);
     EXPECT_TRUE(caps.clear_fault);
     EXPECT_TRUE(caps.speed_scale);
     EXPECT_TRUE(caps.controller_fk);
     EXPECT_TRUE(caps.controller_ik);
+    EXPECT_TRUE(caps.digital_io);
+    EXPECT_TRUE(caps.live_tool_frame);
     EXPECT_TRUE(caps.simulated);
-    EXPECT_FALSE(caps.set_mode);
-    EXPECT_FALSE(caps.digital_io);
-    EXPECT_FALSE(caps.live_tool_frame);
 
     ConnectParams cp;
     cp.address   = srv.address();
@@ -187,10 +216,14 @@ TEST(GazeboArmDriver, RoundTripCapabilitiesFkAndStaleness)
     ASSERT_TRUE(drv.readState(st).ok());
     ASSERT_EQ(st.q.size(), 6u);
     EXPECT_TRUE(st.effort.empty());
+    EXPECT_TRUE(st.tool_frame_valid);
+    EXPECT_EQ(st.digital_in.size(), 16u);
+    EXPECT_EQ(st.digital_out.size(), 16u);
     EXPECT_EQ(st.status.drives_powered, Tri::No);
+    EXPECT_EQ(st.status.mode, OperatingMode::Automatic);
 
-    // Three-pose FK pin (< 1e-4 m) matching design note section 2.2.
-    Pose p_zero, p_ready, p_home;
+    // Four-pose FK pin: zero/ready/home (< 1e-4 m) + live FR5 V3.8.36 controller telemetry (< 5e-5 m).
+    Pose p_zero, p_ready, p_home, p_live;
     ASSERT_TRUE(drv.forwardKinematics({0, 0, 0, 0, 0, 0}, p_zero).ok());
     EXPECT_NEAR(p_zero.p.x, -0.820000, 1e-4);
     EXPECT_NEAR(p_zero.p.y, -0.202000, 1e-4);
@@ -210,7 +243,18 @@ TEST(GazeboArmDriver, RoundTripCapabilitiesFkAndStaleness)
     EXPECT_NEAR(p_home.p.y, -0.102000, 1e-4);
     EXPECT_NEAR(p_home.p.z, 0.341902, 1e-4);
 
+    ASSERT_TRUE(drv.forwardKinematics({deg2rad(89.95018005371094), deg2rad(-60.747867584228516),
+                                       deg2rad(-108.55232238769531), deg2rad(5.470973968505859),
+                                       deg2rad(93.43230438232422), deg2rad(-88.23696899414062)},
+                                      p_live)
+                    .ok());
+    EXPECT_NEAR(p_live.p.x, 0.0962286148071289, 5e-5);
+    EXPECT_NEAR(p_live.p.y, 0.2478350372314453, 5e-5);
+    EXPECT_NEAR(p_live.p.z, 0.72190478515625, 5e-5);
+
     ASSERT_TRUE(drv.enable(true).ok());
+    ASSERT_TRUE(drv.setMode(OperatingMode::Manual).ok());
+    ASSERT_TRUE(drv.setMode(OperatingMode::Automatic).ok());
     ASSERT_TRUE(drv.setSpeedScale(0.5).ok());
     JointVector goal = st.q;
     goal[0] += 0.2;
@@ -223,12 +267,130 @@ TEST(GazeboArmDriver, RoundTripCapabilitiesFkAndStaleness)
     EXPECT_GE(srv.stop_count.load(), 1);
     EXPECT_GE(srv.clear_count.load(), 1);
     EXPECT_GE(srv.override_count.load(), 1);
+    EXPECT_GE(srv.mode_count.load(), 2);
 
     // Silence > 500 ms triggers CommError on readState.
     srv.mute.store(true);
     std::this_thread::sleep_for(std::chrono::milliseconds(560));
     EXPECT_EQ(drv.readState(st).code, ErrorCode::CommError);
     drv.disconnect();
+}
+
+TEST(GazeboArmDriver, MoonsFr5WorkingLogicParity)
+{
+    FakeArmServer     srv;
+    GazeboManipulator drv;
+
+    // 1. Invalid options refused at connect.
+    ConnectParams bad_soft;
+    bad_soft.address                     = srv.address();
+    bad_soft.model                       = "fr5";
+    bad_soft.options["soft_limits_deg"]  = "-90:90,-90:90";
+    EXPECT_EQ(drv.connect(bad_soft).code, ErrorCode::InvalidArgument);
+
+    ConnectParams bad_tool;
+    bad_tool.address                      = srv.address();
+    bad_tool.model                        = "fr5";
+    bad_tool.options["tool_frame_mm_deg"] = "0,0,100";
+    EXPECT_EQ(drv.connect(bad_tool).code, ErrorCode::InvalidArgument);
+
+    // 2. Connect with tighter soft limits and an active 100 mm Z tool frame (mirroring FR5 live tool frame).
+    ConnectParams cp;
+    cp.address                      = srv.address();
+    cp.model                        = "fr5";
+    cp.timeout_s                    = 2.0;
+    cp.options["soft_limits_deg"]   = "-90:90,-150:150,-150:150,-150:150,-170:170,-170:170";
+    cp.options["tool_frame_mm_deg"] = "0,0,100,0,0,0";
+    ASSERT_TRUE(drv.connect(cp).ok());
+
+    const RobotModel m = drv.model();
+    EXPECT_NEAR(rad2deg(m.joints[0].lower), -90.0, 1e-6);
+    EXPECT_NEAR(rad2deg(m.joints[0].upper), +90.0, 1e-6);
+
+    // Digital I/O, tool_frame, and vendor diagnostics flow through readState().
+    srv.digital_in_bits.store(0x0005u);
+    srv.digital_out_bits.store(0x8002u);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    State st;
+    ASSERT_TRUE(drv.readState(st).ok());
+    EXPECT_TRUE(st.tool_frame_valid);
+    EXPECT_NEAR(st.tool_frame.p.z, 0.100, 1e-6);
+    ASSERT_EQ(st.digital_in.size(), 16u);
+    ASSERT_EQ(st.digital_out.size(), 16u);
+    EXPECT_TRUE(st.digital_in[0]);
+    EXPECT_FALSE(st.digital_in[1]);
+    EXPECT_TRUE(st.digital_in[2]);
+    EXPECT_TRUE(st.digital_out[1]);
+    EXPECT_TRUE(st.digital_out[15]);
+    EXPECT_FALSE(st.vendor.empty());
+
+    // Tool offset is folded into FK and TCP consistently (at zero joints flange Z points -Y in arm base: check delta).
+    Pose p_zero_with_tool;
+    ASSERT_TRUE(drv.forwardKinematics({0, 0, 0, 0, 0, 0}, p_zero_with_tool).ok());
+    const double tool_shift = std::hypot(p_zero_with_tool.p.x - (-0.820),
+                                         std::hypot(p_zero_with_tool.p.y - (-0.202), p_zero_with_tool.p.z - 0.050));
+    EXPECT_NEAR(tool_shift, 0.100, 1e-4);
+
+    // 3. Disabled move refused cleanly before touching wire.
+    const int moves_before = srv.move_count.load();
+    EXPECT_EQ(drv.moveJoints(st.q, MotionParams{0.2, 0.25}).code, ErrorCode::Rejected);
+    EXPECT_EQ(srv.move_count.load(), moves_before);
+
+    // 4. Enable, verify 1..100% speed floor and soft-limit refusal without faulting controller.
+    ASSERT_TRUE(drv.enable(true).ok());
+    EXPECT_EQ(drv.setSpeedScale(0.004).code, ErrorCode::OutOfRange);
+    EXPECT_EQ(drv.moveJoints(st.q, MotionParams{0.005, 0.25}).code, ErrorCode::OutOfRange);
+    JointVector over_soft = st.q;
+    over_soft[0]          = deg2rad(100.0);  // inside catalog +-175 deg, outside soft_limits_deg +-90 deg
+    EXPECT_EQ(drv.moveJoints(over_soft, MotionParams{0.2, 0.25}).code, ErrorCode::Rejected);
+    EXPECT_EQ(srv.move_count.load(), moves_before);
+
+    // 5. IK returns OutOfRange on unreachable target (matching FairinoDriver & SimDriver).
+    Pose unreachable;
+    unreachable.p = {5.0, 5.0, 5.0};
+    JointVector ik_out;
+    EXPECT_EQ(drv.inverseKinematics(unreachable, st.q, ik_out).code, ErrorCode::OutOfRange);
+
+    // 6. Protective stop (collision) & fault fail-fast on enable() and moveJoints(), confirmed clear by clearFault().
+    srv.protective_stop.store(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    ASSERT_TRUE(drv.readState(st).ok());
+    EXPECT_EQ(st.status.protective_stopped, Tri::Yes);
+    EXPECT_EQ(st.status.motion_possible, Tri::No);
+    EXPECT_EQ(drv.moveJoints(st.q, MotionParams{0.2, 0.25}).code, ErrorCode::Rejected);
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_EQ(drv.enable(true).code, ErrorCode::Rejected);
+    EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(), 300);
+    ASSERT_TRUE(drv.clearFault().ok());
+    ASSERT_TRUE(drv.readState(st).ok());
+    EXPECT_EQ(st.status.protective_stopped, Tri::No);
+    EXPECT_EQ(st.status.motion_possible, Tri::Yes);
+
+    // 7. Emergency stop blocks clearFault(), enable(), and moveJoints().
+    srv.e_stop.store(true);
+    srv.enabled.store(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    ASSERT_TRUE(drv.readState(st).ok());
+    EXPECT_EQ(st.status.e_stopped, Tri::Yes);
+    EXPECT_EQ(st.status.motion_possible, Tri::No);
+    EXPECT_EQ(drv.clearFault().code, ErrorCode::Rejected);
+    EXPECT_EQ(drv.enable(true).code, ErrorCode::Rejected);
+    EXPECT_EQ(drv.moveJoints(st.q, MotionParams{0.2, 0.25}).code, ErrorCode::Rejected);
+    srv.e_stop.store(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    ASSERT_TRUE(drv.enable(true).ok());
+
+    // 8. Mode switch refused while moving; disconnect() sends Stop when arm is moving.
+    srv.moving.store(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    EXPECT_EQ(drv.setMode(OperatingMode::Manual).code, ErrorCode::Rejected);
+    EXPECT_EQ(drv.setMode(OperatingMode::Unknown).code, ErrorCode::InvalidArgument);
+
+    const int stops_before = srv.stop_count.load();
+    drv.disconnect();
+    for (int i = 0; i < 30 && srv.stop_count.load() == stops_before; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    EXPECT_GT(srv.stop_count.load(), stops_before);
 }
 
 // Parts (a) and (b) of the three-part ROBOT_MANIPULATOR_OBSERVE_ONLY red test (Part (c) is in test_registry.cpp).
