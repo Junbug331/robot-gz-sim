@@ -14,6 +14,34 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 
 ---
 
+## 3D Robots & Worlds
+
+### Robots & Payloads
+
+| `lifter_amr` | `trolley_cart` | `arm_amr` |
+| :---: | :---: | :---: |
+| <img src="docs/images/robot_lifter_amr.jpg" width="260" alt="lifter_amr 3D model" /> | <img src="docs/images/robot_trolley_cart.jpg" width="260" alt="trolley_cart 3D model" /> | <img src="docs/images/robot_arm_amr.jpg" width="260" alt="arm_amr 3D model" /> |
+| Low-profile lift robot with corner LiDARs, depth cameras, and a motorized lift deck. | Motorized utility cart with push handle, LiDAR, and front cameras. | Mobile robot base with rear cabinet and 6-joint robotic arm with gripper. |
+
+| `dual_lidar_amr` | `compact_amr_wb474` / `wb461` | `rolltainer` |
+| :---: | :---: | :---: |
+| <img src="docs/images/robot_dual_lidar_amr.jpg" width="260" alt="dual_lidar_amr 3D model" /> | <img src="docs/images/robot_compact_amr.jpg" width="260" alt="compact_amr 3D model" /> | <img src="docs/images/object_rolltainer.jpg" width="260" alt="rolltainer rack 3D model" /> |
+| Standard warehouse base with dual corner LiDARs and IMU. | Compact wheelbase base with opposite-corner LiDAR pockets. | Rolling storage rack with four swivel caster wheels for lift and carry tests. |
+
+### Simulation Worlds
+
+| Rolltainer Pick (`rolltainer/rolltainer_real_rack.sdf`) | Distribution Warehouse (`warehouse/jetty_warehouse_dynamic.sdf`) |
+| :---: | :---: |
+| <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick world" /> | <img src="docs/images/world_warehouse.jpg" width="340" alt="Distribution warehouse world" /> |
+| Docking and lifting test room with a `lifter_amr` facing a rolling rack. | Multi-aisle warehouse with tall pallet racks, forklifts, and walking workers. |
+
+| Worker Follow (`human_interaction/worker_follow.sdf`) | Calibration Room (`basic/calibration_room.sdf`) |
+| :---: | :---: |
+| <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow world" /> | <img src="docs/images/world_calibration_room.jpg" width="340" alt="Calibration room world" /> |
+| Open hall with a `trolley_cart` trailing a walking worker around a central island. | Clean test room with a wall checkerboard target and reference pillar. |
+
+---
+
 ## Direct Launch
 
 ```bash
