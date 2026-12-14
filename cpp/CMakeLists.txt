@@ -120,6 +120,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_diff_drive_odom_noise_model PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_diff_drive_odom_noise_model_test COMMAND test_diff_drive_odom_noise_model)
 
+    add_executable(test_battery_and_hold_policy
+        tests/test_battery_and_hold_policy.cpp
+    )
+    target_compile_features(test_battery_and_hold_policy PRIVATE cxx_std_17)
+    target_include_directories(test_battery_and_hold_policy PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_battery_and_hold_policy PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_battery_and_hold_policy_test COMMAND test_battery_and_hold_policy)
+
     add_executable(test_imu_noise_model
         tests/test_imu_noise_model.cpp
     )

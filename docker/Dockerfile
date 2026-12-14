@@ -168,6 +168,7 @@ COPY cpp/tests/test_walking_person_trajectory.cpp /opt/gazebo_sim_build/cpp/test
 COPY cpp/tests/test_depth_camera_raycaster.cpp /opt/gazebo_sim_build/cpp/tests/test_depth_camera_raycaster.cpp
 COPY cpp/tests/test_swept_lidar_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_swept_lidar_noise_model.cpp
 COPY cpp/tests/test_diff_drive_odom_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_diff_drive_odom_noise_model.cpp
+COPY cpp/tests/test_battery_and_hold_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_battery_and_hold_policy.cpp
 COPY cpp/tests/test_imu_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_imu_noise_model.cpp
 COPY cpp/tests/test_camera_lens_distortion.cpp /opt/gazebo_sim_build/cpp/tests/test_camera_lens_distortion.cpp
 COPY cpp/tests/test_fisheye_camera_remap.cpp /opt/gazebo_sim_build/cpp/tests/test_fisheye_camera_remap.cpp
@@ -266,6 +267,7 @@ COPY examples/ros2_probe/ /opt/gazebo_sim/examples/ros2_probe/
 COPY docker/zenoh/ /opt/gazebo_sim/zenoh/
 COPY fleets/ /opt/gazebo_sim/fleets/
 COPY scripts/runtime/can_lift_auto_raise.py /opt/gazebo_sim/scripts/can_lift_auto_raise.py
+COPY scripts/runtime/virtual_io_board.py /opt/gazebo_sim/scripts/virtual_io_board.py
 COPY scripts/runtime/fleet_seed.py /opt/gazebo_sim/scripts/fleet_seed.py
 COPY scripts/runtime/fleet_ctl.py /opt/gazebo_sim/scripts/fleet_ctl.py
 COPY scripts/checks/check_fleet_config.py /opt/gazebo_sim/scripts/check_fleet_config.py
@@ -283,6 +285,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
         /usr/local/bin/pid_guard.sh \
         /usr/local/bin/tcp_uds_relay.py \
         /opt/gazebo_sim/scripts/can_lift_auto_raise.py \
+        /opt/gazebo_sim/scripts/virtual_io_board.py \
         /opt/gazebo_sim/scripts/generate_world_map.py \
         /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
         /opt/gazebo_sim/scripts/export_occupancy_grid.py \

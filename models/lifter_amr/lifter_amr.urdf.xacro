@@ -44,8 +44,8 @@
   <xacro:arg name="rig93_calibrated_lidar_mounts" default="false"/>
   <xacro:arg name="lidar_scan_z_m" default="0.120"/>
   <xacro:arg name="initial_lift_height_m" default="0.0"/>
-  <xacro:arg name="delta_r_left" default="0.002"/>
-  <xacro:arg name="delta_r_right" default="-0.002"/>
+  <xacro:arg name="delta_r_left" default="0.0015"/>
+  <xacro:arg name="delta_r_right" default="-0.0015"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.0007"/>
   <xacro:arg name="slip_noise_lon_std" default="0.004"/>
   <xacro:arg name="slip_noise_yaw_std" default="0.006"/>
@@ -72,7 +72,7 @@
   <xacro:property name="orgo_deck_on" value="${str('$(optenv GAZEBO_SIM_ORGO_DECK false)').lower() == 'true'}"/>
   <xacro:property name="init_lift_h" value="${float('$(arg initial_lift_height_m)')}"/>
   <xacro:property name="static_lift_z" value="${0.0 if orgo_deck_on else init_lift_h}"/>
-  <xacro:property name="enc_ticks" value="${0 if zs else 878}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 887}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
   <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
   <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
@@ -468,11 +468,11 @@
       <delta_r_left>${dr_l}</delta_r_left>
       <delta_r_right>${dr_r}</delta_r_right>
       <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
-      <accel_limit_rad_s2>10.0</accel_limit_rad_s2>
+      <accel_limit_rad_s2>18.0</accel_limit_rad_s2>
       <decel_limit_rad_s2>10.0</decel_limit_rad_s2>
       <!-- Capped at WheelCommandPolicy::kMaxWheelSpeedRadS (40.0 rad/s = 2.00 m/s; covers rgr 0.8 & joystick 1.5 m/s). -->
       <max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>
-      <tau_motor_s>0.03</tau_motor_s>
+      <tau_motor_s>0.08</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
       <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>

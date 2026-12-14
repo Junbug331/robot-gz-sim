@@ -17,9 +17,9 @@
   <xacro:arg name="camera_width" default="640"/>
   <xacro:arg name="camera_height" default="360"/>
   <xacro:arg name="camera_fps" default="30"/>
-  <xacro:arg name="delta_r_left" default="0.003"/>
-  <xacro:arg name="delta_r_right" default="-0.002"/>
-  <xacro:arg name="effective_wheelbase_scale" default="1.015"/>
+  <xacro:arg name="delta_r_left" default="0.0005"/>
+  <xacro:arg name="delta_r_right" default="-0.0005"/>
+  <xacro:arg name="effective_wheelbase_scale" default="1.019"/>
   <xacro:arg name="slip_noise_lon_std" default="0.006"/>
   <xacro:arg name="slip_noise_yaw_std" default="0.010"/>
   <xacro:arg name="slip_bias_lon_rw_std" default="0.001"/>
@@ -334,7 +334,7 @@
       <accel_limit_rad_s2>59.064</accel_limit_rad_s2>
       <decel_limit_rad_s2>59.064</decel_limit_rad_s2>
       <max_wheel_speed_rad_s>37.638</max_wheel_speed_rad_s>
-      <tau_motor_s>0.03</tau_motor_s>
+      <tau_motor_s>0.05</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
       <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
