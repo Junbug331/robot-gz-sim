@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare --headless vs --gui-virtual parity metrics using explicit derived tolerances.
 
-Runs sim/robot-gz-sim/scripts/run_gazebo_sim.sh back-to-back in --headless
+Runs scripts/run_gazebo_sim.sh back-to-back in --headless
 and --gui-virtual modes against the same world and scripted drive+turn+scan sequence
 (zmtp_parity_check.py), then verifies both runs pass and agree within stated tolerances.
 
@@ -367,7 +367,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless-gpu", default="cpu", choices=("cpu", "nvidia", "auto"))
     parser.add_argument("--world", default="calibration_room.sdf")
-    parser.add_argument("--image", default="gazebo_sim:local")
+    parser.add_argument(
+        "--image",
+        default=os.environ.get("GAZEBO_SIM_IMAGE", "gazebo_sim:local"),
+        help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)",
+    )
     parser.add_argument("--min-rtf", type=float, default=DEFAULT_MIN_RTF,
                         help=f"minimum accepted RTF (floor {DEFAULT_MIN_RTF}, pacing proof {DEFAULT_WARN_RTF})")
     parser.add_argument("--timeout-s", type=float, default=30.0)

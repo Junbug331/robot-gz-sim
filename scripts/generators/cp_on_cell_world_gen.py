@@ -2,8 +2,8 @@
 """Generator for the CP-ON end-to-end simulated cells (lifter .93 + real_rack rolltainer).
 
 Zero external dependencies (Python stdlib only). Produces four deterministic,
-primitive-collision Gazebo Harmonic worlds and companion JSON specs inside
-sim/robot-gz-sim/worlds/cp_on_cells/:
+primitive-collision Gazebo Jetty worlds and companion JSON specs inside
+worlds/cp_on_cells/:
   1. cp_on_long_side_pick.sdf         — approach -> long-side entry -> lift -> carry -> set-down -> back-out
   2. cp_on_carried_turn.sdf           — lifted cart on raised deck, free-swivel casters, open turning bay
   3. cp_on_person_beside_caster.sdf   — standing person beside the near-left caster (must stop CP-ON)

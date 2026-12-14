@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Helper sourced by run_gazebo_sim.sh: moves GUI camera (optional, best-effort settle after
-# /gui/move_to/pose acceptance because Gazebo Harmonic CameraTracking exposes no synchronous
+# /gui/move_to/pose acceptance because Gazebo Jetty CameraTracking exposes no synchronous
 # pose-completion readback service) and captures a Gazebo screenshot PNG (fail-closed on service error).
 
 capture_gui_screenshot() {
@@ -20,7 +20,7 @@ capture_gui_screenshot() {
     sleep 3
     if [ -n "${CAMERA_POSE:-}" ]; then
         local cam_req
-        cam_req="$(python3 -c '
+        cam_req="$(python3 -B -c '
 import math, sys
 x, y, z, r, p, yaw = (float(v) for v in sys.argv[1].split())
 cr, sr = math.cos(r * 0.5), math.sin(r * 0.5)

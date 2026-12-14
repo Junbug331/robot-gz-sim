@@ -32,27 +32,13 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 ./sim.sh --fleet fleets/trolley_cart_convoy_2.fleet.yaml
 ```
 
+> **Note (`jetty` world):** `warehouse/jetty_warehouse_dynamic.sdf` references image-baked `jetty_demo` models and therefore requires the built or pulled simulator Docker image (`gazebo_sim:local` or `rovifylab/gazebo_sim:latest`). For purely local worlds with no image-baked models, use `dynamic`, `warehouse`, `calib`, `corridor`, or `pick`.
+
 ---
 
-## Rolltainer room for localization and SURGE
+## Client Adapters
 
-From the standalone checkout on a host with the agent_drive dev image and the offline SURGE builder, run
-`adapters/agent_drive/scripts/build_rolltainer_map.sh`. This creates a new
-`../agent_drive/maps/gz_rolltainer/` folder. An optional first argument selects a fresh destination.
-Set `AGENT_DRIVE_ROOT` if the product lives elsewhere. The builder refuses an existing destination.
-
-Choose `maps/gz_rolltainer/gz_rolltainer_2d.pcd` for localization. The product's
-`p2d_extract_map` reads the 3D PCD and cuts a slab 120 ± 50 mm above the fitted floor,
-flattened to z=0. Set `P2D_EXTRACT_MAP` to override the binary in the product build tree.
-The direct slice stays in scratch for comparison. The companion binary `gz_rolltainer.pcd` includes floor points and obstacle surfaces.
-SURGE uses the generated tiles and topology in the same folder. Both clouds use world XY in meters,
-with no leveling or origin shift. Initialize the robot at the SDF spawn pose (0, 0, 0 yaw).
-The cart and robot are dynamic and stay out of the static maps. This small room tests local navigation.
-
-For an isolated adapter run, pass `--world worlds/rolltainer/rolltainer_real_rack.sdf` and
-`--map-folder ../agent_drive/maps/gz_rolltainer` to `adapters/agent_drive/scripts/run_gazebo_robot.sh`.
-The adapter checks the SDF and map hashes before staging the whole folder. Without this option
-the existing 2D-only flow remains available.
+`robot-gz-sim` is a standalone simulator module. Client-specific robot profiles, launchers, and offline map builders live strictly under `adapters/<name>/` rather than in the core simulator tree. Select an adapter with `./sim.sh --adapter <name>` or `GAZEBO_SIM_ADAPTER=<name>` (or pass `--sim-only` to run the standalone 3D simulator with no client stack). See the README inside each `adapters/<name>/` folder for client-specific workflows.
 
 ## Stationary lifter with a rolltainer
 
@@ -70,9 +56,11 @@ use loopback. Append `--dry-run` to check the command without starting Gazebo.
 ```bash
 # List all 3D robot models and sensors
 ./sim.sh --list-robots
+./scripts/run_gazebo_sim.sh --list-robots    # alias for --list-models
 
 # List all simulation worlds (warehouses, docking stations, calibration rooms)
 ./sim.sh --list-worlds
+./scripts/run_gazebo_sim.sh --list-worlds --json
 
 # List multi-robot fleet configurations
 ./sim.sh --list-fleets
@@ -99,7 +87,7 @@ A keyword is any unique part of a model stem. The robot profile names of the sel
 ## Simulation Worlds
 
 - **`dynamic`** (`warehouse/dynamic_logistics_warehouse.sdf`): 234 colliders + 7 walking workers.
-- **`jetty`** (`warehouse/jetty_warehouse_dynamic.sdf`): Distribution warehouse with pallet racks and workers.
+- **`jetty`** (`warehouse/jetty_warehouse_dynamic.sdf`): Distribution warehouse with pallet racks and workers (requires simulator Docker image for image-baked `jetty_demo` models).
 - **`warehouse`** (`warehouse/warehouse.sdf`): Standard static warehouse.
 - **`pick`** (`rolltainer/rolltainer_pick.sdf`): Rolltainer docking station and cart alignment.
 - **`calib`** (`basic/calibration_room.sdf`): Clean rectangular calibration room.
@@ -109,15 +97,15 @@ A keyword is any unique part of a model stem. The robot profile names of the sel
 
 ## Docker Image
 
-Pre-built Docker image is available on GitHub Container Registry:
+Pull the pre-built Docker image (used automatically if `gazebo_sim:local` is absent locally, or select explicitly with `GAZEBO_SIM_IMAGE` / `--image`):
 
 ```bash
-# Pull and tag for instant local use
-docker pull ghcr.io/junbug331/gazebo_sim:latest
-docker tag ghcr.io/junbug331/gazebo_sim:latest gazebo_sim:local
+docker pull rovifylab/gazebo_sim:latest
+# Optional: tag as the default local tag
+docker tag rovifylab/gazebo_sim:latest gazebo_sim:local
 ```
 
-Or build locally:
+Or build locally from the repository root (uses `http://packages.ros.org/ros2/ubuntu` by default; override with `--build-arg ROS_APT_BASE_URL=...` if using a mirror):
 ```bash
 docker build -f docker/Dockerfile -t gazebo_sim:local .
 ```
@@ -149,4 +137,4 @@ Host requirements and security note for non-root USB hotplug/replug:
 
 - [`CONTRACT.md`](CONTRACT.md) — Module interface agreement.
 - [`PROTOCOL.md`](PROTOCOL.md) — GZS1 binary wire protocol.
-- [`ROS2_QUICKSTART.md`](ROS2_QUICKSTART.md) — Native ROS 2 Jazzy integration.
+- [`ROS2_QUICKSTART.md`](ROS2_QUICKSTART.md) — Native ROS 2 Lyrical integration.

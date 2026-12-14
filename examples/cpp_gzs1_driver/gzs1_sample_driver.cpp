@@ -35,13 +35,26 @@ struct SampleOptions
     double      timeout_s   = 15.0;
     double      drive_rad_s = 4.0;
     double      drive_s     = 1.2;
+    bool        show_help   = false;
 };
+
+void printUsage(std::ostream &os, const char *prog)
+{
+    os << "Usage: " << (prog ? prog : "gzs1_sample_driver")
+       << " [--host 127.0.0.1] [--timeout-s 15.0] [--drive-rad-s 4.0] [--drive-s 1.2]\n"
+       << "Standalone ROS-free C++17 GZS1 sample consumer driving wheels on ports 26550/26551/26560/26570.\n";
+}
 
 bool parseArgs(int argc, char **argv, SampleOptions &opt)
 {
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help")
+        {
+            opt.show_help = true;
+            return true;
+        }
         auto needVal = [&](const char *flag) -> const char * {
             if (i + 1 >= argc)
             {
@@ -85,7 +98,16 @@ bool parseArgs(int argc, char **argv, SampleOptions &opt)
 int main(int argc, char **argv)
 {
     SampleOptions opt;
-    if (!parseArgs(argc, argv, opt)) return 2;
+    if (!parseArgs(argc, argv, opt))
+    {
+        printUsage(std::cerr, argc > 0 ? argv[0] : nullptr);
+        return 2;
+    }
+    if (opt.show_help)
+    {
+        printUsage(std::cout, argc > 0 ? argv[0] : nullptr);
+        return 0;
+    }
 
     const auto ep = [&](int port) { return "tcp://" + opt.host + ":" + std::to_string(port); };
     gazebo_sim_link::FrameSubscriber wheel_sub(ep(26550));

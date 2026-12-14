@@ -1,7 +1,7 @@
 # Least-privilege Docker Compose definitions for the Gazebo Jetty + ROS 2 Lyrical simulator.
 # Profiles: cpu, gui-cpu, nvidia, gui-nvidia.
 # Defaults: network_mode: none, pull_policy: never, privileged: false, cap_drop: [ALL],
-# security_opt: [no-new-privileges:true], non-root UID:GID, repo mount (..:/opt/robot-gz-sim),
+# security_opt: [no-new-privileges:true], non-root UID:GID, repo mount (..:/opt/robot-gz-sim:ro),
 # workspace mount (${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace), and bridge socket dir.
 # Pre-create the bridge socket dir owned by GAZEBO_SIM_UID:GAZEBO_SIM_GID before compose up/run
 # (e.g. `mkdir -p "${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}"`).
@@ -9,7 +9,7 @@
 # `-f docker/docker-compose.joystick.yml`.
 
 x-gazebo-sim-volumes-headless: &gazebo_sim_volumes_headless
-  - ..:/opt/robot-gz-sim
+  - ..:/opt/robot-gz-sim:ro
   - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
   - type: bind
     source: ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}
@@ -18,8 +18,9 @@ x-gazebo-sim-volumes-headless: &gazebo_sim_volumes_headless
       create_host_path: false
 
 x-gazebo-sim-volumes-gui: &gazebo_sim_volumes_gui
-  - /tmp/.X11-unix:/tmp/.X11-unix:rw
-  - ..:/opt/robot-gz-sim
+  - /tmp/.X11-unix:/tmp/.X11-unix:ro
+  - ${GAZEBO_SIM_XAUTH_FILE:-/dev/null}:/run/gazebo_sim_xauth:ro
+  - ..:/opt/robot-gz-sim:ro
   - ${ROBOT_GZ_SIM_WORKSPACE_DIR:-..}:/workspace
   - type: bind
     source: ${GAZEBO_SIM_SOCKET_DIR:-/tmp/gazebo_sim_bridge}
@@ -31,6 +32,8 @@ x-gazebo-sim-common: &gazebo_sim_common
   build:
     context: ..
     dockerfile: docker/Dockerfile
+    args:
+      ROS_APT_BASE_URL: ${ROS_APT_BASE_URL:-http://packages.ros.org/ros2/ubuntu}
   image: ${GAZEBO_SIM_IMAGE:-gazebo_sim:local}
   pull_policy: never
   network_mode: none
@@ -52,6 +55,12 @@ x-gazebo-sim-env: &gazebo_sim_env
   GAZEBO_SIM_WORLD: ${GAZEBO_SIM_WORLD:-basic/calibration_room.sdf}
   GAZEBO_SIM_ROBOT: ${GAZEBO_SIM_ROBOT:-generic_diff_drive}
   GAZEBO_SIM_EXPOSE_GT: ${GAZEBO_SIM_EXPOSE_GT:-0}
+  GAZEBO_SIM_ENABLE_DEPTH: ${GAZEBO_SIM_ENABLE_DEPTH:-0}
+  GAZEBO_SIM_ENABLE_SIM_CLOCK: ${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}
+  GAZEBO_SIM_ENABLE_ARM: ${GAZEBO_SIM_ENABLE_ARM:-0}
+  GAZEBO_SIM_ENABLE_CAMERAS: ${GAZEBO_SIM_ENABLE_CAMERAS:-0}
+  GAZEBO_SIM_RMW: ${GAZEBO_SIM_RMW:-auto}
+  GAZEBO_SIM_SEED: ${GAZEBO_SIM_SEED:-0}
   GAZEBO_SIM_BRIDGE_DIR: /run/gazebo_sim_bridge
 
 x-gazebo-sim-nvidia-env: &gazebo_sim_nvidia_env
@@ -60,6 +69,7 @@ x-gazebo-sim-nvidia-env: &gazebo_sim_nvidia_env
   __NV_PRIME_RENDER_OFFLOAD: "1"
   __GLX_VENDOR_LIBRARY_NAME: nvidia
   __EGL_VENDOR_LIBRARY_FILENAMES: /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  OGRE_RTT_MODE: Copy
 
 x-gazebo-sim-nvidia-deploy: &gazebo_sim_nvidia_deploy
   resources:
@@ -88,6 +98,7 @@ services:
       <<: *gazebo_sim_env
       GAZEBO_SIM_MODE: gui
       DISPLAY: ${DISPLAY:-:0}
+      XAUTHORITY: ${GAZEBO_SIM_XAUTH_FILE:+/run/gazebo_sim_xauth}
       QT_X11_NO_MITSHM: "1"
       LIBGL_ALWAYS_SOFTWARE: "1"
 
@@ -110,6 +121,7 @@ services:
       <<: [*gazebo_sim_env, *gazebo_sim_nvidia_env]
       GAZEBO_SIM_MODE: gui
       DISPLAY: ${DISPLAY:-:0}
+      XAUTHORITY: ${GAZEBO_SIM_XAUTH_FILE:+/run/gazebo_sim_xauth}
       QT_X11_NO_MITSHM: "1"
     deploy:
       <<: *gazebo_sim_nvidia_deploy

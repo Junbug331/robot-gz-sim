@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Census law: every mesh used by sim/robot-gz-sim lives inside sim/robot-gz-sim/models/, is valid binary STL,
+"""Census law: every mesh used by robot-gz-sim lives inside models/, is valid binary STL,
 matches deterministic generators, and carries zero forbidden UNKNOWN-right CAD copies.
 
 Usage:
@@ -313,7 +313,7 @@ def main() -> int:
     parser.add_argument(
         "--module-root",
         default=str(Path(__file__).resolve().parents[2] if (Path(__file__).resolve().parents[2] / "models").is_dir() else Path(__file__).resolve().parent.parent),
-        help="Path to sim/robot-gz-sim root",
+        help="Path to robot-gz-sim root",
     )
     parser.add_argument("--skip-determinism", action="store_true")
     parser.add_argument("--selftest", action="store_true")

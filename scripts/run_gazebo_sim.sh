@@ -47,7 +47,11 @@ MIN_RTF=""
 SCREENSHOT_OUT=""
 CAMERA_POSE=""
 CHECK_MODE=""
-IMAGE="gazebo_sim:local"
+IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+IMAGE_EXPLICIT=0
+if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+    IMAGE_EXPLICIT=1
+fi
 TIMEOUT_S="30"
 READY_FILE=""
 RUN_META_FILE=""
@@ -57,6 +61,7 @@ WATCH_PID=""
 RUN_ID_ARG=""
 SHOW_VERSION=0
 LIST_MODELS=0
+LIST_WORLDS=0
 DESCRIBE_MODELS=0
 JSON_OUT=0
 EXPORT_URDF_MODEL=""
@@ -75,11 +80,13 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --rmw zenoh|fastrtps    ROS 2 RMW implementation (default: auto -> zenoh when rmw_zenoh_cpp is installed)
   --seed <uint32|random>  Master RNG seed (default: 0/random = fresh OS entropy; 1..4294967295 = deterministic)
   --world <sdf>           World SDF category/name, short name, or host path (default: calibration_room.sdf)
-  --robot <stem>          Built-in model stem under sim/robot-gz-sim/models/ (default: generic_diff_drive)
+  --robot <stem>          Built-in model stem under models/ (default: generic_diff_drive)
   --fleet <fleet.yaml>    Opt-in multi-robot fleet mode (schema v1, N >= 2; single-robot default stays zero-overhead)
   --fleet-bind-ip <ip>    Opt-in fleet-only host relay bind IP (explicit RFC1918 IPv4 only; never 0.0.0.0/::/public)
   --version               Print module, wire protocol, and model schema versions and exit 0
-  --list-models           List built-in model stems under sim/robot-gz-sim/models/ and exit 0
+  --list-models           List built-in model stems under models/ and exit 0 (alias: --list-robots)
+  --list-robots           Alias for --list-models
+  --list-worlds           List built-in world SDF paths under worlds/ (pass --json for JSON) and exit 0
   --describe-models       Print built-in model specs (pass --json for machine-readable JSON) and exit 0
   --export-urdf <model>   Expand built-in model URDF via xacro into --out <path> and exit 0
   --out <path>            Output path for --export-urdf
@@ -100,7 +107,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --screenshot-out <path> Save Gazebo GUI screenshot PNG (with --gui-virtual or --gui)
   --camera-pose "<6>"     Optional GUI camera pose "x y z roll pitch yaw" applied before screenshot
   --check-mode <mode>     Run scripted check (parity, swept_lidar, wheel_drift, watchdog, imu_and_faults, ...)
-  --image <tag>           Simulator container image tag (default: gazebo_sim:local)
+  --image <tag>           Simulator container image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
   --timeout-s <float>     Startup/stream timeout in seconds (default: 30)
   --ready-file <path>     Write READY atomically once relay + container are ready (interactive mode)
   --parent-pid <pid>      Remove the simulator container when this launcher parent dies.
@@ -110,25 +117,34 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
 EOF
 }
 
+require_arg() {
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "[run_gazebo_sim] REFUSED: $1 requires a value" >&2
+        usage >&2
+        exit 2
+    fi
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --headless) MODE="headless"; shift ;;
         --gui) MODE="gui"; shift ;;
         --gui-virtual) MODE="gui-virtual"; shift ;;
-        --gpu) GPU_ARG="${2:-}"; shift 2 ;;
-        --rmw) RMW_ARG="${2:-}"; shift 2 ;;
-        --seed) SEED_ARG="${2:-}"; shift 2 ;;
-        --world) WORLD_ARG="${2:-}"; WORLD_ARG_EXPLICIT=1; shift 2 ;;
-        --robot) ROBOT_STEM="${2:-}"; shift 2 ;;
-        --fleet) FLEET_YAML="${2:-}"; shift 2 ;;
-        --fleet-bind-ip) FLEET_BIND_IP="${2:-}"; shift 2 ;;
+        --gpu) require_arg "$1" "${2:-}"; GPU_ARG="$2"; shift 2 ;;
+        --rmw) require_arg "$1" "${2:-}"; RMW_ARG="$2"; shift 2 ;;
+        --seed) require_arg "$1" "${2:-}"; SEED_ARG="$2"; shift 2 ;;
+        --world) require_arg "$1" "${2:-}"; WORLD_ARG="$2"; WORLD_ARG_EXPLICIT=1; shift 2 ;;
+        --robot) require_arg "$1" "${2:-}"; ROBOT_STEM="$2"; shift 2 ;;
+        --fleet) require_arg "$1" "${2:-}"; FLEET_YAML="$2"; shift 2 ;;
+        --fleet-bind-ip) require_arg "$1" "${2:-}"; FLEET_BIND_IP="$2"; shift 2 ;;
         --version) SHOW_VERSION=1; shift ;;
-        --list-models) LIST_MODELS=1; shift ;;
+        --list-models|--list-robots) LIST_MODELS=1; shift ;;
+        --list-worlds) LIST_WORLDS=1; shift ;;
         --describe-models) DESCRIBE_MODELS=1; shift ;;
         --json) JSON_OUT=1; shift ;;
-        --export-urdf) EXPORT_URDF_MODEL="${2:-}"; shift 2 ;;
-        --out) EXPORT_OUT="${2:-}"; shift 2 ;;
-        --resolve-world) RESOLVE_WORLD="${2:-}"; shift 2 ;;
+        --export-urdf) require_arg "$1" "${2:-}"; EXPORT_URDF_MODEL="$2"; shift 2 ;;
+        --out) require_arg "$1" "${2:-}"; EXPORT_OUT="$2"; shift 2 ;;
+        --resolve-world) require_arg "$1" "${2:-}"; RESOLVE_WORLD="$2"; shift 2 ;;
         --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
         --local-assets) LOCAL_ASSETS=1; shift ;;
         --enable-depth) ENABLE_DEPTH=1; shift ;;
@@ -146,22 +162,23 @@ while [ $# -gt 0 ]; do
             JOYSTICK_DEVICE="$2"
             shift 2
             ;;
-        --web-relay-port) WEB_RELAY_PORT="${2:-}"; shift 2 ;;
+        --web-relay-port) require_arg "$1" "${2:-}"; WEB_RELAY_PORT="$2"; shift 2 ;;
         --expose-ground-truth) EXPOSE_GT=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
-        --min-rtf) MIN_RTF="${2:-}"; shift 2 ;;
-        --screenshot-out) SCREENSHOT_OUT="${2:-}"; shift 2 ;;
-        --camera-pose) CAMERA_POSE="${2:-}"; shift 2 ;;
-        --check-mode) CHECK_MODE="${2:-}"; shift 2 ;;
-        --image) IMAGE="${2:-}"; shift 2 ;;
-        --timeout-s) TIMEOUT_S="${2:-}"; shift 2 ;;
-        --ready-file) READY_FILE="${2:-}"; shift 2 ;;
+        --min-rtf) require_arg "$1" "${2:-}"; MIN_RTF="$2"; shift 2 ;;
+        --screenshot-out) require_arg "$1" "${2:-}"; SCREENSHOT_OUT="$2"; shift 2 ;;
+        --camera-pose) require_arg "$1" "${2:-}"; CAMERA_POSE="$2"; shift 2 ;;
+        --check-mode) require_arg "$1" "${2:-}"; CHECK_MODE="$2"; shift 2 ;;
+        --image) require_arg "$1" "${2:-}"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
+        --timeout-s) require_arg "$1" "${2:-}"; TIMEOUT_S="$2"; shift 2 ;;
+        --ready-file) require_arg "$1" "${2:-}"; READY_FILE="$2"; shift 2 ;;
         --parent-pid)
-            [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "invalid --parent-pid" >&2; exit 2; }
+            require_arg "$1" "${2:-}"
+            [[ "$2" =~ ^[1-9][0-9]*$ ]] || { echo "[run_gazebo_sim] REFUSED: invalid --parent-pid '$2'" >&2; exit 2; }
             PARENT_PID="$2"; shift 2 ;;
-        --container-log) CONTAINER_LOG="${2:?missing container log path}"; shift 2 ;;
-        --run-meta-file) RUN_META_FILE="${2:-}"; shift 2 ;;
-        --run-id) RUN_ID_ARG="${2:-}"; shift 2 ;;
+        --container-log) require_arg "$1" "${2:-}"; CONTAINER_LOG="$2"; shift 2 ;;
+        --run-meta-file) require_arg "$1" "${2:-}"; RUN_META_FILE="$2"; shift 2 ;;
+        --run-id) require_arg "$1" "${2:-}"; RUN_ID_ARG="$2"; shift 2 ;;
         --) shift; EXTRA_LAUNCH_ARGS=("$@"); break ;;
         -h|--help) usage; exit 0 ;;
         *)
@@ -210,23 +227,25 @@ else
 fi
 
 transport_mode=gzs1
-for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
-    value="${arg#*:=}"
-    case "${arg%%:=*}" in
-        enable_depth|enable_sim_clock)
-            case "${value,,}" in
-                true) enabled=1 ;;
-                false) enabled=0 ;;
-                *) echo "[run_gazebo_sim] REFUSED: expected true or false for $arg" >&2; exit 2 ;;
-            esac
-            if [[ "$arg" == enable_depth:=* ]]; then
-                ENABLE_DEPTH=$enabled
-            else
-                ENABLE_SIM_CLOCK=$enabled
-            fi ;;
-        transport_mode) transport_mode="${value,,}" ;;
-    esac
-done
+if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+    for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
+        value="${arg#*:=}"
+        case "${arg%%:=*}" in
+            enable_depth|enable_sim_clock)
+                case "${value,,}" in
+                    true) enabled=1 ;;
+                    false) enabled=0 ;;
+                    *) echo "[run_gazebo_sim] REFUSED: expected true or false for $arg" >&2; exit 2 ;;
+                esac
+                if [[ "$arg" == enable_depth:=* ]]; then
+                    ENABLE_DEPTH=$enabled
+                else
+                    ENABLE_SIM_CLOCK=$enabled
+                fi ;;
+            transport_mode) transport_mode="${value,,}" ;;
+        esac
+    done
+fi
 if (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
     echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2
     exit 2
@@ -285,7 +304,7 @@ else
     fi
 fi
 if [ -n "$CAMERA_POSE" ]; then
-    if ! python3 -c 'import math, sys; vals = [float(x) for x in sys.argv[1].split()]; sys.exit(0 if len(vals) == 6 and all(math.isfinite(v) for v in vals) else 1)' "$CAMERA_POSE" 2>/dev/null; then
+    if ! python3 -B -c 'import math, sys; vals = [float(x) for x in sys.argv[1].split()]; sys.exit(0 if len(vals) == 6 and all(math.isfinite(v) for v in vals) else 1)' "$CAMERA_POSE" 2>/dev/null; then
         echo "[run_gazebo_sim] REFUSED: invalid --camera-pose '${CAMERA_POSE}' (expected 6 finite numbers: x y z roll pitch yaw)" >&2
         exit 2
     fi
@@ -325,6 +344,44 @@ fi
 if (( LOCAL_ASSETS && (WORLD_IMAGE_BAKED || WORLD_USES_JETTY_DEMO) )); then
     echo "[run_gazebo_sim] REFUSED: this world requires models from the image, omit --local-assets" >&2
     exit 2
+fi
+
+# Guard 0: verify Docker CLI, daemon reachability, local image presence, and wire protocol version
+# before any container probe or GPU preflight.
+if [ "$DRY_RUN" -eq 0 ]; then
+    if ! command -v docker >/dev/null 2>&1; then
+        emit_sim_fail DOCKER_UNAVAILABLE "docker CLI not found in PATH"
+        echo "[run_gazebo_sim] REFUSED: docker CLI not found in PATH (install Docker Engine to run containerized Gazebo)" >&2
+        exit 2
+    fi
+    set +e
+    DOCKER_INFO_ERR="$(docker info 2>&1 >/dev/null)"
+    DOCKER_INFO_RC=$?
+    set -e
+    if [ "$DOCKER_INFO_RC" -ne 0 ]; then
+        DOCKER_INFO_ERR="$(printf '%s' "$DOCKER_INFO_ERR" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
+        emit_sim_fail DOCKER_UNAVAILABLE "docker daemon unreachable: ${DOCKER_INFO_ERR:-docker info failed}"
+        echo "[run_gazebo_sim] REFUSED: docker daemon is unreachable (${DOCKER_INFO_ERR:-docker info failed}); ensure Docker is running and your user has permission to access /var/run/docker.sock" >&2
+        exit 2
+    fi
+    if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+        if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$IMAGE" = "gazebo_sim:local" ] && docker image inspect "rovifylab/gazebo_sim:latest" >/dev/null 2>&1; then
+            echo "[run_gazebo_sim] INFO: 'gazebo_sim:local' not found locally; using local 'rovifylab/gazebo_sim:latest' (pass --image or set GAZEBO_SIM_IMAGE to override)" >&2
+            IMAGE="rovifylab/gazebo_sim:latest"
+        fi
+    fi
+    if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+        emit_sim_fail IMAGE_MISSING "local Docker image '${IMAGE}' not found"
+        echo "[run_gazebo_sim] REFUSED: local Docker image '${IMAGE}' not found." >&2
+        echo "[run_gazebo_sim] ACTION: pull with 'docker pull rovifylab/gazebo_sim:latest' (and optionally 'docker tag rovifylab/gazebo_sim:latest gazebo_sim:local'), or build locally with 'docker build -f docker/Dockerfile -t gazebo_sim:local .' (or scripts/build_simulator.sh for native ROS 2)." >&2
+        exit 2
+    fi
+    IMG_PROTO="$(docker image inspect --format '{{index .Config.Labels "gazebo_sim.protocol_version"}}' "$IMAGE" 2>/dev/null || true)"
+    if [ "$IMG_PROTO" != "$EXPECTED_PROTOCOL_VERSION" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "image '${IMAGE}' gazebo_sim.protocol_version='${IMG_PROTO}' (required '${EXPECTED_PROTOCOL_VERSION}')"
+        echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' gazebo_sim.protocol_version='${IMG_PROTO}' (required '${EXPECTED_PROTOCOL_VERSION}'; rebuild image)" >&2
+        exit 2
+    fi
 fi
 
 # Guard 1: refuse any world with <collision><mesh> before starting Docker.
@@ -441,6 +498,7 @@ CONTAINER_STARTED=0
 CONTROL_DIR=""
 HOST_RELAY_PID=""
 X11_RELAY_PID=""
+DOCKER_WAIT_PID=""
 RELAY_PIDS=()
 SIGNAL_RC=0
 
@@ -470,6 +528,10 @@ cleanup() {
         kill "$WATCH_PID" 2>/dev/null || true
         wait "$WATCH_PID" 2>/dev/null || true
     fi
+    if [ -n "$DOCKER_WAIT_PID" ]; then
+        kill "$DOCKER_WAIT_PID" 2>/dev/null || true
+        wait "$DOCKER_WAIT_PID" 2>/dev/null || true
+    fi
     if [ -n "$CONTAINER_LOG" ] && [[ "$CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]; then
         docker logs "$CONTAINER_ID" >"$CONTAINER_LOG" 2>&1 || {
             echo "[run_gazebo_sim] Failed to save container logs to $CONTAINER_LOG" >&2
@@ -478,9 +540,11 @@ cleanup() {
     fi
     remove_own_container
     local pid
-    for pid in "${RELAY_PIDS[@]}"; do
-        stop_pid_if_cmdline_matches "$pid" 20 "tcp_uds_relay.py" "$UDS_DIR"
-    done
+    if [ "${#RELAY_PIDS[@]}" -gt 0 ]; then
+        for pid in "${RELAY_PIDS[@]}"; do
+            stop_pid_if_cmdline_matches "$pid" 20 "tcp_uds_relay.py" "$UDS_DIR"
+        done
+    fi
     [ -n "$XAUTH_FILE" ] && [ -f "$XAUTH_FILE" ] && rm -f "$XAUTH_FILE"
     [ -n "$XAUTH_DIR" ] && [ -d "$XAUTH_DIR" ] && rm -rf "$XAUTH_DIR"
     [ -n "$UDS_DIR" ] && [ -d "$UDS_DIR" ] && rm -rf "$UDS_DIR"
@@ -531,7 +595,7 @@ create_single_entry_xauth() {
 if [ "$MODE" = "gui" ]; then
     DISPLAY_VAL="${DISPLAY:-}"
     if [ -z "$DISPLAY_VAL" ]; then
-        echo "[run_gazebo_sim] REFUSED: --gui requires DISPLAY to be set (:N for local desktop or localhost:N.M for ssh -X)" >&2
+        echo "[run_gazebo_sim] REFUSED: --gui requires DISPLAY to be set (:N for local desktop or localhost:N.M for ssh -X) (or pass --headless to run without a display)" >&2
         exit 1
     fi
     if [[ "$DISPLAY_VAL" =~ ^:([0-9]+)(\.[0-9]+)?$ ]]; then
@@ -636,12 +700,6 @@ if [ "${#GUI_DOCKER_ARGS[@]}" -gt 0 ]; then
     DOCKER_ARGS+=("${GUI_DOCKER_ARGS[@]}")
 fi
 DOCKER_ARGS+=("$IMAGE" /usr/local/bin/gazebo_sim_container_launch.sh)
-if [ "$ENABLE_ARM" -eq 1 ]; then
-    DOCKER_ARGS+=("enable_arm:=true")
-fi
-if [ "$ENABLE_CAMERAS" -eq 1 ]; then
-    DOCKER_ARGS+=("enable_cameras:=true")
-fi
 if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
     DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}")
 fi
@@ -691,14 +749,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf ' %q' "${DOCKER_ARGS[@]}"
     printf '\n'
     exit 0
-fi
-
-# Guard 4: verify simulator image wire protocol label matches before launching container.
-IMG_PROTO="$(docker image inspect --format '{{index .Config.Labels "gazebo_sim.protocol_version"}}' "$IMAGE" 2>/dev/null || true)"
-if [ "$IMG_PROTO" != "$EXPECTED_PROTOCOL_VERSION" ]; then
-    emit_sim_fail BRIDGE_READY_TIMEOUT "image '${IMAGE}' gazebo_sim.protocol_version='${IMG_PROTO}' (required '${EXPECTED_PROTOCOL_VERSION}')"
-    echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' gazebo_sim.protocol_version='${IMG_PROTO}' (required '${EXPECTED_PROTOCOL_VERSION}'; rebuild image)" >&2
-    exit 2
 fi
 
 wait_host_relay_ready() {

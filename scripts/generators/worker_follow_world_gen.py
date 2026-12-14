@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Primitive-only Gazebo Harmonic walking-person scene generator for worker following.
+"""Primitive-only Gazebo Jetty walking-person scene generator for worker following.
 
 Zero external dependencies (Python stdlib only). Builds a 26 m x 14 m warehouse
 corridor loop with a kinematic walking warehouse worker (driven by

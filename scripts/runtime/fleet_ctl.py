@@ -14,10 +14,13 @@ import tempfile
 import yaml
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-SIM_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+_P1 = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
+_P2 = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+SIM_DIR = _P1 if os.path.isdir(os.path.join(_P1, "models")) else _P2
 CHECKS_DIR = os.path.join(SIM_DIR, "scripts", "checks")
-if CHECKS_DIR not in sys.path:
-    sys.path.insert(0, CHECKS_DIR)
+for _p in (SCRIPT_DIR, CHECKS_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from check_fleet_config import load_fleet_file  # noqa: E402
 
@@ -182,10 +185,12 @@ def _build_spawn_script(
         "    urdf = subprocess.check_output(['xacro', f'{mroot}/{model}/{model}.urdf.xacro', *xargs], text=True)",
         "    urdf = re.sub(r'<robot\\s+name=\"[^\"]+\"', f'<robot name=\"{name}\"', urdf, count=1)",
         "    ufile = os.path.join(tdir, f'{name}.urdf')",
-        "    open(ufile, 'w', encoding='utf-8').write(urdf)",
+        "    with open(ufile, 'w', encoding='utf-8') as _ufh:",
+        "        _ufh.write(urdf)",
         "    sdf = subprocess.check_output(['gz', 'sdf', '-p', ufile], text=True)",
         "    sfile = os.path.join(tdir, f'{name}.sdf')",
-        "    open(sfile, 'w', encoding='utf-8').write(sdf)",
+        "    with open(sfile, 'w', encoding='utf-8') as _sfh:",
+        "        _sfh.write(sdf)",
         "    qx, qy, qz, qw = 0.0, 0.0, math.sin(pose[3] / 2.0), math.cos(pose[3] / 2.0)",
         "    req = f'sdf_filename: \"{sfile}\" name: \"{name}\" pose {{ position {{ x: {pose[0]} y: {pose[1]} z: {pose[2]} }} orientation {{ x: {qx} y: {qy} z: {qz} w: {qw} }} }}'",
         "    out = subprocess.check_output(['gz', 'service', '-s', f'/world/{wname}/create', '--reqtype', 'gz.msgs.EntityFactory', '--reptype', 'gz.msgs.Boolean', '--timeout', '5000', '--req', req], text=True)",
@@ -222,6 +227,7 @@ def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, c
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fleet", required=True, help="Path to fleet.yaml.")
+    parser.add_argument("--sim-dir", default=SIM_DIR, help="Path to robot-gz-sim root (containing models/ and worlds/).")
     parser.add_argument("--container", default="", help="Optional Docker container name/ID (omit when inside container).")
     parser.add_argument("--world-name", default="", help="Override Gazebo world name.")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -237,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status")
 
     args = parser.parse_args(argv)
-    resolved = load_fleet_file(args.fleet, allow_single=True)
+    resolved = load_fleet_file(args.fleet, sim_dir=args.sim_dir, allow_single=True)
     world_name = args.world_name or _resolve_world_name(resolved["world_host_path"] or resolved["world_container_path"])
 
     if args.action == "status":

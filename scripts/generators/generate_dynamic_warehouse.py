@@ -8,7 +8,7 @@ Generates two Gazebo Jetty SDF worlds (Python stdlib only):
      passing check_world_primitives.py with zero external meshes or Fuel URIs.
   2. worlds/warehouse/jetty_warehouse_dynamic.sdf — combines official Apache-2.0
      gazebosim/jetty_demo Distribution_Warehouse + racks + shelves + forklift +
-     pallet jacks (resolved from /opt/gazebo_sim/models/jetty_demo/) with 6
+     pallet jacks (resolved from /opt/gazebo_sim/models/jetty_demo/) with 7
      multi-waypoint WalkingPersonPlugin dynamic workers and zero Fuel URIs.
 """
 
@@ -18,6 +18,11 @@ import argparse
 from dataclasses import dataclass
 import math
 from pathlib import Path
+import sys
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
 
 from worker_follow_world_gen import (
     ARM_LENGTH_M,

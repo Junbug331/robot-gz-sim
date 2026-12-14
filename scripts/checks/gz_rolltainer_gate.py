@@ -1309,7 +1309,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="rolltainer/rolltainer_real_rack.sdf",
         help="Built-in world SDF path (default: rolltainer/rolltainer_real_rack.sdf)",
     )
-    parser.add_argument("--image", default="gazebo_sim:local", help="Simulator Docker image tag")
+    parser.add_argument(
+        "--image",
+        default=os.environ.get("GAZEBO_SIM_IMAGE", "gazebo_sim:local"),
+        help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)",
+    )
     parser.add_argument("--gpu", choices=("auto", "nvidia", "cpu"), default="auto", help="GPU selection")
     parser.add_argument("--hold-s", type=float, default=DEFAULT_HOLD_S, help="Steady observation window seconds")
     parser.add_argument("--warmup-s", type=float, default=DEFAULT_WARMUP_S, help="Initial warmup seconds")
@@ -1451,6 +1455,10 @@ def main(argv: list[str] | None = None) -> int:
         tmp_ctx = tempfile.TemporaryDirectory(prefix="gz_g6_gate_")
         work_dir = Path(tmp_ctx.name)
 
+    def _on_sigterm(_signum: int, _frame: Any) -> None:
+        raise SystemExit(143)
+
+    prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         repeat_results: list[dict[str, Any]] = []
         for idx in range(1, args.repeats + 1):
@@ -1509,6 +1517,7 @@ def main(argv: list[str] | None = None) -> int:
         print(format_summary_table(report), flush=True)
         return 0 if report["passed"] else 1
     finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
         if tmp_ctx is not None:
             tmp_ctx.cleanup()
 

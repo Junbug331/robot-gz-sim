@@ -1,4 +1,4 @@
-# Standalone top-level CMake entry for the Gazebo simulator module (sim/robot-gz-sim).
+# Standalone top-level CMake entry for the Gazebo simulator module (robot-gz-sim).
 # Builds the ROS-free wire policy and C++17 ZeroMQ client libraries directly, and when
 # GAZEBO_SIM_BUILD_SIMULATOR=ON delegates the Gazebo Jetty plugins and ROS 2 Lyrical bridge
 # build to scripts/build_simulator.sh in an isolated child process.
@@ -96,6 +96,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_joystick_passthrough.py"
     )
     set_tests_properties(gazebo_sim_joystick_passthrough_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_user_scripts_core_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_user_scripts_core.py"
+    )
+    set_tests_properties(gazebo_sim_user_scripts_core_test PROPERTIES TIMEOUT 60)
     foreach(adapter_test_stem IN ITEMS realsense_d455_and_wt901 six_robots_suite)
         file(GLOB adapter_test_scripts "${CMAKE_CURRENT_SOURCE_DIR}/adapters/*/tests/test_${adapter_test_stem}.py")
         foreach(adapter_test_script IN LISTS adapter_test_scripts)
@@ -134,7 +138,7 @@ if(GAZEBO_SIM_BUILD_SIMULATOR)
             --install-root "${CMAKE_CURRENT_BINARY_DIR}/simulator_install"
             --ros-setup "${GAZEBO_SIM_ROS_SETUP}"
             --build-type "${_gazebo_sim_build_type}"
-        COMMENT "Building sim/robot-gz-sim plugins and ROS 2 bridge"
+        COMMENT "Building robot-gz-sim plugins and ROS 2 bridge"
         VERBATIM
     )
 endif()

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Deterministic uint32 noise-seed derivation for multi-robot fleets (per robot and per sensor)."""
 
 from __future__ import annotations

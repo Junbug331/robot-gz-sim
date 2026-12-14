@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Export the running lifter's ROS transforms as row-major target_T_source matrices."""
+import argparse
 import json
+import sys
 import time
-
-import rclpy
-from rclpy.time import Time
-from tf2_ros import Buffer, TransformListener
 
 
 def matrix(transform):
@@ -19,7 +17,23 @@ def matrix(transform):
     ]
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--timeout-s", type=float, default=15.0, help="Transform lookup timeout in seconds (default: 15.0)")
+    args = parser.parse_args(argv)
+
+    try:
+        import rclpy
+        from rclpy.time import Time
+        from tf2_ros import Buffer, TransformListener
+    except ModuleNotFoundError as exc:
+        print(
+            f"[lifter_transforms] REFUSED: missing ROS 2 dependency '{exc.name}' "
+            "(run inside the gazebo_sim container or a sourced ROS 2 Lyrical environment)",
+            file=sys.stderr,
+        )
+        return 2
+
     frames = ("lidar_0_link", "lidar_1_link", "wt901_imu_link",
               "front_depth_link", "back_depth_link",
               "front_d455_depth_optical_frame", "back_d455_depth_optical_frame")
@@ -27,7 +41,7 @@ def main():
         node = rclpy.create_node("lifter_transforms")
         buffer = Buffer()
         listener = TransformListener(buffer, node)
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + args.timeout_s
         while True:
             missing = [f for f in frames if not buffer.can_transform("base_link", f, Time())]
             if not missing:
@@ -45,7 +59,8 @@ def main():
         }, allow_nan=False))
         listener.unregister()
         node.destroy_node()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

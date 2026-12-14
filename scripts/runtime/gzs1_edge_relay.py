@@ -41,6 +41,9 @@ ZMTP_GREETING = (
 
 DEFAULT_STREAM_OFFSETS = (-1, 0, 10, 11, 20, 25, 26, 32, 45)
 DEFAULT_CMD_OFFSETS = (1, 33)
+CAMERA_STREAM_OFFSETS = (36, 37, 40)
+LIFT_FALLBACK_STREAM_OFFSET = 30
+LIFT_FALLBACK_CMD_OFFSET = 31
 
 
 def _encode_zmtp_frame(flags: int, payload: bytes) -> bytes:
@@ -456,7 +459,14 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
     sim_host = args.sim_host
     sim_base = args.sim_port_base
     local_base = args.local_port_base
-    active_offsets = sorted(set(DEFAULT_STREAM_OFFSETS) | set(DEFAULT_CMD_OFFSETS))
+    stream_offsets = set(DEFAULT_STREAM_OFFSETS)
+    cmd_offsets = set(DEFAULT_CMD_OFFSETS)
+    if getattr(args, "enable_cameras", False):
+        stream_offsets.update(CAMERA_STREAM_OFFSETS)
+    if getattr(args, "enable_lift_fallback", False):
+        stream_offsets.add(LIFT_FALLBACK_STREAM_OFFSET)
+        cmd_offsets.add(LIFT_FALLBACK_CMD_OFFSET)
+    active_offsets = sorted(stream_offsets | cmd_offsets)
 
     if args.ssh_host:
         # B1 multi-host default: tunnel remote loopback ports over SSH onto ephemeral local tunnel ports.
@@ -471,8 +481,9 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
         ssh_proc = subprocess.Popen(ssh_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         sim_host = "127.0.0.1"
         sim_base = tunnel_base
-        # Wait for SSH tunnel clock_sync port to bind.
+        # Wait for SSH tunnel clock_sync port to bind; fail closed on timeout.
         deadline = time.monotonic() + 10.0
+        tunnel_ready = False
         while time.monotonic() < deadline:
             if ssh_proc.poll() is not None:
                 err = ssh_proc.stderr.read().decode("utf-8", errors="replace") if ssh_proc.stderr else ""
@@ -481,9 +492,21 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
             try:
                 s = socket.create_connection(("127.0.0.1", sim_base + 44), timeout=0.2)
                 s.close()
+                tunnel_ready = True
                 break
             except OSError:
                 await asyncio.sleep(0.1)
+        if not tunnel_ready:
+            ssh_proc.terminate()
+            try:
+                ssh_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                ssh_proc.kill()
+            print(
+                f"[gzs1_edge_relay] FATAL: ssh tunnel timed out waiting for clock_sync port 127.0.0.1:{sim_base + 44}",
+                file=sys.stderr,
+            )
+            return 1
 
     estimator = ClockOffsetEstimator(window_size=8, max_slew_ppm=500.0)
     gate = SimClockFreshnessGate(stale_timeout_ms=args.stale_timeout_ms, require_sim_clock=True)
@@ -507,7 +530,7 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
 
     try:
         for off in active_offsets:
-            is_cmd = off in DEFAULT_CMD_OFFSETS
+            is_cmd = off in cmd_offsets
             srv = await asyncio.start_server(
                 lambda r, w, sp=sim_base + off, ic=is_cmd: track(
                     _bridge_zmtp_channel(r, w, sim_host, sp, ic, estimator, gate)
@@ -560,6 +583,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--local-port-base", type=int, default=26550, help="Local 127.0.0.1 port_base for client software.")
     p.add_argument("--stale-timeout-ms", type=float, default=100.0, help="SimClock freshness gate limit (ms).")
     p.add_argument("--ready-file", default="", help="Write READY atomically once bound.")
+    p.add_argument("--enable-cameras", action="store_true", help="Also relay camera frame/catalog ports (+36, +37, +40).")
+    p.add_argument("--enable-lift-fallback", action="store_true", help="Also relay Wave 2 lift fallback ports (+30, +31).")
     p.add_argument("--probe-drift-s", type=float, default=0.0, help="Run clock-sync drift probe for N seconds and exit.")
     p.add_argument("--probe-interval-s", type=float, default=1.0, help="Seconds between drift probe samples.")
     return p
@@ -567,9 +592,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_arg_parser().parse_args(argv)
-    if args.probe_drift_s > 0.0:
-        return run_drift_probe(args.sim_host, args.sim_port_base + 44, args.probe_drift_s, args.probe_interval_s)
-    return asyncio.run(run_edge_relay(args))
+    try:
+        if args.probe_drift_s > 0.0:
+            return run_drift_probe(args.sim_host, args.sim_port_base + 44, args.probe_drift_s, args.probe_interval_s)
+        return asyncio.run(run_edge_relay(args))
+    except OSError as exc:
+        print(f"[gzs1_edge_relay] FATAL: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

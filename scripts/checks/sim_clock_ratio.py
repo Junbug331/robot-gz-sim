@@ -205,7 +205,7 @@ def measure(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--container", required=True)
+    ap.add_argument("--container", required=True, help="12-64 char hex Docker container ID")
     ap.add_argument("--window-s", type=float, default=1.1, help="Wall seconds (0 = snapshot)")
     ap.add_argument("--timeout-s", type=float, default=DEFAULT_TIMEOUT_S, help="Silent clock timeout")
     ap.add_argument("--startup-timeout-s", type=float, help="Initial clock discovery timeout")

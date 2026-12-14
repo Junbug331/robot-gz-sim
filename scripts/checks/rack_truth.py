@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Read-only Gazebo observer. Model poses are world-relative, link poses model-relative."""
 import argparse
 import json

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Observe both rendered CameraInfo streams and join type 8 records after a run."""
 import argparse
 import collections
@@ -115,4 +116,7 @@ if __name__ == "__main__":
     if args.verify:
         verify(args.directory, args.verify, args.width)
     else:
-        record(args.directory, args.seconds, os.environ["RT_NONCE"])
+        nonce = os.environ.get("RT_NONCE")
+        if not nonce:
+            parser.error("RT_NONCE environment variable must be set when recording")
+        record(args.directory, args.seconds, nonce)

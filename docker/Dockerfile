@@ -11,7 +11,7 @@ ARG UBUNTU_BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45
 FROM ${UBUNTU_BASE_IMAGE} AS runtime_base
 
 ARG UBUNTU_APT_MIRROR=""
-ARG ROS_APT_BASE_URL=""
+ARG ROS_APT_BASE_URL=http://packages.ros.org/ros2/ubuntu
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 

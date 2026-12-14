@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Record original loopback sensor messages and a monotonic arrival index."""
 import argparse
 import json
@@ -8,9 +9,12 @@ import struct
 import sys
 import time
 
-import zmq
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "ros2_ws/src/gazebo_sim_bridge/scripts"))
+for _bridge_dir in (
+    Path("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts"),
+    Path(__file__).resolve().parent.parent.parent / "ros2_ws/src/gazebo_sim_bridge/scripts",
+):
+    if _bridge_dir.is_dir() and str(_bridge_dir) not in sys.path:
+        sys.path.insert(0, str(_bridge_dir))
 from gzs1_wire import decode_header, decode_lidar_scan
 
 CHANNELS = {26549: (9, 0), 26550: (1, 0), 26560: (2, 0), 26561: (2, 1),
@@ -18,6 +22,16 @@ CHANNELS = {26549: (9, 0), 26550: (1, 0), 26560: (2, 0), 26561: (2, 1),
 
 
 def collect(folder, duration, width):
+    try:
+        import zmq
+    except ModuleNotFoundError as exc:
+        print(
+            f"[rack_streams] REFUSED: missing runtime dependency '{exc.name}' "
+            "(install python3-zmq or run inside the gazebo_sim container)",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
     folder.mkdir()
     poller = zmq.Poller()
     ports = {}

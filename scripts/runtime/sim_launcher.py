@@ -10,15 +10,16 @@ from __future__ import annotations
 
 import argparse
 import difflib
-import json
 import os
 from pathlib import Path
-import re
 import socket
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
-import yaml
+
+try:
+    import yaml
+except ImportError:
+    yaml = None  # type: ignore[assignment]
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SIM_DIR = SCRIPT_DIR.parent.parent
@@ -33,6 +34,46 @@ CYAN = "\033[36m"
 YELLOW = "\033[33m"
 DIM = "\033[2m"
 RESET = "\033[0m"
+
+ROBOT_ALIASES: dict[str, str] = {
+    "dual": "dual_lidar_amr",
+    "wb474": "compact_amr_wb474",
+    "wb461": "compact_amr_wb461",
+    "lifter": "lifter_amr",
+    "trolley": "trolley_cart",
+    "arm": "arm_amr",
+    "generic": "generic_diff_drive",
+    "diff": "generic_diff_drive",
+}
+
+WORLD_ALIASES: dict[str, str] = {
+    "dynamic": "warehouse/dynamic_logistics_warehouse.sdf",
+    "jetty": "warehouse/jetty_warehouse_dynamic.sdf",
+    "warehouse": "warehouse/warehouse.sdf",
+    "pick": "rolltainer/rolltainer_pick.sdf",
+    "calib": "basic/calibration_room.sdf",
+    "corridor": "basic/corridor_corner.sdf",
+}
+
+IMAGE_BAKED_WORLDS = frozenset({"jetty_demo.sdf", "warehouse/jetty_demo.sdf"})
+
+
+class AmbiguousQueryError(ValueError):
+    """Raised when a robot or world substring matches more than one candidate."""
+
+    def __init__(self, kind: str, query: str, candidates: list[str]) -> None:
+        super().__init__(f"ambiguous {kind} '{query}': {', '.join(candidates)}")
+        self.kind = kind
+        self.query = query
+        self.candidates = candidates
+
+
+def _require_yaml() -> None:
+    if yaml is None:
+        raise SystemExit(
+            "[sim_launcher] REFUSED: PyYAML is required to read model and fleet metadata "
+            "(install with: sudo apt install python3-yaml)"
+        )
 
 
 def adapter_profiles_by_model(adapter_dir: Path | None) -> dict[str, list[str]]:
@@ -261,7 +302,7 @@ def probe_nvidia_gpu() -> str:
 
 
 def resolve_robot_query(query: str, robots: list[dict]) -> dict | None:
-    """Fuzzy match user query against robot model stems, titles, and adapter profiles."""
+    """Resolve user query unambiguously against robot stems, adapter profiles, and explicit aliases."""
     q = query.strip().lower()
     if not q:
         return None
@@ -271,52 +312,57 @@ def resolve_robot_query(query: str, robots: list[dict]) -> dict | None:
         if q == r["stem"].lower() or q in [p.lower() for p in r["adapter_profiles"]]:
             return r
 
-    # 2. Substring match
+    # 2. Explicit documented alias match
+    alias_stem = ROBOT_ALIASES.get(q)
+    if alias_stem is not None:
+        for r in robots:
+            if r["stem"] == alias_stem:
+                return r
+
+    # 3. Unambiguous substring match
     matches = [r for r in robots if q in r["stem"].lower() or any(q in p.lower() for p in r["adapter_profiles"])]
     if len(matches) == 1:
         return matches[0]
+    if len(matches) > 1:
+        raise AmbiguousQueryError("robot", query, [m["stem"] for m in matches])
 
-    # 3. Fuzzy close matches
-    stems = [r["stem"] for r in robots]
-    close = difflib.get_close_matches(q, stems, n=1, cutoff=0.5)
-    if close:
-        for r in robots:
-            if r["stem"] == close[0]:
-                return r
-
-    return matches[0] if matches else None
+    return None
 
 
 def resolve_world_query(query: str, worlds: list[dict]) -> dict | None:
-    """Fuzzy match user query against world SDF paths, stems, and keywords."""
+    """Resolve user query unambiguously against world SDF paths, stems, and explicit aliases."""
     q = query.strip().lower()
     if not q:
         return None
 
-    # 1. Exact relative path or stem match
+    # 1. Exact relative path match (with or without leading worlds/)
     for w in worlds:
-        if q == w["rel_path"].lower() or q == w["stem"].lower() or q == f"{w['stem']}.sdf".lower():
+        rel_l = w["rel_path"].lower()
+        if q == rel_l or q == f"worlds/{rel_l}":
             return w
 
-    # 2. Substring match
+    # 2. Exact stem or filename match (refuse if ambiguous across categories)
+    exact_stem = [w for w in worlds if q == w["stem"].lower() or q == f"{w['stem']}.sdf".lower()]
+    if len(exact_stem) == 1:
+        return exact_stem[0]
+    if len(exact_stem) > 1:
+        raise AmbiguousQueryError("world", query, [w["rel_path"] for w in exact_stem])
+
+    # 3. Explicit documented alias match
+    alias_rel = WORLD_ALIASES.get(q)
+    if alias_rel is not None:
+        for w in worlds:
+            if w["rel_path"] == alias_rel:
+                return w
+
+    # 4. Unambiguous substring match
     matches = [w for w in worlds if q in w["stem"].lower() or q in w["rel_path"].lower()]
     if len(matches) == 1:
         return matches[0]
+    if len(matches) > 1:
+        raise AmbiguousQueryError("world", query, [m["rel_path"] for m in matches])
 
-    # Prioritize warehouse dynamic when typing 'dynamic' or 'jetty'
-    for m in matches:
-        if q in m["stem"].lower():
-            return m
-
-    # 3. Fuzzy match on stem
-    stems = [w["stem"] for w in worlds]
-    close = difflib.get_close_matches(q, stems, n=1, cutoff=0.4)
-    if close:
-        for w in worlds:
-            if w["stem"] == close[0]:
-                return w
-
-    return matches[0] if matches else None
+    return None
 
 
 def print_robots_table(robots: list[dict]) -> None:
@@ -364,7 +410,7 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
     print(f"{BOLD}===================================================={RESET}")
     if gpu_name:
         print(f"  {DIM}GPU Detected:{RESET} {GREEN}{gpu_name}{RESET}")
-    print(f"  {DIM}Default Web Port:{RESET} {CYAN}{free_port if free_port is not None else 'none free in 9090..9199'}{RESET}")
+    print(f"  {DIM}Default Web Port:{RESET} {CYAN}{free_port if free_port is not None else 'none free in 9090..9189'}{RESET}")
     print()
 
     # Step 1: Mode selection
@@ -376,12 +422,19 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
     raw_mode = input("Enter choice [1-4, default 1]: ").strip() or "1"
 
     if raw_mode == "2":
+        if not fleets:
+            raise SystemExit("[sim_launcher] REFUSED: no fleet configs found under fleets/")
         print(f"\n{BOLD}Select Multi-Robot Fleet [Default: 1]:{RESET}")
         for idx, fl in enumerate(fleets, 1):
             print(f"  {idx}) {fl['filename']} ({fl['robot_count']} robots: {', '.join(fl['robots'])})")
         raw_f = input(f"Enter choice [1-{len(fleets)}, default 1]: ").strip() or "1"
         chosen_fleet = fleets[pick_index(raw_f, len(fleets))]["full_path"]
         return {"target": "fleet", "fleet": chosen_fleet, "mode": "gui", "gpu": "auto", "port": free_port}
+
+    if not robots:
+        raise SystemExit("[sim_launcher] REFUSED: no 3D robot models found under models/")
+    if not worlds:
+        raise SystemExit("[sim_launcher] REFUSED: no simulation worlds found under worlds/")
 
     target = "standalone" if raw_mode == "3" else "adapter"
     gui_mode = "headless" if raw_mode == "4" else "gui"
@@ -401,8 +454,7 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
 
     # Step 3: World selection (categorized / prioritized)
     popular_stems = ("dynamic_logistics_warehouse", "jetty_warehouse_dynamic", "warehouse", "calibration_room", "rolltainer_pick")
-    popular_worlds = [w for w in worlds if w["stem"] in popular_stems]
-    other_worlds = [w for w in worlds if w["stem"] not in popular_stems]
+    popular_worlds = [w for w in worlds if w["stem"] in popular_stems] or worlds[:5]
 
     print(f"\n{BOLD}Select Simulation World [Default: 1]:{RESET}")
     for idx, w in enumerate(popular_worlds, 1):
@@ -430,19 +482,21 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
 
 
 def main() -> int:
-    worlds = discover_worlds(SIM_DIR)
-    fleets = discover_fleets(SIM_DIR)
-    gpu_name = probe_nvidia_gpu()
-    adapters = discover_adapters(SIM_DIR)
     free_port = find_free_web_port(9090)
 
     parser = argparse.ArgumentParser(
         description="Dynamic 3D robot, world, and fleet simulator launcher.",
+        epilog=(
+            "Additional flags (e.g. --local-assets, --enable-depth, --enable-sim-clock, "
+            "--enable-arm, --enable-cameras, or '-- <ros2 launch args>') are forwarded "
+            "verbatim to the underlying launcher."
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--robot", "-r", default=None, help="Robot model stem or alias (e.g. lifter, trolley, compact, arm, dual)")
-    parser.add_argument("--world", "-w", default=None, help="Simulation world name or keyword (e.g. dynamic, jetty, warehouse, pick, calib)")
+    parser.add_argument("--robot", "-r", default=None, help="Robot model stem or alias (e.g. lifter, trolley, wb474, wb461, arm, dual, generic)")
+    parser.add_argument("--world", "-w", default=None, help="World name, alias (dynamic, jetty, warehouse, pick, calib, corridor), or SDF path")
     parser.add_argument("--fleet", "-f", default=None, help="Path or name of fleet.yaml configuration")
+    parser.add_argument("--image", default=None, help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)")
     parser.add_argument("--port", "-p", type=web_port_number, default=None, help=f"Web UI port (default: first free from 9090; now {free_port})")
     parser.add_argument("--adapter", default=os.environ.get("GAZEBO_SIM_ADAPTER"), help="Client adapter folder under adapters/ (default: the only one found)")
     parser.add_argument("--sim-only", action="store_true", help="Launch standalone Gazebo 3D simulation only (no client app)")
@@ -454,6 +508,12 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Validate configuration, resolve paths, print launch commands and exit")
 
     args, extra_args = parser.parse_known_args()
+    _require_yaml()
+
+    worlds = discover_worlds(SIM_DIR)
+    fleets = discover_fleets(SIM_DIR)
+    gpu_name = probe_nvidia_gpu()
+    adapters = discover_adapters(SIM_DIR)
 
     listing_adapter = adapter_if_unambiguous(adapters, args.adapter)
     if args.list_robots:
@@ -466,8 +526,12 @@ def main() -> int:
         print_fleets_table(fleets)
         return 0
 
-    # If no robot/world/fleet specified on CLI, open interactive menu
-    if args.robot is None and args.world is None and args.fleet is None and not args.dry_run:
+    resolved_robot = "dual_lidar_amr"
+    world_arg_for_cmd = "worlds/warehouse/dynamic_logistics_warehouse.sdf"
+    resolved_fleet = None
+
+    # If no robot/world/fleet/non-interactive mode flag specified on CLI, open interactive menu
+    if args.robot is None and args.world is None and args.fleet is None and not args.sim_only and not args.headless and not args.dry_run:
         if not sys.stdin.isatty():
             print("[sim_launcher] REFUSED: no terminal for the interactive menu; pass --robot/--world/--fleet or --sim-only", file=sys.stderr)
             return 2
@@ -478,7 +542,8 @@ def main() -> int:
             return 2
         target = selection["target"]
         resolved_robot = selection.get("robot", "dual_lidar_amr")
-        resolved_world = selection.get("world", "warehouse/dynamic_logistics_warehouse.sdf")
+        sel_world = selection.get("world", "warehouse/dynamic_logistics_warehouse.sdf")
+        world_arg_for_cmd = sel_world if Path(sel_world).is_absolute() else f"worlds/{sel_world}"
         resolved_fleet = selection.get("fleet")
         mode = selection["mode"]
         gpu = selection["gpu"]
@@ -493,21 +558,76 @@ def main() -> int:
         adapter_dir = select_adapter(adapters, args.adapter) if target in ("fleet", "adapter") else None
         robots = discover_robots(SIM_DIR, adapter_dir)
 
-        # Resolve robot
-        r_query = args.robot or "dual_lidar_amr"
-        r_match = resolve_robot_query(r_query, robots)
-        resolved_robot = r_match["stem"] if r_match else r_query
-
-        # Resolve world
-        w_query = args.world or "warehouse/dynamic_logistics_warehouse.sdf"
-        w_match = resolve_world_query(w_query, worlds)
-        resolved_world = w_match["rel_path"] if w_match else w_query
-
-        # Resolve fleet
-        resolved_fleet = None
-        if args.fleet:
+        if target == "fleet":
             f_matches = [f for f in fleets if args.fleet.lower() in f["filename"].lower() or args.fleet == f["rel_path"]]
             resolved_fleet = f_matches[0]["full_path"] if f_matches else args.fleet
+        else:
+            # Resolve robot
+            r_query = args.robot or "dual_lidar_amr"
+            try:
+                r_match = resolve_robot_query(r_query, robots)
+            except AmbiguousQueryError as exc:
+                print(
+                    f"[sim_launcher] REFUSED: ambiguous --robot '{exc.query}'; matches: {', '.join(exc.candidates)}. "
+                    "Pass a full model stem or alias (use --list-robots to see all).",
+                    file=sys.stderr,
+                )
+                return 2
+            if r_match is not None:
+                resolved_robot = r_match["stem"]
+            elif robots:
+                candidates = sorted(
+                    {r["stem"] for r in robots}
+                    | {p for r in robots for p in r["adapter_profiles"]}
+                    | set(ROBOT_ALIASES)
+                )
+                close = difflib.get_close_matches(r_query.strip().lower(), candidates, n=3, cutoff=0.45)
+                hint = f" Did you mean: {', '.join(close)}?" if close else ""
+                print(
+                    f"[sim_launcher] REFUSED: unknown robot '{r_query}'.{hint} Use --list-robots to see available models.",
+                    file=sys.stderr,
+                )
+                return 2
+            else:
+                resolved_robot = r_query
+
+            # Resolve world (preserve external/absolute host file paths verbatim without prepending worlds/)
+            w_query = args.world or "warehouse/dynamic_logistics_warehouse.sdf"
+            w_path = Path(w_query)
+            if w_query in IMAGE_BAKED_WORLDS:
+                world_arg_for_cmd = w_query
+            elif w_path.is_absolute() or w_path.is_file():
+                if not w_path.is_file():
+                    print(f"[sim_launcher] REFUSED: world file '{w_query}' not found", file=sys.stderr)
+                    return 2
+                world_arg_for_cmd = str(w_path.resolve())
+            else:
+                try:
+                    w_match = resolve_world_query(w_query, worlds)
+                except AmbiguousQueryError as exc:
+                    print(
+                        f"[sim_launcher] REFUSED: ambiguous --world '{exc.query}'; matches: {', '.join(exc.candidates)}. "
+                        "Pass a more specific name or path (use --list-worlds to see all).",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if w_match is not None:
+                    world_arg_for_cmd = f"worlds/{w_match['rel_path']}"
+                elif worlds:
+                    candidates = sorted(
+                        {w["stem"] for w in worlds}
+                        | {w["rel_path"] for w in worlds}
+                        | set(WORLD_ALIASES)
+                    )
+                    close = difflib.get_close_matches(w_query.strip().lower(), candidates, n=3, cutoff=0.45)
+                    hint = f" Did you mean: {', '.join(close)}?" if close else ""
+                    print(
+                        f"[sim_launcher] REFUSED: unknown world '{w_query}'.{hint} Use --list-worlds to see available worlds.",
+                        file=sys.stderr,
+                    )
+                    return 2
+                else:
+                    world_arg_for_cmd = f"worlds/{w_query}"
 
     # Determine adapter profile name (preserve exact profile match; when multiple profiles share
     # sim_model, prefer the single checked-in direct profile under adapter/config/<profile>/main.yaml).
@@ -528,7 +648,7 @@ def main() -> int:
         return 2
     if target == "adapter":
         if web_port is None:
-            print("[sim_launcher] REFUSED: no free web port in 9090..9199 on 127.0.0.1; stop a running page or pass --port", file=sys.stderr)
+            print("[sim_launcher] REFUSED: no free web port in 9090..9189 on 127.0.0.1; stop a running page or pass --port", file=sys.stderr)
             return 2
         if not web_port_is_free(web_port):
             print(f"[sim_launcher] REFUSED: web port {web_port} is already in use on 127.0.0.1", file=sys.stderr)
@@ -548,14 +668,14 @@ def main() -> int:
     elif target == "adapter":
         print(f"  {CYAN}Target:{RESET}   Full Robot + Client Web UI")
         print(f"  {CYAN}Robot:{RESET}    {resolved_robot} (profile: {chosen_profile})")
-        print(f"  {CYAN}World:{RESET}    worlds/{resolved_world}")
+        print(f"  {CYAN}World:{RESET}    {world_arg_for_cmd}")
         print(f"  {CYAN}Web Port:{RESET} {web_port}")
         print(f"  {CYAN}Mode:{RESET}     {mode}")
         print(f"  {CYAN}GPU:{RESET}      {gpu} {DIM}({gpu_name or 'CPU fallback'}){RESET}")
         cmd = [
             "bash", str(adapter_dir / "scripts" / "run_gazebo_robot.sh"),
             "--robot", chosen_profile,
-            "--world", f"worlds/{resolved_world}",
+            "--world", world_arg_for_cmd,
             "--port", str(web_port),
             "--gpu", gpu,
             f"--{mode}",
@@ -563,17 +683,19 @@ def main() -> int:
     else:
         print(f"  {CYAN}Target:{RESET}   Standalone 3D Simulator (No client app)")
         print(f"  {CYAN}Robot:{RESET}    {resolved_robot}")
-        print(f"  {CYAN}World:{RESET}    worlds/{resolved_world}")
+        print(f"  {CYAN}World:{RESET}    {world_arg_for_cmd}")
         print(f"  {CYAN}Mode:{RESET}     {mode}")
         print(f"  {CYAN}GPU:{RESET}      {gpu}")
         cmd = [
             "bash", str(SIM_DIR / "scripts" / "run_gazebo_sim.sh"),
             "--robot", resolved_robot,
-            "--world", f"worlds/{resolved_world}",
+            "--world", world_arg_for_cmd,
             "--gpu", gpu,
             f"--{mode}",
         ]
 
+    if args.image:
+        cmd.extend(["--image", args.image])
     if args.dry_run:
         cmd.append("--dry-run")
     if extra_args:
