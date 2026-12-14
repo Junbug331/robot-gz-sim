@@ -44,6 +44,8 @@ def room_clouds(world, scan_z_m: float = SCAN_Z_M):
     for model in world.findall("model"):
         if model.findtext("static", "false").strip() not in ("true", "1"):
             continue
+        if "forklift" in (model.get("name") or "").lower():
+            continue
         for link in model.findall("link"):
             base = _compose_planar(pose(model), pose(link))
             for col in link.findall("collision"):

@@ -147,6 +147,51 @@ class GenerateWorldMapTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gwm.generate_map_pcd_from_world(str(bad), str(root / "bad.pcd"))
 
+    def test_forklift_models_excluded_from_static_map_as_live_obstacles(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            models = root / "models"
+            fk = models / "jetty_demo_dart" / "Forklift"
+            fk.mkdir(parents=True)
+            (fk / "model.sdf").write_text(
+                """<?xml version="1.0"?>
+<sdf version="1.9"><model name="Forklift"><link name="link">
+  <collision name="body"><pose>0 0 0.5 0 0 0</pose><geometry><box><size>1.2 0.9 1.0</size></box></geometry></collision>
+</link></model></sdf>
+""",
+                encoding="utf-8",
+            )
+            world = root / "fk_world.sdf"
+            world.write_text(
+                """<?xml version="1.0"?>
+<sdf version="1.9"><world name="fk_test">
+  <model name="wall_box"><static>true</static><link name="l">
+    <collision name="c"><pose>1.0 0.0 0.5 0 0 0</pose><geometry><box><size>0.2 2.0 1.0</size></box></geometry></collision>
+  </link></model>
+  <include>
+    <uri>jetty_demo_dart/Forklift</uri>
+    <name>Forklift_0</name>
+    <pose>6.0 0.0 0 0 0 0</pose>
+    <static>true</static>
+  </include>
+  <model name="parked_forklift"><static>true</static><link name="l">
+    <collision name="c"><pose>-6.0 0.0 0.5 0 0 0</pose><geometry><box><size>1.4 1.0 1.0</size></box></geometry></collision>
+  </link></model>
+</world></sdf>
+""",
+                encoding="utf-8",
+            )
+            out = root / "fk.pcd"
+            n = gwm.generate_map_pcd_from_world(str(world), str(out), resource_path=str(models))
+            self.assertGreater(n, 20)
+            pts = [
+                tuple(float(v) for v in ln.split()[:2])
+                for ln in out.read_text(encoding="ascii").splitlines()
+                if not ln.startswith("#") and not ln[0].isalpha()
+            ]
+            self.assertTrue(any(abs(x - 1.0) < 0.2 for x, _ in pts))
+            self.assertFalse(any(abs(x) > 3.0 for x, _ in pts))
+
 
 if __name__ == "__main__":
     unittest.main()

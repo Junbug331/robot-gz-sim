@@ -147,8 +147,17 @@ def _resolve_include_sdf(uri: str, search_dirs: list[str]) -> str | None:
     return None
 
 
+def _matches_excluded_name(name: str, exclude_prefixes: tuple[str, ...]) -> bool:
+    low = name.lower()
+    for prefix in exclude_prefixes:
+        plow = prefix.lower()
+        if low == plow or low.startswith(plow):
+            return True
+    return "forklift" in low
+
+
 def _is_dynamic_worker_model(model: ET.Element, name: str, exclude_prefixes: tuple[str, ...]) -> bool:
-    if any(name == p or name.startswith(p) for p in exclude_prefixes):
+    if _matches_excluded_name(name, exclude_prefixes):
         return True
     for child in model:
         if _local_tag(child.tag) == "plugin":
@@ -248,7 +257,8 @@ def _collect_container_models(
             uri = uri_el.text.strip()
             name_el = next((e for e in child if _local_tag(e.tag) == "name"), None)
             inc_name = (name_el.text or "").strip() if name_el is not None else os.path.basename(uri.rstrip("/"))
-            if any(inc_name == p or inc_name.startswith(p) for p in exclude_prefixes):
+            uri_base = os.path.basename(uri.rstrip("/"))
+            if _matches_excluded_name(inc_name, exclude_prefixes) or _matches_excluded_name(uri_base, exclude_prefixes):
                 continue
             inc_sdf = _resolve_include_sdf(uri, search_dirs)
             if inc_sdf is None:
@@ -285,7 +295,7 @@ def generate_map_pcd_from_world(
     out_pcd_path: str,
     slice_z_m: float = 0.120,
     step_m: float = 0.005,
-    exclude_prefixes: tuple[str, ...] = ("ground_plane", "rolltainer", "worker_", "jetty_worker_"),
+    exclude_prefixes: tuple[str, ...] = ("ground_plane", "rolltainer", "worker_", "jetty_worker_", "forklift"),
     resource_path: str = "",
     ignore_unresolved_includes: bool = False,
 ) -> int:
