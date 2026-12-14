@@ -82,7 +82,7 @@
   },
   "ceiling": {
     "z_m": 3.85,
-    "blob_count": 213,
+    "blob_count": 75,
     "blob_diameter_m": 0.02,
     "seed": 20261214
   }

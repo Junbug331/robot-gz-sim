@@ -250,10 +250,12 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
         blobs_a = cbl.generate_sparse_ceiling_blobs(-3.0, 23.0, -7.0, 7.0, 3.85, seed=20261214)
         blobs_b = cbl.generate_sparse_ceiling_blobs(-3.0, 23.0, -7.0, 7.0, 3.85, seed=20261214)
         self.assertEqual(blobs_a, blobs_b, "sampler must be deterministic for a fixed seed")
-        self.assertGreaterEqual(len(blobs_a), 150)
+        self.assertGreaterEqual(len(blobs_a), 60)
+        self.assertLessEqual(len(blobs_a), 140, "ceiling blobs should be sparse, not tightly packed")
 
-        # Pairwise separation >= 0.90 m (strictly >= 0.85 m).
+        # Pairwise separation >= 0.90 m (strictly >= 0.85 m) AND genuine random irregularity (CV >= 0.18).
         min_d = float("inf")
+        nn_dists: list[float] = []
         nn_angles: list[float] = []
         for i, (ax, ay, az) in enumerate(blobs_a):
             self.assertAlmostEqual(az, 3.85, places=4)
@@ -268,8 +270,12 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                     best_ang = math.atan2(by - ay, bx - ax)
             if best_d < min_d:
                 min_d = best_d
+            nn_dists.append(best_d)
             nn_angles.append(best_ang)
         self.assertGreaterEqual(min_d, 0.90, f"min blob spacing {min_d:.3f} m < 0.90 m")
+        nn_mean = sum(nn_dists) / len(nn_dists)
+        nn_cv = math.sqrt(sum((d - nn_mean) ** 2 for d in nn_dists) / len(nn_dists)) / nn_mean
+        self.assertGreaterEqual(nn_cv, 0.18, f"nearest-neighbor CV {nn_cv:.3f} looks too uniform/grid-like")
 
         # Non-grid check: nearest-neighbor directions must span all 8 angular octants,
         # and rounded-to-5cm coordinates must not collapse to a small set of lattice rows/cols.
@@ -277,8 +283,8 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
         self.assertEqual(len(octants), 8, f"nearest-neighbor directions look lattice-aligned: {octants}")
         unique_x_bins = {round(x * 20) for x, _, _ in blobs_a}
         unique_y_bins = {round(y * 20) for _, y, _ in blobs_a}
-        self.assertGreater(len(unique_x_bins), 100, "x coordinates look grid-aligned")
-        self.assertGreater(len(unique_y_bins), 80, "y coordinates look grid-aligned")
+        self.assertGreater(len(unique_x_bins), int(0.65 * len(blobs_a)), "x coordinates look grid-aligned")
+        self.assertGreater(len(unique_y_bins), int(0.60 * len(blobs_a)), "y coordinates look grid-aligned")
 
         # Verify all 6 self-contained warehouse worlds carry standalone ceiling + 2 cm physical blob visuals.
         standalone_worlds = (
@@ -301,7 +307,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                     self.assertEqual(models[mname].findall(".//mesh"), [])
                     self.assertEqual(models[mname].findall(".//uri"), [])
                 parsed_blobs = gwm.extract_ceiling_blobs_from_world(str(sdf_path))
-                self.assertGreaterEqual(len(parsed_blobs), 150)
+                self.assertGreaterEqual(len(parsed_blobs), 60)
                 for _, _, _, diam_m in parsed_blobs:
                     self.assertAlmostEqual(diam_m, 0.020, places=4, msg="physical sticker diameter must be 2.0 cm")
 
@@ -319,7 +325,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                 self.assertEqual(models["warehouse_ceiling_blobs"].findall(".//uri"), [])
                 self.assertEqual(models["warehouse_ceiling_blobs"].findall(".//collision"), [])
                 parsed_blobs = gwm.extract_ceiling_blobs_from_world(str(sdf_path))
-                self.assertGreaterEqual(len(parsed_blobs), 400)
+                self.assertGreaterEqual(len(parsed_blobs), 140)
                 for _, _, bz, diam_m in parsed_blobs:
                     self.assertAlmostEqual(diam_m, 0.020, places=4)
                     self.assertAlmostEqual(bz, 10.95, places=3)
@@ -334,7 +340,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
 
         wf_sdf = WORLDS_DIR / "human_interaction" / "worker_follow.sdf"
         blobs = gwm.extract_ceiling_blobs_from_world(str(wf_sdf))
-        self.assertGreaterEqual(len(blobs), 150)
+        self.assertGreaterEqual(len(blobs), 60)
 
         # Navigable aisle poses around the full warehouse loop in worker_follow.sdf.
         aisle_poses = (
