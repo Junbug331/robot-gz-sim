@@ -132,10 +132,6 @@
       <geometry><mesh filename="${mesh_root}/rig_usb_accent.stl"/></geometry>
       <material name="rig_usb_blue"><color rgba="0.02 0.24 0.75 1"/></material>
     </visual>
-    <visual name="lights">
-      <geometry><mesh filename="${mesh_root}/rig_lights.stl"/></geometry>
-      <material name="rig_lights_finish"><color rgba="0.075 0.62 0.47 1"/></material>
-    </visual>
 
     <xacro:if value="$(arg enable_depth_cameras)">
       <visual name="camera_mounts">

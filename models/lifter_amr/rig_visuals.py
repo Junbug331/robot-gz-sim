@@ -31,19 +31,83 @@ def hull(rig: RigParams) -> list[Tri]:
     return body
 
 
+def _clip_half_plane(poly, cx: float, cy: float, nx: float, ny: float, d: float):
+    """Clip a 2D polygon to points satisfying (p - c) . n >= d."""
+    if not poly:
+        return []
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a = poly[i]
+        b = poly[(i + 1) % n]
+        da = (a[0] - cx) * nx + (a[1] - cy) * ny - d
+        db = (b[0] - cx) * nx + (b[1] - cy) * ny - d
+        if da >= -1e-9:
+            out.append(a)
+            if db < -1e-9:
+                t = da / (da - db)
+                out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+        elif db >= -1e-9:
+            t = da / (da - db)
+            out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    clean = []
+    for pt in out:
+        if not clean or math.hypot(pt[0] - clean[-1][0], pt[1] - clean[-1][1]) > 1e-6:
+            clean.append(pt)
+    if len(clean) >= 2 and math.hypot(clean[0][0] - clean[-1][0], clean[0][1] - clean[-1][1]) <= 1e-6:
+        clean.pop()
+    return clean if len(clean) >= 3 else []
+
+
+def _frustum_z(z0: float, z1: float, r0: float, r1: float, segs: int = 36) -> list[Tri]:
+    """Closed vertical frustum centered on the Z axis from (z0, r0) to (z1, r1)."""
+    ring0 = [(r0 * math.cos(math.tau * k / segs), r0 * math.sin(math.tau * k / segs), z0) for k in range(segs)]
+    ring1 = [(r1 * math.cos(math.tau * k / segs), r1 * math.sin(math.tau * k / segs), z1) for k in range(segs)]
+    tris: list[Tri] = []
+    for k in range(segs):
+        kn = (k + 1) % segs
+        add_quad(tris, ring0[k], ring0[kn], ring1[kn], ring1[k])
+        tris.append(((0.0, 0.0, z0), ring0[kn], ring0[k]))
+        tris.append(((0.0, 0.0, z1), ring1[k], ring1[kn]))
+    return tris
+
+
 def bumpers(rig: RigParams) -> list[Tri]:
     z0 = rig.hull_bottom_z_m
     z1 = z0 + rig.lower_panel_height_m
     hx, hy = rig.hull_len_m / 2, rig.hull_wid_m / 2
     r = rig.hull_corner_r_m
+    s2 = math.sqrt(0.5)
     caps = []
     for sx in (-1, 1):
         for sy in (-1, 1):
             radii = [0.0] * 4
             radii[{(-1, -1): 0, (1, -1): 1, (1, 1): 2, (-1, 1): 3}[sx, sy]] = r
-            # A low shelf supports each of the two diagonal laser housings.
-            top = 0.060 if sx != sy else z1
-            caps += slab(*sorted((sx * 0.535, sx * hx)), *sorted((sy * 0.221, sy * hy)), z0, top, radii)
+            ring = rounded_rect_ring(*sorted((sx * 0.535, sx * hx)), *sorted((sy * 0.221, sy * hy)), *radii, segs=24)
+            if sx == sy:
+                caps += extrude_polygon_z(ring, z0, z1)
+                continue
+            # Full-height corner cradle up to z1 = 0.107 m (13 mm below the 0.120 m scan plane)
+            # with a diagonal pocket cradling the lower scanner housing above z_shelf = 0.058 m.
+            z_shelf = 0.058
+            caps += extrude_polygon_z(ring, z0, z_shelf)
+            cx, cy = (rig.lidar_0_x_m, rig.lidar_0_y_m) if sx > 0 else (rig.lidar_1_x_m, rig.lidar_1_y_m)
+            ux, uy = sx * s2, sy * s2
+            vx, vy = -sy * s2, sx * s2
+            v_half = 0.0335
+            u_back = -0.034
+            cheek_pos = _clip_half_plane(ring, cx, cy, vx, vy, v_half)
+            cheek_neg = _clip_half_plane(ring, cx, cy, -vx, -vy, v_half)
+            back_wall = _clip_half_plane(
+                _clip_half_plane(
+                    _clip_half_plane(ring, cx, cy, -ux, -uy, -u_back),
+                    cx, cy, vx, vy, -v_half,
+                ),
+                cx, cy, -vx, -vy, -v_half,
+            )
+            for poly in (cheek_pos, cheek_neg, back_wall):
+                if poly:
+                    caps += extrude_polygon_z(poly, z_shelf, z1)
     return caps
 
 
@@ -191,18 +255,30 @@ def deck(rig: RigParams) -> dict[str, list[Tri]]:
 
 
 def scanner() -> dict[str, list[Tri]]:
-    """TiM scanner in the local laser frame, with an open band across the scan plane."""
-    housing = slab(-0.030, 0.030, -0.0305, 0.0305, -0.0595, -0.019, (0.006,) * 4)
-    cap = cylinder_axis((0, 0, 0.009), (0, 0, 0.013), 0.029, 32)
-    cap += cylinder_axis((0, 0, -0.021), (0, 0, -0.015), 0.031, 32)
-    label = box_tris(0, 0.0307, -0.037, 0.039, 0.001, 0.026)
-    for x in (-0.013, 0.0, 0.013):
-        r = 0.0015 if x == 0.0 else 0.0024
-        cap += cylinder_axis((x, 0.0312, -0.042), (x, 0.0318, -0.042), r, 12)
-    accent = box_tris(0, 0.0314, -0.0295, 0.024, 0.0008, 0.0055)
-    glass = []
-    for low, high in ((-0.015, -0.001), (0.001, 0.009)):
-        glass += cylinder_axis((0, 0, low), (0, 0, high), 0.0275, 32)
+    """TiM scanner in the local laser frame: rounded lower housing, thin dark flange and tapered optical cone."""
+    # Off-white rounded-corner lower body sitting on the z = 0.058 m cradle floor (local z = -0.060..-0.021).
+    housing = extrude_polygon_z(rounded_rect_ring(-0.030, 0.030, -0.030, 0.030, *([0.011] * 4), segs=16), -0.060, -0.021)
+    # Thin dark top flange recessed cleanly inside the z = 0.107 m cradle (local z = -0.021..-0.016), plus left dark bar.
+    cap = extrude_polygon_z(rounded_rect_ring(-0.030, 0.030, -0.030, 0.030, *([0.011] * 4), segs=16), -0.021, -0.016)
+    cap += box_tris(0.0215, 0.0301, -0.0405, 0.009, 0.0006, 0.0085)
+    # Front faceplate and four corner flange screw heads in metallic light-grey.
+    label = box_tris(0.0, 0.0302, -0.039, 0.032, 0.0006, 0.027)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            label += cylinder_axis((sx * 0.0225, sy * 0.0225, -0.016), (sx * 0.0225, sy * 0.0225, -0.0150), 0.0023, 14)
+    # Crisp small SICK-blue badge accent near the top of the front faceplate and 3 tiny status dots below.
+    accent = box_tris(0.0, 0.0306, -0.0295, 0.016, 0.0007, 0.0038)
+    for x, r_dot in ((-0.0095, 0.0017), (0.0, 0.0012), (0.0095, 0.0019)):
+        cap += cylinder_axis((x, 0.0306, -0.0405), (x, 0.0310, -0.0405), r_dot, 12)
+    # Tapered black optical cone rising boldly into the gap under the deck / rear cabinet, open across z = 0.
+    z_bot, z_top = -0.016, 0.016
+    r_bot, r_top = 0.0280, 0.0195
+
+    def _cone_r(z_val: float) -> float:
+        return r_bot + (r_top - r_bot) * (z_val - z_bot) / (z_top - z_bot)
+
+    glass = _frustum_z(z_bot, -0.0005, _cone_r(z_bot), _cone_r(-0.0005), segs=36)
+    glass += _frustum_z(0.0005, z_top, _cone_r(0.0005), _cone_r(z_top), segs=36)
     return dict(
         scanner_housing=housing,
         scanner_cap=cap,

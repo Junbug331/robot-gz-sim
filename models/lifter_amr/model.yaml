@@ -87,7 +87,6 @@ meshes:
   - meshes/rig_contacts.stl
   - meshes/rig_stops.stl
   - meshes/rig_stop_collars.stl
-  - meshes/rig_lights.stl
   - meshes/rig_lift_deck_plate.stl
   - meshes/rig_lift_deck_pad.stl
   - meshes/rig_lift_tread.stl

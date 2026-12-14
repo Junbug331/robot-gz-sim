@@ -74,17 +74,16 @@ def fascia(parts, rig):
     for side in (-1, 1):
         parts["hardware"] += dial(0.650, 0.654, side * 0.193, 0.042, 0.005)
         parts["trim"] += dial(0.654, 0.6544, side * 0.193, 0.042, 0.002, 6)
-        parts["trim"] += box_tris(0.6505, side * 0.195, 0.101, 0.001, 0.045, 0.006)
-        parts["lights"] += box_tris(0.6515, side * 0.195, 0.101, 0.001, 0.041, 0.003)
 
-    # Broad rear charging block, three brass blades and two recessed fastener plates.
+    # Broad rear charging block, three brass blades and two dark recessed fastener brackets.
     parts["trim"] += end_plate(-0.653, 0, 0.065, 0.006, 0.435, 0.082, 0.008)
     for z in (0.048, 0.064, 0.080):
         parts["contacts"] += end_plate(-0.657, 0, z, 0.003, 0.110, 0.010, 0.001)
     for side in (-1, 1):
-        parts["fascia"] += end_plate(-0.6565, side * 0.102, 0.064, 0.001, 0.066, 0.017, 0.005)
+        parts["switchgear"] += end_plate(-0.6565, side * 0.102, 0.064, 0.001, 0.066, 0.017, 0.005)
         for offset in (-0.016, 0.016):
-            parts["trim"] += dial(-0.657, -0.658, side * 0.102 + offset, 0.064, 0.004)
+            parts["fascia"] += dial(-0.657, -0.6576, side * 0.102 + offset, 0.064, 0.0038)
+            parts["trim"] += dial(-0.6576, -0.658, side * 0.102 + offset, 0.064, 0.0020, 6)
     for sign, z in ((1, 0.074), (-1, 0.065)):
         y = -sign * 0.181
         if sign < 0:
@@ -191,7 +190,6 @@ def fittings(rig: RigParams, cameras) -> dict[str, list[Tri]]:
         contacts=[],
         stops=[],
         stop_collars=[],
-        lights=[],
         switchgear=[],
         usb_accent=[],
         electronics_box=[],
