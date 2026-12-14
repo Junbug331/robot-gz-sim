@@ -386,7 +386,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+        <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
       </axis>
       </joint>
 
@@ -401,10 +401,21 @@
         </inertial>
         <collision name="caster_0_wheel_col">
           <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_0_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
           <surface>
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
-            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
         <visual name="caster_0_tire_vis">
@@ -433,7 +444,7 @@
         <axis>
           <xyz>0 1 0</xyz>
           <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
         </axis>
       </joint>
       <link name="caster_1_swivel">
@@ -480,7 +491,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+        <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
       </axis>
       </joint>
 
@@ -495,10 +506,21 @@
         </inertial>
         <collision name="caster_1_wheel_col">
           <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_1_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
           <surface>
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
-            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
         <visual name="caster_1_tire_vis">
@@ -527,7 +549,7 @@
         <axis>
           <xyz>0 1 0</xyz>
           <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
         </axis>
       </joint>
       <link name="caster_2_swivel">
@@ -574,7 +596,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+        <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
       </axis>
       </joint>
 
@@ -589,10 +611,21 @@
         </inertial>
         <collision name="caster_2_wheel_col">
           <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_2_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
           <surface>
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
-            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
         <visual name="caster_2_tire_vis">
@@ -621,7 +654,7 @@
         <axis>
           <xyz>0 1 0</xyz>
           <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
         </axis>
       </joint>
       <link name="caster_3_swivel">
@@ -668,7 +701,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+        <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
       </axis>
       </joint>
 
@@ -683,10 +716,21 @@
         </inertial>
         <collision name="caster_3_wheel_col">
           <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_3_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
           <surface>
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
-            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
         <visual name="caster_3_tire_vis">
@@ -715,7 +759,7 @@
         <axis>
           <xyz>0 1 0</xyz>
           <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
         </axis>
       </joint>
     </model>

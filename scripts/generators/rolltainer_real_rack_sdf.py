@@ -50,6 +50,65 @@ def parse_world_pose_spec(world_sdf_text: str) -> dict[str, float] | None:
 SWIVEL_PATTERNS = ("all-aligned", "all-inward", "all-outward", "mixed")
 _CASTER_SIGNS = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 
+# Industrial swivel caster mechanical & contact parameters (see DESIGN_CASTER_SWIVEL_PHYSICS_1214.md).
+# DART ignores SDF <torsional> friction and generates dual rim contacts on flat cylinders, causing
+# artificial spin-lock (~150 N on 36 mm width). Splitting the tire into a Hertzian-width crowned
+# contact band (caster_i_wheel_col, r=wr) plus a 1 mm recessed full-width carcass shoulder
+# (caster_i_tire_shoulder_col, r=wr-1mm) yields realistic PU patch spin resistance natively in DART
+# while preserving exact outer radius, full tire width for LiDAR/side hits, and <torsional> metadata.
+SWIVEL_DAMPING_NMS = 0.06
+SWIVEL_FRICTION_NM = 0.025
+WHEEL_DAMPING_NMS = 0.01
+WHEEL_FRICTION_NM = 0.015
+WHEEL_CONTACT_MU = 0.85
+WHEEL_TORSIONAL_COEFF = 0.35
+WHEEL_CONTACT_KP = 500000.0
+WHEEL_CONTACT_KD = 200.0
+WHEEL_CONTACT_MIN_DEPTH_M = 0.0002
+WHEEL_CONTACT_MAX_VEL_MPS = 0.01
+WHEEL_SHOULDER_CLEARANCE_M = 0.0010
+
+
+def caster_crown_width_m(wheel_diam_m: float, wheel_width_m: float) -> float:
+    """Equivalent Hertzian contact band width [m] for a crowned polyurethane/nylon caster wheel."""
+    return round(min(wheel_width_m * 0.25, max(0.0035, min(0.0060, wheel_diam_m * 0.032))), 4)
+
+
+def render_caster_wheel_collisions_xml(
+    idx: int,
+    wheel_radius_m: float,
+    wheel_width_m: float,
+    indent: str = "        ",
+) -> str:
+    """Render crowned contact tread + 1 mm recessed tire-shoulder cylinder collisions for a caster wheel."""
+    w_crown = caster_crown_width_m(wheel_radius_m * 2.0, wheel_width_m)
+    patch_r = round(w_crown * 1.05, 4)
+    r_shoulder = wheel_radius_m - WHEEL_SHOULDER_CLEARANCE_M
+    return (
+        f'{indent}<collision name="caster_{idx}_wheel_col">\n'
+        f'{indent}  <pose>0 0 0 1.5707963 0 0</pose>\n'
+        f'{indent}  <geometry><cylinder><radius>{wheel_radius_m:.4f}</radius><length>{w_crown:.4f}</length></cylinder></geometry>\n'
+        f'{indent}  <surface>\n'
+        f'{indent}    <friction>\n'
+        f'{indent}      <ode><mu>{WHEEL_CONTACT_MU:g}</mu><mu2>{WHEEL_CONTACT_MU:g}</mu2></ode>\n'
+        f'{indent}      <torsional><coefficient>{WHEEL_TORSIONAL_COEFF:g}</coefficient>'
+        f'<use_patch_radius>true</use_patch_radius><patch_radius>{patch_r:.4f}</patch_radius>'
+        f'<surface_radius>{wheel_radius_m:.4f}</surface_radius></torsional>\n'
+        f'{indent}    </friction>\n'
+        f'{indent}    <contact><ode><kp>{WHEEL_CONTACT_KP:.1f}</kp><kd>{WHEEL_CONTACT_KD:.1f}</kd>'
+        f'<min_depth>{WHEEL_CONTACT_MIN_DEPTH_M:.4f}</min_depth><max_vel>{WHEEL_CONTACT_MAX_VEL_MPS:.2f}</max_vel></ode></contact>\n'
+        f'{indent}  </surface>\n'
+        f'{indent}</collision>\n'
+        f'{indent}<collision name="caster_{idx}_tire_shoulder_col">\n'
+        f'{indent}  <pose>0 0 0 1.5707963 0 0</pose>\n'
+        f'{indent}  <geometry><cylinder><radius>{r_shoulder:.4f}</radius><length>{wheel_width_m:.4f}</length></cylinder></geometry>\n'
+        f'{indent}  <surface>\n'
+        f'{indent}    <friction><ode><mu>{WHEEL_CONTACT_MU:g}</mu><mu2>{WHEEL_CONTACT_MU:g}</mu2></ode></friction>\n'
+        f'{indent}    <contact><ode><kp>{WHEEL_CONTACT_KP:.1f}</kp><kd>{WHEEL_CONTACT_KD:.1f}</kd></ode></contact>\n'
+        f'{indent}  </surface>\n'
+        f'{indent}</collision>'
+    )
+
 
 def resolve_swivel_yaws(
     swivel_yaws_rad: tuple[float, float, float, float] | list[float] | None = None,
@@ -281,14 +340,15 @@ def render_real_rack_model_xml(
         wh_y = cy - off * math.sin(syaw)
         wh_z = wr
         swivel_axis_xml = (
-            """      <axis>
+            f"""      <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.08</damping><friction>0.02</friction></dynamics>
+        <dynamics><damping>{SWIVEL_DAMPING_NMS:g}</damping><friction>{SWIVEL_FRICTION_NM:g}</friction></dynamics>
       </axis>"""
             if cart.all_swivel
             else ""
         )
+        wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wr, cart.wheel_tread_w_m)
         caster_xml_parts.append(
             f"""      <link name="caster_{idx}_swivel">
         <pose>{cx:.4f} {cy:.4f} {sw_z:.4f} 0 0 {syaw:.5f}</pose>
@@ -343,14 +403,7 @@ def render_real_rack_model_xml(
             <iyy>{wh_iyy:.6f}</iyy><iyz>0</iyz><izz>{wh_izz:.6f}</izz>
           </inertia>
         </inertial>
-        <collision name="caster_{idx}_wheel_col">
-          <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>{wr:.4f}</radius><length>{cart.wheel_tread_w_m:.4f}</length></cylinder></geometry>
-          <surface>
-            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
-            <contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact>
-          </surface>
-        </collision>
+{wheel_cols_xml}
         <visual name="caster_{idx}_tire_vis">
           <pose>0 0 0 0 0 0</pose>
           <geometry><mesh><uri>{RACK_MESH_ROOT}/rack_caster_wheel_tire.stl</uri></mesh></geometry>
@@ -377,7 +430,7 @@ def render_real_rack_model_xml(
         <axis>
           <xyz>0 1 0</xyz>
           <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-          <dynamics><damping>0.01</damping><friction>0.01</friction></dynamics>
+          <dynamics><damping>{WHEEL_DAMPING_NMS:g}</damping><friction>{WHEEL_FRICTION_NM:g}</friction></dynamics>
         </axis>
       </joint>"""
         )

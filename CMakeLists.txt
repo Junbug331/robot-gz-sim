@@ -52,6 +52,14 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_rolltainer_real_rack_scenes.py"
     )
     set_tests_properties(gazebo_sim_rolltainer_real_rack_scenes_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_rolltainer_caster_swivel_contract_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_rolltainer_caster_swivel_contract.py"
+    )
+    set_tests_properties(gazebo_sim_rolltainer_caster_swivel_contract_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_robot_caster_swivel_contract_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_robot_caster_swivel_contract.py"
+    )
+    set_tests_properties(gazebo_sim_robot_caster_swivel_contract_test PROPERTIES TIMEOUT 30)
     add_test(NAME gazebo_sim_robot_odom_drift_xacro_test
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_robot_odom_drift_xacro.py"
     )

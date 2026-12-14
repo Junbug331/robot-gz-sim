@@ -39,6 +39,7 @@
   <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
+  <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
   <xacro:include filename="$(arg body_visual_xacro)"/>
 
   <link name="base_link">
@@ -112,35 +113,19 @@
   <xacro:drive_wheel prefix="left" y_sign="1.0"/>
   <xacro:drive_wheel prefix="right" y_sign="-1.0"/>
 
-  <!-- Four corner caster collision spheres (visual treads, hubs, and forks come from trolley_parts.py). -->
-  <xacro:macro name="caster_collider" params="prefix x_pos y_pos">
-    <link name="${prefix}_caster_link">
-      <inertial>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <mass value="0.25"/>
-        <inertia ixx="0.0002" ixy="0" ixz="0" iyy="0.0002" iyz="0" izz="0.0002"/>
-      </inertial>
-      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> low-friction caster properties. -->
-      <collision>
-        <geometry><sphere radius="0.045"/></geometry>
-      </collision>
-    </link>
-    <joint name="${prefix}_caster_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="${prefix}_caster_link"/>
-      <origin xyz="${x_pos} ${y_pos} 0.045" rpy="0 0 0"/>
-    </joint>
-    <gazebo reference="${prefix}_caster_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
-    <gazebo reference="${prefix}_caster_link">
-      <mu1>0.01</mu1>
-      <mu2>0.01</mu2>
-    </gazebo>
-  </xacro:macro>
-
-  <xacro:caster_collider prefix="front_left" x_pos="0.302" y_pos="0.170"/>
-  <xacro:caster_collider prefix="front_right" x_pos="0.302" y_pos="-0.170"/>
-  <xacro:caster_collider prefix="rear_left" x_pos="-0.302" y_pos="0.170"/>
-  <xacro:caster_collider prefix="rear_right" x_pos="-0.302" y_pos="-0.170"/>
+  <!-- Four articulated 2-joint corner swivel casters (kingpin Z swivel + 28 mm trailing fork + 90 mm PU wheel). -->
+  <xacro:swivel_caster prefix="front_left" x_pos="0.302" y_pos="0.170" mount_z="0.116"
+                       wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+  <xacro:swivel_caster prefix="front_right" x_pos="0.302" y_pos="-0.170" mount_z="0.116"
+                       wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+  <xacro:swivel_caster prefix="rear_left" x_pos="-0.302" y_pos="0.170" mount_z="0.116"
+                       wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+  <xacro:swivel_caster prefix="rear_right" x_pos="-0.302" y_pos="-0.170" mount_z="0.116"
+                       wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
 
   <!-- Upside-down STL-27L at calibrated b_T_l0 (0.415885, 0.001126, 0.135), yaw = -90.873 deg. -->
   <link name="lidar_0_link">
