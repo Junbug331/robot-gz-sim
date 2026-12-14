@@ -75,9 +75,17 @@ ALLOW_LIFT_MOTION=0
 ENABLE_ARM=0
 ENABLE_CAMERAS=0
 ENABLE_DEPTH=0
+ENABLE_GPU_DEPTH=0
+DEPTH_MODE="auto"
+DEPTH_MODE_EXPLICIT=0
 ENABLE_SIM_CLOCK=0
 ENABLE_IMU=0
 DISABLE_IMU=0
+ENABLE_WORKER_TRACK=0
+WORKER_TRACK_MODEL=""
+WORKER_TRACK_CAMERA=""
+CAMERA_CALIB_DIR=""
+ENABLE_IO_BOARD=0
 ENABLE_JOYSTICK=0
 JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
 DRY_RUN=0
@@ -136,11 +144,22 @@ and physics ORGO-30 lift deck on simulator-private can2 (--can-lift-deck).
                               runs web_live in ephemeral --network container:<sim_cid> with --web-relay-port)
   --allow-lift-motion         Set allow_motion: true in staged can2 orgo_lift/config.yaml (default: false)
   --enable-depth              Enable D455 depth relays (26575,26576) and stage camera_source: gazebo [-5,-6]
+  --enable-gpu-depth          Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor
+                              (implies --enable-depth --depth-mode gpu; requires GPU)
+  --depth-mode <cpu|gpu|auto> Depth camera backend forwarded to run_gazebo_sim.sh
+                              (default: auto -> gpu in --gui on GPU host, cpu in --headless)
   --enable-sim-clock          Enable simulated clock relay (26549) in single-robot mode
   --enable-arm, --moons-arm   Enable optional physics arm (26582,26583) and tool_capabilities.arm=true
                               (agent_drive_web_live is launched with ROBOT_MANIPULATOR_OBSERVE_ONLY=1 interlock)
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU) and stage
                               camera_source: gazebo in main.yaml
+  --enable-worker-track       Enable Gazebo cameras + stage vision.worker_track and motor.yaml follow:
+                              parameters for one-command camera worker-following
+  --worker-track-model <path> Detector model path for vision.worker_track.model (requires --enable-worker-track)
+  --worker-track-camera <id>  Camera device_id for vision.worker_track.camera (requires --enable-worker-track)
+  --camera-calib-dir <dir>    Host directory with camera0_calibration.json / camera4_calibration.json to copy
+                              into the staged profile copy
+  --enable-io-board           Set tool_capabilities.io_board: true in staged main.yaml (e.g. follow_camera_servo)
   --enable-imu                Ensure Gazebo WT901 IMU and fuse odometry in staged main.yaml
   --disable-imu               Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml
   --joystick                  Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rw)
@@ -193,7 +212,14 @@ while [ $# -gt 0 ]; do
         --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
         --enable-depth) ENABLE_DEPTH=1; shift ;;
+        --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
+        --depth-mode) require_val "$@"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
         --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+        --enable-worker-track) ENABLE_WORKER_TRACK=1; ENABLE_CAMERAS=1; shift ;;
+        --worker-track-model) require_val "$@"; WORKER_TRACK_MODEL="$2"; shift 2 ;;
+        --worker-track-camera) require_val "$@"; WORKER_TRACK_CAMERA="$2"; shift 2 ;;
+        --camera-calib-dir) require_val "$@"; CAMERA_CALIB_DIR="$2"; shift 2 ;;
+        --enable-io-board) ENABLE_IO_BOARD=1; shift ;;
         --enable-imu) ENABLE_IMU=1; shift ;;
         --disable-imu) DISABLE_IMU=1; shift ;;
         --joystick) ENABLE_JOYSTICK=1; shift ;;
@@ -218,6 +244,41 @@ source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
 if [ "$ENABLE_IMU" -eq 1 ] && [ "$DISABLE_IMU" -eq 1 ]; then
     echo "[run_gazebo_robot] REFUSED: --enable-imu and --disable-imu are mutually exclusive" >&2
     exit 2
+fi
+case "$DEPTH_MODE" in
+    auto|cpu|gpu) ;;
+    *)
+        echo "[run_gazebo_robot] REFUSED: unsupported --depth-mode '${DEPTH_MODE}' (expected cpu|gpu|auto)" >&2
+        exit 2
+        ;;
+esac
+if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
+    if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+        echo "[run_gazebo_robot] REFUSED: --enable-gpu-depth conflicts with --depth-mode cpu" >&2
+        exit 2
+    fi
+    DEPTH_MODE="gpu"
+fi
+if [ -n "$WORKER_TRACK_MODEL" ] && [ "$ENABLE_WORKER_TRACK" -eq 0 ]; then
+    echo "[run_gazebo_robot] REFUSED: --worker-track-model requires --enable-worker-track" >&2
+    exit 2
+fi
+if [ -n "$WORKER_TRACK_CAMERA" ]; then
+    if [ "$ENABLE_WORKER_TRACK" -eq 0 ]; then
+        echo "[run_gazebo_robot] REFUSED: --worker-track-camera requires --enable-worker-track" >&2
+        exit 2
+    fi
+    if ! [[ "$WORKER_TRACK_CAMERA" =~ ^[0-9]+$ ]]; then
+        echo "[run_gazebo_robot] REFUSED: --worker-track-camera must be a non-negative integer (got '${WORKER_TRACK_CAMERA}')" >&2
+        exit 2
+    fi
+fi
+if [ -n "$CAMERA_CALIB_DIR" ]; then
+    if [ ! -d "$CAMERA_CALIB_DIR" ]; then
+        echo "[run_gazebo_robot] REFUSED: --camera-calib-dir '${CAMERA_CALIB_DIR}' does not exist or is not a directory" >&2
+        exit 2
+    fi
+    CAMERA_CALIB_DIR="$(cd "$CAMERA_CALIB_DIR" && pwd)"
 fi
 if ! [[ "$ROBOT_STEM" =~ ^[A-Za-z0-9_.-]+$ ]]; then
     echo "[run_gazebo_robot] REFUSED: invalid --robot '${ROBOT_STEM}'" >&2
@@ -498,6 +559,11 @@ STAGE_CMD=(
 [ "$ALLOW_LIFT_MOTION" -eq 1 ] && STAGE_CMD+=(--allow-lift-motion)
 [ "$ENABLE_IMU" -eq 1 ] && STAGE_CMD+=(--enable-imu)
 [ "$DISABLE_IMU" -eq 1 ] && STAGE_CMD+=(--disable-imu)
+[ "$ENABLE_WORKER_TRACK" -eq 1 ] && STAGE_CMD+=(--enable-worker-track)
+[ -n "$WORKER_TRACK_MODEL" ] && STAGE_CMD+=(--worker-track-model "$WORKER_TRACK_MODEL")
+[ -n "$WORKER_TRACK_CAMERA" ] && STAGE_CMD+=(--worker-track-camera "$WORKER_TRACK_CAMERA")
+[ -n "$CAMERA_CALIB_DIR" ] && STAGE_CMD+=(--camera-calib-dir "$CAMERA_CALIB_DIR")
+[ "$ENABLE_IO_BOARD" -eq 1 ] && STAGE_CMD+=(--enable-io-board)
 "${STAGE_CMD[@]}"
 if [ -d "${RUN_DIR}/profile/tools" ]; then
     cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
@@ -679,7 +745,14 @@ SIM_CMD=(
 [ "$LOCAL_ASSETS" -eq 1 ] && SIM_CMD+=(--local-assets)
 [ "$ENABLE_ARM" -eq 1 ] && SIM_CMD+=(--enable-arm)
 [ "$ENABLE_CAMERAS" -eq 1 ] && SIM_CMD+=(--enable-cameras)
-[ "$ENABLE_DEPTH" -eq 1 ] && SIM_CMD+=(--enable-depth)
+if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
+    SIM_CMD+=(--enable-gpu-depth)
+elif [ "$ENABLE_DEPTH" -eq 1 ]; then
+    SIM_CMD+=(--enable-depth)
+    [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && SIM_CMD+=(--depth-mode "$DEPTH_MODE")
+elif [ "$DEPTH_MODE_EXPLICIT" -eq 1 ]; then
+    SIM_CMD+=(--depth-mode "$DEPTH_MODE")
+fi
 [ "$ENABLE_SIM_CLOCK" -eq 1 ] && SIM_CMD+=(--enable-sim-clock)
 if [ "$CAN_LIFT_DECK" -eq 1 ]; then
     SIM_CMD+=(--can-lift-deck)
@@ -700,7 +773,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
         _container_label="ephemeral:${WEB_IMAGE}"
     fi
-    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} enable_sim_clock=${ENABLE_SIM_CLOCK} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
+    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
     if [ "$NEED_WEB" -eq 1 ]; then
         if [ "$CAN_LIFT_DECK" -eq 1 ]; then
             echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (loopback relay into isolated simulator container)"
