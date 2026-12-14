@@ -80,6 +80,12 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
         if (sdf->HasElement("max_vel_deg_s")) vel_deg_str = sdf->Get<std::string>("max_vel_deg_s");
         if (sdf->HasElement("max_accel_deg_s2")) acc_deg_str = sdf->Get<std::string>("max_accel_deg_s2");
         if (sdf->HasElement("kp")) cfg_.kp = std::max(1.0, sdf->Get<double>("kp"));
+        if (sdf->HasElement("settling_pos_eps_rad"))
+            cfg_.settling_pos_eps_rad = std::max(0.0, sdf->Get<double>("settling_pos_eps_rad"));
+        if (sdf->HasElement("max_following_error_rad"))
+            cfg_.max_following_error_rad = std::max(0.0, sdf->Get<double>("max_following_error_rad"));
+        if (sdf->HasElement("following_error_debounce_s"))
+            cfg_.following_error_debounce_s = std::max(0.0, sdf->Get<double>("following_error_debounce_s"));
         if (sdf->HasElement("state_rate_hz")) state_rate_hz_ = std::max(1.0, sdf->Get<double>("state_rate_hz"));
         if (sdf->HasElement("joint_pos_noise_std_rad"))
             sensor_cfg_.pos_noise_std_rad = std::max(0.0, sdf->Get<double>("joint_pos_noise_std_rad"));

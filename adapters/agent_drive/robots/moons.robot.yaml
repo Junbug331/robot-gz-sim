@@ -11,7 +11,11 @@ link:
   lidar_0_endpoint: "tcp://127.0.0.1:26560"
   lidar_1_endpoint: "tcp://127.0.0.1:26561"
   imu_endpoint: "tcp://127.0.0.1:26570"
+  arm_state_endpoint: "tcp://127.0.0.1:26582"
+  arm_command_endpoint: "tcp://127.0.0.1:26583"
   ground_truth_endpoint: "tcp://127.0.0.1:26595"
+arm:
+  model: fr5
 geometry:
   wheel_base_m: 0.565
   wheel_radius_m: 0.080

@@ -470,9 +470,9 @@ std::optional<DecodedFrame<ArmCmdPayload>> decodeArmCmd(const uint8_t *data, std
         return std::nullopt;
     }
     if (raw_kind < static_cast<uint32_t>(ArmCmdKind::Enable) ||
-        raw_kind > static_cast<uint32_t>(ArmCmdKind::SpeedOverride))
+        raw_kind > static_cast<uint32_t>(ArmCmdKind::SetMode))
     {
-        why = "arm_cmd kind=" + std::to_string(raw_kind) + " outside 1..6";
+        why = "arm_cmd kind=" + std::to_string(raw_kind) + " outside 1..7";
         return std::nullopt;
     }
     out.payload.kind = static_cast<ArmCmdKind>(raw_kind);
@@ -504,6 +504,11 @@ std::optional<DecodedFrame<ArmCmdPayload>> decodeArmCmd(const uint8_t *data, std
         if (out.payload.kind == ArmCmdKind::SpeedOverride && (out.payload.scalar <= 0.0 || out.payload.scalar > 1.0))
         {
             why = "arm_cmd SPEED_OVERRIDE scalar outside (0, 1]";
+            return std::nullopt;
+        }
+        if (out.payload.kind == ArmCmdKind::SetMode && out.payload.scalar != 0.0 && out.payload.scalar != 1.0)
+        {
+            why = "arm_cmd SET_MODE scalar must be 0.0 or 1.0";
             return std::nullopt;
         }
     }

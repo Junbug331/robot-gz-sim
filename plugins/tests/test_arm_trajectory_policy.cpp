@@ -164,4 +164,164 @@ TEST(ArmTrajectoryPolicy, FreshnessRejectsStaleAndAheadCommands)
     EXPECT_FALSE(checkArmCmdFreshness(0LL, now, why));
 }
 
+TEST(ArmTrajectoryPolicy, OperatingModeSwitchesWhenIdleAndRefusesWhileMoving)
+{
+    ArmTrajectoryController ctrl;
+    const auto              cfg = sixDofConfig();
+    ctrl.configure(cfg);
+
+    std::vector<double> q = cfg.init_pos_rad;
+    std::vector<double> v(6, 0.0);
+    std::vector<double> v_cmd;
+    std::string         why;
+
+    EXPECT_FALSE(ctrl.manualMode());
+    EXPECT_EQ(ctrl.statusBits() & kPluginArmStatusManualMode, 0u);
+
+    // Switch to manual while disabled & idle.
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdSetMode, 1.0, {}, q, why)) << why;
+    EXPECT_TRUE(ctrl.manualMode());
+    EXPECT_NE(ctrl.statusBits() & kPluginArmStatusManualMode, 0u);
+
+    // Invalid scalar rejected.
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdSetMode, 0.5, {}, q, why));
+
+    // Switch back to automatic, enable, start moving, and verify mode switch is refused in motion.
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdSetMode, 0.0, {}, q, why)) << why;
+    EXPECT_FALSE(ctrl.manualMode());
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why)) << why;
+    auto goal = q;
+    goal[0]   = 1.0;
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.3, goal, q, why)) << why;
+    ctrl.step(0.001, q, v, v_cmd);
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdSetMode, 1.0, {}, q, why));
+    EXPECT_FALSE(ctrl.manualMode());
+}
+
+TEST(ArmTrajectoryPolicy, EmergencyStopDisablesBrakesAndBlocksEnableUntilReleased)
+{
+    ArmTrajectoryController ctrl;
+    const auto              cfg = sixDofConfig();
+    ctrl.configure(cfg);
+
+    std::vector<double> q = cfg.init_pos_rad;
+    std::vector<double> v(6, 0.0);
+    std::vector<double> v_cmd;
+    std::string         why;
+
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why)) << why;
+    auto goal = q;
+    goal[0]   = 1.2;
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.5, goal, q, why)) << why;
+    for (int i = 0; i < 200; ++i)
+    {
+        ctrl.step(0.001, q, v, v_cmd);
+        for (std::size_t j = 0; j < 6; ++j) { q[j] += v_cmd[j] * 0.001; v[j] = v_cmd[j]; }
+    }
+    EXPECT_TRUE(ctrl.moving());
+
+    // Engage E-stop mid-motion: drops enabled, sets E_STOP bit, brakes to rest, blocks Enable/Move/ClearFault.
+    ctrl.setEmergencyStop(true, q);
+    EXPECT_TRUE(ctrl.eStop());
+    EXPECT_FALSE(ctrl.enabled());
+    EXPECT_NE(ctrl.statusBits() & kPluginArmStatusEStop, 0u);
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why));
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.2, goal, q, why));
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdClearFault, 0.0, {}, q, why));
+
+    for (int i = 0; i < 600; ++i)
+    {
+        ctrl.step(0.001, q, v, v_cmd);
+        for (std::size_t j = 0; j < 6; ++j) { q[j] += v_cmd[j] * 0.001; v[j] = v_cmd[j]; }
+    }
+    EXPECT_FALSE(ctrl.moving());
+    EXPECT_NEAR(v_cmd[0], 0.0, 1e-6);
+
+    // Release E-stop: arm remains disabled until explicit Enable.
+    ctrl.setEmergencyStop(false, q);
+    EXPECT_FALSE(ctrl.eStop());
+    EXPECT_FALSE(ctrl.enabled());
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.2, goal, q, why));
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why)) << why;
+    EXPECT_TRUE(ctrl.enabled());
+}
+
+TEST(ArmTrajectoryPolicy, SustainedFollowingErrorTriggersProtectiveStopAndHaltsPush)
+{
+    ArmTrajectoryController ctrl;
+    auto                    cfg    = sixDofConfig();
+    cfg.max_following_error_rad    = 0.15;
+    cfg.following_error_debounce_s = 0.05;
+    ctrl.configure(cfg);
+
+    std::vector<double> q = cfg.init_pos_rad;
+    std::vector<double> v(6, 0.0);
+    std::vector<double> v_cmd;
+    std::string         why;
+
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why)) << why;
+    auto goal = q;
+    goal[0]   = 1.0;
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.5, goal, q, why)) << why;
+
+    // Simulate rigid obstacle blocking J1 (q stays frozen while reference advances).
+    bool tripped = false;
+    for (int step = 0; step < 1000; ++step)
+    {
+        ctrl.step(0.001, q, v, v_cmd);
+        if (ctrl.protectiveStop())
+        {
+            tripped = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(tripped);
+    EXPECT_NE(ctrl.statusBits() & kPluginArmStatusProtectiveStop, 0u);
+    EXPECT_FALSE(ctrl.moving());
+    // Stopped pushing into obstacle immediately: reference snapped to q_meas and v_cmd == 0.
+    EXPECT_NEAR(ctrl.qRef()[0], q[0], 1e-9);
+    EXPECT_NEAR(v_cmd[0], 0.0, 1e-9);
+
+    // New moves are refused until ClearFault; ClearFault clears protective stop without re-pushing old goal.
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.2, goal, q, why));
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdClearFault, 0.0, {}, q, why)) << why;
+    EXPECT_FALSE(ctrl.protectiveStop());
+    ctrl.step(0.001, q, v, v_cmd);
+    EXPECT_NEAR(v_cmd[0], 0.0, 1e-9);
+    EXPECT_TRUE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.2, q, q, why)) << why;
+}
+
+TEST(ArmTrajectoryPolicy, PostStopHasZeroCreepAndDisabledVelocityNoiseNeverSetsMoving)
+{
+    ArmTrajectoryController ctrl;
+    auto                    cfg = sixDofConfig();
+    cfg.settling_pos_eps_rad    = 0.005;
+    ctrl.configure(cfg);
+
+    std::vector<double> q = cfg.init_pos_rad;
+    std::vector<double> v(6, 0.0);
+    std::vector<double> v_cmd;
+    std::string         why;
+
+    // Disabled & idle: noisy velocity readings must NOT set MOVING.
+    std::vector<double> noisy_v(6, 0.05);
+    ctrl.step(0.001, q, noisy_v, v_cmd);
+    EXPECT_FALSE(ctrl.moving());
+
+    // Enabled: while q_meas lags q_ref by > settling_pos_eps_rad (0.02 rad), MOVING stays true.
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why)) << why;
+    auto lagged_q = q;
+    lagged_q[0] -= 0.02;
+    ctrl.step(0.001, lagged_q, v, v_cmd);
+    EXPECT_TRUE(ctrl.moving());
+    EXPECT_GT(v_cmd[0], 0.0);
+
+    // Calling Stop while q_dot_ref == 0 snaps q_ref to lagged_q so v_cmd immediately drops to 0 (no post-stop creep).
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdStop, 0.0, {}, lagged_q, why)) << why;
+    ctrl.step(0.001, lagged_q, v, v_cmd);
+    EXPECT_NEAR(ctrl.qRef()[0], lagged_q[0], 1e-9);
+    EXPECT_NEAR(v_cmd[0], 0.0, 1e-9);
+    EXPECT_FALSE(ctrl.moving());
+}
+
 }  // namespace

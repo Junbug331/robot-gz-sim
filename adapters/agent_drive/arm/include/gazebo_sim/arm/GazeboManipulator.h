@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -51,6 +52,7 @@ public:
     Result readState(State &out) override;
 
     Result enable(bool on) override;
+    Result setMode(OperatingMode mode) override;
     Result clearFault() override;
     Result setSpeedScale(double fraction) override;
 
@@ -62,12 +64,15 @@ public:
 
 private:
     void   rxLoop();
+    void   waitSlice(std::chrono::milliseconds d) const;
     Result sendArmCommand(uint32_t kind, double scalar, const JointVector &target_rad);
 
-    mutable std::mutex mtx_;
-    RobotModel         model_;
-    bool               connected_   = false;
-    double             speed_scale_ = 1.0;
+    mutable std::mutex                             mtx_;
+    RobotModel                                     model_;
+    Pose                                           tool_frame_{};
+    bool                                           connected_   = false;
+    double                                         speed_scale_ = 1.0;
+    std::function<void(std::chrono::nanoseconds)>  wait_;
 
     std::unique_ptr<gazebo_sim_link::FrameSubscriber> sub_;
     std::unique_ptr<gazebo_sim_link::CommandSender>   cmd_;
@@ -78,7 +83,9 @@ private:
     std::mutex                            state_mtx_;
     bool                                  has_state_ = false;
     std::chrono::steady_clock::time_point last_state_arrival_{};
-    uint32_t                              last_status_bits_ = 0;
+    uint32_t                              last_status_bits_      = 0;
+    uint32_t                              last_digital_in_bits_  = 0;
+    uint32_t                              last_digital_out_bits_ = 0;
     std::string                           last_model_id_;
     JointVector                           last_q_;
     JointVector                           last_qd_;

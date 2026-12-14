@@ -584,9 +584,9 @@ std::optional<Decoded<ArmCmdMsg>> decodeArmCmd(const uint8_t *frame, std::size_t
     const uint32_t n        = getU32(p + 4);
     const double   scalar   = getF64(p + 8);
     if (raw_kind < static_cast<uint32_t>(ArmCmdKind::Enable) ||
-        raw_kind > static_cast<uint32_t>(ArmCmdKind::SpeedOverride))
+        raw_kind > static_cast<uint32_t>(ArmCmdKind::SetMode))
     {
-        refusal = "GZ_ARM_CMD kind=" + std::to_string(raw_kind) + " outside 1..6";
+        refusal = "GZ_ARM_CMD kind=" + std::to_string(raw_kind) + " outside 1..7";
         return std::nullopt;
     }
     const ArmCmdKind kind = static_cast<ArmCmdKind>(raw_kind);
@@ -620,6 +620,11 @@ std::optional<Decoded<ArmCmdMsg>> decodeArmCmd(const uint8_t *frame, std::size_t
         if (kind == ArmCmdKind::SpeedOverride && (scalar <= 0.0 || scalar > 1.0))
         {
             refusal = "GZ_ARM_CMD SPEED_OVERRIDE scalar=" + std::to_string(scalar) + " outside (0, 1]";
+            return std::nullopt;
+        }
+        if (kind == ArmCmdKind::SetMode && scalar != 0.0 && scalar != 1.0)
+        {
+            refusal = "GZ_ARM_CMD SET_MODE scalar=" + std::to_string(scalar) + " must be 0.0 (automatic) or 1.0 (manual)";
             return std::nullopt;
         }
     }

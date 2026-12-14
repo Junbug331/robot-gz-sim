@@ -34,8 +34,12 @@ inline constexpr uint32_t    kArmStatusReady              = 1u << 0;
 inline constexpr uint32_t    kArmStatusEnabled            = 1u << 1;
 inline constexpr uint32_t    kArmStatusMoving             = 1u << 2;
 inline constexpr uint32_t    kArmStatusFault              = 1u << 3;
+inline constexpr uint32_t    kArmStatusManualMode         = 1u << 4;
+inline constexpr uint32_t    kArmStatusEStop              = 1u << 5;
+inline constexpr uint32_t    kArmStatusProtectiveStop     = 1u << 6;
 inline constexpr uint32_t    kArmStatusKnownMask =
-    kArmStatusReady | kArmStatusEnabled | kArmStatusMoving | kArmStatusFault;
+    kArmStatusReady | kArmStatusEnabled | kArmStatusMoving | kArmStatusFault |
+    kArmStatusManualMode | kArmStatusEStop | kArmStatusProtectiveStop;
 
 enum class Gzs1MessageType : uint16_t
 {
@@ -56,6 +60,7 @@ enum class ArmCmdKind : uint32_t
     MoveJoints    = 4,
     ClearFault    = 5,
     SpeedOverride = 6,
+    SetMode       = 7,
 };
 
 struct Gzs1Origin

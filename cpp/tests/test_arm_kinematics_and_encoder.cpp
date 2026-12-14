@@ -28,6 +28,11 @@ TEST(ArmKinematicsAndEncoderTest, SixDofForwardKinematicsMatchesArmAmrUrdfCheckp
         {"zero", {0, 0, 0, 0, 0, 0}, {-0.820000, -0.202000, 0.050000}},
         {"ready", {0, -90, 90, -90, -90, 0}, {-0.497000, -0.102000, 0.477000}},
         {"home", {0, -90, 110, -110, -90, 0}, {-0.473179, -0.102000, 0.341902}},
+        // Live 6-DOF controller telemetry sample (V3.8.36): verified to < 0.05 mm.
+        {"live_v3_8_36",
+         {89.95018005371094, -60.747867584228516, -108.55232238769531, 5.470973968505859, 93.43230438232422,
+          -88.23696899414062},
+         {0.0962286148071289, 0.2478350372314453, 0.72190478515625}},
     };
     for (const auto &tc : cases)
     {
@@ -37,7 +42,8 @@ TEST(ArmKinematicsAndEncoderTest, SixDofForwardKinematicsMatchesArmAmrUrdfCheckp
         const double err = std::sqrt((got[0] - tc.want_m[0]) * (got[0] - tc.want_m[0]) +
                                      (got[1] - tc.want_m[1]) * (got[1] - tc.want_m[1]) +
                                      (got[2] - tc.want_m[2]) * (got[2] - tc.want_m[2]));
-        EXPECT_LT(err, 1e-5) << "checkpoint " << tc.name;
+        const double tol = (std::string(tc.name) == "live_v3_8_36") ? 5e-5 : 1e-5;
+        EXPECT_LT(err, tol) << "checkpoint " << tc.name;
     }
 
     // Home pose in arm_amr base_link: arm_base_joint is (-0.260, 0, 0.5245) with yaw = pi.

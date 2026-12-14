@@ -270,9 +270,35 @@ TEST(GazeboSimLinkMessages, ArmStateAndCmdRoundTripAndRefusals)
     EXPECT_DOUBLE_EQ(cmd_dec->payload.scalar, 0.3);
     EXPECT_EQ(cmd_dec->payload.target_rad, cmd.target_rad);
 
+    // Extended status bits (ManualMode, EStop, ProtectiveStop) and SetMode command round-trip cleanly.
+    ArmStateMsg ext_state = state;
+    ext_state.status_bits = kArmStatusReady | kArmStatusManualMode | kArmStatusEStop | kArmStatusProtectiveStop;
+    ext_state.digital_in_bits  = 0x00A5u;
+    ext_state.digital_out_bits = 0x5A00u;
+    const auto ext_frame       = encodeFrame({0, 38, 600000001000LL}, ext_state);
+    const auto ext_dec         = decodeArmState(ext_frame.data(), ext_frame.size(), refusal);
+    ASSERT_TRUE(ext_dec) << refusal;
+    EXPECT_EQ(ext_dec->payload.status_bits, ext_state.status_bits);
+    EXPECT_EQ(ext_dec->payload.digital_in_bits, 0x00A5u);
+    EXPECT_EQ(ext_dec->payload.digital_out_bits, 0x5A00u);
+
+    ArmCmdMsg mode_cmd;
+    mode_cmd.kind   = ArmCmdKind::SetMode;
+    mode_cmd.scalar = 1.0;
+    const auto mode_frame = encodeFrame({0, 42, 650000001000LL}, mode_cmd);
+    const auto mode_dec   = decodeArmCmd(mode_frame.data(), mode_frame.size(), refusal);
+    ASSERT_TRUE(mode_dec) << refusal;
+    EXPECT_EQ(mode_dec->payload.kind, ArmCmdKind::SetMode);
+    EXPECT_DOUBLE_EQ(mode_dec->payload.scalar, 1.0);
+
+    ArmCmdMsg bad_mode = mode_cmd;
+    bad_mode.scalar    = 0.5;
+    const auto bad_mode_wire = encodeFrame({0, 43, 650000002000LL}, bad_mode);
+    EXPECT_FALSE(decodeArmCmd(bad_mode_wire.data(), bad_mode_wire.size(), refusal));
+
     // Refuses unknown arm status bits, zero joint_count, invalid cmd kind, and out-of-range speed scalar.
     auto bad_bits    = state_frame;
-    bad_bits[32 + 0] = 0x10u;
+    bad_bits[32 + 0] = 0x80u;
     EXPECT_FALSE(decodeArmState(bad_bits.data(), bad_bits.size(), refusal));
 
     ArmStateMsg empty_state;

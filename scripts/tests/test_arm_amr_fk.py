@@ -105,14 +105,20 @@ def main() -> int:
         return (T[0][3], T[1][3], T[2][3])
 
     checkpoints = [
-        ("zero", [0, 0, 0, 0, 0, 0], (-0.820000, -0.202000, 0.050000)),
-        ("ready", [0, -90, 90, -90, -90, 0], (-0.497000, -0.102000, 0.477000)),
-        ("home", [0, -90, 110, -110, -90, 0], (-0.473179, -0.102000, 0.341902)),
+        ("zero", [0, 0, 0, 0, 0, 0], (-0.820000, -0.202000, 0.050000), 1e-4),
+        ("ready", [0, -90, 90, -90, -90, 0], (-0.497000, -0.102000, 0.477000), 1e-4),
+        ("home", [0, -90, 110, -110, -90, 0], (-0.473179, -0.102000, 0.341902), 1e-4),
+        (
+            "live_v3_8_36",
+            [89.95018005371094, -60.747867584228516, -108.55232238769531, 5.470973968505859, 93.43230438232422, -88.23696899414062],
+            (0.0962286148071289, 0.2478350372314453, 0.72190478515625),
+            5e-5,
+        ),
     ]
-    for label, q_deg, want in checkpoints:
+    for label, q_deg, want, tol in checkpoints:
         got = fk_arm_base(q_deg)
         err = math.sqrt(sum((got[i] - want[i]) ** 2 for i in range(3)))
-        if err >= 1e-4:
+        if err >= tol:
             raise AssertionError(f"FK mismatch for {label}: got={got}, want={want}, err={err:.6e} m")
 
     # Also verify home flange in base_link through arm_base_joint.
@@ -126,7 +132,7 @@ def main() -> int:
     if err_base >= 1e-4:
         raise AssertionError(f"base_link home FK mismatch: got={got_base}, want={want_base}, err={err_base:.6e} m")
 
-    print(f"ARM_AMR_FK_PIN: PASS (3/3 poses + base_link home matched < 1e-4 m on {xacro_path})")
+    print(f"ARM_AMR_FK_PIN: PASS (4/4 poses + base_link home matched on {xacro_path})")
     return 0
 
 

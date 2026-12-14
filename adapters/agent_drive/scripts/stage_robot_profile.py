@@ -416,6 +416,34 @@ def _apply_capability_toggles(
 
         main_path.write_text(yaml.safe_dump(main_cfg, sort_keys=False), encoding="utf-8")
 
+    if enable_arm:
+        link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg.get("link"), dict) else {}
+        arm_blk = robot_cfg.get("arm", {}) if isinstance(robot_cfg.get("arm"), dict) else {}
+        arm_ep = str(link_blk.get("arm_state_endpoint", "tcp://127.0.0.1:26582")).strip()
+        if arm_ep.startswith("tcp://"):
+            arm_ep = arm_ep[len("tcp://"):]
+        arm_model = str(arm_blk.get("model", "fr5")).strip() or "fr5"
+        arm_dir = out_dir / "tools" / "robot_manipulator"
+        arm_dir.mkdir(parents=True, exist_ok=True)
+        arm_cfg = {
+            "driver": "gazebo",
+            "address": arm_ep,
+            "model": arm_model,
+            "poll_hz": 20.0,
+            "safety": {
+                "allow_motion": True,
+                "max_speed_pct": 30.0,
+                "max_joint_step_deg": 30.0,
+                "state_timeout_s": 0.5,
+                "arm_timeout_s": 300.0,
+            },
+        }
+        (arm_dir / "config.yaml").write_text(
+            "# Gazebo physics manipulator over loopback GZS1 (state 26582, cmd 26583).\n"
+            + yaml.safe_dump(arm_cfg, sort_keys=False),
+            encoding="utf-8",
+        )
+
     if can_lift_deck:
         orgo_dir = out_dir / "tools" / "orgo_lift"
         orgo_dir.mkdir(parents=True, exist_ok=True)
