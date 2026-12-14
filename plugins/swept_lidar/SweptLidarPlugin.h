@@ -52,9 +52,11 @@ public:
     void Reset(const gz::sim::UpdateInfo &info,
                gz::sim::EntityComponentManager &ecm) override;
 
-    uint64_t                  publishedScanCount() const { return published_scan_count_; }
-    const std::vector<float> &lastRangesM() const { return ranges_buf_; }
-    uint32_t                  resolvedNoiseSeed() const { return noise_seed_; }
+    uint64_t                    publishedScanCount() const { return published_scan_count_; }
+    const std::vector<float>   &lastRangesM() const { return ranges_buf_; }
+    const std::vector<float>   &lastIntensities() const { return intensities_buf_; }
+    const std::vector<int32_t> &lastOffsetsUs() const { return offsets_us_buf_; }
+    uint32_t                    resolvedNoiseSeed() const { return noise_seed_; }
 
 private:
     struct LidarFaultState
@@ -66,7 +68,7 @@ private:
 
     void resetState();
     int64_t sliceOffsetNs(uint32_t slice) const;
-    void castSlice(uint32_t slice, int32_t offset_us, const gz::math::Pose3d &lidar_pose,
+    void castSlice(uint32_t slice, int32_t offset_us, int64_t pose_offset_ns, const gz::math::Pose3d &lidar_pose,
                    const SweptTwist2D &twist, double active_dropout, const RayGrid2D &static_grid);
     void onFaultMessage(const gz::msgs::StringMsg &msg);
     void onResetMessage(const gz::msgs::Empty &msg);
@@ -86,6 +88,8 @@ private:
     std::string     reset_topic_;
     std::string     marker_ns_prefix_;
     std::string     self_occlude_collision_pattern_;
+    std::string     low_remission_pattern_{"dark|black|rubber|tire|mat"};
+    std::vector<std::string> low_remission_tokens_;
     uint16_t        sensor_id_ = 0;
     uint32_t        noise_seed_ = 0u;
     int64_t         scan_phase_offset_ns_ = 0;
@@ -108,9 +112,10 @@ private:
     double   edge_jump_m_             = 0.25;
     double   heavy_tail_prob_         = 0.0;
     double   heavy_tail_std_m_        = 0.012;
-    double   burst_dropout_prob_      = 0.0;
-    uint32_t burst_dropout_max_len_   = 4u;
-    bool     continuous_beam_interp_  = false;
+    double   burst_dropout_prob_       = 0.0;
+    uint32_t burst_dropout_max_len_    = 4u;
+    double   low_remission_max_range_m_ = 0.0;
+    bool     continuous_beam_interp_   = false;
     SweptLidarNoiseConfig noise_cfg_{};
     double   dropout_prob_      = 0.0;
     bool     upside_down_       = false;
@@ -132,6 +137,7 @@ private:
     bool                 have_prev_slice_pose_ = false;
     int64_t              prev_slice_sim_ns_    = 0;
     gz::math::Pose3d     prev_slice_pose_{};
+    SweptTwist2D         latest_twist_{};
     uint64_t             published_scan_count_ = 0u;
     std::vector<float>                ranges_buf_;
     std::vector<float>                intensities_buf_;
@@ -141,6 +147,9 @@ private:
     std::vector<uint8_t>              beam_inside_view_;
     std::vector<RayCollider>          dynamic_colliders_scratch_;
     std::vector<RayCollider>          self_occluders_scratch_;
+    uint64_t                          cached_static_build_seq_ = 0u;
+    std::vector<RayCollider>          cached_static_low_remission_;
+    std::vector<RayCollider>          low_remission_colliders_scratch_;
 
     std::mt19937                    rng_{};
     std::normal_distribution<double> noise_dist_{0.0, 1.0};

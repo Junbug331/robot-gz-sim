@@ -32,6 +32,7 @@ struct SweptLidarNoiseConfig
     double   heavy_tail_std_m      = 0.012; // Heavy-tail range std dev [m] (TiM571: 0.012 m)
     double   burst_dropout_prob    = 0.0;   // Probability of starting a contiguous dropout burst (TiM571: 0.001)
     uint32_t burst_dropout_max_len = 4u;    // Max consecutive dropped beams per burst (TiM571: 4)
+    double   low_remission_max_range_m = 0.0; // Max range [m] on low-remission/dark surfaces (0.0 = disabled; TiM571: 8.0, STL-27L: 10.0)
 
     bool validate(std::string &error) const
     {
@@ -88,6 +89,12 @@ struct SweptLidarNoiseConfig
         if (burst_dropout_prob > 0.0 && burst_dropout_max_len == 0u)
         {
             error = "burst_dropout_max_len must be >= 1 when burst_dropout_prob > 0";
+            return false;
+        }
+        if (!std::isfinite(low_remission_max_range_m) || low_remission_max_range_m < 0.0 ||
+            (low_remission_max_range_m > 0.0 && low_remission_max_range_m < min_range_m))
+        {
+            error = "low_remission_max_range_m must be 0.0 (disabled) or >= min_range_m";
             return false;
         }
         return true;
@@ -166,6 +173,77 @@ inline int32_t computeSliceBeamOffsetUs(uint32_t beam_idx,
     const int64_t t_ns = std::clamp<int64_t>(
         t0 + std::llround(frac * static_cast<double>(t1 - t0)), t0, t1);
     return static_cast<int32_t>(t_ns / 1000LL);
+}
+
+// Compute the clamped time offset [s] from the pose sample timestamp (relative to scan start) to a
+// beam's nominal sweep offset, compensating any <= 1 physics-tick lag while bounding extrapolation.
+inline double computeClampedBeamDtS(int32_t beam_offset_us,
+                                    int64_t pose_offset_ns,
+                                    double max_abs_dt_s = 0.025)
+{
+    const double raw_dt_s =
+        static_cast<double>(beam_offset_us) * 1e-6 - static_cast<double>(pose_offset_ns) * 1e-9;
+    if (!std::isfinite(raw_dt_s)) return 0.0;
+    const double lim = (std::isfinite(max_abs_dt_s) && max_abs_dt_s > 0.0) ? max_abs_dt_s : 0.025;
+    return std::clamp(raw_dt_s, -lim, lim);
+}
+
+inline std::vector<std::string> parsePipePatterns(const std::string &pattern)
+{
+    std::vector<std::string> out;
+    std::size_t              pos = 0;
+    while (pos <= pattern.size())
+    {
+        const std::size_t sep = pattern.find('|', pos);
+        const std::size_t end = (sep == std::string::npos) ? pattern.size() : sep;
+        std::size_t       b   = pos;
+        std::size_t       e   = end;
+        while (b < e && (pattern[b] == ' ' || pattern[b] == '\t' || pattern[b] == '\r' || pattern[b] == '\n')) ++b;
+        while (e > b && (pattern[e - 1] == ' ' || pattern[e - 1] == '\t' || pattern[e - 1] == '\r' || pattern[e - 1] == '\n')) --e;
+        if (e > b)
+        {
+            std::string tok;
+            tok.reserve(e - b);
+            for (std::size_t k = b; k < e; ++k)
+            {
+                const unsigned char ch = static_cast<unsigned char>(pattern[k]);
+                tok.push_back((ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : static_cast<char>(ch));
+            }
+            out.push_back(std::move(tok));
+        }
+        if (sep == std::string::npos) break;
+        pos = sep + 1;
+    }
+    return out;
+}
+
+inline bool matchesAnyPatternCaseInsensitive(const std::string &name,
+                                             const std::vector<std::string> &lower_tokens)
+{
+    if (name.empty() || lower_tokens.empty()) return false;
+    std::string lower;
+    lower.reserve(name.size());
+    for (unsigned char ch : name)
+    {
+        lower.push_back((ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : static_cast<char>(ch));
+    }
+    for (const std::string &tok : lower_tokens)
+    {
+        if (!tok.empty() && lower.find(tok) != std::string::npos) return true;
+    }
+    return false;
+}
+
+inline double applyLowRemissionRangeLimit(const SweptLidarNoiseConfig &cfg,
+                                          double true_range_m,
+                                          bool is_low_remission)
+{
+    if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
+    if (is_low_remission && cfg.low_remission_max_range_m > 0.0 && true_range_m > cfg.low_remission_max_range_m)
+    {
+        return 0.0;
+    }
+    return true_range_m;
 }
 
 inline double rangeNoiseSigma(const SweptLidarNoiseConfig &cfg, double true_range_m)

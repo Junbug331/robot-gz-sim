@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -82,10 +83,30 @@ struct CacheRig
         };
         lidar0_link = addLink("lidar_0_link");
         lidar1_link = addLink("lidar_1_link");
+        base_link   = addLink("base_link");
+    }
+
+    gz::sim::Entity base_link{gz::sim::kNullEntity};
+
+    gz::sim::Entity addSelfBox(const std::string &col_name, double cx, double cy, double cz,
+                               double sx, double sy, double sz, double yaw = 0.0)
+    {
+        const auto c = ecm.CreateEntity();
+        ecm.CreateComponent(c, gz::sim::components::Collision());
+        ecm.CreateComponent(c, gz::sim::components::Name(col_name));
+        ecm.CreateComponent(c, gz::sim::components::ParentEntity(base_link));
+        ecm.CreateComponent(c, gz::sim::components::Pose(gz::math::Pose3d(cx, cy, cz, 0.0, 0.0, yaw)));
+        sdf::Geometry geom;
+        geom.SetType(sdf::GeometryType::BOX);
+        sdf::Box box;
+        box.SetSize(gz::math::Vector3d(sx, sy, sz));
+        geom.SetBoxShape(box);
+        ecm.CreateComponent(c, gz::sim::components::Geometry(geom));
+        return c;
     }
 
     gz::sim::Entity addBoxModel(const std::string &name, double cx, double cy, double sx, double sy,
-                                bool is_static)
+                                bool is_static, const std::string &col_name = "col")
     {
         const auto m = ecm.CreateEntity();
         ecm.CreateComponent(m, gz::sim::components::Model());
@@ -101,6 +122,7 @@ struct CacheRig
 
         const auto c = ecm.CreateEntity();
         ecm.CreateComponent(c, gz::sim::components::Collision());
+        ecm.CreateComponent(c, gz::sim::components::Name(col_name));
         ecm.CreateComponent(c, gz::sim::components::ParentEntity(l));
         ecm.CreateComponent(c, gz::sim::components::Pose(gz::math::Pose3d::Zero));
         sdf::Geometry geom;
@@ -206,6 +228,227 @@ TEST(SweptLidarSharedCache, StaticObstacleRemovedOnSliceStepLeavesZeroGhost)
         EXPECT_NEAR(frontRange(l0), 4.9f, 0.05f) << "persistent ghost l0 cycle=" << cycle;
         EXPECT_NEAR(frontRange(l1), 4.9f, 0.05f) << "persistent ghost l1 cycle=" << cycle;
     }
+}
+
+TEST(SweptLidarSharedCache, ContinuousBeamInterpEliminatesRotationStepJumps)
+{
+    CacheRig rig;
+    rig.addBoxModel("front_wall", 3.5, 0.0, 0.2, 20.0, /*is_static=*/true);  // near face x = 3.4 m
+    rig.finishStep();
+
+    const std::string base_xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name><fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
+        "<num_beams>811</num_beams><scan_rate_hz>15.0</scan_rate_hz><slices_per_rev>20</slices_per_rev>"
+        "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m>";
+
+    SweptLidarPlugin discrete_lidar;
+    SweptLidarPlugin interp_lidar;
+    discrete_lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(base_xml + "<sensor_id>0</sensor_id><topic>/test/cbi/d_scan</topic>"
+                                      "<swept_topic>/test/cbi/d_swept</swept_topic>"
+                                      "<continuous_beam_interp>false</continuous_beam_interp></plugin>"),
+        rig.ecm, rig.event_mgr);
+    interp_lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(base_xml + "<sensor_id>1</sensor_id><topic>/test/cbi/i_scan</topic>"
+                                      "<swept_topic>/test/cbi/i_swept</swept_topic>"
+                                      "<continuous_beam_interp>true</continuous_beam_interp></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // 1) Static robot: discrete and continuous interpolation must produce bit-identical ranges.
+    for (int ms = 1; ms <= 60 && interp_lidar.publishedScanCount() < 1u; ++ms)
+    {
+        discrete_lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+        interp_lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_EQ(discrete_lidar.publishedScanCount(), 1u);
+    ASSERT_EQ(interp_lidar.publishedScanCount(), 1u);
+    EXPECT_EQ(discrete_lidar.lastRangesM(), interp_lidar.lastRangesM());
+
+    // 2) Spinning robot at wz = 1.5 rad/s: run until scan #2 completes so every slice has live 1 ms velocity.
+    discrete_lidar.Reset(makeStep(0, 0), rig.ecm);
+    interp_lidar.Reset(makeStep(0, 0), rig.ecm);
+    constexpr double kWzRadS = 1.5;
+    int              scan2_end_ms = 0;
+    for (int ms = 1; ms <= 140 && interp_lidar.publishedScanCount() < 2u; ++ms)
+    {
+        const double yaw = kWzRadS * static_cast<double>(ms) * 1e-3;
+        rig.ecm.SetComponentData<gz::sim::components::Pose>(
+            rig.robot_ent, gz::math::Pose3d(0.0, 0.0, 0.0, 0.0, 0.0, yaw));
+        discrete_lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+        interp_lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+        if (interp_lidar.publishedScanCount() == 2u) scan2_end_ms = ms;
+    }
+    ASSERT_EQ(discrete_lidar.publishedScanCount(), 2u);
+    ASSERT_EQ(interp_lidar.publishedScanCount(), 2u);
+    ASSERT_GT(scan2_end_ms, 100);
+
+    const auto &r_disc = discrete_lidar.lastRangesM();
+    const auto &r_int  = interp_lidar.lastRangesM();
+    const auto &off_us = interp_lidar.lastOffsetsUs();
+    ASSERT_EQ(r_int.size(), 811u);
+    ASSERT_EQ(off_us.size(), 811u);
+    EXPECT_EQ(off_us.front(), 0);
+    EXPECT_EQ(off_us.back(), 50000);
+    EXPECT_TRUE(std::is_sorted(off_us.begin(), off_us.end()));
+    EXPECT_GT(off_us[20], off_us[0]);
+    EXPECT_LT(off_us[20], off_us[40]);
+
+    // Scan #2 starts at t = 1 ms + 66.666667 ms = 67.666667 ms.
+    const double scan2_start_s = 0.001 + (66666667.0 * 1e-9);
+    constexpr double kPi = 3.14159265358979323846;
+    double sq_disc = 0.0;
+    double sq_int  = 0.0;
+    double max_jump_disc = 0.0;
+    double max_jump_int  = 0.0;
+    double prev_err_disc = 0.0;
+    double prev_err_int  = 0.0;
+    bool   have_prev     = false;
+    int    n_valid       = 0;
+
+    for (uint32_t i = 0; i < 811u; ++i)
+    {
+        const double bearing   = (-45.0 + 270.0 * static_cast<double>(i) / 810.0) * kPi / 180.0;
+        const double beam_t_s  = scan2_start_s + static_cast<double>(off_us[i]) * 1e-6;
+        const double true_yaw  = kWzRadS * beam_t_s;
+        const double world_ang = true_yaw + bearing;
+        if (std::cos(world_ang) <= 0.5 || r_disc[i] <= 0.0f || r_int[i] <= 0.0f)
+        {
+            have_prev = false;
+            continue;
+        }
+        const double err_disc = static_cast<double>(r_disc[i]) * std::cos(world_ang) - 3.4;
+        const double err_int  = static_cast<double>(r_int[i]) * std::cos(world_ang) - 3.4;
+        sq_disc += err_disc * err_disc;
+        sq_int += err_int * err_int;
+        ++n_valid;
+        if (have_prev)
+        {
+            max_jump_disc = std::max(max_jump_disc, std::abs(err_disc - prev_err_disc));
+            max_jump_int  = std::max(max_jump_int, std::abs(err_int - prev_err_int));
+        }
+        prev_err_disc = err_disc;
+        prev_err_int  = err_int;
+        have_prev     = true;
+    }
+    ASSERT_GT(n_valid, 150);
+    EXPECT_GT(std::sqrt(sq_disc / n_valid), 0.002);
+    EXPECT_LT(std::sqrt(sq_int / n_valid), 1e-3);
+    EXPECT_GT(max_jump_disc, 0.004);
+    EXPECT_LT(max_jump_int, 1e-3);
+}
+
+TEST(SweptLidarSharedCache, LowRemissionSurfaceAttenuatesBeyondLimitWithoutSeeThrough)
+{
+    CacheRig rig;
+    // +X: dark rubber panel at x = 9.9 m in front of normal wall at x = 15.9 m.
+    rig.addBoxModel("dark_rubber_panel", 10.0, 0.0, 0.2, 2.0, /*is_static=*/true, "rubber_col");
+    rig.addBoxModel("back_white_wall", 16.0, 0.0, 0.2, 10.0, /*is_static=*/true, "wall_col");
+    // +Y: close black mat at y = 4.9 m (within 8.0 m limit -> valid hit with reduced intensity).
+    rig.addBoxModel("close_black_mat", 0.0, 5.0, 2.0, 0.2, /*is_static=*/false, "mat_col");
+    // -Y: distant normal steel pillar at y = -11.9 m (outside 8.0 m -> full 25 m normal range).
+    rig.addBoxModel("steel_pillar", 0.0, -12.0, 2.0, 0.2, /*is_static=*/true, "steel_col");
+    rig.finishStep();
+
+    SweptLidarPlugin lidar;
+    const std::string xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+        "<topic>/test/remission/scan</topic><swept_topic>/test/remission/swept</swept_topic>"
+        "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>360</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+        "<min_range_m>0.05</min_range_m><max_range_m>25.0</max_range_m>"
+        "<low_remission_max_range_m>8.0</low_remission_max_range_m>"
+        "<low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>"
+        "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m></plugin>";
+    lidar.Configure(rig.robot_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+
+    lidar.PostUpdate(makeStep(10, 10), rig.ecm);
+    lidar.PostUpdate(makeStep(110, 100), rig.ecm);
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+
+    const auto &ranges = lidar.lastRangesM();
+    const auto &intens = lidar.lastIntensities();
+    ASSERT_EQ(ranges.size(), 360u);
+    ASSERT_EQ(intens.size(), 360u);
+    // Bearing = -180 + i deg: i=180 -> 0 deg (+X), i=270 -> +90 deg (+Y), i=90 -> -90 deg (-Y).
+    EXPECT_FLOAT_EQ(ranges[180], 0.0f);     // 9.9 m dark panel absorbed (> 8 m), no see-through to 15.9 m wall.
+    EXPECT_FLOAT_EQ(intens[180], 0.0f);
+    EXPECT_NEAR(ranges[270], 4.9f, 0.02f);  // 4.9 m black mat detected within 8 m limit.
+    EXPECT_FLOAT_EQ(intens[270], 40.0f);
+    EXPECT_NEAR(ranges[90], 11.9f, 0.02f);  // 11.9 m normal steel pillar keeps full 25 m range.
+    EXPECT_FLOAT_EQ(intens[90], 200.0f);
+}
+
+TEST(SweptLidarSharedCache, PocketSelfOcclusionBlocksInwardCornerAndPreservesClear270)
+{
+    CacheRig rig;
+    rig.addBoxModel("north_wall", 0.0, 4.1, 10.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("south_wall", 0.0, -4.1, 10.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("east_wall", 4.1, 0.0, 0.2, 10.0, /*is_static=*/true);
+    rig.addBoxModel("west_wall", -4.1, 0.0, 0.2, 10.0, /*is_static=*/true);
+
+    // Mount lidar_0 at lifter_amr front-right corner with its internal pocket collider.
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(
+        rig.lidar0_link, gz::math::Pose3d(0.580, -0.290, 0.120, 0.0, 0.0, -2.356194));
+    rig.addSelfBox("lidar_0_pocket_back", 0.559200, -0.269200, 0.125, 0.040, 0.040, 0.028, 1.570797);
+    rig.finishStep();
+
+    SweptLidarPlugin tim_lidar;
+    tim_lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+            "<topic>/test/pocket/tim_scan</topic><swept_topic>/test/pocket/tim_swept</swept_topic>"
+            "<fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
+            "<num_beams>811</num_beams><scan_rate_hz>15.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+            "<min_range_m>0.05</min_range_m><max_range_m>25.0</max_range_m>"
+            "<self_occlude_collision_pattern>lidar_0_pocket_</self_occlude_collision_pattern>"
+            "<range_noise_std_m>0.0</range_noise_std_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    SweptLidarPlugin probe_360;
+    probe_360.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>1</sensor_id><link_name>lidar_0_link</link_name>"
+            "<topic>/test/pocket/p360_scan</topic><swept_topic>/test/pocket/p360_swept</swept_topic>"
+            "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+            "<num_beams>720</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+            "<min_range_m>0.05</min_range_m><max_range_m>25.0</max_range_m>"
+            "<self_occlude_collision_pattern>lidar_0_pocket_</self_occlude_collision_pattern>"
+            "<range_noise_std_m>0.0</range_noise_std_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    tim_lidar.PostUpdate(makeStep(10, 10), rig.ecm);
+    probe_360.PostUpdate(makeStep(10, 10), rig.ecm);
+    tim_lidar.PostUpdate(makeStep(120, 110), rig.ecm);
+    probe_360.PostUpdate(makeStep(120, 110), rig.ecm);
+    ASSERT_EQ(tim_lidar.publishedScanCount(), 1u);
+    ASSERT_EQ(probe_360.publishedScanCount(), 1u);
+
+    // Every single beam in the clear 270-deg outward sector [-45, +225] must see the room walls (> 3 m).
+    for (uint32_t i = 0; i < 811u; ++i)
+    {
+        EXPECT_GT(tim_lidar.lastRangesM()[i], 3.0f) << "clear beam blocked at i=" << i;
+    }
+
+    // Inward dead corner rays (-133 .. -47 deg in lidar frame) must drop out (< 0.05 m pocket hit -> 0.0).
+    int dead_checked = 0;
+    for (uint32_t i = 0; i < 720u; ++i)
+    {
+        const double deg = -180.0 + 0.5 * static_cast<double>(i);
+        if (deg >= -133.0 && deg <= -47.0)
+        {
+            EXPECT_FLOAT_EQ(probe_360.lastRangesM()[i], 0.0f) << "inward ray leaked at deg=" << deg;
+            ++dead_checked;
+        }
+    }
+    EXPECT_GT(dead_checked, 160);
 }
 
 }  // namespace

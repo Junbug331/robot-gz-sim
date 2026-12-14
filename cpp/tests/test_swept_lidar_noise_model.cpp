@@ -304,5 +304,136 @@ TEST(SweptLidarNoiseModelTest, ThermalRangeBiasAndDriftMatchesOrnsteinUhlenbeck)
     EXPECT_FALSE(bad_drift.validate(err));
 }
 
+TEST(SweptLidarNoiseModelTest, ContinuousPerBeamInterpEliminatesSliceStepJumpsAndTickLag)
+{
+    // Spinning 20-slice TiM571 (811 beams, 15 Hz, 50 ms active sweep) on a 1 kHz physics clock
+    // scanning a straight wall at x = 3.5 m. Each slice's pose arrives at ceil(target_ns / 1ms),
+    // creating <= 1 ms tick lag plus 2.63 ms intra-slice quantization if not interpolated.
+    constexpr double   kPi        = 3.14159265358979323846;
+    constexpr uint32_t kBeams     = 811u;
+    constexpr uint32_t kSlices    = 20u;
+    constexpr int64_t  kSweepNs   = 50000000LL;
+    constexpr double   kWallX     = 3.5;
+    const SweptPose2D  start_pose{0.0, 0.0, 0.0};
+    const SweptTwist2D twist{0.4, -0.2, 1.5};
+
+    auto slice_ns = [&](uint32_t k) -> int64_t {
+        return std::llround(static_cast<double>(k) * static_cast<double>(kSweepNs) / (kSlices - 1u));
+    };
+
+    std::vector<double> x_err_discrete(kBeams, 0.0);
+    std::vector<double> x_err_interp(kBeams, 0.0);
+    std::vector<bool>   valid(kBeams, false);
+
+    for (uint32_t k = 0; k < kSlices; ++k)
+    {
+        const uint32_t i_begin   = (static_cast<uint64_t>(k) * kBeams) / kSlices;
+        const uint32_t i_end     = ((static_cast<uint64_t>(k) + 1u) * kBeams) / kSlices;
+        const int64_t  t0_ns     = slice_ns(k);
+        const int64_t  t1_ns     = (k + 1u < kSlices) ? slice_ns(k + 1u) : kSweepNs;
+        // 1 kHz physics tick on or after nominal slice deadline (introduces <= 1 ms tick lag).
+        const int64_t  pose_ns   = ((t0_ns + 999999LL) / 1000000LL) * 1000000LL;
+        const SweptPose2D slice_pose = interpolateSweptPose2D(start_pose, twist, static_cast<double>(pose_ns) * 1e-9);
+
+        for (uint32_t i = i_begin; i < i_end; ++i)
+        {
+            const double  bearing = (-45.0 + 270.0 * static_cast<double>(i) / 810.0) * kPi / 180.0;
+            const int32_t beam_us = computeSliceBeamOffsetUs(i, i_begin, i_end, t0_ns, t1_ns, kSweepNs);
+            const double  true_t  = static_cast<double>(beam_us) * 1e-6;
+            const SweptPose2D true_pose = interpolateSweptPose2D(start_pose, twist, true_t);
+
+            const double dt_s = computeClampedBeamDtS(beam_us, pose_ns, 0.025);
+            const SweptPose2D interp_pose = interpolateSweptPose2D(slice_pose, twist, dt_s);
+
+            const double cos_true = std::cos(true_pose.yaw_rad + bearing);
+            if (cos_true <= 0.5) continue;
+
+            const double r_disc   = (kWallX - slice_pose.x_m) / std::cos(slice_pose.yaw_rad + bearing);
+            const double r_interp = (kWallX - interp_pose.x_m) / std::cos(interp_pose.yaw_rad + bearing);
+            if (r_disc <= 0.1 || r_interp <= 0.1) continue;
+
+            // Deskew both scans using the emitted per-beam timestamp pose (true_pose).
+            const double x_disc = true_pose.x_m + r_disc * std::cos(true_pose.yaw_rad + bearing);
+            const double x_int  = true_pose.x_m + r_interp * std::cos(true_pose.yaw_rad + bearing);
+            x_err_discrete[i]   = x_disc - kWallX;
+            x_err_interp[i]     = x_int - kWallX;
+            valid[i]            = true;
+        }
+    }
+
+    double sq_disc = 0.0;
+    double sq_int  = 0.0;
+    double max_jump_disc = 0.0;
+    double max_jump_int  = 0.0;
+    int    n_valid = 0;
+    for (uint32_t i = 0; i < kBeams; ++i)
+    {
+        if (!valid[i]) continue;
+        sq_disc += x_err_discrete[i] * x_err_discrete[i];
+        sq_int += x_err_interp[i] * x_err_interp[i];
+        ++n_valid;
+        if (i > 0 && valid[i - 1])
+        {
+            max_jump_disc = std::max(max_jump_disc, std::abs(x_err_discrete[i] - x_err_discrete[i - 1]));
+            max_jump_int  = std::max(max_jump_int, std::abs(x_err_interp[i] - x_err_interp[i - 1]));
+        }
+    }
+    ASSERT_GT(n_valid, 200);
+    EXPECT_GT(std::sqrt(sq_disc / n_valid), 0.002);
+    EXPECT_LT(std::sqrt(sq_int / n_valid), 1e-6);
+    EXPECT_GT(max_jump_disc, 0.004);
+    EXPECT_LT(max_jump_int, 1e-6);
+
+    // Clamping bounds oversized clock jumps cleanly; static robot has exact zero shift.
+    EXPECT_DOUBLE_EQ(computeClampedBeamDtS(50000, 0, 0.025), 0.025);
+    EXPECT_DOUBLE_EQ(computeClampedBeamDtS(0, 100000000LL, 0.025), -0.025);
+    const SweptPose2D static_pose = interpolateSweptPose2D(start_pose, SweptTwist2D{}, 0.002);
+    EXPECT_DOUBLE_EQ(static_pose.x_m, start_pose.x_m);
+    EXPECT_DOUBLE_EQ(static_pose.y_m, start_pose.y_m);
+    EXPECT_DOUBLE_EQ(static_pose.yaw_rad, start_pose.yaw_rad);
+}
+
+TEST(SweptLidarNoiseModelTest, LowRemissionSurfacePatternAndRangeAttenuation)
+{
+    const auto tokens = parsePipePatterns(" dark | BLACK | rubber | tire | mat ");
+    ASSERT_EQ(tokens.size(), 5u);
+    EXPECT_TRUE(matchesAnyPatternCaseInsensitive("dark_rubber_bumper", tokens));
+    EXPECT_TRUE(matchesAnyPatternCaseInsensitive("Black_Mat_0/col", tokens));
+    EXPECT_TRUE(matchesAnyPatternCaseInsensitive("caster_0_tire_shoulder_col", tokens));
+    EXPECT_FALSE(matchesAnyPatternCaseInsensitive("warehouse_north_wall/col", tokens));
+    EXPECT_FALSE(matchesAnyPatternCaseInsensitive("steel_rack_post", tokens));
+    EXPECT_FALSE(matchesAnyPatternCaseInsensitive("", tokens));
+
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m = 0.05;
+    cfg.max_range_m = 25.0;
+    std::string err;
+
+    // Disabled (0.0) keeps full 25 m range on low-remission hits.
+    cfg.low_remission_max_range_m = 0.0;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 15.0, true), 15.0);
+
+    // TiM571 (8.0 m at 10% remission): attenuates > 8.0 m dark hits while preserving <= 8.0 m and normal walls.
+    cfg.low_remission_max_range_m = 8.0;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 5.0, true), 5.0);
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 8.0, true), 8.0);
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 8.01, true), 0.0);
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 20.0, false), 20.0);
+
+    // STL-27L (10.0 m at 4% black remission).
+    cfg.low_remission_max_range_m = 10.0;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 9.9, true), 9.9);
+    EXPECT_DOUBLE_EQ(applyLowRemissionRangeLimit(cfg, 10.1, true), 0.0);
+
+    // Validation rejects negative or below-min_range values.
+    cfg.low_remission_max_range_m = -1.0;
+    EXPECT_FALSE(cfg.validate(err));
+    cfg.low_remission_max_range_m = 0.02;
+    EXPECT_FALSE(cfg.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim
