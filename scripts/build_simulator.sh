@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Gazebo Jetty plugins and ROS 2 Lyrical bridge of sim/robot-gz-sim in a private subshell.
+# Build the Gazebo Jetty plugins and ROS 2 Lyrical bridge of robot-gz-sim in a private subshell.
 # Sources ROS_SETUP only inside this script so parent ROS-free CMake builds stay completely isolated.
 set -euo pipefail
 
@@ -15,7 +15,7 @@ WITH_TESTS=0
 usage() {
     cat <<'EOF'
 Usage: build_simulator.sh [options]
-  --source-dir <dir>    Path to sim/robot-gz-sim root (default: parent of scripts/)
+  --source-dir <dir>    Path to robot-gz-sim root (default: parent of scripts/)
   --build-root <dir>    Build directory for policy, plugins, and ros2_ws
   --install-root <dir>  Install prefix root (plugins/ and ros2_ws/ subdirs)
   --ros-setup <file>    ROS 2 Lyrical setup.bash (default: /opt/ros/lyrical/setup.bash)
@@ -25,20 +25,28 @@ Usage: build_simulator.sh [options]
 EOF
 }
 
+require_arg() {
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "[gazebo_sim] REFUSED: $1 requires a value" >&2
+        usage >&2
+        exit 2
+    fi
+}
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --source-dir)
-            SRC_DIR="$2"; shift 2 ;;
+            require_arg "$1" "${2:-}"; SRC_DIR="$2"; shift 2 ;;
         --build-root)
-            BUILD_ROOT="$2"; shift 2 ;;
+            require_arg "$1" "${2:-}"; BUILD_ROOT="$2"; shift 2 ;;
         --install-root)
-            INSTALL_ROOT="$2"; shift 2 ;;
+            require_arg "$1" "${2:-}"; INSTALL_ROOT="$2"; shift 2 ;;
         --ros-setup)
-            ROS_SETUP="$2"; shift 2 ;;
+            require_arg "$1" "${2:-}"; ROS_SETUP="$2"; shift 2 ;;
         --build-type)
-            BUILD_TYPE="$2"; shift 2 ;;
+            require_arg "$1" "${2:-}"; BUILD_TYPE="$2"; shift 2 ;;
         --jobs)
-            JOBS="$2"; shift 2 ;;
+            require_arg "$1" "${2:-}"; JOBS="$2"; shift 2 ;;
         --with-tests)
             WITH_TESTS=1; shift ;;
         -h|--help)

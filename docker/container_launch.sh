@@ -367,6 +367,9 @@ else
     if [ "$ENABLE_DEPTH" = "1" ]; then
         LAUNCH_EXTRA+=("enable_depth:=true")
     fi
+    if [ "$ENABLE_ARM" = "1" ]; then
+        LAUNCH_EXTRA+=("enable_arm:=true")
+    fi
     if [ "$ENABLE_CAMERAS" = "1" ]; then
         LAUNCH_EXTRA+=("enable_cameras:=true")
     fi

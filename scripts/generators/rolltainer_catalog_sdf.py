@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parametric Gazebo Harmonic SDF builder for catalog rolltainer presets and parked rows.
+"""Parametric Gazebo Jetty SDF builder for catalog rolltainer presets and parked rows.
 
 Zero external dependencies (Python stdlib only). Reuses the existing caster meshes
 (rack_caster_fork.stl, rack_caster_wheel_tire.stl, rack_caster_wheel_hub.stl) plus the unit
@@ -77,7 +77,7 @@ def verify_catalog_meshes_present(mesh_dir: Path | None = None) -> None:
         raise FileNotFoundError(
             "missing or invalid rolltainer STL mesh(es): "
             + ", ".join(missing)
-            + " (run python3 sim/robot-gz-sim/models/lifter_amr/generate_rig_cart_meshes.py)"
+            + " (run python3 models/lifter_amr/generate_rig_cart_meshes.py)"
         )
 
 
@@ -571,7 +571,7 @@ def render_catalog_world_sdf(
     robot_spawn_yaw_rad: float = 0.0,
     lift_height_m: float = 0.0,
 ) -> str:
-    """Wrap one catalog rolltainer preset in the asymmetric 12 x 10 m Gazebo Harmonic hall."""
+    """Wrap one catalog rolltainer preset in the asymmetric 12 x 10 m Gazebo Jetty hall."""
     model_xml = render_catalog_model_xml(
         spec=spec,
         model_name="rolltainer_0",

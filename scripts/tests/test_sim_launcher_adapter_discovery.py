@@ -119,7 +119,9 @@ class AdapterDiscoveryTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn(f"STUB_ADAPTER_RAN {adapter} --robot {profile} ", proc.stdout)
         foreign = run_launcher(launcher, "--robot", "alpha_profile", "--world", "w1", "--port", "9393", "--adapter", "beta_client")
-        self.assertIn("STUB_ADAPTER_RAN beta_client --robot alpha_profile ", foreign.stdout)
+        self.assertEqual(foreign.returncode, 2, foreign.stdout + foreign.stderr)
+        self.assertIn("unknown robot 'alpha_profile'", foreign.stderr)
+        self.assertNotIn("STUB_ADAPTER_RAN", foreign.stdout)
         self.assertNotIn("--robot beta_profile", foreign.stdout)
 
     def test_exact_profile_match_preserved_when_multiple_profiles_share_sim_model(self) -> None:

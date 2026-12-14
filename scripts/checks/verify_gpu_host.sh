@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Short (<= 45 s) multi-host GPU verification gate for Gazebo Harmonic simulator.
+# Short (<= 45 s) multi-host GPU verification gate for Gazebo Jetty simulator.
 # Proves: NVIDIA EGL preflight, NetworkMode=none, host 4-table /proc/net socket diff,
 # RTF >= min-rtf (VOID exit 3 if below), VRAM < max-vram-mb, and zero leftovers (on exit/error/INT/TERM plus label reclaim).
 set -euo pipefail
@@ -12,27 +12,40 @@ source "${RUNTIME_DIR}/checked_mktemp.sh"
 # shellcheck source=../runtime/pid_guard.sh
 source "${RUNTIME_DIR}/pid_guard.sh"
 
-IMAGE="gazebo_sim:local"
+IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
 GPU_MODE="cpu"
 MIN_RTF=""
 MAX_VRAM_MB="500"
 WORLD="calibration_room.sdf"
 TIMEOUT_S="30"
 
+usage() {
+    echo "Usage: verify_gpu_host.sh [--image <tag>] [--gpu cpu|nvidia|auto] [--min-rtf <float>] [--max-vram-mb 500] [--world calibration_room.sdf] [--timeout-s <float>]"
+}
+
+require_arg() {
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "[verify_gpu_host] REFUSED: $1 requires a value" >&2
+        usage >&2
+        exit 2
+    fi
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --image) IMAGE="${2:-}"; shift 2 ;;
-        --gpu) GPU_MODE="${2:-}"; shift 2 ;;
-        --min-rtf) MIN_RTF="${2:-}"; shift 2 ;;
-        --max-vram-mb) MAX_VRAM_MB="${2:-}"; shift 2 ;;
-        --world) WORLD="${2:-}"; shift 2 ;;
-        --timeout-s) TIMEOUT_S="${2:-}"; shift 2 ;;
+        --image) require_arg "$1" "${2:-}"; IMAGE="$2"; shift 2 ;;
+        --gpu) require_arg "$1" "${2:-}"; GPU_MODE="$2"; shift 2 ;;
+        --min-rtf) require_arg "$1" "${2:-}"; MIN_RTF="$2"; shift 2 ;;
+        --max-vram-mb) require_arg "$1" "${2:-}"; MAX_VRAM_MB="$2"; shift 2 ;;
+        --world) require_arg "$1" "${2:-}"; WORLD="$2"; shift 2 ;;
+        --timeout-s) require_arg "$1" "${2:-}"; TIMEOUT_S="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: verify_gpu_host.sh [--image <tag>] [--gpu cpu|nvidia|auto] [--min-rtf <float>] [--max-vram-mb 500] [--world calibration_room.sdf]"
+            usage
             exit 0
             ;;
         *)
             echo "[verify_gpu_host] REFUSED: unknown option '$1'" >&2
+            usage >&2
             exit 2
             ;;
     esac

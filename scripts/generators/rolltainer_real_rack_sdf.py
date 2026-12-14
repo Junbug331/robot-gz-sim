@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dynamic Gazebo Harmonic SDF builder for the real narrow divider rack cart (real_rack).
+"""Dynamic Gazebo Jetty SDF builder for the real narrow divider rack cart (real_rack).
 
 Zero external dependencies (Python stdlib only). Every collision primitive is <box> or <cylinder>
 so SweptLidarPlugin ray-traces all 4 dynamic caster forks/wheels and check_world_primitives.py passes.
@@ -116,7 +116,7 @@ def verify_rack_meshes_present(mesh_dir: Path | None = None) -> None:
         raise FileNotFoundError(
             "missing or invalid real_rack STL mesh(es): "
             + ", ".join(missing)
-            + " (run python3 sim/robot-gz-sim/models/lifter_amr/generate_rig_cart_meshes.py)"
+            + " (run python3 models/lifter_amr/generate_rig_cart_meshes.py)"
         )
 
 
@@ -498,7 +498,7 @@ def render_real_rack_world_sdf(
     extra_models_xml: str = "",
     world_name: str = "rolltainer_pick",
 ) -> str:
-    """Wrap the dynamic real_rack rolltainer model in the asymmetric 12 x 10 m Gazebo Harmonic hall."""
+    """Wrap the dynamic real_rack rolltainer model in the asymmetric 12 x 10 m Gazebo Jetty hall."""
     if len(robot_spawn_xyz) != 3 or any(not math.isfinite(float(v)) for v in robot_spawn_xyz):
         raise ValueError(f"robot_spawn_xyz={robot_spawn_xyz!r} must have 3 finite numbers")
     _check_finite("robot_spawn_yaw_rad", robot_spawn_yaw_rad)

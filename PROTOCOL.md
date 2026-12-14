@@ -7,10 +7,12 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
 ## Transport & Default Endpoints
 
 - **Sensor & state streams (simulator `PUB` -> client `SUB`):** simulator binds, client connects.
+  - Simulation clock (`GZ_SIM_CLOCK`, optional `--enable-sim-clock`): `tcp://127.0.0.1:26549`
   - Wheels state (`GZ_WHEEL_STATE`): `tcp://127.0.0.1:26550`
   - LiDAR 0 (`GZ_LIDAR_SCAN`, `sensor_id=0`): `tcp://127.0.0.1:26560`
   - LiDAR 1 (`GZ_LIDAR_SCAN`, `sensor_id=1`): `tcp://127.0.0.1:26561`
   - IMU (`GZ_IMU_SAMPLE`): `tcp://127.0.0.1:26570`
+  - Depth frames (`GZ_DEPTH_FRAME`, optional `--enable-depth`): `tcp://127.0.0.1:26575` (`sensor_id=0` front), `tcp://127.0.0.1:26576` (`sensor_id=1` rear)
   - Lift state fallback (`GZ_LIFT_FRAME`, Wave 2 CI when `vcan0` absent): `tcp://127.0.0.1:26580`
   - Manipulator arm state (`GZ_ARM_STATE`, optional): `tcp://127.0.0.1:26582`
   - Camera frames (`GZ_CAMERA_FRAME`): the endpoint the camera catalog names per camera (`tcp://127.0.0.1:26586`
@@ -21,6 +23,7 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
   - Wheels command (`GZ_WHEEL_CMD`): `tcp://127.0.0.1:26551`
   - Lift command fallback (`GZ_LIFT_FRAME`, Wave 2 CI): `tcp://127.0.0.1:26581`
   - Manipulator arm command (`GZ_ARM_CMD`, optional): `tcp://127.0.0.1:26583`
+- **Clock sync (`GZCS` probe for multi-host edge relay):** `tcp://127.0.0.1:26594`.
 - **Ground truth & faults (simulator verification harness only):** `tcp://127.0.0.1:26595` (disabled unless `--expose-ground-truth`).
 
 ## Common Header (32 Bytes)
@@ -29,7 +32,7 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
 |---|---:|---|---|---|
 | 0 | 4 | `uint32` | `magic` | `0x31535A47` (ASCII bytes `"GZS1"`) |
 | 4 | 2 | `uint16` | `version` | `1` |
-| 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `6`=`GZ_CAMERA_FRAME`, `7`=`GZ_CAMERA_REP`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD`, `103`=`GZ_CAMERA_REQ` |
+| 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `6`=`GZ_CAMERA_FRAME`, `7`=`GZ_CAMERA_REP`, `8`=`GZ_DEPTH_FRAME`, `9`=`GZ_SIM_CLOCK`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD`, `103`=`GZ_CAMERA_REQ` |
 | 8 | 2 | `uint16` | `sensor_id` | LiDAR index (`0`, `1`); a camera frame's catalog `sensor_id`; a camera control request's `camera_devices` id; `0` for wheels/IMU/lift and the catalog |
 | 10 | 2 | `uint16` | `flags` | Reserved header flags (`0`) |
 | 12 | 4 | `uint32` | `seq` | Monotonically increasing sequence number per socket |
@@ -104,7 +107,7 @@ Device axes of the IMU as mounted. Specific force (`+9.81 m/s^2` along the axis 
 
 ## Payload 5: `GZ_LIFT_FRAME` (`type = 4`, 16 Bytes)
 
-Wave 2 CI fallback carrying one raw CAN frame for `OrgoLiftTool` (`TX 0x607`, `RX 0x587`) when Linux `vcan0` is absent.
+Wave 2 CI fallback carrying one raw CAN frame for the ORGO-30 CAN lift actuator (`TX 0x607`, `RX 0x587`) when Linux `vcan0` is absent.
 
 | Offset | Size | Type | Field | Description |
 |---|---:|---|---|---|
@@ -126,7 +129,7 @@ Joint-space manipulator state published at `50 Hz` (`N` in `1..12`, `N = 6` for 
 | 28 | 4 | `uint32` | `digital_out_bits` | Optional digital output bitmask (`0` in Round 1) |
 | 32 | `8*N` | `double[N]` | `pos_rad` | Joint angles `[J1..JN]` [rad] (finite) |
 | `32+8*N` | `8*N` | `double[N]` | `vel_rad_s` | Joint angular velocities `[J1..JN]` [rad/s] (finite) |
-| `32+16*N` | `8*N` | `double[N]` | `effort_nm` | `0.0` on the wire in Round 1 (the simulator applies no joint force under `JointVelocityCmd` and reports no constraint torque); `GazeboManipulator::readState()` leaves `State::effort` empty (unknown) per `manipulator.h` (finite) |
+| `32+16*N` | `8*N` | `double[N]` | `effort_nm` | `0.0` on the wire in Round 1 (the simulator applies no joint force under `JointVelocityCmd` and reports no constraint torque; clients should treat effort as unknown; finite) |
 
 ## Payload 7: `GZ_ARM_CMD` (`type = 102`, `16 + 8*N` Bytes)
 

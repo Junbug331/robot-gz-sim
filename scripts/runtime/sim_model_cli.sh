@@ -165,6 +165,31 @@ for entry in sorted(os.listdir(models_dir)):
 PY
         exit 0
     fi
+    if [ "${LIST_WORLDS:-0}" -eq 1 ]; then
+        python3 -B - "${SIM_DIR}/worlds" "$JSON_OUT" <<'PY'
+import json, os, sys
+from pathlib import Path
+worlds_dir = Path(sys.argv[1])
+as_json = sys.argv[2] == "1"
+entries = []
+if worlds_dir.is_dir():
+    for sdf in sorted(worlds_dir.rglob("*.sdf")):
+        rel = sdf.relative_to(worlds_dir).as_posix()
+        category = rel.split("/")[0] if "/" in rel else "root"
+        entries.append({
+            "rel_path": rel,
+            "stem": sdf.stem,
+            "category": category,
+            "path": str(sdf.resolve()),
+        })
+if as_json:
+    print(json.dumps({"worlds": entries}, indent=2, sort_keys=True))
+else:
+    for item in entries:
+        print(item["rel_path"])
+PY
+        exit 0
+    fi
     if [ "$DESCRIBE_MODELS" -eq 1 ]; then
         python3 -B - "${SIM_DIR}/models" "$JSON_OUT" "$EXPECTED_MODEL_SCHEMA_VERSION" <<'PY'
 import json, os, sys, yaml

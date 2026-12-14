@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse Gazebo Harmonic SDF worlds with collision shapes invisible to SweptLidarPlugin.
+"""Refuse Gazebo Jetty SDF worlds with collision shapes invisible to SweptLidarPlugin.
 
 SweptLidarPlugin ray-traces Box, Cylinder, and Sphere collision primitives only.
 This guard enforces a strict allowlist on every <collision><geometry> (including
@@ -488,7 +488,7 @@ def check_world_file(world_path: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("world", help="Path to Gazebo Harmonic .sdf world file.")
+    parser.add_argument("world", help="Path to Gazebo Jetty .sdf world file.")
     args = parser.parse_args(argv)
     return check_world_file(args.world)
 

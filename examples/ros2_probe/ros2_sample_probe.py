@@ -11,30 +11,37 @@ import os
 import sys
 import time
 
-# Support `python3 -I` (which ignores PYTHONPATH) by adding sourced ROS 2 site-packages.
-for _prefix in [
-    *os.environ.get("AMENT_PREFIX_PATH", "").split(":"),
-    "/opt/gazebo_sim_ws/install",
-    "/opt/ros/lyrical",
-]:
-    if not _prefix:
-        continue
-    for _sp in sorted(glob.glob(os.path.join(_prefix, "lib", "python3.*", "site-packages"))):
-        if _sp not in sys.path:
-            sys.path.append(_sp)
-
-import rclpy
-from gazebo_sim_bridge.srv import InjectFault
-from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import Imu
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Standalone ROS 2 probe for a live gazebo_sim container.")
     parser.add_argument("--timeout-s", type=float, default=15.0, help="Overall timeout in seconds.")
     args = parser.parse_args(argv)
+
+    # Support `python3 -I` (which ignores PYTHONPATH) by adding sourced ROS 2 site-packages.
+    for _prefix in [
+        *os.environ.get("AMENT_PREFIX_PATH", "").split(":"),
+        "/opt/gazebo_sim_ws/install",
+        "/opt/ros/lyrical",
+    ]:
+        if not _prefix:
+            continue
+        for _sp in sorted(glob.glob(os.path.join(_prefix, "lib", "python3.*", "site-packages"))):
+            if _sp not in sys.path:
+                sys.path.append(_sp)
+
+    try:
+        import rclpy
+        from gazebo_sim_bridge.srv import InjectFault
+        from rclpy.node import Node
+        from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+        from rosgraph_msgs.msg import Clock
+        from sensor_msgs.msg import Imu
+    except ModuleNotFoundError as exc:
+        print(
+            f"[ros2_sample_probe] REFUSED: missing ROS 2 dependency '{exc.name}' "
+            "(run inside the gazebo_sim container or a sourced ROS 2 Lyrical environment)",
+            file=sys.stderr,
+        )
+        return 2
 
     rclpy.init()
     node = Node("gazebo_sim_ros2_sample_probe")

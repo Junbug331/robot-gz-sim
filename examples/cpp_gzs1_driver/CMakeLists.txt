@@ -1,3 +1,5 @@
+# Build via top-level CMakeLists.txt with -DGAZEBO_SIM_BUILD_EXAMPLES=ON (provides gazebo_sim_link_client):
+#   cmake -G Ninja -S . -B build -DGAZEBO_SIM_BUILD_EXAMPLES=ON && cmake --build build --target gzs1_sample_driver
 cmake_minimum_required(VERSION 3.21)
 project(gazebo_sim_cpp_gzs1_driver LANGUAGES CXX)
 

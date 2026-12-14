@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Run one stationary scene sequence in a disposable private simulator."""
 import argparse
 import hashlib
@@ -8,6 +9,10 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
 
 TARGET = "raised_target"
 ZENOH = {

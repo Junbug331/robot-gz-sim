@@ -7,6 +7,7 @@ Exit codes:
   2 = QUERY_FAILED: nvidia-smi -q -x failed, timed out, returned malformed XML, or omitted/disabled <processes>.
 """
 
+import argparse
 import os
 import subprocess
 import sys
@@ -80,13 +81,17 @@ def audit_nvidia_smi_xml(xml_text: str, self_uid: int) -> tuple[int, str]:
     return 0, f"gpus={len(gpus)} self_processes={total_processes}"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--timeout-s", type=float, default=15.0, help="nvidia-smi query timeout in seconds (default: 15.0)")
+    args = parser.parse_args(argv)
+
     try:
         proc = subprocess.run(
             ["nvidia-smi", "-q", "-x"],
             capture_output=True,
             text=True,
-            timeout=15.0,
+            timeout=args.timeout_s,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

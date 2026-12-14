@@ -1,4 +1,4 @@
-"""Standalone stdlib process teardown helpers for sim/robot-gz-sim scripts.
+"""Standalone stdlib process teardown helpers for robot-gz-sim scripts.
 
 Provides deterministic SIGTERM -> wait -> stack-dump -> SIGKILL + reap handling
 for spawned subprocesses (stop_process) and pidfd-guarded cmdline-verified

@@ -473,7 +473,7 @@ def render_warehouse_world_sdf(params: WarehouseParams = DEFAULT_WAREHOUSE, chec
     rolltainers_xml = _rolltainers_xml(params, check_meshes=check_meshes)
 
     return f"""<?xml version="1.0"?>
-<!-- Primitive-only Gazebo Harmonic warehouse world (static obstacles only; no moving-path plugin in gazebo_sim). -->
+<!-- Primitive-only Gazebo Jetty warehouse world (static obstacles only; no moving-path plugin in gazebo_sim). -->
 <sdf version="1.9">
   <world name="warehouse">
     <physics name="1ms" type="dart">

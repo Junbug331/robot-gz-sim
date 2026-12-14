@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Capture stock and controlled rack observations in a disposable private Gazebo world."""
 import argparse
 import hashlib
@@ -9,13 +10,12 @@ import subprocess
 import sys
 import time
 
-import numpy as np
-import rclpy
-from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo
-import zmq
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "ros2_ws/src/gazebo_sim_bridge/scripts"))
+for _bridge_dir in (
+    Path("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts"),
+    Path(__file__).resolve().parent.parent.parent / "ros2_ws/src/gazebo_sim_bridge/scripts",
+):
+    if _bridge_dir.is_dir() and str(_bridge_dir) not in sys.path:
+        sys.path.insert(0, str(_bridge_dir))
 from gzs1_wire import decode_header
 
 WORLD = "/world/rolltainer_pick"
@@ -48,6 +48,8 @@ def target_change(name, add):
 
 
 def sample_pixels(images, matrix, sid, fx, fy, cx, cy, offset, step):
+    import numpy as np
+
     pixels = {}
     for name, point in TARGETS.items():
         if (name == "rear") != bool(sid):
@@ -101,6 +103,8 @@ def read_timing(path):
 
 
 def capture(folder, width, seconds, count, timing_path, node, info, poller, cameras):
+    import rclpy
+
     snapshot = observe()
     (folder / "world.json").write_text(json.dumps(snapshot))
     start = stamp_ns(snapshot) + 200_000_000
@@ -155,6 +159,8 @@ def capture(folder, width, seconds, count, timing_path, node, info, poller, came
 
 
 def score(folder, width, frames, transforms):
+    import numpy as np
+
     for sid, stream in enumerate(frames):
         camera = ("front", "back")[sid] + "_d455_depth_optical_frame"
         matrix = np.array(transforms[camera])
@@ -194,6 +200,11 @@ def score(folder, width, frames, transforms):
 
 
 def run(args):
+    import rclpy
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import CameraInfo
+    import zmq
+
     out = args.out
     out.mkdir()
     transforms = json.loads(args.tf.read_text())["base_link_T_sensor_m"]
@@ -267,5 +278,16 @@ if __name__ == "__main__":
     parser.add_argument("--disposable-scene", required=True, action="store_true",
                         help="Allow repositioning and removing the simulated cart")
     args = parser.parse_args()
+    try:
+        import numpy  # noqa: F401
+        import rclpy
+        import zmq  # noqa: F401
+    except ModuleNotFoundError as exc:
+        print(
+            f"[rack_depth_replay] REFUSED: missing runtime dependency '{exc.name}' "
+            "(run inside the gazebo_sim container or a sourced ROS 2 Lyrical environment)",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
     with rclpy.init():
         run(args)

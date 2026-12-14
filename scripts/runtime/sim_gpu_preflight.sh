@@ -314,7 +314,21 @@ if [ ! -f "$EGL_NVIDIA_JSON" ]; then
 fi
 
 # Check 3: NVIDIA Container Toolkit registered in Docker daemon.
-DOCKER_RUNTIMES="$(docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>&1 || true)"
+set +e
+DOCKER_RUNTIMES="$(docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>&1)"
+DOCKER_INFO_RC=$?
+set -e
+if [ "$DOCKER_INFO_RC" -ne 0 ]; then
+    DOCKER_RUNTIMES="$(printf '%s' "$DOCKER_RUNTIMES" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
+    if [ "$GPU_MODE" = "nvidia" ]; then
+        echo "[sim_gpu_preflight] REFUSED: docker daemon unreachable (${DOCKER_RUNTIMES:-docker info failed})" >&2
+        echo "SIM_FAIL[GPU_GATE]: docker daemon unreachable" >&2
+        exit 1
+    fi
+    echo "[sim_gpu_preflight] INFO: falling back to CPU (llvmpipe): docker daemon unreachable (${DOCKER_RUNTIMES:-docker info failed})" >&2
+    emit_cpu_result "docker_daemon_unreachable" "${DOCKER_RUNTIMES}"
+    exit 0
+fi
 if ! grep -qw "nvidia" <<<"$DOCKER_RUNTIMES"; then
     if [ "$GPU_MODE" = "nvidia" ]; then
         echo "[sim_gpu_preflight] REFUSED: NVIDIA Container Toolkit runtime 'nvidia' missing in docker info (found: '${DOCKER_RUNTIMES}')" >&2

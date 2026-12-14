@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Primitive-only rolltainer world SDF and rolltainer_pose seed renderer for Gazebo Sim.
 
 Zero external dependencies (Python stdlib only). Every generated rolltainer world uses only
@@ -231,7 +230,7 @@ def render_rolltainer_pose_world_sdf(
     swivel_pattern: str | None = None, swivel_seed: int | None = None, check_meshes: bool = True,
     preset_name: str | None = None,
 ) -> str:
-    """Render a Gazebo Harmonic world SDF for one of the named poses in NAMED_POSES."""
+    """Render a Gazebo Jetty world SDF for one of the named poses in NAMED_POSES."""
     pose = get_named_pose(pose_name)
     target_preset = preset_name or pose.preset_name
     preset = get_cart_preset(target_preset)
@@ -266,7 +265,7 @@ def render_rolltainer_world_sdf(
     swivel_pattern: str | None = None,
     swivel_seed: int | None = None,
 ) -> str:
-    """Render a primitive-only Gazebo Harmonic SDF world containing an asymmetric 12x10 m hall and one rolltainer."""
+    """Render a primitive-only Gazebo Jetty SDF world containing an asymmetric 12x10 m hall and one rolltainer."""
     _validate_preset_numbers(preset)
     if not math.isfinite(caster_z_offset_m) or caster_z_offset_m < 0.0 or caster_z_offset_m > 0.5:
         raise ValueError(f"caster_z_offset_m={caster_z_offset_m} must lie in [0.0, 0.5]")

@@ -1,6 +1,6 @@
-# Conventional ROS 2 Lyrical Quickstart (`sim/robot-gz-sim`)
+# Conventional ROS 2 Lyrical Quickstart (`robot-gz-sim`)
 
-Use `sim/robot-gz-sim` directly with standard ROS 2 Lyrical stacks (**Nav2**, **`slam_toolbox`**, **RViz2**, **`robot_localization`**, or custom ROS 2 planners) without needing any non-ROS client or ZeroMQ bridge.
+Use `robot-gz-sim` directly with standard ROS 2 Lyrical stacks (**Nav2**, **`slam_toolbox`**, **RViz2**, **`robot_localization`**, or custom ROS 2 planners) without needing any non-ROS client or ZeroMQ bridge.
 
 The same Gazebo Jetty physics, swept LiDAR, wheel-odometry drift, IMU noise, and depth-camera plugins power both standard ROS 2 mode (`transport_mode:=ros2`) and GZS1 mode (`transport_mode:=gzs1`).
 
@@ -26,27 +26,27 @@ Prerequisites on Ubuntu 26.04 + ROS 2 Lyrical + Gazebo Jetty (`gz-sim10`, `ros-l
 ```bash
 source /opt/ros/lyrical/setup.bash
 
-# 1. Build and install the ROS-free policy headers and Gazebo Jetty plugins
-cmake -G Ninja -S sim/robot-gz-sim/policy -B /tmp/gz_policy_build -DCMAKE_INSTALL_PREFIX=/tmp/gz_install
+# 1. Build and install the ROS-free policy headers and Gazebo Jetty plugins (from the repository root)
+cmake -G Ninja -S policy -B /tmp/gz_policy_build -DCMAKE_INSTALL_PREFIX=/tmp/gz_install
 cmake --install /tmp/gz_policy_build
 CMAKE_PREFIX_PATH="/tmp/gz_install:${CMAKE_PREFIX_PATH:-}" \
-  cmake -G Ninja -S sim/robot-gz-sim/plugins -B /tmp/gz_plugins_build -DCMAKE_INSTALL_PREFIX=/tmp/gz_install
+  cmake -G Ninja -S plugins -B /tmp/gz_plugins_build -DCMAKE_INSTALL_PREFIX=/tmp/gz_install
 cmake --build /tmp/gz_plugins_build -j
 cmake --install /tmp/gz_plugins_build
 
 # 2. Build the ROS 2 bridge workspace
 export CMAKE_PREFIX_PATH="/tmp/gz_install:${CMAKE_PREFIX_PATH:-}"
-(cd sim/robot-gz-sim/ros2_ws && colcon build --merge-install --install-base /tmp/gz_ros2_install)
+(cd ros2_ws && colcon build --merge-install --install-base /tmp/gz_ros2_install)
 
 # 3. Launch the simulator in standard ROS 2 mode
 source /tmp/gz_ros2_install/setup.bash
-export GAZEBO_SIM_MODELS_ROOT="$(pwd)/sim/robot-gz-sim/models"
-export GAZEBO_SIM_WORLDS_ROOT="$(pwd)/sim/robot-gz-sim/worlds"
+export GAZEBO_SIM_MODELS_ROOT="$(pwd)/models"
+export GAZEBO_SIM_WORLDS_ROOT="$(pwd)/worlds"
 export GZ_SIM_SYSTEM_PLUGIN_PATH="/tmp/gz_install/lib:${GZ_SIM_SYSTEM_PLUGIN_PATH:-}"
-export GZ_SIM_RESOURCE_PATH="${GAZEBO_SIM_MODELS_ROOT}:${GAZEBO_SIM_WORLDS_ROOT}"
+export GZ_SIM_RESOURCE_PATH="$(scripts/run_gazebo_sim.sh --print-resource-path)"
 ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py \
   robot:=generic_diff_drive \
-  world:="${GAZEBO_SIM_WORLDS_ROOT}/warehouse.sdf" \
+  world:="${GAZEBO_SIM_WORLDS_ROOT}/warehouse/warehouse.sdf" \
   headless:=false
 ```
 
@@ -55,7 +55,7 @@ ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py \
 Build the simulator image once, then run it on loopback DDS (`ROS_DOMAIN_ID=77`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`):
 
 ```bash
-docker build -t gazebo_sim:local sim/robot-gz-sim
+docker build -f docker/Dockerfile -t gazebo_sim:local .
 
 # Terminal 1: start simulator in standard ROS 2 mode
 docker run --rm --network=host \
@@ -78,7 +78,7 @@ Install `ros-lyrical-slam-toolbox` on your ROS 2 host (or container), then launc
 ```bash
 export ROS_DOMAIN_ID=77
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-ros2 launch sim/robot-gz-sim/ros2_examples/slam_toolbox_bringup.launch.py \
+ros2 launch ros2_examples/slam_toolbox_bringup.launch.py \
   use_sim_time:=true
 ```
 
@@ -93,12 +93,12 @@ export ROS_DOMAIN_ID=77
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 
 # Generic diff-drive (0.60 x 0.45 m, single 360-deg LiDAR /scan) with online SLAM:
-ros2 launch sim/robot-gz-sim/ros2_examples/nav2_bringup.launch.py \
+ros2 launch ros2_examples/nav2_bringup.launch.py \
   robot:=generic_diff_drive \
   slam:=true
 
 # Lifter AMR (1.30 x 0.70 m, dual diagonal LiDARs /scan + /scan_1) on a saved map:
-ros2 launch sim/robot-gz-sim/ros2_examples/nav2_bringup.launch.py \
+ros2 launch ros2_examples/nav2_bringup.launch.py \
   robot:=lifter_amr \
   slam:=false \
   map:=/path/to/warehouse_map.yaml

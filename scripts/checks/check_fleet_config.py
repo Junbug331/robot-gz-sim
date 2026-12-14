@@ -14,10 +14,13 @@ import sys
 import yaml
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-SIM_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+_P1 = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
+_P2 = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+SIM_DIR = _P1 if os.path.isdir(os.path.join(_P1, "models")) else _P2
 RUNTIME_DIR = os.path.join(SIM_DIR, "scripts", "runtime")
-if RUNTIME_DIR not in sys.path:
-    sys.path.insert(0, RUNTIME_DIR)
+for _p in (SCRIPT_DIR, RUNTIME_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from fleet_seed import derive_d2d_seed, derive_robot_seed, derive_sensor_seeds  # noqa: E402
 

@@ -142,8 +142,18 @@ class GroundTruthDistanceTracker:
 
 
 def _parse_hp(spec: str) -> tuple[str, int]:
+    if ":" not in spec:
+        raise ValueError(f"invalid host:port '{spec}' (missing ':')")
     host, port_s = spec.rsplit(":", 1)
-    return host, int(port_s)
+    if not host:
+        raise ValueError(f"invalid host:port '{spec}' (empty host)")
+    try:
+        port = int(port_s)
+    except ValueError as exc:
+        raise ValueError(f"invalid port in '{spec}'") from exc
+    if not (1 <= port <= 65535):
+        raise ValueError(f"port out of range 1..65535 in '{spec}'")
+    return host, port
 
 
 async def _run_udp_proxy(
@@ -168,9 +178,14 @@ async def _run_udp_proxy(
             if not deliver or self.transport is None:
                 return
             if delay_s <= 0.0:
-                self.transport.sendto(data, target_hp)
+                if not self.transport.is_closing():
+                    self.transport.sendto(data, target_hp)
             else:
-                loop.call_later(delay_s, lambda d=data: self.transport and self.transport.sendto(d, target_hp))
+                def _send_delayed(d: bytes = data) -> None:
+                    if self.transport is not None and not self.transport.is_closing():
+                        self.transport.sendto(d, target_hp)
+
+                loop.call_later(delay_s, _send_delayed)
 
     transport, _ = await loop.create_datagram_endpoint(UdpImpairProtocol, local_addr=listen_hp)
     if ready_file:
@@ -192,49 +207,64 @@ async def _run_tcp_proxy(
     stop: asyncio.Event,
     ready_file: str,
 ) -> None:
+    active_handlers: set[asyncio.Task] = set()
+
     async def handle(c_reader: asyncio.StreamReader, c_writer: asyncio.StreamWriter) -> None:
+        task = asyncio.current_task()
+        if task is not None:
+            active_handlers.add(task)
+        t_writer: asyncio.StreamWriter | None = None
         try:
-            t_reader, t_writer = await asyncio.open_connection(target_hp[0], target_hp[1])
-        except OSError:
-            c_writer.close()
-            await c_writer.wait_closed()
-            return
-
-        async def pipe_impaired(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
             try:
-                while True:
-                    chunk = await src.read(65536)
-                    if not chunk:
-                        break
-                    deliver, delay_s, _ = model.decide(time.monotonic(), tracker.distance_m())
-                    if not deliver:
-                        # On TCP/ZMQ byte streams, dropping payload bytes would corrupt framing;
-                        # emulate transient outage via blackhole sleep + disconnect when range/burst fails.
-                        if model.max_range_m > 0.0 and tracker.distance_m() is not None and tracker.distance_m() > model.max_range_m:
-                            break
-                        await asyncio.sleep(max(delay_s, model.burst_duration_s if model.burst_duration_s > 0 else 0.05))
-                        continue
-                    if delay_s > 0.0:
-                        await asyncio.sleep(delay_s)
-                    dst.write(chunk)
-                    await dst.drain()
-            except (ConnectionError, OSError, asyncio.CancelledError):
-                pass
+                t_reader, t_writer = await asyncio.open_connection(target_hp[0], target_hp[1])
+            except OSError:
+                return
 
-        t1 = asyncio.create_task(pipe_impaired(c_reader, t_writer))
-        t2 = asyncio.create_task(pipe_impaired(t_reader, c_writer))
-        try:
-            await asyncio.gather(t1, t2)
-        finally:
-            for t in (t1, t2):
-                if not t.done():
-                    t.cancel()
-            for w in (c_writer, t_writer):
+            async def pipe_impaired(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
                 try:
-                    w.close()
-                    await w.wait_closed()
-                except OSError:
+                    while True:
+                        chunk = await src.read(65536)
+                        if not chunk:
+                            if dst.can_write_eof() and not dst.is_closing():
+                                try:
+                                    dst.write_eof()
+                                except OSError:
+                                    pass
+                            break
+                        deliver, delay_s, reason = model.decide(time.monotonic(), tracker.distance_m())
+                        if not deliver:
+                            # On TCP/ZMQ byte streams, dropping payload bytes would corrupt framing;
+                            # disconnect cleanly on range cutoff, or sleep to emulate retransmit stall then forward intact.
+                            if reason == "range_exceeded":
+                                break
+                            stall_s = max(delay_s, model.burst_duration_s if model.burst_duration_s > 0.0 else 0.05)
+                            await asyncio.sleep(stall_s)
+                        elif delay_s > 0.0:
+                            await asyncio.sleep(delay_s)
+                        dst.write(chunk)
+                        await dst.drain()
+                except (ConnectionError, OSError, asyncio.CancelledError):
                     pass
+
+            t1 = asyncio.create_task(pipe_impaired(c_reader, t_writer))
+            t2 = asyncio.create_task(pipe_impaired(t_reader, c_writer))
+            try:
+                await asyncio.gather(t1, t2)
+            finally:
+                for t in (t1, t2):
+                    if not t.done():
+                        t.cancel()
+                await asyncio.gather(t1, t2, return_exceptions=True)
+        finally:
+            if task is not None:
+                active_handlers.discard(task)
+            for w in (c_writer, t_writer):
+                if w is not None:
+                    try:
+                        w.close()
+                        await asyncio.wait_for(w.wait_closed(), timeout=0.5)
+                    except (OSError, asyncio.TimeoutError):
+                        pass
 
     srv = await asyncio.start_server(handle, host=listen_hp[0], port=listen_hp[1], reuse_address=True)
     if ready_file:
@@ -246,7 +276,14 @@ async def _run_tcp_proxy(
         await stop.wait()
     finally:
         srv.close()
-        await srv.wait_closed()
+        for t in list(active_handlers):
+            t.cancel()
+        if active_handlers:
+            await asyncio.gather(*list(active_handlers), return_exceptions=True)
+        try:
+            await asyncio.wait_for(srv.wait_closed(), timeout=1.0)
+        except (OSError, asyncio.TimeoutError):
+            pass
 
 
 async def run_main(args: argparse.Namespace) -> int:
@@ -305,7 +342,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    return asyncio.run(run_main(build_arg_parser().parse_args(argv)))
+    try:
+        return asyncio.run(run_main(build_arg_parser().parse_args(argv)))
+    except ValueError as exc:
+        print(f"[d2d_link_impair] REFUSED: {exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"[d2d_link_impair] FATAL: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
