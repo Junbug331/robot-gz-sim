@@ -101,6 +101,15 @@ class GazeboModelConformanceTests(unittest.TestCase):
         self.assertEqual(ad["sensors"]["imu"]["model"], "wt901")
         self.assertEqual(mod["sensors"]["imu"]["model"], "wt901")
         self.assertAlmostEqual(float(ad["sensors"]["imu"]["rate_hz"]), float(mod["sensors"]["imu"]["rate_hz"]), places=2)
+        for sensor in ("lidar_0", "lidar_1"):
+            self.assertEqual(ad["sensors"][sensor]["model"], "sick_tim571")
+            self.assertEqual(mod["sensors"][sensor]["model"], "sick_tim571")
+            self.assertAlmostEqual(float(mod["sensors"][sensor]["fov_deg"]), 270.0, places=6)
+            self.assertEqual(int(mod["sensors"][sensor]["beams"]), 811)
+            self.assertAlmostEqual(float(mod["sensors"][sensor]["rate_hz"]), 15.0, places=6)
+            self.assertAlmostEqual(float(mod["sensors"][sensor]["min_range_m"]), 0.05, places=6)
+            self.assertAlmostEqual(float(mod["sensors"][sensor]["max_range_m"]), 25.0, places=6)
+            self.assertFalse(bool(mod["sensors"][sensor]["upside_down"]))
         for sensor in ("front_depth", "back_depth"):
             self.assertEqual(ad["sensors"][sensor]["model"], "realsense_d455")
             self.assertEqual(mod["sensors"][sensor]["model"], "realsense_d455")
@@ -123,6 +132,21 @@ class GazeboModelConformanceTests(unittest.TestCase):
             self.assertAlmostEqual(float(mod["geometry"]["chassis_width_m"]), 0.600, places=6)
             self.assertAlmostEqual(float(mod["geometry"]["chassis_height_m"]), 0.2745, places=6)
             self.assertAlmostEqual(float(mod["geometry"]["chassis_bottom_z_m"]), 0.0415, places=6)
+
+    def test_all_dual_tim571_models_match_datasheet_specs(self) -> None:
+        for stem in ("lifter_amr", "arm_amr", "dual_lidar_amr", "compact_amr_wb461", "compact_amr_wb474"):
+            mod = self.module_models[stem]
+            for sensor in ("lidar_0", "lidar_1"):
+                with self.subTest(model=stem, sensor=sensor):
+                    cfg = mod["sensors"][sensor]
+                    self.assertEqual(cfg["model"], "sick_tim571")
+                    self.assertAlmostEqual(float(cfg["fov_deg"]), 270.0, places=6)
+                    self.assertAlmostEqual(float(cfg["angular_resolution_deg"]), 0.3333, places=4)
+                    self.assertEqual(int(cfg["beams"]), 811)
+                    self.assertAlmostEqual(float(cfg["rate_hz"]), 15.0, places=6)
+                    self.assertAlmostEqual(float(cfg["min_range_m"]), 0.05, places=6)
+                    self.assertAlmostEqual(float(cfg["max_range_m"]), 25.0, places=6)
+                    self.assertAlmostEqual(float(cfg["range_noise_std_m"]), 0.003, places=6)
 
 
 if __name__ == "__main__":

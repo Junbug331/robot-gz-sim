@@ -36,8 +36,11 @@ sensors:
     transport: gazebo
     upside_down: false
     fov_deg: 270.0
+    angular_resolution_deg: 0.3333
     rate_hz: 15.0
     beams: 811
+    min_range_m: 0.05
+    max_range_m: 25.0
     mount_xyz_m: [0.580, -0.290, 0.120]
     mount_yaw_rad: -2.356194
   lidar_1:
@@ -45,8 +48,11 @@ sensors:
     transport: gazebo
     upside_down: false
     fov_deg: 270.0
+    angular_resolution_deg: 0.3333
     rate_hz: 15.0
     beams: 811
+    min_range_m: 0.05
+    max_range_m: 25.0
     mount_xyz_m: [-0.580, 0.290, 0.120]
     mount_yaw_rad: 0.785398
   imu:
