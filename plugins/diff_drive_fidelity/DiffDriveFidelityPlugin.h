@@ -20,6 +20,7 @@
 
 #include "DiffDriveEncoderModel.h"
 #include "DiffDriveFidelityConfig.h"
+#include "gazebo_sim_policy/BatteryDischargeModel.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 namespace gazebo_sim
@@ -51,6 +52,9 @@ public:
                gz::sim::EntityComponentManager &ecm) override;
 
     bool     lastAppliedEnabled() const { return last_applied_enabled_; }
+    bool     lastHoldEngaged() const { return last_hold_engaged_; }
+    double   lastBusVoltageV() const { return last_published_bus_voltage_v_; }
+    double   batterySoc() const { return battery_model_.state().soc; }
     uint64_t wheelCmdRefusalLogCount() const { return refusal_log_count_.load(); }
     uint64_t publishedWheelStateCount() const { return published_state_count_; }
     uint32_t lastPublishedFaultMask() const { return last_published_fault_mask_; }
@@ -75,16 +79,22 @@ private:
 
     struct WheelFaultState
     {
-        double  slip_multiplier = 1.0;
-        bool    encoder_dropout = false;
-        bool    stream_silence  = false;
-        int64_t expire_sim_ns   = 0;
+        double   slip_multiplier      = 1.0;
+        bool     encoder_dropout      = false;
+        bool     stream_silence       = false;
+        int64_t  expire_sim_ns        = 0;
+        uint32_t native_fault_mask    = 0u;
+        int64_t  native_expire_sim_ns = 0;
     };
 
     static int64_t steadyNowNs();
+    BatteryDischargeConfig buildBatteryConfig() const;
+    StandstillHoldConfig   buildHoldConfig() const;
+    void   clearHoldForceCmds(gz::sim::EntityComponentManager &ecm);
     void   resetState(gz::sim::EntityComponentManager *ecm);
     void   onWheelCmd(const gz::msgs::Bytes &msg);
     void   onWheelFault(const gz::msgs::StringMsg &msg);
+    void   onHoldCmd(const gz::msgs::StringMsg &msg);
     void   onResetMsg(const gz::msgs::Empty &msg);
     void   warnWheelCmdRefused(const std::string &detail);
     double stepAxisVelocity(double current, double target, double accel_lim, double decel_lim, double dt_s) const;
@@ -114,9 +124,18 @@ private:
     double ramped_right_rad_s_  = 0.0;
     double applied_left_rad_s_  = 0.0;
     double applied_right_rad_s_ = 0.0;
+    double prev_bat_left_rad_s_  = 0.0;
+    double prev_bat_right_rad_s_ = 0.0;
+    bool   last_hold_engaged_            = false;
+    double last_hold_left_nm_            = 0.0;
+    double last_hold_right_nm_           = 0.0;
+    double last_published_bus_voltage_v_ = 48.0;
+    bool   battery_undervoltage_         = false;
 
     DiffDriveEncoderModel    encoder_model_;
     GroundTruthJsonFormatter gt_formatter_;
+    BatteryDischargeModel    battery_model_;
+    StandstillHoldController standstill_hold_;
 
     std::mutex      cmd_mutex_;
     CommandState    pending_cmd_;
@@ -125,11 +144,14 @@ private:
     SteadyRateLimiter cmd_refusal_limiter_{std::chrono::seconds(2)};
     std::atomic<uint64_t> refusal_log_count_{0u};
     std::atomic<bool>     pending_reset_{false};
+    std::atomic<bool>     explicit_hold_cmd_{false};
 
     std::mutex      fault_mutex_;
     WheelFaultState fault_;
-    bool            pending_fault_duration_ = false;
-    double          pending_fault_dur_s_    = 0.0;
+    bool            pending_fault_duration_        = false;
+    double          pending_fault_dur_s_           = 0.0;
+    bool            pending_native_fault_duration_ = false;
+    double          pending_native_fault_dur_s_    = 0.0;
 
     gz::transport::Node            node_;
     gz::transport::Node::Publisher state_pub_;

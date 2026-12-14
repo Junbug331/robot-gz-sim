@@ -10,11 +10,15 @@ namespace gazebo_sim
 {
 namespace
 {
-constexpr double kToleranceM                   = OrgoDeckController::kTolerancePulses / OrgoDeckController::kPulsesPerM;
-constexpr double kStopDistanceM                = 300.0 / OrgoDeckController::kPulsesPerM;
-constexpr double kFloatBoundaryEpsM            = 1e-12;
-constexpr int16_t kUpCurrentPerChannelCounts   = 118;   // half of ~235 no-load raw sum (10 mA/count)
-constexpr int16_t kDownCurrentPerChannelCounts = 152;   // half of ~305 no-load raw sum (10 mA/count)
+constexpr double  kToleranceM                    = OrgoDeckController::kTolerancePulses / OrgoDeckController::kPulsesPerM;
+constexpr double  kStopDistanceM                 = 300.0 / OrgoDeckController::kPulsesPerM;
+constexpr double  kFloatBoundaryEpsM             = 1e-12;
+constexpr double  kGravityMps2                   = 9.80665;
+constexpr double  kMaxLoadSpeedDrop              = 0.80;
+constexpr int16_t kUpCurrentPerChannelCounts     = 118;  // half of ~235 no-load raw sum (10 mA/count)
+constexpr int16_t kDownCurrentPerChannelCounts   = 152;  // half of ~305 no-load raw sum (10 mA/count)
+constexpr int16_t kSettleCurrentPerChannelCounts = 15;   // 150 mA/ch (300 mA total >= 50 mA motor-still gate)
+constexpr double  kUpLoadCurrentCountsPer100Kg   = 60.0; // +600 mA per channel per 100 kg lifted
 
 uint8_t limitSwitchWord(int16_t pulses)
 {
@@ -35,11 +39,22 @@ can_frame reply(const can_frame &request, bool ack)
     return frame;
 }
 
-void encodePair(can_frame &frame, int16_t count)
+void encodeChannels(can_frame &frame, int16_t ch1, int16_t ch2)
 {
-    const auto bits = static_cast<uint16_t>(count);
-    frame.data[4] = frame.data[6] = bits & 0xff;
-    frame.data[5] = frame.data[7] = bits >> 8;
+    const auto b1 = static_cast<uint16_t>(ch1);
+    const auto b2 = static_cast<uint16_t>(ch2);
+    frame.data[4] = b1 & 0xff;
+    frame.data[5] = b1 >> 8;
+    frame.data[6] = b2 & 0xff;
+    frame.data[7] = b2 >> 8;
+}
+
+int16_t clampInt16(double value)
+{
+    const double clamped = std::clamp(value,
+                                      static_cast<double>(std::numeric_limits<int16_t>::min()),
+                                      static_cast<double>(std::numeric_limits<int16_t>::max()));
+    return static_cast<int16_t>(std::lround(clamped));
 }
 }// namespace
 
@@ -53,16 +68,74 @@ OrgoDeckController::OrgoDeckController(const Config &config)
       up_speed_mps_(std::isfinite(config.up_speed_mps) && config.up_speed_mps > 0.0 ? config.up_speed_mps
                                                                                    : kDefaultUpSpeedMps),
       down_speed_mps_(std::isfinite(config.down_speed_mps) && config.down_speed_mps > 0.0 ? config.down_speed_mps
-                                                                                          : kDefaultDownSpeedMps)
+                                                                                          : kDefaultDownSpeedMps),
+      load_speed_drop_per_100kg_(std::isfinite(config.load_speed_drop_per_100kg)
+                                     ? std::clamp(config.load_speed_drop_per_100kg, 0.0, kMaxLoadSpeedDrop)
+                                     : 0.0),
+      payload_mass_kg_(std::isfinite(config.payload_mass_kg) && config.payload_mass_kg > 0.0 ? config.payload_mass_kg
+                                                                                             : 0.0),
+      overload_mass_kg_(std::isfinite(config.overload_mass_kg) && config.overload_mass_kg > 0.0
+                            ? config.overload_mass_kg
+                            : 0.0),
+      channel2_skew_mm_(std::isfinite(config.channel2_skew_mm) ? config.channel2_skew_mm : 0.0),
+      channel2_speed_scale_(std::isfinite(config.channel2_speed_scale) && config.channel2_speed_scale > 0.0
+                                ? config.channel2_speed_scale
+                                : 1.0),
+      diff_alarm_threshold_mm_(std::isfinite(config.diff_alarm_threshold_mm) && config.diff_alarm_threshold_mm > 0.0
+                                   ? config.diff_alarm_threshold_mm
+                                   : 0.0),
+      post_lower_settle_s_(std::isfinite(config.post_lower_settle_s) && config.post_lower_settle_s > 0.0
+                               ? config.post_lower_settle_s
+                               : 0.0)
 {
 }
 
 int16_t OrgoDeckController::quantizePulses(double measured_m)
 {
-    const double clamped = std::clamp(measured_m * kPulsesPerM,
-                                      static_cast<double>(std::numeric_limits<int16_t>::min()),
-                                      static_cast<double>(std::numeric_limits<int16_t>::max()));
-    return static_cast<int16_t>(std::lround(clamped));
+    return clampInt16(measured_m * kPulsesPerM);
+}
+
+void OrgoDeckController::setPayloadMassKg(double mass_kg)
+{
+    payload_mass_kg_ = (std::isfinite(mass_kg) && mass_kg > 0.0) ? mass_kg : 0.0;
+}
+
+void OrgoDeckController::setLoadForceN(double force_n)
+{
+    setPayloadMassKg((std::isfinite(force_n) && force_n > 0.0) ? (force_n / kGravityMps2) : 0.0);
+}
+
+double OrgoDeckController::effectiveUpSpeedMps() const
+{
+    const double drop = std::clamp(load_speed_drop_per_100kg_ * (payload_mass_kg_ / 100.0), 0.0, kMaxLoadSpeedDrop);
+    return up_speed_mps_ * (1.0 - drop);
+}
+
+double OrgoDeckController::channel2HeightM(double measured_m) const
+{
+    return measured_m + channel2_skew_mm_ * 1e-3 + ch2_drift_m_;
+}
+
+int16_t OrgoDeckController::channel2Pulses(double measured_m) const
+{
+    return quantizePulses(channel2HeightM(measured_m));
+}
+
+void OrgoDeckController::updateChannel2Tracking(double measured_m)
+{
+    if (!std::isfinite(measured_m)) return;
+    if (!have_prev_measured_)
+    {
+        have_prev_measured_ = true;
+        prev_measured_m_    = measured_m;
+        return;
+    }
+    if (channel2_speed_scale_ != 1.0)
+    {
+        const double dm = measured_m - prev_measured_m_;
+        ch2_drift_m_ += dm * (channel2_speed_scale_ - 1.0);
+    }
+    prev_measured_m_ = measured_m;
 }
 
 const char *OrgoDeckController::phaseName(Phase phase)
@@ -74,6 +147,7 @@ const char *OrgoDeckController::phaseName(Phase phase)
     case Phase::HomeUp: return "home_up";
     case Phase::HomeDown: return "home_down";
     case Phase::Braking: return "braking";
+    case Phase::Settling: return "settling";
     case Phase::Emergency: return "emergency";
     }
     return "unknown";
@@ -82,6 +156,7 @@ const char *OrgoDeckController::phaseName(Phase phase)
 const char *OrgoDeckController::motionDropReason(bool require_origin) const
 {
     if (alarm_ != 0) return "alarm";
+    if (phase_ == Phase::Settling) return "settling";
     if (phase_ != Phase::Idle) return "not_idle";
     if (require_origin && !homed_) return "no_origin";
     return nullptr;
@@ -89,14 +164,16 @@ const char *OrgoDeckController::motionDropReason(bool require_origin) const
 
 void OrgoDeckController::move(Phase phase, double target_m, int direction)
 {
-    phase_     = phase;
-    target_m_  = target_m;
-    direction_ = direction;
+    phase_              = phase;
+    target_m_           = target_m;
+    direction_          = direction;
+    settle_remaining_s_ = 0.0;
 }
 
 void OrgoDeckController::halt()
 {
-    direction_ = 0;
+    direction_          = 0;
+    settle_remaining_s_ = 0.0;
     if (phase_ != Phase::Emergency) phase_ = Phase::Idle;
 }
 
@@ -119,6 +196,8 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
         return std::nullopt;
     }
 
+    updateChannel2Tracking(measured_m);
+
     if (d[0] == 0x40)
     {
         auto frame = reply(request, false);
@@ -129,19 +208,36 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
             if (phase_ == Phase::Emergency) frame.data[5] = 0x10;
             else if (direction_ > 0) frame.data[5] = 2;
             else if (direction_ < 0) frame.data[5] = 1;
-            const int16_t pulses = quantizePulses(measured_m);
-            const uint8_t pos    = limitSwitchWord(pulses);
-            frame.data[6] = frame.data[7] = pos;
+            const int16_t ch1_pulses = quantizePulses(measured_m);
+            const int16_t ch2_pulses = channel2Pulses(measured_m);
+            frame.data[6]            = limitSwitchWord(ch1_pulses);
+            frame.data[7]            = limitSwitchWord(ch2_pulses);
         }
         else if (d[1] == 0x11 && d[3] == 2)
         {
-            encodePair(frame, quantizePulses(measured_m));
+            encodeChannels(frame, quantizePulses(measured_m), channel2Pulses(measured_m));
         }
         else if (d[1] == 0x11 && d[3] == 1)
         {
-            // Equal split of upstream no-load raw sum (~235 UP / ~305 DOWN, 10 mA per count).
-            if (direction_ > 0) encodePair(frame, kUpCurrentPerChannelCounts);
-            else if (direction_ < 0) encodePair(frame, kDownCurrentPerChannelCounts);
+            // Equal split of upstream no-load raw sum (~235 UP / ~305 DOWN, 10 mA per count),
+            // scaled upward with payload mass during UP travel, plus residual settle draw when settling.
+            if (direction_ > 0)
+            {
+                const int16_t load_extra =
+                    payload_mass_kg_ > 0.0
+                        ? clampInt16(kUpLoadCurrentCountsPer100Kg * (payload_mass_kg_ / 100.0))
+                        : int16_t{0};
+                const int16_t ch_counts = clampInt16(static_cast<double>(kUpCurrentPerChannelCounts) + load_extra);
+                encodeChannels(frame, ch_counts, ch_counts);
+            }
+            else if (direction_ < 0)
+            {
+                encodeChannels(frame, kDownCurrentPerChannelCounts, kDownCurrentPerChannelCounts);
+            }
+            else if (phase_ == Phase::Settling)
+            {
+                encodeChannels(frame, kSettleCurrentPerChannelCounts, kSettleCurrentPerChannelCounts);
+            }
         }
         else if (d[1] == 0x10 && d[3] == 1)
         {
@@ -310,7 +406,49 @@ std::optional<can_frame> OrgoDeckController::handle(const can_frame &request, do
 
 double OrgoDeckController::velocity(double measured_m, double dt_s)
 {
-    if (!std::isfinite(measured_m) || !std::isfinite(dt_s) || dt_s <= 0 || !direction_) return 0.0;
+    if (!std::isfinite(measured_m) || !std::isfinite(dt_s) || dt_s <= 0) return 0.0;
+
+    updateChannel2Tracking(measured_m);
+
+    if (phase_ == Phase::Settling)
+    {
+        settle_remaining_s_ -= dt_s;
+        if (settle_remaining_s_ <= 0.0)
+        {
+            settle_remaining_s_ = 0.0;
+            phase_              = Phase::Idle;
+            spdlog::info("[Gazebo/OrgoDeck] phase change: settling -> idle trigger=settle_done height_m={:.5f}",
+                         measured_m);
+        }
+        return 0.0;
+    }
+
+    if (!direction_) return 0.0;
+
+    // Overload protection on UP stroke.
+    if (direction_ > 0 && overload_mass_kg_ > 0.0 && payload_mass_kg_ > overload_mass_kg_)
+    {
+        alarm_ = kAlarmOverCurrent;
+        spdlog::warn("[Gazebo/OrgoDeck] alarm latched: code=0x{:02x} reason=overload payload_kg={:.1f} limit_kg={:.1f}",
+                     alarm_, payload_mass_kg_, overload_mass_kg_);
+        halt();
+        return 0.0;
+    }
+
+    // Dual-channel disagreement protection during active motion.
+    if (diff_alarm_threshold_mm_ > 0.0)
+    {
+        const double diff_mm = std::abs(measured_m - channel2HeightM(measured_m)) * 1000.0;
+        if (diff_mm >= diff_alarm_threshold_mm_)
+        {
+            alarm_ = kAlarmDiffError;
+            spdlog::warn("[Gazebo/OrgoDeck] alarm latched: code=0x{:02x} reason=channel_diff diff_mm={:.3f} limit_mm={:.3f}",
+                         alarm_, diff_mm, diff_alarm_threshold_mm_);
+            halt();
+            return 0.0;
+        }
+    }
+
     if ((target_m_ - measured_m) * direction_ <= kToleranceM + kFloatBoundaryEpsM)
     {
         if (phase_ == Phase::HomeUp)
@@ -321,10 +459,12 @@ double OrgoDeckController::velocity(double measured_m, double dt_s)
         }
         else
         {
-            const Phase finished = phase_;
+            const Phase finished          = phase_;
+            const bool  lowered_to_bottom = (direction_ < 0) && (target_m_ <= kToleranceM + kFloatBoundaryEpsM);
             if (finished == Phase::HomeDown)
             {
-                homed_ = true;
+                homed_       = true;
+                ch2_drift_m_ = 0.0;
                 spdlog::info("[Gazebo/OrgoDeck] phase change: home_down -> idle trigger=homing_done height_m={:.5f}",
                              measured_m);
             }
@@ -338,11 +478,21 @@ double OrgoDeckController::velocity(double measured_m, double dt_s)
                 spdlog::info("[Gazebo/OrgoDeck] phase change: {} -> idle trigger=arrival height_m={:.5f} target_m={:.5f}",
                              phaseName(finished), measured_m, target_m_);
             }
+
+            if (lowered_to_bottom && post_lower_settle_s_ > 0.0)
+            {
+                direction_          = 0;
+                phase_              = Phase::Settling;
+                settle_remaining_s_ = post_lower_settle_s_;
+                spdlog::info("[Gazebo/OrgoDeck] phase change: {} -> settling trigger=post_lower_settle height_m={:.5f} settle_s={:.3f}",
+                             phaseName(finished), measured_m, settle_remaining_s_);
+                return 0.0;
+            }
             halt();
             return 0.0;
         }
     }
-    const double cruise_mps = direction_ > 0 ? up_speed_mps_ : down_speed_mps_;
+    const double cruise_mps = direction_ > 0 ? effectiveUpSpeedMps() : down_speed_mps_;
     const double brake_mps2 = cruise_mps * cruise_mps / (2.0 * kStopDistanceM);
     const double distance_m = std::abs(target_m_ - measured_m);
     const double speed      = phase_ == Phase::Braking ? std::sqrt(2.0 * brake_mps2 * distance_m) : cruise_mps;

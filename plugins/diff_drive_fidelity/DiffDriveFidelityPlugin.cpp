@@ -5,6 +5,7 @@
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <ostream>
@@ -13,19 +14,55 @@
 #include <gz/common/Console.hh>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Util.hh>
+#include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
 #include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
 
 namespace gazebo_sim
 {
-namespace
+
+BatteryDischargeConfig DiffDriveFidelityPlugin::buildBatteryConfig() const
 {
+    BatteryDischargeConfig b;
+    b.enabled                  = cfg_.enable_battery_discharge;
+    b.nominal_voltage_v        = cfg_.bus_voltage_v;
+    b.min_voltage_v            = cfg_.battery_min_voltage_v;
+    b.capacity_ah              = cfg_.battery_capacity_ah;
+    b.initial_soc              = cfg_.battery_initial_soc;
+    b.idle_current_a           = cfg_.battery_idle_current_a;
+    b.load_current_per_rad_s   = cfg_.battery_load_current_per_rad_s;
+    b.accel_current_per_rad_s2 = cfg_.battery_accel_current_per_rad_s2;
+    b.hold_current_a           = cfg_.hold_current_a;
+    b.internal_resistance_ohm  = cfg_.battery_internal_resistance_ohm;
+    b.undervoltage_cutoff_v    = cfg_.battery_undervoltage_cutoff_v;
+    return b;
+}
 
-constexpr uint32_t kFaultSlipBit = 1u << 0;
-constexpr uint32_t kFaultEncBit  = 1u << 1;
+StandstillHoldConfig DiffDriveFidelityPlugin::buildHoldConfig() const
+{
+    StandstillHoldConfig h;
+    h.hold_torque_nm         = cfg_.hold_at_dock_torque_nm;
+    h.engage_max_speed_rad_s = cfg_.hold_engage_max_speed_rad_s;
+    h.hold_kp_nm_per_rad     = cfg_.hold_kp_nm_per_rad;
+    h.hold_kd_nm_s_per_rad   = cfg_.hold_kd_nm_s_per_rad;
+    h.hold_current_a         = cfg_.hold_current_a;
+    return h;
+}
 
-}  // namespace
+void DiffDriveFidelityPlugin::clearHoldForceCmds(gz::sim::EntityComponentManager &ecm)
+{
+    if (left_joint_ != gz::sim::kNullEntity &&
+        ecm.EntityHasComponentType(left_joint_, gz::sim::components::JointForceCmd::typeId))
+    {
+        ecm.RemoveComponent<gz::sim::components::JointForceCmd>(left_joint_);
+    }
+    if (right_joint_ != gz::sim::kNullEntity &&
+        ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointForceCmd::typeId))
+    {
+        ecm.RemoveComponent<gz::sim::components::JointForceCmd>(right_joint_);
+    }
+}
 
 int64_t DiffDriveFidelityPlugin::steadyNowNs()
 {
@@ -86,11 +123,17 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     }
 
     encoder_model_.reset(cfg_.noise_seed);
+    battery_model_.reset(buildBatteryConfig());
+    standstill_hold_.reset(buildHoldConfig());
+    last_published_bus_voltage_v_ = battery_model_.state().bus_voltage_v;
+    battery_undervoltage_         = battery_model_.state().undervoltage;
     state_period_ns_ = static_cast<int64_t>(std::llround(1e9 / cfg_.state_rate_hz));
     state_pub_       = node_.Advertise<gz::msgs::Bytes>(cfg_.state_topic);
     gt_pub_          = node_.Advertise<gz::msgs::StringMsg>(cfg_.gt_topic);
     node_.Subscribe(cfg_.cmd_topic, &DiffDriveFidelityPlugin::onWheelCmd, this);
     node_.Subscribe(cfg_.fault_topic, &DiffDriveFidelityPlugin::onWheelFault, this);
+    if (!cfg_.hold_cmd_topic.empty())
+        node_.Subscribe(cfg_.hold_cmd_topic, &DiffDriveFidelityPlugin::onHoldCmd, this);
     if (!cfg_.reset_topic.empty()) node_.Subscribe(cfg_.reset_topic, &DiffDriveFidelityPlugin::onResetMsg, this);
 
     gzmsg << "[DiffDriveFidelityPlugin] configured model=" << model_.Name(ecm)
@@ -98,6 +141,8 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " dr_L=" << cfg_.delta_r_left << " dr_R=" << cfg_.delta_r_right
           << " wb_scale=" << cfg_.effective_wheelbase_scale
           << " ticks=" << cfg_.encoder_ticks_per_rev
+          << " battery_discharge=" << (cfg_.enable_battery_discharge ? 1 : 0)
+          << " hold_torque_nm=" << cfg_.hold_at_dock_torque_nm
           << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
 }
 
@@ -203,39 +248,68 @@ void DiffDriveFidelityPlugin::onWheelCmd(const gz::msgs::Bytes &msg)
 
 void DiffDriveFidelityPlugin::onWheelFault(const gz::msgs::StringMsg &msg)
 {
-    // Text protocol: "<slip_mult> <encoder_dropout_0_1> <stream_silence_0_1> <duration_s>"
-    std::istringstream iss(msg.data());
-    double             slip_mult  = 1.0;
-    int                enc_drop   = 0;
-    int                silence    = 0;
-    double             duration_s = 0.0;
-    if (!(iss >> slip_mult >> enc_drop >> silence >> duration_s))
+    // Text protocol:
+    //   "<slip_mult> <encoder_dropout_0_1> <stream_silence_0_1> <duration_s> [native_fault_spec]"
+    //   or "native <fault_spec> <duration_s>"
+    WheelFaultCommand parsed;
+    std::string       why;
+    if (!parseWheelFaultCommand(msg.data(), parsed, why))
     {
         gzwarn << "[DiffDriveFidelityPlugin] refused wheel fault message payload='" << msg.data()
-               << "' (expected '<slip_mult> <enc_drop> <silence> <duration_s>')" << std::endl;
-        return;
-    }
-    if (!std::isfinite(slip_mult) || slip_mult <= 0.0)
-    {
-        gzwarn << "[DiffDriveFidelityPlugin] refused wheel fault: slip_mult=" << slip_mult << std::endl;
-        return;
-    }
-    std::string dur_why;
-    if (!validateFaultDurationS(duration_s, dur_why))
-    {
-        gzwarn << "[DiffDriveFidelityPlugin] refused wheel fault: " << dur_why << std::endl;
+               << "' (" << why << ")" << std::endl;
         return;
     }
 
     std::lock_guard<std::mutex> lock(fault_mutex_);
-    fault_.slip_multiplier  = std::max(0.1, slip_mult);
-    fault_.encoder_dropout  = enc_drop != 0;
-    fault_.stream_silence   = silence != 0;
-    pending_fault_duration_ = duration_s > 0.0;
-    pending_fault_dur_s_    = duration_s;
-    if (duration_s <= 0.0) fault_.expire_sim_ns = 0;
+    if (parsed.native_only)
+    {
+        fault_.native_fault_mask       = parsed.native_fault_mask;
+        pending_native_fault_duration_ = parsed.duration_s > 0.0;
+        pending_native_fault_dur_s_    = parsed.duration_s;
+        if (parsed.duration_s <= 0.0) fault_.native_expire_sim_ns = 0;
+        gzmsg << "[DiffDriveFidelityPlugin] native fault update mask=0x" << std::hex << fault_.native_fault_mask
+              << std::dec << " duration_s=" << parsed.duration_s << std::endl;
+        return;
+    }
+
+    fault_.slip_multiplier         = parsed.slip_multiplier;
+    fault_.encoder_dropout         = parsed.encoder_dropout;
+    fault_.stream_silence          = parsed.stream_silence;
+    fault_.native_fault_mask       = parsed.native_fault_mask;
+    pending_fault_duration_        = parsed.duration_s > 0.0;
+    pending_fault_dur_s_           = parsed.duration_s;
+    pending_native_fault_duration_ = parsed.duration_s > 0.0 && parsed.native_fault_mask != 0u;
+    pending_native_fault_dur_s_    = parsed.duration_s;
+    if (parsed.duration_s <= 0.0)
+    {
+        fault_.expire_sim_ns        = 0;
+        fault_.native_expire_sim_ns = 0;
+    }
     gzmsg << "[DiffDriveFidelityPlugin] fault update slip_mult=" << fault_.slip_multiplier
-          << " enc_drop=" << enc_drop << " silence=" << silence << " duration_s=" << duration_s << std::endl;
+          << " enc_drop=" << (fault_.encoder_dropout ? 1 : 0)
+          << " silence=" << (fault_.stream_silence ? 1 : 0)
+          << " native_mask=0x" << std::hex << fault_.native_fault_mask << std::dec
+          << " duration_s=" << parsed.duration_s << std::endl;
+}
+
+void DiffDriveFidelityPlugin::onHoldCmd(const gz::msgs::StringMsg &msg)
+{
+    std::string tok;
+    std::istringstream iss(msg.data());
+    if (!(iss >> tok)) return;
+    for (char &c : tok) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (tok == "1" || tok == "true" || tok == "on" || tok == "hold")
+    {
+        explicit_hold_cmd_.store(true, std::memory_order_release);
+    }
+    else if (tok == "0" || tok == "false" || tok == "off" || tok == "release")
+    {
+        explicit_hold_cmd_.store(false, std::memory_order_release);
+    }
+    else
+    {
+        gzwarn << "[DiffDriveFidelityPlugin] ignored unrecognized hold_cmd='" << msg.data() << "'" << std::endl;
+    }
 }
 
 void DiffDriveFidelityPlugin::onResetMsg(const gz::msgs::Empty &)
@@ -303,6 +377,11 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         ramped_right_rad_s_   = 0.0;
         applied_left_rad_s_   = 0.0;
         applied_right_rad_s_  = 0.0;
+        standstill_hold_.disengage();
+        last_hold_engaged_  = false;
+        last_hold_left_nm_  = 0.0;
+        last_hold_right_nm_ = 0.0;
+        clearHoldForceCmds(ecm);
         ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {0.0});
         ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {0.0});
         return;
@@ -361,11 +440,29 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         last_clamped_req_ms_ = 0u;
     }
 
+    uint32_t active_native_fault = 0u;
+    {
+        std::lock_guard<std::mutex> lock(fault_mutex_);
+        if (pending_native_fault_duration_)
+        {
+            fault_.native_expire_sim_ns    = sim_ns + static_cast<int64_t>(std::llround(pending_native_fault_dur_s_ * 1e9));
+            pending_native_fault_duration_ = false;
+        }
+        if (fault_.native_expire_sim_ns > 0 && sim_ns >= fault_.native_expire_sim_ns)
+        {
+            fault_.native_fault_mask    = 0u;
+            fault_.native_expire_sim_ns = 0;
+        }
+        active_native_fault = fault_.native_fault_mask & kNativeFaultMask;
+    }
+    if (battery_undervoltage_) active_native_fault |= kNativeFaultUndervoltBit;
+
     const int64_t age_ns  = sim_ns - last_cmd_sim_ns_;
     const bool    wd_live = cfg_.unsafe_disable_watchdog_for_red
                                 ? (active_cmd_.received && age_ns >= 0)
                                 : isWatchdogLive(active_cmd_.received, sim_ns, last_cmd_sim_ns_, wd.effective_ms);
-    const bool    active  = active_cmd_.enable && wd_live;
+    const bool    fault_halted = cfg_.halt_on_native_fault && active_native_fault != 0u;
+    const bool    active       = active_cmd_.enable && wd_live && !fault_halted;
     if (was_active_ && !active && active_cmd_.enable && !wd_live)
     {
         gzwarn << "[DiffDriveFidelityPlugin] wheel command watchdog expired (age_ms=" << (age_ns / 1000000LL)
@@ -376,11 +473,52 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
 
     const double tgt_l = active ? active_cmd_.left_vel_rad_s : 0.0;
     const double tgt_r = active ? active_cmd_.right_vel_rad_s : 0.0;
+
+    if (cfg_.hold_at_dock_torque_nm > 0.0)
+    {
+        const auto *lp = ecm.Component<gz::sim::components::JointPosition>(left_joint_);
+        const auto *rp = ecm.Component<gz::sim::components::JointPosition>(right_joint_);
+        const auto *lv = ecm.Component<gz::sim::components::JointVelocity>(left_joint_);
+        const auto *rv = ecm.Component<gz::sim::components::JointVelocity>(right_joint_);
+        const double pos_l = (lp && !lp->Data().empty()) ? lp->Data()[0] : 0.0;
+        const double pos_r = (rp && !rp->Data().empty()) ? rp->Data()[0] : 0.0;
+        const double vel_l = (lv && !lv->Data().empty()) ? lv->Data()[0] : applied_left_rad_s_;
+        const double vel_r = (rv && !rv->Data().empty()) ? rv->Data()[0] : applied_right_rad_s_;
+
+        const StandstillHoldOutput hold = standstill_hold_.step(
+            active, tgt_l, tgt_r, cfg_.deadband_rad_s, pos_l, pos_r, vel_l, vel_r,
+            explicit_hold_cmd_.load(std::memory_order_acquire));
+        if (hold.engaged)
+        {
+            ramped_left_rad_s_   = 0.0;
+            ramped_right_rad_s_  = 0.0;
+            applied_left_rad_s_  = 0.0;
+            applied_right_rad_s_ = 0.0;
+            last_hold_engaged_   = true;
+            last_hold_left_nm_   = hold.left_torque_nm;
+            last_hold_right_nm_  = hold.right_torque_nm;
+            if (ecm.EntityHasComponentType(left_joint_, gz::sim::components::JointVelocityCmd::typeId))
+                ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(left_joint_);
+            if (ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointVelocityCmd::typeId))
+                ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(right_joint_);
+            ecm.SetComponentData<gz::sim::components::JointForceCmd>(left_joint_, {hold.left_torque_nm});
+            ecm.SetComponentData<gz::sim::components::JointForceCmd>(right_joint_, {hold.right_torque_nm});
+            return;
+        }
+        if (last_hold_engaged_)
+        {
+            clearHoldForceCmds(ecm);
+            last_hold_engaged_  = false;
+            last_hold_left_nm_  = 0.0;
+            last_hold_right_nm_ = 0.0;
+        }
+    }
+
     const double acc =
         active_cmd_.accel_limit_rad_s2 > 0.0 ? active_cmd_.accel_limit_rad_s2 : cfg_.default_accel_rad_s2;
     double dec =
         active_cmd_.decel_limit_rad_s2 > 0.0 ? active_cmd_.decel_limit_rad_s2 : cfg_.default_decel_rad_s2;
-    if (!wd_live) dec = std::max(dec, cfg_.default_decel_rad_s2);
+    if (!wd_live || fault_halted) dec = std::max(dec, cfg_.default_decel_rad_s2);
 
     ramped_left_rad_s_  = stepAxisVelocity(ramped_left_rad_s_, tgt_l, acc, dec, dt_s);
     ramped_right_rad_s_ = stepAxisVelocity(ramped_right_rad_s_, tgt_r, acc, dec, dt_s);
@@ -418,16 +556,28 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     oversized_step_active_     = false;
     last_published_fault_mask_ = 0u;
     ramped_left_rad_s_ = ramped_right_rad_s_ = applied_left_rad_s_ = applied_right_rad_s_ = 0.0;
+    prev_bat_left_rad_s_ = prev_bat_right_rad_s_ = 0.0;
+    last_hold_engaged_                           = false;
+    last_hold_left_nm_                           = 0.0;
+    last_hold_right_nm_                          = 0.0;
+    explicit_hold_cmd_.store(false, std::memory_order_release);
     encoder_model_.reset(cfg_.noise_seed);
+    battery_model_.reset(buildBatteryConfig());
+    standstill_hold_.reset(buildHoldConfig());
+    last_published_bus_voltage_v_ = battery_model_.state().bus_voltage_v;
+    battery_undervoltage_         = battery_model_.state().undervoltage;
     gt_formatter_.reset();
     {
         std::lock_guard<std::mutex> lock(fault_mutex_);
-        fault_                  = WheelFaultState{};
-        pending_fault_duration_ = false;
-        pending_fault_dur_s_    = 0.0;
+        fault_                         = WheelFaultState{};
+        pending_fault_duration_        = false;
+        pending_fault_dur_s_           = 0.0;
+        pending_native_fault_duration_ = false;
+        pending_native_fault_dur_s_    = 0.0;
     }
     if (ecm != nullptr)
     {
+        clearHoldForceCmds(*ecm);
         if (left_joint_ != gz::sim::kNullEntity)
             ecm->SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {0.0});
         if (right_joint_ != gz::sim::kNullEntity)
@@ -461,13 +611,30 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             fault_.expire_sim_ns    = sim_ns + static_cast<int64_t>(std::llround(pending_fault_dur_s_ * 1e9));
             pending_fault_duration_ = false;
         }
+        if (pending_native_fault_duration_)
+        {
+            fault_.native_expire_sim_ns =
+                sim_ns + static_cast<int64_t>(std::llround(pending_native_fault_dur_s_ * 1e9));
+            pending_native_fault_duration_ = false;
+        }
         if (fault_.expire_sim_ns > 0 && sim_ns >= fault_.expire_sim_ns)
         {
             gzmsg << "[DiffDriveFidelityPlugin] wheel fault timer expired at sim_ns=" << sim_ns
                   << " (cleared slip_mult=" << fault_.slip_multiplier
                   << " enc_drop=" << (fault_.encoder_dropout ? 1 : 0)
                   << " silence=" << (fault_.stream_silence ? 1 : 0) << ")" << std::endl;
-            fault_ = WheelFaultState{};
+            fault_.slip_multiplier = 1.0;
+            fault_.encoder_dropout = false;
+            fault_.stream_silence  = false;
+            fault_.expire_sim_ns   = 0;
+        }
+        if (fault_.native_expire_sim_ns > 0 && sim_ns >= fault_.native_expire_sim_ns)
+        {
+            gzmsg << "[DiffDriveFidelityPlugin] native drive fault timer expired at sim_ns=" << sim_ns
+                  << " (cleared native_mask=0x" << std::hex << fault_.native_fault_mask << std::dec << ")"
+                  << std::endl;
+            fault_.native_fault_mask    = 0u;
+            fault_.native_expire_sim_ns = 0;
         }
         f_snap = fault_;
     }
@@ -478,13 +645,26 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 
     encoder_model_.step(cfg_, lp->Data()[0], rp->Data()[0], dt_s, f_snap.slip_multiplier, f_snap.encoder_dropout);
 
+    if (cfg_.enable_battery_discharge)
+    {
+        const double acc_l = (applied_left_rad_s_ - prev_bat_left_rad_s_) / dt_s;
+        const double acc_r = (applied_right_rad_s_ - prev_bat_right_rad_s_) / dt_s;
+        prev_bat_left_rad_s_  = applied_left_rad_s_;
+        prev_bat_right_rad_s_ = applied_right_rad_s_;
+        const BatteryDischargeState &bat =
+            battery_model_.step(dt_s, applied_left_rad_s_, applied_right_rad_s_, acc_l, acc_r, last_hold_engaged_);
+        battery_undervoltage_ = bat.undervoltage;
+    }
+
     if (sim_ns - last_state_ns_ < state_period_ns_) return;
     const double pub_dt_s = last_state_ns_ > 0 ? static_cast<double>(sim_ns - last_state_ns_) * 1e-9 : dt_s;
     last_state_ns_        = sim_ns;
 
     uint32_t fault_mask = 0u;
-    if (f_snap.slip_multiplier > 1.01) fault_mask |= kFaultSlipBit;
-    if (f_snap.encoder_dropout) fault_mask |= kFaultEncBit;
+    if (f_snap.slip_multiplier > 1.01) fault_mask |= kSimDiagFaultSlipBit;
+    if (f_snap.encoder_dropout) fault_mask |= kSimDiagFaultEncDropoutBit;
+    fault_mask |= (f_snap.native_fault_mask & kNativeFaultMask);
+    if (battery_undervoltage_) fault_mask |= kNativeFaultUndervoltBit;
 
     if (!f_snap.stream_silence) publishWheelState(sim_ns, last_applied_enabled_, fault_mask);
     publishGroundTruth(sim_ns, gz::sim::worldPose(base_link_, ecm), pub_dt_s);
@@ -499,9 +679,17 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, ui
     pkt.right_pos_rad   = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_right_rad);
     pkt.left_vel_rad_s  = enc.enc_left_vel;
     pkt.right_vel_rad_s = enc.enc_right_vel;
-    pkt.left_effort_nm  = 0.25 * (ramped_left_rad_s_ - applied_left_rad_s_);
-    pkt.right_effort_nm = 0.25 * (ramped_right_rad_s_ - applied_right_rad_s_);
-    pkt.bus_voltage_v   = cfg_.bus_voltage_v;
+    if (last_hold_engaged_)
+    {
+        pkt.left_effort_nm  = last_hold_left_nm_;
+        pkt.right_effort_nm = last_hold_right_nm_;
+    }
+    else
+    {
+        pkt.left_effort_nm  = 0.25 * (ramped_left_rad_s_ - applied_left_rad_s_);
+        pkt.right_effort_nm = 0.25 * (ramped_right_rad_s_ - applied_right_rad_s_);
+    }
+    pkt.bus_voltage_v   = cfg_.enable_battery_discharge ? battery_model_.state().bus_voltage_v : cfg_.bus_voltage_v;
     pkt.enabled_byte    = static_cast<uint8_t>(enabled ? 1u : 0u);
     pkt.fault_mask      = fault_mask;
 
@@ -509,7 +697,8 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, ui
     out.set_data(encodePluginWheelState(pkt));
     state_pub_.Publish(out);
     ++published_state_count_;
-    last_published_fault_mask_ = fault_mask;
+    last_published_fault_mask_    = fault_mask;
+    last_published_bus_voltage_v_ = pkt.bus_voltage_v;
 }
 
 void DiffDriveFidelityPlugin::publishGroundTruth(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s)
