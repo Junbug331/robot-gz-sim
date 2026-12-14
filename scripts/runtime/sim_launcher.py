@@ -633,7 +633,7 @@ def main() -> int:
                     world_arg_for_cmd = f"worlds/{w_query}"
 
     # Determine adapter profile name (preserve exact profile match; when multiple profiles share
-    # sim_model, prefer the single checked-in direct profile under adapter/config/<profile>/main.yaml).
+    # sim_model, prefer the single checked-in direct profile YAML inside the adapter tree).
     chosen_profile = resolved_robot
     q_lower = (args.robot or "").strip().lower()
     for r in robots:

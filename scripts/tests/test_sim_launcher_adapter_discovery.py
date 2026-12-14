@@ -129,9 +129,9 @@ class AdapterDiscoveryTests(unittest.TestCase):
         (self.tmp / "models" / "trolley_cart").mkdir()
         robots = self.tmp / "adapters" / "alpha_client" / "robots"
         robots.mkdir()
-        (robots / "kt_cart.robot.yaml").write_text("sim_model: trolley_cart\n")
-        (robots / "kt_cart_oci.robot.yaml").write_text("sim_model: trolley_cart\n")
-        for profile in ("kt_cart", "kt_cart_oci"):
+        (robots / "alpha_cart.robot.yaml").write_text("sim_model: trolley_cart\n")
+        (robots / "alpha_cart_oci.robot.yaml").write_text("sim_model: trolley_cart\n")
+        for profile in ("alpha_cart", "alpha_cart_oci"):
             proc = run_launcher(launcher, "--robot", profile, "--world", "w1", "--port", "9394")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn(f"STUB_ADAPTER_RAN alpha_client --robot {profile} ", proc.stdout)
