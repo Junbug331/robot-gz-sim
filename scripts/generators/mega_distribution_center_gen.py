@@ -33,6 +33,11 @@ _GEN_DIR = str(Path(__file__).resolve().parent)
 if _GEN_DIR not in sys.path:
     sys.path.insert(0, _GEN_DIR)
 
+from ceiling_blobs_lib import (  # noqa: E402
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+    render_warehouse_ceiling_xml,
+)
 from warehouse_props_lib import (  # noqa: E402
     col_box_xml,
     col_cyl_xml,
@@ -52,6 +57,10 @@ HALL_Y_MIN_M = -22.0
 HALL_Y_MAX_M = 22.0
 WALL_HEIGHT_M = 10.0
 WALL_THICK_M = 0.28
+CEILING_Z_M = 8.40
+CEILING_BLOBS_SEED = 20261217
+CEILING_BLOB_MIN_DIST_M = 1.70
+CEILING_BLOB_MARGIN_M = 0.75
 
 # Open central cross-aisle spawn pose (>= 4.0 m clear in every direction).
 ROBOT_SPAWN_POSE = (0.0, 0.0, 0.02, 0.0)
@@ -499,6 +508,20 @@ def _render_dock_and_staging_pallets_xml() -> str:
 
 def render_mega_distribution_center_sdf() -> str:
     shell_xml = _render_building_shell_xml()
+    ceiling_xml = render_warehouse_ceiling_xml(
+        HALL_X_MIN_M, HALL_X_MAX_M, HALL_Y_MIN_M, HALL_Y_MAX_M, CEILING_Z_M
+    )
+    ceiling_blobs = generate_sparse_ceiling_blobs(
+        HALL_X_MIN_M,
+        HALL_X_MAX_M,
+        HALL_Y_MIN_M,
+        HALL_Y_MAX_M,
+        CEILING_Z_M,
+        seed=CEILING_BLOBS_SEED,
+        min_dist_m=CEILING_BLOB_MIN_DIST_M,
+        margin_m=CEILING_BLOB_MARGIN_M,
+    )
+    ceiling_blobs_xml = render_ceiling_blobs_xml(ceiling_blobs)
     floor_xml = _render_floor_and_markings_xml()
 
     rack_models: list[str] = []
@@ -558,7 +581,7 @@ def render_mega_distribution_center_sdf() -> str:
     point_lights = "\n".join(
         f"""    <light type="point" name="highbay_light_{idx}">
       <cast_shadows>false</cast_shadows>
-      <pose>{lx:.1f} {ly:.1f} 8.60 0 0 0</pose>
+      <pose>{lx:.1f} {ly:.1f} 8.20 0 0 0</pose>
       <diffuse>0.52 0.54 0.56 1</diffuse>
       <specular>0.16 0.16 0.18 1</specular>
       <attenuation><range>38</range><constant>0.38</constant><linear>0.018</linear><quadratic>0.0008</quadratic></attenuation>
@@ -616,6 +639,10 @@ def render_mega_distribution_center_sdf() -> str:
     </model>
 
 {shell_xml}
+
+{ceiling_xml}
+
+{ceiling_blobs_xml}
 
 {floor_xml}
 

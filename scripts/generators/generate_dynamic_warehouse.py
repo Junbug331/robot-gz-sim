@@ -24,6 +24,11 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from ceiling_blobs_lib import (  # noqa: E402
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+    render_warehouse_ceiling_xml,
+)
 from worker_follow_world_gen import (
     ARM_LENGTH_M,
     ARM_RADIUS_M,
@@ -52,6 +57,10 @@ HALL_HALF_X_M = 17.0
 HALL_HALF_Y_M = 12.0
 WALL_HEIGHT_M = 4.5
 WALL_THICK_M = 0.20
+CEILING_Z_M = 3.85
+CEILING_BLOBS_SEED = 20261215
+CEILING_BLOB_MIN_DIST_M = 1.05
+CEILING_BLOB_MARGIN_M = 0.75
 
 ROBOT_SPAWN_POSE = (0.0, 0.0, 0.02, 0.0)
 JETTY_ROBOT_SPAWN_POSE = (0.0, -4.0, 0.02, 0.0)
@@ -432,13 +441,27 @@ def render_dynamic_logistics_warehouse_sdf() -> str:
     lights_xml = "\n".join(
         f"""    <light type="point" name="overhead_light_{idx}">
       <cast_shadows>false</cast_shadows>
-      <pose>{lx:.1f} {ly:.1f} 4.2 0 0 0</pose>
+      <pose>{lx:.1f} {ly:.1f} 3.72 0 0 0</pose>
       <diffuse>0.75 0.75 0.74 1</diffuse>
       <specular>0.15 0.15 0.15 1</specular>
       <attenuation><range>22</range><constant>0.4</constant><linear>0.03</linear><quadratic>0.002</quadratic></attenuation>
     </light>"""
         for idx, (lx, ly) in enumerate(((-8.0, -6.0), (8.0, -6.0), (-8.0, 6.0), (8.0, 6.0)), start=1)
     )
+    ceiling_xml = render_warehouse_ceiling_xml(
+        -HALL_HALF_X_M, HALL_HALF_X_M, -HALL_HALF_Y_M, HALL_HALF_Y_M, CEILING_Z_M
+    )
+    ceiling_blobs = generate_sparse_ceiling_blobs(
+        -HALL_HALF_X_M,
+        HALL_HALF_X_M,
+        -HALL_HALF_Y_M,
+        HALL_HALF_Y_M,
+        CEILING_Z_M,
+        seed=CEILING_BLOBS_SEED,
+        min_dist_m=CEILING_BLOB_MIN_DIST_M,
+        margin_m=CEILING_BLOB_MARGIN_M,
+    )
+    ceiling_blobs_xml = render_ceiling_blobs_xml(ceiling_blobs)
     workers_xml = "\n\n".join(render_walking_worker_xml(w) for w in DYNAMIC_WAREHOUSE_WORKERS)
     static_xml = "\n".join(static_blocks)
 
@@ -488,6 +511,10 @@ def render_dynamic_logistics_warehouse_sdf() -> str:
 {static_xml}
       </link>
     </model>
+
+{ceiling_xml}
+
+{ceiling_blobs_xml}
 
 {workers_xml}
   </world>

@@ -47,7 +47,7 @@ def _collect_static_colliders_2d(
     colliders: list[tuple[str, float, float, float, float]] = []
     for model in root.findall(".//world/model"):
         mname = model.attrib.get("name", "")
-        if mname in skip or mname == "ground_plane":
+        if mname in skip or mname in ("ground_plane", "warehouse_ceiling"):
             continue
         if (model.findtext("./static") or "").strip().lower() != "true":
             continue

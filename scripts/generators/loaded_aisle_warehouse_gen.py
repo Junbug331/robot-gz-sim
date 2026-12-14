@@ -33,6 +33,11 @@ _GEN_DIR = str(Path(__file__).resolve().parent)
 if _GEN_DIR not in sys.path:
     sys.path.insert(0, _GEN_DIR)
 
+from ceiling_blobs_lib import (  # noqa: E402
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+    render_warehouse_ceiling_xml,
+)
 from warehouse_props_lib import (  # noqa: E402
     col_box_xml,
     col_cyl_xml,
@@ -53,6 +58,10 @@ HALL_Y_MIN_M = -17.0
 HALL_Y_MAX_M = 17.0
 WALL_HEIGHT_M = 7.5
 WALL_THICK_M = 0.24
+CEILING_Z_M = 5.95
+CEILING_BLOBS_SEED = 20261216
+CEILING_BLOB_MIN_DIST_M = 1.35
+CEILING_BLOB_MARGIN_M = 0.75
 
 # Robot spawn pose in open front staging apron (>= 5.0 m clear in all directions).
 ROBOT_SPAWN_POSE = (0.0, 0.0, 0.02, 0.0)
@@ -574,6 +583,20 @@ def _render_spill_zone_props_xml() -> str:
 
 def render_loaded_aisle_warehouse_sdf() -> str:
     shell_xml = _render_building_shell_xml()
+    ceiling_xml = render_warehouse_ceiling_xml(
+        HALL_X_MIN_M, HALL_X_MAX_M, HALL_Y_MIN_M, HALL_Y_MAX_M, CEILING_Z_M
+    )
+    ceiling_blobs = generate_sparse_ceiling_blobs(
+        HALL_X_MIN_M,
+        HALL_X_MAX_M,
+        HALL_Y_MIN_M,
+        HALL_Y_MAX_M,
+        CEILING_Z_M,
+        seed=CEILING_BLOBS_SEED,
+        min_dist_m=CEILING_BLOB_MIN_DIST_M,
+        margin_m=CEILING_BLOB_MARGIN_M,
+    )
+    ceiling_blobs_xml = render_ceiling_blobs_xml(ceiling_blobs)
     floor_xml = _render_floor_and_markings_xml()
     racks_xml = "\n\n".join(_render_rack_row_xml(lbl, cy, idx) for idx, (lbl, cy) in enumerate(RACK_ROWS))
     spill_xml = _render_spill_zone_props_xml()
@@ -590,7 +613,7 @@ def render_loaded_aisle_warehouse_sdf() -> str:
     point_lights = "\n".join(
         f"""    <light type="point" name="bay_light_{idx}">
       <cast_shadows>false</cast_shadows>
-      <pose>{lx:.1f} {ly:.1f} 6.05 0 0 0</pose>
+      <pose>{lx:.1f} {ly:.1f} 5.80 0 0 0</pose>
       <diffuse>0.46 0.46 0.44 1</diffuse>
       <specular>0.12 0.12 0.12 1</specular>
       <attenuation><range>28</range><constant>0.42</constant><linear>0.025</linear><quadratic>0.0015</quadratic></attenuation>
@@ -648,6 +671,10 @@ def render_loaded_aisle_warehouse_sdf() -> str:
     </model>
 
 {shell_xml}
+
+{ceiling_xml}
+
+{ceiling_blobs_xml}
 
 {floor_xml}
 

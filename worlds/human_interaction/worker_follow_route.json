@@ -64,5 +64,11 @@
     "y_m": -5.6,
     "z_m": 0.0,
     "yaw_rad": 1.5708
+  },
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 213,
+    "blob_diameter_m": 0.02,
+    "seed": 20261214
   }
 }

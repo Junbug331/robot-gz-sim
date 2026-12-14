@@ -17,6 +17,18 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import sys
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from ceiling_blobs_lib import (  # noqa: E402
+    DEFAULT_BLOB_DIAMETER_M,
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+    render_warehouse_ceiling_xml,
+)
 
 HALL_X_MIN_M = -3.0
 HALL_X_MAX_M = 23.0
@@ -24,12 +36,19 @@ HALL_Y_MIN_M = -7.0
 HALL_Y_MAX_M = 7.0
 WALL_HEIGHT_M = 5.4
 WALL_THICK_M = 0.20
+CEILING_Z_M = 3.85
+CEILING_BLOBS_SEED = 20261214
+CEILING_BLOB_MIN_DIST_M = 0.95
+CEILING_BLOB_MARGIN_M = 0.75
 
 ISLAND_X_MIN_M = 6.0
 ISLAND_X_MAX_M = 14.0
 ISLAND_Y_MIN_M = -1.0
 ISLAND_Y_MAX_M = 2.0
 ISLAND_HEIGHT_M = 3.6
+CEILING_BLOB_EXCLUDE_BOXES: tuple[tuple[float, float, float, float], ...] = (
+    (ISLAND_X_MIN_M + 0.2, ISLAND_X_MAX_M - 0.2, ISLAND_Y_MIN_M + 0.2, ISLAND_Y_MAX_M - 0.2),
+)
 
 ROBOT_START_POSE = (0.0, -4.0, 0.02, 0.0)
 BYSTANDER_POSE = (9.5, -5.6, 0.0, math.pi / 2.0)
@@ -937,8 +956,26 @@ def _render_perimeter_racking_and_props_xml() -> str:
     </model>"""
 
 
+def generate_worker_follow_ceiling_blobs() -> list[tuple[float, float, float]]:
+    return generate_sparse_ceiling_blobs(
+        HALL_X_MIN_M,
+        HALL_X_MAX_M,
+        HALL_Y_MIN_M,
+        HALL_Y_MAX_M,
+        CEILING_Z_M,
+        seed=CEILING_BLOBS_SEED,
+        min_dist_m=CEILING_BLOB_MIN_DIST_M,
+        margin_m=CEILING_BLOB_MARGIN_M,
+        exclude_boxes=CEILING_BLOB_EXCLUDE_BOXES,
+    )
+
+
 def render_worker_follow_sdf() -> str:
     envelope_xml = _render_warehouse_envelope_xml()
+    ceiling_xml = render_warehouse_ceiling_xml(
+        HALL_X_MIN_M, HALL_X_MAX_M, HALL_Y_MIN_M, HALL_Y_MAX_M, CEILING_Z_M
+    )
+    ceiling_blobs_xml = render_ceiling_blobs_xml(generate_worker_follow_ceiling_blobs())
     floor_markings_xml = _render_floor_markings_xml()
     central_racking_xml = _render_central_pallet_racking_xml()
     perimeter_racking_xml = _render_perimeter_racking_and_props_xml()
@@ -961,7 +998,7 @@ def render_worker_follow_sdf() -> str:
     overhead_lights_xml = "\n".join(
         f"""    <light type="point" name="warehouse_bay_light_{idx}">
       <cast_shadows>false</cast_shadows>
-      <pose>{lx:.1f} {ly:.1f} 5.12 0 0 0</pose>
+      <pose>{lx:.1f} {ly:.1f} 3.72 0 0 0</pose>
       <diffuse>0.40 0.41 0.42 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
       <attenuation><range>22</range><constant>0.45</constant><linear>0.03</linear><quadratic>0.002</quadratic></attenuation>
@@ -1052,6 +1089,10 @@ def render_worker_follow_sdf() -> str:
 
 {envelope_xml}
 
+{ceiling_xml}
+
+{ceiling_blobs_xml}
+
 {floor_markings_xml}
 
 {central_racking_xml}
@@ -1103,6 +1144,12 @@ def build_route_metadata() -> dict:
             "y_m": BYSTANDER_POSE[1],
             "z_m": BYSTANDER_POSE[2],
             "yaw_rad": round(BYSTANDER_POSE[3], 4),
+        },
+        "ceiling": {
+            "z_m": CEILING_Z_M,
+            "blob_count": len(generate_worker_follow_ceiling_blobs()),
+            "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M,
+            "seed": CEILING_BLOBS_SEED,
         },
     }
 

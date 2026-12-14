@@ -84,6 +84,7 @@ _DEFAULT_FOLLOW_MOTOR_PARAMS: dict[str, float] = {
     "max_v": 0.8,
     "braking_mps2": 1.5,
 }
+_VALID_FUSION_MODES: tuple[str, ...] = ("lidar", "vision_lidar", "vision_only")
 
 
 def resolve_motor_vendor(motor_type: str) -> str | None:
@@ -375,7 +376,14 @@ def _apply_capability_toggles(
     worker_track_camera: int | None = None,
     camera_calib_dir: Path | None = None,
     enable_io_board: bool = False,
+    enable_blob_tracker: bool = False,
+    fusion_mode: str = "lidar",
+    gazebo_dir: Path | None = None,
 ) -> None:
+    if fusion_mode not in _VALID_FUSION_MODES:
+        raise SystemExit(
+            f"[stage_robot_profile] REFUSED: --fusion-mode must be one of {_VALID_FUSION_MODES} (got {fusion_mode!r})"
+        )
     if worker_track_model is not None:
         if not enable_worker_track:
             raise SystemExit("[stage_robot_profile] REFUSED: --worker-track-model requires --enable-worker-track")
@@ -390,7 +398,8 @@ def _apply_capability_toggles(
                 f"[stage_robot_profile] REFUSED: --worker-track-camera must be a non-negative integer (got {worker_track_camera!r})"
             )
 
-    effective_cameras = enable_cameras or enable_worker_track
+    effective_blob_tracker = enable_blob_tracker or (fusion_mode != "lidar")
+    effective_cameras = enable_cameras or enable_worker_track or effective_blob_tracker
     main_path = out_dir / "main.yaml"
     if main_path.is_file():
         main_cfg = yaml.safe_load(main_path.read_text(encoding="utf-8")) or {}
@@ -452,6 +461,50 @@ def _apply_capability_toggles(
             wt_blk["backend"] = str(wt_blk.get("backend", "")).strip() or _DEFAULT_WORKER_TRACK_BACKEND
             wt_blk["imgsz"] = int(wt_blk.get("imgsz") or _DEFAULT_WORKER_TRACK_IMGSZ)
 
+        if effective_blob_tracker:
+            rgb_ids = [cid for cid in cam_ids if cid >= 0]
+            slam_cam = 0 if 0 in rgb_ids else (rgb_ids[0] if rgb_ids else 0)
+            vision_blk = main_cfg.get("vision")
+            if not isinstance(vision_blk, dict):
+                vision_blk = {}
+                main_cfg["vision"] = vision_blk
+            cam_blk = vision_blk.get("camera")
+            if not isinstance(cam_blk, dict):
+                cam_blk = {}
+                vision_blk["camera"] = cam_blk
+            cam_blk["device"] = slam_cam
+            bt_blk = vision_blk.get("blob_tracker")
+            if not isinstance(bt_blk, dict):
+                bt_blk = {}
+                vision_blk["blob_tracker"] = bt_blk
+            bt_blk["enabled"] = True
+            bt_blk["detect_scale"] = 0.5
+            fusion_blk = vision_blk.get("fusion")
+            if not isinstance(fusion_blk, dict):
+                fusion_blk = {}
+                vision_blk["fusion"] = fusion_blk
+            fusion_blk["mode"] = fusion_mode
+            fusion_blk["enabled"] = fusion_mode in ("vision_lidar", "vision_only")
+            fusion_blk["vision_only"] = fusion_mode == "vision_only"
+            fusion_blk["lag_compensation"] = True
+            fusion_blk["lag_extra_ms"] = 10
+            fusion_blk["w_cam_with_lidar"] = 0.1
+
+            sensors = robot_cfg.get("sensors", {}) if isinstance(robot_cfg, dict) else {}
+            l0_spec = sensors.get("lidar_0", {}) if isinstance(sensors, dict) else {}
+            l0_xyz = l0_spec.get("mount_xyz_m") if isinstance(l0_spec, dict) else None
+            lidar_height_m = (
+                float(l0_xyz[2])
+                if isinstance(l0_xyz, (list, tuple)) and len(l0_xyz) >= 3
+                else 0.135
+            )
+            map_gen_blk = main_cfg.get("map_generation")
+            if not isinstance(map_gen_blk, dict):
+                map_gen_blk = {}
+                main_cfg["map_generation"] = map_gen_blk
+            map_gen_blk["lidar_height_m"] = lidar_height_m
+            map_gen_blk["slice_half_thickness_m"] = 0.08
+
         if disable_imu:
             main_cfg["odom_mode"] = "wheel"
             main_cfg["imu"] = {"vendor": "none"}
@@ -509,6 +562,11 @@ def _apply_capability_toggles(
 
     if camera_calib_dir is not None:
         _stage_camera_calibrations(camera_calib_dir, out_dir)
+    elif effective_blob_tracker and not (out_dir / "camera0_calibration.json").is_file():
+        if gazebo_dir is not None and sim_model == "trolley_cart":
+            fallback_calib = gazebo_dir / "config" / "kt_cart_oci" / "camera0_calibration.json"
+            if fallback_calib.is_file():
+                shutil.copy2(fallback_calib, out_dir / "camera0_calibration.json")
 
     if enable_arm:
         link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg.get("link"), dict) else {}
@@ -574,6 +632,8 @@ def stage_profile(
     worker_track_camera: int | None = None,
     camera_calib_dir: Path | None = None,
     enable_io_board: bool = False,
+    enable_blob_tracker: bool = False,
+    fusion_mode: str = "lidar",
 ) -> None:
     if profile_name == robot_stem:
         profile_name, robot_stem, note = resolve_profile_and_robot(gazebo_dir, profile_name)
@@ -642,6 +702,9 @@ def stage_profile(
         worker_track_camera=worker_track_camera,
         camera_calib_dir=camera_calib_dir,
         enable_io_board=enable_io_board,
+        enable_blob_tracker=enable_blob_tracker,
+        fusion_mode=fusion_mode,
+        gazebo_dir=gazebo_dir,
     )
 
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
@@ -667,6 +730,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worker-track-camera", type=int, default=None, help="Camera device_id for vision.worker_track.camera (requires --enable-worker-track)")
     parser.add_argument("--camera-calib-dir", default=None, help="Host directory containing camera0_calibration.json / camera4_calibration.json to copy into staged profile")
     parser.add_argument("--enable-io-board", action="store_true", help="Set tool_capabilities.io_board: true in staged main.yaml")
+    parser.add_argument("--enable-blob-tracker", action="store_true", help="Stage vision.camera, vision.blob_tracker, vision.fusion, and map_generation settings")
+    parser.add_argument(
+        "--fusion-mode",
+        choices=_VALID_FUSION_MODES,
+        default="lidar",
+        help="Vision/LiDAR localization fusion mode (default: lidar; no change when omitted without --enable-blob-tracker)",
+    )
     imu_grp = parser.add_mutually_exclusive_group()
     imu_grp.add_argument("--enable-imu", action="store_true", help="Ensure Gazebo IMU source and fuse odometry in staged main.yaml")
     imu_grp.add_argument("--disable-imu", action="store_true", help="Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml")
@@ -689,6 +759,8 @@ def main(argv: list[str] | None = None) -> int:
         worker_track_camera=args.worker_track_camera,
         camera_calib_dir=Path(args.camera_calib_dir).resolve() if args.camera_calib_dir else None,
         enable_io_board=args.enable_io_board,
+        enable_blob_tracker=args.enable_blob_tracker,
+        fusion_mode=args.fusion_mode,
     )
     return 0
 
