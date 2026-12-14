@@ -35,6 +35,8 @@ FLEET_RESOLVED_JSON_TEXT=""
 EXPOSE_GT=0
 ENABLE_ARM=0
 ENABLE_CAMERAS=0
+LIDAR_BACKEND="swept"
+ENABLE_BUMPER_CONTACT=0
 LOCAL_ASSETS=0
 ENABLE_DEPTH=0
 ENABLE_SIM_CLOCK=0
@@ -97,6 +99,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-sim-clock      Relay the simulated clock in single-robot mode (26549)
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
   --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
+  --lidar-backend <mode>  2D LiDAR backend: swept (default, CPU rolling-sweep) or gpu_lidar (OGRE2 GPU LiDAR + rolling-shutter distortion; requires GPU)
+  --enable-bumper-contact Enable opt-in front bumper contact sensor (<sensor type="contact"> + gz-sim-contact-system)
   --can-lift-deck         Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
   --joystick              Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rw)
   --joystick-device <p>   Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick; default: /dev/input/js0)
@@ -151,6 +155,8 @@ while [ $# -gt 0 ]; do
         --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
         --enable-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+        --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="$2"; shift 2 ;;
+        --enable-bumper-contact) ENABLE_BUMPER_CONTACT=1; shift ;;
         --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
         --joystick) ENABLE_JOYSTICK=1; shift ;;
         --joystick-device)
@@ -204,6 +210,14 @@ case "$RMW_ARG" in
     *)
         emit_sim_fail RMW_ROUTER "unsupported --rmw / GAZEBO_SIM_RMW '${RMW_ARG}' (expected zenoh|fastrtps|auto)"
         echo "[run_gazebo_sim] REFUSED: unsupported --rmw '${RMW_ARG}' (expected zenoh|fastrtps|auto)" >&2
+        exit 2
+        ;;
+esac
+
+case "$LIDAR_BACKEND" in
+    swept|gpu_lidar) ;;
+    *)
+        echo "[run_gazebo_sim] REFUSED: unsupported --lidar-backend '${LIDAR_BACKEND}' (expected swept|gpu_lidar)" >&2
         exit 2
         ;;
 esac
@@ -442,11 +456,16 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
     for _arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
         if [[ "${_arg,,}" == "enable_cameras:=true" ]]; then
             ENABLE_CAMERAS=1
+        elif [[ "${_arg,,}" == "lidar_backend:=gpu_lidar" ]]; then
+            LIDAR_BACKEND="gpu_lidar"
         fi
     done
 fi
 if [ "$ENABLE_CAMERAS" -eq 1 ]; then
     CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}enable_cameras:=true"
+fi
+if [ "$LIDAR_BACKEND" = "gpu_lidar" ]; then
+    CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}lidar_backend:=gpu_lidar"
 fi
 if [ -n "$CAMERA_SENSORS" ] && { [ "$RESOLVED_GPU" = "cpu" ] || [ "$MODE" = "gui-virtual" ]; }; then
     CAM_CPU_REASON="${GPU_REASON:-unknown}"
@@ -653,6 +672,8 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
     -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
+    -e "GAZEBO_SIM_LIDAR_BACKEND=${LIDAR_BACKEND}"
+    -e "GAZEBO_SIM_ENABLE_BUMPER_CONTACT=${ENABLE_BUMPER_CONTACT}"
     -e "GAZEBO_SIM_RMW=${RMW_ARG}"
     -e "GAZEBO_SIM_SEED=${SIM_SEED}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
@@ -669,6 +690,7 @@ if (( LOCAL_ASSETS )); then
         -v "${SIM_DIR}/models:/opt/gazebo_sim/models:ro"
         -v "${SIM_DIR}/worlds:/opt/gazebo_sim/worlds:ro"
         -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/launch:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/launch:ro"
+        -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/scripts:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts:ro"
         -v "${SIM_DIR}/docker/container_launch.sh:/usr/local/bin/gazebo_sim_container_launch.sh:ro"
     )
 fi

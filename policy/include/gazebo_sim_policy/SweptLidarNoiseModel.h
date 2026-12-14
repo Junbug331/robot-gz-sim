@@ -21,6 +21,9 @@ struct SweptLidarNoiseConfig
     double max_range_m = 25.0;
     double range_noise_std_m = 0.003;     // Base white noise sigma_0 [m] (e.g., SICK TiM571 0.003 m)
     double range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
+    double range_bias_m = 0.0;            // Constant systematic range offset [m] (0.0 = unbiased)
+    double range_bias_rw_std = 0.0;       // Thermal range-bias random walk [m/sqrt(s)] (0.0 = disabled)
+    double range_bias_corr_time_s = 120.0;// Ornstein-Uhlenbeck correlation time [s] (0.0 = pure RW)
     double edge_veiling_prob = 0.0;       // Mixed-pixel probability at sharp depth jumps (0.0 = disabled)
     double edge_jump_m = 0.25;            // Minimum range discontinuity [m] to qualify as a depth edge
     double   edge_veiling_min_frac = 0.15;  // Min interpolation fraction from foreground toward background
@@ -42,6 +45,12 @@ struct SweptLidarNoiseConfig
             !std::isfinite(range_noise_per_m) || range_noise_per_m < 0.0)
         {
             error = "range noise sigmas must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(range_bias_m) || !std::isfinite(range_bias_rw_std) || range_bias_rw_std < 0.0 ||
+            !std::isfinite(range_bias_corr_time_s) || range_bias_corr_time_s < 0.0)
+        {
+            error = "range bias and thermal drift parameters must be finite and non-negative";
             return false;
         }
         if (!std::isfinite(edge_veiling_prob) || edge_veiling_prob < 0.0 || edge_veiling_prob > 1.0)
@@ -167,13 +176,35 @@ inline double rangeNoiseSigma(const SweptLidarNoiseConfig &cfg, double true_rang
     return std::sqrt(s0 * s0 + s1 * s1);
 }
 
+// Advance bounded Ornstein-Uhlenbeck thermal range bias drift over dt_s.
+// When range_bias_corr_time_s <= 0, reduces to a pure random walk b_{k+1} = b_k + sigma_rw * sqrt(dt) * z.
+inline double stepRangeBiasDrift(double current_bias_m,
+                                 const SweptLidarNoiseConfig &cfg,
+                                 double dt_s,
+                                 double z_standard_normal)
+{
+    if (!std::isfinite(current_bias_m)) current_bias_m = 0.0;
+    if (cfg.range_bias_rw_std <= 0.0 || !std::isfinite(dt_s) || dt_s <= 0.0) return current_bias_m;
+    const double z = std::isfinite(z_standard_normal) ? z_standard_normal : 0.0;
+    if (cfg.range_bias_corr_time_s > 0.0)
+    {
+        const double tau   = cfg.range_bias_corr_time_s;
+        const double decay = std::exp(-dt_s / tau);
+        const double step_std = cfg.range_bias_rw_std * std::sqrt(0.5 * tau * std::max(0.0, 1.0 - decay * decay));
+        return current_bias_m * decay + step_std * z;
+    }
+    return current_bias_m + cfg.range_bias_rw_std * std::sqrt(dt_s) * z;
+}
+
 inline double applyRangeNoise(const SweptLidarNoiseConfig &cfg,
                               double true_range_m,
-                              double z_standard_normal)
+                              double z_standard_normal,
+                              double active_range_bias_m = 0.0)
 {
     if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
     const double sigma = rangeNoiseSigma(cfg, true_range_m);
-    const double noisy = true_range_m + (std::isfinite(z_standard_normal) ? z_standard_normal * sigma : 0.0);
+    const double bias  = cfg.range_bias_m + (std::isfinite(active_range_bias_m) ? active_range_bias_m : 0.0);
+    const double noisy = true_range_m + bias + (std::isfinite(z_standard_normal) ? z_standard_normal * sigma : 0.0);
     if (!std::isfinite(noisy) || noisy < cfg.min_range_m || noisy > cfg.max_range_m)
     {
         return 0.0;

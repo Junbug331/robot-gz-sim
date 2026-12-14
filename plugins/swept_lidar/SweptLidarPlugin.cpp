@@ -415,6 +415,10 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("max_range_m")) max_range_m_ = std::max(min_range_m_ + 0.1, sdf->Get<double>("max_range_m"));
         if (sdf->HasElement("range_noise_std_m")) range_noise_std_m_ = std::max(0.0, sdf->Get<double>("range_noise_std_m"));
         if (sdf->HasElement("range_noise_per_m")) range_noise_per_m_ = std::max(0.0, sdf->Get<double>("range_noise_per_m"));
+        if (sdf->HasElement("range_bias_m")) range_bias_m_ = sdf->Get<double>("range_bias_m");
+        if (sdf->HasElement("range_bias_rw_std")) range_bias_rw_std_ = std::max(0.0, sdf->Get<double>("range_bias_rw_std"));
+        if (sdf->HasElement("range_bias_corr_time_s"))
+            range_bias_corr_time_s_ = std::max(0.0, sdf->Get<double>("range_bias_corr_time_s"));
         if (sdf->HasElement("edge_veiling_prob"))
             edge_veiling_prob_ = std::clamp(sdf->Get<double>("edge_veiling_prob"), 0.0, 1.0);
         if (sdf->HasElement("edge_jump_m")) edge_jump_m_ = std::max(0.05, sdf->Get<double>("edge_jump_m"));
@@ -467,6 +471,10 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     noise_cfg_.max_range_m       = max_range_m_;
     noise_cfg_.range_noise_std_m = range_noise_std_m_;
     noise_cfg_.range_noise_per_m = range_noise_per_m_;
+    noise_cfg_.range_bias_m      = range_bias_m_;
+    noise_cfg_.range_bias_rw_std = range_bias_rw_std_;
+    noise_cfg_.range_bias_corr_time_s = range_bias_corr_time_s_;
+    active_range_bias_m_         = 0.0;
     noise_cfg_.edge_veiling_prob     = edge_veiling_prob_;
     noise_cfg_.edge_jump_m           = edge_jump_m_;
     noise_cfg_.heavy_tail_prob       = heavy_tail_prob_;
@@ -603,6 +611,7 @@ void SweptLidarPlugin::resetState()
     have_prev_slice_pose_ = false;
     prev_slice_sim_ns_    = 0;
     prev_slice_pose_      = gz::math::Pose3d{};
+    active_range_bias_m_  = 0.0;
     rng_.seed(noise_seed_);
     invalidateSharedWorldCache();
     noise_dist_.reset();
@@ -729,6 +738,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         castSlice(next_slice_idx_, offset_us, lidar_pose, slice_twist, active_dropout, *static_grid);
         if (++next_slice_idx_ == slices_per_rev_)
         {
+            if (noise_cfg_.range_bias_rw_std > 0.0 && scan_period_ns_ > 0)
+            {
+                active_range_bias_m_ = stepRangeBiasDrift(
+                    active_range_bias_m_, noise_cfg_, static_cast<double>(scan_period_ns_) * 1e-9, noise_dist_(rng_));
+            }
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_);
             publishCompletedScan(sample_ns, silenced, lidar_pose);
@@ -801,9 +815,11 @@ void SweptLidarPlugin::castSlice(uint32_t slice, int32_t offset_us, const gz::ma
         }
         double range = static_grid.castRay(origin_w, {dir_w.X(), dir_w.Y(), dir_w.Z()},
                                            min_range_m_, max_range_m_, dynamic_colliders_scratch_, self_owner);
-        if (range > 0.0 && (noise_cfg_.range_noise_std_m > 0.0 || noise_cfg_.range_noise_per_m > 0.0))
+        if (range > 0.0 &&
+            (noise_cfg_.range_noise_std_m > 0.0 || noise_cfg_.range_noise_per_m > 0.0 ||
+             noise_cfg_.range_bias_m != 0.0 || active_range_bias_m_ != 0.0))
         {
-            range = applyRangeNoise(noise_cfg_, range, noise_dist_(rng_));
+            range = applyRangeNoise(noise_cfg_, range, noise_dist_(rng_), active_range_bias_m_);
         }
         ranges_buf_[i]      = static_cast<float>(range);
         intensities_buf_[i] = range > 0.0 ? 200.0f : 0.0f;

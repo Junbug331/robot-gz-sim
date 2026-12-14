@@ -35,6 +35,8 @@ ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"
 ENABLE_CAMERAS="${GAZEBO_SIM_ENABLE_CAMERAS:-0}"
 ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
 ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
+LIDAR_BACKEND="${GAZEBO_SIM_LIDAR_BACKEND:-swept}"
+ENABLE_BUMPER_CONTACT="${GAZEBO_SIM_ENABLE_BUMPER_CONTACT:-0}"
 FLEET_JSON="${GAZEBO_SIM_FLEET_JSON:-}"
 RAW_RMW="${GAZEBO_SIM_RMW:-auto}"
 SIM_SEED="${GAZEBO_SIM_SEED:-0}"
@@ -372,6 +374,20 @@ else
     fi
     if [ "$ENABLE_CAMERAS" = "1" ]; then
         LAUNCH_EXTRA+=("enable_cameras:=true")
+    fi
+    HAS_LIDAR_BACKEND_ARG=0
+    HAS_BUMPER_ARG=0
+    for _a in "$@"; do
+        case "$_a" in
+            lidar_backend:=*) HAS_LIDAR_BACKEND_ARG=1 ;;
+            enable_bumper_contact:=*) HAS_BUMPER_ARG=1 ;;
+        esac
+    done
+    if [ "$LIDAR_BACKEND" != "swept" ] && [ "$HAS_LIDAR_BACKEND_ARG" -eq 0 ]; then
+        LAUNCH_EXTRA+=("lidar_backend:=${LIDAR_BACKEND}")
+    fi
+    if [ "$ENABLE_BUMPER_CONTACT" = "1" ] && [ "$HAS_BUMPER_ARG" -eq 0 ]; then
+        LAUNCH_EXTRA+=("enable_bumper_contact:=true")
     fi
     DEFAULTS_FILE="/opt/gazebo_sim/models/${ROBOT}/launch_defaults.yaml"
     if [ -f "$DEFAULTS_FILE" ]; then

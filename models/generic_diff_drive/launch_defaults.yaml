@@ -1,5 +1,12 @@
 enable_lidar_1: "false"
 imu_latency_s: "0.011"
+imu_latency_jitter_s: "0.001"
+imu_accel_noise_std_mps2: "0.02"
+imu_gyro_noise_std_rad_s: "0.002"
+imu_accel_bias_rw_std: "0.001"
+imu_gyro_bias_rw_std: "0.0002"
+imu_accel_scale: "1.0"
+imu_gyro_scale: "1.0"
 watchdog_ms: "400"
 lidar_noise_std_m: "0.008"
 requires_body_visual_xacro: false

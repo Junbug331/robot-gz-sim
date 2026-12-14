@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Unit tests for GPU sensors (2D/3D gpu_lidar, cameras, bumper contact), noise/drift, and deskew math."""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import math
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+SIM_ROOT = pathlib.Path(__file__).resolve().parents[2]
+MODELS_DIR = SIM_ROOT / "models"
+COMMON_DIR = MODELS_DIR / "common"
+BRIDGE_DIR = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge"
+SCRIPTS_DIR = BRIDGE_DIR / "scripts"
+LAUNCH_PY = BRIDGE_DIR / "launch" / "generic_diff_drive_sim.launch.py"
+RUN_SIM_SH = SIM_ROOT / "scripts" / "run_gazebo_sim.sh"
+CHECK_CAM_PY = SIM_ROOT / "scripts" / "checks" / "check_camera_sensors.py"
+CALIB_WORLD = SIM_ROOT / "worlds" / "basic" / "calibration_room.sdf"
+GOLDEN_JSON = SIM_ROOT / "cpp" / "tests" / "golden_frames.json"
+
+ALL_ROBOTS = (
+    "lifter_amr",
+    "trolley_cart",
+    "dual_lidar_amr",
+    "arm_amr",
+    "compact_amr_wb474",
+    "compact_amr_wb461",
+    "generic_diff_drive",
+)
+
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import gpu_lidar_swept_composer as glc  # noqa: E402
+import gzs1_wire  # noqa: E402
+
+
+class _FakeNode:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.package = kwargs.get("package")
+        self.executable = kwargs.get("executable")
+        self.name = kwargs.get("name")
+        self.parameters = kwargs.get("parameters", [])
+        self.arguments = kwargs.get("arguments", [])
+        self.remappings = kwargs.get("remappings", [])
+
+
+class _FakeAction:
+    def __init__(self, *args, **kwargs):
+        self.args = args
+        self.kwargs = kwargs
+
+
+class _FakeLaunchConfiguration:
+    def __init__(self, name: str):
+        self.name = name
+
+    def perform(self, context: dict[str, str]) -> str:
+        return str(context.get(self.name, ""))
+
+
+@contextlib.contextmanager
+def _load_launch_module():
+    stub_names = (
+        "ament_index_python",
+        "ament_index_python.packages",
+        "launch",
+        "launch.actions",
+        "launch.event_handlers",
+        "launch.events",
+        "launch.launch_description_sources",
+        "launch.substitutions",
+        "launch_ros",
+        "launch_ros.actions",
+        "launch_ros.parameter_descriptions",
+    )
+    saved = {name: sys.modules.get(name) for name in stub_names}
+    try:
+        for name in stub_names:
+            mod = types.ModuleType(name)
+            if name == "launch_ros.actions":
+                mod.Node = _FakeNode  # type: ignore[attr-defined]
+            elif name == "launch.substitutions":
+                mod.LaunchConfiguration = _FakeLaunchConfiguration  # type: ignore[attr-defined]
+                mod.Command = _FakeAction  # type: ignore[attr-defined]
+            elif name == "ament_index_python.packages":
+                mod.get_package_share_directory = lambda _pkg: str(BRIDGE_DIR)  # type: ignore[attr-defined]
+            else:
+                mod.__getattr__ = lambda _attr: _FakeAction  # type: ignore[method-assign]
+            sys.modules[name] = mod
+
+        spec = importlib.util.spec_from_file_location("generic_diff_drive_sim_gpu_test", LAUNCH_PY)
+        assert spec and spec.loader
+        launch_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(launch_mod)
+        launch_mod.MODELS_ROOT = str(MODELS_DIR)
+        yield launch_mod
+    finally:
+        for name, orig in saved.items():
+            if orig is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = orig
+
+
+def _ray_square_room(x: float, y: float, yaw: float, phys_angles: np.ndarray, half_m: float = 4.9) -> np.ndarray:
+    """Exact raycast from (x, y, yaw) against axis-aligned square walls at +/- half_m."""
+    w_angles = yaw + phys_angles
+    ca = np.cos(w_angles)
+    sa = np.sin(w_angles)
+    ranges = np.full(phys_angles.shape, np.inf, dtype=np.float64)
+    for axis_pos, d in ((x, ca), (y, sa)):
+        pos = d > 1e-9
+        neg = d < -1e-9
+        t_pos = np.where(pos, (half_m - axis_pos) / np.where(pos, d, 1.0), np.inf)
+        t_neg = np.where(neg, (-half_m - axis_pos) / np.where(neg, d, -1.0), np.inf)
+        ranges = np.minimum(ranges, np.minimum(t_pos, t_neg))
+    return ranges.astype(np.float32)
+
+
+def _square_wall_rms(
+    scan: glc.ComposedScan,
+    yaw_start: float,
+    omega_applied: float,
+    use_linear_time_inc: bool = False,
+    half_m: float = 4.9,
+) -> float:
+    n = scan.ranges_m.size
+    dur_s = max(0, scan.sim_end_ns - scan.sim_start_ns) * 1e-9
+    time_inc = (dur_s / float(n - 1)) if n > 1 else 0.0
+    errs = []
+    for i in range(n):
+        r = float(scan.ranges_m[i])
+        if r <= 0.1:
+            continue
+        dt_s = (i * time_inc) if use_linear_time_inc else (int(scan.offsets_us[i]) * 1e-6)
+        theta = yaw_start + omega_applied * dt_s
+        dev_b = scan.angle_min_rad + i * scan.sweep_direction * scan.angle_increment_rad
+        phys_b = -dev_b if (scan.sweep_direction < 0) else dev_b
+        wx = r * math.cos(theta + phys_b)
+        wy = r * math.sin(theta + phys_b)
+        errs.append(min(abs(half_m - wx), abs(-half_m - wx), abs(half_m - wy), abs(-half_m - wy)))
+    assert errs, "no valid ranges in scan"
+    return math.sqrt(sum(e * e for e in errs) / len(errs))
+
+
+class GpuSensorsAndNoiseTests(unittest.TestCase):
+    def test_common_gpu_sensor_and_drift_xacros_pin_tags(self) -> None:
+        gpu_lidar_xml = (COMMON_DIR / "gpu_lidar.urdf.xacro").read_text(encoding="utf-8")
+        for token in (
+            'name="gpu_lidar_2d"',
+            'name="gpu_lidar_3d"',
+            'type="gpu_lidar"',
+            "<type>gaussian</type>",
+            "<stddev>${range_noise_stddev}</stddev>",
+            "<mean>${range_bias_mean}</mean>",
+            "<frame_id>",
+            "<vertical>",
+        ):
+            self.assertIn(token, gpu_lidar_xml, f"gpu_lidar.urdf.xacro missing {token}")
+
+        bumper_xml = (COMMON_DIR / "bumper_contact.urdf.xacro").read_text(encoding="utf-8")
+        for token in (
+            'name="bumper_contact"',
+            "enable:=false",
+            'type="contact"',
+            "<preserveFixedJoint>true</preserveFixedJoint>",
+            "${name}_link_collision",
+            "<topic>${topic}</topic>",
+        ):
+            self.assertIn(token, bumper_xml, f"bumper_contact.urdf.xacro missing {token}")
+        # gz-sim-contact-system reads <topic> inside <contact>, not directly under <sensor>.
+        self.assertRegex(bumper_xml, r"<contact>\s*<collision>\$\{name\}_link_collision</collision>\s*<topic>\$\{topic\}</topic>\s*</contact>")
+
+        d455_xml = (COMMON_DIR / "realsense_d455.urdf.xacro").read_text(encoding="utf-8")
+        self.assertIn("color_noise_stddev:=0.005", d455_xml)
+        self.assertIn("infra_noise_stddev:=0.007", d455_xml)
+        self.assertEqual(d455_xml.count("<dynamic_bias_stddev>"), 6)
+        self.assertEqual(d455_xml.count("<dynamic_bias_correlation_time>"), 6)
+
+        wt901_xml = (COMMON_DIR / "wt901_imu.urdf.xacro").read_text(encoding="utf-8")
+        self.assertIn("enable_gz_imu_noise:=false", wt901_xml)
+        self.assertEqual(wt901_xml.count("<dynamic_bias_stddev>"), 6)
+        self.assertEqual(wt901_xml.count("<dynamic_bias_correlation_time>"), 6)
+
+    def test_all_robots_declare_lidar_backend_and_bumper_args(self) -> None:
+        for robot in ALL_ROBOTS:
+            with self.subTest(robot=robot):
+                text = (MODELS_DIR / robot / f"{robot}.urdf.xacro").read_text(encoding="utf-8")
+                self.assertIn('name="lidar_backend" default="swept"', text)
+                self.assertIn('name="gpu_lidar_sub_sweeps"', text)
+                self.assertIn('name="enable_bumper_contact" default="false"', text)
+                self.assertIn("../common/gpu_lidar.urdf.xacro", text)
+                self.assertIn("../common/bumper_contact.urdf.xacro", text)
+                self.assertIn("<xacro:gpu_lidar_2d", text)
+                self.assertIn("<xacro:bumper_contact", text)
+
+    def test_gzs1_lidar_encoder_matches_golden_frames(self) -> None:
+        checked = gzs1_wire.verify_golden_json(str(GOLDEN_JSON))
+        self.assertEqual(checked, 7)
+
+    def test_2d_gpu_lidar_rolling_shutter_distortion_and_deskew_ccw(self) -> None:
+        """Rotating flat wall at 1.0 rad/s: raw scan shows strong motion skew, deskewing flattens to < 5 mm."""
+        cfg = glc.ComposerConfig(
+            sensor_id=0,
+            num_beams=811,
+            fov_min_deg=-45.0,
+            fov_max_deg=225.0,
+            scan_rate_hz=15.0,
+            sweep_direction=1,
+            upside_down=False,
+            sub_sweeps_per_rev=12,
+            range_bias_rw_std=0.0,
+            range_noise_per_m=0.0,
+            heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0,
+            seed=42,
+        )
+        composer = glc.RollingShutterLidarComposer(cfg)
+        raw_angles = np.linspace(math.radians(-45.0), math.radians(225.0), 811)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        omega = 1.0
+        dt_sub_ns = int(round(1e9 / (15.0 * 12)))
+        composed = None
+        for step in range(composer.active_captures):
+            t_ns = 1_000_000_000 + step * dt_sub_ns
+            yaw = omega * (step * dt_sub_ns * 1e-9)
+            raw_r = _ray_square_room(0.0, 0.0, yaw, raw_angles, half_m=4.9)
+            composed = composer.ingest_subscan(t_ns, raw_r, float(raw_angles[0]), raw_inc)
+        assert composed is not None
+        self.assertEqual(composed.offsets_us[0], 0)
+        dur_us = int(composed.offsets_us[-1])
+        self.assertGreaterEqual(dur_us, 45000)
+        self.assertLessEqual(dur_us, 55000)
+
+        rms_raw = _square_wall_rms(composed, yaw_start=0.0, omega_applied=0.0)
+        rms_deskew_exact = _square_wall_rms(composed, yaw_start=0.0, omega_applied=omega, use_linear_time_inc=False)
+        rms_deskew_linear = _square_wall_rms(composed, yaw_start=0.0, omega_applied=omega, use_linear_time_inc=True)
+        self.assertGreater(rms_raw, 0.045, f"expected strong raw motion skew, got {rms_raw:.4f} m")
+        self.assertLess(rms_deskew_exact, 0.002, f"exact offset deskew residual too high: {rms_deskew_exact:.4f} m")
+        self.assertLess(rms_deskew_linear, 0.006, f"linear time_increment deskew residual too high: {rms_deskew_linear:.4f} m")
+
+    def test_2d_gpu_lidar_cw_upside_down_and_sim_view_mask(self) -> None:
+        """STL-27L CW upside-down 360-deg scanner with sim_view_deg mask deskews cleanly."""
+        cfg = glc.ComposerConfig(
+            sensor_id=0,
+            num_beams=2160,
+            fov_min_deg=-180.0,
+            fov_max_deg=180.0,
+            scan_rate_hz=10.0,
+            sweep_direction=-1,
+            upside_down=True,
+            min_range_m=0.03,
+            max_range_m=25.0,
+            sub_sweeps_per_rev=10,
+            sim_view_deg=(2.8, 181.0),
+            range_bias_rw_std=0.0,
+            range_noise_per_m=0.0,
+            heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0,
+            seed=99,
+        )
+        composer = glc.RollingShutterLidarComposer(cfg)
+        raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 2160.0), 2160)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        omega = 1.0
+        dt_sub_ns = int(round(1e9 / (10.0 * 10)))
+        composed = None
+        for step in range(composer.active_captures):
+            t_ns = 2_000_000_000 + step * dt_sub_ns
+            yaw = omega * (step * dt_sub_ns * 1e-9)
+            raw_r = _ray_square_room(0.0, 0.0, yaw, raw_angles, half_m=4.9)
+            composed = composer.ingest_subscan(t_ns, raw_r, float(raw_angles[0]), raw_inc)
+        assert composed is not None
+        valid_frac = float(np.count_nonzero(composed.ranges_m > 0.0)) / 2160.0
+        self.assertGreater(valid_frac, 0.45)
+        self.assertLess(valid_frac, 0.55)
+        rms_raw = _square_wall_rms(composed, yaw_start=0.0, omega_applied=0.0)
+        rms_deskew_linear = _square_wall_rms(composed, yaw_start=0.0, omega_applied=omega, use_linear_time_inc=True)
+        self.assertGreater(rms_raw, 0.05)
+        self.assertLess(rms_deskew_linear, 0.010)
+
+    def test_thermal_range_bias_drift_is_nonzero_and_bounded(self) -> None:
+        rng = np.random.default_rng(7)
+        bias = 0.0
+        samples = []
+        for _ in range(500):
+            bias = glc.step_ou_bias(bias, rw_std=0.001, corr_time_s=60.0, dt_s=1.0 / 15.0, z=float(rng.standard_normal()))
+            samples.append(bias)
+        arr = np.asarray(samples)
+        self.assertGreater(float(np.std(arr)), 1e-4)
+        self.assertLess(float(np.max(np.abs(arr))), 0.05)
+
+    def test_ogre2_cube_seam_despiker_removes_single_texel_glitches_but_keeps_edges(self) -> None:
+        raw = np.full(811, 4.90, dtype=np.float32)
+        # Inject OGRE2 3-face boundary single-texel spikes at 270, 540, 810.
+        raw[270] = 4.32
+        raw[540] = 5.77
+        raw[810] = 5.48
+        # Inject a genuine 4-beam foreground pole obstacle at 1.80 m.
+        raw[100:104] = 1.80
+        cleaned = glc._despike_gpu_seam_glitches(raw)
+        self.assertAlmostEqual(float(cleaned[270]), 4.90, places=3)
+        self.assertAlmostEqual(float(cleaned[540]), 4.90, places=3)
+        self.assertAlmostEqual(float(cleaned[810]), 4.90, places=3)
+        # Foreground obstacle must remain untouched.
+        for idx in range(100, 104):
+            self.assertAlmostEqual(float(cleaned[idx]), 1.80, places=3)
+
+    def test_3d_pointcloud_rolling_shutter_stitching_and_deskew(self) -> None:
+        """16-ring 3D GPU LiDAR sub-sweeps stitched over a 1.0 rad/s spin deskew back to flat walls."""
+        az = np.linspace(-math.pi, math.pi, 360, endpoint=False)
+        elev = np.linspace(math.radians(-15.0), math.radians(15.0), 16)
+        omega = 1.0
+        k = 10
+        sub_clouds = []
+        for m in range(k):
+            t_ns = m * 10_000_000  # 10 ms spacing over 90 ms
+            yaw = omega * (t_ns * 1e-9)
+            r2d = _ray_square_room(0.0, 0.0, yaw, az, half_m=4.9)
+            pts_list = []
+            for el in elev:
+                ce = math.cos(el)
+                se = math.sin(el)
+                x = r2d * np.cos(az)
+                y = r2d * np.sin(az)
+                z = (r2d / max(ce, 0.1)) * se
+                pts_list.append(np.column_stack((x, y, z)))
+            sub_clouds.append((t_ns, np.vstack(pts_list).astype(np.float32)))
+
+        stitched, t0, t1 = glc.stitch_3d_pointcloud_sectors(sub_clouds)
+        self.assertEqual(t0, 0)
+        self.assertEqual(t1, 90_000_000)
+        self.assertEqual(stitched.shape[1], 4)
+        self.assertGreater(stitched.shape[0], 5000)
+
+        # Raw undeskewed XY vs deskewed XY using per-point time column.
+        x, y, dt = stitched[:, 0], stitched[:, 1], stitched[:, 3]
+        raw_err = np.minimum.reduce((np.abs(4.9 - x), np.abs(-4.9 - x), np.abs(4.9 - y), np.abs(-4.9 - y)))
+        c = np.cos(omega * dt)
+        s = np.sin(omega * dt)
+        xw = c * x - s * y
+        yw = s * x + c * y
+        de_err = np.minimum.reduce((np.abs(4.9 - xw), np.abs(-4.9 - xw), np.abs(4.9 - yw), np.abs(-4.9 - yw)))
+        self.assertGreater(float(np.sqrt(np.mean(raw_err ** 2))), 0.08)
+        self.assertLess(float(np.sqrt(np.mean(de_err ** 2))), 0.003)
+
+    def test_launch_wiring_gpu_lidar_and_bumper_contact(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="launch_gpu_lidar_test_") as tmp:
+            world = pathlib.Path(tmp) / "plain_world.sdf"
+            world.write_text(
+                '<sdf version="1.9"><world name="default">\n'
+                '  <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>\n'
+                "</world></sdf>\n",
+                encoding="utf-8",
+            )
+            self_closing_world = pathlib.Path(tmp) / "self_closing.sdf"
+            self_closing_world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
+            with _load_launch_module() as mod:
+                sc_patched = pathlib.Path(mod._ensure_world_plugins(str(self_closing_world), need_sensors=True, need_contact=True))
+                sc_text = sc_patched.read_text(encoding="utf-8")
+                self.assertIn("gz-sim-sensors-system", sc_text)
+                self.assertIn("gz-sim-contact-system", sc_text)
+                self.assertIn("</world>", sc_text)
+                sc_patched.unlink(missing_ok=True)
+                ctx = {
+                    "world": str(world),
+                    "headless": "true",
+                    "robot": "lifter_amr",
+                    "sim_seed": "42",
+                    "transport_mode": "both",
+                    "sim_backend": "cli",
+                    "enable_sim_clock": "false",
+                    "enable_depth": "false",
+                    "enable_cameras": "false",
+                    "camera_width": "640",
+                    "camera_height": "360",
+                    "camera_fps": "30",
+                    "publish_odom_tf": "true",
+                    "enable_d455_full_streams": "false",
+                    "enable_front_d455_color": "false",
+                    "enable_front_d455_depth": "false",
+                    "enable_front_d455_aligned_depth": "false",
+                    "enable_front_d455_pointcloud": "false",
+                    "enable_front_d455_infra": "false",
+                    "enable_front_d455_imu": "false",
+                    "enable_back_d455_color": "false",
+                    "enable_back_d455_depth": "false",
+                    "enable_back_d455_aligned_depth": "false",
+                    "enable_back_d455_pointcloud": "false",
+                    "enable_back_d455_infra": "false",
+                    "enable_back_d455_imu": "false",
+                    "enable_wt901_imu": "true",
+                    "d455_depth_width": "848",
+                    "d455_depth_height": "480",
+                    "d455_depth_fps": "30",
+                    "d455_color_width": "848",
+                    "d455_color_height": "480",
+                    "d455_color_fps": "30",
+                    "d455_subpixel_rms_px": "0.08",
+                    "depth_source": "analytic",
+                    "enable_lidar_1": "true",
+                    "lidar_backend": "gpu_lidar",
+                    "gpu_lidar_sub_sweeps": "12",
+                    "enable_bumper_contact": "true",
+                    "enable_arm": "false",
+                    "imu_latency_s": "auto",
+                    "watchdog_ms": "auto",
+                    "lidar_noise_std_m": "auto",
+                    "lidar_scan_z_m": "auto",
+                    "slices_per_rev": "20",
+                    "zero_slip": "false",
+                    "use_slip_map": "false",
+                    "slip_map_uri": "",
+                    "unsafe_disable_watchdog_for_red_test": "false",
+                    "bind_host": "127.0.0.1",
+                    "spawn_x": "auto",
+                    "spawn_y": "auto",
+                    "spawn_z": "auto",
+                    "spawn_yaw": "auto",
+                    "initial_lift_height_m": "auto",
+                    "body_visual_xacro": "",
+                    "rig93_calibrated_lidar_mounts": "false",
+                }
+                actions = mod._build_robot_nodes(ctx)
+
+                # Patched world must contain BOTH gz-sim-sensors-system (ogre2) and gz-sim-contact-system.
+                gz_procs = [a for a in actions if isinstance(a, _FakeAction) and isinstance(a.kwargs.get("cmd"), list) and "gz" in a.kwargs["cmd"]]
+                self.assertEqual(len(gz_procs), 1)
+                patched_world = pathlib.Path(gz_procs[0].kwargs["cmd"][-1])
+                patched_text = patched_world.read_text(encoding="utf-8")
+                self.assertIn("gz-sim-sensors-system", patched_text)
+                self.assertIn("<render_engine>ogre2</render_engine>", patched_text)
+                self.assertIn("gz-sim-contact-system", patched_text)
+                # gz-sim-contact-system must load AFTER gz-sim-user-commands-system so dynamically spawned sensors register in EachNew.
+                self.assertGreater(
+                    patched_text.index("gz-sim-contact-system"),
+                    patched_text.index("gz-sim-user-commands-system"),
+                )
+                patched_world.unlink(missing_ok=True)
+
+                # Xacro receives lidar_backend:=gpu_lidar, gpu_lidar_sub_sweeps:=12, enable_bumper_contact:=true.
+                rsp = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "robot_state_publisher"][0]
+                xacro_cmd = rsp.parameters[0]["robot_description"].args[0].args[0]
+                self.assertIn("lidar_backend:=gpu_lidar", xacro_cmd)
+                self.assertIn("gpu_lidar_sub_sweeps:=12", xacro_cmd)
+                self.assertIn("enable_bumper_contact:=true", xacro_cmd)
+
+                # Bridge moves unused SweptLidar ports out of 26560/26561; composer binds 26560 & 26561.
+                bridge = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertEqual(bridge.parameters[0]["lidar0_port"], 26562)
+                self.assertEqual(bridge.parameters[0]["lidar1_port"], 26563)
+
+                raw_bridge = [a for a in actions if isinstance(a, _FakeNode) and a.name == "gpu_lidar_raw_bridge"][0]
+                self.assertIn("/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan", raw_bridge.arguments)
+                self.assertIn("/lidar_1/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan", raw_bridge.arguments)
+
+                composers = [
+                    a for a in actions
+                    if isinstance(a, _FakeAction)
+                    and isinstance(a.kwargs.get("cmd"), list)
+                    and any("gpu_lidar_swept_composer.py" in str(x) for x in a.kwargs["cmd"])
+                ]
+                self.assertEqual(len(composers), 2)
+                self.assertIn("26560", composers[0].kwargs["cmd"])
+                self.assertIn("26561", composers[1].kwargs["cmd"])
+
+                # Invalid lidar_backend fails closed.
+                bad_ctx = dict(ctx, lidar_backend="invalid_backend")
+                with self.assertRaises(RuntimeError):
+                    mod._build_robot_nodes(bad_ctx)
+
+    def test_run_gazebo_sim_cli_lidar_backend_and_bumper_flags(self) -> None:
+        # Invalid --lidar-backend exits 2 cleanly.
+        bad = subprocess.run(
+            ["bash", str(RUN_SIM_SH), "--dry-run", "--gpu", "cpu", "--robot", "lifter_amr", "--lidar-backend", "bogus"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("unsupported --lidar-backend", bad.stderr)
+
+        # --lidar-backend gpu_lidar --enable-bumper-contact --dry-run --gpu cpu passes env vars cleanly.
+        ok = subprocess.run(
+            [
+                "bash", str(RUN_SIM_SH), "--dry-run", "--gpu", "cpu",
+                "--robot", "lifter_amr", "--world", "calibration_room.sdf",
+                "--lidar-backend", "gpu_lidar", "--enable-bumper-contact",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("GAZEBO_SIM_LIDAR_BACKEND=gpu_lidar", ok.stdout)
+        self.assertIn("GAZEBO_SIM_ENABLE_BUMPER_CONTACT=1", ok.stdout)
+
+    def test_xacro_expansion_gpu_lidar_and_3d_and_bumper_when_xacro_available(self) -> None:
+        xacro_bin = shutil.which("xacro")
+        if not xacro_bin:
+            self.skipTest("xacro not installed on host (verified in ROS 2 container)")
+
+        with tempfile.TemporaryDirectory(prefix="gpu_sensors_xacro_") as tmp:
+            tmp_path = pathlib.Path(tmp)
+            # 1. lifter_amr with gpu_lidar + bumper contact
+            proc = subprocess.run(
+                [
+                    xacro_bin,
+                    str(MODELS_DIR / "lifter_amr" / "lifter_amr.urdf.xacro"),
+                    "lidar_backend:=gpu_lidar",
+                    "gpu_lidar_sub_sweeps:=12",
+                    "enable_bumper_contact:=true",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            urdf_path = tmp_path / "lifter_gpu.urdf"
+            urdf_path.write_text(proc.stdout, encoding="utf-8")
+            root = ET.fromstring(proc.stdout)
+            self.assertEqual(len(root.findall(".//plugin[@filename='libSweptLidarPlugin.so']")), 0)
+            gpu_sensors = root.findall(".//sensor[@type='gpu_lidar']")
+            self.assertEqual(len(gpu_sensors), 2)
+            contact_sensors = root.findall(".//sensor[@type='contact']")
+            self.assertEqual(len(contact_sensors), 1)
+            cam_check = subprocess.run(
+                [sys.executable, "-B", str(CHECK_CAM_PY), "--world", str(CALIB_WORLD), "--urdf", str(urdf_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(cam_check.returncode, 0, cam_check.stderr)
+            self.assertIn("gpu_lidar_0(gpu_lidar)", cam_check.stdout)
+            self.assertIn("gpu_lidar_1(gpu_lidar)", cam_check.stdout)
+
+            # 2. generic_diff_drive full-circle gpu_lidar + bumper contact expansion
+            proc_gen = subprocess.run(
+                [
+                    xacro_bin,
+                    str(MODELS_DIR / "generic_diff_drive" / "generic_diff_drive.urdf.xacro"),
+                    "lidar_backend:=gpu_lidar",
+                    "enable_bumper_contact:=true",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_gen.returncode, 0, proc_gen.stderr)
+            root_gen = ET.fromstring(proc_gen.stdout)
+            self.assertEqual(len(root_gen.findall(".//sensor[@type='gpu_lidar']")), 1)
+            self.assertEqual(len(root_gen.findall(".//sensor[@type='contact']")), 1)
+
+            # 3. Reusable 3D GPU LiDAR 16-ch test expansion
+            test_3d_xacro = tmp_path / "test_3d.urdf.xacro"
+            test_3d_xacro.write_text(
+                f'<?xml version="1.0"?>\n'
+                f'<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="test_3d">\n'
+                f'  <xacro:include filename="{COMMON_DIR / "gpu_lidar.urdf.xacro"}"/>\n'
+                f'  <link name="base_link"/>\n'
+                f'  <xacro:gpu_lidar_3d name="vlp16" parent="base_link" vertical_samples="16"/>\n'
+                f'</robot>\n',
+                encoding="utf-8",
+            )
+            proc3d = subprocess.run([xacro_bin, str(test_3d_xacro)], capture_output=True, text=True, check=False)
+            self.assertEqual(proc3d.returncode, 0, proc3d.stderr)
+            root3d = ET.fromstring(proc3d.stdout)
+            s3d = root3d.find(".//sensor[@type='gpu_lidar']")
+            assert s3d is not None
+            self.assertEqual(s3d.findtext(".//vertical/samples"), "16")
+            self.assertEqual(s3d.findtext(".//horizontal/samples"), "1024")
+
+
+if __name__ == "__main__":
+    unittest.main()

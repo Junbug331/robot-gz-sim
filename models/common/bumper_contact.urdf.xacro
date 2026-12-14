@@ -1,0 +1,65 @@
+<?xml version="1.0"?>
+<!-- Reusable opt-in Gazebo Jetty bumper contact sensor macro (<sensor type="contact">).
+     Requires gz-sim-contact-system in the world SDF (auto-injected by generic_diff_drive_sim.launch.py
+     when enable_bumper_contact:=true). Default enable:=false emits zero links/collisions so existing
+     chassis collision envelopes and physics stay bit-for-bit identical. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="bumper_contact" params="
+      name:=front_bumper
+      parent:=base_link
+      xyz:='0.655 0 0.080'
+      rpy:='0 0 0'
+      size_x:=0.012
+      size_y:=0.660
+      size_z:=0.080
+      topic:=/bumper/contacts
+      update_rate:=50.0
+      enable:=false
+      show_visual:=false">
+
+    <xacro:property name="_en_bumper" value="${str(enable).lower() == 'true'}"/>
+    <xacro:property name="_vis_bumper" value="${str(show_visual).lower() == 'true'}"/>
+
+    <xacro:if value="${_en_bumper}">
+      <link name="${name}_link">
+        <inertial>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <mass value="0.050"/>
+          <inertia ixx="0.0002" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0002"/>
+        </inertial>
+        <xacro:if value="${_vis_bumper}">
+          <visual name="${name}_strip">
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <geometry><box size="${size_x} ${size_y} ${size_z}"/></geometry>
+            <material name="bumper_rubber"><color rgba="0.10 0.10 0.12 1.0"/></material>
+          </visual>
+        </xacro:if>
+        <!-- Single unnamed collision on a preserveFixedJoint link maps deterministically to
+             '${name}_link_collision' under sdformat URDF->SDF conversion. -->
+        <collision>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><box size="${size_x} ${size_y} ${size_z}"/></geometry>
+        </collision>
+      </link>
+      <joint name="${name}_joint" type="fixed">
+        <parent link="${parent}"/>
+        <child link="${name}_link"/>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+      </joint>
+      <gazebo reference="${name}_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+      <gazebo reference="${name}_link">
+        <sensor name="${name}_sensor" type="contact">
+          <always_on>1</always_on>
+          <update_rate>${update_rate}</update_rate>
+          <contact>
+            <collision>${name}_link_collision</collision>
+            <topic>${topic}</topic>
+          </contact>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

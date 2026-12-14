@@ -269,5 +269,40 @@ TEST(SweptLidarNoiseModelTest, Tim571HeavyTailAndBurstDropoutMatchSpec)
     EXPECT_GT(tail_hits, 50);
 }
 
+TEST(SweptLidarNoiseModelTest, ThermalRangeBiasAndDriftMatchesOrnsteinUhlenbeck)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.range_noise_std_m = 0.0;
+    cfg.range_bias_m = 0.004;
+    cfg.range_bias_rw_std = 0.001;
+    cfg.range_bias_corr_time_s = 60.0;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // Constant range bias shifts noise-free measurements identically.
+    EXPECT_NEAR(applyRangeNoise(cfg, 3.0, 0.0, 0.0), 3.004, 1e-9);
+    EXPECT_NEAR(applyRangeNoise(cfg, 3.0, 0.0, -0.002), 3.002, 1e-9);
+
+    // Ornstein-Uhlenbeck drift stays bounded around stationary sigma = rw_std * sqrt(tau / 2).
+    std::mt19937 rng(4242u);
+    std::normal_distribution<double> zdist(0.0, 1.0);
+    double bias = 0.0;
+    double sum_sq = 0.0;
+    constexpr int kSteps = 6000;
+    for (int i = 0; i < kSteps; ++i)
+    {
+        bias = stepRangeBiasDrift(bias, cfg, 0.1, zdist(rng));
+        sum_sq += bias * bias;
+    }
+    const double emp_rms = std::sqrt(sum_sq / kSteps);
+    const double expected_rms = cfg.range_bias_rw_std * std::sqrt(cfg.range_bias_corr_time_s * 0.5);
+    EXPECT_GT(emp_rms, 0.5 * expected_rms);
+    EXPECT_LT(emp_rms, 1.5 * expected_rms);
+
+    SweptLidarNoiseConfig bad_drift{};
+    bad_drift.range_bias_rw_std = -0.001;
+    EXPECT_FALSE(bad_drift.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

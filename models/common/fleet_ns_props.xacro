@@ -18,8 +18,11 @@
   <xacro:property name="fleet_imu_raw_topic" value="${fleet_ns_prefix + '/imu/raw'}"/>
   <xacro:property name="fleet_lidar0_scan_topic" value="${fleet_ns_prefix + '/lidar_0/scan'}"/>
   <xacro:property name="fleet_lidar0_swept_topic" value="${fleet_ns_prefix + '/lidar_0/swept'}"/>
+  <xacro:property name="fleet_lidar0_gpu_raw_topic" value="${fleet_ns_prefix + '/lidar_0/gpu_raw'}"/>
   <xacro:property name="fleet_lidar1_scan_topic" value="${fleet_ns_prefix + '/lidar_1/scan'}"/>
   <xacro:property name="fleet_lidar1_swept_topic" value="${fleet_ns_prefix + '/lidar_1/swept'}"/>
+  <xacro:property name="fleet_lidar1_gpu_raw_topic" value="${fleet_ns_prefix + '/lidar_1/gpu_raw'}"/>
+  <xacro:property name="fleet_bumper_contacts_topic" value="${fleet_ns_prefix + '/bumper/contacts'}"/>
   <xacro:property name="fleet_lidar_fault_topic" value="${fleet_ns_prefix + '/fault/lidar' if fleet_has_ns else '/gazebo_sim/fault/lidar'}"/>
   <xacro:property name="fleet_wheel_cmd_topic" value="${fleet_ns_prefix + '/wheel_cmd' if fleet_has_ns else '/gazebo_sim/wheel_cmd'}"/>
   <xacro:property name="fleet_wheel_state_topic" value="${fleet_ns_prefix + '/wheel_state' if fleet_has_ns else '/gazebo_sim/wheel_state'}"/>

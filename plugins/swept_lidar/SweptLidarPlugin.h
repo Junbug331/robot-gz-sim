@@ -99,6 +99,10 @@ private:
     double   max_range_m_       = 25.0;
     double   range_noise_std_m_ = 0.01;
     double   range_noise_per_m_       = 0.0;
+    double   range_bias_m_            = 0.0;
+    double   range_bias_rw_std_       = 0.0;
+    double   range_bias_corr_time_s_  = 120.0;
+    double   active_range_bias_m_     = 0.0;
     double   edge_veiling_prob_       = 0.0;
     double   edge_jump_m_             = 0.25;
     double   heavy_tail_prob_         = 0.0;

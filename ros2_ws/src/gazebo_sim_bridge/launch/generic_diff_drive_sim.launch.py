@@ -114,32 +114,60 @@ def _resolve_can_lift_auto_raise_script() -> str:
     raise RuntimeError(f"can_lift_auto_raise.py not found (checked: {', '.join(candidates)})")
 
 
-def _ensure_world_sensors_plugin(world_path: str) -> str:
-    """Return a world SDF path with gz-sim-sensors-system (ogre2) present when GPU camera streams are opted in."""
-    if not world_path or not os.path.isfile(world_path):
+def _resolve_bridge_script(filename: str) -> str:
+    candidates = [
+        os.path.join(get_package_share_directory("gazebo_sim_bridge"), "scripts", filename),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts", filename)),
+    ]
+    for cand in candidates:
+        if os.path.isfile(cand):
+            return cand
+    raise RuntimeError(f"{filename} not found (checked: {', '.join(candidates)})")
+
+
+def _ensure_world_plugins(world_path: str, *, need_sensors: bool = False, need_contact: bool = False) -> str:
+    """Return a world SDF path with requested Gazebo system plugins (ogre2 Sensors and/or Contact) present."""
+    if (not need_sensors and not need_contact) or not world_path or not os.path.isfile(world_path):
         return world_path
     with open(world_path, encoding="utf-8") as fh:
         text = fh.read()
-    if "gz-sim-sensors-system" in text or "gz::sim::systems::Sensors" in text:
+    add_sensors = need_sensors and ("gz-sim-sensors-system" not in text and "gz::sim::systems::Sensors" not in text)
+    add_contact = need_contact and ("gz-sim-contact-system" not in text and "gz::sim::systems::Contact" not in text)
+    if not add_sensors and not add_contact:
         return world_path
-    m = _WORLD_NAME_RE.search(text)
-    if not m:
-        return world_path
-    insert_at = text.find(">", m.start())
-    if insert_at < 0:
-        return world_path
-    snippet = (
-        '\n    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">'
-        "\n      <render_engine>ogre2</render_engine>"
-        "\n    </plugin>\n"
-    )
-    patched = text[: insert_at + 1] + snippet + text[insert_at + 1 :]
+    snippets = []
+    if add_sensors:
+        snippets.append(
+            '    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">\n'
+            "      <render_engine>ogre2</render_engine>\n"
+            "    </plugin>\n"
+        )
+    if add_contact:
+        snippets.append(
+            '    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>\n'
+        )
+    insert_at = text.rfind("</world>")
+    if insert_at >= 0:
+        patched = text[:insert_at] + "".join(snippets) + text[insert_at:]
+    else:
+        m = _WORLD_NAME_RE.search(text)
+        if not m:
+            return world_path
+        close_idx = text.find("/>", m.start())
+        if close_idx < 0:
+            return world_path
+        patched = text[:close_idx] + ">\n" + "".join(snippets) + "  </world>" + text[close_idx + 2 :]
     tmp_dir = os.environ.get("ROS_HOME") or tempfile.gettempdir()
     os.makedirs(tmp_dir, exist_ok=True)
     fd, out_path = tempfile.mkstemp(prefix="gz_sensors_world_", suffix=".sdf", dir=tmp_dir)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(patched)
     return out_path
+
+
+def _ensure_world_sensors_plugin(world_path: str) -> str:
+    """Return a world SDF path with gz-sim-sensors-system (ogre2) present when GPU sensors are opted in."""
+    return _ensure_world_plugins(world_path, need_sensors=True)
 
 
 def _read_world_pose_meta(world_path: str) -> tuple[str, dict[str, float]]:
@@ -385,6 +413,39 @@ def _load_robot_kinematics(robot: str) -> dict:
                 f"duplicate depth topic={front_depth['topic']!r} between front_depth and back_depth in '{model_path}'"
             )
     cameras = _parse_camera_sensors(sensors, model_path)
+
+    def _lidar_spec(key: str) -> dict:
+        raw_l = sensors.get(key)
+        lcfg = raw_l if isinstance(raw_l, dict) else {}
+        fov_deg = float(lcfg.get("fov_deg", 360.0 if robot in ("trolley_cart", "generic_diff_drive") else 270.0))
+        full_circle = abs(fov_deg) >= 359.5
+        fov_min_deg = -180.0 if full_circle else -45.0
+        fov_max_deg = 180.0 if full_circle else (fov_min_deg + fov_deg)
+        default_beams = 720 if robot == "generic_diff_drive" else (2160 if robot == "trolley_cart" else 811)
+        beams = default_beams if robot == "generic_diff_drive" else int(lcfg.get("beams", default_beams))
+        rate_hz = float(lcfg.get("rate_hz", 10.0 if full_circle else 15.0))
+        sweep_dir = -1 if robot == "trolley_cart" else int(lcfg.get("sweep_direction", 1))
+        min_range_m = 0.03 if robot == "trolley_cart" else float(lcfg.get("min_range_m", 0.05))
+        max_range_m = float(lcfg.get("max_range_m", 25.0))
+        upside_down = bool(lcfg.get("upside_down", False))
+        raw_sv = lcfg.get("sim_view_deg")
+        sim_view_str = ""
+        if isinstance(raw_sv, (list, tuple)) and len(raw_sv) == 2:
+            sim_view_str = f"{float(raw_sv[0])} {float(raw_sv[1])}"
+        return {
+            "beams": beams,
+            "fov_min_deg": fov_min_deg,
+            "fov_max_deg": fov_max_deg,
+            "rate_hz": rate_hz,
+            "sweep_direction": sweep_dir,
+            "min_range_m": min_range_m,
+            "max_range_m": max_range_m,
+            "upside_down": upside_down,
+            "sim_view_deg": sim_view_str,
+            "heavy_tail_prob": 0.0 if full_circle else 0.005,
+            "burst_dropout_prob": 0.0 if full_circle else 0.001,
+        }
+
     return {
         "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
         "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
@@ -393,6 +454,8 @@ def _load_robot_kinematics(robot: str) -> dict:
         "has_cameras": bool(cameras),
         "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
         "cameras": cameras,
+        "lidar_0": _lidar_spec("lidar_0"),
+        "lidar_1": _lidar_spec("lidar_1"),
         "front_depth": front_depth,
         "back_depth": back_depth,
         "front_depth_min_m": front_depth["min_depth_m"],
@@ -529,8 +592,20 @@ def _build_robot_nodes(context, *args, **kwargs):
         b_depth = True
     any_d455_gpu_stream = kinematics["has_depth"] and (f_color or f_depth or f_infra or b_color or b_depth or b_infra)
     any_robot_camera_stream = kinematics["has_cameras"] and enable_cameras
-    if any_d455_gpu_stream or any_robot_camera_stream:
-        world_path = _ensure_world_sensors_plugin(world_path)
+    lidar_backend = LaunchConfiguration("lidar_backend").perform(context).strip().lower() or "swept"
+    if lidar_backend not in ("swept", "gpu_lidar"):
+        raise RuntimeError(f"invalid lidar_backend '{lidar_backend}' (expected swept|gpu_lidar)")
+    gpu_lidar_sub_sweeps_raw = LaunchConfiguration("gpu_lidar_sub_sweeps").perform(context).strip() or "10"
+    if not _ASCII_DIGITS_RE.fullmatch(gpu_lidar_sub_sweeps_raw) or int(gpu_lidar_sub_sweeps_raw, 10) < 1:
+        raise RuntimeError(f"invalid gpu_lidar_sub_sweeps '{gpu_lidar_sub_sweeps_raw}' (expected integer >= 1)")
+    gpu_lidar_sub_sweeps = int(gpu_lidar_sub_sweeps_raw, 10)
+    enable_bumper_contact = LaunchConfiguration("enable_bumper_contact").perform(context).strip().lower() == "true"
+    use_gpu_lidar = lidar_backend == "gpu_lidar"
+    need_sensors_plugin = any_d455_gpu_stream or any_robot_camera_stream or use_gpu_lidar
+    if need_sensors_plugin or enable_bumper_contact:
+        world_path = _ensure_world_plugins(
+            world_path, need_sensors=need_sensors_plugin, need_contact=enable_bumper_contact
+        )
     enable_lidar_1 = _resolve_arg(context, "enable_lidar_1", defaults["enable_lidar_1"])
     enable_arm = _resolve_arg(context, "enable_arm", defaults["enable_arm"])
     imu_latency_s = _resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"])
@@ -583,6 +658,13 @@ def _build_robot_nodes(context, *args, **kwargs):
         xacro_args.append("rig93_calibrated_lidar_mounts:=true")
     if lidar_scan_z_m and lidar_scan_z_m != "auto":
         xacro_args.append(f"lidar_scan_z_m:={lidar_scan_z_m}")
+    if use_gpu_lidar:
+        xacro_args.extend([
+            "lidar_backend:=gpu_lidar",
+            f"gpu_lidar_sub_sweeps:={gpu_lidar_sub_sweeps}",
+        ])
+    if enable_bumper_contact:
+        xacro_args.append("enable_bumper_contact:=true")
     if enable_arm.lower() == "true":
         xacro_args.append("enable_arm:=true")
     if use_slip_map.lower() == "true":
@@ -742,6 +824,11 @@ def _build_robot_nodes(context, *args, **kwargs):
                 cam1 = kinematics["cameras"][1]
                 link_bridge_params["camera1_device_id"] = cam1.device_id
                 link_bridge_params["camera1_topic"] = cam1.topic
+        if use_gpu_lidar:
+            # gpu_lidar_swept_composer.py binds the real GZS1 lidar ports 26560/26561; move
+            # gazebo_sim_link_bridge_node's unused SweptLidar ports to private container ports.
+            link_bridge_params["lidar0_port"] = 26562
+            link_bridge_params["lidar1_port"] = 26563
         link_bridge = Node(
             package="gazebo_sim_bridge",
             executable="gazebo_sim_link_bridge_node",
@@ -768,25 +855,81 @@ def _build_robot_nodes(context, *args, **kwargs):
             ],
             output="screen",
         )
-        bridge_args = ["/lidar_0/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan"]
-        bridge_remaps = [("/lidar_0/scan", "/scan")]
-        if enable_lidar_1.lower() == "true":
-            bridge_args.append("/lidar_1/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
-            bridge_remaps.append(("/lidar_1/scan", "/scan_1"))
+        bridge_args = []
+        bridge_remaps = []
+        if not use_gpu_lidar:
+            bridge_args.append("/lidar_0/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+            bridge_remaps.append(("/lidar_0/scan", "/scan"))
+            if enable_lidar_1.lower() == "true":
+                bridge_args.append("/lidar_1/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+                bridge_remaps.append(("/lidar_1/scan", "/scan_1"))
         if kinematics["has_depth"]:
             if front_depth_cfg["present"]:
                 bridge_args.append(f"{front_depth_cfg['topic']}@sensor_msgs/msg/Image[gz.msgs.Image")
             if back_depth_cfg["present"]:
                 bridge_args.append(f"{back_depth_cfg['topic']}@sensor_msgs/msg/Image[gz.msgs.Image")
-        ros2_sensor_bridge = Node(
-            package="ros_gz_bridge",
-            executable="parameter_bridge",
-            name="ros2_sensor_bridge",
-            arguments=bridge_args,
-            remappings=bridge_remaps,
-            output="screen",
+        if bridge_args:
+            ros2_sensor_bridge = Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                name="ros2_sensor_bridge",
+                arguments=bridge_args,
+                remappings=bridge_remaps,
+                output="screen",
+            )
+            actions.extend([ros2_adapter, ros2_sensor_bridge])
+        else:
+            actions.append(ros2_adapter)
+
+    if use_gpu_lidar:
+        gpu_lidar_bridge_args = [
+            "/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+            "/gazebo_sim/fault/lidar@std_msgs/msg/String[gz.msgs.StringMsg",
+        ]
+        if enable_lidar_1.lower() == "true":
+            gpu_lidar_bridge_args.append("/lidar_1/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+        actions.append(
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                name="gpu_lidar_raw_bridge",
+                arguments=gpu_lidar_bridge_args,
+                output="screen",
+            )
         )
-        actions.extend([ros2_adapter, ros2_sensor_bridge])
+        composer_script = _resolve_bridge_script("gpu_lidar_swept_composer.py")
+        lidar_slots = [(0, "lidar_0", 26560, "/scan", derived_seeds["lidar_0"])]
+        if enable_lidar_1.lower() == "true":
+            lidar_slots.append((1, "lidar_1", 26561, "/scan_1", derived_seeds["lidar_1"]))
+        for sid, lkey, gzs1_port, ros2_alias, lseed in lidar_slots:
+            lspec = kinematics[lkey]
+            cmd = [
+                "python3", "-B", composer_script,
+                "--sensor-id", str(sid),
+                "--frame-id", f"{lkey}_link",
+                "--raw-topic", f"/{lkey}/gpu_raw",
+                "--out-topic", f"/{lkey}/scan",
+                "--bind-host", bind_host,
+                "--gzs1-port", str(gzs1_port if use_gzs1 else 0),
+                "--num-beams", str(lspec["beams"]),
+                "--fov-min-deg", str(lspec["fov_min_deg"]),
+                "--fov-max-deg", str(lspec["fov_max_deg"]),
+                "--scan-rate-hz", str(lspec["rate_hz"]),
+                "--sweep-direction", str(lspec["sweep_direction"]),
+                "--min-range-m", str(lspec["min_range_m"]),
+                "--max-range-m", str(lspec["max_range_m"]),
+                "--sub-sweeps-per-rev", str(gpu_lidar_sub_sweeps),
+                "--heavy-tail-prob", str(lspec["heavy_tail_prob"]),
+                "--burst-dropout-prob", str(lspec["burst_dropout_prob"]),
+                "--seed", str(lseed),
+            ]
+            if lspec["upside_down"]:
+                cmd.append("--upside-down")
+            if lspec["sim_view_deg"]:
+                cmd.extend(["--sim-view-deg", lspec["sim_view_deg"]])
+            if use_ros2:
+                cmd.extend(["--ros2-alias-topic", ros2_alias])
+            actions.append(ExecuteProcess(cmd=cmd, output="screen"))
 
     if kinematics["has_depth"]:
         d455_bridge_args = []
@@ -926,6 +1069,21 @@ def generate_launch_description():
         default_value="20",
         description="Angular sub-sectors per LiDAR revolution (1 = snapshot control, 15..30 = swept).",
     )
+    lidar_backend_arg = DeclareLaunchArgument(
+        "lidar_backend",
+        default_value="swept",
+        description="2D LiDAR backend: swept (CPU rolling-sweep plugin default) or gpu_lidar (OGRE2 GPU LiDAR + rolling-shutter composer).",
+    )
+    gpu_lidar_sub_sweeps_arg = DeclareLaunchArgument(
+        "gpu_lidar_sub_sweeps",
+        default_value="10",
+        description="GPU sub-sweeps per revolution for lidar_backend:=gpu_lidar motion distortion (1 = snapshot, 8..16 = swept).",
+    )
+    enable_bumper_contact_arg = DeclareLaunchArgument(
+        "enable_bumper_contact",
+        default_value="false",
+        description="Enable opt-in front bumper contact sensor (<sensor type='contact'> + gz-sim-contact-system).",
+    )
     zero_slip_arg = DeclareLaunchArgument(
         "zero_slip",
         default_value="false",
@@ -1046,6 +1204,7 @@ def generate_launch_description():
     return LaunchDescription(
         [
             world_arg, robot_arg, body_visual_arg, headless_arg, slices_arg,
+            lidar_backend_arg, gpu_lidar_sub_sweeps_arg, enable_bumper_contact_arg,
             zero_slip_arg, use_slip_map_arg, slip_map_uri_arg, watchdog_arg, unsafe_wd_arg,
             imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,

@@ -32,6 +32,8 @@
       color_height:=480
       color_fps:=30
       color_hfov_deg:=90.0
+      color_noise_stddev:=0.005
+      infra_noise_stddev:=0.007
       imu_fps:=200">
 
     <xacro:property name="_rlink" value="${name + '_link' if root_link == '__default__' else root_link}"/>
@@ -203,6 +205,11 @@
               <near>0.05</near>
               <far>20.0</far>
             </clip>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>${color_noise_stddev}</stddev>
+            </noise>
           </camera>
         </sensor>
       </gazebo>
@@ -257,6 +264,11 @@
               <near>0.05</near>
               <far>20.0</far>
             </clip>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>${infra_noise_stddev}</stddev>
+            </noise>
           </camera>
         </sensor>
       </gazebo>
@@ -284,12 +296,19 @@
               <near>0.05</near>
               <far>20.0</far>
             </clip>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>${infra_noise_stddev}</stddev>
+            </noise>
           </camera>
         </sensor>
       </gazebo>
     </xacro:if>
 
-    <!-- Opt-in internal Bosch BMI055 6-axis IMU (default OFF; never enabled together with WT901 by default). -->
+    <!-- Opt-in internal Bosch BMI055 6-axis IMU (default OFF; never enabled together with WT901 by default).
+         White noise, turn-on bias, and Gauss-Markov dynamic bias drift match Bosch BMI055 datasheet at 200 Hz:
+         gyro 0.014 deg/s/sqrt(Hz) + ~10 deg/h in-run bias instability; accel 150 ug/sqrt(Hz) + 0.002 m/s^2 drift. -->
     <xacro:if value="${_en_imu}">
       <gazebo reference="${name}_imu_frame">
         <sensor name="${name}_imu" type="imu">
@@ -300,14 +319,14 @@
           <frame_id>${name}_imu_optical_frame</frame_id>
           <imu>
             <angular_velocity>
-              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev></noise></x>
-              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev></noise></y>
-              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev></noise></z>
+              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev><dynamic_bias_stddev>0.00005</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></x>
+              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev><dynamic_bias_stddev>0.00005</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></y>
+              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.00244</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.001</bias_stddev><dynamic_bias_stddev>0.00005</dynamic_bias_stddev><dynamic_bias_correlation_time>1000.0</dynamic_bias_correlation_time></noise></z>
             </angular_velocity>
             <linear_acceleration>
-              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev></noise></x>
-              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev></noise></y>
-              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev></noise></z>
+              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev><dynamic_bias_stddev>0.002</dynamic_bias_stddev><dynamic_bias_correlation_time>300.0</dynamic_bias_correlation_time></noise></x>
+              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev><dynamic_bias_stddev>0.002</dynamic_bias_stddev><dynamic_bias_correlation_time>300.0</dynamic_bias_correlation_time></noise></y>
+              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.01471</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev><dynamic_bias_stddev>0.002</dynamic_bias_stddev><dynamic_bias_correlation_time>300.0</dynamic_bias_correlation_time></noise></z>
             </linear_acceleration>
           </imu>
         </sensor>

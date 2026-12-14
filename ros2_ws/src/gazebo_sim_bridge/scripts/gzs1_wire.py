@@ -93,6 +93,60 @@ def decode_wheel_state(buf):
     }
 
 
+def encode_lidar_scan(
+    sensor_id,
+    seq,
+    stamp_ns,
+    scan_start_ns,
+    scan_end_ns,
+    angle_min,
+    angle_inc,
+    range_min,
+    range_max,
+    sweep_dir,
+    ranges,
+    intensities=(),
+    offsets_us=(),
+):
+    n = len(ranges)
+    ic = len(intensities)
+    tc = len(offsets_us)
+    payload_bytes = 48 + 4 * n + 4 * ic + 4 * tc
+    hdr = struct.pack(
+        "<IHHHHIqII",
+        GZS1_MAGIC,
+        1,
+        2,
+        int(sensor_id),
+        0,
+        int(seq),
+        int(stamp_ns),
+        payload_bytes,
+        0,
+    )
+    meta = struct.pack(
+        "<qqffffiIII",
+        int(scan_start_ns),
+        int(scan_end_ns),
+        float(angle_min),
+        float(angle_inc),
+        float(range_min),
+        float(range_max),
+        int(sweep_dir),
+        n,
+        ic,
+        tc,
+    )
+    parts = [hdr, meta]
+    if n:
+        parts.append(struct.pack(f"<{n}f", *[float(r) for r in ranges]))
+    if ic:
+        parts.append(struct.pack(f"<{ic}f", *[float(v) for v in intensities]))
+    if tc:
+        parts.append(struct.pack(f"<{tc}i", *[int(t) for t in offsets_us]))
+    return b"".join(parts)
+
+
 def decode_lidar_scan(buf):
     mtype, sid, seq, stamp_ns = decode_header(buf)
     if mtype != 2:
@@ -232,6 +286,22 @@ def verify_golden_json(path):
                      f"lidar_scan arrays mismatch: {d}")
             _require(list(d["offsets_us"]) == p["beam_time_offset_us"],
                      f"lidar_scan offsets mismatch: {d}")
+            enc = encode_lidar_scan(
+                frame["sensor_id"],
+                frame["seq"],
+                frame["stamp_mono_ns"],
+                p["scan_start_ns"],
+                p["scan_end_ns"],
+                p["angle_min_rad"],
+                p["angle_increment_rad"],
+                p["range_min_m"],
+                p["range_max_m"],
+                p["sweep_direction"],
+                p["ranges_m"],
+                p["intensities"],
+                p["beam_time_offset_us"],
+            )
+            _require(enc == raw, f"lidar_scan roundtrip mismatch: {enc.hex()} != {raw.hex()}")
         elif name == "imu_sample":
             d = decode_imu(raw)
             _require(list(d["accel"]) == p["accel_mps2"] and list(d["gyro"]) == p["gyro_rad_s"],

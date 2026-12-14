@@ -4,6 +4,9 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="trolley_cart">
 
   <xacro:arg name="body_visual_xacro" default="/opt/gazebo_sim/models/trolley_cart/meshes/trolley_body_visual.xacro"/>
+  <xacro:arg name="lidar_backend" default="swept"/>
+  <xacro:arg name="gpu_lidar_sub_sweeps" default="10"/>
+  <xacro:arg name="enable_bumper_contact" default="false"/>
   <xacro:arg name="slices_per_rev" default="20"/>
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="watchdog_ms" default="300"/>
@@ -26,6 +29,8 @@
 
   <xacro:property name="wb" value="0.284"/>
   <xacro:property name="wr" value="0.0855"/>
+  <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
+  <xacro:property name="gpu_sub_rate_hz" value="${10.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="enc_ticks" value="${0 if zs else 5470}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
@@ -40,6 +45,8 @@
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
+  <xacro:include filename="../common/gpu_lidar.urdf.xacro"/>
+  <xacro:include filename="../common/bumper_contact.urdf.xacro"/>
   <xacro:include filename="$(arg body_visual_xacro)"/>
 
   <link name="base_link">
@@ -338,31 +345,59 @@
       <state_rate_hz>100.0</state_rate_hz>
     </plugin>
 
-    <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
-      <link_name>lidar_0_link</link_name>
-      <sensor_id>0</sensor_id>
-      <topic>${fleet_lidar0_scan_topic}</topic>
-      <swept_topic>${fleet_lidar0_swept_topic}</swept_topic>
-      <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
-      <xacro:if value="${fleet_has_ns}">
-        <reset_topic>${fleet_reset_topic}</reset_topic>
-        <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
-        <noise_seed>$(arg lidar_0_noise_seed)</noise_seed>
-        <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
-      </xacro:if>
-      <fov_min_deg>-180.0</fov_min_deg>
-      <fov_max_deg>180.0</fov_max_deg>
-      <num_beams>2160</num_beams>
-      <scan_rate_hz>10.0</scan_rate_hz>
-      <sweep_direction>-1</sweep_direction>
-      <min_range_m>0.03</min_range_m>
-      <max_range_m>25.0</max_range_m>
-      <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
-      <dropout_prob>0.0</dropout_prob>
-      <upside_down>true</upside_down>
-      <sim_view_deg>2.8 181.0</sim_view_deg>
-      <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
-    </plugin>
+    <xacro:if value="${lidar_be == 'swept'}">
+      <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+        <link_name>lidar_0_link</link_name>
+        <sensor_id>0</sensor_id>
+        <topic>${fleet_lidar0_scan_topic}</topic>
+        <swept_topic>${fleet_lidar0_swept_topic}</swept_topic>
+        <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
+        <xacro:if value="${fleet_has_ns}">
+          <reset_topic>${fleet_reset_topic}</reset_topic>
+          <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
+          <noise_seed>$(arg lidar_0_noise_seed)</noise_seed>
+          <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
+        </xacro:if>
+        <fov_min_deg>-180.0</fov_min_deg>
+        <fov_max_deg>180.0</fov_max_deg>
+        <num_beams>2160</num_beams>
+        <scan_rate_hz>10.0</scan_rate_hz>
+        <sweep_direction>-1</sweep_direction>
+        <min_range_m>0.03</min_range_m>
+        <max_range_m>25.0</max_range_m>
+        <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+        <dropout_prob>0.0</dropout_prob>
+        <upside_down>true</upside_down>
+        <sim_view_deg>2.8 181.0</sim_view_deg>
+        <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+      </plugin>
+    </xacro:if>
   </gazebo>
+
+  <!-- Opt-in front bumper contact sensor (default OFF: zero extra collisions or physics changes). -->
+  <xacro:bumper_contact
+      name="front_bumper"
+      parent="base_link"
+      xyz="0.446 0 0.158"
+      size_x="0.012"
+      size_y="0.420"
+      size_z="0.060"
+      topic="${fleet_bumper_contacts_topic}"
+      enable="$(arg enable_bumper_contact)"/>
+
+  <!-- Opt-in GPU-accelerated 2D LiDAR backend (lidar_backend:=gpu_lidar; STL-27L 2160 beams @ 10 Hz). -->
+  <xacro:if value="${lidar_be == 'gpu_lidar'}">
+    <xacro:gpu_lidar_2d
+        link_name="lidar_0_link"
+        sensor_name="gpu_lidar_0"
+        topic="${fleet_lidar0_gpu_raw_topic}"
+        samples="2160"
+        min_angle="-3.1415926536"
+        max_angle="3.1386837717"
+        range_min="0.03"
+        range_max="25.0"
+        update_rate="${gpu_sub_rate_hz}"
+        range_noise_stddev="$(arg lidar_noise_std_m)"/>
+  </xacro:if>
 
 </robot>

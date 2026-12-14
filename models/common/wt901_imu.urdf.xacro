@@ -17,11 +17,21 @@
       update_rate:=106.26
       topic:=/imu/raw
       enable_sensor:=true
-      show_visual:=true">
+      show_visual:=true
+      enable_gz_imu_noise:=false
+      gyro_noise_stddev:=0.000527
+      gyro_bias_stddev:=0.00004
+      gyro_dynamic_bias_stddev:=0.0002
+      gyro_dynamic_bias_correlation_time:=300.0
+      accel_noise_stddev:=0.00516
+      accel_bias_stddev:=0.005
+      accel_dynamic_bias_stddev:=0.001
+      accel_dynamic_bias_correlation_time:=300.0">
 
     <xacro:property name="_en_wt901" value="${str(enable_sensor).lower() == 'true'}"/>
     <xacro:property name="_alias_imu" value="${str(alias_imu_link).lower() == 'true'}"/>
     <xacro:property name="_show_wt901_vis" value="${str(show_visual).lower() == 'true'}"/>
+    <xacro:property name="_en_gz_imu_noise" value="${str(enable_gz_imu_noise).lower() == 'true'}"/>
 
     <link name="${link_name}">
       <inertial>
@@ -61,6 +71,22 @@
           <visualize>false</visualize>
           <topic>${topic}</topic>
           <frame_id>${link_name}</frame_id>
+          <xacro:if value="${_en_gz_imu_noise}">
+            <!-- Optional native gz-sensors IMU noise + dynamic bias drift for standalone Gazebo use
+                 (keep false when ImuNoiseDelayNode is active so noise/drift is never applied twice). -->
+            <imu>
+              <angular_velocity>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${gyro_bias_stddev}</bias_stddev><dynamic_bias_stddev>${gyro_dynamic_bias_stddev}</dynamic_bias_stddev><dynamic_bias_correlation_time>${gyro_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${gyro_bias_stddev}</bias_stddev><dynamic_bias_stddev>${gyro_dynamic_bias_stddev}</dynamic_bias_stddev><dynamic_bias_correlation_time>${gyro_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${gyro_bias_stddev}</bias_stddev><dynamic_bias_stddev>${gyro_dynamic_bias_stddev}</dynamic_bias_stddev><dynamic_bias_correlation_time>${gyro_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></z>
+              </angular_velocity>
+              <linear_acceleration>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${accel_bias_stddev}</bias_stddev><dynamic_bias_stddev>${accel_dynamic_bias_stddev}</dynamic_bias_stddev><dynamic_bias_correlation_time>${accel_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${accel_bias_stddev}</bias_stddev><dynamic_bias_stddev>${accel_dynamic_bias_stddev}</dynamic_bias_stddev><dynamic_bias_correlation_time>${accel_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${accel_bias_stddev}</bias_stddev><dynamic_bias_stddev>${accel_dynamic_bias_stddev}</dynamic_bias_stddev><dynamic_bias_correlation_time>${accel_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></z>
+              </linear_acceleration>
+            </imu>
+          </xacro:if>
         </sensor>
       </gazebo>
     </xacro:if>

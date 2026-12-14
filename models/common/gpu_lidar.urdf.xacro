@@ -1,0 +1,160 @@
+<?xml version="1.0"?>
+<!-- Reusable Gazebo Jetty GPU-accelerated 2D & 3D LiDAR macros (<sensor type="gpu_lidar"> on OGRE2).
+     Requires gz-sim-sensors-system (<render_engine>ogre2</render_engine>) in the world SDF and an active GPU.
+     Noise tags configure physically grounded Gaussian range noise, turn-on range bias, and slow dynamic
+     thermal range drift; 2D rolling-shutter ego-motion distortion is composed by gpu_lidar_swept_composer.py
+     from high-rate GPU sub-sweeps. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- 2D GPU LiDAR macro attached to an existing sensor link (e.g. lidar_0_link, lidar_1_link). -->
+  <xacro:macro name="gpu_lidar_2d" params="
+      link_name:=lidar_0_link
+      sensor_name:=gpu_lidar_0
+      topic:=/lidar_0/gpu_raw
+      frame_id:=__default__
+      samples:=811
+      min_angle:=-0.7853981634
+      max_angle:=3.9269908170
+      range_min:=0.05
+      range_max:=25.0
+      update_rate:=150.0
+      range_noise_stddev:=0.003
+      range_bias_mean:=0.0
+      visualize:=false">
+
+    <xacro:property name="_gl2d_frame" value="${link_name if frame_id == '__default__' else frame_id}"/>
+
+    <gazebo reference="${link_name}">
+      <sensor name="${sensor_name}" type="gpu_lidar">
+        <always_on>1</always_on>
+        <update_rate>${update_rate}</update_rate>
+        <visualize>${visualize}</visualize>
+        <topic>${topic}</topic>
+        <frame_id>${_gl2d_frame}</frame_id>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>${samples}</samples>
+              <resolution>1</resolution>
+              <min_angle>${min_angle}</min_angle>
+              <max_angle>${max_angle}</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0.0</min_angle>
+              <max_angle>0.0</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>${range_min}</min>
+            <max>${range_max}</max>
+            <resolution>0.001</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>${range_bias_mean}</mean>
+            <stddev>${range_noise_stddev}</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Reusable multi-layer 3D spinning GPU LiDAR macro (16-ch default; 32/64-ch configurable).
+       Publishes gz.msgs.LaserScan on ${topic} and gz.msgs.PointCloudPacked on ${topic}/points. -->
+  <xacro:macro name="gpu_lidar_3d" params="
+      name:=lidar_3d
+      parent:=base_link
+      link_name:=__default__
+      joint_name:=__default__
+      create_link:=true
+      xyz:='0 0 0.35'
+      rpy:='0 0 0'
+      topic:=/lidar_3d/scan
+      horizontal_samples:=1024
+      horizontal_min_angle:=-3.1415926536
+      horizontal_max_angle:=3.1415926536
+      vertical_samples:=16
+      vertical_min_angle:=-0.2617993878
+      vertical_max_angle:=0.2617993878
+      range_min:=0.30
+      range_max:=100.0
+      update_rate:=10.0
+      range_noise_stddev:=0.015
+      range_bias_mean:=0.0
+      visualize:=false">
+
+    <xacro:property name="_gl3d_link" value="${name + '_link' if link_name == '__default__' else link_name}"/>
+    <xacro:property name="_gl3d_joint" value="${name + '_joint' if joint_name == '__default__' else joint_name}"/>
+    <xacro:property name="_gl3d_create" value="${str(create_link).lower() == 'true'}"/>
+
+    <xacro:if value="${_gl3d_create}">
+      <link name="${_gl3d_link}">
+        <inertial>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <mass value="0.830"/>
+          <inertia ixx="0.000908" ixy="0.0" ixz="0.0" iyy="0.000908" iyz="0.0" izz="0.001105"/>
+        </inertial>
+        <visual name="${name}_base">
+          <origin xyz="0 0 -0.024" rpy="0 0 0"/>
+          <geometry><cylinder radius="0.0516" length="0.024"/></geometry>
+          <material name="lidar_3d_aluminum"><color rgba="0.58 0.60 0.64 1.0"/></material>
+        </visual>
+        <visual name="${name}_window">
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><cylinder radius="0.0508" length="0.036"/></geometry>
+          <material name="lidar_3d_optics"><color rgba="0.04 0.05 0.07 1.0"/></material>
+        </visual>
+        <visual name="${name}_cap">
+          <origin xyz="0 0 0.024" rpy="0 0 0"/>
+          <geometry><cylinder radius="0.0516" length="0.012"/></geometry>
+          <material name="lidar_3d_aluminum"/>
+        </visual>
+      </link>
+      <joint name="${_gl3d_joint}" type="fixed">
+        <parent link="${parent}"/>
+        <child link="${_gl3d_link}"/>
+        <origin xyz="${xyz}" rpy="${rpy}"/>
+      </joint>
+      <gazebo reference="${_gl3d_joint}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:if>
+
+    <gazebo reference="${_gl3d_link}">
+      <sensor name="${name}_sensor" type="gpu_lidar">
+        <always_on>1</always_on>
+        <update_rate>${update_rate}</update_rate>
+        <visualize>${visualize}</visualize>
+        <topic>${topic}</topic>
+        <frame_id>${_gl3d_link}</frame_id>
+        <lidar>
+          <scan>
+            <horizontal>
+              <samples>${horizontal_samples}</samples>
+              <resolution>1</resolution>
+              <min_angle>${horizontal_min_angle}</min_angle>
+              <max_angle>${horizontal_max_angle}</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>${vertical_samples}</samples>
+              <resolution>1</resolution>
+              <min_angle>${vertical_min_angle}</min_angle>
+              <max_angle>${vertical_max_angle}</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>${range_min}</min>
+            <max>${range_max}</max>
+            <resolution>0.002</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>${range_bias_mean}</mean>
+            <stddev>${range_noise_stddev}</stddev>
+          </noise>
+        </lidar>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+
+</robot>
