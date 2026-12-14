@@ -22,14 +22,14 @@ HALL_X_MIN_M = -3.0
 HALL_X_MAX_M = 23.0
 HALL_Y_MIN_M = -7.0
 HALL_Y_MAX_M = 7.0
-WALL_HEIGHT_M = 3.0
+WALL_HEIGHT_M = 5.4
 WALL_THICK_M = 0.20
 
 ISLAND_X_MIN_M = 6.0
 ISLAND_X_MAX_M = 14.0
 ISLAND_Y_MIN_M = -1.0
 ISLAND_Y_MAX_M = 2.0
-ISLAND_HEIGHT_M = 2.2
+ISLAND_HEIGHT_M = 3.6
 
 ROBOT_START_POSE = (0.0, -4.0, 0.02, 0.0)
 BYSTANDER_POSE = (9.5, -5.6, 0.0, math.pi / 2.0)
@@ -392,36 +392,553 @@ def _render_person_model_xml(
 {actor_xml}"""
 
 
-def render_worker_follow_sdf() -> str:
+def _mat_xml(rgba: str, spec: str = "0.14 0.14 0.14 1", emissive: str | None = None) -> str:
+    em = f"<emissive>{emissive}</emissive>" if emissive else ""
+    return f"<material><ambient>{rgba}</ambient><diffuse>{rgba}</diffuse><specular>{spec}</specular>{em}</material>"
+
+
+def _col_box_xml(name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, yaw: float = 0.0) -> str:
+    return (
+        f'        <collision name="{name}"><pose>{cx:.3f} {cy:.3f} {cz:.3f} 0 0 {yaw:.4f}</pose>'
+        f"<geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry></collision>"
+    )
+
+
+def _vis_box_xml(
+    name: str,
+    cx: float,
+    cy: float,
+    cz: float,
+    sx: float,
+    sy: float,
+    sz: float,
+    rgba: str,
+    *,
+    yaw: float = 0.0,
+    spec: str = "0.14 0.14 0.14 1",
+    emissive: str | None = None,
+) -> str:
+    return (
+        f'        <visual name="{name}"><pose>{cx:.3f} {cy:.3f} {cz:.3f} 0 0 {yaw:.4f}</pose>'
+        f"<geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry>"
+        f"{_mat_xml(rgba, spec, emissive)}</visual>"
+    )
+
+
+def _col_cyl_xml(name: str, cx: float, cy: float, cz: float, radius: float, length: float) -> str:
+    return (
+        f'        <collision name="{name}"><pose>{cx:.3f} {cy:.3f} {cz:.3f} 0 0 0</pose>'
+        f"<geometry><cylinder><radius>{radius:.3f}</radius><length>{length:.3f}</length></cylinder></geometry></collision>"
+    )
+
+
+def _vis_cyl_xml(
+    name: str,
+    cx: float,
+    cy: float,
+    cz: float,
+    radius: float,
+    length: float,
+    rgba: str,
+    *,
+    spec: str = "0.16 0.16 0.16 1",
+) -> str:
+    return (
+        f'        <visual name="{name}"><pose>{cx:.3f} {cy:.3f} {cz:.3f} 0 0 0</pose>'
+        f"<geometry><cylinder><radius>{radius:.3f}</radius><length>{length:.3f}</length></cylinder></geometry>"
+        f"{_mat_xml(rgba, spec)}</visual>"
+    )
+
+
+def _render_steel_column_xml(prefix: str, cx: float, cy: float, height_m: float, *, add_collision: bool = True) -> list[str]:
+    """Structural steel I-beam column with yellow/black striped safety base guard."""
+    steel = "0.26 0.30 0.36 1"
+    yellow = "0.94 0.74 0.08 1"
+    black = "0.14 0.15 0.17 1"
+    parts: list[str] = []
+    if add_collision:
+        parts.append(_col_box_xml(f"{prefix}_col", cx, cy, 0.5 * height_m, 0.28, 0.28, height_m))
+    # Steel H-column flanges and center web.
+    parts.append(_vis_box_xml(f"{prefix}_flange_n", cx, cy + 0.10, 0.5 * height_m, 0.24, 0.04, height_m, steel, spec="0.28 0.28 0.30 1"))
+    parts.append(_vis_box_xml(f"{prefix}_flange_s", cx, cy - 0.10, 0.5 * height_m, 0.24, 0.04, height_m, steel, spec="0.28 0.28 0.30 1"))
+    parts.append(_vis_box_xml(f"{prefix}_web", cx, cy, 0.5 * height_m, 0.06, 0.18, height_m, steel, spec="0.22 0.22 0.24 1"))
+    # Yellow/black safety base guard bands (z = 0.0 to 1.10 m).
+    band_h = 0.22
+    for idx in range(5):
+        rgba = yellow if (idx % 2 == 0) else black
+        parts.append(_vis_box_xml(f"{prefix}_guard_{idx}", cx, cy, (idx + 0.5) * band_h, 0.30, 0.30, band_h, rgba))
+    return parts
+
+
+def _render_dock_door_xml(prefix: str, wall_x: float, cy: float, *, active_green: bool) -> list[str]:
+    """Industrial ribbed steel roller shutter loading-dock door + bollards on the east wall."""
+    frame_rgba = "0.22 0.25 0.29 1"
+    slat_a = "0.62 0.65 0.69 1"
+    slat_b = "0.53 0.56 0.60 1"
+    seal_rgba = "0.15 0.16 0.18 1"
+    glass_rgba = "0.24 0.30 0.38 1"
+    sign_bg = "0.18 0.22 0.27 1"
+    yellow = "0.94 0.74 0.08 1"
+    lamp_rgba = "0.15 0.88 0.28 1" if active_green else "0.95 0.62 0.10 1"
+    lamp_em = "0.12 0.78 0.24 1" if active_green else "0.85 0.50 0.06 1"
+
+    door_w = 3.20
+    door_h = 3.40
+    parts: list[str] = [
+        # Perimeter jambs & roller drum box proud of the inner east wall face.
+        _vis_box_xml(f"{prefix}_jamb_s", wall_x - 0.05, cy - 0.5 * door_w - 0.09, 0.5 * door_h, 0.14, 0.18, door_h, frame_rgba),
+        _vis_box_xml(f"{prefix}_jamb_n", wall_x - 0.05, cy + 0.5 * door_w + 0.09, 0.5 * door_h, 0.14, 0.18, door_h, frame_rgba),
+        _vis_box_xml(f"{prefix}_drum", wall_x - 0.14, cy, door_h + 0.18, 0.30, door_w + 0.36, 0.36, frame_rgba),
+        # Bottom weather seal.
+        _vis_box_xml(f"{prefix}_seal", wall_x - 0.03, cy, 0.06, 0.08, door_w, 0.12, seal_rgba),
+        # Overhead bay header plaque + safety stripe + dock status lamp.
+        _vis_box_xml(f"{prefix}_sign", wall_x - 0.05, cy, door_h + 0.68, 0.08, 1.50, 0.42, sign_bg),
+        _vis_box_xml(f"{prefix}_sign_bar", wall_x - 0.08, cy, door_h + 0.52, 0.04, 1.44, 0.08, yellow),
+        _vis_box_xml(f"{prefix}_lamp", wall_x - 0.09, cy - 0.5 * door_w - 0.09, door_h + 0.55, 0.08, 0.14, 0.14, lamp_rgba, emissive=lamp_em),
+    ]
+    # 10 horizontal ribbed roller slats.
+    slat_count = 10
+    slat_h = (door_h - 0.12) / slat_count
+    for i in range(slat_count):
+        sz = 0.12 + (i + 0.5) * slat_h
+        rgba = slat_a if (i % 2 == 0) else slat_b
+        depth = 0.07 if (i % 2 == 0) else 0.05
+        parts.append(_vis_box_xml(f"{prefix}_slat_{i}", wall_x - 0.025, cy, sz, depth, door_w, slat_h - 0.015, rgba, spec="0.25 0.25 0.27 1"))
+    # Three eye-level vision window panes set into the shutter.
+    for w_idx, dy in enumerate((-0.85, 0.0, 0.85)):
+        parts.append(_vis_box_xml(f"{prefix}_win_{w_idx}", wall_x - 0.065, cy + dy, 1.78, 0.03, 0.54, 0.26, glass_rgba, spec="0.40 0.44 0.50 1"))
+    # Yellow/black steel dock guard bollards flanking the opening.
+    for side, dy in (("s", -0.5 * door_w - 0.26), ("n", 0.5 * door_w + 0.26)):
+        bx = wall_x - 0.36
+        by = cy + dy
+        parts.append(_col_cyl_xml(f"{prefix}_bol_{side}_col", bx, by, 0.52, 0.085, 1.04))
+        parts.append(_vis_cyl_xml(f"{prefix}_bol_{side}_body", bx, by, 0.52, 0.085, 1.04, yellow))
+        parts.append(_vis_cyl_xml(f"{prefix}_bol_{side}_band", bx, by, 0.78, 0.088, 0.16, seal_rgba))
+        parts.append(_vis_cyl_xml(f"{prefix}_bol_{side}_cap", bx, by, 1.04, 0.088, 0.05, seal_rgba))
+    return parts
+
+
+def _render_warehouse_envelope_xml() -> str:
+    """Perimeter warehouse walls (concrete dado + metal cladding), columns, roof trusses, lights & loading docks."""
     hall_cx = 0.5 * (HALL_X_MIN_M + HALL_X_MAX_M)
     hall_cy = 0.5 * (HALL_Y_MIN_M + HALL_Y_MAX_M)
     hall_lx = HALL_X_MAX_M - HALL_X_MIN_M
     hall_ly = HALL_Y_MAX_M - HALL_Y_MIN_M
     wall_cz = 0.5 * WALL_HEIGHT_M
-    wall_rgba = "0.78 0.80 0.82 1"
-    island_rgba = "0.52 0.56 0.62 1"
-    post_rgba = "0.15 0.35 0.72 1"
 
-    wall_blocks = [
-        _box_link_xml("south_wall", hall_cx, HALL_Y_MIN_M - 0.5 * WALL_THICK_M, wall_cz, hall_lx + 2 * WALL_THICK_M, WALL_THICK_M, WALL_HEIGHT_M, wall_rgba),
-        _box_link_xml("north_wall", hall_cx, HALL_Y_MAX_M + 0.5 * WALL_THICK_M, wall_cz, hall_lx + 2 * WALL_THICK_M, WALL_THICK_M, WALL_HEIGHT_M, wall_rgba),
-        _box_link_xml("west_wall", HALL_X_MIN_M - 0.5 * WALL_THICK_M, hall_cy, wall_cz, WALL_THICK_M, hall_ly, WALL_HEIGHT_M, wall_rgba),
-        _box_link_xml("east_wall", HALL_X_MAX_M + 0.5 * WALL_THICK_M, hall_cy, wall_cz, WALL_THICK_M, hall_ly, WALL_HEIGHT_M, wall_rgba),
-        _box_link_xml(
-            "central_island",
-            0.5 * (ISLAND_X_MIN_M + ISLAND_X_MAX_M),
-            0.5 * (ISLAND_Y_MIN_M + ISLAND_Y_MAX_M),
-            0.5 * ISLAND_HEIGHT_M,
-            ISLAND_X_MAX_M - ISLAND_X_MIN_M,
-            ISLAND_Y_MAX_M - ISLAND_Y_MIN_M,
-            ISLAND_HEIGHT_M,
-            island_rgba,
-        ),
+    dado_h = 1.85
+    stripe_h = 0.12
+    upper_h = WALL_HEIGHT_M - dado_h - stripe_h
+    upper_cz = dado_h + stripe_h + 0.5 * upper_h
+
+    curb_rgba = "0.34 0.36 0.39 1"
+    dado_rgba = "0.58 0.60 0.63 1"
+    stripe_rgba = "0.20 0.35 0.56 1"
+    upper_rgba = "0.78 0.80 0.83 1"
+    rib_rgba = "0.68 0.70 0.74 1"
+    truss_rgba = "0.26 0.29 0.34 1"
+    lamp_body = "0.22 0.24 0.28 1"
+    lamp_glow = "0.94 0.96 0.99 1"
+    clerestory_rgba = "0.86 0.91 0.96 1"
+
+    parts: list[str] = [
+        # 4 full-height perimeter collision walls.
+        _col_box_xml("south_wall_col", hall_cx, HALL_Y_MIN_M - 0.5 * WALL_THICK_M, wall_cz, hall_lx + 2 * WALL_THICK_M, WALL_THICK_M, WALL_HEIGHT_M),
+        _col_box_xml("north_wall_col", hall_cx, HALL_Y_MAX_M + 0.5 * WALL_THICK_M, wall_cz, hall_lx + 2 * WALL_THICK_M, WALL_THICK_M, WALL_HEIGHT_M),
+        _col_box_xml("west_wall_col", HALL_X_MIN_M - 0.5 * WALL_THICK_M, hall_cy, wall_cz, WALL_THICK_M, hall_ly, WALL_HEIGHT_M),
+        _col_box_xml("east_wall_col", HALL_X_MAX_M + 0.5 * WALL_THICK_M, hall_cy, wall_cz, WALL_THICK_M, hall_ly, WALL_HEIGHT_M),
     ]
-    for idx, (px, py) in enumerate(LANDMARK_POSTS_XY, start=1):
-        wall_blocks.append(_box_link_xml(f"landmark_post_{idx}", px, py, 1.1, 0.10, 0.10, 2.2, post_rgba))
 
-    walls_xml = "\n".join(wall_blocks)
+    # Two-tone industrial walls (concrete lower dado + slate accent band + light steel upper cladding).
+    wall_defs = (
+        ("south", hall_cx, HALL_Y_MIN_M - 0.5 * WALL_THICK_M, hall_lx + 2 * WALL_THICK_M, WALL_THICK_M, 0.0, +1.0),
+        ("north", hall_cx, HALL_Y_MAX_M + 0.5 * WALL_THICK_M, hall_lx + 2 * WALL_THICK_M, WALL_THICK_M, 0.0, -1.0),
+        ("west", HALL_X_MIN_M - 0.5 * WALL_THICK_M, hall_cy, WALL_THICK_M, hall_ly, +1.0, 0.0),
+        ("east", HALL_X_MAX_M + 0.5 * WALL_THICK_M, hall_cy, WALL_THICK_M, hall_ly, -1.0, 0.0),
+    )
+    for wname, wx, wy, lx, ly, in_x, in_y in wall_defs:
+        parts.append(_vis_box_xml(f"{wname}_dado_vis", wx, wy, 0.5 * dado_h, lx, ly, dado_h, dado_rgba))
+        parts.append(_vis_box_xml(f"{wname}_stripe_vis", wx, wy, dado_h + 0.5 * stripe_h, lx, ly, stripe_h, stripe_rgba))
+        parts.append(_vis_box_xml(f"{wname}_upper_vis", wx, wy, upper_cz, lx, ly, upper_h, upper_rgba))
+        # Dark concrete baseboard kick curb protruding 0.02 m into hall.
+        curb_x = wx + in_x * (0.5 * WALL_THICK_M + 0.01)
+        curb_y = wy + in_y * (0.5 * WALL_THICK_M + 0.01)
+        curb_sx = lx if in_x == 0.0 else 0.04
+        curb_sy = ly if in_y == 0.0 else 0.04
+        parts.append(_vis_box_xml(f"{wname}_curb_vis", curb_x, curb_y, 0.08, curb_sx, curb_sy, 0.16, curb_rgba))
+
+    # Architectural vertical wall panel ribs and upper clerestory strip windows on North/South walls.
+    for rx in (-0.5, 6.0, 14.0, 20.5):
+        parts.append(_vis_box_xml(f"south_rib_{rx:.1f}", rx, HALL_Y_MIN_M + 0.025, upper_cz, 0.12, 0.05, upper_h, rib_rgba))
+        parts.append(_vis_box_xml(f"north_rib_{rx:.1f}", rx, HALL_Y_MAX_M - 0.025, upper_cz, 0.12, 0.05, upper_h, rib_rgba))
+    for wy_side, wy_pos in (("s", HALL_Y_MIN_M + 0.025), ("n", HALL_Y_MAX_M - 0.025)):
+        for idx, wx_win in enumerate((0.0, 6.0, 14.0, 20.0)):
+            parts.append(_vis_box_xml(f"win_{wy_side}_{idx}_frame", wx_win, wy_pos, 4.55, 3.20, 0.05, 0.68, truss_rgba))
+            parts.append(_vis_box_xml(f"win_{wy_side}_{idx}_pane", wx_win, wy_pos + (0.015 if wy_side == "s" else -0.015), 4.55, 3.04, 0.03, 0.54, clerestory_rgba, emissive="0.18 0.20 0.23 1"))
+
+    # 6 structural steel I-beam columns at LANDMARK_POSTS_XY + 4 corner columns.
+    for idx, (px, py) in enumerate(LANDMARK_POSTS_XY, start=1):
+        parts.extend(_render_steel_column_xml(f"landmark_post_{idx}", px, py, WALL_HEIGHT_M, add_collision=True))
+    for idx, (px, py) in enumerate(((-2.75, -6.75), (-2.75, 6.75), (22.75, -6.75), (22.75, 6.75)), start=1):
+        parts.extend(_render_steel_column_xml(f"corner_col_{idx}", px, py, WALL_HEIGHT_M, add_collision=True))
+
+    # Overhead structural steel roof trusses and longitudinal purlins (open ceiling between bays).
+    for idx, tx in enumerate((2.0, 10.0, 18.0), start=1):
+        parts.append(_vis_box_xml(f"roof_truss_bot_{idx}", tx, hall_cy, 5.02, 0.14, hall_ly, 0.10, truss_rgba))
+        parts.append(_vis_box_xml(f"roof_truss_top_{idx}", tx, hall_cy, 5.34, 0.14, hall_ly, 0.10, truss_rgba))
+        for w_i, wy in enumerate((-5.0, -2.5, 0.0, 2.5, 5.0)):
+            parts.append(_vis_box_xml(f"roof_truss_post_{idx}_{w_i}", tx, wy, 5.18, 0.08, 0.08, 0.26, truss_rgba))
+    for idx, py in enumerate((-4.2, 0.0, 4.2), start=1):
+        parts.append(_vis_box_xml(f"roof_purlin_{idx}", hall_cx, py, 5.36, hall_lx, 0.08, 0.08, truss_rgba))
+
+    # Suspended industrial high-bay LED luminaire fixtures.
+    for idx, (lx, ly) in enumerate(((4.0, -4.0), (12.0, -4.0), (19.5, -3.5), (4.0, 4.0), (12.0, 4.0), (19.5, 3.5)), start=1):
+        parts.append(_vis_box_xml(f"highbay_body_{idx}", lx, ly, 4.94, 1.35, 0.42, 0.08, lamp_body))
+        parts.append(_vis_box_xml(f"highbay_lens_{idx}", lx, ly, 4.89, 1.25, 0.34, 0.03, lamp_glow, emissive="0.90 0.93 0.98 1"))
+
+    # Two industrial loading-dock roller shutter doors on the east wall (far wall seen down the aisle).
+    parts.extend(_render_dock_door_xml("dock_door_1", HALL_X_MAX_M, -3.20, active_green=True))
+    parts.extend(_render_dock_door_xml("dock_door_2", HALL_X_MAX_M, 2.80, active_green=False))
+
+    # South wall warehouse safety/dispatch notice board behind bystander zone (x=9.5, y=-6.96).
+    parts.append(_vis_box_xml("notice_board_frame", 9.50, HALL_Y_MIN_M + 0.04, 1.72, 1.90, 0.06, 1.15, "0.22 0.26 0.31 1"))
+    parts.append(_vis_box_xml("notice_board_face", 9.50, HALL_Y_MIN_M + 0.065, 1.70, 1.76, 0.02, 0.96, "0.90 0.91 0.92 1"))
+    parts.append(_vis_box_xml("notice_board_hdr", 9.50, HALL_Y_MIN_M + 0.072, 2.10, 1.76, 0.02, 0.16, "0.14 0.36 0.64 1"))
+    parts.append(_vis_box_xml("notice_card_1", 9.05, HALL_Y_MIN_M + 0.078, 1.72, 0.42, 0.01, 0.48, "0.94 0.80 0.24 1"))
+    parts.append(_vis_box_xml("notice_card_2", 9.56, HALL_Y_MIN_M + 0.078, 1.74, 0.42, 0.01, 0.44, "0.78 0.88 0.96 1"))
+    parts.append(_vis_box_xml("notice_card_3", 10.02, HALL_Y_MIN_M + 0.078, 1.68, 0.36, 0.01, 0.52, "0.86 0.94 0.84 1"))
+
+    # West wall electrical / charging control cabinet (visual only, flush on wall at y=-1.6).
+    parts.append(_vis_box_xml("west_elec_panel", HALL_X_MIN_M + 0.12, -1.60, 1.35, 0.22, 0.85, 1.10, "0.46 0.50 0.55 1"))
+    parts.append(_vis_box_xml("west_elec_badge", HALL_X_MIN_M + 0.235, -1.60, 1.62, 0.02, 0.28, 0.18, "0.94 0.74 0.08 1"))
+
+    body = "\n".join(parts)
+    return f"""    <model name="worker_hall_walls">
+      <static>true</static>
+      <link name="walls">
+{body}
+      </link>
+    </model>"""
+
+
+def _render_floor_markings_xml() -> str:
+    """Visual-only concrete slab expansion joints, yellow aisle lanes, crosswalks & dock aprons."""
+    joint_rgba = "0.28 0.30 0.32 1"
+    lane_yellow = "0.92 0.74 0.10 1"
+    stripe_white = "0.88 0.89 0.88 1"
+    apron_rgba = "0.31 0.33 0.36 1"
+    bay_green = "0.20 0.64 0.36 1"
+
+    parts: list[str] = []
+    # Concrete floor expansion joint grid.
+    for idx, gx in enumerate((1.0, 5.0, 9.0, 13.0, 17.0, 21.0), start=1):
+        parts.append(_vis_box_xml(f"floor_joint_x_{idx}", gx, 0.0, 0.0008, 0.025, 13.8, 0.0016, joint_rgba, spec="0.05 0.05 0.05 1"))
+    for idx, gy in enumerate((-3.5, 0.0, 3.5), start=1):
+        parts.append(_vis_box_xml(f"floor_joint_y_{idx}", 10.0, gy, 0.0008, 25.8, 0.025, 0.0016, joint_rgba, spec="0.05 0.05 0.05 1"))
+
+    # Safety-yellow driving loop boundary lines (enclosing robot staging bay and all 4 aisles).
+    parts.extend([
+        _vis_box_xml("lane_south_outer", 9.35, -5.55, 0.0016, 20.80, 0.09, 0.002, lane_yellow),
+        _vis_box_xml("lane_north_outer", 9.35, 5.75, 0.0016, 20.80, 0.09, 0.002, lane_yellow),
+        _vis_box_xml("lane_west_outer", -1.05, 0.10, 0.0016, 0.09, 11.38, 0.002, lane_yellow),
+        _vis_box_xml("lane_east_outer", 19.75, 0.10, 0.0016, 0.09, 11.38, 0.002, lane_yellow),
+        # Central pallet rack safety perimeter border.
+        _vis_box_xml("island_border_s", 10.0, -1.25, 0.0016, 8.60, 0.09, 0.002, lane_yellow),
+        _vis_box_xml("island_border_n", 10.0, 2.25, 0.0016, 8.60, 0.09, 0.002, lane_yellow),
+        _vis_box_xml("island_border_w", 5.70, 0.50, 0.0016, 0.09, 3.58, 0.002, lane_yellow),
+        _vis_box_xml("island_border_e", 14.30, 0.50, 0.0016, 0.09, 3.58, 0.002, lane_yellow),
+    ])
+
+    # Subtle dashed center guide along the south and north aisles.
+    for idx, dx in enumerate((3.5, 6.0, 8.5, 11.0, 13.5, 16.0), start=1):
+        parts.append(_vis_box_xml(f"south_dash_{idx}", dx, -4.00, 0.0015, 1.10, 0.06, 0.002, stripe_white))
+        parts.append(_vis_box_xml(f"north_dash_{idx}", dx, 4.50, 0.0015, 1.10, 0.06, 0.002, stripe_white))
+
+    # Zebra pedestrian crosswalk stripes at the west and east junctions of the south aisle.
+    for j_name, jx in (("west_xwalk", 4.65), ("east_xwalk", 15.35)):
+        for s_idx, sy in enumerate((-4.85, -4.42, -4.00, -3.58, -3.15)):
+            parts.append(_vis_box_xml(f"{j_name}_{s_idx}", jx, sy, 0.0018, 0.72, 0.18, 0.002, stripe_white))
+
+    # East loading-dock concrete aprons + yellow staging outlines.
+    for idx, dy in enumerate((-3.20, 2.80), start=1):
+        parts.append(_vis_box_xml(f"dock_apron_{idx}", 21.45, dy, 0.0012, 2.85, 3.40, 0.002, apron_rgba, spec="0.06 0.06 0.06 1"))
+        parts.append(_vis_box_xml(f"dock_apron_{idx}_line_s", 21.45, dy - 1.72, 0.0017, 2.90, 0.07, 0.002, lane_yellow))
+        parts.append(_vis_box_xml(f"dock_apron_{idx}_line_n", 21.45, dy + 1.72, 0.0017, 2.90, 0.07, 0.002, lane_yellow))
+
+    # Robot start / home staging bay markings around (0.0, -4.0).
+    parts.extend([
+        _vis_box_xml("robot_bay_n", 0.0, -3.30, 0.0017, 1.45, 0.06, 0.002, bay_green),
+        _vis_box_xml("robot_bay_s", 0.0, -4.70, 0.0017, 1.45, 0.06, 0.002, bay_green),
+        _vis_box_xml("robot_bay_w", -0.72, -4.00, 0.0017, 0.06, 1.46, 0.002, bay_green),
+    ])
+
+    body = "\n".join(parts)
+    return f"""    <model name="warehouse_floor_markings">
+      <static>true</static>
+      <link name="markings">
+{body}
+      </link>
+    </model>"""
+
+
+def _render_pallet_with_cargo_xml(
+    prefix: str,
+    px: float,
+    py: float,
+    base_z: float,
+    len_u: float,
+    len_v: float,
+    variant: int,
+    *,
+    rotate_90: bool = False,
+) -> list[str]:
+    """Wooden Euro-pallet (stringers + deck) loaded with varied realistic cardboard boxes/totes."""
+    wood_deck = "0.68 0.52 0.30 1"
+    wood_runner = "0.52 0.38 0.21 1"
+    kraft_1 = "0.75 0.59 0.39 1"
+    kraft_2 = "0.66 0.50 0.32 1"
+    kraft_3 = "0.80 0.66 0.46 1"
+    tote_navy = "0.16 0.34 0.58 1"
+    tote_lid = "0.74 0.77 0.80 1"
+    wrap_white = "0.84 0.85 0.83 1"
+    label_white = "0.92 0.91 0.88 1"
+    tape_tan = "0.58 0.43 0.25 1"
+
+    def _box(
+        suffix: str, du: float, dv: float, cz: float, su: float, sv: float, sz: float, rgba: str,
+        *, spec: str = "0.14 0.14 0.14 1",
+    ) -> str:
+        cx, cy = (px - dv, py + du) if rotate_90 else (px + du, py + dv)
+        sx, sy = (sv, su) if rotate_90 else (su, sv)
+        return _vis_box_xml(f"{prefix}_{suffix}", cx, cy, cz, sx, sy, sz, rgba, spec=spec)
+
+    runner_h = 0.08
+    deck_h = 0.045
+    top_z = base_z + runner_h + deck_h
+    parts: list[str] = [
+        _box("deck", 0.0, 0.0, base_z + runner_h + 0.5 * deck_h, len_u, len_v, deck_h, wood_deck),
+    ]
+    for r_i, rv_frac in enumerate((-0.42, 0.0, 0.42)):
+        parts.append(
+            _box(f"run_{r_i}", 0.0, rv_frac * len_v, base_z + 0.5 * runner_h, len_u, 0.085, runner_h, wood_runner)
+        )
+
+    # Curated deterministic cargo layouts so every bay looks organic and stays strictly within the pallet deck.
+    v = variant % 6
+    if v == 0:
+        h1, h2 = 0.52, 0.36
+        parts.append(_box("b0", -0.15 * len_u, 0.0, top_z + 0.5 * h1, 0.52 * len_u, 0.86 * len_v, h1, kraft_1))
+        parts.append(_box("b1", +0.26 * len_u, 0.02 * len_v, top_z + 0.28, 0.34 * len_u, 0.78 * len_v, 0.56, kraft_2))
+        parts.append(_box("b2", -0.13 * len_u, -0.02 * len_v, top_z + h1 + 0.5 * h2, 0.42 * len_u, 0.70 * len_v, h2, kraft_3))
+        parts.append(_box("lbl", -0.15 * len_u, -0.435 * len_v, top_z + 0.34, 0.16, 0.01, 0.11, label_white))
+    elif v == 1:
+        h_wrap = 0.74
+        parts.append(_box("b0", 0.0, 0.0, top_z + 0.5 * h_wrap, 0.88 * len_u, 0.86 * len_v, h_wrap, wrap_white, spec="0.28 0.28 0.30 1"))
+        parts.append(_box("lbl", 0.10 * len_u, -0.435 * len_v, top_z + 0.46, 0.18, 0.01, 0.12, "0.94 0.74 0.08 1"))
+    elif v == 2:
+        th = 0.28
+        for ti, du in enumerate((-0.22 * len_u, +0.22 * len_u)):
+            for lvl in range(2):
+                cz = top_z + lvl * (th + 0.025)
+                parts.append(_box(f"t{ti}_{lvl}", du, 0.0, cz + 0.5 * th, 0.40 * len_u, 0.76 * len_v, th, tote_navy, spec="0.26 0.28 0.32 1"))
+                parts.append(_box(f"tl{ti}_{lvl}", du, 0.0, cz + th + 0.012, 0.42 * len_u, 0.79 * len_v, 0.024, tote_lid))
+    elif v == 3:
+        parts.append(_box("b0", -0.20 * len_u, -0.02 * len_v, top_z + 0.34, 0.45 * len_u, 0.84 * len_v, 0.68, kraft_2))
+        parts.append(_box("b1", +0.21 * len_u, 0.02 * len_v, top_z + 0.24, 0.39 * len_u, 0.80 * len_v, 0.48, kraft_3))
+        parts.append(_box("b2", +0.21 * len_u, 0.0, top_z + 0.48 + 0.16, 0.32 * len_u, 0.68 * len_v, 0.32, kraft_1))
+        parts.append(_box("tape", -0.20 * len_u, -0.02 * len_v, top_z + 0.682, 0.45 * len_u, 0.06, 0.006, tape_tan))
+    elif v == 4:
+        parts.append(_box("b0", 0.0, 0.0, top_z + 0.20, 0.88 * len_u, 0.84 * len_v, 0.40, kraft_1))
+        parts.append(_box("b1", -0.19 * len_u, 0.0, top_z + 0.40 + 0.20, 0.38 * len_u, 0.72 * len_v, 0.40, kraft_3))
+        parts.append(_box("b2", +0.20 * len_u, 0.0, top_z + 0.40 + 0.15, 0.34 * len_u, 0.68 * len_v, 0.30, tote_navy))
+    else:
+        parts.append(_box("b0", -0.16 * len_u, 0.02 * len_v, top_z + 0.27, 0.50 * len_u, 0.80 * len_v, 0.54, kraft_2))
+    return parts
+
+
+def _render_rack_row_xml(
+    prefix: str,
+    cx: float,
+    cy: float,
+    *,
+    num_bays: int,
+    bay_len_m: float,
+    depth_m: float,
+    height_m: float,
+    rotate_90: bool = False,
+    seed_offset: int = 0,
+    tier_zs: tuple[float, ...] = (1.25, 2.45),
+) -> list[str]:
+    """Selective industrial pallet rack bank (blue uprights, orange beams, steel decks, loaded pallets).
+
+    Uses ONE clean bounding collision box per rack bank so physics stays fast while visuals stay rich.
+    """
+    steel_blue = "0.10 0.27 0.56 1"
+    beam_orange = "0.90 0.36 0.06 1"
+    deck_grey = "0.52 0.55 0.59 1"
+    guard_yellow = "0.94 0.74 0.08 1"
+
+    total_len = num_bays * bay_len_m
+    post_w = 0.09
+    half_d = 0.5 * (depth_m - post_w)
+
+    def _pt(u: float, v: float) -> tuple[float, float]:
+        return (cx - v, cy + u) if rotate_90 else (cx + u, cy + v)
+
+    def _sz(su: float, sv: float) -> tuple[float, float]:
+        return (sv, su) if rotate_90 else (su, sv)
+
+    parts: list[str] = []
+    col_sx, col_sy = _sz(total_len + post_w, depth_m)
+    parts.append(_col_box_xml(f"{prefix}_col", cx, cy, 0.5 * height_m, col_sx, col_sy, height_m))
+
+    # Upright frames + yellow base guards + cross-bracing bars.
+    for f_idx in range(num_bays + 1):
+        u = -0.5 * total_len + f_idx * bay_len_m
+        for s_tag, v in (("f", -half_d), ("b", +half_d)):
+            px, py = _pt(u, v)
+            parts.append(_vis_box_xml(f"{prefix}_up_{f_idx}_{s_tag}", px, py, 0.5 * height_m, post_w, post_w, height_m, steel_blue, spec="0.24 0.26 0.30 1"))
+            parts.append(_vis_box_xml(f"{prefix}_ug_{f_idx}_{s_tag}", px, py, 0.17, post_w + 0.04, post_w + 0.04, 0.34, guard_yellow))
+        # Horizontal end-frame cross braces at each tier + top.
+        bx, by = _pt(u, 0.0)
+        bsx, bsy = _sz(0.05, depth_m - post_w)
+        for b_i, bz in enumerate((0.45, 1.25, 2.05, 2.85, height_m - 0.06)):
+            parts.append(_vis_box_xml(f"{prefix}_br_{f_idx}_{b_i}", bx, by, bz, bsx, bsy, 0.05, steel_blue))
+
+    # Safety-orange front/back horizontal load beams + galvanized steel deck plates.
+    beam_sx, beam_sy = _sz(total_len, 0.065)
+    deck_sx, deck_sy = _sz(total_len - 0.06, depth_m - 0.14)
+    for t_idx, tz in enumerate(tier_zs):
+        for s_tag, v in (("f", -half_d), ("b", +half_d)):
+            bx, by = _pt(0.0, v)
+            parts.append(_vis_box_xml(f"{prefix}_beam_{t_idx}_{s_tag}", bx, by, tz, beam_sx, beam_sy, 0.11, beam_orange, spec="0.22 0.20 0.18 1"))
+        parts.append(_vis_box_xml(f"{prefix}_deck_{t_idx}", cx, cy, tz + 0.045, deck_sx, deck_sy, 0.025, deck_grey))
+
+    # Loaded wooden pallets & shipping cartons on Floor + every beam tier (2 pallets per bay).
+    pallet_u = min(1.08, 0.44 * bay_len_m)
+    pallet_v = max(0.76, depth_m - 0.14)
+    level_bases = (0.0,) + tuple(tz + 0.058 for tz in tier_zs)
+    for b_idx in range(num_bays):
+        bay_u = -0.5 * total_len + (b_idx + 0.5) * bay_len_m
+        for slot, du in enumerate((-0.24 * bay_len_m, +0.24 * bay_len_m)):
+            px, py = _pt(bay_u + du, 0.0)
+            for l_idx, base_z in enumerate(level_bases):
+                variant = seed_offset + b_idx * 3 + slot * 2 + l_idx * 5
+                # Leave 1 upper slot lightly open on top tier for authentic working warehouse feel.
+                if l_idx == len(level_bases) - 1 and (variant % 7 == 0):
+                    continue
+                parts.extend(
+                    _render_pallet_with_cargo_xml(
+                        f"{prefix}_b{b_idx}_s{slot}_l{l_idx}",
+                        px, py, base_z, pallet_u, pallet_v, variant, rotate_90=rotate_90,
+                    )
+                )
+    return parts
+
+
+def _render_central_pallet_racking_xml() -> str:
+    """Back-to-back selective pallet racking filling the central island [6..14] x [-1..2]."""
+    parts: list[str] = []
+    # South row: y in [-0.90, 0.20], x in [6.05, 13.95]; North row: y in [0.80, 1.90], x in [6.05, 13.95].
+    parts.extend(
+        _render_rack_row_xml(
+            "central_rack_south", 10.0, -0.35,
+            num_bays=3, bay_len_m=2.60, depth_m=1.10, height_m=ISLAND_HEIGHT_M, seed_offset=0,
+        )
+    )
+    parts.extend(
+        _render_rack_row_xml(
+            "central_rack_north", 10.0, 1.35,
+            num_bays=3, bay_len_m=2.60, depth_m=1.10, height_m=ISLAND_HEIGHT_M, seed_offset=4,
+        )
+    )
+    # Row-spacer tie bars linking back-to-back frames across the 0.60 m flue gap.
+    for f_idx, rx in enumerate((6.10, 8.70, 11.30, 13.90)):
+        for tz in (1.25, 2.45):
+            parts.append(_vis_box_xml(f"central_tie_{f_idx}_{tz:.2f}", rx, 0.50, tz, 0.06, 0.64, 0.06, "0.10 0.27 0.56 1"))
+    # Yellow/black rack-end safety corner bollards at the 4 corners of the central island.
+    for b_idx, (bx, by) in enumerate(((5.80, -0.96), (14.20, -0.96), (5.80, 1.96), (14.20, 1.96)), start=1):
+        parts.append(_col_cyl_xml(f"central_bol_{b_idx}_col", bx, by, 0.44, 0.065, 0.88))
+        parts.append(_vis_cyl_xml(f"central_bol_{b_idx}_vis", bx, by, 0.44, 0.065, 0.88, "0.94 0.74 0.08 1"))
+        parts.append(_vis_cyl_xml(f"central_bol_{b_idx}_cap", bx, by, 0.86, 0.068, 0.08, "0.14 0.15 0.17 1"))
+
+    body = "\n".join(parts)
+    return f"""    <model name="central_pallet_racking">
+      <static>true</static>
+      <link name="racks">
+{body}
+      </link>
+    </model>"""
+
+
+def _render_perimeter_racking_and_props_xml() -> str:
+    """Peripheral wall pallet racks, east loading-bay staged pallets, and parked pallet jack."""
+    parts: list[str] = []
+    # North wall rack banks (y in [6.05, 6.95] -> >= 1.55 m clear of north worker lane y=4.5).
+    parts.extend(
+        _render_rack_row_xml(
+            "north_rack_w", 6.00, 6.50,
+            num_bays=3, bay_len_m=2.35, depth_m=0.90, height_m=3.60, seed_offset=2,
+        )
+    )
+    parts.extend(
+        _render_rack_row_xml(
+            "north_rack_e", 14.00, 6.50,
+            num_bays=3, bay_len_m=2.35, depth_m=0.90, height_m=3.60, seed_offset=5,
+        )
+    )
+    # South wall rack banks (y in [-6.95, -6.05] -> >= 2.05 m clear of south lane y=-4.0, leaving bystander zone x=[7.8..11.4] open).
+    parts.extend(
+        _render_rack_row_xml(
+            "south_rack_w", 5.00, -6.50,
+            num_bays=2, bay_len_m=2.40, depth_m=0.90, height_m=3.60, seed_offset=1,
+        )
+    )
+    parts.extend(
+        _render_rack_row_xml(
+            "south_rack_e", 14.60, -6.50,
+            num_bays=2, bay_len_m=2.60, depth_m=0.90, height_m=3.60, seed_offset=3,
+        )
+    )
+    # West-north wall rack bank (x in [-2.88, -1.98], y in [0.40, 5.20] -> leaves west camera/robot spawn open).
+    parts.extend(
+        _render_rack_row_xml(
+            "west_rack_n", -2.43, 2.80,
+            num_bays=2, bay_len_m=2.40, depth_m=0.90, height_m=3.60, rotate_90=True, seed_offset=2,
+        )
+    )
+
+    # Staged inbound/outbound pallets near East loading docks (x=21.4 -> >= 3.3 m east of worker lane x=17.5).
+    for idx, (px, py, variant) in enumerate(((21.40, -5.50, 0), (21.40, -0.15, 1), (21.40, 5.45, 2)), start=1):
+        parts.append(_col_box_xml(f"east_stage_pallet_{idx}_col", px, py, 0.50, 1.20, 1.00, 1.00))
+        parts.extend(_render_pallet_with_cargo_xml(f"east_stage_pallet_{idx}", px, py, 0.0, 1.20, 1.00, variant))
+
+    # Parked manual safety-yellow pallet jack near the central east staging pallet (x=20.45, y=-1.15).
+    jx, jy = 20.45, -1.15
+    jack_yellow = "0.94 0.72 0.08 1"
+    jack_dark = "0.20 0.22 0.25 1"
+    parts.append(_col_box_xml("pallet_jack_col", jx, jy, 0.56, 1.40, 0.56, 1.12))
+    parts.append(_vis_box_xml("pallet_jack_fork_l", jx + 0.14, jy + 0.19, 0.05, 1.12, 0.16, 0.09, jack_yellow))
+    parts.append(_vis_box_xml("pallet_jack_fork_r", jx + 0.14, jy - 0.19, 0.05, 1.12, 0.16, 0.09, jack_yellow))
+    parts.append(_vis_box_xml("pallet_jack_pump", jx - 0.52, jy, 0.25, 0.34, 0.52, 0.48, jack_yellow))
+    parts.append(_vis_box_xml("pallet_jack_tiller", jx - 0.62, jy, 0.80, 0.05, 0.05, 0.66, jack_dark))
+    parts.append(_vis_box_xml("pallet_jack_handle", jx - 0.62, jy, 1.14, 0.05, 0.34, 0.05, jack_dark))
+
+    body = "\n".join(parts)
+    return f"""    <model name="perimeter_warehouse_racking">
+      <static>true</static>
+      <link name="racking_and_props">
+{body}
+      </link>
+    </model>"""
+
+
+def render_worker_follow_sdf() -> str:
+    envelope_xml = _render_warehouse_envelope_xml()
+    floor_markings_xml = _render_floor_markings_xml()
+    central_racking_xml = _render_central_pallet_racking_xml()
+    perimeter_racking_xml = _render_perimeter_racking_and_props_xml()
+
     wx0, wy0, _ = WALK_WAYPOINTS[0]
     walking_worker_xml = _render_person_model_xml(
         model_name="walking_worker",
@@ -435,6 +952,17 @@ def render_worker_follow_sdf() -> str:
         pose_xyz_yaw=BYSTANDER_POSE,
         look=BYSTANDER_LOOK,
         static_model=True,
+    )
+
+    overhead_lights_xml = "\n".join(
+        f"""    <light type="point" name="warehouse_bay_light_{idx}">
+      <cast_shadows>false</cast_shadows>
+      <pose>{lx:.1f} {ly:.1f} 5.12 0 0 0</pose>
+      <diffuse>0.40 0.41 0.42 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <attenuation><range>22</range><constant>0.45</constant><linear>0.03</linear><quadratic>0.002</quadratic></attenuation>
+    </light>"""
+        for idx, (lx, ly) in enumerate(((4.0, -4.0), (12.0, -4.0), (4.0, 4.0), (12.0, 4.0)), start=1)
     )
 
     return f"""<?xml version="1.0"?>
@@ -452,6 +980,12 @@ def render_worker_follow_sdf() -> str:
     <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
 
+    <scene>
+      <ambient>0.48 0.49 0.51 1</ambient>
+      <background>0.26 0.29 0.33 1</background>
+      <grid>false</grid>
+    </scene>
+
     <gui fullscreen="0">
       <plugin filename="MinimalScene" name="3D View">
         <gz-gui>
@@ -461,9 +995,9 @@ def render_worker_follow_sdf() -> str:
         </gz-gui>
         <engine>ogre2</engine>
         <scene>scene</scene>
-        <ambient_light>0.55 0.55 0.55</ambient_light>
-        <background_color>0.85 0.88 0.92</background_color>
-        <camera_pose>-4.0 -10.5 7.5 0 0.55 0.50</camera_pose>
+        <ambient_light>0.50 0.51 0.53</ambient_light>
+        <background_color>0.26 0.29 0.33</background_color>
+        <camera_pose>-2.15 -5.25 1.55 0 0.22 0.28</camera_pose>
       </plugin>
       <plugin filename="GzSceneManager" name="Scene Manager"/>
       <plugin filename="InteractiveViewControl" name="Interactive view control"/>
@@ -491,11 +1025,12 @@ def render_worker_follow_sdf() -> str:
 
     <light type="directional" name="sun">
       <cast_shadows>false</cast_shadows>
-      <pose>10 0 14 0 0 0</pose>
-      <diffuse>0.88 0.88 0.88 1</diffuse>
-      <specular>0.20 0.20 0.20 1</specular>
-      <direction>-0.3 0.2 -0.9</direction>
+      <pose>10 0 16 0 0 0</pose>
+      <diffuse>0.82 0.81 0.79 1</diffuse>
+      <specular>0.18 0.18 0.18 1</specular>
+      <direction>-0.35 0.25 -0.90</direction>
     </light>
+{overhead_lights_xml}
 
     <model name="ground_plane">
       <static>true</static>
@@ -506,17 +1041,18 @@ def render_worker_follow_sdf() -> str:
         </collision>
         <visual name="visual">
           <geometry><plane><normal>0 0 1</normal><size>60 60</size></plane></geometry>
-          <material><ambient>0.70 0.72 0.74 1</ambient><diffuse>0.70 0.72 0.74 1</diffuse></material>
+          <material><ambient>0.34 0.36 0.38 1</ambient><diffuse>0.37 0.39 0.41 1</diffuse><specular>0.09 0.09 0.09 1</specular></material>
         </visual>
       </link>
     </model>
 
-    <model name="worker_hall_walls">
-      <static>true</static>
-      <link name="walls">
-{walls_xml}
-      </link>
-    </model>
+{envelope_xml}
+
+{floor_markings_xml}
+
+{central_racking_xml}
+
+{perimeter_racking_xml}
 
 {walking_worker_xml}
 

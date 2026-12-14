@@ -38,7 +38,7 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 | Worker Follow (`human_interaction/worker_follow.sdf`) | Calibration Room (`basic/calibration_room.sdf`) |
 | :---: | :---: |
 | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow world" /> | <img src="docs/images/world_calibration_room.jpg" width="340" alt="Calibration room world" /> |
-| Open hall with a `trolley_cart` trailing a walking worker around a central island. | Clean test room with a wall checkerboard target and reference pillar. |
+| Industrial warehouse aisle loop with a `trolley_cart` trailing a walking worker around central pallet racking. | Clean test room with a wall checkerboard target and reference pillar. |
 
 ---
 
