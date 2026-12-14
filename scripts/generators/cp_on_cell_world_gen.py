@@ -79,14 +79,14 @@ RIG93_DEPTH_ACCEPTANCE = {
         "range_m": [0.35, 3.0],
         "height_m": [0.04, 2.0],
         "hardware_min_depth_m": 0.32,
-        "mount_xyz_m": [0.562, 0.059, 0.045],
+        "mount_xyz_m": [0.562, 0.059, 0.060],
         "provenance": "rig93_near_rolltainer_20261209_cp_on_1928/collision_config.json (CP-DEPTH-BODY section 0.2)",
     },
     "back_depth": {
         "range_m": [0.35, 2.0],
         "height_m": [0.05, 2.0],
         "hardware_min_depth_m": 0.32,
-        "mount_xyz_m": [-0.562, -0.059, 0.207],
+        "mount_xyz_m": [-0.562, -0.059, 0.215],
         "provenance": "rig93_near_rolltainer_20261209_cp_on_1928/collision_config.json (CP-DEPTH-BODY section 0.2)",
     },
 }

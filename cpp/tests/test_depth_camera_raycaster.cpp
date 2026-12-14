@@ -31,12 +31,12 @@ DepthCameraConfig makeRig93D455Config()
 // Rig .93 mounts from rig93_near_rolltainer_20261209_cp_on_1928/collision_config.json.
 DepthPose3 frontDepthMount()
 {
-    return {{0.562, 0.059, 0.045}, DepthMat3::fromRpy(0.0, -1.9 * kDegToRad, 0.0)};
+    return {{0.562, 0.059, 0.060}, DepthMat3::fromRpy(0.0, -1.9 * kDegToRad, 0.0)};
 }
 
 DepthPose3 backDepthMount()
 {
-    return {{-0.562, -0.059, 0.207}, DepthMat3::fromRpy(0.0, 0.5 * kDegToRad, 180.0 * kDegToRad)};
+    return {{-0.562, -0.059, 0.215}, DepthMat3::fromRpy(0.0, 0.5 * kDegToRad, 180.0 * kDegToRad)};
 }
 
 // Real rack rolltainer placed with long side facing the robot (yaw = pi/2):

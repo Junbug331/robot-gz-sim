@@ -89,51 +89,72 @@
       <inertia ixx="5.80" ixy="0.0" ixz="0.0" iyy="18.80" iyz="0.0" izz="23.50"/>
     </inertial>
 
-    <!-- Low-profile two-tone chassis hull (1.300 x 0.700 m approximate tape, z in [0.022, 0.140] m). -->
-    <visual name="rig_hull_main">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+    <visual name="hull_main">
       <geometry><mesh filename="${mesh_root}/rig_hull_main.stl"/></geometry>
-      <material name="rig_hull_slate"><color rgba="0.35 0.36 0.39 1.0"/></material>
+      <material name="rig_hull_main_finish"><color rgba="0.245 0.245 0.275 1"/></material>
     </visual>
-    <visual name="rig_hull_bumpers">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+    <visual name="hull_bumpers">
       <geometry><mesh filename="${mesh_root}/rig_hull_bumpers.stl"/></geometry>
-      <material name="rig_bumper_light"><color rgba="0.64 0.66 0.68 1.0"/></material>
+      <material name="rig_hull_bumpers_finish"><color rgba="0.425 0.435 0.435 1"/></material>
     </visual>
-
-    <xacro:rear_panel/>
-    <visual name="rear_roof">
-      <origin xyz="-0.5025 0 0.2635"/>
-      <geometry><box size="0.295 0.700 0.003"/></geometry>
-      <material name="rig_box_grey"><color rgba="0.62 0.65 0.71 1.0"/></material>
+    <visual name="fascia">
+      <geometry><mesh filename="${mesh_root}/rig_fascia.stl"/></geometry>
+      <material name="rig_fascia_finish"><color rgba="0.245 0.245 0.275 1"/></material>
     </visual>
-
-    <!-- Lower ORGO-30 actuator housings inside chassis well beneath the lift deck. -->
-    <visual name="rig_lift_base_mech">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+    <visual name="lift_base_mech">
       <geometry><mesh filename="${mesh_root}/rig_lift_base_mech.stl"/></geometry>
-      <material name="rig_mech_dark"><color rgba="0.20 0.22 0.25 1.0"/></material>
+      <material name="rig_lift_base_mech_finish"><color rgba="0.055 0.054 0.064 1"/></material>
+    </visual>
+    <visual name="trim">
+      <geometry><mesh filename="${mesh_root}/rig_trim.stl"/></geometry>
+      <material name="rig_trim_finish"><color rgba="0.016 0.017 0.021 1"/></material>
+    </visual>
+    <visual name="hardware">
+      <geometry><mesh filename="${mesh_root}/rig_hardware.stl"/></geometry>
+      <material name="rig_hardware_finish"><color rgba="0.52 0.53 0.53 1"/></material>
+    </visual>
+    <visual name="contacts">
+      <geometry><mesh filename="${mesh_root}/rig_contacts.stl"/></geometry>
+      <material name="rig_contacts_finish"><color rgba="0.54 0.39 0.19 1"/></material>
+    </visual>
+    <visual name="stops">
+      <geometry><mesh filename="${mesh_root}/rig_stops.stl"/></geometry>
+      <material name="rig_stops_finish"><color rgba="0.55 0.044 0.046 1"/></material>
+    </visual>
+    <visual name="stop_collars">
+      <geometry><mesh filename="${mesh_root}/rig_stop_collars.stl"/></geometry>
+      <material name="rig_stop_collars_finish"><color rgba="0.72 0.56 0.02 1"/></material>
+    </visual>
+    <visual name="switchgear">
+      <geometry><mesh filename="${mesh_root}/rig_switchgear.stl"/></geometry>
+      <material name="graphite"><color rgba="0.055 0.060 0.072 1"/></material>
+    </visual>
+    <visual name="usb_accent">
+      <geometry><mesh filename="${mesh_root}/rig_usb_accent.stl"/></geometry>
+      <material name="rig_usb_blue"><color rgba="0.02 0.24 0.75 1"/></material>
     </visual>
 
-    <!-- Front red E-stop button (positioned clear of the front D455 recessed bay and TiM571 corner pocket). -->
-    <visual name="front_estop_button">
-      <origin xyz="0.650 -0.180 0.082" rpy="0 ${pi/2} 0"/>
-      <geometry><cylinder radius="0.015" length="0.014"/></geometry>
-      <material name="rig_estop_red"><color rgba="0.82 0.12 0.12 1.0"/></material>
-    </visual>
-
-    <!-- Side recessed tie-down sockets (two per long side). -->
-    <xacro:macro name="side_socket" params="name sx sy">
-      <visual name="${name}">
-        <origin xyz="${sx} ${sy * 0.350} 0.098" rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="0.016" length="0.006"/></geometry>
-        <material name="rig_chrome"><color rgba="0.86 0.88 0.91 1.0"/></material>
+    <xacro:if value="$(arg enable_depth_cameras)">
+      <visual name="camera_mounts">
+        <geometry><mesh filename="${mesh_root}/rig_camera_mounts.stl"/></geometry>
+        <material name="camera_gaskets"><color rgba="0.016 0.017 0.021 1"/></material>
       </visual>
-    </xacro:macro>
-    <xacro:side_socket name="socket_fr" sx="0.480" sy="-1"/>
-    <xacro:side_socket name="socket_rr" sx="-0.480" sy="-1"/>
-    <xacro:side_socket name="socket_fl" sx="0.480" sy="1"/>
-    <xacro:side_socket name="socket_rl" sx="-0.480" sy="1"/>
+      <visual name="camera_glass">
+        <geometry><mesh filename="${mesh_root}/rig_camera_glass.stl"/></geometry>
+        <material name="black_glass"><color rgba="0.003 0.004 0.006 1"/></material>
+      </visual>
+      <visual name="camera_rims">
+        <geometry><mesh filename="${mesh_root}/rig_camera_rims.stl"/></geometry>
+        <material name="camera_rings"><color rgba="0.49 0.48 0.45 1"/></material>
+      </visual>
+    </xacro:if>
+    <xacro:rear_panel/>
+    <!-- Solid ceiling over the rear camera cavity stops behind the 50 mm near-clip plane; outward skin closes the last 40 mm flush at z = 0.265 m. -->
+    <visual name="rear_roof">
+      <origin xyz="-0.5725 -0.010 0.2635"/>
+      <geometry><box size="0.075 0.310 0.003"/></geometry>
+      <material name="rear_shell"><color rgba="0.335 0.335 0.365 1"/></material>
+    </visual>
 
     <!-- Primitive box colliders matching 1.300 x 0.700 m approximate-tape hull (within 1.36 x 0.72 m footprint) and rear box. -->
     <collision name="lifter_body_col">
@@ -155,37 +176,25 @@
       <inertia ixx="0.74" ixy="0.0" ixz="0.0" iyy="1.51" iyz="0.0" izz="2.24"/>
     </inertial>
     <visual name="lift_deck_plate">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="${mesh_root}/rig_lift_deck_plate.stl"/></geometry>
-      <material name="lift_deck_aluminum"><color rgba="0.80 0.82 0.85 1.0"/></material>
+      <material name="rig_lift_deck_plate_finish"><color rgba="0.44 0.46 0.47 1"/></material>
     </visual>
     <visual name="lift_deck_pad">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="${mesh_root}/rig_lift_deck_pad.stl"/></geometry>
-      <material name="lift_deck_teal"><color rgba="0.055 0.245 0.215 1.0"/></material>
+      <material name="rig_lift_deck_pad_finish"><color rgba="0.021 0.083 0.101 1"/></material>
+    </visual>
+    <visual name="lift_tread">
+      <geometry><mesh filename="${mesh_root}/rig_lift_tread.stl"/></geometry>
+      <material name="rig_lift_tread_finish"><color rgba="0.038 0.118 0.132 1"/></material>
+    </visual>
+    <visual name="deck_screws">
+      <geometry><mesh filename="${mesh_root}/rig_deck_screws.stl"/></geometry>
+      <material name="rig_deck_screws_finish"><color rgba="0.60 0.60 0.53 1"/></material>
     </visual>
     <visual name="lift_upper_mech">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="${mesh_root}/rig_lift_upper_mech.stl"/></geometry>
-      <material name="lift_post_steel"><color rgba="0.64 0.67 0.70 1.0"/></material>
+      <material name="rig_lift_upper_mech_finish"><color rgba="0.42 0.45 0.47 1"/></material>
     </visual>
-    <!-- Four pairs of countersunk deck-to-actuator bolts visible on the teal pad. -->
-    <xacro:macro name="deck_bolt_pair" params="prefix bx by">
-      <visual name="${prefix}_a">
-        <origin xyz="${bx} ${by - 0.009} 0.0076" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.004" length="0.001"/></geometry>
-        <material name="rig_chrome"><color rgba="0.86 0.88 0.91 1.0"/></material>
-      </visual>
-      <visual name="${prefix}_b">
-        <origin xyz="${bx} ${by + 0.009} 0.0076" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.004" length="0.001"/></geometry>
-        <material name="rig_chrome"><color rgba="0.86 0.88 0.91 1.0"/></material>
-      </visual>
-    </xacro:macro>
-    <xacro:deck_bolt_pair prefix="bolt_fl" bx="0.30" by="0.15"/>
-    <xacro:deck_bolt_pair prefix="bolt_fr" bx="0.30" by="-0.15"/>
-    <xacro:deck_bolt_pair prefix="bolt_rl" bx="-0.28" by="0.21"/>
-    <xacro:deck_bolt_pair prefix="bolt_rr" bx="-0.28" by="-0.21"/>
     <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> high-friction pad contact properties. -->
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -219,7 +228,7 @@
       <visual name="${prefix}_tire">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry><cylinder radius="${wr}" length="0.042"/></geometry>
-        <material name="lifter_tire_yellow"><color rgba="0.86 0.68 0.12 1.0"/></material>
+        <material name="lifter_tire_yellow"><color rgba="0.44 0.32 0.10 1.0"/></material>
       </visual>
       <visual name="${prefix}_hub">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
@@ -271,20 +280,25 @@
         <mass value="0.25"/>
         <inertia ixx="0.0002" ixy="0" ixz="0" iyy="0.0002" iyz="0" izz="0.0002"/>
       </inertial>
-      <visual name="${link_name}_body">
-        <origin xyz="0 0 -0.0365" rpy="0 0 0"/>
-        <geometry><box size="0.060 0.061 0.046"/></geometry>
-        <material name="sick_blue"><color rgba="0.06 0.36 0.72 1.0"/></material>
+      <visual name="scanner_housing">
+        <geometry><mesh filename="${mesh_root}/rig_scanner_housing.stl"/></geometry>
+        <material name="rig_scanner_housing_finish"><color rgba="0.60 0.59 0.55 1"/></material>
       </visual>
-      <visual name="${link_name}_window">
-        <origin xyz="0 0 0.004" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.029" length="0.036"/></geometry>
-        <material name="sick_optics"><color rgba="0.05 0.06 0.08 1.0"/></material>
+      <visual name="scanner_cap">
+        <geometry><mesh filename="${mesh_root}/rig_scanner_cap.stl"/></geometry>
+        <material name="rig_scanner_cap_finish"><color rgba="0.045 0.048 0.055 1"/></material>
       </visual>
-      <visual name="${link_name}_cap">
-        <origin xyz="0 0 0.024" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.030" length="0.006"/></geometry>
-        <material name="sick_cap_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+      <visual name="scanner_label">
+        <geometry><mesh filename="${mesh_root}/rig_scanner_label.stl"/></geometry>
+        <material name="scanner_badge"><color rgba="0.50 0.52 0.54 1"/></material>
+      </visual>
+      <visual name="scanner_accent">
+        <geometry><mesh filename="${mesh_root}/rig_scanner_accent.stl"/></geometry>
+        <material name="scanner_brand_blue"><color rgba="0.03 0.24 0.58 1"/></material>
+      </visual>
+      <visual name="scanner_window">
+        <geometry><mesh filename="${mesh_root}/rig_scanner_window.stl"/></geometry>
+        <material name="rig_scanner_window_finish"><color rgba="0.012 0.016 0.023 1"/></material>
       </visual>
     </link>
     <joint name="${joint_name}" type="fixed">
@@ -311,7 +325,7 @@
         parent="base_link"
         root_link="front_depth_link"
         root_joint="front_depth_joint"
-        xyz="0.562 0.059 0.045"
+        xyz="0.562 0.059 0.060"
         rpy="0 -0.033161 0"
         topic_ns="${fleet_front_d455_ns}"
         enable_color="${f_d455_color}"
@@ -333,7 +347,7 @@
         parent="base_link"
         root_link="back_depth_link"
         root_joint="back_depth_joint"
-        xyz="-0.562 -0.059 0.207"
+        xyz="-0.562 -0.059 0.215"
         rpy="0 0.008727 3.141593"
         topic_ns="${fleet_back_d455_ns}"
         enable_color="${b_d455_color}"
@@ -351,7 +365,7 @@
         color_fps="$(arg d455_color_fps)"/>
   </xacro:if>
 
-  <!-- Dedicated WitMotion WT901 IMU (sim-owned mount atop rear electronics box; calibrated noise/scale/latency in launch_defaults.yaml). -->
+  <!-- Dedicated WitMotion WT901 IMU (sim-owned mount; visual hidden so the top service hatch stays flush). -->
   <xacro:wt901_imu
       parent="base_link"
       link_name="wt901_imu_link"
@@ -361,7 +375,8 @@
       rpy="0 0 0"
       update_rate="106.26"
       topic="${fleet_imu_raw_topic}"
-      enable_sensor="$(arg enable_wt901_imu)"/>
+      enable_sensor="$(arg enable_wt901_imu)"
+      show_visual="false"/>
 
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">

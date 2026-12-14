@@ -48,6 +48,8 @@ class RigParams:
 
     # Rear electronics box (-X end; stays outside rolltainer during long-side pick).
     box_top_z_m: float = 0.265          # rear-part-height_265mm.jpg
+    lower_panel_height_m: float = 0.085  # lower fascia, excluding ground clearance
+    upper_panel_height_m: float = 0.130  # cabinet including roof
     box_wid_m: float = 0.700            # ASSUMED (photo; visually aligns with deck width, not measured by tape step D)
     box_corner_r_m: float = 0.062       # UNKNOWN (visual rear corner radius)
     box_handle_len_m: float = 0.110     # UNKNOWN (top hatch pull handle span)
