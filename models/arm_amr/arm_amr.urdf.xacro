@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Arm-ready dual-LiDAR AMR 3D Gazebo model using module-owned procedural bench_amr_hull.stl (0.800 x 0.600 x 0.233 m). -->
+<!-- Arm-ready dual-LiDAR AMR 3D Gazebo model using photo-grounded procedural meshes under models/arm_amr/meshes/ (0.800 x 0.600 x 0.233 m hull + optional rear cabinet & 6-DOF cobot arm). -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm_amr">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
@@ -35,6 +35,7 @@
   <xacro:property name="bias_yaw_rw" value="${0.0 if zs else float('$(arg slip_bias_yaw_rw_std)')}"/>
   <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
   <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
+  <xacro:property name="mesh_root" value="file:///opt/gazebo_sim/models/arm_amr/meshes"/>
 
   <link name="base_link">
     <inertial>
@@ -42,14 +43,38 @@
       <mass value="150.0"/>
       <inertia ixx="5.18" ixy="0.0" ixz="0.0" iyy="8.68" iyz="0.0" izz="12.50"/>
     </inertial>
-    <visual name="arm_amr_body_mesh">
+    <!-- Two-tier silver-grey sheet-metal hull, dark mid-channel with diagonal LiDAR bays, matte black top deck, wrap bumpers, and end-panel hardware. -->
+    <visual name="arm_amr_hull_lower">
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry>
-        <mesh filename="file:///opt/gazebo_sim/models/common/meshes/bench_amr_hull.stl" scale="1 1 1"/>
-      </geometry>
-      <material name="arm_amr_chassis_silver"><color rgba="0.76 0.79 0.82 1.0"/></material>
+      <geometry><mesh filename="${mesh_root}/arm_amr_hull_lower.stl" scale="1 1 1"/></geometry>
+      <material name="arm_amr_shell_silver"><color rgba="0.80 0.82 0.84 1.0"/></material>
     </visual>
-    <!-- bench_amr_hull.stl outer extent: x +-0.400, y +-0.300, z from the shell underside 0.0415 to the top 0.2745 m. -->
+    <visual name="arm_amr_mid_channel">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/arm_amr_mid_channel.stl" scale="1 1 1"/></geometry>
+      <material name="arm_amr_channel_dark"><color rgba="0.13 0.14 0.16 1.0"/></material>
+    </visual>
+    <visual name="arm_amr_top_deck">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/arm_amr_top_deck.stl" scale="1 1 1"/></geometry>
+      <material name="arm_amr_deck_black"><color rgba="0.12 0.13 0.15 1.0"/></material>
+    </visual>
+    <visual name="arm_amr_bumpers">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/arm_amr_bumpers.stl" scale="1 1 1"/></geometry>
+      <material name="arm_amr_bumper_charcoal"><color rgba="0.16 0.17 0.19 1.0"/></material>
+    </visual>
+    <visual name="arm_amr_base_metal_details">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/arm_amr_base_metal_details.stl" scale="1 1 1"/></geometry>
+      <material name="arm_amr_steel_brushed"><color rgba="0.72 0.75 0.78 1.0"/></material>
+    </visual>
+    <visual name="arm_amr_base_red_details">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/arm_amr_base_red_details.stl" scale="1 1 1"/></geometry>
+      <material name="arm_amr_safety_red"><color rgba="0.82 0.12 0.10 1.0"/></material>
+    </visual>
+    <!-- Outer chassis collision envelope: x +-0.400, y +-0.300, z from the shell underside 0.0415 to the top 0.2745 m. -->
     <collision name="arm_amr_body_col">
       <origin xyz="0 0 0.158" rpy="0 0 0"/>
       <geometry><box size="0.800 0.600 0.233"/></geometry>
@@ -71,7 +96,12 @@
       <visual name="${prefix}_hub">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry><cylinder radius="0.044" length="0.038"/></geometry>
-        <material name="arm_amr_hub_gray"><color rgba="0.52 0.55 0.58 1.0"/></material>
+        <material name="arm_amr_hub_dark"><color rgba="0.24 0.26 0.29 1.0"/></material>
+      </visual>
+      <visual name="${prefix}_hub_cap">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="0.018" length="0.041"/></geometry>
+        <material name="arm_amr_hub_cap"><color rgba="0.46 0.49 0.53 1.0"/></material>
       </visual>
       <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> friction/contact properties. -->
       <collision>
@@ -145,6 +175,11 @@
         <geometry><cylinder radius="0.029" length="0.036"/></geometry>
         <material name="sick_optics"><color rgba="0.06 0.07 0.09 1.0"/></material>
       </visual>
+      <visual name="${link_name}_cap">
+        <origin xyz="0 0 -0.024" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.030" length="0.006"/></geometry>
+        <material name="sick_cap_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+      </visual>
     </link>
     <joint name="${joint_name}" type="fixed">
       <parent link="base_link"/>
@@ -174,8 +209,9 @@
                    enable_sensor="true"/>
 
   <!-- Optional 6-DOF physics manipulator behind enable_arm (default false).
-       Modified-DH joint origins match ArmKinematicsAndEncoderModel.h; pedestal/masses/radii/torques are UNKNOWN placeholders
-       tracked in models/arm_amr/SPEC.md. Gravity stays ON; collision primitives only. -->
+       Modified-DH joint origins match ArmKinematicsAndEncoderModel.h; visual meshes under models/arm_amr/meshes/
+       reproduce the rear pedestal cabinet, contoured cobot links with orange accent rings, LED wrist collar,
+       eye-in-hand camera pod, and machined 2-finger gripper. Gravity stays ON; collision primitives only. -->
   <xacro:if value="$(arg enable_arm)">
     <link name="arm_pedestal_link">
       <inertial>
@@ -183,9 +219,30 @@
         <mass value="5.0"/>
         <inertia ixx="0.058700" ixy="0" ixz="0" iyy="0.058700" iyz="0" izz="0.065333"/>
       </inertial>
-      <visual name="arm_pedestal_vis">
-        <geometry><box size="0.280 0.280 0.250"/></geometry>
-        <material name="arm_amr_pedestal_dark"><color rgba="0.22 0.24 0.27 1.0"/></material>
+      <visual name="arm_pedestal_cabinet">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_pedestal_cabinet.stl" scale="1 1 1"/></geometry>
+        <material name="arm_pedestal_silver"><color rgba="0.82 0.84 0.86 1.0"/></material>
+      </visual>
+      <visual name="arm_pedestal_plate">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_pedestal_plate.stl" scale="1 1 1"/></geometry>
+        <material name="arm_pedestal_plate_steel"><color rgba="0.68 0.71 0.74 1.0"/></material>
+      </visual>
+      <visual name="arm_pedestal_dark">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_pedestal_dark.stl" scale="1 1 1"/></geometry>
+        <material name="arm_pedestal_trim_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+      </visual>
+      <visual name="arm_pedestal_estop_yellow">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_pedestal_estop_yellow.stl" scale="1 1 1"/></geometry>
+        <material name="arm_pedestal_yellow"><color rgba="0.94 0.76 0.08 1.0"/></material>
+      </visual>
+      <visual name="arm_pedestal_estop_red">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_pedestal_estop_red.stl" scale="1 1 1"/></geometry>
+        <material name="arm_pedestal_red"><color rgba="0.84 0.12 0.10 1.0"/></material>
       </visual>
       <collision name="arm_pedestal_col">
         <geometry><box size="0.280 0.280 0.250"/></geometry>
@@ -204,10 +261,15 @@
         <mass value="0.5"/>
         <inertia ixx="0.000770" ixy="0" ixz="0" iyy="0.000770" iyz="0" izz="0.001406"/>
       </inertial>
-      <visual name="arm_base_vis">
-        <origin xyz="0 0 0.020" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.075" length="0.040"/></geometry>
-        <material name="arm_base_dark"><color rgba="0.16 0.18 0.20 1.0"/></material>
+      <visual name="arm_base_flange">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_base_flange.stl" scale="1 1 1"/></geometry>
+        <material name="arm_base_white"><color rgba="0.93 0.94 0.95 1.0"/></material>
+      </visual>
+      <visual name="arm_base_collar">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_base_collar.stl" scale="1 1 1"/></geometry>
+        <material name="arm_base_collar_grey"><color rgba="0.46 0.49 0.53 1.0"/></material>
       </visual>
       <collision name="arm_base_col">
         <origin xyz="0 0 0.020" rpy="0 0 0"/>
@@ -227,10 +289,20 @@
         <mass value="3.5"/>
         <inertia ixx="0.009889" ixy="0" ixz="0" iyy="0.009889" iyz="0" izz="0.006300"/>
       </inertial>
-      <visual name="arm_link1_vis">
-        <origin xyz="0 0 -0.076" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.060" length="0.152"/></geometry>
-        <material name="arm_silver"><color rgba="0.82 0.85 0.88 1.0"/></material>
+      <visual name="arm_link1_white">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link1_white.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link1_cobot_white"><color rgba="0.93 0.94 0.95 1.0"/></material>
+      </visual>
+      <visual name="arm_link1_orange">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link1_orange.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link1_cobot_orange"><color rgba="0.88 0.28 0.08 1.0"/></material>
+      </visual>
+      <visual name="arm_link1_collar">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link1_collar.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link1_cobot_collar"><color rgba="0.46 0.49 0.53 1.0"/></material>
       </visual>
       <collision name="arm_link1_col">
         <origin xyz="0 0 -0.076" rpy="0 0 0"/>
@@ -252,10 +324,20 @@
         <mass value="6.0"/>
         <inertia ixx="0.006075" ixy="0" ixz="0" iyy="0.093350" iyz="0" izz="0.093350"/>
       </inertial>
-      <visual name="arm_link2_vis">
-        <origin xyz="-0.2125 0 0" rpy="0 1.570796326795 0"/>
-        <geometry><cylinder radius="0.045" length="0.425"/></geometry>
-        <material name="arm_white"><color rgba="0.90 0.92 0.94 1.0"/></material>
+      <visual name="arm_link2_white">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link2_white.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link2_cobot_white"><color rgba="0.93 0.94 0.95 1.0"/></material>
+      </visual>
+      <visual name="arm_link2_orange">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link2_orange.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link2_cobot_orange"><color rgba="0.88 0.28 0.08 1.0"/></material>
+      </visual>
+      <visual name="arm_link2_collar">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link2_collar.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link2_cobot_collar"><color rgba="0.46 0.49 0.53 1.0"/></material>
       </visual>
       <collision name="arm_link2_col">
         <origin xyz="-0.2125 0 0" rpy="0 1.570796326795 0"/>
@@ -277,10 +359,20 @@
         <mass value="2.8"/>
         <inertia ixx="0.002240" ixy="0" ixz="0" iyy="0.037526" iyz="0" izz="0.037526"/>
       </inertial>
-      <visual name="arm_link3_vis">
-        <origin xyz="-0.1975 0 0.051" rpy="0 1.570796326795 0"/>
-        <geometry><cylinder radius="0.040" length="0.395"/></geometry>
-        <material name="arm_white"/>
+      <visual name="arm_link3_white">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link3_white.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link3_cobot_white"><color rgba="0.93 0.94 0.95 1.0"/></material>
+      </visual>
+      <visual name="arm_link3_orange">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link3_orange.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link3_cobot_orange"><color rgba="0.88 0.28 0.08 1.0"/></material>
+      </visual>
+      <visual name="arm_link3_collar">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link3_collar.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link3_cobot_collar"><color rgba="0.46 0.49 0.53 1.0"/></material>
       </visual>
       <collision name="arm_link3_col">
         <origin xyz="-0.1975 0 0.051" rpy="0 1.570796326795 0"/>
@@ -302,10 +394,15 @@
         <mass value="1.2"/>
         <inertia ixx="0.001408" ixy="0" ixz="0" iyy="0.000735" iyz="0" izz="0.001408"/>
       </inertial>
-      <visual name="arm_link4_vis">
-        <origin xyz="0 -0.051 0" rpy="1.570796326795 0 0"/>
-        <geometry><cylinder radius="0.035" length="0.102"/></geometry>
-        <material name="arm_accent"><color rgba="0.16 0.44 0.72 1.0"/></material>
+      <visual name="arm_link4_white">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link4_white.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link4_cobot_white"><color rgba="0.93 0.94 0.95 1.0"/></material>
+      </visual>
+      <visual name="arm_link4_collar">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link4_collar.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link4_cobot_collar"><color rgba="0.46 0.49 0.53 1.0"/></material>
       </visual>
       <collision name="arm_link4_col">
         <origin xyz="0 -0.051 0" rpy="1.570796326795 0 0"/>
@@ -327,10 +424,15 @@
         <mass value="1.2"/>
         <inertia ixx="0.001368" ixy="0" ixz="0" iyy="0.000735" iyz="0" izz="0.001368"/>
       </inertial>
-      <visual name="arm_link5_vis">
-        <origin xyz="0 0.050 0" rpy="1.570796326795 0 0"/>
-        <geometry><cylinder radius="0.035" length="0.100"/></geometry>
-        <material name="arm_silver"/>
+      <visual name="arm_link5_white">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link5_white.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link5_cobot_white"><color rgba="0.93 0.94 0.95 1.0"/></material>
+      </visual>
+      <visual name="arm_link5_orange">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_link5_orange.stl" scale="1 1 1"/></geometry>
+        <material name="arm_link5_cobot_orange"><color rgba="0.88 0.28 0.08 1.0"/></material>
       </visual>
       <collision name="arm_link5_col">
         <origin xyz="0 0.050 0" rpy="1.570796326795 0 0"/>
@@ -352,10 +454,25 @@
         <mass value="0.5"/>
         <inertia ixx="0.000220" ixy="0" ixz="0" iyy="0.000220" iyz="0" izz="0.000306"/>
       </inertial>
-      <visual name="arm_link6_vis">
-        <origin xyz="0 0 -0.020" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.035" length="0.040"/></geometry>
-        <material name="arm_flange_dark"><color rgba="0.18 0.20 0.22 1.0"/></material>
+      <visual name="arm_wrist_silver">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_wrist_silver.stl" scale="1 1 1"/></geometry>
+        <material name="arm_wrist_aluminum"><color rgba="0.75 0.78 0.81 1.0"/></material>
+      </visual>
+      <visual name="arm_wrist_led_green">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_wrist_led_green.stl" scale="1 1 1"/></geometry>
+        <material name="arm_wrist_led_emerald"><color rgba="0.12 0.92 0.36 1.0"/></material>
+      </visual>
+      <visual name="arm_wrist_mount_grey">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_wrist_mount_grey.stl" scale="1 1 1"/></geometry>
+        <material name="arm_wrist_mount_slate"><color rgba="0.48 0.50 0.53 1.0"/></material>
+      </visual>
+      <visual name="arm_wrist_dark">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${mesh_root}/arm_wrist_dark.stl" scale="1 1 1"/></geometry>
+        <material name="arm_wrist_hardware_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
       </visual>
       <collision name="arm_link6_col">
         <origin xyz="0 0 -0.020" rpy="0 0 0"/>

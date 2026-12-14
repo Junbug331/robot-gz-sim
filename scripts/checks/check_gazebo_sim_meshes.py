@@ -244,6 +244,27 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
             elif sha256_file(gen_stl) != sha256_file(trolley_model_stl):
                 problems.append("TROLLEY_MODEL_DETERMINISM: byte drift on models/trolley_cart/model.stl")
 
+    # 8. Verify generate_arm_amr_meshes.py deterministic regeneration matches committed arm_amr STLs.
+    arm_amr_gen = models_root / "arm_amr" / "generate_arm_amr_meshes.py"
+    if check_determinism and arm_amr_gen.is_file():
+        with tempfile.TemporaryDirectory(prefix="arm_amr_det_") as tmp:
+            proc = subprocess.run(
+                [sys.executable, "-B", str(arm_amr_gen), "--models-root", tmp],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                problems.append(f"ARM_AMR_DETERMINISM: generator failed rc={proc.returncode}: {proc.stderr.strip()}")
+            else:
+                for gen_path in sorted(Path(tmp).rglob("*.stl")):
+                    rel_stl = gen_path.relative_to(Path(tmp))
+                    cur_path = models_root / rel_stl
+                    if not cur_path.is_file():
+                        problems.append(f"ARM_AMR_DETERMINISM: missing committed models/{rel_stl.as_posix()}")
+                    elif sha256_file(gen_path) != sha256_file(cur_path):
+                        problems.append(f"ARM_AMR_DETERMINISM: byte drift on models/{rel_stl.as_posix()}")
+
     return problems, counts
 
 
@@ -265,7 +286,7 @@ def run_selftest(real_module_root: Path) -> int:
         orig = bad_xacro.read_text(encoding="utf-8")
         bad_xacro.write_text(
             orig.replace(
-                "file:///opt/gazebo_sim/models/common/meshes/bench_amr_hull.stl",
+                "${mesh_root}/arm_amr_hull_lower.stl",
                 "file:///opt/external_shared/cad/body.stl",
             ),
             encoding="utf-8",
@@ -279,7 +300,7 @@ def run_selftest(real_module_root: Path) -> int:
         # 3. Planted missing mesh reference must be RED.
         bad_xacro.write_text(
             orig.replace(
-                "bench_amr_hull.stl",
+                "arm_amr_hull_lower.stl",
                 "does_not_exist_hull.stl",
             ),
             encoding="utf-8",
