@@ -39,6 +39,10 @@ LIDAR_BACKEND="swept"
 ENABLE_BUMPER_CONTACT=0
 LOCAL_ASSETS=0
 ENABLE_DEPTH=0
+ENABLE_GPU_DEPTH=0
+DEPTH_MODE="auto"
+DEPTH_MODE_EXPLICIT=0
+EXPLICIT_DEPTH_SOURCE=""
 ENABLE_SIM_CLOCK=0
 CAN_LIFT_DECK=0
 ENABLE_JOYSTICK=0
@@ -95,7 +99,9 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --resolve-world <name>  Print absolute path of a built-in world SDF and exit 0
   --print-resource-path   Print GZ_SIM_RESOURCE_PATH for local native runs and exit 0
   --local-assets          Mount local models, worlds and launch scripts read-only (single robot)
-  --enable-depth          Relay front and rear depth in single-robot mode (26575/26576)
+  --enable-depth          Relay front and rear depth in single-robot mode (26575/26576); backend selected by --depth-mode
+  --enable-gpu-depth      Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (implies --enable-depth --depth-mode gpu; requires GPU)
+  --depth-mode <mode>     Depth camera backend: auto (default: gpu in --gui on GPU host, cpu in --headless), cpu (fast 64x48 analytic hook), or gpu (full 848x480 OGRE2 stereo depth)
   --enable-sim-clock      Relay the simulated clock in single-robot mode (26549)
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
   --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
@@ -152,6 +158,8 @@ while [ $# -gt 0 ]; do
         --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
         --local-assets) LOCAL_ASSETS=1; shift ;;
         --enable-depth) ENABLE_DEPTH=1; shift ;;
+        --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
+        --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
         --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
         --enable-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
@@ -222,6 +230,21 @@ case "$LIDAR_BACKEND" in
         ;;
 esac
 
+case "$DEPTH_MODE" in
+    auto|cpu|gpu) ;;
+    *)
+        echo "[run_gazebo_sim] REFUSED: unsupported --depth-mode '${DEPTH_MODE}' (expected cpu|gpu|auto)" >&2
+        exit 2
+        ;;
+esac
+if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
+    if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+        echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with --depth-mode cpu" >&2
+        exit 2
+    fi
+    DEPTH_MODE="gpu"
+fi
+
 SIM_SEED="0"
 if [ -z "$SEED_ARG" ] || [ "${SEED_ARG,,}" = "random" ] || [ "$SEED_ARG" = "0" ]; then
     SIM_SEED="0"
@@ -245,7 +268,7 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
     for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
         value="${arg#*:=}"
         case "${arg%%:=*}" in
-            enable_depth|enable_sim_clock)
+            enable_depth|enable_sim_clock|enable_gpu_depth)
                 case "${value,,}" in
                     true) enabled=1 ;;
                     false) enabled=0 ;;
@@ -253,12 +276,50 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
                 esac
                 if [[ "$arg" == enable_depth:=* ]]; then
                     ENABLE_DEPTH=$enabled
+                elif [[ "$arg" == enable_gpu_depth:=* ]]; then
+                    if [ "$enabled" -eq 1 ]; then
+                        if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+                            echo "[run_gazebo_sim] REFUSED: enable_gpu_depth:=true conflicts with --depth-mode cpu" >&2
+                            exit 2
+                        fi
+                        ENABLE_GPU_DEPTH=1
+                        ENABLE_DEPTH=1
+                        DEPTH_MODE="gpu"
+                    fi
                 else
                     ENABLE_SIM_CLOCK=$enabled
                 fi ;;
+            depth_mode)
+                case "${value,,}" in
+                    auto|cpu|gpu)
+                        if [ "$ENABLE_GPU_DEPTH" -eq 1 ] && [ "${value,,}" = "cpu" ]; then
+                            echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with depth_mode:=cpu" >&2
+                            exit 2
+                        fi
+                        DEPTH_MODE="${value,,}"
+                        DEPTH_MODE_EXPLICIT=1 ;;
+                    *) echo "[run_gazebo_sim] REFUSED: unsupported depth_mode '${value}' (expected cpu|gpu|auto)" >&2; exit 2 ;;
+                esac ;;
+            depth_source)
+                case "${value,,}" in
+                    analytic|d455) EXPLICIT_DEPTH_SOURCE="${value,,}" ;;
+                    *) echo "[run_gazebo_sim] REFUSED: unsupported depth_source '${value}' (expected analytic|d455)" >&2; exit 2 ;;
+                esac ;;
             transport_mode) transport_mode="${value,,}" ;;
         esac
     done
+fi
+if [ "$ENABLE_GPU_DEPTH" -eq 1 ] && [ "$ENABLE_DEPTH" -eq 0 ]; then
+    echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with enable_depth:=false" >&2
+    exit 2
+fi
+if [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ] && { [ "$ENABLE_GPU_DEPTH" -eq 1 ] || [ "$DEPTH_MODE" = "gpu" ]; }; then
+    echo "[run_gazebo_sim] REFUSED: depth_source:=analytic conflicts with GPU depth mode" >&2
+    exit 2
+fi
+if [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] && [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+    echo "[run_gazebo_sim] REFUSED: depth_source:=d455 conflicts with --depth-mode cpu" >&2
+    exit 2
 fi
 if (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
     echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2
@@ -500,11 +561,29 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
         fi
     done
 fi
+RESOLVED_DEPTH_MODE="off"
+if [ "$ENABLE_DEPTH" -eq 1 ]; then
+    if [ "$DEPTH_MODE" = "gpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ]; then
+        RESOLVED_DEPTH_MODE="gpu"
+    elif [ "$DEPTH_MODE" = "cpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ]; then
+        RESOLVED_DEPTH_MODE="cpu"
+    elif [ "$MODE" = "gui" ] && [ "$RESOLVED_GPU" = "nvidia" ]; then
+        RESOLVED_DEPTH_MODE="gpu"
+    else
+        RESOLVED_DEPTH_MODE="cpu"
+        if [ "$MODE" = "gui" ] && [ "$RESOLVED_GPU" = "cpu" ]; then
+            echo "[run_gazebo_sim] Depth auto fallback -> CPU (64x48 analytic): GPU unavailable (${GPU_REASON:-unknown}; pass --enable-gpu-depth to require GPU)" >&2
+        fi
+    fi
+fi
 if [ "$ENABLE_CAMERAS" -eq 1 ]; then
     CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}enable_cameras:=true"
 fi
 if [ "$LIDAR_BACKEND" = "gpu_lidar" ]; then
     CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}lidar_backend:=gpu_lidar"
+fi
+if [ "$RESOLVED_DEPTH_MODE" = "gpu" ]; then
+    CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}depth_mode:=gpu"
 fi
 if [ -n "$CAMERA_SENSORS" ] && { [ "$RESOLVED_GPU" = "cpu" ] || [ "$MODE" = "gui-virtual" ]; }; then
     CAM_CPU_REASON="${GPU_REASON:-unknown}"
@@ -708,6 +787,7 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_ROBOT=${ROBOT_STEM}"
     -e "GAZEBO_SIM_EXPOSE_GT=${EXPOSE_GT}"
     -e "GAZEBO_SIM_ENABLE_DEPTH=${ENABLE_DEPTH}"
+    -e "GAZEBO_SIM_DEPTH_MODE=${RESOLVED_DEPTH_MODE}"
     -e "GAZEBO_SIM_ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
     -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
@@ -776,6 +856,9 @@ if [ "${#GUI_DOCKER_ARGS[@]}" -gt 0 ]; then
     DOCKER_ARGS+=("${GUI_DOCKER_ARGS[@]}")
 fi
 DOCKER_ARGS+=("$IMAGE" /usr/local/bin/gazebo_sim_container_launch.sh)
+if [ "$ENABLE_DEPTH" -eq 1 ] && [ "$RESOLVED_DEPTH_MODE" = "gpu" ] && [ -z "$EXPLICIT_DEPTH_SOURCE" ]; then
+    DOCKER_ARGS+=("depth_source:=d455")
+fi
 if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
     DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}")
 fi
@@ -809,7 +892,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         JOYSTICK_SUMMARY="joystick=on joystick_device=${JOYSTICK_DEVICE}"
     fi
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} rmw=${RMW_ARG} seed=${SIM_SEED} ${JOYSTICK_SUMMARY}"
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} ${JOYSTICK_SUMMARY}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi

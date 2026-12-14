@@ -241,10 +241,15 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
         }
         if (fault_silence_) return;
 
-        const double dt_s = last_sample_mono_ns_ > 0
-                                ? std::clamp(static_cast<double>(now_ns - last_sample_mono_ns_) * 1e-9, 1e-4, 0.1)
-                                : 0.01;
-        last_sample_mono_ns_ = now_ns;
+        const int64_t raw_sim_ns =
+            static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+            static_cast<int64_t>(msg->header.stamp.nanosec);
+        const int64_t sample_time_ns = (raw_sim_ns > 0) ? raw_sim_ns : now_ns;
+        const double  dt_s =
+            (last_sample_mono_ns_ > 0 && sample_time_ns > last_sample_mono_ns_)
+                ? std::clamp(static_cast<double>(sample_time_ns - last_sample_mono_ns_) * 1e-9, 1e-4, 0.1)
+                : 0.01;
+        last_sample_mono_ns_ = sample_time_ns;
 
         gazebo_sim::ImuSampleInput sample_in{};
         sample_in.accel_mps2         = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};

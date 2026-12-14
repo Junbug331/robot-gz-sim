@@ -198,7 +198,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         gz_node_->Subscribe(scoped("/gazebo_sim", "/wheel_state"), &GazeboSimLinkBridge::onGzWheelState, this);
         if (enable_arm) gz_node_->Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
         gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
-        if (enable_sim_clock || enable_depth) gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
+        if (enable_sim_clock || enable_depth || enable_cameras)
+            gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
         if (enable_depth) subscribeDepth(topic_prefix, enable_depth_0, enable_depth_1);
         if (enable_cameras)
         {
@@ -485,6 +486,7 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
     if (shutting_down_.load(std::memory_order_acquire) || msg.width() == 0u || msg.height() == 0u ||
         msg.data().empty())
         return;
+    const int64_t recv_mono_ns = steadyNowNs();
 
     BaselineJpegEncoder::PixelLayout layout = BaselineJpegEncoder::PixelLayout::Rgb8;
     std::size_t                      bpp    = 3u;
@@ -533,7 +535,23 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
         reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), layout,
         camera_jpeg_quality_, gain);
     if (jpeg.empty()) return;
-    const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, steadyNowNs()};
+    const int64_t frame_sim_ns =
+        static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
+        static_cast<int64_t>(msg.header().stamp().nsec());
+    int64_t stamp_mono_ns = recv_mono_ns;
+    if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
+    {
+        const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
+        if (recv_mono_ns - updated_ns <= 2000000000LL)
+        {
+            const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
+            if (mapped > 0 && mapped <= recv_mono_ns && (recv_mono_ns - mapped) <= 5000000000LL)
+            {
+                stamp_mono_ns = mapped;
+            }
+        }
+    }
+    const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, stamp_mono_ns};
     const auto       frame = encodeCameraFrame(origin, msg.width(), msg.height(), jpeg);
     sendFrame(sensor_id == 0u ? camera0_pub_ : camera1_pub_,
               sensor_id == 0u ? camera0_pub_mtx_ : camera1_pub_mtx_, frame);

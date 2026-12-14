@@ -531,6 +531,15 @@ def _build_robot_nodes(context, *args, **kwargs):
     use_ros2 = transport_mode in ("ros2", "both")
     enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
     enable_depth = LaunchConfiguration("enable_depth").perform(context).strip().lower() == "true"
+    enable_gpu_depth_raw = LaunchConfiguration("enable_gpu_depth").perform(context).strip().lower()
+    if enable_gpu_depth_raw not in ("", "false", "true"):
+        raise RuntimeError(f"invalid enable_gpu_depth '{enable_gpu_depth_raw}' (expected true|false)")
+    enable_gpu_depth = enable_gpu_depth_raw == "true"
+    depth_mode = LaunchConfiguration("depth_mode").perform(context).strip().lower() or "auto"
+    if depth_mode not in ("auto", "cpu", "gpu"):
+        raise RuntimeError(f"invalid depth_mode '{depth_mode}' (expected cpu|gpu|auto)")
+    if enable_gpu_depth and depth_mode == "cpu":
+        raise RuntimeError("enable_gpu_depth:=true conflicts with depth_mode:=cpu")
     enable_cameras = LaunchConfiguration("enable_cameras").perform(context).strip().lower() == "true"
     camera_width = LaunchConfiguration("camera_width").perform(context).strip() or "640"
     camera_height = LaunchConfiguration("camera_height").perform(context).strip() or "360"
@@ -574,9 +583,16 @@ def _build_robot_nodes(context, *args, **kwargs):
     d455_color_h = LaunchConfiguration("d455_color_height").perform(context).strip() or "480"
     d455_color_fps = LaunchConfiguration("d455_color_fps").perform(context).strip() or "30"
     d455_subpixel_rms_px = float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08")
-    depth_source = LaunchConfiguration("depth_source").perform(context)
+    depth_source = LaunchConfiguration("depth_source").perform(context).strip().lower() or "analytic"
     if depth_source not in ("analytic", "d455"):
         raise RuntimeError("depth_source must be analytic or d455")
+    if depth_mode == "cpu" and depth_source == "d455":
+        raise RuntimeError("depth_mode:=cpu conflicts with depth_source:=d455")
+    if enable_gpu_depth:
+        enable_depth = True
+        depth_source = "d455"
+    elif depth_mode == "gpu" and enable_depth:
+        depth_source = "d455"
     front_depth_cfg = kinematics["front_depth"]
     back_depth_cfg = kinematics["back_depth"]
     if enable_depth and not kinematics["has_depth"]:
@@ -1170,6 +1186,16 @@ def generate_launch_description():
     )
     enable_sim_clock_arg = DeclareLaunchArgument("enable_sim_clock", default_value="false")
     enable_depth_arg = DeclareLaunchArgument("enable_depth", default_value="false")
+    enable_gpu_depth_arg = DeclareLaunchArgument(
+        "enable_gpu_depth",
+        default_value="false",
+        description="Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (implies enable_depth:=true and depth_source:=d455).",
+    )
+    depth_mode_arg = DeclareLaunchArgument(
+        "depth_mode",
+        default_value="auto",
+        description="Depth camera backend mode when depth is enabled: cpu (fast 64x48 analytic hook), gpu (full 848x480 OGRE2 stereo depth), or auto (resolved by launcher).",
+    )
     enable_cameras_arg = DeclareLaunchArgument("enable_cameras", default_value="false")
     camera_width_arg = DeclareLaunchArgument("camera_width", default_value="640")
     camera_height_arg = DeclareLaunchArgument("camera_height", default_value="360")
@@ -1224,7 +1250,7 @@ def generate_launch_description():
             calibrated_lidar_arg, lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, sim_seed_arg,
             enable_sim_clock_arg,
             DeclareLaunchArgument("depth_source", default_value="analytic"),
-            enable_depth_arg, enable_cameras_arg, camera_width_arg, camera_height_arg, camera_fps_arg,
+            enable_depth_arg, enable_gpu_depth_arg, depth_mode_arg, enable_cameras_arg, camera_width_arg, camera_height_arg, camera_fps_arg,
             publish_odom_tf_arg, *d455_extra_args, gz_bridge,
             OpaqueFunction(function=_build_robot_nodes),
         ]

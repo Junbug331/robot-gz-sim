@@ -9,9 +9,9 @@ Gazebo transport template from adapters/agent_drive/config/<base_profile>/ and o
 robot-specific parameter from adapters/agent_drive/robots/<robot>.robot.yaml.
 
 Applies capability staging toggles (--can-lift-deck, --enable-cameras, --enable-depth,
---enable-arm, --enable-imu/--disable-imu) uniformly across ALL direct and base_profile robots, and
-always sets explicit `camera_devices: []` when cameras and depth are both disabled so hardware-mode
-agent_drive never probes host /dev/video nodes.
+--enable-arm, --enable-imu/--disable-imu, --enable-worker-track, --enable-io-board) uniformly
+across ALL direct and base_profile robots, and always sets explicit `camera_devices: []` when
+cameras and depth are both disabled so hardware-mode agent_drive never probes host /dev/video nodes.
 """
 from __future__ import annotations
 
@@ -73,8 +73,17 @@ _GAZEBO_MOTOR_FIELDS: dict[str, type] = {
 }
 
 _VALID_STEM_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_CALIB_JSON_RE = re.compile(r"^camera[0-9]+_calibration\.json$")
 _DEFAULT_D455_CAMERA_IDS = [-5, -6]
 _DEFAULT_D455_SERIALS = ["gz-d455-front", "gz-d455-back"]
+_DEFAULT_WORKER_TRACK_MODEL = "yolov8n.onnx"
+_DEFAULT_WORKER_TRACK_BACKEND = "auto"
+_DEFAULT_WORKER_TRACK_IMGSZ = 416
+_DEFAULT_FOLLOW_MOTOR_PARAMS: dict[str, float] = {
+    "distance_m": 1.5,
+    "max_v": 0.8,
+    "braking_mps2": 1.5,
+}
 
 
 def resolve_motor_vendor(motor_type: str) -> str | None:
@@ -328,6 +337,26 @@ def _rgb_camera_device_ids(robot_cfg: dict, sim_dir: Path, sim_model: str) -> li
     return sorted(set(ids)) if ids else [0, 4]
 
 
+def _stage_camera_calibrations(camera_calib_dir: Path, out_dir: Path) -> list[str]:
+    if not camera_calib_dir.is_dir():
+        raise SystemExit(
+            f"[stage_robot_profile] REFUSED: --camera-calib-dir '{camera_calib_dir}' does not exist or is not a directory"
+        )
+    copied: list[str] = []
+    for entry in sorted(camera_calib_dir.iterdir(), key=lambda p: p.name):
+        if not _CALIB_JSON_RE.fullmatch(entry.name):
+            continue
+        if not entry.is_file():
+            continue
+        shutil.copy2(entry, out_dir / entry.name)
+        copied.append(entry.name)
+    if not copied:
+        raise SystemExit(
+            f"[stage_robot_profile] REFUSED: no camera*_calibration.json files found in '{camera_calib_dir}'"
+        )
+    return copied
+
+
 def _apply_capability_toggles(
     out_dir: Path,
     sim_dir: Path,
@@ -341,7 +370,27 @@ def _apply_capability_toggles(
     allow_lift_motion: bool = False,
     enable_imu: bool = False,
     disable_imu: bool = False,
+    enable_worker_track: bool = False,
+    worker_track_model: str | None = None,
+    worker_track_camera: int | None = None,
+    camera_calib_dir: Path | None = None,
+    enable_io_board: bool = False,
 ) -> None:
+    if worker_track_model is not None:
+        if not enable_worker_track:
+            raise SystemExit("[stage_robot_profile] REFUSED: --worker-track-model requires --enable-worker-track")
+        worker_track_model = str(worker_track_model).strip()
+        if not worker_track_model:
+            raise SystemExit("[stage_robot_profile] REFUSED: --worker-track-model requires a non-empty path")
+    if worker_track_camera is not None:
+        if not enable_worker_track:
+            raise SystemExit("[stage_robot_profile] REFUSED: --worker-track-camera requires --enable-worker-track")
+        if isinstance(worker_track_camera, bool) or not isinstance(worker_track_camera, int) or worker_track_camera < 0:
+            raise SystemExit(
+                f"[stage_robot_profile] REFUSED: --worker-track-camera must be a non-negative integer (got {worker_track_camera!r})"
+            )
+
+    effective_cameras = enable_cameras or enable_worker_track
     main_path = out_dir / "main.yaml"
     if main_path.is_file():
         main_cfg = yaml.safe_load(main_path.read_text(encoding="utf-8")) or {}
@@ -350,10 +399,12 @@ def _apply_capability_toggles(
             tool_caps = {}
             main_cfg["tool_capabilities"] = tool_caps
 
-        if enable_cameras or enable_depth:
-            cam_ids: list[int] = []
-            if enable_cameras:
+        cam_ids: list[int] = []
+        if effective_cameras or enable_depth:
+            if effective_cameras:
                 cam_ids.extend(_rgb_camera_device_ids(robot_cfg, sim_dir, sim_model))
+                if worker_track_camera is not None and worker_track_camera not in cam_ids:
+                    cam_ids.append(worker_track_camera)
             if enable_depth:
                 for did in _DEFAULT_D455_CAMERA_IDS:
                     if did not in cam_ids:
@@ -372,6 +423,34 @@ def _apply_capability_toggles(
 
         if enable_arm:
             tool_caps["arm"] = True
+        if enable_io_board:
+            tool_caps["io_board"] = True
+
+        if enable_worker_track:
+            rgb_ids = [cid for cid in cam_ids if cid >= 0]
+            if worker_track_camera is not None:
+                wt_cam = worker_track_camera
+            elif 4 in rgb_ids:
+                wt_cam = 4
+            elif rgb_ids:
+                wt_cam = rgb_ids[0]
+            else:
+                wt_cam = 0
+            vision_blk = main_cfg.get("vision")
+            if not isinstance(vision_blk, dict):
+                vision_blk = {}
+                main_cfg["vision"] = vision_blk
+            wt_blk = vision_blk.get("worker_track")
+            if not isinstance(wt_blk, dict):
+                wt_blk = {}
+                vision_blk["worker_track"] = wt_blk
+            existing_model = str(wt_blk.get("model", "")).strip()
+            wt_model = worker_track_model or existing_model or _DEFAULT_WORKER_TRACK_MODEL
+            wt_blk["enabled"] = True
+            wt_blk["camera"] = wt_cam
+            wt_blk["model"] = wt_model
+            wt_blk["backend"] = str(wt_blk.get("backend", "")).strip() or _DEFAULT_WORKER_TRACK_BACKEND
+            wt_blk["imgsz"] = int(wt_blk.get("imgsz") or _DEFAULT_WORKER_TRACK_IMGSZ)
 
         if disable_imu:
             main_cfg["odom_mode"] = "wheel"
@@ -415,6 +494,21 @@ def _apply_capability_toggles(
                     main_cfg.setdefault("deskew_imu_time_offset_s", float(imu_spec["stamp_latency_s"]))
 
         main_path.write_text(yaml.safe_dump(main_cfg, sort_keys=False), encoding="utf-8")
+
+    if enable_worker_track:
+        motor_path = out_dir / "motor.yaml"
+        if motor_path.is_file():
+            motor_cfg = yaml.safe_load(motor_path.read_text(encoding="utf-8")) or {}
+            follow_blk = motor_cfg.get("follow")
+            if not isinstance(follow_blk, dict):
+                follow_blk = {}
+                motor_cfg["follow"] = follow_blk
+            for key, default_val in _DEFAULT_FOLLOW_MOTOR_PARAMS.items():
+                follow_blk.setdefault(key, default_val)
+            motor_path.write_text(yaml.safe_dump(motor_cfg, sort_keys=False), encoding="utf-8")
+
+    if camera_calib_dir is not None:
+        _stage_camera_calibrations(camera_calib_dir, out_dir)
 
     if enable_arm:
         link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg.get("link"), dict) else {}
@@ -475,6 +569,11 @@ def stage_profile(
     allow_lift_motion: bool = False,
     enable_imu: bool = False,
     disable_imu: bool = False,
+    enable_worker_track: bool = False,
+    worker_track_model: str | None = None,
+    worker_track_camera: int | None = None,
+    camera_calib_dir: Path | None = None,
+    enable_io_board: bool = False,
 ) -> None:
     if profile_name == robot_stem:
         profile_name, robot_stem, note = resolve_profile_and_robot(gazebo_dir, profile_name)
@@ -538,6 +637,11 @@ def stage_profile(
         allow_lift_motion=allow_lift_motion,
         enable_imu=enable_imu,
         disable_imu=disable_imu,
+        enable_worker_track=enable_worker_track,
+        worker_track_model=worker_track_model,
+        worker_track_camera=worker_track_camera,
+        camera_calib_dir=camera_calib_dir,
+        enable_io_board=enable_io_board,
     )
 
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
@@ -558,6 +662,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--enable-arm", action="store_true", help="Enable tool_capabilities.arm in staged main.yaml")
     parser.add_argument("--can-lift-deck", action="store_true", help="Stage tools/orgo_lift/config.yaml with interface: can2")
     parser.add_argument("--allow-lift-motion", action="store_true", help="Set allow_motion: true in staged can2 orgo_lift/config.yaml")
+    parser.add_argument("--enable-worker-track", action="store_true", help="Stage vision.worker_track, follow motor params, and Gazebo RGB/fisheye cameras")
+    parser.add_argument("--worker-track-model", default=None, help="Detector model path for vision.worker_track.model (requires --enable-worker-track)")
+    parser.add_argument("--worker-track-camera", type=int, default=None, help="Camera device_id for vision.worker_track.camera (requires --enable-worker-track)")
+    parser.add_argument("--camera-calib-dir", default=None, help="Host directory containing camera0_calibration.json / camera4_calibration.json to copy into staged profile")
+    parser.add_argument("--enable-io-board", action="store_true", help="Set tool_capabilities.io_board: true in staged main.yaml")
     imu_grp = parser.add_mutually_exclusive_group()
     imu_grp.add_argument("--enable-imu", action="store_true", help="Ensure Gazebo IMU source and fuse odometry in staged main.yaml")
     imu_grp.add_argument("--disable-imu", action="store_true", help="Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml")
@@ -575,6 +684,11 @@ def main(argv: list[str] | None = None) -> int:
         allow_lift_motion=args.allow_lift_motion,
         enable_imu=args.enable_imu,
         disable_imu=args.disable_imu,
+        enable_worker_track=args.enable_worker_track,
+        worker_track_model=args.worker_track_model,
+        worker_track_camera=args.worker_track_camera,
+        camera_calib_dir=Path(args.camera_calib_dir).resolve() if args.camera_calib_dir else None,
+        enable_io_board=args.enable_io_board,
     )
     return 0
 

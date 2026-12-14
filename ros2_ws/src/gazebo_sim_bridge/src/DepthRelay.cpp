@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 
 namespace gazebo_sim_bridge
@@ -240,9 +241,17 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
             },
             sub_opts);
 
+        struct DepthStampTracker
+        {
+            int64_t last_capture_ns = 0;
+            int64_t last_sim_ns     = 0;
+        };
+        auto stamp_tracker = std::make_shared<DepthStampTracker>();
+
         depth_sub_[id] = create_subscription<sensor_msgs::msg::Image>(
             prefix + "/" + camera + "/depth/image_rect_raw", rclcpp::SensorDataQoS().keep_last(2),
-            [this, id, camera, expected_w, expected_h, expected_bytes](sensor_msgs::msg::Image::ConstSharedPtr msg) {
+            [this, id, camera, expected_w, expected_h, expected_bytes,
+             stamp_tracker](sensor_msgs::msg::Image::ConstSharedPtr msg) {
                 const auto now = steadyNowNs();
                 if (!msg || msg->header.frame_id != camera + "_depth_optical_frame" ||
                     msg->encoding != "16UC1" || msg->is_bigendian || msg->step != 2u * msg->width ||
@@ -289,6 +298,17 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
                         }
                     }
                 }
+                if (frame_sim_ns > 0 && stamp_tracker->last_sim_ns > 0 && frame_sim_ns < stamp_tracker->last_sim_ns)
+                {
+                    stamp_tracker->last_sim_ns = 0;
+                }
+                const bool sim_advanced = (frame_sim_ns == 0) || (frame_sim_ns > stamp_tracker->last_sim_ns);
+                if (sim_advanced && stamp_tracker->last_capture_ns > 0 && capture_ns <= stamp_tracker->last_capture_ns)
+                {
+                    capture_ns = (stamp_tracker->last_capture_ns < now) ? (stamp_tracker->last_capture_ns + 1) : now;
+                }
+                if (frame_sim_ns > stamp_tracker->last_sim_ns) stamp_tracker->last_sim_ns = frame_sim_ns;
+                if (capture_ns > stamp_tracker->last_capture_ns) stamp_tracker->last_capture_ns = capture_ns;
                 const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
                 const auto frame = encodeDepthFrame16UC1MmPinholeExt(
                     origin, msg->width, msg->height, intr.fx, intr.fy, intr.cx, intr.cy, capture_ns,
