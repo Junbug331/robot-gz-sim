@@ -134,8 +134,9 @@ class WarehouseEnvironmentsTests(unittest.TestCase):
         models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
         for i in range(1, 7):
             self.assertIn(f"pallet_rack_{i:02d}", models)
-        for expected in ("warehouse_shell", "warehouse_floor_markings", "parked_forklift", "aisle_spill_props", "staged_rolltainer_1"):
+        for expected in ("warehouse_shell", "warehouse_floor_markings", "aisle_spill_props", "staged_rolltainer_1"):
             self.assertIn(expected, models)
+        self.assertNotIn("parked_forklift", models)
 
         colliders = _collect_static_colliders_2d(root)
         rx, ry, _, _ = loaded_gen.ROBOT_SPAWN_POSE
@@ -164,13 +165,13 @@ class WarehouseEnvironmentsTests(unittest.TestCase):
         for expected in (
             "mega_dc_shell",
             "mega_dc_floor_markings",
-            "dock_forklift",
             "staged_freight_pallets",
             "staged_rolltainer_1",
             "dc_walking_worker",
             "dc_dock_worker",
         ):
             self.assertIn(expected, models)
+        self.assertNotIn("dock_forklift", models)
         self.assertIn("dc_walking_worker_actor", actors)
         self.assertIn("dc_dock_worker_actor", actors)
 

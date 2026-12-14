@@ -36,7 +36,6 @@ if _GEN_DIR not in sys.path:
 from warehouse_props_lib import (  # noqa: E402
     col_box_xml,
     col_cyl_xml,
-    render_counterbalance_forklift_xml,
     render_electrical_cabinet_parts,
     render_gui_block_xml,
     render_human_worker_xml,
@@ -526,13 +525,6 @@ def render_mega_distribution_center_sdf() -> str:
     racks_xml = "\n\n".join(rack_models)
 
     staged_pallets_xml = _render_dock_and_staging_pallets_xml()
-    forklift_xml = render_counterbalance_forklift_xml(
-        "dock_forklift",
-        FORKLIFT_POSE[0],
-        FORKLIFT_POSE[1],
-        FORKLIFT_POSE[2],
-        carrying_pallet=True,
-    )
     rolltainers_xml = "\n\n".join(
         render_staged_rolltainer_xml(f"staged_rolltainer_{i}", rx, ry, ryaw, loaded=(i % 3 != 0))
         for i, (rx, ry, ryaw) in enumerate(ROLLTAINER_POSES, start=1)
@@ -630,8 +622,6 @@ def render_mega_distribution_center_sdf() -> str:
 {racks_xml}
 
 {staged_pallets_xml}
-
-{forklift_xml}
 
 {rolltainers_xml}
 

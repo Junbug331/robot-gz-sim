@@ -36,7 +36,6 @@ if _GEN_DIR not in sys.path:
 from warehouse_props_lib import (  # noqa: E402
     col_box_xml,
     col_cyl_xml,
-    render_counterbalance_forklift_xml,
     render_electrical_cabinet_parts,
     render_fire_extinguisher_parts,
     render_gui_block_xml,
@@ -578,13 +577,6 @@ def render_loaded_aisle_warehouse_sdf() -> str:
     floor_xml = _render_floor_and_markings_xml()
     racks_xml = "\n\n".join(_render_rack_row_xml(lbl, cy, idx) for idx, (lbl, cy) in enumerate(RACK_ROWS))
     spill_xml = _render_spill_zone_props_xml()
-    forklift_xml = render_counterbalance_forklift_xml(
-        "parked_forklift",
-        FORKLIFT_POSE[0],
-        FORKLIFT_POSE[1],
-        FORKLIFT_POSE[2],
-        carrying_pallet=False,
-    )
     rolltainers_xml = "\n\n".join(
         render_staged_rolltainer_xml(f"staged_rolltainer_{i}", rx, ry, ryaw, loaded=(i != 3))
         for i, (rx, ry, ryaw) in enumerate(ROLLTAINER_POSES, start=1)
@@ -662,8 +654,6 @@ def render_loaded_aisle_warehouse_sdf() -> str:
 {racks_xml}
 
 {spill_xml}
-
-{forklift_xml}
 
 {rolltainers_xml}
   </world>
