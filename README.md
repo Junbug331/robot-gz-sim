@@ -40,6 +40,11 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow world" /> | <img src="docs/images/world_calibration_room.jpg" width="340" alt="Calibration room world" /> |
 | Industrial warehouse aisle loop with a `trolley_cart` trailing a walking worker around central pallet racking. | Clean test room with a wall checkerboard target and reference pillar. |
 
+| Loaded Aisle Warehouse (`warehouse/loaded_aisle_warehouse.sdf`) | Mega Distribution Center (`warehouse/mega_distribution_center.sdf`) |
+| :---: | :---: |
+| <img src="docs/images/world_loaded_aisle_warehouse.jpg" width="340" alt="Loaded aisle warehouse world" /> | <img src="docs/images/world_mega_distribution_center.jpg" width="340" alt="Mega distribution center world" /> |
+| 44 m × 34 m industrial pallet-rack warehouse with 6 numbered aisles (`01`–`06`), heavy mixed cargo, cones, forklift, and staged rolltainers. | 64 m × 44 m high-bay distribution center with 4-tier blue/red racks, central AMR highway, 4 loading dock bays, forklift, and animated workers. |
+
 ---
 
 ## Direct Launch
@@ -114,6 +119,8 @@ A keyword is any unique part of a model stem. The robot profile names of the sel
 
 ## Simulation Worlds
 
+- **`warehouse/loaded_aisle_warehouse.sdf`**: Large 44 m × 34 m densely loaded 6-aisle (`01`–`06`) industrial warehouse with heavy mixed cargo, parked forklift, wet-floor spill zone, and staged rolltainers (100% offline).
+- **`warehouse/mega_distribution_center.sdf`**: 64 m × 44 m high-bay distribution center with 13 4-tier rack rows, wide central AMR highway, 4 loading dock bays, rolltainer yard, and 2 animated workers (100% offline).
 - **`dynamic`** (`warehouse/dynamic_logistics_warehouse.sdf`): 234 colliders + 7 walking workers.
 - **`jetty`** (`warehouse/jetty_warehouse_dynamic.sdf`): Distribution warehouse with pallet racks and workers (requires simulator Docker image for image-baked `jetty_demo` models).
 - **`warehouse`** (`warehouse/warehouse.sdf`): Standard static warehouse.
