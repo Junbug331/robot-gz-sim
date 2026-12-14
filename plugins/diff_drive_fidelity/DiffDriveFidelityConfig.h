@@ -20,6 +20,7 @@ struct DiffDriveFidelityConfig
     std::string state_topic{"/gazebo_sim/wheel_state"};
     std::string gt_topic{"/gazebo_sim/ground_truth"};
     std::string fault_topic{"/gazebo_sim/fault/wheel"};
+    std::string hold_cmd_topic;
     std::string reset_topic;
     uint32_t    noise_seed = 0u;
 
@@ -44,6 +45,27 @@ struct DiffDriveFidelityConfig
     double   start_stop_lurch_bias_rad        = 0.0;
     double   bus_voltage_v                    = 48.0;
     double   state_rate_hz                    = 100.0;
+
+    // Opt-in battery discharge & internal-resistance voltage sag model (false preserves exact bus_voltage_v).
+    bool   enable_battery_discharge         = false;
+    double battery_capacity_ah              = 40.0;
+    double battery_initial_soc              = 1.0;
+    double battery_min_voltage_v            = 0.0;
+    double battery_idle_current_a           = 1.5;
+    double battery_load_current_per_rad_s   = 0.6;
+    double battery_accel_current_per_rad_s2 = 0.15;
+    double battery_internal_resistance_ohm  = 0.035;
+    double battery_undervoltage_cutoff_v    = 0.0;
+
+    // Opt-in dock standstill electrical rotor-lock holding torque (<= 0 disables).
+    double hold_at_dock_torque_nm      = 0.0;
+    double hold_engage_max_speed_rad_s = 0.45;
+    double hold_kp_nm_per_rad          = 80.0;
+    double hold_kd_nm_s_per_rad        = 8.0;
+    double hold_current_a              = 5.0;
+
+    // De-energize and brake wheels when a native drive fault bit (bits >= 2) is active.
+    bool halt_on_native_fault = true;
 };
 
 void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg);

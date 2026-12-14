@@ -67,8 +67,62 @@ public:
             spdlog::error("[Gazebo/OrgoDeck] invalid down_speed_mps {}", down_speed_mps);
             return;
         }
-        config_     = OrgoDeckController::Config{static_cast<uint8_t>(alarm), up_speed_mps, down_speed_mps};
-        controller_ = OrgoDeckController(config_);
+        const double load_speed_drop_per_100kg = sdf->Get<double>("load_speed_drop_per_100kg", 0.0).first;
+        if (!std::isfinite(load_speed_drop_per_100kg) || load_speed_drop_per_100kg < 0.0 ||
+            load_speed_drop_per_100kg > 0.8)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid load_speed_drop_per_100kg {}", load_speed_drop_per_100kg);
+            return;
+        }
+        const double payload_mass_kg = sdf->Get<double>("payload_mass_kg", 0.0).first;
+        if (!std::isfinite(payload_mass_kg) || payload_mass_kg < 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid payload_mass_kg {}", payload_mass_kg);
+            return;
+        }
+        const double overload_mass_kg = sdf->Get<double>("overload_mass_kg", 0.0).first;
+        if (!std::isfinite(overload_mass_kg) || overload_mass_kg < 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid overload_mass_kg {}", overload_mass_kg);
+            return;
+        }
+        const double channel2_skew_mm = sdf->Get<double>("channel2_skew_mm", 0.0).first;
+        if (!std::isfinite(channel2_skew_mm))
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid channel2_skew_mm {}", channel2_skew_mm);
+            return;
+        }
+        const double channel2_speed_scale = sdf->Get<double>("channel2_speed_scale", 1.0).first;
+        if (!std::isfinite(channel2_speed_scale) || channel2_speed_scale <= 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid channel2_speed_scale {}", channel2_speed_scale);
+            return;
+        }
+        const double diff_alarm_threshold_mm = sdf->Get<double>("diff_alarm_threshold_mm", 0.0).first;
+        if (!std::isfinite(diff_alarm_threshold_mm) || diff_alarm_threshold_mm < 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid diff_alarm_threshold_mm {}", diff_alarm_threshold_mm);
+            return;
+        }
+        const double post_lower_settle_s = sdf->Get<double>("post_lower_settle_s", 0.0).first;
+        if (!std::isfinite(post_lower_settle_s) || post_lower_settle_s < 0.0)
+        {
+            spdlog::error("[Gazebo/OrgoDeck] invalid post_lower_settle_s {}", post_lower_settle_s);
+            return;
+        }
+
+        config_                           = OrgoDeckController::Config{};
+        config_.alarm                     = static_cast<uint8_t>(alarm);
+        config_.up_speed_mps              = up_speed_mps;
+        config_.down_speed_mps            = down_speed_mps;
+        config_.load_speed_drop_per_100kg = load_speed_drop_per_100kg;
+        config_.payload_mass_kg           = payload_mass_kg;
+        config_.overload_mass_kg          = overload_mass_kg;
+        config_.channel2_skew_mm          = channel2_skew_mm;
+        config_.channel2_speed_scale      = channel2_speed_scale;
+        config_.diff_alarm_threshold_mm   = diff_alarm_threshold_mm;
+        config_.post_lower_settle_s       = post_lower_settle_s;
+        controller_                       = OrgoDeckController(config_);
 
         socket_ = socket(PF_CAN, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, CAN_RAW);
         if (socket_ < 0)
@@ -95,8 +149,12 @@ public:
             fail("bind");
             return;
         }
-        spdlog::info("[Gazebo/OrgoDeck] listening on {} for lift_deck_joint (up={:.6f} m/s, down={:.6f} m/s)",
-                     iface_, config_.up_speed_mps, config_.down_speed_mps);
+        spdlog::info("[Gazebo/OrgoDeck] listening on {} for lift_deck_joint "
+                     "(up={:.6f} m/s, down={:.6f} m/s, load_drop={:.3f}/100kg, payload={:.1f} kg, "
+                     "ch2_skew={:.2f} mm, ch2_scale={:.3f}, settle={:.2f} s)",
+                     iface_, config_.up_speed_mps, config_.down_speed_mps, config_.load_speed_drop_per_100kg,
+                     config_.payload_mass_kg, config_.channel2_skew_mm, config_.channel2_speed_scale,
+                     config_.post_lower_settle_s);
     }
 
     void Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm) override

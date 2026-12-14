@@ -21,6 +21,7 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     if (sdf->HasElement("state_topic")) cfg.state_topic = sdf->Get<std::string>("state_topic");
     if (sdf->HasElement("ground_truth_topic")) cfg.gt_topic = sdf->Get<std::string>("ground_truth_topic");
     if (sdf->HasElement("fault_topic")) cfg.fault_topic = sdf->Get<std::string>("fault_topic");
+    if (sdf->HasElement("hold_cmd_topic")) cfg.hold_cmd_topic = sdf->Get<std::string>("hold_cmd_topic");
     if (sdf->HasElement("reset_topic")) cfg.reset_topic = sdf->Get<std::string>("reset_topic");
     if (sdf->HasElement("noise_seed")) cfg.noise_seed = sdf->Get<unsigned int>("noise_seed");
 
@@ -100,6 +101,77 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     if (sdf->HasElement("bus_voltage_v")) cfg.bus_voltage_v = sdf->Get<double>("bus_voltage_v");
     if (sdf->HasElement("state_rate_hz"))
         cfg.state_rate_hz = std::clamp(sdf->Get<double>("state_rate_hz"), 10.0, 250.0);
+
+    if (sdf->HasElement("enable_battery_discharge"))
+        cfg.enable_battery_discharge = sdf->Get<bool>("enable_battery_discharge");
+    if (sdf->HasElement("battery_capacity_ah"))
+    {
+        const double raw = sdf->Get<double>("battery_capacity_ah");
+        if (std::isfinite(raw) && raw > 0.0) cfg.battery_capacity_ah = raw;
+    }
+    if (sdf->HasElement("battery_initial_soc"))
+    {
+        const double raw = sdf->Get<double>("battery_initial_soc");
+        if (std::isfinite(raw)) cfg.battery_initial_soc = std::clamp(raw, 0.0, 1.0);
+    }
+    if (sdf->HasElement("battery_min_voltage_v"))
+    {
+        const double raw = sdf->Get<double>("battery_min_voltage_v");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.battery_min_voltage_v = raw;
+    }
+    if (sdf->HasElement("battery_idle_current_a"))
+    {
+        const double raw = sdf->Get<double>("battery_idle_current_a");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.battery_idle_current_a = raw;
+    }
+    if (sdf->HasElement("battery_load_current_per_rad_s"))
+    {
+        const double raw = sdf->Get<double>("battery_load_current_per_rad_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.battery_load_current_per_rad_s = raw;
+    }
+    if (sdf->HasElement("battery_accel_current_per_rad_s2"))
+    {
+        const double raw = sdf->Get<double>("battery_accel_current_per_rad_s2");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.battery_accel_current_per_rad_s2 = raw;
+    }
+    if (sdf->HasElement("battery_internal_resistance_ohm"))
+    {
+        const double raw = sdf->Get<double>("battery_internal_resistance_ohm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.battery_internal_resistance_ohm = raw;
+    }
+    if (sdf->HasElement("battery_undervoltage_cutoff_v"))
+    {
+        const double raw = sdf->Get<double>("battery_undervoltage_cutoff_v");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.battery_undervoltage_cutoff_v = raw;
+    }
+
+    if (sdf->HasElement("hold_at_dock_torque_nm"))
+    {
+        const double raw = sdf->Get<double>("hold_at_dock_torque_nm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.hold_at_dock_torque_nm = raw;
+    }
+    if (sdf->HasElement("hold_engage_max_speed_rad_s"))
+    {
+        const double raw = sdf->Get<double>("hold_engage_max_speed_rad_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.hold_engage_max_speed_rad_s = raw;
+    }
+    if (sdf->HasElement("hold_kp_nm_per_rad"))
+    {
+        const double raw = sdf->Get<double>("hold_kp_nm_per_rad");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.hold_kp_nm_per_rad = raw;
+    }
+    if (sdf->HasElement("hold_kd_nm_s_per_rad"))
+    {
+        const double raw = sdf->Get<double>("hold_kd_nm_s_per_rad");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.hold_kd_nm_s_per_rad = raw;
+    }
+    if (sdf->HasElement("hold_current_a"))
+    {
+        const double raw = sdf->Get<double>("hold_current_a");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.hold_current_a = raw;
+    }
+    if (sdf->HasElement("halt_on_native_fault"))
+        cfg.halt_on_native_fault = sdf->Get<bool>("halt_on_native_fault");
 }
 
 }  // namespace gazebo_sim

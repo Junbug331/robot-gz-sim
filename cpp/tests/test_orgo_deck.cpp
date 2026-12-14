@@ -503,4 +503,194 @@ TEST(OrgoDeck, AsymmetricSpeedsStrokeTimingAndNoOpAtLimit)
         EXPECT_NEAR(sanitized.downSpeedMps(), gazebo_sim::OrgoDeckController::kDefaultDownSpeedMps, 1e-9);
     }
 }
+
+TEST(OrgoDeck, LoadDependentUpSpeedCurrentAndOverloadAlarm)
+{
+    const auto &fx = loadFixture();
+
+    gazebo_sim::OrgoDeckController::Config cfg{};
+    cfg.load_speed_drop_per_100kg = 0.15;  // 15% UP slowdown per 100 kg
+    cfg.payload_mass_kg           = 200.0; // 30% UP slowdown -> 0.70 * default UP speed
+    cfg.overload_mass_kg          = 300.0;
+
+    gazebo_sim::OrgoDeckController deck(cfg);
+    EXPECT_NEAR(deck.effectiveUpSpeedMps(), gazebo_sim::OrgoDeckController::kDefaultUpSpeedMps * 0.70, 1e-12);
+
+    // Full UP stroke under 200 kg takes ~9.3 / 0.70 ~= 13.29 s and draws load-elevated current.
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), 0.0).has_value());
+    const auto cur_up = deck.handle(makeRequest(fx.requests.at("query_current")), 0.010);
+    ASSERT_TRUE(cur_up.has_value());
+    const auto ch1_cur = static_cast<int16_t>(cur_up->data[4] | (cur_up->data[5] << 8));
+    const auto ch2_cur = static_cast<int16_t>(cur_up->data[6] | (cur_up->data[7] << 8));
+    EXPECT_EQ(ch1_cur, 238);  // 118 no-load + 120 for 200 kg
+    EXPECT_EQ(ch2_cur, 238);
+
+    double h    = 0.0;
+    double t_up = 0.0;
+    while (true)
+    {
+        const double v = deck.velocity(h, 0.01);
+        if (v == 0.0) break;
+        EXPECT_LE(v, deck.effectiveUpSpeedMps() + 1e-12);
+        h += v * 0.01;
+        t_up += 0.01;
+    }
+    EXPECT_NEAR(t_up, 9.3 / 0.70, 0.08);
+    EXPECT_GE(gazebo_sim::OrgoDeckController::quantizePulses(h), 11996);
+
+    // DOWN speed remains governed at nominal downSpeedMps even under load.
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("down")), h).has_value());
+    EXPECT_NEAR(deck.velocity(0.050, 0.01), -deck.downSpeedMps(), 1e-9);
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("emg_stop")), 0.050).has_value());
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("emg_stop_clear")), 0.050).has_value());
+
+    // Exceeding overload_mass_kg (350 kg via force API) latches alarm 0x01 on UP and halts.
+    deck.setLoadForceN(350.0 * 9.80665);
+    EXPECT_NEAR(deck.payloadMassKg(), 350.0, 1e-6);
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), 0.0).has_value());
+    EXPECT_DOUBLE_EQ(deck.velocity(0.0, 0.01), 0.0);
+    EXPECT_EQ(deck.alarmCode(), gazebo_sim::OrgoDeckController::kAlarmOverCurrent);
+    EXPECT_FALSE(deck.motionReady());
+
+    const auto alm = deck.handle(makeRequest(fx.requests.at("query_alarm")), 0.0);
+    ASSERT_TRUE(alm.has_value());
+    EXPECT_EQ(alm->data[6], 1u);
+    EXPECT_EQ(alm->data[7], gazebo_sim::OrgoDeckController::kAlarmOverCurrent);
+
+    // Standard Alarm Clear clears the latched overload alarm.
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("alarm_clear")), 0.0).has_value());
+    EXPECT_EQ(deck.alarmCode(), 0u);
+    EXPECT_TRUE(deck.motionReady());
+}
+
+TEST(OrgoDeck, IndependentDualChannelSkewAndDisagreementAlarm)
+{
+    const auto &fx = loadFixture();
+
+    // 1. Static offset skew (-2.0 mm = -240 pulses): channels report distinct pulses and top limit switches.
+    {
+        gazebo_sim::OrgoDeckController::Config cfg{};
+        cfg.channel2_skew_mm = -2.0;
+        gazebo_sim::OrgoDeckController deck(cfg);
+
+        const auto pos = deck.handle(makeRequest(fx.requests.at("query_position")), 0.050);
+        ASSERT_TRUE(pos.has_value());
+        const auto c1 = static_cast<int16_t>(pos->data[4] | (pos->data[5] << 8));
+        const auto c2 = static_cast<int16_t>(pos->data[6] | (pos->data[7] << 8));
+        EXPECT_EQ(c1, 6000);
+        EXPECT_EQ(c2, 5760);
+
+        const auto st_top = deck.handle(makeRequest(fx.requests.at("query_status")), 0.100);
+        ASSERT_TRUE(st_top.has_value());
+        EXPECT_EQ(st_top->data[6], 4u);  // Lift 1 at Top (12000 pulses)
+        EXPECT_EQ(st_top->data[7], 1u);  // Lift 2 still Middle (11760 pulses)
+    }
+
+    // 2. Dynamic speed mismatch (channel2_speed_scale = 0.90) triggers diff alarm (0x10) at >= 3.0 mm skew.
+    {
+        gazebo_sim::OrgoDeckController::Config cfg{};
+        cfg.channel2_speed_scale    = 0.90;
+        cfg.diff_alarm_threshold_mm = 3.0;
+        gazebo_sim::OrgoDeckController deck(cfg);
+
+        double h = 0.0;
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), h).has_value());
+        bool tripped = false;
+        for (int step = 0; step < 1000; ++step)
+        {
+            const double v = deck.velocity(h, 0.01);
+            if (deck.alarmCode() == gazebo_sim::OrgoDeckController::kAlarmDiffError)
+            {
+                EXPECT_DOUBLE_EQ(v, 0.0);
+                tripped = true;
+                break;
+            }
+            ASSERT_GT(v, 0.0);
+            h += v * 0.01;
+        }
+        ASSERT_TRUE(tripped);
+        // 10% skew crosses 3.0 mm right at ~30 mm travel.
+        EXPECT_NEAR(h, 0.030, 0.001);
+        EXPECT_GE(std::abs(gazebo_sim::OrgoDeckController::quantizePulses(h) - deck.channel2Pulses(h)), 360);
+
+        const auto alm = deck.handle(makeRequest(fx.requests.at("query_alarm")), h);
+        ASSERT_TRUE(alm.has_value());
+        EXPECT_EQ(alm->data[6], 1u);
+        EXPECT_EQ(alm->data[7], gazebo_sim::OrgoDeckController::kAlarmDiffError);
+
+        ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("alarm_clear")), h).has_value());
+        EXPECT_EQ(deck.alarmCode(), 0u);
+    }
+}
+
+TEST(OrgoDeck, PostLoweringSettleDelayHoldsMotionReadyUntilElapsed)
+{
+    const auto &fx = loadFixture();
+
+    gazebo_sim::OrgoDeckController::Config cfg{};
+    cfg.post_lower_settle_s = 7.3;  // Matches rig .93 measured post-bottom settle window
+    gazebo_sim::OrgoDeckController deck(cfg);
+
+    // Raising to top finishes immediately with zero settle delay.
+    double h = 0.0;
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), h).has_value());
+    while (true)
+    {
+        const double v = deck.velocity(h, 0.01);
+        if (v == 0.0) break;
+        h += v * 0.01;
+    }
+    EXPECT_FALSE(deck.settling());
+    EXPECT_TRUE(deck.motionReady());
+    EXPECT_DOUBLE_EQ(deck.settleRemainingS(), 0.0);
+
+    // Lowering to bottom enters Settling for 7.3 s: physical motion stops, run_state is idle,
+    // motor reports non-zero settle current (>= 50 mA), and new motion commands are dropped.
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("down")), h).has_value());
+    while (true)
+    {
+        const double v = deck.velocity(h, 0.01);
+        if (v == 0.0) break;
+        h += v * 0.01;
+    }
+    EXPECT_LE(gazebo_sim::OrgoDeckController::quantizePulses(h), 4);
+    EXPECT_TRUE(deck.settling());
+    EXPECT_FALSE(deck.motionReady());
+    EXPECT_NEAR(deck.settleRemainingS(), 7.3, 1e-9);
+
+    const auto st = deck.handle(makeRequest(fx.requests.at("query_status")), h);
+    ASSERT_TRUE(st.has_value());
+    EXPECT_EQ(st->data[5], 0x00u);  // RUN_IDLE so host move tracker sees bottom arrival
+    EXPECT_EQ(st->data[6], 2u);     // Bottom limit switch
+
+    const auto cur = deck.handle(makeRequest(fx.requests.at("query_current")), h);
+    ASSERT_TRUE(cur.has_value());
+    const auto c1_mA = static_cast<int16_t>(cur->data[4] | (cur->data[5] << 8)) * 10;
+    const auto c2_mA = static_cast<int16_t>(cur->data[6] | (cur->data[7] << 8)) * 10;
+    EXPECT_GE(c1_mA + c2_mA, 50);
+
+    // UP command sent mid-settle is dropped and velocity stays 0.
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), h).has_value());
+    EXPECT_DOUBLE_EQ(deck.velocity(h, 0.1), 0.0);
+    EXPECT_TRUE(deck.settling());
+
+    // Advance to 7.2 s elapsed (still 0.1 s remaining -> not ready yet).
+    for (int i = 0; i < 71; ++i) EXPECT_DOUBLE_EQ(deck.velocity(h, 0.1), 0.0);
+    EXPECT_TRUE(deck.settling());
+    EXPECT_FALSE(deck.motionReady());
+
+    // Advance another 0.2 s (past 7.3 s) -> settling finishes, current returns to 0, UP works again.
+    EXPECT_DOUBLE_EQ(deck.velocity(h, 0.2), 0.0);
+    EXPECT_FALSE(deck.settling());
+    EXPECT_TRUE(deck.motionReady());
+    EXPECT_DOUBLE_EQ(deck.settleRemainingS(), 0.0);
+
+    const auto cur_done = deck.handle(makeRequest(fx.requests.at("query_current")), h);
+    ASSERT_TRUE(cur_done.has_value());
+    EXPECT_EQ(cur_done->data[4], 0u);
+    EXPECT_EQ(cur_done->data[6], 0u);
+
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), h).has_value());
+    EXPECT_GT(deck.velocity(h, 0.01), 0.0);
+}
 }  // namespace
