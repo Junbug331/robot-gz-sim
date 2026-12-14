@@ -689,30 +689,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.88 0.92 0.12 1</ambient><diffuse>0.88 0.92 0.12 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.95 0.42 0.05 1</ambient><diffuse>0.95 0.42 0.05 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.88 0.72 0.58 1</ambient><diffuse>0.88 0.72 0.58 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.95 0.80 0.08 1</ambient><diffuse>0.95 0.80 0.08 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -727,11 +707,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -746,11 +721,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -765,11 +735,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.22 0.26 0.32 1</ambient><diffuse>0.22 0.26 0.32 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -784,11 +749,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.22 0.26 0.32 1</ambient><diffuse>0.22 0.26 0.32 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -839,6 +799,128 @@
       </plugin>
     </model>
 
+    <actor name="worker_spine_ew_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>3.400 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.600</time>
+            <pose>3.400 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>3.400 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>8.727</time>
+            <pose>13.000 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 1.100 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>13.000 1.100 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 1.100 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.000</time>
+            <pose>13.000 -1.100 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 -1.100 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.000</time>
+            <pose>13.000 -1.100 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 -1.100 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>23.636</time>
+            <pose>-13.000 -1.100 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 -1.100 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>-13.000 -1.100 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 -1.100 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.000</time>
+            <pose>-13.000 1.100 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="8" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.000</time>
+            <pose>-13.000 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="9" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>14.909</time>
+            <pose>3.400 1.100 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
     <model name="worker_center_cross">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -855,30 +937,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.96 0.46 0.08 1</ambient><diffuse>0.96 0.46 0.08 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.94 0.94 0.22 1</ambient><diffuse>0.94 0.94 0.22 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.84 0.68 0.54 1</ambient><diffuse>0.84 0.68 0.54 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.94 0.94 0.94 1</ambient><diffuse>0.94 0.94 0.94 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -893,11 +955,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.18 0.20 0.26 1</ambient><diffuse>0.18 0.20 0.26 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -912,11 +969,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.18 0.20 0.26 1</ambient><diffuse>0.18 0.20 0.26 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -931,11 +983,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.24 0.28 0.34 1</ambient><diffuse>0.24 0.28 0.34 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -950,11 +997,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.24 0.28 0.34 1</ambient><diffuse>0.24 0.28 0.34 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -1004,6 +1046,108 @@
       </plugin>
     </model>
 
+    <actor name="worker_center_cross_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>1.100 -5.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.800</time>
+            <pose>1.100 -5.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>1.100 -5.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>10.947</time>
+            <pose>1.100 5.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>1.100 5.200 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>1.100 5.200 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>1.100 5.200 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.316</time>
+            <pose>-1.100 5.200 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-1.100 5.200 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.800</time>
+            <pose>-1.100 5.200 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-1.100 5.200 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>10.947</time>
+            <pose>-1.100 -5.200 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-1.100 -5.200 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>-1.100 -5.200 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-1.100 -5.200 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.316</time>
+            <pose>1.100 -5.200 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
     <model name="worker_south_rack">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -1020,30 +1164,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.18 0.68 0.42 1</ambient><diffuse>0.18 0.68 0.42 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.92 0.92 0.18 1</ambient><diffuse>0.92 0.92 0.18 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.86 0.70 0.56 1</ambient><diffuse>0.86 0.70 0.56 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.15 0.45 0.82 1</ambient><diffuse>0.15 0.45 0.82 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -1058,11 +1182,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.17 0.19 0.24 1</ambient><diffuse>0.17 0.19 0.24 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -1077,11 +1196,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.17 0.19 0.24 1</ambient><diffuse>0.17 0.19 0.24 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -1096,11 +1210,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.20 0.24 0.30 1</ambient><diffuse>0.20 0.24 0.30 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -1115,11 +1224,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.20 0.24 0.30 1</ambient><diffuse>0.20 0.24 0.30 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -1170,6 +1274,128 @@
       </plugin>
     </model>
 
+    <actor name="worker_south_rack_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>-13.000 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>10.857</time>
+            <pose>-1.600 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-1.600 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.800</time>
+            <pose>-1.600 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-1.600 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>13.905</time>
+            <pose>13.000 -6.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 -6.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.800</time>
+            <pose>13.000 -6.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 -6.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.381</time>
+            <pose>13.000 -10.600 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 -10.600 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>13.000 -10.600 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 -10.600 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>24.762</time>
+            <pose>-13.000 -10.600 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="8" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 -10.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>-13.000 -10.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="9" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 -10.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.381</time>
+            <pose>-13.000 -6.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
     <model name="worker_north_rack">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -1186,30 +1412,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.22 0.52 0.82 1</ambient><diffuse>0.22 0.52 0.82 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.94 0.76 0.12 1</ambient><diffuse>0.94 0.76 0.12 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.82 0.66 0.52 1</ambient><diffuse>0.82 0.66 0.52 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.95 0.80 0.08 1</ambient><diffuse>0.95 0.80 0.08 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -1224,11 +1430,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -1243,11 +1444,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -1262,11 +1458,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.24 0.26 0.30 1</ambient><diffuse>0.24 0.26 0.30 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -1281,11 +1472,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.24 0.26 0.30 1</ambient><diffuse>0.24 0.26 0.30 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -1336,6 +1522,128 @@
       </plugin>
     </model>
 
+    <actor name="worker_north_rack_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>13.000 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>11.400</time>
+            <pose>1.600 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>1.600 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.800</time>
+            <pose>1.600 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>1.600 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>14.600</time>
+            <pose>-13.000 6.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 6.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.800</time>
+            <pose>-13.000 6.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 6.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.600</time>
+            <pose>-13.000 10.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 10.600 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>-13.000 10.600 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.000 10.600 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>26.000</time>
+            <pose>13.000 10.600 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="8" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 10.600 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>13.000 10.600 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="9" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.000 10.600 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.600</time>
+            <pose>13.000 6.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
     <model name="worker_west_receiving">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -1352,30 +1660,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.88 0.92 0.12 1</ambient><diffuse>0.88 0.92 0.12 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.95 0.42 0.05 1</ambient><diffuse>0.95 0.42 0.05 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.88 0.72 0.58 1</ambient><diffuse>0.88 0.72 0.58 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.95 0.80 0.08 1</ambient><diffuse>0.95 0.80 0.08 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -1390,11 +1678,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -1409,11 +1692,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.16 0.18 0.22 1</ambient><diffuse>0.16 0.18 0.22 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -1428,11 +1706,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.22 0.26 0.32 1</ambient><diffuse>0.22 0.26 0.32 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -1447,11 +1720,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.22 0.26 0.32 1</ambient><diffuse>0.22 0.26 0.32 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -1503,6 +1771,148 @@
       </plugin>
     </model>
 
+    <actor name="worker_west_receiving_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 -8.500 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.500</time>
+            <pose>-13.600 -8.500 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 -8.500 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>7.000</time>
+            <pose>-13.600 -2.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 -2.200 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>-13.600 -2.200 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 -2.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.889</time>
+            <pose>-13.600 2.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 2.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>-13.600 2.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 2.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>7.000</time>
+            <pose>-13.600 8.500 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 8.500 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.800</time>
+            <pose>-13.600 8.500 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-13.600 8.500 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.111</time>
+            <pose>-12.600 8.500 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="8" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-12.600 8.500 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.600</time>
+            <pose>-12.600 8.500 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="9" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-12.600 8.500 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>18.889</time>
+            <pose>-12.600 -8.500 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="10" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-12.600 -8.500 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.600</time>
+            <pose>-12.600 -8.500 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="11" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>-12.600 -8.500 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.111</time>
+            <pose>-13.600 -8.500 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
     <model name="worker_east_packing">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -1519,30 +1929,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.96 0.46 0.08 1</ambient><diffuse>0.96 0.46 0.08 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.94 0.94 0.22 1</ambient><diffuse>0.94 0.94 0.22 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.84 0.68 0.54 1</ambient><diffuse>0.84 0.68 0.54 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.94 0.94 0.94 1</ambient><diffuse>0.94 0.94 0.94 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -1557,11 +1947,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.18 0.20 0.26 1</ambient><diffuse>0.18 0.20 0.26 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -1576,11 +1961,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.18 0.20 0.26 1</ambient><diffuse>0.18 0.20 0.26 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -1595,11 +1975,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.24 0.28 0.34 1</ambient><diffuse>0.24 0.28 0.34 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -1614,11 +1989,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.24 0.28 0.34 1</ambient><diffuse>0.24 0.28 0.34 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -1670,6 +2040,148 @@
       </plugin>
     </model>
 
+    <actor name="worker_east_packing_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 8.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.800</time>
+            <pose>13.600 8.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 8.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>6.316</time>
+            <pose>13.600 2.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 2.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>13.600 2.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 2.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.211</time>
+            <pose>13.600 -2.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 -2.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>13.600 -2.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 -2.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>6.316</time>
+            <pose>13.600 -8.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 -8.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.800</time>
+            <pose>13.600 -8.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>13.600 -8.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.053</time>
+            <pose>12.600 -8.000 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="8" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.600 -8.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.600</time>
+            <pose>12.600 -8.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="9" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.600 -8.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>16.842</time>
+            <pose>12.600 8.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="10" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.600 8.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.600</time>
+            <pose>12.600 8.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="11" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.600 8.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.053</time>
+            <pose>13.600 8.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+
     <model name="worker_se_picker">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -1686,30 +2198,10 @@
           <pose>0 0 1.160 0 0 0</pose>
           <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 1.160 0 0 0</pose>
-          <geometry><cylinder><radius>0.170</radius><length>0.600</length></cylinder></geometry>
-          <material><ambient>0.18 0.68 0.42 1</ambient><diffuse>0.18 0.68 0.42 1</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 1.200 0 0 0</pose>
-          <geometry><cylinder><radius>0.174</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>0.92 0.92 0.18 1</ambient><diffuse>0.92 0.92 0.18 1</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 1.590 0 0 0</pose>
           <geometry><sphere><radius>0.110</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 1.590 0 0 0</pose>
-          <geometry><sphere><radius>0.110</radius></sphere></geometry>
-          <material><ambient>0.86 0.70 0.56 1</ambient><diffuse>0.86 0.70 0.56 1</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 1.640 0 0 0</pose>
-          <geometry><cylinder><radius>0.120</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>0.15 0.45 0.82 1</ambient><diffuse>0.15 0.45 0.82 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_leg">
         <pose>0.000 0.110 0.860 0 0 0</pose>
@@ -1724,11 +2216,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.17 0.19 0.24 1</ambient><diffuse>0.17 0.19 0.24 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_leg">
         <pose>0.000 -0.110 0.860 0 0 0</pose>
@@ -1743,11 +2230,6 @@
           <pose>0 0 -0.420 0 0 0</pose>
           <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 0 -0.420 0 0 0</pose>
-          <geometry><cylinder><radius>0.065</radius><length>0.840</length></cylinder></geometry>
-          <material><ambient>0.17 0.19 0.24 1</ambient><diffuse>0.17 0.19 0.24 1</diffuse></material>
-        </visual>
       </link>
       <link name="left_arm">
         <pose>0.000 0.230 1.420 0 0 0</pose>
@@ -1762,11 +2244,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.20 0.24 0.30 1</ambient><diffuse>0.20 0.24 0.30 1</diffuse></material>
-        </visual>
       </link>
       <link name="right_arm">
         <pose>0.000 -0.230 1.420 0 0 0</pose>
@@ -1781,11 +2258,6 @@
           <pose>0 0 -0.290 0 0 0</pose>
           <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 0 -0.290 0 0 0</pose>
-          <geometry><cylinder><radius>0.045</radius><length>0.580</length></cylinder></geometry>
-          <material><ambient>0.20 0.24 0.30 1</ambient><diffuse>0.20 0.24 0.30 1</diffuse></material>
-        </visual>
       </link>
       <joint name="left_hip_joint" type="revolute">
         <parent>torso</parent>
@@ -1834,5 +2306,107 @@
         </waypoints>
       </plugin>
     </model>
+
+    <actor name="worker_se_picker_actor">
+      <skin>
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>file:///opt/gazebo_sim/models/human_actor/walk.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>file:///opt/gazebo_sim/models/human_actor/stand.dae</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>2.000 -6.400 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>2.000 -6.400 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="1" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>2.000 -6.400 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>11.304</time>
+            <pose>12.400 -6.400 0.900 0 0 0.0000</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="2" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.400 -6.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.000</time>
+            <pose>12.400 -6.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="3" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.400 -6.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.109</time>
+            <pose>12.400 -1.700 0.900 0 0 1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="4" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.400 -1.700 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>12.400 -1.700 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="5" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>12.400 -1.700 0.900 0 0 3.1416</pose>
+          </waypoint>
+          <waypoint>
+            <time>11.304</time>
+            <pose>2.000 -1.700 0.900 0 0 3.1416</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="6" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>2.000 -1.700 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.000</time>
+            <pose>2.000 -1.700 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+        <trajectory id="7" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>2.000 -1.700 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.109</time>
+            <pose>2.000 -6.400 0.900 0 0 -1.5708</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
   </world>
 </sdf>

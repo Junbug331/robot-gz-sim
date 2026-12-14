@@ -35,7 +35,7 @@ class WorkerFollowWorldTests(unittest.TestCase):
             gen.build_route_metadata(),
         )
 
-    def test_passes_world_primitives_guard_with_no_external_uris(self) -> None:
+    def test_passes_world_primitives_guard_with_offline_human_actors_only(self) -> None:
         sdf_path = WORLDS_DIR / "worker_follow.sdf"
         count, violations = check_world_primitives.inspect_sdf_collisions(str(sdf_path))
         self.assertGreaterEqual(count, 20)
@@ -43,6 +43,37 @@ class WorkerFollowWorldTests(unittest.TestCase):
         raw = sdf_path.read_text(encoding="utf-8")
         self.assertNotIn("<uri>", raw)
         self.assertNotIn("<mesh>", raw)
+        self.assertNotIn("http://", raw)
+        self.assertNotIn("https://", raw)
+        self.assertNotIn("fuel.gazebosim.org", raw)
+
+        root = ET.parse(sdf_path).getroot()
+        actors = {a.attrib["name"]: a for a in root.findall(".//world/actor")}
+        self.assertIn("walking_worker_actor", actors)
+        self.assertIn("bystander_worker_actor", actors)
+        for aname, actor in actors.items():
+            skin_fn = (actor.findtext("./skin/filename") or "").strip()
+            self.assertEqual(skin_fn, gen.HUMAN_ACTOR_WALK_URI, aname)
+            anims = [(el.attrib["name"], (el.findtext("./filename") or "").strip(), (el.findtext("./interpolate_x") or "").strip())
+                     for el in actor.findall("./animation")]
+            self.assertEqual(
+                anims,
+                [
+                    ("walk", gen.HUMAN_ACTOR_WALK_URI, "false"),
+                    ("stand", gen.HUMAN_ACTOR_STAND_URI, "false"),
+                ],
+                aname,
+            )
+
+        # Verify walking_worker_actor total scripted loop duration matches worker_follow_route.json.
+        walk_actor = actors["walking_worker_actor"]
+        total_s = 0.0
+        for traj in walk_actor.findall("./script/trajectory"):
+            times = [float(wp.findtext("./time") or "0") for wp in traj.findall("./waypoint")]
+            self.assertEqual(len(times), 2)
+            total_s += times[-1] - times[0]
+        route_period = gen.build_route_metadata()["walking_worker"]["total_period_s"]
+        self.assertAlmostEqual(total_s, route_period, places=2)
 
     def test_walking_worker_legs_visible_to_2d_lidar_and_plugin_configured(self) -> None:
         sdf_path = WORLDS_DIR / "worker_follow.sdf"
@@ -50,6 +81,9 @@ class WorkerFollowWorldTests(unittest.TestCase):
         models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
         self.assertIn("walking_worker", models)
         self.assertIn("bystander_worker", models)
+        # Worker models are collision-only; realistic visuals come from paired <actor>s.
+        self.assertEqual(models["walking_worker"].findall(".//visual"), [])
+        self.assertEqual(models["bystander_worker"].findall(".//visual"), [])
 
         walker = models["walking_worker"]
         plugin = walker.find("./plugin[@name='gazebo_sim::WalkingPersonPlugin']")

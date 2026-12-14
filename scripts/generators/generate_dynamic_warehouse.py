@@ -45,6 +45,7 @@ from worker_follow_world_gen import (
     _box_link_xml,
     _limb_link_xml,
     _revolute_joint_xml,
+    render_human_actor_xml,
 )
 
 HALL_HALF_X_M = 17.0
@@ -261,16 +262,16 @@ def check_dynamic_warehouse_clearances(margin_m: float = 0.25) -> list[str]:
 
 
 def render_walking_worker_xml(spec: WorkerSpec) -> str:
-    """Render an articulated WalkingPersonPlugin humanoid using 4-field `<waypoints>`."""
+    """Render a collision-only WalkingPersonPlugin model paired with a synced 3D human <actor>."""
     x0, y0, yaw0, _ = spec.waypoints[0]
     wp_lines = "\n".join(
         f"          <waypoint>{wx:.3f} {wy:.3f} {wyaw:.4f} {wd:.2f}</waypoint>"
         for wx, wy, wyaw, wd in spec.waypoints
     )
-    left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, spec.look.pants_rgba, 11.0)
-    right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, spec.look.pants_rgba, 11.0)
-    left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, spec.look.shirt_rgba, 4.0)
-    right_arm = _limb_link_xml("right_arm", -SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, spec.look.shirt_rgba, 4.0)
+    left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, spec.look.pants_rgba, 11.0, include_visual=False)
+    right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, spec.look.pants_rgba, 11.0, include_visual=False)
+    left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, spec.look.shirt_rgba, 4.0, include_visual=False)
+    right_arm = _limb_link_xml("right_arm", -SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, spec.look.shirt_rgba, 4.0, include_visual=False)
     joints = "\n".join(
         [
             _revolute_joint_xml("left_hip_joint", "left_leg", 0.70),
@@ -280,6 +281,13 @@ def render_walking_worker_xml(spec: WorkerSpec) -> str:
         ]
     )
     loop_str = "true" if spec.loop else "false"
+    actor_xml = render_human_actor_xml(
+        f"{spec.name}_actor",
+        (x0, y0, 0.0, yaw0),
+        speed_mps=spec.speed_mps,
+        waypoints=spec.waypoints,
+        loop=spec.loop,
+    )
     return f"""    <model name="{spec.name}">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -296,30 +304,10 @@ def render_walking_worker_xml(spec: WorkerSpec) -> str:
           <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{spec.look.vest_rgba}</ambient><diffuse>{spec.look.vest_rgba}</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 {TORSO_CENTER_Z_M + 0.04:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{TORSO_RADIUS_M + 0.004:.3f}</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>{spec.look.band_rgba}</ambient><diffuse>{spec.look.band_rgba}</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
-          <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
-          <material><ambient>{spec.look.skin_rgba}</ambient><diffuse>{spec.look.skin_rgba}</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 {HEAD_CENTER_Z_M + 0.05:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{HEAD_RADIUS_M + 0.01:.3f}</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>{spec.look.helmet_rgba}</ambient><diffuse>{spec.look.helmet_rgba}</diffuse></material>
-        </visual>
       </link>
 {left_leg}
 {right_leg}
@@ -337,7 +325,9 @@ def render_walking_worker_xml(spec: WorkerSpec) -> str:
 {wp_lines}
         </waypoints>
       </plugin>
-    </model>"""
+    </model>
+
+{actor_xml}"""
 
 
 def _render_gui_xml(camera_pose: str) -> str:
