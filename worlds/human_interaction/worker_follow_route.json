@@ -13,7 +13,7 @@
     "stride_length_m": 1.3,
     "loop": true,
     "perimeter_m": 48.0,
-    "total_period_s": 54.5,
+    "total_period_s": 89.0,
     "leg_cylinder_radius_m": 0.065,
     "leg_center_to_center_m": 0.22,
     "leg_z_range_m": [
@@ -24,22 +24,37 @@
       {
         "x_m": 2.0,
         "y_m": -4.0,
-        "pause_s": 2.0
+        "pause_s": 20.0
+      },
+      {
+        "x_m": 7.0,
+        "y_m": -4.0,
+        "pause_s": 4.0
+      },
+      {
+        "x_m": 12.5,
+        "y_m": -4.0,
+        "pause_s": 4.0
       },
       {
         "x_m": 17.5,
         "y_m": -4.0,
-        "pause_s": 2.0
+        "pause_s": 3.0
       },
       {
         "x_m": 17.5,
         "y_m": 4.5,
-        "pause_s": 1.0
+        "pause_s": 3.0
+      },
+      {
+        "x_m": 10.0,
+        "y_m": 4.5,
+        "pause_s": 4.0
       },
       {
         "x_m": 2.0,
         "y_m": 4.5,
-        "pause_s": 1.5
+        "pause_s": 3.0
       }
     ]
   },
