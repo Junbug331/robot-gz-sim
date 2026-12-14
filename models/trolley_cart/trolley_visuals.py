@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate Gazebo URDF visual fragments and prism STLs for trolley_cart from local geometry/.
+"""Generate Gazebo URDF visual fragments and binary STL meshes for trolley_cart from local geometry/.
 
 Reads module-owned trolley geometry from geometry/trolley_parts.py,
 passing the 2D LiDAR half-beam width explicitly, and writes:
   - <out_dir>/trolley_body_visual.xacro  (xacro macro with <visual> elements only; zero <collision>)
-  - <out_dir>/<prism_name>.stl           (binary STL visual meshes for front-module prisms)
+  - <out_dir>/<mesh_name>.stl            (watertight binary STL visual meshes)
 """
 
 import argparse
@@ -17,24 +17,25 @@ from pathlib import Path
 
 import numpy as np
 
-# Gazebo's own STL-27L device constant (2160 beams across 360 deg -> half beam = 1/12 deg).
+# Gazebo's own 2D LiDAR device constant (2160 beams across 360 deg -> half beam = 1/12 deg).
 STL27L_HALF_BEAM_DEG = 360.0 / 2160.0 / 2.0
 TROLLEY_SCANNER_POSE = (0.415885, 0.001126, -1.586029)
 TROLLEY_SCAN_Z_M = 0.135
 
 
-def _linear_to_srgb_channel(c: float) -> float:
-    """Convert linear RGB [0, 1] from local geometry/ into sRGB for Gazebo Ogre2 materials."""
-    c = max(0.0, min(1.0, float(c)))
-    if c <= 0.0031308:
-        return 12.92 * c
-    return 1.055 * (c ** (1.0 / 2.4)) - 0.055
-
-
 def _rgba_text(color_rgb) -> tuple[str, str]:
-    r, g, b = (_linear_to_srgb_channel(v) for v in color_rgb)
-    key = f"trolley_rgb_{int(round(r * 255)):03d}_{int(round(g * 255)):03d}_{int(round(b * 255)):03d}"
-    return key, f"{r:.4f} {g:.4f} {b:.4f} 1.0"
+    """Format calibrated OGRE2 linear RGB/RGBA tuple into deterministic URDF material name + text."""
+    vals = [max(0.0, min(1.0, float(v))) for v in color_rgb]
+    if len(vals) == 3:
+        r, g, b = vals
+        a = 1.0
+    else:
+        r, g, b, a = vals[0], vals[1], vals[2], vals[3]
+    key = (
+        f"trolley_rgba_{int(round(r * 255)):03d}_{int(round(g * 255)):03d}_"
+        f"{int(round(b * 255)):03d}_{int(round(a * 255)):03d}"
+    )
+    return key, f"{r:.4f} {g:.4f} {b:.4f} {a:.4f}"
 
 
 def _write_binary_stl(path: Path, triangles: np.ndarray) -> None:
@@ -49,7 +50,7 @@ def _write_binary_stl(path: Path, triangles: np.ndarray) -> None:
     valid = norms[:, 0] > 1e-12
     normals = np.where(valid[:, None], normals / np.where(valid[:, None], norms, 1.0), 0.0).astype(np.float32)
 
-    header = b"gazebo_sim procedural trolley visual prism".ljust(80, b"\x00")[:80]
+    header = b"gazebo_sim procedural trolley visual mesh".ljust(80, b"\x00")[:80]
     with path.open("wb") as fh:
         fh.write(header)
         fh.write(struct.pack("<I", tris.shape[0]))
@@ -187,7 +188,7 @@ def _add_visual(parent: ET.Element, name: str, xyz, rpy, color_rgb) -> ET.Elemen
 
 
 def generate_trolley_visuals(out_dir: Path, mesh_uri_prefix: str = "") -> dict[str, int]:
-    """Generate trolley_body_visual.xacro and prism binary STLs into out_dir."""
+    """Generate trolley_body_visual.xacro and all binary STL visual meshes into out_dir."""
     here_str = str(Path(__file__).resolve().parent)
     if here_str not in sys.path:
         sys.path.insert(0, here_str)
@@ -201,14 +202,23 @@ def generate_trolley_visuals(out_dir: Path, mesh_uri_prefix: str = "") -> dict[s
 
     xacro_ns = "http://www.ros.org/wiki/xacro"
     ET.register_namespace("xacro", xacro_ns)
-    root = ET.Element("robot", {f"xmlns:xacro": xacro_ns})
+    root = ET.Element("robot", {"xmlns:xacro": xacro_ns})
     macro = ET.SubElement(root, f"{{{xacro_ns}}}macro", {"name": "trolley_cart_body_visuals"})
 
-    counts = {"boxes": 0, "rods": 0, "prisms": 0, "domes": 0, "triangles": 0}
+    counts = {"boxes": 0, "rods": 0, "prisms": 0, "sculpted": 0, "domes": 0, "triangles": 0}
 
     # Corner casters are articulated 2-joint dynamic swivel links in trolley_cart.urdf.xacro,
     # so omit their static baked duplicates from the runtime chassis visual (model.stl keeps them).
     _dynamic_caster_prefixes = ("caster_tread_", "caster_fork_", "caster_hub_")
+
+    for mesh_part in parts.get("sculpted", []):
+        tris = np.asarray(mesh_part["tris"], dtype=np.float32)
+        stl_path = out_abs / f"{mesh_part['name']}.stl"
+        _write_binary_stl(stl_path, tris)
+        geom = _add_visual(macro, mesh_part["name"], (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), mesh_part["color"])
+        ET.SubElement(geom, "mesh", {"filename": f"{uri_base}/{mesh_part['name']}.stl"})
+        counts["sculpted"] += 1
+        counts["triangles"] += int(tris.shape[0])
 
     for box in parts["boxes"]:
         if box.get("group") == "ray_only" or box["name"].startswith(_dynamic_caster_prefixes):
@@ -267,6 +277,8 @@ def export_trolley_model_stl(out_path: Path) -> int:
 
     parts = trolley_parts(TROLLEY_SCANNER_POSE, TROLLEY_SCAN_Z_M, half_beam_deg=STL27L_HALF_BEAM_DEG)
     tris = []
+    for mesh_part in parts.get("sculpted", []):
+        tris.extend(mesh_part["tris"])
     for box in parts["boxes"]:
         if box.get("group") == "ray_only":
             continue
@@ -291,11 +303,11 @@ def export_trolley_model_stl(out_path: Path) -> int:
                 (float(tri[1, 0]), float(tri[1, 1]), float(tri[1, 2])),
                 (float(tri[2, 0]), float(tri[2, 1]), float(tri[2, 2])),
             ))
-    # Drive wheels & hubs (wb=0.284 m, wr=0.0855 m) and upside-down STL-27L housing.
+    # Drive wheels & hubs (wb=0.284 m, wr=0.0855 m) and upside-down 2D LiDAR housing.
     for y_sign in (1.0, -1.0):
         yc = y_sign * 0.142
         tris.extend(cylinder_axis((0.0, yc - 0.021, 0.0855), (0.0, yc + 0.021, 0.0855), 0.0855, segs=24))
-        tris.extend(cylinder_axis((0.0, yc - 0.022, 0.0855), (0.0, yc + 0.022, 0.0855), 0.048, segs=16))
+        tris.extend(cylinder_axis((0.0, yc - 0.022, 0.0855), (0.0, yc + 0.022, 0.0855), 0.068, segs=20))
     stl_local = box_tris(0.0, 0.0, 0.019, 0.0463, 0.0540, 0.0140)
     stl_local.extend(cylinder_axis((0.0, 0.0, -0.009), (0.0, 0.0, 0.011), 0.021, segs=16))
     tris.extend(transform_tris(stl_local, (0.415885, 0.001126, 0.135), (0.0, 0.0, -1.586029)))
@@ -326,9 +338,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     counts = generate_trolley_visuals(Path(args.out_dir), mesh_uri_prefix=args.mesh_uri_prefix)
     print(
-        f"TROLLEY_VISUALS: GENERATED boxes={counts['boxes']} rods={counts['rods']} "
-        f"prisms={counts['prisms']} domes={counts['domes']} triangles={counts['triangles']} "
-        f"out_dir={os.path.abspath(args.out_dir)}",
+        f"TROLLEY_VISUALS: GENERATED sculpted={counts['sculpted']} boxes={counts['boxes']} "
+        f"rods={counts['rods']} prisms={counts['prisms']} domes={counts['domes']} "
+        f"triangles={counts['triangles']} out_dir={os.path.abspath(args.out_dir)}",
         flush=True,
     )
     return 0

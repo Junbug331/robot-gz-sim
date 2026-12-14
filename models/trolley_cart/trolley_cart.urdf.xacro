@@ -77,17 +77,27 @@
       <visual name="${prefix}_tire">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <geometry><cylinder radius="${wr}" length="0.042"/></geometry>
-        <material name="trolley_tire_dark"><color rgba="0.10 0.10 0.11 1.0"/></material>
+        <material name="trolley_tire_dark"><color rgba="0.025 0.027 0.030 1.0"/></material>
       </visual>
       <visual name="${prefix}_hub">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="0.048" length="0.044"/></geometry>
-        <material name="trolley_hub_alloy"><color rgba="0.58 0.60 0.63 1.0"/></material>
+        <geometry><cylinder radius="0.068" length="0.043"/></geometry>
+        <material name="trolley_hub_alloy"><color rgba="0.56 0.59 0.63 1.0"/></material>
+      </visual>
+      <visual name="${prefix}_hub_ring">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="0.056" length="0.0436"/></geometry>
+        <material name="trolley_hub_groove"><color rgba="0.34 0.36 0.39 1.0"/></material>
+      </visual>
+      <visual name="${prefix}_hub_core">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="0.048" length="0.0444"/></geometry>
+        <material name="trolley_hub_alloy"/>
       </visual>
       <visual name="${prefix}_spoke">
-        <origin xyz="0 ${y_sign * 0.023} 0" rpy="0 0 0"/>
-        <geometry><box size="0.080 0.004 0.010"/></geometry>
-        <material name="trolley_spoke_light"><color rgba="0.88 0.88 0.90 1.0"/></material>
+        <origin xyz="0 ${y_sign * 0.0226} 0" rpy="0 0 0"/>
+        <geometry><box size="0.092 0.002 0.008"/></geometry>
+        <material name="trolley_spoke_light"><color rgba="0.72 0.74 0.77 1.0"/></material>
       </visual>
       <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> friction/contact properties. -->
       <collision>
@@ -116,16 +126,20 @@
   <!-- Four articulated 2-joint corner swivel casters (kingpin Z swivel + 28 mm trailing fork + 90 mm PU wheel). -->
   <xacro:swivel_caster prefix="front_left" x_pos="0.302" y_pos="0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
-                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+                       tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
+                       hub_rgba="0.34 0.36 0.39 1.0"/>
   <xacro:swivel_caster prefix="front_right" x_pos="0.302" y_pos="-0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
-                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+                       tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
+                       hub_rgba="0.34 0.36 0.39 1.0"/>
   <xacro:swivel_caster prefix="rear_left" x_pos="-0.302" y_pos="0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
-                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+                       tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
+                       hub_rgba="0.34 0.36 0.39 1.0"/>
   <xacro:swivel_caster prefix="rear_right" x_pos="-0.302" y_pos="-0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
-                       tire_rgba="0.74 0.72 0.64 1.0" fork_rgba="0.69 0.71 0.74 1.0"/>
+                       tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
+                       hub_rgba="0.34 0.36 0.39 1.0"/>
 
   <!-- Upside-down STL-27L at calibrated b_T_l0 (0.415885, 0.001126, 0.135), yaw = -90.873 deg. -->
   <link name="lidar_0_link">
@@ -184,8 +198,8 @@
         <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
       </inertial>
       <visual name="camera_0_lens">
-        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
-        <geometry><cylinder radius="0.011" length="0.016"/></geometry>
+        <origin xyz="-0.014 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.008" length="0.010"/></geometry>
         <material name="trolley_cam_optics"><color rgba="0.05 0.06 0.08 1.0"/></material>
       </visual>
     </link>
@@ -242,8 +256,8 @@
         <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
       </inertial>
       <visual name="camera_4_lens">
-        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
-        <geometry><cylinder radius="0.013" length="0.018"/></geometry>
+        <origin xyz="-0.014 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="0.008" length="0.010"/></geometry>
         <material name="trolley_cam_optics"/>
       </visual>
     </link>

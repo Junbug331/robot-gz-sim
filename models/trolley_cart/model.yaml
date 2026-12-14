@@ -47,14 +47,26 @@ sensors:
     mount_rpy_rad: [-0.002689, -0.805118, 0.001758]
     hfov_rad: 2.2650
 meshes:
+  - meshes/axle_brackets.stl
   - meshes/camera_module.stl
   - meshes/camera_plate.stl
   - meshes/chin_front.stl
+  - meshes/deck_bolts.stl
+  - meshes/deck_recess_accents.stl
+  - meshes/deck_shell.stl
+  - meshes/front_pod_bezel.stl
+  - meshes/handle_frame.stl
+  - meshes/handle_grips.stl
+  - meshes/hinge_brackets.stl
   - meshes/lid_clamp_left.stl
   - meshes/lid_clamp_right.stl
+  - meshes/locking_bar_springs.stl
   - meshes/module_bridge.stl
   - meshes/module_right.stl
+  - meshes/motor_controller_heatsink.stl
   - meshes/mount_ear_left.stl
   - meshes/mount_ear_right.stl
   - meshes/scanner_chin.stl
   - meshes/scanner_guard.stl
+  - meshes/subframe_plate.stl
+  - meshes/under_front_enclosure.stl
