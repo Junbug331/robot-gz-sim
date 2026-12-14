@@ -1,0 +1,163 @@
+<?xml version="1.0"?>
+<!-- Reusable 2-joint industrial swivel caster macro for differential-drive robots.
+     Architecture matches a standard ball-bearing swivel caster assembly:
+       1. Fixed top mounting plate bolted under parent link at (x_pos, y_pos, mount_z).
+       2. Vertical 360-deg kingpin swivel joint (continuous Z) + stamped steel trailing fork.
+       3. Horizontal roller-bearing wheel axle (continuous Y) at (-trail_offset, 0, -(mount_z - wheel_radius))
+          so wheel bottom touches z = 0.000 m exactly.
+       4. Crowned polyurethane contact tread (3 mm Hertzian band) with softer compliance (kp=8e4 vs
+          5e5 on drive wheels) so 2 center drive wheels retain ~76% vertical load traction while all
+          4 corner casters remain firmly planted, swivel 360 deg without DART flat-cylinder edge-lock,
+          and roll smoothly across forward, reverse, and in-place turning. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="swivel_caster" params="
+      prefix
+      parent:=base_link
+      x_pos
+      y_pos
+      mount_z
+      wheel_radius:=0.040
+      wheel_width:=0.026
+      trail_offset:=0.024
+      crown_width:=0.003
+      swivel_mass:=0.15
+      wheel_mass:=0.15
+      swivel_damping:=0.015
+      swivel_friction:=0.005
+      wheel_damping:=0.003
+      wheel_friction:=0.004
+      mu:=0.85
+      kp:=80000.0
+      kd:=80.0
+      tire_rgba:='0.24 0.26 0.28 1.0'
+      fork_rgba:='0.58 0.61 0.65 1.0'
+      hub_rgba:='0.38 0.41 0.44 1.0'">
+
+    <xacro:property name="_sc_drop" value="${float(mount_z) - float(wheel_radius)}"/>
+    <xacro:property name="_sc_r" value="${float(wheel_radius)}"/>
+    <xacro:property name="_sc_w" value="${float(wheel_width)}"/>
+    <xacro:property name="_sc_off" value="${float(trail_offset)}"/>
+    <xacro:property name="_sc_sm" value="${float(swivel_mass)}"/>
+    <xacro:property name="_sc_wm" value="${float(wheel_mass)}"/>
+    <xacro:property name="_sc_bearing_r" value="${0.024 if _sc_r * 0.55 > 0.024 else _sc_r * 0.55}"/>
+    <xacro:property name="_sc_bearing_h" value="${0.012 if _sc_drop * 0.25 > 0.012 else _sc_drop * 0.25}"/>
+    <xacro:property name="_sc_crown_h" value="${0.008 if _sc_drop * 0.18 > 0.008 else _sc_drop * 0.18}"/>
+    <xacro:property name="_sc_crown_z" value="${-(_sc_bearing_h + _sc_crown_h * 0.5)}"/>
+    <xacro:property name="_sc_leg_top_z" value="${_sc_crown_z}"/>
+    <xacro:property name="_sc_leg_dz" value="${-_sc_drop - _sc_leg_top_z}"/>
+    <xacro:property name="_sc_leg_len" value="${(_sc_off * _sc_off + _sc_leg_dz * _sc_leg_dz) ** 0.5}"/>
+    <xacro:property name="_sc_leg_mid_x" value="${-_sc_off * 0.5}"/>
+    <xacro:property name="_sc_leg_mid_z" value="${0.5 * (_sc_leg_top_z - _sc_drop)}"/>
+    <xacro:property name="_sc_leg_pitch" value="${atan2(_sc_off, -_sc_leg_dz)}"/>
+    <xacro:property name="_sc_leg_y" value="${_sc_w * 0.5 + 0.0045}"/>
+    <xacro:property name="_sc_leg_t" value="0.004"/>
+    <xacro:property name="_sc_leg_chord" value="${0.028 if _sc_r * 0.65 > 0.028 else _sc_r * 0.65}"/>
+    <xacro:property name="_sc_axle_r" value="${0.006 if _sc_r * 0.16 > 0.006 else _sc_r * 0.16}"/>
+    <xacro:property name="_sc_spoke_h" value="${0.004 if _sc_r * 0.14 &lt; 0.004 else _sc_r * 0.14}"/>
+    <xacro:property name="_sc_fork_w" value="${_sc_leg_y * 2.0 + _sc_leg_t}"/>
+    <xacro:property name="_sc_sw_ixx" value="${_sc_sm * (_sc_fork_w * _sc_fork_w + _sc_drop * _sc_drop) / 12.0}"/>
+    <xacro:property name="_sc_sw_iyy" value="${_sc_sm * ((_sc_off * 2.0) * (_sc_off * 2.0) + _sc_drop * _sc_drop) / 12.0}"/>
+    <xacro:property name="_sc_sw_izz" value="${_sc_sm * ((_sc_off * 2.0) * (_sc_off * 2.0) + _sc_fork_w * _sc_fork_w) / 12.0}"/>
+    <xacro:property name="_sc_wh_iaxis" value="${0.5 * _sc_wm * _sc_r * _sc_r}"/>
+    <xacro:property name="_sc_wh_iperp" value="${_sc_wm * (3.0 * _sc_r * _sc_r + _sc_w * _sc_w) / 12.0}"/>
+
+    <!-- 1. Swivel kingpin raceway + trailing steel caster fork (continuous 360-deg Z yaw). -->
+    <link name="${prefix}_caster_swivel_link">
+      <inertial>
+        <origin xyz="${-_sc_off * 0.5} 0 ${-_sc_drop * 0.45}" rpy="0 0 0"/>
+        <mass value="${_sc_sm}"/>
+        <inertia ixx="${_sc_sw_ixx}" ixy="0" ixz="0" iyy="${_sc_sw_iyy}" iyz="0" izz="${_sc_sw_izz}"/>
+      </inertial>
+      <visual name="${prefix}_caster_raceway_vis">
+        <origin xyz="0 0 ${-_sc_bearing_h * 0.5}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${_sc_bearing_r}" length="${_sc_bearing_h}"/></geometry>
+        <material name="${prefix}_caster_fork_mat"><color rgba="${fork_rgba}"/></material>
+      </visual>
+      <visual name="${prefix}_caster_crown_vis">
+        <origin xyz="${-_sc_off * 0.30} 0 ${_sc_crown_z}" rpy="0 0 0"/>
+        <geometry><box size="${_sc_off + 0.016} ${_sc_fork_w} ${_sc_crown_h}"/></geometry>
+        <material name="${prefix}_caster_fork_mat"><color rgba="${fork_rgba}"/></material>
+      </visual>
+      <visual name="${prefix}_caster_fork_leg_l_vis">
+        <origin xyz="${_sc_leg_mid_x} ${_sc_leg_y} ${_sc_leg_mid_z}" rpy="0 ${_sc_leg_pitch} 0"/>
+        <geometry><box size="${_sc_leg_chord} ${_sc_leg_t} ${_sc_leg_len}"/></geometry>
+        <material name="${prefix}_caster_fork_mat"><color rgba="${fork_rgba}"/></material>
+      </visual>
+      <visual name="${prefix}_caster_fork_leg_r_vis">
+        <origin xyz="${_sc_leg_mid_x} ${-_sc_leg_y} ${_sc_leg_mid_z}" rpy="0 ${_sc_leg_pitch} 0"/>
+        <geometry><box size="${_sc_leg_chord} ${_sc_leg_t} ${_sc_leg_len}"/></geometry>
+        <material name="${prefix}_caster_fork_mat"><color rgba="${fork_rgba}"/></material>
+      </visual>
+      <visual name="${prefix}_caster_axle_vis">
+        <origin xyz="${-_sc_off} 0 ${-_sc_drop}" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${_sc_axle_r}" length="${_sc_fork_w + 0.006}"/></geometry>
+        <material name="${prefix}_caster_hub_mat"><color rgba="${hub_rgba}"/></material>
+      </visual>
+    </link>
+    <joint name="${prefix}_caster_swivel_joint" type="continuous">
+      <parent link="${parent}"/>
+      <child link="${prefix}_caster_swivel_link"/>
+      <origin xyz="${x_pos} ${y_pos} ${mount_z}" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <dynamics damping="${swivel_damping}" friction="${swivel_friction}"/>
+    </joint>
+
+    <!-- 2. Rolling caster wheel on horizontal axle (continuous Y) with crowned PU contact band. -->
+    <link name="${prefix}_caster_wheel_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${_sc_wm}"/>
+        <inertia ixx="${_sc_wh_iperp}" ixy="0" ixz="0" iyy="${_sc_wh_iaxis}" iyz="0" izz="${_sc_wh_iperp}"/>
+      </inertial>
+      <visual name="${prefix}_caster_tire_vis">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${_sc_r}" length="${_sc_w}"/></geometry>
+        <material name="${prefix}_caster_tire_mat"><color rgba="${tire_rgba}"/></material>
+      </visual>
+      <visual name="${prefix}_caster_hub_vis">
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${_sc_r * 0.55}" length="${_sc_w + 0.002}"/></geometry>
+        <material name="${prefix}_caster_hub_mat"><color rgba="${hub_rgba}"/></material>
+      </visual>
+      <visual name="${prefix}_caster_spoke_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="${_sc_r * 1.1} ${_sc_w + 0.003} ${_sc_spoke_h}"/></geometry>
+        <material name="${prefix}_caster_fork_mat"><color rgba="${fork_rgba}"/></material>
+      </visual>
+      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> contact & friction properties. -->
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${_sc_r}" length="${crown_width}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_caster_wheel_joint" type="continuous">
+      <parent link="${prefix}_caster_swivel_link"/>
+      <child link="${prefix}_caster_wheel_link"/>
+      <origin xyz="${-_sc_off} 0 ${-_sc_drop}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="${wheel_damping}" friction="${wheel_friction}"/>
+    </joint>
+    <gazebo reference="${prefix}_caster_wheel_link">
+      <mu1>${mu}</mu1>
+      <mu2>${mu}</mu2>
+      <kp>${kp}</kp>
+      <kd>${kd}</kd>
+      <minDepth>0.0005</minDepth>
+      <maxVel>0.01</maxVel>
+      <collision>
+        <surface>
+          <friction>
+            <torsional>
+              <coefficient>0.35</coefficient>
+              <use_patch_radius>true</use_patch_radius>
+              <patch_radius>${float(crown_width) * 1.05}</patch_radius>
+              <surface_radius>${_sc_r}</surface_radius>
+            </torsional>
+          </friction>
+        </surface>
+      </collision>
+    </gazebo>
+  </xacro:macro>
+
+</robot>

@@ -206,8 +206,12 @@ def generate_trolley_visuals(out_dir: Path, mesh_uri_prefix: str = "") -> dict[s
 
     counts = {"boxes": 0, "rods": 0, "prisms": 0, "domes": 0, "triangles": 0}
 
+    # Corner casters are articulated 2-joint dynamic swivel links in trolley_cart.urdf.xacro,
+    # so omit their static baked duplicates from the runtime chassis visual (model.stl keeps them).
+    _dynamic_caster_prefixes = ("caster_tread_", "caster_fork_", "caster_hub_")
+
     for box in parts["boxes"]:
-        if box.get("group") == "ray_only":
+        if box.get("group") == "ray_only" or box["name"].startswith(_dynamic_caster_prefixes):
             continue
         geom = _add_visual(macro, box["name"], box["center_m"], (0.0, 0.0, 0.0), box["color"])
         sx, sy, sz = box["size_m"]
@@ -215,7 +219,7 @@ def generate_trolley_visuals(out_dir: Path, mesh_uri_prefix: str = "") -> dict[s
         counts["boxes"] += 1
 
     for rod in parts["rods"]:
-        if rod.get("group") == "ray_only":
+        if rod.get("group") == "ray_only" or rod["name"].startswith(_dynamic_caster_prefixes):
             continue
         mid, rpy, length = _rod_pose_and_length(rod["start_m"], rod["end_m"])
         if length <= 1e-6:

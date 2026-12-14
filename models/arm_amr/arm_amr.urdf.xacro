@@ -3,6 +3,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm_amr">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
+  <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
   <xacro:include filename="../common/wt901_imu.urdf.xacro"/>
 
   <xacro:arg name="slices_per_rev" default="20"/>
@@ -97,36 +98,19 @@
   <xacro:drive_wheel prefix="left" y_sign="1.0"/>
   <xacro:drive_wheel prefix="right" y_sign="-1.0"/>
 
-  <xacro:macro name="caster_wheel" params="prefix x_pos">
-    <link name="${prefix}_caster_link">
-      <inertial>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <mass value="0.5"/>
-        <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
-      </inertial>
-      <visual name="${prefix}_caster_vis">
-        <geometry><sphere radius="0.040"/></geometry>
-        <material name="arm_amr_caster_dark"><color rgba="0.30 0.32 0.34 1.0"/></material>
-      </visual>
-      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> low-friction caster properties. -->
-      <collision>
-        <geometry><sphere radius="0.040"/></geometry>
-      </collision>
-    </link>
-    <joint name="${prefix}_caster_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="${prefix}_caster_link"/>
-      <origin xyz="${x_pos} 0 0.040" rpy="0 0 0"/>
-    </joint>
-    <gazebo reference="${prefix}_caster_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
-    <gazebo reference="${prefix}_caster_link">
-      <mu1>0.01</mu1>
-      <mu2>0.01</mu2>
-    </gazebo>
-  </xacro:macro>
-
-  <xacro:caster_wheel prefix="front" x_pos="0.300"/>
-  <xacro:caster_wheel prefix="rear" x_pos="-0.300"/>
+  <!-- Four corner articulated 2-joint swivel casters (80 mm PU wheels, 24 mm trail). -->
+  <xacro:swivel_caster prefix="front_left" x_pos="0.300" y_pos="0.210" mount_z="0.095"
+                       wheel_radius="0.040" wheel_width="0.026" trail_offset="0.024"
+                       swivel_mass="0.25" wheel_mass="0.25"/>
+  <xacro:swivel_caster prefix="front_right" x_pos="0.300" y_pos="-0.210" mount_z="0.095"
+                       wheel_radius="0.040" wheel_width="0.026" trail_offset="0.024"
+                       swivel_mass="0.25" wheel_mass="0.25"/>
+  <xacro:swivel_caster prefix="rear_left" x_pos="-0.300" y_pos="0.210" mount_z="0.095"
+                       wheel_radius="0.040" wheel_width="0.026" trail_offset="0.024"
+                       swivel_mass="0.25" wheel_mass="0.25"/>
+  <xacro:swivel_caster prefix="rear_right" x_pos="-0.300" y_pos="-0.210" mount_z="0.095"
+                       wheel_radius="0.040" wheel_width="0.026" trail_offset="0.024"
+                       swivel_mass="0.25" wheel_mass="0.25"/>
 
   <!-- Upside-down SICK TiM571 visual housing (60 x 61 x 85.75 mm, scan plane 62.46 mm from base). -->
   <xacro:macro name="sick_tim_inverted_link" params="link_name joint_name x y z yaw">

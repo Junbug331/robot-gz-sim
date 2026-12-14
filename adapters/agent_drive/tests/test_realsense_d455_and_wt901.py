@@ -77,9 +77,10 @@ def _read_stl_triangles(path: Path) -> list[tuple[tuple[float, float, float], ..
 
 class RealsenseD455AndWt901Tests(unittest.TestCase):
     def test_lifter_collision_envelopes(self) -> None:
-        cur_cols = _normalize_collision_elements(LIFTER_XACRO.read_text(encoding="utf-8"))
-        # Always assert exact pinned colliders (works even in git-archive trees without .git).
-        self.assertEqual(len(cur_cols), 5)
+        lifter_text = LIFTER_XACRO.read_text(encoding="utf-8")
+        cur_cols = _normalize_collision_elements(lifter_text)
+        # Always assert exact pinned hull, enclosure, lift deck, and drive wheel colliders.
+        self.assertEqual(len(cur_cols), 4)
         self.assertEqual(cur_cols[0][0], "base_link")
         self.assertIn('name="lifter_body_col"', cur_cols[0][1])
         self.assertIn('size="1.300 0.700 0.118"', cur_cols[0][1])
@@ -92,10 +93,13 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertIn('size="1.000 0.700 0.015"', cur_cols[2][1])
         self.assertEqual(cur_cols[3][0], "${prefix}_wheel_link")
         self.assertIn('radius="${wr}"', cur_cols[3][1])
-        self.assertEqual(cur_cols[4][0], "${prefix}_caster_link")
-        self.assertIn('radius="0.030"', cur_cols[4][1])
+        # Four corner swivel casters are wired through the shared reusable swivel_caster macro.
+        self.assertIn("../common/swivel_caster.urdf.xacro", lifter_text)
+        for corner in ("front_left", "front_right", "rear_left", "rear_right"):
+            self.assertIn(f'prefix="{corner}"', lifter_text)
+        self.assertIn('wheel_radius="0.030"', lifter_text)
 
-        # When git history with baseline 34fcd31c04 is present, prove byte-identical collision XML against it.
+        # When git history with baseline 34fcd31c04 is present, prove byte-identical hull/deck/wheel XML.
         if (REPO_ROOT / ".git").exists():
             proc = subprocess.run(
                 ["git", "-C", str(REPO_ROOT), "show", f"{BASELINE_COMMIT}:models/lifter_amr/lifter_amr.urdf.xacro"],
@@ -105,7 +109,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             )
             if proc.returncode == 0:
                 base_cols = _normalize_collision_elements(proc.stdout)
-                self.assertEqual(cur_cols[:1] + cur_cols[2:], base_cols[:1] + base_cols[2:])
+                self.assertEqual(cur_cols[:1] + cur_cols[2:], base_cols[:1] + base_cols[2:4])
 
     def test_reusable_d455_and_wt901_xacros_pin_datasheet_geometry_and_frames(self) -> None:
         d455_text = D455_XACRO.read_text(encoding="utf-8")
