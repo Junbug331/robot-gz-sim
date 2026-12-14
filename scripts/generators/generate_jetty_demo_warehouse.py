@@ -31,10 +31,26 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from ceiling_blobs_lib import (  # noqa: E402
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+)
 from generate_dynamic_warehouse import (  # noqa: E402
     WorkerSpec,
     _LOOKS,
     render_walking_worker_xml,
+)
+
+# Measured from Distribution_Warehouse (model.sdf + base_visual.glb):
+# interior [-30.48, 30.48]^2, roof deck z=12.19 m, rafters z=[11.18, 12.17] m,
+# suspended Light_LP fixtures z=[11.00, 11.15] m, NW mezzanine [-30.52, -15.61] x [4.68, 31.21].
+# Placing stickers at z=10.95 m clears all trusses/lights with unobstructed upward camera view.
+JETTY_CEILING_BLOB_Z_M = 10.95
+JETTY_CEILING_BLOBS_SEED = 20261220
+JETTY_CEILING_BLOB_MIN_DIST_M = 2.00
+JETTY_CEILING_BLOB_MARGIN_M = 1.00
+JETTY_MEZZANINE_EXCLUDE_BOXES: tuple[tuple[float, float, float, float], ...] = (
+    (-30.5, -15.5, 4.5, 30.5),
 )
 
 WORLD_NAME = "jetty_demo_warehouse"
@@ -302,6 +318,18 @@ def render_jetty_demo_warehouse_sdf() -> str:
         ]
     )
     includes_xml = "\n".join(includes)
+    ceiling_blobs = generate_sparse_ceiling_blobs(
+        -30.48,
+        30.48,
+        -30.48,
+        30.48,
+        JETTY_CEILING_BLOB_Z_M,
+        seed=JETTY_CEILING_BLOBS_SEED,
+        min_dist_m=JETTY_CEILING_BLOB_MIN_DIST_M,
+        margin_m=JETTY_CEILING_BLOB_MARGIN_M,
+        exclude_boxes=JETTY_MEZZANINE_EXCLUDE_BOXES,
+    )
+    ceiling_blobs_xml = render_ceiling_blobs_xml(ceiling_blobs)
     workers_xml = "\n\n".join(render_walking_worker_xml(w) for w in JETTY_DEMO_WORKERS)
     rx, ry, rz, ryaw = ROBOT_SPAWN_POSE
 
@@ -372,6 +400,8 @@ def render_jetty_demo_warehouse_sdf() -> str:
     </model>
 
 {includes_xml}
+
+{ceiling_blobs_xml}
 
 {workers_xml}
   </world>

@@ -61,6 +61,15 @@ CEILING_Z_M = 3.85
 CEILING_BLOBS_SEED = 20261215
 CEILING_BLOB_MIN_DIST_M = 1.05
 CEILING_BLOB_MARGIN_M = 0.75
+# Measured from Distribution_Warehouse: interior [-30.48, 30.48]^2, rafters z=[11.18, 12.17] m,
+# Light_LP fixtures z=[11.00, 11.15] m, NW mezzanine [-30.52, -15.61] x [4.68, 31.21].
+JETTY_CEILING_BLOB_Z_M = 10.95
+JETTY_CEILING_BLOBS_SEED = 20261221
+JETTY_CEILING_BLOB_MIN_DIST_M = 2.00
+JETTY_CEILING_BLOB_MARGIN_M = 1.00
+JETTY_MEZZANINE_EXCLUDE_BOXES: tuple[tuple[float, float, float, float], ...] = (
+    (-30.5, -15.5, 4.5, 30.5),
+)
 
 ROBOT_SPAWN_POSE = (0.0, 0.0, 0.02, 0.0)
 JETTY_ROBOT_SPAWN_POSE = (0.0, -4.0, 0.02, 0.0)
@@ -589,6 +598,18 @@ def render_jetty_warehouse_dynamic_sdf() -> str:
         includes.append(_jetty_include_xml(uri, name, pose))
 
     includes_xml = "\n".join(includes)
+    jetty_blobs = generate_sparse_ceiling_blobs(
+        -30.48,
+        30.48,
+        -30.48,
+        30.48,
+        JETTY_CEILING_BLOB_Z_M,
+        seed=JETTY_CEILING_BLOBS_SEED,
+        min_dist_m=JETTY_CEILING_BLOB_MIN_DIST_M,
+        margin_m=JETTY_CEILING_BLOB_MARGIN_M,
+        exclude_boxes=JETTY_MEZZANINE_EXCLUDE_BOXES,
+    )
+    jetty_blobs_xml = render_ceiling_blobs_xml(jetty_blobs)
     workers_xml = "\n\n".join(render_walking_worker_xml(w) for w in JETTY_WAREHOUSE_WORKERS)
 
     return f"""<?xml version="1.0"?>
@@ -633,6 +654,8 @@ def render_jetty_warehouse_dynamic_sdf() -> str:
     </model>
 
 {includes_xml}
+
+{jetty_blobs_xml}
 
 {workers_xml}
   </world>

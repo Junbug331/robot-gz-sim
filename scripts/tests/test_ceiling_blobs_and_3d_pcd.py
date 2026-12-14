@@ -35,7 +35,7 @@ import generate_world_map as gwm  # noqa: E402
 def _discover_adapter_dir() -> Path:
     matches = sorted((REPO_ROOT / "adapters").glob("*/scripts/stage_robot_profile.py"))
     if not matches:
-        raise AssertionError("expected a client adapter providing scripts/stage_robot_profile.py under adapters/")
+        raise AssertionError("expected a client adapter providing adapters/*/scripts/stage_robot_profile.py")
     return matches[0].parents[1]
 
 
@@ -280,14 +280,16 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
         self.assertGreater(len(unique_x_bins), 100, "x coordinates look grid-aligned")
         self.assertGreater(len(unique_y_bins), 80, "y coordinates look grid-aligned")
 
-        # Verify all 4 warehouse worlds carry standalone ceiling + 2 cm physical blob visuals.
-        worlds = (
+        # Verify all 6 self-contained warehouse worlds carry standalone ceiling + 2 cm physical blob visuals.
+        standalone_worlds = (
             WORLDS_DIR / "human_interaction" / "worker_follow.sdf",
             WORLDS_DIR / "warehouse" / "dynamic_logistics_warehouse.sdf",
             WORLDS_DIR / "warehouse" / "loaded_aisle_warehouse.sdf",
             WORLDS_DIR / "warehouse" / "mega_distribution_center.sdf",
+            WORLDS_DIR / "warehouse" / "warehouse.sdf",
+            WORLDS_DIR / "warehouse" / "warehouse_slip_patches.sdf",
         )
-        for sdf_path in worlds:
+        for sdf_path in standalone_worlds:
             with self.subTest(world=sdf_path.name):
                 _, violations = check_world_primitives.inspect_sdf_collisions(str(sdf_path))
                 self.assertEqual(violations, [], f"{sdf_path.name} primitive violations: {violations}")
@@ -295,7 +297,6 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                 models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
                 self.assertIn("warehouse_ceiling", models)
                 self.assertIn("warehouse_ceiling_blobs", models)
-                # Zero mesh/uri in ceiling and ceiling blob models.
                 for mname in ("warehouse_ceiling", "warehouse_ceiling_blobs"):
                     self.assertEqual(models[mname].findall(".//mesh"), [])
                     self.assertEqual(models[mname].findall(".//uri"), [])
@@ -303,6 +304,25 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                 self.assertGreaterEqual(len(parsed_blobs), 150)
                 for _, _, _, diam_m in parsed_blobs:
                     self.assertAlmostEqual(diam_m, 0.020, places=4, msg="physical sticker diameter must be 2.0 cm")
+
+        # Verify both jetty_demo Distribution_Warehouse worlds carry 2 cm ceiling blob stickers below roof rafters.
+        jetty_worlds = (
+            WORLDS_DIR / "warehouse" / "jetty_demo_warehouse.sdf",
+            WORLDS_DIR / "warehouse" / "jetty_warehouse_dynamic.sdf",
+        )
+        for sdf_path in jetty_worlds:
+            with self.subTest(world=sdf_path.name):
+                root = ET.parse(sdf_path).getroot()
+                models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
+                self.assertIn("warehouse_ceiling_blobs", models)
+                self.assertEqual(models["warehouse_ceiling_blobs"].findall(".//mesh"), [])
+                self.assertEqual(models["warehouse_ceiling_blobs"].findall(".//uri"), [])
+                self.assertEqual(models["warehouse_ceiling_blobs"].findall(".//collision"), [])
+                parsed_blobs = gwm.extract_ceiling_blobs_from_world(str(sdf_path))
+                self.assertGreaterEqual(len(parsed_blobs), 400)
+                for _, _, bz, diam_m in parsed_blobs:
+                    self.assertAlmostEqual(diam_m, 0.020, places=4)
+                    self.assertAlmostEqual(bz, 10.95, places=3)
 
     def test_camera0_projection_and_scaled_blob_area_across_worker_follow_aisles(self) -> None:
         adapter_dir = _discover_adapter_dir()

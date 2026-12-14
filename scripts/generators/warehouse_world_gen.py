@@ -21,8 +21,17 @@ _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
+from ceiling_blobs_lib import (  # noqa: E402
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+    render_warehouse_ceiling_xml,
+)
 from generate_world_map import generate_map_pcd_from_world  # noqa: E402
 from rolltainer_real_rack_sdf import DEFAULT_REAL_RACK, render_real_rack_model_xml  # noqa: E402
+
+WAREHOUSE_CEILING_BLOBS_SEED = 20261218
+WAREHOUSE_CEILING_BLOB_MIN_DIST_M = 1.15
+WAREHOUSE_CEILING_BLOB_MARGIN_M = 0.75
 
 # Top-level warehouse parameters (metres, radians).
 # Source: Isaac full_warehouse.usd probe (isaac_sim_task/runs/warehouse_open_floor.txt)
@@ -466,6 +475,32 @@ def render_warehouse_world_sdf(params: WarehouseParams = DEFAULT_WAREHOUSE, chec
     if not isinstance(params, WarehouseParams):
         raise ValueError(f"params must be WarehouseParams, got {type(params).__name__}")
     walls_xml = _walls_xml(params)
+    hx = params.hall_len_x_m * 0.5
+    hy = params.hall_wid_y_m * 0.5
+    ceiling_z_m = round(min(params.wall_height_m - 0.15, max(params.rack_height_m, params.doorway_height_m) + 0.50), 3)
+    ceiling_xml = render_warehouse_ceiling_xml(-hx, hx, -hy, hy, ceiling_z_m)
+    ceiling_blobs = generate_sparse_ceiling_blobs(
+        -hx,
+        hx,
+        -hy,
+        hy,
+        ceiling_z_m,
+        seed=WAREHOUSE_CEILING_BLOBS_SEED,
+        min_dist_m=WAREHOUSE_CEILING_BLOB_MIN_DIST_M,
+        margin_m=WAREHOUSE_CEILING_BLOB_MARGIN_M,
+    )
+    ceiling_blobs_xml = render_ceiling_blobs_xml(ceiling_blobs)
+    light_z = ceiling_z_m - 0.15
+    bay_lights_xml = "\n".join(
+        f"""    <light type="point" name="warehouse_bay_light_{idx}">
+      <cast_shadows>false</cast_shadows>
+      <pose>{lx:.1f} {ly:.1f} {light_z:.2f} 0 0 0</pose>
+      <diffuse>0.65 0.65 0.65 1</diffuse>
+      <specular>0.12 0.12 0.12 1</specular>
+      <attenuation><range>26</range><constant>0.4</constant><linear>0.025</linear><quadratic>0.0015</quadratic></attenuation>
+    </light>"""
+        for idx, (lx, ly) in enumerate(((-8.0, -6.0), (8.0, -6.0), (-8.0, 6.0), (8.0, 6.0)), start=1)
+    )
     markings_xml = _floor_markings_xml(params)
     racks_xml = _racks_xml(params)
     pallets_xml = _pallets_xml(params)
@@ -508,6 +543,7 @@ def render_warehouse_world_sdf(params: WarehouseParams = DEFAULT_WAREHOUSE, chec
       <cast_shadows>false</cast_shadows><pose>0 0 14 0 0 0</pose>
       <diffuse>0.88 0.88 0.88</diffuse><specular>0.20 0.20 0.20</specular><direction>-0.35 0.25 -0.90</direction>
     </light>
+{bay_lights_xml}
 
     <model name="ground_plane">
       <static>true</static>
@@ -518,6 +554,10 @@ def render_warehouse_world_sdf(params: WarehouseParams = DEFAULT_WAREHOUSE, chec
     </model>
 
 {walls_xml}
+
+{ceiling_xml}
+
+{ceiling_blobs_xml}
 
 {markings_xml}
 
