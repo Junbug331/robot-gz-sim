@@ -41,10 +41,10 @@ from stl_primitives import (  # noqa: E402
 # The archived browser STL has a taller enclosure and raised hatch. Gazebo uses rear_panel.xacro.
 PREVIEW_RIG = RigParams(box_top_z_m=0.285, deck_box_gap_m=0.016)
 
-# Measured rig .93 D455 poses (collision_config.json) and sim-owned WT901 mount pose (base_link, metres/rad).
-FRONT_D455_XYZ: Vec3 = (0.562, 0.059, 0.045)
+# Real rig D455 mount poses (x/y/rpy from rig .93 collision_config.json; z=0.060 front / 0.215 back from user 2026-12-14 rig measurement) and sim-owned WT901 mount pose (base_link, metres/rad).
+FRONT_D455_XYZ: Vec3 = (0.562, 0.059, 0.060)
 FRONT_D455_RPY: Vec3 = (0.0, -0.033161, 0.0)
-BACK_D455_XYZ: Vec3 = (-0.562, -0.059, 0.207)
+BACK_D455_XYZ: Vec3 = (-0.562, -0.059, 0.215)
 BACK_D455_RPY: Vec3 = (0.0, 0.008727, 3.141593)
 WT901_IMU_XYZ: Vec3 = (-0.460, 0.000, 0.2925)
 WT901_IMU_RPY: Vec3 = (0.0, 0.0, 0.0)
