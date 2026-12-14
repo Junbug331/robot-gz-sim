@@ -120,7 +120,7 @@ def front_module_parts(scanner_pose, scan_z_m, half_beam_deg):
         cheek["end_profile_m"] = [(DECK_FACE_X_M + .008 * (x - DECK_FACE_X_M) / (nose_x - DECK_FACE_X_M),
                                    ear_y, .133 + .033 * (z - bottom_z) / (rear_z - bottom_z)) for x, z in section]
 
-    bridge_z = scan_z_m + .022
+    bridge_z = scan_z_m + .011
     bridge_x = rear_x + (rear_z - bridge_z) * math.tan(PLATE_ELEVATION_RAD)
     bridge = ((rear_x, rear_z), (bridge_x, bridge_z), (DECK_FACE_X_M, bridge_z))
     prism("module_bridge", [(x, round(sy + half_pocket, 7), z) for x, z in bridge], (0., -2 * half_pocket, 0.), PRINT)
@@ -167,19 +167,7 @@ def front_module_parts(scanner_pose, scan_z_m, half_beam_deg):
     box("right_scan_lip", (sx + lip_front_x - lip_size[0] / 2, sy + lip_y, scan_z_m), lip_size, group="ray_only",
         echo=False)
 
-    # Central LiDAR nose hood, clean flush roof, lower front screws, and curved bottom scanner guard lip.
-    chin_y = .0205
-    chin_nose = DECK_FACE_X_M + .0555
-    cap = rounded_outline(sy - chin_y, sy + chin_y, .1410, .1528, .0042)
-    prism("chin_front", [(chin_nose - .04 * (z - .1410), y, z) for y, z in cap], (-.011, 0., 0.), PLATE)
-    roof = rounded_outline(DECK_FACE_X_M, chin_nose - .002, sy - chin_y, sy + chin_y, .0035)
-    prism("scanner_chin", [(x, y, .1512) for x, y in roof], (0., 0., .0020), PLATE)
-    for label, sign in (("left", 1), ("right", -1)):
-        box("chin_" + label, (SCANNER_BODY_X_M + .007, sy + sign * .0185, .1470), (.020, .0025, .011), PRINT)
-    for col, y in enumerate((-.052, -.031, .031, .052)):
-        bolt_x = bevel_x(1 if y > 0 else -1, .1465)
-        rod(f"front_bolt_{col}", (bolt_x - .001, sy + y, .1465), (bolt_x + .0014, sy + y, .1465), .0026, BLACK)
-
+    # Curved bottom scanner guard lip under the cylindrical LiDAR.
     guard_radius = .0246
     arc_x = DECK_FACE_X_M + .0619 - guard_radius
     guard = [(DECK_FACE_X_M, sy - guard_radius)]

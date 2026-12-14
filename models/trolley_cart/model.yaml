@@ -50,7 +50,6 @@ meshes:
   - meshes/axle_brackets.stl
   - meshes/camera_module.stl
   - meshes/camera_plate.stl
-  - meshes/chin_front.stl
   - meshes/deck_bolts.stl
   - meshes/deck_recess_accents.stl
   - meshes/deck_shell.stl
@@ -66,7 +65,6 @@ meshes:
   - meshes/motor_controller_heatsink.stl
   - meshes/mount_ear_left.stl
   - meshes/mount_ear_right.stl
-  - meshes/scanner_chin.stl
   - meshes/scanner_guard.stl
   - meshes/subframe_plate.stl
   - meshes/under_front_enclosure.stl
