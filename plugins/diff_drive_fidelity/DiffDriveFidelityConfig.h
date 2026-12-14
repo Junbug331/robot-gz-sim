@@ -66,6 +66,14 @@ struct DiffDriveFidelityConfig
 
     // De-energize and brake wheels when a native drive fault bit (bits >= 2) is active.
     bool halt_on_native_fault = true;
+
+    // Opt-in PI wheel-speed torque control via JointForceCmd (false preserves kinematic JointVelocityCmd).
+    bool   use_torque_control       = false;
+    double wheel_kp                 = 4.5;
+    double wheel_ki                 = 14.0;
+    double max_wheel_torque_nm      = 35.0;
+    double wheel_drag_bias_left_nm  = 0.0;
+    double wheel_drag_bias_right_nm = 0.0;
 };
 
 void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg);

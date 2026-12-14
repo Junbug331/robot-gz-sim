@@ -25,9 +25,11 @@
       wheel_mass:=0.15
       swivel_damping:=0.015
       swivel_friction:=0.005
+      init_swivel_rad:=0.0
       wheel_damping:=0.003
       wheel_friction:=0.004
       mu:=0.85
+      torsional_coeff:=0.35
       kp:=80000.0
       kd:=80.0
       tire_rgba:='0.24 0.26 0.28 1.0'
@@ -98,7 +100,7 @@
     <joint name="${prefix}_caster_swivel_joint" type="continuous">
       <parent link="${parent}"/>
       <child link="${prefix}_caster_swivel_link"/>
-      <origin xyz="${x_pos} ${y_pos} ${mount_z}" rpy="0 0 0"/>
+      <origin xyz="${x_pos} ${y_pos} ${mount_z}" rpy="0 0 ${init_swivel_rad}"/>
       <axis xyz="0 0 1"/>
       <dynamics damping="${swivel_damping}" friction="${swivel_friction}"/>
     </joint>
@@ -149,7 +151,7 @@
         <surface>
           <friction>
             <torsional>
-              <coefficient>0.35</coefficient>
+              <coefficient>${torsional_coeff}</coefficient>
               <use_patch_radius>true</use_patch_radius>
               <patch_radius>${float(crown_width) * 1.05}</patch_radius>
               <surface_radius>${_sc_r}</surface_radius>

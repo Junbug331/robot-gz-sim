@@ -202,6 +202,16 @@ if(BUILD_TESTING)
     target_compile_options(test_battery_and_hold_policy PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_battery_and_hold_policy COMMAND test_battery_and_hold_policy)
 
+    add_executable(test_wheel_speed_torque_controller
+        ../cpp/tests/test_wheel_speed_torque_controller.cpp
+    )
+    target_link_libraries(test_wheel_speed_torque_controller PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_wheel_speed_torque_controller PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_wheel_speed_torque_controller COMMAND test_wheel_speed_torque_controller)
+
     add_executable(test_imu_noise_model
         ../cpp/tests/test_imu_noise_model.cpp
     )

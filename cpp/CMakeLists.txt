@@ -130,6 +130,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_battery_and_hold_policy PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_battery_and_hold_policy_test COMMAND test_battery_and_hold_policy)
 
+    add_executable(test_wheel_speed_torque_controller
+        tests/test_wheel_speed_torque_controller.cpp
+    )
+    target_compile_features(test_wheel_speed_torque_controller PRIVATE cxx_std_17)
+    target_include_directories(test_wheel_speed_torque_controller PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_wheel_speed_torque_controller PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_wheel_speed_torque_controller_test COMMAND test_wheel_speed_torque_controller)
+
     add_executable(test_imu_noise_model
         tests/test_imu_noise_model.cpp
     )

@@ -172,6 +172,34 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     }
     if (sdf->HasElement("halt_on_native_fault"))
         cfg.halt_on_native_fault = sdf->Get<bool>("halt_on_native_fault");
+
+    if (sdf->HasElement("use_torque_control"))
+        cfg.use_torque_control = sdf->Get<bool>("use_torque_control");
+    if (sdf->HasElement("wheel_kp"))
+    {
+        const double raw = sdf->Get<double>("wheel_kp");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_kp = raw;
+    }
+    if (sdf->HasElement("wheel_ki"))
+    {
+        const double raw = sdf->Get<double>("wheel_ki");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_ki = raw;
+    }
+    if (sdf->HasElement("max_wheel_torque_nm"))
+    {
+        const double raw = sdf->Get<double>("max_wheel_torque_nm");
+        if (std::isfinite(raw) && raw > 0.0) cfg.max_wheel_torque_nm = raw;
+    }
+    if (sdf->HasElement("wheel_drag_bias_left_nm"))
+    {
+        const double raw = sdf->Get<double>("wheel_drag_bias_left_nm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_drag_bias_left_nm = raw;
+    }
+    if (sdf->HasElement("wheel_drag_bias_right_nm"))
+    {
+        const double raw = sdf->Get<double>("wheel_drag_bias_right_nm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_drag_bias_right_nm = raw;
+    }
 }
 
 }  // namespace gazebo_sim

@@ -25,7 +25,7 @@ geometry:
 limits:
   max_wheel_speed_rad_s: 37.638
   default_stop_decel_rad_s2: 59.064
-  max_watchdog_stop_s: 0.863
+  max_watchdog_stop_s: 1.038
 sensors:
   lidar_0:
     model: stl27l

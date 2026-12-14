@@ -26,6 +26,13 @@
   <xacro:arg name="slip_bias_yaw_rw_std" default="0.001"/>
   <xacro:arg name="slip_bias_corr_len_rad" default="20.0"/>
   <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
+  <xacro:arg name="use_torque_control" default="false"/>
+  <xacro:arg name="caster_asymmetry" default="true"/>
+  <xacro:arg name="wheel_kp" default="3.0"/>
+  <xacro:arg name="wheel_ki" default="10.0"/>
+  <xacro:arg name="max_wheel_torque_nm" default="20.0"/>
+  <xacro:arg name="wheel_drag_bias_left_nm" default="0.08"/>
+  <xacro:arg name="wheel_drag_bias_right_nm" default="0.03"/>
 
   <xacro:property name="wb" value="0.284"/>
   <xacro:property name="wr" value="0.0855"/>
@@ -46,6 +53,13 @@
   <xacro:property name="bias_yaw_rw" value="${0.0 if zs else float('$(arg slip_bias_yaw_rw_std)')}"/>
   <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
   <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
+  <xacro:property name="torque_ctrl_on" value="${(not zs) and (str('$(arg use_torque_control)').lower() == 'true')}"/>
+  <xacro:property name="caster_asym_on" value="${(not zs) and (str('$(arg caster_asymmetry)').lower() == 'true')}"/>
+  <xacro:property name="w_kp" value="${float('$(arg wheel_kp)')}"/>
+  <xacro:property name="w_ki" value="${float('$(arg wheel_ki)')}"/>
+  <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
+  <xacro:property name="w_drag_l" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_left_nm)')}"/>
+  <xacro:property name="w_drag_r" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_right_nm)')}"/>
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
@@ -152,18 +166,30 @@
   <!-- Four articulated 2-joint corner swivel casters (kingpin Z swivel + 28 mm trailing fork + 90 mm PU wheel). -->
   <xacro:swivel_caster prefix="front_left" x_pos="0.302" y_pos="0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       init_swivel_rad="${0.08 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.020 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.007 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
                        hub_rgba="0.34 0.36 0.39 1.0"/>
   <xacro:swivel_caster prefix="front_right" x_pos="0.302" y_pos="-0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       init_swivel_rad="${0.05 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.028 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.013 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
                        hub_rgba="0.34 0.36 0.39 1.0"/>
   <xacro:swivel_caster prefix="rear_left" x_pos="-0.302" y_pos="0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       init_swivel_rad="${0.07 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.018 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.006 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
                        hub_rgba="0.34 0.36 0.39 1.0"/>
   <xacro:swivel_caster prefix="rear_right" x_pos="-0.302" y_pos="-0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
+                       init_swivel_rad="${0.04 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.025 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.011 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
                        hub_rgba="0.34 0.36 0.39 1.0"/>
 
@@ -345,6 +371,12 @@
       <slip_bias_yaw_rw_std>${bias_yaw_rw}</slip_bias_yaw_rw_std>
       <slip_bias_corr_len_rad>${bias_corr_len}</slip_bias_corr_len_rad>
       <start_stop_lurch_bias_rad>${lurch_bias}</start_stop_lurch_bias_rad>
+      <use_torque_control>${'true' if torque_ctrl_on else 'false'}</use_torque_control>
+      <wheel_kp>${w_kp}</wheel_kp>
+      <wheel_ki>${w_ki}</wheel_ki>
+      <max_wheel_torque_nm>${w_max_tq}</max_wheel_torque_nm>
+      <wheel_drag_bias_left_nm>${w_drag_l}</wheel_drag_bias_left_nm>
+      <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
       <bus_voltage_v>31.62</bus_voltage_v>
       <state_rate_hz>100.0</state_rate_hz>
     </plugin>

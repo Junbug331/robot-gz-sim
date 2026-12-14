@@ -50,6 +50,18 @@ StandstillHoldConfig DiffDriveFidelityPlugin::buildHoldConfig() const
     return h;
 }
 
+WheelTorqueControlConfig DiffDriveFidelityPlugin::buildTorqueControlConfig() const
+{
+    WheelTorqueControlConfig tc;
+    tc.enabled             = cfg_.use_torque_control;
+    tc.kp_nm_per_rad_s     = cfg_.wheel_kp;
+    tc.ki_nm_per_rad       = cfg_.wheel_ki;
+    tc.max_wheel_torque_nm = cfg_.max_wheel_torque_nm;
+    tc.drag_bias_left_nm   = cfg_.wheel_drag_bias_left_nm;
+    tc.drag_bias_right_nm  = cfg_.wheel_drag_bias_right_nm;
+    return tc;
+}
+
 void DiffDriveFidelityPlugin::clearHoldForceCmds(gz::sim::EntityComponentManager &ecm)
 {
     if (left_joint_ != gz::sim::kNullEntity &&
@@ -61,6 +73,20 @@ void DiffDriveFidelityPlugin::clearHoldForceCmds(gz::sim::EntityComponentManager
         ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointForceCmd::typeId))
     {
         ecm.RemoveComponent<gz::sim::components::JointForceCmd>(right_joint_);
+    }
+}
+
+void DiffDriveFidelityPlugin::clearVelocityCmds(gz::sim::EntityComponentManager &ecm)
+{
+    if (left_joint_ != gz::sim::kNullEntity &&
+        ecm.EntityHasComponentType(left_joint_, gz::sim::components::JointVelocityCmd::typeId))
+    {
+        ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(left_joint_);
+    }
+    if (right_joint_ != gz::sim::kNullEntity &&
+        ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointVelocityCmd::typeId))
+    {
+        ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(right_joint_);
     }
 }
 
@@ -125,6 +151,9 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     encoder_model_.reset(cfg_.noise_seed);
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
+    wheel_torque_ctrl_.reset(buildTorqueControlConfig());
+    last_torque_left_nm_          = 0.0;
+    last_torque_right_nm_         = 0.0;
     last_published_bus_voltage_v_ = battery_model_.state().bus_voltage_v;
     battery_undervoltage_         = battery_model_.state().undervoltage;
     state_period_ns_ = static_cast<int64_t>(std::llround(1e9 / cfg_.state_rate_hz));
@@ -143,6 +172,8 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " ticks=" << cfg_.encoder_ticks_per_rev
           << " battery_discharge=" << (cfg_.enable_battery_discharge ? 1 : 0)
           << " hold_torque_nm=" << cfg_.hold_at_dock_torque_nm
+          << " torque_ctrl=" << (cfg_.use_torque_control ? 1 : 0)
+          << " max_torque_nm=" << cfg_.max_wheel_torque_nm
           << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
 }
 
@@ -378,9 +409,12 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         applied_left_rad_s_   = 0.0;
         applied_right_rad_s_  = 0.0;
         standstill_hold_.disengage();
-        last_hold_engaged_  = false;
-        last_hold_left_nm_  = 0.0;
-        last_hold_right_nm_ = 0.0;
+        wheel_torque_ctrl_.resetState();
+        last_hold_engaged_    = false;
+        last_hold_left_nm_    = 0.0;
+        last_hold_right_nm_   = 0.0;
+        last_torque_left_nm_  = 0.0;
+        last_torque_right_nm_ = 0.0;
         clearHoldForceCmds(ecm);
         ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {0.0});
         ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {0.0});
@@ -490,17 +524,17 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
             explicit_hold_cmd_.load(std::memory_order_acquire));
         if (hold.engaged)
         {
-            ramped_left_rad_s_   = 0.0;
-            ramped_right_rad_s_  = 0.0;
-            applied_left_rad_s_  = 0.0;
-            applied_right_rad_s_ = 0.0;
-            last_hold_engaged_   = true;
-            last_hold_left_nm_   = hold.left_torque_nm;
-            last_hold_right_nm_  = hold.right_torque_nm;
-            if (ecm.EntityHasComponentType(left_joint_, gz::sim::components::JointVelocityCmd::typeId))
-                ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(left_joint_);
-            if (ecm.EntityHasComponentType(right_joint_, gz::sim::components::JointVelocityCmd::typeId))
-                ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(right_joint_);
+            ramped_left_rad_s_    = 0.0;
+            ramped_right_rad_s_   = 0.0;
+            applied_left_rad_s_   = 0.0;
+            applied_right_rad_s_  = 0.0;
+            wheel_torque_ctrl_.resetState();
+            last_torque_left_nm_  = 0.0;
+            last_torque_right_nm_ = 0.0;
+            last_hold_engaged_    = true;
+            last_hold_left_nm_    = hold.left_torque_nm;
+            last_hold_right_nm_   = hold.right_torque_nm;
+            clearVelocityCmds(ecm);
             ecm.SetComponentData<gz::sim::components::JointForceCmd>(left_joint_, {hold.left_torque_nm});
             ecm.SetComponentData<gz::sim::components::JointForceCmd>(right_joint_, {hold.right_torque_nm});
             return;
@@ -535,8 +569,25 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
             applied_right_rad_s_ = 0.0;
     }
 
-    ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {applied_left_rad_s_});
-    ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {applied_right_rad_s_});
+    if (cfg_.use_torque_control)
+    {
+        const auto *lv = ecm.Component<gz::sim::components::JointVelocity>(left_joint_);
+        const auto *rv = ecm.Component<gz::sim::components::JointVelocity>(right_joint_);
+        const double vel_l = (lv && !lv->Data().empty() && std::isfinite(lv->Data()[0])) ? lv->Data()[0] : 0.0;
+        const double vel_r = (rv && !rv->Data().empty() && std::isfinite(rv->Data()[0])) ? rv->Data()[0] : 0.0;
+        const WheelTorqueControlOutput torque =
+            wheel_torque_ctrl_.step(active, applied_left_rad_s_, applied_right_rad_s_, vel_l, vel_r, dt_s);
+        last_torque_left_nm_  = torque.left_torque_nm;
+        last_torque_right_nm_ = torque.right_torque_nm;
+        clearVelocityCmds(ecm);
+        ecm.SetComponentData<gz::sim::components::JointForceCmd>(left_joint_, {torque.left_torque_nm});
+        ecm.SetComponentData<gz::sim::components::JointForceCmd>(right_joint_, {torque.right_torque_nm});
+    }
+    else
+    {
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {applied_left_rad_s_});
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {applied_right_rad_s_});
+    }
 }
 
 void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
@@ -560,10 +611,13 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     last_hold_engaged_                           = false;
     last_hold_left_nm_                           = 0.0;
     last_hold_right_nm_                          = 0.0;
+    last_torque_left_nm_                         = 0.0;
+    last_torque_right_nm_                        = 0.0;
     explicit_hold_cmd_.store(false, std::memory_order_release);
     encoder_model_.reset(cfg_.noise_seed);
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
+    wheel_torque_ctrl_.reset(buildTorqueControlConfig());
     last_published_bus_voltage_v_ = battery_model_.state().bus_voltage_v;
     battery_undervoltage_         = battery_model_.state().undervoltage;
     gt_formatter_.reset();
@@ -577,11 +631,22 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     }
     if (ecm != nullptr)
     {
-        clearHoldForceCmds(*ecm);
-        if (left_joint_ != gz::sim::kNullEntity)
-            ecm->SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {0.0});
-        if (right_joint_ != gz::sim::kNullEntity)
-            ecm->SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {0.0});
+        if (cfg_.use_torque_control)
+        {
+            clearVelocityCmds(*ecm);
+            if (left_joint_ != gz::sim::kNullEntity)
+                ecm->SetComponentData<gz::sim::components::JointForceCmd>(left_joint_, {0.0});
+            if (right_joint_ != gz::sim::kNullEntity)
+                ecm->SetComponentData<gz::sim::components::JointForceCmd>(right_joint_, {0.0});
+        }
+        else
+        {
+            clearHoldForceCmds(*ecm);
+            if (left_joint_ != gz::sim::kNullEntity)
+                ecm->SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {0.0});
+            if (right_joint_ != gz::sim::kNullEntity)
+                ecm->SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {0.0});
+        }
     }
 }
 
@@ -683,6 +748,11 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, ui
     {
         pkt.left_effort_nm  = last_hold_left_nm_;
         pkt.right_effort_nm = last_hold_right_nm_;
+    }
+    else if (cfg_.use_torque_control)
+    {
+        pkt.left_effort_nm  = last_torque_left_nm_;
+        pkt.right_effort_nm = last_torque_right_nm_;
     }
     else
     {

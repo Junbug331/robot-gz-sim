@@ -22,6 +22,7 @@
 #include "DiffDriveFidelityConfig.h"
 #include "gazebo_sim_policy/BatteryDischargeModel.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
+#include "gazebo_sim_policy/WheelSpeedTorqueController.h"
 
 namespace gazebo_sim
 {
@@ -53,6 +54,9 @@ public:
 
     bool     lastAppliedEnabled() const { return last_applied_enabled_; }
     bool     lastHoldEngaged() const { return last_hold_engaged_; }
+    bool     useTorqueControl() const { return cfg_.use_torque_control; }
+    double   lastTorqueLeftNm() const { return last_torque_left_nm_; }
+    double   lastTorqueRightNm() const { return last_torque_right_nm_; }
     double   lastBusVoltageV() const { return last_published_bus_voltage_v_; }
     double   batterySoc() const { return battery_model_.state().soc; }
     uint64_t wheelCmdRefusalLogCount() const { return refusal_log_count_.load(); }
@@ -88,9 +92,11 @@ private:
     };
 
     static int64_t steadyNowNs();
-    BatteryDischargeConfig buildBatteryConfig() const;
-    StandstillHoldConfig   buildHoldConfig() const;
+    BatteryDischargeConfig   buildBatteryConfig() const;
+    StandstillHoldConfig     buildHoldConfig() const;
+    WheelTorqueControlConfig buildTorqueControlConfig() const;
     void   clearHoldForceCmds(gz::sim::EntityComponentManager &ecm);
+    void   clearVelocityCmds(gz::sim::EntityComponentManager &ecm);
     void   resetState(gz::sim::EntityComponentManager *ecm);
     void   onWheelCmd(const gz::msgs::Bytes &msg);
     void   onWheelFault(const gz::msgs::StringMsg &msg);
@@ -129,13 +135,16 @@ private:
     bool   last_hold_engaged_            = false;
     double last_hold_left_nm_            = 0.0;
     double last_hold_right_nm_           = 0.0;
+    double last_torque_left_nm_          = 0.0;
+    double last_torque_right_nm_         = 0.0;
     double last_published_bus_voltage_v_ = 48.0;
     bool   battery_undervoltage_         = false;
 
-    DiffDriveEncoderModel    encoder_model_;
-    GroundTruthJsonFormatter gt_formatter_;
-    BatteryDischargeModel    battery_model_;
-    StandstillHoldController standstill_hold_;
+    DiffDriveEncoderModel      encoder_model_;
+    GroundTruthJsonFormatter   gt_formatter_;
+    BatteryDischargeModel      battery_model_;
+    StandstillHoldController   standstill_hold_;
+    WheelSpeedTorqueController wheel_torque_ctrl_;
 
     std::mutex      cmd_mutex_;
     CommandState    pending_cmd_;

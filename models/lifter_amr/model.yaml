@@ -23,7 +23,7 @@ geometry:
 limits:
   max_wheel_speed_rad_s: 40.0
   default_stop_decel_rad_s2: 10.0
-  max_watchdog_stop_s: 4.172
+  max_watchdog_stop_s: 4.535
 sensors:
   lidar_0:
     model: sick_tim571

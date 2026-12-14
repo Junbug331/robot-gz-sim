@@ -28,7 +28,9 @@
 #include <gz/sim/components/Collision.hh>
 #include <gz/sim/components/Geometry.hh>
 #include <gz/sim/components/Joint.hh>
+#include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
+#include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
 #include <gz/sim/components/Link.hh>
 #include <gz/sim/components/Model.hh>
@@ -165,6 +167,13 @@ struct RigFixture
     double jointCmd(gz::sim::Entity joint) const
     {
         const auto *comp = ecm.Component<gz::sim::components::JointVelocityCmd>(joint);
+        if (!comp || comp->Data().empty()) return 0.0;
+        return comp->Data()[0];
+    }
+
+    double jointForceCmd(gz::sim::Entity joint) const
+    {
+        const auto *comp = ecm.Component<gz::sim::components::JointForceCmd>(joint);
         if (!comp || comp->Data().empty()) return 0.0;
         return comp->Data()[0];
     }
@@ -947,6 +956,59 @@ TEST(DiffDriveFidelityPolicy, ResetClearsCommandRampEncoderAndPersistentFault)
     EXPECT_DOUBLE_EQ(ep2.right_pos_rad, ep3.right_pos_rad);
     EXPECT_DOUBLE_EQ(ep2.left_vel_rad_s, ep3.left_vel_rad_s);
     EXPECT_DOUBLE_EQ(ep2.right_vel_rad_s, ep3.right_vel_rad_s);
+}
+
+TEST(DiffDriveFidelityPolicy, TorqueControlDrivesJointForceCmdAndReportsRealEffort)
+{
+    RigFixture              rig;
+    DiffDriveFidelityPlugin plugin;
+    plugin.Configure(
+        rig.model_ent,
+        parsePluginElement(
+            "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+            "<cmd_topic>/test/torque_ctrl/cmd</cmd_topic>"
+            "<state_topic>/test/torque_ctrl/state</state_topic>"
+            "<ground_truth_topic>/test/torque_ctrl/gt</ground_truth_topic>"
+            "<fault_topic>/test/torque_ctrl/fault</fault_topic>"
+            "<accel_limit_rad_s2>20.0</accel_limit_rad_s2>"
+            "<decel_limit_rad_s2>10.0</decel_limit_rad_s2>"
+            "<max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>"
+            "<tau_motor_s>0.04</tau_motor_s>"
+            "<use_torque_control>true</use_torque_control>"
+            "<wheel_kp>4.5</wheel_kp>"
+            "<wheel_ki>14.0</wheel_ki>"
+            "<max_wheel_torque_nm>35.0</max_wheel_torque_nm>"
+            "<wheel_drag_bias_left_nm>0.25</wheel_drag_bias_left_nm>"
+            "<wheel_drag_bias_right_nm>0.08</wheel_drag_bias_right_nm>"
+            "</plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    ASSERT_TRUE(plugin.useTorqueControl());
+
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 8.0, 8.0, 20.0, 10.0, steadyNowNs()));
+    rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.left_joint, {1.0});
+    rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.right_joint, {1.0});
+    for (int ms = 1; ms <= 200; ++ms)
+    {
+        plugin.PreUpdate(makeStep(ms, 1), rig.ecm);
+    }
+
+    EXPECT_FALSE(rig.ecm.EntityHasComponentType(rig.left_joint, gz::sim::components::JointVelocityCmd::typeId));
+    EXPECT_FALSE(rig.ecm.EntityHasComponentType(rig.right_joint, gz::sim::components::JointVelocityCmd::typeId));
+    EXPECT_TRUE(rig.ecm.EntityHasComponentType(rig.left_joint, gz::sim::components::JointForceCmd::typeId));
+    EXPECT_TRUE(rig.ecm.EntityHasComponentType(rig.right_joint, gz::sim::components::JointForceCmd::typeId));
+    EXPECT_GT(rig.jointForceCmd(rig.left_joint), 5.0);
+    EXPECT_GT(rig.jointForceCmd(rig.right_joint), 5.0);
+    EXPECT_NEAR(rig.jointForceCmd(rig.right_joint) - rig.jointForceCmd(rig.left_joint), 0.17, 1e-6);
+    EXPECT_DOUBLE_EQ(plugin.lastTorqueLeftNm(), rig.jointForceCmd(rig.left_joint));
+    EXPECT_DOUBLE_EQ(plugin.lastTorqueRightNm(), rig.jointForceCmd(rig.right_joint));
+
+    // Reset clears torque command and integrator cleanly.
+    plugin.Reset(makeStep(0, 0), rig.ecm);
+    EXPECT_DOUBLE_EQ(rig.jointForceCmd(rig.left_joint), 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointForceCmd(rig.right_joint), 0.0);
+    EXPECT_DOUBLE_EQ(plugin.lastTorqueLeftNm(), 0.0);
+    EXPECT_DOUBLE_EQ(plugin.lastTorqueRightNm(), 0.0);
 }
 
 TEST(SweptLidarPolicy, ResetRestoresDeterminismAndClearsPersistentFault)

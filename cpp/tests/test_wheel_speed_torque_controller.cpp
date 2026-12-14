@@ -1,0 +1,237 @@
+#include "gazebo_sim_policy/WheelSpeedTorqueController.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+
+#include <gtest/gtest.h>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+TEST(WheelSpeedTorqueControllerTest, DisabledModeOutputsZeroTorque)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = false;
+    cfg.kp_nm_per_rad_s      = 4.5;
+    cfg.ki_nm_per_rad        = 14.0;
+    cfg.max_wheel_torque_nm  = 35.0;
+    cfg.drag_bias_left_nm    = 0.25;
+    cfg.drag_bias_right_nm   = 0.08;
+
+    WheelSpeedTorqueController ctrl(cfg);
+    for (int i = 0; i < 100; ++i)
+    {
+        const auto out = ctrl.step(true, 10.0, -10.0, 2.0, -2.0, 0.001);
+        EXPECT_DOUBLE_EQ(out.left_torque_nm, 0.0);
+        EXPECT_DOUBLE_EQ(out.right_torque_nm, 0.0);
+        EXPECT_FALSE(out.left_saturated);
+        EXPECT_FALSE(out.right_saturated);
+        EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
+        EXPECT_DOUBLE_EQ(ctrl.rightIntegratorNm(), 0.0);
+    }
+}
+
+TEST(WheelSpeedTorqueControllerTest, TracksForwardAndReverseSetpointsCrisplyOnSimulatedPlant)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled             = true;
+    cfg.kp_nm_per_rad_s     = 4.5;
+    cfg.ki_nm_per_rad       = 14.0;
+    cfg.max_wheel_torque_nm = 35.0;
+
+    std::string why;
+    ASSERT_TRUE(validateWheelTorqueControlConfig(cfg, why)) << why;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Reflected translational inertia per drive wheel for a ~145 kg AMR with r = 0.050 m.
+    constexpr double kWheelJ = 0.184;
+    constexpr double kDt     = 0.001;
+    double           vl      = 0.0;
+    double           vr      = 0.0;
+
+    // 1. Accelerate from rest to +10 rad/s (0.50 m/s) over 1.5 s.
+    for (int step = 0; step < 1500; ++step)
+    {
+        const auto out = ctrl.step(true, 10.0, 10.0, vl, vr, kDt);
+        EXPECT_LE(std::abs(out.left_torque_nm), cfg.max_wheel_torque_nm + 1e-12);
+        EXPECT_LE(std::abs(out.right_torque_nm), cfg.max_wheel_torque_nm + 1e-12);
+        vl += (out.left_torque_nm / kWheelJ) * kDt;
+        vr += (out.right_torque_nm / kWheelJ) * kDt;
+    }
+    EXPECT_NEAR(vl, 10.0, 0.02);
+    EXPECT_NEAR(vr, 10.0, 0.02);
+
+    // 2. Reverse cleanly to -10 rad/s (-0.50 m/s) over 1.5 s.
+    for (int step = 0; step < 1500; ++step)
+    {
+        const auto out = ctrl.step(true, -10.0, -10.0, vl, vr, kDt);
+        vl += (out.left_torque_nm / kWheelJ) * kDt;
+        vr += (out.right_torque_nm / kWheelJ) * kDt;
+    }
+    EXPECT_NEAR(vl, -10.0, 0.02);
+    EXPECT_NEAR(vr, -10.0, 0.02);
+}
+
+TEST(WheelSpeedTorqueControllerTest, AsymmetricCasterLoadCausesMomentarySpeedMismatchThenRecovers)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = true;
+    cfg.kp_nm_per_rad_s      = 4.5;
+    cfg.ki_nm_per_rad        = 14.0;
+    cfg.max_wheel_torque_nm  = 35.0;
+    cfg.drag_bias_left_nm    = 0.25;
+    cfg.drag_bias_right_nm   = 0.08;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    constexpr double kWheelJ = 0.184;
+    constexpr double kDt     = 0.001;
+    double           vl      = -10.0;
+    double           vr      = -10.0;
+    double           peak_dv = 0.0;
+
+    // Apply asymmetric external caster-flip load for 0.6 s while commanding straight reverse (-10 rad/s).
+    for (int step = 0; step < 1600; ++step)
+    {
+        const bool   flipping = step < 600;
+        const double load_l   = flipping ? 1.8 : 0.0;  // Opposes negative wheel rotation (positive N*m).
+        const double load_r   = flipping ? 0.4 : 0.0;
+
+        const auto out = ctrl.step(true, -10.0, -10.0, vl, vr, kDt);
+        vl += ((out.left_torque_nm + load_l) / kWheelJ) * kDt;
+        vr += ((out.right_torque_nm + load_r) / kWheelJ) * kDt;
+        peak_dv = std::max(peak_dv, std::abs(vr - vl));
+    }
+
+    // Momentary wheel-speed mismatch appears in the realistic 0.15..0.55 rad/s band and recovers cleanly.
+    EXPECT_GT(peak_dv, 0.15);
+    EXPECT_LT(peak_dv, 0.55);
+    EXPECT_NEAR(vl, -10.0, 0.02);
+    EXPECT_NEAR(vr, -10.0, 0.02);
+}
+
+TEST(WheelSpeedTorqueControllerTest, AntiWindupClampsTorqueAndReversesWithoutLag)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled             = true;
+    cfg.kp_nm_per_rad_s     = 4.5;
+    cfg.ki_nm_per_rad       = 14.0;
+    cfg.max_wheel_torque_nm = 25.0;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Hold rotor locked at 0 while commanding +40 rad/s for 2 s -> proportional alone exceeds 25 N*m.
+    for (int step = 0; step < 2000; ++step)
+    {
+        const auto out = ctrl.step(true, 40.0, -40.0, 0.0, 0.0, 0.001);
+        EXPECT_DOUBLE_EQ(out.left_torque_nm, 25.0);
+        EXPECT_DOUBLE_EQ(out.right_torque_nm, -25.0);
+        EXPECT_TRUE(out.left_saturated);
+        EXPECT_TRUE(out.right_saturated);
+    }
+
+    // Conditional anti-windup prevented integrator runaway while saturated.
+    EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
+    EXPECT_DOUBLE_EQ(ctrl.rightIntegratorNm(), 0.0);
+
+    // Immediate reversal must produce opposite-sign torque on the very next tick.
+    const auto rev = ctrl.step(true, -5.0, 5.0, 0.0, 0.0, 0.001);
+    EXPECT_LT(rev.left_torque_nm, -20.0);
+    EXPECT_GT(rev.right_torque_nm, 20.0);
+}
+
+TEST(WheelSpeedTorqueControllerTest, PassiveDragOpposesMotionWithoutStandstillCreep)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = true;
+    cfg.kp_nm_per_rad_s      = 4.5;
+    cfg.ki_nm_per_rad        = 0.0;  // Isolate proportional + drag terms.
+    cfg.max_wheel_torque_nm  = 35.0;
+    cfg.drag_bias_left_nm    = 0.40;
+    cfg.drag_bias_right_nm   = 0.10;
+    cfg.drag_vel_ramp_rad_s  = 0.20;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Zero speed + zero command -> exact zero output (no spontaneous creep).
+    const auto rest = ctrl.step(true, 0.0, 0.0, 0.0, 0.0, 0.001);
+    EXPECT_DOUBLE_EQ(rest.left_torque_nm, 0.0);
+    EXPECT_DOUBLE_EQ(rest.right_torque_nm, 0.0);
+
+    // Moving forward at matched speed (err == 0): passive drag subtracts full bias.
+    const auto fwd = ctrl.step(true, 5.0, 5.0, 5.0, 5.0, 0.001);
+    EXPECT_NEAR(fwd.left_torque_nm, -0.40, 1e-12);
+    EXPECT_NEAR(fwd.right_torque_nm, -0.10, 1e-12);
+
+    // Moving backward at matched speed (err == 0): passive drag adds positive resistive torque.
+    const auto bwd = ctrl.step(true, -5.0, -5.0, -5.0, -5.0, 0.001);
+    EXPECT_NEAR(bwd.left_torque_nm, 0.40, 1e-12);
+    EXPECT_NEAR(bwd.right_torque_nm, 0.10, 1e-12);
+
+    // Inside ramp width (|v| = 0.10 = 0.5 * ramp): half drag bias smoothly.
+    const auto slow = ctrl.step(true, 0.10, -0.10, 0.10, -0.10, 0.001);
+    EXPECT_NEAR(slow.left_torque_nm, -0.20, 1e-12);
+    EXPECT_NEAR(slow.right_torque_nm, 0.05, 1e-12);
+}
+
+TEST(WheelSpeedTorqueControllerTest, DisabledBrakingClearsIntegratorAtRest)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled             = true;
+    cfg.kp_nm_per_rad_s     = 4.5;
+    cfg.ki_nm_per_rad       = 14.0;
+    cfg.max_wheel_torque_nm = 35.0;
+    cfg.idle_stop_vel_rad_s = 0.02;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Build non-zero integrator while enabled.
+    for (int i = 0; i < 100; ++i)
+    {
+        ctrl.step(true, 2.0, 2.0, 1.5, 1.5, 0.001);
+    }
+    ASSERT_GT(ctrl.leftIntegratorNm(), 0.5);
+
+    // Disabled with zero target and wheel settled at rest -> clears integrator and emits exact zero torque.
+    const auto stopped = ctrl.step(false, 0.0, 0.0, 0.0, 0.0, 0.001);
+    EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
+    EXPECT_DOUBLE_EQ(ctrl.rightIntegratorNm(), 0.0);
+    EXPECT_DOUBLE_EQ(stopped.left_torque_nm, 0.0);
+    EXPECT_DOUBLE_EQ(stopped.right_torque_nm, 0.0);
+}
+
+TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
+{
+    auto checkBad = [](auto mutate) {
+        WheelTorqueControlConfig c{};
+        c.enabled = true;
+        mutate(c);
+        std::string reason;
+        EXPECT_FALSE(validateWheelTorqueControlConfig(c, reason));
+        EXPECT_FALSE(reason.empty());
+    };
+    checkBad([](auto &c) { c.kp_nm_per_rad_s = -1.0; });
+    checkBad([](auto &c) { c.ki_nm_per_rad = -0.5; });
+    checkBad([](auto &c) { c.max_wheel_torque_nm = 0.0; });
+    checkBad([](auto &c) { c.max_wheel_torque_nm = -10.0; });
+    checkBad([](auto &c) { c.drag_bias_left_nm = -0.1; });
+    checkBad([](auto &c) { c.drag_bias_right_nm = std::numeric_limits<double>::quiet_NaN(); });
+    checkBad([](auto &c) { c.drag_vel_ramp_rad_s = 0.0; });
+    checkBad([](auto &c) { c.idle_stop_vel_rad_s = -0.01; });
+
+    WheelTorqueControlConfig valid{};
+    valid.enabled = true;
+    WheelSpeedTorqueController ctrl(valid);
+    ctrl.step(true, 2.0, 2.0, 1.0, 1.0, 0.001);
+    const auto nan_out = ctrl.step(true, std::numeric_limits<double>::quiet_NaN(), 2.0, 1.0, 1.0, 0.001);
+    EXPECT_DOUBLE_EQ(nan_out.left_torque_nm, 0.0);
+    EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
+}
+
+}  // namespace
+}  // namespace gazebo_sim
