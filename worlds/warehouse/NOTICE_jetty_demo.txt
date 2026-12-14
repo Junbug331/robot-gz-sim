@@ -1,0 +1,21 @@
+Upstream Asset Attribution — Gazebo Jetty Demo Warehouse
+========================================================
+
+The warehouse scene in `worlds/warehouse/jetty_demo_warehouse.sdf` and
+`worlds/warehouse/jetty_warehouse_dynamic.sdf` uses 3D warehouse models from
+Open Robotics' official `gazebosim/jetty_demo` repository:
+
+- Upstream repository: https://github.com/gazebosim/jetty_demo
+- Pinned commit: b576ffc435661cdac3123f6ff91a18a22cd1278a (verified by SHA-256 in
+  `docker/package_versions.env` during Docker image build)
+- License: Apache License, Version 2.0 (full text installed in the container at
+  `/opt/gazebo_sim/licenses/jetty_demo_LICENSE`)
+
+Modifications for `robot-gz-sim`:
+- Removed remote Fuel model URIs (`https://fuel.gazebosim.org/...`) and non-warehouse
+  mesh-collider feature demo props (`cordless_drill*`, `vehicle_with_wheel_slip`,
+  `gravel_platform`, `sim_ifaces_demo`) so the warehouse runs 100% offline under
+  `--network=none` with primitive-only collisions verified by
+  `scripts/checks/check_world_primitives.py`.
+- Added DART 1 ms physics configuration, clear central-aisle robot spawn metadata
+  (`rig_pose_spec`), and animated offline 3D walking warehouse workers.

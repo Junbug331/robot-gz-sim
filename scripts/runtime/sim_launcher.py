@@ -49,6 +49,8 @@ ROBOT_ALIASES: dict[str, str] = {
 WORLD_ALIASES: dict[str, str] = {
     "dynamic": "warehouse/dynamic_logistics_warehouse.sdf",
     "jetty": "warehouse/jetty_warehouse_dynamic.sdf",
+    "jetty_demo": "warehouse/jetty_demo_warehouse.sdf",
+    "jetty-demo": "warehouse/jetty_demo_warehouse.sdf",
     "warehouse": "warehouse/warehouse.sdf",
     "pick": "rolltainer/rolltainer_pick.sdf",
     "calib": "basic/calibration_room.sdf",
@@ -453,7 +455,7 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
     chosen_robot = robots[pick_index(raw_r, len(robots))]["stem"]
 
     # Step 3: World selection (categorized / prioritized)
-    popular_stems = ("dynamic_logistics_warehouse", "jetty_warehouse_dynamic", "warehouse", "calibration_room", "rolltainer_pick")
+    popular_stems = ("jetty_demo_warehouse", "dynamic_logistics_warehouse", "jetty_warehouse_dynamic", "warehouse", "calibration_room", "rolltainer_pick")
     popular_worlds = [w for w in worlds if w["stem"] in popular_stems] or worlds[:5]
 
     print(f"\n{BOLD}Select Simulation World [Default: 1]:{RESET}")

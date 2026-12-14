@@ -41,16 +41,22 @@ COLLAPSE_SINGLE_BOX_MODELS = frozenset(
         "Pallet_Jack",
         "Hand_Cart",
         "Pallet_Standard",
+        "Generator",
+        "Dumpster_Large",
+        "Ladder",
+        "Handtruck_01",
+        "Handtruck_02",
     }
 )
-# All primitive-collision warehouse models referenced by jetty_warehouse_dynamic.sdf.
-# Unrelated upstream jetty_demo showcase props (e.g. mesh-collider cordless_drill_auto_inertia)
-# remain in /opt/gazebo_sim/models/jetty_demo for view-only jetty_demo.sdf and are excluded here.
+# All primitive-collision warehouse models referenced by jetty_warehouse_dynamic.sdf
+# and jetty_demo_warehouse.sdf. Unrelated upstream jetty_demo showcase props
+# (e.g. mesh-collider cordless_drill_auto_inertia) remain in /opt/gazebo_sim/models/jetty_demo
+# for view-only jetty_demo.sdf and are excluded here.
 JETTY_WAREHOUSE_MODELS = (
     KEEP_SLICE_POST_MODELS
     | KEEP_LOW_COLLISIONS_MODELS
     | COLLAPSE_SINGLE_BOX_MODELS
-    | frozenset({"55gal_Drum"})
+    | frozenset({"55gal_Drum", "Cable_Spool"})
 )
 
 

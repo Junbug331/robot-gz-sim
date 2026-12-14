@@ -30,15 +30,20 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 
 ### Simulation Worlds
 
-| Rolltainer Pick (`rolltainer/rolltainer_real_rack.sdf`) | Distribution Warehouse (`warehouse/jetty_warehouse_dynamic.sdf`) |
+| Jetty Demo Warehouse (`warehouse/jetty_demo_warehouse.sdf`) | Distribution Warehouse (`warehouse/jetty_warehouse_dynamic.sdf`) |
 | :---: | :---: |
-| <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick world" /> | <img src="docs/images/world_warehouse.jpg" width="340" alt="Distribution warehouse world" /> |
-| Docking and lifting test room with a `lifter_amr` facing a rolling rack. | Multi-aisle warehouse with tall pallet racks, forklifts, and walking workers. |
+| <img src="docs/images/world_jetty_demo.jpg" width="340" alt="Jetty Demo industrial warehouse world" /> | <img src="docs/images/world_warehouse.jpg" width="340" alt="Distribution warehouse world" /> |
+| Full `gazebosim/jetty_demo` high-bay warehouse with steel roof trusses, mezzanine & generators, loading docks, pallet racks, packing stations, forklift, and walking workers. | Multi-aisle warehouse with tall pallet racks, forklifts, and walking workers. |
 
-| Worker Follow (`human_interaction/worker_follow.sdf`) | Calibration Room (`basic/calibration_room.sdf`) |
+| Rolltainer Pick (`rolltainer/rolltainer_real_rack.sdf`) | Worker Follow (`human_interaction/worker_follow.sdf`) |
 | :---: | :---: |
-| <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow world" /> | <img src="docs/images/world_calibration_room.jpg" width="340" alt="Calibration room world" /> |
-| Industrial warehouse aisle loop with a `trolley_cart` trailing a walking worker around central pallet racking. | Clean test room with a wall checkerboard target and reference pillar. |
+| <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick world" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow world" /> |
+| Docking and lifting test room with a `lifter_amr` facing a rolling rack. | Industrial warehouse aisle loop with a `trolley_cart` trailing a walking worker around central pallet racking. |
+
+| Calibration Room (`basic/calibration_room.sdf`) | |
+| :---: | :---: |
+| <img src="docs/images/world_calibration_room.jpg" width="340" alt="Calibration room world" /> | |
+| Clean test room with a wall checkerboard target and reference pillar. | |
 
 ---
 
@@ -46,6 +51,7 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 
 ```bash
 # Launch a robot in a dynamic warehouse (3D GUI + Web UI)
+./sim.sh --robot trolley --world jetty_demo
 ./sim.sh --robot lifter --world jetty
 ./sim.sh --robot trolley --world dynamic
 ./sim.sh --robot dual --world warehouse
@@ -60,7 +66,7 @@ Launch the interactive launcher to select your robot, world, and mode from a sim
 ./sim.sh --fleet fleets/trolley_cart_convoy_2.fleet.yaml
 ```
 
-> **Note (`jetty` world):** `warehouse/jetty_warehouse_dynamic.sdf` references image-baked `jetty_demo` models and therefore requires the built or pulled simulator Docker image (`gazebo_sim:local` or `rovifylab/gazebo_sim:latest`). For purely local worlds with no image-baked models, use `dynamic`, `warehouse`, `calib`, `corridor`, or `pick`.
+> **Note (`jetty_demo` / `jetty` worlds):** `warehouse/jetty_demo_warehouse.sdf` and `warehouse/jetty_warehouse_dynamic.sdf` reference image-baked Apache-2.0 `gazebosim/jetty_demo` models (100% offline under `--network=none`) from the built or pulled simulator Docker image (`gazebo_sim:local` or `rovifylab/gazebo_sim:latest`), and also work with `--local-assets`. For purely repo-local worlds with no image-baked models, use `dynamic`, `warehouse`, `worker_follow`, `calib`, `corridor`, or `pick`.
 
 ---
 
@@ -114,8 +120,9 @@ A keyword is any unique part of a model stem. The robot profile names of the sel
 
 ## Simulation Worlds
 
+- **`jetty_demo`** (`warehouse/jetty_demo_warehouse.sdf`): Full offline `gazebosim/jetty_demo` high-bay industrial warehouse (roof trusses, mezzanine & generators, loading docks, 6 pallet rack rows, 98 picking shelves, 10 packing stations, forklift, pallet jacks, dumpster, ladders, handtrucks, overhead spotlights, and 6 animated walking workers).
 - **`dynamic`** (`warehouse/dynamic_logistics_warehouse.sdf`): 234 colliders + 7 walking workers.
-- **`jetty`** (`warehouse/jetty_warehouse_dynamic.sdf`): Distribution warehouse with pallet racks and workers (requires simulator Docker image for image-baked `jetty_demo` models).
+- **`jetty`** (`warehouse/jetty_warehouse_dynamic.sdf`): Distribution warehouse with pallet racks and workers (uses image-baked `jetty_demo` models).
 - **`warehouse`** (`warehouse/warehouse.sdf`): Standard static warehouse.
 - **`pick`** (`rolltainer/rolltainer_pick.sdf`): Rolltainer docking station and cart alignment.
 - **`calib`** (`basic/calibration_room.sdf`): Clean rectangular calibration room.

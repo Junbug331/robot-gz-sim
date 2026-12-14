@@ -335,19 +335,22 @@ if [ "$WORLD_ARG" = "jetty_demo.sdf" ] || [ "$WORLD_ARG" = "warehouse/jetty_demo
     WORLD_IMAGE_BAKED=1
 elif WORLD_HOST_PATH="$(resolve_builtin_world "$WORLD_ARG")"; then
     WORLD_CONT_PATH="/opt/gazebo_sim/worlds/${WORLD_HOST_PATH#"${SIM_DIR}/worlds/"}"
-    if [ "$(basename "$WORLD_HOST_PATH")" = "jetty_warehouse_dynamic.sdf" ]; then
-        WORLD_USES_JETTY_DEMO=1
-    fi
+    case "$(basename "$WORLD_HOST_PATH")" in
+        jetty_warehouse_dynamic.sdf|jetty_demo_warehouse.sdf) WORLD_USES_JETTY_DEMO=1 ;;
+    esac
 elif [ -f "$WORLD_ARG" ]; then
     WORLD_HOST_PATH="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
     if [[ "$WORLD_HOST_PATH" == "${SIM_DIR}/worlds/"* ]]; then
         WORLD_CONT_PATH="/opt/gazebo_sim/worlds/${WORLD_HOST_PATH#"${SIM_DIR}/worlds/"}"
-        if [ "$(basename "$WORLD_HOST_PATH")" = "jetty_warehouse_dynamic.sdf" ]; then
-            WORLD_USES_JETTY_DEMO=1
-        fi
+        case "$(basename "$WORLD_HOST_PATH")" in
+            jetty_warehouse_dynamic.sdf|jetty_demo_warehouse.sdf) WORLD_USES_JETTY_DEMO=1 ;;
+        esac
     else
         WORLD_CONT_PATH="/run/gazebo_sim_world.sdf"
         WORLD_MOUNT_ARG="${WORLD_HOST_PATH}:${WORLD_CONT_PATH}:ro"
+        if grep -qE '<uri>[[:space:]]*jetty_demo(_dart)?/' "$WORLD_HOST_PATH" 2>/dev/null; then
+            WORLD_USES_JETTY_DEMO=1
+        fi
     fi
 else
     emit_sim_fail WORLD_MISSING "world SDF '${WORLD_ARG}' not found"
@@ -355,8 +358,8 @@ else
     exit 2
 fi
 
-if (( LOCAL_ASSETS && (WORLD_IMAGE_BAKED || WORLD_USES_JETTY_DEMO) )); then
-    echo "[run_gazebo_sim] REFUSED: this world requires models from the image, omit --local-assets" >&2
+if (( LOCAL_ASSETS && WORLD_IMAGE_BAKED )); then
+    echo "[run_gazebo_sim] REFUSED: this image-only world requires /opt/gazebo_sim/worlds from the image, omit --local-assets" >&2
     exit 2
 fi
 
@@ -406,9 +409,27 @@ elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ -d "/opt/gazebo_sim/models/jetty_de
     GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models/jetty_demo${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}" \
         python3 -B "${CHECKS_DIR}/check_world_primitives.py" "$WORLD_HOST_PATH"
 elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+    _PROBE_WORLD_ARGS=()
+    _PROBE_WORLD_PATH="$WORLD_CONT_PATH"
+    if [ -n "$WORLD_HOST_PATH" ] && [ -f "$WORLD_HOST_PATH" ]; then
+        _PROBE_WORLD_ARGS+=(-v "${WORLD_HOST_PATH}:/run/gazebo_sim_check_world.sdf:ro")
+        _PROBE_WORLD_PATH="/run/gazebo_sim_check_world.sdf"
+    fi
+    if [ -f "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py" ]; then
+        _PROBE_WORLD_ARGS+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/run/simplify_jetty_collisions.py:ro")
+    fi
     docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
         --security-opt no-new-privileges:true --cap-drop ALL \
-        "$IMAGE" python3 -B /opt/gazebo_sim/scripts/check_world_primitives.py "$WORLD_CONT_PATH"
+        "${_PROBE_WORLD_ARGS[@]}" \
+        "$IMAGE" bash -lc '
+            set -e
+            EXTRA_PATH=""
+            if [ -d /opt/gazebo_sim/models/jetty_demo/Generator ] && [ ! -d /opt/gazebo_sim/models/jetty_demo_dart/Generator ] && [ -f /run/simplify_jetty_collisions.py ]; then
+                python3 -B /run/simplify_jetty_collisions.py --src /opt/gazebo_sim/models/jetty_demo --dst /tmp/jdart_chk/jetty_demo_dart >/dev/null
+                EXTRA_PATH="/tmp/jdart_chk:"
+            fi
+            GZ_SIM_RESOURCE_PATH="${EXTRA_PATH}${GZ_SIM_RESOURCE_PATH}" python3 -B /opt/gazebo_sim/scripts/check_world_primitives.py "$1"
+        ' _ "$_PROBE_WORLD_PATH"
 fi
 
 # Guard 2: GPU preflight (runs container EGL probe for headless and real GUI when not --dry-run).
@@ -439,11 +460,29 @@ if [ "$WORLD_IMAGE_BAKED" -eq 0 ] && [ "$WORLD_USES_JETTY_DEMO" -eq 0 ]; then
     CAM_CHECK_RC=$?
     set -e
 elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+    _PROBE_WORLD_ARGS=()
+    _PROBE_WORLD_PATH="$WORLD_CONT_PATH"
+    if [ -n "$WORLD_HOST_PATH" ] && [ -f "$WORLD_HOST_PATH" ]; then
+        _PROBE_WORLD_ARGS+=(-v "${WORLD_HOST_PATH}:/run/gazebo_sim_check_world.sdf:ro")
+        _PROBE_WORLD_PATH="/run/gazebo_sim_check_world.sdf"
+    fi
+    if [ -f "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py" ]; then
+        _PROBE_WORLD_ARGS+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/run/simplify_jetty_collisions.py:ro")
+    fi
     set +e
     CAMERA_SENSORS="$(docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
         --security-opt no-new-privileges:true --cap-drop ALL \
-        "$IMAGE" python3 -B /opt/gazebo_sim/scripts/check_camera_sensors.py \
-        --world "$WORLD_CONT_PATH" --models-dir /opt/gazebo_sim/models)"
+        "${_PROBE_WORLD_ARGS[@]}" \
+        "$IMAGE" bash -lc '
+            set -e
+            EXTRA_PATH=""
+            if [ -d /opt/gazebo_sim/models/jetty_demo/Generator ] && [ ! -d /opt/gazebo_sim/models/jetty_demo_dart/Generator ] && [ -f /run/simplify_jetty_collisions.py ]; then
+                python3 -B /run/simplify_jetty_collisions.py --src /opt/gazebo_sim/models/jetty_demo --dst /tmp/jdart_chk/jetty_demo_dart >/dev/null
+                EXTRA_PATH="/tmp/jdart_chk:"
+            fi
+            GZ_SIM_RESOURCE_PATH="${EXTRA_PATH}${GZ_SIM_RESOURCE_PATH}" python3 -B /opt/gazebo_sim/scripts/check_camera_sensors.py \
+                --world "$1" --models-dir /opt/gazebo_sim/models
+        ' _ "$_PROBE_WORLD_PATH")"
     CAM_CHECK_RC=$?
     set -e
 fi
@@ -686,8 +725,23 @@ if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
     append_joystick_docker_args DOCKER_ARGS "$JOYSTICK_DEVICE"
 fi
 if (( LOCAL_ASSETS )); then
+    if [ "$WORLD_USES_JETTY_DEMO" -eq 1 ]; then
+        # Preserve image-baked /opt/gazebo_sim/models/jetty_demo{,_dart} while mounting local robot/actor models.
+        for _local_model_dir in "${SIM_DIR}/models"/*; do
+            [ -d "$_local_model_dir" ] || continue
+            _local_model_name="$(basename "$_local_model_dir")"
+            case "$_local_model_name" in
+                jetty_demo|jetty_demo_dart|__pycache__) continue ;;
+            esac
+            DOCKER_ARGS+=(-v "${_local_model_dir}:/opt/gazebo_sim/models/${_local_model_name}:ro")
+        done
+        if [ -f "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py" ]; then
+            DOCKER_ARGS+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/opt/gazebo_sim/local_scripts/simplify_jetty_collisions.py:ro")
+        fi
+    else
+        DOCKER_ARGS+=(-v "${SIM_DIR}/models:/opt/gazebo_sim/models:ro")
+    fi
     DOCKER_ARGS+=(
-        -v "${SIM_DIR}/models:/opt/gazebo_sim/models:ro"
         -v "${SIM_DIR}/worlds:/opt/gazebo_sim/worlds:ro"
         -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/launch:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/launch:ro"
         -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/scripts:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts:ro"

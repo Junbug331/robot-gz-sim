@@ -58,6 +58,25 @@ export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 chmod 0700 "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 
+# If running a newer local jetty_demo world on a pre-rebuild image whose baked jetty_demo_dart/
+# lacks newly added warehouse accent props (e.g. Generator, Dumpster_Large, Ladder), build a
+# fast temporary DART-simplified overlay in /tmp using symlinks to image-baked GLBs.
+JETTY_DART_OVERLAY=""
+if [ -d /opt/gazebo_sim/models/jetty_demo/Generator ] && [ ! -d /opt/gazebo_sim/models/jetty_demo_dart/Generator ]; then
+    _SJC_SCRIPT="/opt/gazebo_sim/scripts/simplify_jetty_collisions.py"
+    if [ -f /opt/gazebo_sim/local_scripts/simplify_jetty_collisions.py ]; then
+        _SJC_SCRIPT="/opt/gazebo_sim/local_scripts/simplify_jetty_collisions.py"
+    fi
+    if [ -f "$_SJC_SCRIPT" ]; then
+        JETTY_DART_OVERLAY="/tmp/gazebo_jetty_dart_$$"
+        mkdir -p "$JETTY_DART_OVERLAY"
+        python3 -B "$_SJC_SCRIPT" \
+            --src /opt/gazebo_sim/models/jetty_demo \
+            --dst "${JETTY_DART_OVERLAY}/jetty_demo_dart" >/dev/null
+        export GZ_SIM_RESOURCE_PATH="${JETTY_DART_OVERLAY}:${GZ_SIM_RESOURCE_PATH}"
+    fi
+fi
+
 # shellcheck source=/usr/local/bin/pid_guard.sh
 source /usr/local/bin/pid_guard.sh
 
@@ -94,6 +113,7 @@ cleanup() {
     done
     rm -f "${BRIDGE_DIR}/container_relay.ready" "${BRIDGE_DIR}/x11_container_relay.ready"
     [ -n "$GEN_VIS_DIR" ] && [ -d "$GEN_VIS_DIR" ] && rm -rf "$GEN_VIS_DIR"
+    [ -n "${JETTY_DART_OVERLAY:-}" ] && [ -d "$JETTY_DART_OVERLAY" ] && rm -rf "$JETTY_DART_OVERLAY"
     exit "$rc"
 }
 trap on_sigint INT

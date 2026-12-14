@@ -297,6 +297,10 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
             --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
             --write-map /opt/gazebo_sim/worlds/warehouse/jetty_warehouse_dynamic.pcd \
         && python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
+            --world /opt/gazebo_sim/worlds/warehouse/jetty_demo_warehouse.sdf \
+            --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
+            --write-map /opt/gazebo_sim/worlds/warehouse/jetty_demo_warehouse.pcd \
+        && python3 -B /opt/gazebo_sim/scripts/generate_world_map.py \
             --world /opt/gazebo_sim/worlds/warehouse/jetty_demo.sdf \
             --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
             --ignore-unresolved-includes \
