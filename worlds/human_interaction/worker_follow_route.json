@@ -13,7 +13,7 @@
     "stride_length_m": 1.3,
     "loop": true,
     "perimeter_m": 41.434,
-    "total_period_s": 59.191,
+    "total_period_s": 74.191,
     "leg_cylinder_radius_m": 0.065,
     "leg_center_to_center_m": 0.22,
     "leg_z_range_m": [
@@ -24,7 +24,7 @@
       {
         "x_m": 2.0,
         "y_m": -4.0,
-        "pause_s": 0.0
+        "pause_s": 15.0
       },
       {
         "x_m": 9.5,
