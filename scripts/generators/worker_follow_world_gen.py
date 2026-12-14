@@ -68,7 +68,7 @@ ARM_LENGTH_M = 0.58
 SHOULDER_Z_M = 1.42
 SHOULDER_HALF_SEP_Y_M = 0.23
 
-WALKING_SPEED_MPS = 1.25
+WALKING_SPEED_MPS = 1.05
 STRIDE_LENGTH_M = 1.30
 MAX_LEG_SWING_RAD = 0.35
 MAX_ARM_SWING_RAD = 0.25
@@ -80,19 +80,19 @@ HUMAN_ACTOR_STAND_URI = "file:///opt/gazebo_sim/models/human_actor/stand.dae"
 HUMAN_ACTOR_Z_OFFSET_M = 0.900
 
 # Waypoints (x_m, y_m, pause_s): wait briefly in front of the robot at the beginning, then
-# walk continuously (zero stops) in a chamfered loop around the central pallet-rack island
-# ([6..14] x [-1..2]).
+# walk continuously (zero stops) in a wide chamfered loop around the central pallet-rack island
+# ([6..14] x [-1..2]) so a briskly following robot keeps unbroken line-of-sight around all 4 turns.
 WALK_WAYPOINTS: tuple[tuple[float, float, float], ...] = (
     (2.0, -4.0, 15.0),
-    (9.5, -3.5, 0.0),
-    (15.6, -3.2, 0.0),
-    (16.8, -1.4, 0.0),
-    (16.8, 2.4, 0.0),
-    (15.6, 4.0, 0.0),
-    (10.0, 4.0, 0.0),
-    (4.4, 4.0, 0.0),
-    (3.2, 2.2, 0.0),
-    (3.2, -1.6, 0.0),
+    (9.5, -3.8, 0.0),
+    (16.5, -3.8, 0.0),
+    (18.2, -2.0, 0.0),
+    (18.2, 2.8, 0.0),
+    (16.5, 4.4, 0.0),
+    (10.0, 4.4, 0.0),
+    (3.5, 4.4, 0.0),
+    (1.8, 2.8, 0.0),
+    (1.8, -2.0, 0.0),
 )
 
 LANDMARK_POSTS_XY: tuple[tuple[float, float], ...] = (
