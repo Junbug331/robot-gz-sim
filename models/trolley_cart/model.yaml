@@ -59,6 +59,7 @@ meshes:
   - meshes/hinge_brackets.stl
   - meshes/lid_clamp_left.stl
   - meshes/lid_clamp_right.stl
+  - meshes/lidar_shroud.stl
   - meshes/locking_bar_springs.stl
   - meshes/module_bridge.stl
   - meshes/module_right.stl

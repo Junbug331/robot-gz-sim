@@ -655,3 +655,61 @@ def build_front_pod_bezel(plate_point_fn, mid_u: float) -> list[Tri]:
         add_quad(tris, i_front[k], i_front[kn], i_back[kn], i_back[k])
         add_quad(tris, i_back[k], i_back[kn], o_back[kn], o_back[k])
     return tris
+
+
+def build_lidar_shroud(sy: float, scan_z_m: float) -> list[Tri]:
+    """Flush light-grey rounded vertical LiDAR shroud dropping from the lower bezel edge.
+
+    Sits strictly below/behind the 44.5 deg tilted faceplate plane (front wall x = 0.4240 m
+    flush with front_pod_bezel lower edge x = 0.4242 m, top z = 0.1490 m) and terminates at
+    z = scan_z_m + 0.0028 m so the horizontal optical scan plane remains unobstructed.
+    Rear cradle side posts (x <= 0.400 m, well behind the scanner axis) tie down cleanly to
+    the bottom U-cradle.
+    """
+    x0, x1 = 0.3820, 0.4240
+    half_w = 0.0225
+    y0, y1 = sy - half_w, sy + half_w
+    z0 = scan_z_m + 0.0028
+    z1 = 0.1490
+    r_front = 0.0065
+    r_rear = 0.0010
+    r_top = 0.0028
+    bot_bev = 0.0005
+
+    def _ring(z: float, inset_front: float, inset_side: float) -> list[Vec3]:
+        xa = x0
+        xb = x1 - inset_front
+        ya = y0 + inset_side
+        yb = y1 - inset_side
+        rf = max(0.0015, r_front - min(inset_front, inset_side))
+        rr = max(0.0005, r_rear)
+        pts = rounded_rect_ring(xa, xb, ya, yb, rr, rf, rf, rr, segs=10)
+        return [(px, py, z) for px, py in pts]
+
+    rings: list[list[Vec3]] = [
+        _ring(z0, bot_bev, bot_bev),
+        _ring(z0 + bot_bev, 0.0, 0.0),
+        _ring(z1 - r_top, 0.0, 0.0),
+    ]
+    top_steps = 5
+    for k in range(1, top_steps + 1):
+        th = (math.pi * 0.5) * (k / top_steps)
+        inset = r_top * (1.0 - math.cos(th))
+        rings.append(_ring(z1 - r_top + r_top * math.sin(th), inset, inset))
+
+    tris = _loft_rings(rings, cap_start=True, cap_end=True)
+
+    # Rear vertical cradle side posts (behind the forward 180 deg scan window) connecting
+    # the vertical shroud down to the bottom scanner_guard shelf.
+    post_z0 = scan_z_m - 0.0095
+    post_z1 = z0 + 0.0006
+    post_h = post_z1 - post_z0
+    post_cz = 0.5 * (post_z0 + post_z1)
+    post_x0, post_x1 = 0.3750, 0.4000
+    post_cx = 0.5 * (post_x0 + post_x1)
+    post_dx = post_x1 - post_x0
+    post_thick = 0.0032
+    for sign in (1.0, -1.0):
+        post_cy = sy + sign * (half_w - 0.5 * post_thick)
+        tris.extend(box_tris(post_cx, post_cy, post_cz, post_dx, post_thick, post_h))
+    return tris
