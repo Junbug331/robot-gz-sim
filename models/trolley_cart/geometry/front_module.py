@@ -167,15 +167,15 @@ def front_module_parts(scanner_pose, scan_z_m, half_beam_deg):
     box("right_scan_lip", (sx + lip_front_x - lip_size[0] / 2, sy + lip_y, scan_z_m), lip_size, group="ray_only",
         echo=False)
 
-    # Curved bottom scanner guard lip under the cylindrical LiDAR.
-    guard_radius = .0246
-    arc_x = DECK_FACE_X_M + .0619 - guard_radius
+    # Curved bottom scanner guard U-cradle flush with the vertical LiDAR shroud and lower bezel edge.
+    guard_radius = .0225
+    arc_x = .4242 - guard_radius
     guard = [(DECK_FACE_X_M, sy - guard_radius)]
     for degrees in range(-90, 91, 10):
         angle = math.radians(degrees)
         guard.append((arc_x + guard_radius * math.cos(angle), sy + guard_radius * math.sin(angle)))
     guard.append((DECK_FACE_X_M, sy + guard_radius))
-    prism("scanner_guard", [(x, y, scan_z_m - .0123) for x, y in guard], (0., 0., .003), PRINT)
+    prism("scanner_guard", [(x, y, scan_z_m - .0123) for x, y in guard], (0., 0., .003), PLATE)
 
     # Front rim stainless hardware switches flanking the camera pod (embedded in front green face x = 0.375).
     # Robot's right (-Y): rotary selector key/knob switch.

@@ -109,6 +109,15 @@
         <color rgba="0.4600 0.4800 0.4900 1.0000" />
       </material>
     </visual>
+    <visual name="trolley_lidar_shroud">
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 0.000000" />
+      <geometry>
+        <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/lidar_shroud.stl" />
+      </geometry>
+      <material name="trolley_rgba_117_122_125_255">
+        <color rgba="0.4600 0.4800 0.4900 1.0000" />
+      </material>
+    </visual>
     <visual name="trolley_front_rotary_blade">
       <origin xyz="0.382500 -0.146000 0.150500" rpy="0.000000 0.000000 0.000000" />
       <geometry>
@@ -1140,8 +1149,8 @@
       <geometry>
         <mesh filename="file:///opt/gazebo_sim/models/trolley_cart/meshes/scanner_guard.stl" />
       </geometry>
-      <material name="trolley_rgba_076_082_084_255">
-        <color rgba="0.3000 0.3200 0.3300 1.0000" />
+      <material name="trolley_rgba_117_122_125_255">
+        <color rgba="0.4600 0.4800 0.4900 1.0000" />
       </material>
     </visual>
   </xacro:macro>

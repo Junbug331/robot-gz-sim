@@ -308,7 +308,7 @@ def export_trolley_model_stl(out_path: Path) -> int:
         yc = y_sign * 0.142
         tris.extend(cylinder_axis((0.0, yc - 0.021, 0.0855), (0.0, yc + 0.021, 0.0855), 0.0855, segs=24))
         tris.extend(cylinder_axis((0.0, yc - 0.022, 0.0855), (0.0, yc + 0.022, 0.0855), 0.068, segs=20))
-    stl_local = list(cylinder_axis((0.0, 0.0, -0.009), (0.0, 0.0, 0.011), 0.021, segs=16))
+    stl_local = list(cylinder_axis((0.000186, -0.012184, -0.0093), (0.000186, -0.012184, 0.0067), 0.0175, segs=16))
     tris.extend(transform_tris(stl_local, (0.415885, 0.001126, 0.135), (0.0, 0.0, -1.586029)))
     return write_binary_stl(out_path.resolve(), tris, "trolley_cart_model")
 

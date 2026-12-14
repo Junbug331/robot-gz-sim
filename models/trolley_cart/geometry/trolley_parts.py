@@ -11,6 +11,7 @@ from .trolley_sculpted import (
     build_handle_frame,
     build_handle_grips,
     build_hinge_brackets,
+    build_lidar_shroud,
     build_locking_bar_and_springs,
     build_motor_controller_heatsink,
     build_subframe_plate,
@@ -61,6 +62,7 @@ def trolley_parts(scanner_pose, scan_z_m, half_beam_deg):
     mesh("under_front_enclosure", build_under_front_enclosure(), UNDER_GREY)
     mesh("motor_controller_heatsink", build_motor_controller_heatsink(), HEATSINK_BLACK)
     mesh("front_pod_bezel", build_front_pod_bezel(plate_point, FISHEYE_SPACING_M / 2.0), PLATE)
+    mesh("lidar_shroud", build_lidar_shroud(scanner_pose[1], scan_z_m), PLATE)
 
     # Molded crisscross diamond anti-slip ribs across the green deck top surface, clipped cleanly
     # around the two side carrying slots, center smooth diamond plaque, and molded hole zones.
