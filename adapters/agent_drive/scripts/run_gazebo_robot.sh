@@ -6,38 +6,15 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GAZEBO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=./adapter_workspace.sh
+source "${SCRIPT_DIR}/adapter_workspace.sh"
+# shellcheck source=./gazebo_robot_helpers.sh
+source "${SCRIPT_DIR}/gazebo_robot_helpers.sh"
 
-# Resolve standalone vs submodule directory layout
-if [ -d "${GAZEBO_DIR}/../../models" ]; then
-    SIM_DIR="$(cd "${GAZEBO_DIR}/../.." && pwd)"
-    if [ -d "${SIM_DIR}/../agent_drive/tools/shell" ]; then
-        REPO_ROOT="$(cd "${SIM_DIR}/../agent_drive" && pwd)"
-    else
-        REPO_ROOT="${SIM_DIR}"
-    fi
-else
-    REPO_ROOT="$(cd "${GAZEBO_DIR}/../../../.." && pwd)"
-    SIM_DIR="${REPO_ROOT}/sim/robot-gz-sim"
-fi
-SIM_SCRIPTS="${SIM_DIR}/scripts"
-
-if [ -f "${REPO_ROOT}/tools/shell/checked_mktemp.sh" ]; then
-    source "${REPO_ROOT}/tools/shell/checked_mktemp.sh"
-else
-    checked_mktemp() {
-        if CHECKED_MKTEMP_PATH=$(mktemp "$@"); then
-            [ -n "$CHECKED_MKTEMP_PATH" ] || return 1
-        else
-            return $?
-        fi
-    }
-fi
-# shellcheck source=../../../scripts/runtime/pid_guard.sh
-source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
-if [ -f "${SIM_SCRIPTS}/runtime/joystick_passthrough.sh" ]; then
+_BOOT_SIM_SCRIPTS="$(cd "${SCRIPT_DIR}/../../../scripts" && pwd)"
+if [ -f "${_BOOT_SIM_SCRIPTS}/runtime/joystick_passthrough.sh" ]; then
     # shellcheck source=../../../scripts/runtime/joystick_passthrough.sh
-    source "${SIM_SCRIPTS}/runtime/joystick_passthrough.sh"
+    source "${_BOOT_SIM_SCRIPTS}/runtime/joystick_passthrough.sh"
 else
     JOYSTICK_DEFAULT_DEVICE="/dev/input/js0"
     validate_joystick_device_path() {
@@ -61,11 +38,10 @@ else
         return 2
     }
 fi
-# shellcheck source=./gazebo_robot_helpers.sh
-source "${SCRIPT_DIR}/gazebo_robot_helpers.sh"
 
 ROBOT_STEM="ulamr_a600_vesc"
 WORLD_ARG=""
+WORLD_EXPLICIT=0
 MAP_FOLDER=""
 CART_PRESET="reference"
 CART_SET=0
@@ -77,16 +53,27 @@ GPU_ARG="auto"
 WEB_PORT="9090"
 WEB_PORT_EXPLICIT=0
 WEB_BIN_ARG=""
+AGENT_DRIVE_ROOT_ARG=""
 AGENT_CONTAINER_ARG="auto"
-IMAGE="gazebo_sim:local"
+WEB_IMAGE_ARG="rovifylab/agent_drive_dev:latest"
+WEB_IMAGE_EXPLICIT=0
+IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
 TIMEOUT_S="45"
 READY_FILE=""
 LOG_DIR_ARG=""
 SCREENSHOT_OUT=""
 CAMERA_POSE=""
+SEED_ARG=""
 SIM_ONLY=0
+LOCAL_ASSETS=0
+CAN_LIFT_DECK=0
+ALLOW_LIFT_MOTION=0
 ENABLE_ARM=0
 ENABLE_CAMERAS=0
+ENABLE_DEPTH=0
+ENABLE_SIM_CLOCK=0
+ENABLE_IMU=0
+DISABLE_IMU=0
 ENABLE_JOYSTICK=0
 JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
 DRY_RUN=0
@@ -98,53 +85,69 @@ usage() {
     cat <<'EOF'
 Usage: run_gazebo_robot.sh [options] [-- <extra run_gazebo_sim.sh args>]
 Launches Gazebo Jetty + hardware-mode agent_drive_web_live with a per-run
-deterministic 2D room map and device-free tool seeds. For ulamr_a600_vesc with
-rolltainer_pick.sdf, you can test live rolltainer detection (rolltainer_pose),
-SLAM localization, and driving under the cart (RGR align + dock drive, with
---cp off or --cp on). The full pick workflow (ulamr600_y2) is not available yet
-and comes later with the moving lift deck.
+deterministic 2D room map, staged profile, and device-free tool seeds.
+For ulamr_a600_vesc, supports live rolltainer detection (rolltainer_pose),
+SLAM localization, collision prevention (--cp on|off), D455 depth (--enable-depth),
+and physics ORGO-30 lift deck on simulator-private can2 (--can-lift-deck).
 
-  --robot <stem>              Gazebo profile name or uniquely matching robot.description
+  --robot <stem>              Profile name, robot descriptor, or simulator model stem
                               (default: ulamr_a600_vesc)
-  --map-folder <path>        Stage the paired rolltainer map and SURGE tiles for this exact SDF
-  --world <sdf>               World SDF basename or host path
+  --agent-drive-root <path>   Path to agent_drive checkout (overrides AGENT_DRIVE_ROOT env,
+                              nested parent, and sibling ../agent_drive auto-detection)
+  --map-folder <path>         Stage the paired rolltainer map and SURGE tiles for this exact SDF
+                              (auto-selects matching world from world.sha256 if --world is omitted)
+  --world <sdf>               World SDF basename, category/name, or host path
                               (default: rolltainer_pick.sdf for ulamr_a600_vesc, else calibration_room.sdf)
   --cart reference|narrow_long|t_rax_83
-                              Rolltainer preset for rolltainer_pick.sdf (default: reference; t_rax_83 maps to narrow_long)
-  --caster-z-offset <m>       Raise rolltainer + casters by Z metres (default: 0.0; >0.120 clears
-                              assumed z=0.120 m scan plane; 0.165 exceeds 0.100 m lift stroke)
+                              Rolltainer preset for rolltainer_pick.sdf only (default: reference;
+                              t_rax_83 maps to narrow_long; refused on other worlds)
+  --caster-z-offset <m>       Raise rolltainer + casters by Z metres on rolltainer_pick.sdf only
+                              (default: 0.0; refused on other worlds)
   --cp on|off                 Collision prevention toggle in staged profile copy (default: on)
   --gui                       Attach Gazebo GUI to DISPLAY (:N or ssh -X localhost:N.M; default)
   --headless                  Run Gazebo server headless (no GUI, no Xvfb)
   --gui-virtual               Run Gazebo GUI inside in-container Xvfb (proof/screenshot mode)
   --gpu cpu|nvidia|auto       GPU selection passed to run_gazebo_sim.sh (default: auto)
-  --port <N>                  HTTP port for agent_drive_web_live (default: 9090)
+  --seed <uint32|random>      Master RNG seed passed to run_gazebo_sim.sh (0/random or 1..4294967295)
+  --local-assets              Mount local models, worlds, and launch scripts read-only into simulator
+  --port <N|auto>             HTTP port for agent_drive_web_live (default: 9090; 'auto' picks first free in 9090..9199)
   --binary <path>             Path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary
-  --agent-container <c|none|auto>
-                              Docker container running agent_drive_web_live (default: auto -> 'agent_drive'
-                              when running, else host execution)
+  --agent-container <c|ephemeral|none|auto>
+                              Execution target for agent_drive_web_live (default: auto -> running
+                              NetworkMode=host 'agent_drive'/'agent_drive_dev', else ephemeral
+                              --web-image, else bare host; 'ephemeral' forces ephemeral container)
+  --web-image <tag|none>      Docker image for ephemeral agent_drive_web_live execution
+                              (default: rovifylab/agent_drive_dev:latest; required for --can-lift-deck)
   --log-dir <path>            Persistent gazebo.log, gazebo_sim_container.log, sim_speed.log,
-                              web_live.log, and enabled sink logs
-                              (default: <workspace>/gazebo_robot_logs/<robot>_<ts>_<pid>;
-                              keep the current run and 9 inactive marked folders. Move a folder
-                              out to keep it. Explicit --log-dir folders are never pruned.)
-  --image <tag>               Simulator image tag (default: gazebo_sim:local)
+                              web_live.log, and enabled sink logs (canonicalized to absolute path;
+                              default: <workspace>/gazebo_robot_logs/<robot>_<ts>_<pid>;
+                              keeps current run + 9 inactive marked folders)
+  --image <tag>               Simulator image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
   --timeout-s <float>         Startup timeout in seconds for Gazebo and web_live (default: 45)
   --ready-file <path>         Write READY atomically once Gazebo + web_live + robot wheel link are live
   --screenshot-out <path>     Capture Gazebo GUI screenshot PNG via run_gazebo_sim.sh and exit
   --camera-pose "<6>"         Optional GUI camera pose "x y z roll pitch yaw" for screenshot
   --sim-only                  Stage world + map and run Gazebo only (skip agent_drive_web_live)
-  --enable-arm                Enable optional physics arm and relay/check ports 26582,26583 (default: OFF)
-  --enable-cameras            Enable optional robot RGB/fisheye cameras and relay/check ports 26586,26587,26590 (default: OFF; requires GPU)
-  --joystick                  Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rmw)
+  --can-lift-deck             Enable ORGO-30 physics lift on private can2 (stages can2 tool config and
+                              runs web_live in ephemeral --network container:<sim_cid> with --web-relay-port)
+  --allow-lift-motion         Set allow_motion: true in staged can2 orgo_lift/config.yaml (default: false)
+  --enable-depth              Enable D455 depth relays (26575,26576) and stage camera_source: gazebo [-5,-6]
+  --enable-sim-clock          Enable simulated clock relay (26549) in single-robot mode
+  --enable-arm, --moons-arm   Enable optional physics arm (26582,26583) and tool_capabilities.arm=true
+                              (agent_drive_web_live is launched with ROBOT_MANIPULATOR_OBSERVE_ONLY=1 interlock)
+  --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU) and stage
+                              camera_source: gazebo in main.yaml
+  --enable-imu                Ensure Gazebo WT901 IMU and fuse odometry in staged main.yaml
+  --disable-imu               Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml
+  --joystick                  Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug (cgroup c 13:* rw)
   --joystick-device <path>    Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick; default: /dev/input/js0)
   --dry-run                   Validate config/world/ports, stage+verify map, print commands, and exit 0
 
 Exit codes: 0 success, 1 launch or measurement failure, 2 invalid invocation,
 3 timing measurement VOID. Child failures and signal exit codes take precedence.
 
-Use Ctrl+C for full cleanup. After SIGKILL of this launcher, the watchdog removes
-the simulator container. The separate agent_drive_web_live process survives.
+Use Ctrl+C for full cleanup. After SIGKILL of this launcher, the parent-death watchdogs
+remove both the simulator container and any ephemeral agent_drive_web_live container.
 EOF
 }
 
@@ -158,8 +161,9 @@ require_val() {
 while [ $# -gt 0 ]; do
     case "$1" in
         --robot) require_val "$@"; ROBOT_STEM="$2"; shift 2 ;;
+        --agent-drive-root) require_val "$@"; AGENT_DRIVE_ROOT_ARG="$2"; shift 2 ;;
         --map-folder) require_val "$@"; MAP_FOLDER="$2"; shift 2 ;;
-        --world) require_val "$@"; WORLD_ARG="$2"; shift 2 ;;
+        --world) require_val "$@"; WORLD_ARG="$2"; WORLD_EXPLICIT=1; shift 2 ;;
         --cart) require_val "$@"; CART_PRESET="$2"; CART_SET=1; shift 2 ;;
         --caster-z-offset) require_val "$@"; CASTER_Z_OFFSET="$2"; CASTER_Z_SET=1; shift 2 ;;
         --cp) require_val "$@"; CP_MODE="$2"; shift 2 ;;
@@ -167,9 +171,12 @@ while [ $# -gt 0 ]; do
         --headless) MODE="headless"; shift ;;
         --gui-virtual) MODE="gui-virtual"; shift ;;
         --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
+        --seed) require_val "$@"; SEED_ARG="$2"; shift 2 ;;
+        --local-assets) LOCAL_ASSETS=1; shift ;;
         --port) require_val "$@"; WEB_PORT="$2"; WEB_PORT_EXPLICIT=1; shift 2 ;;
         --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
         --agent-container) require_val "$@"; AGENT_CONTAINER_ARG="$2"; shift 2 ;;
+        --web-image) require_val "$@"; WEB_IMAGE_ARG="$2"; WEB_IMAGE_EXPLICIT=1; shift 2 ;;
         --log-dir) require_val "$@"; LOG_DIR_ARG="$2"; shift 2 ;;
         --image) require_val "$@"; IMAGE="$2"; shift 2 ;;
         --timeout-s) require_val "$@"; TIMEOUT_S="$2"; shift 2 ;;
@@ -177,8 +184,14 @@ while [ $# -gt 0 ]; do
         --screenshot-out) require_val "$@"; SCREENSHOT_OUT="$2"; shift 2 ;;
         --camera-pose) require_val "$@"; CAMERA_POSE="$2"; shift 2 ;;
         --sim-only) SIM_ONLY=1; shift ;;
+        --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
+        --allow-lift-motion) ALLOW_LIFT_MOTION=1; shift ;;
         --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+        --enable-depth) ENABLE_DEPTH=1; shift ;;
+        --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+        --enable-imu) ENABLE_IMU=1; shift ;;
+        --disable-imu) DISABLE_IMU=1; shift ;;
         --joystick) ENABLE_JOYSTICK=1; shift ;;
         --joystick-device) require_val "$@"; ENABLE_JOYSTICK=1; JOYSTICK_DEVICE="$2"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
@@ -192,6 +205,16 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+adapter_resolve_workspace "$AGENT_DRIVE_ROOT_ARG" "run_gazebo_robot" || exit $?
+# shellcheck source=../../../scripts/runtime/checked_mktemp.sh
+source "${SIM_SCRIPTS}/runtime/checked_mktemp.sh"
+# shellcheck source=../../../scripts/runtime/pid_guard.sh
+source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
+
+if [ "$ENABLE_IMU" -eq 1 ] && [ "$DISABLE_IMU" -eq 1 ]; then
+    echo "[run_gazebo_robot] REFUSED: --enable-imu and --disable-imu are mutually exclusive" >&2
+    exit 2
+fi
 if ! [[ "$ROBOT_STEM" =~ ^[A-Za-z0-9_.-]+$ ]]; then
     echo "[run_gazebo_robot] REFUSED: invalid --robot '${ROBOT_STEM}'" >&2
     exit 2
@@ -212,6 +235,24 @@ AVAILABLE_MODELS="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --list-models)" || exit 2
 if ! grep -Fx "$SIM_MODEL" >/dev/null <<<"$AVAILABLE_MODELS"; then
     echo "[run_gazebo_robot] REFUSED: simulator module does not provide model '${SIM_MODEL}' (from '${ROBOT_YAML}')" >&2
     exit 2
+fi
+
+EXPECTED_MAP_WORLD=""
+if [ -n "$MAP_FOLDER" ]; then
+    if [ ! -d "$MAP_FOLDER" ]; then
+        echo "[run_gazebo_robot] REFUSED: --map-folder '${MAP_FOLDER}' does not exist or is not a directory" >&2
+        exit 2
+    fi
+    MAP_FOLDER="$(cd "$MAP_FOLDER" && pwd)"
+    if [ ! -f "${MAP_FOLDER}/world.sha256" ] || [ ! -f "${MAP_FOLDER}/inputs.sha256" ]; then
+        echo "[run_gazebo_robot] REFUSED: --map-folder '${MAP_FOLDER}' is missing world.sha256 or inputs.sha256" >&2
+        exit 2
+    fi
+    EXPECTED_MAP_WORLD="$(awk 'NF >= 2 {print $2; exit}' "${MAP_FOLDER}/world.sha256" 2>/dev/null || true)"
+    if [ "$WORLD_EXPLICIT" -eq 0 ] && [ -n "$EXPECTED_MAP_WORLD" ]; then
+        WORLD_ARG="$EXPECTED_MAP_WORLD"
+        echo "[run_gazebo_robot] NOTE: auto-selected --world ${WORLD_ARG} from ${MAP_FOLDER}/world.sha256" >&2
+    fi
 fi
 
 if [ -z "$WORLD_ARG" ]; then
@@ -241,6 +282,7 @@ if ! python3 -c 'import math, sys; v = float(sys.argv[1]); sys.exit(0 if math.is
     echo "[run_gazebo_robot] REFUSED: --timeout-s must be a finite number in (0, 600] (got '${TIMEOUT_S}')" >&2
     exit 2
 fi
+
 NEED_WEB=1
 if [ "$SIM_ONLY" -eq 1 ] || [ -n "$SCREENSHOT_OUT" ]; then
     NEED_WEB=0
@@ -252,9 +294,8 @@ if [ "$NEED_WEB" -eq 1 ]; then
 import socket
 for p in range(9090, 9200):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            s.bind(("127.0.0.1", p))
+            s.bind(("", p))
             print(p)
             break
         except OSError:
@@ -262,7 +303,7 @@ for p in range(9090, 9200):
 PY
 )
         if [ -z "$AVAILABLE_PORT" ]; then
-            echo "[run_gazebo_robot] REFUSED: no free web port in 9090..9199 on 127.0.0.1; stop a running page or pass --port" >&2
+            echo "[run_gazebo_robot] REFUSED: no free web port in 9090..9199; stop a running page or pass --port" >&2
             exit 2
         fi
         if [ "$AVAILABLE_PORT" != "9090" ] && [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
@@ -279,29 +320,15 @@ if ! [[ "$WEB_PORT" =~ ^[0-9]+$ ]] || [ "$WEB_PORT" -lt 1 ] || [ "$WEB_PORT" -gt
     exit 2
 fi
 
-AGENT_CONTAINER=""
 WEB_BIN=""
 if [ "$NEED_WEB" -eq 1 ]; then
-    if [ "$AGENT_CONTAINER_ARG" = "none" ]; then
-        AGENT_CONTAINER=""
-    elif [ "$AGENT_CONTAINER_ARG" = "auto" ]; then
-        if command -v docker >/dev/null 2>&1; then
-            for _cand_c in agent_drive agent_drive_dev; do
-                if [ "$(docker inspect -f '{{.State.Running}}' "$_cand_c" 2>/dev/null || echo false)" = "true" ]; then
-                    AGENT_CONTAINER="$_cand_c"
-                    break
-                fi
-            done
-        fi
-    else
-        AGENT_CONTAINER="$AGENT_CONTAINER_ARG"
-        if [ "$DRY_RUN" -eq 0 ] &&
-            [ "$(docker inspect -f '{{.State.Running}}' "$AGENT_CONTAINER" 2>/dev/null || echo false)" != "true" ]; then
-            echo "[run_gazebo_robot] REFUSED: --agent-container '${AGENT_CONTAINER}' is not running" >&2
-            exit 2
-        fi
+    resolve_web_execution_mode "$AGENT_CONTAINER_ARG" "$WEB_IMAGE_ARG" "$WEB_IMAGE_EXPLICIT" "$CAN_LIFT_DECK" "$DRY_RUN" "run_gazebo_robot" || exit $?
+    if [ "$DRY_RUN" -eq 0 ] && [ -z "$WEB_BIN_ARG" ] && [ -z "${AGENT_DRIVE_WEB_LIVE_BIN:-}" ]; then
+        adapter_require_agent_drive_root "run_gazebo_robot" || exit $?
+    elif [ "$DRY_RUN" -eq 0 ] && [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+        adapter_require_agent_drive_root "run_gazebo_robot" || exit $?
     fi
-    resolve_gazebo_web_binary "$REPO_ROOT" "$AGENT_CONTAINER" "$WEB_BIN_ARG" "$DRY_RUN" || exit $?
+    resolve_gazebo_web_binary "$AGENT_DRIVE_ROOT" "$AGENT_CONTAINER" "$WEB_BIN_ARG" "$DRY_RUN" "run_gazebo_robot" || exit $?
 fi
 
 CHECK_PORTS="26550,26551,26560,26561,26570"
@@ -310,6 +337,12 @@ if [ "$ENABLE_ARM" -eq 1 ]; then
 fi
 if [ "$ENABLE_CAMERAS" -eq 1 ]; then
     CHECK_PORTS="${CHECK_PORTS},26586,26587,26590"
+fi
+if [ "$ENABLE_DEPTH" -eq 1 ]; then
+    CHECK_PORTS="${CHECK_PORTS},26575,26576"
+fi
+if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then
+    CHECK_PORTS="${CHECK_PORTS},26549"
 fi
 if [ "$NEED_WEB" -eq 1 ]; then
     CHECK_PORTS="${CHECK_PORTS},${WEB_PORT}"
@@ -321,6 +354,8 @@ CONT_RUN_DIR=""
 LOG_DIR=""
 CONT_LOG_DIR=""
 AUTO_LOG_PARENT=""
+WEB_CID_FILE=""
+WEB_WATCHDOG_PID=""
 SIM_PID=""
 SPEED_PID=""
 WEB_PID=""
@@ -337,8 +372,13 @@ cleanup() {
     local sim_rc=0 speed_rc=0
     [ "$SIGNAL_RC" -ne 0 ] && rc="$SIGNAL_RC"
     if [ -n "$SPEED_PID" ]; then kill -TERM "$SPEED_PID" 2>/dev/null || true; fi
-    stop_web_process "$AGENT_CONTAINER" "$RUN_DIR" "$CONT_RUN_DIR" "$WEB_PID"
+    stop_web_process "$AGENT_CONTAINER" "$RUN_DIR" "$CONT_RUN_DIR" "$WEB_PID" "$WEB_CID_FILE"
     WEB_PID=""
+    if [ -n "$WEB_WATCHDOG_PID" ]; then
+        kill -TERM "$WEB_WATCHDOG_PID" 2>/dev/null || true
+        wait "$WEB_WATCHDOG_PID" 2>/dev/null || true
+        WEB_WATCHDOG_PID=""
+    fi
     if sim_is_exiting; then
         wait "$SIM_PID" || sim_rc=$?
         if [ "$rc" -eq 0 ]; then rc="$sim_rc"; fi
@@ -351,7 +391,7 @@ cleanup() {
         if [ "$rc" -eq 0 ]; then rc="$speed_rc"; fi
     fi
     [ -n "$RUN_DIR" ] && [ -d "$RUN_DIR" ] && rm -rf "$RUN_DIR"
-    if [ -n "$LOG_DIR" ] && [ -d "$LOG_DIR" ]; then
+    if [ -n "$LOG_DIR" ] && [ -d "$LOG_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
         local log_size="" log_note=""
         log_size="$(du -sh "$LOG_DIR" 2>/dev/null || true)"
         log_size="${log_size%%[[:space:]]*}"
@@ -366,16 +406,19 @@ trap on_sighup HUP
 trap cleanup EXIT
 
 # Ephemeral 0700 staging directory (removed on exit; persistent logs live in LOG_DIR).
+WORKSPACE_PARENT="$(dirname "${AGENT_DRIVE_ROOT:-$SIM_DIR}")"
 RUN_BASE="${TMPDIR:-/tmp}"
-if [ -n "$AGENT_CONTAINER" ]; then
-    RUN_BASE="$(dirname "$REPO_ROOT")"
+if [ "$WEB_LAUNCH_MODE" = "container" ] && [ -n "$AGENT_DRIVE_ROOT" ]; then
+    RUN_BASE="$WORKSPACE_PARENT"
 fi
 checked_mktemp -d -p "$RUN_BASE" .gazebo_robot_run.XXXXXX || exit 1
 RUN_DIR="$CHECKED_MKTEMP_PATH"
 chmod 0700 "$RUN_DIR"
 
 CONT_RUN_DIR="$RUN_DIR"
-if [ -n "$AGENT_CONTAINER" ] && [ "$DRY_RUN" -eq 0 ]; then
+if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+    CONT_RUN_DIR="/run/gazebo_robot"
+elif [ "$WEB_LAUNCH_MODE" = "container" ] && [ -n "$AGENT_CONTAINER" ] && [ "$DRY_RUN" -eq 0 ]; then
     if docker exec "$AGENT_CONTAINER" test -d "$RUN_DIR" 2>/dev/null; then
         CONT_RUN_DIR="$RUN_DIR"
     elif docker exec "$AGENT_CONTAINER" test -d "/root/workspace/$(basename "$RUN_DIR")" 2>/dev/null; then
@@ -386,22 +429,28 @@ if [ -n "$AGENT_CONTAINER" ] && [ "$DRY_RUN" -eq 0 ]; then
     fi
 fi
 
+# Canonicalize explicit --log-dir even in dry-run so absolute-path contract is always verifiable.
+if [ -n "$LOG_DIR_ARG" ]; then
+    LOG_DIR="$(python3 -B -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$LOG_DIR_ARG")"
+fi
+
 # Persistent per-run log folder (survives Ctrl+C and shutdown so failures can be post-mortemed).
 if [ "$DRY_RUN" -eq 0 ]; then
     LOG_DIR_CREATED=0
     if [ -n "$LOG_DIR_ARG" ]; then
-        LOG_DIR="$LOG_DIR_ARG"
+        [ -d "$LOG_DIR" ] || LOG_DIR_CREATED=1
+        mkdir -p "$LOG_DIR"
+        LOG_DIR="$(cd "$LOG_DIR" && pwd)"
         if [ -f "${LOG_DIR}/.gazebo_robot_auto_log" ]; then
             rm -f -- "${LOG_DIR}/.gazebo_robot_auto_log"
         fi
     else
-        AUTO_LOG_PARENT="${RUN_BASE}/gazebo_robot_logs"
+        AUTO_LOG_PARENT="${WORKSPACE_PARENT}/gazebo_robot_logs"
         LOG_DIR="${AUTO_LOG_PARENT}/${ROBOT_STEM}_$(date +%Y%m%d_%H%M%S)_$$"
         mkdir -p "$AUTO_LOG_PARENT"
         mkdir -m 0700 "$LOG_DIR"
         : > "${LOG_DIR}/.gazebo_robot_auto_log"
     fi
-    [ -d "$LOG_DIR" ] || LOG_DIR_CREATED=1
     mkdir -p "${LOG_DIR}/agent_drive_logs" "${LOG_DIR}/runtime_errors"
     if [ "$LOG_DIR_CREATED" -eq 1 ]; then
         chmod 0700 "$LOG_DIR"
@@ -410,7 +459,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
         prune_auto_log_dirs "$AUTO_LOG_PARENT" "$LOG_DIR" 10
     fi
     CONT_LOG_DIR="$LOG_DIR"
-    if [ -n "$AGENT_CONTAINER" ]; then
+    if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+        CONT_LOG_DIR="/run/gazebo_logs"
+    elif [ "$WEB_LAUNCH_MODE" = "container" ] && [ -n "$AGENT_CONTAINER" ]; then
         if docker exec "$AGENT_CONTAINER" test -d "$LOG_DIR" 2>/dev/null; then
             CONT_LOG_DIR="$LOG_DIR"
         else
@@ -426,43 +477,62 @@ if [ "$DRY_RUN" -eq 0 ]; then
     ln -s "${CONT_LOG_DIR}/agent_drive_logs" "${RUN_DIR}/logs"
 fi
 
-# Stage per-run profile and device-free tools folder (never mutating sim/robot-gz-sim/adapters/agent_drive/config/).
+# Stage per-run profile and device-free tools folder (never mutating adapters/agent_drive/config/).
 mkdir -p "${RUN_DIR}/profile" "${RUN_DIR}/tools" "${RUN_DIR}/maps"
-python3 -B "${SCRIPT_DIR}/stage_robot_profile.py" \
-    --gazebo-dir "$GAZEBO_DIR" \
-    --sim-dir "$SIM_DIR" \
-    --profile "$profile_name" \
-    --robot "$ROBOT_STEM" \
+STAGE_CMD=(
+    python3 -B "${SCRIPT_DIR}/stage_robot_profile.py"
+    --gazebo-dir "$GAZEBO_DIR"
+    --sim-dir "$SIM_DIR"
+    --profile "$profile_name"
+    --robot "$ROBOT_STEM"
     --out-dir "${RUN_DIR}/profile"
+)
+[ "$ENABLE_CAMERAS" -eq 1 ] && STAGE_CMD+=(--enable-cameras)
+[ "$ENABLE_DEPTH" -eq 1 ] && STAGE_CMD+=(--enable-depth)
+[ "$ENABLE_ARM" -eq 1 ] && STAGE_CMD+=(--enable-arm)
+[ "$CAN_LIFT_DECK" -eq 1 ] && STAGE_CMD+=(--can-lift-deck)
+[ "$ALLOW_LIFT_MOTION" -eq 1 ] && STAGE_CMD+=(--allow-lift-motion)
+[ "$ENABLE_IMU" -eq 1 ] && STAGE_CMD+=(--enable-imu)
+[ "$DISABLE_IMU" -eq 1 ] && STAGE_CMD+=(--disable-imu)
+"${STAGE_CMD[@]}"
 if [ -d "${RUN_DIR}/profile/tools" ]; then
     cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
     rm -rf "${RUN_DIR}/profile/tools"
 fi
 
-WORLD_BASENAME="$(basename "$WORLD_ARG")"
-EFFECTIVE_WORLD=""
+# Resolve --world BEFORE checking rolltainer_pick.sdf so category/relative paths work identically.
+RESOLVED_WORLD=""
 IMAGE_BAKED_WORLD=0
-NODES_STAGED=0
-MAP_STEM="${WORLD_BASENAME%.sdf}"
-if [ "$WORLD_ARG" = "rolltainer_pick.sdf" ] || { [ "$WORLD_BASENAME" = "rolltainer_pick.sdf" ] && [ -f "$WORLD_ARG" ] && { [ "$CART_SET" -eq 1 ] || [ "$CASTER_Z_SET" -eq 1 ]; }; }; then
-    mkdir -p "${RUN_DIR}/tools/rolltainer_pose"
-    python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
-        --cart "$SIM_CART" \
-        --caster-z-offset "$CASTER_Z_OFFSET" \
-        --write-world "${RUN_DIR}/world.sdf" \
-        --write-tool-yaml "${RUN_DIR}/tools/rolltainer_pose/config.yaml" >/dev/null
-    EFFECTIVE_WORLD="${RUN_DIR}/world.sdf"
-    MAP_STEM="rolltainer_pick"
-elif [ "$WORLD_ARG" = "jetty_demo.sdf" ] || [ "$WORLD_ARG" = "warehouse/jetty_demo.sdf" ]; then
-    EFFECTIVE_WORLD="warehouse/jetty_demo.sdf"
+if [ "$WORLD_ARG" = "jetty_demo.sdf" ] || [ "$WORLD_ARG" = "warehouse/jetty_demo.sdf" ]; then
+    RESOLVED_WORLD="warehouse/jetty_demo.sdf"
     IMAGE_BAKED_WORLD=1
-    MAP_STEM="jetty_demo"
 elif [ -f "$WORLD_ARG" ]; then
-    EFFECTIVE_WORLD="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
-elif EFFECTIVE_WORLD="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$EFFECTIVE_WORLD" ]; then
+    RESOLVED_WORLD="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
+elif RESOLVED_WORLD="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --resolve-world "$WORLD_ARG" 2>/dev/null)" && [ -f "$RESOLVED_WORLD" ]; then
     :
 else
     echo "[run_gazebo_robot] REFUSED: world SDF '${WORLD_ARG}' not found" >&2
+    exit 2
+fi
+
+RESOLVED_BASENAME="$(basename "$RESOLVED_WORLD")"
+EFFECTIVE_WORLD="$RESOLVED_WORLD"
+NODES_STAGED=0
+MAP_STEM="${RESOLVED_BASENAME%.sdf}"
+
+if [ "$RESOLVED_BASENAME" = "rolltainer_pick.sdf" ]; then
+    if [ -z "$MAP_FOLDER" ] || [ "$CART_SET" -eq 1 ] || [ "$CASTER_Z_SET" -eq 1 ]; then
+        mkdir -p "${RUN_DIR}/tools/rolltainer_pose"
+        python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
+            --cart "$SIM_CART" \
+            --caster-z-offset "$CASTER_Z_OFFSET" \
+            --write-world "${RUN_DIR}/world.sdf" \
+            --write-tool-yaml "${RUN_DIR}/tools/rolltainer_pose/config.yaml" >/dev/null
+        EFFECTIVE_WORLD="${RUN_DIR}/world.sdf"
+    fi
+    MAP_STEM="rolltainer_pick"
+elif [ "$CART_SET" -eq 1 ] || [ "$CASTER_Z_SET" -eq 1 ]; then
+    echo "[run_gazebo_robot] REFUSED: --cart and --caster-z-offset are only supported with rolltainer_pick.sdf (got --world '${WORLD_ARG}' -> '${RESOLVED_WORLD}')" >&2
     exit 2
 fi
 
@@ -502,7 +572,6 @@ stage_map_from_image() {
             return 0
         fi
     fi
-    # Fallback to host generator if container does not have generate_world_map.py
     python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
         --world "$EFFECTIVE_WORLD" \
         --resource-path "${SIM_DIR}/models:${SIM_DIR}/models/jetty_demo" \
@@ -517,7 +586,20 @@ stage_map_from_image() {
 MAP_OUT=""
 MAP_FILE="maps/${MAP_STEM}.pcd"
 if [ -n "$MAP_FOLDER" ]; then
-    staged="$(python3 -B "$SCRIPT_DIR/stage_rolltainer_map.py" "$MAP_FOLDER" "$EFFECTIVE_WORLD" "$RUN_DIR/maps")"
+    STAGE_MAP_ERR="${RUN_DIR}/stage_rolltainer_map.err"
+    set +e
+    staged="$(python3 -B "$SCRIPT_DIR/stage_rolltainer_map.py" "$MAP_FOLDER" "$EFFECTIVE_WORLD" "$RUN_DIR/maps" 2>"$STAGE_MAP_ERR")"
+    STAGE_MAP_RC=$?
+    set -e
+    if [ "$STAGE_MAP_RC" -ne 0 ] || [ -z "$staged" ]; then
+        _err_line="$(tail -n 1 "$STAGE_MAP_ERR" 2>/dev/null || echo "map staging failed")"
+        if [ -n "$EXPECTED_MAP_WORLD" ]; then
+            echo "[run_gazebo_robot] REFUSED: cannot stage --map-folder '${MAP_FOLDER}' for world '${RESOLVED_BASENAME}': ${_err_line} (expected world SDF: ${EXPECTED_MAP_WORLD})" >&2
+        else
+            echo "[run_gazebo_robot] REFUSED: cannot stage --map-folder '${MAP_FOLDER}': ${_err_line}" >&2
+        fi
+        exit 2
+    fi
     MAP_FILE="${staged#"$RUN_DIR"/}"
     cp "$staged" "$RUN_DIR/map.pcd"
 elif [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then
@@ -583,8 +665,18 @@ SIM_CMD=(
 )
 [ -n "$CAMERA_POSE" ] && SIM_CMD+=(--camera-pose "$CAMERA_POSE")
 [ -n "$SCREENSHOT_OUT" ] && SIM_CMD+=(--screenshot-out "$SCREENSHOT_OUT")
+[ -n "$SEED_ARG" ] && SIM_CMD+=(--seed "$SEED_ARG")
+[ "$LOCAL_ASSETS" -eq 1 ] && SIM_CMD+=(--local-assets)
 [ "$ENABLE_ARM" -eq 1 ] && SIM_CMD+=(--enable-arm)
 [ "$ENABLE_CAMERAS" -eq 1 ] && SIM_CMD+=(--enable-cameras)
+[ "$ENABLE_DEPTH" -eq 1 ] && SIM_CMD+=(--enable-depth)
+[ "$ENABLE_SIM_CLOCK" -eq 1 ] && SIM_CMD+=(--enable-sim-clock)
+if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+    SIM_CMD+=(--can-lift-deck)
+    if [ "$NEED_WEB" -eq 1 ]; then
+        SIM_CMD+=(--web-relay-port "$WEB_PORT")
+    fi
+fi
 [ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
 [ "${#EXTRA_SIM_ARGS[@]}" -gt 0 ] && SIM_CMD+=("${EXTRA_SIM_ARGS[@]}")
 
@@ -594,7 +686,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         ROBOT_JOYSTICK_SUMMARY="joystick=on joystick_device=${JOYSTICK_DEVICE}"
     fi
-    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${AGENT_CONTAINER:-host} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
+    _container_label="${AGENT_CONTAINER:-$WEB_LAUNCH_MODE}"
+    if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+        _container_label="ephemeral:${WEB_IMAGE}"
+    fi
+    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} enable_sim_clock=${ENABLE_SIM_CLOCK} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
     if [ "$NEED_WEB" -eq 1 ]; then
         echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (note: web_live binds 0.0.0.0:${WEB_PORT})"
     fi
@@ -628,7 +724,6 @@ fi
 echo "[run_gazebo_robot] Gazebo READY ($(cat "${RUN_DIR}/gazebo.ready"))."
 
 start_speed_monitor
-# Cleanup collects the simulator and monitor statuses together.
 kill -0 "$SPEED_PID" 2>/dev/null || exit 0
 
 if [ "$NEED_WEB" -eq 0 ]; then
@@ -651,13 +746,59 @@ for _log_key in "${LOG_SAVE_KEYS[@]}"; do
     fi
 done
 
-echo "[run_gazebo_robot] Starting agent_drive_web_live (hardware mode, cp=${CP_STATE}, port=${WEB_PORT}, binary=${WEB_BIN})..."
-if [ "$ENABLE_JOYSTICK" -eq 1 ] && [ -n "$AGENT_CONTAINER" ]; then
-    if ! docker exec "$AGENT_CONTAINER" test -d /dev/input 2>/dev/null; then
-        echo "[run_gazebo_robot] WARN: --joystick requested, but container '${AGENT_CONTAINER}' has no /dev/input mount; recreate it with '-v /dev/input:/dev/input --device-cgroup-rule=\"c 13:* rmw\" --group-add <host_input_gid>' (not --privileged) for product-side joystick hotplug" >&2
+echo "[run_gazebo_robot] Starting agent_drive_web_live (hardware mode, mode=${WEB_LAUNCH_MODE}, cp=${CP_STATE}, port=${WEB_PORT}, binary=${WEB_BIN})..."
+if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+    parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
+    WEB_NET_ARG=(--network host)
+    if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+        if ! [[ "$META_CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]; then
+            echo "[run_gazebo_robot] FATAL: missing simulator container_id in ${RUN_DIR}/gazebo.meta for --can-lift-deck" >&2
+            exit 1
+        fi
+        WEB_NET_ARG=(--network "container:${META_CONTAINER_ID}")
     fi
-fi
-if [ -n "$AGENT_CONTAINER" ]; then
+    WEB_CID_FILE="${RUN_DIR}/web.cid"
+    WEB_REAL_BIN="$(realpath -e -- "$WEB_BIN")"
+    WEB_EXTRA_MOUNTS=()
+    if [[ "$WEB_REAL_BIN" == "${AGENT_DRIVE_ROOT}/"* ]]; then
+        CONT_WEB_BIN="/opt/agent_drive/${WEB_REAL_BIN#"$AGENT_DRIVE_ROOT/"}"
+    else
+        WEB_EXTRA_MOUNTS+=(--mount "type=bind,src=${WEB_REAL_BIN},dst=/run/agent_drive_web_live,readonly")
+        CONT_WEB_BIN="/run/agent_drive_web_live"
+    fi
+    WEB_FRONTEND_ARGS=()
+    if [ -d "${AGENT_DRIVE_ROOT}/web/frontend" ]; then
+        WEB_FRONTEND_ARGS=(--frontend-dir=/opt/agent_drive/web/frontend)
+    fi
+    WEB_JOYSTICK_ARGS=()
+    if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+        append_joystick_docker_args WEB_JOYSTICK_ARGS "$JOYSTICK_DEVICE"
+    fi
+    WEB_WATCHDOG_PID="$(start_ephemeral_web_watchdog "$$" "$WEB_CID_FILE")"
+    docker run --rm --pull=never --cidfile "$WEB_CID_FILE" \
+        "${WEB_NET_ARG[@]}" \
+        --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
+        "${WEB_JOYSTICK_ARGS[@]}" \
+        --mount "type=bind,src=${AGENT_DRIVE_ROOT},dst=/opt/agent_drive,readonly" \
+        --mount "type=bind,src=${RUN_DIR},dst=${CONT_RUN_DIR}" \
+        --mount "type=bind,src=${LOG_DIR},dst=${CONT_LOG_DIR}" \
+        "${WEB_EXTRA_MOUNTS[@]}" \
+        "${LOG_ENV_ARGS[@]}" \
+        --workdir "$CONT_RUN_DIR" \
+        -e "HOME=${CONT_RUN_DIR}/home" \
+        -e "AGENT_DRIVE_TOOLS_DIR=${CONT_RUN_DIR}/tools" \
+        --entrypoint /bin/bash "$WEB_IMAGE" -ec '
+            mkdir -p "$HOME"
+            bin="$1"; main_yaml="$2"; port="$3"; shift 3
+            exec "$bin" "$main_yaml" "--port=$port" "$@"
+        ' _ "$CONT_WEB_BIN" "${CONT_RUN_DIR}/profile/main.yaml" "$WEB_PORT" "${WEB_FRONTEND_ARGS[@]}" >"$WEB_LOG" 2>&1 &
+    WEB_PID=$!
+elif [ "$WEB_LAUNCH_MODE" = "container" ] && [ -n "$AGENT_CONTAINER" ]; then
+    if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+        if ! docker exec "$AGENT_CONTAINER" test -d /dev/input 2>/dev/null; then
+            echo "[run_gazebo_robot] WARN: --joystick requested, but container '${AGENT_CONTAINER}' has no /dev/input mount; recreate it with '-v /dev/input:/dev/input --device-cgroup-rule=\"c 13:* rw\" --group-add <host_input_gid>' (not --privileged) for product-side joystick hotplug" >&2
+        fi
+    fi
     docker exec -i -u "$(id -u):$(id -g)" "${LOG_ENV_ARGS[@]}" "$AGENT_CONTAINER" bash -c '
         set -euo pipefail
         run_dir="$1"; web_bin="$2"; web_port="$3"
@@ -727,6 +868,7 @@ GAZEBO_ROBOT_RUNNING
   Robot:               ${ROBOT_STEM} (hardware mode: simulation_enabled=false; wheel link connected)
   World / Cart:        ${MAP_STEM} (cart=${CART_PRESET}, caster_z_offset=${CASTER_Z_OFFSET} m)
   Collision Prev:      ${CP_STATE}
+  Web Runtime:         ${WEB_LAUNCH_MODE} (${AGENT_CONTAINER:-${WEB_IMAGE}})
   Simulator Speed:     ${LOG_DIR}/sim_speed.log
   Deterministic Map:   ${MAP_FILE} (sha256=${MAP_SHA256})
   Web UI:              http://127.0.0.1:${WEB_PORT} (WARNING: web_live listens on 0.0.0.0:${WEB_PORT} on all host interfaces)

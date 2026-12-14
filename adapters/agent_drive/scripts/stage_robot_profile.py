@@ -4,15 +4,19 @@
 For profiles with a checked-in directory under adapters/agent_drive/config/<profile>/, copies that
 directory into --out-dir and places models/<sim_model>/model.stl alongside main.yaml.
 
-For descriptors that declare `base_profile` (e.g. leadshine2, leadshine3), copies ONLY the Gazebo
-transport template from adapters/agent_drive/config/<base_profile>/ and overwrites every
-robot-specific parameter (wheel_base, wheel_radius, gear_ratio, footprint, LiDAR mounts/models/
-crop/extrinsics, IMU mount/latency/hold limit, motor/encoder/ramp/joystick/limit settings) from
-adapters/agent_drive/robots/<robot>.robot.yaml.
+For descriptors that declare `base_profile` (e.g. leadshine2, leadshine3, kt_cart), copies ONLY the
+Gazebo transport template from adapters/agent_drive/config/<base_profile>/ and overwrites every
+robot-specific parameter from adapters/agent_drive/robots/<robot>.robot.yaml.
+
+Applies capability staging toggles (--can-lift-deck, --enable-cameras, --enable-depth,
+--enable-arm, --enable-imu/--disable-imu) uniformly across ALL direct and base_profile robots, and
+always sets explicit `camera_devices: []` when cameras and depth are both disabled so hardware-mode
+agent_drive never probes host /dev/video nodes.
 """
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -68,10 +72,109 @@ _GAZEBO_MOTOR_FIELDS: dict[str, type] = {
     "pdo_stale_ms": int,
 }
 
+_VALID_STEM_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_DEFAULT_D455_CAMERA_IDS = [-5, -6]
+_DEFAULT_D455_SERIALS = ["gz-d455-front", "gz-d455-back"]
+
 
 def resolve_motor_vendor(motor_type: str) -> str | None:
     """Map motor_type string to its vendor YAML block name (leadshine/zlac/moons/vesc)."""
     return _MOTOR_TYPE_TO_VENDOR.get(str(motor_type or "").strip().lower())
+
+
+def _read_yaml_dict(path: Path, label: str) -> dict:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise SystemExit(f"[stage_robot_profile] REFUSED: cannot read {label} '{path}': {exc}") from exc
+    return data if isinstance(data, dict) else {}
+
+
+def _profile_description(main_yaml: Path) -> str:
+    data = _read_yaml_dict(main_yaml, f"profile '{main_yaml.parent.name}'")
+    robot = data.get("robot") if isinstance(data, dict) else None
+    desc = robot.get("description") if isinstance(robot, dict) else None
+    return desc.strip() if isinstance(desc, str) else ""
+
+
+def resolve_profile_and_robot(gazebo_dir: Path, requested: str) -> tuple[str, str, str | None]:
+    """Dynamically resolve a profile name, robot stem, or sim_model stem to (profile, robot_stem, note)."""
+    config_root = gazebo_dir / "config"
+    robots_dir = gazebo_dir / "robots"
+    profiles = sorted(config_root.glob("*/main.yaml")) if config_root.is_dir() else []
+
+    def refuse(message: str) -> None:
+        raise SystemExit(f"[stage_robot_profile] REFUSED: {message}")
+
+    # 1. Exact direct profile directory under config/<requested>/main.yaml.
+    selected = config_root / requested / "main.yaml"
+    if selected.is_file():
+        desc = _profile_description(selected)
+        if not desc:
+            refuse(f"profile '{requested}' is missing robot.description")
+        if not _VALID_STEM_RE.fullmatch(desc) or desc in (".", ".."):
+            refuse(f"profile '{requested}' has invalid robot.description '{desc}'")
+        return requested, desc, None
+
+    # 2. Exact base_profile robot descriptor robots/<requested>.robot.yaml.
+    staged_yaml = robots_dir / f"{requested}.robot.yaml"
+    if staged_yaml.is_file():
+        rdata = _read_yaml_dict(staged_yaml, "robot descriptor")
+        base_prof = str(rdata.get("base_profile", "")).strip()
+        if base_prof and (config_root / base_prof / "main.yaml").is_file():
+            return requested, requested, None
+
+    # 3. Match robot.description in config/*/main.yaml (e.g. generic_diff_drive -> gazebo_generic).
+    desc_matches = [p.parent.name for p in profiles if _profile_description(p) == requested]
+    if desc_matches:
+        if len(desc_matches) > 1:
+            refuse(f"model '{requested}' matches multiple profiles: {' '.join(desc_matches)}")
+        return desc_matches[0], requested, None
+
+    # 4. Match sim_model across all robots/*.robot.yaml descriptors.
+    sim_matches: list[str] = []
+    if robots_dir.is_dir():
+        for r_yaml in sorted(robots_dir.glob("*.robot.yaml")):
+            r_data = _read_yaml_dict(r_yaml, "robot descriptor")
+            if r_data.get("sim_model") == requested:
+                sim_matches.append(r_yaml.name[: -len(".robot.yaml")])
+
+    note: str | None = None
+    if len(sim_matches) > 1:
+        direct_matches = [m for m in sim_matches if (config_root / m / "main.yaml").is_file()]
+        if len(direct_matches) == 1:
+            others = [m for m in sim_matches if m != direct_matches[0]]
+            note = (
+                f"model '{requested}' resolved to default profile '{direct_matches[0]}' "
+                f"(pass --robot {others[0]} for non-default variant)"
+            )
+            sim_matches = direct_matches
+        else:
+            refuse(f"model '{requested}' matches multiple profiles: {' '.join(sim_matches)}")
+
+    if sim_matches:
+        stem = sim_matches[0]
+        if (config_root / stem / "main.yaml").is_file():
+            return stem, stem, note
+        stem_yaml = robots_dir / f"{stem}.robot.yaml"
+        sdata = _read_yaml_dict(stem_yaml, "robot descriptor")
+        if str(sdata.get("base_profile", "")).strip():
+            return stem, stem, note
+        cfg_for_stem = [p.parent.name for p in profiles if _profile_description(p) == stem]
+        if len(cfg_for_stem) == 1:
+            return cfg_for_stem[0], stem, note
+        return stem, stem, note
+
+    all_names = sorted(
+        {p.parent.name for p in profiles}
+        | (
+            {p.name[: -len(".robot.yaml")] for p in robots_dir.glob("*.robot.yaml")}
+            if robots_dir.is_dir()
+            else set()
+        )
+    )
+    refuse(f"unknown profile or model '{requested}' (available: {' '.join(all_names)})")
+    raise AssertionError("unreachable")
 
 
 def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
@@ -204,19 +307,169 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
         motor_path.write_text(yaml.safe_dump(motor_cfg, sort_keys=False), encoding="utf-8")
 
 
-PROFILE_ALIASES = {
-    "trolley_cart": "kt_cart_oci",
-    "lifter_amr": "ulamr_a600_vesc",
-    "dual_lidar_amr": "leadshine1",
-}
+def _rgb_camera_device_ids(robot_cfg: dict, sim_dir: Path, sim_model: str) -> list[int]:
+    ids: list[int] = []
+    for source in (robot_cfg,):
+        sensors = source.get("sensors", {}) or {}
+        if isinstance(sensors, dict):
+            for key, spec in sorted(sensors.items()):
+                if key.startswith("camera_") and isinstance(spec, dict) and "device_id" in spec:
+                    ids.append(int(spec["device_id"]))
+    if ids:
+        return sorted(set(ids))
+    model_yaml = sim_dir / "models" / sim_model / "model.yaml"
+    if model_yaml.is_file():
+        mdata = _read_yaml_dict(model_yaml, "model spec")
+        msensors = mdata.get("sensors", {}) or {}
+        if isinstance(msensors, dict):
+            for key, spec in sorted(msensors.items()):
+                if key.startswith("camera_") and isinstance(spec, dict) and "device_id" in spec:
+                    ids.append(int(spec["device_id"]))
+    return sorted(set(ids)) if ids else [0, 4]
 
-def stage_profile(gazebo_dir: Path, sim_dir: Path, profile_name: str, robot_stem: str, out_dir: Path) -> None:
-    profile_name = PROFILE_ALIASES.get(profile_name, profile_name)
-    robot_stem = PROFILE_ALIASES.get(robot_stem, robot_stem)
+
+def _apply_capability_toggles(
+    out_dir: Path,
+    sim_dir: Path,
+    sim_model: str,
+    robot_cfg: dict,
+    *,
+    enable_cameras: bool = False,
+    enable_depth: bool = False,
+    enable_arm: bool = False,
+    can_lift_deck: bool = False,
+    allow_lift_motion: bool = False,
+    enable_imu: bool = False,
+    disable_imu: bool = False,
+) -> None:
+    main_path = out_dir / "main.yaml"
+    if main_path.is_file():
+        main_cfg = yaml.safe_load(main_path.read_text(encoding="utf-8")) or {}
+        tool_caps = main_cfg.get("tool_capabilities")
+        if not isinstance(tool_caps, dict):
+            tool_caps = {}
+            main_cfg["tool_capabilities"] = tool_caps
+
+        if enable_cameras or enable_depth:
+            cam_ids: list[int] = []
+            if enable_cameras:
+                cam_ids.extend(_rgb_camera_device_ids(robot_cfg, sim_dir, sim_model))
+            if enable_depth:
+                for did in _DEFAULT_D455_CAMERA_IDS:
+                    if did not in cam_ids:
+                        cam_ids.append(did)
+                main_cfg["realsense_serials"] = list(_DEFAULT_D455_SERIALS)
+            else:
+                main_cfg.pop("realsense_serials", None)
+            main_cfg["camera_source"] = "gazebo"
+            main_cfg["camera_devices"] = cam_ids
+            tool_caps["camera"] = True
+        else:
+            main_cfg["camera_devices"] = []
+            main_cfg.pop("camera_source", None)
+            main_cfg.pop("realsense_serials", None)
+            tool_caps["camera"] = False
+
+        if enable_arm:
+            tool_caps["arm"] = True
+
+        if disable_imu:
+            main_cfg["odom_mode"] = "wheel"
+            main_cfg["imu"] = {"vendor": "none"}
+        else:
+            sensors = robot_cfg.get("sensors", {}) or {}
+            imu_spec = sensors.get("imu", {}) if isinstance(sensors, dict) else {}
+            imu_blk = main_cfg.get("imu") if isinstance(main_cfg.get("imu"), dict) else {}
+            need_imu_wire = enable_imu or (
+                isinstance(imu_spec, dict)
+                and bool(imu_spec)
+                and str(imu_blk.get("vendor", "")).strip().lower() in ("", "none")
+            )
+            if need_imu_wire:
+                link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg.get("link"), dict) else {}
+                endpoint = str(link_blk.get("imu_endpoint", "tcp://127.0.0.1:26570"))
+                existing_gz = imu_blk.get("gazebo") if isinstance(imu_blk.get("gazebo"), dict) else {}
+                b_t_imu = existing_gz.get("b_T_imu")
+                if not (isinstance(b_t_imu, list) and len(b_t_imu) == 16):
+                    xyz = imu_spec.get("mount_xyz_m", [0.0, 0.0, 0.0]) if isinstance(imu_spec, dict) else [0.0, 0.0, 0.0]
+                    ix, iy, iz = (float(v) for v in xyz)
+                    b_t_imu = [
+                        1.0, 0.0, 0.0, ix,
+                        0.0, 1.0, 0.0, iy,
+                        0.0, 0.0, 1.0, iz,
+                        0.0, 0.0, 0.0, 1.0,
+                    ]
+                main_cfg["imu"] = {
+                    "vendor": "gazebo",
+                    "gazebo": {
+                        "endpoint": endpoint,
+                        "stamp_path": str(existing_gz.get("stamp_path", "sample_clock")),
+                        "b_T_imu": b_t_imu,
+                    },
+                }
+                if str(main_cfg.get("odom_mode", "")).strip().lower() in ("", "wheel"):
+                    main_cfg["odom_mode"] = "fuse"
+                main_cfg.setdefault("imu_yaw_source", "preintegrated")
+                main_cfg.setdefault("deskew_mode", "piecewise")
+                if isinstance(imu_spec, dict) and "stamp_latency_s" in imu_spec:
+                    main_cfg.setdefault("deskew_imu_time_offset_s", float(imu_spec["stamp_latency_s"]))
+
+        main_path.write_text(yaml.safe_dump(main_cfg, sort_keys=False), encoding="utf-8")
+
+    if can_lift_deck:
+        orgo_dir = out_dir / "tools" / "orgo_lift"
+        orgo_dir.mkdir(parents=True, exist_ok=True)
+        orgo_cfg = {
+            "interface": "can2",
+            "allow_motion": bool(allow_lift_motion),
+            "model": "ORGO-30",
+            "move_timeout_s": 30,
+            "start_at_boot": True,
+        }
+        (orgo_dir / "config.yaml").write_text(
+            "# Gazebo ORGO-30 physics lift controller over simulator-private SocketCAN can2.\n"
+            + yaml.safe_dump(orgo_cfg, sort_keys=False),
+            encoding="utf-8",
+        )
+
+
+def stage_profile(
+    gazebo_dir: Path,
+    sim_dir: Path,
+    profile_name: str,
+    robot_stem: str,
+    out_dir: Path,
+    *,
+    enable_cameras: bool = False,
+    enable_depth: bool = False,
+    enable_arm: bool = False,
+    can_lift_deck: bool = False,
+    allow_lift_motion: bool = False,
+    enable_imu: bool = False,
+    disable_imu: bool = False,
+) -> None:
+    if profile_name == robot_stem:
+        profile_name, robot_stem, note = resolve_profile_and_robot(gazebo_dir, profile_name)
+        if note:
+            print(f"[stage_robot_profile] NOTE: {note}", file=sys.stderr)
+    else:
+        if not (gazebo_dir / "config" / profile_name / "main.yaml").is_file() and not (
+            gazebo_dir / "robots" / f"{profile_name}.robot.yaml"
+        ).is_file():
+            profile_name, resolved_robot, note = resolve_profile_and_robot(gazebo_dir, profile_name)
+            if note:
+                print(f"[stage_robot_profile] NOTE: {note}", file=sys.stderr)
+            if not (gazebo_dir / "robots" / f"{robot_stem}.robot.yaml").is_file():
+                robot_stem = resolved_robot
+        elif not (gazebo_dir / "robots" / f"{robot_stem}.robot.yaml").is_file():
+            _, robot_stem, note = resolve_profile_and_robot(gazebo_dir, robot_stem)
+            if note:
+                print(f"[stage_robot_profile] NOTE: {note}", file=sys.stderr)
+
     robot_yaml_path = gazebo_dir / "robots" / f"{robot_stem}.robot.yaml"
     if not robot_yaml_path.is_file():
         raise SystemExit(f"[stage_robot_profile] REFUSED: missing robot descriptor '{robot_yaml_path}'")
-    robot_cfg = yaml.safe_load(robot_yaml_path.read_text(encoding="utf-8")) or {}
+    robot_cfg = _read_yaml_dict(robot_yaml_path, "robot descriptor")
     sim_model = str(robot_cfg.get("sim_model", "")).strip()
     if not sim_model:
         raise SystemExit(f"[stage_robot_profile] REFUSED: missing sim_model in '{robot_yaml_path}'")
@@ -245,6 +498,20 @@ def stage_profile(gazebo_dir: Path, sim_dir: Path, profile_name: str, robot_stem
     if apply_overrides:
         _stage_overrides(out_dir, robot_cfg)
 
+    _apply_capability_toggles(
+        out_dir,
+        sim_dir,
+        sim_model,
+        robot_cfg,
+        enable_cameras=enable_cameras,
+        enable_depth=enable_depth,
+        enable_arm=enable_arm,
+        can_lift_deck=can_lift_deck,
+        allow_lift_motion=allow_lift_motion,
+        enable_imu=enable_imu,
+        disable_imu=disable_imu,
+    )
+
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
     stl_src = sim_dir / stl_rel
     if stl_src.is_file():
@@ -258,6 +525,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", required=True)
     parser.add_argument("--robot", required=True)
     parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--enable-cameras", action="store_true", help="Stage camera_source: gazebo and RGB/fisheye camera_devices")
+    parser.add_argument("--enable-depth", action="store_true", help="Stage camera_source: gazebo, D455 depth IDs [-5, -6], and realsense_serials")
+    parser.add_argument("--enable-arm", action="store_true", help="Enable tool_capabilities.arm in staged main.yaml")
+    parser.add_argument("--can-lift-deck", action="store_true", help="Stage tools/orgo_lift/config.yaml with interface: can2")
+    parser.add_argument("--allow-lift-motion", action="store_true", help="Set allow_motion: true in staged can2 orgo_lift/config.yaml")
+    imu_grp = parser.add_mutually_exclusive_group()
+    imu_grp.add_argument("--enable-imu", action="store_true", help="Ensure Gazebo IMU source and fuse odometry in staged main.yaml")
+    imu_grp.add_argument("--disable-imu", action="store_true", help="Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml")
     args = parser.parse_args(argv)
     stage_profile(
         Path(args.gazebo_dir).resolve(),
@@ -265,6 +540,13 @@ def main(argv: list[str] | None = None) -> int:
         args.profile,
         args.robot,
         Path(args.out_dir).resolve(),
+        enable_cameras=args.enable_cameras,
+        enable_depth=args.enable_depth,
+        enable_arm=args.enable_arm,
+        can_lift_deck=args.can_lift_deck,
+        allow_lift_motion=args.allow_lift_motion,
+        enable_imu=args.enable_imu,
+        disable_imu=args.disable_imu,
     )
     return 0
 

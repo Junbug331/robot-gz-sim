@@ -1,4 +1,4 @@
-# ULAMR-A600-VESC lifter robot description for Gazebo Harmonic.
+# ULAMR-A600-VESC lifter robot description for Gazebo Jetty.
 # Fidelity register and evidence sources: ulamr_a600_vesc/FIDELITY.md.
 robot: ulamr_a600_vesc
 sim_model: lifter_amr

@@ -1,4 +1,4 @@
-# KT-Cart-OCI robot description for Gazebo Harmonic (measured geometry from sim/robots/kt_cart and config/KT-Cart-OCI).
+# KT-Cart-OCI robot description for Gazebo Jetty (measured geometry from sim/robots/kt_cart and config/KT-Cart-OCI).
 robot: kt_cart_oci
 sim_model: trolley_cart
 kind: physical_robot

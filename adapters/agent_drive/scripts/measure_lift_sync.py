@@ -9,14 +9,62 @@ import argparse, contextlib, json, math, os, re, shutil, signal, statistics, sub
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SCRIPT_DIR.parents[4]
-SIM_DIR = REPO_ROOT / "sim" / "robot-gz-sim"
-_TOOLS_SIM_DIR = str(REPO_ROOT / "tools" / "sim")
-if _TOOLS_SIM_DIR not in sys.path:
-    sys.path.insert(0, _TOOLS_SIM_DIR)
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+from adapter_workspace import WorkspaceResolutionError, require_agent_drive_root, resolve_sim_dir  # noqa: E402
 
-from e2e_process import stop_booted  # noqa: E402
+SIM_DIR = resolve_sim_dir(SCRIPT_DIR)
+_RUNTIME_DIR = str(SIM_DIR / "scripts" / "runtime")
+if _RUNTIME_DIR not in sys.path:
+    sys.path.insert(0, _RUNTIME_DIR)
+from process_guard import stop_process  # noqa: E402
+
 GZ_ENTRYPOINT = "/usr/local/bin/gazebo_sim_entrypoint.sh"
+_GZ_WHEEL_MARKER = b"Gazebo Sim wheels (the motor file's gazebo: block)"
+_GZ_LIDAR_MARKER = b"[LiDAR-Gazebo]"
+
+
+def is_gazebo_on_binary(bin_path: Path) -> bool:
+    try:
+        data = bin_path.read_bytes()
+    except OSError:
+        return False
+    return (_GZ_WHEEL_MARKER in data) and (_GZ_LIDAR_MARKER in data)
+
+
+def resolve_web_binary(repo_root: Path, explicit: str) -> tuple[Path, str]:
+    candidates: list[Path] = []
+    if explicit:
+        p = Path(explicit)
+        candidates.append(p if p.is_absolute() else (repo_root / p))
+    else:
+        candidates.extend([
+            repo_root / "build_gazebo" / "app" / "agent_drive_web_live",
+            repo_root / "build" / "app" / "agent_drive_web_live",
+            repo_root / "build" / "agent_drive_web_live",
+        ])
+    off_bins: list[Path] = []
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            resolved = cand.resolve()
+            if is_gazebo_on_binary(resolved):
+                try:
+                    rel = resolved.relative_to(repo_root.resolve()).as_posix()
+                except ValueError as exc:
+                    raise SystemExit(
+                        f"[lift-sync] REFUSED: binary '{resolved}' must live under agent_drive root '{repo_root}'"
+                    ) from exc
+                return resolved, rel
+            off_bins.append(resolved)
+    if off_bins:
+        raise SystemExit(
+            f"[lift-sync] REFUSED: '{off_bins[0]}' was built with BUILD_ROS_GAZEBO_SIM=OFF "
+            "(rebuild with -DBUILD_ROS_GAZEBO_SIM=ON into build_gazebo/)"
+        )
+    raise SystemExit(
+        f"[lift-sync] REFUSED: no executable BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live found "
+        f"(checked: {', '.join(str(c) for c in candidates)})"
+    )
 
 PAGE_INIT_JS = r"""
 (() => {
@@ -456,67 +504,131 @@ class StreamCollector:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             with contextlib.redirect_stdout(sys.stderr):
-                ended = stop_booted(self.proc, name="docker exec collector",
-                                    stop_signal=signal.SIGKILL, expect_status=-signal.SIGKILL)
+                ended = stop_process(self.proc, name="docker exec collector",
+                                     stop_signal=signal.SIGKILL, expect_status=-signal.SIGKILL)
             if ended.failure:
                 print(f"[lift-sync] teardown note: {ended.failure}", file=sys.stderr, flush=True)
         self._thread.join(timeout=2)
 
 
-def start_stack(args, tmp_dir):
-    run_sim_sh = str(SIM_DIR / "scripts" / "run_gazebo_sim.sh")
-    world_src = Path(args.world) if Path(args.world).is_file() else Path(subprocess.check_output(["bash", run_sim_sh, "--resolve-world", args.world], text=True).strip())
-    mounted_world = tmp_dir / Path(args.world).name
-    shutil.copyfile(world_src, mounted_world)
+class ManagedStack:
+    """Fail-safe stack holder: tears down partial resources if startup fails or times out."""
 
-    sim_ready = tmp_dir / "sim.ready"
-    sim_log = (Path(args.out_dir) / "gazebo_sim.log").open("w")
-    sim_proc = subprocess.Popen(
-        [run_sim_sh, "--headless", "--gpu", args.gpu, "--robot", "lifter_amr",
-         "--world", str(mounted_world), "--can-lift-deck", "--web-relay-port", str(args.port),
-         "--timeout-s", str(args.timeout_s), "--image", args.image, "--ready-file", str(sim_ready)],
-        stdout=sim_log, stderr=subprocess.STDOUT, start_new_session=True,
-    )
-    eventually(lambda: sim_ready.is_file() and sim_ready.stat().st_size > 0, "Gazebo ready", timeout_s=args.timeout_s)
-    m = re.search(r"container_id=([0-9a-f]{64})", sim_ready.read_text())
-    if not m:
-        raise RuntimeError(f"missing container_id in {sim_ready.read_text()!r}")
-    sim_id = m.group(1)
+    def __init__(self):
+        self.sim_proc = None
+        self.sim_id = None
+        self.sim_log = None
+        self.web_proc = None
+        self.web_cid_file = None
+        self.web_log = None
+        self.can_col = None
+        self.gz_col = None
+        self.clk_col = None
 
-    can_col = StreamCollector(sim_id, CAN_SNIFFER_PY)
-    gz_col = StreamCollector(sim_id, GZ_SUB_PY, ("joint", "/model/lifter_amr/lift_joint_state"), True)
-    clk_col = StreamCollector(sim_id, GZ_SUB_PY, ("clock", "/clock"), True)
-    eventually(lambda: len(gz_col.snapshot()) >= 5, "Gazebo lift_joint_state live", timeout_s=args.timeout_s)
+    def __enter__(self):
+        return self
 
-    web_cid_file = tmp_dir / "web.cid"
-    web_log = (Path(args.out_dir) / "web_live.log").open("w")
-    uid, gid = os.getuid(), os.getgid()
-    web_proc = subprocess.Popen(
-        ["docker", "run", "--rm", "--pull=never", "--cidfile", str(web_cid_file),
-         "--network", f"container:{sim_id}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-         "--user", f"{uid}:{gid}", "--mount", f"type=bind,src={REPO_ROOT},dst=/opt/agent_drive,readonly",
-         "--tmpfs", f"/run/orgo-deck:uid={uid},gid={gid},mode=0700", "--workdir", "/run/orgo-deck",
-         "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1", "-e", "HOME=/run/orgo-deck",
-         "-e", "AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools", "--entrypoint", "/bin/bash", args.web_image, "-ec",
-         'mkdir -p "$AGENT_DRIVE_TOOLS_DIR/orgo_lift"; '
-         'printf "interface: \\"can2\\"\\nallow_motion: false\\nmodel: \\"ORGO-30\\"\\nmove_timeout_s: 30\\nstart_at_boot: true\\n" '
-         '>"$AGENT_DRIVE_TOOLS_DIR/orgo_lift/config.yaml"; '
-         'exec "/opt/agent_drive/$1" /opt/agent_drive/sim/robot-gz-sim/adapters/agent_drive/config/ulamr_a600_vesc/main.yaml '
-         '"--port=$2" --frontend-dir=/opt/agent_drive/web/frontend',
-         "_", args.binary, str(args.port)],
-        stdout=web_log, stderr=subprocess.STDOUT, start_new_session=True,
-    )
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
 
-    def web_ready():
-        if web_proc.poll() is not None:
-            raise RuntimeError(f"web_live exited early rc={web_proc.returncode}")
-        try:
-            return api_json(args.port, "/api/status", timeout=1.0)[0] == 200
-        except OSError:
-            return False
+    def close(self):
+        for col in (self.can_col, self.gz_col, self.clk_col):
+            if col is not None:
+                try:
+                    col.close()
+                except Exception:
+                    pass
+        self.can_col = self.gz_col = self.clk_col = None
+        stop_stack(self.sim_proc, self.web_proc, self.web_cid_file, self.sim_log, self.web_log, sim_id=self.sim_id)
+        self.sim_proc = self.web_proc = self.sim_log = self.web_log = self.web_cid_file = self.sim_id = None
 
-    eventually(web_ready, "agent_drive_web_live /api/status", timeout_s=args.timeout_s)
-    return sim_proc, sim_id, sim_log, web_proc, web_cid_file, web_log, can_col, gz_col, clk_col
+
+def start_stack(args, tmp_dir, repo_root: Path, web_rel: str) -> ManagedStack:
+    stack = ManagedStack()
+    try:
+        run_sim_sh = str(SIM_DIR / "scripts" / "run_gazebo_sim.sh")
+        world_src = (
+            Path(args.world)
+            if Path(args.world).is_file()
+            else Path(subprocess.check_output(["bash", run_sim_sh, "--resolve-world", args.world], text=True).strip())
+        )
+        mounted_world = tmp_dir / Path(args.world).name
+        shutil.copyfile(world_src, mounted_world)
+
+        staged_profile = tmp_dir / "profile"
+        subprocess.run(
+            [
+                sys.executable, "-B", str(SCRIPT_DIR / "stage_robot_profile.py"),
+                "--gazebo-dir", str(SIM_DIR / "adapters" / "agent_drive"),
+                "--sim-dir", str(SIM_DIR),
+                "--profile", "ulamr_a600_vesc",
+                "--robot", "ulamr_a600_vesc",
+                "--out-dir", str(staged_profile),
+                "--can-lift-deck",
+            ],
+            check=True,
+        )
+        tools_dir = tmp_dir / "tools"
+        if (staged_profile / "tools").is_dir():
+            shutil.copytree(staged_profile / "tools", tools_dir, dirs_exist_ok=True)
+            shutil.rmtree(staged_profile / "tools")
+        else:
+            tools_dir.mkdir(parents=True, exist_ok=True)
+        (tmp_dir / "home").mkdir(parents=True, exist_ok=True)
+        shutil.copytree(staged_profile, tmp_dir / "config" / "ulamr_a600_vesc", dirs_exist_ok=True)
+
+        sim_ready = tmp_dir / "sim.ready"
+        stack.sim_log = (Path(args.out_dir) / "gazebo_sim.log").open("w")
+        stack.sim_proc = subprocess.Popen(
+            [run_sim_sh, "--headless", "--gpu", args.gpu, "--robot", "lifter_amr",
+             "--world", str(mounted_world), "--can-lift-deck", "--web-relay-port", str(args.port),
+             "--parent-pid", str(os.getpid()),
+             "--timeout-s", str(args.timeout_s), "--image", args.image, "--ready-file", str(sim_ready)],
+            stdout=stack.sim_log, stderr=subprocess.STDOUT, start_new_session=True,
+        )
+        eventually(lambda: sim_ready.is_file() and sim_ready.stat().st_size > 0, "Gazebo ready", timeout_s=args.timeout_s)
+        m = re.search(r"container_id=([0-9a-f]{64})", sim_ready.read_text())
+        if not m:
+            raise RuntimeError(f"missing container_id in {sim_ready.read_text()!r}")
+        stack.sim_id = m.group(1)
+
+        stack.can_col = StreamCollector(stack.sim_id, CAN_SNIFFER_PY)
+        stack.gz_col = StreamCollector(stack.sim_id, GZ_SUB_PY, ("joint", "/model/lifter_amr/lift_joint_state"), True)
+        stack.clk_col = StreamCollector(stack.sim_id, GZ_SUB_PY, ("clock", "/clock"), True)
+        eventually(lambda: len(stack.gz_col.snapshot()) >= 5, "Gazebo lift_joint_state live", timeout_s=args.timeout_s)
+
+        stack.web_cid_file = tmp_dir / "web.cid"
+        stack.web_log = (Path(args.out_dir) / "web_live.log").open("w")
+        uid, gid = os.getuid(), os.getgid()
+        stack.web_proc = subprocess.Popen(
+            ["docker", "run", "--rm", "--pull=never", "--cidfile", str(stack.web_cid_file),
+             "--network", f"container:{stack.sim_id}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+             "--user", f"{uid}:{gid}",
+             "--mount", f"type=bind,src={repo_root},dst=/opt/agent_drive,readonly",
+             "--mount", f"type=bind,src={tmp_dir},dst=/run/orgo-deck",
+             "--workdir", "/run/orgo-deck",
+             "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1", "-e", "HOME=/run/orgo-deck/home",
+             "-e", "AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools", "--entrypoint", "/bin/bash", args.web_image, "-ec",
+             'exec "/opt/agent_drive/$1" /run/orgo-deck/profile/main.yaml '
+             '"--port=$2" --frontend-dir=/opt/agent_drive/web/frontend',
+             "_", web_rel, str(args.port)],
+            stdout=stack.web_log, stderr=subprocess.STDOUT, start_new_session=True,
+        )
+
+        def web_ready():
+            if stack.web_proc.poll() is not None:
+                raise RuntimeError(f"web_live exited early rc={stack.web_proc.returncode}")
+            try:
+                return api_json(args.port, "/api/status", timeout=1.0)[0] == 200
+            except OSError:
+                return False
+
+        eventually(web_ready, "agent_drive_web_live /api/status", timeout_s=args.timeout_s)
+        return stack
+    except BaseException:
+        stack.close()
+        raise
 
 
 def stop_stack(sim_proc, web_proc, web_cid_file, sim_log, web_log, sim_id=None):
@@ -532,7 +644,7 @@ def stop_stack(sim_proc, web_proc, web_cid_file, sim_log, web_log, sim_id=None):
         if proc is None:
             continue
         with contextlib.redirect_stdout(sys.stderr):
-            ended = stop_booted(proc, name=name, expect_status=expect, stop_signal=signal.SIGTERM)
+            ended = stop_process(proc, name=name, expect_status=expect, stop_signal=signal.SIGTERM)
         if ended.failure:
             print(f"[lift-sync] teardown note: {ended.failure}", file=sys.stderr, flush=True)
         if proc is sim_proc and ended.timed_out and sim_id:
@@ -628,6 +740,14 @@ def invoke_browser(args, out_dir, shots_dir):
 
 
 def run_proof(args):
+    try:
+        repo_root = require_agent_drive_root(SIM_DIR, explicit=args.agent_drive_root, caller="lift-sync")
+    except WorkspaceResolutionError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    _, web_rel = resolve_web_binary(repo_root, args.binary)
+    if not args.host_workspace:
+        args.host_workspace = str(repo_root.parent)
     if args.browser_container and _container_path(Path(__file__), Path(args.host_workspace).resolve(), Path(args.container_workspace)) is None:
         raise ValueError(f"script {Path(__file__).resolve()} is outside --host-workspace {Path(args.host_workspace).resolve()}")
     out_dir = Path(args.out_dir).resolve()
@@ -636,12 +756,10 @@ def run_proof(args):
     shots_dir.mkdir(parents=True, exist_ok=True)
     tmp_parent = os.environ.get("TMPDIR") or tempfile.gettempdir()
 
-    sim_proc = sim_id = web_proc = sim_log = web_log = web_cid_file = can_col = gz_col = clk_col = None
     with tempfile.TemporaryDirectory(prefix="lift_sync_e2e_", dir=tmp_parent) as tmp_s:
-        try:
-            print("[lift-sync] starting Gazebo + agent_drive_web_live ...", flush=True)
-            sim_proc, sim_id, sim_log, web_proc, web_cid_file, web_log, can_col, gz_col, clk_col = start_stack(args, Path(tmp_s))
-            print(f"[lift-sync] ready sim_id={sim_id[:12]} port={args.port}", flush=True)
+        print("[lift-sync] starting Gazebo + agent_drive_web_live ...", flush=True)
+        with start_stack(args, Path(tmp_s), repo_root, web_rel) as stack:
+            print(f"[lift-sync] ready sim_id={stack.sim_id[:12]} port={args.port}", flush=True)
 
             eventually(lambda: api_json(args.port, "/api/tools/orgo_lift/status")[1].get("connected") is True, "orgo_lift connected", 15.0)
             assert api_json(args.port, "/api/tools/orgo_lift/config", {"allow_motion": True})[0] == 200
@@ -656,9 +774,9 @@ def run_proof(args):
             print("[lift-sync] running Playwright scripted-gamepad session ...", flush=True)
             trace = invoke_browser(args, out_dir, shots_dir)
 
-            can_events = [json.loads(x) for x in can_col.snapshot()]
-            gz_samples = [(int(a), float(b), float(c), float(d)) for a, b, c, d in (ln.split() for ln in gz_col.snapshot()) if a]
-            rtf_stats = compute_rtf(clk_col.snapshot())
+            can_events = [json.loads(x) for x in stack.can_col.snapshot()]
+            gz_samples = [(int(a), float(b), float(c), float(d)) for a, b, c, d in (ln.split() for ln in stack.gz_col.snapshot()) if a]
+            rtf_stats = compute_rtf(stack.clk_col.snapshot())
             marks, ui_checks = trace["marks"], trace["ui_checks"]
             ws_ev, view_ev, stat_ev = trace["ws_events"], trace["view_events"], trace["status_events"]
 
@@ -668,6 +786,8 @@ def run_proof(args):
             def gz_delta(a_ns, b_ns):
                 p0, _ = interp_gz(gz_samples, a_ns)
                 p1, _ = interp_gz(gz_samples, b_ns)
+                if p0 is None or p1 is None:
+                    return 0.0
                 return round(abs(p1 - p0), 4)
 
             edge_cases = {
@@ -684,18 +804,45 @@ def run_proof(args):
                                   "gazebo_delta_mm": gz_delta(marks["tool_off_start_ns"], marks["tool_off_end_ns"])},
             }
 
-            def measure_move(mark_ns, direction):
+            missing_event_findings: list[str] = []
+
+            def measure_move(label, mark_ns, direction):
                 key = "right" if direction == "up" else "left"
                 trig = first_after(ws_ev, mark_ns, lambda e: e["dir"] == "tx" and e["msg"].get("type") == "input" and (e["msg"].get("lift_triggers") or {}).get(key, 0) >= 0.6)
+                if trig is None:
+                    msg = f"{label}: missing WS trigger event ({key}>=0.6)"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 t0 = trig["t_ns"]
                 can_cmd = first_after(can_events, t0, lambda e: e["dir"] == "tx" and e["op"] == direction)
+                if can_cmd is None:
+                    msg = f"{label}: missing CAN tx '{direction}' event after trigger"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 can_ack = first_after(can_events, can_cmd["t_ns"], lambda e: e["dir"] == "rx" and e["op"] == "ack")
                 gz0, _ = interp_gz(gz_samples, t0)
+                if gz0 is None:
+                    msg = f"{label}: missing Gazebo joint sample at trigger time"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 sign = 1.0 if direction == "up" else -1.0
-                gz_move = next(s for s in gz_samples if s[0] >= t0 and sign * (s[2] - gz0) >= 0.10)
+                gz_move = next((s for s in gz_samples if s[0] >= t0 and sign * (s[2] - gz0) >= 0.10), None)
+                if gz_move is None:
+                    msg = f"{label}: Gazebo lift did not move >=0.10 mm in direction '{direction}'"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 prev_v = [e for e in view_ev if e["t_ns"] <= t0 and e["drawn_mm"] is not None]
-                v0 = (prev_v[-1] if prev_v else first_after(view_ev, t0, lambda e: e["drawn_mm"] is not None))["drawn_mm"]
+                v_base = prev_v[-1] if prev_v else first_after(view_ev, t0, lambda e: e["drawn_mm"] is not None)
+                if v_base is None:
+                    msg = f"{label}: missing baseline 3D view height sample"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
+                v0 = v_base["drawn_mm"]
                 v_move = first_after(view_ev, t0, lambda e: e["drawn_mm"] is not None and sign * (e["drawn_mm"] - v0) >= 0.10)
+                if v_move is None:
+                    msg = f"{label}: 3D view lift did not move >=0.10 mm in direction '{direction}'"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 return {
                     "start_gz_mm": round(gz0, 3),
                     "trigger_to_can_order_ms": round((can_cmd["t_ns"] - t0) / 1e6, 2),
@@ -704,14 +851,30 @@ def run_proof(args):
                     "trigger_to_3d_motion_ms": round((v_move["t_ns"] - t0) / 1e6, 2),
                 }
 
-            def measure_stop(mark_ns, pred, expect_view=True, prev_moving="up"):
-                t0 = first_after(ws_ev, mark_ns, pred)["t_ns"] if pred else mark_ns
+            def measure_stop(label, mark_ns, pred, expect_view=True, prev_moving="up"):
+                if pred:
+                    ref_ev = first_after(ws_ev, mark_ns, pred)
+                    if ref_ev is None:
+                        msg = f"{label}: missing WS stop reference event"
+                        missing_event_findings.append(msg)
+                        return {"error": msg}
+                    t0 = ref_ev["t_ns"]
+                else:
+                    t0 = mark_ns
                 can_stop = first_after(can_events, t0, lambda e: e["dir"] == "tx" and e["op"] == "stop")
+                if can_stop is None:
+                    msg = f"{label}: missing CAN tx 'stop' event"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 can_ack = first_after(can_events, can_stop["t_ns"], lambda e: e["dir"] == "rx" and e["op"] == "ack")
                 next_move = first_after(can_events, can_stop["t_ns"] + 1, lambda e: e["dir"] == "tx" and e["op"] in ("up", "down"))
                 gz_t0, _ = interp_gz(gz_samples, t0)
                 gz_can, _ = interp_gz(gz_samples, can_stop["t_ns"])
                 final_mm, settled_ns = settled_gz(gz_samples, t0, stop_before_ns=next_move["t_ns"] if next_move else None)
+                if gz_t0 is None or gz_can is None or final_mm is None or settled_ns is None:
+                    msg = f"{label}: missing Gazebo settled samples after stop"
+                    missing_event_findings.append(msg)
+                    return {"error": msg}
                 v_stop = first_after(view_ev, t0, lambda e: e["moving"] != prev_moving) if expect_view else None
                 return {
                     "ref_to_can_stop_ms": round((can_stop["t_ns"] - t0) / 1e6, 2),
@@ -726,15 +889,20 @@ def run_proof(args):
 
             is_rel = lambda e: e["dir"] == "tx" and e["msg"].get("type") == "input" and (e["msg"].get("lift_triggers") or {}).get("left", 1) <= 0.4 and (e["msg"].get("lift_triggers") or {}).get("right", 1) <= 0.4
             is_both = lambda e: e["dir"] == "tx" and e["msg"].get("type") == "input" and (e["msg"].get("lift_triggers") or {}).get("left", 0) >= 0.6 and (e["msg"].get("lift_triggers") or {}).get("right", 0) >= 0.6
-            last_before_lost = [e for e in ws_ev if e["dir"] == "tx" and e["msg"].get("type") == "input" and e["t_ns"] <= marks["lost_link_cmd_ns"] + 50_000_000][-1]
+            before_lost_list = [e for e in ws_ev if e["dir"] == "tx" and e["msg"].get("type") == "input" and e["t_ns"] <= marks["lost_link_cmd_ns"] + 50_000_000]
 
-            raise_m = measure_move(marks["raise_cmd_ns"], "up")
-            rel_up_m = measure_stop(marks["release_up_cmd_ns"], is_rel, True, "up")
-            lower_m = measure_move(marks["lower_cmd_ns"], "down")
-            rel_dn_m = measure_stop(marks["release_down_cmd_ns"], is_rel, True, "down")
-            both_m = measure_stop(marks["both_cmd_ns"], is_both, True, "up")
-            lost_m = measure_stop(last_before_lost["t_ns"], None, True, "up")
-            close_m = measure_stop(marks["close_tab_ns"], None, False, "up")
+            raise_m = measure_move("raise", marks["raise_cmd_ns"], "up")
+            rel_up_m = measure_stop("release_after_raise", marks["release_up_cmd_ns"], is_rel, True, "up")
+            lower_m = measure_move("lower", marks["lower_cmd_ns"], "down")
+            rel_dn_m = measure_stop("release_after_lower", marks["release_down_cmd_ns"], is_rel, True, "down")
+            both_m = measure_stop("both_triggers", marks["both_cmd_ns"], is_both, True, "up")
+            if before_lost_list:
+                lost_m = measure_stop("lost_link", before_lost_list[-1]["t_ns"], None, True, "up")
+            else:
+                msg = "lost_link: missing WS input event before lost_link mark"
+                missing_event_findings.append(msg)
+                lost_m = {"error": msg}
+            close_m = measure_stop("closed_tab", marks["close_tab_ns"], None, False, "up")
 
             moving_abs, moving_signed, mesh_diffs = [], [], []
             for e in view_ev:
@@ -751,7 +919,7 @@ def run_proof(args):
             for name, a, b in (("bottom_0mm", marks["rest_bottom_start_ns"], marks["rest_bottom_end_ns"]),
                                ("mid_after_raise", marks["rest_mid1_start_ns"], marks["rest_mid1_end_ns"]),
                                ("mid_after_lower", marks["rest_mid2_start_ns"], marks["rest_mid2_end_ns"])):
-                errs = [abs(e["drawn_mm"] - interp_gz(gz_samples, e["t_ns"])[0]) for e in view_ev if a <= e["t_ns"] <= b and e["drawn_mm"] is not None]
+                errs = [abs(e["drawn_mm"] - interp_gz(gz_samples, e["t_ns"])[0]) for e in view_ev if a <= e["t_ns"] <= b and e["drawn_mm"] is not None and interp_gz(gz_samples, e["t_ns"])[0] is not None]
                 all_rest.extend(errs)
                 rest_wins[name] = {"samples": len(errs), "mean_abs_mm": round(statistics.mean(errs), 4) if errs else None, "max_abs_mm": round(max(errs), 4) if errs else None}
 
@@ -772,7 +940,7 @@ def run_proof(args):
             sync_rest = {"samples": len(all_rest), "abs_mean_mm": round(statistics.mean(all_rest), 4) if all_rest else None,
                          "abs_max_mm": round(max(all_rest), 4) if all_rest else None, "windows": rest_wins}
 
-            findings = []
+            findings = list(missing_event_findings)
             if trace["console_errors"] or trace["page_errors"]:
                 findings.append(f"browser errors: console={len(trace['console_errors'])} page={len(trace['page_errors'])}")
             if not rtf_stats["whole_run_rtf"] or rtf_stats["whole_run_rtf"] < 0.99:
@@ -790,7 +958,7 @@ def run_proof(args):
                 findings.append(f"lift_tool_off failed: {edge_cases['lift_tool_off']}")
 
             summary = {
-                "world": args.world, "sim_image": args.image, "binary": args.binary,
+                "world": args.world, "sim_image": args.image, "binary": web_rel,
                 "clock_calibration": trace["clock_calibration"], "rtf": rtf_stats,
                 "counts": {"gz_joint_samples": len(gz_samples), "view_samples": len(view_ev), "can_cmd_ack_events": len(can_events),
                            "ws_events": len(ws_ev), "console_errors": len(trace["console_errors"]), "page_errors": len(trace["page_errors"])},
@@ -803,22 +971,18 @@ def run_proof(args):
             (out_dir / "can_events.json").write_text(json.dumps(can_events, indent=2) + "\n")
             print("[lift-sync] SUMMARY:\n" + json.dumps(summary, indent=2), flush=True)
             return 0 if not findings else 1
-        finally:
-            for col in (can_col, gz_col, clk_col):
-                if col:
-                    col.close()
-            stop_stack(sim_proc, web_proc, web_cid_file, sim_log, web_log, sim_id=sim_id)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--agent-drive-root", default="", help="Path to agent_drive checkout (overrides AGENT_DRIVE_ROOT env, nested parent, and sibling ../agent_drive)")
     ap.add_argument("--browser-only", action="store_true", help="Run only the Playwright browser session")
     ap.add_argument("--browser-trace-out", default="")
     ap.add_argument("--browser-container", default="", help="Optional Docker container with Playwright installed")
-    ap.add_argument("--host-workspace", default=str(REPO_ROOT.parent))
+    ap.add_argument("--host-workspace", default="", help="Host workspace root mounted into --browser-container (default: parent of agent_drive root)")
     ap.add_argument("--container-workspace", default="/root/workspace")
-    ap.add_argument("--binary", default="build/app/agent_drive_web_live", help="Checkout-relative path to agent_drive_web_live")
-    ap.add_argument("--image", default="gazebo_sim:local")
+    ap.add_argument("--binary", default="", help="Checkout-relative or absolute path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live (default: auto build_gazebo/ then build/)")
+    ap.add_argument("--image", default=os.environ.get("GAZEBO_SIM_IMAGE", "gazebo_sim:local"))
     ap.add_argument("--web-image", default="rovifylab/agent_drive_dev:latest")
     ap.add_argument("--world", default="rolltainer_real_rack.sdf")
     ap.add_argument("--gpu", default="auto", choices=("cpu", "nvidia", "auto"))

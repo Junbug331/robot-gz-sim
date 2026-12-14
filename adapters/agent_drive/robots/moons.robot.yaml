@@ -1,4 +1,4 @@
-# MOONS MBDV robot description for Gazebo Harmonic (shared sim/robots/moons/body.stl and config/moons).
+# MOONS MBDV robot description for Gazebo Jetty (shared sim/robots/moons/body.stl and config/moons).
 robot: moons
 sim_model: arm_amr
 kind: physical_robot

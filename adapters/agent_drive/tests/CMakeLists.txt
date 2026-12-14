@@ -149,6 +149,14 @@ agent_drive_add_python_test(
     NAME gazebo_sim_adapter_camera_guard_test
     SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/test_adapter_cmake_camera_guard.py
 )
+agent_drive_add_python_test(
+    NAME gazebo_sim_rolltainer_maps_test
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/test_rolltainer_maps.py
+)
+agent_drive_add_python_test(
+    NAME gazebo_sim_user_scripts_adapter_test
+    SCRIPT ${CMAKE_CURRENT_SOURCE_DIR}/test_user_scripts_adapter.py
+)
 if(TARGET gazebo_stop_bound_oracle)
     agent_drive_add_python_test(
         NAME gazebo_sim_stop_bound_test
