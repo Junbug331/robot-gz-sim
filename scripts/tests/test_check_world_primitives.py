@@ -628,8 +628,22 @@ class WorldPrimitivesGuardTests(unittest.TestCase):
             rwg.render_parked_row_world_sdf(("asia_std_tht5a",), gap_m=0.30)
         with self.assertRaises(ValueError):
             rwg.render_parked_row_world_sdf(gap_m=float("nan"))
+        # Reference & narrow_long presets now generate dynamic multi-body swivel + rolling casters.
+        ref_mix = rwg.render_rolltainer_world_sdf(rwg.get_cart_preset("reference"), swivel_pattern="mixed")
+        ref_root = ET.fromstring(ref_mix)
+        ref_model = ref_root.find(".//world/model[@name='rolltainer_0']")
+        self.assertIsNotNone(ref_model)
+        self.assertEqual(ref_model.findtext("./static").strip(), "false")
+        self.assertEqual(
+            {j.attrib.get("name") for j in ref_model.findall("./joint") if (j.attrib.get("name") or "").endswith("_swivel_joint")},
+            {f"caster_{i}_swivel_joint" for i in range(4)},
+        )
+        self.assertEqual(
+            {j.attrib.get("name") for j in ref_model.findall("./joint") if (j.attrib.get("name") or "").endswith("_wheel_joint")},
+            {f"caster_{i}_wheel_joint" for i in range(4)},
+        )
         with self.assertRaises(ValueError):
-            rwg.render_rolltainer_world_sdf(rwg.get_cart_preset("reference"), swivel_pattern="mixed")
+            rwg.render_rolltainer_world_sdf(rwg.get_cart_preset("reference"), swivel_pattern="bogus_pattern")
         with tempfile.TemporaryDirectory(prefix="sim-rolltainer-types_miss_", dir=_temp_parent()) as scratch:
             with self.assertRaises(FileNotFoundError):
                 rcs.verify_catalog_meshes_present(Path(scratch))

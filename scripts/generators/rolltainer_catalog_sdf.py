@@ -28,9 +28,14 @@ from rolltainer_real_rack_sdf import (  # noqa: E402
     DEFAULT_REAL_RACK,
     DEFAULT_RIG,
     RACK_MESH_ROOT,
+    SWIVEL_DAMPING_NMS,
+    SWIVEL_FRICTION_NM,
+    WHEEL_DAMPING_NMS,
+    WHEEL_FRICTION_NM,
     _box_inertia,
     _check_finite,
     _cylinder_inertia_y,
+    render_caster_wheel_collisions_xml,
     render_real_rack_model_xml,
     resolve_swivel_yaws,
     verify_rack_meshes_present,
@@ -282,6 +287,7 @@ def _render_casters_xml(
         s_diam = c.wheel_diam_m / _REF_WHEEL_DIAM_M
         s_wid = ww / _REF_WHEEL_WIDTH_M
 
+        wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wr, ww)
         if not c.swivel:
             # Fixed caster: rigid fork directly on frame_link, NO swivel joint.
             clear = uz - c.wheel_diam_m
@@ -315,17 +321,13 @@ def _render_casters_xml(
                 f"""      <link name="caster_{idx}_wheel">
         <pose>{c.x_m:.4f} {c.y_m:.4f} {wr:.4f} 0 0 0</pose>
         <inertial><mass>{wh_mass:.3f}</mass><inertia><ixx>{wh_ixx:.6f}</ixx><ixy>0</ixy><ixz>0</ixz><iyy>{wh_iyy:.6f}</iyy><iyz>0</iyz><izz>{wh_izz:.6f}</izz></inertia></inertial>
-        <collision name="caster_{idx}_wheel_col">
-          <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>{wr:.4f}</radius><length>{ww:.4f}</length></cylinder></geometry>
-          <surface><friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact></surface>
-        </collision>
+{wheel_cols_xml}
         <visual name="caster_{idx}_tire_vis"><geometry><mesh><uri>{RACK_MESH_ROOT}/rack_caster_wheel_tire.stl</uri><scale>{s_diam:.4f} {s_wid:.4f} {s_diam:.4f}</scale></mesh></geometry>{mat_tire}</visual>
         <visual name="caster_{idx}_hub_vis"><geometry><mesh><uri>{RACK_MESH_ROOT}/rack_caster_wheel_hub.stl</uri><scale>{s_diam:.4f} {s_wid:.4f} {s_diam:.4f}</scale></mesh></geometry>{mat_hub}</visual>
       </link>
       <joint name="caster_{idx}_wheel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_{idx}_wheel</child>
-        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.01</damping><friction>0.01</friction></dynamics></axis>
+        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>{WHEEL_DAMPING_NMS:g}</damping><friction>{WHEEL_FRICTION_NM:g}</friction></dynamics></axis>
       </joint>"""
             )
             continue
@@ -383,22 +385,18 @@ def _render_casters_xml(
       </link>
       <joint name="caster_{idx}_swivel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_{idx}_swivel</child>
-        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.08</damping><friction>0.02</friction></dynamics></axis>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>{SWIVEL_DAMPING_NMS:g}</damping><friction>{SWIVEL_FRICTION_NM:g}</friction></dynamics></axis>
       </joint>
       <link name="caster_{idx}_wheel">
         <pose>{wh_x:.4f} {wh_y:.4f} {wr:.4f} 0 0 {syaw:.5f}</pose>
         <inertial><mass>{wh_mass:.3f}</mass><inertia><ixx>{wh_ixx:.6f}</ixx><ixy>0</ixy><ixz>0</ixz><iyy>{wh_iyy:.6f}</iyy><iyz>0</iyz><izz>{wh_izz:.6f}</izz></inertia></inertial>
-        <collision name="caster_{idx}_wheel_col">
-          <pose>0 0 0 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>{wr:.4f}</radius><length>{ww:.4f}</length></cylinder></geometry>
-          <surface><friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction><contact><ode><kp>500000.0</kp><kd>50.0</kd></ode></contact></surface>
-        </collision>
+{wheel_cols_xml}
         <visual name="caster_{idx}_tire_vis"><geometry><mesh><uri>{RACK_MESH_ROOT}/rack_caster_wheel_tire.stl</uri><scale>{s_diam:.4f} {s_wid:.4f} {s_diam:.4f}</scale></mesh></geometry>{mat_tire}</visual>
         <visual name="caster_{idx}_hub_vis"><geometry><mesh><uri>{RACK_MESH_ROOT}/rack_caster_wheel_hub.stl</uri><scale>{s_diam:.4f} {s_wid:.4f} {s_diam:.4f}</scale></mesh></geometry>{mat_hub}</visual>
       </link>
       <joint name="caster_{idx}_wheel_joint" type="revolute">
         <parent>caster_{idx}_swivel</parent><child>caster_{idx}_wheel</child>
-        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.01</damping><friction>0.01</friction></dynamics></axis>
+        <axis><xyz>0 1 0</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>{WHEEL_DAMPING_NMS:g}</damping><friction>{WHEEL_FRICTION_NM:g}</friction></dynamics></axis>
       </joint>"""
         )
 

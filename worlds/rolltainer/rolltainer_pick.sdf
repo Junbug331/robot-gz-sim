@@ -131,95 +131,98 @@
       </link>
     </model>
 
-    <!-- Static rolltainer obstacle (excluded from static map.pcd; casters intersect scan plane z=0.12 m). -->
+    <!-- Dynamic rolltainer with 4 free-swivel rolling casters (excluded from static map.pcd; only casters cross z=0.12 m). -->
     <model name="rolltainer_0">
-      <static>true</static>
+      <static>false</static>
+      <self_collide>false</self_collide>
       <pose>2.5000 0.0000 0.0000 0 0 0.0000000</pose>
-      <link name="rolltainer_link">
-        <!-- Caster 0: 0.115 x 0.085 x 0.165 m block (intersects LiDAR scan plane) -->
-        <collision name="caster_0_col">
-          <pose>-0.7150 -0.5500 0.0825 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.1650</size></box></geometry>
+      <link name="rack_frame_link">
+        <pose>0 0 0 0 0 0</pose>
+        <inertial>
+          <pose>0 0 0.6150 0 0 0</pose>
+          <mass>41.000</mass>
+          <inertia>
+            <ixx>8.1918</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>11.4052</iyy><iyz>0</iyz><izz>14.0620</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_0_strut_col">
+          <pose>-0.7150 -0.5500 0.2575 0 0 0</pose>
+          <geometry><box><size>0.0600 0.0600 0.1850</size></box></geometry>
         </collision>
-        <visual name="caster_0_wheel">
-          <pose>-0.7150 -0.5500 0.0625 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.036</length></cylinder></geometry>
-          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
-        </visual>
-        <visual name="caster_0_fork">
-          <pose>-0.7150 -0.5500 0.1500 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.030</size></box></geometry>
-          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.26 0.28 0.30 1</diffuse></material>
-        </visual>
         <visual name="caster_0_strut">
           <pose>-0.7150 -0.5500 0.2575 0 0 0</pose>
           <geometry><box><size>0.060 0.060 0.1850</size></box></geometry>
           <material><ambient>0.38 0.42 0.46 1</ambient><diffuse>0.38 0.42 0.46 1</diffuse></material>
         </visual>
-        <!-- Caster 1: 0.115 x 0.085 x 0.165 m block (intersects LiDAR scan plane) -->
-        <collision name="caster_1_col">
-          <pose>-0.7150 0.5500 0.0825 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.1650</size></box></geometry>
+        <collision name="caster_0_mount_plate_col">
+          <pose>-0.7150 -0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
         </collision>
-        <visual name="caster_1_wheel">
-          <pose>-0.7150 0.5500 0.0625 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.036</length></cylinder></geometry>
-          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        <visual name="caster_0_mount_plate_vis">
+          <pose>-0.7150 -0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.60 0.63 0.67 1</diffuse></material>
         </visual>
-        <visual name="caster_1_fork">
-          <pose>-0.7150 0.5500 0.1500 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.030</size></box></geometry>
-          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.26 0.28 0.30 1</diffuse></material>
-        </visual>
+        <collision name="caster_1_strut_col">
+          <pose>-0.7150 0.5500 0.2575 0 0 0</pose>
+          <geometry><box><size>0.0600 0.0600 0.1850</size></box></geometry>
+        </collision>
         <visual name="caster_1_strut">
           <pose>-0.7150 0.5500 0.2575 0 0 0</pose>
           <geometry><box><size>0.060 0.060 0.1850</size></box></geometry>
           <material><ambient>0.38 0.42 0.46 1</ambient><diffuse>0.38 0.42 0.46 1</diffuse></material>
         </visual>
-        <!-- Caster 2: 0.115 x 0.085 x 0.165 m block (intersects LiDAR scan plane) -->
-        <collision name="caster_2_col">
-          <pose>0.7150 -0.5500 0.0825 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.1650</size></box></geometry>
+        <collision name="caster_1_mount_plate_col">
+          <pose>-0.7150 0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
         </collision>
-        <visual name="caster_2_wheel">
-          <pose>0.7150 -0.5500 0.0625 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.036</length></cylinder></geometry>
-          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        <visual name="caster_1_mount_plate_vis">
+          <pose>-0.7150 0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.60 0.63 0.67 1</diffuse></material>
         </visual>
-        <visual name="caster_2_fork">
-          <pose>0.7150 -0.5500 0.1500 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.030</size></box></geometry>
-          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.26 0.28 0.30 1</diffuse></material>
-        </visual>
+        <collision name="caster_2_strut_col">
+          <pose>0.7150 -0.5500 0.2575 0 0 0</pose>
+          <geometry><box><size>0.0600 0.0600 0.1850</size></box></geometry>
+        </collision>
         <visual name="caster_2_strut">
           <pose>0.7150 -0.5500 0.2575 0 0 0</pose>
           <geometry><box><size>0.060 0.060 0.1850</size></box></geometry>
           <material><ambient>0.38 0.42 0.46 1</ambient><diffuse>0.38 0.42 0.46 1</diffuse></material>
         </visual>
-        <!-- Caster 3: 0.115 x 0.085 x 0.165 m block (intersects LiDAR scan plane) -->
-        <collision name="caster_3_col">
-          <pose>0.7150 0.5500 0.0825 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.1650</size></box></geometry>
+        <collision name="caster_2_mount_plate_col">
+          <pose>0.7150 -0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
         </collision>
-        <visual name="caster_3_wheel">
-          <pose>0.7150 0.5500 0.0625 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>0.0625</radius><length>0.036</length></cylinder></geometry>
-          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        <visual name="caster_2_mount_plate_vis">
+          <pose>0.7150 -0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.60 0.63 0.67 1</diffuse></material>
         </visual>
-        <visual name="caster_3_fork">
-          <pose>0.7150 0.5500 0.1500 0 0 0</pose>
-          <geometry><box><size>0.1150 0.0850 0.030</size></box></geometry>
-          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.26 0.28 0.30 1</diffuse></material>
-        </visual>
+        <collision name="caster_3_strut_col">
+          <pose>0.7150 0.5500 0.2575 0 0 0</pose>
+          <geometry><box><size>0.0600 0.0600 0.1850</size></box></geometry>
+        </collision>
         <visual name="caster_3_strut">
           <pose>0.7150 0.5500 0.2575 0 0 0</pose>
           <geometry><box><size>0.060 0.060 0.1850</size></box></geometry>
           <material><ambient>0.38 0.42 0.46 1</ambient><diffuse>0.38 0.42 0.46 1</diffuse></material>
         </visual>
+        <collision name="caster_3_mount_plate_col">
+          <pose>0.7150 0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+        </collision>
+        <visual name="caster_3_mount_plate_vis">
+          <pose>0.7150 0.5500 0.1690 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.60 0.63 0.67 1</diffuse></material>
+        </visual>
         <!-- Upper steel base deck (strictly above z=0.350 m; outside 2D scan plane) -->
         <collision name="deck_col">
           <pose>0 0 0.3650 0 0 0</pose>
           <geometry><box><size>1.5900 1.2600 0.0300</size></box></geometry>
+          <surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>
         </collision>
         <visual name="deck_vis">
           <pose>0 0 0.3650 0 0 0</pose>
@@ -277,6 +280,450 @@
           <material><ambient>0.68 0.72 0.76 1</ambient><diffuse>0.68 0.72 0.76 1</diffuse></material>
         </visual>
       </link>
+      <link name="caster_0_swivel">
+        <pose>-0.7150 -0.5500 0.1650 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0461 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000614</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000775</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_0_bearing_col">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+        </collision>
+        <visual name="caster_0_bearing_vis">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_0_crown_col">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+        </collision>
+        <visual name="caster_0_crown_vis">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_0_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_0_fork_leg_l_vis">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_0_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_0_fork_leg_r_vis">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <visual name="caster_0_axle_vis">
+          <pose>-0.0450 0 -0.1025 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0080</radius><length>0.0740</length></cylinder></geometry>
+          <material><ambient>0.28 0.30 0.32 1</ambient><diffuse>0.32 0.34 0.36 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_0_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_0_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_0_wheel">
+        <pose>-0.7600 -0.5500 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_0_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_0_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_0_wheel_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        </visual>
+        <visual name="caster_0_hub_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0387</radius><length>0.0380</length></cylinder></geometry>
+          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.30 0.32 0.35 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_0_wheel_joint" type="revolute">
+        <parent>caster_0_swivel</parent>
+        <child>caster_0_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_1_swivel">
+        <pose>-0.7150 0.5500 0.1650 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0461 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000614</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000775</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_1_bearing_col">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+        </collision>
+        <visual name="caster_1_bearing_vis">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_1_crown_col">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+        </collision>
+        <visual name="caster_1_crown_vis">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_1_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_1_fork_leg_l_vis">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_1_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_1_fork_leg_r_vis">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <visual name="caster_1_axle_vis">
+          <pose>-0.0450 0 -0.1025 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0080</radius><length>0.0740</length></cylinder></geometry>
+          <material><ambient>0.28 0.30 0.32 1</ambient><diffuse>0.32 0.34 0.36 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_1_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_1_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_1_wheel">
+        <pose>-0.7600 0.5500 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_1_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_1_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_1_wheel_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        </visual>
+        <visual name="caster_1_hub_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0387</radius><length>0.0380</length></cylinder></geometry>
+          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.30 0.32 0.35 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_1_wheel_joint" type="revolute">
+        <parent>caster_1_swivel</parent>
+        <child>caster_1_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_2_swivel">
+        <pose>0.7150 -0.5500 0.1650 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0461 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000614</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000775</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_2_bearing_col">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+        </collision>
+        <visual name="caster_2_bearing_vis">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_2_crown_col">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+        </collision>
+        <visual name="caster_2_crown_vis">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_2_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_2_fork_leg_l_vis">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_2_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_2_fork_leg_r_vis">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <visual name="caster_2_axle_vis">
+          <pose>-0.0450 0 -0.1025 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0080</radius><length>0.0740</length></cylinder></geometry>
+          <material><ambient>0.28 0.30 0.32 1</ambient><diffuse>0.32 0.34 0.36 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_2_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_2_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_2_wheel">
+        <pose>0.6700 -0.5500 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_2_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_2_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_2_wheel_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        </visual>
+        <visual name="caster_2_hub_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0387</radius><length>0.0380</length></cylinder></geometry>
+          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.30 0.32 0.35 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_2_wheel_joint" type="revolute">
+        <parent>caster_2_swivel</parent>
+        <child>caster_2_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_3_swivel">
+        <pose>0.7150 0.5500 0.1650 0 0 0.00000</pose>
+        <inertial>
+          <pose>-0.0225 0 -0.0461 0 0 0</pose>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000614</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000775</iyy><iyz>0</iyz><izz>0.000514</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_3_bearing_col">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+        </collision>
+        <visual name="caster_3_bearing_vis">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_3_crown_col">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+        </collision>
+        <visual name="caster_3_crown_vis">
+          <pose>-0.0135 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 0.0620 0.0120</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_3_fork_leg_l_col">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_3_fork_leg_l_vis">
+          <pose>-0.0225 0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_3_fork_leg_r_col">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+        </collision>
+        <visual name="caster_3_fork_leg_r_vis">
+          <pose>-0.0225 -0.0275 -0.0628 0 0.51507 0</pose>
+          <geometry><box><size>0.0420 0.0070 0.0914</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <visual name="caster_3_axle_vis">
+          <pose>-0.0450 0 -0.1025 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0080</radius><length>0.0740</length></cylinder></geometry>
+          <material><ambient>0.28 0.30 0.32 1</ambient><diffuse>0.32 0.34 0.36 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_3_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_3_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.06</damping><friction>0.025</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_3_wheel">
+        <pose>0.6700 0.5500 0.0625 0 0 0.00000</pose>
+        <inertial>
+          <mass>0.500</mass>
+          <inertia>
+            <ixx>0.000542</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>0.000977</iyy><iyz>0</iyz><izz>0.000542</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_3_wheel_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0040</length></cylinder></geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+              <torsional><coefficient>0.35</coefficient><use_patch_radius>true</use_patch_radius><patch_radius>0.0042</patch_radius><surface_radius>0.0625</surface_radius></torsional>
+            </friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd><min_depth>0.0002</min_depth><max_vel>0.01</max_vel></ode></contact>
+          </surface>
+        </collision>
+        <collision name="caster_3_tire_shoulder_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0615</radius><length>0.0360</length></cylinder></geometry>
+          <surface>
+            <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
+            <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
+          </surface>
+        </collision>
+        <visual name="caster_3_wheel_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0625</radius><length>0.0360</length></cylinder></geometry>
+          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        </visual>
+        <visual name="caster_3_hub_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0387</radius><length>0.0380</length></cylinder></geometry>
+          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.30 0.32 0.35 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_3_wheel_joint" type="revolute">
+        <parent>caster_3_swivel</parent>
+        <child>caster_3_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>0.01</damping><friction>0.015</friction></dynamics>
+        </axis>
+      </joint>
     </model>
   </world>
 </sdf>

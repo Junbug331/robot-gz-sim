@@ -28,9 +28,16 @@ from rolltainer_catalog_sdf import (  # noqa: E402
 from rolltainer_real_rack_sdf import (  # noqa: E402
     DEFAULT_REAL_RACK,
     DEFAULT_RIG,
+    SWIVEL_DAMPING_NMS,
+    SWIVEL_FRICTION_NM,
     SWIVEL_PATTERNS,
+    WHEEL_DAMPING_NMS,
+    WHEEL_FRICTION_NM,
     RealRackParams,
+    _box_inertia,
+    _cylinder_inertia_y,
     parse_world_pose_spec,
+    render_caster_wheel_collisions_xml,
     render_real_rack_world_sdf,
     resolve_swivel_yaws,
 )
@@ -292,59 +299,189 @@ def render_rolltainer_world_sdf(
             swivel_pattern=swivel_pattern,
             swivel_seed=swivel_seed,
         )
-    if any(x is not None for x in (swivel_yaws_rad, swivel_pattern, swivel_seed)):
-        raise ValueError(f"swivel options are not supported on static preset '{preset.name}'")
+    yaws = resolve_swivel_yaws(
+        swivel_yaws_rad=swivel_yaws_rad,
+        swivel_pattern=swivel_pattern,
+        swivel_seed=swivel_seed,
+        length_nom_m=preset.length_nom_m,
+        width_m=preset.width_m,
+    )
 
     hl = preset.length_nom_m * 0.5
     hw = preset.width_m * 0.5
-    bl = preset.block_len_m
-    bw = preset.block_wid_m
     ch = preset.caster_height_m
-    cz = ch * 0.5 + caster_z_offset_m
-    wheel_r = 0.0625  # 125 mm caster wheel diameter
-    wheel_z = wheel_r + caster_z_offset_m
-    fork_z = ch - 0.015 + caster_z_offset_m
+    wheel_r = 0.0625  # 125 mm polyurethane caster wheel diameter
+    wheel_w = 0.036
+    off = preset.swivel_offset_m
+    drop = ch - wheel_r
     strut_h = max(0.01, preset.underside_z_m - ch)
-    strut_z = ch + strut_h * 0.5 + caster_z_offset_m
+    strut_z = ch + strut_h * 0.5
 
     # Upper deck & cage rails sit strictly above underside_z_m (empty underside clears scan plane and lift deck).
     deck_len = preset.length_nom_m + 0.16
     deck_wid = preset.width_m + 0.16
     deck_thick = 0.030
-    deck_z = preset.underside_z_m + deck_thick * 0.5 + caster_z_offset_m
+    deck_z = preset.underside_z_m + deck_thick * 0.5
     post_h = preset.cage_top_z_m - (preset.underside_z_m + deck_thick)
-    post_z = preset.underside_z_m + deck_thick + post_h * 0.5 + caster_z_offset_m
-    rail_mid_z = preset.underside_z_m + deck_thick + post_h * 0.50 + caster_z_offset_m
-    rail_top_z = preset.cage_top_z_m - 0.02 + caster_z_offset_m
+    post_z = preset.underside_z_m + deck_thick + post_h * 0.5
+    rail_mid_z = preset.underside_z_m + deck_thick + post_h * 0.50
+    rail_top_z = preset.cage_top_z_m - 0.02
     px = deck_len * 0.5 - 0.025
     py = deck_wid * 0.5 - 0.025
 
-    caster_blocks = []
+    frame_mass_kg = 41.0
+    swivel_mass_kg = 0.5
+    wheel_mass_kg = 0.5
+    f_ixx, f_iyy, f_izz = _box_inertia(frame_mass_kg, deck_len, deck_wid, 0.90)
+    sw_ixx, sw_iyy, sw_izz = _box_inertia(swivel_mass_kg, 0.090, 0.065, max(0.05, drop))
+    wh_ixx, wh_iyy, wh_izz = _cylinder_inertia_y(wheel_mass_kg, wheel_r, wheel_w)
+
+    leg_top_z = -0.023
+    leg_bot_z = -drop
+    leg_dx = -off
+    leg_dz = leg_bot_z - leg_top_z
+    leg_len = math.hypot(leg_dx, leg_dz)
+    leg_mid_x = leg_dx * 0.5
+    leg_mid_z = 0.5 * (leg_top_z + leg_bot_z)
+    leg_pitch = math.atan2(off, abs(leg_dz))
+    leg_y = wheel_w * 0.5 + 0.0095
+    leg_chord_w = 0.042
+    leg_thick_y = 0.007
+
+    frame_caster_mounts: list[str] = []
+    caster_links_xml: list[str] = []
     for idx, (sx, sy) in enumerate(((-1, -1), (-1, 1), (1, -1), (1, 1))):
         cx = sx * hl
         cy = sy * hw
-        caster_blocks.append(
-            f"""        <!-- Caster {idx}: {bl:.3f} x {bw:.3f} x {ch:.3f} m block (intersects LiDAR scan plane) -->
-        <collision name="caster_{idx}_col">
-          <pose>{cx:.4f} {cy:.4f} {cz:.4f} 0 0 0</pose>
-          <geometry><box><size>{bl:.4f} {bw:.4f} {ch:.4f}</size></box></geometry>
+        syaw = yaws[idx]
+        wh_x = cx - off * math.cos(syaw)
+        wh_y = cy - off * math.sin(syaw)
+        wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wheel_r, wheel_w)
+
+        # Rigid corner strut + top mounting plate bolted to rack_frame_link (strictly above z=caster_height_m).
+        frame_caster_mounts.append(
+            f"""        <collision name="caster_{idx}_strut_col">
+          <pose>{cx:.4f} {cy:.4f} {strut_z:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0600 0.0600 {strut_h:.4f}</size></box></geometry>
         </collision>
-        <visual name="caster_{idx}_wheel">
-          <pose>{cx:.4f} {cy:.4f} {wheel_z:.4f} 1.5707963 0 0</pose>
-          <geometry><cylinder><radius>{wheel_r:.4f}</radius><length>0.036</length></cylinder></geometry>
-          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
-        </visual>
-        <visual name="caster_{idx}_fork">
-          <pose>{cx:.4f} {cy:.4f} {fork_z:.4f} 0 0 0</pose>
-          <geometry><box><size>{bl:.4f} {bw:.4f} 0.030</size></box></geometry>
-          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.26 0.28 0.30 1</diffuse></material>
-        </visual>
         <visual name="caster_{idx}_strut">
           <pose>{cx:.4f} {cy:.4f} {strut_z:.4f} 0 0 0</pose>
           <geometry><box><size>0.060 0.060 {strut_h:.4f}</size></box></geometry>
           <material><ambient>0.38 0.42 0.46 1</ambient><diffuse>0.38 0.42 0.46 1</diffuse></material>
+        </visual>
+        <collision name="caster_{idx}_mount_plate_col">
+          <pose>{cx:.4f} {cy:.4f} {ch + 0.004:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+        </collision>
+        <visual name="caster_{idx}_mount_plate_vis">
+          <pose>{cx:.4f} {cy:.4f} {ch + 0.004:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0950 0.0800 0.0080</size></box></geometry>
+          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.60 0.63 0.67 1</diffuse></material>
         </visual>"""
         )
+
+        # Dynamic 2-joint swivel caster: vertical kingpin swivel + trailing fork + rolling PU wheel.
+        caster_links_xml.append(
+            f"""      <link name="caster_{idx}_swivel">
+        <pose>{cx:.4f} {cy:.4f} {ch:.4f} 0 0 {syaw:.5f}</pose>
+        <inertial>
+          <pose>{-off * 0.5:.4f} 0 {-drop * 0.45:.4f} 0 0 0</pose>
+          <mass>{swivel_mass_kg:.3f}</mass>
+          <inertia>
+            <ixx>{sw_ixx:.6f}</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>{sw_iyy:.6f}</iyy><iyz>0</iyz><izz>{sw_izz:.6f}</izz>
+          </inertia>
+        </inertial>
+        <collision name="caster_{idx}_bearing_col">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+        </collision>
+        <visual name="caster_{idx}_bearing_vis">
+          <pose>0 0 -0.0090 0 0 0</pose>
+          <geometry><cylinder><radius>0.0320</radius><length>0.0180</length></cylinder></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_{idx}_crown_col">
+          <pose>{-off * 0.30:.4f} 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 {leg_y * 2.0 + leg_thick_y:.4f} 0.0120</size></box></geometry>
+        </collision>
+        <visual name="caster_{idx}_crown_vis">
+          <pose>{-off * 0.30:.4f} 0 -0.0230 0 0 0</pose>
+          <geometry><box><size>0.0560 {leg_y * 2.0 + leg_thick_y:.4f} 0.0120</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_{idx}_fork_leg_l_col">
+          <pose>{leg_mid_x:.4f} {leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
+          <geometry><box><size>{leg_chord_w:.4f} {leg_thick_y:.4f} {leg_len:.4f}</size></box></geometry>
+        </collision>
+        <visual name="caster_{idx}_fork_leg_l_vis">
+          <pose>{leg_mid_x:.4f} {leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
+          <geometry><box><size>{leg_chord_w:.4f} {leg_thick_y:.4f} {leg_len:.4f}</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <collision name="caster_{idx}_fork_leg_r_col">
+          <pose>{leg_mid_x:.4f} {-leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
+          <geometry><box><size>{leg_chord_w:.4f} {leg_thick_y:.4f} {leg_len:.4f}</size></box></geometry>
+        </collision>
+        <visual name="caster_{idx}_fork_leg_r_vis">
+          <pose>{leg_mid_x:.4f} {-leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
+          <geometry><box><size>{leg_chord_w:.4f} {leg_thick_y:.4f} {leg_len:.4f}</size></box></geometry>
+          <material><ambient>0.62 0.65 0.68 1</ambient><diffuse>0.68 0.71 0.74 1</diffuse></material>
+        </visual>
+        <visual name="caster_{idx}_axle_vis">
+          <pose>{-off:.4f} 0 {-drop:.4f} 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0080</radius><length>{leg_y * 2.0 + leg_thick_y + 0.012:.4f}</length></cylinder></geometry>
+          <material><ambient>0.28 0.30 0.32 1</ambient><diffuse>0.32 0.34 0.36 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_{idx}_swivel_joint" type="revolute">
+        <parent>rack_frame_link</parent>
+        <child>caster_{idx}_swivel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>{SWIVEL_DAMPING_NMS:g}</damping><friction>{SWIVEL_FRICTION_NM:g}</friction></dynamics>
+        </axis>
+      </joint>
+      <link name="caster_{idx}_wheel">
+        <pose>{wh_x:.4f} {wh_y:.4f} {wheel_r:.4f} 0 0 {syaw:.5f}</pose>
+        <inertial>
+          <mass>{wheel_mass_kg:.3f}</mass>
+          <inertia>
+            <ixx>{wh_ixx:.6f}</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>{wh_iyy:.6f}</iyy><iyz>0</iyz><izz>{wh_izz:.6f}</izz>
+          </inertia>
+        </inertial>
+{wheel_cols_xml}
+        <visual name="caster_{idx}_wheel_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>{wheel_r:.4f}</radius><length>{wheel_w:.4f}</length></cylinder></geometry>
+          <material><ambient>0.92 0.74 0.08 1</ambient><diffuse>0.92 0.74 0.08 1</diffuse></material>
+        </visual>
+        <visual name="caster_{idx}_hub_vis">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>{wheel_r * 0.62:.4f}</radius><length>{wheel_w + 0.002:.4f}</length></cylinder></geometry>
+          <material><ambient>0.26 0.28 0.30 1</ambient><diffuse>0.30 0.32 0.35 1</diffuse></material>
+        </visual>
+      </link>
+      <joint name="caster_{idx}_wheel_joint" type="revolute">
+        <parent>caster_{idx}_swivel</parent>
+        <child>caster_{idx}_wheel</child>
+        <pose>0 0 0 0 0 0</pose>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit><lower>-1e16</lower><upper>1e16</upper></limit>
+          <dynamics><damping>{WHEEL_DAMPING_NMS:g}</damping><friction>{WHEEL_FRICTION_NM:g}</friction></dynamics>
+        </axis>
+      </joint>"""
+        )
+
+    deck_surface = (
+        "<surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction>"
+        "<contact><ode><kp>1000000.0</kp><kd>1000.0</kd>"
+        "<min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>"
+    )
 
     # Corner posts + rails leave the robot's entry face visually open.
     cage_parts = [
@@ -352,6 +489,7 @@ def render_rolltainer_world_sdf(
         <collision name="deck_col">
           <pose>0 0 {deck_z:.4f} 0 0 0</pose>
           <geometry><box><size>{deck_len:.4f} {deck_wid:.4f} {deck_thick:.4f}</size></box></geometry>
+          {deck_surface}
         </collision>
         <visual name="deck_vis">
           <pose>0 0 {deck_z:.4f} 0 0 0</pose>
@@ -403,7 +541,8 @@ def render_rolltainer_world_sdf(
         </visual>"""
             )
 
-    casters_xml = "\n".join(caster_blocks)
+    frame_mounts_xml = "\n".join(frame_caster_mounts)
+    casters_xml = "\n".join(caster_links_xml)
     cage_xml = "\n".join(cage_parts)
 
     return f"""<?xml version="1.0"?>
@@ -539,14 +678,25 @@ def render_rolltainer_world_sdf(
       </link>
     </model>
 
-    <!-- Static rolltainer obstacle (excluded from static map.pcd; casters intersect scan plane z=0.12 m). -->
+    <!-- Dynamic rolltainer with 4 free-swivel rolling casters (excluded from static map.pcd; only casters cross z=0.12 m). -->
     <model name="rolltainer_0">
-      <static>true</static>
-      <pose>{preset.cart_x_m:.4f} {preset.cart_y_m:.4f} 0.0000 0 0 {preset.cart_yaw_rad:.7f}</pose>
-      <link name="rolltainer_link">
-{casters_xml}
+      <static>false</static>
+      <self_collide>false</self_collide>
+      <pose>{preset.cart_x_m:.4f} {preset.cart_y_m:.4f} {caster_z_offset_m:.4f} 0 0 {preset.cart_yaw_rad:.7f}</pose>
+      <link name="rack_frame_link">
+        <pose>0 0 0 0 0 0</pose>
+        <inertial>
+          <pose>0 0 {deck_z + 0.25:.4f} 0 0 0</pose>
+          <mass>{frame_mass_kg:.3f}</mass>
+          <inertia>
+            <ixx>{f_ixx:.4f}</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>{f_iyy:.4f}</iyy><iyz>0</iyz><izz>{f_izz:.4f}</izz>
+          </inertia>
+        </inertial>
+{frame_mounts_xml}
 {cage_xml}
       </link>
+{casters_xml}
     </model>
   </world>
 </sdf>
