@@ -79,20 +79,20 @@ HUMAN_ACTOR_STAND_URI = "file:///opt/gazebo_sim/models/human_actor/stand.dae"
 # Spine1 sits at z=0.898 m in bind pose, so lifting actor trajectory z by 0.900 m places shoes on z=0.
 HUMAN_ACTOR_Z_OFFSET_M = 0.900
 
-# Waypoints (x_m, y_m, pause_s): wait in front of the robot at start, then walk a complete
-# chamfered loop around the central pallet-rack island ([6..14] x [-1..2]) with brief corner
-# pauses so a following robot keeps continuous line-of-sight around all four turns.
+# Waypoints (x_m, y_m, pause_s): walk continuously (zero stops) in a chamfered loop
+# around the central pallet-rack island ([6..14] x [-1..2]) so a following robot keeps
+# continuous line-of-sight around all four turns.
 WALK_WAYPOINTS: tuple[tuple[float, float, float], ...] = (
-    (2.0, -4.0, 15.0),
-    (9.5, -3.5, 2.5),
-    (15.6, -3.2, 2.5),
-    (16.8, -1.4, 0.5),
-    (16.8, 2.4, 2.5),
-    (15.6, 4.0, 0.5),
-    (10.0, 4.0, 3.0),
-    (4.4, 4.0, 2.5),
-    (3.2, 2.2, 0.5),
-    (3.2, -1.6, 2.0),
+    (2.0, -4.0, 0.0),
+    (9.5, -3.5, 0.0),
+    (15.6, -3.2, 0.0),
+    (16.8, -1.4, 0.0),
+    (16.8, 2.4, 0.0),
+    (15.6, 4.0, 0.0),
+    (10.0, 4.0, 0.0),
+    (4.4, 4.0, 0.0),
+    (3.2, 2.2, 0.0),
+    (3.2, -1.6, 0.0),
 )
 
 LANDMARK_POSTS_XY: tuple[tuple[float, float], ...] = (
