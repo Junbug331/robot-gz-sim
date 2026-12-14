@@ -137,6 +137,70 @@ class WorkerFollowWorldTests(unittest.TestCase):
             in_island_y = gen.ISLAND_Y_MIN_M - 1.5 < wy < gen.ISLAND_Y_MAX_M + 1.5
             self.assertFalse(in_island_x and in_island_y, f"waypoint ({wx},{wy}) too close to central island")
 
+    def test_warehouse_racking_and_all_static_colliders_clear_aisles(self) -> None:
+        sdf_path = WORLDS_DIR / "worker_follow.sdf"
+        root = ET.parse(sdf_path).getroot()
+        models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
+        for expected in (
+            "worker_hall_walls",
+            "warehouse_floor_markings",
+            "central_pallet_racking",
+            "perimeter_warehouse_racking",
+        ):
+            self.assertIn(expected, models, f"missing warehouse model {expected}")
+
+        # Collect 2D AABBs of every static box/cylinder collider across the warehouse models.
+        colliders: list[tuple[str, float, float, float, float]] = []
+        for mname in ("worker_hall_walls", "central_pallet_racking", "perimeter_warehouse_racking"):
+            for col in models[mname].findall(".//collision"):
+                cname = f"{mname}/{col.attrib['name']}"
+                pose = [float(v) for v in (col.findtext("./pose") or "0 0 0 0 0 0").split()]
+                cx, cy = pose[0], pose[1]
+                box = col.find("./geometry/box/size")
+                cyl = col.find("./geometry/cylinder/radius")
+                if box is not None:
+                    sx, sy, _ = (float(v) for v in box.text.split())
+                    hx, hy = 0.5 * sx, 0.5 * sy
+                elif cyl is not None:
+                    r = float(cyl.text)
+                    hx, hy = r, r
+                else:
+                    continue
+                colliders.append((cname, cx - hx, cx + hx, cy - hy, cy + hy))
+
+        self.assertGreaterEqual(len(colliders), 20)
+
+        def _min_dist_to_aabb(px: float, py: float, x0: float, x1: float, y0: float, y1: float) -> float:
+            dx = max(x0 - px, 0.0, px - x1)
+            dy = max(y0 - py, 0.0, py - y1)
+            return math.hypot(dx, dy)
+
+        # Robot start pose must have >= 1.40 m clearance from every static obstacle.
+        rx, ry, _, _ = gen.ROBOT_START_POSE
+        for cname, x0, x1, y0, y1 in colliders:
+            d = _min_dist_to_aabb(rx, ry, x0, x1, y0, y1)
+            self.assertGreaterEqual(d, 1.40, f"robot start too close to {cname} ({d:.2f} m)")
+
+        # Bystander pose must have >= 0.70 m clearance from every static obstacle.
+        bx, by, _, _ = gen.BYSTANDER_POSE
+        for cname, x0, x1, y0, y1 in colliders:
+            d = _min_dist_to_aabb(bx, by, x0, x1, y0, y1)
+            self.assertGreaterEqual(d, 0.70, f"bystander too close to {cname} ({d:.2f} m)")
+
+        # Every sampled point along the closed walking_worker loop must stay >= 1.40 m clear.
+        wps = gen.WALK_WAYPOINTS
+        for i in range(len(wps)):
+            ax, ay, _ = wps[i]
+            bx2, by2, _ = wps[(i + 1) % len(wps)]
+            steps = max(2, int(math.ceil(math.hypot(bx2 - ax, by2 - ay) / 0.25)))
+            for k in range(steps + 1):
+                t = k / float(steps)
+                px = ax + (bx2 - ax) * t
+                py = ay + (by2 - ay) * t
+                for cname, x0, x1, y0, y1 in colliders:
+                    d = _min_dist_to_aabb(px, py, x0, x1, y0, y1)
+                    self.assertGreaterEqual(d, 1.40, f"worker path ({px:.2f},{py:.2f}) too close to {cname} ({d:.2f} m)")
+
 
 if __name__ == "__main__":
     unittest.main()
