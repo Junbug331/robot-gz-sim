@@ -1,6 +1,6 @@
 # Gazebo Sim for agent_drive
 
-Independent, optional ROS 2 Jazzy + Gazebo Harmonic simulation integration (`sim/robot-gz-sim/adapters/agent_drive/` adapter + standalone `sim/robot-gz-sim/` module). `agent_drive` itself stays 100% ROS-free and builds the adapter and simulator module only with `-DBUILD_ROS_GAZEBO_SIM=ON` (default `OFF`, mutually exclusive with `BUILD_SIM_ONLY=ON`; passing `-DGAZEBO_SIM_BUILD_SIMULATOR=OFF` builds the ROS-free adapter alone in non-ROS containers). The Python tooling unit tests and zero-ROS `gazebo_stop_bound_oracle` target under `sim/robot-gz-sim/adapters/agent_drive/tests/CMakeLists.txt` are also registered only when `BUILD_ROS_GAZEBO_SIM=ON` so default `OFF` build registration stays unchanged.
+Independent, optional ROS 2 Lyrical + Gazebo Jetty simulation integration (`sim/robot-gz-sim/adapters/agent_drive/` adapter + standalone `sim/robot-gz-sim/` module). `agent_drive` itself stays 100% ROS-free and builds the adapter and simulator module only with `-DBUILD_ROS_GAZEBO_SIM=ON` (default `OFF`, mutually exclusive with `BUILD_SIM_ONLY=ON`; passing `-DGAZEBO_SIM_BUILD_SIMULATOR=OFF` builds the ROS-free adapter alone in non-ROS containers). The Python tooling unit tests and zero-ROS `gazebo_stop_bound_oracle` target under `sim/robot-gz-sim/adapters/agent_drive/tests/CMakeLists.txt` are also registered only when `BUILD_ROS_GAZEBO_SIM=ON` so default `OFF` build registration stays unchanged.
 
 - Architecture and design: [DESIGN.md](DESIGN.md)
 - Device and bridge contract: [CONTRACT.md](CONTRACT.md)
@@ -50,12 +50,49 @@ Build the simulator image once on a builder host and move it to GPU hosts via `d
 | Target Role | Mode | Exact Single Command | What Appears (`<= 15 s`) |
 |---|---|---|---|
 | `<gpu-host>` | Headless GPU | `ssh <gpu-host> 'cd ~/agent_drive_ws/agent_drive && sim/robot-gz-sim/scripts/run_gazebo_sim.sh --headless --gpu nvidia'` | NVIDIA EGL probe PASS, `gz sim -r -s` live under `--network=none` with loopback `127.0.0.1:26550..26570` |
-| `<gpu-host>` | Remote GUI (`ssh -X`) | `ssh -X <gpu-host> 'cd ~/agent_drive_ws/agent_drive && sim/robot-gz-sim/scripts/run_gazebo_sim.sh --gui --gpu nvidia'` | Gazebo Harmonic window showing generic diff-drive rig, calibration room, checkerboard, and live LiDAR ray fan (zero `xhost`, separate `0600` Xauth `:ro`) |
+| `<gpu-host>` | Remote GUI (`ssh -X`) | `ssh -X <gpu-host> 'cd ~/agent_drive_ws/agent_drive && sim/robot-gz-sim/scripts/run_gazebo_sim.sh --gui --gpu nvidia'` | Gazebo Jetty window showing generic diff-drive rig, calibration room, checkerboard, and live LiDAR ray fan (zero `xhost`, separate `0600` Xauth `:ro`) |
 | `<laptop-host>` | Local GUI (Optimus) | `sim/robot-gz-sim/scripts/run_gazebo_sim.sh --gui --gpu nvidia` | Local Gazebo window on NVIDIA Optimus offload (`__NV_PRIME_RENDER_OFFLOAD=1`, read-only `/tmp/.X11-unix/X<N>` + separate `0600` Xauth `:ro`) |
 | Any host | Auto default / CPU fallback | `sim/robot-gz-sim/scripts/run_gazebo_sim.sh --headless` | Uses `--gpu auto` by default: passes the fail-closed GPU gate on clean NVIDIA hosts, falls back to Mesa `llvmpipe` with one log line on non-camera worlds when GPU is unavailable/busy, refuses camera worlds on CPU, and `--gpu nvidia` refuses naming the failure |
 | Any desktop / `ssh -X` | 3D robot models (`--robot`) | `sim/robot-gz-sim/adapters/agent_drive/scripts/run_gazebo_robot.sh --gui --robot <kt_cart_oci\|moons\|leadshine1\|leadshine2\|leadshine3\|ulamr_a600_vesc>` | Maps each `agent_drive` profile via `sim_model:` (`trolley_cart`, `arm_amr`, `dual_lidar_amr`, `compact_amr_wb474`, `compact_amr_wb461`, `lifter_amr`), stages `model.stl` per run, and opens Gazebo Jetty with `agent_drive_web_live` |
 
 For automated CI/proof runs without touching any desktop session, `--gui-virtual` starts in-container `Xvfb :99` ONLY in that mode (never in `--headless` or `--gui`) and `--dry-run` prints exact container and relay arguments without starting Docker.
+
+## End-User Launch Workflows (`run_gazebo_robot.sh`, `run_gazebo_fleet.sh`, `run_orgo_deck.sh`)
+
+All adapter scripts work identically from either a standalone `robot-gz-sim` checkout (with sibling `../agent_drive`) or a nested `agent_drive/sim/robot-gz-sim` submodule checkout. Pass `--agent-drive-root <path>` or set `AGENT_DRIVE_ROOT=<path>` whenever `agent_drive` lives elsewhere.
+
+```bash
+# Single robot (auto-selects running NetworkMode=host agent_drive container, else ephemeral --web-image)
+adapters/agent_drive/scripts/run_gazebo_robot.sh --robot ulamr_a600_vesc --gui
+
+# Single robot with ORGO-30 physics lift on private can2 + D455 depth + sim clock
+adapters/agent_drive/scripts/run_gazebo_robot.sh --robot ulamr_a600_vesc \
+  --world rolltainer/rolltainer_real_rack.sdf --can-lift-deck --enable-depth --enable-sim-clock
+
+# Multi-robot fleet with isolated per-robot agent_drive_web_live instances (pass --sim-only to skip web_live)
+adapters/agent_drive/scripts/run_gazebo_fleet.sh --fleet fleets/trolley_cart_convoy_2.fleet.yaml --headless
+```
+
+## Rolltainer Room Map for Localization and SURGE
+
+From either a standalone or nested checkout on a host with the `agent_drive` dev image (`MAP_IMAGE`, default `rovifylab/agent_drive_dev:latest`), built `p2d_extract_map` (`P2D_EXTRACT_MAP`), and the offline SURGE builder (`SURGE_TOPOLOGY_DIR`), run:
+
+```bash
+adapters/agent_drive/scripts/build_rolltainer_map.sh
+```
+
+This creates a fresh `<agent_drive>/maps/gz_rolltainer/` folder (an optional first positional argument selects a new destination; existing destinations are refused; `--scan-z <m>` sets the LiDAR slice height, default `0.120`; `--keep-scratch` preserves intermediate inputs).
+
+Choose `maps/gz_rolltainer/gz_rolltainer_2d.pcd` for localization. `p2d_extract_map` reads the 3D PCD and cuts a slab `120 ± 50 mm` above the fitted floor, flattened to `z=0`. The companion binary `gz_rolltainer.pcd` includes floor points and obstacle surfaces, and SURGE uses the generated tiles and topology in the same folder. Both clouds use world XY in metres with no leveling or origin shift; initialize the robot at the SDF spawn pose `(0, 0, 0 yaw)`.
+
+For an isolated adapter run with the paired map folder:
+
+```bash
+adapters/agent_drive/scripts/run_gazebo_robot.sh --robot ulamr_a600_vesc \
+  --map-folder ../agent_drive/maps/gz_rolltainer
+```
+
+When `--world` is omitted, `run_gazebo_robot.sh` auto-selects the world filename recorded in `<map-folder>/world.sha256` (e.g. `rolltainer_real_rack.sdf`) and verifies the exact SDF and map hashes before staging the folder. Without `--map-folder`, the deterministic 2D-only flow remains available.
 
 ## Standing `BUILD_ROS_GAZEBO_SIM=ON` Build, Seam Tests & Link Smoke
 

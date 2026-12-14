@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
-# Shared helper functions for run_gazebo_robot.sh (sourced under set -euo pipefail).
+# Shared helper functions for run_gazebo_robot.sh, run_gazebo_fleet.sh, and run_orgo_deck.sh
+# (sourced under set -euo pipefail; not directly executable).
 
 gazebo_profile_model() {
     python3 -B - "$@" <<'PY'
@@ -66,19 +66,35 @@ else:
     if len(matches) > 1:
         direct_matches = [m for m in matches if (root / m / "main.yaml").is_file()]
         if len(direct_matches) == 1:
+            others = [m for m in matches if m != direct_matches[0]]
+            print(
+                f"[run_gazebo_robot] NOTE: model '{requested}' resolved to default profile '{direct_matches[0]}' "
+                f"(pass --robot {others[0]} for non-default variant)",
+                file=sys.stderr,
+            )
             matches = direct_matches
         else:
             refuse(f"model '{requested}' matches multiple profiles: {' '.join(matches)}")
     if not matches:
-        staged_names = sorted(
-            p.name[:-len(".robot.yaml")]
-            for p in robots_dir.glob("*.robot.yaml")
-            if isinstance((yaml.safe_load(p.read_text(encoding="utf-8")) or {}), dict)
-            and (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("base_profile")
-        ) if robots_dir.is_dir() else []
+        staged_names = []
+        if robots_dir.is_dir():
+            for p in sorted(robots_dir.glob("*.robot.yaml")):
+                try:
+                    d = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                except Exception:
+                    d = {}
+                if isinstance(d, dict) and d.get("base_profile"):
+                    staged_names.append(p.name[:-len(".robot.yaml")])
         all_names = sorted({p.parent.name for p in profiles} | set(staged_names))
         refuse(f"unknown profile or model '{requested}' (profiles: {' '.join(all_names)})")
-    print(matches[0], matches[0])
+    stem = matches[0]
+    cfg_for_stem = [p.parent.name for p in profiles if model_name(p) == stem]
+    if (root / stem / "main.yaml").is_file():
+        print(stem, stem)
+    elif len(cfg_for_stem) == 1:
+        print(cfg_for_stem[0], stem)
+    else:
+        print(stem, stem)
 PY
 }
 
@@ -102,6 +118,17 @@ PY
 gazebo_build_hint() {
     local repo_root="$1" container="$2"
     local repo_name src_dir
+    if [ -z "$repo_root" ]; then
+        cat <<'EOF'
+Pass --agent-drive-root <path> (or set AGENT_DRIVE_ROOT=<path>) pointing to your agent_drive checkout,
+then build a Gazebo-ON agent_drive_web_live into <agent_drive>/build_gazebo/:
+  cmake -G Ninja -S /root/agent_drive -B /root/agent_drive/build_gazebo \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \
+    -DGAZEBO_SIM_BUILD_SIMULATOR=OFF -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \
+  cmake --build /root/agent_drive/build_gazebo --target agent_drive_web_live -j "$(nproc)"
+EOF
+        return 0
+    fi
     repo_name="$(basename "$repo_root")"
     if [ -n "$container" ]; then
         if [ "$repo_name" = "agent_drive" ] &&
@@ -131,17 +158,152 @@ EOF
     fi
 }
 
-# Keep at most max_keep inactive launcher-created folders matching <robot>_YYYYmmdd_HHMMSS_<pid>.
+# Resolve how agent_drive_web_live will be executed: container | ephemeral | host.
+# Sets WEB_LAUNCH_MODE, AGENT_CONTAINER, and WEB_IMAGE.
+WEB_LAUNCH_MODE="host"
+AGENT_CONTAINER=""
+WEB_IMAGE=""
+
+resolve_web_execution_mode() {
+    local agent_container_arg="$1"
+    local web_image_arg="$2"
+    local web_image_explicit="$3"
+    local can_lift_deck="$4"
+    local dry_run="$5"
+    local caller="${6:-run_gazebo_robot}"
+
+    WEB_LAUNCH_MODE="host"
+    AGENT_CONTAINER=""
+    WEB_IMAGE="$web_image_arg"
+
+    local has_docker=0
+    command -v docker >/dev/null 2>&1 && has_docker=1 || true
+
+    if [ "$can_lift_deck" -eq 1 ]; then
+        if [ "$agent_container_arg" != "auto" ] && [ "$agent_container_arg" != "ephemeral" ]; then
+            echo "[${caller}] REFUSED: --can-lift-deck requires ephemeral --web-image in --network container:<sim_cid> (incompatible with --agent-container '${agent_container_arg}' because private can2 lives inside the simulator container)" >&2
+            return 2
+        fi
+        if [ -z "$web_image_arg" ] || [ "$web_image_arg" = "none" ]; then
+            echo "[${caller}] REFUSED: --can-lift-deck requires a local --web-image (got '${web_image_arg}') so agent_drive_web_live can join --network container:<sim_cid>" >&2
+            return 2
+        fi
+        if [ "$dry_run" -eq 0 ]; then
+            if [ "$has_docker" -eq 0 ]; then
+                echo "[${caller}] REFUSED: docker command not found in PATH (required for --can-lift-deck ephemeral container)" >&2
+                return 2
+            fi
+            if ! docker image inspect "$web_image_arg" >/dev/null 2>&1; then
+                echo "[${caller}] REFUSED: --web-image '${web_image_arg}' is not present locally (pull or build it first, or pass --web-image <tag>)" >&2
+                return 2
+            fi
+        fi
+        WEB_LAUNCH_MODE="ephemeral"
+        AGENT_CONTAINER=""
+        return 0
+    fi
+
+    if [ "$agent_container_arg" = "ephemeral" ]; then
+        if [ -z "$web_image_arg" ] || [ "$web_image_arg" = "none" ]; then
+            echo "[${caller}] REFUSED: --agent-container ephemeral requires a valid --web-image (got '${web_image_arg}')" >&2
+            return 2
+        fi
+        if [ "$dry_run" -eq 0 ]; then
+            if [ "$has_docker" -eq 0 ] || ! docker image inspect "$web_image_arg" >/dev/null 2>&1; then
+                echo "[${caller}] REFUSED: --web-image '${web_image_arg}' is not present locally" >&2
+                return 2
+            fi
+        fi
+        WEB_LAUNCH_MODE="ephemeral"
+        AGENT_CONTAINER=""
+        return 0
+    fi
+
+    if [ "$agent_container_arg" = "none" ]; then
+        if [ "$web_image_explicit" -eq 1 ] && [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ]; then
+            if [ "$dry_run" -eq 0 ] && { [ "$has_docker" -eq 0 ] || ! docker image inspect "$web_image_arg" >/dev/null 2>&1; }; then
+                echo "[${caller}] REFUSED: --web-image '${web_image_arg}' is not present locally" >&2
+                return 2
+            fi
+            WEB_LAUNCH_MODE="ephemeral"
+        else
+            WEB_LAUNCH_MODE="host"
+        fi
+        AGENT_CONTAINER=""
+        return 0
+    fi
+
+    if [ "$agent_container_arg" = "auto" ]; then
+        if [ "$web_image_explicit" -eq 1 ] && [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ]; then
+            if [ "$dry_run" -eq 0 ] && { [ "$has_docker" -eq 0 ] || ! docker image inspect "$web_image_arg" >/dev/null 2>&1; }; then
+                echo "[${caller}] REFUSED: --web-image '${web_image_arg}' is not present locally" >&2
+                return 2
+            fi
+            WEB_LAUNCH_MODE="ephemeral"
+            AGENT_CONTAINER=""
+            return 0
+        fi
+        if [ "$has_docker" -eq 1 ]; then
+            local _cand_c _running _net_mode
+            for _cand_c in agent_drive agent_drive_dev; do
+                _running="$(docker inspect -f '{{.State.Running}}' "$_cand_c" 2>/dev/null || echo false)"
+                if [ "$_running" = "true" ]; then
+                    _net_mode="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$_cand_c" 2>/dev/null || echo "")"
+                    if [ "$_net_mode" = "host" ]; then
+                        AGENT_CONTAINER="$_cand_c"
+                        WEB_LAUNCH_MODE="container"
+                        return 0
+                    fi
+                    echo "[${caller}] NOTE: skipping running container '${_cand_c}' because NetworkMode='${_net_mode}' (requires 'host' to reach loopback relays)" >&2
+                fi
+            done
+            if [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ] &&
+                docker image inspect "$web_image_arg" >/dev/null 2>&1; then
+                WEB_LAUNCH_MODE="ephemeral"
+                AGENT_CONTAINER=""
+                return 0
+            fi
+        fi
+        WEB_LAUNCH_MODE="host"
+        AGENT_CONTAINER=""
+        return 0
+    fi
+
+    # Explicit external container name.
+    AGENT_CONTAINER="$agent_container_arg"
+    WEB_LAUNCH_MODE="container"
+    if [ "$dry_run" -eq 0 ]; then
+        if [ "$has_docker" -eq 0 ]; then
+            echo "[${caller}] REFUSED: docker command not found in PATH for --agent-container '${AGENT_CONTAINER}'" >&2
+            return 2
+        fi
+        if [ "$(docker inspect -f '{{.State.Running}}' "$AGENT_CONTAINER" 2>/dev/null || echo false)" != "true" ]; then
+            echo "[${caller}] REFUSED: --agent-container '${AGENT_CONTAINER}' is not running" >&2
+            return 2
+        fi
+        local _net_mode
+        _net_mode="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$AGENT_CONTAINER" 2>/dev/null || echo "")"
+        if [ "$_net_mode" != "host" ]; then
+            echo "[${caller}] REFUSED: --agent-container '${AGENT_CONTAINER}' has HostConfig.NetworkMode='${_net_mode}' (requires 'host' so agent_drive_web_live reaches 127.0.0.1 GZS1 relays and exposes 127.0.0.1 web port; omit --agent-container to use ephemeral --web-image instead)" >&2
+            return 2
+        fi
+    fi
+    return 0
+}
+
+# Keep at most max_keep inactive launcher-created folders matching <prefix>_YYYYmmdd_HHMMSS_<pid>.
 # Foreign folders, symlinks, keep_dir, and any folder whose trailing PID is still alive are untouched.
 prune_auto_log_dirs() {
-    local log_parent="$1" keep_dir="$2" max_keep="$3"
+    local log_parent="$1" keep_dir="$2" max_keep="$3" marker_name="${4:-.gazebo_robot_auto_log}"
     [ -d "$log_parent" ] || return 0
-    python3 -B - "$log_parent" "$keep_dir" "$max_keep" "${GAZEBO_DIR}/robots" <<'PY'
+    python3 -B - "$log_parent" "$keep_dir" "$max_keep" "${GAZEBO_DIR}/robots" "$marker_name" <<'PY'
 import os, re, shutil, sys
 parent = os.path.abspath(sys.argv[1])
 keep = os.path.abspath(sys.argv[2])
 max_keep = max(1, int(sys.argv[3]))
-own_pat = re.compile(r"^[A-Za-z0-9_-]+_[0-9]{8}_[0-9]{6}_([0-9]+)$")
+robots_dir = sys.argv[4]
+marker_name = sys.argv[5]
+own_pat = re.compile(r"^[A-Za-z0-9_.-]+_[0-9]{8}_[0-9]{6}_([0-9]+)$")
 entries = []
 for name in os.listdir(parent):
     m = own_pat.match(name)
@@ -151,8 +313,8 @@ for name in os.listdir(parent):
     if os.path.islink(path) or not os.path.isdir(path):
         continue
     stem = name.rsplit("_", 3)[0]
-    marker = os.path.join(path, ".gazebo_robot_auto_log")
-    if not os.path.isfile(os.path.join(sys.argv[4], stem + ".robot.yaml")):
+    marker = os.path.join(path, marker_name)
+    if marker_name == ".gazebo_robot_auto_log" and not os.path.isfile(os.path.join(robots_dir, stem + ".robot.yaml")):
         continue
     if os.path.islink(marker) or not os.path.isfile(marker):
         continue
@@ -211,30 +373,38 @@ sys.exit(0 if ok else 1)'
 
 # Resolve a verified BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary, or refuse with the exact build command.
 resolve_gazebo_web_binary() {
-    local repo_root="$1" container="$2" explicit_bin="$3" dry_run="$4"
-    local repo_name
-    repo_name="$(basename "$repo_root")"
+    local repo_root="$1" container="$2" explicit_bin="$3" dry_run="$4" caller="${5:-run_gazebo_robot}"
+    local repo_name=""
+    [ -n "$repo_root" ] && repo_name="$(basename "$repo_root")"
 
     local candidates=()
     local explicit=0
     if [ -n "$explicit_bin" ]; then
-        candidates+=("$explicit_bin")
+        if [ -z "$container" ] && [ ! -e "$explicit_bin" ] && [ -n "$repo_root" ] && [ -e "${repo_root}/${explicit_bin}" ]; then
+            candidates+=("${repo_root}/${explicit_bin}")
+        else
+            candidates+=("$explicit_bin")
+        fi
         explicit=1
     elif [ -n "${AGENT_DRIVE_WEB_LIVE_BIN:-}" ]; then
         candidates+=("${AGENT_DRIVE_WEB_LIVE_BIN}")
         explicit=1
     else
-        candidates+=(
-            "${repo_root}/build_gazebo/app/agent_drive_web_live"
-            "${repo_root}/build/app/agent_drive_web_live"
-            "${repo_root}/build/agent_drive_web_live"
-        )
-        if [ -n "$container" ]; then
+        if [ -n "$repo_root" ]; then
             candidates+=(
-                "/root/workspace/${repo_name}/build_gazebo/app/agent_drive_web_live"
-                "/root/workspace/${repo_name}/build/app/agent_drive_web_live"
+                "${repo_root}/build_gazebo/app/agent_drive_web_live"
+                "${repo_root}/build/app/agent_drive_web_live"
+                "${repo_root}/build/agent_drive_web_live"
             )
-            if [ "$repo_name" = "agent_drive" ]; then
+        fi
+        if [ -n "$container" ]; then
+            if [ -n "$repo_name" ]; then
+                candidates+=(
+                    "/root/workspace/${repo_name}/build_gazebo/app/agent_drive_web_live"
+                    "/root/workspace/${repo_name}/build/app/agent_drive_web_live"
+                )
+            fi
+            if [ "$repo_name" = "agent_drive" ] || [ -z "$repo_name" ]; then
                 candidates+=(
                     "/root/agent_drive/build_gazebo/app/agent_drive_web_live"
                     "/root/agent_drive/build/app/agent_drive_web_live"
@@ -274,9 +444,9 @@ resolve_gazebo_web_binary() {
 
     if [ "$explicit" -eq 1 ]; then
         if [ "${#off_bins[@]}" -gt 0 ]; then
-            echo "[run_gazebo_robot] REFUSED: '${off_bins[0]}' was built with BUILD_ROS_GAZEBO_SIM=OFF (missing Gazebo wheel/LiDAR backends; booting it would fail on can.interface)." >&2
+            echo "[${caller}] REFUSED: '${off_bins[0]}' was built with BUILD_ROS_GAZEBO_SIM=OFF (missing Gazebo wheel/LiDAR backends; booting it would fail on can.interface)." >&2
         else
-            echo "[run_gazebo_robot] REFUSED: specified --binary '${candidates[0]}' is not executable in ${container:-host}." >&2
+            echo "[${caller}] REFUSED: specified --binary '${candidates[0]}' is not executable in ${container:-host}." >&2
         fi
         gazebo_build_hint "$repo_root" "$container" >&2
         return 2
@@ -285,15 +455,15 @@ resolve_gazebo_web_binary() {
     if [ "$dry_run" -eq 1 ]; then
         WEB_BIN="(unbuilt; needs BUILD_ROS_GAZEBO_SIM=ON)"
         if [ "${#off_bins[@]}" -gt 0 ]; then
-            echo "[run_gazebo_robot] NOTE: skipped BUILD_ROS_GAZEBO_SIM=OFF binary(ies): ${off_bins[*]}" >&2
+            echo "[${caller}] NOTE: skipped BUILD_ROS_GAZEBO_SIM=OFF binary(ies): ${off_bins[*]}" >&2
         fi
         return 0
     fi
 
     if [ "${#off_bins[@]}" -gt 0 ]; then
-        echo "[run_gazebo_robot] REFUSED: only BUILD_ROS_GAZEBO_SIM=OFF agent_drive_web_live binary(ies) found (${off_bins[*]}). Refusing to launch into a CAN error." >&2
+        echo "[${caller}] REFUSED: only BUILD_ROS_GAZEBO_SIM=OFF agent_drive_web_live binary(ies) found (${off_bins[*]}). Refusing to launch into a CAN error." >&2
     else
-        echo "[run_gazebo_robot] REFUSED: no BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live found in ${container:-host} (checked: ${candidates[*]})." >&2
+        echo "[${caller}] REFUSED: no BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live found in ${container:-host} (checked: ${candidates[*]:-none})." >&2
     fi
     gazebo_build_hint "$repo_root" "$container" >&2
     return 2
@@ -344,6 +514,48 @@ docker_rm_checked() {
     fi
 }
 
+stop_ephemeral_web_container() {
+    local cid_file="$1"
+    [ -n "$cid_file" ] && [ -s "$cid_file" ] || return 0
+    local cid=""
+    cid="$(tr -d ' \t\r\n' <"$cid_file" 2>/dev/null || true)"
+    if [[ "$cid" =~ ^[0-9a-f]{12,64}$ ]]; then
+        timeout -k 2 10 docker stop -t 5 "$cid" >/dev/null 2>&1 || true
+        docker_rm_checked "$cid"
+    fi
+}
+
+# Background pidfd watcher: if parent_pid dies (even via SIGKILL), reap the ephemeral container in cid_file.
+start_ephemeral_web_watchdog() {
+    local parent_pid="$1" cid_file="$2"
+    python3 -B - "$parent_pid" "$cid_file" >/dev/null 2>&1 <<'PY' &
+import os, select, subprocess, sys, time
+ppid = int(sys.argv[1])
+cid_file = sys.argv[2]
+try:
+    fd = os.pidfd_open(ppid)
+except OSError:
+    sys.exit(0)
+try:
+    select.select([fd], [], [])
+finally:
+    os.close(fd)
+for _ in range(5):
+    if os.path.isfile(cid_file) and os.path.getsize(cid_file) > 0:
+        break
+    time.sleep(0.05)
+if os.path.isfile(cid_file):
+    try:
+        cid = open(cid_file, encoding="utf-8").read().strip()
+    except OSError:
+        cid = ""
+    if cid:
+        subprocess.run(["docker", "stop", "-t", "5", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+PY
+    echo "$!"
+}
+
 # Wait briefly if a freshly forked child has not yet exec'd past run_gazebo_robot.sh.
 stop_child_with_exec_grace() {
     local pid="$1" timeout_tenths="$2"
@@ -354,7 +566,7 @@ stop_child_with_exec_grace() {
         [ -r "/proc/${pid}/cmdline" ] || return 0
         cmd="$(tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null || true)"
         case "$cmd" in
-            *run_gazebo_robot.sh*) sleep 0.1 ;;
+            *run_gazebo_robot.sh*|*run_gazebo_fleet.sh*) sleep 0.1 ;;
             *) break ;;
         esac
     done
@@ -362,8 +574,11 @@ stop_child_with_exec_grace() {
 }
 
 stop_web_process() {
-    local container="$1" run_dir="$2" cont_run_dir="$3" web_pid="$4"
+    local container="$1" run_dir="$2" cont_run_dir="$3" web_pid="$4" web_cid_file="${5:-}"
     local needle="${cont_run_dir}/profile/main.yaml"
+    if [ -n "$web_cid_file" ]; then
+        stop_ephemeral_web_container "$web_cid_file"
+    fi
     if [ -n "$container" ] && [ -n "$run_dir" ]; then
         local cpid=""
         if [ -f "${run_dir}/agent_drive.pid" ]; then
@@ -397,10 +612,12 @@ stop_web_process() {
         ' _ "$cpid" "$needle" || echo "[run_gazebo_robot] WARN: failed to stop web_live in container ${container}" >&2
     fi
     if [ -n "$web_pid" ]; then
-        if [ -n "$container" ]; then
+        if [ -n "$web_cid_file" ]; then
+            stop_child_with_exec_grace "$web_pid" 30 "docker" "$web_cid_file"
+        elif [ -n "$container" ]; then
             stop_child_with_exec_grace "$web_pid" 30 "$container" "$cont_run_dir"
         else
-            stop_child_with_exec_grace "$web_pid" 30 "profile/main.yaml" "$cont_run_dir"
+            stop_child_with_exec_grace "$web_pid" 30 "main.yaml" "$cont_run_dir"
         fi
     fi
 }

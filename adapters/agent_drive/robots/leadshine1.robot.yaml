@@ -1,4 +1,4 @@
-# Dual-LiDAR AMR robot description for Gazebo Harmonic (shared sim/robots/moons/body.stl and config/leadshine1).
+# Dual-LiDAR AMR robot description for Gazebo Jetty (shared sim/robots/moons/body.stl and config/leadshine1).
 robot: leadshine1
 sim_model: dual_lidar_amr
 kind: physical_robot

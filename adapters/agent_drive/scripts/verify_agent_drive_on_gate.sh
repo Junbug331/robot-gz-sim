@@ -6,37 +6,66 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../../../../.." && pwd)"
-SIM_SCRIPTS="${REPO_ROOT}/sim/robot-gz-sim/scripts"
-
-# shellcheck source=../../../../../tools/shell/checked_mktemp.sh
-source "${REPO_ROOT}/tools/shell/checked_mktemp.sh"
-# shellcheck source=../../../scripts/runtime/pid_guard.sh
-source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
 
 BUILD_DIR=""
 JOBS="6"
+AGENT_DRIVE_ROOT_ARG=""
 RUN_LIVE_SMOKE=1
 BUILD_SHIPPED_APPS=1
 KEEP_BUILD=0
 
+usage() {
+    cat <<'EOF'
+Usage: verify_agent_drive_on_gate.sh [options]
+  --agent-drive-root <path>   Path to agent_drive checkout (overrides AGENT_DRIVE_ROOT env,
+                              nested parent, and sibling ../agent_drive auto-detection)
+  --build-dir <dir>           Owned build directory (refuses existing non-gate build trees)
+  --jobs <N>                  Parallel build/ctest jobs (default: 6)
+  --skip-live-smoke           Skip live gazebo_serial_bridge + gazebo_live_link_smoke check
+  --skip-shipped-apps         Skip building agent_drive_web_live / agent_drive_slam_only / client_dev_mock
+  --keep-build                Keep owned build directory on exit
+  -h, --help                  Show this usage and exit 0
+EOF
+}
+
+require_val() {
+    if [ "$#" -lt 2 ] || [ -z "${2}" ]; then
+        echo "[verify_agent_drive_on_gate] REFUSED: option '${1}' requires a non-empty argument" >&2
+        exit 2
+    fi
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --build-dir) BUILD_DIR="${2:-}"; shift 2 ;;
-        --jobs) JOBS="${2:-}"; shift 2 ;;
+        --agent-drive-root) require_val "$@"; AGENT_DRIVE_ROOT_ARG="$2"; shift 2 ;;
+        --build-dir) require_val "$@"; BUILD_DIR="$2"; shift 2 ;;
+        --jobs) require_val "$@"; JOBS="$2"; shift 2 ;;
         --skip-live-smoke) RUN_LIVE_SMOKE=0; shift ;;
         --skip-shipped-apps) BUILD_SHIPPED_APPS=0; shift ;;
         --keep-build) KEEP_BUILD=1; shift ;;
-        -h|--help)
-            echo "Usage: verify_agent_drive_on_gate.sh [--build-dir <dir>] [--jobs 6] [--skip-live-smoke] [--skip-shipped-apps] [--keep-build]"
-            exit 0
-            ;;
+        -h|--help) usage; exit 0 ;;
         *)
             echo "[verify_agent_drive_on_gate] REFUSED: unknown option '$1'" >&2
+            usage >&2
             exit 2
             ;;
     esac
 done
+
+if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[verify_agent_drive_on_gate] REFUSED: --jobs must be a positive integer (got '${JOBS}')" >&2
+    exit 2
+fi
+
+# shellcheck source=./adapter_workspace.sh
+source "${SCRIPT_DIR}/adapter_workspace.sh"
+adapter_resolve_workspace "$AGENT_DRIVE_ROOT_ARG" "verify_agent_drive_on_gate" || exit $?
+adapter_require_agent_drive_root "verify_agent_drive_on_gate" || exit $?
+
+# shellcheck source=../../../scripts/runtime/checked_mktemp.sh
+source "${SIM_SCRIPTS}/runtime/checked_mktemp.sh"
+# shellcheck source=../../../scripts/runtime/pid_guard.sh
+source "${SIM_SCRIPTS}/runtime/pid_guard.sh"
 
 TMP_BASE="${TMPDIR:-/tmp}"
 OWN_BUILD_DIR=0
@@ -106,9 +135,10 @@ trap on_sigint INT
 trap on_sigterm TERM
 trap cleanup EXIT
 
+ROS_SETUP="${GAZEBO_SIM_ROS_SETUP:-/opt/ros/lyrical/setup.bash}"
 EXTRA_CMAKE_ARGS=()
-if [ ! -f /opt/ros/jazzy/setup.bash ]; then
-    echo "GAZEBO_ON_GATE: /opt/ros/jazzy/setup.bash not present; configuring adapter-only (-DGAZEBO_SIM_BUILD_SIMULATOR=OFF)"
+if [ ! -f "$ROS_SETUP" ]; then
+    echo "GAZEBO_ON_GATE: ${ROS_SETUP} not present; configuring adapter-only (-DGAZEBO_SIM_BUILD_SIMULATOR=OFF)"
     EXTRA_CMAKE_ARGS+=(-DGAZEBO_SIM_BUILD_SIMULATOR=OFF)
 fi
 echo "GAZEBO_ON_GATE: configure source=${REPO_ROOT} build=${BUILD_DIR} jobs=${JOBS}"
@@ -127,6 +157,7 @@ TARGETS=(
     test_gazebo_lidar_driver
     test_gazebo_imu_source
     test_gazebo_motor
+    test_gazebo_arm_driver
     gazebo_serial_bridge
     gazebo_live_link_smoke
     gazebo_stop_bound_oracle
@@ -139,7 +170,7 @@ TARGETS=(
     test_motor_backend
 )
 
-# Discover optional ON-mode seam targets registered in this tree (web/app tests).
+# Discover optional ON-mode seam targets registered in this tree (depth/web/app tests).
 NINJA_TARGETS="$(ninja -C "$BUILD_DIR" -t targets all 2>/dev/null || true)"
 if [ "$BUILD_SHIPPED_APPS" -eq 1 ]; then
     for app_target in agent_drive_web_live agent_drive_slam_only client_dev_mock; do
@@ -148,7 +179,7 @@ if [ "$BUILD_SHIPPED_APPS" -eq 1 ]; then
         fi
     done
 fi
-for opt_target in test_imu_sources_json test_operator_sensor_fields test_config_refusal test_sim_imu_producer_orientation; do
+for opt_target in test_gazebo_depth_sdk_camera test_imu_sources_json test_operator_sensor_fields test_config_refusal test_sim_imu_producer_orientation; do
     if grep -q "^${opt_target}:" <<<"$NINJA_TARGETS"; then
         TARGETS+=("$opt_target")
     fi
@@ -199,7 +230,7 @@ if [ "$RUN_LIVE_SMOKE" -eq 1 ]; then
 
     echo "GAZEBO_ON_GATE: run gazebo_live_link_smoke (GazeboLidarDriver + GazeboImuSource + GazeboMotorStack + real WT901 PTY)"
     ROBOT_MANIPULATOR_OBSERVE_ONLY=1 "${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive/tests/gazebo_live_link_smoke" \
-        --config-dir "${REPO_ROOT}/sim/robot-gz-sim/adapters/agent_drive/config/gazebo_generic" \
+        --config-dir "${GAZEBO_DIR}/config/gazebo_generic" \
         --wt901-pty "$WT_PTY"
     cat "${PTY_DIR}/serial_bridge.log"
 fi

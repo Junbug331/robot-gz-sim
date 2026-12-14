@@ -34,7 +34,7 @@ def intervals(lo, hi):
         yield lo + (hi - lo) * i / n
 
 
-def room_clouds(world):
+def room_clouds(world, scan_z_m: float = SCAN_Z_M):
     """Use the same static geometry for both clouds. Keep the floor inside the room."""
     if world.findall("include") or world.findall("model/model") or world.findall("model/include"):
         raise ValueError("Expand the room before exporting")
@@ -76,7 +76,7 @@ def room_clouds(world):
                 else:
                     raise ValueError(f"Unsupported static collision in {model.get('name')}")
                 bottom, top = z - height / 2, z + height / 2
-                if bottom <= SCAN_Z_M <= top:
+                if bottom <= scan_z_m <= top:
                     planar.update((round(a, 4), round(b, 4), 0.0) for a, b in planar_outline)
                 heights = list(intervals(bottom, top))
                 scene.update((round(a, 4), round(b, 4), round(c, 4))
@@ -105,12 +105,14 @@ def write_cloud(path, points):
     print(f"{path.name}   {count} points")
 
 
-def export(world_path, out):
+def export(world_path, out, scan_z_m: float = SCAN_Z_M):
+    if not (math.isfinite(scan_z_m) and scan_z_m > 0.0):
+        raise ValueError(f"Invalid scan_z_m: {scan_z_m!r}")
     raw = world_path.read_bytes()
     world = ET.fromstring(raw).find("world")
     if world is None:
         raise ValueError("No world in SDF")
-    planar, scene = room_clouds(world)
+    planar, scene = room_clouds(world, scan_z_m=scan_z_m)
     out.mkdir(parents=True, exist_ok=False)
     write_cloud(out / f"{out.name}_2d.pcd", planar)
     write_cloud(out / f"{out.name}.pcd", scene)
@@ -120,6 +122,7 @@ def export(world_path, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", type=Path, default=WORLD)
+    parser.add_argument("--scan-z", type=float, default=SCAN_Z_M, help=f"LiDAR slice height in metres (default: {SCAN_Z_M})")
     parser.add_argument("output", type=Path, help="New folder named after the map")
     args = parser.parse_args()
-    export(args.world, args.output)
+    export(args.world, args.output, scan_z_m=args.scan_z)

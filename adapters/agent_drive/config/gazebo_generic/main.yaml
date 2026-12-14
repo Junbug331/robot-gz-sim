@@ -1,5 +1,5 @@
 # Generic diff-drive rig profile — claims nothing about any physical robot.
-# Geometry, sensor mounts, and endpoints match drivers/gazebo_sim/robots/generic_diff_drive.robot.yaml
+# Geometry, sensor mounts, and endpoints match sim/robot-gz-sim/adapters/agent_drive/robots/generic_diff_drive.robot.yaml
 # and generic_diff_drive.urdf.xacro; runs agent_drive in hardware mode (simulation_enabled: false).
 
 simulation_enabled: false
@@ -22,6 +22,7 @@ odom_mode: fuse
 deskew_imu_time_offset_s: 0.011
 auto_start_slam: false
 joystick_type: none
+camera_devices: []
 
 # RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
 resolutions: [150, 300, 500, 1500]

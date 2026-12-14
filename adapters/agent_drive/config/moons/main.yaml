@@ -1,6 +1,6 @@
-# MOONS MBDV hardware-mode profile for Gazebo Harmonic (simulation_enabled: false).
-# Geometry, dual upside-down TiM571 mounts, and WT901 IMU mount match drivers/gazebo_sim/robots/moons.robot.yaml
-# and moons.urdf.xacro; loopback-only simulator endpoints and zero external CAN/USB/network device addresses.
+# MOONS MBDV hardware-mode profile for Gazebo Jetty (simulation_enabled: false).
+# Geometry, dual upside-down TiM571 mounts, and WT901 IMU mount match sim/robot-gz-sim/adapters/agent_drive/robots/moons.robot.yaml
+# and arm_amr.urdf.xacro; loopback-only simulator endpoints and zero external CAN/USB/network device addresses.
 
 simulation_enabled: false
 
@@ -24,6 +24,7 @@ deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.016
 auto_start_slam: false
 joystick_type: none
+camera_devices: []
 
 # RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
 resolutions: [150, 300, 500, 1500]

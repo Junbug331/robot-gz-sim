@@ -1,5 +1,5 @@
 # LoadRunner 1 (leadshine1) Gazebo motor configuration (GazeboMotorStack over GZS1 loopback 26550/26551).
-# 17-bit encoder and profile ramps match drivers/gazebo_sim/robots/leadshine1/FIDELITY.md A-DYN-1; zero CAN keys.
+# 17-bit encoder and profile ramps match sim/robot-gz-sim/adapters/agent_drive/robots/leadshine1/FIDELITY.md A-DYN-1; zero CAN keys.
 
 motor_type: leadshine_can
 wheel_radius_m: 0.080

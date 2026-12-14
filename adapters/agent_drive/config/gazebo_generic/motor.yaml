@@ -1,5 +1,5 @@
 # Generic diff-drive rig motor configuration — claims nothing about any physical robot.
-# Consumed by GazeboMotorStack (drivers/gazebo_sim/src/GazeboWheelLink.cpp) over GZS1; zero CAN keys.
+# Consumed by GazeboMotorStack (sim/robot-gz-sim/adapters/agent_drive/src/GazeboWheelLink.cpp) over GZS1; zero CAN keys.
 
 motor_type: zlac_can
 wheel_radius_m: 0.08

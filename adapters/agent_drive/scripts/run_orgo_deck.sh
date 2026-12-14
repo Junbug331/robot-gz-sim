@@ -1,19 +1,27 @@
 #!/usr/bin/env bash
-# Hardware-mode lift exerciser. The real web application shares only Gazebo's network namespace.
+# Hardware-mode ORGO-30 lift exerciser. The real web application shares only Gazebo's network namespace.
 set -euo pipefail
 
-script_dir="$(cd "$(dirname "$0")" && pwd)"
-repo="$(cd "$script_dir/../../../../.." && pwd)"
-sim_scripts="$repo/sim/robot-gz-sim/scripts"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./adapter_workspace.sh
+source "${SCRIPT_DIR}/adapter_workspace.sh"
+# shellcheck source=./gazebo_robot_helpers.sh
+source "${SCRIPT_DIR}/gazebo_robot_helpers.sh"
+
+_BOOT_SIM_SCRIPTS="$(cd "${SCRIPT_DIR}/../../../scripts" && pwd)"
 # shellcheck source=../../../scripts/runtime/joystick_passthrough.sh
-source "$(cd "$script_dir/../../../scripts" && pwd)/runtime/joystick_passthrough.sh"
+source "${_BOOT_SIM_SCRIPTS}/runtime/joystick_passthrough.sh"
+
 port=9090
 mode=--headless
 gpu=auto
 world=rolltainer_pick.sdf
-sim_image=gazebo_sim:local
+sim_image="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
 web_image=rovifylab/agent_drive_dev:latest
-binary=build/app/agent_drive_web_live
+binary=""
+agent_drive_root_arg=""
+map_folder=""
+allow_lift_motion=0
 startup_timeout_s=45
 enable_joystick=0
 joystick_device="$JOYSTICK_DEFAULT_DEVICE"
@@ -21,28 +29,64 @@ min_timeout_s=0.1
 max_timeout_s=600
 kill_grace_s=2
 stop_grace_s=10
+
+usage() {
+    cat <<'EOF'
+Usage: run_orgo_deck.sh [options]
+Launches Gazebo Jetty (lifter_amr with private SocketCAN can2) + hardware-mode
+agent_drive_web_live in --network container:<sim_id> with a fully staged ulamr_a600_vesc
+profile, model.stl, device-free tool seeds, and optional --map-folder.
+
+  --headless|--gui|--gui-virtual  Simulator display mode (default: --headless)
+  --gpu cpu|nvidia|auto           GPU selection (default: auto)
+  --world <sdf>                   World SDF basename, category/name, or host path
+                                  (default: rolltainer_pick.sdf)
+  --map-folder <path>             Optional paired rolltainer map + SURGE folder to stage
+  --agent-drive-root <path>       Path to agent_drive checkout (overrides AGENT_DRIVE_ROOT env,
+                                  nested parent, and sibling ../agent_drive auto-detection)
+  --image <tag>                   Simulator image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
+  --web-image <tag>               Docker image for agent_drive_web_live (default: rovifylab/agent_drive_dev:latest)
+  --binary <path>                 Path (absolute or checkout-relative) to BUILD_ROS_GAZEBO_SIM=ON
+                                  agent_drive_web_live (default: auto build_gazebo/ then build/)
+  --allow-lift-motion             Seed allow_motion: true in can2 orgo_lift/config.yaml (default: false)
+  --port <N>                      Host loopback HTTP port relayed to container (default: 9090)
+  --timeout-s <float>             Startup timeout seconds in [0.1, 600] (default: 45)
+  --joystick                      Opt-in least-privilege host /dev/input/js* passthrough
+  --joystick-device <path>        Host input device path under /dev/input/* (implies --joystick)
+EOF
+}
+
 require_opt_val() {
-    if [ "$1" -lt 2 ]; then
-        echo "[Gazebo/OrgoDeck] REFUSED: $2 requires a value" >&2
+    if [ "$1" -lt 2 ] || [ -z "${3:-}" ]; then
+        echo "[Gazebo/OrgoDeck] REFUSED: $2 requires a non-empty value" >&2
         exit 2
     fi
 }
+
 while (($#)); do
     case "$1" in
         --headless|--gui|--gui-virtual) mode="$1"; shift ;;
-        --image) require_opt_val $# "$1"; sim_image="$2"; shift 2 ;;
-        --web-image) require_opt_val $# "$1"; web_image="$2"; shift 2 ;;
-        --binary) require_opt_val $# "$1"; binary="$2"; shift 2 ;;
-        --gpu) require_opt_val $# "$1"; gpu="$2"; shift 2 ;;
-        --world) require_opt_val $# "$1"; world="$2"; shift 2 ;;
-        --port) require_opt_val $# "$1"; port="$2"; shift 2 ;;
-        --timeout-s) require_opt_val $# "$1"; startup_timeout_s="$2"; shift 2 ;;
+        --image) require_opt_val $# "$1" "${2:-}"; sim_image="$2"; shift 2 ;;
+        --web-image) require_opt_val $# "$1" "${2:-}"; web_image="$2"; shift 2 ;;
+        --binary) require_opt_val $# "$1" "${2:-}"; binary="$2"; shift 2 ;;
+        --agent-drive-root) require_opt_val $# "$1" "${2:-}"; agent_drive_root_arg="$2"; shift 2 ;;
+        --map-folder) require_opt_val $# "$1" "${2:-}"; map_folder="$2"; shift 2 ;;
+        --allow-lift-motion) allow_lift_motion=1; shift ;;
+        --gpu) require_opt_val $# "$1" "${2:-}"; gpu="$2"; shift 2 ;;
+        --world) require_opt_val $# "$1" "${2:-}"; world="$2"; shift 2 ;;
+        --port) require_opt_val $# "$1" "${2:-}"; port="$2"; shift 2 ;;
+        --timeout-s) require_opt_val $# "$1" "${2:-}"; startup_timeout_s="$2"; shift 2 ;;
         --joystick) enable_joystick=1; shift ;;
-        --joystick-device) require_opt_val $# "$1"; enable_joystick=1; joystick_device="$2"; shift 2 ;;
-        --help|-h) echo "Usage: run_orgo_deck.sh [--headless|--gui|--gui-virtual] [--gpu cpu|nvidia|auto] [--world rolltainer_pick.sdf] [--image TAG] [--web-image TAG] [--binary checkout/relative/path] [--port 9090] [--timeout-s 45] [--joystick] [--joystick-device /dev/input/js0]"; exit ;;
+        --joystick-device) require_opt_val $# "$1" "${2:-}"; enable_joystick=1; joystick_device="$2"; shift 2 ;;
+        --help|-h) usage; exit 0 ;;
         *) echo "[Gazebo/OrgoDeck] REFUSED: unknown option '$1'" >&2; exit 2 ;;
     esac
 done
+
+adapter_resolve_workspace "$agent_drive_root_arg" "Gazebo/OrgoDeck" || exit $?
+# shellcheck source=../../../scripts/runtime/checked_mktemp.sh
+source "${SIM_SCRIPTS}/runtime/checked_mktemp.sh"
+
 if ! [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || (( port > 65535 )); then
     echo "[Gazebo/OrgoDeck] REFUSED: --port must be an integer in 1..65535 (got '${port}')" >&2
     exit 2
@@ -96,24 +140,47 @@ if [ -z "$web_image" ]; then
     echo "[Gazebo/OrgoDeck] REFUSED: --web-image must not be empty" >&2
     exit 2
 fi
+
+adapter_require_agent_drive_root "Gazebo/OrgoDeck" || exit $?
+repo="$AGENT_DRIVE_ROOT"
 if [[ "$repo" == *,* ]]; then
     echo "[Gazebo/OrgoDeck] REFUSED: checkout path must not contain ',' (got '${repo}')" >&2
     exit 2
 fi
-if [ -z "$binary" ] || ! web_bin="$(realpath -e -- "$repo/$binary" 2>/dev/null)" || [[ "$web_bin" != "$repo/"* ]] || [ ! -f "$web_bin" ] || [ ! -x "$web_bin" ]; then
-    echo "[Gazebo/OrgoDeck] REFUSED: --binary must be an executable built in this checkout with BUILD_ROS_GAZEBO_SIM=ON (got '${binary}')" >&2
+
+# Resolve and verify BUILD_ROS_GAZEBO_SIM=ON binary (preferring build_gazebo/ before build/).
+resolve_gazebo_web_binary "$repo" "" "$binary" 0 "Gazebo/OrgoDeck" || exit $?
+web_bin="$(realpath -e -- "$WEB_BIN")"
+web_extra_mounts=()
+if [[ "$web_bin" == "${repo}/"* ]]; then
+    cont_web_bin="/opt/agent_drive/${web_bin#"$repo/"}"
+else
+    web_extra_mounts+=(--mount "type=bind,src=${web_bin},dst=/run/agent_drive_web_live,readonly")
+    cont_web_bin="/run/agent_drive_web_live"
+fi
+
+# Validate world & optional map folder before spawning Docker.
+resolved_world=""
+if [ -f "$world" ]; then
+    resolved_world="$(cd "$(dirname "$world")" && pwd)/$(basename "$world")"
+elif resolved_world="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --resolve-world "$world" 2>/dev/null)" && [ -f "$resolved_world" ]; then
+    :
+else
+    echo "[Gazebo/OrgoDeck] REFUSED: world SDF '${world}' not found" >&2
     exit 2
 fi
-web_rel="${web_bin#"$repo/"}"
-motor_yaml="$repo/sim/robot-gz-sim/adapters/agent_drive/config/ulamr_a600_vesc/motor.yaml"
-if [ ! -f "$motor_yaml" ] || [ ! -r "$motor_yaml" ]; then
-    echo "[Gazebo/OrgoDeck] REFUSED: motor config is missing or unreadable (got '${motor_yaml}')" >&2
-    exit 2
+if [ -n "$map_folder" ]; then
+    if [ ! -d "$map_folder" ]; then
+        echo "[Gazebo/OrgoDeck] REFUSED: --map-folder '${map_folder}' does not exist" >&2
+        exit 2
+    fi
+    map_folder="$(cd "$map_folder" && pwd)"
 fi
-source "$repo/tools/shell/checked_mktemp.sh"
+
 checked_mktemp -d -p "${TMPDIR:-/tmp}" gazebo_orgo.XXXXXXXX
 run="$CHECKED_MKTEMP_PATH"
 chmod 0700 "$run"
+
 sim_pid=""
 exec_pid=""
 probe_pid=""
@@ -179,17 +246,95 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
+# Stage full ulamr_a600_vesc profile, model.stl, device-free tool seeds (can2 orgo_lift), and map.
+mkdir -p "$run/profile" "$run/tools" "$run/maps" "$run/home" "$run/config/ulamr_a600_vesc"
+stage_cmd=(
+    python3 -B "${SCRIPT_DIR}/stage_robot_profile.py"
+    --gazebo-dir "$GAZEBO_DIR"
+    --sim-dir "$SIM_DIR"
+    --profile ulamr_a600_vesc
+    --robot ulamr_a600_vesc
+    --out-dir "$run/profile"
+    --can-lift-deck
+)
+[ "$allow_lift_motion" -eq 1 ] && stage_cmd+=(--allow-lift-motion)
+"${stage_cmd[@]}"
+if [ -d "$run/profile/tools" ]; then
+    cp -R "$run/profile/tools/." "$run/tools/"
+    rm -rf "$run/profile/tools"
+fi
+cp -R "$run/profile/." "$run/config/ulamr_a600_vesc/"
+
+if [ -n "$map_folder" ]; then
+    staged_map="$(python3 -B "${SCRIPT_DIR}/stage_rolltainer_map.py" "$map_folder" "$resolved_world" "$run/maps")" || exit 2
+    cp "$staged_map" "$run/map.pcd"
+else
+    python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" \
+        --world "$resolved_world" \
+        --write-map "$run/map.pcd" >/dev/null 2>&1 || true
+    if [ -s "$run/map.pcd" ]; then
+        world_stem="$(basename "$resolved_world" .sdf)"
+        cp "$run/map.pcd" "$run/maps/${world_stem}.pcd"
+    fi
+fi
+
+# Parse staged motor.yaml directly on host Python (no docker exec round-trip).
+motor_yaml="$run/profile/motor.yaml"
+if [ ! -f "$motor_yaml" ] || [ ! -r "$motor_yaml" ]; then
+    echo "[Gazebo/OrgoDeck] REFUSED: staged motor config is missing or unreadable (got '${motor_yaml}')" >&2
+    exit 2
+fi
+read -r wheel_endpoint wheel_port < <(python3 -B - "$motor_yaml" <<'PY'
+import sys
+from urllib.parse import urlsplit
+import yaml
+
+path = sys.argv[1]
+try:
+    with open(path, "r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+except Exception as exc:
+    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: malformed YAML in motor config: {exc}\n")
+    sys.exit(2)
+if not isinstance(data, dict):
+    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: motor config root must be a YAML mapping (got {type(data).__name__})\n")
+    sys.exit(2)
+gazebo = data.get("gazebo")
+if not isinstance(gazebo, dict):
+    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: motor config missing gazebo mapping (got {type(gazebo).__name__})\n")
+    sys.exit(2)
+ep = gazebo.get("state_endpoint")
+if not isinstance(ep, str) or not ep or any(c.isspace() for c in ep) or not ep.startswith("tcp://"):
+    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: invalid gazebo.state_endpoint {ep!r} (expected tcp://<127.0.0.1|localhost>:<1..65535>)\n")
+    sys.exit(2)
+u = urlsplit(ep)
+try:
+    port_num = u.port
+except ValueError:
+    port_num = None
+if not u.hostname or port_num is None or not (1 <= port_num <= 65535) or ep != f"tcp://{u.hostname}:{port_num}":
+    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: invalid gazebo.state_endpoint {ep!r} (expected tcp://<127.0.0.1|localhost>:<1..65535>)\n")
+    sys.exit(2)
+if u.hostname not in ("127.0.0.1", "localhost"):
+    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: gazebo.state_endpoint must use a loopback host (127.0.0.1 or localhost), got host {u.hostname!r} in {ep!r}\n")
+    sys.exit(2)
+print(ep, port_num)
+PY
+) || exit 2
+
 sim_joystick_args=()
 web_joystick_args=()
 if [ "$enable_joystick" -eq 1 ]; then
     sim_joystick_args=(--joystick --joystick-device "$joystick_device")
     append_joystick_docker_args web_joystick_args "$joystick_device"
 fi
-"$sim_scripts/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
-    --world "$world" --can-lift-deck --web-relay-port "$port" \
+"$SIM_SCRIPTS/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
+    --world "$resolved_world" --can-lift-deck --web-relay-port "$port" \
+    --parent-pid "$$" \
     --timeout-s "$startup_timeout_s" \
     --image "$sim_image" --ready-file "$run/sim.ready" "${sim_joystick_args[@]}" &
 sim_pid=$!
+
 deadline="$(monotonic_deadline "$startup_timeout_s")"
 while [ ! -s "$run/sim.ready" ]; do
     if ! kill -0 "$sim_pid" 2>/dev/null; then
@@ -232,70 +377,8 @@ if [ "$net_mode" != "none" ]; then
     echo "[Gazebo/OrgoDeck] REFUSED: simulator container '${sim_id}' must use NetworkMode=none (got '${net_mode}')" >&2
     exit 1
 fi
-timeout -k "$kill_grace_s" "$startup_timeout_s" docker exec -i "$sim_id" python3 -c '
-import sys
-try:
-    import yaml
-    data = yaml.safe_load(sys.stdin)
-except Exception as exc:
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: malformed YAML in motor config: {exc}\n")
-    sys.exit(2)
-if not isinstance(data, dict):
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: motor config root must be a YAML mapping (got {type(data).__name__})\n")
-    sys.exit(2)
-gazebo = data.get("gazebo")
-if not isinstance(gazebo, dict):
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: motor config missing gazebo mapping (got {type(gazebo).__name__})\n")
-    sys.exit(2)
-endpoint = gazebo.get("state_endpoint")
-if not isinstance(endpoint, str) or not endpoint:
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: motor config gazebo.state_endpoint must be a non-empty string (got {endpoint!r})\n")
-    sys.exit(2)
-print(endpoint)
-' 2>"$run/wheel_endpoint.err" >"$run/wheel_endpoint" < "$motor_yaml" &
-exec_pid=$!
-set +e
-wait "$exec_pid"
-exec_rc=$?
-set -e
-exec_pid=""
-if [ "$exec_rc" -eq 124 ] || [ "$exec_rc" -eq 137 ]; then
-    echo "[Gazebo/OrgoDeck] REFUSED: docker exec timed out after ${startup_timeout_s}s reading '${motor_yaml}' on container '${sim_id}' (rc=${exec_rc})" >&2
-    exit 1
-elif [ "$exec_rc" -ne 0 ]; then
-    if grep -q '^\[Gazebo/OrgoDeck\] REFUSED:' "$run/wheel_endpoint.err" 2>/dev/null; then
-        cat "$run/wheel_endpoint.err" >&2
-    else
-        exec_err="$(tr '\r\n' ' ' <"$run/wheel_endpoint.err" 2>/dev/null || true)"
-        echo "[Gazebo/OrgoDeck] REFUSED: docker exec failed (rc=${exec_rc}) reading '${motor_yaml}' on container '${sim_id}': ${exec_err}" >&2
-    fi
-    exit "$exec_rc"
-fi
-if ! wheel_port="$(python3 -c '
-import sys
-from urllib.parse import urlsplit
-raw = open(sys.argv[1], "r", encoding="utf-8", errors="surrogateescape").read()
-ep = raw[:-1] if raw.endswith("\n") else raw
-if not ep or any(c.isspace() for c in ep) or not ep.startswith("tcp://"):
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: invalid gazebo.state_endpoint {ep!r} (expected tcp://<127.0.0.1|localhost>:<1..65535>)\n")
-    sys.exit(2)
-u = urlsplit(ep)
-try:
-    port = u.port
-except ValueError:
-    port = None
-if not u.hostname or port is None or not (1 <= port <= 65535) or ep != f"tcp://{u.hostname}:{port}":
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: invalid gazebo.state_endpoint {ep!r} (expected tcp://<127.0.0.1|localhost>:<1..65535>)\n")
-    sys.exit(2)
-if u.hostname not in ("127.0.0.1", "localhost"):
-    sys.stderr.write(f"[Gazebo/OrgoDeck] REFUSED: gazebo.state_endpoint must use a loopback host (127.0.0.1 or localhost), got host {u.hostname!r} in {ep!r}\n")
-    sys.exit(2)
-print(port)
-' "$run/wheel_endpoint")"; then
-    exit 2
-fi
-wheel_endpoint="$(cat "$run/wheel_endpoint")"
-PYTHONPATH="$sim_scripts/checks" python3 -B - "$wheel_endpoint" "$wheel_port" "$sim_pid" "$startup_timeout_s" <<'PY' &
+
+PYTHONPATH="$SIM_SCRIPTS/checks" python3 -B - "$wheel_endpoint" "$wheel_port" "$sim_pid" "$startup_timeout_s" <<'PY' &
 import os, select, struct, sys, time
 from contextlib import closing
 from zmtp_parity_check import CannotRunError, ZmtpClient, decode_wheel_state
@@ -341,21 +424,26 @@ probe_pid=""
 if [ "$probe_rc" -ne 0 ]; then
     exit "$probe_rc"
 fi
-# The profile is a read-only input to the application. Its writable tool settings are per run.
+
+web_frontend_args=()
+if [ -d "$repo/web/frontend" ]; then
+    web_frontend_args=(--frontend-dir=/opt/agent_drive/web/frontend)
+fi
+
 docker run --rm --pull=never --cidfile "$run/web.cid" --network "container:$sim_id" \
     --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
     "${web_joystick_args[@]}" \
     --mount "type=bind,src=$repo,dst=/opt/agent_drive,readonly" \
-    --tmpfs "/run/orgo-deck:uid=$(id -u),gid=$(id -g),mode=0700" \
+    --mount "type=bind,src=$run,dst=/run/orgo-deck" \
+    "${web_extra_mounts[@]}" \
     --workdir /run/orgo-deck -e ROBOT_MANIPULATOR_OBSERVE_ONLY=1 \
-    -e HOME=/run/orgo-deck -e AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools \
+    -e HOME=/run/orgo-deck/home -e AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools \
     --entrypoint /bin/bash "$web_image" -ec '
-        mkdir -p "$AGENT_DRIVE_TOOLS_DIR/orgo_lift"
-        printf "interface: \"can2\"\nallow_motion: false\nmodel: \"ORGO-30\"\nmove_timeout_s: 30\nstart_at_boot: true\n" \
-            >"$AGENT_DRIVE_TOOLS_DIR/orgo_lift/config.yaml"
-        exec "/opt/agent_drive/$1" /opt/agent_drive/sim/robot-gz-sim/adapters/agent_drive/config/ulamr_a600_vesc/main.yaml "--port=$2" --frontend-dir=/opt/agent_drive/web/frontend
-    ' _ "$web_rel" "$port" &
+        bin="$1"; port="$2"; shift 2
+        exec "$bin" /run/orgo-deck/profile/main.yaml "--port=$port" "$@"
+    ' _ "$cont_web_bin" "$port" "${web_frontend_args[@]}" &
 web_pid=$!
+
 deadline="$(monotonic_deadline "$startup_timeout_s")"
 while true; do
     for pid in "$sim_pid" "$web_pid"; do

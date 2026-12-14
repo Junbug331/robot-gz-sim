@@ -55,20 +55,26 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
     def test_run_gazebo_robot_defaults_to_gpu_auto_and_preserves_explicit_cpu(self) -> None:
         with tempfile.TemporaryDirectory(prefix="robot_gpu_auto_", dir=_temp_parent()) as scratch:
             fake_repo = os.path.join(scratch, "repo")
-            fake_launcher_scripts = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "scripts")
-            fake_sim_scripts = os.path.join(fake_repo, "sim", "robot-gz-sim", "scripts")
+            fake_sim_root = os.path.join(fake_repo, "sim", "robot-gz-sim")
+            fake_launcher_scripts = os.path.join(fake_sim_root, "adapters", "agent_drive", "scripts")
+            fake_sim_scripts = os.path.join(fake_sim_root, "scripts")
+            fake_models = os.path.join(fake_sim_root, "models")
             fake_stage_worlds = os.path.join(scratch, "staged_worlds")
-            fake_robots = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "robots")
-            fake_cfg = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "config", "gazebo_generic")
+            fake_robots = os.path.join(fake_sim_root, "adapters", "agent_drive", "robots")
+            fake_cfg = os.path.join(fake_sim_root, "adapters", "agent_drive", "config", "gazebo_generic")
             fake_shell = os.path.join(fake_repo, "tools", "shell")
-            for d in (fake_launcher_scripts, fake_sim_scripts,
+            for d in (fake_launcher_scripts, fake_sim_scripts, fake_models,
+                      os.path.join(fake_repo, "app"),
                       os.path.join(fake_sim_scripts, "runtime"),
                       os.path.join(fake_sim_scripts, "checks"),
                       os.path.join(fake_sim_scripts, "generators"),
                       fake_stage_worlds, fake_robots, fake_cfg, fake_shell):
                 os.makedirs(d, exist_ok=True)
+            with open(os.path.join(fake_repo, "CMakeLists.txt"), "w", encoding="utf-8") as fh:
+                fh.write("project(agent_drive)\n")
             _stage_checked_mktemp(fake_shell)
-            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "stage_robot_profile.py"):
+            _stage_checked_mktemp(os.path.join(fake_sim_scripts, "runtime"))
+            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "adapter_workspace.sh", "stage_robot_profile.py"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
             for sub, name in (("runtime", "pid_guard.sh"), ("checks", "check_loopback_ports.py"),
                               ("generators", "generate_world_map.py")):
@@ -113,20 +119,26 @@ class RunGazeboRobotGpuDefaultTest(unittest.TestCase):
     def test_run_gazebo_robot_stages_world_nav_graph_and_guards_edge_cases(self) -> None:
         with tempfile.TemporaryDirectory(prefix="robot_nav_graph_", dir=_temp_parent()) as scratch:
             fake_repo = os.path.join(scratch, "repo")
-            fake_launcher_scripts = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "scripts")
-            fake_sim_scripts = os.path.join(fake_repo, "sim", "robot-gz-sim", "scripts")
+            fake_sim_root = os.path.join(fake_repo, "sim", "robot-gz-sim")
+            fake_launcher_scripts = os.path.join(fake_sim_root, "adapters", "agent_drive", "scripts")
+            fake_sim_scripts = os.path.join(fake_sim_root, "scripts")
+            fake_models = os.path.join(fake_sim_root, "models")
             fake_stage_worlds = os.path.join(scratch, "staged_worlds")
-            fake_robots = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "robots")
-            fake_cfg = os.path.join(fake_repo, "sim", "robot-gz-sim", "adapters", "agent_drive", "config", "gazebo_generic")
+            fake_robots = os.path.join(fake_sim_root, "adapters", "agent_drive", "robots")
+            fake_cfg = os.path.join(fake_sim_root, "adapters", "agent_drive", "config", "gazebo_generic")
             fake_shell = os.path.join(fake_repo, "tools", "shell")
-            for d in (fake_launcher_scripts, fake_sim_scripts,
+            for d in (fake_launcher_scripts, fake_sim_scripts, fake_models,
+                      os.path.join(fake_repo, "app"),
                       os.path.join(fake_sim_scripts, "runtime"),
                       os.path.join(fake_sim_scripts, "checks"),
                       os.path.join(fake_sim_scripts, "generators"),
                       fake_stage_worlds, fake_robots, fake_cfg, fake_shell):
                 os.makedirs(d, exist_ok=True)
+            with open(os.path.join(fake_repo, "CMakeLists.txt"), "w", encoding="utf-8") as fh:
+                fh.write("project(agent_drive)\n")
             _stage_checked_mktemp(fake_shell)
-            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "stage_robot_profile.py"):
+            _stage_checked_mktemp(os.path.join(fake_sim_scripts, "runtime"))
+            for name in ("run_gazebo_robot.sh", "gazebo_robot_helpers.sh", "adapter_workspace.sh", "stage_robot_profile.py"):
                 os.symlink(os.path.join(LAUNCHER_SCRIPTS, name), os.path.join(fake_launcher_scripts, name))
             for sub, name in (
                 ("runtime", "pid_guard.sh"),
