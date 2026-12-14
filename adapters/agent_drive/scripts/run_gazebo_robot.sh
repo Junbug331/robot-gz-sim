@@ -58,6 +58,10 @@ AGENT_CONTAINER_ARG="auto"
 WEB_IMAGE_ARG="rovifylab/agent_drive_dev:latest"
 WEB_IMAGE_EXPLICIT=0
 IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+IMAGE_EXPLICIT=0
+if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+    IMAGE_EXPLICIT=1
+fi
 TIMEOUT_S="45"
 READY_FILE=""
 LOG_DIR_ARG=""
@@ -178,7 +182,7 @@ while [ $# -gt 0 ]; do
         --agent-container) require_val "$@"; AGENT_CONTAINER_ARG="$2"; shift 2 ;;
         --web-image) require_val "$@"; WEB_IMAGE_ARG="$2"; WEB_IMAGE_EXPLICIT=1; shift 2 ;;
         --log-dir) require_val "$@"; LOG_DIR_ARG="$2"; shift 2 ;;
-        --image) require_val "$@"; IMAGE="$2"; shift 2 ;;
+        --image) require_val "$@"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
         --timeout-s) require_val "$@"; TIMEOUT_S="$2"; shift 2 ;;
         --ready-file) require_val "$@"; READY_FILE="$2"; shift 2 ;;
         --screenshot-out) require_val "$@"; SCREENSHOT_OUT="$2"; shift 2 ;;
@@ -539,14 +543,20 @@ fi
 NODES_DST="${RUN_DIR}/maps/${MAP_STEM}_nodes.json"
 rm -f -- "$NODES_DST"
 stage_map_from_image() {
+    local stage_image="$IMAGE"
+    if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$stage_image" = "gazebo_sim:local" ] &&
+        ! docker image inspect "$stage_image" >/dev/null 2>&1 &&
+        docker image inspect "rovifylab/gazebo_sim:latest" >/dev/null 2>&1; then
+        stage_image="rovifylab/gazebo_sim:latest"
+    fi
     local baked_pcd="/opt/gazebo_sim/worlds/warehouse/${MAP_STEM}.pcd"
     if [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then
         if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
             --security-opt no-new-privileges:true --cap-drop ALL \
-            "$IMAGE" test -s "$baked_pcd" 2>/dev/null; then
+            "$stage_image" test -s "$baked_pcd" 2>/dev/null; then
             docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
                 --security-opt no-new-privileges:true --cap-drop ALL \
-                "$IMAGE" cat "$baked_pcd" > "${RUN_DIR}/map.pcd"
+                "$stage_image" cat "$baked_pcd" > "${RUN_DIR}/map.pcd"
             return 0
         fi
     fi
@@ -554,7 +564,7 @@ stage_map_from_image() {
     if [ "$IMAGE_BAKED_WORLD" -eq 1 ]; then
         if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
             --security-opt no-new-privileges:true --cap-drop ALL \
-            "$IMAGE" bash -c "$gen_cmd" _ \
+            "$stage_image" bash -c "$gen_cmd" _ \
             --world "/opt/gazebo_sim/worlds/${EFFECTIVE_WORLD}" \
             --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
             --ignore-unresolved-includes \
@@ -565,7 +575,7 @@ stage_map_from_image() {
         if docker run --rm --network=none --pull=never --user "$(id -u):$(id -g)" \
             --security-opt no-new-privileges:true --cap-drop ALL \
             -v "${EFFECTIVE_WORLD}:/run/world.sdf:ro" \
-            "$IMAGE" bash -c "$gen_cmd" _ \
+            "$stage_image" bash -c "$gen_cmd" _ \
             --world /run/world.sdf \
             --resource-path /opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo \
             --write-map - > "${RUN_DIR}/map.pcd" 2>/dev/null; then
@@ -660,9 +670,9 @@ SIM_CMD=(
     --robot "$SIM_MODEL"
     --world "$EFFECTIVE_WORLD"
     --parent-pid "$$"
-    --image "$IMAGE"
     --timeout-s "$TIMEOUT_S"
 )
+[ "$IMAGE_EXPLICIT" -eq 1 ] && SIM_CMD+=(--image "$IMAGE")
 [ -n "$CAMERA_POSE" ] && SIM_CMD+=(--camera-pose "$CAMERA_POSE")
 [ -n "$SCREENSHOT_OUT" ] && SIM_CMD+=(--screenshot-out "$SCREENSHOT_OUT")
 [ -n "$SEED_ARG" ] && SIM_CMD+=(--seed "$SEED_ARG")
@@ -692,7 +702,11 @@ if [ "$DRY_RUN" -eq 1 ]; then
     fi
     echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} enable_sim_clock=${ENABLE_SIM_CLOCK} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
     if [ "$NEED_WEB" -eq 1 ]; then
-        echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (note: web_live binds 0.0.0.0:${WEB_PORT})"
+        if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+            echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (loopback relay into isolated simulator container)"
+        else
+            echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (note: web_live binds 0.0.0.0:${WEB_PORT})"
+        fi
     fi
     exit 0
 fi
@@ -862,16 +876,29 @@ LOG_LIMIT_NOTE=""
 [ -n "$AUTO_LOG_PARENT" ] && LOG_LIMIT_NOTE="; retention covers the current run and 9 inactive marked folders"
 
 HOST_NAME="$(hostname 2>/dev/null || echo host)"
+WEB_RUNTIME_DESC="$WEB_LAUNCH_MODE"
+if [ "$WEB_LAUNCH_MODE" = "container" ]; then
+    WEB_RUNTIME_DESC="container (${AGENT_CONTAINER})"
+elif [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+    WEB_RUNTIME_DESC="ephemeral (${WEB_IMAGE})"
+elif [ "$WEB_LAUNCH_MODE" = "host" ]; then
+    WEB_RUNTIME_DESC="host (bare host process)"
+fi
+if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+    WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (loopback relay into --network container:${META_CONTAINER_ID})"
+else
+    WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (WARNING: web_live listens on 0.0.0.0:${WEB_PORT} on all host interfaces)"
+fi
 cat <<EOF
 ========================================================================
 GAZEBO_ROBOT_RUNNING
   Robot:               ${ROBOT_STEM} (hardware mode: simulation_enabled=false; wheel link connected)
   World / Cart:        ${MAP_STEM} (cart=${CART_PRESET}, caster_z_offset=${CASTER_Z_OFFSET} m)
   Collision Prev:      ${CP_STATE}
-  Web Runtime:         ${WEB_LAUNCH_MODE} (${AGENT_CONTAINER:-${WEB_IMAGE}})
+  Web Runtime:         ${WEB_RUNTIME_DESC}
   Simulator Speed:     ${LOG_DIR}/sim_speed.log
   Deterministic Map:   ${MAP_FILE} (sha256=${MAP_SHA256})
-  Web UI:              http://127.0.0.1:${WEB_PORT} (WARNING: web_live listens on 0.0.0.0:${WEB_PORT} on all host interfaces)
+  Web UI:              ${WEB_UI_LINE}
   SSH forward hint:    ssh -X -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} ${USER:-rovi}@${HOST_NAME}
   Surviving Logs:      ${LOG_DIR}/ (gazebo.log, web_live.log, agent_drive_logs/${LOG_LIMIT_NOTE})
   Stop cleanly:        Press Ctrl+C

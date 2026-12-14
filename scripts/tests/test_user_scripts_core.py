@@ -9,11 +9,13 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import yaml
@@ -577,6 +579,178 @@ class UserScriptsCoreContractTests(unittest.TestCase):
         edge_help = _run([sys.executable, "-IB", str(SCRIPTS_DIR / "runtime" / "gzs1_edge_relay.py"), "--help"], cwd="/tmp")
         self.assertEqual(edge_help.returncode, 0, edge_help.stderr)
         self.assertIn("--enable-cameras", edge_help.stdout)
+
+    def test_sim_sh_fleet_sim_only_routes_standalone_without_adapter(self) -> None:
+        fleet_rel = "fleets/mixed_warehouse_fleet.fleet.yaml"
+        proc = _run(
+            [str(SIM_ROOT / "sim.sh"), "--fleet", fleet_rel, "--sim-only", "--headless", "--gpu", "cpu", "--dry-run"],
+            cwd=SIM_ROOT,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("Standalone Multi-Robot Fleet Simulator", proc.stdout)
+        self.assertIn("DRY_RUN: PASS", proc.stdout)
+        self.assertNotIn("DRY_RUN_FLEET:", proc.stdout)
+
+        # Standalone tree with zero adapters/ still runs --fleet --sim-only directly via scripts/run_gazebo_sim.sh.
+        with tempfile.TemporaryDirectory(prefix="sim_fleet_standalone_") as td:
+            root = Path(td)
+            (root / "scripts" / "runtime").mkdir(parents=True)
+            (root / "models").mkdir()
+            (root / "worlds").mkdir()
+            shutil.copy2(SCRIPTS_DIR / "runtime" / "sim_launcher.py", root / "scripts" / "runtime" / "sim_launcher.py")
+            stub_sim = root / "scripts" / "run_gazebo_sim.sh"
+            stub_sim.write_text('#!/usr/bin/env bash\necho "STUB_SIM_RAN $*"\n', encoding="utf-8")
+            stub_sim.chmod(0o755)
+            isolated = _run(
+                [sys.executable, "-IB", str(root / "scripts" / "runtime" / "sim_launcher.py"),
+                 "--fleet", "/tmp/sample.fleet.yaml", "--sim-only", "--headless", "--gpu", "cpu", "--dry-run"],
+                cwd="/tmp",
+            )
+            self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
+            self.assertIn("STUB_SIM_RAN --fleet /tmp/sample.fleet.yaml --gpu cpu --headless --dry-run", isolated.stdout)
+
+    def test_d2d_link_impair_tcp_range_exceeded_disconnects_cleanly(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR / "runtime"))
+        import d2d_link_impair as d2d
+
+        async def _exercise() -> None:
+            server_eof = asyncio.Event()
+
+            async def silent_server(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                try:
+                    data = await reader.read(1024)
+                    if data == b"":
+                        server_eof.set()
+                    else:
+                        rest = await reader.read(1024)
+                        if rest == b"":
+                            server_eof.set()
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+
+            srv = await asyncio.start_server(silent_server, "127.0.0.1", 0)
+            srv_port = srv.sockets[0].getsockname()[1]
+
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("127.0.0.1", 0))
+                proxy_port = s.getsockname()[1]
+
+            model = d2d.LinkImpairmentModel(
+                latency_ms=0.0,
+                jitter_ms=0.0,
+                loss_prob=0.0,
+                burst_prob=0.0,
+                burst_duration_ms=0.0,
+                max_range_m=5.0,
+                seed=1,
+            )
+            tracker = d2d.GroundTruthDistanceTracker(None, None)
+            tracker._pose_a = (0.0, 0.0)
+            tracker._pose_b = (20.0, 0.0)
+            stop = asyncio.Event()
+            with tempfile.TemporaryDirectory(prefix="d2d_range_") as td:
+                ready = os.path.join(td, "ready")
+                proxy_task = asyncio.create_task(
+                    d2d._run_tcp_proxy(("127.0.0.1", proxy_port), ("127.0.0.1", srv_port), model, tracker, stop, ready)
+                )
+                try:
+                    for _ in range(50):
+                        if os.path.isfile(ready):
+                            break
+                        await asyncio.sleep(0.02)
+                    self.assertTrue(os.path.isfile(ready), "d2d TCP proxy did not become ready")
+
+                    reader, writer = await asyncio.open_connection("127.0.0.1", proxy_port)
+                    try:
+                        writer.write(b"hello_over_range")
+                        await writer.drain()
+                        eof = await asyncio.wait_for(reader.read(1024), timeout=0.5)
+                        self.assertEqual(eof, b"", "client did not receive clean EOF on range_exceeded")
+                        await asyncio.wait_for(server_eof.wait(), timeout=0.5)
+                    finally:
+                        writer.close()
+                        await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+                    self.assertGreater(model.dropped_range, 0)
+                finally:
+                    stop.set()
+                    await asyncio.wait_for(proxy_task, timeout=3.0)
+                    srv.close()
+                    await asyncio.wait_for(srv.wait_closed(), timeout=1.0)
+
+        asyncio.run(asyncio.wait_for(_exercise(), timeout=10.0))
+
+    def test_gzs1_edge_relay_sigterm_during_ssh_wait_terminates_ssh_child(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="edge_ssh_sigterm_") as td:
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            pid_file = Path(td) / "ssh.pid"
+            mock_ssh = bin_dir / "ssh"
+            mock_ssh.write_text(
+                "#!/usr/bin/env bash\n"
+                f'echo "$$" > "{pid_file}"\n'
+                "exec sleep 60\n",
+                encoding="utf-8",
+            )
+            mock_ssh.chmod(0o755)
+
+            # Pick an unused port base so clock_sync (+44) stays unbound during startup wait.
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("127.0.0.1", 0))
+                free_port = s.getsockname()[1]
+            tunnel_base = max(20000, free_port - 44)
+
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+            proc = subprocess.Popen(
+                [
+                    sys.executable, "-IB", str(SCRIPTS_DIR / "runtime" / "gzs1_edge_relay.py"),
+                    "--ssh-host", "dummy-host",
+                    "--ssh-tunnel-base", str(tunnel_base),
+                ],
+                cwd="/tmp",
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            ssh_pid: int | None = None
+            try:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    if pid_file.is_file() and pid_file.stat().st_size > 0:
+                        ssh_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                        break
+                    self.assertIsNone(proc.poll(), "gzs1_edge_relay exited before spawning mock ssh")
+                    time.sleep(0.02)
+                self.assertIsNotNone(ssh_pid, "mock ssh was not spawned within 5s")
+
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(timeout=3.0)
+
+                # Confirm mock ssh child was terminated and not orphaned.
+                dead = False
+                for _ in range(30):
+                    try:
+                        os.kill(ssh_pid, 0)
+                    except ProcessLookupError:
+                        dead = True
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(dead, f"mock ssh PID {ssh_pid} remained alive after SIGTERM to gzs1_edge_relay.py")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=2.0)
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
+                if ssh_pid is not None:
+                    try:
+                        os.kill(ssh_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
 
 
 if __name__ == "__main__":

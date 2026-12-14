@@ -150,7 +150,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir "$scratch/input" "$scratch/output"
-docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" --cap-drop ALL \
+docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges:true \
     -v "$sim/adapters/agent_drive/scripts:/work/adapters/agent_drive/scripts:ro" \
     -v "$sim/scripts/generators:/work/scripts/generators:ro" \
     -v "$world:/input/world.sdf:ro" -v "$scratch/input:/output" \
@@ -169,7 +169,7 @@ slice: {half_thickness: 0.050}
 align: {enabled: false}
 EOF
 
-docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" --cap-drop ALL \
+docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges:true \
     -v "$extractor:/extract:ro" -v "$cloud/$name.pcd:/in.pcd:ro" -v "$scratch/extracted:/output" \
     -e OMP_NUM_THREADS=3 --entrypoint /extract "$map_image" \
     /output/input.yaml | tee "$scratch/extract.log"

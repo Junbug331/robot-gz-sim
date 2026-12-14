@@ -20,6 +20,10 @@ MODE="headless"
 GPU_ARG="auto"
 BIND_IP=""
 IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+IMAGE_EXPLICIT=0
+if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+    IMAGE_EXPLICIT=1
+fi
 WEB_BIN_ARG=""
 AGENT_DRIVE_ROOT_ARG=""
 AGENT_CONTAINER_ARG="auto"
@@ -74,7 +78,7 @@ while [ $# -gt 0 ]; do
         --gui) MODE="gui"; shift ;;
         --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
         --fleet-bind-ip) require_val "$@"; BIND_IP="$2"; shift 2 ;;
-        --image) require_val "$@"; IMAGE="$2"; shift 2 ;;
+        --image) require_val "$@"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
         --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
         --agent-container) require_val "$@"; AGENT_CONTAINER_ARG="$2"; shift 2 ;;
         --web-image) require_val "$@"; WEB_IMAGE_ARG="$2"; WEB_IMAGE_EXPLICIT=1; shift 2 ;;
@@ -196,6 +200,7 @@ SIGNAL_RC=0
 declare -A ROBOT_PIDS=()
 declare -A ROBOT_CIDS=()
 declare -A ROBOT_CONT_DIRS=()
+declare -A ROBOT_WATCHDOG_PIDS=()
 
 on_sigint() { SIGNAL_RC=130; exit 130; }
 on_sigterm() { SIGNAL_RC=143; exit 143; }
@@ -212,6 +217,13 @@ cleanup() {
         local rdir="${RUN_DIR}/robots/${rname}"
         local cdir="${ROBOT_CONT_DIRS[$rname]:-$rdir}"
         stop_web_process "$AGENT_CONTAINER" "$rdir" "$cdir" "$pid" "$cid_file"
+    done
+    for rname in "${!ROBOT_WATCHDOG_PIDS[@]}"; do
+        local wd_pid="${ROBOT_WATCHDOG_PIDS[$rname]:-}"
+        if [ -n "$wd_pid" ]; then
+            kill -TERM "$wd_pid" 2>/dev/null || true
+            wait "$wd_pid" 2>/dev/null || true
+        fi
     done
     stop_sim_process "$RUN_DIR" "$SIM_PID"
     SIM_PID=""
@@ -324,6 +336,7 @@ for idx, robot in enumerate(resolved["robots"]):
     ports = robot["ports"]
     target_ip = "127.0.0.1" if robot["host"] == "local" else bind_host
     main_path = os.path.join(dst_profile, "main.yaml")
+    main_cfg = {}
     if os.path.isfile(main_path):
         main_cfg = yaml.safe_load(open(main_path, encoding="utf-8")) or {}
         lidar = main_cfg.get("lidar")
@@ -354,8 +367,14 @@ for idx, robot in enumerate(resolved["robots"]):
         with open(motor_path, "w", encoding="utf-8") as fh:
             yaml.safe_dump(motor_cfg, fh, sort_keys=False)
 
-    # Mirror staged profile under config/<profile>/ for /api/models/<name>/mesh.
-    cfg_mirror = os.path.join(rdir, "config", profile)
+    # Mirror staged profile under config/<robot.description>/ for /api/models/<name>/mesh.
+    mirror_name = profile
+    if isinstance(main_cfg, dict):
+        robot_blk = main_cfg.get("robot")
+        desc = robot_blk.get("description") if isinstance(robot_blk, dict) else None
+        if isinstance(desc, str) and desc.strip() and "/" not in desc and desc.strip() not in (".", ".."):
+            mirror_name = desc.strip()
+    cfg_mirror = os.path.join(rdir, "config", mirror_name)
     shutil.copytree(dst_profile, cfg_mirror, dirs_exist_ok=True)
 
     if robot["host"] == "local" and not sim_only:
@@ -382,11 +401,11 @@ SIM_CMD=(
     --gpu "$GPU_ARG"
     --fleet "$FLEET_YAML"
     --parent-pid "$$"
-    --image "$IMAGE"
     --timeout-s "$TIMEOUT_S"
     --ready-file "${RUN_DIR}/sim.ready"
     --run-meta-file "${RUN_DIR}/gazebo.meta"
 )
+[ "$IMAGE_EXPLICIT" -eq 1 ] && SIM_CMD+=(--image "$IMAGE")
 [ -z "$BIND_IP" ] || SIM_CMD+=(--fleet-bind-ip "$BIND_IP")
 [ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
 
@@ -460,9 +479,15 @@ while IFS=$'\t' read -r rname rprofile rweb rhost; do
         if [ -d "${AGENT_DRIVE_ROOT}/web/frontend" ]; then
             WEB_FRONTEND_ARGS=(--frontend-dir=/opt/agent_drive/web/frontend)
         fi
+        WEB_JOYSTICK_ARGS=()
+        if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+            append_joystick_docker_args WEB_JOYSTICK_ARGS "$JOYSTICK_DEVICE"
+        fi
+        ROBOT_WATCHDOG_PIDS["$rname"]="$(start_ephemeral_web_watchdog "$$" "$cid_file")"
         docker run --rm --pull=never --cidfile "$cid_file" \
             --network host \
             --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
+            "${WEB_JOYSTICK_ARGS[@]}" \
             --mount "type=bind,src=${AGENT_DRIVE_ROOT},dst=/opt/agent_drive,readonly" \
             --mount "type=bind,src=${rdir},dst=/run/gazebo_robot" \
             --mount "type=bind,src=${LOG_DIR},dst=/run/gazebo_logs" \

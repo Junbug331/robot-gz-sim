@@ -580,14 +580,30 @@ def start_stack(args, tmp_dir, repo_root: Path, web_rel: str) -> ManagedStack:
 
         sim_ready = tmp_dir / "sim.ready"
         stack.sim_log = (Path(args.out_dir) / "gazebo_sim.log").open("w")
+        sim_cmd = [
+            run_sim_sh, "--headless", "--gpu", args.gpu, "--robot", "lifter_amr",
+            "--world", str(mounted_world), "--can-lift-deck", "--web-relay-port", str(args.port),
+            "--parent-pid", str(os.getpid()),
+            "--timeout-s", str(args.timeout_s), "--ready-file", str(sim_ready),
+        ]
+        image_explicit = getattr(
+            args,
+            "image_explicit",
+            bool(args.image and args.image != "gazebo_sim:local") or bool(os.environ.get("GAZEBO_SIM_IMAGE")),
+        )
+        if image_explicit and args.image:
+            sim_cmd.extend(["--image", args.image])
         stack.sim_proc = subprocess.Popen(
-            [run_sim_sh, "--headless", "--gpu", args.gpu, "--robot", "lifter_amr",
-             "--world", str(mounted_world), "--can-lift-deck", "--web-relay-port", str(args.port),
-             "--parent-pid", str(os.getpid()),
-             "--timeout-s", str(args.timeout_s), "--image", args.image, "--ready-file", str(sim_ready)],
+            sim_cmd,
             stdout=stack.sim_log, stderr=subprocess.STDOUT, start_new_session=True,
         )
-        eventually(lambda: sim_ready.is_file() and sim_ready.stat().st_size > 0, "Gazebo ready", timeout_s=args.timeout_s)
+
+        def sim_is_ready():
+            if stack.sim_proc.poll() is not None:
+                raise RuntimeError(f"run_gazebo_sim.sh exited early rc={stack.sim_proc.returncode}")
+            return sim_ready.is_file() and sim_ready.stat().st_size > 0
+
+        eventually(sim_is_ready, "Gazebo ready", timeout_s=args.timeout_s)
         m = re.search(r"container_id=([0-9a-f]{64})", sim_ready.read_text())
         if not m:
             raise RuntimeError(f"missing container_id in {sim_ready.read_text()!r}")
@@ -982,7 +998,7 @@ def main():
     ap.add_argument("--host-workspace", default="", help="Host workspace root mounted into --browser-container (default: parent of agent_drive root)")
     ap.add_argument("--container-workspace", default="/root/workspace")
     ap.add_argument("--binary", default="", help="Checkout-relative or absolute path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live (default: auto build_gazebo/ then build/)")
-    ap.add_argument("--image", default=os.environ.get("GAZEBO_SIM_IMAGE", "gazebo_sim:local"))
+    ap.add_argument("--image", default=None, help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local / rovifylab/gazebo_sim:latest auto-fallback)")
     ap.add_argument("--web-image", default="rovifylab/agent_drive_dev:latest")
     ap.add_argument("--world", default="rolltainer_real_rack.sdf")
     ap.add_argument("--gpu", default="auto", choices=("cpu", "nvidia", "auto"))
@@ -991,6 +1007,9 @@ def main():
     ap.add_argument("--out-dir", default=".")
     ap.add_argument("--shots-dir", default="")
     args = ap.parse_args()
+    args.image_explicit = bool(args.image) or bool(os.environ.get("GAZEBO_SIM_IMAGE"))
+    if not args.image:
+        args.image = os.environ.get("GAZEBO_SIM_IMAGE") or "gazebo_sim:local"
     if args.browser_only:
         run_browser_session(args.port, args.shots_dir or args.out_dir, args.browser_trace_out or None)
         sys.exit(0)

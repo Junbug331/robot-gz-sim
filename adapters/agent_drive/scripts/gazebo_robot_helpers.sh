@@ -174,7 +174,7 @@ resolve_web_execution_mode() {
 
     WEB_LAUNCH_MODE="host"
     AGENT_CONTAINER=""
-    WEB_IMAGE="$web_image_arg"
+    WEB_IMAGE=""
 
     local has_docker=0
     command -v docker >/dev/null 2>&1 && has_docker=1 || true
@@ -200,6 +200,7 @@ resolve_web_execution_mode() {
         fi
         WEB_LAUNCH_MODE="ephemeral"
         AGENT_CONTAINER=""
+        WEB_IMAGE="$web_image_arg"
         return 0
     fi
 
@@ -216,20 +217,18 @@ resolve_web_execution_mode() {
         fi
         WEB_LAUNCH_MODE="ephemeral"
         AGENT_CONTAINER=""
+        WEB_IMAGE="$web_image_arg"
         return 0
     fi
 
     if [ "$agent_container_arg" = "none" ]; then
         if [ "$web_image_explicit" -eq 1 ] && [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ]; then
-            if [ "$dry_run" -eq 0 ] && { [ "$has_docker" -eq 0 ] || ! docker image inspect "$web_image_arg" >/dev/null 2>&1; }; then
-                echo "[${caller}] REFUSED: --web-image '${web_image_arg}' is not present locally" >&2
-                return 2
-            fi
-            WEB_LAUNCH_MODE="ephemeral"
-        else
-            WEB_LAUNCH_MODE="host"
+            echo "[${caller}] REFUSED: --agent-container none conflicts with --web-image '${web_image_arg}' (omit --agent-container or pass --agent-container ephemeral for Docker, or omit --web-image for bare host)" >&2
+            return 2
         fi
+        WEB_LAUNCH_MODE="host"
         AGENT_CONTAINER=""
+        WEB_IMAGE=""
         return 0
     fi
 
@@ -241,6 +240,7 @@ resolve_web_execution_mode() {
             fi
             WEB_LAUNCH_MODE="ephemeral"
             AGENT_CONTAINER=""
+            WEB_IMAGE="$web_image_arg"
             return 0
         fi
         if [ "$has_docker" -eq 1 ]; then
@@ -252,6 +252,7 @@ resolve_web_execution_mode() {
                     if [ "$_net_mode" = "host" ]; then
                         AGENT_CONTAINER="$_cand_c"
                         WEB_LAUNCH_MODE="container"
+                        WEB_IMAGE=""
                         return 0
                     fi
                     echo "[${caller}] NOTE: skipping running container '${_cand_c}' because NetworkMode='${_net_mode}' (requires 'host' to reach loopback relays)" >&2
@@ -261,11 +262,13 @@ resolve_web_execution_mode() {
                 docker image inspect "$web_image_arg" >/dev/null 2>&1; then
                 WEB_LAUNCH_MODE="ephemeral"
                 AGENT_CONTAINER=""
+                WEB_IMAGE="$web_image_arg"
                 return 0
             fi
         fi
         WEB_LAUNCH_MODE="host"
         AGENT_CONTAINER=""
+        WEB_IMAGE=""
         return 0
     fi
 

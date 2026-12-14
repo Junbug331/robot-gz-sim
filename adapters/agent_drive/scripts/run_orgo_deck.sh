@@ -17,6 +17,10 @@ mode=--headless
 gpu=auto
 world=rolltainer_pick.sdf
 sim_image="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+sim_image_explicit=0
+if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+    sim_image_explicit=1
+fi
 web_image=rovifylab/agent_drive_dev:latest
 binary=""
 agent_drive_root_arg=""
@@ -66,7 +70,7 @@ require_opt_val() {
 while (($#)); do
     case "$1" in
         --headless|--gui|--gui-virtual) mode="$1"; shift ;;
-        --image) require_opt_val $# "$1" "${2:-}"; sim_image="$2"; shift 2 ;;
+        --image) require_opt_val $# "$1" "${2:-}"; sim_image="$2"; sim_image_explicit=1; shift 2 ;;
         --web-image) require_opt_val $# "$1" "${2:-}"; web_image="$2"; shift 2 ;;
         --binary) require_opt_val $# "$1" "${2:-}"; binary="$2"; shift 2 ;;
         --agent-drive-root) require_opt_val $# "$1" "${2:-}"; agent_drive_root_arg="$2"; shift 2 ;;
@@ -328,11 +332,13 @@ if [ "$enable_joystick" -eq 1 ]; then
     sim_joystick_args=(--joystick --joystick-device "$joystick_device")
     append_joystick_docker_args web_joystick_args "$joystick_device"
 fi
+sim_image_args=()
+[ "$sim_image_explicit" -eq 1 ] && sim_image_args=(--image "$sim_image")
 "$SIM_SCRIPTS/run_gazebo_sim.sh" "$mode" --gpu "$gpu" --robot lifter_amr \
     --world "$resolved_world" --can-lift-deck --web-relay-port "$port" \
     --parent-pid "$$" \
     --timeout-s "$startup_timeout_s" \
-    --image "$sim_image" --ready-file "$run/sim.ready" "${sim_joystick_args[@]}" &
+    "${sim_image_args[@]}" --ready-file "$run/sim.ready" "${sim_joystick_args[@]}" &
 sim_pid=$!
 
 deadline="$(monotonic_deadline "$startup_timeout_s")"

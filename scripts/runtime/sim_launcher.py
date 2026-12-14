@@ -551,14 +551,17 @@ def main() -> int:
         adapter_dir = select_adapter(adapters, args.adapter) if target in ("fleet", "adapter") else None
         robots = discover_robots(SIM_DIR, adapter_dir)
     else:
-        target = "fleet" if args.fleet else ("standalone" if args.sim_only else "adapter")
+        target = (
+            "fleet_standalone" if (args.fleet and args.sim_only)
+            else ("fleet" if args.fleet else ("standalone" if args.sim_only else "adapter"))
+        )
         mode = "headless" if args.headless else "gui"
         gpu = args.gpu
         web_port = args.port if args.port is not None else free_port
         adapter_dir = select_adapter(adapters, args.adapter) if target in ("fleet", "adapter") else None
         robots = discover_robots(SIM_DIR, adapter_dir)
 
-        if target == "fleet":
+        if target in ("fleet", "fleet_standalone"):
             f_matches = [f for f in fleets if args.fleet.lower() in f["filename"].lower() or args.fleet == f["rel_path"]]
             resolved_fleet = f_matches[0]["full_path"] if f_matches else args.fleet
         else:
@@ -655,7 +658,18 @@ def main() -> int:
             return 2
 
     print(f"\n{BOLD}>>> Launching Gazebo Simulation:{RESET}")
-    if target == "fleet":
+    if target == "fleet_standalone":
+        print(f"  {CYAN}Target:{RESET}   Standalone Multi-Robot Fleet Simulator (No client app)")
+        print(f"  {CYAN}Fleet:{RESET}    {resolved_fleet}")
+        print(f"  {CYAN}Mode:{RESET}     {mode}")
+        print(f"  {CYAN}GPU:{RESET}      {gpu}")
+        cmd = [
+            "bash", str(SIM_DIR / "scripts" / "run_gazebo_sim.sh"),
+            "--fleet", str(resolved_fleet),
+            "--gpu", gpu,
+            f"--{mode}",
+        ]
+    elif target == "fleet":
         print(f"  {CYAN}Target:{RESET}   Multi-Robot Fleet Convoy")
         print(f"  {CYAN}Fleet:{RESET}    {resolved_fleet}")
         print(f"  {CYAN}GPU:{RESET}      {gpu}")
@@ -701,7 +715,7 @@ def main() -> int:
     if extra_args:
         cmd.extend(extra_args)
 
-    print()
+    print(flush=True)
     # Replace current process with executable launch
     os.execv("/bin/bash", ["bash", "-c", 'exec "$@"', "_"] + cmd)
     return 0

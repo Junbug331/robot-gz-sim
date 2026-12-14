@@ -220,7 +220,7 @@ async def _run_tcp_proxy(
             except OSError:
                 return
 
-            async def pipe_impaired(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
+            async def pipe_impaired(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> bool:
                 try:
                     while True:
                         chunk = await src.read(65536)
@@ -230,13 +230,18 @@ async def _run_tcp_proxy(
                                     dst.write_eof()
                                 except OSError:
                                     pass
-                            break
+                            return False
                         deliver, delay_s, reason = model.decide(time.monotonic(), tracker.distance_m())
                         if not deliver:
                             # On TCP/ZMQ byte streams, dropping payload bytes would corrupt framing;
                             # disconnect cleanly on range cutoff, or sleep to emulate retransmit stall then forward intact.
                             if reason == "range_exceeded":
-                                break
+                                if not dst.is_closing():
+                                    try:
+                                        dst.close()
+                                    except OSError:
+                                        pass
+                                return True
                             stall_s = max(delay_s, model.burst_duration_s if model.burst_duration_s > 0.0 else 0.05)
                             await asyncio.sleep(stall_s)
                         elif delay_s > 0.0:
@@ -244,12 +249,20 @@ async def _run_tcp_proxy(
                         dst.write(chunk)
                         await dst.drain()
                 except (ConnectionError, OSError, asyncio.CancelledError):
-                    pass
+                    return False
 
             t1 = asyncio.create_task(pipe_impaired(c_reader, t_writer))
             t2 = asyncio.create_task(pipe_impaired(t_reader, c_writer))
             try:
-                await asyncio.gather(t1, t2)
+                done, pending = await asyncio.wait({t1, t2}, return_when=asyncio.FIRST_COMPLETED)
+                range_cut = any(not t.cancelled() and t.exception() is None and t.result() is True for t in done)
+                if range_cut:
+                    for t in pending:
+                        t.cancel()
+                    if pending:
+                        await asyncio.gather(*pending, return_exceptions=True)
+                elif pending:
+                    await asyncio.gather(*pending)
             finally:
                 for t in (t1, t2):
                     if not t.done():

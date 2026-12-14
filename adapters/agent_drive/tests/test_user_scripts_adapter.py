@@ -32,6 +32,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -604,6 +606,292 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
             self.assertNotIn("drivers/gazebo_sim/", text, f"stale path in {path}")
             self.assertNotIn("Gazebo Harmonic", text, f"stale Harmonic ref in {path}")
             self.assertNotIn("ROS 2 Jazzy", text, f"stale Jazzy ref in {path}")
+
+    def test_image_explicit_auto_fallback_across_adapter_launchers(self) -> None:
+        """HIGH-1: omitting --image and GAZEBO_SIM_IMAGE preserves rovifylab/gazebo_sim:latest auto-fallback."""
+        with tempfile.TemporaryDirectory(prefix="img_fb_") as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            docker_calls = root / "docker_calls.log"
+            mock_docker = bin_dir / "docker"
+            mock_docker.write_text(
+                "#!/usr/bin/env bash\n"
+                f'printf "%s\\n" "$*" >> "{docker_calls}"\n'
+                'if [ "${1:-}" = "info" ]; then exit 0; fi\n'
+                'if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then\n'
+                '  last="${@: -1}"\n'
+                '  if [ "$last" = "rovifylab/gazebo_sim:latest" ]; then\n'
+                '    if [ "${3:-}" = "--format" ]; then echo "999"; else echo "{}"; fi\n'
+                "    exit 0\n"
+                "  fi\n"
+                "  echo 'No such image' >&2\n"
+                "  exit 1\n"
+                "fi\n"
+                'if [ "${1:-}" = "run" ]; then\n'
+                '  for a in "$@"; do\n'
+                '    if [ "$a" = "test" ]; then exit 0; fi\n'
+                '    if [ "$a" = "cat" ]; then printf "VERSION .7\\nPOINTS 1\\n"; exit 0; fi\n'
+                "  done\n"
+                "  exit 0\n"
+                "fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            mock_docker.chmod(0o755)
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+            env.pop("GAZEBO_SIM_IMAGE", None)
+
+            # 1) run_gazebo_robot.sh default (no --image, no GAZEBO_SIM_IMAGE) falls back to rovifylab/gazebo_sim:latest.
+            r_fb = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--sim-only", "--headless", "--gpu", "cpu",
+                    "--log-dir", str(root / "robot_fb_logs"),
+                ],
+                cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertNotEqual(r_fb.returncode, 0)
+            self.assertIn("using local 'rovifylab/gazebo_sim:latest'", r_fb.stderr)
+            self.assertIn("image 'rovifylab/gazebo_sim:latest' gazebo_sim.protocol_version='999'", r_fb.stderr)
+            self.assertNotIn("SIM_FAIL[IMAGE_MISSING]", r_fb.stderr)
+
+            # 2) Explicit --image gazebo_sim:local must NOT fall back.
+            r_exp = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--sim-only", "--headless", "--gpu", "cpu",
+                    "--image", "gazebo_sim:local",
+                    "--log-dir", str(root / "robot_exp_logs"),
+                ],
+                cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertNotEqual(r_exp.returncode, 0)
+            self.assertIn("SIM_FAIL[IMAGE_MISSING]", r_exp.stderr)
+            self.assertIn("local Docker image 'gazebo_sim:local' not found", r_exp.stderr)
+
+            # 3) run_gazebo_robot.sh stage_map_from_image resolves rovifylab/gazebo_sim:latest when default is absent.
+            docker_calls.write_text("", encoding="utf-8")
+            r_map = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--robot", "ulamr_a600_vesc", "--world", "jetty_demo.sdf",
+                    "--sim-only", "--headless", "--gpu", "cpu", "--dry-run",
+                ],
+                cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertEqual(r_map.returncode, 0, r_map.stdout + r_map.stderr)
+            calls_txt = docker_calls.read_text(encoding="utf-8")
+            self.assertIn("run --rm --network=none --pull=never", calls_txt)
+            self.assertIn("rovifylab/gazebo_sim:latest", calls_txt)
+
+            # 4) run_gazebo_fleet.sh default falls back to rovifylab/gazebo_sim:latest.
+            fleet_yaml = SIM_DIR / "fleets" / "trolley_cart_convoy_2.fleet.yaml"
+            f_fb = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_fleet.sh"),
+                    "--fleet", str(fleet_yaml),
+                    "--sim-only", "--headless", "--gpu", "cpu",
+                    "--log-dir", str(root / "fleet_fb_logs"),
+                ],
+                cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertNotEqual(f_fb.returncode, 0)
+            self.assertIn("using local 'rovifylab/gazebo_sim:latest'", f_fb.stderr)
+            self.assertIn("image 'rovifylab/gazebo_sim:latest' gazebo_sim.protocol_version='999'", f_fb.stderr)
+
+            # 5) run_orgo_deck.sh tracks sim_image_explicit and omits --image when unset.
+            orgo_txt = (SCRIPTS_DIR / "run_orgo_deck.sh").read_text(encoding="utf-8")
+            self.assertIn("sim_image_explicit=0", orgo_txt)
+            self.assertIn('sim_image_args=(--image "$sim_image")', orgo_txt)
+
+    def test_measure_lift_sync_image_explicit_and_sim_proc_fast_fail(self) -> None:
+        """HIGH-1 & LOW-2: measure_lift_sync omits --image unless explicit and fails fast when sim_proc exits."""
+        import measure_lift_sync  # noqa: E402
+
+        with tempfile.TemporaryDirectory(prefix="mls_fastfail_") as td:
+            root = Path(td)
+            out_dir = root / "out"
+            out_dir.mkdir()
+            recorded_cmds: list[list[str]] = []
+
+            class _FastExitProc:
+                def __init__(self, cmd):
+                    recorded_cmds.append(list(cmd))
+                    self.returncode = 1
+                    self.pid = 999999
+
+                def poll(self):
+                    return self.returncode
+
+            args = types.SimpleNamespace(
+                world=str(SIM_DIR / "worlds" / "rolltainer" / "rolltainer_real_rack.sdf"),
+                gpu="cpu",
+                port=19091,
+                timeout_s=60.0,
+                image="gazebo_sim:local",
+                image_explicit=False,
+                web_image="rovifylab/agent_drive_dev:latest",
+                out_dir=str(out_dir),
+            )
+            run1 = root / "run"
+            run2 = root / "run2"
+            run1.mkdir()
+            run2.mkdir()
+            real_popen = measure_lift_sync.subprocess.Popen
+
+            def _intercept_sim_popen(cmd, *pargs, **kw):
+                if isinstance(cmd, (list, tuple)) and cmd and str(cmd[0]).endswith("run_gazebo_sim.sh"):
+                    return _FastExitProc(cmd)
+                return real_popen(cmd, *pargs, **kw)
+
+            def _fake_stop_stack(sim_proc, web_proc, web_cid_file, sim_log, web_log, sim_id=None):
+                for fh in (sim_log, web_log):
+                    if fh is not None:
+                        fh.close()
+
+            t0 = time.monotonic()
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("GAZEBO_SIM_IMAGE", None)
+                with mock.patch.object(measure_lift_sync.subprocess, "Popen", side_effect=_intercept_sim_popen), \
+                     mock.patch.object(measure_lift_sync, "stop_stack", side_effect=_fake_stop_stack):
+                    with self.assertRaisesRegex(RuntimeError, "run_gazebo_sim.sh exited early rc=1"):
+                        measure_lift_sync.start_stack(args, run1, root, "build_gazebo/app/agent_drive_web_live")
+            elapsed = time.monotonic() - t0
+            self.assertLess(elapsed, 2.0, f"start_stack stalled {elapsed:.2f}s instead of failing fast")
+            self.assertEqual(len(recorded_cmds), 1)
+            self.assertNotIn("--image", recorded_cmds[0])
+
+            # With explicit image, --image is forwarded.
+            recorded_cmds.clear()
+            args.image = "custom/sim:v2"
+            args.image_explicit = True
+            with mock.patch.object(measure_lift_sync.subprocess, "Popen", side_effect=_intercept_sim_popen), \
+                 mock.patch.object(measure_lift_sync, "stop_stack", side_effect=_fake_stop_stack):
+                with self.assertRaisesRegex(RuntimeError, "run_gazebo_sim.sh exited early rc=1"):
+                    measure_lift_sync.start_stack(args, run2, root, "build_gazebo/app/agent_drive_web_live")
+            self.assertIn("--image", recorded_cmds[0])
+            self.assertIn("custom/sim:v2", recorded_cmds[0])
+
+    def test_fleet_mirrors_staged_profile_under_robot_description_when_profile_omitted(self) -> None:
+        """MEDIUM-3: mixed_warehouse_fleet omits profile:; mirror must use robot.description so mesh lookup matches."""
+        with tempfile.TemporaryDirectory(prefix="fleet_mirror_") as td:
+            scratch = Path(td)
+            fake_sim = scratch / "sim"
+            fake_scripts = fake_sim / "scripts"
+            fake_adapter = fake_sim / "adapters" / "agent_drive"
+            (fake_scripts / "runtime").mkdir(parents=True)
+            (fake_scripts / "checks").mkdir(parents=True)
+            (fake_scripts / "generators").mkdir(parents=True)
+            (fake_adapter / "scripts").mkdir(parents=True)
+            os.symlink(SIM_DIR / "models", fake_sim / "models")
+            os.symlink(SIM_DIR / "worlds", fake_sim / "worlds")
+            os.symlink(SIM_DIR / "fleets", fake_sim / "fleets")
+            os.symlink(ADAPTER_DIR / "config", fake_adapter / "config")
+            os.symlink(ADAPTER_DIR / "robots", fake_adapter / "robots")
+            for name in ("run_gazebo_fleet.sh", "gazebo_robot_helpers.sh", "adapter_workspace.sh", "stage_robot_profile.py"):
+                os.symlink(SCRIPTS_DIR / name, fake_adapter / "scripts" / name)
+            for sub, name in (
+                ("runtime", "checked_mktemp.sh"),
+                ("runtime", "pid_guard.sh"),
+                ("runtime", "joystick_passthrough.sh"),
+                ("runtime", "fleet_seed.py"),
+                ("checks", "check_fleet_config.py"),
+                ("checks", "check_loopback_ports.py"),
+                ("generators", "generate_world_map.py"),
+            ):
+                os.symlink(SIM_DIR / "scripts" / sub / name, fake_scripts / sub / name)
+
+            snap_dir = scratch / "robots_snap"
+            stub_sim = fake_scripts / "run_gazebo_sim.sh"
+            stub_sim.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'run_dir="$(ls -1d "${TMPDIR}"/.gazebo_fleet_run.* | head -n 1)"\n'
+                f'cp -R "${{run_dir}}/robots" "{snap_dir}"\n'
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            stub_sim.chmod(0o755)
+
+            env = dict(os.environ, TMPDIR=str(scratch))
+            # Test both checked-in mixed_warehouse_fleet.fleet.yaml and a variant omitting profile: completely.
+            base_fleet = yaml.safe_load((SIM_DIR / "fleets" / "mixed_warehouse_fleet.fleet.yaml").read_text(encoding="utf-8"))
+            for r in base_fleet["robots"]:
+                r.pop("profile", None)
+            no_profile_fleet = scratch / "no_profile.fleet.yaml"
+            no_profile_fleet.write_text(yaml.safe_dump(base_fleet, sort_keys=False), encoding="utf-8")
+
+            for fleet_path in (SIM_DIR / "fleets" / "mixed_warehouse_fleet.fleet.yaml", no_profile_fleet):
+                if snap_dir.exists():
+                    shutil.rmtree(snap_dir)
+                proc = subprocess.run(
+                    [
+                        "bash", str(fake_adapter / "scripts" / "run_gazebo_fleet.sh"),
+                        "--fleet", str(fleet_path),
+                        "--sim-only", "--headless", "--gpu", "cpu", "--dry-run",
+                    ],
+                    env=env, capture_output=True, text=True, timeout=25, check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                expected = {
+                    "lifter_0": ("ulamr_a600_vesc", "lifter_amr"),
+                    "cart_0": ("kt_cart_oci", "trolley_cart"),
+                    "amr_0": ("leadshine1", "dual_lidar_amr"),
+                }
+                for rname, (desc, raw_model) in expected.items():
+                    self.assertTrue((snap_dir / rname / "config" / desc / "model.stl").is_file(), f"missing mirror {desc} for {rname} ({fleet_path.name})")
+                    self.assertFalse((snap_dir / rname / "config" / raw_model).exists(), f"unexpected raw model dir {raw_model} for {rname} ({fleet_path.name})")
+
+    def test_low2_hardening_and_cli_consistency_guards(self) -> None:
+        """LOW-2: conflicting --agent-container none --web-image refusal, no-new-privileges, watchdog, and banners."""
+        # 1) Conflicting --agent-container none --web-image <tag> refuses cleanly with exit 2.
+        conflict = subprocess.run(
+            [
+                "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                "--robot", "ulamr_a600_vesc",
+                "--agent-container", "none",
+                "--web-image", "rovifylab/agent_drive_dev:latest",
+                "--headless", "--gpu", "cpu", "--dry-run",
+            ],
+            cwd=str(SIM_DIR), capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(conflict.returncode, 2, conflict.stdout + conflict.stderr)
+        self.assertIn("REFUSED:", conflict.stderr)
+        self.assertIn("--agent-container none conflicts with --web-image", conflict.stderr)
+
+        # 2) --can-lift-deck dry-run omits misleading 0.0.0.0 bind note.
+        lift_dry = subprocess.run(
+            [
+                "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                "--robot", "ulamr_a600_vesc", "--world", "rolltainer/rolltainer_real_rack.sdf",
+                "--can-lift-deck", "--headless", "--gpu", "cpu", "--dry-run",
+            ],
+            cwd=str(SIM_DIR), capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(lift_dry.returncode, 0, lift_dry.stderr)
+        self.assertIn("loopback relay into isolated simulator container", lift_dry.stdout)
+        self.assertNotIn("binds 0.0.0.0", lift_dry.stdout)
+
+        # 3) build_rolltainer_map.sh applies --security-opt no-new-privileges:true on every docker run.
+        brm_lines = [
+            ln for ln in (SCRIPTS_DIR / "build_rolltainer_map.sh").read_text(encoding="utf-8").splitlines()
+            if ln.strip().startswith("docker run ")
+        ]
+        self.assertEqual(len(brm_lines), 2)
+        for ln in brm_lines:
+            self.assertIn("--security-opt no-new-privileges:true", ln)
+
+        # 4) run_gazebo_fleet.sh wires start_ephemeral_web_watchdog and WEB_JOYSTICK_ARGS for ephemeral containers.
+        fleet_txt = (SCRIPTS_DIR / "run_gazebo_fleet.sh").read_text(encoding="utf-8")
+        self.assertIn("start_ephemeral_web_watchdog", fleet_txt)
+        self.assertIn("append_joystick_docker_args WEB_JOYSTICK_ARGS", fleet_txt)
+        self.assertIn('"${WEB_JOYSTICK_ARGS[@]}"', fleet_txt)
+
+        # 5) run_gazebo_robot.sh host mode never leaks WEB_IMAGE into Web Runtime banner.
+        robot_txt = (SCRIPTS_DIR / "run_gazebo_robot.sh").read_text(encoding="utf-8")
+        self.assertIn('WEB_RUNTIME_DESC="host (bare host process)"', robot_txt)
+        self.assertIn('loopback relay into --network container:${META_CONTAINER_ID}', robot_txt)
 
 
 if __name__ == "__main__":

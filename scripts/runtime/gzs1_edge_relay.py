@@ -468,46 +468,6 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
         cmd_offsets.add(LIFT_FALLBACK_CMD_OFFSET)
     active_offsets = sorted(stream_offsets | cmd_offsets)
 
-    if args.ssh_host:
-        # B1 multi-host default: tunnel remote loopback ports over SSH onto ephemeral local tunnel ports.
-        tunnel_base = args.ssh_tunnel_base
-        ssh_cmd = [
-            "ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
-            "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
-        ]
-        for off in list(active_offsets) + [44]:
-            ssh_cmd.extend(["-L", f"127.0.0.1:{tunnel_base + off}:127.0.0.1:{sim_base + off}"])
-        ssh_cmd.append(args.ssh_host)
-        ssh_proc = subprocess.Popen(ssh_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        sim_host = "127.0.0.1"
-        sim_base = tunnel_base
-        # Wait for SSH tunnel clock_sync port to bind; fail closed on timeout.
-        deadline = time.monotonic() + 10.0
-        tunnel_ready = False
-        while time.monotonic() < deadline:
-            if ssh_proc.poll() is not None:
-                err = ssh_proc.stderr.read().decode("utf-8", errors="replace") if ssh_proc.stderr else ""
-                print(f"[gzs1_edge_relay] FATAL: ssh tunnel failed: {err.strip()}", file=sys.stderr)
-                return 1
-            try:
-                s = socket.create_connection(("127.0.0.1", sim_base + 44), timeout=0.2)
-                s.close()
-                tunnel_ready = True
-                break
-            except OSError:
-                await asyncio.sleep(0.1)
-        if not tunnel_ready:
-            ssh_proc.terminate()
-            try:
-                ssh_proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                ssh_proc.kill()
-            print(
-                f"[gzs1_edge_relay] FATAL: ssh tunnel timed out waiting for clock_sync port 127.0.0.1:{sim_base + 44}",
-                file=sys.stderr,
-            )
-            return 1
-
     estimator = ClockOffsetEstimator(window_size=8, max_slew_ppm=500.0)
     gate = SimClockFreshnessGate(stale_timeout_ms=args.stale_timeout_ms, require_sim_clock=True)
     stop_event = asyncio.Event()
@@ -518,8 +478,8 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
         except NotImplementedError:
             pass
 
-    sync_task = asyncio.create_task(_clock_sync_loop(sim_host, sim_base + 44, estimator, stop_event))
-    clk_task = asyncio.create_task(_sim_clock_watcher(sim_host, sim_base - 1, gate, stop_event))
+    sync_task: asyncio.Task | None = None
+    clk_task: asyncio.Task | None = None
     servers: list[asyncio.AbstractServer] = []
     active_tasks: set[asyncio.Task] = set()
 
@@ -529,6 +489,50 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
         t.add_done_callback(active_tasks.discard)
 
     try:
+        if args.ssh_host:
+            if stop_event.is_set():
+                return 0
+            # B1 multi-host default: tunnel remote loopback ports over SSH onto ephemeral local tunnel ports.
+            tunnel_base = args.ssh_tunnel_base
+            ssh_cmd = [
+                "ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+            ]
+            for off in list(active_offsets) + [44]:
+                ssh_cmd.extend(["-L", f"127.0.0.1:{tunnel_base + off}:127.0.0.1:{sim_base + off}"])
+            ssh_cmd.append(args.ssh_host)
+            ssh_proc = subprocess.Popen(ssh_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            sim_host = "127.0.0.1"
+            sim_base = tunnel_base
+            # Wait for SSH tunnel clock_sync port to bind; fail closed on timeout or stop signal.
+            deadline = time.monotonic() + 10.0
+            tunnel_ready = False
+            while time.monotonic() < deadline and not stop_event.is_set():
+                if ssh_proc.poll() is not None:
+                    err = ssh_proc.stderr.read().decode("utf-8", errors="replace") if ssh_proc.stderr else ""
+                    print(f"[gzs1_edge_relay] FATAL: ssh tunnel failed: {err.strip()}", file=sys.stderr)
+                    return 1
+                try:
+                    s = socket.create_connection(("127.0.0.1", sim_base + 44), timeout=0.2)
+                    s.close()
+                    tunnel_ready = True
+                    break
+                except OSError:
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=0.1)
+                    except asyncio.TimeoutError:
+                        pass
+            if stop_event.is_set():
+                return 0
+            if not tunnel_ready:
+                print(
+                    f"[gzs1_edge_relay] FATAL: ssh tunnel timed out waiting for clock_sync port 127.0.0.1:{sim_base + 44}",
+                    file=sys.stderr,
+                )
+                return 1
+
+        sync_task = asyncio.create_task(_clock_sync_loop(sim_host, sim_base + 44, estimator, stop_event))
+        clk_task = asyncio.create_task(_sim_clock_watcher(sim_host, sim_base - 1, gate, stop_event))
         for off in active_offsets:
             is_cmd = off in cmd_offsets
             srv = await asyncio.start_server(
@@ -553,24 +557,33 @@ async def run_edge_relay(args: argparse.Namespace) -> int:
         await stop_event.wait()
     finally:
         stop_event.set()
-        for t in (sync_task, clk_task):
+        bg_tasks = [t for t in (sync_task, clk_task) if t is not None]
+        for t in bg_tasks:
             t.cancel()
         for t in list(active_tasks):
             t.cancel()
         for srv in servers:
             srv.close()
-        await asyncio.gather(sync_task, clk_task, *list(active_tasks), return_exceptions=True)
+        if bg_tasks or active_tasks:
+            await asyncio.gather(*bg_tasks, *list(active_tasks), return_exceptions=True)
         for srv in servers:
             try:
                 await asyncio.wait_for(srv.wait_closed(), timeout=0.5)
             except (OSError, asyncio.TimeoutError):
                 pass
         if ssh_proc is not None:
-            ssh_proc.terminate()
-            try:
-                ssh_proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                ssh_proc.kill()
+            if ssh_proc.poll() is None:
+                ssh_proc.terminate()
+                try:
+                    ssh_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    ssh_proc.kill()
+                    ssh_proc.wait(timeout=1)
+            if ssh_proc.stderr is not None:
+                try:
+                    ssh_proc.stderr.close()
+                except OSError:
+                    pass
     return 0
 
 
