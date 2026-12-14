@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Census law: every mesh used by robot-gz-sim lives inside models/, is valid binary STL,
-matches deterministic generators, and carries zero forbidden UNKNOWN-right CAD copies.
+"""Census law: every mesh used by robot-gz-sim lives inside models/, is valid binary STL
+or Collada DAE, matches deterministic generators, and carries zero forbidden CAD copies.
 
 Usage:
   check_gazebo_sim_meshes.py [--module-root <path>] [--skip-determinism] [--selftest]
@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 FORBIDDEN_CAD_SHA256 = {
@@ -73,6 +74,45 @@ def verify_binary_stl(path: Path) -> str | None:
     return None
 
 
+def verify_collada_dae(path: Path, models_root: Path) -> str | None:
+    if not path.is_file():
+        return f"missing Collada DAE file: {path}"
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError) as exc:
+        return f"invalid Collada XML in {path}: {exc}"
+    local_root = root.tag.rsplit("}", 1)[-1]
+    if local_root != "COLLADA":
+        return f"expected <COLLADA> root tag, got <{local_root}>: {path}"
+    has_positions = False
+    for elem in root.iter():
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag == "float_array" and (elem.text or "").strip():
+            has_positions = True
+            break
+    if not has_positions:
+        return f"Collada DAE has no geometry/animation float_array data: {path}"
+    for img in root.iter():
+        if img.tag.rsplit("}", 1)[-1] != "image":
+            continue
+        for child in img:
+            if child.tag.rsplit("}", 1)[-1] != "init_from" or not child.text:
+                continue
+            tex_ref = child.text.strip()
+            if not tex_ref:
+                continue
+            if tex_ref.startswith(("http://", "https://", "file://", "/")):
+                return f"Collada texture URI must be local relative path, got {tex_ref!r}: {path}"
+            tex_path = (path.parent / tex_ref).resolve()
+            try:
+                tex_path.relative_to(models_root)
+            except ValueError:
+                return f"Collada texture {tex_ref!r} escapes models/: {path}"
+            if not tex_path.is_file() or tex_path.stat().st_size == 0:
+                return f"missing or empty Collada texture {tex_ref!r} -> {tex_path}: {path}"
+    return None
+
+
 def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list[str], dict[str, int]]:
     problems: list[str] = []
     counts = {"files_scanned": 0, "mesh_refs": 0, "unique_stls": 0}
@@ -122,13 +162,19 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
                     except ValueError:
                         problems.append(f"MESH_ESCAPE {rel}: resolved mesh escapes models/: {disk_path}")
                         continue
-                    err = verify_binary_stl(disk_path)
+                    suffix = disk_path.suffix.lower()
+                    if suffix == ".stl":
+                        err = verify_binary_stl(disk_path)
+                    elif suffix == ".dae":
+                        err = verify_collada_dae(disk_path, models_root)
+                    else:
+                        err = f"unsupported mesh extension {suffix!r}: {disk_path}"
                     if err:
                         problems.append(f"MESH_INVALID {rel}: {err}")
-                    else:
+                    elif suffix == ".stl":
                         referenced_stls.add(disk_path)
 
-    # 2. Verify every committed .stl under models/ passes binary STL integrity.
+    # 2. Verify every committed .stl and .dae under models/ passes format integrity.
     all_stls = sorted(models_root.rglob("*.stl"))
     counts["unique_stls"] = len(all_stls)
     if counts["unique_stls"] == 0:
@@ -137,6 +183,10 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
         err = verify_binary_stl(stl_path)
         if err:
             problems.append(f"STL_CORRUPT {stl_path.relative_to(module_root).as_posix()}: {err}")
+    for dae_path in sorted(models_root.rglob("*.dae")):
+        err = verify_collada_dae(dae_path, models_root)
+        if err:
+            problems.append(f"DAE_CORRUPT {dae_path.relative_to(module_root).as_posix()}: {err}")
 
     # 3. Verify trolley_visuals.py deterministic regeneration matches committed models/trolley_cart/meshes/.
     trolley_gen = models_root / "trolley_cart" / "trolley_visuals.py"

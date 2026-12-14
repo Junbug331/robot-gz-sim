@@ -38,18 +38,26 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
         raw = dyn_path.read_text(encoding="utf-8")
         self.assertNotIn("<mesh>", raw)
         self.assertNotIn("<uri>", raw)
+        self.assertNotIn("http://", raw)
+        self.assertNotIn("https://", raw)
+        self.assertNotIn("fuel.gazebosim.org", raw)
 
         # Zero AABB overlaps at robot spawn and along all worker waypoint paths.
         self.assertEqual(gen.check_dynamic_warehouse_clearances(margin_m=0.25), [])
 
         root = ET.parse(dyn_path).getroot()
+        actors = {a.attrib["name"]: a for a in root.findall(".//world/actor")}
         workers = [
             m for m in root.findall(".//world/model")
             if m.find("./plugin[@name='gazebo_sim::WalkingPersonPlugin']") is not None
         ]
         self.assertGreaterEqual(len(workers), 6)
         self.assertEqual(len(workers), len(gen.DYNAMIC_WAREHOUSE_WORKERS))
+        self.assertEqual(len(actors), len(gen.DYNAMIC_WAREHOUSE_WORKERS))
         for worker in workers:
+            wname = worker.attrib["name"]
+            self.assertEqual(worker.findall(".//visual"), [], f"{wname} must be collision-only")
+            self.assertIn(f"{wname}_actor", actors, f"missing paired <actor> for {wname}")
             plugin = worker.find("./plugin[@name='gazebo_sim::WalkingPersonPlugin']")
             assert plugin is not None
             wps = plugin.findall("./waypoints/waypoint")
@@ -106,7 +114,13 @@ class DynamicWarehouseWorldTests(unittest.TestCase):
             m for m in root.findall(".//world/model")
             if m.find("./plugin[@name='gazebo_sim::WalkingPersonPlugin']") is not None
         ]
+        actors = {a.attrib["name"]: a for a in root.findall(".//world/actor")}
         self.assertGreaterEqual(len(workers), 6)
+        self.assertEqual(len(actors), len(workers))
+        for worker in workers:
+            wname = worker.attrib["name"]
+            self.assertEqual(worker.findall(".//visual"), [], f"{wname} must be collision-only")
+            self.assertIn(f"{wname}_actor", actors, f"missing paired <actor> for {wname}")
 
     def test_simplify_jetty_collisions_preserves_rack_posts_and_enforces_visual_tolerance(self) -> None:
         import tempfile

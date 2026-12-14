@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Primitive-only Gazebo Jetty walking-person scene generator for worker following.
+"""Gazebo Jetty walking-person scene generator for worker following.
 
 Zero external dependencies (Python stdlib only). Builds a 26 m x 14 m warehouse
-corridor loop with a kinematic walking warehouse worker (driven by
-WalkingPersonPlugin) and a static bystander beside the straightaway. Every
-collision shape is a <box>, <cylinder>, <sphere>, or ground_plane <plane> so
-SweptLidarPlugin ray-traces both legs at 2D LiDAR height (0.12-0.21 m) and
-check_world_primitives.py passes with zero external meshes or Fuel URIs.
+corridor loop with an animated 3D human walking actor paired with a synchronized
+collision-only kinematic model (driven by WalkingPersonPlugin) and a standing
+bystander beside the straightaway. Every collision shape is a <box>, <cylinder>,
+<sphere>, or ground_plane <plane> so SweptLidarPlugin ray-traces both legs at
+2D LiDAR height (0.12-0.21 m) and check_world_primitives.py passes with zero
+network/Fuel URIs.
 """
 
 from __future__ import annotations
@@ -52,6 +53,12 @@ WALKING_SPEED_MPS = 1.00
 STRIDE_LENGTH_M = 1.30
 MAX_LEG_SWING_RAD = 0.35
 MAX_ARM_SWING_RAD = 0.25
+
+HUMAN_ACTOR_WALK_URI = "file:///opt/gazebo_sim/models/human_actor/walk.dae"
+HUMAN_ACTOR_STAND_URI = "file:///opt/gazebo_sim/models/human_actor/stand.dae"
+# Gazebo SceneManager zeroes the skeleton root joint's translation during skeletal animation;
+# Spine1 sits at z=0.898 m in bind pose, so lifting actor trajectory z by 0.900 m places shoes on z=0.
+HUMAN_ACTOR_Z_OFFSET_M = 0.900
 
 # Waypoints (x_m, y_m, pause_s): 2.0 m ahead of robot -> straightaway -> stop -> loop.
 WALK_WAYPOINTS: tuple[tuple[float, float, float], ...] = (
@@ -118,10 +125,22 @@ def _limb_link_xml(
     length: float,
     rgba: str,
     mass_kg: float,
+    *,
+    include_visual: bool = False,
 ) -> str:
     half_len = length * 0.5
     ixx = mass_kg * (3.0 * radius * radius + length * length) / 12.0
     izz = 0.5 * mass_kg * radius * radius
+    vis_block = (
+        f"""
+        <visual name="{name}_vis">
+          <pose>0 0 {-half_len:.3f} 0 0 0</pose>
+          <geometry><cylinder><radius>{radius:.3f}</radius><length>{length:.3f}</length></cylinder></geometry>
+          <material><ambient>{rgba}</ambient><diffuse>{rgba}</diffuse></material>
+        </visual>"""
+        if include_visual
+        else ""
+    )
     return f"""      <link name="{name}">
         <pose>0.000 {pivot_y:.3f} {pivot_z:.3f} 0 0 0</pose>
         <gravity>false</gravity>
@@ -134,13 +153,126 @@ def _limb_link_xml(
         <collision name="{name}_col">
           <pose>0 0 {-half_len:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{radius:.3f}</radius><length>{length:.3f}</length></cylinder></geometry>
-        </collision>
-        <visual name="{name}_vis">
-          <pose>0 0 {-half_len:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{radius:.3f}</radius><length>{length:.3f}</length></cylinder></geometry>
-          <material><ambient>{rgba}</ambient><diffuse>{rgba}</diffuse></material>
-        </visual>
+        </collision>{vis_block}
       </link>"""
+
+
+def render_human_actor_xml(
+    actor_name: str,
+    pose_xyz_yaw: tuple[float, float, float, float],
+    *,
+    speed_mps: float = WALKING_SPEED_MPS,
+    waypoints: tuple[tuple[float, float, float | None, float], ...] | None = None,
+    loop: bool = True,
+) -> str:
+    """Render an offline animated 3D human <actor> synchronized to WalkingPersonTrajectory.
+
+    Every actor declares `walk` then `stand` in identical order so Gazebo's shared
+    skeleton animation registry maps animation indices consistently across all actors
+    in a world. `interpolate_x` is false because `walk.dae` is an in-place walk cycle.
+    """
+    x0, y0, z0, yaw0 = pose_xyz_yaw
+    actor_z = z0 + HUMAN_ACTOR_Z_OFFSET_M
+    trajectories: list[str] = []
+    if not waypoints:
+        trajectories.append(
+            f"""        <trajectory id="0" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>{x0:.3f} {y0:.3f} {actor_z:.3f} 0 0 {yaw0:.4f}</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.000</time>
+            <pose>{x0:.3f} {y0:.3f} {actor_z:.3f} 0 0 {yaw0:.4f}</pose>
+          </waypoint>
+        </trajectory>"""
+        )
+    else:
+        n = len(waypoints)
+        seg_count = n if loop else (n - 1)
+        current_yaw = yaw0
+        for i in range(seg_count):
+            ax, ay, _, _ = waypoints[i]
+            bx, by, _, _ = waypoints[(i + 1) % n]
+            if math.hypot(bx - ax, by - ay) > 1e-9:
+                current_yaw = math.atan2(by - ay, bx - ax)
+                break
+        traj_id = 0
+        for i in range(seg_count):
+            ax, ay, dwell_yaw, pause_s = waypoints[i]
+            bx, by, _, _ = waypoints[(i + 1) % n]
+            dist = math.hypot(bx - ax, by - ay)
+            seg_yaw = math.atan2(by - ay, bx - ax) if dist > 1e-9 else current_yaw
+            if pause_s > 0.0:
+                pause_yaw = dwell_yaw if dwell_yaw is not None else (seg_yaw if i == 0 else current_yaw)
+                trajectories.append(
+                    f"""        <trajectory id="{traj_id}" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>{ax:.3f} {ay:.3f} {actor_z:.3f} 0 0 {pause_yaw:.4f}</pose>
+          </waypoint>
+          <waypoint>
+            <time>{pause_s:.3f}</time>
+            <pose>{ax:.3f} {ay:.3f} {actor_z:.3f} 0 0 {pause_yaw:.4f}</pose>
+          </waypoint>
+        </trajectory>"""
+                )
+                traj_id += 1
+            if dist > 1e-9:
+                dur = dist / speed_mps
+                trajectories.append(
+                    f"""        <trajectory id="{traj_id}" type="walk">
+          <waypoint>
+            <time>0.000</time>
+            <pose>{ax:.3f} {ay:.3f} {actor_z:.3f} 0 0 {seg_yaw:.4f}</pose>
+          </waypoint>
+          <waypoint>
+            <time>{dur:.3f}</time>
+            <pose>{bx:.3f} {by:.3f} {actor_z:.3f} 0 0 {seg_yaw:.4f}</pose>
+          </waypoint>
+        </trajectory>"""
+                )
+                traj_id += 1
+                current_yaw = seg_yaw
+        if not loop and waypoints[-1][3] > 0.0:
+            lx, ly, ldwell, lpause = waypoints[-1]
+            lyaw = ldwell if ldwell is not None else current_yaw
+            trajectories.append(
+                f"""        <trajectory id="{traj_id}" type="stand">
+          <waypoint>
+            <time>0.000</time>
+            <pose>{lx:.3f} {ly:.3f} {actor_z:.3f} 0 0 {lyaw:.4f}</pose>
+          </waypoint>
+          <waypoint>
+            <time>{lpause:.3f}</time>
+            <pose>{lx:.3f} {ly:.3f} {actor_z:.3f} 0 0 {lyaw:.4f}</pose>
+          </waypoint>
+        </trajectory>"""
+            )
+    traj_xml = "\n".join(trajectories)
+    loop_str = "true" if (loop or not waypoints) else "false"
+    return f"""    <actor name="{actor_name}">
+      <skin>
+        <filename>{HUMAN_ACTOR_WALK_URI}</filename>
+        <scale>1.0</scale>
+      </skin>
+      <animation name="walk">
+        <filename>{HUMAN_ACTOR_WALK_URI}</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>{HUMAN_ACTOR_STAND_URI}</filename>
+        <scale>1.0</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>{loop_str}</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+{traj_xml}
+      </script>
+    </actor>"""
 
 
 def _revolute_joint_xml(name: str, child: str, limit_rad: float) -> str:
@@ -165,6 +297,7 @@ def _render_person_model_xml(
     if static_model:
         leg_cz = HIP_Z_M - LEG_LENGTH_M * 0.5
         arm_cz = SHOULDER_Z_M - ARM_LENGTH_M * 0.5
+        actor_xml = render_human_actor_xml(f"{model_name}_actor", pose_xyz_yaw)
         return f"""    <model name="{model_name}">
       <static>true</static>
       <pose>{x:.3f} {y:.3f} {z:.3f} 0 0 {yaw:.4f}</pose>
@@ -173,69 +306,36 @@ def _render_person_model_xml(
           <pose>0 {HIP_HALF_SEP_Y_M:.3f} {leg_cz:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{LEG_RADIUS_M:.3f}</radius><length>{LEG_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="left_leg_vis">
-          <pose>0 {HIP_HALF_SEP_Y_M:.3f} {leg_cz:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{LEG_RADIUS_M:.3f}</radius><length>{LEG_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{look.pants_rgba}</ambient><diffuse>{look.pants_rgba}</diffuse></material>
-        </visual>
         <collision name="right_leg_col">
           <pose>0 {-HIP_HALF_SEP_Y_M:.3f} {leg_cz:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{LEG_RADIUS_M:.3f}</radius><length>{LEG_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="right_leg_vis">
-          <pose>0 {-HIP_HALF_SEP_Y_M:.3f} {leg_cz:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{LEG_RADIUS_M:.3f}</radius><length>{LEG_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{look.pants_rgba}</ambient><diffuse>{look.pants_rgba}</diffuse></material>
-        </visual>
         <collision name="torso_col">
           <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{look.vest_rgba}</ambient><diffuse>{look.vest_rgba}</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
-          <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
-          <material><ambient>{look.skin_rgba}</ambient><diffuse>{look.skin_rgba}</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 {HEAD_CENTER_Z_M + 0.05:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{HEAD_RADIUS_M + 0.01:.3f}</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>{look.helmet_rgba}</ambient><diffuse>{look.helmet_rgba}</diffuse></material>
-        </visual>
         <collision name="left_arm_col">
           <pose>0 {SHOULDER_HALF_SEP_Y_M:.3f} {arm_cz:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{ARM_RADIUS_M:.3f}</radius><length>{ARM_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="left_arm_vis">
-          <pose>0 {SHOULDER_HALF_SEP_Y_M:.3f} {arm_cz:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{ARM_RADIUS_M:.3f}</radius><length>{ARM_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{look.shirt_rgba}</ambient><diffuse>{look.shirt_rgba}</diffuse></material>
-        </visual>
         <collision name="right_arm_col">
           <pose>0 {-SHOULDER_HALF_SEP_Y_M:.3f} {arm_cz:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{ARM_RADIUS_M:.3f}</radius><length>{ARM_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="right_arm_vis">
-          <pose>0 {-SHOULDER_HALF_SEP_Y_M:.3f} {arm_cz:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{ARM_RADIUS_M:.3f}</radius><length>{ARM_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{look.shirt_rgba}</ambient><diffuse>{look.shirt_rgba}</diffuse></material>
-        </visual>
       </link>
-    </model>"""
+    </model>
+
+{actor_xml}"""
 
     wp_lines = "\n".join(f"        <waypoint>{wx:.3f} {wy:.3f} {wp:.2f}</waypoint>" for wx, wy, wp in (waypoints or ()))
-    left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0)
-    right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0)
-    left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0)
-    right_arm = _limb_link_xml("right_arm", -SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0)
+    left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=False)
+    right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=False)
+    left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=False)
+    right_arm = _limb_link_xml("right_arm", -SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=False)
     joints = "\n".join(
         [
             _revolute_joint_xml("left_hip_joint", "left_leg", 0.70),
@@ -243,6 +343,14 @@ def _render_person_model_xml(
             _revolute_joint_xml("left_shoulder_joint", "left_arm", 0.70),
             _revolute_joint_xml("right_shoulder_joint", "right_arm", 0.70),
         ]
+    )
+    waypoints_4 = tuple((wx, wy, None, wp) for wx, wy, wp in (waypoints or ()))
+    actor_xml = render_human_actor_xml(
+        f"{model_name}_actor",
+        pose_xyz_yaw,
+        speed_mps=WALKING_SPEED_MPS,
+        waypoints=waypoints_4,
+        loop=True,
     )
     return f"""    <model name="{model_name}">
       <static>false</static>
@@ -260,30 +368,10 @@ def _render_person_model_xml(
           <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
         </collision>
-        <visual name="torso_vis">
-          <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
-          <material><ambient>{look.vest_rgba}</ambient><diffuse>{look.vest_rgba}</diffuse></material>
-        </visual>
-        <visual name="vest_band_vis">
-          <pose>0 0 {TORSO_CENTER_Z_M + 0.04:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{TORSO_RADIUS_M + 0.004:.3f}</radius><length>0.100</length></cylinder></geometry>
-          <material><ambient>{look.band_rgba}</ambient><diffuse>{look.band_rgba}</diffuse></material>
-        </visual>
         <collision name="head_col">
           <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
         </collision>
-        <visual name="head_vis">
-          <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
-          <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
-          <material><ambient>{look.skin_rgba}</ambient><diffuse>{look.skin_rgba}</diffuse></material>
-        </visual>
-        <visual name="helmet_vis">
-          <pose>0 0 {HEAD_CENTER_Z_M + 0.05:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>{HEAD_RADIUS_M + 0.01:.3f}</radius><length>0.060</length></cylinder></geometry>
-          <material><ambient>{look.helmet_rgba}</ambient><diffuse>{look.helmet_rgba}</diffuse></material>
-        </visual>
       </link>
 {left_leg}
 {right_leg}
@@ -299,7 +387,9 @@ def _render_person_model_xml(
         <loop>true</loop>
 {wp_lines}
       </plugin>
-    </model>"""
+    </model>
+
+{actor_xml}"""
 
 
 def render_worker_follow_sdf() -> str:
