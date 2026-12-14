@@ -267,22 +267,24 @@ TEST(SweptLidarSharedCache, ContinuousBeamInterpEliminatesRotationStepJumps)
     ASSERT_EQ(interp_lidar.publishedScanCount(), 1u);
     EXPECT_EQ(discrete_lidar.lastRangesM(), interp_lidar.lastRangesM());
 
-    // 2) Spinning robot at wz = 1.5 rad/s: run until scan #2 completes so every slice has live 1 ms velocity.
+    // 2) Spinning robot at wz = 1.5 rad/s: run until 2 full post-reset scans complete so every slice has live 1 ms velocity.
     discrete_lidar.Reset(makeStep(0, 0), rig.ecm);
     interp_lidar.Reset(makeStep(0, 0), rig.ecm);
+    const uint64_t base_disc_count = discrete_lidar.publishedScanCount();
+    const uint64_t base_int_count  = interp_lidar.publishedScanCount();
     constexpr double kWzRadS = 1.5;
     int              scan2_end_ms = 0;
-    for (int ms = 1; ms <= 140 && interp_lidar.publishedScanCount() < 2u; ++ms)
+    for (int ms = 1; ms <= 140 && interp_lidar.publishedScanCount() < base_int_count + 2u; ++ms)
     {
         const double yaw = kWzRadS * static_cast<double>(ms) * 1e-3;
         rig.ecm.SetComponentData<gz::sim::components::Pose>(
             rig.robot_ent, gz::math::Pose3d(0.0, 0.0, 0.0, 0.0, 0.0, yaw));
         discrete_lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
         interp_lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
-        if (interp_lidar.publishedScanCount() == 2u) scan2_end_ms = ms;
+        if (interp_lidar.publishedScanCount() == base_int_count + 2u) scan2_end_ms = ms;
     }
-    ASSERT_EQ(discrete_lidar.publishedScanCount(), 2u);
-    ASSERT_EQ(interp_lidar.publishedScanCount(), 2u);
+    ASSERT_EQ(discrete_lidar.publishedScanCount(), base_disc_count + 2u);
+    ASSERT_EQ(interp_lidar.publishedScanCount(), base_int_count + 2u);
     ASSERT_GT(scan2_end_ms, 100);
 
     const auto &r_disc = discrete_lidar.lastRangesM();
