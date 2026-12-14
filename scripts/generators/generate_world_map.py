@@ -147,25 +147,108 @@ def _resolve_include_sdf(uri: str, search_dirs: list[str]) -> str | None:
     return None
 
 
-def _matches_excluded_name(name: str, exclude_prefixes: tuple[str, ...]) -> bool:
+# Movable vehicles, carts, people, and temporary floor props stay in the 3D world as
+# live sensor obstacles, even when marked <static>true</static> for physics stability,
+# and are excluded from generated static 2D/3D localization maps.
+DEFAULT_MOVABLE_KEYWORDS: tuple[str, ...] = (
+    "ground_plane",
+    "floor_markings",
+    "slip_patch_markers",
+    "rolltainer",
+    "forklift",
+    "pallet_jack",
+    "hand_cart",
+    "handtruck",
+    "hand_truck",
+    "trolley",
+    "dolly",
+    "uboat",
+    "u_boat",
+    "cart",
+    "vehicle",
+    "truck",
+    "worker",
+    "person",
+    "human",
+    "pedestrian",
+    "bystander",
+    "ladder",
+    "cone",
+    "wet_floor",
+    "spill",
+    "obstacle",
+    "55gal_drum",
+    "cargo_drum",
+    "cargo_box",
+    "cable_spool",
+    "dumpster",
+    "pallet_standard",
+    "dock_pallet",
+    "staged_freight_pallet",
+    "movable",
+)
+
+_MOTION_PLUGIN_MARKERS: tuple[str, ...] = (
+    "WalkingPersonPlugin",
+    "DiffDrive",
+    "VelocityControl",
+    "TrajectoryFollower",
+    "MecanumDrive",
+    "AckermannSteering",
+)
+
+
+def _element_static_flag(elem: ET.Element) -> bool | None:
+    """Return True/False if <static> is declared on elem, or None if omitted."""
+    for child in elem:
+        if _local_tag(child.tag) == "static" and child.text is not None:
+            val = child.text.strip().lower()
+            if val in ("true", "1"):
+                return True
+            if val in ("false", "0"):
+                return False
+    return None
+
+
+def _matches_excluded_name(name: str, exclude_patterns: tuple[str, ...]) -> bool:
     low = name.lower()
-    for prefix in exclude_prefixes:
-        plow = prefix.lower()
-        if low == plow or low.startswith(plow):
+    if not low:
+        return False
+    return any(p.lower() in low for p in exclude_patterns if p)
+
+
+def is_movable_or_excluded_model(
+    model: ET.Element | None,
+    name: str,
+    exclude_patterns: tuple[str, ...] = DEFAULT_MOVABLE_KEYWORDS,
+    *,
+    uri: str = "",
+    static_override: bool | None = None,
+) -> bool:
+    """Return True if a model/include is movable or non-map geometry and must be skipped from static maps."""
+    if _matches_excluded_name(name, exclude_patterns):
+        return True
+    if uri:
+        uri_base = os.path.basename(uri.rstrip("/"))
+        if _matches_excluded_name(uri_base, exclude_patterns):
             return True
-    return "forklift" in low
+    if model is not None:
+        # Non-static (<static>false</static> or omitted) models are physically movable.
+        st = static_override if static_override is not None else _element_static_flag(model)
+        if st is not True:
+            return True
+        for child in model:
+            ctag = _local_tag(child.tag)
+            if ctag == "plugin":
+                pname = (child.attrib.get("name") or "").strip()
+                pfile = (child.attrib.get("filename") or "").strip()
+                if any(m in pname or m in pfile for m in _MOTION_PLUGIN_MARKERS):
+                    return True
+    return False
 
 
 def _is_dynamic_worker_model(model: ET.Element, name: str, exclude_prefixes: tuple[str, ...]) -> bool:
-    if _matches_excluded_name(name, exclude_prefixes):
-        return True
-    for child in model:
-        if _local_tag(child.tag) == "plugin":
-            pname = (child.attrib.get("name") or "").strip()
-            pfile = (child.attrib.get("filename") or "").strip()
-            if "WalkingPersonPlugin" in pname or "WalkingPersonPlugin" in pfile:
-                return True
-    return False
+    return is_movable_or_excluded_model(model, name, exclude_prefixes)
 
 
 def _sample_model_into(
@@ -257,8 +340,10 @@ def _collect_container_models(
             uri = uri_el.text.strip()
             name_el = next((e for e in child if _local_tag(e.tag) == "name"), None)
             inc_name = (name_el.text or "").strip() if name_el is not None else os.path.basename(uri.rstrip("/"))
-            uri_base = os.path.basename(uri.rstrip("/"))
-            if _matches_excluded_name(inc_name, exclude_prefixes) or _matches_excluded_name(uri_base, exclude_prefixes):
+            if is_movable_or_excluded_model(None, inc_name, exclude_prefixes, uri=uri):
+                continue
+            inc_static = _element_static_flag(child)
+            if inc_static is False:
                 continue
             inc_sdf = _resolve_include_sdf(uri, search_dirs)
             if inc_sdf is None:
@@ -271,7 +356,9 @@ def _collect_container_models(
             for inc_child in inc_root:
                 if _local_tag(inc_child.tag) == "model":
                     eff_name = inc_name or (inc_child.attrib.get("name") or "").strip()
-                    if _is_dynamic_worker_model(inc_child, eff_name, exclude_prefixes):
+                    if is_movable_or_excluded_model(
+                        inc_child, eff_name, exclude_prefixes, uri=uri, static_override=inc_static
+                    ):
                         continue
                     # SDFormat <include><pose> replaces top-level <model><pose> when <pose> is present on <include>.
                     has_inc_pose = any(_local_tag(e.tag) == "pose" for e in child)
@@ -295,7 +382,7 @@ def generate_map_pcd_from_world(
     out_pcd_path: str,
     slice_z_m: float = 0.120,
     step_m: float = 0.005,
-    exclude_prefixes: tuple[str, ...] = ("ground_plane", "rolltainer", "worker_", "jetty_worker_", "forklift"),
+    exclude_prefixes: tuple[str, ...] = DEFAULT_MOVABLE_KEYWORDS,
     resource_path: str = "",
     ignore_unresolved_includes: bool = False,
 ) -> int:
@@ -394,6 +481,12 @@ def main() -> int:
         "--ignore-unresolved-includes",
         action="store_true",
         help="Skip unresolved/online <include> URIs (used only for view-only upstream showcase worlds)",
+    )
+    parser.add_argument(
+        "--exclude-pattern",
+        action="append",
+        default=[],
+        help="Additional case-insensitive substring of model/include names to exclude from the static map (repeatable)",
     )
     args = parser.parse_args()
 
@@ -497,11 +590,13 @@ def main() -> int:
         world_in = resolved_world or args.write_world
         if not world_in:
             parser.error("--write-map requires --world (or --write-world)")
+        extra_excl = tuple(p.strip() for p in (args.exclude_pattern or []) if p.strip())
         n_pts = generate_map_pcd_from_world(
             world_in,
             args.write_map,
             slice_z_m=args.slice_z,
             step_m=args.step_m,
+            exclude_prefixes=DEFAULT_MOVABLE_KEYWORDS + extra_excl,
             resource_path=args.resource_path,
             ignore_unresolved_includes=args.ignore_unresolved_includes,
         )

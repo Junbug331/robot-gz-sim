@@ -118,7 +118,7 @@ class GenerateWorldMapTests(unittest.TestCase):
             world.write_text(
                 """<?xml version="1.0"?>
 <sdf version="1.9"><world name="trailing">
-  <model name="bracket"><link name="l">
+  <model name="bracket"><static>true</static><link name="l">
     <collision name="c"><pose>1.0 0.0 0.5 0 0 0</pose>
       <geometry><box><size>0.2 0.4 1.0 0 0 0</size></box></geometry>
     </collision>
@@ -147,50 +147,67 @@ class GenerateWorldMapTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gwm.generate_map_pcd_from_world(str(bad), str(root / "bad.pcd"))
 
-    def test_forklift_models_excluded_from_static_map_as_live_obstacles(self) -> None:
+    def test_movable_objects_excluded_from_static_map_as_live_obstacles(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             models = root / "models"
-            fk = models / "jetty_demo_dart" / "Forklift"
-            fk.mkdir(parents=True)
-            (fk / "model.sdf").write_text(
-                """<?xml version="1.0"?>
-<sdf version="1.9"><model name="Forklift"><link name="link">
-  <collision name="body"><pose>0 0 0.5 0 0 0</pose><geometry><box><size>1.2 0.9 1.0</size></box></geometry></collision>
+            for mname in ("Forklift", "Ladder", "Hand_Cart", "Handtruck_01", "Pallet_Jack", "55gal_Drum", "Pallet_Standard"):
+                mdir = models / "jetty_demo_dart" / mname
+                mdir.mkdir(parents=True)
+                (mdir / "model.sdf").write_text(
+                    f"""<?xml version="1.0"?>
+<sdf version="1.9"><model name="{mname}"><link name="link">
+  <collision name="body"><pose>0 0 0.5 0 0 0</pose><geometry><box><size>1.0 0.8 1.0</size></box></geometry></collision>
 </link></model></sdf>
 """,
-                encoding="utf-8",
-            )
-            world = root / "fk_world.sdf"
+                    encoding="utf-8",
+                )
+            world = root / "movable_world.sdf"
             world.write_text(
                 """<?xml version="1.0"?>
-<sdf version="1.9"><world name="fk_test">
+<sdf version="1.9"><world name="movable_test">
   <model name="wall_box"><static>true</static><link name="l">
     <collision name="c"><pose>1.0 0.0 0.5 0 0 0</pose><geometry><box><size>0.2 2.0 1.0</size></box></geometry></collision>
   </link></model>
-  <include>
-    <uri>jetty_demo_dart/Forklift</uri>
-    <name>Forklift_0</name>
-    <pose>6.0 0.0 0 0 0 0</pose>
-    <static>true</static>
-  </include>
-  <model name="parked_forklift"><static>true</static><link name="l">
-    <collision name="c"><pose>-6.0 0.0 0.5 0 0 0</pose><geometry><box><size>1.4 1.0 1.0</size></box></geometry></collision>
+  <model name="pallet_rack_01"><static>true</static><link name="l">
+    <collision name="c"><pose>2.0 0.0 0.5 0 0 0</pose><geometry><box><size>0.2 1.0 1.0</size></box></geometry></collision>
+  </link></model>
+  <include><uri>jetty_demo_dart/Forklift</uri><name>Forklift_0</name><pose>6.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <include><uri>jetty_demo_dart/Ladder</uri><name>Ladder_0</name><pose>7.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <include><uri>jetty_demo_dart/Hand_Cart</uri><name>Hand_Cart_0</name><pose>8.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <include><uri>jetty_demo_dart/Handtruck_01</uri><name>Handtruck_0</name><pose>9.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <include><uri>jetty_demo_dart/Pallet_Jack</uri><name>Pallet_Jack_0</name><pose>10.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <include><uri>jetty_demo_dart/55gal_Drum</uri><name>Drum_0</name><pose>11.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <include><uri>jetty_demo_dart/Pallet_Standard</uri><name>Pallet_0</name><pose>12.0 0.0 0 0 0 0</pose><static>true</static></include>
+  <model name="staged_rolltainer_1"><static>true</static><link name="l">
+    <collision name="c"><pose>-6.0 0.0 0.5 0 0 0</pose><geometry><box><size>1.0 0.8 1.0</size></box></geometry></collision>
+  </link></model>
+  <model name="aisle_spill_props"><static>true</static><link name="l">
+    <collision name="c"><pose>-7.0 0.0 0.5 0 0 0</pose><geometry><box><size>0.6 0.6 0.6</size></box></geometry></collision>
+  </link></model>
+  <model name="bystander_worker"><static>true</static><link name="l">
+    <collision name="c"><pose>-8.0 0.0 0.5 0 0 0</pose><geometry><cylinder><radius>0.2</radius><length>1.6</length></cylinder></geometry></collision>
+  </link></model>
+  <model name="arbitrary_dynamic_crate"><link name="l">
+    <collision name="c"><pose>-9.0 0.0 0.5 0 0 0</pose><geometry><box><size>0.8 0.8 0.8</size></box></geometry></collision>
   </link></model>
 </world></sdf>
 """,
                 encoding="utf-8",
             )
-            out = root / "fk.pcd"
+            out = root / "mv.pcd"
             n = gwm.generate_map_pcd_from_world(str(world), str(out), resource_path=str(models))
-            self.assertGreater(n, 20)
+            self.assertGreater(n, 40)
             pts = [
                 tuple(float(v) for v in ln.split()[:2])
                 for ln in out.read_text(encoding="ascii").splitlines()
                 if not ln.startswith("#") and not ln[0].isalpha()
             ]
+            # Permanent wall (x=1) and pallet rack (x=2) MUST stay in the static map.
             self.assertTrue(any(abs(x - 1.0) < 0.2 for x, _ in pts))
-            self.assertFalse(any(abs(x) > 3.0 for x, _ in pts))
+            self.assertTrue(any(abs(x - 2.0) < 0.2 for x, _ in pts))
+            # Every movable vehicle, ladder, cart, pallet jack, drum, spill prop, worker, and dynamic model MUST be excluded.
+            self.assertFalse(any(abs(x) > 3.5 for x, _ in pts))
 
 
 if __name__ == "__main__":

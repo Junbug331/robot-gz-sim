@@ -13,7 +13,12 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts/generators"))
 from generate_world_map import (  # noqa: E402
-    _compose_planar, _parse_pose, _sample_box_2d, _sample_cylinder_2d,
+    DEFAULT_MOVABLE_KEYWORDS,
+    _compose_planar,
+    _parse_pose,
+    _sample_box_2d,
+    _sample_cylinder_2d,
+    is_movable_or_excluded_model,
 )
 
 STEP_M = 0.025
@@ -42,9 +47,11 @@ def room_clouds(world, scan_z_m: float = SCAN_Z_M):
     floor = False
     planar, scene = set(), set()
     for model in world.findall("model"):
-        if model.findtext("static", "false").strip() not in ("true", "1"):
-            continue
-        if "forklift" in (model.get("name") or "").lower():
+        name = (model.get("name") or "").strip()
+        if name == "ground_plane":
+            if model.findtext("static", "false").strip() not in ("true", "1"):
+                continue
+        elif is_movable_or_excluded_model(model, name, DEFAULT_MOVABLE_KEYWORDS):
             continue
         for link in model.findall("link"):
             base = _compose_planar(pose(model), pose(link))
