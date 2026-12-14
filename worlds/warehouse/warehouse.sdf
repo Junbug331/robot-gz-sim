@@ -758,22 +758,30 @@
             <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
           </inertia>
         </inertial>
-        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <!-- Swivel bearing cup, crown, flared fork side cheeks, yoke web, and trailing wheel shroud (z=0.12-0.13 m). -->
         <collision name="caster_0_bearing_col">
           <pose>0 0 -0.0130 0 0 0</pose>
           <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
         </collision>
         <collision name="caster_0_crown_col">
           <pose>-0.0135 0 -0.0280 0 0 0</pose>
-          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+          <geometry><box><size>0.0560 0.0640 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_0_yoke_web_col">
+          <pose>-0.0080 0 -0.0470 0 0 0</pose>
+          <geometry><box><size>0.0640 0.0500 0.0460</size></box></geometry>
+        </collision>
+        <collision name="caster_0_rear_shroud_col">
+          <pose>-0.0610 0 -0.0600 0 0 0</pose>
+          <geometry><box><size>0.0440 0.0440 0.0300</size></box></geometry>
         </collision>
         <collision name="caster_0_fork_leg_l_col">
-          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <collision name="caster_0_fork_leg_r_col">
-          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 -0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <visual name="caster_0_fork_vis">
           <pose>0 0 0 0 0 0</pose>
@@ -863,22 +871,30 @@
             <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
           </inertia>
         </inertial>
-        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <!-- Swivel bearing cup, crown, flared fork side cheeks, yoke web, and trailing wheel shroud (z=0.12-0.13 m). -->
         <collision name="caster_1_bearing_col">
           <pose>0 0 -0.0130 0 0 0</pose>
           <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
         </collision>
         <collision name="caster_1_crown_col">
           <pose>-0.0135 0 -0.0280 0 0 0</pose>
-          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+          <geometry><box><size>0.0560 0.0640 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_1_yoke_web_col">
+          <pose>-0.0080 0 -0.0470 0 0 0</pose>
+          <geometry><box><size>0.0640 0.0500 0.0460</size></box></geometry>
+        </collision>
+        <collision name="caster_1_rear_shroud_col">
+          <pose>-0.0610 0 -0.0600 0 0 0</pose>
+          <geometry><box><size>0.0440 0.0440 0.0300</size></box></geometry>
         </collision>
         <collision name="caster_1_fork_leg_l_col">
-          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <collision name="caster_1_fork_leg_r_col">
-          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 -0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <visual name="caster_1_fork_vis">
           <pose>0 0 0 0 0 0</pose>
@@ -968,22 +984,30 @@
             <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
           </inertia>
         </inertial>
-        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <!-- Swivel bearing cup, crown, flared fork side cheeks, yoke web, and trailing wheel shroud (z=0.12-0.13 m). -->
         <collision name="caster_2_bearing_col">
           <pose>0 0 -0.0130 0 0 0</pose>
           <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
         </collision>
         <collision name="caster_2_crown_col">
           <pose>-0.0135 0 -0.0280 0 0 0</pose>
-          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+          <geometry><box><size>0.0560 0.0640 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_2_yoke_web_col">
+          <pose>-0.0080 0 -0.0470 0 0 0</pose>
+          <geometry><box><size>0.0640 0.0500 0.0460</size></box></geometry>
+        </collision>
+        <collision name="caster_2_rear_shroud_col">
+          <pose>-0.0610 0 -0.0600 0 0 0</pose>
+          <geometry><box><size>0.0440 0.0440 0.0300</size></box></geometry>
         </collision>
         <collision name="caster_2_fork_leg_l_col">
-          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <collision name="caster_2_fork_leg_r_col">
-          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 -0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <visual name="caster_2_fork_vis">
           <pose>0 0 0 0 0 0</pose>
@@ -1073,22 +1097,30 @@
             <iyy>0.000842</iyy><iyz>0</iyz><izz>0.000514</izz>
           </inertia>
         </inertial>
-        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <!-- Swivel bearing cup, crown, flared fork side cheeks, yoke web, and trailing wheel shroud (z=0.12-0.13 m). -->
         <collision name="caster_3_bearing_col">
           <pose>0 0 -0.0130 0 0 0</pose>
           <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
         </collision>
         <collision name="caster_3_crown_col">
           <pose>-0.0135 0 -0.0280 0 0 0</pose>
-          <geometry><box><size>0.0560 0.0620 0.0140</size></box></geometry>
+          <geometry><box><size>0.0560 0.0640 0.0140</size></box></geometry>
+        </collision>
+        <collision name="caster_3_yoke_web_col">
+          <pose>-0.0080 0 -0.0470 0 0 0</pose>
+          <geometry><box><size>0.0640 0.0500 0.0460</size></box></geometry>
+        </collision>
+        <collision name="caster_3_rear_shroud_col">
+          <pose>-0.0610 0 -0.0600 0 0 0</pose>
+          <geometry><box><size>0.0440 0.0440 0.0300</size></box></geometry>
         </collision>
         <collision name="caster_3_fork_leg_l_col">
-          <pose>-0.0225 0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <collision name="caster_3_fork_leg_r_col">
-          <pose>-0.0225 -0.0275 -0.0717 0 0.45707 0</pose>
-          <geometry><box><size>0.0420 0.0070 0.1020</size></box></geometry>
+          <pose>-0.0185 -0.0285 -0.0707 0 0.44856 0</pose>
+          <geometry><box><size>0.0600 0.0070 0.1038</size></box></geometry>
         </collision>
         <visual name="caster_3_fork_vis">
           <pose>0 0 0 0 0 0</pose>

@@ -50,6 +50,7 @@ import rolltainer_world_gen as rwg  # noqa: E402
 
 EXPECTED_SCENES = (
     "rolltainer_real_rack",
+    "rolltainer_real_measured_1350x490",
     "rolltainer_crossing_person",
     "rolltainer_loaded_turn",
     "rolltainer_loaded_side_obstacle",
@@ -322,6 +323,117 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
             for cname, cb in [*rack_boxes, robot_under_rack]:
                 sep = _obbs_separation_m(db, cb)
                 self.assertGreater(sep, 0.014, f"clearance too tight {dname} vs {cname}: sep={sep:.4f} m")
+
+    def test_realistic_caster_silhouette_and_real_measured_1350x490_scene(self) -> None:
+        # Preset and named pose registration in rolltainer_world_gen.
+        preset = rwg.get_cart_preset("real_measured_1350x490")
+        self.assertAlmostEqual(preset.length_nom_m, 1.350, places=5)
+        self.assertAlmostEqual(preset.width_m, 0.490, places=5)
+        self.assertEqual(preset.entry_side, "long")
+        self.assertIn("real_measured_1350x490_long_entry_start", rwg.NAMED_POSES)
+
+        sdf_path = WORLDS_DIR / "rolltainer_real_measured_1350x490.sdf"
+        sdf_text = sdf_path.read_text(encoding="utf-8")
+        self.assertEqual(sdf_text, rwg.render_rolltainer_world_sdf(preset))
+        self.assertEqual(sdf_text, rwg.render_rolltainer_pose_world_sdf("real_measured_1350x490_long_entry_start"))
+
+        root = ET.fromstring(sdf_text)
+        rack = root.find(".//world/model[@name='rolltainer_0']")
+        self.assertIsNotNone(rack)
+        self.assertEqual(rack.findtext("./static").strip(), "false")
+
+        # Verify exact 1.350 x 0.490 m swivel pivot rectangle and realistic scan-height (0.120..0.130 m) silhouette.
+        swivel_xy: list[tuple[float, float]] = []
+        for idx in range(4):
+            sw = rack.find(f"./link[@name='caster_{idx}_swivel']")
+            self.assertIsNotNone(sw, f"missing caster_{idx}_swivel")
+            sx, sy, sz, _, _, _ = [float(v) for v in sw.findtext("./pose").split()]
+            swivel_xy.append((sx, sy))
+            self.assertAlmostEqual(sz, rr.REAL_MEASURED_1350X490_RACK.underside_z_m, places=4)
+
+            yoke = sw.find(f"./collision[@name='caster_{idx}_yoke_web_col']")
+            shroud = sw.find(f"./collision[@name='caster_{idx}_rear_shroud_col']")
+            leg_l = sw.find(f"./collision[@name='caster_{idx}_fork_leg_l_col']")
+            leg_r = sw.find(f"./collision[@name='caster_{idx}_fork_leg_r_col']")
+            self.assertIsNotNone(yoke, f"missing yoke web on caster {idx}")
+            self.assertIsNotNone(shroud, f"missing rear shroud on caster {idx}")
+            self.assertIsNotNone(leg_l, f"missing left fork leg on caster {idx}")
+            self.assertIsNotNone(leg_r, f"missing right fork leg on caster {idx}")
+            # Default scene carries zero brake/tail lugs.
+            self.assertIsNone(sw.find(f"./collision[@name='caster_{idx}_brake_lug_col']"))
+
+            # Both yoke web and rear shroud span the full z=0.120..0.130 m scan band while clearing the floor (>100 mm).
+            for cname, col in (("yoke", yoke), ("shroud", shroud)):
+                cx, cy, cz, _, _, _ = [float(v) for v in col.findtext("./pose").split()]
+                bx, by, bz = [float(v) for v in col.findtext("./geometry/box/size").split()]
+                z_lo = sz + cz - 0.5 * bz
+                z_hi = sz + cz + 0.5 * bz
+                self.assertGreater(z_lo, 0.100, f"{cname} too close to floor: z_lo={z_lo:.4f}")
+                self.assertLessEqual(z_lo, 0.115, f"{cname} misses z=0.120 m: z_lo={z_lo:.4f}")
+                self.assertGreaterEqual(z_hi, 0.132, f"{cname} misses z=0.130 m: z_hi={z_hi:.4f}")
+                self.assertAlmostEqual(cy, 0.0, places=5)
+                self.assertLessEqual(by, 0.070, f"{cname} too wide: {by:.4f}")
+
+            # Total silhouette length along swivel X stays within block_len_m (115 mm) and closes hollow tunnel.
+            yx = float(yoke.findtext("./pose").split()[0])
+            ysx = float(yoke.findtext("./geometry/box/size").split()[0])
+            rx = float(shroud.findtext("./pose").split()[0])
+            rsx = float(shroud.findtext("./geometry/box/size").split()[0])
+            x_min = min(yx - 0.5 * ysx, rx - 0.5 * rsx)
+            x_max = max(yx + 0.5 * ysx, rx + 0.5 * rsx)
+            self.assertLessEqual(x_max - x_min, 0.115)
+            self.assertGreaterEqual(x_max - x_min, 0.100)
+            # Rear shroud overlaps yoke web in X (no internal hollow gap).
+            self.assertGreaterEqual((rx + 0.5 * rsx), (yx - 0.5 * ysx) - 1e-6)
+
+        xs = sorted({round(p[0], 4) for p in swivel_xy})
+        ys = sorted({round(p[1], 4) for p in swivel_xy})
+        self.assertEqual(len(xs), 2)
+        self.assertEqual(len(ys), 2)
+        self.assertAlmostEqual(xs[1] - xs[0], 1.350, places=4)
+        self.assertAlmostEqual(ys[1] - ys[0], 0.490, places=4)
+
+        # Verify exact 2.200 x 0.600 m outer body footprint (0.425 m end / 0.055 m side overhangs beyond wheel centres)
+        # in both DART collisions and depth-camera visuals, strictly above the z=0.120..0.130 m LiDAR scan plane.
+        frame = rack.find("./link[@name='rack_frame_link']")
+        self.assertIsNotNone(frame)
+        for tag in ("collision", "visual"):
+            min_x, max_x = math.inf, -math.inf
+            min_y, max_y = math.inf, -math.inf
+            min_z = math.inf
+            for elem in frame.findall(f"./{tag}"):
+                box = elem.find("./geometry/box")
+                if box is None:
+                    continue
+                px, py, pz, _, _, _ = [float(v) for v in elem.findtext("./pose").split()]
+                bx, by, bz = [float(v) for v in box.findtext("./size").split()]
+                min_x, max_x = min(min_x, px - 0.5 * bx), max(max_x, px + 0.5 * bx)
+                min_y, max_y = min(min_y, py - 0.5 * by), max(max_y, py + 0.5 * by)
+                min_z = min(min_z, pz - 0.5 * bz)
+            self.assertAlmostEqual(max_x - min_x, 2.200, places=4, msg=f"frame {tag} outer length")
+            self.assertAlmostEqual(max_y - min_y, 0.600, places=4, msg=f"frame {tag} outer width")
+            self.assertAlmostEqual(max_x - xs[1], 0.425, places=4, msg=f"frame {tag} +X end overhang")
+            self.assertAlmostEqual(xs[0] - min_x, 0.425, places=4, msg=f"frame {tag} -X end overhang")
+            self.assertAlmostEqual(max_y - ys[1], 0.055, places=4, msg=f"frame {tag} +Y side overhang")
+            self.assertAlmostEqual(ys[0] - min_y, 0.055, places=4, msg=f"frame {tag} -Y side overhang")
+            self.assertGreaterEqual(min_z, 0.180 - 1e-6, msg=f"frame {tag} dips toward LiDAR scan plane")
+        # Fixed 1.860 m STL meshes must not be used for the 2.200 m outer body.
+        self.assertIsNone(frame.find("./visual[@name='steel_frame_vis']"))
+        self.assertIsNotNone(frame.find("./visual[@name='long_rail_0_vis']"))
+        self.assertIsNotNone(frame.find("./visual[@name='bolster_0_vis']"))
+        self.assertIsNotNone(frame.find("./visual[@name='headboard_vis']"))
+
+        # Optional brake/tail lug adds primitive-only collision on requested casters and fails closed on bad indices.
+        sdf_lug = rwg.render_rolltainer_world_sdf(preset, brake_lug_casters=(0, 3))
+        lug_root = ET.fromstring(sdf_lug)
+        lug_rack = lug_root.find(".//world/model[@name='rolltainer_0']")
+        self.assertIsNotNone(lug_rack.find("./link[@name='caster_0_swivel']/collision[@name='caster_0_brake_lug_col']"))
+        self.assertIsNone(lug_rack.find("./link[@name='caster_1_swivel']/collision[@name='caster_1_brake_lug_col']"))
+        self.assertIsNone(lug_rack.find("./link[@name='caster_2_swivel']/collision[@name='caster_2_brake_lug_col']"))
+        self.assertIsNotNone(lug_rack.find("./link[@name='caster_3_swivel']/collision[@name='caster_3_brake_lug_col']"))
+        for bad in ((4,), (-1,), (True,)):
+            with self.assertRaises(ValueError):
+                rwg.render_rolltainer_world_sdf(preset, brake_lug_casters=bad)
 
 
 if __name__ == "__main__":

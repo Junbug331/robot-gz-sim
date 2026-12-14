@@ -28,6 +28,7 @@ from rolltainer_catalog_sdf import (  # noqa: E402
 from rolltainer_real_rack_sdf import (  # noqa: E402
     DEFAULT_REAL_RACK,
     DEFAULT_RIG,
+    REAL_MEASURED_1350X490_RACK,
     SWIVEL_DAMPING_NMS,
     SWIVEL_FRICTION_NM,
     SWIVEL_PATTERNS,
@@ -129,6 +130,23 @@ CART_PRESETS: dict[str, CartPreset] = {
         underside_z_m=DEFAULT_REAL_RACK.underside_z_m,
         cage_top_z_m=DEFAULT_REAL_RACK.top_z_m,
     ),
+    "real_measured_1350x490": CartPreset(
+        name="real_measured_1350x490",
+        description="Real-measured narrow divider rack rolltainer (0.49 x 1.35 m 3-view wheel centres, 2.20 x 0.60 m outer body with 0.425/0.055 m overhangs, realistic caster silhouette, long-side entry)",
+        width_m=REAL_MEASURED_1350X490_RACK.width_m,
+        length_nom_m=REAL_MEASURED_1350X490_RACK.length_nom_m,
+        block_len_m=REAL_MEASURED_1350X490_RACK.block_len_m,
+        block_wid_m=REAL_MEASURED_1350X490_RACK.block_wid_m,
+        swivel_offset_m=REAL_MEASURED_1350X490_RACK.swivel_offset_m,
+        entry_distance_m=1.500,
+        entry_side="long",
+        cart_x_m=1.500,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_height_m=REAL_MEASURED_1350X490_RACK.underside_z_m - 0.002,
+        underside_z_m=REAL_MEASURED_1350X490_RACK.underside_z_m,
+        cage_top_z_m=REAL_MEASURED_1350X490_RACK.top_z_m,
+    ),
 }
 
 for _cname, _cspec in CATALOG_PRESETS.items():
@@ -174,6 +192,18 @@ NAMED_POSES: dict[str, PoseSpec] = {
         cart_yaw_rad=math.pi / 2.0,
         caster_z_offset_m=0.095,
         lift_height_m=0.100,
+    ),
+    "real_measured_1350x490_long_entry_start": PoseSpec(
+        name="real_measured_1350x490_long_entry_start",
+        preset_name="real_measured_1350x490",
+        description="Robot parked across real_measured_1350x490 long side 1.50 m from rolltainer centre (lift down, casters free to swivel)",
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        cart_x_m=1.500,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=0.0,
+        lift_height_m=0.0,
     ),
 }
 
@@ -232,10 +262,11 @@ def render_rolltainer_pose_launch_args(pose_name: str) -> list[str]:
 
 
 def render_rolltainer_pose_world_sdf(
-    pose_name: str, cart_params: RealRackParams = DEFAULT_REAL_RACK,
+    pose_name: str, cart_params: RealRackParams | None = None,
     swivel_yaws_rad: tuple[float, float, float, float] | list[float] | None = None,
     swivel_pattern: str | None = None, swivel_seed: int | None = None, check_meshes: bool = True,
     preset_name: str | None = None,
+    brake_lug_casters: tuple[int, ...] | list[int] | None = None,
 ) -> str:
     """Render a Gazebo Jetty world SDF for one of the named poses in NAMED_POSES."""
     pose = get_named_pose(pose_name)
@@ -252,16 +283,22 @@ def render_rolltainer_pose_world_sdf(
             robot_spawn_xyz=pose.robot_spawn_xyz, robot_spawn_yaw_rad=pose.robot_spawn_yaw_rad,
             lift_height_m=pose.lift_height_m,
         )
-    if target_preset != "real_rack":
+    if target_preset not in ("real_rack", "real_measured_1350x490"):
         raise ValueError(f"pose '{pose_name}' does not support static preset '{target_preset}'")
+    resolved_params = cart_params or (
+        REAL_MEASURED_1350X490_RACK if target_preset == "real_measured_1350x490" else DEFAULT_REAL_RACK
+    )
+    world_name = "rolltainer_real_measured_1350x490" if target_preset == "real_measured_1350x490" else "rolltainer_pick"
     return render_real_rack_world_sdf(
         preset_name=preset.name, preset_description=preset.description,
         cart_x_m=pose.cart_x_m, cart_y_m=pose.cart_y_m, cart_yaw_rad=pose.cart_yaw_rad,
-        caster_z_offset_m=pose.caster_z_offset_m, cart_params=cart_params,
+        caster_z_offset_m=pose.caster_z_offset_m, cart_params=resolved_params,
         swivel_yaws_rad=swivel_yaws_rad, swivel_pattern=swivel_pattern,
         swivel_seed=swivel_seed, check_meshes=check_meshes,
         robot_spawn_xyz=pose.robot_spawn_xyz, robot_spawn_yaw_rad=pose.robot_spawn_yaw_rad,
         lift_height_m=pose.lift_height_m,
+        world_name=world_name,
+        brake_lug_casters=brake_lug_casters,
     )
 
 
@@ -271,12 +308,15 @@ def render_rolltainer_world_sdf(
     swivel_yaws_rad: tuple[float, float, float, float] | list[float] | None = None,
     swivel_pattern: str | None = None,
     swivel_seed: int | None = None,
+    brake_lug_casters: tuple[int, ...] | list[int] | None = None,
 ) -> str:
     """Render a primitive-only Gazebo Jetty SDF world containing an asymmetric 12x10 m hall and one rolltainer."""
     _validate_preset_numbers(preset)
     if not math.isfinite(caster_z_offset_m) or caster_z_offset_m < 0.0 or caster_z_offset_m > 0.5:
         raise ValueError(f"caster_z_offset_m={caster_z_offset_m} must lie in [0.0, 0.5]")
-    if preset.name == "real_rack":
+    if preset.name in ("real_rack", "real_measured_1350x490"):
+        cart_params = REAL_MEASURED_1350X490_RACK if preset.name == "real_measured_1350x490" else DEFAULT_REAL_RACK
+        world_name = "rolltainer_real_measured_1350x490" if preset.name == "real_measured_1350x490" else "rolltainer_pick"
         return render_real_rack_world_sdf(
             preset_name=preset.name,
             preset_description=preset.description,
@@ -284,9 +324,12 @@ def render_rolltainer_world_sdf(
             cart_y_m=preset.cart_y_m,
             cart_yaw_rad=preset.cart_yaw_rad,
             caster_z_offset_m=caster_z_offset_m,
+            cart_params=cart_params,
             swivel_yaws_rad=swivel_yaws_rad,
             swivel_pattern=swivel_pattern,
             swivel_seed=swivel_seed,
+            world_name=world_name,
+            brake_lug_casters=brake_lug_casters,
         )
     if preset.name in CATALOG_PRESETS:
         return render_catalog_world_sdf(

@@ -183,3 +183,11 @@ class RealRackParams:
 
 DEFAULT_RIG = RigParams()
 DEFAULT_REAL_RACK = RealRackParams()
+# Three-view scan-measured wheel-centre rectangle (1.350 x 0.490 m, +-0.02 / +-0.01 m)
+# with measured outer body footprint 2.200 x 0.600 m (0.425 m end / 0.055 m side overhangs).
+REAL_MEASURED_1350X490_RACK = RealRackParams(
+    length_nom_m=1.350,
+    width_m=0.490,
+    frame_len_m=2.200,
+    frame_wid_m=0.600,
+)

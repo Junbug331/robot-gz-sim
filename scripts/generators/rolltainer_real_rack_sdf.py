@@ -21,7 +21,7 @@ _PARAMS_DIR = _SIM_ROOT / "models" / "lifter_amr"
 if str(_PARAMS_DIR) not in sys.path:
     sys.path.insert(0, str(_PARAMS_DIR))
 
-from rig_params import DEFAULT_REAL_RACK, DEFAULT_RIG, RealRackParams  # noqa: E402
+from rig_params import DEFAULT_REAL_RACK, DEFAULT_RIG, REAL_MEASURED_1350X490_RACK, RealRackParams  # noqa: E402
 
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 
@@ -192,6 +192,64 @@ def _cylinder_inertia_y(mass: float, radius: float, length: float) -> tuple[floa
     return (i_perp, i_axis, i_perp)
 
 
+def _rack_parametric_visuals(cart: RealRackParams) -> str:
+    """Render exact-dimension primitive visuals for non-default frame footprints (e.g. 2.200 x 0.600 m).
+
+    Ensures Ogre2 depth cameras and GUI views see the true outer body overhang above z=underside_z_m
+    rather than the fixed 1.860 m STL meshes baked for DEFAULT_REAL_RACK.
+    """
+    length, width = cart.frame_len_m, cart.frame_wid_m
+    rw, rh = cart.frame_rail_w_m, cart.frame_rail_h_m
+    z = cart.underside_z_m
+    bw, bh = cart.bolster_w_m, cart.bolster_h_m
+    mat_steel = (
+        "<material>"
+        "<ambient>0.88 0.89 0.88 1</ambient>"
+        "<diffuse>0.92 0.93 0.92 1</diffuse>"
+        "<specular>0.25 0.25 0.25 1</specular>"
+        "</material>"
+    )
+    mat_bolster = (
+        "<material>"
+        "<ambient>0.74 0.70 0.62 1</ambient>"
+        "<diffuse>0.78 0.74 0.66 1</diffuse>"
+        "<specular>0.06 0.06 0.06 1</specular>"
+        "</material>"
+    )
+    mat_head = (
+        "<material>"
+        "<ambient>0.22 0.24 0.28 1</ambient>"
+        "<diffuse>0.26 0.28 0.33 1</diffuse>"
+        "<specular>0.08 0.08 0.10 1</specular>"
+        "</material>"
+    )
+    parts: list[str] = []
+
+    def v_box(name: str, px: float, py: float, pz: float, sx: float, sy: float, sz: float, mat: str) -> None:
+        parts.append(
+            f'        <visual name="{name}_vis">\n'
+            f'          <pose>{px:.5f} {py:.5f} {pz:.5f} 0 0 0</pose>\n'
+            f'          <geometry><box><size>{sx:.5f} {sy:.5f} {sz:.5f}</size></box></geometry>\n'
+            f'          {mat}\n'
+            f'        </visual>'
+        )
+
+    for i, sign in enumerate((-1, 1)):
+        v_box(f"long_rail_{i}", 0.0, sign * (width - rw) / 2.0, z + rh / 2.0, length, rw, rh, mat_steel)
+        v_box(f"end_rail_{i}", sign * (length - rw) / 2.0, 0.0, z + rh / 2.0, rw, width - 2.0 * rw, rh, mat_steel)
+        for j, side in enumerate((-1, 1)):
+            v_box(f"mount_{i}_{j}", sign * cart.length_nom_m / 2.0, side * cart.width_m / 2.0,
+                  z + 0.004, 0.095, 0.080, 0.008, mat_steel)
+        v_box(f"bolster_{i}", cart.headboard_thick_m / 2.0, sign * (width - bw) / 2.0,
+              z + rh + bh / 2.0, length - cart.headboard_thick_m - 0.030, bw, bh, mat_bolster)
+    for i, cx in enumerate((-cart.length_nom_m / 2.0, 0.0, cart.length_nom_m / 2.0)):
+        v_box(f"cross_{i}", cx, 0.0, z + rh / 2.0, 0.055, width - 2.0 * rw, rh, mat_steel)
+    head_x = -length * 0.5 + cart.headboard_thick_m * 0.5
+    head_zc = z + rh + cart.headboard_h_m * 0.5
+    v_box("headboard", head_x, 0.0, head_zc, cart.headboard_thick_m, width, cart.headboard_h_m, mat_head)
+    return "\n".join(parts)
+
+
 def _rack_contacts(cart, divider_x, div_z, mu):
     """Static shapes on the dynamic frame link, matching the steel, bolster and divider meshes."""
     shapes = []
@@ -229,6 +287,19 @@ def _rack_contacts(cart, divider_x, div_z, mu):
     return "\n".join(shapes)
 
 
+def _validate_brake_lug_casters(brake_lug_casters: tuple[int, ...] | list[int] | None) -> tuple[int, ...]:
+    """Validate optional per-caster brake/tail lug indices in {0, 1, 2, 3}."""
+    if brake_lug_casters is None:
+        return ()
+    out: list[int] = []
+    for raw in brake_lug_casters:
+        if not isinstance(raw, int) or isinstance(raw, bool) or raw < 0 or raw >= len(_CASTER_SIGNS):
+            raise ValueError(f"brake_lug_casters contains invalid caster index {raw!r} (expected 0..3)")
+        if raw not in out:
+            out.append(raw)
+    return tuple(out)
+
+
 def render_real_rack_model_xml(
     cart: RealRackParams = DEFAULT_REAL_RACK,
     cart_x_m: float = 1.500,
@@ -241,6 +312,7 @@ def render_real_rack_model_xml(
     check_meshes: bool = True,
     bolster_outer_wid_m: float | None = None,
     frame_contact_mu: float = 1.4,
+    brake_lug_casters: tuple[int, ...] | list[int] | None = None,
 ) -> str:
     """Render the dynamic <model name='rolltainer_0'> XML for the real divider rack cart."""
     for name, val in (
@@ -261,6 +333,7 @@ def render_real_rack_model_xml(
             )
     if caster_z_offset_m < 0.0 or caster_z_offset_m > 0.5:
         raise ValueError(f"caster_z_offset_m={caster_z_offset_m} must lie in [0.0, 0.5]")
+    brake_lugs = _validate_brake_lug_casters(brake_lug_casters)
     yaws = resolve_swivel_yaws(
         swivel_yaws_rad=swivel_yaws_rad,
         swivel_pattern=swivel_pattern,
@@ -285,7 +358,16 @@ def render_real_rack_model_xml(
     upper_z0 = uz + rh
     upper_h = cart.bolster_h_m + cart.divider_h_m - 0.02
     upper_zc = upper_z0 + upper_h * 0.5
-    head_x = -cart.frame_len_m * 0.5 + cart.headboard_thick_m * 0.5 - 0.025
+    use_default_frame_meshes = (
+        abs(cart.frame_len_m - DEFAULT_REAL_RACK.frame_len_m) < 1e-6
+        and abs(cart.frame_wid_m - DEFAULT_REAL_RACK.frame_wid_m) < 1e-6
+    )
+    if use_default_frame_meshes:
+        head_x = -cart.frame_len_m * 0.5 + cart.headboard_thick_m * 0.5 - 0.025
+        head_sx = cart.headboard_thick_m + 0.04
+    else:
+        head_x = -cart.frame_len_m * 0.5 + cart.headboard_thick_m * 0.5
+        head_sx = cart.headboard_thick_m
     head_zc = upper_z0 + cart.headboard_h_m * 0.5
 
     # Evenly space divider_count dark padded dividers along the bolstered rack bed.
@@ -311,21 +393,29 @@ def render_real_rack_model_xml(
         )
     dividers_xml = "\n".join(div_visuals)
 
-    # Multi-primitive caster fork geometry matching wheel1..3.jpg (bearing + crown + two angled fork legs).
-    # At z=0.120 m rays intersect the fork legs and upper wheel rim; at z=0.125..0.130 m only the fork remains.
+    # Multi-primitive caster fork silhouette at z=0.120..0.130 m: swivel bearing, crown, flared stamped-steel
+    # side cheeks, solid upper yoke neck web (closing the artificial hollow gap between cheeks), trailing wheel
+    # shroud, and optional rear brake/tail lug. Stays within the 0.115 x 0.085 m caster envelope and >105 mm above floor.
     drop = uz - wr
-    leg_top_z = -0.026
+    leg_top_z = -0.024
     leg_bot_z = -drop
     leg_dx = -off
     leg_dz = leg_bot_z - leg_top_z
     leg_len = math.hypot(leg_dx, leg_dz)
-    leg_mid_x = leg_dx * 0.5
+    leg_mid_x = leg_dx * 0.5 + 0.004
     leg_mid_z = (leg_top_z + leg_bot_z) * 0.5
     # Box Z axis runs along the leg from top to axle; positive pitch rotates -Z toward -X (trailing).
     leg_pitch = math.atan2(off, abs(leg_dz))
-    leg_y = cart.wheel_tread_w_m * 0.5 + 0.0095
-    leg_chord_w = 0.042
+    leg_y = cart.wheel_tread_w_m * 0.5 + 0.0105
+    leg_chord_w = 0.060
     leg_thick_y = 0.007
+    yoke_top_z = leg_top_z
+    yoke_bot_z = -drop + wr * 0.76
+    yoke_h = yoke_top_z - yoke_bot_z
+    yoke_mid_z = 0.5 * (yoke_top_z + yoke_bot_z)
+    yoke_w_y = 2.0 * leg_y - leg_thick_y
+    shroud_z = -drop + wr * 0.92
+    shroud_w_y = cart.wheel_tread_w_m + 0.008
     sw_ixx, sw_iyy, sw_izz = _box_inertia(cart.caster_swivel_mass_kg, 0.090, 0.065, 0.110)
     wh_ixx, wh_iyy, wh_izz = _cylinder_inertia_y(cart.caster_wheel_mass_kg, wr, cart.wheel_tread_w_m)
 
@@ -349,6 +439,24 @@ def render_real_rack_model_xml(
             else ""
         )
         wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wr, cart.wheel_tread_w_m)
+        brake_lug_xml = (
+            f"""
+        <collision name="caster_{idx}_brake_lug_col">
+          <pose>{-off - 0.048:.4f} 0 {shroud_z:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0300 0.0320 0.0280</size></box></geometry>
+        </collision>
+        <visual name="caster_{idx}_brake_lug_vis">
+          <pose>{-off - 0.048:.4f} 0 {shroud_z:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0300 0.0320 0.0280</size></box></geometry>
+          <material>
+            <ambient>0.28 0.30 0.33 1</ambient>
+            <diffuse>0.34 0.36 0.40 1</diffuse>
+            <specular>0.25 0.25 0.25 1</specular>
+          </material>
+        </visual>"""
+            if idx in brake_lugs
+            else ""
+        )
         caster_xml_parts.append(
             f"""      <link name="caster_{idx}_swivel">
         <pose>{cx:.4f} {cy:.4f} {sw_z:.4f} 0 0 {syaw:.5f}</pose>
@@ -360,7 +468,7 @@ def render_real_rack_model_xml(
             <iyy>{sw_iyy:.6f}</iyy><iyz>0</iyz><izz>{sw_izz:.6f}</izz>
           </inertia>
         </inertial>
-        <!-- Swivel bearing cup, crown, and two angled fork legs (no plain box; realistic z=0.12-0.13 m slice). -->
+        <!-- Swivel bearing cup, crown, flared fork side cheeks, yoke web, and trailing wheel shroud (z=0.12-0.13 m). -->
         <collision name="caster_{idx}_bearing_col">
           <pose>0 0 -0.0130 0 0 0</pose>
           <geometry><cylinder><radius>0.0320</radius><length>0.0220</length></cylinder></geometry>
@@ -369,6 +477,14 @@ def render_real_rack_model_xml(
           <pose>{-off * 0.30:.4f} 0 -0.0280 0 0 0</pose>
           <geometry><box><size>0.0560 {leg_y * 2.0 + leg_thick_y:.4f} 0.0140</size></box></geometry>
         </collision>
+        <collision name="caster_{idx}_yoke_web_col">
+          <pose>-0.0080 0 {yoke_mid_z:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0640 {yoke_w_y:.4f} {yoke_h:.4f}</size></box></geometry>
+        </collision>
+        <collision name="caster_{idx}_rear_shroud_col">
+          <pose>{-off - 0.016:.4f} 0 {shroud_z:.4f} 0 0 0</pose>
+          <geometry><box><size>0.0440 {shroud_w_y:.4f} 0.0300</size></box></geometry>
+        </collision>
         <collision name="caster_{idx}_fork_leg_l_col">
           <pose>{leg_mid_x:.4f} {leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
           <geometry><box><size>{leg_chord_w:.4f} {leg_thick_y:.4f} {leg_len:.4f}</size></box></geometry>
@@ -376,7 +492,7 @@ def render_real_rack_model_xml(
         <collision name="caster_{idx}_fork_leg_r_col">
           <pose>{leg_mid_x:.4f} {-leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
           <geometry><box><size>{leg_chord_w:.4f} {leg_thick_y:.4f} {leg_len:.4f}</size></box></geometry>
-        </collision>
+        </collision>{brake_lug_xml}
         <visual name="caster_{idx}_fork_vis">
           <pose>0 0 0 0 0 0</pose>
           <geometry><mesh><uri>{RACK_MESH_ROOT}/rack_caster_fork.stl</uri></mesh></geometry>
@@ -478,28 +594,8 @@ def render_real_rack_model_xml(
           <geometry><box><size>{cart.frame_len_m - 0.10:.4f} {cart.frame_wid_m:.4f} {upper_h:.4f}</size></box></geometry>
         </collision>"""
 
-    return f"""    <!-- Dynamic real divider rack cart (excluded from static map.pcd; only casters cross z=0.120..0.130 m). -->
-    <model name="rolltainer_0">
-      <static>false</static>
-      <self_collide>false</self_collide>
-      <pose>{cart_x_m:.4f} {cart_y_m:.4f} {z_off:.4f} 0 0 {cart_yaw_rad:.7f}</pose>
-      <link name="rack_frame_link">
-        <pose>0 0 0 0 0 0</pose>
-        <inertial>
-          <pose>-0.030 0 {uz + 0.240:.4f} 0 0 0</pose>
-          <mass>{cart.frame_mass_kg:.3f}</mass>
-          <inertia>
-            <ixx>{f_ixx:.4f}</ixx><ixy>0</ixy><ixz>0</ixz>
-            <iyy>{f_iyy:.4f}</iyy><iyz>0</iyz><izz>{f_izz:.4f}</izz>
-          </inertia>
-        </inertial>
-        <!-- Steel frame underside at z={uz:.3f} m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
-{frame_collisions}
-        <collision name="headboard_col">
-          <pose>{head_x:.4f} 0 {head_zc:.4f} 0 0 0</pose>
-          <geometry><box><size>{cart.headboard_thick_m + 0.04:.4f} {cart.frame_wid_m:.4f} {cart.headboard_h_m:.4f}</size></box></geometry>
-        </collision>
-        <visual name="steel_frame_vis">
+    if use_default_frame_meshes:
+        frame_visuals_xml = f"""        <visual name="steel_frame_vis">
           <pose>0 0 0 0 0 0</pose>
           <geometry><mesh><uri>{RACK_MESH_ROOT}/rack_steel_frame.stl</uri></mesh></geometry>
           <material>
@@ -535,7 +631,32 @@ def render_real_rack_model_xml(
             <diffuse>0.92 0.92 0.90 1</diffuse>
             <specular>0.20 0.20 0.20 1</specular>
           </material>
-        </visual>
+        </visual>"""
+    else:
+        frame_visuals_xml = f"{_rack_parametric_visuals(cart)}\n{dividers_xml}"
+
+    return f"""    <!-- Dynamic real divider rack cart (excluded from static map.pcd; only casters cross z=0.120..0.130 m). -->
+    <model name="rolltainer_0">
+      <static>false</static>
+      <self_collide>false</self_collide>
+      <pose>{cart_x_m:.4f} {cart_y_m:.4f} {z_off:.4f} 0 0 {cart_yaw_rad:.7f}</pose>
+      <link name="rack_frame_link">
+        <pose>0 0 0 0 0 0</pose>
+        <inertial>
+          <pose>-0.030 0 {uz + 0.240:.4f} 0 0 0</pose>
+          <mass>{cart.frame_mass_kg:.3f}</mass>
+          <inertia>
+            <ixx>{f_ixx:.4f}</ixx><ixy>0</ixy><ixz>0</ixz>
+            <iyy>{f_iyy:.4f}</iyy><iyz>0</iyz><izz>{f_izz:.4f}</izz>
+          </inertia>
+        </inertial>
+        <!-- Steel frame underside at z={uz:.3f} m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
+{frame_collisions}
+        <collision name="headboard_col">
+          <pose>{head_x:.4f} 0 {head_zc:.4f} 0 0 0</pose>
+          <geometry><box><size>{head_sx:.4f} {cart.frame_wid_m:.4f} {cart.headboard_h_m:.4f}</size></box></geometry>
+        </collision>
+{frame_visuals_xml}
       </link>
 {casters_xml}
     </model>"""
@@ -550,6 +671,7 @@ def render_real_rack_world_sdf(
     robot_spawn_yaw_rad: float = 0.0, lift_height_m: float = 0.0,
     extra_models_xml: str = "",
     world_name: str = "rolltainer_pick",
+    brake_lug_casters: tuple[int, ...] | list[int] | None = None,
 ) -> str:
     """Wrap the dynamic real_rack rolltainer model in the asymmetric 12 x 10 m Gazebo Jetty hall."""
     if len(robot_spawn_xyz) != 3 or any(not math.isfinite(float(v)) for v in robot_spawn_xyz):
@@ -562,6 +684,7 @@ def render_real_rack_world_sdf(
         cart=cart_params, cart_x_m=cart_x_m, cart_y_m=cart_y_m, cart_yaw_rad=cart_yaw_rad,
         caster_z_offset_m=caster_z_offset_m, swivel_yaws_rad=swivel_yaws_rad,
         swivel_pattern=swivel_pattern, swivel_seed=swivel_seed, check_meshes=check_meshes,
+        brake_lug_casters=brake_lug_casters,
     )
     sx, sy, sz = (float(v) for v in robot_spawn_xyz)
     pose_comment = (
@@ -1013,8 +1136,26 @@ def build_rolltainer_validation_worlds(
         extra_models_xml=_render_caster_returns_xml(cart_x_m=1.500, cart_y_m=0.000, cart=cart_params),
         world_name="rolltainer_caster_returns",
     )
+    real_measured_sdf = render_real_rack_world_sdf(
+        preset_name="real_measured_1350x490",
+        preset_description=(
+            "Real-measured narrow divider rack rolltainer (0.49 x 1.35 m 3-view wheel centres, "
+            "2.20 x 0.60 m outer body with 0.425/0.055 m overhangs, realistic caster silhouette, long-side entry)"
+        ),
+        cart_x_m=1.500,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=0.0,
+        cart_params=REAL_MEASURED_1350X490_RACK,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=0.0,
+        world_name="rolltainer_real_measured_1350x490",
+    )
     return {
         "rolltainer_real_rack": nominal_sdf,
+        "rolltainer_real_measured_1350x490": real_measured_sdf,
         "rolltainer_crossing_person": crossing_sdf,
         "rolltainer_loaded_turn": loaded_turn_sdf,
         "rolltainer_loaded_side_obstacle": loaded_side_obstacle_sdf,
@@ -1030,7 +1171,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=default_out, help="Output directory for world SDFs")
     parser.add_argument(
         "--scene",
-        choices=("all", "rolltainer_real_rack", "rolltainer_crossing_person",
+        choices=("all", "rolltainer_real_rack", "rolltainer_real_measured_1350x490", "rolltainer_crossing_person",
                  "rolltainer_loaded_turn", "rolltainer_loaded_side_obstacle", "rolltainer_caster_returns"),
         default="all",
         help="Scene stem to write (default: all)",
