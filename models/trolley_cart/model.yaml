@@ -41,11 +41,18 @@ sensors:
     device_id: 4
     sensor_id: 1
     model: usb_fisheye_wideangle
-    lens: equidistant
+    lens: kannala_brandt_fisheye
     opt_in: true
     mount_xyz_m: [0.413114, -0.049176, 0.165668]
     mount_rpy_rad: [-0.002689, -0.805118, 0.001758]
-    hfov_rad: 2.2650
+    hfov_rad: 2.5831
+    calib_resolution: [1920, 1080]
+    fx: 450.014993
+    fy: 450.201607
+    cx: 1003.160698
+    cy: 595.683251
+    fisheye_k: [-0.02821158, 0.01052916, -0.01658444, 0.00750827]
+    image_circle_radius_px: 558.0
 meshes:
   - meshes/axle_brackets.stl
   - meshes/camera_module.stl
