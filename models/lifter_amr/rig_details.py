@@ -6,12 +6,11 @@ from rig_params import RigParams
 from rig_visuals import slab
 from stl_primitives import (
     Tri,
+    add_quad,
     box_tris,
     cylinder_axis,
     extrude_polygon_x,
-    extrude_polygon_z,
     rounded_rect_ring,
-    transform_tris,
 )
 
 
@@ -24,40 +23,57 @@ def dial(x0, x1, y, z, radius, sides=20):
     return cylinder_axis((x0, y, z), (x1, y, z), radius, sides)
 
 
-def camera_mount(parts, xyz, rpy):
-    # Local origin at the left IR lens. The glass is 4.6 mm forward of this plane.
-    cy = -0.0475
-    rubber = end_plate(-0.003, cy, 0, 0.010, 0.160, 0.056, 0.027)
-    rim = end_plate(0.0026, cy, 0, 0.001, 0.131, 0.035, 0.016)
-    for y in (-0.095, -0.059, -0.0305, 0.0):
-        rim += dial(0.0045, 0.0049, y, 0, 0.0053)
-        rubber += dial(0.0049, 0.0051, y, 0, 0.0042)
-        rim += dial(0.0051, 0.0053, y + 0.001, 0.001, 0.0012, 10)
-    for y in (cy - 0.047, cy + 0.047):
-        for z in (-0.023, 0.023):
-            rim += dial(0.002, 0.0024, y, z, 0.0022, 12)
-            rubber += dial(0.0024, 0.0027, y, z, 0.0013, 6)
-    parts["camera_mounts"] += transform_tris(rubber, xyz, rpy)
-    parts["camera_rims"] += transform_tris(rim, xyz, rpy)
+def face(x, y, z, width, height, radius=0):
+    """Outward-only face so the physical shell stays invisible from the internal optical frame."""
+    ring = rounded_rect_ring(y - width / 2, y + width / 2, z - height / 2, z + height / 2, *([radius] * 4))
+    if x < 0:
+        ring.reverse()
+    return [((x, y, z), (x, *a), (x, *b)) for a, b in zip(ring, ring[1:] + ring[:1]) if a != b]
+
+
+def camera_mount(parts, rig, xyz):
+    # The outer window follows the lens spacing. The calibrated links remain inside the shell.
+    x, y, z = xyz
+    sign = 1 if x > 0 else -1
+    cy = y - sign * 0.0475
+    outer = sign * rig.hull_len_m / 2
+    rubber, rim = parts["camera_mounts"], parts["camera_rims"]
+    rubber += face(outer + sign * 0.0004, cy, z, 0.160, 0.056, 0.027)
+    rim += face(outer + sign * 0.0008, cy, z, 0.131, 0.031, 0.015)
+    parts["camera_glass"] += face(outer + sign * 0.0011, cy, z, 0.124, 0.024, 0.011)
+    for offset in (-0.095, -0.059, -0.0305, 0.0):
+        lens = y + sign * offset
+        rubber += face(outer + sign * 0.0014, lens, z, 0.013, 0.013, 0.0064)
+        parts["camera_glass"] += face(outer + sign * 0.0017, lens, z, 0.009, 0.009, 0.0044)
+        rim += face(outer + sign * 0.002, lens + 0.001, z + 0.001, 0.002, 0.002, 0.0009)
+    for bolt in (cy - 0.047, cy + 0.047):
+        for h in (z - 0.022, z + 0.022):
+            rim += face(outer + sign * 0.0008, bolt, h, 0.004, 0.004, 0.0019)
+            parts["camera_glass"] += face(outer + sign * 0.0011, bolt, h, 0.0025, 0.0025, 0.0012)
 
 
 def fascia(parts, rig):
     bottom = rig.hull_bottom_z_m
     top = bottom + rig.lower_panel_height_m
-    # Keep the stereo apertures open as the cheeks flare toward each end.
-    for sign, lo, hi in ((1, bottom, top), (-1, rig.box_top_z_m - rig.upper_panel_height_m, 0.262)):
-        parts["fascia"] += box_tris(sign * 0.548, sign * 0.01, (lo + hi) / 2, 0.026, 0.310, hi - lo)
-        for side, edge in ((-1, -0.145), (1, 0.165)):
-            inner = 0.0115 + side * 0.081
-            # The breaker pair sits on the wider rear left return.
-            if sign == -1 and side == -1:
-                inner = -0.128
-            ring = [(0.560, inner), (0.650, edge), (0.560, edge)]
-            if side == -1:
-                ring.reverse()
-            parts["fascia"] += extrude_polygon_z([(sign * x, sign * y) for x, y in ring], lo, hi)
+    hx = rig.hull_len_m / 2
+    # Close the ends between the solid side walls, including the top and underside.
+    for sign, lo, hi, shell in (
+        (1, bottom, top, parts["fascia"]),
+        (-1, rig.box_top_z_m - rig.upper_panel_height_m, rig.box_top_z_m - 0.003, parts["electronics_box"]),
+    ):
+        x, inner = sign * hx, sign * 0.535
+        left, right = -sign * 0.145, sign * 0.165
+        shell += face(x, (left + right) / 2, (lo + hi) / 2, 0.310, hi - lo)
+        add_quad(shell, (inner, left, lo), (inner, right, lo), (x, right, lo), (x, left, lo))
+        if sign > 0:
+            add_quad(shell, (inner, left, hi), (x, left, hi), (x, right, hi), (inner, right, hi))
+        else:
+            # Tuck the stereo cover 0.2 mm inside the solid lid used in depth-only mode.
+            roof = rig.box_top_z_m - 0.0002
+            edge = x + 0.0002
+            add_quad(shell, (-0.625, left, roof), (edge, left, roof), (edge, right, roof), (-0.625, right, roof))
+            add_quad(shell, (x, left, hi), (x, right, hi), (edge, right, roof), (edge, left, roof))
 
-    parts["fascia"] += box_tris(-0.593, -0.01, 0.143, 0.064, 0.274, 0.016)
     for side in (-1, 1):
         parts["hardware"] += dial(0.650, 0.654, side * 0.193, 0.042, 0.005)
         parts["trim"] += dial(0.654, 0.6544, side * 0.193, 0.042, 0.002, 6)
@@ -87,37 +103,39 @@ def fascia(parts, rig):
 def controls(parts):
     dark, silver = parts["trim"], parts["hardware"]
     # Closed inlet cover and paired breaker levers.
-    dark += end_plate(-0.654, 0.210, 0.202, 0.008, 0.080, 0.061, 0.010)
-    dark += end_plate(-0.661, 0.210, 0.202, 0.007, 0.071, 0.052, 0.008)
-    silver += cylinder_axis((-0.660, 0.186, 0.231), (-0.660, 0.234, 0.231), 0.003)
-    dark += box_tris(-0.665, 0.210, 0.179, 0.006, 0.028, 0.010)
-    for y in (0.182, 0.238):
-        for z in (0.181, 0.222):
-            silver += dial(-0.658, -0.659, y, z, 0.002)
-    dark += end_plate(-0.572, 0.101, 0.206, 0.024, 0.043, 0.046, 0.003)
-    for y in (0.092, 0.110):
-        parts["fascia"] += box_tris(-0.586, y, 0.205, 0.004, 0.014, 0.032)
-        dark += box_tris(-0.592, y, 0.211, 0.009, 0.010, 0.018)
-        silver += box_tris(-0.597, y, 0.215, 0.001, 0.006, 0.0015)
+    dark += end_plate(-0.652, 0.210, 0.202, 0.004, 0.080, 0.061, 0.010)
+    parts["switchgear"] += end_plate(-0.656, 0.210, 0.202, 0.004, 0.076, 0.058, 0.010)
+    dark += cylinder_axis((-0.654, 0.186, 0.233), (-0.654, 0.234, 0.233), 0.004)
+    parts["switchgear"] += cylinder_axis((-0.654, 0.194, 0.233), (-0.654, 0.226, 0.233), 0.0045)
+    parts["switchgear"] += box_tris(-0.656, 0.210, 0.172, 0.004, 0.011, 0.003)
+    dark += face(-0.6503, 0.115, 0.209, 0.049, 0.048, 0.002)
+    for y in (0.105, 0.125):
+        parts["fascia"] += face(-0.6507, y, 0.209, 0.018, 0.042)
+        dark += face(-0.6511, y, 0.212, 0.013, 0.024)
+        parts["switchgear"] += face(-0.6513, y, 0.218, 0.017, 0.007)
+        silver += face(-0.6515, y, 0.218, 0.010, 0.002)
+        silver += face(-0.6515, y, 0.195, 0.006, 0.001)
+    for y in (0.085, 0.145):
+        for z in (0.189, 0.229):
+            dark += face(-0.6505, y, z, 0.007, 0.007, 0.0034)
 
     # Pushbutton and toggle over the circular data and power sockets.
-    dark += dial(-0.650, -0.660, -0.182, 0.223, 0.011)
-    dark += box_tris(-0.655, -0.231, 0.223, 0.010, 0.027, 0.021)
-    silver += cylinder_axis((-0.660, -0.231, 0.223), (-0.671, -0.231, 0.229), 0.003)
-    for y in (-0.181, -0.216, -0.251):
+    dark += dial(-0.650, -0.660, -0.174, 0.223, 0.011)
+    dark += box_tris(-0.655, -0.223, 0.223, 0.010, 0.027, 0.021)
+    silver += cylinder_axis((-0.660, -0.223, 0.223), (-0.671, -0.223, 0.229), 0.003)
+    for y in (-0.170, -0.208, -0.246):
         dark += dial(-0.650, -0.656, y, 0.184, 0.013)
-        parts["fascia"] += dial(-0.656, -0.658, y, 0.184, 0.010)
-        if y == -0.251:
-            dark += dial(-0.658, -0.660, y, 0.184, 0.008)
-        else:
+        if y != -0.246:
+            parts["fascia"] += dial(-0.656, -0.658, y, 0.184, 0.010)
             dark += box_tris(-0.659, y, 0.184, 0.002, 0.013, 0.006)
             silver += box_tris(-0.6602, y, 0.183, 0.0006, 0.010, 0.001)
+    # Fine panel seam and the four pairs of edge fasteners.
     for side in (-1, 1):
-        for y in (0.18, 0.27):
+        for y in (0.088, 0.268):
             for z in (0.151, 0.251):
-                dark += dial(-0.650, -0.651, side * y, z, 0.004, 12)
-        for i in range(6):
-            dark += end_plate(-0.6505, side * 0.267, 0.202 + 0.005 * i, 0.001, 0.021, 0.002, 0.0008)
+                dark += face(-0.6505, side * y, z, 0.008, 0.008, 0.0039)
+        parts["fascia"] += face(-0.6502, side * 0.258, 0.201, 0.001, 0.081)
+        parts["fascia"] += face(-0.6502, 0, 0.201 + side * 0.040, 0.516, 0.001)
 
 
 def panels(parts, rig):
@@ -154,12 +172,13 @@ def panels(parts, rig):
 
 
 def fittings(rig: RigParams, cameras) -> dict[str, list[Tri]]:
-    parts = dict(trim=[], hardware=[], fascia=[], contacts=[], stops=[], lights=[], electronics_box=[])
+    parts = dict(trim=[], hardware=[], fascia=[], contacts=[], stops=[], lights=[], switchgear=[], electronics_box=[])
     fascia(parts, rig)
     controls(parts)
     panels(parts, rig)
     parts["camera_mounts"] = []
     parts["camera_rims"] = []
-    for xyz, rpy in cameras:
-        camera_mount(parts, xyz, rpy)
+    parts["camera_glass"] = []
+    for xyz, _ in cameras:
+        camera_mount(parts, rig, xyz)
     return parts

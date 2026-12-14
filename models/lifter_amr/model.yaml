@@ -79,6 +79,8 @@ meshes:
   - meshes/rig_fascia.stl
   - meshes/rig_camera_mounts.stl
   - meshes/rig_camera_rims.stl
+  - meshes/rig_camera_glass.stl
+  - meshes/rig_switchgear.stl
   - meshes/rig_trim.stl
   - meshes/rig_hardware.stl
   - meshes/rig_contacts.stl
