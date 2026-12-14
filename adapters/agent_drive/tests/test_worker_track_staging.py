@@ -68,8 +68,9 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             self.assertEqual(wt["imgsz"], 416)
 
             follow = motor_cfg["follow"]
-            self.assertAlmostEqual(follow["distance_m"], 1.5, places=6)
-            self.assertAlmostEqual(follow["max_v"], 0.8, places=6)
+            self.assertAlmostEqual(follow["distance_m"], 1.15, places=6)
+            self.assertAlmostEqual(follow["max_v"], 3.0, places=6)
+            self.assertAlmostEqual(follow["max_w"], 1.7, places=6)
             self.assertAlmostEqual(follow["braking_mps2"], 1.5, places=6)
 
         # Checked-in profile files remain untouched.
@@ -134,7 +135,7 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             self.assertEqual(main_cfg["vision"]["worker_track"]["camera"], 4)
             self.assertEqual(main_cfg["vision"]["worker_track"]["model"], "yolo26n.onnx")
             self.assertTrue(main_cfg["tool_capabilities"]["io_board"])
-            self.assertEqual(motor_cfg["follow"], {"distance_m": 1.5, "max_v": 0.8, "braking_mps2": 1.5})
+            self.assertEqual(motor_cfg["follow"], {"distance_m": 1.15, "max_v": 3.0, "max_w": 1.7, "braking_mps2": 1.5})
 
     def test_stage_refuses_invalid_worker_track_and_calib_inputs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="stage_wt_bad_") as tmp:
@@ -295,7 +296,7 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
                     "imgsz": 416,
                 },
             )
-            self.assertEqual(staged_motor["follow"], {"distance_m": 1.5, "max_v": 0.8, "braking_mps2": 1.5})
+            self.assertEqual(staged_motor["follow"], {"distance_m": 1.15, "max_v": 3.0, "max_w": 1.7, "braking_mps2": 1.5})
             self.assertTrue((snap_dir / "camera0_calibration.json").is_file())
             self.assertTrue((snap_dir / "camera4_calibration.json").is_file())
 

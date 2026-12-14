@@ -15,7 +15,8 @@ joystick:
   max_w: 1.0
 
 follow:
-  max_v: 2.5
+  distance_m: 1.15
+  max_v: 3.0
   max_w: 1.7
   braking_mps2: 1.5
 

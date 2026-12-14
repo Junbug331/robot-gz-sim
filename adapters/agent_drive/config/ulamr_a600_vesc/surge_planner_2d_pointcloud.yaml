@@ -1,0 +1,268 @@
+traj_opt:
+  switch:
+    print_optimizer_log: false
+    save_log_en: false
+  boundary:
+    max_vel: 1.5
+    max_acc: 0.3
+    max_jerk: 15.0
+    max_omg: 0.5
+    max_curv: 1.5
+    curv_v_min: 0.8
+    penna_margin: 0.05
+    penna_pos_tolerance: 0.05
+    corridor_safety_margin: 0.05
+    vel_constraint_factor: 0.25
+    acc_constraint_factor: 0.25
+  exp_traj:
+    pos_constraint_type: 1
+    block_energy_cost: false
+    opt_accuracy: 5.0e-6
+    integral_reso: 15
+    smooth_eps: 0.01
+    penna_t: 2000.0
+    penna_pos: 5.0e+8
+    penna_vel: 5.0e+5
+    penna_acc: 5.0e+5
+    penna_jerk: 5.0e+3
+    penna_attract: 1.0e+4
+    penna_curv: 5.0e+5
+    penna_planar: 1.0e+6
+    penna_path_dev: 1.0e+3
+    penna_path_dev_max: 5.0e+4
+    penna_vel_lb: -1.0
+    efopt_penalty_init: 1.0
+    efopt_penalty_scale: 10.0
+    efopt_max_penalty_iter: 10
+    efopt_max_convexify_iter: 40
+    efopt_trust_region_init: 1.0
+    efopt_ctol: 1.0e-4
+    efopt_ftol: 1.0e-6
+    efopt_xtol: 1.0e-6
+    efopt_verbose: false
+  backup_traj:
+    uniform_time_en: true
+    pos_constraint_type: 2
+    piece_num: 2
+    block_energy_cost: true
+    opt_accuracy: 1.0e-5
+    integral_reso: 12
+    smooth_eps: 0.01
+    penna_t: 1.0e+6
+    penna_ts: 1.0e+7
+    penna_pos: 1.0e+10
+    penna_vel: 1.0e+8
+    penna_acc: 1.0e+8
+    penna_jerk: 1.0e+8
+    penna_curv: 1.0e+8
+    penna_planar: 1.0e+8
+    penna_path_dev: -1.0e+3
+    penna_path_dev_max: 5.0e+4
+    penna_vel_lb: -1.0
+    use_efopt: false
+surge_planner:
+  detailed_log_en: false
+  visualization_en: false
+  print_log: false
+  visual_process: false
+  planning_horizon: 7.0
+  receding_dis: 0.0
+  replan_forward_dt: 0.08
+  sensing_horizon: -1
+  robot_r: 0.7694153624668538
+  robot_height: 0.6
+  virtual_ground: -0.1
+  planning_2_5d: true
+  robot_z_floor: 0.0
+  robot_z_ceil: 0.6
+  corridor_z_margin: 0.05
+  goal_vel_en: true
+  goal_yaw_en: false
+  yaw_dot_max: 3.0
+  yaw_mode: 1
+  corridor_bound_dis: 0.8
+  corridor_line_max_length: 5.0
+  safe_corridor_line_max_length: 5.0
+  seed_line_max_length: 5.0
+  min_overlap: 0.3
+  obs_skip_num: 2
+  iris_iter_num: 2
+  commitment_threshold: 0.03
+  backup_traj_en: false
+  use_fov_cut: false
+  frontend_in_known_free: false
+  mpc_horizon: 1
+  disable_simplify_sfc: false
+  verbose_corridor_debug: false
+controller:
+  k_pos_along: 0.8
+  k_pos_cross: 0.65
+  kd_vel: 0.1
+  kd_omega: 0.1
+  tolerance: 0.1
+  v_thresh: 0.2
+  omega_smooth_alpha: 0.7
+  enable_omega_smoothing: true
+  large_heading_thresh: 0.78
+  small_heading_thresh: 0.35
+  k_yaw: 2.5
+  max_omega_align: 3.5
+  look_ahead_time: 0.5
+  max_vel: 1.5
+  max_omega: 0.5
+  adaptive_gains_enabled: true
+  adaptive_error_low: 0.1
+  adaptive_error_high: 0.3
+  adaptive_error_max_scale: 1.8
+  adaptive_vel_high: 0.9
+  adaptive_vel_max: 1.5
+  adaptive_vel_min_scale: 0.7
+  adaptive_curv_low: 0.1
+  adaptive_curv_high: 0.5
+  adaptive_curv_max_scale: 1.3
+  adaptive_clearance_thresh: 0.3
+  adaptive_clearance_scale: 1.2
+  slope_compensation_en: false
+  k_uphill_vel_scale: 2.5
+  k_downhill_vel_scale: 0.7
+  k_gravity_ff: 0.8
+  k_cross_slope_ff: 0.5
+  max_traversable_slope_deg: 12.0
+  k_turn_slope: 4.0
+  v_min_uphill: 0.15
+  v_max_downhill_scale: 0.6
+  imu_filter_tau: 0.1
+  k_brake_downhill: 0.9
+fsm:
+  timer_en: true
+  click_goal_en: true
+  click_yaw_en: true
+  replan_rate: 1e+01
+  click_goal_topic: /goal_pose
+  cmd_topic: /cmd_vel
+  mpc_cmd_topic: /planning_cmd/poly_traj
+  world_frame: map
+  goal_yaw_thresh: 0.08
+  goal_pos_thresh: 0.05
+  max_tracking_error: 2.0
+  stall_detection_en: true
+  stall_velocity_threshold: 0.01
+  stall_timeout_sec: 5.0
+  slope_emergency_en: false
+  slope_hold_timeout: 10.0
+  max_traversable_slope_deg: 12.0
+  slope_rotation_disable_deg: 8.0
+  slope_trigger_cycles: 10
+  slope_exit_ratio: 0.75
+astar:
+  map_voxel_num: [401, 401, 3]
+  visual_process: false
+  allow_diag: true
+  heu_type: 2
+  debug_visualization_en: false
+  timeout: 0.5
+  search_2d: true
+  planning_2_5d: true
+  robot_z_floor: 0.0
+  robot_z_ceil: 0.6
+  traversability_cost_en: false
+  slope_weight: 3.0
+  max_traversable_slope_deg: 12.0
+  lethal_slope_deg: 15.0
+  step_height_threshold: 0.08
+  clearance_cost_en: true
+  clearance_check_cells: 3
+  clearance_penalty_scale: 3.0
+  heading_penalty_en: true
+  heading_penalty_weight: 2.0
+  heading_penalty_decay_tau: 2.0
+  heading_penalty_min_steps: 3
+  heading_penalty_max_steps: 8
+  heading_penalty_v_low: 0.3
+  heading_penalty_v_high: 1.5
+  path_quality_min_efficiency: 0.5
+surge_map:
+  resolution: 0.1
+  inflation_resolution: 0.1
+  inflation_step: 8
+  inflation_step_z: 2
+  unk_inflation_en: false
+  unk_inflation_step: 1
+  map_size: [40.0, 40.0, 4.0]
+  fix_map_origin: [-25.0, -25.0, 0.0]
+  frontier_extraction_en: false
+  ground_robot_mode: true
+  elevation_layer_en: false
+  elevation_lambda: 3.26
+  elevation_min_obs: 3
+  elevation_fit_radius: 3
+  elevation_max_ground_z: 1.0
+  elevation_bootstrap_radius: 0.5
+  virtual_ceil_height: 13.5
+  virtual_ground_height: -1.2
+  min_occupancy_height: 0.10
+  load_pcd_en: false
+  intensity_thresh: -10
+  point_filt_num: 1
+  map_sliding:
+    enable: true
+    threshold: 0.3
+  esdf:
+    enable: false
+    resolution: 0.1
+    local_update_box: [5.0, 5.0, 3.0]
+  raycasting:
+    enable: false
+    batch_update_size: 1
+    local_update_box: [100.0, 100.0, 5.0]
+    ray_range: [0.5, 100.0]
+    p_min: 0.12
+    p_miss: 0.49
+    p_free: 0.499
+    p_occ: 0.85
+    p_hit: 0.9
+    p_max: 0.98
+    unk_thresh: 1.0
+  ros_callback:
+    enable: false
+    cloud_topic: /cloud_registered
+    odom_topic: /lidar_slam/odom
+    odom_timeout: 2.0
+  visualization:
+    enable: false
+    use_dynamic_reconfigure: false
+    time_rate: 2
+    frame_rate: 0
+    range: [15.0, 15.0, 4.0]
+    frame_id: map
+    publish_transform: false
+    pub_unknown_map_en: false
+navigator:
+  topo:
+    lookahead: 5.0
+    update_dist: 0.5
+    block_ttl: 120.0
+    sense_range: 15.0
+    stall_timeout: 12.0
+    no_route_timeout: 30.0
+    attach_max_m: 3.0
+  tiles:
+    slide_threshold: 2.0
+    prefetch_dist: 30.0
+  safety:
+    enable: false
+    length: 1.3600000000000001
+    width: 0.71999999999999997
+    front_base: 0.40
+    front_per_speed: 0.30
+    side_margin: 0.10
+    rear_len: 0.30
+    stuck_time: 3.0
+    reverse_speed: 0.2
+    reverse_min: 0.3
+    reverse_max: 1.5
+  live:
+    ttl_s: 2.0
+    clusters: false
+  map:
+    min_overlap: 0.6
