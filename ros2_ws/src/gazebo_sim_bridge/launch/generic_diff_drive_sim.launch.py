@@ -370,6 +370,25 @@ def _parse_camera_sensors(sensors: dict, model_path: str) -> list[CameraSensorSp
     return cameras
 
 
+def _parse_camera_nominal_exposures(sensors: dict, model_path: str) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera or not isinstance(raw, dict):
+            continue
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        raw_nom = raw.get("nominal_exposure_absolute", 157)
+        if isinstance(raw_nom, bool) or not isinstance(raw_nom, int) or raw_nom <= 0:
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.nominal_exposure_absolute={raw_nom!r} in '{model_path}': expected positive int"
+            )
+        out[sensor_id] = raw_nom
+    return out
+
+
 def _load_robot_kinematics(robot: str) -> dict:
     model_path = os.path.join(MODELS_ROOT, robot, "model.yaml")
     if not os.path.isfile(model_path):
@@ -416,6 +435,7 @@ def _load_robot_kinematics(robot: str) -> dict:
                 f"duplicate depth topic={front_depth['topic']!r} between front_depth and back_depth in '{model_path}'"
             )
     cameras = _parse_camera_sensors(sensors, model_path)
+    camera_nominal_exposures = _parse_camera_nominal_exposures(sensors, model_path)
 
     def _lidar_spec(key: str) -> dict:
         raw_l = sensors.get(key)
@@ -460,6 +480,7 @@ def _load_robot_kinematics(robot: str) -> dict:
         "has_cameras": bool(cameras),
         "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
         "cameras": cameras,
+        "camera_nominal_exposure_absolute": camera_nominal_exposures,
         "lidar_0": _lidar_spec("lidar_0"),
         "lidar_1": _lidar_spec("lidar_1"),
         "front_depth": front_depth,
@@ -842,13 +863,16 @@ def _build_robot_nodes(context, *args, **kwargs):
             link_bridge_params["depth1_ros_ns"] = back_depth_cfg["ros_ns"]
             link_bridge_params["depth1_gz_topic"] = back_depth_cfg["topic"]
         if any_robot_camera_stream:
+            nom_map = kinematics.get("camera_nominal_exposure_absolute") or {}
             cam0 = kinematics["cameras"][0]
             link_bridge_params["camera0_device_id"] = cam0.device_id
             link_bridge_params["camera0_topic"] = cam0.topic
+            link_bridge_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
             if len(kinematics["cameras"]) > 1:
                 cam1 = kinematics["cameras"][1]
                 link_bridge_params["camera1_device_id"] = cam1.device_id
                 link_bridge_params["camera1_topic"] = cam1.topic
+                link_bridge_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
         if use_gpu_lidar:
             # gpu_lidar_swept_composer.py binds the real GZS1 lidar ports 26560/26561; move
             # gazebo_sim_link_bridge_node's unused SweptLidar ports to private container ports.

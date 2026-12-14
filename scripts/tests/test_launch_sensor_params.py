@@ -317,8 +317,10 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 self.assertFalse(cp["enable_depth_1"])
                 self.assertEqual(cp["camera0_device_id"], 0)
                 self.assertEqual(cp["camera0_topic"], "/camera_0/image")
+                self.assertEqual(cp["camera0_nominal_exposure_absolute"], 15)
                 self.assertEqual(cp["camera1_device_id"], 4)
                 self.assertEqual(cp["camera1_topic"], "/camera_4/image")
+                self.assertEqual(cp["camera1_nominal_exposure_absolute"], 157)
                 cam_bridge = _node_by_name(cart_actions, "robot_camera_bridge")
                 self.assertEqual(
                     cam_bridge.arguments,

@@ -43,6 +43,7 @@ sensors:
     mount_xyz_m: [0.410000, 0.050000, 0.162941]
     mount_rpy_rad: [0.038676, -0.820906, -0.043652]
     hfov_rad: 1.2322
+    nominal_exposure_absolute: 15
   camera_4:
     device_id: 4
     sensor_id: 1

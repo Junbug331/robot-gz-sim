@@ -31,6 +31,12 @@
       k2:=0.0
       k3:=0.0
       k4:=0.0
+      p1:=0.0
+      p2:=0.0
+      lens_model:=fisheye
+      ir_bandpass:=false
+      ir_background_gain:=0.06
+      ir_highlight_knee:=200.0
       raw_cutoff_rad:=1.56
       raw_size:=0
       env_texture_size:=1024
@@ -134,10 +140,16 @@
         <fy>${fy}</fy>
         <cx>${cx}</cx>
         <cy>${cy}</cy>
+        <lens_model>${lens_model}</lens_model>
         <k1>${k1}</k1>
         <k2>${k2}</k2>
         <k3>${k3}</k3>
         <k4>${k4}</k4>
+        <p1>${p1}</p1>
+        <p2>${p2}</p2>
+        <ir_bandpass>${str(ir_bandpass).lower()}</ir_bandpass>
+        <ir_background_gain>${ir_background_gain}</ir_background_gain>
+        <ir_highlight_knee>${ir_highlight_knee}</ir_highlight_knee>
         <raw_width>${_eff_raw_sz}</raw_width>
         <raw_height>${_eff_raw_sz}</raw_height>
         <raw_f>${_raw_f}</raw_f>

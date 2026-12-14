@@ -42,7 +42,23 @@ public:
         info_topic_       = sdf->Get<std::string>("output_camera_info_topic", "/camera_fisheye/camera_info").first;
         frame_id_         = sdf->Get<std::string>("frame_id", "camera_optical_frame").first;
 
+        const std::string lens_model = sdf->Get<std::string>("lens_model", "fisheye").first;
         FisheyeRemapConfig cfg{};
+        if (lens_model == "fisheye")
+        {
+            cfg.lens_kind = CameraLensKind::Fisheye;
+        }
+        else if (lens_model == "standard")
+        {
+            cfg.lens_kind = CameraLensKind::Standard;
+        }
+        else
+        {
+            spdlog::error("[Gazebo/FisheyeCamera] invalid lens_model '{}' for '{}' (expected fisheye or standard)",
+                          lens_model, output_topic_);
+            return;
+        }
+
         cfg.output_width              = sdf->Get<unsigned int>("width", 640u).first;
         cfg.output_height             = sdf->Get<unsigned int>("height", 360u).first;
         cfg.calib_width               = sdf->Get<unsigned int>("calib_width", 1920u).first;
@@ -51,10 +67,16 @@ public:
         cfg.fy                        = sdf->Get<double>("fy", 450.0).first;
         cfg.cx                        = sdf->Get<double>("cx", 960.0).first;
         cfg.cy                        = sdf->Get<double>("cy", 540.0).first;
-        cfg.fisheye_k[0]              = sdf->Get<double>("k1", 0.0).first;
-        cfg.fisheye_k[1]              = sdf->Get<double>("k2", 0.0).first;
-        cfg.fisheye_k[2]              = sdf->Get<double>("k3", 0.0).first;
-        cfg.fisheye_k[3]              = sdf->Get<double>("k4", 0.0).first;
+        const double k1               = sdf->Get<double>("k1", 0.0).first;
+        const double k2               = sdf->Get<double>("k2", 0.0).first;
+        const double k3               = sdf->Get<double>("k3", 0.0).first;
+        const double k4               = sdf->Get<double>("k4", 0.0).first;
+        const double p1               = sdf->Get<double>("p1", 0.0).first;
+        const double p2               = sdf->Get<double>("p2", 0.0).first;
+        const double k5               = sdf->Get<double>("k5", 0.0).first;
+        const double k6               = sdf->Get<double>("k6", 0.0).first;
+        cfg.fisheye_k                 = {k1, k2, k3, k4};
+        cfg.standard_dist             = {k1, k2, p1, p2, k3, k4, k5, k6};
         cfg.src_width                 = sdf->Get<unsigned int>("raw_width", 512u).first;
         cfg.src_height                = sdf->Get<unsigned int>("raw_height", 512u).first;
         cfg.src_cutoff_rad            = sdf->Get<double>("raw_cutoff_rad", 1.56).first;
@@ -65,6 +87,9 @@ public:
         cfg.barrel_rim_feather_px     = sdf->Get<double>("barrel_rim_feather_px", 20.0).first;
         cfg.barrel_rim_gain           = sdf->Get<double>("barrel_rim_gain", 0.0).first;
         cfg.natural_vignette_strength = sdf->Get<double>("natural_vignette_strength", 0.0).first;
+        cfg.ir_bandpass_enabled       = sdf->Get<bool>("ir_bandpass", false).first;
+        cfg.ir_background_gain        = sdf->Get<double>("ir_background_gain", 0.06).first;
+        cfg.ir_highlight_knee         = sdf->Get<double>("ir_highlight_knee", 200.0).first;
         cfg.noise_stddev              = sdf->Get<double>("noise_stddev", 0.0).first;
         cfg.noise_seed                = sdf->Get<unsigned int>("noise_seed", 0u).first;
 
@@ -87,8 +112,16 @@ public:
         out_info_.set_width(sc.width);
         out_info_.set_height(sc.height);
         auto *dist = out_info_.mutable_distortion();
-        dist->set_model(gz::msgs::CameraInfo::Distortion::EQUIDISTANT);
-        for (double k : sc.fisheye_k) dist->add_k(k);
+        if (sc.lens_kind == CameraLensKind::Standard)
+        {
+            dist->set_model(gz::msgs::CameraInfo::Distortion::PLUMB_BOB);
+            for (std::size_t i = 0u; i < 5u; ++i) dist->add_k(sc.standard_dist[i]);
+        }
+        else
+        {
+            dist->set_model(gz::msgs::CameraInfo::Distortion::EQUIDISTANT);
+            for (double k : sc.fisheye_k) dist->add_k(k);
+        }
 
         auto *intr = out_info_.mutable_intrinsics();
         const std::array<double, 9> K = {
@@ -126,7 +159,8 @@ public:
         }
 
         spdlog::info(
-            "[Gazebo/FisheyeCamera] active in='{}' -> out='{}' info='{}' {}x{} (fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={})",
+            "[Gazebo/FisheyeCamera] active model={} ir={} in='{}' -> out='{}' info='{}' {}x{} (fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={})",
+            lens_model, cfg.ir_bandpass_enabled ? "on" : "off",
             input_topic_, output_topic_, info_topic_, sc.width, sc.height,
             sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount());
     }
@@ -139,32 +173,43 @@ private:
             static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * 3u;
         if (msg.width() < 2u || msg.height() < 2u || msg.data().size() < need) return;
 
-        std::lock_guard<std::mutex> lock(mtx_);
-        if (shutting_down_ || !remap_.configured()) return;
-
-        auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
-        if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
-                              msg.width(), msg.height(), dst_bytes))
+        gz::msgs::Image img_to_pub;
+        gz::msgs::CameraInfo info_to_pub;
+        bool pub_info = false;
         {
-            return;
+            std::lock_guard<std::mutex> lock(mtx_);
+            if (shutting_down_ || !remap_.configured()) return;
+
+            auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
+            if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
+                                  msg.width(), msg.height(), dst_bytes))
+            {
+                return;
+            }
+
+            // Preserve exact simulation timestamp and stamp frame_id on both Image and CameraInfo.
+            out_img_.clear_header();
+            out_img_.mutable_header()->mutable_stamp()->CopyFrom(msg.header().stamp());
+            if (!frame_id_.empty())
+            {
+                auto *kv = out_img_.mutable_header()->add_data();
+                kv->set_key("frame_id");
+                kv->add_value(frame_id_);
+            }
+            img_to_pub = out_img_;
+
+            if (info_pub_.Valid())
+            {
+                out_info_.clear_header();
+                out_info_.mutable_header()->CopyFrom(out_img_.header());
+                info_to_pub = out_info_;
+                pub_info = true;
+            }
         }
-
-        // Preserve exact simulation timestamp and stamp frame_id on both Image and CameraInfo.
-        out_img_.clear_header();
-        out_img_.mutable_header()->mutable_stamp()->CopyFrom(msg.header().stamp());
-        if (!frame_id_.empty())
+        img_pub_.Publish(img_to_pub);
+        if (pub_info)
         {
-            auto *kv = out_img_.mutable_header()->add_data();
-            kv->set_key("frame_id");
-            kv->add_value(frame_id_);
-        }
-        img_pub_.Publish(out_img_);
-
-        if (info_pub_.Valid())
-        {
-            out_info_.clear_header();
-            out_info_.mutable_header()->CopyFrom(out_img_.header());
-            info_pub_.Publish(out_info_);
+            info_pub_.Publish(info_to_pub);
         }
     }
 

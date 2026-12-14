@@ -29,6 +29,7 @@ namespace gazebo_sim
 
 struct FisheyeRemapConfig
 {
+    CameraLensKind        lens_kind                 = CameraLensKind::Fisheye;
     uint32_t              output_width              = 640u;
     uint32_t              output_height             = 360u;
     uint32_t              calib_width               = 1920u;
@@ -38,6 +39,8 @@ struct FisheyeRemapConfig
     double                cx                        = 960.0;
     double                cy                        = 540.0;
     std::array<double, 4> fisheye_k{0.0, 0.0, 0.0, 0.0};
+    // OpenCV 8-term rational Brown-Conrady [k1, k2, p1, p2, k3, k4, k5, k6] when lens_kind == Standard.
+    std::array<double, 8> standard_dist{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 
     // Equidistant source image model: fragPos radius r = src_f * theta, where 1.0 fragPos unit = src_width / 2 px.
     uint32_t              src_width                 = 512u;
@@ -54,6 +57,12 @@ struct FisheyeRemapConfig
     double                barrel_rim_gain           = 0.0;
     double                natural_vignette_strength = 0.0;
 
+    // Optional 850 nm IR-bandpass + LED ring response: suppresses non-emissive visible background
+    // below ir_highlight_knee to monochrome low luminance while preserving bright retro-reflective blobs.
+    bool                  ir_bandpass_enabled       = false;
+    double                ir_background_gain        = 0.06;
+    double                ir_highlight_knee         = 200.0;
+
     // Normalized [0, 1] per-channel Gaussian pixel noise stddev (0.0 disables noise).
     double                noise_stddev              = 0.0;
     uint32_t              noise_seed                = 0u;
@@ -61,13 +70,15 @@ struct FisheyeRemapConfig
 
 struct ScaledCameraIntrinsics
 {
-    uint32_t              width  = 0u;
-    uint32_t              height = 0u;
-    double                fx     = 0.0;
-    double                fy     = 0.0;
-    double                cx     = 0.0;
-    double                cy     = 0.0;
+    CameraLensKind        lens_kind = CameraLensKind::Fisheye;
+    uint32_t              width     = 0u;
+    uint32_t              height    = 0u;
+    double                fx        = 0.0;
+    double                fy        = 0.0;
+    double                cx        = 0.0;
+    double                cy        = 0.0;
     std::array<double, 4> fisheye_k{0.0, 0.0, 0.0, 0.0};
+    std::array<double, 8> standard_dist{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 };
 
 inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::string &why)
@@ -104,6 +115,24 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
             why = "fisheye_k entries must all be finite";
             return false;
         }
+    }
+    for (double d : cfg.standard_dist)
+    {
+        if (!std::isfinite(d))
+        {
+            why = "standard_dist entries must all be finite";
+            return false;
+        }
+    }
+    if (!std::isfinite(cfg.ir_background_gain) || cfg.ir_background_gain < 0.0 || cfg.ir_background_gain > 1.0)
+    {
+        why = "ir_background_gain must be in [0, 1]";
+        return false;
+    }
+    if (!std::isfinite(cfg.ir_highlight_knee) || cfg.ir_highlight_knee < 1.0 || cfg.ir_highlight_knee > 254.0)
+    {
+        why = "ir_highlight_knee must be in [1, 254]";
+        return false;
     }
     if (!std::isfinite(cfg.src_f) || cfg.src_f <= 0.0)
     {
@@ -163,23 +192,26 @@ public:
         const double sy = static_cast<double>(cfg.output_height) / static_cast<double>(cfg.calib_height);
 
         ScaledCameraIntrinsics scaled{};
-        scaled.width     = cfg.output_width;
-        scaled.height    = cfg.output_height;
-        scaled.fx        = cfg.fx * sx;
-        scaled.fy        = cfg.fy * sy;
-        scaled.cx        = (cfg.cx + 0.5) * sx - 0.5;
-        scaled.cy        = (cfg.cy + 0.5) * sy - 0.5;
-        scaled.fisheye_k = cfg.fisheye_k;
+        scaled.lens_kind     = cfg.lens_kind;
+        scaled.width         = cfg.output_width;
+        scaled.height        = cfg.output_height;
+        scaled.fx            = cfg.fx * sx;
+        scaled.fy            = cfg.fy * sy;
+        scaled.cx            = (cfg.cx + 0.5) * sx - 0.5;
+        scaled.cy            = (cfg.cy + 0.5) * sy - 0.5;
+        scaled.fisheye_k     = cfg.fisheye_k;
+        scaled.standard_dist = cfg.standard_dist;
 
         CameraLensConfig lens_cfg{};
-        lens_cfg.kind      = CameraLensKind::Fisheye;
-        lens_cfg.width     = scaled.width;
-        lens_cfg.height    = scaled.height;
-        lens_cfg.fx        = scaled.fx;
-        lens_cfg.fy        = scaled.fy;
-        lens_cfg.cx        = scaled.cx;
-        lens_cfg.cy        = scaled.cy;
-        lens_cfg.fisheye_k = scaled.fisheye_k;
+        lens_cfg.kind          = cfg.lens_kind;
+        lens_cfg.width         = scaled.width;
+        lens_cfg.height        = scaled.height;
+        lens_cfg.fx            = scaled.fx;
+        lens_cfg.fy            = scaled.fy;
+        lens_cfg.cx            = scaled.cx;
+        lens_cfg.cy            = scaled.cy;
+        lens_cfg.fisheye_k     = scaled.fisheye_k;
+        lens_cfg.standard_dist = scaled.standard_dist;
 
         CameraLensModel lens;
         if (!lens.configure(lens_cfg, why))
@@ -195,6 +227,7 @@ public:
 
         buildLut(cfg_.src_width, cfg_.src_height);
         buildNoiseTable();
+        buildIrLut();
         return true;
     }
 
@@ -261,21 +294,49 @@ public:
                 const uint32_t g   = e.gain;
 
                 uint8_t *dst_px = dst_row + static_cast<std::size_t>(x) * 3u;
-                for (int ch = 0; ch < 3; ++ch)
+                if (cfg_.ir_bandpass_enabled)
                 {
-                    const uint32_t interp =
-                        w00 * static_cast<uint32_t>(p00[ch]) +
-                        w01 * static_cast<uint32_t>(p01[ch]) +
-                        w10 * static_cast<uint32_t>(p10[ch]) +
-                        w11 * static_cast<uint32_t>(p11[ch]);
-                    // interp is in [0, 255 * 65536]; multiply by gain in [0, 256] and round-shift by 24.
-                    int32_t val = static_cast<int32_t>((static_cast<uint64_t>(interp) * g + (1ULL << 23)) >> 24);
+                    uint32_t c_val[3];
+                    for (int ch = 0; ch < 3; ++ch)
+                    {
+                        const uint32_t interp =
+                            w00 * static_cast<uint32_t>(p00[ch]) +
+                            w01 * static_cast<uint32_t>(p01[ch]) +
+                            w10 * static_cast<uint32_t>(p10[ch]) +
+                            w11 * static_cast<uint32_t>(p11[ch]);
+                        c_val[ch] = static_cast<uint32_t>((static_cast<uint64_t>(interp) * g + (1ULL << 23)) >> 24);
+                    }
+                    // Monochrome IR response keyed off luminance (emissive retro-reflective markers sit near 255).
+                    const uint32_t lum = std::min<uint32_t>(255u, (77u * c_val[0] + 150u * c_val[1] + 29u * c_val[2] + 128u) >> 8);
+                    int32_t val = static_cast<int32_t>(ir_lut_[lum]);
                     if (add_noise)
                     {
                         val += static_cast<int32_t>(noise_table_[noise_idx & kMask]);
                         noise_idx += 7u;
                     }
-                    dst_px[ch] = static_cast<uint8_t>(std::clamp(val, 0, 255));
+                    const uint8_t out_v = static_cast<uint8_t>(std::clamp(val, 0, 255));
+                    dst_px[0] = out_v;
+                    dst_px[1] = out_v;
+                    dst_px[2] = out_v;
+                }
+                else
+                {
+                    for (int ch = 0; ch < 3; ++ch)
+                    {
+                        const uint32_t interp =
+                            w00 * static_cast<uint32_t>(p00[ch]) +
+                            w01 * static_cast<uint32_t>(p01[ch]) +
+                            w10 * static_cast<uint32_t>(p10[ch]) +
+                            w11 * static_cast<uint32_t>(p11[ch]);
+                        // interp is in [0, 255 * 65536]; multiply by gain in [0, 256] and round-shift by 24.
+                        int32_t val = static_cast<int32_t>((static_cast<uint64_t>(interp) * g + (1ULL << 23)) >> 24);
+                        if (add_noise)
+                        {
+                            val += static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                            noise_idx += 7u;
+                        }
+                        dst_px[ch] = static_cast<uint8_t>(std::clamp(val, 0, 255));
+                    }
                 }
             }
         }
@@ -318,6 +379,28 @@ private:
         s ^= s << 5;
         noise_state_ = s;
         return s & (kNoiseTableSize - 1u);
+    }
+
+    void buildIrLut()
+    {
+        const double knee = cfg_.ir_highlight_knee;
+        const double bg_at_knee = knee * cfg_.ir_background_gain;
+        const double span = std::max(1.0, 255.0 - knee);
+        for (uint32_t i = 0u; i < 256u; ++i)
+        {
+            const double x = static_cast<double>(i);
+            double out = 0.0;
+            if (x <= knee)
+            {
+                out = x * cfg_.ir_background_gain;
+            }
+            else
+            {
+                const double t = (x - knee) / span;
+                out = bg_at_knee + (255.0 - bg_at_knee) * t;
+            }
+            ir_lut_[i] = static_cast<uint8_t>(std::clamp(std::lround(out), 0L, 255L));
+        }
     }
 
     void buildNoiseTable()
@@ -497,6 +580,7 @@ private:
     std::vector<RowSpan>   row_spans_;
     std::vector<LutEntry>  lut_;
     std::vector<int16_t>   noise_table_;
+    std::array<uint8_t, 256> ir_lut_{};
     uint32_t               noise_state_   = 0x9E3779B9u;
     bool                   configured_    = false;
 };

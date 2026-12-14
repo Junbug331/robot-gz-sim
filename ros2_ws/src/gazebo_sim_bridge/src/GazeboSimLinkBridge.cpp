@@ -65,6 +65,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int  camera1_port        = declare_parameter<int>("camera1_port", 26587);
     const int  camera0_device_id   = declare_parameter<int>("camera0_device_id", 0);
     const int  camera1_device_id   = declare_parameter<int>("camera1_device_id", 4);
+    const int  camera0_nom_exp     = std::max(1, static_cast<int>(declare_parameter<int>("camera0_nominal_exposure_absolute", 157)));
+    const int  camera1_nom_exp     = std::max(1, static_cast<int>(declare_parameter<int>("camera1_nominal_exposure_absolute", 157)));
     const std::string camera0_topic = declare_parameter<std::string>("camera0_topic", "/camera_0/image");
     const std::string camera1_topic = declare_parameter<std::string>("camera1_topic", "/camera_4/image");
     const int  camera_width_px     = declare_parameter<int>("camera_width_px", 640);
@@ -171,13 +173,13 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             if (enable_camera_0)
             {
                 camera_streams_.push_back(CameraStreamConfig{camera0_device_id, 0u, w, h, r, ep(camera0_port),
-                                                             kV4l2ExposureAperturePriority, 157});
+                                                             kV4l2ExposureAperturePriority, 157, camera0_nom_exp});
                 camera0_pub_ = bindSocket(ZMQ_PUB, ep(camera0_port));
             }
             if (enable_camera_1)
             {
                 camera_streams_.push_back(CameraStreamConfig{camera1_device_id, 1u, w, h, r, ep(camera1_port),
-                                                             kV4l2ExposureAperturePriority, 157});
+                                                             kV4l2ExposureAperturePriority, 157, camera1_nom_exp});
                 camera1_pub_ = bindSocket(ZMQ_PUB, ep(camera1_port));
             }
             camera_rep_ = bindSocket(ZMQ_REP, ep(camera_control_port));
@@ -524,7 +526,8 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
                 cfg.height_px = msg.height();
                 if (cfg.exposure_auto == kV4l2ExposureManual)
                 {
-                    gain = std::clamp(static_cast<double>(cfg.exposure_absolute) / 157.0, 0.1, 4.0);
+                    const double nom = static_cast<double>(std::max<int32_t>(1, cfg.nominal_exposure_absolute));
+                    gain = std::clamp(static_cast<double>(cfg.exposure_absolute) / nom, 0.1, 4.0);
                 }
                 break;
             }

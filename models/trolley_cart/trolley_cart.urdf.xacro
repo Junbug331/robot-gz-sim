@@ -236,77 +236,44 @@
   </gazebo>
 
   <!-- Opt-in dual front cameras (enable_cameras:=false default keeps headless/fleet RTF >= 0.99).
-       Calibrated mounts and intrinsics (device_id 0 standard pinhole + Brown-Conrady k1/k2;
-       device_id 4 full 4-term Kannala-Brandt circular fisheye via FisheyeCameraPlugin, 99.26 mm baseline). -->
+       Calibrated mounts and intrinsics via FisheyeCameraPlugin (exact pixel LUT on GPU cubemap):
+       - device_id 0: upward IR ceiling-blob localization camera (standard Brown-Conrady k1/k2,
+         off-center cx/cy, 850 nm IR-bandpass response matching real kt-cart-85 camera0_calibration.json).
+       - device_id 4: full 4-term Kannala-Brandt circular fisheye worker-tracker camera (99.26 mm baseline). -->
   <xacro:if value="$(arg enable_cameras)">
-    <xacro:property name="_cam0_sx" value="${float('$(arg camera_width)') / 1920.0}"/>
-    <xacro:property name="_cam0_sy" value="${float('$(arg camera_height)') / 1080.0}"/>
-    <link name="camera_0_link">
-      <inertial>
-        <mass value="0.040"/>
-        <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
-      </inertial>
-      <visual name="camera_0_lens">
-        <origin xyz="-0.014 0 0" rpy="0 ${pi/2} 0"/>
-        <geometry><cylinder radius="0.008" length="0.010"/></geometry>
-        <material name="trolley_cam_optics"><color rgba="0.05 0.06 0.08 1.0"/></material>
-      </visual>
-    </link>
-    <joint name="camera_0_joint" type="fixed">
-      <parent link="base_link"/>
-      <child link="camera_0_link"/>
-      <origin xyz="0.410000 0.050000 0.162941" rpy="0.038676 -0.820906 -0.043652"/>
-    </joint>
-    <gazebo reference="camera_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
-    <link name="camera_0_optical_frame"/>
-    <joint name="camera_0_optical_joint" type="fixed">
-      <parent link="camera_0_link"/>
-      <child link="camera_0_optical_frame"/>
-      <origin xyz="0 0 0" rpy="-1.570796326795 0 -1.570796326795"/>
-    </joint>
-    <gazebo reference="camera_0_link">
-      <sensor name="camera_0_sensor" type="camera">
-        <always_on>1</always_on>
-        <update_rate>$(arg camera_fps)</update_rate>
-        <visualize>false</visualize>
-        <topic>/camera_0/image</topic>
-        <camera name="camera_0">
-          <camera_info_topic>/camera_0/camera_info</camera_info_topic>
-          <horizontal_fov>1.232206</horizontal_fov>
-          <image>
-            <width>$(arg camera_width)</width>
-            <height>$(arg camera_height)</height>
-            <format>R8G8B8</format>
-          </image>
-          <clip>
-            <near>0.05</near>
-            <far>30.0</far>
-          </clip>
-          <lens>
-            <intrinsics>
-              <fx>${1355.851630 * _cam0_sx}</fx>
-              <fy>${1357.700469 * _cam0_sy}</fy>
-              <cx>${(1015.200457 + 0.5) * _cam0_sx - 0.5}</cx>
-              <cy>${(563.307101 + 0.5) * _cam0_sy - 0.5}</cy>
-              <s>0.0</s>
-            </intrinsics>
-          </lens>
-          <distortion>
-            <k1>-0.417129</k1>
-            <k2>0.144704</k2>
-            <k3>0.0</k3>
-            <p1>0.0</p1>
-            <p2>0.0</p2>
-            <center>0.52875 0.52158</center>
-          </distortion>
-          <noise>
-            <type>gaussian</type>
-            <mean>0.0</mean>
-            <stddev>0.005</stddev>
-          </noise>
-        </camera>
-      </sensor>
-    </gazebo>
+    <xacro:fisheye_camera
+        name="camera_0"
+        parent="base_link"
+        xyz="0.410000 0.050000 0.162941"
+        rpy="0.038676 -0.820906 -0.043652"
+        image_topic="/camera_0/image"
+        camera_info_topic="/camera_0/camera_info"
+        width="$(arg camera_width)"
+        height="$(arg camera_height)"
+        fps="$(arg camera_fps)"
+        calib_width="1920"
+        calib_height="1080"
+        lens_model="standard"
+        fx="1355.851630"
+        fy="1357.700469"
+        cx="1015.200457"
+        cy="563.307101"
+        k1="-0.417129"
+        k2="0.144704"
+        k3="0.0"
+        k4="0.0"
+        p1="0.0"
+        p2="0.0"
+        raw_cutoff_rad="1.20"
+        env_texture_size="1024"
+        image_circle_radius_px="0.0"
+        barrel_rim_outer_px="0.0"
+        barrel_rim_gain="0.0"
+        natural_vignette_strength="0.0"
+        ir_bandpass="true"
+        ir_background_gain="0.06"
+        ir_highlight_knee="200.0"
+        noise_stddev="0.005"/>
 
     <xacro:fisheye_camera
         name="camera_4"

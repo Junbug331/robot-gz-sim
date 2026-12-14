@@ -318,12 +318,13 @@ class SixRobotsSuiteTests(unittest.TestCase):
     def test_kt_cart_opt_in_cameras_and_arm_amr_wt901_xacro(self) -> None:
         trolley = (MODELS_DIR / "trolley_cart" / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
         self.assertIn('<xacro:arg name="enable_cameras" default="false"/>', trolley)
-        self.assertIn('name="camera_0_sensor" type="camera"', trolley)
         self.assertIn("<xacro:fisheye_camera", trolley)
+        self.assertIn('name="camera_0"', trolley)
+        self.assertIn('lens_model="standard"', trolley)
+        self.assertIn('ir_bandpass="true"', trolley)
+        self.assertIn('k1="-0.417129"', trolley)
+        self.assertIn('k2="0.144704"', trolley)
         self.assertIn('name="camera_4"', trolley)
-        self.assertIn("<k1>-0.417129</k1>", trolley)
-        self.assertIn("<k2>0.144704</k2>", trolley)
-        self.assertIn('name="camera_0_optical_frame"', trolley)
 
         arm = (MODELS_DIR / "arm_amr" / "arm_amr.urdf.xacro").read_text(encoding="utf-8")
         self.assertIn('../common/wt901_imu.urdf.xacro', arm)

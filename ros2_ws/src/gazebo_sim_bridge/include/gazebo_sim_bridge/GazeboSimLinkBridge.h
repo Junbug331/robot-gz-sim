@@ -110,8 +110,9 @@ private:
         uint32_t    height_px         = 360;
         double      rate_hz           = 30.0;
         std::string frame_endpoint;
-        int32_t     exposure_auto     = 3;    // V4L2_EXPOSURE_APERTURE_PRIORITY
-        int32_t     exposure_absolute = 157;  // 15.7 ms (100 us units)
+        int32_t     exposure_auto              = 3;    // V4L2_EXPOSURE_APERTURE_PRIORITY
+        int32_t     exposure_absolute          = 157;  // 15.7 ms (100 us units)
+        int32_t     nominal_exposure_absolute  = 157;  // manual exposure yielding gain=1.0
     };
     std::vector<CameraStreamConfig> camera_streams_;
     int                             camera_jpeg_quality_ = 80;
