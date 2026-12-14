@@ -9,11 +9,11 @@
   },
   "walking_worker": {
     "model_name": "walking_worker",
-    "speed_mps": 0.7,
+    "speed_mps": 1.25,
     "stride_length_m": 1.3,
     "loop": true,
     "perimeter_m": 41.434,
-    "total_period_s": 74.191,
+    "total_period_s": 48.147,
     "leg_cylinder_radius_m": 0.065,
     "leg_center_to_center_m": 0.22,
     "leg_z_range_m": [

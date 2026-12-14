@@ -14,6 +14,11 @@ joystick:
   max_v: 1.2
   max_w: 1.0
 
+follow:
+  max_v: 2.5
+  max_w: 1.7
+  braking_mps2: 1.5
+
 control:
   loop_hz: 50
   hold_at_dock: false
