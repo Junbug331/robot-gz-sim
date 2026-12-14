@@ -79,7 +79,13 @@ plc:
 fms:
   enabled: false
 
-nav_planner: rgr
+surge_config: "surge_planner_2d_pointcloud.yaml"
+surge_drive: true
+surge_trace: false
+surge_nodes_docks: true
+surge_nodes_pass_straight: true
+planner_speed_scale: 1.0
+nav_planner: surge
 nav_params:
   rgr:
     max_v: 0.8

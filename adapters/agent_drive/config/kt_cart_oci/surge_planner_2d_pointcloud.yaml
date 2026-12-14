@@ -1,0 +1,612 @@
+# KT-Cart-OCI's SURGE v2 configuration. The planner keys are the standalone SURGE's (surge_standalone
+# config/default_map.yaml), except the agent_drive lines marked below:
+#   - arrival tolerances wider than the standalone's 1 cm / 0.05 rad (a 10 Hz SLAM pose wanders 1-5 cm);
+#   - the visualisation and log switches off (the web draws the plan; the trace switch is surge_trace);
+#   - the standalone: block (simulator, window, render) replaced by navigator: (navigator_config.h).
+# Map folders (tiles, topology) come from the map, not from this file (surge_map_folder / maps/<stem>.surge).
+traj_opt:
+  switch:
+    print_optimizer_log: false  # agent_drive: the optimiser's per-iteration log off
+    save_log_en: false
+  
+  boundary:
+    # ===========================================================================
+    # Factory Robot Speed Settings
+    # ===========================================================================
+    # Typical factory AMR speeds:
+    #   - Normal operation: 0.5 - 1.5 m/s
+    #   - Maximum safe speed: 1.5 - 2.0 m/s
+    #   - Near humans/obstacles: 0.3 - 0.5 m/s
+    #
+    # 1.2 m/s ≈ 4.3 km/h (comfortable walking pace)
+    # 1.5 m/s ≈ 5.4 km/h (brisk walking pace)
+    # 2.0 m/s ≈ 7.2 km/h (fast walking)
+    # ===========================================================================
+    max_vel: 1.5  # m/s, user 2026-11-22: over controller.max_vel (the top speed) so the optimiser's piece-time floor lets an open leg reach it
+    max_acc: 1.0  # m/s^2, = nav_params.rgr.accel
+    max_jerk: 2.0
+    max_omg: 1.0  # rad/s
+    # SUPER PARITY: max_curv is enforced by trajectory optimizer (penna_curv), NOT corridor width.
+    # CIRI uses robot_r (physical radius) only for Minkowski expansion.
+    # Requires inflation >= robot_r for A* paths to have enough CIRI clearance.
+    # Allows robot to pass through reasonably narrow passages (width > 2*robot_r = 0.7m).
+    # Kinematic feasibility is handled by the optimizer's penna_curv penalty.
+    max_curv: 1.5   # Max curvature (1/m). r_min=0.67m turning radius.
+    curv_v_min: 0.8 # Curvature regularization velocity floor (m/s). ε = v_min² = 0.64
+                    # P4 finding: stronger regularization reduces v→0 incentive. 2.56x more gradient signal at v=0.
+    penna_margin: 0.05
+    #
+    # SURGE Ground Robot: Position tolerance for corridor constraint validation
+    # MATHEMATICAL CONSTRAINT:
+    #   penna_pos_tolerance <= inflation - robot_r - tracking_margin (inflation must be > robot_r!)
+    #   This ensures trajectory stays OUTSIDE the inflation zone.
+    #
+    #   e.g. inflation 0.5 m (step 5), robot_r 0.38 m: max_tolerance = 0.12 m - tracking_margin.
+    #
+    # WARNING: If tolerance is too high, robot may enter inflation zone during
+    #   trajectory execution, triggering escape path recovery and replanning loops.
+    penna_pos_tolerance: 0.05   # SURGE: 0.05m
+
+    # SURGE Ground Robot: Corridor Safety Margin
+    # ==========================================
+    # SUPER PARITY: Set to 0 (SUPER doesn't have this parameter)
+    #
+    # WHY 0: A non-zero margin shrinks ALL corridor planes uniformly, including
+    # the overlap regions between adjacent corridors. When margin > overlap_depth,
+    # the effective overlap becomes NEGATIVE, making optimization impossible!
+    #
+    # Example failure case:
+    #   - Corridor overlap: 0.05m (measured)
+    #   - Margin: 0.15m (configured)
+    #   - Effective overlap: 0.05 - 2×0.15 = -0.25m (IMPOSSIBLE!)
+    #
+    # PROTECTION STRATEGY (SUPER parity):
+    #   - CIRI uses robot_r=0.35m for Minkowski expansion (corridors clear of obstacles)
+    #   - inflation=0.5m > robot_r=0.35m → 0.15m margin for CIRI corridor generation
+    #   - Small margin (0.05) for additional safety without collapsing overlaps
+    corridor_safety_margin: 0.05
+    # SURGE: Constraint satisfaction tolerance factors.
+    # Threshold = max_X^2 × factor. Default 0.25 allows ~12% overshoot.
+    # SUPER does NOT check velocity at all. These provide physics-appropriate
+    # tolerance for 7th-order polynomial dynamics that can't perfectly match hard bounds.
+    vel_constraint_factor: 0.25
+    acc_constraint_factor: 0.25
+
+  exp_traj:
+    pos_constraint_type: 1        # SUPER Parity: 1 (direct waypoint)
+    block_energy_cost: false      # SUPER Parity: false
+    opt_accuracy: 5.0e-6          # SUPER Parity: 5.0e-6
+    integral_reso: 15             # SUPER Parity: 15
+    smooth_eps: 0.01              # SUPER Parity: 0.01
+    # SURGE DIFFERENTIAL-DRIVE FIX: Penalty tuning for curvature-constrained robots
+    # ===========================================================================
+    # Problem: penna_t (time penalty) incentivizes short times, but diff-drive
+    # robots need MORE time to make smooth turns within curvature limits.
+    # Solution: Reduce penna_t to allow longer trajectories for smooth curves.
+    #
+    # Penalty priority for diff-drive (highest to lowest):
+    #   1. penna_curv - Must respect turning radius (CRITICAL)
+    #   2. penna_pos  - Stay inside corridors
+    #   3. penna_vel/acc - Respect kinematic limits
+    #   4. penna_t    - Time efficiency (LOWEST priority)
+    # ===========================================================================
+    penna_t: 2000.0               # ω migration: increased to rebalance curv/time ratio
+    penna_pos: 5.0e+8             # SUPER static_high_speed: 5.0e+8
+    penna_vel: 5.0e+5             # SURGE: pos:vel = 1000:1
+    penna_acc: 5.0e+5             # SURGE FIX: Increased from 5e3 (match vel for balanced constraints)
+    # SURGE SMOOTH MOTION: Enable jerk penalty for ground robots
+    # SUPER disables jerk (-5.0e+5) because UAVs have different dynamics.
+    # Ground robots need smooth jerk to prevent wheel slip and jerky motion.
+    penna_jerk: 5.0e+3            # SURGE: ENABLED
+    penna_attract: 1.0e+4         # SURGE FIX: Enabled — holds junction waypoints near A* guide path
+    # SURGE-specific: Differential drive constraints - CRITICAL for smooth motion
+    penna_curv: 5.0e+5            # ω formulation: 2.91× stronger gradient → equivalent enforcement at lower weight
+    penna_planar: 1.0e+6          # Ground plane confinement (Z=0) for 2D mode
+    penna_path_dev: 1.0e+3        # Path-deviation penalty (Phase 5). Negative = disabled.
+    penna_path_dev_max: 5.0e+4    # Auto-scale ceiling
+    # vel_lb removed — time cost handles minimum speed
+    penna_vel_lb: -1.0
+    # EFOPT: Trust-region NLP solver (sole optimizer for main trajectory)
+    efopt_penalty_init: 1.0           # Start LOW — SURGE weights are already 1e3-1e8 inside C(x)
+    efopt_penalty_scale: 10.0         # Multiplier per outer penalty iteration
+    efopt_max_penalty_iter: 10        # 10 iters → μ_max=1e9. Direct sum constraint aggregation produces
+                                      # C ~ O(100-10000), so μ×C stays within double precision.
+    efopt_max_convexify_iter: 40      # Max inner trust-region iterations per penalty level
+    efopt_trust_region_init: 1.0      # Initial trust region radius
+    efopt_ctol: 1.0e-4                # Constraint satisfaction tolerance.
+                                      # With direct sum, C is total raw violation sum. ctol=1e-4 is tight enough.
+    efopt_ftol: 1.0e-6                # Objective convergence tolerance. Tight to prevent premature inner
+                                      # convergence before BFGS Hessian is built.
+    efopt_xtol: 1.0e-6                # Variable convergence tolerance. Matches ftol to prevent premature
+                                      # convergence declaration.
+    efopt_verbose: false              # Print EFOPT per-iteration details
+
+  backup_traj:
+    uniform_time_en: true         # SUPER Parity: true
+    pos_constraint_type: 2        # SUPER Parity: 2
+    piece_num: 2                  # SUPER Parity: 2
+    block_energy_cost: true       # SUPER Parity: true
+    opt_accuracy: 1.0e-5          # SUPER Parity: 1.0e-5
+    integral_reso: 12             # SUPER Parity: 12
+    smooth_eps: 0.01              # SUPER Parity: 0.01
+    penna_t: 1.0e+6               # SUPER static_high_speed: 1.0e+6
+    penna_ts: 1.0e+7              # SUPER static_high_speed: 1.0e+7
+    penna_pos: 1.0e+10            # SUPER static_high_speed: 1.0e+10
+    penna_vel: 1.0e+8             # SUPER static_high_speed: 1.0e+8
+    penna_acc: 1.0e+8             # SUPER static_high_speed: 1.0e+8
+    penna_jerk: 1.0e+8            # SURGE: ENABLED for smooth backup trajectories
+    # SURGE-specific: Differential drive constraints
+    penna_curv: 1.0e+8            # Increased to match other penalties
+    penna_planar: 1.0e+8          # Increased to match other penalties
+    penna_path_dev: -1.0e+3       # Disabled for backup trajectory
+    penna_path_dev_max: 5.0e+4    # Auto-scale ceiling
+    # vel_lb removed — time cost handles minimum speed
+    penna_vel_lb: -1.0
+    use_efopt: false              # Backup uses L-BFGS (simple 2-piece trajectory, not worth EFOPT overhead)
+
+surge_planner:
+  # SUPER Parity: Logging and visualization (super_planner section)
+  detailed_log_en: false  # agent_drive: off
+  visualization_en: false  # agent_drive: off; the web draws the plan
+  print_log: false  # agent_drive: off
+  visual_process: false  # agent_drive: off
+
+  # SUPER Parity: Planning parameters (super_planner section)
+  planning_horizon: 7.0   # SUPER Parity: 7.0
+  receding_dis: 0.0       # SUPER Parity: 0.0
+  # SUPER Parity: replan_forward_dt
+  # SUPER uses 0.1s, but we use 0.2s for ground robot margin.
+  replan_forward_dt: 0.2  # s per replan at 5 Hz (fsm.replan_rate); the standalone uses 0.08 at 10 Hz
+  sensing_horizon: -1     # SUPER Parity: -1 (disabled)
+
+  # Robot parameters
+  # robot_r is the CIRI Minkowski expansion radius (corridor clearance from obstacles)
+  #
+  # CORRIDOR REQUIREMENT: inflation >= robot_r (for CIRI clearance)
+  #   - inflation_step = 5, resolution = 0.1m → inflation = 0.5m
+  #   - robot_r = 0.38 m < inflation (0.5 m): 0.12 m CIRI margin
+  #   - Minimum corridor width = 2 x robot_r = 0.76 m
+  robot_r: 0.38  # m, the CIRI expansion radius
+  robot_height: 0.6       # SURGE-specific: the robot's height (SUPER uses virtual_ceil)
+  virtual_ground: -0.1    # SUPER Parity: -0.1
+
+  # SURGE 2.5D: Height-column parameters (must match astar: section)
+  planning_2_5d: true
+  robot_z_floor: 0.0
+  robot_z_ceil: 0.6
+  corridor_z_margin: 0.05
+
+  # Goal and yaw settings
+  # SURGE DEVIATION from SUPER: goal_vel_en must be TRUE for differential-drive!
+  # UAVs can hover (v=0) while changing heading independently.
+  # Diff-drive robots: heading = velocity direction, undefined when v=0.
+  # With goal_vel_en=true, trajectories maintain velocity mid-journey,
+  # preventing sharp stop-and-rotate transitions.
+  goal_vel_en: true       # SURGE: true (diff-drive needs non-zero tail velocity)
+  goal_yaw_en: false      # SUPER Parity: false
+  yaw_dot_max: 3.0        # SUPER Parity: 3.0
+  yaw_mode: 1             # SUPER Parity: 1 (heading to velocity)
+
+  # SUPER Parity: Corridor Settings
+  # corridor_bound_dis controls CIRI bounding box (how far from seed line to search for obstacles)
+  #
+  # SUPER uses 0.8 m (robot_r 0.2 m: ratio 4.0).
+  corridor_bound_dis: 1.2         # m; 0.8 cuts corners on direct goals
+  corridor_line_max_length: 5.0   # SUPER Parity: 5.0m (matches seed_line_max_length)
+  safe_corridor_line_max_length: 5.0  # SUPER Parity: 5.0m
+  # SUPER Parity: Use 5.0m seed lines for smoother velocity profiles
+  # Longer seeds = fewer corridors = fewer trajectory pieces = smoother velocity
+  # If dense environments cause CIRI issues, reduce to 2.0m
+  seed_line_max_length: 5.0       # SUPER Parity: 5.0m
+  min_overlap: 0.3
+  obs_skip_num: 2         # SUPER Parity: 2
+  # SUPER Parity: 2 iterations. Higher values (4) produce tighter corridors that
+  # compound with short-seed fallback to create excessive corridor density.
+  iris_iter_num: 2        # SUPER Parity: 2
+
+  # Trajectory commitment policy
+  commitment_threshold: 0.03   # Normalized MSVD threshold (0.0 = always commit, 1.0 = never commit)
+
+  # SUPER Parity: Additional settings
+  # SURGE Ground Robot: Backup trajectory DISABLED.
+  # The backup truncates the main trajectory at the first visibility break point, then
+  # appends a short braking path. For ground robots near obstacles, visibility breaks
+  # happen very close (e.g., 3s into a 24s trajectory), causing the committed trajectory
+  # to cover only a fraction of the planned path. The FSM EMER_STOP + collision detection
+  # provides the safety net. SUPER's own ROS2 configs also use backup_traj_en: false.
+  backup_traj_en: false   # SURGE: false (backup truncation too aggressive for ground robots)
+  use_fov_cut: false      # SUPER Parity: false
+  frontend_in_known_free: false  # SUPER Parity: false (allows UNKNOWN_AS_FREE)
+  mpc_horizon: 1          # SUPER Parity: 1
+
+  # SUPER Parity: SimplifySFC ENABLED
+  # SimplifySFC merges corridors that geometrically overlap, reducing trajectory pieces.
+  # Fewer corridors = fewer waypoints = STRAIGHTER trajectory between head and tail.
+  #
+  # It needs inflation >= robot_r (CIRI margin) and the attractor projection onto the straight line.
+  # SUPER uses SimplifySFC by default (exp_traj_optimizer_s4.cpp:884, 975)
+  disable_simplify_sfc: false
+
+  # SURGE: Virtual obstacle cross-cycle corridor retry
+  # When corridor generation fails at a bottleneck, the failure point is stored
+  # as a virtual obstacle so A* reroutes around it on the next replan cycle.
+  # virtual_obs_radius: auto = min(inflation, 2*robot_r)
+  # virtual_obs_max_age: seconds before expiry
+  # virtual_obs_max_dist: 5.0    # meters from robot before eviction
+  # max_virtual_obstacles: 10    # hard cap with LRU eviction
+  virtual_obs_radius: 0.05   # m: a small virtual obstacle, so a failure point does not close a single narrow way
+  virtual_obs_max_age: 3.0   # s
+
+  # SURGE Debug: Verbose corridor/CIRI logging
+  # When true, prints detailed corridor info, CIRI obstacles, clearance checks.
+  # WARNING: Significantly impacts performance! Only enable for debugging.
+  verbose_corridor_debug: false
+
+controller:
+  decel_jerk_limit: 10.0   # the controller's decel jerk limit apart from traj_opt max_jerk (a low one rings the speed on straights)
+  goal_feedback_when_leading: false   # no goal feedback while ahead of the reference (on slow trajectories it runs the cart ahead and off the path)
+  # SUPER Parity: Position error feedback gains (uav_controller_node.cpp:28-29)
+  # SUPER defaults: kp=1.0, kd=0.1
+  # SURGE: a cross-track gain for tighter path following
+  k_pos_along: 0.8          # Along-track error gain - balanced for tracking
+  k_pos_cross: 0.4          # Cross-track error gain
+
+  # ===========================================================================
+  # SUPER Parity: Velocity Damping Gains
+  # ===========================================================================
+  # SUPER uses: ctrl_lin = kff*sp_vel_b + kp*pos_err_b - kd*vel_body_
+  # SUPER default: kd = 0.1 (VERY LOW damping)
+  #
+  # Key insight: SUPER uses LOW damping because:
+  # 1. Strong feedforward (kff=1.0) does most of the work
+  # 2. Position feedback (kp=1.0) handles errors
+  # 3. Damping is only for smoothing, not correction
+  #
+  # For diff-drive: Match SUPER's philosophy
+  # - Trust the trajectory feedforward
+  # - Use minimal damping to avoid sluggish response
+  # ===========================================================================
+  kd_vel: 0.1               # SUPER parity: 0.1
+  kd_omega: 0.1             # SUPER parity: 0.1 - let feedforward handle turns
+
+  # SUPER Parity: Tolerance/Deadband (uav_controller_node.cpp:124)
+  # SUPER uses tolerance=0.5m - returns early if pos_error < tolerance
+  # SURGE: a smaller deadband than SUPER's 0.5 m keeps the robot correcting throughout the trajectory.
+  tolerance: 0.1            # Deadband radius (m)
+
+  # Velocity threshold for curvature computation
+  v_thresh: 0.2             # Below this, omega_ff = 0 to avoid division issues
+
+  # Omega smoothing (exponential filter)
+  # SUPER doesn't use omega smoothing - direct control law
+  # For SUPER parity: disable or use very light smoothing
+  omega_smooth_alpha: 0.7   # EMA filter: tau=0.83 cycles at 100Hz. Smooths jitter while preserving responsiveness.
+  enable_omega_smoothing: true
+
+  # Heading alignment thresholds (differential drive specific)
+  # SURGE Kinematics Deviation: diff-drive must align heading before forward motion
+  # These thresholds determine when to stop and rotate vs. arc toward trajectory:
+  # - large_heading_thresh: Above this, stop and rotate in place
+  # - small_heading_thresh: Below this, normal tracking (no heading correction needed)
+  # - Between them: Gradual speed reduction while correcting heading
+  #
+  # SUPER PARITY: SUPER's UAV doesn't have this issue because it's holonomic.
+  # For smooth diff-drive motion, we rely on the strong k_unified_heading feedback
+  # to correct heading during tracking, rather than slowing down for alignment.
+  # Only stop for very large heading errors (>45°).
+  large_heading_thresh: 0.78  # ~45° - stop and rotate only for very large errors
+  small_heading_thresh: 0.35  # ~20° - normal tracking below this
+  k_yaw: 2.5                  # P-gain for heading alignment rotation
+  max_omega_align: 3.5        # Max angular velocity during alignment (rad/s)
+
+  # Look-ahead for heading determination (SUPER parity: yaw_traj_opt.cpp)
+  look_ahead_time: 0.5        # SUPER uses 0.5s look-ahead
+
+  # Velocity limits for trajectory tracking
+  max_vel: 1.5  # m/s, the top speed (navigator.narrow keeps its own)
+  max_omega: 1.0  # rad/s
+
+  # ===========================================================================
+  # ADAPTIVE GAINS: Dynamic gain adjustment for fast & smooth motion
+  # ===========================================================================
+  # SUPER-like philosophy: Use situation-aware gains that adapt to conditions.
+  # - Low error → Lower gains for smooth tracking (like SUPER's kd=0.1)
+  # - High error → Higher gains for fast recovery
+  # - High velocity → Lower gains to prevent oscillation
+  # - Tight corridors → Higher precision gains
+  #
+  # This enables SUPER-like fast, smooth motion while maintaining robustness
+  # when tracking degrades.
+  # ===========================================================================
+  adaptive_gains_enabled: true    # Enable/disable adaptive gains
+
+  # Error-based scaling: Higher gains when tracking error is large
+  adaptive_error_low: 0.1         # Below this: use base gains (smooth tracking)
+  adaptive_error_high: 0.3        # Above this: use max gains (fast recovery)
+  adaptive_error_max_scale: 1.8   # Max gain multiplier - increased for tight tracking
+
+  # Velocity-based scaling: Lower gains at high speeds to prevent oscillation
+  adaptive_vel_high: 0.9          # Above this: start reducing gains (60% of max_vel)
+  adaptive_vel_max: 1.5           # At this velocity: use min gains (= max_vel)
+  adaptive_vel_min_scale: 0.7     # Min gain multiplier at max velocity
+
+  # Curvature-based scaling: Higher angular gains on curved paths
+  adaptive_curv_low: 0.1          # Below this: low angular gains (straight paths)
+  adaptive_curv_high: 0.5         # Above this: high angular gains (tight curves)
+  adaptive_curv_max_scale: 1.3    # Max angular gain multiplier for curves
+
+  # Corridor clearance: Higher precision when near obstacles
+  adaptive_clearance_thresh: 0.3  # Below this clearance: increase precision
+  adaptive_clearance_scale: 1.2   # Gain multiplier for tight clearance
+
+  # SURGE 2.5D: Slope compensation (default: disabled)
+  slope_compensation_en: false
+  k_uphill_vel_scale: 2.5        # v_scale = max(0.3, 1 - k*slope_angle)
+  k_downhill_vel_scale: 0.7      # Downhill velocity reduction gain
+  k_gravity_ff: 0.8              # Gravity feedforward time constant [s]
+  k_cross_slope_ff: 0.5          # Cross-slope drift feedforward gain
+  max_traversable_slope_deg: 12.0  # Operational limit (degrees)
+  k_turn_slope: 4.0              # Slope-turning omega restriction gain
+  v_min_uphill: 0.15             # Stall detection velocity threshold (m/s)
+  v_max_downhill_scale: 0.6      # Max downhill velocity as fraction of max_vel
+  imu_filter_tau: 0.1            # IMU EMA filter time constant [s] (~1Hz cutoff)
+  k_brake_downhill: 0.9          # Gravity compensation scale during EMER_STOP holding
+
+fsm:
+  # SUPER Parity: FSM configuration
+  timer_en: true
+  click_goal_en: true
+  click_yaw_en: true               # Enable goal yaw from RViz arrow direction
+  # click_height: removed - SURGE ground robots always use Z=0.05 (hardcoded)
+  # SUPER Parity: replan_rate
+  # Must satisfy: replan_rate <= 1/replan_forward_dt
+  # With replan_forward_dt=0.2s, max rate is 5.0 Hz
+  replan_rate: 5.0               # once per 0.2 s (rate <= 1/forward_dt)
+  click_goal_topic: "/goal_pose"  # SUPER Parity
+  cmd_topic: "/cmd_vel"           # SURGE-specific (SUPER uses /planning/pos_cmd)
+  mpc_cmd_topic: "/planning_cmd/poly_traj"  # SUPER Parity
+  world_frame: "map"
+  # SURGE-specific: Goal tolerances for ground robots
+  goal_yaw_thresh: 0.08  # rad
+  goal_pos_thresh: 0.10  # m, 10 cm at SURGE Nodes stops (a 5 cm one re-approaches on every pose correction near a node)
+  # SURGE: tracking error watchdog: abort the trajectory when the robot deviates
+  # too far from expected position. Set to 0 to disable.
+  # NOTE: Watchdog defers to stall detection when velocity < stall_velocity_threshold
+  # (physical blockage, not tracking divergence).
+  max_tracking_error: 2.0           # meters — replan if position error exceeds this
+  # SURGE: Position-delta stall detection — immune to sim collision-revert velocity oscillation
+  stall_detection_en: true
+  stall_velocity_threshold: 0.01    # m/s — below this = stalled
+  stall_timeout_sec: 5.0  # s
+  # SURGE 2.5D: Slope FSM params (default: disabled for zero behavioral change)
+  slope_emergency_en: false
+  slope_hold_timeout: 10.0                # Seconds in SLOPE_TOO_STEEP before EMER_STOP
+  max_traversable_slope_deg: 12.0         # Entry threshold for SLOPE_TOO_STEEP
+  slope_rotation_disable_deg: 8.0         # Skip ROTATE_TO_GOAL above this slope
+  slope_trigger_cycles: 10                # Hysteresis: 10 cycles @ 100Hz = 100ms
+  slope_exit_ratio: 0.75                  # SLOPE_TOO_STEEP exit = max * ratio = 9 deg
+
+# SUPER Parity: A* Path Search Configuration
+astar:
+  map_voxel_num: [401, 401, 3]    # tile mode: A* over the 40 m sliding window (2D search)
+  visual_process: false           # SUPER Parity: false
+  allow_diag: true                # SUPER Parity: true
+  # Heuristic types: 0=DIAGONAL, 1=MANHATTAN, 2=EUCLIDEAN
+  # EUCLIDEAN is admissible and standard for A* with diagonal moves.
+  heu_type: 2                     # EUCLIDEAN
+  debug_visualization_en: false  # agent_drive: off
+  timeout: 0.5                    # SURGE-specific: A* search timeout
+  # SURGE Ground Robot: 2D vs 2.5D search mode
+  # - true:  Pure 2D search (dz=0), for 2D LiDAR or flat terrain
+  # - false: 2.5D search (dz=-1,0,1), for 3D LiDAR with overhangs/ramps
+  search_2d: true
+  # SURGE 2.5D: Height-column collision for ground robots
+  planning_2_5d: true
+  robot_z_floor: 0.0
+  robot_z_ceil: 0.6
+  # SURGE 2.5D: Terrain traversability cost (default: disabled)
+  traversability_cost_en: false
+  slope_weight: 3.0
+  max_traversable_slope_deg: 12.0
+  lethal_slope_deg: 15.0
+  step_height_threshold: 0.08
+  # SURGE: Clearance-aware A* cost for CIRI corridor feasibility
+  # Penalizes cells near the inflation boundary, steering A* toward passage centers.
+  # Prevents A* from routing through bottlenecks where CIRI cannot build corridors.
+  # clearance_check_cells: Radius (in cells) to search for nearest inflated-occupied cell.
+  #   Higher = smoother gradient but slower A*. 3 cells (0.3m) is ~robot_r + margin.
+  # clearance_penalty_scale: Max cost multiplier at inflation boundary.
+  #   3.0 means cells at the inflation edge cost 4x more than cells in open space.
+  #   A* will still use narrow passages if no wider alternative exists.
+  clearance_cost_en: true
+  clearance_check_cells: 3
+  clearance_penalty_scale: 3.0
+  # SURGE: Heading-aware A* expansion bias (Phase 3)
+  # Penalizes directions diverging from robot heading on first N expansion steps.
+  # Eliminates backward-expanding loops at the search level.
+  # heading_penalty_weight: Cost multiplier for maximum heading deviation (opposite direction).
+  #   2.0 means worst-case (180-deg turn) doubles the step cost. A* can still overcome
+  #   with a 2-step detour, so narrow-passage navigation is preserved.
+  # heading_penalty_decay_tau: Exponential decay constant (steps). At depth=tau, penalty
+  #   decays to 37%. At depth=2*tau, to 14%. Ensures smooth transition to standard A*.
+  # Adaptive steps: min_steps at v_low speed (robot can turn easily),
+  #   max_steps at v_high speed (robot committed to heading direction).
+  heading_penalty_en: true
+  heading_penalty_weight: 2.0
+  heading_penalty_decay_tau: 2.0
+  heading_penalty_min_steps: 3
+  heading_penalty_max_steps: 8
+  heading_penalty_v_low: 0.3
+  heading_penalty_v_high: 1.5
+  # SURGE Phase 4: A* path quality gate
+  path_quality_min_efficiency: 0.5
+
+
+surge_map:
+  # SUPER Parity: Map resolution and inflation
+  resolution: 0.1             # SURGE: 0.1 (performance)
+  inflation_resolution: 0.1
+  #
+  # CORRIDOR GENERATION CONSTRAINT: inflation >= robot_r required!
+  #   A* avoids cells within `inflation` of obstacles.
+  #   CIRI expands obstacles by `robot_r` (Minkowski sum).
+  #   If inflation < robot_r, A* paths are too close for CIRI → thin corridors → planning failure.
+  #   MATHEMATICAL NOTE: step × resolution > robot_r + resolution × √2 is ideal (step ≥ 5),
+  #   but step=5 over-constrains A* in tight environments, blocking valid passages.
+  #   step=5 (0.5m > robot_r=0.38m) provides 0.12m CIRI margin. Discretization-edge cases
+  #   are handled by corridor retry with virtual obstacles + failure penalties.
+  # - Minimum passable corridor width = 2 × robot_r = 0.76m
+  inflation_step: 4  # 0.4 m: inflation_step x inflation_resolution; must stay >= surge_planner/robot_r
+  inflation_step_z: 1         # SURGE: Z-axis inflation (0.2m) — cylindrical kernel for ground robots
+  unk_inflation_en: false     # SUPER Parity: false
+  unk_inflation_step: 1       # SUPER Parity: 1
+  map_size: [40.0, 40.0, 2.0]   # SURGE writes only 0.10-0.90 m; tile mode: robot-centred sliding window
+  fix_map_origin: [-25.0, -25.0, 0.0]  # SURGE-specific: Centered for ground robot
+  frontier_extraction_en: false  # SUPER Parity: false
+
+  # SURGE Ground Robot Mode: Enables dynamic Z-bound handling for ground robots at Z≈0
+  # When true: Uses hard bound at z=-1.0m (bypasses quantization effects on virtual_ground_height)
+  # When false: Uses SUPER's quantized virtual_ground_height (for UAVs)
+  # This is a kinematics-specific deviation allowed by SURGE-SUPER parity rules.
+  ground_robot_mode: true
+
+  # SURGE 2.5D: Elevation Layer (default: disabled for backward compatibility)
+  elevation_layer_en: false
+  elevation_lambda: 3.26
+  elevation_min_obs: 3
+  elevation_fit_radius: 3
+  elevation_max_ground_z: 1.0
+  elevation_bootstrap_radius: 0.5
+
+  # SUPER Parity: Virtual ceil and ground
+  # SURGE Ground Robot: virtual_ground_height must be low enough that after
+  # corridor_generator Z-shrinkage, the seed line (Z=0) is INSIDE the boundary.
+  #
+  # MATHEMATICAL REQUIREMENT:
+  #   After shrinkage: box_min.z = virtual_ground_height + robot_r
+  #   Seed must be INSIDE: box_min.z < seed_z
+  #   Therefore: virtual_ground_height + robot_r < seed_z
+  #              virtual_ground_height < seed_z - robot_r
+  #              virtual_ground_height < 0.0 - 0.6 = -0.6 (STRICTLY LESS)
+  #
+  # With -1.2: box_min.z = -1.2 + 0.6 = -0.6 (seed at Z=0 is 0.6m inside) ✓
+  #
+  virtual_ceil_height: 13.5    # SUPER Parity: 13.5
+  virtual_ground_height: -1.2  # SURGE: Must be < -robot_r for seed at Z=0
+
+  # SURGE-specific: Point cloud filtering
+  min_occupancy_height: 0.10  # Ground filter: points below this z are MISS (free space)
+  load_pcd_en: false          # SUPER Parity: false
+
+  # SUPER Parity: Point cloud filtering
+  intensity_thresh: -10       # SUPER Parity: -10
+  point_filt_num: 1           # SUPER Parity: 1
+
+  map_sliding:
+    enable: true
+    threshold: 0.3
+
+  # SUPER Parity: ESDF (disabled)
+  esdf:
+    enable: false
+    resolution: 0.1
+    local_update_box: [5.0, 5.0, 3.0]
+
+  raycasting:
+    enable: false             # SUPER Parity: false
+    batch_update_size: 1      # SUPER Parity: 1
+    local_update_box: [100.0, 100.0, 5.0]  # SUPER Parity
+    ray_range: [0.5, 100.0]   # SUPER Parity: [0.5, 100]
+    p_min: 0.12               # SUPER Parity: 0.12
+    p_miss: 0.49              # SUPER Parity: 0.49
+    p_free: 0.499             # SUPER Parity: 0.499
+    p_occ: 0.85               # SUPER Parity: 0.85
+    p_hit: 0.9                # SUPER Parity: 0.9
+    p_max: 0.98               # SUPER Parity: 0.98
+    unk_thresh: 1.0           # SUPER Parity: 1.0
+
+  ros_callback:
+    enable: false                      # Standalone: no ROS callbacks
+    cloud_topic: "/cloud_registered"
+    odom_topic: "/lidar_slam/odom"
+    odom_timeout: 2.0
+
+  # Visualization disabled (standalone uses OpenCV)
+  visualization:
+    enable: false
+    use_dynamic_reconfigure: false
+    time_rate: 2
+    frame_rate: 0
+    range: [15.0, 15.0, 4.0]
+    frame_id: "map"
+    publish_transform: false
+    pub_unknown_map_en: false
+
+# ============================================================
+# Standalone Configuration (no ROS)
+# ============================================================
+
+# SURGE v2's navigator (the standalone's standalone: block; the keys and their meaning are
+# surge/navigator/navigator_config.h). The planner's keys above pace it: fsm.replan_rate, replan_forward_dt.
+navigator:
+  align:  # escape on, trail-only reverse
+    escape: true
+    turn_when_slow: true   # the warning circle only slows a turn
+    heading_thresh_deg: 10.0   # default 25: turn first (a turn the fields allow) rather than steer out at speed
+  narrow:  # the narrow-passage geometry: the robot's own outline (robot_footprint 0.60 x 0.46, base_link at its centre)
+    guide_tight_arcs: true
+    scan_memory_through: 4
+    watch_lag_fade: true
+    watch_accel: 0.6     # m/s^2, the braking the watch assumes; the cart's measured braking is unknown
+    enable: true
+    robot_r: 0.23        # outline half width 0.23; below the file's surge_planner/robot_r 0.38
+    expansion: 0.30      # map inflation there (3 cells of 0.1 m)
+    after_failed_plans: 6  # the file's 5 tries + 1 after its virtual obstacles are cleared
+    x_min: -0.30         # the outline (body frame, +x forward)
+    x_max: 0.43  # the real front: the model's 0.351 m plus the bumper plate; the LiDAR head at 0.414
+    y_min: -0.23
+    y_max: 0.23
+    margin: 0.05         # the hard minimum
+    field_margin: -2     # the forward fields do not widen the planner's outline; they still stop the robot
+    max_vel: 0.2         # m/s in a passage
+    guide_budget_ms: 6000  # a guide search's time budget (ms)
+    guide_arc_cost: 0.2  # a low arc cost weaves (w sign changes)
+    guide_max_expansions: 200000  # a guide search's expansion budget
+  adaptive:  # the narrow geometry from the first plan, the speed by the outline's clearance (full from full_speed_clearance, min_speed at the margin)
+    enable: true
+    min_speed: 0.3
+    full_speed_clearance: 0.4
+  topo:                       # topological routing over the map folder's topology/
+    lookahead: 5.0            # [m] the carrot SURGE plans to, this far ahead along the route
+    update_dist: 0.5          # [m] the carrot is moved (without a new trajectory) when it moved this far
+    block_ttl: 120.0          # [s] a blocked edge is avoided this long, then tried again
+    sense_range: 15.0         # [m] the route ahead checked against the map for a blockage
+    stall_timeout: 12.0       # [s] no route progress this long -> the edge ahead is blocked ("stall")
+    no_route_timeout: 30.0    # [s] waiting for a route this long -> the mission is aborted
+    attach_max_m: 3.0         # [m] agent_drive: a goal farther than this from the topology has no route
+    block_confirm_m: 1.5      # [m] a blockage seen farther ahead is approached at approach_v and blocked only if still there this close (far LiDAR walls can be ghosts)
+    approach_v: 0.3           # [m/s] the speed while approaching it
+    block_confirm_s: 3.0      # [s] within block_confirm_m a blockage is blocked only if still seen this long
+    direct_retry_s: 30.0      # [s] a direct goal the planner gave up on is tried again (route first) for this long, then aborted
+  tiles:                      # the map folder's tiles/ fill the sliding window
+    slide_threshold: 2.0      # [m] re-centre the window when the robot moved this far
+    prefetch_dist: 30.0       # [m] tiles along the route ahead kept warm in the cache
+  # Safety-scanner style protective fields on SURGE's own command, and the reverse recovery. length/width are the
+  # robot's accepted outline (agent_drive sizes them; a field narrower than the outline is refused).
+  safety:
+    enable: false   # off: agent_drive's collision prevention is the robot's one safety layer
+    length: 0.6  # the robot_footprint's length [m]
+    width: 0.46  # the robot_footprint's width [m]
+    front_base: 0.20          # [m] front field at standstill (also turns with the robot when rotating)
+    front_per_speed: 0.30     # [s] extra front field per m/s
+    side_margin: 0.05
+    rear_len: 0.30            # [m] rear field, checked while reversing
+    stuck_time: 3.0           # [s] in protective stop with a route pending -> reverse recovery
+    reverse_speed: 0.2        # [m/s]
+    reverse_min: 0.3          # [m] then stop reversing as soon as a full turn in place is possible
+    reverse_max: 1.5          # [m]
+  live:                       # agent_drive: the LiDAR's returns the map does not hold, as obstacles
+    ttl_s: 2.0                # [s] a live obstacle cell with no return this long is removed
+    clusters: false           # moving-obstacle circles from clusters of returns (off for the first test)
+  map:
+    min_overlap: 0.6          # agent_drive: a map folder whose tiles miss more of the robot's map is refused
