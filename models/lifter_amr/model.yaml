@@ -76,10 +76,24 @@ meshes:
   - meshes/rig_hull_bumpers.stl
   - meshes/rig_electronics_box.stl
   - meshes/rig_box_handle.stl
+  - meshes/rig_fascia.stl
+  - meshes/rig_camera_mounts.stl
+  - meshes/rig_camera_rims.stl
+  - meshes/rig_trim.stl
+  - meshes/rig_hardware.stl
+  - meshes/rig_contacts.stl
+  - meshes/rig_stops.stl
+  - meshes/rig_lights.stl
   - meshes/rig_lift_deck_plate.stl
   - meshes/rig_lift_deck_pad.stl
+  - meshes/rig_lift_tread.stl
+  - meshes/rig_deck_screws.stl
   - meshes/rig_lift_base_mech.stl
   - meshes/rig_lift_upper_mech.stl
+  - meshes/rig_scanner_housing.stl
+  - meshes/rig_scanner_window.stl
+  - meshes/rig_scanner_cap.stl
+  - meshes/rig_scanner_label.stl
   - ../common/meshes/realsense_d455_body.stl
   - ../common/meshes/realsense_d455_glass.stl
   - ../common/meshes/wt901_housing.stl

@@ -1,50 +1,28 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-  <xacro:macro name="panel_part" params="name xyz size color">
+  <xacro:macro name="panel_part" params="name xyz size">
     <visual name="${name}">
       <origin xyz="${xyz}"/>
       <geometry><box size="${size}"/></geometry>
-      <material name="${name}_finish"><color rgba="${color} 1"/></material>
+      <material name="rear_shell"><color rgba="0.335 0.335 0.365 1"/></material>
     </visual>
   </xacro:macro>
 
   <xacro:macro name="rear_panel">
-    <xacro:property name="grey" value="0.53 0.56 0.62"/>
-    <xacro:property name="graphite" value="0.07 0.08 0.10"/>
-    <xacro:property name="metal" value="0.84 0.87 0.90"/>
-    <!-- Rear depth bay opens to -X between y=-165 and +145 mm. -->
-    <xacro:panel_part name="rear_spine" xyz="-0.445 0 0.201" size="0.180 0.700 0.122" color="${grey}"/>
-    <xacro:panel_part name="rear_right" xyz="-0.5615 -0.2575 0.201" size="0.053 0.185 0.122" color="${grey}"/>
-    <xacro:panel_part name="rear_left" xyz="-0.5615 0.2475 0.201" size="0.053 0.205 0.122" color="${grey}"/>
-    <xacro:panel_part name="rear_right_face" xyz="-0.619 -0.2265 0.201" size="0.062 0.123 0.122" color="${grey}"/>
-    <xacro:panel_part name="rear_left_face" xyz="-0.619 0.2165 0.201" size="0.062 0.143 0.122" color="${grey}"/>
-    <xacro:macro name="rear_corner" params="suffix y">
-      <visual name="rear_corner_${suffix}">
-        <origin xyz="-0.588 ${y} 0.201"/>
-        <geometry><cylinder radius="0.062" length="0.122"/></geometry>
-        <material name="rear_shell"><color rgba="${grey} 1"/></material>
-      </visual>
-    </xacro:macro>
-    <xacro:rear_corner suffix="left" y="0.288"/>
-    <xacro:rear_corner suffix="right" y="-0.288"/>
-
-    <!-- Flush hatch outline, pull handle and panel details are visual only. -->
-    <xacro:panel_part name="hatch_back" xyz="-0.610 0 0.2651" size="0.002 0.542 0.0002" color="${graphite}"/>
-    <xacro:panel_part name="hatch_front" xyz="-0.395 0 0.2651" size="0.002 0.542 0.0002" color="${graphite}"/>
-    <xacro:panel_part name="hatch_left" xyz="-0.5025 0.270 0.2651" size="0.213 0.002 0.0002" color="${graphite}"/>
-    <xacro:panel_part name="hatch_right" xyz="-0.5025 -0.270 0.2651" size="0.213 0.002 0.0002" color="${graphite}"/>
-    <xacro:panel_part name="handle_back" xyz="-0.5575 0.235 0.281" size="0.011 0.011 0.032" color="${metal}"/>
-    <xacro:panel_part name="handle_front" xyz="-0.4475 0.235 0.281" size="0.011 0.011 0.032" color="${metal}"/>
-    <xacro:panel_part name="handle_pull" xyz="-0.5025 0.235 0.297" size="0.121 0.011 0.011" color="${metal}"/>
-    <xacro:panel_part name="service_inlet" xyz="-0.653 0.210 0.205" size="0.006 0.071 0.060" color="${graphite}"/>
-    <xacro:panel_part name="charging_panel" xyz="-0.652 0 0.074" size="0.006 0.438 0.092" color="${graphite}"/>
-    <xacro:panel_part name="contact_upper" xyz="-0.656 0 0.093" size="0.002 0.110 0.011" color="0.86 0.68 0.39"/>
-    <xacro:panel_part name="contact_middle" xyz="-0.656 0 0.074" size="0.002 0.110 0.011" color="0.86 0.68 0.39"/>
-    <xacro:panel_part name="contact_lower" xyz="-0.656 0 0.055" size="0.002 0.110 0.011" color="0.86 0.68 0.39"/>
-    <visual name="rear_estop_button">
-      <origin xyz="-0.662 0.178 0.070" rpy="0 ${pi/2} 0"/>
-      <geometry><cylinder radius="0.022" length="0.014"/></geometry>
-      <material name="rear_red"><color rgba="0.82 0.08 0.09 1"/></material>
+    <!-- The 127 mm walls and 3 mm cover form the 130 mm cabinet. -->
+    <xacro:panel_part name="rear_spine" xyz="-0.445 0 0.1985" size="0.180 0.700 0.127"/>
+    <xacro:panel_part name="rear_right" xyz="-0.5615 -0.2575 0.1985" size="0.053 0.185 0.127"/>
+    <xacro:panel_part name="rear_left" xyz="-0.5615 0.2475 0.1985" size="0.053 0.205 0.127"/>
+    <xacro:panel_part name="rear_right_face" xyz="-0.619 -0.2265 0.1985" size="0.062 0.123 0.127"/>
+    <xacro:panel_part name="rear_left_face" xyz="-0.619 0.2165 0.1985" size="0.062 0.143 0.127"/>
+    <xacro:property name="panel_root" value="file:///opt/gazebo_sim/models/lifter_amr/meshes"/>
+    <visual name="cabinet_corners_and_hatch">
+      <geometry><mesh filename="${panel_root}/rig_electronics_box.stl"/></geometry>
+      <material name="rear_shell"><color rgba="0.335 0.335 0.365 1"/></material>
+    </visual>
+    <visual name="hatch_pull">
+      <geometry><mesh filename="${panel_root}/rig_box_handle.stl"/></geometry>
+      <material name="polished_pull"><color rgba="0.53 0.55 0.56 1"/></material>
     </visual>
   </xacro:macro>
 </robot>
