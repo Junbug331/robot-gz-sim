@@ -105,7 +105,19 @@ target_link_libraries(DepthCameraPlugin PRIVATE
 )
 target_compile_options(DepthCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin WalkingPersonPlugin DepthCameraPlugin
+add_library(FisheyeCameraPlugin SHARED fisheye_camera/FisheyeCameraPlugin.cpp)
+target_link_libraries(FisheyeCameraPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    sdformat::sdformat
+    spdlog::spdlog
+)
+target_compile_options(FisheyeCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin WalkingPersonPlugin DepthCameraPlugin FisheyeCameraPlugin
     LIBRARY DESTINATION lib
 )
 
@@ -199,6 +211,16 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_camera_lens_distortion PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_camera_lens_distortion COMMAND test_camera_lens_distortion)
+
+    add_executable(test_fisheye_camera_remap
+        ../cpp/tests/test_fisheye_camera_remap.cpp
+    )
+    target_link_libraries(test_fisheye_camera_remap PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_fisheye_camera_remap PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_fisheye_camera_remap COMMAND test_fisheye_camera_remap)
 
     add_executable(test_arm_kinematics_and_encoder
         ../cpp/tests/test_arm_kinematics_and_encoder.cpp

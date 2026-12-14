@@ -1,0 +1,158 @@
+<?xml version="1.0"?>
+<!-- Reusable calibrated Kannala-Brandt circular fisheye camera macro for Gazebo Jetty / ROS 2.
+     Two-stage optical pipeline:
+       1. GPU OGRE2 wideanglecamera renders a square equidistant full-hemisphere raw stream
+          (scale_to_hfov=false, f = 1 / raw_cutoff_rad) on an internal raw topic.
+       2. gazebo_sim::FisheyeCameraPlugin remaps each raw frame using the exact OpenCV
+          4-term Kannala-Brandt polynomial (fx, fy, cx, cy, k1..k4), scaled to runtime output
+          resolution, with configurable circular aperture, natural illumination falloff,
+          recessed lens-barrel rim, and seeded Gaussian sensor noise, publishing synchronized
+          gz.msgs.Image and gz.msgs.CameraInfo (EQUIDISTANT) on the public camera topics. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="fisheye_camera" params="
+      name:=camera_fisheye
+      parent:=base_link
+      xyz:='0 0 0'
+      rpy:='0 0 0'
+      image_topic:=__default__
+      camera_info_topic:=__default__
+      raw_topic:=__default__
+      width:=640
+      height:=360
+      fps:=30
+      calib_width:=1920
+      calib_height:=1080
+      fx:=450.0
+      fy:=450.0
+      cx:=960.0
+      cy:=540.0
+      k1:=0.0
+      k2:=0.0
+      k3:=0.0
+      k4:=0.0
+      raw_cutoff_rad:=1.56
+      raw_size:=0
+      env_texture_size:=1024
+      clip_near:=0.05
+      clip_far:=30.0
+      image_circle_radius_px:=0.0
+      vignette_feather_px:=24.0
+      barrel_rim_outer_px:=0.0
+      barrel_rim_feather_px:=20.0
+      barrel_rim_gain:=0.0
+      natural_vignette_strength:=0.20
+      noise_stddev:=0.005
+      noise_seed:=0
+      add_lens_visual:=true">
+
+    <xacro:property name="_out_img_topic" value="${'/' + name + '/image' if image_topic == '__default__' else image_topic}"/>
+    <xacro:property name="_out_info_topic" value="${'/' + name + '/camera_info' if camera_info_topic == '__default__' else camera_info_topic}"/>
+    <xacro:property name="_raw_img_topic" value="${'/' + name + '/raw_equidistant' if raw_topic == '__default__' else raw_topic}"/>
+    <xacro:property name="_raw_info_topic" value="${_raw_img_topic + '_info'}"/>
+    <xacro:property name="_raw_f" value="${1.0 / float(raw_cutoff_rad)}"/>
+    <xacro:property name="_auto_raw_sz" value="${min(1536, max(512, int(((int(height) * 130) // 100 + 15) // 16) * 16))}"/>
+    <xacro:property name="_eff_raw_sz" value="${int(raw_size) if int(raw_size) > 0 else _auto_raw_sz}"/>
+    <xacro:property name="_eff_env_sz" value="${int(env_texture_size)}"/>
+    <xacro:property name="_show_lens_vis" value="${str(add_lens_visual).lower() == 'true'}"/>
+
+    <link name="${name}_link">
+      <inertial>
+        <mass value="0.045"/>
+        <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+      </inertial>
+      <xacro:if value="${_show_lens_vis}">
+        <visual name="${name}_lens">
+          <origin xyz="-0.014 0 0" rpy="0 ${pi/2} 0"/>
+          <geometry><cylinder radius="0.008" length="0.010"/></geometry>
+          <material name="${name}_optics_mat"><color rgba="0.05 0.06 0.08 1.0"/></material>
+        </visual>
+      </xacro:if>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${name}_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <link name="${name}_optical_frame"/>
+    <joint name="${name}_optical_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_optical_frame"/>
+      <origin xyz="0 0 0" rpy="-1.570796326795 0 -1.570796326795"/>
+    </joint>
+
+    <!-- Stage 1: GPU cubemap equidistant full-hemisphere raw capture. -->
+    <gazebo reference="${name}_link">
+      <sensor name="${name}_sensor" type="wideanglecamera">
+        <always_on>1</always_on>
+        <update_rate>${fps}</update_rate>
+        <visualize>false</visualize>
+        <topic>${_raw_img_topic}</topic>
+        <camera name="${name}_raw">
+          <camera_info_topic>${_raw_info_topic}</camera_info_topic>
+          <horizontal_fov>${2.0 * float(raw_cutoff_rad)}</horizontal_fov>
+          <image>
+            <width>${_eff_raw_sz}</width>
+            <height>${_eff_raw_sz}</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>${clip_near}</near>
+            <far>${clip_far}</far>
+          </clip>
+          <lens>
+            <type>custom</type>
+            <custom_function>
+              <c1>1.0</c1>
+              <c2>1.0</c2>
+              <c3>0.0</c3>
+              <f>${_raw_f}</f>
+              <fun>id</fun>
+            </custom_function>
+            <scale_to_hfov>false</scale_to_hfov>
+            <cutoff_angle>${raw_cutoff_rad}</cutoff_angle>
+            <env_texture_size>${_eff_env_sz}</env_texture_size>
+          </lens>
+        </camera>
+      </sensor>
+    </gazebo>
+
+    <!-- Stage 2: Exact OpenCV Kannala-Brandt remap, circular aperture vignette, and CameraInfo. -->
+    <gazebo>
+      <plugin filename="libFisheyeCameraPlugin.so" name="gazebo_sim::FisheyeCameraPlugin">
+        <input_topic>${_raw_img_topic}</input_topic>
+        <output_topic>${_out_img_topic}</output_topic>
+        <output_camera_info_topic>${_out_info_topic}</output_camera_info_topic>
+        <frame_id>${name}_optical_frame</frame_id>
+        <width>${width}</width>
+        <height>${height}</height>
+        <calib_width>${calib_width}</calib_width>
+        <calib_height>${calib_height}</calib_height>
+        <fx>${fx}</fx>
+        <fy>${fy}</fy>
+        <cx>${cx}</cx>
+        <cy>${cy}</cy>
+        <k1>${k1}</k1>
+        <k2>${k2}</k2>
+        <k3>${k3}</k3>
+        <k4>${k4}</k4>
+        <raw_width>${_eff_raw_sz}</raw_width>
+        <raw_height>${_eff_raw_sz}</raw_height>
+        <raw_f>${_raw_f}</raw_f>
+        <raw_cutoff_rad>${raw_cutoff_rad}</raw_cutoff_rad>
+        <image_circle_radius_px>${image_circle_radius_px}</image_circle_radius_px>
+        <vignette_feather_px>${vignette_feather_px}</vignette_feather_px>
+        <barrel_rim_outer_px>${barrel_rim_outer_px}</barrel_rim_outer_px>
+        <barrel_rim_feather_px>${barrel_rim_feather_px}</barrel_rim_feather_px>
+        <barrel_rim_gain>${barrel_rim_gain}</barrel_rim_gain>
+        <natural_vignette_strength>${natural_vignette_strength}</natural_vignette_strength>
+        <noise_stddev>${noise_stddev}</noise_stddev>
+        <noise_seed>${noise_seed}</noise_seed>
+      </plugin>
+    </gazebo>
+
+  </xacro:macro>
+
+</robot>

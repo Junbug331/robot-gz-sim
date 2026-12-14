@@ -1,0 +1,285 @@
+#include "gazebo_sim_policy/FisheyeCameraRemap.h"
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+constexpr double kPi = 3.14159265358979323846;
+
+// Render a synthetic RGB8 equidistant source frame where each 3D optical direction encodes
+// an analytical color gradient, or a pinpoint Gaussian spot at a target 3D optical ray.
+void renderEquidistantSpot(uint32_t src_w, uint32_t src_h, double src_f,
+                           double rx, double ry, double rz,
+                           double sigma_px, std::vector<uint8_t> &img)
+{
+    img.assign(static_cast<std::size_t>(src_w) * static_cast<std::size_t>(src_h) * 3u, 0u);
+    const double src_cx   = 0.5 * static_cast<double>(src_w) - 0.5;
+    const double src_cy   = 0.5 * static_cast<double>(src_h) - 0.5;
+    const double src_f_px = 0.5 * static_cast<double>(src_w) * src_f;
+
+    const double norm  = std::sqrt(rx * rx + ry * ry + rz * rz);
+    const double ux    = rx / norm;
+    const double uy    = ry / norm;
+    const double uz    = rz / norm;
+    const double theta = std::acos(std::clamp(uz, -1.0, 1.0));
+    const double sin_t = std::hypot(ux, uy);
+    const double u_c   = (sin_t > 1e-12) ? (src_cx + src_f_px * theta * (ux / sin_t)) : src_cx;
+    const double v_c   = (sin_t > 1e-12) ? (src_cy + src_f_px * theta * (uy / sin_t)) : src_cy;
+
+    const int x0 = std::max(0, static_cast<int>(std::floor(u_c - 4.0 * sigma_px)));
+    const int x1 = std::min(static_cast<int>(src_w) - 1, static_cast<int>(std::ceil(u_c + 4.0 * sigma_px)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(v_c - 4.0 * sigma_px)));
+    const int y1 = std::min(static_cast<int>(src_h) - 1, static_cast<int>(std::ceil(v_c + 4.0 * sigma_px)));
+
+    for (int y = y0; y <= y1; ++y)
+    {
+        for (int x = x0; x <= x1; ++x)
+        {
+            const double dx = static_cast<double>(x) - u_c;
+            const double dy = static_cast<double>(y) - v_c;
+            const double w  = std::exp(-0.5 * (dx * dx + dy * dy) / (sigma_px * sigma_px));
+            const uint8_t v = static_cast<uint8_t>(std::clamp(std::lround(255.0 * w), 0L, 255L));
+            const std::size_t off = (static_cast<std::size_t>(y) * src_w + static_cast<std::size_t>(x)) * 3u;
+            img[off]     = v;
+            img[off + 1] = v;
+            img[off + 2] = v;
+        }
+    }
+}
+
+void computeCentroid(const std::vector<uint8_t> &img, uint32_t w, uint32_t h, double &cx_out, double &cy_out)
+{
+    double sum_w = 0.0;
+    double sum_x = 0.0;
+    double sum_y = 0.0;
+    for (uint32_t y = 0u; y < h; ++y)
+    {
+        for (uint32_t x = 0u; x < w; ++x)
+        {
+            const uint8_t v = img[(static_cast<std::size_t>(y) * w + x) * 3u];
+            if (v > 8u)
+            {
+                const double wt = static_cast<double>(v);
+                sum_w += wt;
+                sum_x += wt * static_cast<double>(x);
+                sum_y += wt * static_cast<double>(y);
+            }
+        }
+    }
+    ASSERT_GT(sum_w, 100.0);
+    cx_out = sum_x / sum_w;
+    cy_out = sum_y / sum_w;
+}
+
+TEST(FisheyeCameraRemapTest, KannalaBrandtProjectionMatchesSubPixelAcrossField)
+{
+    // Full off-center anisotropic 4-term Kannala-Brandt fisheye lens at 960x540 (half of 1920x1080).
+    FisheyeRemapConfig cfg{};
+    cfg.output_width           = 960u;
+    cfg.output_height          = 540u;
+    cfg.calib_width            = 1920u;
+    cfg.calib_height           = 1080u;
+    cfg.fx                     = 450.015;
+    cfg.fy                     = 450.202;
+    cfg.cx                     = 1003.161;
+    cfg.cy                     = 595.683;
+    cfg.fisheye_k              = {-0.028212, 0.010529, -0.016584, 0.007508};
+    cfg.src_width              = 704u;
+    cfg.src_height             = 704u;
+    cfg.src_cutoff_rad         = 1.56;
+    cfg.src_f                  = 1.0 / cfg.src_cutoff_rad;
+    cfg.image_circle_radius_px = 560.0;
+    cfg.vignette_feather_px    = 24.0;
+    cfg.barrel_rim_outer_px    = 640.0;
+    cfg.barrel_rim_feather_px  = 20.0;
+    cfg.barrel_rim_gain        = 0.25;
+    cfg.natural_vignette_strength = 0.0;
+    cfg.noise_stddev           = 0.0;
+
+    FisheyeCameraRemap remap;
+    std::string        why;
+    ASSERT_TRUE(remap.configure(cfg, why)) << why;
+
+    // Verify scaled intrinsics match exact pixel-center scaling.
+    EXPECT_NEAR(remap.scaledIntrinsics().fx, 450.015 * 0.5, 1e-9);
+    EXPECT_NEAR(remap.scaledIntrinsics().fy, 450.202 * 0.5, 1e-9);
+    EXPECT_NEAR(remap.scaledIntrinsics().cx, (1003.161 + 0.5) * 0.5 - 0.5, 1e-9);
+    EXPECT_NEAR(remap.scaledIntrinsics().cy, (595.683 + 0.5) * 0.5 - 0.5, 1e-9);
+
+    std::vector<uint8_t> src;
+    std::vector<uint8_t> dst(static_cast<std::size_t>(cfg.output_width) * cfg.output_height * 3u);
+
+    // Sample rays across the clear optical field (0..65 deg, multiple azimuths).
+    double max_err_px = 0.0;
+    double sum_sq     = 0.0;
+    int    count      = 0;
+    for (double deg : {0.0, 20.0, 40.0, 55.0, 65.0})
+    {
+        const double th = deg * kPi / 180.0;
+        const std::vector<double> az_list = (deg == 0.0) ? std::vector<double>{0.0}
+                                                         : std::vector<double>{0.0, 1.1, 2.5, -1.8};
+        for (double az : az_list)
+        {
+            const double rx = std::sin(th) * std::cos(az);
+            const double ry = std::sin(th) * std::sin(az);
+            const double rz = std::cos(th);
+
+            double exp_u = 0.0, exp_v = 0.0;
+            ASSERT_TRUE(remap.lensModel().project(rx, ry, rz, exp_u, exp_v));
+            // Skip spots that land too close to the cropped bottom/top sensor edge.
+            if (exp_u < 20.0 || exp_u > cfg.output_width - 20.0 ||
+                exp_v < 20.0 || exp_v > cfg.output_height - 20.0)
+                continue;
+
+            renderEquidistantSpot(cfg.src_width, cfg.src_height, cfg.src_f, rx, ry, rz, 2.2, src);
+            ASSERT_TRUE(remap.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst.data()));
+
+            double got_u = 0.0, got_v = 0.0;
+            computeCentroid(dst, cfg.output_width, cfg.output_height, got_u, got_v);
+            const double err = std::hypot(got_u - exp_u, got_v - exp_v);
+            max_err_px = std::max(max_err_px, err);
+            sum_sq += err * err;
+            ++count;
+        }
+    }
+    ASSERT_GE(count, 12);
+    const double rmse_px = std::sqrt(sum_sq / static_cast<double>(count));
+    EXPECT_LT(rmse_px, 0.25);
+    EXPECT_LT(max_err_px, 0.50);
+}
+
+TEST(FisheyeCameraRemapTest, CircularApertureBarrelRimAndNaturalVignetteProfile)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.output_width              = 640u;
+    cfg.output_height             = 360u;
+    cfg.calib_width               = 1920u;
+    cfg.calib_height              = 1080u;
+    cfg.fx                        = 450.0;
+    cfg.fy                        = 450.0;
+    cfg.cx                        = 1003.0;
+    cfg.cy                        = 595.0;
+    cfg.fisheye_k                 = {-0.028, 0.010, -0.016, 0.007};
+    cfg.src_width                 = 512u;
+    cfg.src_height                = 512u;
+    cfg.src_cutoff_rad            = 1.56;
+    cfg.src_f                     = 1.0 / cfg.src_cutoff_rad;
+    cfg.image_circle_radius_px    = 558.0;
+    cfg.vignette_feather_px       = 24.0;
+    cfg.barrel_rim_outer_px       = 640.0;
+    cfg.barrel_rim_feather_px     = 20.0;
+    cfg.barrel_rim_gain           = 0.25;
+    cfg.natural_vignette_strength = 0.20;
+    cfg.noise_stddev              = 0.0;
+
+    FisheyeCameraRemap remap;
+    std::string        why;
+    ASSERT_TRUE(remap.configure(cfg, why)) << why;
+
+    // Uniform bright white source (200 across all channels).
+    std::vector<uint8_t> src(static_cast<std::size_t>(cfg.src_width) * cfg.src_height * 3u, 200u);
+    std::vector<uint8_t> dst(static_cast<std::size_t>(cfg.output_width) * cfg.output_height * 3u, 99u);
+    ASSERT_TRUE(remap.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst.data()));
+
+    const auto pxAt = [&](uint32_t x, uint32_t y) -> uint8_t {
+        return dst[(static_cast<std::size_t>(y) * cfg.output_width + x) * 3u];
+    };
+
+    const uint32_t cx_i = static_cast<uint32_t>(std::lround(remap.scaledIntrinsics().cx));
+    const uint32_t cy_i = static_cast<uint32_t>(std::lround(remap.scaledIntrinsics().cy));
+
+    // Optical center must preserve full brightness (200).
+    EXPECT_EQ(pxAt(cx_i, cy_i), 200u);
+
+    // Mid-field inside clear aperture (r_cal = 400 px -> dx = 133 px) has gentle natural vignette.
+    const uint8_t mid_val = pxAt(cx_i + 133u, cy_i);
+    EXPECT_GT(mid_val, 160u);
+    EXPECT_LT(mid_val, 200u);
+
+    // Recessed lens barrel rim (r_cal = 600 px -> dx = 200 px) is dim (~25% * nat_gain of 200 -> ~40).
+    const uint8_t rim_val = pxAt(cx_i + 200u, cy_i);
+    EXPECT_GT(rim_val, 20u);
+    EXPECT_LT(rim_val, 70u);
+
+    // Far left/right corners outside barrel_rim_outer_px must be pure black (0).
+    EXPECT_EQ(pxAt(0u, cy_i), 0u);
+    EXPECT_EQ(pxAt(cfg.output_width - 1u, cy_i), 0u);
+    EXPECT_EQ(pxAt(10u, 10u), 0u);
+    EXPECT_EQ(pxAt(cfg.output_width - 10u, 10u), 0u);
+}
+
+TEST(FisheyeCameraRemapTest, DeterministicNoiseAndDynamicSourceResize)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.output_width           = 320u;
+    cfg.output_height          = 180u;
+    cfg.calib_width            = 1920u;
+    cfg.calib_height           = 1080u;
+    cfg.fx                     = 450.0;
+    cfg.fy                     = 450.0;
+    cfg.cx                     = 960.0;
+    cfg.cy                     = 540.0;
+    cfg.src_width              = 256u;
+    cfg.src_height             = 256u;
+    cfg.src_cutoff_rad         = 1.56;
+    cfg.src_f                  = 1.0 / cfg.src_cutoff_rad;
+    cfg.image_circle_radius_px = 540.0;
+    cfg.noise_stddev           = 0.02;
+    cfg.noise_seed             = 424242u;
+
+    FisheyeCameraRemap r1, r2;
+    std::string        why;
+    ASSERT_TRUE(r1.configure(cfg, why)) << why;
+    ASSERT_TRUE(r2.configure(cfg, why)) << why;
+
+    std::vector<uint8_t> src(256u * 256u * 3u, 128u);
+    std::vector<uint8_t> out1(320u * 180u * 3u);
+    std::vector<uint8_t> out2(320u * 180u * 3u);
+    ASSERT_TRUE(r1.remapRgb8(src.data(), 256u, 256u, out1.data()));
+    ASSERT_TRUE(r2.remapRgb8(src.data(), 256u, 256u, out2.data()));
+    EXPECT_EQ(out1, out2);
+
+    // Consecutive frame gets fresh noise realization.
+    std::vector<uint8_t> out1_next(320u * 180u * 3u);
+    ASSERT_TRUE(r1.remapRgb8(src.data(), 256u, 256u, out1_next.data()));
+    EXPECT_NE(out1, out1_next);
+
+    // Dynamic source resolution change rebuilds LUT seamlessly.
+    std::vector<uint8_t> src_big(384u * 384u * 3u, 128u);
+    ASSERT_TRUE(r1.remapRgb8(src_big.data(), 384u, 384u, out1_next.data()));
+    EXPECT_EQ(r1.config().src_width, 384u);
+    EXPECT_EQ(r1.config().src_height, 384u);
+}
+
+TEST(FisheyeCameraRemapTest, RejectsInvalidConfigs)
+{
+    auto expectBad = [](auto mutate) {
+        FisheyeRemapConfig cfg{};
+        mutate(cfg);
+        FisheyeCameraRemap r;
+        std::string        why;
+        EXPECT_FALSE(r.configure(cfg, why));
+        EXPECT_FALSE(why.empty());
+    };
+    expectBad([](auto &c) { c.output_width = 0u; });
+    expectBad([](auto &c) { c.calib_height = 0u; });
+    expectBad([](auto &c) { c.src_width = 1u; });
+    expectBad([](auto &c) { c.fx = -10.0; });
+    expectBad([](auto &c) { c.cx = std::numeric_limits<double>::quiet_NaN(); });
+    expectBad([](auto &c) { c.src_cutoff_rad = 3.5; });
+    expectBad([](auto &c) { c.barrel_rim_gain = 1.5; });
+    expectBad([](auto &c) { c.natural_vignette_strength = 0.95; });
+    expectBad([](auto &c) { c.noise_stddev = -0.01; });
+}
+
+}  // namespace
+}  // namespace gazebo_sim
