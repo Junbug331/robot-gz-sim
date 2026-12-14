@@ -16,10 +16,12 @@
       rpy:='0 0 0'
       update_rate:=106.26
       topic:=/imu/raw
-      enable_sensor:=true">
+      enable_sensor:=true
+      show_visual:=true">
 
     <xacro:property name="_en_wt901" value="${str(enable_sensor).lower() == 'true'}"/>
     <xacro:property name="_alias_imu" value="${str(alias_imu_link).lower() == 'true'}"/>
+    <xacro:property name="_show_wt901_vis" value="${str(show_visual).lower() == 'true'}"/>
 
     <link name="${link_name}">
       <inertial>
@@ -27,11 +29,13 @@
         <mass value="0.014"/>
         <inertia ixx="0.00000177" ixy="0.0" ixz="0.0" iyy="0.00000333" iyz="0.0" izz="0.00000458"/>
       </inertial>
-      <visual name="${link_name}_housing">
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${wt901_common_mesh_root}/wt901_housing.stl"/></geometry>
-        <material name="wt901_enclosure_dark"><color rgba="0.12 0.13 0.15 1.0"/></material>
-      </visual>
+      <xacro:if value="${_show_wt901_vis}">
+        <visual name="${link_name}_housing">
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><mesh filename="${wt901_common_mesh_root}/wt901_housing.stl"/></geometry>
+          <material name="wt901_enclosure_dark"><color rgba="0.12 0.13 0.15 1.0"/></material>
+        </visual>
+      </xacro:if>
     </link>
     <joint name="${joint_name}" type="fixed">
       <parent link="${parent}"/>

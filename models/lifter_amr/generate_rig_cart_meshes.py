@@ -22,7 +22,6 @@ import rig_visuals  # noqa: E402
 from rig_params import DEFAULT_RIG, DEFAULT_REAL_RACK, RealRackParams, RigParams  # noqa: E402
 from generate_realsense_d455_meshes import (  # noqa: E402
     build_realsense_d455_combined_tris as _build_d455_combined_tris,
-    build_wt901_housing_tris as _build_wt901_housing_tris,
 )
 from stl_primitives import (  # noqa: E402
     Tri,
@@ -84,7 +83,6 @@ def _rig_meshes(rig: RigParams) -> dict[str, list[Tri]]:
             tris.extend(_transform_tris(mesh, (x, y, rig.lidar_scan_z_m), (0.0, 0.0, yaw)))
     for xyz, rpy in cameras:
         tris.extend(_transform_tris(_build_d455_combined_tris(), xyz, rpy))
-    tris.extend(_transform_tris(_build_wt901_housing_tris(), WT901_IMU_XYZ, WT901_IMU_RPY))
     return {**fixed, **deck, **scanner, "model": tris}
 
 

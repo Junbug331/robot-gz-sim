@@ -59,7 +59,7 @@ def fascia(parts, rig):
     # Close the ends between the solid side walls, including the top and underside.
     for sign, lo, hi, shell in (
         (1, bottom, top, parts["fascia"]),
-        (-1, rig.box_top_z_m - rig.upper_panel_height_m, rig.box_top_z_m - 0.003, parts["electronics_box"]),
+        (-1, rig.box_top_z_m - rig.upper_panel_height_m, rig.box_top_z_m, parts["electronics_box"]),
     ):
         x, inner = sign * hx, sign * 0.535
         left, right = -sign * 0.145, sign * 0.165
@@ -68,11 +68,8 @@ def fascia(parts, rig):
         if sign > 0:
             add_quad(shell, (inner, left, hi), (x, left, hi), (x, right, hi), (inner, right, hi))
         else:
-            # Tuck the stereo cover 0.2 mm inside the solid lid used in depth-only mode.
-            roof = rig.box_top_z_m - 0.0002
-            edge = x + 0.0002
-            add_quad(shell, (-0.625, left, roof), (edge, left, roof), (edge, right, roof), (-0.625, right, roof))
-            add_quad(shell, (x, left, hi), (x, right, hi), (edge, right, roof), (edge, left, roof))
+            # Flush outward-facing roof skin from the 50 mm near-clip boundary (-0.610) to the rear edge (-0.650).
+            add_quad(shell, (-0.610, left, hi), (x, left, hi), (x, right, hi), (-0.610, right, hi))
 
     for side in (-1, 1):
         parts["hardware"] += dial(0.650, 0.654, side * 0.193, 0.042, 0.005)
@@ -90,13 +87,24 @@ def fascia(parts, rig):
             parts["trim"] += dial(-0.657, -0.658, side * 0.102 + offset, 0.064, 0.004)
     for sign, z in ((1, 0.074), (-1, 0.065)):
         y = -sign * 0.181
-        parts["trim"] += dial(sign * 0.65, sign * 0.661, y, z, 0.023, 32)
-        parts["stops"] += dial(sign * 0.661, sign * 0.673, y, z, 0.021, 40)
-        parts["stops"] += dial(sign * 0.673, sign * 0.674, y, z, 0.012, 28)
+        if sign < 0:
+            # Lower rear emergency stop with a yellow safety collar behind the red mushroom head.
+            parts["trim"] += dial(-0.650, -0.658, y, z, 0.023, 32)
+            parts["stop_collars"] += dial(-0.658, -0.6635, y, z, 0.0185, 32)
+            head_start, head_end = -0.6635, -0.6745
+            cap_end = -0.6755
+            knurl_start, knurl_end = -0.665, -0.6735
+        else:
+            parts["trim"] += dial(0.650, 0.661, y, z, 0.023, 32)
+            head_start, head_end = 0.661, 0.673
+            cap_end = 0.674
+            knurl_start, knurl_end = 0.663, 0.672
+        parts["stops"] += dial(head_start, head_end, y, z, 0.021, 40)
+        parts["stops"] += dial(head_end, cap_end, y, z, 0.012, 28)
         for i in range(32):
             a = math.tau * i / 32
             parts["stops"] += dial(
-                sign * 0.663, sign * 0.672, y + 0.0208 * math.cos(a), z + 0.0208 * math.sin(a), 0.001, 6
+                knurl_start, knurl_end, y + 0.0208 * math.cos(a), z + 0.0208 * math.sin(a), 0.001, 6
             )
 
 
@@ -126,9 +134,13 @@ def controls(parts):
     for y in (-0.170, -0.208, -0.246):
         dark += dial(-0.650, -0.656, y, 0.184, 0.013)
         if y != -0.246:
-            parts["fascia"] += dial(-0.656, -0.658, y, 0.184, 0.010)
-            dark += box_tris(-0.659, y, 0.184, 0.002, 0.013, 0.006)
-            silver += box_tris(-0.6602, y, 0.183, 0.0006, 0.010, 0.001)
+            parts["switchgear"] += dial(-0.656, -0.658, y, 0.184, 0.0105)
+            silver += box_tris(-0.6584, y, 0.184, 0.0010, 0.0145, 0.0072)
+            dark += box_tris(-0.6591, y, 0.184, 0.0014, 0.0128, 0.0056)
+            if y == -0.170:
+                parts["usb_accent"] += box_tris(-0.6601, y, 0.1852, 0.0008, 0.0108, 0.0022)
+            else:
+                silver += box_tris(-0.6601, y, 0.1842, 0.0006, 0.0102, 0.0012)
     # Fine panel seam and the four pairs of edge fasteners.
     for side in (-1, 1):
         for y in (0.088, 0.268):
@@ -147,7 +159,7 @@ def panels(parts, rig):
         cx - 0.1075, cx + 0.1075, -0.2635, 0.2635, z + 0.00025, z + 0.0005, (0.018,) * 4
     )
     for side in (-1, 1):
-        for y in (-0.255, -0.170, 0.170, 0.255):
+        for y in (-0.255, -0.128, 0.0, 0.128, 0.255):
             x = cx + side * 0.134
             trim += cylinder_axis((x, y, z), (x, y, z + 0.0005), 0.004, 12)
         for x in (cx - 0.070, cx + 0.070):
@@ -172,7 +184,18 @@ def panels(parts, rig):
 
 
 def fittings(rig: RigParams, cameras) -> dict[str, list[Tri]]:
-    parts = dict(trim=[], hardware=[], fascia=[], contacts=[], stops=[], lights=[], switchgear=[], electronics_box=[])
+    parts = dict(
+        trim=[],
+        hardware=[],
+        fascia=[],
+        contacts=[],
+        stops=[],
+        stop_collars=[],
+        lights=[],
+        switchgear=[],
+        usb_accent=[],
+        electronics_box=[],
+    )
     fascia(parts, rig)
     controls(parts)
     panels(parts, rig)

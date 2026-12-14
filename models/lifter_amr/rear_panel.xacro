@@ -9,12 +9,12 @@
   </xacro:macro>
 
   <xacro:macro name="rear_panel">
-    <!-- The 127 mm walls and 3 mm cover form the 130 mm cabinet. -->
-    <xacro:panel_part name="rear_spine" xyz="-0.445 0 0.1985" size="0.180 0.700 0.127"/>
-    <xacro:panel_part name="rear_right" xyz="-0.5615 -0.2575 0.1985" size="0.053 0.185 0.127"/>
-    <xacro:panel_part name="rear_left" xyz="-0.5615 0.2475 0.1985" size="0.053 0.205 0.127"/>
-    <xacro:panel_part name="rear_right_face" xyz="-0.619 -0.2265 0.1985" size="0.062 0.123 0.127"/>
-    <xacro:panel_part name="rear_left_face" xyz="-0.619 0.2165 0.1985" size="0.062 0.143 0.127"/>
+    <!-- Full 130 mm cabinet walls flush with the rounded corners and top cover at z = 0.265 m. -->
+    <xacro:panel_part name="rear_spine" xyz="-0.445 0 0.200" size="0.180 0.700 0.130"/>
+    <xacro:panel_part name="rear_right" xyz="-0.5615 -0.2575 0.200" size="0.053 0.185 0.130"/>
+    <xacro:panel_part name="rear_left" xyz="-0.5615 0.2475 0.200" size="0.053 0.205 0.130"/>
+    <xacro:panel_part name="rear_right_face" xyz="-0.619 -0.2265 0.200" size="0.062 0.123 0.130"/>
+    <xacro:panel_part name="rear_left_face" xyz="-0.619 0.2165 0.200" size="0.062 0.143 0.130"/>
     <xacro:property name="panel_root" value="file:///opt/gazebo_sim/models/lifter_amr/meshes"/>
     <visual name="cabinet_corners_and_hatch">
       <geometry><mesh filename="${panel_root}/rig_electronics_box.stl"/></geometry>
@@ -22,7 +22,7 @@
     </visual>
     <visual name="hatch_pull">
       <geometry><mesh filename="${panel_root}/rig_box_handle.stl"/></geometry>
-      <material name="polished_pull"><color rgba="0.53 0.55 0.56 1"/></material>
+      <material name="polished_pull"><color rgba="0.56 0.58 0.61 1"/></material>
     </visual>
   </xacro:macro>
 </robot>

@@ -81,10 +81,12 @@ meshes:
   - meshes/rig_camera_rims.stl
   - meshes/rig_camera_glass.stl
   - meshes/rig_switchgear.stl
+  - meshes/rig_usb_accent.stl
   - meshes/rig_trim.stl
   - meshes/rig_hardware.stl
   - meshes/rig_contacts.stl
   - meshes/rig_stops.stl
+  - meshes/rig_stop_collars.stl
   - meshes/rig_lights.stl
   - meshes/rig_lift_deck_plate.stl
   - meshes/rig_lift_deck_pad.stl
@@ -96,6 +98,7 @@ meshes:
   - meshes/rig_scanner_window.stl
   - meshes/rig_scanner_cap.stl
   - meshes/rig_scanner_label.stl
+  - meshes/rig_scanner_accent.stl
   - ../common/meshes/realsense_d455_body.stl
   - ../common/meshes/realsense_d455_glass.stl
   - ../common/meshes/wt901_housing.stl

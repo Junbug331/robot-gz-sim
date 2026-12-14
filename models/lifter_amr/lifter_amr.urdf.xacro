@@ -120,9 +120,17 @@
       <geometry><mesh filename="${mesh_root}/rig_stops.stl"/></geometry>
       <material name="rig_stops_finish"><color rgba="0.55 0.044 0.046 1"/></material>
     </visual>
+    <visual name="stop_collars">
+      <geometry><mesh filename="${mesh_root}/rig_stop_collars.stl"/></geometry>
+      <material name="rig_stop_collars_finish"><color rgba="0.72 0.56 0.02 1"/></material>
+    </visual>
     <visual name="switchgear">
       <geometry><mesh filename="${mesh_root}/rig_switchgear.stl"/></geometry>
       <material name="graphite"><color rgba="0.055 0.060 0.072 1"/></material>
+    </visual>
+    <visual name="usb_accent">
+      <geometry><mesh filename="${mesh_root}/rig_usb_accent.stl"/></geometry>
+      <material name="rig_usb_blue"><color rgba="0.02 0.24 0.75 1"/></material>
     </visual>
     <visual name="lights">
       <geometry><mesh filename="${mesh_root}/rig_lights.stl"/></geometry>
@@ -144,23 +152,12 @@
       </visual>
     </xacro:if>
     <xacro:rear_panel/>
-    <!-- The outward-facing cabinet skin completes the lid above the rear color and IR views. -->
-    <xacro:property name="use_roof_skin" value="${b_d455_color or b_d455_infra}"/>
+    <!-- Solid ceiling over the rear camera cavity stops behind the 50 mm near-clip plane; outward skin closes the last 40 mm flush at z = 0.265 m. -->
     <visual name="rear_roof">
-      <origin xyz="-0.5025 0 0.2635">
-        <xacro:attribute name="xyz" value="${'-0.490 0 0.2635' if use_roof_skin else '-0.5025 0 0.2635'}"/>
-      </origin>
-      <geometry>
-        <box size="0.295 0.700 0.003">
-          <xacro:attribute name="size" value="${'0.270 0.700 0.003' if use_roof_skin else '0.295 0.700 0.003'}"/>
-        </box>
-      </geometry>
-      <material name="rig_box_grey"><color rgba="0.36 0.36 0.39 1"/></material>
+      <origin xyz="-0.5725 -0.010 0.2635"/>
+      <geometry><box size="0.075 0.310 0.003"/></geometry>
+      <material name="rear_shell"><color rgba="0.335 0.335 0.365 1"/></material>
     </visual>
-    <xacro:if value="${use_roof_skin}">
-      <xacro:panel_part name="roof_left" xyz="-0.6375 0.2475 0.2635" size="0.025 0.205 0.003"/>
-      <xacro:panel_part name="roof_right" xyz="-0.6375 -0.2575 0.2635" size="0.025 0.185 0.003"/>
-    </xacro:if>
 
     <!-- Primitive box colliders matching 1.300 x 0.700 m approximate-tape hull (within 1.36 x 0.72 m footprint) and rear box. -->
     <collision name="lifter_body_col">
@@ -307,15 +304,19 @@
       </inertial>
       <visual name="scanner_housing">
         <geometry><mesh filename="${mesh_root}/rig_scanner_housing.stl"/></geometry>
-        <material name="rig_scanner_housing_finish"><color rgba="0.055 0.224 0.392 1"/></material>
+        <material name="rig_scanner_housing_finish"><color rgba="0.60 0.59 0.55 1"/></material>
       </visual>
       <visual name="scanner_cap">
         <geometry><mesh filename="${mesh_root}/rig_scanner_cap.stl"/></geometry>
-        <material name="rig_scanner_cap_finish"><color rgba="0.064 0.069 0.077 1"/></material>
+        <material name="rig_scanner_cap_finish"><color rgba="0.045 0.048 0.055 1"/></material>
       </visual>
       <visual name="scanner_label">
         <geometry><mesh filename="${mesh_root}/rig_scanner_label.stl"/></geometry>
-        <material name="scanner_badge"><color rgba="0.47 0.49 0.51 1"/></material>
+        <material name="scanner_badge"><color rgba="0.50 0.52 0.54 1"/></material>
+      </visual>
+      <visual name="scanner_accent">
+        <geometry><mesh filename="${mesh_root}/rig_scanner_accent.stl"/></geometry>
+        <material name="scanner_brand_blue"><color rgba="0.03 0.24 0.58 1"/></material>
       </visual>
       <visual name="scanner_window">
         <geometry><mesh filename="${mesh_root}/rig_scanner_window.stl"/></geometry>
@@ -386,7 +387,7 @@
         color_fps="$(arg d455_color_fps)"/>
   </xacro:if>
 
-  <!-- Dedicated WitMotion WT901 IMU (sim-owned mount atop rear electronics box; calibrated noise/scale/latency in launch_defaults.yaml). -->
+  <!-- Dedicated WitMotion WT901 IMU (sim-owned mount; visual hidden so the top service hatch stays flush). -->
   <xacro:wt901_imu
       parent="base_link"
       link_name="wt901_imu_link"
@@ -396,7 +397,8 @@
       rpy="0 0 0"
       update_rate="106.26"
       topic="${fleet_imu_raw_topic}"
-      enable_sensor="$(arg enable_wt901_imu)"/>
+      enable_sensor="$(arg enable_wt901_imu)"
+      show_visual="false"/>
 
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">

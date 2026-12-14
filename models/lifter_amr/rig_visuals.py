@@ -12,7 +12,6 @@ from stl_primitives import (
     cylinder_axis,
     extrude_polygon_z,
     rounded_rect_ring,
-    tube_path,
 )
 
 
@@ -52,8 +51,8 @@ def rear_corners(rig: RigParams) -> list[Tri]:
     hx, hy = rig.hull_len_m / 2, rig.box_wid_m / 2
     z0 = rig.box_top_z_m - rig.upper_panel_height_m
     r = rig.box_corner_r_m
-    return slab(-hx, -hx + r, -hy, -hy + r, z0, rig.box_top_z_m - 0.003, (r, 0, 0, 0)) + slab(
-        -hx, -hx + r, hy - r, hy, z0, rig.box_top_z_m - 0.003, (0, 0, 0, r)
+    return slab(-hx, -hx + r, -hy, -hy + r, z0, rig.box_top_z_m, (r, 0, 0, 0)) + slab(
+        -hx, -hx + r, hy - r, hy, z0, rig.box_top_z_m, (0, 0, 0, r)
     )
 
 
@@ -73,22 +72,55 @@ def cabinet_boxes() -> list[Tri]:
 
 
 def handle(rig: RigParams) -> list[Tri]:
-    cx, y = rig.box_center_x_m, rig.box_wid_m / 2 - 0.115
+    cx, y = rig.box_center_x_m, rig.box_wid_m / 2 - 0.123
     half = rig.box_handle_len_m / 2
     z = rig.box_top_z_m
-    bend = 0.012
+    bend = 0.011
+    tube_r = 0.0050
     zc = z + rig.box_handle_h_m - bend
-    points = [(cx - half, y, z)]
+
+    # Smooth planar-swept U-handle along the robot's X axis with zero segment seams.
+    stations = [((cx - half, y, z - 0.0005), (-1.0, 0.0, 0.0))]
+    bend_steps = 10
+    for k in range(bend_steps + 1):
+        a = k * (math.pi * 0.5) / bend_steps
+        stations.append(
+            ((cx - half + bend - bend * math.cos(a), y, zc + bend * math.sin(a)), (-math.cos(a), 0.0, math.sin(a)))
+        )
+    for k in range(bend_steps + 1):
+        a = (bend_steps - k) * (math.pi * 0.5) / bend_steps
+        stations.append(
+            ((cx + half - bend + bend * math.cos(a), y, zc + bend * math.sin(a)), (math.cos(a), 0.0, math.sin(a)))
+        )
+    stations.append(((cx + half, y, z - 0.0005), (1.0, 0.0, 0.0)))
+
+    segs = 20
+    rings = []
+    for (px, py, pz), (nx, ny, nz) in stations:
+        ring = []
+        for k in range(segs):
+            th = math.tau * k / segs
+            ct, st = math.cos(th), math.sin(th)
+            ring.append((px + tube_r * ct * nx, py + tube_r * st, pz + tube_r * ct * nz))
+        rings.append(ring)
+
+    tris: list[Tri] = []
+    for r0, r1 in zip(rings, rings[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            add_quad(tris, r0[k], r1[k], r1[kn], r0[kn])
+    p_start, p_end = stations[0][0], stations[-1][0]
+    for k in range(segs):
+        kn = (k + 1) % segs
+        tris.append((p_start, rings[0][k], rings[0][kn]))
+        tris.append((p_end, rings[-1][kn], rings[-1][k]))
+
+    # Pair of round machined thumb latches near the left and right ends of the hatch.
     for side in (-1, 1):
-        for k in range(7):
-            a = (k if side == -1 else 6 - k) * math.pi / 12
-            points.append((cx + side * (half - bend + bend * math.cos(a)), y, zc + bend * math.sin(a)))
-    points.append((cx + half, y, z))
-    tris = tube_path(points, 0.0055, segs=16)
-    for side in (-1, 1):
-        x = cx + side * half
-        tris += cylinder_axis((x, y, z), (x, y, z + 0.002), 0.009)
-        tris += cylinder_axis((cx, side * 0.252, z), (cx, side * 0.252, z + 0.005), 0.008)
+        ly = side * 0.249
+        tris += cylinder_axis((cx, ly, z), (cx, ly, z + 0.0018), 0.0072, segs=32)
+        tris += cylinder_axis((cx, ly, z + 0.0018), (cx, ly, z + 0.0055), 0.0088, segs=32)
+        tris += cylinder_axis((cx, ly, z + 0.0055), (cx, ly, z + 0.0060), 0.0082, segs=32)
     return tris
 
 
@@ -164,13 +196,20 @@ def scanner() -> dict[str, list[Tri]]:
     cap = cylinder_axis((0, 0, 0.009), (0, 0, 0.013), 0.029, 32)
     cap += cylinder_axis((0, 0, -0.021), (0, 0, -0.015), 0.031, 32)
     label = box_tris(0, 0.0307, -0.037, 0.039, 0.001, 0.026)
-    for x in (-0.014, 0.014):
-        cap += cylinder_axis((x, 0.0312, -0.042), (x, 0.032, -0.042), 0.0025, 12)
-    cap += box_tris(0, 0.0314, -0.032, 0.026, 0.0008, 0.006)
+    for x in (-0.013, 0.0, 0.013):
+        r = 0.0015 if x == 0.0 else 0.0024
+        cap += cylinder_axis((x, 0.0312, -0.042), (x, 0.0318, -0.042), r, 12)
+    accent = box_tris(0, 0.0314, -0.0295, 0.024, 0.0008, 0.0055)
     glass = []
     for low, high in ((-0.015, -0.001), (0.001, 0.009)):
         glass += cylinder_axis((0, 0, low), (0, 0, high), 0.0275, 32)
-    return dict(scanner_housing=housing, scanner_cap=cap, scanner_window=glass, scanner_label=label)
+    return dict(
+        scanner_housing=housing,
+        scanner_cap=cap,
+        scanner_window=glass,
+        scanner_label=label,
+        scanner_accent=accent,
+    )
 
 def caster(cx: float, cy: float) -> list[Tri]:
     """Match the 30 mm spherical caster visual at floor level."""
