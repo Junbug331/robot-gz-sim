@@ -466,36 +466,6 @@ def build_pedestal_dark() -> list[Tri]:
     for dx in (-0.115, 0.0, 0.115):
         for dy in (-0.255, 0.255):
             tris.extend(cylinder_axis((dx, dy, z1 + 0.0002), (dx, dy, z1 + 0.002), 0.0032, segs=8))
-    # Cable gland beneath yellow E-stop box on -Y side (_20).
-    tris.extend(cylinder_axis((-0.045, -hy - 0.022, 0.025), (-0.045, -hy - 0.022, 0.050), 0.007, segs=10))
-    return tris
-
-
-def build_pedestal_estop_yellow() -> list[Tri]:
-    """Side-mounted bright yellow E-stop switch box on pedestal (-Y face, matching _20)."""
-    hy = PED_WID_M * 0.5
-    # Compact industrial yellow E-stop enclosure (68 x 44 x 68 mm) mounted near rear-upper corner.
-    ring_xz = rounded_rect_ring(-0.079, -0.011, 0.042, 0.110, 0.010, 0.010, 0.010, 0.010, segs=5)
-    return extrude_polygon_y(ring_xz, -hy - 0.042, -hy)
-
-
-def build_pedestal_estop_red() -> list[Tri]:
-    """Red mushroom E-stop button protruding from yellow box + curved red safety cable loop (_20)."""
-    hy = PED_WID_M * 0.5
-    tris = _revolved_solid(
-        (-0.045, -hy - 0.042, 0.076), (0.0, -1.0, 0.0),
-        [(0.012, 0.0), (0.012, 0.010), (0.020, 0.012), (0.020, 0.024), (0.016, 0.028), (0.0, 0.028)],
-        segs=20,
-    )
-    # Red safety cable drop curving neatly into the lower side of the pedestal (_20).
-    cable_pts: list[Vec3] = [
-        (-0.045, -hy - 0.022, 0.028),
-        (-0.045, -hy - 0.024, -0.015),
-        (-0.020, -hy - 0.020, -0.045),
-        (0.015, -hy - 0.008, -0.055),
-        (0.030, -hy, -0.050),
-    ]
-    tris.extend(tube_path(cable_pts, 0.004, segs=10))
     return tris
 
 
@@ -899,8 +869,6 @@ def generate_all(models_root: Path | None = None) -> dict[Path, int]:
         (mesh_dir / "arm_pedestal_cabinet.stl", build_pedestal_cabinet(), "arm_pedestal_cabinet"),
         (mesh_dir / "arm_pedestal_plate.stl", build_pedestal_plate(), "arm_pedestal_plate"),
         (mesh_dir / "arm_pedestal_dark.stl", build_pedestal_dark(), "arm_pedestal_dark"),
-        (mesh_dir / "arm_pedestal_estop_yellow.stl", build_pedestal_estop_yellow(), "arm_pedestal_estop_yellow"),
-        (mesh_dir / "arm_pedestal_estop_red.stl", build_pedestal_estop_red(), "arm_pedestal_estop_red"),
         # 6-DOF FAIRINO FR5 manipulator + wrist camera + aluminum gripper
         (mesh_dir / "arm_base_flange.stl", build_arm_base_flange(), "arm_base_flange"),
         (mesh_dir / "arm_base_collar.stl", build_arm_base_collar(), "arm_base_collar"),

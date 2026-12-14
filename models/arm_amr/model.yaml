@@ -46,8 +46,6 @@ meshes:
   - meshes/arm_pedestal_cabinet.stl
   - meshes/arm_pedestal_plate.stl
   - meshes/arm_pedestal_dark.stl
-  - meshes/arm_pedestal_estop_yellow.stl
-  - meshes/arm_pedestal_estop_red.stl
   - meshes/arm_base_flange.stl
   - meshes/arm_base_collar.stl
   - meshes/arm_link1_white.stl
