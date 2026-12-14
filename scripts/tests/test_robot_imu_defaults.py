@@ -31,12 +31,18 @@ class RobotImuDefaultsTests(unittest.TestCase):
                     "imu_gyro_bias_rw_std",
                     "imu_accel_bias_init_std_mps2",
                     "imu_gyro_bias_init_std_rad_s",
+                    "imu_orient_rp_noise_std_rad",
+                    "imu_orient_yaw_noise_std_rad",
                 ):
                     if key in data:
                         self.assertGreaterEqual(float(data[key]), 0.0, f"{robot}.{key} negative")
                 for key in ("imu_accel_scale", "imu_gyro_scale"):
                     if key in data:
                         self.assertGreater(float(data[key]), 0.0, f"{robot}.{key} non-positive")
+                if robot != "generic_diff_drive":
+                    self.assertGreater(float(data["imu_orient_rp_noise_std_rad"]), 0.0, f"{robot} missing orient RP noise")
+                    self.assertGreater(float(data["imu_orient_yaw_noise_std_rad"]), 0.0, f"{robot} missing orient yaw noise")
+                    self.assertEqual(str(data.get("imu_orient_yaw_bias_drift", "")).lower(), "true")
 
     def test_rig93_and_rig85_measured_wt901_values_pinned(self) -> None:
         r93 = yaml.safe_load((MODELS_DIR / "lifter_amr" / "launch_defaults.yaml").read_text(encoding="utf-8"))

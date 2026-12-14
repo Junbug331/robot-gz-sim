@@ -25,6 +25,9 @@ struct ImuNoiseConfig
     std::array<double, 3> gyro_bias_init_rad_s{0.0, 0.0, 0.0};
     double                accel_bias_init_std_mps2  = 0.0;     // Per-axis turn-on draw std at configure()
     double                gyro_bias_init_std_rad_s  = 0.0;     // Per-axis turn-on draw std at configure()
+    double                orient_rp_noise_std_rad   = 0.0;     // Built-in AHRS roll/pitch white noise [rad]
+    double                orient_yaw_noise_std_rad  = 0.0;     // Built-in AHRS yaw white noise [rad]
+    bool                  orient_yaw_bias_drift     = false;   // 6-axis AHRS cumulative yaw drift from gyro Z bias
     std::array<double, 3> mount_rpy_rad{0.0, 0.0, 0.0};        // Z-Y-X RPY rotation from imu to body
 };
 
@@ -90,6 +93,16 @@ inline bool validateImuNoiseConfig(const ImuNoiseConfig &cfg, std::string &why)
     if (!std::isfinite(cfg.gyro_bias_init_std_rad_s) || cfg.gyro_bias_init_std_rad_s < 0.0)
     {
         why = "gyro_bias_init_std_rad_s must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.orient_rp_noise_std_rad) || cfg.orient_rp_noise_std_rad < 0.0)
+    {
+        why = "orient_rp_noise_std_rad must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.orient_yaw_noise_std_rad) || cfg.orient_yaw_noise_std_rad < 0.0)
+    {
+        why = "orient_yaw_noise_std_rad must be finite and >= 0";
         return false;
     }
     if (!finite3(cfg.accel_bias_init_mps2) || !finite3(cfg.gyro_bias_init_rad_s) || !finite3(cfg.mount_rpy_rad))
@@ -163,8 +176,9 @@ public:
         b_q_imu_ = imuQuatFromRpy(cfg_.mount_rpy_rad[0], cfg_.mount_rpy_rad[1], cfg_.mount_rpy_rad[2]);
         rng_.seed(seed);
         normal_.reset();
-        accel_bias_ = cfg_.accel_bias_init_mps2;
-        gyro_bias_  = cfg_.gyro_bias_init_rad_s;
+        accel_bias_    = cfg_.accel_bias_init_mps2;
+        gyro_bias_     = cfg_.gyro_bias_init_rad_s;
+        yaw_drift_rad_ = 0.0;
         if (cfg_.accel_bias_init_std_mps2 > 0.0)
         {
             for (std::size_t k = 0; k < 3u; ++k)
@@ -211,7 +225,27 @@ public:
             cfg_.gyro_scale * g_rot[2] + gyro_bias_[2] + in.fault_gyro_z_step +
                 cfg_.gyro_noise_std_rad_s * normal_(rng_),
         };
-        out.orientation_xyzw = q_rot;
+        if (cfg_.orient_yaw_bias_drift)
+        {
+            yaw_drift_rad_ += (gyro_bias_[2] + in.fault_gyro_z_step) * dt_s;
+        }
+        auto q_out = q_rot;
+        if (cfg_.orient_rp_noise_std_rad > 0.0 || cfg_.orient_yaw_noise_std_rad > 0.0 || cfg_.orient_yaw_bias_drift)
+        {
+            const double d_roll  = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
+            const double d_pitch = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
+            const double d_yaw   = yaw_drift_rad_ +
+                (cfg_.orient_yaw_noise_std_rad > 0.0 ? cfg_.orient_yaw_noise_std_rad * normal_(rng_) : 0.0);
+            q_out = imuQuatMul(imuQuatFromRpy(0.0, 0.0, d_yaw),
+                               imuQuatMul(q_rot, imuQuatFromRpy(d_roll, d_pitch, 0.0)));
+            const double n = std::sqrt(q_out[0] * q_out[0] + q_out[1] * q_out[1] +
+                                       q_out[2] * q_out[2] + q_out[3] * q_out[3]);
+            if (n > 1e-12 && std::isfinite(n))
+            {
+                q_out = {q_out[0] / n, q_out[1] / n, q_out[2] / n, q_out[3] / n};
+            }
+        }
+        out.orientation_xyzw = q_out;
         out.accel_bias_mps2  = accel_bias_;
         out.gyro_bias_rad_s  = gyro_bias_;
         return out;
@@ -220,6 +254,7 @@ public:
     const ImuNoiseConfig        &config() const { return cfg_; }
     const std::array<double, 3> &accelBias() const { return accel_bias_; }
     const std::array<double, 3> &gyroBias() const { return gyro_bias_; }
+    double                       yawDriftRad() const { return yaw_drift_rad_; }
 
 private:
     ImuNoiseConfig                   cfg_{};
@@ -227,6 +262,7 @@ private:
     std::array<double, 4>            b_q_imu_{0.0, 0.0, 0.0, 1.0};
     std::array<double, 3>            accel_bias_{0.0, 0.0, 0.0};
     std::array<double, 3>            gyro_bias_{0.0, 0.0, 0.0};
+    double                           yaw_drift_rad_{0.0};
     std::mt19937                     rng_;
     std::normal_distribution<double> normal_{0.0, 1.0};
 };

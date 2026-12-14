@@ -67,6 +67,9 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     cfg.gyro_scale               = declare_parameter<double>("gyro_scale", 1.0);
     cfg.accel_bias_init_std_mps2 = std::max(0.0, declare_parameter<double>("accel_bias_init_std_mps2", 0.0));
     cfg.gyro_bias_init_std_rad_s = std::max(0.0, declare_parameter<double>("gyro_bias_init_std_rad_s", 0.0));
+    cfg.orient_rp_noise_std_rad  = std::max(0.0, declare_parameter<double>("orient_rp_noise_std_rad", 0.0));
+    cfg.orient_yaw_noise_std_rad = std::max(0.0, declare_parameter<double>("orient_yaw_noise_std_rad", 0.0));
+    cfg.orient_yaw_bias_drift    = declare_parameter<bool>("orient_yaw_bias_drift", false);
 
     const auto accel_init = declare_parameter<std::vector<double>>("accel_bias_init_mps2", {0.0, 0.0, 0.0});
     if (accel_init.size() == 3u) cfg.accel_bias_init_mps2 = {accel_init[0], accel_init[1], accel_init[2]};

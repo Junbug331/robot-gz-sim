@@ -147,6 +147,8 @@ class GazeboModelConformanceTests(unittest.TestCase):
                     self.assertAlmostEqual(float(cfg["min_range_m"]), 0.05, places=6)
                     self.assertAlmostEqual(float(cfg["max_range_m"]), 25.0, places=6)
                     self.assertAlmostEqual(float(cfg["range_noise_std_m"]), 0.003, places=6)
+                    self.assertAlmostEqual(float(cfg["range_noise_per_m"]), 0.0004, places=6)
+                    self.assertAlmostEqual(float(cfg["range_bias_rw_std"]), 0.0005, places=6)
 
 
 if __name__ == "__main__":

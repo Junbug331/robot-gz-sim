@@ -381,5 +381,49 @@ TEST(ImuNoiseModelTest, TimedReleaseQueueHasSubMillisecondJitterAndHonorsClear)
     queue.stop();
 }
 
+TEST(ImuNoiseModelTest, OrientationNoiseAndSixAxisYawDriftMatchSpec)
+{
+    // WT901 datasheet: 0.05 deg (0.000873 rad) attitude jitter + 6-axis cumulative yaw drift from gyro Z bias.
+    ImuNoiseConfig cfg{};
+    cfg.accel_noise_std_mps2     = 0.0;
+    cfg.gyro_noise_std_rad_s     = 0.0;
+    cfg.accel_bias_rw_std        = 0.0;
+    cfg.gyro_bias_rw_std         = 0.0;
+    cfg.gyro_bias_init_rad_s     = {0.0, 0.0, 0.001};  // 1 mrad/s steady Z bias -> 0.01 rad over 10 s
+    cfg.orient_rp_noise_std_rad  = 0.000873;
+    cfg.orient_yaw_noise_std_rad = 0.000873;
+    cfg.orient_yaw_bias_drift    = true;
+
+    ImuNoiseModel model;
+    std::string   why;
+    ASSERT_TRUE(model.configure(cfg, why, 0xCAFE1234u)) << why;
+
+    ImuSampleInput in{};
+    in.dt_s = 0.01;  // 100 Hz
+    double sum_roll_sq  = 0.0;
+    double sum_pitch_sq = 0.0;
+    double sum_yaw_err_sq = 0.0;
+    const int kSteps = 1000;  // 10.0 s
+    for (int i = 0; i < kSteps; ++i)
+    {
+        const auto out = model.step(in);
+        const auto &q  = out.orientation_xyzw;
+        const double norm = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        EXPECT_NEAR(norm, 1.0, 1e-12);
+        const double roll  = std::atan2(2.0 * (q[3] * q[0] + q[1] * q[2]), 1.0 - 2.0 * (q[0] * q[0] + q[1] * q[1]));
+        const double pitch = std::asin(std::clamp(2.0 * (q[3] * q[1] - q[2] * q[0]), -1.0, 1.0));
+        const double yaw   = std::atan2(2.0 * (q[3] * q[2] + q[0] * q[1]), 1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]));
+        const double expected_drift = 0.001 * static_cast<double>(i + 1) * in.dt_s;
+        sum_roll_sq += roll * roll;
+        sum_pitch_sq += pitch * pitch;
+        sum_yaw_err_sq += (yaw - expected_drift) * (yaw - expected_drift);
+    }
+
+    EXPECT_NEAR(model.yawDriftRad(), 0.01, 1e-12);
+    EXPECT_NEAR(std::sqrt(sum_roll_sq / kSteps), cfg.orient_rp_noise_std_rad, cfg.orient_rp_noise_std_rad * 0.12);
+    EXPECT_NEAR(std::sqrt(sum_pitch_sq / kSteps), cfg.orient_rp_noise_std_rad, cfg.orient_rp_noise_std_rad * 0.12);
+    EXPECT_NEAR(std::sqrt(sum_yaw_err_sq / kSteps), cfg.orient_yaw_noise_std_rad, cfg.orient_yaw_noise_std_rad * 0.12);
+}
+
 }  // namespace
 }  // namespace gazebo_sim
