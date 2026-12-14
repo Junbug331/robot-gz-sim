@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Generate deterministic watertight binary STL visual meshes for arm_amr (MOONS manipulator AMR).
+"""Generate deterministic watertight binary STL visual meshes for arm_amr (manipulator AMR).
 
-Grounded in the real MOONS MBDV AMR + FAIRINO FR5 + rear pedestal cabinet + machined-aluminum
+Grounded in the physical dual-LiDAR mobile base + 6-DOF cobot + rear pedestal cabinet + machined-aluminum
 2-finger gripper photos and motion video. Zero external dependencies (Python stdlib only).
 
 Generates:
-  - models/arm_amr/meshes/*.stl (multi-material base, rear pedestal cabinet, and 6-DOF FR5 + gripper)
-  - models/arm_amr/model.stl    (combined MOONS mobile base preview mesh in metres)
+  - models/arm_amr/meshes/*.stl (multi-material base, rear pedestal cabinet, and 6-DOF cobot + gripper)
+  - models/arm_amr/model.stl    (combined arm_amr mobile base preview mesh in metres)
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from stl_primitives import (  # noqa: E402
 )
 
 # ---------------------------------------------------------------------------
-# Calibrated MOONS chassis envelope & sensor poses (must stay invariant)
+# Calibrated arm_amr chassis envelope & sensor poses (must stay invariant)
 # ---------------------------------------------------------------------------
 
 HULL_LEN_M = 0.800
@@ -450,11 +450,11 @@ def build_pedestal_plate() -> list[Tri]:
 
 
 def build_pedestal_dark() -> list[Tri]:
-    """Top cable grommet behind FR5 base (_23), side panel seam & fasteners (_21, _22)."""
+    """Top cable grommet behind arm base (_23), side panel seam & fasteners (_21, _22)."""
     hy = PED_WID_M * 0.5
     z1 = PED_H_M * 0.5
     tris: list[Tri] = []
-    # Black rubber cable exit grommet on top plate behind FR5 base (_23).
+    # Black rubber cable exit grommet on top plate behind arm base (_23).
     tris.extend(cylinder_axis((-0.095, -0.025, z1 - 0.001), (-0.095, -0.025, z1 + 0.009), 0.016, segs=16))
     # Subtle side panel center vertical seam bar & 6 black fastener heads per side (_21, _22).
     for sy in (-1.0, 1.0):
@@ -470,13 +470,13 @@ def build_pedestal_dark() -> list[Tri]:
 
 
 # ---------------------------------------------------------------------------
-# C. 6-DOF FAIRINO FR5 Manipulator (arm_base_link, arm_link1..arm_link6)
+# C. 6-DOF Cobot Manipulator (arm_base_link, arm_link1..arm_link6)
 #    All visuals align strictly to Modified-DH frames in arm_amr.urdf.xacro.
 # ---------------------------------------------------------------------------
 
 
 def build_arm_base_flange() -> list[Tri]:
-    """Flared porcelain-white FR5 mounting base pedestal with 4 bolt-gusset ears (arm_base_link)."""
+    """Flared porcelain-white arm mounting base pedestal with 4 bolt-gusset ears (arm_base_link)."""
     tris = _revolved_solid(
         (0.0, 0.0, 0.0), (0.0, 0.0, 1.0),
         [
@@ -562,7 +562,7 @@ def build_arm_link2_white() -> list[Tri]:
         ],
         segs=28,
     ))
-    # J3 elbow drum (x=-0.425, y=0) with iconic FR5 smooth hemispherical/bullet outer dome (+Z2, _23, _17).
+    # J3 elbow drum (x=-0.425, y=0) with smooth hemispherical/bullet outer dome (+Z2, _23, _17).
     elbow_prof = [(0.051, 0.0), (0.0525, 0.003), (0.0525, 0.094)]
     elbow_prof.extend(_dome_profile(0.0525, 0.094, 0.036, steps=8))
     tris.extend(_revolved_solid((-0.425, 0.0, 0.075), (0.0, 0.0, 1.0), elbow_prof, segs=32))
@@ -804,7 +804,7 @@ def build_arm_wrist_dark() -> list[Tri]:
 
 
 # ---------------------------------------------------------------------------
-# D. Combined browser 3D preview model.stl (MOONS mobile base in metres)
+# D. Combined browser 3D preview model.stl (arm_amr mobile base in metres)
 # ---------------------------------------------------------------------------
 
 
@@ -869,7 +869,7 @@ def generate_all(models_root: Path | None = None) -> dict[Path, int]:
         (mesh_dir / "arm_pedestal_cabinet.stl", build_pedestal_cabinet(), "arm_pedestal_cabinet"),
         (mesh_dir / "arm_pedestal_plate.stl", build_pedestal_plate(), "arm_pedestal_plate"),
         (mesh_dir / "arm_pedestal_dark.stl", build_pedestal_dark(), "arm_pedestal_dark"),
-        # 6-DOF FAIRINO FR5 manipulator + wrist camera + aluminum gripper
+        # 6-DOF cobot manipulator + wrist camera + aluminum gripper
         (mesh_dir / "arm_base_flange.stl", build_arm_base_flange(), "arm_base_flange"),
         (mesh_dir / "arm_base_collar.stl", build_arm_base_collar(), "arm_base_collar"),
         (mesh_dir / "arm_link1_white.stl", build_arm_link1_white(), "arm_link1_white"),

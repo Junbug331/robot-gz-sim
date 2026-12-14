@@ -176,7 +176,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             box = parts[name]
             x, y, z = map(float, box.get("xyz").split())
             dx, dy, dz = map(float, box.get("size").split())
-            self.assertAlmostEqual(z + dz/2, 0.262)
+            self.assertAlmostEqual(z + dz / 2, 0.265)
             self.assertTrue(x - dx/2 >= -0.535001 or y - dy/2 >= 0.144999 or y + dy/2 <= -0.164999)
 
     def test_rear_box_and_imu_share_the_same_roof(self) -> None:
@@ -185,9 +185,11 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertIsNotNone(roof)
         x, y, z = map(float, roof.find("origin").get("xyz").split())
         length, width, height = map(float, roof.find("geometry/box").get("size").split())
-        self.assertAlmostEqual(x - length / 2, -0.650)
-        self.assertAlmostEqual(x + length / 2, -0.355)
-        self.assertAlmostEqual(width, 0.700)
+        # Solid ceiling over the rear camera cavity stops at x=-0.610 behind the 50 mm near-clip plane;
+        # flush 130 mm cabinet walls and outward skin complete the top at z=0.265 m.
+        self.assertAlmostEqual(x - length / 2, -0.610)
+        self.assertAlmostEqual(x + length / 2, -0.535)
+        self.assertAlmostEqual(width, 0.310)
         self.assertAlmostEqual(z - height / 2, 0.262)
         self.assertAlmostEqual(z + height / 2, 0.265)
         for path in (ULAMR_ROBOT_YAML, LIFTER_MODEL_YAML):
