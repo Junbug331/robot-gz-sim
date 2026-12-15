@@ -277,7 +277,10 @@ def render_human_actor_xml(
         </trajectory>"""
             )
     traj_xml = "\n".join(trajectories)
-    loop_str = "true" if (loop or not waypoints) else "false"
+    # Gazebo Jetty OGRE2 stalls startup on <actor><script><loop>false</loop> when cameras are active.
+    # Non-looping routes keep <loop>false</loop> on WalkingPersonPlugin and hold the actor at its final
+    # stand trajectory for final_dwell_s while leaving <actor><script><loop>true</loop>.
+    loop_str = "true"
     return f"""    <actor name="{actor_name}">
       <skin>
         <filename>{HUMAN_ACTOR_WALK_URI}</filename>

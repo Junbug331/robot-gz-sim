@@ -61,7 +61,9 @@ class TestKtNarrowWorlds(unittest.TestCase):
         )
         self.assertEqual(check["intrusions"], 0)
 
-        # Verify WalkingPersonPlugin and <actor> both use <loop>false</loop> and stop at y=-0.50.
+        # Verify WalkingPersonPlugin uses <loop>false</loop> and stops at y=-0.50;
+        # <actor> keeps <loop>true</loop> with a long final stand trajectory to avoid
+        # Gazebo Jetty OGRE2 startup stalls on <actor><script><loop>false</loop>.
         worker_model = next(m for m in world.findall("model") if m.attrib["name"] == "walking_worker")
         plugin = worker_model.find("plugin")
         self.assertIsNotNone(plugin)
@@ -73,7 +75,10 @@ class TestKtNarrowWorlds(unittest.TestCase):
 
         actor = world.find("actor")
         self.assertIsNotNone(actor)
-        self.assertEqual(actor.findtext("./script/loop"), "false")
+        self.assertEqual(actor.findtext("./script/loop"), "true")
+        trajs = actor.findall("./script/trajectory")
+        self.assertGreaterEqual(len(trajs), 3)
+        self.assertEqual(trajs[-1].attrib.get("type"), "stand")
 
         # --no-worker omits walking_worker and actor cleanly.
         no_worker_sdf = wf_gen.render_tight_corner_sdf(include_worker=False)

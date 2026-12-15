@@ -344,7 +344,7 @@
         <interpolate_x>false</interpolate_x>
       </animation>
       <script>
-        <loop>false</loop>
+        <loop>true</loop>
         <delay_start>0.000</delay_start>
         <auto_start>true</auto_start>
         <trajectory id="0" type="stand">
