@@ -40,8 +40,7 @@ TEST(SweptLidarNoiseModelTest, SliceBoundedContinuousOffsetsSatisfyPluginTimingC
         const int64_t period_ns = std::llround(1e9 / rate_hz);
         auto slice_ns = [&](uint32_t k) -> int64_t {
             if (slices == 1u) return 0;
-            if (full_circle) return static_cast<int64_t>(k) * std::max<int64_t>(1000000LL, period_ns / slices);
-            return std::llround(static_cast<double>(k) * static_cast<double>(active_ns) / (slices - 1u));
+            return computeSweptSliceOffsetNs(k, slices, period_ns, active_ns, full_circle);
         };
         const int64_t span_ns = slices == 1u ? 0 : slice_ns(slices - 1u);
         ASSERT_EQ(span_ns, expected_span_ns);
@@ -65,11 +64,12 @@ TEST(SweptLidarNoiseModelTest, SliceBoundedContinuousOffsetsSatisfyPluginTimingC
         {
             EXPECT_EQ(offsets[k * beams / slices], static_cast<int32_t>(slice_ns(k) / 1000));
         }
-        if (slices > 1u)
+        if (slices > 1u && beams / slices > 2u)
         {
+            const uint32_t mid = (beams / slices) / 2u;
             // Non-final slice must produce strictly increasing intra-slice timestamps (continuous sweep).
-            EXPECT_GT(offsets[20], offsets[0]);
-            EXPECT_LT(offsets[20], offsets[beams / slices]);
+            EXPECT_GT(offsets[mid], offsets[0]);
+            EXPECT_LT(offsets[mid], offsets[beams / slices]);
         }
     };
 
@@ -77,6 +77,93 @@ TEST(SweptLidarNoiseModelTest, SliceBoundedContinuousOffsetsSatisfyPluginTimingC
     check_case(720u, 10.0, 20u, true, 100000000LL, 95000000LL);
     check_case(811u, 15.0, 20u, false, 66481482LL, 66481482LL);
     check_case(811u, 15.0, 1u, false, 50000000LL, 0LL);
+    check_case(720u, 15.0, 100u, true, 66666667LL, 66000000LL);
+}
+
+TEST(SweptLidarNoiseModelTest, ExactSliceTimingAndZeroRevolutionPhaseDriftOver1000Revs)
+{
+    struct Preset
+    {
+        const char *name;
+        double      rate_hz;
+        double      fov_deg;
+        uint32_t    slices;
+        int64_t     expected_span_ns;
+    };
+    const Preset presets[] = {
+        {"TiM571_15Hz_270deg_20sl", 15.0, 270.0, 20u, 50000000LL},
+        {"STL27L_10Hz_360deg_20sl", 10.0, 360.0, 20u, 95000000LL},
+        {"LDS01_5Hz_360deg_20sl", 5.0, 360.0, 20u, 190000000LL},
+        {"FullCircle_15Hz_360deg_100sl", 15.0, 360.0, 100u, 66000000LL},
+    };
+
+    // High-slice full-circle scans must not clamp slice spacing to >= 1 ms.
+    EXPECT_EQ(computeSweptSliceOffsetNs(1u, 100u, 66666667LL, 66666667LL, true), 666667LL);
+    EXPECT_EQ(computeSweptSliceOffsetNs(99u, 100u, 66666667LL, 66666667LL, true), 66000000LL);
+
+    constexpr int kRevs = 1000;
+    for (int64_t dt_ns : {1000000LL, 2000000LL})
+    {
+        for (const Preset &p : presets)
+        {
+            SCOPED_TRACE(::testing::Message() << p.name << " dt_ns=" << dt_ns);
+            const bool    full_circle = std::abs(p.fov_deg) >= 359.5;
+            const int64_t period_ns   = static_cast<int64_t>(std::llround(1e9 / p.rate_hz));
+            const int64_t active_ns =
+                full_circle ? period_ns : static_cast<int64_t>(std::llround(period_ns * (std::abs(p.fov_deg) / 360.0)));
+
+            ASSERT_EQ(computeSweptSliceOffsetNs(0u, p.slices, period_ns, active_ns, full_circle), 0LL);
+            ASSERT_EQ(computeSweptSliceOffsetNs(p.slices - 1u, p.slices, period_ns, active_ns, full_circle),
+                      p.expected_span_ns);
+
+            int64_t  scan_start = dt_ns;
+            uint32_t next_slice = 0u;
+            int64_t  sim_ns     = 0LL;
+            int64_t  first_start = -1LL;
+            int64_t  last_start  = -1LL;
+            int      completed   = 0;
+
+            while (completed < kRevs)
+            {
+                sim_ns += dt_ns;
+                int64_t target_ns =
+                    scan_start + computeSweptSliceOffsetNs(next_slice, p.slices, period_ns, active_ns, full_circle);
+                if (sim_ns < target_ns) continue;
+
+                bool published_this_tick = false;
+                do
+                {
+                    const int64_t sample_ns = target_ns;
+                    if (++next_slice == p.slices)
+                    {
+                        if (first_start < 0) first_start = scan_start;
+                        EXPECT_EQ(sample_ns - scan_start, p.expected_span_ns);
+                        EXPECT_GE(sim_ns - sample_ns, 0LL);
+                        EXPECT_LE(sim_ns - sample_ns, dt_ns);
+                        last_start          = scan_start;
+                        scan_start          = advanceSweptScanStartNs(scan_start, period_ns, sim_ns);
+                        next_slice          = 0u;
+                        published_this_tick = true;
+                        ++completed;
+                    }
+                    target_ns =
+                        scan_start + computeSweptSliceOffsetNs(next_slice, p.slices, period_ns, active_ns, full_circle);
+                } while (target_ns <= sim_ns && (!published_this_tick || next_slice + 1u < p.slices));
+            }
+
+            // Exact zero cumulative phase drift across 1,000 revolutions.
+            const int64_t total_elapsed = last_start - first_start;
+            EXPECT_EQ(total_elapsed, static_cast<int64_t>(kRevs - 1) * period_ns);
+            EXPECT_DOUBLE_EQ(static_cast<double>(total_elapsed) / static_cast<double>(kRevs - 1),
+                             static_cast<double>(period_ns));
+        }
+    }
+
+    // Sim-time jump skips whole missed revolutions while preserving exact revolution phase.
+    const int64_t start0 = 1000000LL;
+    const int64_t period = 66666667LL;
+    const int64_t jumped = advanceSweptScanStartNs(start0, period, start0 + 5LL * period + 123456LL);
+    EXPECT_EQ(jumped, start0 + 5LL * period);
 }
 
 TEST(SweptLidarNoiseModelTest, ContinuousMotionDistortionDeskewsStraightWallExactly)

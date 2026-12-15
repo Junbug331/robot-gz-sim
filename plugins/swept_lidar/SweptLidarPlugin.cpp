@@ -752,8 +752,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 
     // Skip whole missed revolutions after a simulation time jump.
     const int64_t first_due_ns = scan_start_sim_ns_ + sliceOffsetNs(0);
-    if (!full_circle_ && next_slice_idx_ == 0 && scan_period_ns_ > 0 &&
-        sim_ns - first_due_ns >= scan_period_ns_)
+    if (next_slice_idx_ == 0 && scan_period_ns_ > 0 && sim_ns - first_due_ns >= scan_period_ns_)
     {
         scan_start_sim_ns_ += ((sim_ns - first_due_ns) / scan_period_ns_) * scan_period_ns_;
     }
@@ -868,8 +867,8 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     bool published_this_tick = false;
     do
     {
-        const int64_t sample_ns      = full_circle_ ? sim_ns : target_ns;
-        const int32_t offset_us      = slices_per_rev_ == 1u ? 0 : (sample_ns - scan_start_sim_ns_) / 1000;
+        const int64_t sample_ns      = target_ns;
+        const int32_t offset_us      = slices_per_rev_ == 1u ? 0 : static_cast<int32_t>((sample_ns - scan_start_sim_ns_) / 1000);
         const int64_t pose_offset_ns = sim_ns - scan_start_sim_ns_;
         castSlice(next_slice_idx_, offset_us, pose_offset_ns, lidar_pose, slice_twist, active_dropout, *static_grid);
         if (++next_slice_idx_ == slices_per_rev_)
@@ -882,25 +881,18 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_);
             publishCompletedScan(sample_ns, silenced, lidar_pose);
-            scan_start_sim_ns_ = std::max(scan_start_sim_ns_ + scan_period_ns_, sample_ns);
-            next_slice_idx_ = 0;
+            scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, scan_period_ns_, sim_ns);
+            next_slice_idx_     = 0;
             published_this_tick = true;
-            if (full_circle_ || slices_per_rev_ == 1u) return;
-            if (scan_period_ns_ > 0 && sim_ns - scan_start_sim_ns_ >= scan_period_ns_)
-            {
-                scan_start_sim_ns_ += ((sim_ns - scan_start_sim_ns_) / scan_period_ns_) * scan_period_ns_;
-            }
+            if (slices_per_rev_ == 1u) return;
         }
         target_ns = scan_start_sim_ns_ + sliceOffsetNs(next_slice_idx_);
-    } while (!full_circle_ && target_ns <= sim_ns &&
-             (!published_this_tick || next_slice_idx_ + 1u < slices_per_rev_));
+    } while (target_ns <= sim_ns && (!published_this_tick || next_slice_idx_ + 1u < slices_per_rev_));
 }
 
 int64_t SweptLidarPlugin::sliceOffsetNs(uint32_t slice) const
 {
-    if (slices_per_rev_ == 1u) return scan_period_ns_;
-    if (full_circle_) return slice * std::max<int64_t>(1000000, scan_period_ns_ / slices_per_rev_);
-    return std::llround(static_cast<double>(slice) * active_sweep_ns_ / (slices_per_rev_ - 1u));
+    return computeSweptSliceOffsetNs(slice, slices_per_rev_, scan_period_ns_, active_sweep_ns_, full_circle_);
 }
 
 void SweptLidarPlugin::castSlice(uint32_t slice, int32_t offset_us, int64_t pose_offset_ns,

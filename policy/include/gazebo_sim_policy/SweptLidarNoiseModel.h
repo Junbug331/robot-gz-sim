@@ -148,6 +148,36 @@ inline int32_t computeBeamOffsetUs(uint32_t beam_idx,
     return static_cast<int32_t>(ns / 1000LL);
 }
 
+// Exact nominal slice offset [ns] from scan_start_sim_ns without integer truncation or 1 ms floor clamp.
+// Full-circle scans place N slices at k * active_sweep_ns / N; partial-FOV scans span [0, active_sweep_ns].
+inline int64_t computeSweptSliceOffsetNs(uint32_t slice,
+                                         uint32_t slices_per_rev,
+                                         int64_t scan_period_ns,
+                                         int64_t active_sweep_ns,
+                                         bool full_circle)
+{
+    if (slices_per_rev <= 1u) return std::max<int64_t>(0, scan_period_ns);
+    const uint32_t clamped_slice = std::min(slice, slices_per_rev - 1u);
+    const int64_t  span_ns       = std::max<int64_t>(0, active_sweep_ns);
+    const double   denom         = static_cast<double>(full_circle ? slices_per_rev : (slices_per_rev - 1u));
+    return static_cast<int64_t>(std::llround(static_cast<double>(clamped_slice) * static_cast<double>(span_ns) / denom));
+}
+
+// Phase-locked next-revolution start [ns]: advances by exact scan_period_ns (skipping whole missed
+// revolutions after a simulation time jump) so tick quantization never accumulates revolution drift.
+inline int64_t advanceSweptScanStartNs(int64_t scan_start_sim_ns,
+                                       int64_t scan_period_ns,
+                                       int64_t sim_ns)
+{
+    if (scan_period_ns <= 0) return sim_ns;
+    int64_t next_start = scan_start_sim_ns + scan_period_ns;
+    if (sim_ns - next_start >= scan_period_ns)
+    {
+        next_start += ((sim_ns - next_start) / scan_period_ns) * scan_period_ns;
+    }
+    return next_start;
+}
+
 // Compute a continuous, strictly monotonic microsecond offset for beam `beam_idx` within
 // slice [i_begin, i_end) anchored at [slice_offset_ns, next_slice_offset_ns] and clamped to
 // scan_span_ns so:
