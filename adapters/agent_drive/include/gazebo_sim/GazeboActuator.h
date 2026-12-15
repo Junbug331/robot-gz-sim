@@ -31,6 +31,7 @@ public:
     bool on_shutdown() override;
 
     bool                  read(::motor::JointState &out) override;
+    bool position_shares_velocity_scale() const noexcept override { return true; }
     bool                  has_device_contact() const noexcept override { return contact_.load(); }
     bool                  write_velocity(double rad_per_s) override;
     bool                  clear_fault() override;

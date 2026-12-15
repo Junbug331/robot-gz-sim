@@ -112,9 +112,9 @@ void assertBaselineDeltaAndReconnect(const std::string &motor_type, const YAML::
     live_cfg["gazebo"]["command_endpoint"]      = drives.commandEndpoint();
     live_cfg["gazebo"]["watchdog_ms"]           = 400;
     live_cfg["gazebo"]["max_wheel_speed_rad_s"] = max_speed;
-
     auto stack = gz::buildGazeboMotorStack(motor_type, live_cfg, gear_ratio, false, false);
     ASSERT_TRUE(stack && stack->connect() && stack->left->on_configure() && stack->right->on_configure());
+    EXPECT_TRUE(stack->left->position_shares_velocity_scale() && stack->right->position_shares_velocity_scale());
     ASSERT_TRUE(stack->left->on_activate() && stack->right->on_activate());
     if (expect_velocity_limit)
     {
