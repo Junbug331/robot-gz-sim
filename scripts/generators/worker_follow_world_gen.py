@@ -1291,7 +1291,6 @@ def render_tight_corner_sdf(
         TIGHT_CORNER_CROSS_Y_MIN_M - 0.5,
         1.7,
         CEILING_Z_M,
-        model_name="tight_corner_ceiling",
     )
     blobs = generate_sparse_ceiling_blobs(
         -1.6,
@@ -1303,7 +1302,7 @@ def render_tight_corner_sdf(
         margin_m=0.55,
         seed=TIGHT_CORNER_BLOBS_SEED,
     )
-    blobs_xml = render_ceiling_blobs_xml(blobs, model_name="tight_corner_ceiling_blobs")
+    blobs_xml = render_ceiling_blobs_xml(blobs)
 
     worker_xml = ""
     if include_worker:

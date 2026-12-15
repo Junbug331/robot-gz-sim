@@ -122,7 +122,7 @@
       </link>
     </model>
 
-    <model name="kt_vel_replan_aisle_ceiling">
+    <model name="warehouse_ceiling">
       <static>true</static>
       <link name="ceiling">
         <collision name="ceiling_slab_col">
@@ -137,7 +137,7 @@
       </link>
     </model>
 
-    <model name="kt_vel_replan_aisle_ceiling_blobs">
+    <model name="warehouse_ceiling_blobs">
       <static>true</static>
       <link name="blobs">
         <visual name="ceiling_blob_000"><pose>1.3600 0.7942 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>

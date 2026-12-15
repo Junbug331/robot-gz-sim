@@ -32,7 +32,7 @@ class TestKtNarrowWorlds(unittest.TestCase):
         self.assertEqual(world.attrib["name"], "kt_tight_bend")
         # Must contain ceiling blobs and wall collision boxes only (no mesh URIs).
         self.assertNotIn("<mesh>", sdf_text)
-        self.assertIn("kt_tight_bend_ceiling_blobs", sdf_text)
+        self.assertIn("warehouse_ceiling_blobs", sdf_text)
 
     def test_kt_vel_replan_aisle_walls_match_probe_geometry(self) -> None:
         sdf_text, meta = bend_gen.render_kt_vel_replan_aisle_sdf(0.80)
@@ -40,7 +40,7 @@ class TestKtNarrowWorlds(unittest.TestCase):
         self.assertEqual(meta["verification"]["intrusions"], 0)
         self.assertGreater(meta["verification"]["checked_free_samples"], 20000)
         self.assertNotIn("<mesh>", sdf_text)
-        self.assertIn("kt_vel_replan_aisle_ceiling_blobs", sdf_text)
+        self.assertIn("warehouse_ceiling_blobs", sdf_text)
 
     def test_worker_follow_tight_corner_geometry_and_stop_plugin(self) -> None:
         sdf_text = wf_gen.render_tight_corner_sdf(stop_y_m=-0.50, initial_pause_s=10.0, walk_speed_mps=1.0)

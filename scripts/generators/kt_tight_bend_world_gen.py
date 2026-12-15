@@ -453,9 +453,8 @@ def _render_world_shell_sdf(
         ymin - 0.5,
         ymax + 0.5,
         CEILING_Z_M,
-        model_name=f"{world_name}_ceiling",
     )
-    blobs_xml = render_ceiling_blobs_xml(blobs, model_name=f"{world_name}_ceiling_blobs")
+    blobs_xml = render_ceiling_blobs_xml(blobs)
     lights_xml = "\n".join(
         f"""    <light type="point" name="bay_light_{idx}">
       <cast_shadows>false</cast_shadows>
