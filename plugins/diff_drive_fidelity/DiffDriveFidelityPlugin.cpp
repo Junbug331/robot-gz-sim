@@ -291,35 +291,45 @@ void DiffDriveFidelityPlugin::onWheelFault(const gz::msgs::StringMsg &msg)
         return;
     }
 
-    std::lock_guard<std::mutex> lock(fault_mutex_);
+    WheelFaultState log_snap{};
+    {
+        std::lock_guard<std::mutex> lock(fault_mutex_);
+        if (parsed.native_only)
+        {
+            fault_.native_fault_mask       = parsed.native_fault_mask;
+            pending_native_fault_duration_ = parsed.duration_s > 0.0;
+            pending_native_fault_dur_s_    = parsed.duration_s;
+            if (parsed.duration_s <= 0.0) fault_.native_expire_sim_ns = 0;
+            log_snap = fault_;
+        }
+        else
+        {
+            fault_.slip_multiplier         = parsed.slip_multiplier;
+            fault_.encoder_dropout         = parsed.encoder_dropout;
+            fault_.stream_silence          = parsed.stream_silence;
+            fault_.native_fault_mask       = parsed.native_fault_mask;
+            pending_fault_duration_        = parsed.duration_s > 0.0;
+            pending_fault_dur_s_           = parsed.duration_s;
+            pending_native_fault_duration_ = parsed.duration_s > 0.0 && parsed.native_fault_mask != 0u;
+            pending_native_fault_dur_s_    = parsed.duration_s;
+            if (parsed.duration_s <= 0.0)
+            {
+                fault_.expire_sim_ns        = 0;
+                fault_.native_expire_sim_ns = 0;
+            }
+            log_snap = fault_;
+        }
+    }
     if (parsed.native_only)
     {
-        fault_.native_fault_mask       = parsed.native_fault_mask;
-        pending_native_fault_duration_ = parsed.duration_s > 0.0;
-        pending_native_fault_dur_s_    = parsed.duration_s;
-        if (parsed.duration_s <= 0.0) fault_.native_expire_sim_ns = 0;
-        gzmsg << "[DiffDriveFidelityPlugin] native fault update mask=0x" << std::hex << fault_.native_fault_mask
+        gzmsg << "[DiffDriveFidelityPlugin] native fault update mask=0x" << std::hex << log_snap.native_fault_mask
               << std::dec << " duration_s=" << parsed.duration_s << std::endl;
         return;
     }
-
-    fault_.slip_multiplier         = parsed.slip_multiplier;
-    fault_.encoder_dropout         = parsed.encoder_dropout;
-    fault_.stream_silence          = parsed.stream_silence;
-    fault_.native_fault_mask       = parsed.native_fault_mask;
-    pending_fault_duration_        = parsed.duration_s > 0.0;
-    pending_fault_dur_s_           = parsed.duration_s;
-    pending_native_fault_duration_ = parsed.duration_s > 0.0 && parsed.native_fault_mask != 0u;
-    pending_native_fault_dur_s_    = parsed.duration_s;
-    if (parsed.duration_s <= 0.0)
-    {
-        fault_.expire_sim_ns        = 0;
-        fault_.native_expire_sim_ns = 0;
-    }
-    gzmsg << "[DiffDriveFidelityPlugin] fault update slip_mult=" << fault_.slip_multiplier
-          << " enc_drop=" << (fault_.encoder_dropout ? 1 : 0)
-          << " silence=" << (fault_.stream_silence ? 1 : 0)
-          << " native_mask=0x" << std::hex << fault_.native_fault_mask << std::dec
+    gzmsg << "[DiffDriveFidelityPlugin] fault update slip_mult=" << log_snap.slip_multiplier
+          << " enc_drop=" << (log_snap.encoder_dropout ? 1 : 0)
+          << " silence=" << (log_snap.stream_silence ? 1 : 0)
+          << " native_mask=0x" << std::hex << log_snap.native_fault_mask << std::dec
           << " duration_s=" << parsed.duration_s << std::endl;
 }
 
@@ -561,13 +571,10 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
     const double alpha = cfg_.tau_motor_s > 1e-6 ? (1.0 - std::exp(-dt_s / cfg_.tau_motor_s)) : 1.0;
     applied_left_rad_s_ += alpha * (ramped_left_rad_s_ - applied_left_rad_s_);
     applied_right_rad_s_ += alpha * (ramped_right_rad_s_ - applied_right_rad_s_);
-    if (!active)
-    {
-        if (ramped_left_rad_s_ == 0.0 && std::abs(applied_left_rad_s_) < kDefaultStopZeroThresh)
-            applied_left_rad_s_ = 0.0;
-        if (ramped_right_rad_s_ == 0.0 && std::abs(applied_right_rad_s_) < kDefaultStopZeroThresh)
-            applied_right_rad_s_ = 0.0;
-    }
+    if (ramped_left_rad_s_ == 0.0 && std::abs(applied_left_rad_s_) < kDefaultStopZeroThresh)
+        applied_left_rad_s_ = 0.0;
+    if (ramped_right_rad_s_ == 0.0 && std::abs(applied_right_rad_s_) < kDefaultStopZeroThresh)
+        applied_right_rad_s_ = 0.0;
 
     if (cfg_.use_torque_control)
     {
@@ -669,6 +676,10 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     }
 
     WheelFaultState f_snap;
+    bool            fault_expired        = false;
+    WheelFaultState expired_fault_snap{};
+    bool            native_fault_expired = false;
+    uint32_t        expired_native_mask  = 0u;
     {
         std::lock_guard<std::mutex> lock(fault_mutex_);
         if (pending_fault_duration_)
@@ -684,10 +695,8 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         }
         if (fault_.expire_sim_ns > 0 && sim_ns >= fault_.expire_sim_ns)
         {
-            gzmsg << "[DiffDriveFidelityPlugin] wheel fault timer expired at sim_ns=" << sim_ns
-                  << " (cleared slip_mult=" << fault_.slip_multiplier
-                  << " enc_drop=" << (fault_.encoder_dropout ? 1 : 0)
-                  << " silence=" << (fault_.stream_silence ? 1 : 0) << ")" << std::endl;
+            fault_expired          = true;
+            expired_fault_snap     = fault_;
             fault_.slip_multiplier = 1.0;
             fault_.encoder_dropout = false;
             fault_.stream_silence  = false;
@@ -695,13 +704,24 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         }
         if (fault_.native_expire_sim_ns > 0 && sim_ns >= fault_.native_expire_sim_ns)
         {
-            gzmsg << "[DiffDriveFidelityPlugin] native drive fault timer expired at sim_ns=" << sim_ns
-                  << " (cleared native_mask=0x" << std::hex << fault_.native_fault_mask << std::dec << ")"
-                  << std::endl;
+            native_fault_expired        = true;
+            expired_native_mask         = fault_.native_fault_mask;
             fault_.native_fault_mask    = 0u;
             fault_.native_expire_sim_ns = 0;
         }
         f_snap = fault_;
+    }
+    if (fault_expired)
+    {
+        gzmsg << "[DiffDriveFidelityPlugin] wheel fault timer expired at sim_ns=" << sim_ns
+              << " (cleared slip_mult=" << expired_fault_snap.slip_multiplier
+              << " enc_drop=" << (expired_fault_snap.encoder_dropout ? 1 : 0)
+              << " silence=" << (expired_fault_snap.stream_silence ? 1 : 0) << ")" << std::endl;
+    }
+    if (native_fault_expired)
+    {
+        gzmsg << "[DiffDriveFidelityPlugin] native drive fault timer expired at sim_ns=" << sim_ns
+              << " (cleared native_mask=0x" << std::hex << expired_native_mask << std::dec << ")" << std::endl;
     }
 
     const auto *lp = ecm.Component<gz::sim::components::JointPosition>(left_joint_);
@@ -742,8 +762,18 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, ui
     pkt.sim_ns          = sim_ns;
     pkt.left_pos_rad    = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_left_rad);
     pkt.right_pos_rad   = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_right_rad);
-    pkt.left_vel_rad_s  = enc.enc_left_vel;
-    pkt.right_vel_rad_s = enc.enc_right_vel;
+    double left_vel     = enc.enc_left_vel;
+    double right_vel    = enc.enc_right_vel;
+    if (cfg_.encoder_ticks_per_rev > 0u)
+    {
+        const double standstill_zero_rad_s = std::max(kDefaultStopZeroThresh, 0.5 * cfg_.deadband_rad_s);
+        if (ramped_left_rad_s_ == 0.0 && applied_left_rad_s_ == 0.0 && std::abs(left_vel) < standstill_zero_rad_s)
+            left_vel = 0.0;
+        if (ramped_right_rad_s_ == 0.0 && applied_right_rad_s_ == 0.0 && std::abs(right_vel) < standstill_zero_rad_s)
+            right_vel = 0.0;
+    }
+    pkt.left_vel_rad_s  = left_vel;
+    pkt.right_vel_rad_s = right_vel;
     if (last_hold_engaged_)
     {
         pkt.left_effort_nm  = last_hold_left_nm_;

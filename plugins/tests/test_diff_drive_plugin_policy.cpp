@@ -1011,6 +1011,125 @@ TEST(DiffDriveFidelityPolicy, TorqueControlDrivesJointForceCmdAndReportsRealEffo
     EXPECT_DOUBLE_EQ(plugin.lastTorqueRightNm(), 0.0);
 }
 
+TEST(DiffDriveFidelityPolicy, TorqueControlArmedStopZeroesStandstillVelocityBuzzWhileReportingRealMotion)
+{
+    using namespace std::chrono_literals;
+    RigFixture              rig;
+    DiffDriveFidelityPlugin plugin;
+    const std::string       state_topic = "/test/torque_standstill/state";
+    plugin.Configure(
+        rig.model_ent,
+        parsePluginElement(
+            "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+            "<cmd_topic>/test/torque_standstill/cmd</cmd_topic>"
+            "<state_topic>" + state_topic + "</state_topic>"
+            "<ground_truth_topic>/test/torque_standstill/gt</ground_truth_topic>"
+            "<fault_topic>/test/torque_standstill/fault</fault_topic>"
+            "<accel_limit_rad_s2>18.0</accel_limit_rad_s2>"
+            "<decel_limit_rad_s2>10.0</decel_limit_rad_s2>"
+            "<max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>"
+            "<tau_motor_s>0.08</tau_motor_s>"
+            "<deadband_rad_s>0.01</deadband_rad_s>"
+            "<encoder_ticks_per_rev>887</encoder_ticks_per_rev>"
+            "<delta_r_left>0.0</delta_r_left>"
+            "<delta_r_right>0.0</delta_r_right>"
+            "<effective_wheelbase_scale>1.0</effective_wheelbase_scale>"
+            "<slip_noise_lon_std>0.0</slip_noise_lon_std>"
+            "<slip_noise_yaw_std>0.0</slip_noise_yaw_std>"
+            "<use_torque_control>true</use_torque_control>"
+            "<wheel_kp>16.0</wheel_kp>"
+            "<wheel_ki>64.0</wheel_ki>"
+            "<max_wheel_torque_nm>35.0</max_wheel_torque_nm>"
+            "<wheel_drag_bias_left_nm>0.12</wheel_drag_bias_left_nm>"
+            "<wheel_drag_bias_right_nm>0.06</wheel_drag_bias_right_nm>"
+            "<state_rate_hz>100.0</state_rate_hz>"
+            "</plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    std::mutex                          mutex;
+    std::condition_variable             cv;
+    std::vector<PluginWheelStatePacket> states;
+    gz::transport::Node                 sub_node;
+    sub_node.Subscribe(
+        state_topic,
+        std::function<void(const gz::msgs::Bytes &)>([&](const gz::msgs::Bytes &msg) {
+            PluginWheelStatePacket pkt;
+            if (decodePluginWheelState(msg.data(), pkt))
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                states.push_back(pkt);
+                cv.notify_all();
+            }
+        }));
+
+    // 1. Drive briefly while enabled, then command armed zero speed (like PAD_CHECK).
+    double pos_l = 0.0;
+    double pos_r = 0.0;
+    int64_t sim_ms = 0;
+    for (int k = 0; k < 100; ++k)
+    {
+        if (k % 20 == 0)
+            PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 2.0, 2.0, 18.0, 10.0, steadyNowNs()));
+        ++sim_ms;
+        pos_l += 0.002;
+        pos_r += 0.002;
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {pos_l});
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {pos_r});
+        rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.left_joint, {2.0});
+        rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.right_joint, {2.0});
+        plugin.PreUpdate(makeStep(sim_ms, 1), rig.ecm);
+        plugin.PostUpdate(makeStep(sim_ms, 1), rig.ecm);
+    }
+
+    // 2. Command armed zero speed for 1.0 s while DART injects 5e-4 rad/s solver micro-buzz at standstill.
+    for (int k = 0; k < 1000; ++k)
+    {
+        if (k % 20 == 0)
+            PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 0.0, 0.0, 18.0, 10.0, steadyNowNs()));
+        ++sim_ms;
+        const double buzz = (k % 2 == 0) ? 5e-4 : -5e-4;
+        pos_l += buzz * 0.001;
+        pos_r -= buzz * 0.001;
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {pos_l});
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {pos_r});
+        rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.left_joint, {buzz});
+        rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.right_joint, {-buzz});
+        plugin.PreUpdate(makeStep(sim_ms, 1), rig.ecm);
+        plugin.PostUpdate(makeStep(sim_ms, 1), rig.ecm);
+    }
+    const int64_t stop_sim_ns = sim_ms * 1000000LL;
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return !states.empty() && states.back().sim_ns >= stop_sim_ns; }));
+        // Standstill micro-buzz (5e-4 rad/s) must be reported as exact 0.0 rad/s.
+        EXPECT_DOUBLE_EQ(states.back().left_vel_rad_s, 0.0);
+        EXPECT_DOUBLE_EQ(states.back().right_vel_rad_s, 0.0);
+    }
+
+    // 3. Real motion while still commanding zero (e.g., external push at 0.20 rad/s) must still be reported!
+    for (int k = 0; k < 30; ++k)
+    {
+        if (k % 20 == 0)
+            PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 0.0, 0.0, 18.0, 10.0, steadyNowNs()));
+        ++sim_ms;
+        pos_l += 0.20 * 0.001;
+        pos_r += 0.20 * 0.001;
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {pos_l});
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {pos_r});
+        rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.left_joint, {0.20});
+        rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.right_joint, {0.20});
+        plugin.PreUpdate(makeStep(sim_ms, 1), rig.ecm);
+        plugin.PostUpdate(makeStep(sim_ms, 1), rig.ecm);
+    }
+    const int64_t push_sim_ns = sim_ms * 1000000LL;
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return !states.empty() && states.back().sim_ns >= push_sim_ns; }));
+        EXPECT_NEAR(states.back().left_vel_rad_s, 0.20, 0.01);
+        EXPECT_NEAR(states.back().right_vel_rad_s, 0.20, 0.01);
+    }
+}
+
 TEST(SweptLidarPolicy, ResetRestoresDeterminismAndClearsPersistentFault)
 {
     using namespace std::chrono_literals;

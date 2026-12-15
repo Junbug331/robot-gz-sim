@@ -55,11 +55,11 @@
   <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
   <xacro:arg name="use_torque_control" default="true"/>
   <xacro:arg name="caster_asymmetry" default="true"/>
-  <xacro:arg name="wheel_kp" default="4.5"/>
-  <xacro:arg name="wheel_ki" default="14.0"/>
+  <xacro:arg name="wheel_kp" default="16.0"/>
+  <xacro:arg name="wheel_ki" default="64.0"/>
   <xacro:arg name="max_wheel_torque_nm" default="35.0"/>
-  <xacro:arg name="wheel_drag_bias_left_nm" default="0.25"/>
-  <xacro:arg name="wheel_drag_bias_right_nm" default="0.08"/>
+  <xacro:arg name="wheel_drag_bias_left_nm" default="0.12"/>
+  <xacro:arg name="wheel_drag_bias_right_nm" default="0.06"/>
 
   <xacro:property name="wb" value="0.613"/>
   <xacro:property name="wr" value="0.050"/>
@@ -270,7 +270,8 @@
       <inertial>
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
         <mass value="2.5"/>
-        <inertia ixx="0.002" ixy="0" ixz="0" iyy="0.002" iyz="0" izz="0.0031"/>
+        <!-- Spin-axis inertia includes 14.64:1 gearbox-reflected motor rotor inertia for 1 ms torque-PI stability (ixx+iyy > izz). -->
+        <inertia ixx="0.014" ixy="0" ixz="0" iyy="0.014" iyz="0" izz="0.025"/>
       </inertial>
       <visual name="${prefix}_tire">
         <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
@@ -313,27 +314,27 @@
   <xacro:swivel_caster prefix="front_left" x_pos="0.520" y_pos="0.240" mount_z="0.070"
                        wheel_radius="0.030" wheel_width="0.022" trail_offset="0.018"
                        swivel_mass="0.25" wheel_mass="0.25"
-                       init_swivel_rad="${0.16 if caster_asym_on else 0.0}"
-                       swivel_damping="${0.040 if caster_asym_on else 0.015}"
-                       swivel_friction="${0.022 if caster_asym_on else 0.005}"/>
+                       init_swivel_rad="${0.14 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.030 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.015 if caster_asym_on else 0.005}"/>
   <xacro:swivel_caster prefix="front_right" x_pos="0.520" y_pos="-0.240" mount_z="0.070"
                        wheel_radius="0.030" wheel_width="0.022" trail_offset="0.018"
                        swivel_mass="0.25" wheel_mass="0.25"
-                       init_swivel_rad="${0.07 if caster_asym_on else 0.0}"
-                       swivel_damping="${0.055 if caster_asym_on else 0.015}"
-                       swivel_friction="${0.048 if caster_asym_on else 0.005}"/>
+                       init_swivel_rad="${-0.07 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.038 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.022 if caster_asym_on else 0.005}"/>
   <xacro:swivel_caster prefix="rear_left" x_pos="-0.520" y_pos="0.240" mount_z="0.070"
                        wheel_radius="0.030" wheel_width="0.022" trail_offset="0.018"
                        swivel_mass="0.25" wheel_mass="0.25"
-                       init_swivel_rad="${0.14 if caster_asym_on else 0.0}"
-                       swivel_damping="${0.035 if caster_asym_on else 0.015}"
-                       swivel_friction="${0.020 if caster_asym_on else 0.005}"/>
+                       init_swivel_rad="${-0.12 if caster_asym_on else 0.0}"
+                       swivel_damping="${0.028 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.014 if caster_asym_on else 0.005}"/>
   <xacro:swivel_caster prefix="rear_right" x_pos="-0.520" y_pos="-0.240" mount_z="0.070"
                        wheel_radius="0.030" wheel_width="0.022" trail_offset="0.018"
                        swivel_mass="0.25" wheel_mass="0.25"
                        init_swivel_rad="${0.05 if caster_asym_on else 0.0}"
-                       swivel_damping="${0.050 if caster_asym_on else 0.015}"
-                       swivel_friction="${0.042 if caster_asym_on else 0.005}"/>
+                       swivel_damping="${0.035 if caster_asym_on else 0.015}"
+                       swivel_friction="${0.020 if caster_asym_on else 0.005}"/>
 
   <!-- Upright SICK TiM571 diagonal corner mounts inside hull corner pockets (z=0.120 m inside step E 12-13 cm; XY UNKNOWN). -->
   <xacro:macro name="sick_tim_upright_link" params="link_name joint_name x y z yaw">

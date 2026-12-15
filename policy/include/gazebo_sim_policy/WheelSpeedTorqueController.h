@@ -116,6 +116,7 @@ private:
     double stepAxis(bool enabled, double target_vel, double meas_vel, double drag_bias_nm,
                     double dt_s, double &integrator_nm, bool &saturated) const
     {
+        (void)enabled;
         if (!std::isfinite(target_vel) || !std::isfinite(meas_vel))
         {
             integrator_nm = 0.0;
@@ -132,7 +133,7 @@ private:
         const double drag_scale = std::clamp(meas_vel / ramp, -1.0, 1.0);
         const double drag_nm    = std::max(0.0, drag_bias_nm) * drag_scale;
 
-        if (!enabled && std::abs(target_vel) <= 1e-9 && std::abs(meas_vel) <= cfg_.idle_stop_vel_rad_s)
+        if (std::abs(target_vel) <= 1e-9 && std::abs(meas_vel) <= cfg_.idle_stop_vel_rad_s)
         {
             integrator_nm      = 0.0;
             const double u_raw = p_term - drag_nm;

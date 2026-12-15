@@ -205,6 +205,41 @@ TEST(WheelSpeedTorqueControllerTest, DisabledBrakingClearsIntegratorAtRest)
     EXPECT_DOUBLE_EQ(stopped.right_torque_nm, 0.0);
 }
 
+TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetClearsLeftoverIntegratorAtRest)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = true;
+    cfg.kp_nm_per_rad_s      = 16.0;
+    cfg.ki_nm_per_rad        = 64.0;
+    cfg.max_wheel_torque_nm  = 35.0;
+    cfg.drag_bias_left_nm    = 0.12;
+    cfg.drag_bias_right_nm   = 0.06;
+    cfg.idle_stop_vel_rad_s  = 0.02;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Build asymmetric integrator while enabled and moving against asymmetric passive drag.
+    for (int i = 0; i < 200; ++i)
+    {
+        ctrl.step(true, 2.0, 2.0, 1.8, 1.9, 0.001);
+    }
+    ASSERT_GT(ctrl.leftIntegratorNm(), 0.2);
+    ASSERT_GT(ctrl.rightIntegratorNm(), 0.1);
+
+    // Armed zero-speed stop (e.g., PAD_CHECK) once wheel settles within idle_stop_vel_rad_s:
+    // leftover integrator must reset to exact 0.0 so asymmetric torque never creeps a stopped wheel.
+    const auto armed_stop = ctrl.step(true, 0.0, 0.0, 0.0004, -0.0004, 0.001);
+    EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
+    EXPECT_DOUBLE_EQ(ctrl.rightIntegratorNm(), 0.0);
+    EXPECT_LT(armed_stop.left_torque_nm, 0.0);
+    EXPECT_GT(armed_stop.right_torque_nm, 0.0);
+
+    // Exact rest emits exact 0.0 torque while still enabled.
+    const auto exact_rest = ctrl.step(true, 0.0, 0.0, 0.0, 0.0, 0.001);
+    EXPECT_DOUBLE_EQ(exact_rest.left_torque_nm, 0.0);
+    EXPECT_DOUBLE_EQ(exact_rest.right_torque_nm, 0.0);
+}
+
 TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
 {
     auto checkBad = [](auto mutate) {
