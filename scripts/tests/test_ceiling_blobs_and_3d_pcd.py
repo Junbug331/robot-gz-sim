@@ -332,7 +332,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
 
     def test_camera0_projection_and_scaled_blob_area_across_worker_follow_aisles(self) -> None:
         adapter_dir = _discover_adapter_dir()
-        calib_path = adapter_dir / "config" / "kt_cart_oci" / "camera0_calibration.json"
+        calib_path = adapter_dir / "config" / "smart_cart" / "camera0_calibration.json"
         self.assertTrue(calib_path.is_file(), f"missing {calib_path}")
         calib = json.loads(calib_path.read_text(encoding="utf-8"))
         lens = calib["lens"]
@@ -504,9 +504,9 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                     "--sim-dir",
                     str(REPO_ROOT),
                     "--profile",
-                    "kt_cart_oci",
+                    "smart_cart",
                     "--robot",
-                    "kt_cart_oci",
+                    "smart_cart",
                     "--out-dir",
                     str(out_default),
                 ],
@@ -530,9 +530,9 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                     "--sim-dir",
                     str(REPO_ROOT),
                     "--profile",
-                    "kt_cart_oci",
+                    "smart_cart",
                     "--robot",
-                    "kt_cart_oci",
+                    "smart_cart",
                     "--out-dir",
                     str(out_vo),
                     "--enable-cameras",
@@ -584,9 +584,9 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                     "--sim-dir",
                     str(REPO_ROOT),
                     "--profile",
-                    "kt_cart_oci",
+                    "smart_cart",
                     "--robot",
-                    "kt_cart_oci",
+                    "smart_cart",
                     "--out-dir",
                     str(out_vl),
                     "--enable-cameras",

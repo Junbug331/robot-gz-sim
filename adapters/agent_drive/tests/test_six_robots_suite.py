@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive 6-robot verification suite (leadshine1, leadshine2, leadshine3, lifter AMR, arm_amr, KT-Cart-OCI).
+"""Comprehensive 6-robot verification suite (leadshine1, leadshine2, leadshine3, lifter AMR, arm_amr, Smart-Cart).
 
 Verifies:
   1. All 6 physical robots have matching .robot.yaml, FIDELITY.md (strict schema), model.yaml,
@@ -10,7 +10,7 @@ Verifies:
      against pinned real-profile values offline), never inheriting leadshine1's robot numbers.
   3. stage_robot_profile.py stages byte-identical model.stl for all 6 physical robots so hardware-mode
      GET /api/models/<name>/mesh returns 200.
-  4. KT-Cart-OCI opt-in cameras (enable_cameras:=false default) wire camera_0 (Brown-Conrady) and
+  4. Smart-Cart opt-in cameras (enable_cameras:=false default) wire camera_0 (Brown-Conrady) and
      camera_4 (wideanglecamera equidistant) plus GZS1 endpoints 26590/26586/26587.
   5. arm_amr (arm_amr) wires reusable wt901_imu.urdf.xacro with measured inverted tilt & WT901 class noise.
   6. run_gazebo_sim.sh --list-models / --describe-models --json / --dry-run cover all 7 built-in models.
@@ -45,7 +45,7 @@ SIX_ROBOTS = {
     "leadshine3": ("compact_amr_wb461", (0.820, 0.520, 0.2745)),
     "ulamr_a600_vesc": ("lifter_amr", (1.360, 0.720, 0.300)),
     "moons": ("arm_amr", (0.800, 0.600, 0.2745)),
-    "kt_cart_oci": ("trolley_cart", (0.820, 0.450, 0.760)),
+    "smart_cart": ("trolley_cart", (0.820, 0.450, 0.760)),
 }
 
 # Pinned real-profile source numbers from git show "main:config/servo{2,3}/{main,motor}.yaml.
@@ -382,7 +382,7 @@ class SixRobotsSuiteTests(unittest.TestCase):
         rdata = yaml.safe_load(ry.read_text(encoding="utf-8"))
         self.assertEqual(rdata["robot"], "kt_cart")
         self.assertEqual(rdata["sim_model"], "trolley_cart")
-        self.assertEqual(rdata["base_profile"], "kt_cart_oci")
+        self.assertEqual(rdata["base_profile"], "smart_cart")
         self.assertEqual(rdata["profile_model_stl"], "models/trolley_cart/model.stl")
 
         row_count = 0
@@ -487,7 +487,7 @@ class SixRobotsSuiteTests(unittest.TestCase):
             (
                 "leadshine_can",
                 "leadshine",
-                "kt_cart_oci",
+                "smart_cart",
                 {
                     "motor_type": "leadshine_can",
                     "counts_per_motor_rev": 131072,

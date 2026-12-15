@@ -1,4 +1,4 @@
-# KT-Cart-OCI's SURGE v2 configuration. The planner keys are the standalone SURGE's (surge_standalone
+# Smart-Cart's SURGE v2 configuration. The planner keys are the standalone SURGE's (surge_standalone
 # config/default_map.yaml), except the agent_drive lines marked below:
 #   - arrival tolerances wider than the standalone's 1 cm / 0.05 rad (a 10 Hz SLAM pose wanders 1-5 cm);
 #   - the visualisation and log switches off (the web draws the plan; the trace switch is surge_trace);

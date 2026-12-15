@@ -1,12 +1,12 @@
-# KT-Cart-OCI hardware-mode profile for Gazebo Jetty (simulation_enabled: false).
-# Geometry, upside-down STL-27L mount, and WT901 IMU mount match sim/robot-gz-sim/adapters/agent_drive/robots/kt_cart_oci.robot.yaml
+# Smart-Cart hardware-mode profile for Gazebo Jetty (simulation_enabled: false).
+# Geometry, upside-down STL-27L mount, and WT901 IMU mount match sim/robot-gz-sim/adapters/agent_drive/robots/smart_cart.robot.yaml
 # and trolley_cart.urdf.xacro; loopback-only simulator endpoints and zero external CAN/USB/network device addresses.
 
 simulation_enabled: false
 
 robot:
-  name: kt_cart_oci
-  description: kt_cart_oci
+  name: smart_cart
+  description: smart_cart
 
 wheel_base: 0.284
 wheel_radius: 0.0855

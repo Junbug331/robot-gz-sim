@@ -37,17 +37,17 @@ def _resolve_world_via_cli(name: str) -> str:
 
 
 class StageWorkerTrackProfileTests(unittest.TestCase):
-    def test_stage_kt_cart_oci_enable_worker_track_defaults(self) -> None:
-        src_main_before = (ADAPTER_DIR / "config" / "kt_cart_oci" / "main.yaml").read_text(encoding="utf-8")
-        src_motor_before = (ADAPTER_DIR / "config" / "kt_cart_oci" / "motor.yaml").read_text(encoding="utf-8")
+    def test_stage_smart_cart_enable_worker_track_defaults(self) -> None:
+        src_main_before = (ADAPTER_DIR / "config" / "smart_cart" / "main.yaml").read_text(encoding="utf-8")
+        src_motor_before = (ADAPTER_DIR / "config" / "smart_cart" / "motor.yaml").read_text(encoding="utf-8")
 
         with tempfile.TemporaryDirectory(prefix="stage_wt_default_") as tmp:
             out_dir = pathlib.Path(tmp) / "profile"
             stager.stage_profile(
                 ADAPTER_DIR,
                 SIM_ROOT,
-                "kt_cart_oci",
-                "kt_cart_oci",
+                "smart_cart",
+                "smart_cart",
                 out_dir,
                 enable_worker_track=True,
             )
@@ -74,8 +74,8 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             self.assertAlmostEqual(follow["braking_mps2"], 1.5, places=6)
 
         # Checked-in profile files remain untouched.
-        self.assertEqual((ADAPTER_DIR / "config" / "kt_cart_oci" / "main.yaml").read_text(encoding="utf-8"), src_main_before)
-        self.assertEqual((ADAPTER_DIR / "config" / "kt_cart_oci" / "motor.yaml").read_text(encoding="utf-8"), src_motor_before)
+        self.assertEqual((ADAPTER_DIR / "config" / "smart_cart" / "main.yaml").read_text(encoding="utf-8"), src_main_before)
+        self.assertEqual((ADAPTER_DIR / "config" / "smart_cart" / "motor.yaml").read_text(encoding="utf-8"), src_motor_before)
 
     def test_stage_custom_model_camera_io_board_and_calibrations(self) -> None:
         with tempfile.TemporaryDirectory(prefix="stage_wt_custom_") as tmp:
@@ -92,8 +92,8 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             rc = stager.main([
                 "--gazebo-dir", str(ADAPTER_DIR),
                 "--sim-dir", str(SIM_ROOT),
-                "--profile", "kt_cart_oci",
-                "--robot", "kt_cart_oci",
+                "--profile", "smart_cart",
+                "--robot", "smart_cart",
                 "--out-dir", str(out_dir),
                 "--enable-worker-track",
                 "--worker-track-model", "/opt/models/yolo26n_416.onnx",
@@ -146,42 +146,42 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
 
             with self.assertRaises(SystemExit) as cm:
                 stager.stage_profile(
-                    ADAPTER_DIR, SIM_ROOT, "kt_cart_oci", "kt_cart_oci", out_dir,
+                    ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir,
                     worker_track_model="yolov8n.onnx",
                 )
             self.assertIn("requires --enable-worker-track", str(cm.exception))
 
             with self.assertRaises(SystemExit) as cm:
                 stager.stage_profile(
-                    ADAPTER_DIR, SIM_ROOT, "kt_cart_oci", "kt_cart_oci", out_dir,
+                    ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir,
                     worker_track_camera=4,
                 )
             self.assertIn("requires --enable-worker-track", str(cm.exception))
 
             with self.assertRaises(SystemExit) as cm:
                 stager.stage_profile(
-                    ADAPTER_DIR, SIM_ROOT, "kt_cart_oci", "kt_cart_oci", out_dir,
+                    ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir,
                     enable_worker_track=True, worker_track_camera=-1,
                 )
             self.assertIn("non-negative integer", str(cm.exception))
 
             with self.assertRaises(SystemExit) as cm:
                 stager.stage_profile(
-                    ADAPTER_DIR, SIM_ROOT, "kt_cart_oci", "kt_cart_oci", out_dir,
+                    ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir,
                     enable_worker_track=True, worker_track_model="   ",
                 )
             self.assertIn("non-empty path", str(cm.exception))
 
             with self.assertRaises(SystemExit) as cm:
                 stager.stage_profile(
-                    ADAPTER_DIR, SIM_ROOT, "kt_cart_oci", "kt_cart_oci", out_dir,
+                    ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir,
                     camera_calib_dir=tmp_path / "does_not_exist",
                 )
             self.assertIn("does not exist", str(cm.exception))
 
             with self.assertRaises(SystemExit) as cm:
                 stager.stage_profile(
-                    ADAPTER_DIR, SIM_ROOT, "kt_cart_oci", "kt_cart_oci", out_dir,
+                    ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir,
                     camera_calib_dir=empty_dir,
                 )
             self.assertIn("no camera*_calibration.json", str(cm.exception))
@@ -244,7 +244,7 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
         )
         return fake_adapter_scripts / "run_gazebo_robot.sh", recorded, snap_dir
 
-    def test_one_command_kt_cart_oci_worker_follow_staging_and_forwarding(self) -> None:
+    def test_one_command_smart_cart_worker_follow_staging_and_forwarding(self) -> None:
         with tempfile.TemporaryDirectory(prefix="robot_wt_cli_") as tmp:
             scratch = pathlib.Path(tmp)
             robot_sh, recorded, snap_dir = self._build_fake_workspace(scratch)
@@ -257,7 +257,7 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
             proc = subprocess.run(
                 [
                     str(robot_sh),
-                    "--robot", "kt_cart_oci",
+                    "--robot", "smart_cart",
                     "--world", "worker_follow.sdf",
                     "--enable-worker-track",
                     "--worker-track-model", "/models/yolo26n.onnx",
@@ -344,8 +344,8 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
             # 3. Conflicts and invalid options fail closed with exit 2.
             for bad_args, needle in (
                 (["--robot", "ulamr_a600_vesc", "--enable-gpu-depth", "--depth-mode", "cpu", "--headless", "--sim-only", "--dry-run"], "conflicts"),
-                (["--robot", "kt_cart_oci", "--worker-track-model", "foo.onnx", "--headless", "--sim-only", "--dry-run"], "requires --enable-worker-track"),
-                (["--robot", "kt_cart_oci", "--enable-worker-track", "--worker-track-camera", "abc", "--headless", "--sim-only", "--dry-run"], "non-negative integer"),
+                (["--robot", "smart_cart", "--worker-track-model", "foo.onnx", "--headless", "--sim-only", "--dry-run"], "requires --enable-worker-track"),
+                (["--robot", "smart_cart", "--enable-worker-track", "--worker-track-camera", "abc", "--headless", "--sim-only", "--dry-run"], "non-negative integer"),
             ):
                 with self.subTest(bad_args=bad_args):
                     pb = subprocess.run(

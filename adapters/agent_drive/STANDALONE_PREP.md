@@ -103,5 +103,5 @@ Once the checklist above is applied in the Option B lane, run all four proofs:
    ```bash
    /path/to/robot-gz-sim/adapters/agent_drive/scripts/run_gazebo_robot.sh \
      --agent-drive-root /path/to/agent_drive \
-     --robot kt_cart_oci --world worker_follow.sdf --enable-worker-track --headless --sim-only --dry-run
+     --robot smart_cart --world worker_follow.sdf --enable-worker-track --headless --sim-only --dry-run
    ```

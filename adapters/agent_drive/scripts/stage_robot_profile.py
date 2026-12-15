@@ -107,6 +107,30 @@ def _profile_description(main_yaml: Path) -> str:
     return desc.strip() if isinstance(desc, str) else ""
 
 
+def resolve_source_profile_dir(agent_drive_root: Path, robot_cfg: dict) -> Path | None:
+    """Resolve a robot descriptor's source_profile directory under agent_drive_root.
+
+    Tries `source_profile` first (e.g. `config/Smart-Cart`), then any explicit
+    transition entries in `source_profile_fallbacks` (e.g. `config/KT-Cart-OCI`),
+    returning the first existing directory or None.
+    """
+    candidates: list[str] = []
+    primary = str(robot_cfg.get("source_profile", "")).strip()
+    if primary:
+        candidates.append(primary)
+    fallbacks = robot_cfg.get("source_profile_fallbacks")
+    if isinstance(fallbacks, (list, tuple)):
+        for entry in fallbacks:
+            val = str(entry or "").strip()
+            if val and val not in candidates:
+                candidates.append(val)
+    for rel in candidates:
+        cand = agent_drive_root / rel
+        if cand.is_dir():
+            return cand
+    return None
+
+
 def resolve_profile_and_robot(gazebo_dir: Path, requested: str) -> tuple[str, str, str | None]:
     """Dynamically resolve a profile name, robot stem, or sim_model stem to (profile, robot_stem, note)."""
     config_root = gazebo_dir / "config"
@@ -379,6 +403,7 @@ def _apply_capability_toggles(
     enable_blob_tracker: bool = False,
     fusion_mode: str = "lidar",
     gazebo_dir: Path | None = None,
+    agent_drive_root: Path | None = None,
 ) -> None:
     if fusion_mode not in _VALID_FUSION_MODES:
         raise SystemExit(
@@ -567,8 +592,14 @@ def _apply_capability_toggles(
     if camera_calib_dir is not None:
         _stage_camera_calibrations(camera_calib_dir, out_dir)
     elif effective_blob_tracker and not (out_dir / "camera0_calibration.json").is_file():
-        if gazebo_dir is not None and sim_model == "trolley_cart":
-            fallback_calib = gazebo_dir / "config" / "kt_cart_oci" / "camera0_calibration.json"
+        copied_from_source = False
+        if agent_drive_root is not None:
+            src_profile_dir = resolve_source_profile_dir(agent_drive_root, robot_cfg)
+            if src_profile_dir is not None and (src_profile_dir / "camera0_calibration.json").is_file():
+                shutil.copy2(src_profile_dir / "camera0_calibration.json", out_dir / "camera0_calibration.json")
+                copied_from_source = True
+        if not copied_from_source and gazebo_dir is not None and sim_model == "trolley_cart":
+            fallback_calib = gazebo_dir / "config" / "smart_cart" / "camera0_calibration.json"
             if fallback_calib.is_file():
                 shutil.copy2(fallback_calib, out_dir / "camera0_calibration.json")
 
@@ -638,6 +669,7 @@ def stage_profile(
     enable_io_board: bool = False,
     enable_blob_tracker: bool = False,
     fusion_mode: str = "lidar",
+    agent_drive_root: Path | None = None,
 ) -> None:
     if profile_name == robot_stem:
         profile_name, robot_stem, note = resolve_profile_and_robot(gazebo_dir, profile_name)
@@ -709,6 +741,7 @@ def stage_profile(
         enable_blob_tracker=enable_blob_tracker,
         fusion_mode=fusion_mode,
         gazebo_dir=gazebo_dir,
+        agent_drive_root=agent_drive_root,
     )
 
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
@@ -733,6 +766,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worker-track-model", default=None, help="Detector model path for vision.worker_track.model (requires --enable-worker-track)")
     parser.add_argument("--worker-track-camera", type=int, default=None, help="Camera device_id for vision.worker_track.camera (requires --enable-worker-track)")
     parser.add_argument("--camera-calib-dir", default=None, help="Host directory containing camera0_calibration.json / camera4_calibration.json to copy into staged profile")
+    parser.add_argument("--agent-drive-root", default=None, help="Optional agent_drive checkout root for resolving source_profile (with transition fallbacks)")
     parser.add_argument("--enable-io-board", action="store_true", help="Set tool_capabilities.io_board: true in staged main.yaml")
     parser.add_argument("--enable-blob-tracker", action="store_true", help="Stage vision.camera, vision.blob_tracker, vision.fusion, and map_generation settings")
     parser.add_argument(
@@ -765,6 +799,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_io_board=args.enable_io_board,
         enable_blob_tracker=args.enable_blob_tracker,
         fusion_mode=args.fusion_mode,
+        agent_drive_root=Path(args.agent_drive_root).resolve() if args.agent_drive_root else None,
     )
     return 0
 

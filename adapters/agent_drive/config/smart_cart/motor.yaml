@@ -1,5 +1,5 @@
-# KT-Cart-OCI Gazebo motor configuration (GazeboMotorStack over GZS1 loopback 26550/26551).
-# ZLAC8015D counts, speed ceiling, and rail match sim/robot-gz-sim/adapters/agent_drive/robots/kt_cart_oci/FIDELITY.md; zero CAN keys.
+# Smart-Cart Gazebo motor configuration (GazeboMotorStack over GZS1 loopback 26550/26551).
+# ZLAC8015D counts, speed ceiling, and rail match sim/robot-gz-sim/adapters/agent_drive/robots/smart_cart/FIDELITY.md; zero CAN keys.
 
 motor_type: zlac_can
 wheel_radius_m: 0.0855

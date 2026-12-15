@@ -9,7 +9,7 @@ Covers:
   4. stage_robot_profile.py across all 15 robot/model names (including arm_amr, compact_amr_wb474,
      compact_amr_wb461, generic_diff_drive), camera_devices: [] default, --enable-cameras,
      --enable-depth (including realsense_serials), --can-lift-deck (can2), WT901 IMU on
-     ulamr_a600_vesc, and fixed kt_cart_oci/main.yaml lidar_0.min_range_m.
+     ulamr_a600_vesc, and fixed smart_cart/main.yaml lidar_0.min_range_m.
   5. run_gazebo_robot.sh --dry-run (relative --log-dir canonicalization, rolltainer/rolltainer_pick.sdf
      with --cart, --can-lift-deck + --enable-depth + --enable-sim-clock + --seed + --local-assets,
      refusals on unsupported --cart worlds, incompatible --can-lift-deck container, missing/mismatched
@@ -67,7 +67,7 @@ NON_EXECUTABLE_LIBRARIES = (
 ALL_15_ROBOT_AND_MODEL_NAMES = (
     "ulamr_a600_vesc",
     "lifter_amr",
-    "kt_cart_oci",
+    "smart_cart",
     "kt_cart",
     "trolley_cart",
     "leadshine1",
@@ -297,10 +297,10 @@ class StageRobotProfileAll15AndCapabilitiesTests(unittest.TestCase):
                 self.assertFalse(main_cfg.get("tool_capabilities", {}).get("camera", True))
 
                 if name == "trolley_cart":
-                    self.assertIn("kt_cart_oci", proc.stderr)
+                    self.assertIn("smart_cart", proc.stderr)
                     self.assertIn("kt_cart", proc.stderr)
 
-                if name in ("kt_cart_oci", "kt_cart", "trolley_cart"):
+                if name in ("smart_cart", "kt_cart", "trolley_cart"):
                     self.assertNotIn("min_range_m", main_cfg)
                     self.assertNotIn("max_range_m", main_cfg)
                     self.assertAlmostEqual(float(main_cfg["lidar"]["lidar_0"]["min_range_m"]), 0.15, places=6)
@@ -843,7 +843,7 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 expected = {
                     "lifter_0": ("ulamr_a600_vesc", "lifter_amr"),
-                    "cart_0": ("kt_cart_oci", "trolley_cart"),
+                    "cart_0": ("smart_cart", "trolley_cart"),
                     "amr_0": ("leadshine1", "dual_lidar_amr"),
                 }
                 for rname, (desc, raw_model) in expected.items():

@@ -1,8 +1,10 @@
-# KT-Cart-OCI robot description for Gazebo Jetty (measured geometry from robot_models/kt_cart and config/KT-Cart-OCI).
-robot: kt_cart_oci
+# Smart-Cart robot description for Gazebo Jetty (measured geometry from robot_models/kt_cart and config/Smart-Cart).
+robot: smart_cart
 sim_model: trolley_cart
 kind: physical_robot
-source_profile: config/KT-Cart-OCI
+source_profile: config/Smart-Cart
+source_profile_fallbacks:
+  - config/KT-Cart-OCI
 shared_body_source: robot_models/kt_cart/trolley_parts.py
 profile_model_stl: models/trolley_cart/model.stl
 link:

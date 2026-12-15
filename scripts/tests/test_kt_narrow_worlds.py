@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for KT-Cart-OCI Q2.01 / Q2.02 narrow-passage worlds and profile parity."""
+"""Unit tests for Smart-Cart Q2.01 / Q2.02 narrow-passage worlds and profile parity."""
 
 from __future__ import annotations
 
