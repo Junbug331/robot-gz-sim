@@ -151,10 +151,10 @@ gazebo_build_hint() {
         src_dir="${AGENT_DRIVE_CONTAINER_SRC:-<agent_drive_root>}"
         cat <<EOF
 Pass --agent-drive-root <path> (or set AGENT_DRIVE_ROOT=<path>) pointing to your agent_drive checkout,
-then build a Gazebo-ON agent_drive_web_live into <agent_drive>/build_gazebo/:
+then build a sim-devices-ON agent_drive_web_live into <agent_drive>/build_gazebo/:
   cmake -G Ninja -S ${src_dir} -B ${src_dir}/build_gazebo \\
-    -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \\
-    -DGAZEBO_SIM_BUILD_SIMULATOR=OFF -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SIM_DEVICES=ON \\
+    -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
   cmake --build ${src_dir}/build_gazebo --target agent_drive_web_live -j "\$(nproc)"
 EOF
         return 0
@@ -162,22 +162,20 @@ EOF
     if [ -n "$container" ]; then
         src_dir="$(gazebo_container_src_dir "$container" "$repo_root")"
         cat <<EOF
-Build a Gazebo-ON agent_drive_web_live for this checkout inside container '${container}':
+Build a sim-devices-ON agent_drive_web_live for this checkout inside container '${container}':
   docker exec ${container} bash -lc 'cmake -G Ninja -S ${src_dir} -B ${src_dir}/build_gazebo \\
-    -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \\
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SIM_DEVICES=ON \\
     -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
     cmake --build ${src_dir}/build_gazebo --target agent_drive_web_live -j "\$(nproc)"'
-  (In a non-ROS container without /opt/ros/lyrical/setup.bash, also pass -DGAZEBO_SIM_BUILD_SIMULATOR=OFF.)
 EOF
     else
         src_dir="$repo_root"
         cat <<EOF
-Build a Gazebo-ON agent_drive_web_live into ${src_dir}/build_gazebo/:
+Build a sim-devices-ON agent_drive_web_live into ${src_dir}/build_gazebo/:
   cmake -G Ninja -S ${src_dir} -B ${src_dir}/build_gazebo \\
-    -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \\
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SIM_DEVICES=ON \\
     -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
   cmake --build ${src_dir}/build_gazebo --target agent_drive_web_live -j "\$(nproc)"
-  (Without /opt/ros/lyrical/setup.bash, also pass -DGAZEBO_SIM_BUILD_SIMULATOR=OFF.)
 EOF
     fi
 }
