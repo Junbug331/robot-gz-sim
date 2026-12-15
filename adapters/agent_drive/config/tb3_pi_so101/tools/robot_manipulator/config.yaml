@@ -1,0 +1,15 @@
+# Gazebo SO-ARM101 5-DOF arm + 1-DOF revolute jaw gripper over loopback GZS1.
+# Arm state/cmd: 26582/26583 (wire_model_id: so_arm101). Gripper state/cmd: 26584/26585.
+driver: gazebo
+address: "127.0.0.1:26582"
+gripper_state_endpoint: "tcp://127.0.0.1:26584"
+gripper_command_endpoint: "tcp://127.0.0.1:26585"
+model: so_arm101
+wire_model_id: so_arm101
+poll_hz: 20.0
+safety:
+  allow_motion: true
+  max_speed_pct: 50.0
+  max_joint_step_deg: 45.0
+  state_timeout_s: 0.5
+  arm_timeout_s: 300.0

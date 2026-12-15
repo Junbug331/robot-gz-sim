@@ -1,0 +1,309 @@
+<?xml version="1.0"?>
+<!-- ROBOTIS OpenMANIPULATOR-X (RM-X52-TNM) 4-DOF arm + 1-DOF symmetric parallel gripper +
+     zero-occlusion wrist Intel RealSense D435 mount on link5.
+     Wire arm model_id = "openmanip_x" (11 bytes, fits kArmModelIdBytes=16 without truncation).
+     Kinematics match official ROBOTIS-GIT/turtlebot3_manipulation open_manipulator_x.urdf.xacro.
+     All DART collisions are fast primitives with high-friction finger pads. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="omx_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+
+  <xacro:macro name="open_manipulator_x" params="
+      parent:=base_link
+      mount_xyz:='-0.092 0.0 0.091'
+      mount_rpy:='0 0 0'
+      enable_arm:=false
+      enable_gripper:=false
+      arm_init_pos_deg:='0 -25.8 20.1 5.7'
+      arm_cmd_topic:=/gazebo_sim/arm_cmd
+      arm_state_topic:=/gazebo_sim/arm_state
+      gripper_cmd_topic:=/gazebo_sim/gripper_cmd
+      gripper_state_topic:=/gazebo_sim/gripper_state
+      arm_noise_seed:=1179792688
+      fleet_has_ns:=false
+      wrist_d435_pitch_rad:=0.0
+      wrist_d435_ns:=/wrist_d435
+      enable_d435_color:=false
+      enable_d435_depth:=false
+      enable_d435_infra:=false
+      d435_depth_width:=640
+      d435_depth_height:=480
+      d435_depth_fps:=30
+      d435_color_width:=640
+      d435_color_height:=480
+      d435_color_fps:=30">
+
+    <xacro:property name="_omx_en_arm" value="${str(enable_arm).lower() == 'true'}"/>
+    <xacro:property name="_omx_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
+
+    <link name="link1">
+      <inertial>
+        <origin xyz="0.0003 0.0 0.0085" rpy="0 0 0"/>
+        <mass value="0.0791"/>
+        <inertia ixx="0.00004" ixy="0.0" ixz="0.0" iyy="0.00004" iyz="0.0" izz="0.00005"/>
+      </inertial>
+      <visual name="omx_link1_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_link1.stl"/></geometry>
+        <material name="omx_dark_grey"><color rgba="0.18 0.19 0.21 1.0"/></material>
+      </visual>
+      <collision name="arm_link1_col">
+        <origin xyz="0 0 0.0085" rpy="0 0 0"/>
+        <geometry><box size="0.064 0.052 0.017"/></geometry>
+      </collision>
+    </link>
+    <joint name="arm_base_fixed" type="fixed">
+      <parent link="${parent}"/>
+      <child link="link1"/>
+      <origin xyz="${mount_xyz}" rpy="${mount_rpy}"/>
+    </joint>
+    <gazebo reference="arm_base_fixed"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <link name="link2">
+      <inertial>
+        <origin xyz="0.0 0.0 0.038" rpy="0 0 0"/>
+        <mass value="0.0984"/>
+        <inertia ixx="0.00008" ixy="0.0" ixz="0.0" iyy="0.00008" iyz="0.0" izz="0.00006"/>
+      </inertial>
+      <visual name="omx_link2_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_link2.stl"/></geometry>
+        <material name="omx_dark_grey"/>
+      </visual>
+      <collision name="arm_link2_col">
+        <origin xyz="0 0 0.038" rpy="0 0 0"/>
+        <geometry><box size="0.036 0.044 0.068"/></geometry>
+      </collision>
+    </link>
+    <joint name="joint1" type="revolute">
+      <parent link="link1"/>
+      <child link="link2"/>
+      <origin xyz="0.012 0.0 0.017" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.827433" upper="2.827433" effort="4.1" velocity="4.8"/>
+      <dynamics damping="0.15" friction="0.02"/>
+    </joint>
+
+    <link name="link3">
+      <inertial>
+        <origin xyz="0.010 0.0 0.072" rpy="0 0 0"/>
+        <mass value="0.1385"/>
+        <inertia ixx="0.00028" ixy="0.0" ixz="0.0" iyy="0.00028" iyz="0.0" izz="0.00007"/>
+      </inertial>
+      <visual name="omx_link3_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_link3.stl"/></geometry>
+        <material name="omx_bracket_silver"><color rgba="0.62 0.65 0.69 1.0"/></material>
+      </visual>
+      <collision name="arm_link3_col">
+        <origin xyz="0.008 0 0.068" rpy="0 0 0"/>
+        <geometry><box size="0.032 0.034 0.132"/></geometry>
+      </collision>
+    </link>
+    <joint name="joint2" type="revolute">
+      <parent link="link2"/>
+      <child link="link3"/>
+      <origin xyz="0.0 0.0 0.0595" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-1.790708" upper="1.570796" effort="4.1" velocity="4.8"/>
+      <dynamics damping="0.20" friction="0.02"/>
+    </joint>
+
+    <link name="link4">
+      <inertial>
+        <origin xyz="0.065 0.0 0.0" rpy="0 0 0"/>
+        <mass value="0.1327"/>
+        <inertia ixx="0.00006" ixy="0.0" ixz="0.0" iyy="0.00024" iyz="0.0" izz="0.00024"/>
+      </inertial>
+      <visual name="omx_link4_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_link4.stl"/></geometry>
+        <material name="omx_bracket_silver"/>
+      </visual>
+      <collision name="arm_link4_col">
+        <origin xyz="0.062 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.124 0.034 0.030"/></geometry>
+      </collision>
+    </link>
+    <joint name="joint3" type="revolute">
+      <parent link="link3"/>
+      <child link="link4"/>
+      <origin xyz="0.024 0.0 0.128" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-0.942478" upper="1.382301" effort="4.1" velocity="4.8"/>
+      <dynamics damping="0.15" friction="0.02"/>
+    </joint>
+
+    <link name="link5">
+      <inertial>
+        <origin xyz="0.044 0.0 0.0" rpy="0 0 0"/>
+        <mass value="0.1433"/>
+        <inertia ixx="0.00008" ixy="0.0" ixz="0.0" iyy="0.00014" iyz="0.0" izz="0.00014"/>
+      </inertial>
+      <visual name="omx_link5_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_link5.stl"/></geometry>
+        <material name="omx_dark_grey"/>
+      </visual>
+      <collision name="arm_link5_col">
+        <origin xyz="0.044 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.080 0.046 0.036"/></geometry>
+      </collision>
+    </link>
+    <joint name="joint4" type="revolute">
+      <parent link="link4"/>
+      <child link="link5"/>
+      <origin xyz="0.124 0.0 0.0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-1.790708" upper="2.042035" effort="4.1" velocity="4.8"/>
+      <dynamics damping="0.12" friction="0.02"/>
+    </joint>
+
+    <link name="end_effector_link"/>
+    <joint name="end_effector_joint" type="fixed">
+      <parent link="link5"/>
+      <child link="end_effector_link"/>
+      <origin xyz="0.126 0.0 0.0" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Articulated parallel 2-finger gripper: q in [-0.010, +0.019] m -> inner pad span [0.020, 0.078] m. -->
+    <link name="gripper_left_link">
+      <inertial>
+        <origin xyz="0.025 0.004 0.0" rpy="0 0 0"/>
+        <mass value="0.030"/>
+        <inertia ixx="0.00001" ixy="0.0" ixz="0.0" iyy="0.00001" iyz="0.0" izz="0.00001"/>
+      </inertial>
+      <visual name="gripper_left_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_finger.stl"/></geometry>
+        <material name="omx_finger_orange"><color rgba="0.88 0.36 0.10 1.0"/></material>
+      </visual>
+      <!-- Inner pad face at y = -0.001 m -> total gap = 2 * (0.021 + q - 0.001) = 0.040 + 2*q. -->
+      <collision>
+        <origin xyz="0.028 0.004 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.056 0.010 0.022"/></geometry>
+      </collision>
+    </link>
+    <joint name="gripper_left_joint" type="prismatic">
+      <parent link="link5"/>
+      <child link="gripper_left_link"/>
+      <origin xyz="0.0817 0.021 0.0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="-0.010" upper="0.019" effort="15.0" velocity="0.05"/>
+      <dynamics damping="2.0" friction="0.05"/>
+    </joint>
+    <gazebo reference="gripper_left_link">
+      <mu1>1.8</mu1>
+      <mu2>1.8</mu2>
+      <kp>100000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+
+    <link name="gripper_right_link">
+      <inertial>
+        <origin xyz="0.025 -0.004 0.0" rpy="0 0 0"/>
+        <mass value="0.030"/>
+        <inertia ixx="0.00001" ixy="0.0" ixz="0.0" iyy="0.00001" iyz="0.0" izz="0.00001"/>
+      </inertial>
+      <visual name="gripper_right_vis">
+        <origin xyz="0 0 0" rpy="3.14159265359 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/omx_finger.stl"/></geometry>
+        <material name="omx_finger_orange"/>
+      </visual>
+      <!-- Inner pad face at y = +0.001 m -> symmetric with left finger. -->
+      <collision>
+        <origin xyz="0.028 -0.004 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.056 0.010 0.022"/></geometry>
+      </collision>
+    </link>
+    <joint name="gripper_right_joint" type="prismatic">
+      <parent link="link5"/>
+      <child link="gripper_right_link"/>
+      <origin xyz="0.0817 -0.021 0.0" rpy="0 0 0"/>
+      <axis xyz="0 -1 0"/>
+      <limit lower="-0.010" upper="0.019" effort="15.0" velocity="0.05"/>
+      <dynamics damping="2.0" friction="0.05"/>
+    </joint>
+    <gazebo reference="gripper_right_link">
+      <mu1>1.8</mu1>
+      <mu2>1.8</mu2>
+      <kp>100000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+
+    <!-- Zero-occlusion gripper-mounted Intel RealSense D435 on link5: clears XM430 + fingers by > 11 deg. -->
+    <xacro:realsense_d435
+        name="wrist_d435"
+        parent="link5"
+        xyz="0.065 0.0 0.052"
+        rpy="0.0 ${wrist_d435_pitch_rad} 0.0"
+        topic_ns="${wrist_d435_ns}"
+        mass_kg="0.097"
+        enable_color="${enable_d435_color}"
+        enable_depth="${enable_d435_depth}"
+        enable_infra1="${enable_d435_infra}"
+        enable_infra2="${enable_d435_infra}"
+        depth_width="${d435_depth_width}"
+        depth_height="${d435_depth_height}"
+        depth_fps="${d435_depth_fps}"
+        depth_min_m="0.195"
+        color_width="${d435_color_width}"
+        color_height="${d435_color_height}"
+        color_fps="${d435_color_fps}"/>
+
+    <xacro:if value="${_omx_en_arm}">
+      <gazebo>
+        <plugin filename="libGzs1ArmPlugin.so" name="gazebo_sim::Gzs1ArmPlugin">
+          <model_id>openmanip_x</model_id>
+          <cmd_topic>${arm_cmd_topic}</cmd_topic>
+          <state_topic>${arm_state_topic}</state_topic>
+          <xacro:if value="${fleet_has_ns}">
+            <rng_seed>${arm_noise_seed}</rng_seed>
+          </xacro:if>
+          <joint_names>joint1 joint2 joint3 joint4</joint_names>
+          <init_pos_deg>${arm_init_pos_deg}</init_pos_deg>
+          <min_deg>-162.0 -102.6 -54.0 -102.6</min_deg>
+          <max_deg>162.0 90.0 79.2 117.0</max_deg>
+          <max_vel_deg_s>275.0 275.0 275.0 275.0</max_vel_deg_s>
+          <max_accel_deg_s2>360.0 360.0 360.0 360.0</max_accel_deg_s2>
+          <kp>25.0</kp>
+          <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>
+          <state_rate_hz>50.0</state_rate_hz>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_omx_en_grp}">
+      <gazebo>
+        <plugin filename="libGzs1GripperPlugin.so" name="gazebo_sim::Gzs1GripperPlugin">
+          <kind>prismatic_parallel</kind>
+          <cmd_topic>${gripper_cmd_topic}</cmd_topic>
+          <state_topic>${gripper_state_topic}</state_topic>
+          <primary_joint>gripper_left_joint</primary_joint>
+          <mimic_joint>gripper_right_joint</mimic_joint>
+          <mimic_multiplier>1.0</mimic_multiplier>
+          <joint_closed>-0.010</joint_closed>
+          <joint_open>0.019</joint_open>
+          <init_joint>0.019</init_joint>
+          <min_phys>0.020</min_phys>
+          <max_phys>0.078</max_phys>
+          <max_speed_joint>0.05</max_speed_joint>
+          <max_effort_phys>12.0</max_effort_phys>
+          <kp>1000.0</kp>
+          <kd>5.0</kd>
+          <sync_kp>250.0</sync_kp>
+          <settling_eps_joint>0.0005</settling_eps_joint>
+          <moving_vel_eps>0.002</moving_vel_eps>
+          <stall_pos_err_joint>0.0015</stall_pos_err_joint>
+          <stall_vel_eps_joint>0.005</stall_vel_eps_joint>
+          <stall_min_gap_joint>0.0015</stall_min_gap_joint>
+          <stall_effort_fraction>0.35</stall_effort_fraction>
+          <stall_debounce_s>0.08</stall_debounce_s>
+          <state_rate_hz>50.0</state_rate_hz>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

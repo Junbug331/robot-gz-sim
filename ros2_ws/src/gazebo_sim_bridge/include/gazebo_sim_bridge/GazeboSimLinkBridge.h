@@ -52,6 +52,7 @@ private:
 
     void onGzWheelState(const gz::msgs::Bytes &msg);
     void onGzArmState(const gz::msgs::Bytes &msg);
+    void onGzGripperState(const gz::msgs::Bytes &msg);
     void onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
@@ -61,6 +62,7 @@ private:
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
     void pollWheelCommands();
     void pollArmCommands();
+    void pollGripperCommands();
     void runClockSyncLoop();
     void runCameraControlLoop();
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
@@ -79,8 +81,10 @@ private:
     void *lidar0_pub_    = nullptr;
     void *lidar1_pub_    = nullptr;
     void *imu_pub_       = nullptr;
-    void *arm_pub_       = nullptr;
-    void *arm_cmd_sub_   = nullptr;
+    void *arm_pub_         = nullptr;
+    void *arm_cmd_sub_     = nullptr;
+    void *gripper_pub_     = nullptr;
+    void *gripper_cmd_sub_ = nullptr;
     void *gt_pub_          = nullptr;
     void *clock_pub_       = nullptr;
     void *clock_sync_rep_  = nullptr;
@@ -95,6 +99,7 @@ private:
     std::mutex lidar1_pub_mtx_;
     std::mutex imu_pub_mtx_;
     std::mutex arm_pub_mtx_;
+    std::mutex gripper_pub_mtx_;
     std::mutex gt_pub_mtx_;
     std::mutex clock_pub_mtx_;
     std::mutex depth0_pub_mtx_;
@@ -105,6 +110,7 @@ private:
     std::mutex depth_timing_pub_mtx_;
     std::mutex wheel_cmd_poll_mtx_;
     std::mutex arm_cmd_poll_mtx_;
+    std::mutex gripper_cmd_poll_mtx_;
 
     struct CameraStreamConfig
     {
@@ -127,6 +133,7 @@ private:
     std::atomic<uint32_t> lidar1_seq_{0};
     std::atomic<uint32_t> imu_seq_{0};
     std::atomic<uint32_t> arm_seq_{0};
+    std::atomic<uint32_t> gripper_seq_{0};
     std::atomic<uint32_t> clock_seq_{0};
     std::atomic<uint32_t> depth0_seq_{0};
     std::atomic<uint32_t> depth1_seq_{0};
@@ -144,6 +151,7 @@ private:
     std::atomic<bool> unplug_camera1_{false};
     std::atomic<bool> unplug_wheels_{false};
     std::atomic<bool> unplug_arm_{false};
+    std::atomic<bool> unplug_gripper_{false};
     std::atomic<bool> clock_sync_stop_{false};
     std::thread       clock_sync_thread_;
     std::atomic<bool> camera_ctrl_stop_{false};
@@ -159,6 +167,7 @@ private:
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;
+    gz::transport::Node::Publisher gz_gripper_cmd_pub_;
     gz::transport::Node::Publisher gz_wheel_fault_pub_;
     gz::transport::Node::Publisher gz_lidar_fault_pub_;
 

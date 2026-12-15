@@ -174,8 +174,8 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
         }
         return;
     }
-    if (source != "d455" || require_depth_stamp_)
-        throw std::invalid_argument("D455 relay requires ROS receipt timing");
+    if ((source != "d455" && source != "realsense") || require_depth_stamp_)
+        throw std::invalid_argument("Rendered RealSense/D455 relay requires ROS receipt timing");
     const std::array<std::string, 2> ros_ns = {
         declare_parameter<std::string>("depth0_ros_ns", "front_d455"),
         declare_parameter<std::string>("depth1_ros_ns", "back_d455"),
@@ -335,8 +335,8 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
     const std::string ns0_log = slot_enabled[0] ? ros_ns[0] : "disabled";
     const std::string ns1_log = slot_enabled[1] ? ros_ns[1] : "disabled";
     RCLCPP_INFO(get_logger(),
-                "Depth relay source=d455 %ux%u ns=%s,%s encoding=pinhole(2) stamp=sim_clock_mapped_exposure",
-                static_cast<unsigned int>(expected_w), static_cast<unsigned int>(expected_h),
+                "Depth relay source=%s %ux%u ns=%s,%s encoding=pinhole(2) stamp=sim_clock_mapped_exposure",
+                source.c_str(), static_cast<unsigned int>(expected_w), static_cast<unsigned int>(expected_h),
                 ns0_log.c_str(), ns1_log.c_str());
 }
 

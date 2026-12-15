@@ -35,19 +35,23 @@ inline constexpr std::size_t kCameraRepPayloadHeaderBytes   = 16u;
 inline constexpr uint32_t    kMaxCameraCatalogEntries       = 16u;
 inline constexpr uint32_t    kMaxCameraTextBytes            = 1024u;
 inline constexpr uint32_t    kMaxCameraEndpointBytes        = 256u;
+inline constexpr std::size_t kGripperStatePayloadBytes      = 56u;
+inline constexpr std::size_t kGripperCmdPayloadBytes        = 32u;
 
 enum class MessageType : uint16_t
 {
-    WheelState  = 1,
-    LidarScan   = 2,
-    ImuSample   = 3,
-    LiftFrame   = 4,
-    ArmState    = 5,
-    CameraFrame = 6,
-    CameraRep   = 7,
-    WheelCmd    = 101,
-    ArmCmd      = 102,
-    CameraReq   = 103,
+    WheelState   = 1,
+    LidarScan    = 2,
+    ImuSample    = 3,
+    LiftFrame    = 4,
+    ArmState     = 5,
+    CameraFrame  = 6,
+    CameraRep    = 7,
+    GripperState = 10,
+    WheelCmd     = 101,
+    ArmCmd       = 102,
+    CameraReq    = 103,
+    GripperCmd   = 104,
 };
 
 /// Wire name of `type` ("GZ_WHEEL_STATE", ...).
@@ -180,6 +184,54 @@ struct ArmCmdMsg
     std::vector<double> target_rad;
 };
 
+inline constexpr uint32_t kGripperStatusReady         = 1u << 0;
+inline constexpr uint32_t kGripperStatusEnabled       = 1u << 1;
+inline constexpr uint32_t kGripperStatusMoving        = 1u << 2;
+inline constexpr uint32_t kGripperStatusFault         = 1u << 3;
+inline constexpr uint32_t kGripperStatusObjectGrasped = 1u << 4;
+inline constexpr uint32_t kGripperStatusKnownMask =
+    kGripperStatusReady | kGripperStatusEnabled | kGripperStatusMoving |
+    kGripperStatusFault | kGripperStatusObjectGrasped;
+
+enum class GripperKind : uint32_t
+{
+    PrismaticParallel = 0,
+    RevoluteJaw       = 1,
+};
+
+enum class GripperCmdKind : uint32_t
+{
+    Enable         = 1,
+    Disable        = 2,
+    Stop           = 3,
+    MoveNorm       = 4,
+    MovePhys       = 5,
+    SetEffortLimit = 6,
+    ClearFault     = 7,
+};
+
+/// GZ_GRIPPER_STATE payload: 1-DOF parallel or revolute jaw gripper telemetry published at 50 Hz.
+struct GripperStateMsg
+{
+    uint32_t    status_bits   = 0;
+    GripperKind kind          = GripperKind::PrismaticParallel;
+    double      position_norm = 0.0;
+    double      position_phys = 0.0;
+    double      velocity_phys = 0.0;
+    double      effort_phys   = 0.0;
+    double      min_phys      = 0.0;
+    double      max_phys      = 0.0;
+};
+
+/// GZ_GRIPPER_CMD payload: gripper command sent on tcp://127.0.0.1:26585.
+struct GripperCmdMsg
+{
+    GripperCmdKind kind            = GripperCmdKind::Stop;
+    double         target          = 0.0;
+    double         speed_fraction  = 1.0;
+    double         effort_fraction = 1.0;
+};
+
 /// "MJPG" as a little-endian four-character code.
 inline constexpr uint32_t kFourccMjpg = 0x47504A4Du;
 
@@ -258,18 +310,22 @@ std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const ArmCmdMsg &pay
 std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraFrameMsg &payload);
 std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraReqMsg &payload);
 std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const CameraRepMsg &payload);
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const GripperStateMsg &payload);
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const GripperCmdMsg &payload);
 
-std::optional<Decoded<WheelStateMsg>> decodeWheelState(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<WheelCmdMsg>>   decodeWheelCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<LidarScanMsg>>  decodeLidarScan(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<ImuSampleMsg>>  decodeImuSample(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<LiftFrameMsg>>  decodeLiftFrame(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<ArmStateMsg>>   decodeArmState(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<ArmCmdMsg>>     decodeArmCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<WheelStateMsg>>   decodeWheelState(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<WheelCmdMsg>>     decodeWheelCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<LidarScanMsg>>    decodeLidarScan(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<ImuSampleMsg>>    decodeImuSample(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<LiftFrameMsg>>    decodeLiftFrame(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<ArmStateMsg>>     decodeArmState(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<ArmCmdMsg>>       decodeArmCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
 /// No copy of the JPEG bytes: the view points into `frame`.
-std::optional<CameraFrameView>        decodeCameraFrame(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<CameraReqMsg>>  decodeCameraReq(const uint8_t *frame, std::size_t size, std::string &refusal);
-std::optional<Decoded<CameraRepMsg>>  decodeCameraRep(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<CameraFrameView>          decodeCameraFrame(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<CameraReqMsg>>    decodeCameraReq(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<CameraRepMsg>>    decodeCameraRep(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<GripperStateMsg>> decodeGripperState(const uint8_t *frame, std::size_t size, std::string &refusal);
+std::optional<Decoded<GripperCmdMsg>>   decodeGripperCmd(const uint8_t *frame, std::size_t size, std::string &refusal);
 
 std::optional<uint16_t> frameType(const uint8_t *frame, std::size_t size);
 

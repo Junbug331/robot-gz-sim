@@ -4,6 +4,7 @@
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 #include "gazebo_sim_policy/ArmTrajectoryController.h"
 #include "gazebo_sim_policy/FaultPolicy.h"
+#include "gazebo_sim_policy/GripperForceController.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
@@ -53,9 +54,11 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int lidar0_port      = declare_parameter<int>("lidar0_port", 26560);
     const int lidar1_port      = declare_parameter<int>("lidar1_port", 26561);
     const int imu_port         = declare_parameter<int>("imu_port", 26570);
-    const int arm_state_port   = declare_parameter<int>("arm_state_port", 26582);
-    const int  arm_cmd_port     = declare_parameter<int>("arm_cmd_port", 26583);
-    const int  gt_port          = declare_parameter<int>("ground_truth_port", 26595);
+    const int arm_state_port     = declare_parameter<int>("arm_state_port", 26582);
+    const int arm_cmd_port       = declare_parameter<int>("arm_cmd_port", 26583);
+    const int gripper_state_port = declare_parameter<int>("gripper_state_port", 26584);
+    const int gripper_cmd_port   = declare_parameter<int>("gripper_cmd_port", 26585);
+    const int gt_port            = declare_parameter<int>("ground_truth_port", 26595);
     const int  sim_clock_port   = declare_parameter<int>("sim_clock_port", 26549);
     const int  clock_sync_port  = declare_parameter<int>("clock_sync_port", 26594);
     const int  depth0_port         = declare_parameter<int>("depth0_port", 26575);
@@ -75,6 +78,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     camera_jpeg_quality_           = std::clamp(static_cast<int>(declare_parameter<int>("camera_jpeg_quality", 80)), 10, 95);
     const bool enable_lidar1       = declare_parameter<bool>("enable_lidar_1", false);
     const bool enable_arm          = declare_parameter<bool>("enable_arm", false);
+    const bool enable_gripper      = declare_parameter<bool>("enable_gripper", false);
     const bool enable_sim_clock    = declare_parameter<bool>("enable_sim_clock", false);
     const bool enable_depth        = declare_parameter<bool>("enable_depth", false);
     const bool enable_depth_0      = declare_parameter<bool>("enable_depth_0", true);
@@ -106,6 +110,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     unplug_camera1_.store(declare_parameter<bool>("unplug_camera_1", false), std::memory_order_release);
     unplug_wheels_.store(declare_parameter<bool>("unplug_wheels", false), std::memory_order_release);
     unplug_arm_.store(declare_parameter<bool>("unplug_arm", false), std::memory_order_release);
+    unplug_gripper_.store(declare_parameter<bool>("unplug_gripper", false), std::memory_order_release);
 
     zmq_ctx_ = zmq_ctx_new();
     if (!zmq_ctx_) throw std::runtime_error("zmq_ctx_new failed");
@@ -122,6 +127,11 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         {
             arm_pub_     = bindSocket(ZMQ_PUB, ep(arm_state_port));
             arm_cmd_sub_ = bindSocket(ZMQ_PULL, ep(arm_cmd_port));
+        }
+        if (enable_gripper)
+        {
+            gripper_pub_     = bindSocket(ZMQ_PUB, ep(gripper_state_port));
+            gripper_cmd_sub_ = bindSocket(ZMQ_PULL, ep(gripper_cmd_port));
         }
         gt_pub_  = bindSocket(ZMQ_PUB, ep(gt_port));
         if (enable_sim_clock)
@@ -204,11 +214,15 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         gz_node_.emplace();
         gz_wheel_cmd_pub_   = gz_node_->Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
         if (enable_arm) gz_arm_cmd_pub_ = gz_node_->Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/arm_cmd"));
+        if (enable_gripper)
+            gz_gripper_cmd_pub_ = gz_node_->Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/gripper_cmd"));
         gz_wheel_fault_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/wheel"));
         gz_lidar_fault_pub_ = gz_node_->Advertise<gz::msgs::StringMsg>(scoped("/gazebo_sim", "/fault/lidar"));
 
         gz_node_->Subscribe(scoped("/gazebo_sim", "/wheel_state"), &GazeboSimLinkBridge::onGzWheelState, this);
         if (enable_arm) gz_node_->Subscribe(scoped("/gazebo_sim", "/arm_state"), &GazeboSimLinkBridge::onGzArmState, this);
+        if (enable_gripper)
+            gz_node_->Subscribe(scoped("/gazebo_sim", "/gripper_state"), &GazeboSimLinkBridge::onGzGripperState, this);
         gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
         if (enable_sim_clock || enable_depth || enable_cameras)
             gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
@@ -261,6 +275,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             [this]() {
                 pollWheelCommands();
                 pollArmCommands();
+                pollGripperCommands();
             },
             cmd_cb_group_);
 
@@ -290,9 +305,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
 
     RCLCPP_INFO(get_logger(),
-                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(en=%d:%d/%d) default_wd_ms=%u",
+                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gripper=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(en=%d:%d/%d) default_wd_ms=%u",
                 host.c_str(), topic_prefix.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port, imu_port,
-                arm_state_port, arm_cmd_port, enable_arm ? 1 : 0, gt_port, sim_clock_port, clock_sync_port,
+                arm_state_port, arm_cmd_port, enable_arm ? 1 : 0, gripper_state_port, gripper_cmd_port,
+                enable_gripper ? 1 : 0, gt_port, sim_clock_port, clock_sync_port,
                 enable_sim_clock ? 1 : 0, depth0_port, depth1_port, enable_depth ? 1 : 0,
                 (enable_depth && enable_depth_0) ? 1 : 0, (enable_depth && enable_depth_1) ? 1 : 0,
                 camera_control_port, camera0_port, camera1_port, enable_cameras ? 1 : 0,
@@ -341,6 +357,8 @@ void GazeboSimLinkBridge::closeZmqSockets()
     close_locked(imu_pub_, imu_pub_mtx_);
     close_locked(arm_pub_, arm_pub_mtx_);
     close_locked(arm_cmd_sub_, arm_cmd_poll_mtx_);
+    close_locked(gripper_pub_, gripper_pub_mtx_);
+    close_locked(gripper_cmd_sub_, gripper_cmd_poll_mtx_);
     close_locked(gt_pub_, gt_pub_mtx_);
     close_locked(clock_pub_, clock_pub_mtx_);
     close_sock(clock_sync_rep_);
@@ -425,6 +443,24 @@ void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
     p.vel_rad_s        = raw.vel_rad_s;
     p.effort_nm        = raw.effort_nm;
     sendFrame(arm_pub_, arm_pub_mtx_, encodeArmState({0u, ++arm_seq_, steadyNowNs()}, p));
+}
+
+void GazeboSimLinkBridge::onGzGripperState(const gz::msgs::Bytes &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire) || unplug_gripper_.load(std::memory_order_acquire)) return;
+    gazebo_sim::PluginGripperStatePacket raw;
+    if (!gazebo_sim::decodePluginGripperState(msg.data(), raw)) return;
+    GripperStatePayload p;
+    p.status_bits   = raw.status_bits;
+    p.kind          = (raw.kind == gazebo_sim::kPluginGripperKindRevoluteJaw) ? GripperKind::RevoluteJaw
+                                                                              : GripperKind::PrismaticParallel;
+    p.position_norm = raw.position_norm;
+    p.position_phys = raw.position_phys;
+    p.velocity_phys = raw.velocity_phys;
+    p.effort_phys   = raw.effort_phys;
+    p.min_phys      = raw.min_phys;
+    p.max_phys      = raw.max_phys;
+    sendFrame(gripper_pub_, gripper_pub_mtx_, encodeGripperState({0u, ++gripper_seq_, steadyNowNs()}, p));
 }
 
 void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg)
@@ -819,6 +855,50 @@ void GazeboSimLinkBridge::pollArmCommands()
     }
 }
 
+void GazeboSimLinkBridge::pollGripperCommands()
+{
+    std::lock_guard<std::mutex> lock(gripper_cmd_poll_mtx_);
+    if (!gripper_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
+    const int64_t now_mono_ns = steadyNowNs();
+    for (int drained = 0; drained < 64; ++drained)
+    {
+        zmq_msg_t zmsg;
+        zmq_msg_init(&zmsg);
+        const int rc = zmq_msg_recv(&zmsg, gripper_cmd_sub_, ZMQ_DONTWAIT);
+        if (rc < 0)
+        {
+            zmq_msg_close(&zmsg);
+            break;
+        }
+        std::string why;
+        const auto  decoded = decodeGripperCmd(
+            static_cast<const uint8_t *>(zmq_msg_data(&zmsg)), zmq_msg_size(&zmsg), why);
+        zmq_msg_close(&zmsg);
+        if (!decoded)
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "[GazeboSimLinkBridge] refused GZ_GRIPPER_CMD frame: %s", why.c_str());
+            continue;
+        }
+        if (!gazebo_sim::checkGripperCmdFreshness(decoded->header.stamp_mono_ns, now_mono_ns, why))
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                                 "[GazeboSimLinkBridge] dropped GZ_GRIPPER_CMD frame: %s", why.c_str());
+            continue;
+        }
+        if (unplug_gripper_.load(std::memory_order_acquire)) continue;
+        gazebo_sim::PluginGripperCmdPacket pkt;
+        pkt.kind            = static_cast<uint32_t>(decoded->payload.kind);
+        pkt.target          = decoded->payload.target;
+        pkt.speed_fraction  = decoded->payload.speed_fraction;
+        pkt.effort_fraction = decoded->payload.effort_fraction;
+        pkt.stamp_mono_ns   = decoded->header.stamp_mono_ns;
+        gz::msgs::Bytes out;
+        out.set_data(gazebo_sim::encodePluginGripperCmd(pkt));
+        gz_gripper_cmd_pub_.Publish(out);
+    }
+}
+
 void GazeboSimLinkBridge::runClockSyncLoop()
 {
     while (!clock_sync_stop_.load(std::memory_order_acquire))
@@ -939,6 +1019,7 @@ std::atomic<bool> *GazeboSimLinkBridge::unplugFlagForParam(const std::string &na
     if (name == "unplug_camera_1") return &unplug_camera1_;
     if (name == "unplug_wheels") return &unplug_wheels_;
     if (name == "unplug_arm") return &unplug_arm_;
+    if (name == "unplug_gripper") return &unplug_gripper_;
     return nullptr;
 }
 
@@ -975,6 +1056,16 @@ rcl_interfaces::msg::SetParametersResult GazeboSimLinkBridge::onParametersSet(
                     name.c_str(), unplugged ? "UNPLUGGED" : "PLUGGED");
         if (name == "unplug_lidar_0") publishRosLidarUnplug(0u, unplugged);
         else if (name == "unplug_lidar_1") publishRosLidarUnplug(1u, unplugged);
+        else if (name == "unplug_gripper" && unplugged && gz_gripper_cmd_pub_.Valid() &&
+                 !shutting_down_.load(std::memory_order_acquire))
+        {
+            gazebo_sim::PluginGripperCmdPacket stop_pkt;
+            stop_pkt.kind          = gazebo_sim::kPluginGripperCmdStop;
+            stop_pkt.stamp_mono_ns = steadyNowNs();
+            gz::msgs::Bytes out;
+            out.set_data(gazebo_sim::encodePluginGripperCmd(stop_pkt));
+            gz_gripper_cmd_pub_.Publish(out);
+        }
     }
     return result;
 }

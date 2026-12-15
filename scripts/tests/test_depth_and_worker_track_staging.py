@@ -387,7 +387,7 @@ class RunGazeboSimDepthModeCliTests(unittest.TestCase):
             (["--headless", "--gpu", "cpu", "--robot", "lifter_amr", "--enable-gpu-depth", "--dry-run", "--", "depth_source:=analytic"], "conflicts with GPU depth mode"),
             (["--headless", "--gpu", "cpu", "--robot", "lifter_amr", "--enable-gpu-depth", "--dry-run", "--", "enable_depth:=false"], "conflicts with enable_depth:=false"),
             (["--headless", "--gpu", "cpu", "--robot", "lifter_amr", "--enable-depth", "--depth-mode", "cpu", "--dry-run", "--", "depth_source:=d455"], "conflicts with --depth-mode cpu"),
-            (["--headless", "--gpu", "cpu", "--robot", "generic_diff_drive", "--enable-gpu-depth", "--dry-run"], "requires front_depth and back_depth"),
+            (["--headless", "--gpu", "cpu", "--robot", "generic_diff_drive", "--enable-gpu-depth", "--dry-run"], "requires front_depth or back_depth"),
         ]
         for argv, needle in cases:
             with self.subTest(argv=argv):

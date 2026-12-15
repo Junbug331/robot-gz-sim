@@ -1,0 +1,156 @@
+<?xml version="1.0"?>
+<!-- Swappable 360-degree 2D LiDAR macro for TurtleBot3 mobile manipulator platforms.
+     Supported lidar_model presets (pinned wire contract, fov=[-180, +180] deg, sweep_direction=+1, N distinct beams):
+       - lds_02 (default): 360 beams,  5.0 Hz, 0.16..8.0 m,  std0=0.005 m, noise_per_m=0.010
+       - ydlidar_tg50:    2857 beams,  7.0 Hz, 0.05..50.0 m, std0=0.015 m, noise_per_m=0.005
+       - ydlidar_tg15:    2857 beams,  7.0 Hz, 0.05..15.0 m, std0=0.010 m, noise_per_m=0.004
+       - rplidar_s3:      3200 beams, 10.0 Hz, 0.05..40.0 m, std0=0.008 m, noise_per_m=0.001 -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="tb3_lidar_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+
+  <xacro:macro name="tb3_lidar_2d" params="
+      parent:=base_link
+      link_name:=lidar_0_link
+      joint_name:=lidar_0_joint
+      xyz:='-0.024 0.0 0.122'
+      rpy:='0 0 0'
+      lidar_model:=lds_02
+      lidar_backend:=swept
+      gpu_lidar_sub_sweeps:=10
+      slices_per_rev:=20
+      lidar_noise_std_m:=0.005
+      lidar_scan_rate_hz:=''
+      lidar_low_remission_max_range_m:=''
+      lidar_heavy_tail_prob:=0.0
+      lidar_burst_dropout_prob:=0.0
+      gz_topic:=/lidar_0/scan
+      swept_topic:=/lidar_0/swept
+      gpu_raw_topic:=/lidar_0/gpu_raw
+      fault_topic:=/gazebo_sim/fault/lidar
+      reset_topic:=''
+      marker_ns_prefix:=''
+      noise_seed:=1398228304
+      fleet_has_ns:=false
+      phase_offset_ns:=0
+      self_occlude_pattern:='arm_link|link2|link3'">
+
+    <xacro:property name="_lm" value="${str(lidar_model).strip().lower()}"/>
+    <xacro:property name="_be" value="${str(lidar_backend).strip().lower()}"/>
+    <xacro:property name="_req_std" value="${float(lidar_noise_std_m)}"/>
+    <xacro:property name="_zero_noise" value="${_req_std &lt;= 0.0}"/>
+
+    <xacro:property name="_is_tg50" value="${_lm == 'ydlidar_tg50'}"/>
+    <xacro:property name="_is_tg15" value="${_lm == 'ydlidar_tg15'}"/>
+    <xacro:property name="_is_s3" value="${_lm == 'rplidar_s3'}"/>
+    <xacro:property name="_is_lds02" value="${not (_is_tg50 or _is_tg15 or _is_s3)}"/>
+
+    <xacro:property name="_beams" value="${2857 if (_is_tg50 or _is_tg15) else (3200 if _is_s3 else 360)}"/>
+    <xacro:property name="_preset_rate" value="${7.0 if (_is_tg50 or _is_tg15) else (10.0 if _is_s3 else 5.0)}"/>
+    <xacro:property name="_rate_hz" value="${float(lidar_scan_rate_hz) if str(lidar_scan_rate_hz).strip() != '' else _preset_rate}"/>
+    <xacro:property name="_min_range" value="${0.16 if _is_lds02 else 0.05}"/>
+    <xacro:property name="_max_range" value="${50.0 if _is_tg50 else (15.0 if _is_tg15 else (40.0 if _is_s3 else 8.0))}"/>
+    <xacro:property name="_preset_std0" value="${0.015 if _is_tg50 else (0.010 if _is_tg15 else (0.008 if _is_s3 else _req_std))}"/>
+    <xacro:property name="_std0" value="${0.0 if _zero_noise else _preset_std0}"/>
+    <xacro:property name="_preset_per_m" value="${0.005 if _is_tg50 else (0.004 if _is_tg15 else (0.001 if _is_s3 else 0.010))}"/>
+    <xacro:property name="_per_m" value="${0.0 if _zero_noise else _preset_per_m}"/>
+    <xacro:property name="_preset_low_rem" value="${15.0 if _is_s3 else 0.0}"/>
+    <xacro:property name="_low_rem" value="${float(lidar_low_remission_max_range_m) if str(lidar_low_remission_max_range_m).strip() != '' else _preset_low_rem}"/>
+    <xacro:property name="_mass" value="${0.140 if (_is_tg50 or _is_tg15) else (0.115 if _is_s3 else 0.131)}"/>
+    <xacro:property name="_gpu_max_angle" value="${3.1415926535897932 - (6.2831853071795865 / float(_beams))}"/>
+    <xacro:property name="_gpu_sub_rate" value="${float(_rate_hz) * max(1, int(gpu_lidar_sub_sweeps))}"/>
+
+    <link name="${link_name}">
+      <inertial>
+        <origin xyz="0 0 -0.006" rpy="0 0 0"/>
+        <mass value="${_mass}"/>
+        <inertia ixx="0.00010" ixy="0.0" ixz="0.0" iyy="0.00010" iyz="0.0" izz="0.00012"/>
+      </inertial>
+      <xacro:if value="${_is_lds02}">
+        <visual name="lidar_lds02_visual">
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><mesh filename="${tb3_lidar_mesh_root}/lidar_lds02_housing.stl"/></geometry>
+          <material name="tb3_lidar_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+        </visual>
+      </xacro:if>
+      <xacro:if value="${_is_tg50 or _is_tg15}">
+        <visual name="lidar_ydlidar_tg_visual">
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><mesh filename="${tb3_lidar_mesh_root}/lidar_ydlidar_tg_housing.stl"/></geometry>
+          <material name="tb3_lidar_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+        </visual>
+      </xacro:if>
+      <xacro:if value="${_is_s3}">
+        <visual name="lidar_rplidar_s3_visual">
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><mesh filename="${tb3_lidar_mesh_root}/lidar_rplidar_s3_housing.stl"/></geometry>
+          <material name="tb3_lidar_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+        </visual>
+      </xacro:if>
+      <collision name="${link_name}_col">
+        <origin xyz="0 0 -0.006" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.036" length="0.038"/></geometry>
+      </collision>
+    </link>
+
+    <joint name="${joint_name}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${link_name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${joint_name}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <xacro:if value="${_be == 'swept'}">
+      <gazebo>
+        <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+          <sensor_id>0</sensor_id>
+          <link_name>${link_name}</link_name>
+          <gz_topic>${gz_topic}</gz_topic>
+          <swept_topic>${swept_topic}</swept_topic>
+          <fault_topic>${fault_topic}</fault_topic>
+          <xacro:if value="${fleet_has_ns}">
+            <noise_seed>${noise_seed}</noise_seed>
+            <reset_topic>${reset_topic}</reset_topic>
+            <marker_ns_prefix>${marker_ns_prefix}</marker_ns_prefix>
+          </xacro:if>
+          <scan_phase_offset_ns>${phase_offset_ns}</scan_phase_offset_ns>
+          <fov_min_deg>-180.0</fov_min_deg>
+          <fov_max_deg>180.0</fov_max_deg>
+          <num_beams>${_beams}</num_beams>
+          <scan_rate_hz>${_rate_hz}</scan_rate_hz>
+          <sweep_direction>1</sweep_direction>
+          <min_range_m>${_min_range}</min_range_m>
+          <max_range_m>${_max_range}</max_range_m>
+          <range_noise_std_m>${_std0}</range_noise_std_m>
+          <range_noise_per_m>${_per_m}</range_noise_per_m>
+          <range_bias_rw_std>0.0</range_bias_rw_std>
+          <heavy_tail_prob>${lidar_heavy_tail_prob}</heavy_tail_prob>
+          <burst_dropout_prob>${lidar_burst_dropout_prob}</burst_dropout_prob>
+          <low_remission_max_range_m>${_low_rem}</low_remission_max_range_m>
+          <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
+          <self_occlude_collision_pattern>${self_occlude_pattern}</self_occlude_collision_pattern>
+          <continuous_beam_interp>true</continuous_beam_interp>
+          <dropout_prob>0.0</dropout_prob>
+          <upside_down>false</upside_down>
+          <slices_per_rev>${slices_per_rev}</slices_per_rev>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_be == 'gpu_lidar'}">
+      <xacro:gpu_lidar_2d
+          link_name="${link_name}"
+          sensor_name="gpu_lidar_0"
+          topic="${gpu_raw_topic}"
+          samples="${_beams}"
+          min_angle="-3.1415926536"
+          max_angle="${_gpu_max_angle}"
+          range_min="${_min_range}"
+          range_max="${_max_range}"
+          update_rate="${_gpu_sub_rate}"
+          range_noise_stddev="${_std0}"/>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

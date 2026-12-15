@@ -23,8 +23,12 @@ inline constexpr uint32_t    kWheelStatePacketMagic = 0x4C485747u;  // "GWHL"
 inline constexpr uint32_t    kWheelCmdPacketMagic   = 0x444D4357u;  // "WCMD"
 inline constexpr uint32_t    kArmStatePacketMagic   = 0x4D524147u;  // "GARM"
 inline constexpr uint32_t    kArmCmdPacketMagic     = 0x444D4341u;  // "ACMD"
+inline constexpr uint32_t    kGripperStatePacketMagic = 0x50524747u;  // "GGRP"
+inline constexpr uint32_t    kGripperCmdPacketMagic   = 0x444D4347u;  // "GCMD"
 inline constexpr std::size_t kWheelCmdPacketBytes   = 49u;
 inline constexpr std::size_t kWheelStatePacketBytes = 73u;
+inline constexpr std::size_t kGripperCmdPacketBytes   = 40u;
+inline constexpr std::size_t kGripperStatePacketBytes = 68u;
 inline constexpr uint32_t    kMaxPluginArmJoints    = 12u;
 
 struct PluginWheelCmdPacket
@@ -70,6 +74,28 @@ struct PluginArmStatePacket
     std::vector<double> pos_rad;
     std::vector<double> vel_rad_s;
     std::vector<double> effort_nm;
+};
+
+struct PluginGripperCmdPacket
+{
+    uint32_t kind            = 0u;
+    double   target          = 0.0;
+    double   speed_fraction  = 1.0;
+    double   effort_fraction = 1.0;
+    int64_t  stamp_mono_ns   = 0;
+};
+
+struct PluginGripperStatePacket
+{
+    int64_t  sim_ns        = 0;
+    uint32_t status_bits   = 0u;
+    uint32_t kind          = 0u;
+    double   position_norm = 0.0;
+    double   position_phys = 0.0;
+    double   velocity_phys = 0.0;
+    double   effort_phys   = 0.0;
+    double   min_phys      = 0.0;
+    double   max_phys      = 0.0;
 };
 
 namespace detail
@@ -252,6 +278,69 @@ inline bool decodePluginArmState(const std::string &raw, PluginArmStatePacket &o
     for (uint32_t i = 0; i < n; ++i) detail::readLittleEndian(raw, offset, out.vel_rad_s[i]);
     for (uint32_t i = 0; i < n; ++i) detail::readLittleEndian(raw, offset, out.effort_nm[i]);
     return true;
+}
+
+inline std::string encodePluginGripperCmd(const PluginGripperCmdPacket &pkt)
+{
+    std::string out;
+    out.reserve(kGripperCmdPacketBytes);
+    detail::appendLittleEndian(out, kGripperCmdPacketMagic);
+    detail::appendLittleEndian(out, pkt.kind);
+    detail::appendLittleEndian(out, pkt.target);
+    detail::appendLittleEndian(out, pkt.speed_fraction);
+    detail::appendLittleEndian(out, pkt.effort_fraction);
+    detail::appendLittleEndian(out, pkt.stamp_mono_ns);
+    return out;
+}
+
+inline bool decodePluginGripperCmd(const std::string &raw, PluginGripperCmdPacket &out, std::string &why)
+{
+    std::size_t offset = 0u;
+    uint32_t    magic  = 0u;
+    if (raw.size() != kGripperCmdPacketBytes || !detail::readLittleEndian(raw, offset, magic) ||
+        magic != kGripperCmdPacketMagic || !detail::readLittleEndian(raw, offset, out.kind) ||
+        !detail::readLittleEndian(raw, offset, out.target) ||
+        !detail::readLittleEndian(raw, offset, out.speed_fraction) ||
+        !detail::readLittleEndian(raw, offset, out.effort_fraction) ||
+        !detail::readLittleEndian(raw, offset, out.stamp_mono_ns))
+    {
+        why = "bad gripper_cmd plugin framing bytes=" + std::to_string(raw.size());
+        return false;
+    }
+    return true;
+}
+
+inline std::string encodePluginGripperState(const PluginGripperStatePacket &pkt)
+{
+    std::string out;
+    out.reserve(kGripperStatePacketBytes);
+    detail::appendLittleEndian(out, kGripperStatePacketMagic);
+    detail::appendLittleEndian(out, pkt.sim_ns);
+    detail::appendLittleEndian(out, pkt.status_bits);
+    detail::appendLittleEndian(out, pkt.kind);
+    detail::appendLittleEndian(out, pkt.position_norm);
+    detail::appendLittleEndian(out, pkt.position_phys);
+    detail::appendLittleEndian(out, pkt.velocity_phys);
+    detail::appendLittleEndian(out, pkt.effort_phys);
+    detail::appendLittleEndian(out, pkt.min_phys);
+    detail::appendLittleEndian(out, pkt.max_phys);
+    return out;
+}
+
+inline bool decodePluginGripperState(const std::string &raw, PluginGripperStatePacket &out)
+{
+    std::size_t offset = 0u;
+    uint32_t    magic  = 0u;
+    return raw.size() == kGripperStatePacketBytes && detail::readLittleEndian(raw, offset, magic) &&
+           magic == kGripperStatePacketMagic && detail::readLittleEndian(raw, offset, out.sim_ns) &&
+           detail::readLittleEndian(raw, offset, out.status_bits) &&
+           detail::readLittleEndian(raw, offset, out.kind) &&
+           detail::readLittleEndian(raw, offset, out.position_norm) &&
+           detail::readLittleEndian(raw, offset, out.position_phys) &&
+           detail::readLittleEndian(raw, offset, out.velocity_phys) &&
+           detail::readLittleEndian(raw, offset, out.effort_phys) &&
+           detail::readLittleEndian(raw, offset, out.min_phys) &&
+           detail::readLittleEndian(raw, offset, out.max_phys);
 }
 
 }  // namespace gazebo_sim

@@ -15,6 +15,7 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
   - Depth frames (`GZ_DEPTH_FRAME`, optional `--enable-depth`): `tcp://127.0.0.1:26575` (`sensor_id=0` front), `tcp://127.0.0.1:26576` (`sensor_id=1` rear)
   - Lift state fallback (`GZ_LIFT_FRAME`, Wave 2 CI when `vcan0` absent): `tcp://127.0.0.1:26580`
   - Manipulator arm state (`GZ_ARM_STATE`, optional): `tcp://127.0.0.1:26582`
+  - Gripper state (`GZ_GRIPPER_STATE`, optional `--enable-gripper`): `tcp://127.0.0.1:26584`
   - Camera frames (`GZ_CAMERA_FRAME`): the endpoint the camera catalog names per camera (`tcp://127.0.0.1:26586`
     for the first camera, `26587` for a second camera)
 - **Camera catalog and controls (client `REQ` <-> simulator `REP`, one request per socket, linger 0):**
@@ -23,6 +24,7 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
   - Wheels command (`GZ_WHEEL_CMD`): `tcp://127.0.0.1:26551`
   - Lift command fallback (`GZ_LIFT_FRAME`, Wave 2 CI): `tcp://127.0.0.1:26581`
   - Manipulator arm command (`GZ_ARM_CMD`, optional): `tcp://127.0.0.1:26583`
+  - Gripper command (`GZ_GRIPPER_CMD`, optional `--enable-gripper`): `tcp://127.0.0.1:26585`
 - **Clock sync (`GZCS` probe for multi-host edge relay):** `tcp://127.0.0.1:26594`.
 - **Ground truth & faults (simulator verification harness only):** `tcp://127.0.0.1:26595` (disabled unless `--expose-ground-truth`).
 
@@ -32,7 +34,7 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
 |---|---:|---|---|---|
 | 0 | 4 | `uint32` | `magic` | `0x31535A47` (ASCII bytes `"GZS1"`) |
 | 4 | 2 | `uint16` | `version` | `1` |
-| 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `6`=`GZ_CAMERA_FRAME`, `7`=`GZ_CAMERA_REP`, `8`=`GZ_DEPTH_FRAME`, `9`=`GZ_SIM_CLOCK`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD`, `103`=`GZ_CAMERA_REQ` |
+| 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `6`=`GZ_CAMERA_FRAME`, `7`=`GZ_CAMERA_REP`, `8`=`GZ_DEPTH_FRAME`, `9`=`GZ_SIM_CLOCK`, `10`=`GZ_GRIPPER_STATE`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD`, `103`=`GZ_CAMERA_REQ`, `104`=`GZ_GRIPPER_CMD` |
 | 8 | 2 | `uint16` | `sensor_id` | LiDAR index (`0`, `1`); a camera frame's catalog `sensor_id`; a camera control request's `camera_devices` id; `0` for wheels/IMU/lift and the catalog |
 | 10 | 2 | `uint16` | `flags` | Reserved header flags (`0`) |
 | 12 | 4 | `uint32` | `seq` | Monotonically increasing sequence number per socket |
@@ -124,7 +126,7 @@ Joint-space manipulator state published at `50 Hz` (`N` in `1..12`, `N = 6` for 
 |---|---:|---|---|---|
 | 0 | 4 | `uint32` | `status_bits` | Bit 0 (`0x01`): `READY`, bit 1 (`0x02`): `ENABLED`, bit 2 (`0x04`): `MOVING`, bit 3 (`0x08`): `FAULT`, bit 4 (`0x10`): `MANUAL_MODE` (`0`=Automatic, `1`=Manual), bit 5 (`0x20`): `E_STOP`, bit 6 (`0x40`): `PROTECTIVE_STOP` (other bits `0`) |
 | 4 | 4 | `uint32` | `joint_count` | `N` (`1..12`; `0` or `> 12` refused) |
-| 8 | 16 | `char[16]` | `model_id` | Null-padded ASCII manipulator catalog id (e.g. `"arm"`) |
+| 8 | 16 | `char[16]` | `model_id` | Null-padded ASCII manipulator wire id (`<= 15` chars + NUL, e.g. `"arm"` for 6-DOF FR5, `"openmanip_x"` for 4-DOF OpenMANIPULATOR-X, `"so_arm101"` for 5-DOF SO-ARM101) |
 | 24 | 4 | `uint32` | `digital_in_bits` | Optional digital input bitmask (low 16 bits = DI0..DI15) |
 | 28 | 4 | `uint32` | `digital_out_bits` | Optional digital output bitmask (low 16 bits = DO0..DO15) |
 | 32 | `8*N` | `double[N]` | `pos_rad` | Joint angles `[J1..JN]` [rad] (finite) |
@@ -141,6 +143,33 @@ Joint-space manipulator command sent on `tcp://127.0.0.1:26583`.
 | 4 | 4 | `uint32` | `joint_count` | `N` (`1..12` for `MOVE_JOINTS`; `0` for all other kinds) |
 | 8 | 8 | `double` | `scalar` | `speed_fraction` in `(0, 1]` for `MOVE_JOINTS`, `override` in `(0, 1]` for `SPEED_OVERRIDE`, `0.0` (Automatic) or `1.0` (Manual) for `SET_MODE`; `0.0` otherwise (finite) |
 | 16 | `8*N` | `double[N]` | `target_rad` | Target joint angles `[J1..JN]` [rad] (finite; present iff `kind == 4`) |
+
+## Payload 7b: `GZ_GRIPPER_STATE` (`type = 10`, 56 Bytes)
+
+Optional gripper state published at `50 Hz` on `tcp://127.0.0.1:26584` when `--enable-gripper` / `enable_gripper:=true` is active. Independent of `GZ_ARM_STATE`.
+
+| Offset | Size | Type | Field | Description |
+|---|---:|---|---|---|
+| 0 | 4 | `uint32` | `status_bits` | Bit 0 (`0x01`): `READY`, bit 1 (`0x02`): `ENABLED`, bit 2 (`0x04`): `MOVING`, bit 3 (`0x08`): `FAULT`, bit 4 (`0x10`): `OBJECT_GRASPED` (other bits `0`, unknown bits refused) |
+| 4 | 4 | `uint32` | `kind` | `0` = `PRISMATIC_PARALLEL`, `1` = `REVOLUTE_JAW` (other values refused) |
+| 8 | 8 | `double` | `position_norm` | Normalized opening in `[0.0, 1.0]` (`0.0` closed, `1.0` open; finite) |
+| 16 | 8 | `double` | `position_phys` | Physical opening (total jaw span `[m]` for prismatic, jaw angle `[rad]` for revolute; finite) |
+| 24 | 8 | `double` | `velocity_phys` | Physical opening velocity (`[m/s]` or `[rad/s]`; finite) |
+| 32 | 8 | `double` | `effort_phys` | Applied grasp effort magnitude (`[N]` or `[N*m]`; finite) |
+| 40 | 8 | `double` | `min_phys` | Physical closed bound (`[m]` or `[rad]`; finite) |
+| 48 | 8 | `double` | `max_phys` | Physical open bound (`[m]` or `[rad]`; finite, `> min_phys`) |
+
+## Payload 7c: `GZ_GRIPPER_CMD` (`type = 104`, 32 Bytes)
+
+Optional gripper command sent on `tcp://127.0.0.1:26585` when `--enable-gripper` / `enable_gripper:=true` is active.
+
+| Offset | Size | Type | Field | Description |
+|---|---:|---|---|---|
+| 0 | 4 | `uint32` | `kind` | `1`=`ENABLE`, `2`=`DISABLE`, `3`=`STOP`, `4`=`MOVE_NORM`, `5`=`MOVE_PHYS`, `6`=`SET_EFFORT_LIMIT`, `7`=`CLEAR_FAULT` (other values refused) |
+| 4 | 4 | `uint32` | `reserved` | `0` (non-zero refused) |
+| 8 | 8 | `double` | `target` | `[0, 1]` for `MOVE_NORM`, physical span/angle for `MOVE_PHYS`, `0.0` otherwise (finite) |
+| 16 | 8 | `double` | `speed_fraction` | Speed fraction in `(0, 1]` for `MOVE_NORM`/`MOVE_PHYS` (finite) |
+| 24 | 8 | `double` | `effort_fraction` | Effort fraction in `(0, 1]` for `MOVE_NORM`/`MOVE_PHYS`/`SET_EFFORT_LIMIT` (finite) |
 
 ## Payload 8: `GZ_CAMERA_FRAME` (`type = 6`, 16 + `jpeg_bytes` Bytes)
 

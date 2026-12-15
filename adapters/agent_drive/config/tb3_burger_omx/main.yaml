@@ -1,0 +1,97 @@
+# TurtleBot3 Burger + OpenMANIPULATOR-X hardware-mode profile for Gazebo Jetty.
+# Geometry, LDS-02 mount, and OpenCR ICM-20648 IMU match adapters/agent_drive/robots/tb3_burger_omx.robot.yaml
+# and models/tb3_burger_omx/tb3_burger_omx.urdf.xacro; loopback-only GZS1 endpoints.
+
+simulation_enabled: false
+
+robot:
+  name: tb3_burger_omx
+  description: tb3_burger_omx
+
+wheel_base: 0.160
+wheel_radius: 0.033
+gear_ratio: 1.0
+encoder_counts_per_rev: 4096
+
+motor_type: zlac_can
+motor_config: motor.yaml
+
+robot_footprint: [[0.069, 0.089], [-0.069, 0.089], [-0.069, -0.089], [0.069, -0.089]]
+surge_robot_radius_m: 0.12
+
+odom_mode: fuse
+imu_yaw_source: preintegrated
+deskew_mode: piecewise
+deskew_imu_time_offset_s: 0.010
+auto_start_slam: false
+joystick_type: none
+camera_devices: []
+
+# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+resolutions: [150, 300, 500, 1500]
+data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
+minimum_number_of_points: 3
+alpha: 0.333
+weight_prev_p2p: 0.01
+weight_odom_theta: 0.01
+weight_odom_translation: 0.1
+apply_filter: true
+filter_window_size: 5
+filter_mode: fir
+fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
+iir_alpha: 0.2
+ceres_num_threads: 2
+
+lidar:
+  num_lidars: 1
+  lidar_0:
+    type: gazebo
+    # Temporary placeholder accepted by current simulatedModelProblem() until feat/device-ports registers lds_02.
+    simulated_model: stl27l
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26560
+    min_range_m: 0.16
+    max_range_m: 8.0
+    upside_down: false
+    reconnect: true
+
+sensor_extrinsics:
+  b_T_l0: [1.0, 0.0, 0.0, 0.012, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.138, 0.0, 0.0, 0.0, 1.0]
+
+imu:
+  vendor: gazebo
+  gazebo:
+    endpoint: "tcp://127.0.0.1:26570"
+    stamp_path: "sample_clock"
+    b_T_imu: [1.0, 0.0, 0.0, -0.032, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false
+
+nav_planner: rgr
+nav_params:
+  rgr:
+    max_v: 0.22
+    max_w: 2.84
+    accel: 0.5
+    base_speed: 0.08
+
+tool_capabilities:
+  arm: true
+  gripper: true
+  camera: false
+  io_board: false
+  st_tof: false
+
+worker_track:
+  shutter:
+    enabled: false

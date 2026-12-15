@@ -37,6 +37,7 @@ FLEET_BIND_HOST="127.0.0.1"
 FLEET_RESOLVED_JSON_TEXT=""
 EXPOSE_GT=0
 ENABLE_ARM=0
+ENABLE_GRIPPER=0
 ENABLE_CAMERAS=0
 LIDAR_BACKEND="swept"
 ENABLE_BUMPER_CONTACT=0
@@ -111,6 +112,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --depth-mode <mode>     Depth camera backend: auto (default: gpu in --gui on GPU host, cpu in --headless), cpu (fast 64x48 analytic hook), or gpu (full 848x480 OGRE2 stereo depth)
   --enable-sim-clock      Relay the simulated clock in single-robot mode (26549)
   --enable-arm            Enable optional physics manipulator arm and relay ports 26582/26583 (default: OFF)
+  --enable-gripper        Enable optional physics gripper and relay ports 26584/26585 (default: OFF)
   --enable-cameras        Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (default: OFF; requires GPU)
   --lidar-backend <mode>  2D LiDAR backend: swept (default, CPU rolling-sweep) or gpu_lidar (OGRE2 GPU LiDAR + rolling-shutter distortion; requires GPU)
   --enable-bumper-contact Enable opt-in front bumper contact sensor (<sensor type="contact"> + gz-sim-contact-system)
@@ -173,6 +175,7 @@ while [ $# -gt 0 ]; do
         --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
         --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
         --enable-arm) ENABLE_ARM=1; shift ;;
+        --enable-gripper) ENABLE_GRIPPER=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
         --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="$2"; shift 2 ;;
         --enable-bumper-contact) ENABLE_BUMPER_CONTACT=1; shift ;;
@@ -332,8 +335,22 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
                 esac ;;
             depth_source)
                 case "${value,,}" in
-                    analytic|d455) EXPLICIT_DEPTH_SOURCE="${value,,}" ;;
-                    *) echo "[run_gazebo_sim] REFUSED: unsupported depth_source '${value}' (expected analytic|d455)" >&2; exit 2 ;;
+                    analytic|d455|realsense) EXPLICIT_DEPTH_SOURCE="${value,,}" ;;
+                    *) echo "[run_gazebo_sim] REFUSED: unsupported depth_source '${value}' (expected analytic|d455|realsense)" >&2; exit 2 ;;
+                esac ;;
+            enable_arm)
+                case "${value,,}" in
+                    true) ENABLE_ARM=1 ;;
+                    false) ENABLE_ARM=0 ;;
+                    auto) ;;
+                    *) echo "[run_gazebo_sim] REFUSED: expected true, false, or auto for $arg" >&2; exit 2 ;;
+                esac ;;
+            enable_gripper)
+                case "${value,,}" in
+                    true) ENABLE_GRIPPER=1 ;;
+                    false) ENABLE_GRIPPER=0 ;;
+                    auto) ;;
+                    *) echo "[run_gazebo_sim] REFUSED: expected true, false, or auto for $arg" >&2; exit 2 ;;
                 esac ;;
             transport_mode) transport_mode="${value,,}" ;;
         esac
@@ -347,9 +364,11 @@ if [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ] && { [ "$ENABLE_GPU_DEPTH" -eq 1 ] 
     echo "[run_gazebo_sim] REFUSED: depth_source:=analytic conflicts with GPU depth mode" >&2
     exit 2
 fi
-if [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] && [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
-    echo "[run_gazebo_sim] REFUSED: depth_source:=d455 conflicts with --depth-mode cpu" >&2
-    exit 2
+if [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
+    if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+        echo "[run_gazebo_sim] REFUSED: depth_source:=${EXPLICIT_DEPTH_SOURCE} conflicts with --depth-mode cpu" >&2
+        exit 2
+    fi
 fi
 if (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
     echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2
@@ -593,7 +612,7 @@ if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
 fi
 RESOLVED_DEPTH_MODE="off"
 if [ "$ENABLE_DEPTH" -eq 1 ]; then
-    if [ "$DEPTH_MODE" = "gpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ]; then
+    if [ "$DEPTH_MODE" = "gpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
         RESOLVED_DEPTH_MODE="gpu"
     elif [ "$DEPTH_MODE" = "cpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ]; then
         RESOLVED_DEPTH_MODE="cpu"
@@ -638,6 +657,9 @@ else
     if (( ENABLE_SIM_CLOCK )); then TARGET_PORTS+=(26549); fi
     if [ "$ENABLE_ARM" -eq 1 ]; then
         TARGET_PORTS+=(26582 26583)
+    fi
+    if [ "$ENABLE_GRIPPER" -eq 1 ]; then
+        TARGET_PORTS+=(26584 26585)
     fi
     if [ "$ENABLE_CAMERAS" -eq 1 ]; then
         TARGET_PORTS+=(26586 26587 26590)
@@ -828,6 +850,7 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_DEPTH_MODE=${RESOLVED_DEPTH_MODE}"
     -e "GAZEBO_SIM_ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK}"
     -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
+    -e "GAZEBO_SIM_ENABLE_GRIPPER=${ENABLE_GRIPPER}"
     -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
     -e "GAZEBO_SIM_LIDAR_BACKEND=${LIDAR_BACKEND}"
     -e "GAZEBO_SIM_ENABLE_BUMPER_CONTACT=${ENABLE_BUMPER_CONTACT}"
@@ -943,6 +966,9 @@ if [ "$TRANSPORT_MODE" = "ros2" ]; then
     fi
     if [ "$ENABLE_ARM" -eq 1 ]; then
         DOCKER_ARGS+=("enable_arm:=true")
+    fi
+    if [ "$ENABLE_GRIPPER" -eq 1 ]; then
+        DOCKER_ARGS+=("enable_gripper:=true")
     fi
     if [ "${#REALISM_LAUNCH_ARGS[@]}" -gt 0 ]; then
         DOCKER_ARGS+=("${REALISM_LAUNCH_ARGS[@]}")

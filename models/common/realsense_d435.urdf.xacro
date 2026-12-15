@@ -1,0 +1,250 @@
+<?xml version="1.0"?>
+<!-- Reusable Intel RealSense D435 macro for Gazebo Jetty / ROS 2.
+     Mechanical & optical parameters: Intel D400 Series Product Family Datasheet & realsense2_description/_d435.urdf.xacro.
+     Dimensions: 90.0 x 25.05 x 25.0 mm, mass 0.072 kg (+0.025 kg wrist bracket optional),
+     stereo baseline 50 mm, depth-to-color +15 mm along +Y (t_color_from_depth_opt_m = [+0.015, 0, 0]),
+     depth FOV 87 x 58 deg, RGB FOV 69.4 x 42.5 deg, NO internal IMU (D435 has no IMU).
+     All GPU sensors (color, depth, infra1, infra2) are opt-in (default false). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="d435_common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+  <xacro:property name="d435_deg_to_rad" value="0.017453292519943295"/>
+
+  <xacro:macro name="realsense_d435" params="
+      name:=wrist_d435
+      parent:=link5
+      root_link:=__default__
+      root_joint:=__default__
+      xyz:='0 0 0'
+      rpy:='0 0 0'
+      topic_ns:=__default__
+      mass_kg:=0.097
+      enable_color:=false
+      enable_depth:=false
+      enable_infra1:=false
+      enable_infra2:=false
+      depth_width:=640
+      depth_height:=480
+      depth_fps:=30
+      depth_hfov_deg:=87.0
+      depth_min_m:=0.195
+      depth_clip_far_m:=10.0
+      color_width:=640
+      color_height:=480
+      color_fps:=30
+      color_hfov_deg:=69.4
+      color_noise_stddev:=0.005
+      infra_noise_stddev:=0.007">
+
+    <xacro:property name="_rlink" value="${name + '_link' if root_link == '__default__' else root_link}"/>
+    <xacro:property name="_rjoint" value="${name + '_joint' if root_joint == '__default__' else root_joint}"/>
+    <xacro:property name="_ns" value="${'/' + name if topic_ns == '__default__' else topic_ns}"/>
+    <xacro:property name="_en_color" value="${str(enable_color).lower() == 'true'}"/>
+    <xacro:property name="_en_depth" value="${str(enable_depth).lower() == 'true'}"/>
+    <xacro:property name="_en_ir1" value="${str(enable_infra1).lower() == 'true'}"/>
+    <xacro:property name="_en_ir2" value="${str(enable_infra2).lower() == 'true'}"/>
+    <xacro:property name="_depth_hfov_rad" value="${float(depth_hfov_deg) * d435_deg_to_rad}"/>
+    <xacro:property name="_color_hfov_rad" value="${float(color_hfov_deg) * d435_deg_to_rad}"/>
+
+    <link name="${_rlink}">
+      <inertial>
+        <origin xyz="-0.0082 -0.0175 0.0" rpy="0 0 0"/>
+        <mass value="${mass_kg}"/>
+        <inertia ixx="0.000070" ixy="0.0" ixz="0.0" iyy="0.000010" iyz="0.0" izz="0.000070"/>
+      </inertial>
+      <visual name="${name}_body">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${d435_common_mesh_root}/realsense_d435_body.stl"/></geometry>
+        <material name="d435_aluminum"><color rgba="0.74 0.76 0.79 1.0"/></material>
+      </visual>
+      <visual name="${name}_glass">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${d435_common_mesh_root}/realsense_d435_glass.stl"/></geometry>
+        <material name="d435_front_glass"><color rgba="0.07 0.08 0.10 1.0"/></material>
+      </visual>
+      <collision name="${name}_col">
+        <origin xyz="-0.0082 -0.0175 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.02505 0.090 0.025"/></geometry>
+      </collision>
+    </link>
+    <joint name="${_rjoint}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${_rlink}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${_rjoint}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <xacro:if value="${_rlink != name + '_link'}">
+      <link name="${name}_link"/>
+      <joint name="${name}_link_joint" type="fixed">
+        <parent link="${_rlink}"/>
+        <child link="${name}_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+    </xacro:if>
+
+    <!-- realsense2_camera optical frame tree: depth/infra1 (0 mm), infra2 (-50 mm), color (+15 mm). -->
+    <link name="${name}_depth_frame"/>
+    <joint name="${name}_depth_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_depth_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_depth_optical_frame"/>
+    <joint name="${name}_depth_optical_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_depth_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_infra1_frame"/>
+    <joint name="${name}_infra1_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_infra1_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_infra1_optical_frame"/>
+    <joint name="${name}_infra1_optical_joint" type="fixed">
+      <parent link="${name}_infra1_frame"/>
+      <child link="${name}_infra1_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_infra2_frame"/>
+    <joint name="${name}_infra2_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_infra2_frame"/>
+      <origin xyz="0 -0.050 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_infra2_optical_frame"/>
+    <joint name="${name}_infra2_optical_joint" type="fixed">
+      <parent link="${name}_infra2_frame"/>
+      <child link="${name}_infra2_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_color_frame"/>
+    <joint name="${name}_color_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_color_frame"/>
+      <origin xyz="0 0.015 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_color_optical_frame"/>
+    <joint name="${name}_color_optical_joint" type="fixed">
+      <parent link="${name}_color_frame"/>
+      <child link="${name}_color_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <xacro:if value="${_en_color}">
+      <gazebo reference="${name}_color_frame">
+        <sensor name="${name}_color" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${color_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/color/image_raw</topic>
+          <frame_id>${name}_color_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_color_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/color/camera_info</camera_info_topic>
+            <horizontal_fov>${_color_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${color_width}</width>
+              <height>${color_height}</height>
+              <format>RGB_INT8</format>
+            </image>
+            <clip>
+              <near>0.03</near>
+              <far>20.0</far>
+            </clip>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>${color_noise_stddev}</stddev>
+            </noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_en_depth}">
+      <gazebo reference="${name}_depth_frame">
+        <sensor name="${name}_depth" type="depth_camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/gz_depth_raw</topic>
+          <frame_id>${name}_depth_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_depth_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/gz_depth_raw/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>R_FLOAT32</format>
+            </image>
+            <clip>
+              <near>${depth_min_m}</near>
+              <far>${depth_clip_far_m}</far>
+            </clip>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_en_ir1}">
+      <gazebo reference="${name}_infra1_frame">
+        <sensor name="${name}_infra1" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/infra1/image_rect_raw</topic>
+          <frame_id>${name}_infra1_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_infra1_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/infra1/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>L_INT8</format>
+            </image>
+            <clip><near>0.03</near><far>20.0</far></clip>
+            <noise><type>gaussian</type><mean>0.0</mean><stddev>${infra_noise_stddev}</stddev></noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_en_ir2}">
+      <gazebo reference="${name}_infra2_frame">
+        <sensor name="${name}_infra2" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/infra2/image_rect_raw</topic>
+          <frame_id>${name}_infra2_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_infra2_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/infra2/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>L_INT8</format>
+            </image>
+            <clip><near>0.03</near><far>20.0</far></clip>
+            <noise><type>gaussian</type><mean>0.0</mean><stddev>${infra_noise_stddev}</stddev></noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

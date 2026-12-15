@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Adapter conformance, staging, launch sensor param, and FIDELITY.md tests for
+tb3_pi_omx, tb3_burger_omx, and tb3_pi_so101.
+"""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import re
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+
+import yaml
+
+SIM_ROOT = Path(__file__).resolve().parents[3]
+ADAPTER_DIR = SIM_ROOT / "adapters" / "agent_drive"
+ROBOTS_DIR = ADAPTER_DIR / "robots"
+CONFIG_DIR = ADAPTER_DIR / "config"
+MODELS_DIR = SIM_ROOT / "models"
+STAGE_SCRIPT = ADAPTER_DIR / "scripts" / "stage_robot_profile.py"
+LAUNCH_PATH = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch" / "generic_diff_drive_sim.launch.py"
+
+
+class _StubAction:
+    def __init__(self, *args, **kwargs):
+        pass
+
+
+@contextlib.contextmanager
+def _load_launch_module():
+    stub_names = (
+        "ament_index_python",
+        "ament_index_python.packages",
+        "launch",
+        "launch.actions",
+        "launch.event_handlers",
+        "launch.events",
+        "launch.launch_description_sources",
+        "launch.substitutions",
+        "launch_ros",
+        "launch_ros.actions",
+        "launch_ros.parameter_descriptions",
+    )
+    saved = {name: sys.modules.get(name) for name in stub_names}
+    try:
+        for name in stub_names:
+            mod = types.ModuleType(name)
+            mod.__getattr__ = lambda _attr: _StubAction  # type: ignore[method-assign]
+            sys.modules[name] = mod
+        spec = importlib.util.spec_from_file_location("generic_diff_drive_sim_launch_tb3", str(LAUNCH_PATH))
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.MODELS_ROOT = str(MODELS_DIR)
+        yield mod
+    finally:
+        for name, orig in saved.items():
+            if orig is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = orig
+
+
+class Tb3ManipulatorProfilesTests(unittest.TestCase):
+    ROBOTS = {
+        "tb3_pi_omx": ("open_manipulator_x", "openmanip_x", 0.288, 7.88),
+        "tb3_burger_omx": ("open_manipulator_x", "openmanip_x", 0.160, 6.67),
+        "tb3_pi_so101": ("so_arm101", "so_arm101", 0.288, 7.88),
+    }
+
+    def test_launch_kinematics_preserves_d435_extrinsics_and_min_depth(self) -> None:
+        with _load_launch_module() as launch_mod:
+            for stem in self.ROBOTS:
+                with self.subTest(robot=stem):
+                    kin = launch_mod._load_robot_kinematics(stem)
+                    self.assertTrue(kin["has_depth"])
+                    fd = kin["front_depth"]
+                    self.assertTrue(fd["present"])
+                    self.assertEqual(fd["model"], "realsense_d435")
+                    self.assertEqual(fd["ros_ns"], "wrist_d435")
+                    self.assertAlmostEqual(float(fd["baseline_m"]), 0.050, places=6)
+                    # D435 min_depth_m = 0.195 m must NOT be clamped up to D455's 0.35 m!
+                    self.assertAlmostEqual(float(fd["min_depth_m"]), 0.195, places=6)
+                    self.assertEqual(kin["front_depth_t_color_from_depth_opt_m"], [0.015, 0.0, 0.0])
+
+            # Verify existing lifter_amr D455 extrinsics are untouched.
+            lifter_kin = launch_mod._load_robot_kinematics("lifter_amr")
+            self.assertEqual(lifter_kin["front_depth_t_color_from_depth_opt_m"], [-0.059, 0.0, 0.0])
+            self.assertAlmostEqual(float(lifter_kin["front_depth"]["min_depth_m"]), 0.32, places=6)
+
+    def test_configs_robots_and_fidelity_registers_are_consistent(self) -> None:
+        valid_status = ("SAME", "GAP", "INTENDED", "UNKNOWN")
+        valid_scope = ("GENERIC", "ROBOT")
+        for stem, (arm_model, wire_id, wb, max_w) in self.ROBOTS.items():
+            with self.subTest(robot=stem):
+                ry = ROBOTS_DIR / f"{stem}.robot.yaml"
+                fm = ROBOTS_DIR / stem / "FIDELITY.md"
+                main_y = CONFIG_DIR / stem / "main.yaml"
+                motor_y = CONFIG_DIR / stem / "motor.yaml"
+                arm_y = CONFIG_DIR / stem / "tools" / "robot_manipulator" / "config.yaml"
+                for p in (ry, fm, main_y, motor_y, arm_y):
+                    self.assertTrue(p.is_file(), f"missing {p}")
+
+                rdata = yaml.safe_load(ry.read_text(encoding="utf-8"))
+                mdata = yaml.safe_load(main_y.read_text(encoding="utf-8"))
+                motdata = yaml.safe_load(motor_y.read_text(encoding="utf-8"))
+                adata = yaml.safe_load(arm_y.read_text(encoding="utf-8"))
+
+                self.assertFalse(mdata["simulation_enabled"])
+                self.assertEqual(mdata["robot"]["name"], stem)
+                self.assertEqual(mdata["robot"]["description"], stem)
+                self.assertAlmostEqual(float(mdata["wheel_base"]), wb, places=6)
+                self.assertAlmostEqual(float(motdata["wheel_base_m"]), wb, places=6)
+                self.assertAlmostEqual(float(motdata["gazebo"]["max_wheel_speed_rad_s"]), max_w, places=4)
+                # Phase 1 rule: simulated_model must NOT be an unregistered name like lds02.
+                self.assertEqual(mdata["lidar"]["lidar_0"]["simulated_model"], "stl27l")
+                self.assertEqual(adata["driver"], "gazebo")
+                self.assertEqual(adata["model"], arm_model)
+                self.assertEqual(adata["wire_model_id"], wire_id)
+                self.assertEqual(adata["gripper_state_endpoint"], "tcp://127.0.0.1:26584")
+                self.assertEqual(adata["gripper_command_endpoint"], "tcp://127.0.0.1:26585")
+                self.assertEqual(rdata["arm"]["wire_model_id"], wire_id)
+
+                # Verify FIDELITY.md rows follow strict vocabulary.
+                rows = 0
+                for line in fm.read_text(encoding="utf-8").splitlines():
+                    if not re.match(r"^\|\s*[A-Z]-[A-Z0-9]+(?:-[0-9]+)?\s*\|", line):
+                        continue
+                    cols = [c.strip() for c in line.strip().strip("|").split("|")]
+                    self.assertEqual(len(cols), 8, f"bad row in {fm}: {line}")
+                    st_word = cols[6].split()[0].rstrip(":,;.")
+                    sc_word = cols[7].split()[0].rstrip(":,;.")
+                    self.assertIn(st_word, valid_status)
+                    self.assertIn(sc_word, valid_scope)
+                    rows += 1
+                self.assertGreaterEqual(rows, 10)
+
+    def test_stage_robot_profile_stages_all_three_tb3_robots(self) -> None:
+        for stem in self.ROBOTS:
+            with self.subTest(robot=stem), tempfile.TemporaryDirectory(prefix=f"stage_{stem}_") as td:
+                out_dir = Path(td) / "profile"
+                proc = subprocess.run(
+                    [
+                        sys.executable, "-B", str(STAGE_SCRIPT),
+                        "--gazebo-dir", str(ADAPTER_DIR),
+                        "--sim-dir", str(SIM_ROOT),
+                        "--profile", stem,
+                        "--robot", stem,
+                        "--out-dir", str(out_dir),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertTrue((out_dir / "main.yaml").is_file())
+                self.assertTrue((out_dir / "motor.yaml").is_file())
+                self.assertTrue((out_dir / "model.stl").is_file())
+                self.assertTrue((out_dir / "tools" / "robot_manipulator" / "config.yaml").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

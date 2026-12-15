@@ -1,0 +1,85 @@
+model_schema_version: 1
+model: tb3_pi_so101
+kind: mobile_manipulator
+capabilities:
+  can_lift_deck: false
+  has_arm: true
+  has_gripper: true
+arm:
+  model: so_arm101
+  wire_model_id: so_arm101
+  dof: 5
+  gripper_kind: revolute_jaw
+  gripper_min_phys_rad: -0.174533
+  gripper_max_phys_rad: 1.74533
+geometry:
+  wheel_base_m: 0.288
+  wheel_radius_m: 0.033
+  gear_ratio: 1.0
+  chassis_length_m: 0.281
+  chassis_width_m: 0.306
+  chassis_height_m: 0.141
+limits:
+  max_wheel_speed_rad_s: 7.88
+  default_stop_decel_rad_s2: 25.0
+  max_watchdog_stop_s: 0.515
+sensors:
+  lidar_0:
+    model: lds_02
+    swappable_models: [lds_02, ydlidar_tg50, ydlidar_tg15, rplidar_s3]
+    upside_down: false
+    fov_deg: 360.0
+    angular_resolution_deg: 1.0
+    rate_hz: 5.0
+    beams: 360
+    sweep_direction: 1
+    min_range_m: 0.16
+    max_range_m: 8.0
+    range_noise_std_m: 0.005
+    range_noise_per_m: 0.010
+    range_bias_rw_std: 0.0
+    mount_xyz_m: [-0.024, 0.0, 0.132]
+    mount_yaw_rad: 0.0
+  imu:
+    model: opencr_icm20648
+    rate_hz: 100.0
+    stamp_latency_s: 0.010
+    mount_xyz_m: [0.0, 0.0, 0.078]
+    mount_rpy_rad: [0.0, 0.0, 0.0]
+  front_depth:
+    model: realsense_d435
+    ros_ns: wrist_d435
+    topic: /depth_0/image
+    baseline_m: 0.050
+    t_color_from_depth_opt_m: [0.015, 0.0, 0.0]
+    min_depth_m: 0.195
+    max_depth_m: 10.0
+    rate_hz: 30.0
+    mount_parent_link: gripper_link
+    mount_xyz_m: [-0.054, 0.0, -0.032]
+    mount_rpy_rad: [0.0, 1.57079632679, 0.0]
+  camera_0:
+    sensor_id: 0
+    device_id: 0
+    topic: /wrist_d435/color/image_raw
+    nominal_exposure_absolute: 157
+meshes:
+  - ../common/meshes/tb3_waffle_pi_chassis.stl
+  - ../common/meshes/lidar_lds02_housing.stl
+  - ../common/meshes/lidar_ydlidar_tg_housing.stl
+  - ../common/meshes/lidar_rplidar_s3_housing.stl
+  - ../common/meshes/realsense_d435_body.stl
+  - ../common/meshes/realsense_d435_glass.stl
+  - ../common/meshes/so101/base_motor_holder_so101_v1.stl
+  - ../common/meshes/so101/base_so101_v2.stl
+  - ../common/meshes/so101/motor_holder_so101_base_v1.stl
+  - ../common/meshes/so101/motor_holder_so101_wrist_v1.stl
+  - ../common/meshes/so101/moving_jaw_so101_v1.stl
+  - ../common/meshes/so101/rotation_pitch_so101_v1.stl
+  - ../common/meshes/so101/sts3215_03a_no_horn_v1.stl
+  - ../common/meshes/so101/sts3215_03a_v1.stl
+  - ../common/meshes/so101/under_arm_so101_v1.stl
+  - ../common/meshes/so101/upper_arm_so101_v1.stl
+  - ../common/meshes/so101/waveshare_mounting_plate_so101_v2.stl
+  - ../common/meshes/so101/wrist_roll_follower_so101_v1.stl
+  - ../common/meshes/so101/wrist_roll_pitch_so101_v2.stl

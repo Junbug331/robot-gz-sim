@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+<!-- Stock TurtleBot3 OpenCR 1.0 onboard IMU macro (TDK InvenSense ICM-20648; legacy MPU-9250).
+     Raw Gazebo IMU publishes noiseless samples to ${topic}; ImuNoiseDelayNode applies
+     the robot's datasheet noise, bias random walk, and transport delay from launch_defaults.yaml
+     so noise is never applied twice. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="opencr_imu" params="
+      parent:=base_link
+      link_name:=imu_link
+      joint_name:=imu_joint
+      xyz:='0.0 0.0 0.068'
+      rpy:='0 0 0'
+      update_rate:=100.0
+      topic:=/imu/raw
+      enable_sensor:=true
+      enable_gz_imu_noise:=false
+      gyro_noise_stddev:=0.00113
+      accel_noise_stddev:=0.00981">
+
+    <xacro:property name="_en_opencr_imu" value="${str(enable_sensor).lower() == 'true'}"/>
+    <xacro:property name="_en_opencr_gz_noise" value="${str(enable_gz_imu_noise).lower() == 'true'}"/>
+
+    <link name="${link_name}">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.005"/>
+        <inertia ixx="1.0e-6" ixy="0.0" ixz="0.0" iyy="1.0e-6" iyz="0.0" izz="1.0e-6"/>
+      </inertial>
+      <visual name="${link_name}_icm20648_pcb">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.018 0.018 0.003"/></geometry>
+        <material name="opencr_pcb_green"><color rgba="0.09 0.38 0.19 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="${joint_name}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${link_name}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${joint_name}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <xacro:if value="${_en_opencr_imu}">
+      <gazebo reference="${link_name}">
+        <sensor name="opencr_imu_sensor" type="imu">
+          <always_on>1</always_on>
+          <update_rate>${update_rate}</update_rate>
+          <visualize>false</visualize>
+          <topic>${topic}</topic>
+          <frame_id>${link_name}</frame_id>
+          <xacro:if value="${_en_opencr_gz_noise}">
+            <imu>
+              <angular_velocity>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev></noise></z>
+              </angular_velocity>
+              <linear_acceleration>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev></noise></z>
+              </linear_acceleration>
+            </imu>
+          </xacro:if>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

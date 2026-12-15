@@ -215,6 +215,33 @@ std::vector<uint8_t> encodeArmCmd(const Gzs1Origin &origin, const ArmCmdPayload 
     return buf;
 }
 
+std::vector<uint8_t> encodeGripperState(const Gzs1Origin &origin, const GripperStatePayload &p)
+{
+    std::vector<uint8_t> buf;
+    writeHeader(buf, origin, Gzs1MessageType::GripperState, static_cast<uint32_t>(kGripperStatePayloadBytes));
+    putLe<uint32_t>(buf, p.status_bits);
+    putLe<uint32_t>(buf, static_cast<uint32_t>(p.kind));
+    putLe<double>(buf, p.position_norm);
+    putLe<double>(buf, p.position_phys);
+    putLe<double>(buf, p.velocity_phys);
+    putLe<double>(buf, p.effort_phys);
+    putLe<double>(buf, p.min_phys);
+    putLe<double>(buf, p.max_phys);
+    return buf;
+}
+
+std::vector<uint8_t> encodeGripperCmd(const Gzs1Origin &origin, const GripperCmdPayload &p)
+{
+    std::vector<uint8_t> buf;
+    writeHeader(buf, origin, Gzs1MessageType::GripperCmd, static_cast<uint32_t>(kGripperCmdPayloadBytes));
+    putLe<uint32_t>(buf, static_cast<uint32_t>(p.kind));
+    putLe<uint32_t>(buf, 0u);
+    putLe<double>(buf, p.target);
+    putLe<double>(buf, p.speed_fraction);
+    putLe<double>(buf, p.effort_fraction);
+    return buf;
+}
+
 std::optional<DecodedFrame<WheelCmdPayload>> decodeWheelCmd(const uint8_t *data, std::size_t size, std::string &why)
 {
     DecodedFrame<WheelCmdPayload> out;
@@ -523,6 +550,123 @@ std::optional<DecodedFrame<ArmCmdPayload>> decodeArmCmd(const uint8_t *data, std
     {
         getLe(data, size, off, out.payload.target_rad[i]);
         if (!std::isfinite(out.payload.target_rad[i])) { why = "arm_cmd non-finite target_rad"; return std::nullopt; }
+    }
+    return out;
+}
+
+std::optional<DecodedFrame<GripperStatePayload>> decodeGripperState(const uint8_t *data, std::size_t size,
+                                                                    std::string &why)
+{
+    DecodedFrame<GripperStatePayload> out;
+    std::size_t                       off = 0;
+    if (!parseHeader(data, size, Gzs1MessageType::GripperState, out.header, off, why)) return std::nullopt;
+    if (out.header.payload_bytes != kGripperStatePayloadBytes)
+    {
+        why = "gripper_state payload size != 56";
+        return std::nullopt;
+    }
+    uint32_t raw_kind = 0;
+    if (!getLe(data, size, off, out.payload.status_bits) || !getLe(data, size, off, raw_kind) ||
+        !getLe(data, size, off, out.payload.position_norm) || !getLe(data, size, off, out.payload.position_phys) ||
+        !getLe(data, size, off, out.payload.velocity_phys) || !getLe(data, size, off, out.payload.effort_phys) ||
+        !getLe(data, size, off, out.payload.min_phys) || !getLe(data, size, off, out.payload.max_phys))
+    {
+        why = "truncated gripper_state payload";
+        return std::nullopt;
+    }
+    if ((out.payload.status_bits & ~kGripperStatusKnownMask) != 0u)
+    {
+        why = "gripper_state unknown status_bits";
+        return std::nullopt;
+    }
+    if (raw_kind > static_cast<uint32_t>(GripperKind::RevoluteJaw))
+    {
+        why = "gripper_state kind outside 0..1";
+        return std::nullopt;
+    }
+    out.payload.kind = static_cast<GripperKind>(raw_kind);
+    if (!std::isfinite(out.payload.position_norm) || out.payload.position_norm < 0.0 || out.payload.position_norm > 1.0 ||
+        !std::isfinite(out.payload.position_phys) || !std::isfinite(out.payload.velocity_phys) ||
+        !std::isfinite(out.payload.effort_phys) || !std::isfinite(out.payload.min_phys) ||
+        !std::isfinite(out.payload.max_phys) || out.payload.max_phys <= out.payload.min_phys)
+    {
+        why = "gripper_state invalid or non-finite values";
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<DecodedFrame<GripperCmdPayload>> decodeGripperCmd(const uint8_t *data, std::size_t size, std::string &why)
+{
+    DecodedFrame<GripperCmdPayload> out;
+    std::size_t                     off = 0;
+    if (!parseHeader(data, size, Gzs1MessageType::GripperCmd, out.header, off, why)) return std::nullopt;
+    if (out.header.payload_bytes != kGripperCmdPayloadBytes)
+    {
+        why = "gripper_cmd payload size != 32";
+        return std::nullopt;
+    }
+    uint32_t raw_kind = 0;
+    uint32_t reserved = 0;
+    if (!getLe(data, size, off, raw_kind) || !getLe(data, size, off, reserved) ||
+        !getLe(data, size, off, out.payload.target) || !getLe(data, size, off, out.payload.speed_fraction) ||
+        !getLe(data, size, off, out.payload.effort_fraction))
+    {
+        why = "truncated gripper_cmd payload";
+        return std::nullopt;
+    }
+    if (raw_kind < static_cast<uint32_t>(GripperCmdKind::Enable) ||
+        raw_kind > static_cast<uint32_t>(GripperCmdKind::ClearFault))
+    {
+        why = "gripper_cmd kind=" + std::to_string(raw_kind) + " outside 1..7";
+        return std::nullopt;
+    }
+    if (reserved != 0u)
+    {
+        why = "gripper_cmd reserved must be 0";
+        return std::nullopt;
+    }
+    out.payload.kind = static_cast<GripperCmdKind>(raw_kind);
+    if (!std::isfinite(out.payload.target) || !std::isfinite(out.payload.speed_fraction) ||
+        !std::isfinite(out.payload.effort_fraction))
+    {
+        why = "gripper_cmd non-finite field";
+        return std::nullopt;
+    }
+    if (out.payload.kind == GripperCmdKind::MoveNorm)
+    {
+        if (out.payload.target < 0.0 || out.payload.target > 1.0)
+        {
+            why = "gripper_cmd MOVE_NORM target outside [0, 1]";
+            return std::nullopt;
+        }
+        if (out.payload.speed_fraction <= 0.0 || out.payload.speed_fraction > 1.0)
+        {
+            why = "gripper_cmd MOVE_NORM speed_fraction outside (0, 1]";
+            return std::nullopt;
+        }
+        if (out.payload.effort_fraction <= 0.0 || out.payload.effort_fraction > 1.0)
+        {
+            why = "gripper_cmd MOVE_NORM effort_fraction outside (0, 1]";
+            return std::nullopt;
+        }
+    }
+    else if (out.payload.kind == GripperCmdKind::MovePhys)
+    {
+        if (out.payload.speed_fraction <= 0.0 || out.payload.speed_fraction > 1.0 ||
+            out.payload.effort_fraction <= 0.0 || out.payload.effort_fraction > 1.0)
+        {
+            why = "gripper_cmd MOVE_PHYS speed/effort fraction outside (0, 1]";
+            return std::nullopt;
+        }
+    }
+    else if (out.payload.kind == GripperCmdKind::SetEffortLimit)
+    {
+        if (out.payload.effort_fraction <= 0.0 || out.payload.effort_fraction > 1.0)
+        {
+            why = "gripper_cmd SET_EFFORT_LIMIT effort_fraction outside (0, 1]";
+            return std::nullopt;
+        }
     }
     return out;
 }

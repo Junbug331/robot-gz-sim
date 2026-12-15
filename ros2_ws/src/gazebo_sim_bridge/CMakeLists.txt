@@ -163,6 +163,30 @@ if(BUILD_TESTING)
         "${cpp_typesupport_target}"
     )
     target_compile_options(test_transport_and_timing PRIVATE -Wall -Wextra -Werror=switch)
+
+    ament_add_gtest(test_gzs1_gripper_bridge
+        test/test_gzs1_gripper_bridge.cpp
+        src/GazeboSimLinkBridge.cpp
+        src/DepthRelay.cpp
+    )
+    if(NOT TARGET test_gzs1_gripper_bridge)
+        message(FATAL_ERROR "ament_add_gtest failed to register test_gzs1_gripper_bridge")
+    endif()
+    target_include_directories(test_gzs1_gripper_bridge PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(test_gzs1_gripper_bridge
+        gzs1_codec
+        gazebo_sim_policy::gazebo_sim_policy
+        PkgConfig::ZMQ
+        gz-transport::gz-transport
+        gz-msgs::gz-msgs
+        rclcpp::rclcpp
+        ${sensor_msgs_TARGETS}
+        ${std_msgs_TARGETS}
+        "${cpp_typesupport_target}"
+    )
+    target_compile_options(test_gzs1_gripper_bridge PRIVATE -Wall -Wextra -Werror=switch)
 endif()
 
 ament_export_dependencies(rosidl_default_runtime)

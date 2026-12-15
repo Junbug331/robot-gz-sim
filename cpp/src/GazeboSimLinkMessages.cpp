@@ -190,6 +190,8 @@ const char *messageTypeName(MessageType type)
     case MessageType::CameraFrame: return "GZ_CAMERA_FRAME";
     case MessageType::CameraRep: return "GZ_CAMERA_REP";
     case MessageType::CameraReq: return "GZ_CAMERA_REQ";
+    case MessageType::GripperState: return "GZ_GRIPPER_STATE";
+    case MessageType::GripperCmd: return "GZ_GRIPPER_CMD";
     }
     return "GZ_UNKNOWN";
 }
@@ -873,6 +875,157 @@ std::optional<Decoded<CameraRepMsg>> decodeCameraRep(const uint8_t *frame, std::
         refusal = "GZ_CAMERA_REP payload_bytes=" + std::to_string(payload) + " holds " + std::to_string(payload - at) +
                   " bytes after its last camera";
         return std::nullopt;
+    }
+    return out;
+}
+
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const GripperStateMsg &payload)
+{
+    std::vector<uint8_t> out;
+    out.reserve(kHeaderBytes + kGripperStatePayloadBytes);
+    writeHeader(out, origin, MessageType::GripperState, static_cast<uint32_t>(kGripperStatePayloadBytes));
+    putU32(out, payload.status_bits);
+    putU32(out, static_cast<uint32_t>(payload.kind));
+    putF64(out, payload.position_norm);
+    putF64(out, payload.position_phys);
+    putF64(out, payload.velocity_phys);
+    putF64(out, payload.effort_phys);
+    putF64(out, payload.min_phys);
+    putF64(out, payload.max_phys);
+    return out;
+}
+
+std::vector<uint8_t> encodeFrame(const FrameOrigin &origin, const GripperCmdMsg &payload)
+{
+    std::vector<uint8_t> out;
+    out.reserve(kHeaderBytes + kGripperCmdPayloadBytes);
+    writeHeader(out, origin, MessageType::GripperCmd, static_cast<uint32_t>(kGripperCmdPayloadBytes));
+    putU32(out, static_cast<uint32_t>(payload.kind));
+    putU32(out, 0u);
+    putF64(out, payload.target);
+    putF64(out, payload.speed_fraction);
+    putF64(out, payload.effort_fraction);
+    return out;
+}
+
+std::optional<Decoded<GripperStateMsg>> decodeGripperState(const uint8_t *frame, std::size_t size, std::string &refusal)
+{
+    Decoded<GripperStateMsg> out;
+    if (!decodeHeader(frame, size, MessageType::GripperState, out.header, refusal)) return std::nullopt;
+    if (out.header.payload_bytes != kGripperStatePayloadBytes)
+    {
+        refusal = "GZ_GRIPPER_STATE payload_bytes=" + std::to_string(out.header.payload_bytes) + " (expected " +
+                  std::to_string(kGripperStatePayloadBytes) + ")";
+        return std::nullopt;
+    }
+    const uint8_t *p           = frame + kHeaderBytes;
+    const uint32_t status_bits = getU32(p + 0);
+    const uint32_t raw_kind    = getU32(p + 4);
+    if ((status_bits & ~kGripperStatusKnownMask) != 0u)
+    {
+        refusal = "GZ_GRIPPER_STATE status_bits=" + hexU32(status_bits) + " has unknown bits";
+        return std::nullopt;
+    }
+    if (raw_kind > static_cast<uint32_t>(GripperKind::RevoluteJaw))
+    {
+        refusal = "GZ_GRIPPER_STATE kind=" + std::to_string(raw_kind) + " outside 0..1";
+        return std::nullopt;
+    }
+    out.payload.status_bits   = status_bits;
+    out.payload.kind          = static_cast<GripperKind>(raw_kind);
+    out.payload.position_norm = getF64(p + 8);
+    out.payload.position_phys = getF64(p + 16);
+    out.payload.velocity_phys = getF64(p + 24);
+    out.payload.effort_phys   = getF64(p + 32);
+    out.payload.min_phys      = getF64(p + 40);
+    out.payload.max_phys      = getF64(p + 48);
+    if (!std::isfinite(out.payload.position_norm) || out.payload.position_norm < 0.0 || out.payload.position_norm > 1.0)
+    {
+        refusal = "GZ_GRIPPER_STATE position_norm out of [0, 1] or non-finite";
+        return std::nullopt;
+    }
+    if (!std::isfinite(out.payload.position_phys) || !std::isfinite(out.payload.velocity_phys) ||
+        !std::isfinite(out.payload.effort_phys) || !std::isfinite(out.payload.min_phys) ||
+        !std::isfinite(out.payload.max_phys) || out.payload.max_phys <= out.payload.min_phys)
+    {
+        refusal = "GZ_GRIPPER_STATE physical telemetry non-finite or max_phys <= min_phys";
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<Decoded<GripperCmdMsg>> decodeGripperCmd(const uint8_t *frame, std::size_t size, std::string &refusal)
+{
+    Decoded<GripperCmdMsg> out;
+    if (!decodeHeader(frame, size, MessageType::GripperCmd, out.header, refusal)) return std::nullopt;
+    if (out.header.payload_bytes != kGripperCmdPayloadBytes)
+    {
+        refusal = "GZ_GRIPPER_CMD payload_bytes=" + std::to_string(out.header.payload_bytes) + " (expected " +
+                  std::to_string(kGripperCmdPayloadBytes) + ")";
+        return std::nullopt;
+    }
+    const uint8_t *p        = frame + kHeaderBytes;
+    const uint32_t raw_kind = getU32(p + 0);
+    const uint32_t reserved = getU32(p + 4);
+    if (raw_kind < static_cast<uint32_t>(GripperCmdKind::Enable) ||
+        raw_kind > static_cast<uint32_t>(GripperCmdKind::ClearFault))
+    {
+        refusal = "GZ_GRIPPER_CMD kind=" + std::to_string(raw_kind) + " outside 1..7";
+        return std::nullopt;
+    }
+    if (reserved != 0u)
+    {
+        refusal = "GZ_GRIPPER_CMD reserved=" + std::to_string(reserved) + " must be 0";
+        return std::nullopt;
+    }
+    out.payload.kind            = static_cast<GripperCmdKind>(raw_kind);
+    out.payload.target          = getF64(p + 8);
+    out.payload.speed_fraction  = getF64(p + 16);
+    out.payload.effort_fraction = getF64(p + 24);
+    if (!std::isfinite(out.payload.target) || !std::isfinite(out.payload.speed_fraction) ||
+        !std::isfinite(out.payload.effort_fraction))
+    {
+        refusal = "GZ_GRIPPER_CMD contains non-finite double field";
+        return std::nullopt;
+    }
+    if (out.payload.kind == GripperCmdKind::MoveNorm)
+    {
+        if (out.payload.target < 0.0 || out.payload.target > 1.0)
+        {
+            refusal = "GZ_GRIPPER_CMD MOVE_NORM target outside [0, 1]";
+            return std::nullopt;
+        }
+        if (out.payload.speed_fraction <= 0.0 || out.payload.speed_fraction > 1.0)
+        {
+            refusal = "GZ_GRIPPER_CMD MOVE_NORM speed_fraction outside (0, 1]";
+            return std::nullopt;
+        }
+        if (out.payload.effort_fraction <= 0.0 || out.payload.effort_fraction > 1.0)
+        {
+            refusal = "GZ_GRIPPER_CMD MOVE_NORM effort_fraction outside (0, 1]";
+            return std::nullopt;
+        }
+    }
+    else if (out.payload.kind == GripperCmdKind::MovePhys)
+    {
+        if (out.payload.speed_fraction <= 0.0 || out.payload.speed_fraction > 1.0)
+        {
+            refusal = "GZ_GRIPPER_CMD MOVE_PHYS speed_fraction outside (0, 1]";
+            return std::nullopt;
+        }
+        if (out.payload.effort_fraction <= 0.0 || out.payload.effort_fraction > 1.0)
+        {
+            refusal = "GZ_GRIPPER_CMD MOVE_PHYS effort_fraction outside (0, 1]";
+            return std::nullopt;
+        }
+    }
+    else if (out.payload.kind == GripperCmdKind::SetEffortLimit)
+    {
+        if (out.payload.effort_fraction <= 0.0 || out.payload.effort_fraction > 1.0)
+        {
+            refusal = "GZ_GRIPPER_CMD SET_EFFORT_LIMIT effort_fraction outside (0, 1]";
+            return std::nullopt;
+        }
     }
     return out;
 }

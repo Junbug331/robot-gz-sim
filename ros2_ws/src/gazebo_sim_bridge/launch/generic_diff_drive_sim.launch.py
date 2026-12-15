@@ -226,6 +226,7 @@ def _load_robot_defaults(robot: str) -> dict:
     return {k: _yaml_scalar_to_arg(data[k]) for k in REQUIRED_DEFAULT_KEYS} | {
         "requires_body_visual_xacro": bool(data.get("requires_body_visual_xacro", False)),
         "enable_arm": _yaml_scalar_to_arg(data.get("enable_arm", False)),
+        "enable_gripper": _yaml_scalar_to_arg(data.get("enable_gripper", False)),
         "imu_accel_noise_std_mps2": float(data.get("imu_accel_noise_std_mps2", 0.02)),
         "imu_gyro_noise_std_rad_s": float(data.get("imu_gyro_noise_std_rad_s", 0.002)),
         "imu_accel_bias_rw_std": float(data.get("imu_accel_bias_rw_std", 0.001)),
@@ -328,6 +329,32 @@ def _parse_depth_sensor(
         "min_depth_m": min_depth_m,
         "max_depth_m": max_depth_m,
     }
+
+
+def _parse_depth_t_color_from_depth_opt_m(
+    sensors: dict,
+    key: str,
+    sensor_model: str | None,
+    model_path: str,
+) -> list[float]:
+    raw = sensors.get(key)
+    cfg = raw if isinstance(raw, dict) else {}
+    val = cfg.get("t_color_from_depth_opt_m")
+    if val is None:
+        if sensor_model == "realsense_d435":
+            return [0.015, 0.0, 0.0]
+        return [-0.059, 0.0, 0.0]
+    if not isinstance(val, (list, tuple)) or len(val) != 3:
+        raise RuntimeError(f"invalid sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}': expected 3 floats")
+    out = []
+    for item in val:
+        if isinstance(item, bool):
+            raise RuntimeError(f"invalid sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}'")
+        fv = float(item)
+        if not math.isfinite(fv):
+            raise RuntimeError(f"non-finite sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}'")
+        out.append(fv)
+    return out
 
 
 def _parse_camera_sensors(sensors: dict, model_path: str) -> list[CameraSensorSpec]:
@@ -489,6 +516,12 @@ def _load_robot_kinematics(robot: str) -> dict:
         "back_depth_min_m": back_depth["min_depth_m"],
         "front_depth_max_m": front_depth["max_depth_m"],
         "back_depth_max_m": back_depth["max_depth_m"],
+        "front_depth_t_color_from_depth_opt_m": _parse_depth_t_color_from_depth_opt_m(
+            sensors, "front_depth", front_depth["model"], model_path
+        ),
+        "back_depth_t_color_from_depth_opt_m": _parse_depth_t_color_from_depth_opt_m(
+            sensors, "back_depth", back_depth["model"], model_path
+        ),
     }
 
 
@@ -605,22 +638,27 @@ def _build_robot_nodes(context, *args, **kwargs):
     d455_color_fps = LaunchConfiguration("d455_color_fps").perform(context).strip() or "30"
     d455_subpixel_rms_px = float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08")
     depth_source = LaunchConfiguration("depth_source").perform(context).strip().lower() or "analytic"
-    if depth_source not in ("analytic", "d455"):
-        raise RuntimeError("depth_source must be analytic or d455")
-    if depth_mode == "cpu" and depth_source == "d455":
-        raise RuntimeError("depth_mode:=cpu conflicts with depth_source:=d455")
+    if depth_source not in ("analytic", "d455", "realsense"):
+        raise RuntimeError("depth_source must be analytic, d455, or realsense")
+    is_rendered_depth = depth_source in ("d455", "realsense")
+    if depth_mode == "cpu" and is_rendered_depth:
+        raise RuntimeError(f"depth_mode:=cpu conflicts with depth_source:={depth_source}")
     if enable_gpu_depth:
         enable_depth = True
-        depth_source = "d455"
+        if not is_rendered_depth:
+            depth_source = "d455"
+            is_rendered_depth = True
     elif depth_mode == "gpu" and enable_depth:
-        depth_source = "d455"
+        if not is_rendered_depth:
+            depth_source = "d455"
+            is_rendered_depth = True
     front_depth_cfg = kinematics["front_depth"]
     back_depth_cfg = kinematics["back_depth"]
     if enable_depth and not kinematics["has_depth"]:
         raise RuntimeError(f"enable_depth:=true requires a depth-capable robot model (robot '{robot}' has no depth sensors)")
-    if depth_source == "d455":
+    if is_rendered_depth:
         if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
-            raise RuntimeError("depth_source:=d455 requires a depth-capable robot model and GZS1 depth relay")
+            raise RuntimeError(f"depth_source:={depth_source} requires a depth-capable robot model and GZS1 depth relay")
         f_depth = f_depth or front_depth_cfg["present"]
         b_depth = b_depth or back_depth_cfg["present"]
     if f_aligned:
@@ -651,6 +689,7 @@ def _build_robot_nodes(context, *args, **kwargs):
         )
     enable_lidar_1 = _resolve_arg(context, "enable_lidar_1", defaults["enable_lidar_1"])
     enable_arm = _resolve_arg(context, "enable_arm", defaults["enable_arm"])
+    enable_gripper = _resolve_arg(context, "enable_gripper", defaults["enable_gripper"])
     imu_latency_s = _resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"])
     watchdog_ms = _resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"])
     lidar_noise_std_m = _resolve_arg(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"])
@@ -710,6 +749,8 @@ def _build_robot_nodes(context, *args, **kwargs):
         xacro_args.append("enable_bumper_contact:=true")
     if enable_arm.lower() == "true":
         xacro_args.append("enable_arm:=true")
+    if enable_gripper.lower() == "true" and _xacro_declares_arg(xacro_path, "enable_gripper"):
+        xacro_args.append("enable_gripper:=true")
     if use_slip_map.lower() == "true":
         xacro_args.append("use_slip_map:=true")
         if slip_map_uri:
@@ -748,7 +789,7 @@ def _build_robot_nodes(context, *args, **kwargs):
             )
         xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
 
-    # Optional realism overrides: forward only when explicitly set AND declared by this robot's xacro.
+    # Optional realism & model-specific overrides: forward only when explicitly set AND declared by this robot's xacro.
     for opt_arg in (
         "wheel_state_rate_hz",
         "enable_battery_discharge",
@@ -757,6 +798,12 @@ def _build_robot_nodes(context, *args, **kwargs):
         "lidar_low_remission_max_range_m",
         "lidar_heavy_tail_prob",
         "lidar_burst_dropout_prob",
+        "lidar_model",
+        "stock_unballasted",
+        "enable_front_anti_tip_caster",
+        "rear_ballast_mass_kg",
+        "wrist_d435_pitch_rad",
+        "arm_init_pose",
     ):
         opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
         if opt_val and _xacro_declares_arg(xacro_path, opt_arg):
@@ -854,6 +901,7 @@ def _build_robot_nodes(context, *args, **kwargs):
             "bind_host": bind_host,
             "enable_lidar_1": enable_lidar_1.lower() == "true",
             "enable_arm": enable_arm.lower() == "true",
+            "enable_gripper": enable_gripper.lower() == "true",
             "enable_sim_clock": enable_sim_clock,
             "enable_depth": enable_depth,
             "enable_depth_0": front_depth_cfg["present"],
@@ -961,12 +1009,21 @@ def _build_robot_nodes(context, *args, **kwargs):
             )
         )
         composer_script = _resolve_bridge_script("gpu_lidar_swept_composer.py")
+        lidar_model_val = LaunchConfiguration("lidar_model").perform(context).strip().lower()
+        swappable_presets = {
+            "lds_02": {"beams": 360, "rate_hz": 5.0, "min_range_m": 0.16, "max_range_m": 8.0, "range_noise_per_m": 0.010},
+            "ydlidar_tg50": {"beams": 2857, "rate_hz": 7.0, "min_range_m": 0.05, "max_range_m": 50.0, "range_noise_per_m": 0.005},
+            "ydlidar_tg15": {"beams": 2857, "rate_hz": 7.0, "min_range_m": 0.05, "max_range_m": 15.0, "range_noise_per_m": 0.004},
+            "rplidar_s3": {"beams": 3200, "rate_hz": 10.0, "min_range_m": 0.05, "max_range_m": 40.0, "range_noise_per_m": 0.001},
+        }
         lidar_slots = [(0, "lidar_0", 26560, "/scan", derived_seeds["lidar_0"])]
         if enable_lidar_1.lower() == "true":
             lidar_slots.append((1, "lidar_1", 26561, "/scan_1", derived_seeds["lidar_1"]))
         zero_lidar_noise = float(lidar_noise_std_m) <= 0.0
         for sid, lkey, gzs1_port, ros2_alias, lseed in lidar_slots:
-            lspec = kinematics[lkey]
+            lspec = dict(kinematics[lkey])
+            if sid == 0 and lidar_model_val in swappable_presets and _xacro_declares_arg(xacro_path, "lidar_model"):
+                lspec.update(swappable_presets[lidar_model_val])
             cmd = [
                 "python3", "-B", composer_script,
                 "--sensor-id", str(sid),
@@ -1003,12 +1060,14 @@ def _build_robot_nodes(context, *args, **kwargs):
         cam_specs = (
             (front_depth_cfg["present"], front_depth_cfg["model"], front_depth_cfg["ros_ns"], f_color, f_depth,
              f_aligned, f_pc, f_infra, f_imu, int(derived_seeds["d455_front"]), front_depth_cfg["baseline_m"],
-             front_depth_cfg["min_depth_m"], front_depth_cfg["max_depth_m"]),
+             front_depth_cfg["min_depth_m"], front_depth_cfg["max_depth_m"],
+             kinematics["front_depth_t_color_from_depth_opt_m"]),
             (back_depth_cfg["present"], back_depth_cfg["model"], back_depth_cfg["ros_ns"], b_color, b_depth,
              b_aligned, b_pc, b_infra, b_imu, int(derived_seeds["d455_back"]), back_depth_cfg["baseline_m"],
-             back_depth_cfg["min_depth_m"], back_depth_cfg["max_depth_m"]),
+             back_depth_cfg["min_depth_m"], back_depth_cfg["max_depth_m"],
+             kinematics["back_depth_t_color_from_depth_opt_m"]),
         )
-        for c_present, c_model, cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_baseline_m, c_min_m, c_max_m in cam_specs:
+        for c_present, c_model, cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu, c_seed, c_baseline_m, c_min_m, c_max_m, c_t_opt in cam_specs:
             if not c_present:
                 continue
             ns = f"/{cname}"
@@ -1036,11 +1095,12 @@ def _build_robot_nodes(context, *args, **kwargs):
                                 "enable_pointcloud": c_pc,
                                 "enable_color": c_col,
                                 "baseline_m": c_baseline_m,
+                                "t_color_from_depth_opt_m": c_t_opt,
                                 "subpixel_rms_px": d455_subpixel_rms_px,
                                 "min_depth_m": _resolve_d455_min_depth_m(
                                     c_min_m, d455_depth_w, d455_depth_h, c_model, cname
                                 ),
-                                "require_depth_info": depth_source == "d455",
+                                "require_depth_info": is_rendered_depth,
                                 "max_depth_m": c_max_m,
                                 "rng_seed": c_seed,
                             }
@@ -1196,6 +1256,11 @@ def generate_launch_description():
         default_value="auto",
         description="Enable physics manipulator arm on ports 26582/26583 (auto = robot default, false).",
     )
+    enable_gripper_arg = DeclareLaunchArgument(
+        "enable_gripper",
+        default_value="auto",
+        description="Enable physics gripper on ports 26584/26585 (auto = robot default, false).",
+    )
     bind_host_arg = DeclareLaunchArgument(
         "bind_host",
         default_value="127.0.0.1",
@@ -1272,6 +1337,12 @@ def generate_launch_description():
         DeclareLaunchArgument("lidar_low_remission_max_range_m", default_value=""),
         DeclareLaunchArgument("lidar_heavy_tail_prob", default_value=""),
         DeclareLaunchArgument("lidar_burst_dropout_prob", default_value=""),
+        DeclareLaunchArgument("lidar_model", default_value=""),
+        DeclareLaunchArgument("stock_unballasted", default_value=""),
+        DeclareLaunchArgument("enable_front_anti_tip_caster", default_value=""),
+        DeclareLaunchArgument("rear_ballast_mass_kg", default_value=""),
+        DeclareLaunchArgument("wrist_d435_pitch_rad", default_value=""),
+        DeclareLaunchArgument("arm_init_pose", default_value=""),
     ]
 
     gz_bridge = Node(
@@ -1290,7 +1361,7 @@ def generate_launch_description():
             world_arg, robot_arg, body_visual_arg, headless_arg, slices_arg,
             lidar_backend_arg, gpu_lidar_sub_sweeps_arg, enable_bumper_contact_arg,
             zero_slip_arg, use_slip_map_arg, slip_map_uri_arg, watchdog_arg, unsafe_wd_arg,
-            imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, bind_host_arg,
+            imu_latency_arg, lidar_noise_arg, enable_lidar1_arg, enable_arm_arg, enable_gripper_arg, bind_host_arg,
             spawn_x_arg, spawn_y_arg, spawn_z_arg, spawn_yaw_arg, initial_lift_arg,
             calibrated_lidar_arg, lidar_scan_z_arg, transport_mode_arg, sim_backend_arg, sim_seed_arg,
             enable_sim_clock_arg,

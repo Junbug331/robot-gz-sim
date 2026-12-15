@@ -37,6 +37,7 @@ SENSORS: tuple[str, ...] = (
     "camera_1",
     "wheels",
     "arm",
+    "gripper",
 )
 
 SENSOR_ALIASES: dict[str, str] = {
@@ -65,6 +66,7 @@ SENSOR_ALIASES: dict[str, str] = {
     "motors": "wheels",
     "drive": "wheels",
     "arm": "arm",
+    "gripper": "gripper",
 }
 
 PARAM_PREFIX = "unplug_"

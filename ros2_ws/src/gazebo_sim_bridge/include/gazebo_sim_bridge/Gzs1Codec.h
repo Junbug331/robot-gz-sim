@@ -29,6 +29,8 @@ inline constexpr std::size_t kArmStatePayloadHeaderBytes  = 32u;
 inline constexpr std::size_t kArmCmdPayloadHeaderBytes    = 16u;
 inline constexpr std::size_t kArmModelIdBytes             = 16u;
 inline constexpr uint32_t    kMaxArmJoints                = 12u;
+inline constexpr std::size_t kGripperStatePayloadBytes    = 56u;
+inline constexpr std::size_t kGripperCmdPayloadBytes      = 32u;
 inline constexpr uint32_t    kImuFlagOrientationValid     = 1u << 0;
 inline constexpr uint32_t    kArmStatusReady              = 1u << 0;
 inline constexpr uint32_t    kArmStatusEnabled            = 1u << 1;
@@ -40,16 +42,43 @@ inline constexpr uint32_t    kArmStatusProtectiveStop     = 1u << 6;
 inline constexpr uint32_t    kArmStatusKnownMask =
     kArmStatusReady | kArmStatusEnabled | kArmStatusMoving | kArmStatusFault |
     kArmStatusManualMode | kArmStatusEStop | kArmStatusProtectiveStop;
+inline constexpr uint32_t    kGripperStatusReady          = 1u << 0;
+inline constexpr uint32_t    kGripperStatusEnabled        = 1u << 1;
+inline constexpr uint32_t    kGripperStatusMoving         = 1u << 2;
+inline constexpr uint32_t    kGripperStatusFault          = 1u << 3;
+inline constexpr uint32_t    kGripperStatusObjectGrasped  = 1u << 4;
+inline constexpr uint32_t    kGripperStatusKnownMask =
+    kGripperStatusReady | kGripperStatusEnabled | kGripperStatusMoving |
+    kGripperStatusFault | kGripperStatusObjectGrasped;
 
 enum class Gzs1MessageType : uint16_t
 {
-    WheelState = 1,
-    LidarScan  = 2,
-    ImuSample  = 3,
-    LiftFrame  = 4,
-    ArmState   = 5,
-    WheelCmd   = 101,
-    ArmCmd     = 102,
+    WheelState   = 1,
+    LidarScan    = 2,
+    ImuSample    = 3,
+    LiftFrame    = 4,
+    ArmState     = 5,
+    GripperState = 10,
+    WheelCmd     = 101,
+    ArmCmd       = 102,
+    GripperCmd   = 104,
+};
+
+enum class GripperKind : uint32_t
+{
+    PrismaticParallel = 0,
+    RevoluteJaw       = 1,
+};
+
+enum class GripperCmdKind : uint32_t
+{
+    Enable         = 1,
+    Disable        = 2,
+    Stop           = 3,
+    MoveNorm       = 4,
+    MovePhys       = 5,
+    SetEffortLimit = 6,
+    ClearFault     = 7,
 };
 
 enum class ArmCmdKind : uint32_t
@@ -153,6 +182,26 @@ struct ArmCmdPayload
     std::vector<double> target_rad;
 };
 
+struct GripperStatePayload
+{
+    uint32_t    status_bits   = 0;
+    GripperKind kind          = GripperKind::PrismaticParallel;
+    double      position_norm = 0.0;
+    double      position_phys = 0.0;
+    double      velocity_phys = 0.0;
+    double      effort_phys   = 0.0;
+    double      min_phys      = 0.0;
+    double      max_phys      = 0.0;
+};
+
+struct GripperCmdPayload
+{
+    GripperCmdKind kind            = GripperCmdKind::Stop;
+    double         target          = 0.0;
+    double         speed_fraction  = 1.0;
+    double         effort_fraction = 1.0;
+};
+
 template <typename T>
 struct DecodedFrame
 {
@@ -167,14 +216,18 @@ std::vector<uint8_t> encodeImuSample(const Gzs1Origin &origin, const ImuSamplePa
 std::vector<uint8_t> encodeLiftFrame(const Gzs1Origin &origin, const LiftFramePayload &p);
 std::vector<uint8_t> encodeArmState(const Gzs1Origin &origin, const ArmStatePayload &p);
 std::vector<uint8_t> encodeArmCmd(const Gzs1Origin &origin, const ArmCmdPayload &p);
+std::vector<uint8_t> encodeGripperState(const Gzs1Origin &origin, const GripperStatePayload &p);
+std::vector<uint8_t> encodeGripperCmd(const Gzs1Origin &origin, const GripperCmdPayload &p);
 
-std::optional<DecodedFrame<WheelCmdPayload>>   decodeWheelCmd(const uint8_t *data, std::size_t size, std::string &why);
-std::optional<DecodedFrame<WheelStatePayload>> decodeWheelState(const uint8_t *data, std::size_t size, std::string &why);
-std::optional<DecodedFrame<LidarScanPayload>>  decodeLidarScan(const uint8_t *data, std::size_t size, std::string &why);
-std::optional<DecodedFrame<ImuSamplePayload>>  decodeImuSample(const uint8_t *data, std::size_t size, std::string &why);
-std::optional<DecodedFrame<LiftFramePayload>>  decodeLiftFrame(const uint8_t *data, std::size_t size, std::string &why);
-std::optional<DecodedFrame<ArmStatePayload>>   decodeArmState(const uint8_t *data, std::size_t size, std::string &why);
-std::optional<DecodedFrame<ArmCmdPayload>>     decodeArmCmd(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<WheelCmdPayload>>     decodeWheelCmd(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<WheelStatePayload>>   decodeWheelState(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<LidarScanPayload>>    decodeLidarScan(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<ImuSamplePayload>>    decodeImuSample(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<LiftFramePayload>>    decodeLiftFrame(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<ArmStatePayload>>     decodeArmState(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<ArmCmdPayload>>       decodeArmCmd(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<GripperStatePayload>> decodeGripperState(const uint8_t *data, std::size_t size, std::string &why);
+std::optional<DecodedFrame<GripperCmdPayload>>   decodeGripperCmd(const uint8_t *data, std::size_t size, std::string &why);
 
 bool isAllowedBindHost(const std::string &host, std::string &why);
 

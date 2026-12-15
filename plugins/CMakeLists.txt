@@ -79,6 +79,19 @@ target_link_libraries(Gzs1ArmPlugin PRIVATE
 )
 target_compile_options(Gzs1ArmPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
+add_library(Gzs1GripperPlugin SHARED gazebo_gripper/Gzs1GripperPlugin.cpp)
+target_include_directories(Gzs1GripperPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_gripper)
+target_link_libraries(Gzs1GripperPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-common::gz-common
+    sdformat::sdformat
+)
+target_compile_options(Gzs1GripperPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
 add_library(WalkingPersonPlugin SHARED walking_person/WalkingPersonPlugin.cpp)
 target_link_libraries(WalkingPersonPlugin PRIVATE
     gazebo_sim_policy::gazebo_sim_policy
@@ -117,7 +130,7 @@ target_link_libraries(FisheyeCameraPlugin PRIVATE
 )
 target_compile_options(FisheyeCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin WalkingPersonPlugin DepthCameraPlugin FisheyeCameraPlugin
+install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin Gzs1GripperPlugin WalkingPersonPlugin DepthCameraPlugin FisheyeCameraPlugin
     LIBRARY DESTINATION lib
 )
 
@@ -251,6 +264,16 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_arm_kinematics_and_encoder PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_arm_kinematics_and_encoder COMMAND test_arm_kinematics_and_encoder)
+
+    add_executable(test_tb3_arm_and_gripper
+        ../cpp/tests/test_tb3_arm_and_gripper.cpp
+    )
+    target_link_libraries(test_tb3_arm_and_gripper PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_tb3_arm_and_gripper PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_tb3_arm_and_gripper COMMAND test_tb3_arm_and_gripper)
 
     add_executable(test_ros2_diff_drive_adapter_policy
         ../cpp/tests/test_ros2_diff_drive_adapter_policy.cpp

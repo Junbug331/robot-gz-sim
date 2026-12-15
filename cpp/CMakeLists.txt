@@ -229,4 +229,22 @@ if(GAZEBO_SIM_BUILD_TESTS)
     )
     target_link_libraries(test_primitive_raycaster_parity PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_primitive_raycaster_parity_test COMMAND test_primitive_raycaster_parity)
+
+    add_executable(test_tb3_arm_and_gripper
+        tests/test_tb3_arm_and_gripper.cpp
+    )
+    target_compile_features(test_tb3_arm_and_gripper PRIVATE cxx_std_17)
+    target_include_directories(test_tb3_arm_and_gripper PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_tb3_arm_and_gripper PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_tb3_arm_and_gripper_test COMMAND test_tb3_arm_and_gripper)
+
+    add_executable(test_gzs1_gripper_codec
+        tests/test_gzs1_gripper_codec.cpp
+    )
+    target_compile_features(test_gzs1_gripper_codec PRIVATE cxx_std_17)
+    target_link_libraries(test_gzs1_gripper_codec PRIVATE
+        gazebo_sim_link_client GTest::gtest_main)
+    add_test(NAME gazebo_sim_gzs1_gripper_codec_test COMMAND test_gzs1_gripper_codec)
 endif()

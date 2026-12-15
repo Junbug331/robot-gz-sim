@@ -247,6 +247,53 @@ def encode_arm_cmd(seq, kind, scalar=0.0, target_rad=(), stamp_ns=None):
     return hdr + payload
 
 
+def decode_gripper_state(buf):
+    mtype, _, seq, stamp_ns = decode_header(buf)
+    if mtype != 10:
+        raise ValueError(f"expected type 10 got {mtype}")
+    if len(buf) != 88:
+        raise ValueError(f"bad gripper_state len={len(buf)} (expected 88)")
+    status_bits, kind, pos_norm, pos_phys, vel_phys, eff_phys, min_phys, max_phys = struct.unpack_from(
+        "<IIdddddd", buf, 32
+    )
+    return {
+        "seq": seq,
+        "stamp_ns": stamp_ns,
+        "status_bits": status_bits,
+        "kind": kind,
+        "position_norm": pos_norm,
+        "position_phys": pos_phys,
+        "velocity_phys": vel_phys,
+        "effort_phys": eff_phys,
+        "min_phys": min_phys,
+        "max_phys": max_phys,
+    }
+
+
+def encode_gripper_cmd(seq, kind, target=0.0, speed_fraction=1.0, effort_fraction=1.0, stamp_ns=None):
+    hdr = struct.pack(
+        "<IHHHHIqII",
+        GZS1_MAGIC,
+        1,
+        104,
+        0,
+        0,
+        seq,
+        mono_ns() if stamp_ns is None else int(stamp_ns),
+        32,
+        0,
+    )
+    payload = struct.pack(
+        "<IIddd",
+        int(kind),
+        0,
+        float(target),
+        float(speed_fraction),
+        float(effort_fraction),
+    )
+    return hdr + payload
+
+
 def verify_golden_json(path):
     with open(path, encoding="utf-8") as handle:
         doc = json.load(handle)

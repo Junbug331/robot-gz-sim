@@ -174,6 +174,7 @@ COPY cpp/tests/test_imu_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_imu
 COPY cpp/tests/test_camera_lens_distortion.cpp /opt/gazebo_sim_build/cpp/tests/test_camera_lens_distortion.cpp
 COPY cpp/tests/test_fisheye_camera_remap.cpp /opt/gazebo_sim_build/cpp/tests/test_fisheye_camera_remap.cpp
 COPY cpp/tests/test_arm_kinematics_and_encoder.cpp /opt/gazebo_sim_build/cpp/tests/test_arm_kinematics_and_encoder.cpp
+COPY cpp/tests/test_tb3_arm_and_gripper.cpp /opt/gazebo_sim_build/cpp/tests/test_tb3_arm_and_gripper.cpp
 COPY cpp/tests/test_ros2_diff_drive_adapter_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_ros2_diff_drive_adapter_policy.cpp
 COPY cpp/tests/test_ros2_camera_and_arm_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_ros2_camera_and_arm_policy.cpp
 COPY cpp/tests/test_stereo_depth_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_stereo_depth_noise_model.cpp

@@ -57,6 +57,18 @@ struct ArmMat4
         return t;
     }
 
+    static ArmMat4 rotY(double angle_rad)
+    {
+        const double c = std::cos(angle_rad);
+        const double s = std::sin(angle_rad);
+        ArmMat4      t{};
+        t.m[0][0] = c;
+        t.m[0][2] = s;
+        t.m[2][0] = -s;
+        t.m[2][2] = c;
+        return t;
+    }
+
     ArmMat4 operator*(const ArmMat4 &rhs) const
     {
         ArmMat4 out{};
@@ -102,6 +114,40 @@ inline ArmMat4 computeArmFkInRobotBase(const std::array<double, 6> &q_rad)
     constexpr double kPi     = 3.141592653590;
     const ArmMat4    T_mount = ArmMat4::fromXyzRpy(-0.260, 0.0, 0.5245, 0.0, 0.0, kPi);
     return T_mount * computeArmFkInArmBase(q_rad);
+}
+
+// Forward kinematics for OpenMANIPULATOR-X (4-DOF) end_effector_link in link1 frame.
+// Matches ROBOTIS open_manipulator_x.urdf.xacro (joint1=+Z, joint2..4=+Y, end_effector=(0.126,0,0)).
+inline ArmMat4 computeOmxFkInArmBase(const std::array<double, 4> &q_rad)
+{
+    const ArmMat4 T1  = ArmMat4::fromXyzRpy(0.012, 0.0, 0.017, 0.0, 0.0, 0.0) * ArmMat4::rotZ(q_rad[0]);
+    const ArmMat4 T2  = ArmMat4::fromXyzRpy(0.0, 0.0, 0.0595, 0.0, 0.0, 0.0) * ArmMat4::rotY(q_rad[1]);
+    const ArmMat4 T3  = ArmMat4::fromXyzRpy(0.024, 0.0, 0.128, 0.0, 0.0, 0.0) * ArmMat4::rotY(q_rad[2]);
+    const ArmMat4 T4  = ArmMat4::fromXyzRpy(0.124, 0.0, 0.0, 0.0, 0.0, 0.0) * ArmMat4::rotY(q_rad[3]);
+    const ArmMat4 Tee = ArmMat4::fromXyzRpy(0.126, 0.0, 0.0, 0.0, 0.0, 0.0);
+    return T1 * T2 * T3 * T4 * Tee;
+}
+
+// Forward kinematics for SO-ARM101 (5-DOF) gripper_frame_link in arm_base_link frame.
+// Matches TheRobotStudio/SO-ARM100 Simulation/SO101/so101_new_calib.urdf (all 5 arm joints +Z).
+inline ArmMat4 computeSoArm101FkInArmBase(const std::array<double, 5> &q_rad)
+{
+    constexpr double kPi     = 3.14159265358979323846;
+    constexpr double kHalfPi = 1.57079632679489661923;
+    const ArmMat4    fixed[5] = {
+        ArmMat4::fromXyzRpy(0.0388353, -8.97657e-9, 0.0624, kPi, 0.0, -kPi),
+        ArmMat4::fromXyzRpy(-0.0303992, -0.0182778, -0.0542, -kHalfPi, -kHalfPi, 0.0),
+        ArmMat4::fromXyzRpy(-0.11257, -0.028, 0.0, 0.0, 0.0, kHalfPi),
+        ArmMat4::fromXyzRpy(-0.1349, 0.0052, 0.0, 0.0, 0.0, -kHalfPi),
+        ArmMat4::fromXyzRpy(0.0, -0.0611, 0.0181, kHalfPi, 0.0486795, kPi),
+    };
+    ArmMat4 T{};
+    for (int i = 0; i < 5; ++i)
+    {
+        T = T * fixed[i] * ArmMat4::rotZ(q_rad[static_cast<std::size_t>(i)]);
+    }
+    const ArmMat4 T_ee = ArmMat4::fromXyzRpy(-0.0079, -0.000218121, -0.0981274, 0.0, kPi, 0.0);
+    return T * T_ee;
 }
 
 // Workspace safety guard: ensures 6-DOF flange stays above robot chassis deck top and within kinematic reach.

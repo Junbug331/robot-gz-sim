@@ -32,6 +32,7 @@ WORLD="$(resolve_container_world "$WORLD")"
 ROBOT="${GAZEBO_SIM_ROBOT:-generic_diff_drive}"
 EXPOSE_GT="${GAZEBO_SIM_EXPOSE_GT:-0}"
 ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"
+ENABLE_GRIPPER="${GAZEBO_SIM_ENABLE_GRIPPER:-0}"
 ENABLE_CAMERAS="${GAZEBO_SIM_ENABLE_CAMERAS:-0}"
 ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
 ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
@@ -181,6 +182,12 @@ if [ -z "$FLEET_JSON" ]; then
         RELAY_ARGS+=(
             --map "${BRIDGE_DIR}/26582.sock=127.0.0.1:26582"
             --map "${BRIDGE_DIR}/26583.sock=127.0.0.1:26583"
+        )
+    fi
+    if [ "$ENABLE_GRIPPER" = "1" ]; then
+        RELAY_ARGS+=(
+            --map "${BRIDGE_DIR}/26584.sock=127.0.0.1:26584"
+            --map "${BRIDGE_DIR}/26585.sock=127.0.0.1:26585"
         )
     fi
     if [ "$ENABLE_CAMERAS" = "1" ]; then
@@ -391,6 +398,9 @@ else
     fi
     if [ "$ENABLE_ARM" = "1" ]; then
         LAUNCH_EXTRA+=("enable_arm:=true")
+    fi
+    if [ "$ENABLE_GRIPPER" = "1" ]; then
+        LAUNCH_EXTRA+=("enable_gripper:=true")
     fi
     if [ "$ENABLE_CAMERAS" = "1" ]; then
         LAUNCH_EXTRA+=("enable_cameras:=true")

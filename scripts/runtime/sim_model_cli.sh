@@ -36,8 +36,8 @@ if ver != want_schema or isinstance(ver, bool):
     sys.exit(2)
 if sys.argv[4] == "1":
     sensors = data.get("sensors") or {}
-    if not isinstance(sensors, dict) or not all(isinstance(sensors.get(key), dict) for key in ("front_depth", "back_depth")):
-        print(f"[run_gazebo_sim] REFUSED: --enable-depth requires front_depth and back_depth in '{path}'", file=sys.stderr)
+    if not isinstance(sensors, dict) or not any(isinstance(sensors.get(key), dict) for key in ("front_depth", "back_depth")):
+        print(f"[run_gazebo_sim] REFUSED: --enable-depth requires front_depth or back_depth in '{path}'", file=sys.stderr)
         sys.exit(2)
 if need_lift:
     caps = data.get("capabilities") if isinstance(data.get("capabilities"), dict) else {}

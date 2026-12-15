@@ -1,0 +1,361 @@
+<?xml version="1.0"?>
+<!-- SO-ARM101 Follower (Pro 12V, 6x Feetech STS3215 1:345) 5-DOF arm + 1-DOF revolute jaw gripper +
+     zero-occlusion wrist Intel RealSense D435 mount on gripper_link.
+     Kinematics & visual STLs (Apache-2.0) match TheRobotStudio/SO-ARM100 Simulation/SO101/so101_new_calib.urdf.
+     Wire arm model_id = "so_arm101" (9 bytes, fits kArmModelIdBytes=16).
+     All DART collisions are fast primitives matching link envelopes with high-friction jaw pads. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="so101_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes/so101"/>
+
+  <xacro:macro name="so_arm101" params="
+      parent:=base_link
+      mount_xyz:='-0.092 0.0 0.094'
+      mount_rpy:='0 0 0'
+      enable_arm:=false
+      enable_gripper:=false
+      arm_init_pos_deg:='0.0 -35.0 35.0 0.0 0.0'
+      arm_cmd_topic:=/gazebo_sim/arm_cmd
+      arm_state_topic:=/gazebo_sim/arm_state
+      gripper_cmd_topic:=/gazebo_sim/gripper_cmd
+      gripper_state_topic:=/gazebo_sim/gripper_state
+      arm_noise_seed:=1179792688
+      fleet_has_ns:=false
+      wrist_d435_pitch_rad:=0.0
+      wrist_d435_ns:=/wrist_d435
+      enable_d435_color:=false
+      enable_d435_depth:=false
+      enable_d435_infra:=false
+      d435_depth_width:=640
+      d435_depth_height:=480
+      d435_depth_fps:=30
+      d435_color_width:=640
+      d435_color_height:=480
+      d435_color_fps:=30">
+
+    <xacro:property name="_so_en_arm" value="${str(enable_arm).lower() == 'true'}"/>
+    <xacro:property name="_so_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
+
+    <link name="arm_base_link">
+      <inertial>
+        <origin xyz="0.0137179 -5.19711e-05 0.0334843" rpy="0 0 0"/>
+        <mass value="0.147"/>
+        <inertia ixx="0.000114686" ixy="-4.59787e-07" ixz="4.97151e-06" iyy="0.000136117" iyz="9.75275e-08" izz="0.000130364"/>
+      </inertial>
+      <visual name="so101_base_motor_holder">
+        <origin xyz="-0.00636471 -9.94414e-05 -0.0024" rpy="1.57079632679 0 1.57079632679"/>
+        <geometry><mesh filename="${so101_mesh_root}/base_motor_holder_so101_v1.stl"/></geometry>
+        <material name="so101_3d_printed"><color rgba="1.0 0.82 0.12 1.0"/></material>
+      </visual>
+      <visual name="so101_base_body">
+        <origin xyz="-0.00636471 -8.97657e-09 -0.0024" rpy="1.57079632679 0 1.57079632679"/>
+        <geometry><mesh filename="${so101_mesh_root}/base_so101_v2.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <visual name="so101_base_servo">
+        <origin xyz="0.0263353 -8.97657e-09 0.0437" rpy="0 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/sts3215_03a_v1.stl"/></geometry>
+        <material name="so101_sts3215"><color rgba="0.12 0.12 0.14 1.0"/></material>
+      </visual>
+      <visual name="so101_base_plate">
+        <origin xyz="-0.0309827 -0.000199441 0.0474" rpy="1.57079632679 0 1.57079632679"/>
+        <geometry><mesh filename="${so101_mesh_root}/waveshare_mounting_plate_so101_v2.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <collision name="arm_link_base_col">
+        <origin xyz="0.012 0.0 0.034" rpy="0 0 0"/>
+        <geometry><box size="0.088 0.106 0.068"/></geometry>
+      </collision>
+    </link>
+    <joint name="so101_base_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="arm_base_link"/>
+      <origin xyz="${mount_xyz}" rpy="${mount_rpy}"/>
+    </joint>
+    <gazebo reference="so101_base_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <link name="shoulder_link">
+      <inertial>
+        <origin xyz="-0.0307604 -1.66727e-05 -0.0252713" rpy="0 0 0"/>
+        <mass value="0.100006"/>
+        <inertia ixx="8.3759e-05" ixy="7.55525e-08" ixz="-1.16342e-06" iyy="8.10403e-05" iyz="1.54663e-07" izz="2.39783e-05"/>
+      </inertial>
+      <visual name="so101_shoulder_servo">
+        <origin xyz="-0.0303992 0.000422241 -0.0417" rpy="1.57079632679 1.57079632679 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/sts3215_03a_v1.stl"/></geometry>
+        <material name="so101_sts3215"/>
+      </visual>
+      <visual name="so101_shoulder_holder">
+        <origin xyz="-0.0675992 -0.000177759 0.0158499" rpy="1.57079632679 -1.57079632679 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/motor_holder_so101_base_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <visual name="so101_shoulder_pitch">
+        <origin xyz="0.0122008 2.22413e-05 0.0464" rpy="-1.57079632679 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/rotation_pitch_so101_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <collision name="arm_link_shoulder_col">
+        <origin xyz="-0.030 0.0 -0.028" rpy="0 0 0"/>
+        <geometry><box size="0.056 0.048 0.068"/></geometry>
+      </collision>
+    </link>
+    <joint name="shoulder_pan" type="revolute">
+      <parent link="arm_base_link"/>
+      <child link="shoulder_link"/>
+      <origin xyz="0.0388353 -8.97657e-09 0.0624" rpy="3.14159265359 0 -3.14159265359"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-1.91986" upper="1.91986" effort="2.94" velocity="4.71"/>
+      <dynamics damping="0.15" friction="0.02"/>
+    </joint>
+
+    <link name="upper_arm_link">
+      <inertial>
+        <origin xyz="-0.0898471 -0.00838224 0.0184089" rpy="0 0 0"/>
+        <mass value="0.103"/>
+        <inertia ixx="4.08002e-05" ixy="-1.97819e-05" ixz="-4.03016e-08" iyy="0.000147318" iyz="8.97326e-09" izz="0.000142487"/>
+      </inertial>
+      <visual name="so101_upper_servo">
+        <origin xyz="-0.11257 -0.0155 0.0187" rpy="-3.14159265359 0 -1.57079632679"/>
+        <geometry><mesh filename="${so101_mesh_root}/sts3215_03a_v1.stl"/></geometry>
+        <material name="so101_sts3215"/>
+      </visual>
+      <visual name="so101_upper_arm">
+        <origin xyz="-0.065085 0.012 0.0182" rpy="3.14159265359 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/upper_arm_so101_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <collision name="arm_link_upper_col">
+        <origin xyz="-0.064 -0.005 0.018" rpy="0 0 0"/>
+        <geometry><box size="0.128 0.036 0.044"/></geometry>
+      </collision>
+    </link>
+    <joint name="shoulder_lift" type="revolute">
+      <parent link="shoulder_link"/>
+      <child link="upper_arm_link"/>
+      <origin xyz="-0.0303992 -0.0182778 -0.0542" rpy="-1.57079632679 -1.57079632679 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-1.74533" upper="1.74533" effort="2.94" velocity="4.71"/>
+      <dynamics damping="0.18" friction="0.02"/>
+    </joint>
+
+    <link name="lower_arm_link">
+      <inertial>
+        <origin xyz="-0.0980701 0.00324376 0.0182831" rpy="0 0 0"/>
+        <mass value="0.104"/>
+        <inertia ixx="2.87438e-05" ixy="7.41152e-06" ixz="1.26409e-06" iyy="0.000159844" iyz="-4.90188e-08" izz="0.00014529"/>
+      </inertial>
+      <visual name="so101_under_arm">
+        <origin xyz="-0.0648499 -0.032 0.0182" rpy="3.14159265359 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/under_arm_so101_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <visual name="so101_wrist_holder">
+        <origin xyz="-0.0648499 -0.032 0.018" rpy="-3.14159265359 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/motor_holder_so101_wrist_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <visual name="so101_lower_servo">
+        <origin xyz="-0.1224 0.0052 0.0187" rpy="-3.14159265359 0 -3.14159265359"/>
+        <geometry><mesh filename="${so101_mesh_root}/sts3215_03a_v1.stl"/></geometry>
+        <material name="so101_sts3215"/>
+      </visual>
+      <collision name="arm_link_lower_col">
+        <origin xyz="-0.072 0.004 0.018" rpy="0 0 0"/>
+        <geometry><box size="0.136 0.036 0.044"/></geometry>
+      </collision>
+    </link>
+    <joint name="elbow_flex" type="revolute">
+      <parent link="upper_arm_link"/>
+      <child link="lower_arm_link"/>
+      <origin xyz="-0.11257 -0.028 0.0" rpy="0 0 1.57079632679"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-1.69" upper="1.69" effort="2.94" velocity="4.71"/>
+      <dynamics damping="0.15" friction="0.02"/>
+    </joint>
+
+    <link name="wrist_link">
+      <inertial>
+        <origin xyz="-0.000103312 -0.0386143 0.0281156" rpy="0 0 0"/>
+        <mass value="0.079"/>
+        <inertia ixx="3.68263e-05" ixy="1.7893e-08" ixz="-5.28128e-08" iyy="2.5391e-05" iyz="3.6412e-06" izz="2.1e-05"/>
+      </inertial>
+      <visual name="so101_wrist_servo">
+        <origin xyz="0 -0.0424 0.0306" rpy="1.57079632679 1.57079632679 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/sts3215_03a_no_horn_v1.stl"/></geometry>
+        <material name="so101_sts3215"/>
+      </visual>
+      <visual name="so101_wrist_pitch">
+        <origin xyz="0 -0.028 0.0181" rpy="-1.57079632679 -1.57079632679 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/wrist_roll_pitch_so101_v2.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <collision name="arm_link_wrist_col">
+        <origin xyz="0 -0.036 0.024" rpy="0 0 0"/>
+        <geometry><box size="0.038 0.052 0.046"/></geometry>
+      </collision>
+    </link>
+    <joint name="wrist_flex" type="revolute">
+      <parent link="lower_arm_link"/>
+      <child link="wrist_link"/>
+      <origin xyz="-0.1349 0.0052 0.0" rpy="0 0 -1.57079632679"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-1.65806" upper="1.65806" effort="2.94" velocity="4.71"/>
+      <dynamics damping="0.12" friction="0.02"/>
+    </joint>
+
+    <link name="gripper_link">
+      <inertial>
+        <origin xyz="0.000213627 0.000245138 -0.025187" rpy="0 0 0"/>
+        <mass value="0.087"/>
+        <inertia ixx="2.75087e-05" ixy="-3.35241e-07" ixz="-5.7352e-06" iyy="4.33657e-05" iyz="-5.17847e-08" izz="3.45059e-05"/>
+      </inertial>
+      <visual name="so101_gripper_servo">
+        <origin xyz="0.0077 0.0001 -0.0234" rpy="-1.57079632679 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/sts3215_03a_v1.stl"/></geometry>
+        <material name="so101_sts3215"/>
+      </visual>
+      <visual name="so101_gripper_fixed_jaw">
+        <origin xyz="0 -0.000218214 0.000949706" rpy="-3.14159265359 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/wrist_roll_follower_so101_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <!-- Keep fixed-jaw pad collision unnamed so Gazebo reference friction/stiffness applies cleanly. -->
+      <collision>
+        <origin xyz="-0.015 0.0 -0.076" rpy="0 0 0"/>
+        <geometry><box size="0.014 0.022 0.056"/></geometry>
+      </collision>
+      <collision name="so101_gripper_housing_col">
+        <origin xyz="0.004 0.0 -0.022" rpy="0 0 0"/>
+        <geometry><box size="0.044 0.032 0.042"/></geometry>
+      </collision>
+    </link>
+    <gazebo reference="gripper_link">
+      <mu1>1.8</mu1>
+      <mu2>1.8</mu2>
+      <kp>100000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+    <joint name="wrist_roll" type="revolute">
+      <parent link="wrist_link"/>
+      <child link="gripper_link"/>
+      <origin xyz="0.0 -0.0611 0.0181" rpy="1.57079632679 0.0486795 3.14159265359"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-2.74385" upper="2.84121" effort="2.94" velocity="4.71"/>
+      <dynamics damping="0.10" friction="0.02"/>
+    </joint>
+
+    <link name="gripper_frame_link"/>
+    <joint name="gripper_frame_joint" type="fixed">
+      <parent link="gripper_link"/>
+      <child link="gripper_frame_link"/>
+      <origin xyz="-0.0079 -0.000218121 -0.0981274" rpy="0 3.14159265359 0"/>
+    </joint>
+
+    <!-- Moving revolute jaw: reflected STS3215 1:345 gearbox armature I_zz=0.002 kg*m^2 ensures
+         discrete-time DART stability under explicit JointForceCmd at 1 ms step. -->
+    <link name="moving_jaw_so101_v1_link">
+      <inertial>
+        <origin xyz="-0.00157495 -0.0300244 0.0192755" rpy="0 0 0"/>
+        <mass value="0.025"/>
+        <inertia ixx="0.0012" ixy="0.0" ixz="0.0" iyy="0.0012" iyz="0.0" izz="0.0020"/>
+      </inertial>
+      <visual name="so101_moving_jaw_vis">
+        <origin xyz="0 0 0.0189" rpy="0 0 0"/>
+        <geometry><mesh filename="${so101_mesh_root}/moving_jaw_so101_v1.stl"/></geometry>
+        <material name="so101_3d_printed"/>
+      </visual>
+      <!-- Inner pad face at x = -0.0123 m: at q=-0.1745 rad sits at x=-0.0058 m in gripper_link (2.1 mm clear of fixed jaw). -->
+      <collision>
+        <origin xyz="-0.0053 -0.054 0.0189" rpy="0 0 0"/>
+        <geometry><box size="0.014 0.054 0.022"/></geometry>
+      </collision>
+    </link>
+    <joint name="gripper" type="revolute">
+      <parent link="gripper_link"/>
+      <child link="moving_jaw_so101_v1_link"/>
+      <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 0 0"/>
+      <axis xyz="0 0 1"/>
+      <limit lower="-0.174533" upper="1.74533" effort="2.94" velocity="4.71"/>
+      <dynamics damping="0.06" friction="0.01"/>
+    </joint>
+    <gazebo reference="moving_jaw_so101_v1_link">
+      <mu1>1.8</mu1>
+      <mu2>1.8</mu2>
+      <kp>100000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+
+    <!-- Zero-occlusion gripper-mounted Intel RealSense D435 on back (-X) of gripper_link pointing along -Z approach axis. -->
+    <xacro:realsense_d435
+        name="wrist_d435"
+        parent="gripper_link"
+        xyz="-0.054 0.0 -0.032"
+        rpy="0.0 ${1.57079632679 + float(wrist_d435_pitch_rad)} 0.0"
+        topic_ns="${wrist_d435_ns}"
+        mass_kg="0.097"
+        enable_color="${enable_d435_color}"
+        enable_depth="${enable_d435_depth}"
+        enable_infra1="${enable_d435_infra}"
+        enable_infra2="${enable_d435_infra}"
+        depth_width="${d435_depth_width}"
+        depth_height="${d435_depth_height}"
+        depth_fps="${d435_depth_fps}"
+        depth_min_m="0.195"
+        color_width="${d435_color_width}"
+        color_height="${d435_color_height}"
+        color_fps="${d435_color_fps}"/>
+
+    <xacro:if value="${_so_en_arm}">
+      <gazebo>
+        <plugin filename="libGzs1ArmPlugin.so" name="gazebo_sim::Gzs1ArmPlugin">
+          <model_id>so_arm101</model_id>
+          <cmd_topic>${arm_cmd_topic}</cmd_topic>
+          <state_topic>${arm_state_topic}</state_topic>
+          <xacro:if value="${fleet_has_ns}">
+            <rng_seed>${arm_noise_seed}</rng_seed>
+          </xacro:if>
+          <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>
+          <init_pos_deg>${arm_init_pos_deg}</init_pos_deg>
+          <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
+          <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
+          <max_vel_deg_s>270.0 270.0 270.0 270.0 270.0</max_vel_deg_s>
+          <max_accel_deg_s2>360.0 360.0 360.0 360.0 360.0</max_accel_deg_s2>
+          <kp>25.0</kp>
+          <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>
+          <state_rate_hz>50.0</state_rate_hz>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_so_en_grp}">
+      <gazebo>
+        <plugin filename="libGzs1GripperPlugin.so" name="gazebo_sim::Gzs1GripperPlugin">
+          <kind>revolute_jaw</kind>
+          <cmd_topic>${gripper_cmd_topic}</cmd_topic>
+          <state_topic>${gripper_state_topic}</state_topic>
+          <primary_joint>gripper</primary_joint>
+          <joint_closed>-0.174533</joint_closed>
+          <joint_open>1.74533</joint_open>
+          <init_joint>1.20</init_joint>
+          <min_phys>-0.174533</min_phys>
+          <max_phys>1.74533</max_phys>
+          <max_speed_joint>3.0</max_speed_joint>
+          <max_effort_phys>2.94</max_effort_phys>
+          <kp>15.0</kp>
+          <kd>0.25</kd>
+          <settling_eps_joint>0.015</settling_eps_joint>
+          <moving_vel_eps>0.03</moving_vel_eps>
+          <stall_pos_err_joint>0.06</stall_pos_err_joint>
+          <stall_vel_eps_joint>0.08</stall_vel_eps_joint>
+          <stall_min_gap_joint>0.05</stall_min_gap_joint>
+          <stall_effort_fraction>0.35</stall_effort_fraction>
+          <stall_debounce_s>0.08</stall_debounce_s>
+          <state_rate_hz>50.0</state_rate_hz>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>
