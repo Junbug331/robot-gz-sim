@@ -142,9 +142,14 @@ if [ ! -f "$ROS_SETUP" ]; then
     EXTRA_CMAKE_ARGS+=(-DGAZEBO_SIM_BUILD_SIMULATOR=OFF)
 fi
 echo "GAZEBO_ON_GATE: configure source=${REPO_ROOT} build=${BUILD_DIR} jobs=${JOBS}"
+CMAKE_SIM_FLAG="-DBUILD_ROS_GAZEBO_SIM=ON"
+if grep -q 'option(BUILD_SIM_DEVICES' "${REPO_ROOT}/CMakeLists.txt" 2>/dev/null; then
+    CMAKE_SIM_FLAG="-DBUILD_SIM_DEVICES=ON"
+fi
+
 nice -n 10 cmake -G Ninja -S "$REPO_ROOT" -B "$BUILD_DIR" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DBUILD_ROS_GAZEBO_SIM=ON \
+    "$CMAKE_SIM_FLAG" \
     "${EXTRA_CMAKE_ARGS[@]}" \
     -DBUILD_TESTS=ON \
     -DBUILD_WITH_DINKEY=OFF \
@@ -195,7 +200,9 @@ if [ "$BUILD_SHIPPED_APPS" -eq 0 ]; then
 fi
 nice -n 10 ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error -j "$JOBS" -R "$CTEST_REGEX"
 
-if [ -d "${BUILD_DIR}/drivers/gazebo_sim_client" ]; then
+if [ -d "${BUILD_DIR}/drivers/sim_devices" ]; then
+    CLIENT_BUILD_DIR="${BUILD_DIR}/drivers/sim_devices"
+elif [ -d "${BUILD_DIR}/drivers/gazebo_sim_client" ]; then
     CLIENT_BUILD_DIR="${BUILD_DIR}/drivers/gazebo_sim_client"
 else
     CLIENT_BUILD_DIR="${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive"
