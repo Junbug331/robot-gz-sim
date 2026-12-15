@@ -2,7 +2,7 @@
 """Verify differential-drive wheel odometry drift configuration across all built-in robot xacros.
 
 Pure Python stdlib check (no ROS/xacro dependency): inspects every built-in robot model under
-sim/robot-gz-sim/models/ and confirms:
+robot-gz-sim/models/ and confirms:
   1. All 4 real robots + generic_diff_drive expose xacro drift args (delta_r_left/right,
      effective_wheelbase_scale, slip_noise_lon/yaw_std, slip_bias_lon/yaw_rw_std,
      slip_bias_corr_len_rad, start_stop_lurch_bias_rad).

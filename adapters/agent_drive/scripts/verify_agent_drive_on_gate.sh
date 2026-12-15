@@ -195,17 +195,23 @@ if [ "$BUILD_SHIPPED_APPS" -eq 0 ]; then
 fi
 nice -n 10 ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error -j "$JOBS" -R "$CTEST_REGEX"
 
-echo "GAZEBO_ON_GATE: verify zero ROS/Gazebo ELF linkage in Gazebo binaries"
+if [ -d "${BUILD_DIR}/drivers/gazebo_sim_client" ]; then
+    CLIENT_BUILD_DIR="${BUILD_DIR}/drivers/gazebo_sim_client"
+else
+    CLIENT_BUILD_DIR="${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive"
+fi
+
+echo "GAZEBO_ON_GATE: verify zero ROS/Gazebo ELF linkage in Gazebo binaries (client_dir=${CLIENT_BUILD_DIR})"
 python3 -B "${REPO_ROOT}/tools/verify/check_ros_boundary_binaries.py" \
     --expected-count 3 \
-    --binary "${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive/gazebo_serial_bridge" \
-    --binary "${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive/tests/gazebo_live_link_smoke" \
-    --binary "${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive/tests/gazebo_stop_bound_oracle"
+    --binary "${CLIENT_BUILD_DIR}/gazebo_serial_bridge" \
+    --binary "${CLIENT_BUILD_DIR}/tests/gazebo_live_link_smoke" \
+    --binary "${CLIENT_BUILD_DIR}/tests/gazebo_stop_bound_oracle"
 
 if [ "$RUN_LIVE_SMOKE" -eq 1 ]; then
     echo "GAZEBO_ON_GATE: start shipped gazebo_serial_bridge (wt901 PTY) against live 127.0.0.1:26570"
     WT_PTY="${PTY_DIR}/wt901"
-    ROBOT_MANIPULATOR_OBSERVE_ONLY=1 "${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive/gazebo_serial_bridge" \
+    ROBOT_MANIPULATOR_OBSERVE_ONLY=1 "${CLIENT_BUILD_DIR}/gazebo_serial_bridge" \
         --link-root "${PTY_DIR}/" \
         --device "wt901,tcp://127.0.0.1:26570,${WT_PTY}" \
         > "${PTY_DIR}/serial_bridge.log" 2>&1 &
@@ -229,7 +235,7 @@ if [ "$RUN_LIVE_SMOKE" -eq 1 ]; then
     fi
 
     echo "GAZEBO_ON_GATE: run gazebo_live_link_smoke (GazeboLidarDriver + GazeboImuSource + GazeboMotorStack + real WT901 PTY)"
-    ROBOT_MANIPULATOR_OBSERVE_ONLY=1 "${BUILD_DIR}/sim/robot-gz-sim/adapters/agent_drive/tests/gazebo_live_link_smoke" \
+    ROBOT_MANIPULATOR_OBSERVE_ONLY=1 "${CLIENT_BUILD_DIR}/tests/gazebo_live_link_smoke" \
         --config-dir "${GAZEBO_DIR}/config/gazebo_generic" \
         --wt901-pty "$WT_PTY"
     cat "${PTY_DIR}/serial_bridge.log"

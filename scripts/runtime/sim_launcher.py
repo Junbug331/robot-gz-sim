@@ -744,6 +744,18 @@ def main() -> int:
         print(f"  {CYAN}World:{RESET}    {world_arg_for_cmd}")
         print(f"  {CYAN}Mode:{RESET}     {mode}")
         print(f"  {CYAN}GPU:{RESET}      {gpu}")
+        hint_dirs = [adapter_dir] if adapter_dir is not None else sorted(
+            p for p in (SIM_DIR / "adapters").iterdir() if p.is_dir()
+        ) if (SIM_DIR / "adapters").is_dir() else []
+        for hdir in hint_dirs:
+            hint_script = hdir / "scripts" / "print_manual_hint.py"
+            if hint_script.is_file():
+                hint = subprocess.run(
+                    [sys.executable, "-B", str(hint_script), chosen_profile, SIM_DIR.name],
+                    capture_output=True, text=True, check=False,
+                )
+                if hint.returncode == 0 and hint.stdout.strip():
+                    print(hint.stdout.rstrip())
         cmd = [
             "bash", str(SIM_DIR / "scripts" / "run_gazebo_sim.sh"),
             "--robot", resolved_robot,

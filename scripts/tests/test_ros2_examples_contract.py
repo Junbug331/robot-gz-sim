@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pure-Python contract test for sim/robot-gz-sim ROS 2 Nav2 & slam_toolbox examples.
+"""Pure-Python contract test for robot-gz-sim ROS 2 Nav2 & slam_toolbox examples.
 
 Verifies without requiring a ROS 2 runtime that:
   1. All YAML configs under ros2_examples/ parse cleanly and set use_sim_time: true.

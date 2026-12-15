@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify conventional ROS 2 portability contract in sim/robot-gz-sim/.
+"""Verify conventional ROS 2 portability contract in robot-gz-sim/.
 
 Pure Python test (stdlib + PyYAML): confirms that:
   1. generic_diff_drive_sim.launch.py keeps transport_mode default='gzs1'
