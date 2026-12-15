@@ -110,25 +110,13 @@ def _profile_description(main_yaml: Path) -> str:
 def resolve_source_profile_dir(agent_drive_root: Path, robot_cfg: dict) -> Path | None:
     """Resolve a robot descriptor's source_profile directory under agent_drive_root.
 
-    Tries `source_profile` first (e.g. `config/Smart-Cart`), then any explicit
-    transition entries in `source_profile_fallbacks` (e.g. `config/KT-Cart-OCI`),
-    returning the first existing directory or None.
+    Returns the existing directory for `source_profile` (e.g. `config/Smart-Cart`), or None.
     """
-    candidates: list[str] = []
     primary = str(robot_cfg.get("source_profile", "")).strip()
-    if primary:
-        candidates.append(primary)
-    fallbacks = robot_cfg.get("source_profile_fallbacks")
-    if isinstance(fallbacks, (list, tuple)):
-        for entry in fallbacks:
-            val = str(entry or "").strip()
-            if val and val not in candidates:
-                candidates.append(val)
-    for rel in candidates:
-        cand = agent_drive_root / rel
-        if cand.is_dir():
-            return cand
-    return None
+    if not primary:
+        return None
+    cand = agent_drive_root / primary
+    return cand if cand.is_dir() else None
 
 
 def resolve_profile_and_robot(gazebo_dir: Path, requested: str) -> tuple[str, str, str | None]:

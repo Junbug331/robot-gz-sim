@@ -3,8 +3,6 @@ robot: smart_cart
 sim_model: trolley_cart
 kind: physical_robot
 source_profile: config/Smart-Cart
-source_profile_fallbacks:
-  - config/KT-Cart-OCI
 shared_body_source: robot_models/kt_cart/trolley_parts.py
 profile_model_stl: models/trolley_cart/model.stl
 link:

@@ -70,14 +70,14 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertIn("| A-NAV-1 |", fidelity)
         self.assertNotIn("Gazebo `rgr` vs real `surge`", fidelity)
 
-    def test_smart_cart_source_profile_transition_fallback(self) -> None:
+    def test_smart_cart_source_profile_resolution(self) -> None:
         robot_cfg = yaml.safe_load((ADAPTER_ROOT / "robots" / "smart_cart.robot.yaml").read_text(encoding="utf-8"))
         self.assertEqual(robot_cfg["source_profile"], "config/Smart-Cart")
-        self.assertIn("config/KT-Cart-OCI", robot_cfg.get("source_profile_fallbacks", []))
+        self.assertNotIn("source_profile_fallbacks", robot_cfg)
 
-        with tempfile.TemporaryDirectory(prefix="smart_cart_transition_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="smart_cart_profile_") as tmp:
             root = Path(tmp)
-            # 1. Primary path config/Smart-Cart only.
+            # 1. config/Smart-Cart present -> resolved.
             primary_repo = root / "ad_primary"
             (primary_repo / "config" / "Smart-Cart").mkdir(parents=True)
             self.assertEqual(
@@ -85,43 +85,25 @@ class TestSmartCartParity(unittest.TestCase):
                 primary_repo / "config" / "Smart-Cart",
             )
 
-            # 2. Legacy transition fallback config/KT-Cart-OCI only.
-            legacy_repo = root / "ad_legacy"
-            (legacy_repo / "config" / "KT-Cart-OCI").mkdir(parents=True)
-            self.assertEqual(
-                stager.resolve_source_profile_dir(legacy_repo, robot_cfg),
-                legacy_repo / "config" / "KT-Cart-OCI",
-            )
-
-            # 3. Both present -> config/Smart-Cart is preferred over config/KT-Cart-OCI.
-            both_repo = root / "ad_both"
-            (both_repo / "config" / "Smart-Cart").mkdir(parents=True)
-            (both_repo / "config" / "KT-Cart-OCI").mkdir(parents=True)
-            self.assertEqual(
-                stager.resolve_source_profile_dir(both_repo, robot_cfg),
-                both_repo / "config" / "Smart-Cart",
-            )
-
-            # 4. Neither present -> None.
+            # 2. Absent -> None.
             empty_repo = root / "ad_empty"
             empty_repo.mkdir()
             self.assertIsNone(stager.resolve_source_profile_dir(empty_repo, robot_cfg))
 
-            # 5. CLI staging works with both primary and fallback --agent-drive-root values.
-            for label, repo in (("primary", primary_repo), ("legacy", legacy_repo)):
-                out_dir = root / f"staged_{label}"
-                rc = stager.main([
-                    "--gazebo-dir", str(ADAPTER_ROOT),
-                    "--sim-dir", str(SIM_ROOT),
-                    "--profile", "smart_cart",
-                    "--robot", "smart_cart",
-                    "--out-dir", str(out_dir),
-                    "--agent-drive-root", str(repo),
-                ])
-                self.assertEqual(rc, 0)
-                staged_main = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
-                self.assertEqual(staged_main["robot"]["name"], "smart_cart")
-                self.assertEqual(staged_main["robot"]["description"], "smart_cart")
+            # 3. CLI staging works with --agent-drive-root pointing at config/Smart-Cart.
+            out_dir = root / "staged_primary"
+            rc = stager.main([
+                "--gazebo-dir", str(ADAPTER_ROOT),
+                "--sim-dir", str(SIM_ROOT),
+                "--profile", "smart_cart",
+                "--robot", "smart_cart",
+                "--out-dir", str(out_dir),
+                "--agent-drive-root", str(primary_repo),
+            ])
+            self.assertEqual(rc, 0)
+            staged_main = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(staged_main["robot"]["name"], "smart_cart")
+            self.assertEqual(staged_main["robot"]["description"], "smart_cart")
 
 
 if __name__ == "__main__":
