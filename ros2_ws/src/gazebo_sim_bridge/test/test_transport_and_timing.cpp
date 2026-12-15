@@ -13,6 +13,7 @@
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <zmq.h>
 
@@ -149,6 +150,124 @@ TEST_F(Ros2Fixture, ImuNoiseDelayNodeEntropySeedsExplicitReplayAndSubMsReleaseJi
     const double std_ms = std::sqrt(var_ms / static_cast<double>(dts_ms.size()));
     EXPECT_NEAR(mean_ms, 10.0, 0.8);
     EXPECT_LT(std_ms, 0.5) << "IMU release interval std dev=" << std_ms << " ms";
+}
+
+TEST_F(Ros2Fixture, ImuNoiseDelayNodeBurstJitterMaintainsStrictFifoMonotonicOrder)
+{
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_imu_fifo/raw"),
+        rclcpp::Parameter("out_topic", "/test_imu_fifo/out"),
+        rclcpp::Parameter("fault_topic", "/test_imu_fifo/fault"),
+        rclcpp::Parameter("reset_topic", "/test_imu_fifo/reset"),
+        rclcpp::Parameter("noise_seed", int64_t{13579}),
+        rclcpp::Parameter("jitter_seed", int64_t{24680}),
+        rclcpp::Parameter("stamp_latency_s", 0.012),
+        rclcpp::Parameter("latency_jitter_s", 0.006),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt);
+
+    auto driver    = std::make_shared<rclcpp::Node>("test_imu_fifo_driver");
+    auto raw_pub   = driver->create_publisher<sensor_msgs::msg::Imu>("/test_imu_fifo/raw", rclcpp::QoS(600).reliable());
+    auto reset_pub = driver->create_publisher<std_msgs::msg::Empty>("/test_imu_fifo/reset", rclcpp::QoS(10).reliable());
+
+    struct RecvSample
+    {
+        int64_t stamp_ns = 0;
+        int64_t seq      = -1;
+    };
+    std::mutex              mtx;
+    std::condition_variable cv;
+    std::vector<RecvSample> received;
+    auto sub = driver->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_imu_fifo/out", rclcpp::QoS(600).reliable(),
+        [&](const sensor_msgs::msg::Imu::SharedPtr msg) {
+            const int64_t stamp_ns = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+                                     static_cast<int64_t>(msg->header.stamp.nanosec);
+            const int64_t seq = static_cast<int64_t>(std::llround(msg->angular_velocity_covariance[0]));
+            std::lock_guard<std::mutex> lock(mtx);
+            received.push_back(RecvSample{stamp_ns, seq});
+            cv.notify_all();
+        });
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(imu_node);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    // Push 520 jittered samples in tight bursts of 4 (0 us intra-burst gap, 2 ms inter-burst gap,
+    // 6 ms jitter std dev) so negative jitter routinely follows positive jitter inside bursts.
+    constexpr std::size_t kMinExpected = 500u;
+    constexpr int         kBursts      = 130;
+    constexpr int         kBurstSize   = 4;
+    sensor_msgs::msg::Imu sample;
+    sample.linear_acceleration.z = 9.80665;
+    sample.orientation.w         = 1.0;
+    int seq_id = 0;
+    for (int b = 0; b < kBursts; ++b)
+    {
+        for (int k = 0; k < kBurstSize; ++k)
+        {
+            sample.angular_velocity_covariance[0] = static_cast<double>(seq_id++);
+            raw_pub->publish(sample);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    std::vector<RecvSample> batch1;
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return received.size() >= kMinExpected; }))
+            << "received only " << received.size() << "/" << kMinExpected << " jittered burst IMU samples";
+        batch1 = received;
+    }
+
+    ASSERT_GE(batch1.size(), kMinExpected);
+    for (std::size_t i = 1u; i < batch1.size(); ++i)
+    {
+        EXPECT_GT(batch1[i].stamp_ns, batch1[i - 1u].stamp_ns)
+            << "backward/duplicate IMU timestamp at index " << i;
+        EXPECT_GT(batch1[i].seq, batch1[i - 1u].seq)
+            << "out-of-order FIFO release at index " << i << " (seq " << batch1[i].seq
+            << " after " << batch1[i - 1u].seq << ")";
+    }
+
+    // Reset clears last_release_tp_ and last_out_stamp_ns_; subsequent burst resumes monotonically.
+    reset_pub->publish(std_msgs::msg::Empty{});
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        received.clear();
+    }
+    for (int b = 0; b < 5; ++b)
+    {
+        for (int k = 0; k < 4; ++k)
+        {
+            sample.angular_velocity_covariance[0] = static_cast<double>(1000 + b * 4 + k);
+            raw_pub->publish(sample);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    std::vector<RecvSample> batch2;
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(3), [&]() { return received.size() >= 15u; }))
+            << "received only " << received.size() << "/15 post-reset IMU samples";
+        batch2 = received;
+    }
+
+    exec.cancel();
+    spin_thread.join();
+
+    ASSERT_GE(batch2.size(), 15u);
+    for (std::size_t i = 1u; i < batch2.size(); ++i)
+    {
+        EXPECT_GT(batch2[i].stamp_ns, batch2[i - 1u].stamp_ns);
+        EXPECT_GT(batch2[i].seq, batch2[i - 1u].seq);
+    }
 }
 
 TEST_F(Ros2Fixture, D455DepthProcessorMatchesBothBestEffortAndReliableSubscribersAndHighUint32Seeds)

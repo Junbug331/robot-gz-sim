@@ -45,6 +45,9 @@ private:
     int64_t                    last_sample_mono_ns_ = 0;
 
     std::mutex                            state_mtx_;
+    int64_t                               last_out_stamp_ns_  = 0;
+    std::chrono::steady_clock::time_point last_release_tp_{};
+    bool                                  has_last_release_   = false;
     double                                fault_gyro_z_step_  = 0.0;
     double                                fault_accel_x_step_ = 0.0;
     bool                                  fault_silence_      = false;

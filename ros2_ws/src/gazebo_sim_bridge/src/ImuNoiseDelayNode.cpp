@@ -211,6 +211,9 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         rng_.seed(jitter_seed_);
         normal_.reset();
         last_sample_mono_ns_ = 0;
+        last_out_stamp_ns_   = 0;
+        last_release_tp_     = {};
+        has_last_release_    = false;
         fault_gyro_z_step_   = 0.0;
         fault_accel_x_step_  = 0.0;
         fault_silence_       = false;
@@ -222,52 +225,86 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
 
 void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
-    const auto    now_tp = std::chrono::steady_clock::now();
-    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now_tp.time_since_epoch()).count();
-
-    gazebo_sim::ImuSampleOutput sample_out{};
-    double                      delay_s = 0.0;
+    gazebo_sim::ImuSampleOutput           sample_out{};
+    int64_t                               stamp_ns       = 0;
+    std::chrono::steady_clock::time_point release{};
+    bool                                  expired_fault  = false;
+    double                                expired_gz     = 0.0;
+    double                                expired_ax     = 0.0;
+    bool                                  expired_silent = false;
+    bool                                  silenced       = false;
     {
         std::lock_guard<std::mutex> lock(state_mtx_);
+        const auto    now_tp = std::chrono::steady_clock::now();
+        const int64_t now_ns =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(now_tp.time_since_epoch()).count();
+
         if (fault_has_expiry_ && now_tp >= fault_expire_at_)
         {
-            RCLCPP_INFO(get_logger(),
-                        "[ImuNoiseDelay] imu fault timer expired (cleared gz_step=%.4f ax_step=%.4f silence=%d)",
-                        fault_gyro_z_step_, fault_accel_x_step_, fault_silence_ ? 1 : 0);
+            expired_fault       = true;
+            expired_gz          = fault_gyro_z_step_;
+            expired_ax          = fault_accel_x_step_;
+            expired_silent      = fault_silence_;
             fault_gyro_z_step_  = 0.0;
             fault_accel_x_step_ = 0.0;
             fault_silence_      = false;
             fault_has_expiry_   = false;
         }
-        if (fault_silence_) return;
+        if (fault_silence_)
+        {
+            silenced = true;
+        }
+        else
+        {
+            const int64_t raw_sim_ns =
+                static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+                static_cast<int64_t>(msg->header.stamp.nanosec);
+            const int64_t sample_time_ns = (raw_sim_ns > 0) ? raw_sim_ns : now_ns;
+            const double  dt_s =
+                (last_sample_mono_ns_ > 0 && sample_time_ns > last_sample_mono_ns_)
+                    ? std::clamp(static_cast<double>(sample_time_ns - last_sample_mono_ns_) * 1e-9, 1e-4, 0.1)
+                    : 0.01;
+            last_sample_mono_ns_ = sample_time_ns;
 
-        const int64_t raw_sim_ns =
-            static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
-            static_cast<int64_t>(msg->header.stamp.nanosec);
-        const int64_t sample_time_ns = (raw_sim_ns > 0) ? raw_sim_ns : now_ns;
-        const double  dt_s =
-            (last_sample_mono_ns_ > 0 && sample_time_ns > last_sample_mono_ns_)
-                ? std::clamp(static_cast<double>(sample_time_ns - last_sample_mono_ns_) * 1e-9, 1e-4, 0.1)
-                : 0.01;
-        last_sample_mono_ns_ = sample_time_ns;
+            gazebo_sim::ImuSampleInput sample_in{};
+            sample_in.accel_mps2         = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
+            sample_in.gyro_rad_s         = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
+            sample_in.orientation_xyzw   = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+            sample_in.dt_s               = dt_s;
+            sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
+            sample_in.fault_accel_x_step = fault_accel_x_step_;
+            sample_out                   = model_.step(sample_in);
 
-        gazebo_sim::ImuSampleInput sample_in{};
-        sample_in.accel_mps2         = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
-        sample_in.gyro_rad_s         = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
-        sample_in.orientation_xyzw   = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
-        sample_in.dt_s               = dt_s;
-        sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
-        sample_in.fault_accel_x_step = fault_accel_x_step_;
-        sample_out                   = model_.step(sample_in);
+            // Enforce strict monotonic capture timestamp and FIFO serial wire release order.
+            stamp_ns           = (last_out_stamp_ns_ > 0 && now_ns <= last_out_stamp_ns_) ? (last_out_stamp_ns_ + 1) : now_ns;
+            last_out_stamp_ns_ = stamp_ns;
 
-        const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;
-        delay_s               = std::clamp(stamp_latency_s_ + jitter_s, 0.0, 10.0);
+            const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;
+            const double delay_s  = std::clamp(stamp_latency_s_ + jitter_s, 0.0, 10.0);
+            release               = now_tp + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                                 std::chrono::duration<double>(delay_s));
+            if (has_last_release_)
+            {
+                const auto min_release = last_release_tp_ + std::chrono::microseconds(1);
+                if (release < min_release) release = min_release;
+            }
+            last_release_tp_  = release;
+            has_last_release_ = true;
+        }
     }
 
+    if (expired_fault)
+    {
+        RCLCPP_INFO(get_logger(),
+                    "[ImuNoiseDelay] imu fault timer expired (cleared gz_step=%.4f ax_step=%.4f silence=%d)",
+                    expired_gz, expired_ax, expired_silent ? 1 : 0);
+    }
+    if (silenced) return;
+
     sensor_msgs::msg::Imu out = *msg;
-    // Stamp with exact CLOCK_MONOTONIC capture instant; release after stamp_latency_s_ + jitter.
-    out.header.stamp.sec     = static_cast<int32_t>(now_ns / 1000000000LL);
-    out.header.stamp.nanosec = static_cast<uint32_t>(now_ns % 1000000000LL);
+    // Stamp with monotonic CLOCK_MONOTONIC capture instant; release after stamp_latency_s_ + jitter.
+    out.header.stamp.sec     = static_cast<int32_t>(stamp_ns / 1000000000LL);
+    out.header.stamp.nanosec = static_cast<uint32_t>(stamp_ns % 1000000000LL);
 
     out.linear_acceleration.x = sample_out.accel_mps2[0];
     out.linear_acceleration.y = sample_out.accel_mps2[1];
@@ -282,8 +319,6 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
     out.orientation.z = sample_out.orientation_xyzw[2];
     out.orientation.w = sample_out.orientation_xyzw[3];
 
-    const auto release = now_tp + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                      std::chrono::duration<double>(delay_s));
     if (release_queue_) release_queue_->push(release, std::move(out));
 }
 
