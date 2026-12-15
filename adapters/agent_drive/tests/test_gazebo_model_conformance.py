@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Conformance test: verify sim/robot-gz-sim built-in model specs agree with agent_drive robot profiles
-and sim/robots/ evidence without sharing files across the module boundary.
+"""Conformance test: verify robot-gz-sim built-in model specs agree with agent_drive robot profiles
+and robot_models/ (formerly sim/robots/) evidence without sharing files across the module boundary.
 
 Queries the simulator module strictly through its stated CLI (`run_gazebo_sim.sh --describe-models --json`).
 """
@@ -116,10 +116,16 @@ class GazeboModelConformanceTests(unittest.TestCase):
             for a, b in zip(ad["sensors"][sensor]["mount_xyz_m"], mod["sensors"][sensor]["mount_xyz_m"]):
                 self.assertAlmostEqual(float(a), float(b), places=6)
 
-    def test_kt_cart_deck_height_agrees_with_agent_drive_sim_robots_evidence(self) -> None:
-        dims_py = REPO_ROOT / "sim" / "robots" / "kt_cart" / "dimensions.py"
-        if not dims_py.is_file():
-            self.skipTest("sim/robots/kt_cart/dimensions.py absent")
+    def test_kt_cart_deck_height_agrees_with_agent_drive_robot_models_evidence(self) -> None:
+        candidates = (
+            REPO_ROOT / "robot_models" / "kt_cart" / "dimensions.py",
+            REPO_ROOT / "sim" / "robots" / "kt_cart" / "dimensions.py",
+            SIM_ROOT.parent / "agent_drive" / "robot_models" / "kt_cart" / "dimensions.py",
+            SIM_ROOT.parent / "agent_drive" / "sim" / "robots" / "kt_cart" / "dimensions.py",
+        )
+        dims_py = next((p for p in candidates if p.is_file()), None)
+        if dims_py is None:
+            self.skipTest("robot_models/kt_cart/dimensions.py (or legacy sim/robots/kt_cart/dimensions.py) absent")
         ns: dict = {}
         exec(dims_py.read_text(encoding="utf-8"), ns)
         mod = self.module_models["trolley_cart"]

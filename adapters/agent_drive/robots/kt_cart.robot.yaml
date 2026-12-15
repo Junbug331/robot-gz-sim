@@ -4,7 +4,7 @@ sim_model: trolley_cart
 kind: physical_robot
 source_profile: config/KT-Cart
 base_profile: kt_cart_oci
-shared_body_source: sim/robots/kt_cart/trolley_parts.py
+shared_body_source: robot_models/kt_cart/trolley_parts.py
 profile_model_stl: models/trolley_cart/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"
