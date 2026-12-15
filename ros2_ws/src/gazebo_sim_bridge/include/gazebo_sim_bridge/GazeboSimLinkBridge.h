@@ -177,6 +177,9 @@ private:
     std::atomic<int64_t> sim_to_mono_offset_ns_{0};
     std::atomic<int64_t> sim_clock_mono_updated_ns_{0};
     std::atomic<bool>    has_sim_clock_offset_{false};
+    std::mutex                    sim_rate_mtx_;
+    gazebo_sim::SimRateEstimator  sim_rate_estimator_;
+    std::atomic<double>           current_sim_rate_{1.0};
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;

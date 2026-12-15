@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include "gazebo_sim_policy/SimRateScaler.h"
+
 namespace gazebo_sim_bridge
 {
 
@@ -250,13 +252,14 @@ private:
 class WheelStateForwarder
 {
 public:
-    std::vector<uint8_t> forward(const gazebo_sim::PluginWheelStatePacket &raw, int64_t wall_ns)
+    std::vector<uint8_t> forward(const gazebo_sim::PluginWheelStatePacket &raw, int64_t wall_ns,
+                                 double sim_rate_scale = 1.0)
     {
         WheelStatePayload p;
         p.left_pos_rad    = raw.left_pos_rad;
         p.right_pos_rad   = raw.right_pos_rad;
-        p.left_vel_rad_s  = raw.left_vel_rad_s;
-        p.right_vel_rad_s = raw.right_vel_rad_s;
+        p.left_vel_rad_s  = gazebo_sim::scaleWheelVelForHostClock(raw.left_vel_rad_s, sim_rate_scale);
+        p.right_vel_rad_s = gazebo_sim::scaleWheelVelForHostClock(raw.right_vel_rad_s, sim_rate_scale);
         p.left_effort_nm  = raw.left_effort_nm;
         p.right_effort_nm = raw.right_effort_nm;
         p.bus_voltage_v   = raw.bus_voltage_v;

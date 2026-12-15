@@ -225,6 +225,16 @@ if(BUILD_TESTING)
     target_compile_options(test_wheel_speed_torque_controller PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_wheel_speed_torque_controller COMMAND test_wheel_speed_torque_controller)
 
+    add_executable(test_sim_rate_scaler
+        ../cpp/tests/test_sim_rate_scaler.cpp
+    )
+    target_link_libraries(test_sim_rate_scaler PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_sim_rate_scaler PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_sim_rate_scaler COMMAND test_sim_rate_scaler)
+
     add_executable(test_imu_noise_model
         ../cpp/tests/test_imu_noise_model.cpp
     )

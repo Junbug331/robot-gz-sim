@@ -170,6 +170,7 @@ COPY cpp/tests/test_swept_lidar_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/
 COPY cpp/tests/test_diff_drive_odom_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_diff_drive_odom_noise_model.cpp
 COPY cpp/tests/test_battery_and_hold_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_battery_and_hold_policy.cpp
 COPY cpp/tests/test_wheel_speed_torque_controller.cpp /opt/gazebo_sim_build/cpp/tests/test_wheel_speed_torque_controller.cpp
+COPY cpp/tests/test_sim_rate_scaler.cpp /opt/gazebo_sim_build/cpp/tests/test_sim_rate_scaler.cpp
 COPY cpp/tests/test_imu_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_imu_noise_model.cpp
 COPY cpp/tests/test_camera_lens_distortion.cpp /opt/gazebo_sim_build/cpp/tests/test_camera_lens_distortion.cpp
 COPY cpp/tests/test_fisheye_camera_remap.cpp /opt/gazebo_sim_build/cpp/tests/test_fisheye_camera_remap.cpp

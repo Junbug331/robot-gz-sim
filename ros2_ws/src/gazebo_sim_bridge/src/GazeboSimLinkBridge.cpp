@@ -448,7 +448,8 @@ void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
 
     std::lock_guard<std::mutex> lock(wheel_pub_mtx_);
     if (!wheel_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    const auto frame = wheel_forwarder_.forward(raw, steadyNowNs());
+    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+    const auto   frame    = wheel_forwarder_.forward(raw, steadyNowNs(), sim_rate);
     if (!frame.empty()) zmq_send(wheel_pub_, frame.data(), frame.size(), ZMQ_DONTWAIT);
 }
 
@@ -518,10 +519,13 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     off += n * sizeof(float);
     std::memcpy(p.beam_time_offset_us.data(), &d[off], n * sizeof(int32_t));
 
-    const int64_t end_mono_ns = steadyNowNs();
-    const int64_t dur_ns      = sim_end_ns >= sim_start_ns ? (sim_end_ns - sim_start_ns) : 0;
-    p.scan_end_ns             = end_mono_ns;
-    p.scan_start_ns           = end_mono_ns - dur_ns;
+    const double  sim_rate     = current_sim_rate_.load(std::memory_order_acquire);
+    const int64_t end_mono_ns  = steadyNowNs();
+    const int64_t sim_dur_ns   = sim_end_ns >= sim_start_ns ? (sim_end_ns - sim_start_ns) : 0;
+    const int64_t host_dur_ns  = gazebo_sim::scaleScanDurationNsForHostClock(sim_dur_ns, sim_rate);
+    gazebo_sim::scaleBeamTimeOffsetsUsForHostClock(p.beam_time_offset_us, sim_rate);
+    p.scan_end_ns              = end_mono_ns;
+    p.scan_start_ns            = end_mono_ns - host_dur_ns;
 
     Gzs1Origin origin;
     origin.sensor_id     = sensor_id;
@@ -550,6 +554,16 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
         sim_to_mono_offset_ns_.store(now_mono_ns - sim_ns, std::memory_order_relaxed);
         sim_clock_mono_updated_ns_.store(now_mono_ns, std::memory_order_relaxed);
         has_sim_clock_offset_.store(true, std::memory_order_release);
+    }
+    gazebo_sim::SimRateUpdate rate_u;
+    {
+        std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
+        rate_u = sim_rate_estimator_.update(sim_ns, now_mono_ns);
+    }
+    current_sim_rate_.store(rate_u.rate, std::memory_order_release);
+    if (rate_u.should_log)
+    {
+        RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] sim rate clock notice: %s", rate_u.log_message.c_str());
     }
     std::lock_guard<std::mutex> lock(clock_pub_mtx_);
     if (!clock_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
@@ -801,6 +815,11 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
     const double qn = p.quat_xyzw[0] * p.quat_xyzw[0] + p.quat_xyzw[1] * p.quat_xyzw[1] +
                       p.quat_xyzw[2] * p.quat_xyzw[2] + p.quat_xyzw[3] * p.quat_xyzw[3];
     p.flags = (std::isfinite(qn) && qn > 0.5) ? kImuFlagOrientationValid : 0u;
+
+    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+    const bool   ori_ok   = (p.flags & kImuFlagOrientationValid) != 0u;
+    p.gyro_rad_s          = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
+    p.accel_mps2          = gazebo_sim::scaleAccelForHostClock(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate);
 
     const int64_t stamped_ns = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
                                static_cast<int64_t>(msg->header.stamp.nanosec);

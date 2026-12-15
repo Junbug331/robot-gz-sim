@@ -1,0 +1,196 @@
+#include "gazebo_sim_policy/SimRateScaler.h"
+
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+TEST(SimRateScalerTest, UnitRateIsBitIdenticalAcrossAllSensors)
+{
+    const std::array<double, 3> gyro{0.123456789, -0.987654321, 0.5};
+    const std::array<double, 3> accel{0.42, -1.17, 9.812345};
+    const std::array<double, 4> quat{0.1, -0.2, 0.3, 0.92736185};
+
+    const auto g_out = scaleGyroForHostClock(gyro, 1.0);
+    EXPECT_DOUBLE_EQ(g_out[0], gyro[0]);
+    EXPECT_DOUBLE_EQ(g_out[1], gyro[1]);
+    EXPECT_DOUBLE_EQ(g_out[2], gyro[2]);
+
+    const auto a_out = scaleAccelForHostClock(accel, quat, true, 1.0);
+    EXPECT_DOUBLE_EQ(a_out[0], accel[0]);
+    EXPECT_DOUBLE_EQ(a_out[1], accel[1]);
+    EXPECT_DOUBLE_EQ(a_out[2], accel[2]);
+
+    EXPECT_DOUBLE_EQ(scaleWheelVelForHostClock(12.3456789, 1.0), 12.3456789);
+    EXPECT_EQ(scaleScanDurationNsForHostClock(66666667LL, 1.0), 66666667LL);
+
+    std::vector<int32_t> offs{0, 82, 165, 49938, 66584};
+    const auto           orig = offs;
+    scaleBeamTimeOffsetsUsForHostClock(offs, 1.0);
+    EXPECT_EQ(offs, orig);
+}
+
+TEST(SimRateScalerTest, ConstantTurnAt070RtfIntegratesWithinHalfPercent)
+{
+    // Gate 1 (SIM_CLOCK_DECISION.md): constant 0.5 rad/s turn at r = 0.70 for 10 s sim time.
+    // Unscaled gyro integrated over host time yields 5.0 / 0.70 = 7.143 rad (+42.86% error).
+    // Scaled gyro must stay within 0.5% of true 5.0 rad.
+    SimRateEstimator est;
+    constexpr double kTrueOmega   = 0.5;
+    constexpr double kRtf         = 0.70;
+    constexpr double kSimDuration = 10.0;
+    constexpr int    kSteps       = 1000;  // 100 Hz sim samples
+    const int64_t    dt_sim_ns    = 10000000LL;
+    const int64_t    dt_host_ns   = static_cast<int64_t>(std::llround(static_cast<double>(dt_sim_ns) / kRtf));
+
+    int64_t sim_ns  = 1000000000LL;
+    int64_t host_ns = 10000000000LL;
+    // Warm up estimator for 150 ms before turn starts (as in live sim boot).
+    for (int i = 0; i < 15; ++i)
+    {
+        est.update(sim_ns, host_ns);
+        sim_ns += dt_sim_ns;
+        host_ns += dt_host_ns;
+    }
+
+    double integrated_scaled_rad   = 0.0;
+    double integrated_unscaled_rad = 0.0;
+    for (int i = 0; i < kSteps; ++i)
+    {
+        const auto u         = est.update(sim_ns, host_ns);
+        const auto g_scaled  = scaleGyroForHostClock({0.0, 0.0, kTrueOmega}, u.rate);
+        const double dt_host = static_cast<double>(dt_host_ns) * 1e-9;
+        integrated_scaled_rad += g_scaled[2] * dt_host;
+        integrated_unscaled_rad += kTrueOmega * dt_host;
+        sim_ns += dt_sim_ns;
+        host_ns += dt_host_ns;
+    }
+
+    const double true_angle = kTrueOmega * kSimDuration;
+    const double unscaled_rel_err = std::abs(integrated_unscaled_rad - true_angle) / true_angle;
+    const double scaled_rel_err   = std::abs(integrated_scaled_rad - true_angle) / true_angle;
+    EXPECT_GT(unscaled_rel_err, 0.40);
+    EXPECT_LT(scaled_rel_err, 0.005);
+}
+
+TEST(SimRateScalerTest, SteppingRate10To07To10DuringTurnEndsWithinOneDegree)
+{
+    // Gate 2 (SIM_CLOCK_DECISION.md): r steps 1.0 -> 0.7 -> 1.0 during a single turn; end heading within 1 deg.
+    SimRateEstimator est;
+    constexpr double kTrueOmega = 0.5;
+    const int64_t    dt_sim_ns  = 10000000LL;  // 100 Hz sim
+
+    int64_t sim_ns  = 1000000000LL;
+    int64_t host_ns = 20000000000LL;
+    // Pre-warm at r = 1.0.
+    for (int i = 0; i < 20; ++i)
+    {
+        est.update(sim_ns, host_ns);
+        sim_ns += dt_sim_ns;
+        host_ns += dt_sim_ns;
+    }
+
+    double integrated_rad = 0.0;
+    double true_rad       = 0.0;
+    // 1.5 s at r=1.0, 3.0 s at r=0.7, 1.5 s at r=1.0 (total 6.0 s sim = 3.0 rad = 171.9 deg)
+    for (int i = 0; i < 600; ++i)
+    {
+        const double r_true   = (i >= 150 && i < 450) ? 0.70 : 1.00;
+        const int64_t dt_h_ns = static_cast<int64_t>(std::llround(static_cast<double>(dt_sim_ns) / r_true));
+        sim_ns += dt_sim_ns;
+        host_ns += dt_h_ns;
+        const auto   u        = est.update(sim_ns, host_ns);
+        const auto   g_scaled = scaleGyroForHostClock({0.0, 0.0, kTrueOmega}, u.rate);
+        integrated_rad += g_scaled[2] * (static_cast<double>(dt_h_ns) * 1e-9);
+        true_rad += kTrueOmega * (static_cast<double>(dt_sim_ns) * 1e-9);
+    }
+
+    const double err_deg = std::abs(integrated_rad - true_rad) * 180.0 / M_PI;
+    EXPECT_LT(err_deg, 1.0);
+}
+
+TEST(SimRateScalerTest, MissingPausedAndResetClockHoldSafeRateWithSingleLogAndNoNaN)
+{
+    // Gate 3 (SIM_CLOCK_DECISION.md): missing clock -> 1.0, pause (d_sim=0) -> hold last good + 1 log,
+    // backward jump (world reset) -> hold last good + 1 log, never NaN.
+    SimRateEstimator est;
+    EXPECT_DOUBLE_EQ(est.rate(), 1.0);
+    EXPECT_FALSE(est.hasSamples());
+
+    // Drive at r = 0.75 for 200 ms so last_good_r_ settles to 0.75.
+    int64_t sim_ns  = 1000000000LL;
+    int64_t host_ns = 5000000000LL;
+    for (int i = 0; i <= 20; ++i)
+    {
+        est.update(sim_ns, host_ns);
+        sim_ns += 7500000LL;
+        host_ns += 10000000LL;
+    }
+    ASSERT_NEAR(est.rate(), 0.75, 0.01);
+
+    // Pause: sim_ns stays constant while host advances -> logs ONCE, holds 0.75.
+    const int64_t paused_sim = sim_ns - 7500000LL;
+    const auto    p1         = est.update(paused_sim, host_ns);
+    EXPECT_EQ(p1.anomaly, SimRateAnomaly::Paused);
+    EXPECT_TRUE(p1.should_log);
+    EXPECT_NEAR(p1.rate, 0.75, 0.01);
+    EXPECT_TRUE(std::isfinite(p1.rate));
+
+    const auto p2 = est.update(paused_sim, host_ns + 10000000LL);
+    EXPECT_EQ(p2.anomaly, SimRateAnomaly::Paused);
+    EXPECT_FALSE(p2.should_log);  // One log line per pause episode.
+    EXPECT_NEAR(p2.rate, 0.75, 0.01);
+
+    // World reset: sim_ns steps backward -> holds last good r, logs once, no NaN.
+    const auto r1 = est.update(100000000LL, host_ns + 20000000LL);
+    EXPECT_EQ(r1.anomaly, SimRateAnomaly::ClockReset);
+    EXPECT_TRUE(r1.should_log);
+    EXPECT_NEAR(r1.rate, 0.75, 0.01);
+    EXPECT_TRUE(std::isfinite(r1.rate));
+
+    // Extreme sanitize bounds [0.3, 1.2] and NaN guard.
+    EXPECT_DOUBLE_EQ(sanitizeSimRate(std::numeric_limits<double>::quiet_NaN()), 1.0);
+    EXPECT_DOUBLE_EQ(sanitizeSimRate(0.0), 1.0);
+    EXPECT_DOUBLE_EQ(sanitizeSimRate(0.05), 0.3);
+    EXPECT_DOUBLE_EQ(sanitizeSimRate(2.5), 1.2);
+}
+
+TEST(SimRateScalerTest, AccelPreservesGravityAndScalesLinearMotionByRateSquared)
+{
+    constexpr double g = 9.80665;
+    // Upright stationary with linear forward accel +2.0 m/s^2 at r = 0.70 -> ax becomes 2.0 * 0.49 = 0.98, az stays g.
+    const auto a_upright = scaleAccelForHostClock({2.0, -1.0, g + 0.5}, {0.0, 0.0, 0.0, 1.0}, true, 0.70, g);
+    EXPECT_NEAR(a_upright[0], 2.0 * 0.49, 1e-6);
+    EXPECT_NEAR(a_upright[1], -1.0 * 0.49, 1e-6);
+    EXPECT_NEAR(a_upright[2], g + 0.5 * 0.49, 1e-6);
+
+    // Rolled +90 deg about X: world +Z maps to body +Y, so gravity in body frame is (0, +g, 0).
+    // Check stationary rolled IMU: raw accel = (0, +g, 0) must stay (0, +g, 0) at r = 0.70!
+    const double                 s45 = std::sqrt(0.5);
+    const std::array<double, 4>  q_roll90{s45, 0.0, 0.0, s45};
+    const auto a_rolled = scaleAccelForHostClock({1.0, g, 0.0}, q_roll90, true, 0.70, g);
+    EXPECT_NEAR(a_rolled[0], 1.0 * 0.49, 1e-5);
+    EXPECT_NEAR(a_rolled[1], g, 1e-5);
+    EXPECT_NEAR(a_rolled[2], 0.0, 1e-5);
+}
+
+TEST(SimRateScalerTest, LidarOffsetsAndDurationScaleInverselyWithRate)
+{
+    EXPECT_EQ(scaleScanDurationNsForHostClock(50000000LL, 0.70), 71428571LL);
+    std::vector<int32_t> offs{0, 7000, 35000, 49000};
+    scaleBeamTimeOffsetsUsForHostClock(offs, 0.70);
+    EXPECT_EQ(offs[0], 0);
+    EXPECT_EQ(offs[1], 10000);
+    EXPECT_EQ(offs[2], 50000);
+    EXPECT_EQ(offs[3], 70000);
+}
+
+}  // namespace
+}  // namespace gazebo_sim

@@ -140,6 +140,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_wheel_speed_torque_controller PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_wheel_speed_torque_controller_test COMMAND test_wheel_speed_torque_controller)
 
+    add_executable(test_sim_rate_scaler
+        tests/test_sim_rate_scaler.cpp
+    )
+    target_compile_features(test_sim_rate_scaler PRIVATE cxx_std_17)
+    target_include_directories(test_sim_rate_scaler PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_sim_rate_scaler PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_rate_scaler_test COMMAND test_sim_rate_scaler)
+
     add_executable(test_imu_noise_model
         tests/test_imu_noise_model.cpp
     )
