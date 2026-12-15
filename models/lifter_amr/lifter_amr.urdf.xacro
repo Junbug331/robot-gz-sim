@@ -61,8 +61,8 @@
   <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
   <xacro:arg name="use_torque_control" default="true"/>
   <xacro:arg name="caster_asymmetry" default="true"/>
-  <xacro:arg name="wheel_kp" default="16.0"/>
-  <xacro:arg name="wheel_ki" default="64.0"/>
+  <xacro:arg name="wheel_kp" default="24.0"/>
+  <xacro:arg name="wheel_ki" default="32.0"/>
   <xacro:arg name="max_wheel_torque_nm" default="35.0"/>
   <xacro:arg name="wheel_drag_bias_left_nm" default="0.12"/>
   <xacro:arg name="wheel_drag_bias_right_nm" default="0.06"/>

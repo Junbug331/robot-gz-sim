@@ -389,6 +389,99 @@ TEST(WheelSpeedTorqueControllerTest, ArmedStandstillBleedsDockingPreloadBeforeLi
     EXPECT_NEAR(ctrl.rightIntegratorNm(), 0.0, 1e-4);
 }
 
+TEST(WheelSpeedTorqueControllerTest, LowSpeedTurnCasterBreakawayOvershootStaysBoundedAndTracksFullLoad)
+{
+    // Critically damped heavy-AMR PI tuning: kp=24, ki=32 (ki/kp=1.33 rad/s), r=0.050 m, wb=0.613 m.
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled                     = true;
+    cfg.kp_nm_per_rad_s             = 24.0;
+    cfg.ki_nm_per_rad               = 32.0;
+    cfg.max_wheel_torque_nm         = 35.0;
+    cfg.drag_bias_left_nm           = 0.12;
+    cfg.drag_bias_right_nm          = 0.06;
+    cfg.drag_vel_ramp_rad_s         = 0.20;
+    cfg.idle_stop_vel_rad_s         = 0.02;
+    cfg.standstill_integrator_tau_s = 0.20;
+
+    std::string why;
+    ASSERT_TRUE(validateWheelTorqueControlConfig(cfg, why)) << why;
+
+    constexpr double kWheelRadiusM = 0.050;
+    constexpr double kWheelbaseM   = 0.613;
+    constexpr double kJointDamp    = 0.05;
+    constexpr double kDt           = 0.001;
+    constexpr double kTargetW      = 0.613;  // +-0.613 rad/s -> 0.100 rad/s robot yaw rate.
+
+    auto advanceWheel = [&](double u, double drag_nm, double j_eff, double &v) {
+        if (std::abs(v) < 1e-6 && std::abs(u) <= drag_nm)
+        {
+            v = 0.0;
+            return;
+        }
+        const double f = std::copysign(drag_nm, (std::abs(v) >= 1e-6) ? v : u);
+        v += ((u - f - kJointDamp * v) / j_eff) * kDt;
+    };
+
+    // 1. Swivel-caster breakaway drag step (stiction 20 N*m for 60 ms -> 0.35 N*m rolling drag)
+    //    across unloaded (0.388 kg*m^2) and 250 kg loaded (1.030 kg*m^2) rotational inertias.
+    for (double j_turn : {0.388, 1.030})
+    {
+        const double zeta = (cfg.kp_nm_per_rad_s + kJointDamp) / (2.0 * std::sqrt(j_turn * cfg.ki_nm_per_rad));
+        EXPECT_GE(zeta, 0.9);
+
+        WheelSpeedTorqueController ctrl(cfg);
+        double                     vl       = 0.0;
+        double                     vr       = 0.0;
+        double                     peak_w   = 0.0;
+        double                     peak_yaw = 0.0;
+        for (int step = 0; step < 2500; ++step)
+        {
+            const double drag = (step < 60) ? 20.0 : 0.35;
+            const auto   out  = ctrl.step(true, -kTargetW, +kTargetW, vl, vr, kDt);
+            advanceWheel(out.left_torque_nm, drag, j_turn, vl);
+            advanceWheel(out.right_torque_nm, drag, j_turn, vr);
+            peak_w   = std::max({peak_w, std::abs(vl), std::abs(vr)});
+            peak_yaw = std::max(peak_yaw, std::abs((vr - vl) * kWheelRadiusM / kWheelbaseM));
+        }
+        // Overshoot stays < 10% (< 0.674 rad/s wheel, < 0.110 rad/s robot yaw) and settles cleanly.
+        EXPECT_LT(peak_w, 0.674);
+        EXPECT_LT(peak_yaw, 0.110);
+        EXPECT_NEAR(vl, -kTargetW, 0.01 * kTargetW);
+        EXPECT_NEAR(vr, +kTargetW, 0.01 * kTargetW);
+    }
+
+    // 2. Full 250 kg load steady-state tracking within 1% under sustained 1.5 N*m/wheel rolling drag.
+    {
+        WheelSpeedTorqueController ctrl(cfg);
+        constexpr double           kJTransLoaded = 0.519;
+        constexpr double           kCruiseW      = 10.0;
+        double                     vl            = 0.0;
+        double                     vr            = 0.0;
+        for (int step = 0; step < 500; ++step)
+        {
+            const auto out = ctrl.step(true, kCruiseW, kCruiseW, vl, vr, kDt);
+            advanceWheel(out.left_torque_nm, 1.5, kJTransLoaded, vl);
+            advanceWheel(out.right_torque_nm, 1.5, kJTransLoaded, vr);
+        }
+        EXPECT_NEAR(vl, kCruiseW, 0.01 * kCruiseW);
+        EXPECT_NEAR(vr, kCruiseW, 0.01 * kCruiseW);
+    }
+    {
+        WheelSpeedTorqueController ctrl(cfg);
+        constexpr double           kJTurnLoaded = 1.030;
+        double                     vl           = 0.0;
+        double                     vr           = 0.0;
+        for (int step = 0; step < 2500; ++step)
+        {
+            const auto out = ctrl.step(true, -kTargetW, +kTargetW, vl, vr, kDt);
+            advanceWheel(out.left_torque_nm, 1.5, kJTurnLoaded, vl);
+            advanceWheel(out.right_torque_nm, 1.5, kJTurnLoaded, vr);
+        }
+        EXPECT_NEAR(vl, -kTargetW, 0.01 * kTargetW);
+        EXPECT_NEAR(vr, +kTargetW, 0.01 * kTargetW);
+    }
+}
+
 TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
 {
     auto checkBad = [](auto mutate) {
