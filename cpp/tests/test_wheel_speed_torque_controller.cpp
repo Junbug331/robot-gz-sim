@@ -205,7 +205,7 @@ TEST(WheelSpeedTorqueControllerTest, DisabledBrakingClearsIntegratorAtRest)
     EXPECT_DOUBLE_EQ(stopped.right_torque_nm, 0.0);
 }
 
-TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetClearsLeftoverIntegratorAtRest)
+TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetSmoothlyUnwindsLeftoverIntegratorWithoutCreep)
 {
     WheelTorqueControlConfig cfg{};
     cfg.enabled              = true;
@@ -226,18 +226,88 @@ TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetClearsLeftoverIntegratorAt
     ASSERT_GT(ctrl.leftIntegratorNm(), 0.2);
     ASSERT_GT(ctrl.rightIntegratorNm(), 0.1);
 
-    // Armed zero-speed stop (e.g., PAD_CHECK) once wheel settles within idle_stop_vel_rad_s:
-    // leftover integrator must reset to exact 0.0 so asymmetric torque never creeps a stopped wheel.
-    const auto armed_stop = ctrl.step(true, 0.0, 0.0, 0.0004, -0.0004, 0.001);
-    EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
-    EXPECT_DOUBLE_EQ(ctrl.rightIntegratorNm(), 0.0);
-    EXPECT_LT(armed_stop.left_torque_nm, 0.0);
-    EXPECT_GT(armed_stop.right_torque_nm, 0.0);
+    // Armed zero-speed stop on an unloaded plant (J = 0.184 kg*m^2): the overdamped PI loop
+    // smoothly unwinds leftover integrator to zero without a torque step or rest creep.
+    constexpr double kWheelJ = 0.184;
+    constexpr double kDt     = 0.001;
+    double           vl      = 0.005;
+    double           vr      = -0.005;
+    for (int step = 0; step < 2000; ++step)
+    {
+        const auto out = ctrl.step(true, 0.0, 0.0, vl, vr, kDt);
+        vl += (out.left_torque_nm / kWheelJ) * kDt;
+        vr += (out.right_torque_nm / kWheelJ) * kDt;
+    }
+    EXPECT_NEAR(vl, 0.0, 1e-4);
+    EXPECT_NEAR(vr, 0.0, 1e-4);
+    EXPECT_NEAR(ctrl.leftIntegratorNm(), 0.0, 1e-3);
+    EXPECT_NEAR(ctrl.rightIntegratorNm(), 0.0, 1e-3);
+}
 
-    // Exact rest emits exact 0.0 torque while still enabled.
-    const auto exact_rest = ctrl.step(true, 0.0, 0.0, 0.0, 0.0, 0.001);
-    EXPECT_DOUBLE_EQ(exact_rest.left_torque_nm, 0.0);
-    EXPECT_DOUBLE_EQ(exact_rest.right_torque_nm, 0.0);
+TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetHoldsAsymmetricPreloadWithoutStepKick)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = true;
+    cfg.kp_nm_per_rad_s      = 16.0;
+    cfg.ki_nm_per_rad        = 64.0;
+    cfg.max_wheel_torque_nm  = 35.0;
+    cfg.drag_bias_left_nm    = 0.12;
+    cfg.drag_bias_right_nm   = 0.06;
+    cfg.idle_stop_vel_rad_s  = 0.02;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Simulate asymmetric loaded-caster static preload after a 90 deg turn (+1.69 / -1.47 N*m)
+    // while commanding armed zero speed (real VESC speed-loop hold during lift lowering).
+    constexpr double kWheelJ     = 0.184;
+    constexpr double kDt         = 0.001;
+    constexpr double kPreloadL   = 1.69;
+    constexpr double kPreloadR   = -1.47;
+    double           vl          = 0.0;
+    double           vr          = 0.0;
+    double           prev_tl     = 0.0;
+    double           prev_tr     = 0.0;
+    double           max_step_tl = 0.0;
+    double           max_step_tr = 0.0;
+    double           peak_v_hold = 0.0;
+
+    // 1. Settle to static equilibrium against the asymmetric preload (2.0 s).
+    for (int step = 0; step < 2000; ++step)
+    {
+        const auto out = ctrl.step(true, 0.0, 0.0, vl, vr, kDt);
+        vl += ((out.left_torque_nm + kPreloadL) / kWheelJ) * kDt;
+        vr += ((out.right_torque_nm + kPreloadR) / kWheelJ) * kDt;
+        prev_tl = out.left_torque_nm;
+        prev_tr = out.right_torque_nm;
+    }
+    ASSERT_NEAR(vl, 0.0, 1e-3);
+    ASSERT_NEAR(vr, 0.0, 1e-3);
+    ASSERT_NEAR(ctrl.leftIntegratorNm(), -kPreloadL, 0.02);
+    ASSERT_NEAR(ctrl.rightIntegratorNm(), -kPreloadR, 0.02);
+
+    // 2. Hold for 2.0 s while wheels stay inside idle_stop_vel_rad_s (0.02 rad/s), then
+    //    smoothly unload over 0.5 s (as the cart transfers onto its floor casters) and
+    //    settle for 1.5 s. No sudden integrator drop or velocity kick may occur at any tick.
+    for (int step = 0; step < 4000; ++step)
+    {
+        const double frac   = (step < 2000) ? 1.0 : std::max(0.0, 1.0 - (step - 2000) / 500.0);
+        const auto   out    = ctrl.step(true, 0.0, 0.0, vl, vr, kDt);
+        max_step_tl         = std::max(max_step_tl, std::abs(out.left_torque_nm - prev_tl));
+        max_step_tr         = std::max(max_step_tr, std::abs(out.right_torque_nm - prev_tr));
+        prev_tl             = out.left_torque_nm;
+        prev_tr             = out.right_torque_nm;
+        vl += ((out.left_torque_nm + frac * kPreloadL) / kWheelJ) * kDt;
+        vr += ((out.right_torque_nm + frac * kPreloadR) / kWheelJ) * kDt;
+        if (step < 2000)
+        {
+            peak_v_hold = std::max({peak_v_hold, std::abs(vl), std::abs(vr)});
+        }
+    }
+    EXPECT_LT(max_step_tl, 0.05);
+    EXPECT_LT(max_step_tr, 0.05);
+    EXPECT_LT(peak_v_hold, 0.005);
+    EXPECT_NEAR(vl, 0.0, 1e-3);
+    EXPECT_NEAR(vr, 0.0, 1e-3);
 }
 
 TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
