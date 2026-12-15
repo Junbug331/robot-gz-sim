@@ -252,6 +252,10 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
             prefix + "/" + camera + "/depth/image_rect_raw", rclcpp::SensorDataQoS().keep_last(2),
             [this, id, camera, expected_w, expected_h, expected_bytes,
              stamp_tracker](sensor_msgs::msg::Image::ConstSharedPtr msg) {
+                if (shutting_down_.load(std::memory_order_acquire)) return;
+                const bool unplugged = id == 0u ? unplug_depth0_.load(std::memory_order_acquire)
+                                                : unplug_depth1_.load(std::memory_order_acquire);
+                if (unplugged) return;
                 const auto now = steadyNowNs();
                 if (!msg || msg->header.frame_id != camera + "_depth_optical_frame" ||
                     msg->encoding != "16UC1" || msg->is_bigendian || msg->step != 2u * msg->width ||
@@ -339,6 +343,9 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
 void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg)
 {
     if (shutting_down_.load(std::memory_order_acquire)) return;
+    const bool unplugged = sensor_id == 0u ? unplug_depth0_.load(std::memory_order_acquire)
+                                           : unplug_depth1_.load(std::memory_order_acquire);
+    if (unplugged) return;
     const auto now = steadyNowNs();
     const auto stamp = captureStamp(msg);
     if (stamp < 0 || stamp > now || (!stamp && require_depth_stamp_))

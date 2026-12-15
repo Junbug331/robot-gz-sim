@@ -17,6 +17,7 @@
 #include <gz/msgs/image.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/transport/Node.hh>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/imu.hpp>
@@ -64,6 +65,9 @@ private:
     void runCameraControlLoop();
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
                            std::shared_ptr<srv::InjectFault::Response> res);
+    rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcpp::Parameter> &params);
+    void publishRosLidarUnplug(uint16_t sensor_id, bool unplugged);
+    std::atomic<bool> *unplugFlagForParam(const std::string &name);
 
     static bool    isValidRosNs(const std::string &ns);
     static bool    isValidGzTopic(const std::string &topic);
@@ -131,6 +135,15 @@ private:
     std::atomic<uint32_t> camera_rep_seq_{0};
 
     std::atomic<bool> shutting_down_{false};
+    std::atomic<bool> unplug_imu_{false};
+    std::atomic<bool> unplug_lidar0_{false};
+    std::atomic<bool> unplug_lidar1_{false};
+    std::atomic<bool> unplug_depth0_{false};
+    std::atomic<bool> unplug_depth1_{false};
+    std::atomic<bool> unplug_camera0_{false};
+    std::atomic<bool> unplug_camera1_{false};
+    std::atomic<bool> unplug_wheels_{false};
+    std::atomic<bool> unplug_arm_{false};
     std::atomic<bool> clock_sync_stop_{false};
     std::thread       clock_sync_thread_;
     std::atomic<bool> camera_ctrl_stop_{false};
@@ -173,8 +186,10 @@ private:
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr        depth_sub_[2];
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr   imu_sub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      imu_fault_pub_;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      ros_lidar_fault_pub_;
     rclcpp::Service<srv::InjectFault>::SharedPtr             fault_srv_;
     rclcpp::TimerBase::SharedPtr                             cmd_poll_timer_;
+    rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
     std::optional<gz::transport::Node>                       gz_node_;
 };
 

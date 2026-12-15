@@ -97,6 +97,16 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
                                0u, raw_default_wd > 0 ? static_cast<uint32_t>(raw_default_wd) : 400u)
                                .effective_ms;
 
+    unplug_imu_.store(declare_parameter<bool>("unplug_imu", false), std::memory_order_release);
+    unplug_lidar0_.store(declare_parameter<bool>("unplug_lidar_0", false), std::memory_order_release);
+    unplug_lidar1_.store(declare_parameter<bool>("unplug_lidar_1", false), std::memory_order_release);
+    unplug_depth0_.store(declare_parameter<bool>("unplug_depth_0", false), std::memory_order_release);
+    unplug_depth1_.store(declare_parameter<bool>("unplug_depth_1", false), std::memory_order_release);
+    unplug_camera0_.store(declare_parameter<bool>("unplug_camera_0", false), std::memory_order_release);
+    unplug_camera1_.store(declare_parameter<bool>("unplug_camera_1", false), std::memory_order_release);
+    unplug_wheels_.store(declare_parameter<bool>("unplug_wheels", false), std::memory_order_release);
+    unplug_arm_.store(declare_parameter<bool>("unplug_arm", false), std::memory_order_release);
+
     zmq_ctx_ = zmq_ctx_new();
     if (!zmq_ctx_) throw std::runtime_error("zmq_ctx_new failed");
 
@@ -237,7 +247,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
             scoped("/gazebo_sim", "/imu"), rclcpp::SensorDataQoS(),
             [this](const sensor_msgs::msg::Imu::SharedPtr m) { onRosImu(m); }, imu_sub_opts);
-        imu_fault_pub_ = create_publisher<std_msgs::msg::String>(scoped("/gazebo_sim", "/fault/imu"), rclcpp::QoS(10));
+        imu_fault_pub_       = create_publisher<std_msgs::msg::String>(scoped("/gazebo_sim", "/fault/imu"), rclcpp::QoS(10));
+        ros_lidar_fault_pub_ = create_publisher<std_msgs::msg::String>(scoped("/gazebo_sim", "/fault/lidar"), rclcpp::QoS(10));
+        param_cb_handle_     = add_on_set_parameters_callback(
+            [this](const std::vector<rclcpp::Parameter> &params) { return onParametersSet(params); });
         fault_srv_     = create_service<srv::InjectFault>(
             scoped("/gazebo_sim", "/inject_fault"),
             [this](const std::shared_ptr<srv::InjectFault::Request> req,
@@ -258,6 +271,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     catch (...)
     {
         shutting_down_.store(true, std::memory_order_release);
+        param_cb_handle_.reset();
         gz_node_.reset();
         if (cmd_poll_timer_) cmd_poll_timer_->cancel();
         depth_sub_[0].reset();
@@ -266,6 +280,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         depth_info_sub_[1].reset();
         imu_sub_.reset();
         fault_srv_.reset();
+        ros_lidar_fault_pub_.reset();
         clock_sync_stop_.store(true, std::memory_order_release);
         if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
         camera_ctrl_stop_.store(true, std::memory_order_release);
@@ -288,6 +303,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 GazeboSimLinkBridge::~GazeboSimLinkBridge()
 {
     shutting_down_.store(true, std::memory_order_release);
+    param_cb_handle_.reset();
     gz_node_.reset();
     if (cmd_poll_timer_) cmd_poll_timer_->cancel();
     depth_sub_[0].reset();
@@ -296,6 +312,7 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     depth_info_sub_[1].reset();
     imu_sub_.reset();
     fault_srv_.reset();
+    ros_lidar_fault_pub_.reset();
 
     clock_sync_stop_.store(true, std::memory_order_release);
     if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
@@ -384,7 +401,7 @@ void GazeboSimLinkBridge::sendBytes(void *&sock, std::mutex &mtx, const void *da
 
 void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
 {
-    if (shutting_down_.load(std::memory_order_acquire)) return;
+    if (shutting_down_.load(std::memory_order_acquire) || unplug_wheels_.load(std::memory_order_acquire)) return;
     gazebo_sim::PluginWheelStatePacket raw;
     if (!gazebo_sim::decodePluginWheelState(msg.data(), raw)) return;
 
@@ -396,7 +413,7 @@ void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
 
 void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
 {
-    if (shutting_down_.load(std::memory_order_acquire)) return;
+    if (shutting_down_.load(std::memory_order_acquire) || unplug_arm_.load(std::memory_order_acquire)) return;
     gazebo_sim::PluginArmStatePacket raw;
     if (!gazebo_sim::decodePluginArmState(msg.data(), raw)) return;
     ArmStatePayload p;
@@ -412,6 +429,10 @@ void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
 
 void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire)) return;
+    const bool unplugged = sensor_id == 0u ? unplug_lidar0_.load(std::memory_order_acquire)
+                                           : unplug_lidar1_.load(std::memory_order_acquire);
+    if (unplugged) return;
     const std::string &d            = msg.data();
     std::size_t        off          = 0;
     uint32_t           magic        = 0;
@@ -488,6 +509,9 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
     if (shutting_down_.load(std::memory_order_acquire) || msg.width() == 0u || msg.height() == 0u ||
         msg.data().empty())
         return;
+    const bool unplugged = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                           : unplug_camera1_.load(std::memory_order_acquire);
+    if (unplugged) return;
     const int64_t recv_mono_ns = steadyNowNs();
 
     BaselineJpegEncoder::PixelLayout layout = BaselineJpegEncoder::PixelLayout::Rgb8;
@@ -617,6 +641,12 @@ void GazeboSimLinkBridge::runCameraControlLoop()
                     rep.ok   = false;
                     rep.text = "unknown camera device_id=" + std::to_string(decoded->sensor_id);
                 }
+                else if (target->sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                                 : unplug_camera1_.load(std::memory_order_acquire))
+                {
+                    rep.ok   = false;
+                    rep.text = "camera unplugged: device_id=" + std::to_string(decoded->sensor_id);
+                }
                 else if (decoded->cid == kV4l2CidExposureAuto)
                 {
                     if (decoded->op == CameraOp::Get)
@@ -669,6 +699,7 @@ void GazeboSimLinkBridge::runCameraControlLoop()
 
 void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire) || unplug_imu_.load(std::memory_order_acquire)) return;
     ImuSamplePayload p;
     p.accel_mps2 = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
     p.gyro_rad_s = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
@@ -726,6 +757,7 @@ void GazeboSimLinkBridge::pollWheelCommands()
                              "[GazeboSimLinkBridge] wheel_cmd backlog hit drain cap (%d frames)", drained);
     }
     if (!selector.newest()) return;
+    if (unplug_wheels_.load(std::memory_order_acquire)) return;
 
     const auto &newest            = *selector.newest();
     last_forwarded_stamp_mono_ns_ = newest.header.stamp_mono_ns;
@@ -775,6 +807,7 @@ void GazeboSimLinkBridge::pollArmCommands()
                                  "[GazeboSimLinkBridge] dropped GZ_ARM_CMD frame: %s", why.c_str());
             continue;
         }
+        if (unplug_arm_.load(std::memory_order_acquire)) continue;
         gazebo_sim::PluginArmCmdPacket pkt;
         pkt.kind          = static_cast<uint32_t>(decoded->payload.kind);
         pkt.scalar        = decoded->payload.scalar;
@@ -893,6 +926,57 @@ void GazeboSimLinkBridge::handleInjectFault(const std::shared_ptr<srv::InjectFau
     res->message  = "injected " + ft;
     RCLCPP_INFO(get_logger(), "[GazeboSimLinkBridge] injected fault=%s mag=%.4f dur=%.2fs sensor_id=%u",
                 ft.c_str(), mag, dur, static_cast<unsigned int>(req->sensor_id));
+}
+
+std::atomic<bool> *GazeboSimLinkBridge::unplugFlagForParam(const std::string &name)
+{
+    if (name == "unplug_imu") return &unplug_imu_;
+    if (name == "unplug_lidar_0") return &unplug_lidar0_;
+    if (name == "unplug_lidar_1") return &unplug_lidar1_;
+    if (name == "unplug_depth_0") return &unplug_depth0_;
+    if (name == "unplug_depth_1") return &unplug_depth1_;
+    if (name == "unplug_camera_0") return &unplug_camera0_;
+    if (name == "unplug_camera_1") return &unplug_camera1_;
+    if (name == "unplug_wheels") return &unplug_wheels_;
+    if (name == "unplug_arm") return &unplug_arm_;
+    return nullptr;
+}
+
+void GazeboSimLinkBridge::publishRosLidarUnplug(uint16_t sensor_id, bool unplugged)
+{
+    if (shutting_down_.load(std::memory_order_acquire) || !ros_lidar_fault_pub_) return;
+    std_msgs::msg::String msg;
+    msg.data = std::to_string(sensor_id) + " -1.0 " + (unplugged ? "1" : "0") + " 0.0";
+    ros_lidar_fault_pub_->publish(msg);
+}
+
+rcl_interfaces::msg::SetParametersResult GazeboSimLinkBridge::onParametersSet(
+    const std::vector<rclcpp::Parameter> &params)
+{
+    rcl_interfaces::msg::SetParametersResult result;
+    result.successful = true;
+    for (const auto &param : params)
+    {
+        if (unplugFlagForParam(param.get_name()) && param.get_type() != rclcpp::ParameterType::PARAMETER_BOOL)
+        {
+            result.successful = false;
+            result.reason     = param.get_name() + " must be a boolean";
+            return result;
+        }
+    }
+    for (const auto &param : params)
+    {
+        const std::string &name = param.get_name();
+        std::atomic<bool> *flag = unplugFlagForParam(name);
+        if (!flag) continue;
+        const bool unplugged = param.as_bool();
+        flag->store(unplugged, std::memory_order_release);
+        RCLCPP_INFO(get_logger(), "[GazeboSimLinkBridge] sensor %s -> %s",
+                    name.c_str(), unplugged ? "UNPLUGGED" : "PLUGGED");
+        if (name == "unplug_lidar_0") publishRosLidarUnplug(0u, unplugged);
+        else if (name == "unplug_lidar_1") publishRosLidarUnplug(1u, unplugged);
+    }
+    return result;
 }
 
 }  // namespace gazebo_sim_bridge

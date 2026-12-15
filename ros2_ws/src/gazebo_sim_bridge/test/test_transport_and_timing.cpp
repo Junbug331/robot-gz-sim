@@ -13,6 +13,7 @@
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <zmq.h>
 
 #include <atomic>
@@ -811,6 +812,214 @@ TEST_F(Ros2Fixture, SingleDepthAndSingleCameraSlotsDisableAbsentSlotAndRejectDup
     std::memcpy(&px0, recv0.data() + 32u + gazebo_sim_bridge::kGzs1DepthPinholePayloadHeaderBytes, 2u);
     EXPECT_EQ(depth_sid, 0u);
     EXPECT_EQ(px0, sample_mm);
+}
+
+TEST_F(Ros2Fixture, GazeboSimLinkBridgeRuntimeSensorUnplugReplug)
+{
+    rclcpp::NodeOptions opts;
+    opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_unplug"),
+        rclcpp::Parameter("wheel_state_port", 39650),
+        rclcpp::Parameter("wheel_cmd_port", 39651),
+        rclcpp::Parameter("lidar0_port", 39660),
+        rclcpp::Parameter("lidar1_port", 39661),
+        rclcpp::Parameter("imu_port", 39670),
+        rclcpp::Parameter("arm_state_port", 39682),
+        rclcpp::Parameter("arm_cmd_port", 39683),
+        rclcpp::Parameter("ground_truth_port", 39695),
+        rclcpp::Parameter("sim_clock_port", 39649),
+        rclcpp::Parameter("clock_sync_port", 39694),
+        rclcpp::Parameter("depth0_port", 39675),
+        rclcpp::Parameter("depth1_port", 39676),
+        rclcpp::Parameter("camera_control_port", 39690),
+        rclcpp::Parameter("camera0_port", 39686),
+        rclcpp::Parameter("camera1_port", 39687),
+        rclcpp::Parameter("enable_lidar_1", true),
+        rclcpp::Parameter("enable_depth", true),
+        rclcpp::Parameter("enable_depth_0", true),
+        rclcpp::Parameter("enable_depth_1", false),
+        rclcpp::Parameter("depth_source", "d455"),
+        rclcpp::Parameter("depth0_ros_ns", "front_d455"),
+        rclcpp::Parameter("depth_width", 320),
+        rclcpp::Parameter("depth_height", 240),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opts);
+
+    // All 9 unplug parameters default to false.
+    for (const char *pname : {"unplug_imu", "unplug_lidar_0", "unplug_lidar_1", "unplug_depth_0",
+                              "unplug_depth_1", "unplug_camera_0", "unplug_camera_1",
+                              "unplug_wheels", "unplug_arm"})
+    {
+        ASSERT_TRUE(bridge->has_parameter(pname)) << "missing parameter: " << pname;
+        EXPECT_FALSE(bridge->get_parameter(pname).as_bool()) << "expected false default: " << pname;
+    }
+
+    auto driver   = std::make_shared<rclcpp::Node>("test_unplug_driver");
+    auto imu_pub  = driver->create_publisher<sensor_msgs::msg::Imu>("/test_unplug/imu", rclcpp::QoS(10).reliable());
+    auto info_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>(
+        "/test_unplug/front_d455/depth/camera_info", rclcpp::QoS(2).reliable());
+    auto img_pub  = driver->create_publisher<sensor_msgs::msg::Image>(
+        "/test_unplug/front_d455/depth/image_rect_raw", rclcpp::QoS(2).reliable());
+
+    std::mutex               fault_mtx;
+    std::condition_variable  fault_cv;
+    std::vector<std::string> lidar_faults;
+    auto fault_sub = driver->create_subscription<std_msgs::msg::String>(
+        "/test_unplug/fault/lidar", rclcpp::QoS(10),
+        [&](const std_msgs::msg::String::SharedPtr msg) {
+            std::lock_guard<std::mutex> lock(fault_mtx);
+            lidar_faults.push_back(msg->data);
+            fault_cv.notify_all();
+        });
+
+    void *zctx = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+    const int linger = 0;
+    auto make_sub = [&](const char *ep) {
+        void *s = zmq_socket(zctx, ZMQ_SUB);
+        EXPECT_NE(s, nullptr);
+        zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(s, ZMQ_SUBSCRIBE, "", 0);
+        EXPECT_EQ(zmq_connect(s, ep), 0);
+        return s;
+    };
+    void *z_imu   = make_sub("tcp://127.0.0.1:39670");
+    void *z_depth = make_sub("tcp://127.0.0.1:39675");
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 3u);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    auto drain_sock = [](void *sock) {
+        int count = 0;
+        while (true)
+        {
+            zmq_msg_t m;
+            zmq_msg_init(&m);
+            const int rc = zmq_msg_recv(&m, sock, ZMQ_DONTWAIT);
+            zmq_msg_close(&m);
+            if (rc <= 0) break;
+            ++count;
+        }
+        return count;
+    };
+    auto recv_within = [](void *sock, int timeout_ms) {
+        zmq_pollitem_t item{sock, 0, ZMQ_POLLIN, 0};
+        if (zmq_poll(&item, 1, timeout_ms) > 0 && (item.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t m;
+            zmq_msg_init(&m);
+            const int rc = zmq_msg_recv(&m, sock, ZMQ_DONTWAIT);
+            zmq_msg_close(&m);
+            return rc > 0;
+        }
+        return false;
+    };
+
+    // 1. IMU healthy -> unplug -> silent -> replug -> recovers cleanly.
+    sensor_msgs::msg::Imu imu_msg;
+    imu_msg.linear_acceleration.z = 9.81;
+    imu_msg.orientation.w         = 1.0;
+    bool got_imu                  = false;
+    for (int i = 0; i < 10 && !got_imu; ++i)
+    {
+        imu_pub->publish(imu_msg);
+        got_imu = recv_within(z_imu, 100);
+    }
+    EXPECT_TRUE(got_imu) << "IMU frame did not arrive while plugged";
+
+    auto res = bridge->set_parameter(rclcpp::Parameter("unplug_imu", true));
+    ASSERT_TRUE(res.successful);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    drain_sock(z_imu);
+    for (int i = 0; i < 6; ++i)
+    {
+        imu_pub->publish(imu_msg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    }
+    EXPECT_FALSE(recv_within(z_imu, 120)) << "IMU frame arrived while unplugged";
+
+    res = bridge->set_parameter(rclcpp::Parameter("unplug_imu", false));
+    ASSERT_TRUE(res.successful);
+    bool recovered_imu = false;
+    for (int i = 0; i < 10 && !recovered_imu; ++i)
+    {
+        imu_pub->publish(imu_msg);
+        recovered_imu = recv_within(z_imu, 100);
+    }
+    EXPECT_TRUE(recovered_imu) << "IMU frame did not resume after replug";
+
+    // 2. Depth 0 healthy -> unplug -> silent -> replug -> resumes without fresh CameraInfo.
+    sensor_msgs::msg::CameraInfo info;
+    info.header.frame_id = "front_d455_depth_optical_frame";
+    info.width           = 320u;
+    info.height          = 240u;
+    info.k               = {215.0, 0.0, 160.0, 0.0, 215.0, 120.0, 0.0, 0.0, 1.0};
+    info.p               = {215.0, 0.0, 160.0, 0.0, 0.0, 215.0, 120.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    info_pub->publish(info);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    sensor_msgs::msg::Image img;
+    img.header.frame_id = "front_d455_depth_optical_frame";
+    img.width           = 320u;
+    img.height          = 240u;
+    img.encoding        = "16UC1";
+    img.is_bigendian    = 0u;
+    img.step            = 320u * 2u;
+    img.data.assign(320u * 240u * 2u, 0u);
+    bool got_depth = false;
+    for (int i = 0; i < 10 && !got_depth; ++i)
+    {
+        img_pub->publish(img);
+        got_depth = recv_within(z_depth, 100);
+    }
+    EXPECT_TRUE(got_depth) << "Depth 0 frame did not arrive while plugged";
+
+    ASSERT_TRUE(bridge->set_parameter(rclcpp::Parameter("unplug_depth_0", true)).successful);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    drain_sock(z_depth);
+    for (int i = 0; i < 5; ++i)
+    {
+        img_pub->publish(img);
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    }
+    EXPECT_FALSE(recv_within(z_depth, 120)) << "Depth 0 frame arrived while unplugged";
+
+    ASSERT_TRUE(bridge->set_parameter(rclcpp::Parameter("unplug_depth_0", false)).successful);
+    bool recovered_depth = false;
+    for (int i = 0; i < 10 && !recovered_depth; ++i)
+    {
+        img_pub->publish(img);
+        recovered_depth = recv_within(z_depth, 100);
+    }
+    EXPECT_TRUE(recovered_depth) << "Depth 0 frame did not resume after replug";
+
+    // 3. LiDAR unplug/replug emits GPU composer sync messages independently per sensor_id.
+    ASSERT_TRUE(bridge->set_parameter(rclcpp::Parameter("unplug_lidar_0", true)).successful);
+    ASSERT_TRUE(bridge->set_parameter(rclcpp::Parameter("unplug_lidar_1", true)).successful);
+    ASSERT_TRUE(bridge->set_parameter(rclcpp::Parameter("unplug_lidar_0", false)).successful);
+    {
+        std::unique_lock<std::mutex> lock(fault_mtx);
+        ASSERT_TRUE(fault_cv.wait_for(lock, std::chrono::seconds(2), [&]() { return lidar_faults.size() >= 3u; }))
+            << "received only " << lidar_faults.size() << " lidar fault messages";
+        EXPECT_EQ(lidar_faults[0], "0 -1.0 1 0.0");
+        EXPECT_EQ(lidar_faults[1], "1 -1.0 1 0.0");
+        EXPECT_EQ(lidar_faults[2], "0 -1.0 0 0.0");
+    }
+
+    // 4. Non-boolean update is refused cleanly without altering state.
+    const auto bad_res = bridge->set_parameter(rclcpp::Parameter("unplug_imu", 123));
+    EXPECT_FALSE(bad_res.successful);
+    EXPECT_FALSE(bridge->get_parameter("unplug_imu").as_bool());
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(z_imu);
+    zmq_close(z_depth);
+    zmq_ctx_term(zctx);
 }
 
 }  // namespace

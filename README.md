@@ -175,6 +175,27 @@ Host requirements and security note for non-root USB hotplug/replug:
 
 ---
 
+## Runtime Sensor Unplug / Replug Switch
+
+Simulate pulling and replugging a single sensor or drive cable while the simulator and connected client stay running (zero restarts):
+
+```bash
+# Show current state (imu, lidar_0, lidar_1, depth_0, depth_1, camera_0, camera_1, wheels, arm)
+python3 scripts/runtime/sensor_switch.py status
+
+# Unplug a sensor indefinitely, or for a timed window
+python3 scripts/runtime/sensor_switch.py unplug imu
+python3 scripts/runtime/sensor_switch.py unplug lidar_0 --duration 5
+
+# Replug one sensor or all sensors
+python3 scripts/runtime/sensor_switch.py replug imu
+python3 scripts/runtime/sensor_switch.py replug --all
+```
+
+Works from the host (auto-detecting the running `gazebo_sim` container) or inside the container; pass `--robot <name>` for multi-robot fleets or `--container <name>` when multiple containers are running.
+
+---
+
 ## Specifications
 
 - [`CONTRACT.md`](CONTRACT.md) — Module interface agreement.
