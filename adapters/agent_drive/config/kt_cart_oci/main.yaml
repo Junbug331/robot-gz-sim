@@ -15,8 +15,9 @@ gear_ratio: 1.3355
 motor_type: zlac_can
 motor_config: motor.yaml
 
-robot_footprint: [[0.44, 0.225], [-0.375, 0.225], [-0.375, -0.225], [0.44, -0.225]]
-surge_robot_radius_m: 0.50
+robot_footprint:
+  vertices: [[0.30, 0.23], [-0.30, 0.23], [-0.30, -0.23], [0.30, -0.23]]
+  source: "user 2026-10-19: the cart is 600 x 460 mm; base_link assumed at its centre"
 
 odom_mode: fuse
 imu_yaw_source: preintegrated

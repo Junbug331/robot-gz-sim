@@ -319,6 +319,9 @@ def _render_person_model_xml(
     look: WorkerAppearance,
     static_model: bool,
     waypoints: tuple[tuple[float, float, float], ...] | None = None,
+    *,
+    loop: bool = True,
+    speed_mps: float = WALKING_SPEED_MPS,
 ) -> str:
     x, y, z, yaw = pose_xyz_yaw
     if static_model:
@@ -375,10 +378,11 @@ def _render_person_model_xml(
     actor_xml = render_human_actor_xml(
         f"{model_name}_actor",
         pose_xyz_yaw,
-        speed_mps=WALKING_SPEED_MPS,
+        speed_mps=speed_mps,
         waypoints=waypoints_4,
-        loop=True,
+        loop=loop,
     )
+    loop_str = "true" if loop else "false"
     return f"""    <model name="{model_name}">
       <static>false</static>
       <self_collide>false</self_collide>
@@ -406,12 +410,12 @@ def _render_person_model_xml(
 {right_arm}
 {joints}
       <plugin filename="libWalkingPersonPlugin.so" name="gazebo_sim::WalkingPersonPlugin">
-        <speed_mps>{WALKING_SPEED_MPS:.2f}</speed_mps>
+        <speed_mps>{speed_mps:.2f}</speed_mps>
         <stride_length_m>{STRIDE_LENGTH_M:.2f}</stride_length_m>
         <max_leg_swing_rad>{MAX_LEG_SWING_RAD:.2f}</max_leg_swing_rad>
         <max_arm_swing_rad>{MAX_ARM_SWING_RAD:.2f}</max_arm_swing_rad>
         <z_m>0.00</z_m>
-        <loop>true</loop>
+        <loop>{loop_str}</loop>
 {wp_lines}
       </plugin>
     </model>
@@ -1158,17 +1162,346 @@ def build_route_metadata() -> dict:
     }
 
 
+# Tight 1.0 m L-corner scene constants matching agent_drive surge2_follow_corner_rig.h::twoAisles().
+TIGHT_CORNER_AISLE_WIDTH_M = 1.00
+TIGHT_CORNER_X_M = 6.50
+TIGHT_CORNER_START_HALL = (-1.50, 1.50, -1.20, 1.20)
+TIGHT_CORNER_CROSS_Y_MIN_M = -8.00
+TIGHT_CORNER_ROBOT_START = (1.00, 0.00, 0.02, 0.0)
+TIGHT_CORNER_WORKER_START_X_M = 3.50
+TIGHT_CORNER_DEFAULT_STOP_Y_M = -0.50
+TIGHT_CORNER_WALK_SPEED_MPS = 1.00
+TIGHT_CORNER_DEFAULT_INIT_PAUSE_S = 10.0
+TIGHT_CORNER_DEFAULT_FINAL_DWELL_S = 600.0
+TIGHT_CORNER_BLOBS_SEED = 202612153
+
+
+def tight_corner_polygon_ccw() -> list[tuple[float, float]]:
+    """CCW boundary of the start hall + two 1.00 m aisles meeting at a 90 deg right L-corner."""
+    hx0, hx1, hy0, hy1 = TIGHT_CORNER_START_HALL
+    half_w = 0.5 * TIGHT_CORNER_AISLE_WIDTH_M
+    cx = TIGHT_CORNER_X_M
+    return [
+        (hx0, hy0),
+        (hx1, hy0),
+        (hx1, -half_w),
+        (cx - half_w, -half_w),
+        (cx - half_w, TIGHT_CORNER_CROSS_Y_MIN_M),
+        (cx + half_w, TIGHT_CORNER_CROSS_Y_MIN_M),
+        (cx + half_w, half_w),
+        (hx1, half_w),
+        (hx1, hy1),
+        (hx0, hy1),
+    ]
+
+
+def tight_corner_is_free(x: float, y: float) -> bool:
+    hx0, hx1, hy0, hy1 = TIGHT_CORNER_START_HALL
+    half_w = 0.5 * TIGHT_CORNER_AISLE_WIDTH_M
+    cx = TIGHT_CORNER_X_M
+    if hx0 <= x <= hx1 and hy0 <= y <= hy1:
+        return True
+    if hx1 <= x <= cx + half_w and -half_w <= y <= half_w:
+        return True
+    if cx - half_w <= x <= cx + half_w and TIGHT_CORNER_CROSS_Y_MIN_M <= y <= half_w:
+        return True
+    return False
+
+
+def _tight_corner_walls_xml() -> str:
+    verts = tight_corner_polygon_ccw()
+    n = len(verts)
+    is_convex: list[bool] = []
+    for i in range(n):
+        ax, ay = verts[(i - 1) % n]
+        bx, by = verts[i]
+        cx, cy = verts[(i + 1) % n]
+        is_convex.append(((bx - ax) * (cy - by) - (by - ay) * (cx - bx)) > 0.0)
+
+    wall_h = 3.60
+    wall_cz = 0.5 * wall_h
+    dado_h = 1.50
+    stripe_h = 0.10
+    upper_h = wall_h - dado_h - stripe_h
+    upper_cz = dado_h + stripe_h + 0.5 * upper_h
+    dado_rgba = "0.56 0.58 0.61 1"
+    stripe_rgba = "0.18 0.36 0.58 1"
+    upper_rgba = "0.78 0.80 0.83 1"
+
+    parts: list[str] = []
+    for i in range(n):
+        x0, y0 = verts[i]
+        x1, y1 = verts[(i + 1) % n]
+        dx = x1 - x0
+        dy = y1 - y0
+        length = math.hypot(dx, dy)
+        tx, ty = dx / length, dy / length
+        nx_out, ny_out = ty, -tx
+        pad_s = WALL_THICK_M if is_convex[i] else 0.0
+        pad_e = WALL_THICK_M if is_convex[(i + 1) % n] else 0.0
+        mid_shift = 0.5 * (pad_e - pad_s)
+        wcx = 0.5 * (x0 + x1) + tx * mid_shift + nx_out * (0.5 * WALL_THICK_M)
+        wcy = 0.5 * (y0 + y1) + ty * mid_shift + ny_out * (0.5 * WALL_THICK_M)
+        yaw = math.atan2(dy, dx)
+        sx = length + pad_s + pad_e
+        sy = WALL_THICK_M
+        parts.append(_col_box_xml(f"corner_wall_{i:02d}_col", wcx, wcy, wall_cz, sx, sy, wall_h, yaw=yaw))
+        parts.append(_vis_box_xml(f"corner_wall_{i:02d}_dado", wcx, wcy, 0.5 * dado_h, sx, sy, dado_h, dado_rgba, yaw=yaw))
+        parts.append(
+            _vis_box_xml(f"corner_wall_{i:02d}_stripe", wcx, wcy, dado_h + 0.5 * stripe_h, sx, sy, stripe_h, stripe_rgba, yaw=yaw)
+        )
+        parts.append(_vis_box_xml(f"corner_wall_{i:02d}_upper", wcx, wcy, upper_cz, sx, sy, upper_h, upper_rgba, yaw=yaw))
+
+    body = "\n".join(parts)
+    return f"""    <model name="tight_corner_walls">
+      <static>true</static>
+      <link name="walls">
+{body}
+      </link>
+    </model>"""
+
+
+def tight_corner_waypoints(
+    *,
+    stop_y_m: float = TIGHT_CORNER_DEFAULT_STOP_Y_M,
+    initial_pause_s: float = TIGHT_CORNER_DEFAULT_INIT_PAUSE_S,
+    final_dwell_s: float = TIGHT_CORNER_DEFAULT_FINAL_DWELL_S,
+) -> tuple[tuple[float, float, float], ...]:
+    if not (TIGHT_CORNER_CROSS_Y_MIN_M + 0.4 <= stop_y_m <= 0.0):
+        raise ValueError(f"stop_y_m={stop_y_m} must lie in [{TIGHT_CORNER_CROSS_Y_MIN_M + 0.4}, 0.0]")
+    return (
+        (TIGHT_CORNER_WORKER_START_X_M, 0.0, initial_pause_s),
+        (TIGHT_CORNER_X_M, 0.0, 0.0),
+        (TIGHT_CORNER_X_M, stop_y_m, final_dwell_s),
+    )
+
+
+def render_tight_corner_sdf(
+    *,
+    stop_y_m: float = TIGHT_CORNER_DEFAULT_STOP_Y_M,
+    initial_pause_s: float = TIGHT_CORNER_DEFAULT_INIT_PAUSE_S,
+    walk_speed_mps: float = TIGHT_CORNER_WALK_SPEED_MPS,
+    final_dwell_s: float = TIGHT_CORNER_DEFAULT_FINAL_DWELL_S,
+    include_worker: bool = True,
+) -> str:
+    walls_xml = _tight_corner_walls_xml()
+    ceiling_xml = render_warehouse_ceiling_xml(
+        -2.0,
+        7.5,
+        TIGHT_CORNER_CROSS_Y_MIN_M - 0.5,
+        1.7,
+        CEILING_Z_M,
+        model_name="tight_corner_ceiling",
+    )
+    blobs = generate_sparse_ceiling_blobs(
+        -1.6,
+        7.1,
+        TIGHT_CORNER_CROSS_Y_MIN_M + 0.2,
+        1.3,
+        CEILING_Z_M,
+        min_dist_m=0.95,
+        margin_m=0.55,
+        seed=TIGHT_CORNER_BLOBS_SEED,
+    )
+    blobs_xml = render_ceiling_blobs_xml(blobs, model_name="tight_corner_ceiling_blobs")
+
+    worker_xml = ""
+    if include_worker:
+        wps = tight_corner_waypoints(
+            stop_y_m=stop_y_m,
+            initial_pause_s=initial_pause_s,
+            final_dwell_s=final_dwell_s,
+        )
+        worker_xml = _render_person_model_xml(
+            "walking_worker",
+            (TIGHT_CORNER_WORKER_START_X_M, 0.0, 0.0, 0.0),
+            TRACKED_WORKER_LOOK,
+            static_model=False,
+            waypoints=wps,
+            loop=False,
+            speed_mps=walk_speed_mps,
+        )
+
+    lights_xml = "\n".join(
+        f"""    <light type="point" name="corner_bay_light_{idx}">
+      <cast_shadows>false</cast_shadows>
+      <pose>{lx:.2f} {ly:.2f} 3.65 0 0 0</pose>
+      <diffuse>0.46 0.47 0.49 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <attenuation><range>18</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+    </light>"""
+        for idx, (lx, ly) in enumerate(((0.5, 0.0), (4.5, 0.0), (6.5, -2.5), (6.5, -6.0)), start=1)
+    )
+
+    return f"""<?xml version="1.0"?>
+<!-- Generated by scripts/generators/worker_follow_world_gen.py (tight-corner); edit the generator, not this file. -->
+<sdf version="1.9">
+  <world name="worker_follow_tight_corner">
+    <physics name="1ms" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <scene>
+      <ambient>0.50 0.51 0.53 1</ambient>
+      <background>0.26 0.29 0.33 1</background>
+      <grid>false</grid>
+    </scene>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.52 0.53 0.55</ambient_light>
+        <background_color>0.26 0.29 0.33</background_color>
+        <camera_pose>2.5 -5.5 7.2 0 0.85 1.10</camera_pose>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager"/>
+      <plugin filename="InteractiveViewControl" name="Interactive view control"/>
+      <plugin filename="WorldControl" name="World control">
+        <play_pause>true</play_pause>
+        <step>true</step>
+      </plugin>
+      <plugin filename="WorldStats" name="World stats"/>
+    </gui>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>3 -2 14 0 0 0</pose>
+      <diffuse>0.80 0.80 0.78 1</diffuse>
+      <specular>0.15 0.15 0.15 1</specular>
+      <direction>-0.30 0.25 -0.92</direction>
+    </light>
+{lights_xml}
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>50 50</size></plane></geometry>
+          <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>50 50</size></plane></geometry>
+          <material><ambient>0.36 0.38 0.40 1</ambient><diffuse>0.39 0.41 0.43 1</diffuse><specular>0.08 0.08 0.08 1</specular></material>
+        </visual>
+      </link>
+    </model>
+
+{walls_xml}
+
+{ceiling_xml}
+
+{blobs_xml}
+
+{worker_xml}
+  </world>
+</sdf>
+"""
+
+
+def build_tight_corner_metadata(
+    *,
+    stop_y_m: float = TIGHT_CORNER_DEFAULT_STOP_Y_M,
+    initial_pause_s: float = TIGHT_CORNER_DEFAULT_INIT_PAUSE_S,
+    walk_speed_mps: float = TIGHT_CORNER_WALK_SPEED_MPS,
+    final_dwell_s: float = TIGHT_CORNER_DEFAULT_FINAL_DWELL_S,
+    include_worker: bool = True,
+) -> dict:
+    wps = tight_corner_waypoints(
+        stop_y_m=stop_y_m,
+        initial_pause_s=initial_pause_s,
+        final_dwell_s=final_dwell_s,
+    )
+    walk_dist = (TIGHT_CORNER_X_M - TIGHT_CORNER_WORKER_START_X_M) + abs(stop_y_m)
+    return {
+        "schema_version": 1,
+        "scene": "tight-corner",
+        "world": "worker_follow_tight_corner.sdf",
+        "source_rig": "surge2_follow_corner_rig.h::twoAisles",
+        "aisle_width_m": TIGHT_CORNER_AISLE_WIDTH_M,
+        "corner_x_m": TIGHT_CORNER_X_M,
+        "robot_start_pose": {
+            "x_m": TIGHT_CORNER_ROBOT_START[0],
+            "y_m": TIGHT_CORNER_ROBOT_START[1],
+            "z_m": TIGHT_CORNER_ROBOT_START[2],
+            "yaw_rad": TIGHT_CORNER_ROBOT_START[3],
+        },
+        "walking_worker": {
+            "enabled": include_worker,
+            "model_name": "walking_worker",
+            "speed_mps": walk_speed_mps,
+            "loop": False,
+            "stop_y_m": stop_y_m,
+            "walk_distance_m": round(walk_dist, 3),
+            "walk_arrive_sim_s": round(initial_pause_s + walk_dist / walk_speed_mps, 3),
+            "waypoints": [{"x_m": wx, "y_m": wy, "pause_s": wp} for wx, wy, wp in wps],
+        },
+        "ceiling_z_m": CEILING_Z_M,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     default_worlds = Path(__file__).resolve().parents[2] / "worlds" / "human_interaction"
-    parser.add_argument("--out-sdf", type=Path, default=default_worlds / "worker_follow.sdf")
-    parser.add_argument("--out-json", type=Path, default=default_worlds / "worker_follow_route.json")
+    parser.add_argument("--scene", choices=("warehouse", "tight-corner"), default="warehouse")
+    parser.add_argument("--out-sdf", type=Path, default=None)
+    parser.add_argument("--out-json", type=Path, default=None)
+    parser.add_argument("--stop-y", type=float, default=TIGHT_CORNER_DEFAULT_STOP_Y_M)
+    parser.add_argument("--initial-pause-s", type=float, default=TIGHT_CORNER_DEFAULT_INIT_PAUSE_S)
+    parser.add_argument("--walk-speed-mps", type=float, default=TIGHT_CORNER_WALK_SPEED_MPS)
+    parser.add_argument("--final-dwell-s", type=float, default=TIGHT_CORNER_DEFAULT_FINAL_DWELL_S)
+    parser.add_argument("--no-worker", action="store_true", help="Omit walking_worker (for direct SURGE goal runs)")
     args = parser.parse_args()
 
-    args.out_sdf.parent.mkdir(parents=True, exist_ok=True)
-    args.out_sdf.write_text(render_worker_follow_sdf(), encoding="utf-8")
-    args.out_json.write_text(json.dumps(build_route_metadata(), indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {args.out_sdf} and {args.out_json}")
+    if args.scene == "tight-corner":
+        out_sdf = args.out_sdf or (default_worlds / "worker_follow_tight_corner.sdf")
+        out_json = args.out_json or (default_worlds / "worker_follow_tight_corner_route.json")
+        out_sdf.parent.mkdir(parents=True, exist_ok=True)
+        out_sdf.write_text(
+            render_tight_corner_sdf(
+                stop_y_m=args.stop_y,
+                initial_pause_s=args.initial_pause_s,
+                walk_speed_mps=args.walk_speed_mps,
+                final_dwell_s=args.final_dwell_s,
+                include_worker=not args.no_worker,
+            ),
+            encoding="utf-8",
+        )
+        out_json.write_text(
+            json.dumps(
+                build_tight_corner_metadata(
+                    stop_y_m=args.stop_y,
+                    initial_pause_s=args.initial_pause_s,
+                    walk_speed_mps=args.walk_speed_mps,
+                    final_dwell_s=args.final_dwell_s,
+                    include_worker=not args.no_worker,
+                ),
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"Wrote {out_sdf} and {out_json}")
+        return 0
+
+    out_sdf = args.out_sdf or (default_worlds / "worker_follow.sdf")
+    out_json = args.out_json or (default_worlds / "worker_follow_route.json")
+    out_sdf.parent.mkdir(parents=True, exist_ok=True)
+    out_sdf.write_text(render_worker_follow_sdf(), encoding="utf-8")
+    out_json.write_text(json.dumps(build_route_metadata(), indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {out_sdf} and {out_json}")
     return 0
 
 
