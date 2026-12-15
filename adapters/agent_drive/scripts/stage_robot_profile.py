@@ -460,6 +460,10 @@ def _apply_capability_toggles(
             wt_blk["model"] = wt_model
             wt_blk["backend"] = str(wt_blk.get("backend", "")).strip() or _DEFAULT_WORKER_TRACK_BACKEND
             wt_blk["imgsz"] = int(wt_blk.get("imgsz") or _DEFAULT_WORKER_TRACK_IMGSZ)
+            if not isinstance(main_cfg.get("person_track"), dict):
+                main_cfg["person_track"] = {"enabled": True, "camera_role": "follower"}
+            if "local_follow" not in main_cfg:
+                main_cfg["local_follow"] = {}
 
         if effective_blob_tracker:
             rgb_ids = [cid for cid in cam_ids if cid >= 0]

@@ -22,6 +22,9 @@ source "${RUNTIME_DIR}/sim_model_cli.sh"
 source "${RUNTIME_DIR}/joystick_passthrough.sh"
 
 MODE="headless"
+TRANSPORT_MODE="gzs1"
+ROS_DOMAIN_ID_ARG="77"
+REALISM_PRESET="${GAZEBO_SIM_REALISM:-nominal}"
 GPU_ARG="auto"
 RMW_ARG="${GAZEBO_SIM_RMW:-auto}"
 SEED_ARG="${GAZEBO_SIM_SEED:-0}"
@@ -82,6 +85,10 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --headless              Run gz sim server headless (default; never starts Xvfb)
   --gui                   Attach GUI viewer to real local (:N) or ssh -X (localhost:N.M) display
   --gui-virtual           Run GUI viewer inside in-container Xvfb virtual display (proof mode only)
+  --transport <mode>      Client transport: gzs1 (default, isolated --network=none + loopback UDS relay), ros2 (standard ROS 2 topics /clock /odom /scan /imu /cmd_vel on loopback DDS), or both
+  --ros2                  Shorthand for --transport ros2 (standard ROS 2 Nav2 / slam_toolbox / RViz2 mode)
+  --ros-domain-id <77>    ROS_DOMAIN_ID for --transport ros2|both (pinned to 77 by localhost confinement policy)
+  --realism <preset>      Physics/sensor realism preset: nominal (default, deterministic gate baseline), standard (50 Hz wheel telemetry, battery discharge, dock hold, dark-surface LiDAR attenuation), or field (standard + STL-27L rotor jitter, heavy-tail noise, burst dropouts)
   --gpu cpu|nvidia|auto   GPU selection (default: auto; fail-closed gate, CPU fallback logged in one line)
   --rmw zenoh|fastrtps    ROS 2 RMW implementation (default: auto -> zenoh when rmw_zenoh_cpp is installed)
   --seed <uint32|random>  Master RNG seed (default: 0/random = fresh OS entropy; 1..4294967295 = deterministic)
@@ -140,6 +147,10 @@ while [ $# -gt 0 ]; do
         --headless) MODE="headless"; shift ;;
         --gui) MODE="gui"; shift ;;
         --gui-virtual) MODE="gui-virtual"; shift ;;
+        --transport) require_arg "$1" "${2:-}"; TRANSPORT_MODE="${2,,}"; shift 2 ;;
+        --ros2) TRANSPORT_MODE="ros2"; shift ;;
+        --ros-domain-id) require_arg "$1" "${2:-}"; ROS_DOMAIN_ID_ARG="$2"; shift 2 ;;
+        --realism) require_arg "$1" "${2:-}"; REALISM_PRESET="${2,,}"; shift 2 ;;
         --gpu) require_arg "$1" "${2:-}"; GPU_ARG="$2"; shift 2 ;;
         --rmw) require_arg "$1" "${2:-}"; RMW_ARG="$2"; shift 2 ;;
         --seed) require_arg "$1" "${2:-}"; SEED_ARG="$2"; shift 2 ;;
@@ -211,6 +222,25 @@ emit_sim_fail() {
     shift
     echo "SIM_FAIL[${fail_class}]: $*" >&2
 }
+
+case "$TRANSPORT_MODE" in
+    gzs1|ros2|both) ;;
+    *)
+        echo "[run_gazebo_sim] REFUSED: unsupported --transport '${TRANSPORT_MODE}' (expected gzs1|ros2|both)" >&2
+        exit 2
+        ;;
+esac
+if [ "$ROS_DOMAIN_ID_ARG" != "77" ]; then
+    echo "[run_gazebo_sim] REFUSED: --ros-domain-id '${ROS_DOMAIN_ID_ARG}' refused by localhost confinement policy (required: 77 so sim DDS never reaches real robots)" >&2
+    exit 2
+fi
+case "$REALISM_PRESET" in
+    nominal|standard|field) ;;
+    *)
+        echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field)" >&2
+        exit 2
+        ;;
+esac
 
 case "$RMW_ARG" in
     ""|auto) RMW_ARG="auto" ;;
@@ -618,7 +648,9 @@ else
     [ -z "$WEB_RELAY_PORT" ] || TARGET_PORTS+=("$WEB_RELAY_PORT")
 fi
 PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
-python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --host "$FLEET_BIND_HOST" --ports "$PORTS_CSV"
+if [ "$TRANSPORT_MODE" != "ros2" ]; then
+    python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --host "$FLEET_BIND_HOST" --ports "$PORTS_CSV"
+fi
 
 # Per-run ephemeral 0700 socket folder (and optional per-run 0600 Xauth file).
 TMP_BASE="${TMPDIR:-/tmp}"
@@ -773,9 +805,13 @@ fi
 # Assemble least-privilege docker run arguments (--pull=never forbids implicit registry pulls).
 AUTO_REMOVE=(--rm)
 [ -z "$CONTAINER_LOG" ] || AUTO_REMOVE=()
+DOCKER_NET_ARG="--network=none"
+if [ "$TRANSPORT_MODE" = "ros2" ] || [ "$TRANSPORT_MODE" = "both" ]; then
+    DOCKER_NET_ARG="--network=host"
+fi
 DOCKER_ARGS=(
     docker run "${AUTO_REMOVE[@]}" -d --pull=never
-    --network=none
+    "$DOCKER_NET_ARG"
     --name "$CONTAINER_NAME"
     --label "gazebo_sim_run_id=${RUN_ID}"
     --user "$(id -u):$(id -g)"
@@ -783,6 +819,8 @@ DOCKER_ARGS=(
     --cap-drop ALL
     -v "${UDS_DIR}:/run/gazebo_sim_bridge"
     -e "GAZEBO_SIM_MODE=${MODE}"
+    -e "GAZEBO_SIM_TRANSPORT=${TRANSPORT_MODE}"
+    -e "GAZEBO_SIM_REALISM=${REALISM_PRESET}"
     -e "GAZEBO_SIM_WORLD=${WORLD_CONT_PATH}"
     -e "GAZEBO_SIM_ROBOT=${ROBOT_STEM}"
     -e "GAZEBO_SIM_EXPOSE_GT=${EXPOSE_GT}"
@@ -796,8 +834,14 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_RMW=${RMW_ARG}"
     -e "GAZEBO_SIM_SEED=${SIM_SEED}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
-    -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells"
+    -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage"
 )
+if [ "$TRANSPORT_MODE" = "ros2" ] || [ "$TRANSPORT_MODE" = "both" ]; then
+    DOCKER_ARGS+=(
+        -e "ROS_DOMAIN_ID=${ROS_DOMAIN_ID_ARG}"
+        -e "ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST"
+    )
+fi
 if [ "$CAN_LIFT_DECK" = 1 ]; then
     DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
 fi
@@ -855,12 +899,68 @@ fi
 if [ "${#GUI_DOCKER_ARGS[@]}" -gt 0 ]; then
     DOCKER_ARGS+=("${GUI_DOCKER_ARGS[@]}")
 fi
-DOCKER_ARGS+=("$IMAGE" /usr/local/bin/gazebo_sim_container_launch.sh)
-if [ "$ENABLE_DEPTH" -eq 1 ] && [ "$RESOLVED_DEPTH_MODE" = "gpu" ] && [ -z "$EXPLICIT_DEPTH_SOURCE" ]; then
-    DOCKER_ARGS+=("depth_source:=d455")
+REALISM_LAUNCH_ARGS=()
+_has_extra_launch_arg() {
+    local prefix="$1" a
+    for a in "${EXTRA_LAUNCH_ARGS[@]}"; do
+        case "$a" in
+            "${prefix}":=*) return 0 ;;
+        esac
+    done
+    return 1
+}
+if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ]; then
+    _has_extra_launch_arg wheel_state_rate_hz || REALISM_LAUNCH_ARGS+=("wheel_state_rate_hz:=50.0")
+    _has_extra_launch_arg enable_battery_discharge || REALISM_LAUNCH_ARGS+=("enable_battery_discharge:=true")
+    _has_extra_launch_arg hold_at_dock_torque_nm || REALISM_LAUNCH_ARGS+=("hold_at_dock_torque_nm:=6.0")
+    _has_extra_launch_arg lidar_low_remission_max_range_m || REALISM_LAUNCH_ARGS+=("lidar_low_remission_max_range_m:=4.0")
 fi
-if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
-    DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}")
+if [ "$REALISM_PRESET" = "field" ]; then
+    _has_extra_launch_arg lidar_heavy_tail_prob || REALISM_LAUNCH_ARGS+=("lidar_heavy_tail_prob:=0.008")
+    _has_extra_launch_arg lidar_burst_dropout_prob || REALISM_LAUNCH_ARGS+=("lidar_burst_dropout_prob:=0.004")
+    if [ "$ROBOT_STEM" = "trolley_cart" ]; then
+        _has_extra_launch_arg lidar_scan_rate_hz || REALISM_LAUNCH_ARGS+=("lidar_scan_rate_hz:=9.90")
+    fi
+fi
+
+if [ "$TRANSPORT_MODE" = "ros2" ]; then
+    HEADLESS_BOOL="true"
+    [ "$MODE" = "gui" ] && HEADLESS_BOOL="false"
+    DOCKER_ARGS+=(
+        -e "HOME=/tmp"
+        -e "ROS_HOME=/tmp/ros_home"
+        "$IMAGE"
+        /usr/local/bin/gazebo_sim_entrypoint.sh
+        ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py
+        "robot:=${ROBOT_STEM}"
+        "world:=${WORLD_CONT_PATH}"
+        "headless:=${HEADLESS_BOOL}"
+        "sim_seed:=${SIM_SEED}"
+        "lidar_backend:=${LIDAR_BACKEND}"
+    )
+    if [ "$ENABLE_BUMPER_CONTACT" -eq 1 ]; then
+        DOCKER_ARGS+=("enable_bumper_contact:=true")
+    fi
+    if [ "$ENABLE_ARM" -eq 1 ]; then
+        DOCKER_ARGS+=("enable_arm:=true")
+    fi
+    if [ "${#REALISM_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        DOCKER_ARGS+=("${REALISM_LAUNCH_ARGS[@]}")
+    fi
+    if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}")
+    fi
+else
+    DOCKER_ARGS+=("$IMAGE" /usr/local/bin/gazebo_sim_container_launch.sh)
+    if [ "$ENABLE_DEPTH" -eq 1 ] && [ "$RESOLVED_DEPTH_MODE" = "gpu" ] && [ -z "$EXPLICIT_DEPTH_SOURCE" ]; then
+        DOCKER_ARGS+=("depth_source:=d455")
+    fi
+    if [ "${#REALISM_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        DOCKER_ARGS+=("${REALISM_LAUNCH_ARGS[@]}")
+    fi
+    if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}")
+    fi
 fi
 
 HOST_RELAY_CMD=(
@@ -892,13 +992,15 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         JOYSTICK_SUMMARY="joystick=on joystick_device=${JOYSTICK_DEVICE}"
     fi
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} ${JOYSTICK_SUMMARY}"
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} ${JOYSTICK_SUMMARY}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi
-    printf 'DRY_RUN_HOST_RELAY:'
-    printf ' %q' "${HOST_RELAY_CMD[@]}"
-    printf '\n'
+    if [ "$TRANSPORT_MODE" != "ros2" ]; then
+        printf 'DRY_RUN_HOST_RELAY:'
+        printf ' %q' "${HOST_RELAY_CMD[@]}"
+        printf '\n'
+    fi
     if [ "${#X11_HOST_RELAY_CMD[@]}" -gt 0 ]; then
         printf 'DRY_RUN_X11_RELAY:'
         printf ' %q' "${X11_HOST_RELAY_CMD[@]}"
@@ -983,7 +1085,24 @@ if [ "$CAN_LIFT_DECK" = 1 ]; then
     fi
 fi
 
-RELAY_WAIT_TICKS="$(python3 -B -c 'import math,sys
+if [ "$TRANSPORT_MODE" = "ros2" ]; then
+    # Standard ROS 2 mode publishes directly on loopback DDS (no GZS1 UDS relay).
+    sleep 1.0
+    STATUS="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
+    if [ "$STATUS" != "true" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "ROS 2 simulator container exited early"
+        echo "[run_gazebo_sim] FATAL: ROS 2 simulator container exited early:" >&2
+        docker logs "$CONTAINER_ID" >&2 || true
+        exit 1
+    fi
+    if [ -n "$READY_FILE" ]; then
+        printf 'READY version=%s protocol_version=%s transport=ros2 ros_domain_id=%s container=%s container_id=%s run_id=%s\n' \
+            "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$ROS_DOMAIN_ID_ARG" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" > "${READY_FILE}.tmp.$$"
+        mv "${READY_FILE}.tmp.$$" "$READY_FILE"
+    fi
+    echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} mode=${MODE} transport=ros2 realism=${REALISM_PRESET} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} network=host(localhost-dds)"
+else
+    RELAY_WAIT_TICKS="$(python3 -B -c 'import math,sys
 try:
     t = float(sys.argv[1])
     t = t if math.isfinite(t) and t > 0 else 10.0
@@ -991,81 +1110,82 @@ except Exception:
     t = 10.0
 print(max(100, int(math.ceil(t * 10.0))))
 ' "$TIMEOUT_S")"
-for _ in $(seq 1 "$RELAY_WAIT_TICKS"); do
-    [ -f "${UDS_DIR}/container_relay.ready" ] && break
-    STATUS="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
-    if [ "$STATUS" != "true" ]; then
-        emit_sim_fail BRIDGE_READY_TIMEOUT "simulator container exited before container relay became ready"
-        echo "[run_gazebo_sim] FATAL: simulator container exited early:" >&2
+    for _ in $(seq 1 "$RELAY_WAIT_TICKS"); do
+        [ -f "${UDS_DIR}/container_relay.ready" ] && break
+        STATUS="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
+        if [ "$STATUS" != "true" ]; then
+            emit_sim_fail BRIDGE_READY_TIMEOUT "simulator container exited before container relay became ready"
+            echo "[run_gazebo_sim] FATAL: simulator container exited early:" >&2
+            docker logs "$CONTAINER_ID" >&2 || true
+            exit 1
+        fi
+        sleep 0.1
+    done
+    if [ ! -f "${UDS_DIR}/container_relay.ready" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "container relay did not become ready within $((RELAY_WAIT_TICKS / 10)) s"
+        echo "[run_gazebo_sim] FATAL: container relay did not become ready within $((RELAY_WAIT_TICKS / 10)) s" >&2
         docker logs "$CONTAINER_ID" >&2 || true
         exit 1
     fi
-    sleep 0.1
-done
-if [ ! -f "${UDS_DIR}/container_relay.ready" ]; then
-    emit_sim_fail BRIDGE_READY_TIMEOUT "container relay did not become ready within $((RELAY_WAIT_TICKS / 10)) s"
-    echo "[run_gazebo_sim] FATAL: container relay did not become ready within $((RELAY_WAIT_TICKS / 10)) s" >&2
-    docker logs "$CONTAINER_ID" >&2 || true
-    exit 1
-fi
 
-for port in "${TARGET_PORTS[@]}"; do
-    if [ ! -S "${UDS_DIR}/${port}.sock" ]; then
-        emit_sim_fail BRIDGE_READY_TIMEOUT "image did not create relay socket for port ${port}"
-        echo "[run_gazebo_sim] FATAL: image did not create the relay socket for port $port" >&2
-        exit 1
+    for port in "${TARGET_PORTS[@]}"; do
+        if [ ! -S "${UDS_DIR}/${port}.sock" ]; then
+            emit_sim_fail BRIDGE_READY_TIMEOUT "image did not create relay socket for port ${port}"
+            echo "[run_gazebo_sim] FATAL: image did not create the relay socket for port $port" >&2
+            exit 1
+        fi
+    done
+
+    # Start host loopback TCP -> UDS relay.
+    "${HOST_RELAY_CMD[@]}" &
+    HOST_RELAY_PID=$!
+    RELAY_PIDS+=("$HOST_RELAY_PID")
+    write_run_meta
+    wait_host_relay_ready "${UDS_DIR}/host_relay.ready" "$HOST_RELAY_PID" "host TCP->UDS relay"
+
+    if [ -n "$READY_FILE" ]; then
+        printf 'READY version=%s protocol_version=%s container=%s container_id=%s run_id=%s uds_dir=%s host_relay_pid=%s\n' \
+            "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" "$UDS_DIR" "$HOST_RELAY_PID" > "${READY_FILE}.tmp.$$"
+        mv "${READY_FILE}.tmp.$$" "$READY_FILE"
     fi
-done
 
-# Start host loopback TCP -> UDS relay.
-"${HOST_RELAY_CMD[@]}" &
-HOST_RELAY_PID=$!
-RELAY_PIDS+=("$HOST_RELAY_PID")
-write_run_meta
-wait_host_relay_ready "${UDS_DIR}/host_relay.ready" "$HOST_RELAY_PID" "host TCP->UDS relay"
-
-if [ -n "$READY_FILE" ]; then
-    printf 'READY version=%s protocol_version=%s container=%s container_id=%s run_id=%s uds_dir=%s host_relay_pid=%s\n' \
-        "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" "$UDS_DIR" "$HOST_RELAY_PID" > "${READY_FILE}.tmp.$$"
-    mv "${READY_FILE}.tmp.$$" "$READY_FILE"
-fi
-
-if [ -n "$CHECK_MODE" ]; then
-    CHECK_RC=0
-    if [ "$CHECK_MODE" = "parity" ]; then
-        set +e
-        python3 -B "${CHECKS_DIR}/zmtp_parity_check.py" \
-            --host 127.0.0.1 \
-            --mode-label "$MODE" \
-            --min-rtf "$MIN_RTF" \
-            --timeout-s "$TIMEOUT_S"
-        CHECK_RC=$?
-        set -e
-    else
-        set +e
-        docker exec "$CONTAINER_ID" /usr/local/bin/gazebo_sim_entrypoint.sh python3 -B \
-            /opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts/verify_sim_gates.py \
-            --mode "$CHECK_MODE" \
-            --world-path "$WORLD_CONT_PATH" \
-            --timeout-s "$TIMEOUT_S"
-        CHECK_RC=$?
-        set -e
+    if [ -n "$CHECK_MODE" ]; then
+        CHECK_RC=0
+        if [ "$CHECK_MODE" = "parity" ]; then
+            set +e
+            python3 -B "${CHECKS_DIR}/zmtp_parity_check.py" \
+                --host 127.0.0.1 \
+                --mode-label "$MODE" \
+                --min-rtf "$MIN_RTF" \
+                --timeout-s "$TIMEOUT_S"
+            CHECK_RC=$?
+            set -e
+        else
+            set +e
+            docker exec "$CONTAINER_ID" /usr/local/bin/gazebo_sim_entrypoint.sh python3 -B \
+                /opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts/verify_sim_gates.py \
+                --mode "$CHECK_MODE" \
+                --world-path "$WORLD_CONT_PATH" \
+                --timeout-s "$TIMEOUT_S"
+            CHECK_RC=$?
+            set -e
+        fi
+        if [ "$CHECK_RC" -ne 0 ]; then
+            emit_sim_fail STREAM_STALE "check_mode=${CHECK_MODE} failed (rc=${CHECK_RC})"
+        fi
+        if [ -n "$SCREENSHOT_OUT" ] && [ "$CHECK_RC" -eq 0 ]; then
+            capture_gui_screenshot "$SCREENSHOT_OUT"
+        fi
+        exit "$CHECK_RC"
     fi
-    if [ "$CHECK_RC" -ne 0 ]; then
-        emit_sim_fail STREAM_STALE "check_mode=${CHECK_MODE} failed (rc=${CHECK_RC})"
-    fi
-    if [ -n "$SCREENSHOT_OUT" ] && [ "$CHECK_RC" -eq 0 ]; then
+
+    if [ -n "$SCREENSHOT_OUT" ]; then
         capture_gui_screenshot "$SCREENSHOT_OUT"
+        exit 0
     fi
-    exit "$CHECK_RC"
-fi
 
-if [ -n "$SCREENSHOT_OUT" ]; then
-    capture_gui_screenshot "$SCREENSHOT_OUT"
-    exit 0
+    echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} gpu=${RESOLVED_GPU} ports=${PORTS_CSV} network=${DOCKER_NET_ARG#--network=}"
 fi
-
-echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} mode=${MODE} gpu=${RESOLVED_GPU} ports=${PORTS_CSV} network=none"
 EXIT_RC_FILE="${CONTROL_DIR}/container_exit.rc"
 docker wait "$CONTAINER_ID" >"$EXIT_RC_FILE" 2>/dev/null &
 DOCKER_WAIT_PID=$!

@@ -12,6 +12,13 @@
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.0014"/>
+  <xacro:arg name="wheel_state_rate_hz" default="100.0"/>
+  <xacro:arg name="enable_battery_discharge" default="false"/>
+  <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
+  <xacro:arg name="lidar_scan_rate_hz" default="10.0"/>
+  <xacro:arg name="lidar_low_remission_max_range_m" default="0.0"/>
+  <xacro:arg name="lidar_heavy_tail_prob" default="0.0"/>
+  <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_cameras" default="false"/>
   <xacro:arg name="camera_width" default="640"/>
@@ -345,7 +352,9 @@
       <wheel_drag_bias_left_nm>${w_drag_l}</wheel_drag_bias_left_nm>
       <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
       <bus_voltage_v>31.62</bus_voltage_v>
-      <state_rate_hz>100.0</state_rate_hz>
+      <enable_battery_discharge>$(arg enable_battery_discharge)</enable_battery_discharge>
+      <hold_at_dock_torque_nm>$(arg hold_at_dock_torque_nm)</hold_at_dock_torque_nm>
+      <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
     </plugin>
 
     <xacro:if value="${lidar_be == 'swept'}">
@@ -364,7 +373,7 @@
         <fov_min_deg>-180.0</fov_min_deg>
         <fov_max_deg>180.0</fov_max_deg>
         <num_beams>2160</num_beams>
-        <scan_rate_hz>10.0</scan_rate_hz>
+        <scan_rate_hz>$(arg lidar_scan_rate_hz)</scan_rate_hz>
         <sweep_direction>-1</sweep_direction>
         <min_range_m>0.03</min_range_m>
         <max_range_m>25.0</max_range_m>
@@ -372,6 +381,12 @@
         <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
         <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
         <range_bias_corr_time_s>120.0</range_bias_corr_time_s>
+        <heavy_tail_prob>$(arg lidar_heavy_tail_prob)</heavy_tail_prob>
+        <heavy_tail_std_m>0.012</heavy_tail_std_m>
+        <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>
+        <burst_dropout_max_len>4</burst_dropout_max_len>
+        <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
+        <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <dropout_prob>${lidar_dropout_prob}</dropout_prob>
         <upside_down>true</upside_down>
         <self_occlude_collision_pattern>lidar_0_shroud_</self_occlude_collision_pattern>

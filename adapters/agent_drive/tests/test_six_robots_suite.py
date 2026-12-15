@@ -349,17 +349,26 @@ class SixRobotsSuiteTests(unittest.TestCase):
 
     def test_all_tim571_models_wire_heavy_tail_and_burst_dropout_noise(self) -> None:
         tim_models = ("lifter_amr", "dual_lidar_amr", "arm_amr", "compact_amr_wb474", "compact_amr_wb461")
-        required_tags = (
-            "<heavy_tail_prob>0.005</heavy_tail_prob>",
-            "<heavy_tail_std_m>0.012</heavy_tail_std_m>",
-            "<burst_dropout_prob>0.001</burst_dropout_prob>",
-            "<burst_dropout_max_len>4</burst_dropout_max_len>",
+        required_specs = (
+            ("heavy_tail_prob", "0.005", "lidar_heavy_tail_prob"),
+            ("heavy_tail_std_m", "0.012", None),
+            ("burst_dropout_prob", "0.001", "lidar_burst_dropout_prob"),
+            ("burst_dropout_max_len", "4", None),
         )
         for model in tim_models:
             with self.subTest(model=model):
                 text = (MODELS_DIR / model / f"{model}.urdf.xacro").read_text(encoding="utf-8")
-                for tag in required_tags:
-                    self.assertEqual(text.count(tag), 2, f"{model} expected 2 occurrences of {tag}")
+                for tag_name, default_val, xacro_arg in required_specs:
+                    literal = f"<{tag_name}>{default_val}</{tag_name}>"
+                    if text.count(literal) == 2:
+                        continue
+                    if xacro_arg is not None:
+                        arg_decl = f'<xacro:arg name="{xacro_arg}" default="{default_val}"/>'
+                        arg_use = f"<{tag_name}>$(arg {xacro_arg})</{tag_name}>"
+                        self.assertIn(arg_decl, text, f"{model} missing default xacro arg {arg_decl}")
+                        self.assertEqual(text.count(arg_use), 2, f"{model} expected 2 occurrences of {arg_use}")
+                    else:
+                        self.fail(f"{model} expected 2 occurrences of {literal}")
 
     def test_kt_cart_non_oci_profile_descriptor_fidelity_and_staging(self) -> None:
         valid_status = ("SAME", "GAP", "INTENDED", "UNKNOWN")

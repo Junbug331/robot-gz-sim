@@ -115,28 +115,52 @@ print(val)
 PY
 }
 
+gazebo_container_src_dir() {
+    local container="$1" repo_root="$2"
+    local repo_name
+    repo_name="$(basename "${repo_root:-agent_drive}")"
+    if [ -n "${AGENT_DRIVE_CONTAINER_SRC:-}" ]; then
+        printf '%s\n' "${AGENT_DRIVE_CONTAINER_SRC}"
+        return 0
+    fi
+    if [ -n "$container" ]; then
+        local mount_dest=""
+        if [ -n "$repo_root" ]; then
+            mount_dest="$(docker inspect -f '{{range .Mounts}}{{println .Source "|" .Destination}}{{end}}' "$container" 2>/dev/null \
+                | awk -F'|' -v src="$repo_root" '$1 == src {print $2; exit}')"
+        fi
+        if [ -n "$mount_dest" ] && docker exec "$container" test -f "${mount_dest}/CMakeLists.txt" 2>/dev/null; then
+            printf '%s\n' "$mount_dest"
+            return 0
+        fi
+        local cand
+        for cand in "${AGENT_DRIVE_CONTAINER_SRC:-/root/agent_drive}" "/root/workspace/${repo_name}"; do
+            if docker exec "$container" test -f "${cand}/CMakeLists.txt" 2>/dev/null; then
+                printf '%s\n' "$cand"
+                return 0
+            fi
+        done
+    fi
+    printf '%s\n' "${repo_root:-${AGENT_DRIVE_CONTAINER_SRC:-/root/agent_drive}}"
+}
+
 gazebo_build_hint() {
     local repo_root="$1" container="$2"
-    local repo_name src_dir
+    local src_dir
     if [ -z "$repo_root" ]; then
-        cat <<'EOF'
+        src_dir="${AGENT_DRIVE_CONTAINER_SRC:-<agent_drive_root>}"
+        cat <<EOF
 Pass --agent-drive-root <path> (or set AGENT_DRIVE_ROOT=<path>) pointing to your agent_drive checkout,
 then build a Gazebo-ON agent_drive_web_live into <agent_drive>/build_gazebo/:
-  cmake -G Ninja -S /root/agent_drive -B /root/agent_drive/build_gazebo \
-    -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \
-    -DGAZEBO_SIM_BUILD_SIMULATOR=OFF -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \
-  cmake --build /root/agent_drive/build_gazebo --target agent_drive_web_live -j "$(nproc)"
+  cmake -G Ninja -S ${src_dir} -B ${src_dir}/build_gazebo \\
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_ROS_GAZEBO_SIM=ON \\
+    -DGAZEBO_SIM_BUILD_SIMULATOR=OFF -DBUILD_WITH_DINKEY=OFF -DBUILD_WITH_LICENSE_KEY=OFF && \\
+  cmake --build ${src_dir}/build_gazebo --target agent_drive_web_live -j "\$(nproc)"
 EOF
         return 0
     fi
-    repo_name="$(basename "$repo_root")"
     if [ -n "$container" ]; then
-        if [ "$repo_name" = "agent_drive" ] &&
-            docker exec "$container" test -f /root/agent_drive/CMakeLists.txt 2>/dev/null; then
-            src_dir="/root/agent_drive"
-        else
-            src_dir="/root/workspace/${repo_name}"
-        fi
+        src_dir="$(gazebo_container_src_dir "$container" "$repo_root")"
         cat <<EOF
 Build a Gazebo-ON agent_drive_web_live for this checkout inside container '${container}':
   docker exec ${container} bash -lc 'cmake -G Ninja -S ${src_dir} -B ${src_dir}/build_gazebo \\
@@ -401,17 +425,19 @@ resolve_gazebo_web_binary() {
             )
         fi
         if [ -n "$container" ]; then
+            local c_src
+            c_src="$(gazebo_container_src_dir "$container" "$repo_root")"
+            if [ -n "$c_src" ]; then
+                candidates+=(
+                    "${c_src}/build_gazebo/app/agent_drive_web_live"
+                    "${c_src}/build/app/agent_drive_web_live"
+                    "${c_src}/build/agent_drive_web_live"
+                )
+            fi
             if [ -n "$repo_name" ]; then
                 candidates+=(
                     "/root/workspace/${repo_name}/build_gazebo/app/agent_drive_web_live"
                     "/root/workspace/${repo_name}/build/app/agent_drive_web_live"
-                )
-            fi
-            if [ "$repo_name" = "agent_drive" ] || [ -z "$repo_name" ]; then
-                candidates+=(
-                    "/root/agent_drive/build_gazebo/app/agent_drive_web_live"
-                    "/root/agent_drive/build/app/agent_drive_web_live"
-                    "/root/agent_drive/build/agent_drive_web_live"
                 )
             fi
         fi

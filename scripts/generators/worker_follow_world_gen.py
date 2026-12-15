@@ -1165,7 +1165,7 @@ def build_route_metadata() -> dict:
     }
 
 
-# Tight 1.0 m L-corner scene constants matching agent_drive surge2_follow_corner_rig.h::twoAisles().
+# Tight 1.0 m L-corner scene constants (two perpendicular 1.00 m aisles meeting at x=6.50 m).
 TIGHT_CORNER_AISLE_WIDTH_M = 1.00
 TIGHT_CORNER_X_M = 6.50
 TIGHT_CORNER_START_HALL = (-1.50, 1.50, -1.20, 1.20)

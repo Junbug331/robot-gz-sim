@@ -748,6 +748,20 @@ def _build_robot_nodes(context, *args, **kwargs):
             )
         xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
 
+    # Optional realism overrides: forward only when explicitly set AND declared by this robot's xacro.
+    for opt_arg in (
+        "wheel_state_rate_hz",
+        "enable_battery_discharge",
+        "hold_at_dock_torque_nm",
+        "lidar_scan_rate_hz",
+        "lidar_low_remission_max_range_m",
+        "lidar_heavy_tail_prob",
+        "lidar_burst_dropout_prob",
+    ):
+        opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
+        if opt_val and _xacro_declares_arg(xacro_path, opt_arg):
+            xacro_args.append(f"{opt_arg}:={opt_val}")
+
     xacro_cmd = ["xacro", " ", xacro_path]
     for item in xacro_args:
         xacro_cmd.extend([" ", item])
@@ -1251,6 +1265,13 @@ def generate_launch_description():
         DeclareLaunchArgument("d455_color_height", default_value="480"),
         DeclareLaunchArgument("d455_color_fps", default_value="30"),
         DeclareLaunchArgument("d455_subpixel_rms_px", default_value="0.08"),
+        DeclareLaunchArgument("wheel_state_rate_hz", default_value=""),
+        DeclareLaunchArgument("enable_battery_discharge", default_value=""),
+        DeclareLaunchArgument("hold_at_dock_torque_nm", default_value=""),
+        DeclareLaunchArgument("lidar_scan_rate_hz", default_value=""),
+        DeclareLaunchArgument("lidar_low_remission_max_range_m", default_value=""),
+        DeclareLaunchArgument("lidar_heavy_tail_prob", default_value=""),
+        DeclareLaunchArgument("lidar_burst_dropout_prob", default_value=""),
     ]
 
     gz_bridge = Node(

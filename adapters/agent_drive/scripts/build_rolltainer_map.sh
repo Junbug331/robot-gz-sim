@@ -117,17 +117,28 @@ fi
 if [ -z "$extractor" ] || [ ! -f "$extractor" ] || [ ! -x "$extractor" ]; then
     cat >&2 <<EOF
 [build_rolltainer_map] REFUSED: p2d_extract_map executable not found (checked P2D_EXTRACT_MAP, ${product}/build/perception2d/examples/p2d_extract_map, ${product}/build_gazebo/perception2d/examples/p2d_extract_map).
-Build it inside the agent_drive container:
-  cmake -G Ninja -S /root/agent_drive -B /root/agent_drive/build -DCMAKE_BUILD_TYPE=Release && \\
-  cmake --build /root/agent_drive/build --target p2d_extract_map -j "\$(nproc)"
+Build it inside your build container (e.g. with -S ${product} -B ${product}/build):
+  cmake -G Ninja -S "${product}" -B "${product}/build" -DCMAKE_BUILD_TYPE=Release && \\
+  cmake --build "${product}/build" --target p2d_extract_map -j "\$(nproc)"
 or set P2D_EXTRACT_MAP=/path/to/p2d_extract_map.
 EOF
     exit 2
 fi
 
-surge_topology_dir="${SURGE_TOPOLOGY_DIR:-$HOME/workspace/rovimapper/ref/surge_topology}"
-if [ ! -d "$surge_topology_dir" ]; then
-    echo "[build_rolltainer_map] REFUSED: SURGE_TOPOLOGY_DIR '${surge_topology_dir}' does not exist (set SURGE_TOPOLOGY_DIR to your local surge_topology checkout)" >&2
+surge_topology_dir="${SURGE_TOPOLOGY_DIR:-}"
+if [ -z "$surge_topology_dir" ]; then
+    for _topo_cand in \
+        "${product}/../rovimapper/ref/surge_topology" \
+        "${SIM_DIR}/../rovimapper/ref/surge_topology" \
+        "${HOME}/workspace/rovimapper/ref/surge_topology"; do
+        if [ -d "$_topo_cand" ]; then
+            surge_topology_dir="$_topo_cand"
+            break
+        fi
+    done
+fi
+if [ -z "$surge_topology_dir" ] || [ ! -d "$surge_topology_dir" ]; then
+    echo "[build_rolltainer_map] REFUSED: SURGE_TOPOLOGY_DIR not found (set SURGE_TOPOLOGY_DIR to your local surge_topology checkout)" >&2
     exit 2
 fi
 

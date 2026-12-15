@@ -63,15 +63,7 @@ def _configure_adapter(*, with_camera_sources: bool) -> subprocess.CompletedProc
     if not cmake_bin:
         raise unittest.SkipTest("cmake not found in PATH")
 
-    ws_dir = pathlib.Path.home() / "agent_drive_ws"
-    if ws_dir.is_dir():
-        base_tmp = ws_dir / ".tmp_adapter_camera_guard"
-        base_tmp.mkdir(parents=True, exist_ok=True)
-        tmp_parent: str | None = str(base_tmp)
-    else:
-        base_tmp = None
-        tmp_parent = None
-    with tempfile.TemporaryDirectory(prefix="case_", dir=tmp_parent) as tmp:
+    with tempfile.TemporaryDirectory(prefix="case_adapter_camera_guard_") as tmp:
         root = pathlib.Path(tmp)
         src_dir = root / "fake_agent_drive"
         build_dir = root / "build"
@@ -127,11 +119,6 @@ def _configure_adapter(*, with_camera_sources: bool) -> subprocess.CompletedProc
             f"-DCMAKE_PREFIX_PATH={prefix_dir}",
         ]
         result = subprocess.run(cmd, env=env, text=True, capture_output=True, check=False)
-    if base_tmp is not None:
-        try:
-            base_tmp.rmdir()
-        except OSError:
-            pass
     return result
 
 

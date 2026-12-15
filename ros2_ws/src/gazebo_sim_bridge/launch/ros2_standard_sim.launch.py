@@ -63,6 +63,13 @@ def generate_launch_description():
         DeclareLaunchArgument("d455_color_height", default_value="480"),
         DeclareLaunchArgument("d455_color_fps", default_value="30"),
         DeclareLaunchArgument("d455_subpixel_rms_px", default_value="0.08"),
+        DeclareLaunchArgument("wheel_state_rate_hz", default_value=""),
+        DeclareLaunchArgument("enable_battery_discharge", default_value=""),
+        DeclareLaunchArgument("hold_at_dock_torque_nm", default_value=""),
+        DeclareLaunchArgument("lidar_scan_rate_hz", default_value=""),
+        DeclareLaunchArgument("lidar_low_remission_max_range_m", default_value=""),
+        DeclareLaunchArgument("lidar_heavy_tail_prob", default_value=""),
+        DeclareLaunchArgument("lidar_burst_dropout_prob", default_value=""),
     ]
 
     include = IncludeLaunchDescription(
@@ -106,6 +113,13 @@ def generate_launch_description():
             "d455_color_height": LaunchConfiguration("d455_color_height"),
             "d455_color_fps": LaunchConfiguration("d455_color_fps"),
             "d455_subpixel_rms_px": LaunchConfiguration("d455_subpixel_rms_px"),
+            "wheel_state_rate_hz": LaunchConfiguration("wheel_state_rate_hz"),
+            "enable_battery_discharge": LaunchConfiguration("enable_battery_discharge"),
+            "hold_at_dock_torque_nm": LaunchConfiguration("hold_at_dock_torque_nm"),
+            "lidar_scan_rate_hz": LaunchConfiguration("lidar_scan_rate_hz"),
+            "lidar_low_remission_max_range_m": LaunchConfiguration("lidar_low_remission_max_range_m"),
+            "lidar_heavy_tail_prob": LaunchConfiguration("lidar_heavy_tail_prob"),
+            "lidar_burst_dropout_prob": LaunchConfiguration("lidar_burst_dropout_prob"),
         }.items(),
     )
 

@@ -103,11 +103,13 @@ def discover_robots(sim_dir: Path, adapter_dir: Path | None = None) -> list[dict
     profiles_of = adapter_profiles_by_model(adapter_dir)
 
     for entry in sorted(models_path.iterdir()):
-        if not entry.is_dir() or entry.name in ("common", "jetty_demo", "jetty_demo_dart", "map_probe", "rolltainers", "__pycache__"):
+        if not entry.is_dir():
+            continue
+        yaml_path = entry / "model.yaml"
+        if not yaml_path.is_file():
             continue
 
         model_stem = entry.name
-        yaml_path = entry / "model.yaml"
         spec_path = entry / "SPEC.md"
         stl_path = entry / "model.stl"
 
@@ -483,11 +485,38 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
     }
 
 
+def run_doctor(sim_dir: Path, robots: list[dict], worlds: list[dict], fleets: list[dict], adapters: dict[str, Path], gpu_name: str | None, image: str, free_port: int | None) -> int:
+    """Print an actionable, path-independent environment preflight report for ROS 2 and client adapters."""
+    docker_ok = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    image_ok = (
+        docker_ok
+        and subprocess.run(["docker", "image", "inspect", image], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    )
+    adapter_names = sorted(adapters.keys())
+    print(f"\n{BOLD}=== robot-gz-sim Doctor ==={RESET}")
+    print(f"  {CYAN}Sim Root:{RESET}      {sim_dir}")
+    print(f"  {CYAN}Docker:{RESET}        {'OK' if docker_ok else 'UNAVAILABLE (check docker daemon / group)'}")
+    print(f"  {CYAN}Sim Image:{RESET}     {image} ({'FOUND' if image_ok else 'NOT FOUND locally — build or pull'})")
+    print(f"  {CYAN}GPU:{RESET}           {gpu_name or 'None detected (CPU fallback)'}")
+    print(f"  {CYAN}Free Web Port:{RESET} {free_port if free_port is not None else 'none free in 9090..9189'}")
+    print(f"  {CYAN}Models:{RESET}        {len(robots)} ({', '.join(r['stem'] for r in robots)})")
+    print(f"  {CYAN}Worlds:{RESET}        {len(worlds)} SDF files")
+    print(f"  {CYAN}Fleets:{RESET}        {len(fleets)} fleet configs")
+    print(f"  {CYAN}Adapters:{RESET}      {', '.join(adapter_names) if adapter_names else 'none (standalone ROS 2 / GZS1)'}")
+    print(f"\n{BOLD}Quick-Start Examples (zero hardcoded paths):{RESET}")
+    print(f"  ROS 2 (Nav2 / slam_toolbox / RViz2):  ./sim.sh --ros2 --robot generic --world warehouse --headless")
+    print(f"  ROS 2 with realism preset:            ./sim.sh --ros2 --robot lifter --world rolltainer_cluttered_aisle --realism standard")
+    print(f"  Standalone GZS1 simulator:            ./sim.sh --sim-only --robot lifter --world pick --headless")
+    if adapter_names:
+        print(f"  Client adapter ({adapter_names[0]}):          ./sim.sh --adapter {adapter_names[0]} --robot lifter --world pick")
+    return 0 if (docker_ok and image_ok and len(robots) > 0 and len(worlds) > 0) else 1
+
+
 def main() -> int:
     free_port = find_free_web_port(9090)
 
     parser = argparse.ArgumentParser(
-        description="Dynamic 3D robot, world, and fleet simulator launcher.",
+        description="Dynamic 3D robot, world, and fleet simulator launcher (ROS 2, GZS1, or client adapters).",
         epilog=(
             "Additional flags (e.g. --local-assets, --enable-depth, --enable-sim-clock, "
             "--enable-arm, --enable-cameras, or '-- <ros2 launch args>') are forwarded "
@@ -502,11 +531,16 @@ def main() -> int:
     parser.add_argument("--port", "-p", type=web_port_number, default=None, help=f"Web UI port (default: first free from 9090; now {free_port})")
     parser.add_argument("--adapter", default=os.environ.get("GAZEBO_SIM_ADAPTER"), help="Client adapter folder under adapters/ (default: the only one found)")
     parser.add_argument("--sim-only", action="store_true", help="Launch standalone Gazebo 3D simulation only (no client app)")
+    parser.add_argument("--ros2", action="store_true", help="Launch in standard ROS 2 mode (/clock, /odom, /scan, /imu, /cmd_vel, /tf; implies --sim-only --transport ros2)")
+    parser.add_argument("--transport", choices=["gzs1", "ros2", "both"], default=None, help="Simulator transport mode: gzs1 (default), ros2 (standard ROS 2 topics), or both")
+    parser.add_argument("--ros-domain-id", type=int, default=None, help="ROS_DOMAIN_ID for --ros2 / --transport ros2|both (default: $ROS_DOMAIN_ID or 77)")
+    parser.add_argument("--realism", choices=["nominal", "standard", "field"], default=None, help="Physics/sensor realism preset: nominal (default), standard, or field")
     parser.add_argument("--headless", action="store_true", help="Run simulation in background without opening 3D GUI window")
     parser.add_argument("--gpu", choices=["auto", "nvidia", "cpu"], default="auto", help="GPU acceleration mode (default: auto)")
     parser.add_argument("--list-robots", "--list-models", action="store_true", help="Display all dynamically detected 3D robot models")
     parser.add_argument("--list-worlds", action="store_true", help="Display all dynamically detected simulation worlds")
     parser.add_argument("--list-fleets", action="store_true", help="Display all dynamically detected multi-robot fleet configs")
+    parser.add_argument("--doctor", action="store_true", help="Check Docker, image, GPU, models, worlds, adapters, and print ready-to-run commands")
     parser.add_argument("--dry-run", action="store_true", help="Validate configuration, resolve paths, print launch commands and exit")
 
     args, extra_args = parser.parse_known_args()
@@ -518,6 +552,9 @@ def main() -> int:
     adapters = discover_adapters(SIM_DIR)
 
     listing_adapter = adapter_if_unambiguous(adapters, args.adapter)
+    if args.doctor:
+        img = args.image or os.environ.get("GAZEBO_SIM_IMAGE") or "gazebo_sim:local"
+        return run_doctor(SIM_DIR, discover_robots(SIM_DIR, listing_adapter), worlds, fleets, adapters, gpu_name, img, free_port)
     if args.list_robots:
         print_robots_table(discover_robots(SIM_DIR, listing_adapter))
         return 0
@@ -527,6 +564,11 @@ def main() -> int:
     if args.list_fleets:
         print_fleets_table(fleets)
         return 0
+
+    if args.ros2:
+        args.sim_only = True
+        if args.transport is None:
+            args.transport = "ros2"
 
     resolved_robot = "dual_lidar_amr"
     world_arg_for_cmd = "worlds/warehouse/dynamic_logistics_warehouse.sdf"
@@ -710,6 +752,15 @@ def main() -> int:
             f"--{mode}",
         ]
 
+    if args.transport and target in ("standalone", "fleet_standalone"):
+        cmd.extend(["--transport", args.transport])
+    if args.ros_domain_id is not None and target in ("standalone", "fleet_standalone"):
+        cmd.extend(["--ros-domain-id", str(args.ros_domain_id)])
+    if args.realism:
+        if target in ("standalone", "fleet_standalone"):
+            cmd.extend(["--realism", args.realism])
+        else:
+            os.environ["GAZEBO_SIM_REALISM"] = args.realism
     if args.image:
         cmd.extend(["--image", args.image])
     if args.dry_run:

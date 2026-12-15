@@ -50,25 +50,37 @@ ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py \
   headless:=false
 ```
 
-## 3. Option B: Simulator Container + Host ROS 2 Lyrical
+## 3. Option B: One-Line Launcher (`./sim.sh --ros2`) or Raw Docker
 
-Build the simulator image once, then run it on loopback DDS (`ROS_DOMAIN_ID=77`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`):
+From any copy or renamed folder of `robot-gz-sim` (zero hardcoded paths):
+
+```bash
+# Check Docker, simulator image, GPU, models, worlds, and ready-to-run commands
+./sim.sh --doctor
+
+# Terminal 1: start ANY robot in ANY world in standard ROS 2 mode (GUI or --headless)
+./sim.sh --ros2 --robot generic --world warehouse --headless
+# Or with realistic 50 Hz wheel telemetry, battery discharge, dock hold, and dark-surface LiDAR drop:
+./sim.sh --ros2 --robot lifter --world rolltainer_cluttered_aisle --realism standard --headless
+
+# Terminal 2 (host with ROS 2 Lyrical): verify topics on the matching domain (default 77, or --ros-domain-id <N>)
+export ROS_DOMAIN_ID=77
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 topic list
+```
+
+Raw Docker equivalent (no wrapper script):
 
 ```bash
 docker build -f docker/Dockerfile -t gazebo_sim:local .
 
-# Terminal 1: start simulator in standard ROS 2 mode
 docker run --rm --network=host \
+  -e ROS_DOMAIN_ID=77 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
   gazebo_sim:local \
   ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py \
     robot:=generic_diff_drive \
     world:=/opt/gazebo_sim/worlds/warehouse/warehouse.sdf \
     headless:=true
-
-# Terminal 2 (host with ROS 2 Lyrical): verify topics on the matching domain
-export ROS_DOMAIN_ID=77
-export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
-ros2 topic list
 ```
 
 ## 4. Running `slam_toolbox` (Online Async Mapping)

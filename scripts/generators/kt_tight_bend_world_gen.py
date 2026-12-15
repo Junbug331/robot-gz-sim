@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Gazebo Jetty narrow-passage world generator for KT-Cart-OCI Q2.01 SURGE baselines.
+"""Gazebo Jetty narrow-passage world generator for tight-bend and narrow-aisle benchmarks.
 
 Zero external dependencies (Python stdlib only). Builds two deterministic,
-primitive-only worlds matching the probe scenes in agent_drive's
-`cart_path_main_probe.cpp`:
+primitive-only worlds matching the tight-passage benchmark scenes:
   1. `kt_tight_bend.sdf` (KT_THREAD):
      - Start hall:  x in [0.0, 2.2], y in [-1.2, +1.2] (2.2 m x 2.4 m)
      - Entry aisle: x in [2.0, 4.25], y in [-0.44, +0.44] (0.88 m clear width)

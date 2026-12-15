@@ -54,7 +54,7 @@ emit_sim_fail() {
 export HOME="/tmp/gazebo_home_$$"
 export XDG_RUNTIME_DIR="/tmp/gazebo_xdg_$$"
 export ROS_HOME="/tmp/gazebo_ros_$$"
-export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 chmod 0700 "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 
@@ -435,13 +435,19 @@ PY
     fi
 
     HAS_SIM_SEED_ARG=0
+    HAS_TRANSPORT_ARG=0
     for _a in "$@"; do
         case "$_a" in
             sim_seed:=*) HAS_SIM_SEED_ARG=1 ;;
+            transport_mode:=*) HAS_TRANSPORT_ARG=1 ;;
         esac
     done
     if [ "$HAS_SIM_SEED_ARG" -eq 0 ]; then
         LAUNCH_EXTRA+=("sim_seed:=${SIM_SEED}")
+    fi
+    SIM_TRANSPORT="${GAZEBO_SIM_TRANSPORT:-gzs1}"
+    if [ "$HAS_TRANSPORT_ARG" -eq 0 ] && [ "$SIM_TRANSPORT" != "gzs1" ]; then
+        LAUNCH_EXTRA+=("transport_mode:=${SIM_TRANSPORT}")
     fi
 
     ros2 launch gazebo_sim_bridge generic_diff_drive_sim.launch.py \
