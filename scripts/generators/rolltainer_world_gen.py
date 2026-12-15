@@ -747,7 +747,7 @@ def render_rolltainer_world_sdf(
 
 
 def render_rolltainer_tool_yaml(preset: CartPreset) -> str:
-    """Render rolltainer_pose/config.yaml matching the chosen cart preset."""
+    """Render rolltainer_pose/config.yaml matching the chosen cart preset and lifter deck."""
     return (
         f"# rolltainer_pose Gazebo seed ({preset.name}: {preset.description}).\n"
         f"width: {preset.width_m:.4f}\n"
@@ -757,4 +757,9 @@ def render_rolltainer_tool_yaml(preset: CartPreset) -> str:
         f"swivel_offset: {preset.swivel_offset_m:.4f}\n"
         f"entry_distance: {preset.entry_distance_m:.4f}\n"
         f"entry_side: {preset.entry_side}\n"
+        f"deck_length: {DEFAULT_RIG.deck_len_m:.4f}\n"
+        f"deck_width: {DEFAULT_RIG.deck_wid_m:.4f}\n"
+        f"deck_rest_top_z: {DEFAULT_RIG.deck_down_top_z_m:.4f}\n"
+        f"deck_center_x: {DEFAULT_RIG.deck_center_x_m:.4f}\n"
+        f"deck_center_y: 0.0000\n"
     )
