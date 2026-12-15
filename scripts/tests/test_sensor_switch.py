@@ -63,12 +63,12 @@ class SensorSwitchTests(unittest.TestCase):
         with mock.patch.object(sw.shutil, "which", return_value="/usr/bin/docker"):
             self.assertEqual(
                 sw.discover_sim_container(
-                    runner=lambda _c: _cp("agent_drive\trovifylab/agent_drive_dev:latest\nmy_sim\trovifylab/gazebo_sim:latest\n")
+                    runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\nmy_sim\trovifylab/gazebo_sim:latest\n")
                 ),
                 "my_sim",
             )
             with self.assertRaises(sw.SwitchError):
-                sw.discover_sim_container(runner=lambda _c: _cp("agent_drive\trovifylab/agent_drive_dev:latest\n"))
+                sw.discover_sim_container(runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\n"))
             with self.assertRaises(sw.SwitchError):
                 sw.discover_sim_container(
                     runner=lambda _c: _cp("sim_a\trovifylab/gazebo_sim:a\nsim_b\trovifylab/gazebo_sim:b\n")

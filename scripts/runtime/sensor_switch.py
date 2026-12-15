@@ -2,7 +2,7 @@
 """Runtime sensor cable unplug/replug switch for a running robot-gz-sim instance.
 
 Toggles any simulated sensor/device stream on or off while the simulator and
-connected client (e.g. agent_drive) keep running, without restarting either side:
+connected client (e.g. a downstream navigation stack) keep running, without restarting either side:
 
     python3 scripts/runtime/sensor_switch.py status
     python3 scripts/runtime/sensor_switch.py unplug imu
@@ -272,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="sensor_switch.py",
         description=(
             "Unplug or replug individual simulated sensors/devices at runtime "
-            "without restarting Gazebo or agent_drive."
+            "without restarting Gazebo or the connected client."
         ),
     )
     parser.add_argument(
