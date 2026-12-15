@@ -48,6 +48,7 @@ SIM_DIR = ADAPTER_DIR.parent.parent
 EXECUTABLE_SH_SCRIPTS = (
     "run_gazebo_robot.sh",
     "run_gazebo_fleet.sh",
+    "run_gazebo_multi_robots.sh",
     "run_orgo_deck.sh",
     "build_rolltainer_map.sh",
     "verify_agent_drive_on_gate.sh",

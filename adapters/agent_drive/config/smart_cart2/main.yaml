@@ -1,0 +1,144 @@
+# Smart-Cart fleet slot 2 (smart_cart2) hardware-mode profile for Gazebo Jetty (simulation_enabled: false; port base 26650).
+# Geometry, upside-down STL-27L mount, and WT901 IMU mount match sim/robot-gz-sim/adapters/agent_drive/robots/smart_cart.robot.yaml
+# and trolley_cart.urdf.xacro; loopback-only simulator endpoints and zero external CAN/USB/network device addresses.
+
+simulation_enabled: false
+
+robot:
+  name: smart_cart2
+  description: smart_cart
+
+wheel_base: 0.284
+wheel_radius: 0.0855
+gear_ratio: 1.3355
+encoder_counts_per_rev: 4096
+
+motor_type: zlac_can
+motor_config: motor.yaml
+
+robot_footprint:
+  vertices: [[0.30, 0.23], [-0.30, 0.23], [-0.30, -0.23], [0.30, -0.23]]
+  source: "user 2026-10-19: the cart is 600 x 460 mm; base_link assumed at its centre"
+
+odom_mode: fuse
+imu_yaw_source: preintegrated
+imu_yaw_gyro_axis: z
+imu_yaw_gyro_invert: true
+deskew_mode: piecewise
+deskew_imu_time_offset_s: 0.011
+auto_start_slam: false
+joystick_type: none
+camera_devices: []
+
+# RoviSlam2D 2D scan-matching parameters (aligned with real Smart-Cart ESKF/odom tuning; resolutions in mm).
+resolutions: [150, 300, 500, 1500]
+data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
+minimum_number_of_points: 3
+alpha: 0.333
+weight_prev_p2p: 0.01
+weight_odom_theta: 0.1
+weight_odom_translation: 0.01
+apply_filter: true
+filter_window_size: 10
+filter_mode: eskf
+fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
+iir_alpha: 0.33
+ceres_num_threads: 3
+eskf_q_trans_std: 0.008
+eskf_q_rot_std: 0.008
+eskf_r_trans_std: 0.04
+eskf_r_rot_std: 0.03
+eskf_identity_q_inflate: 1
+eskf_q_mode: odom_prop
+eskf_icp_reject_reseed_frames: 30
+fuse_guard_mode: dead_imu
+fuse_dead_imu_ratio: 0.0
+fuse_imu_wheel_max_disagree_deg: 10.0
+fuse_reset_imu_on_disagree: true
+catastrophic_frame_guard_enabled: true
+catastrophic_max_v_m_s: 3.6
+catastrophic_max_w_rad_s: 5.0
+tracking_loss_dead_reckon_m: 4.0
+tracking_local_reanchor: false
+tracking_loss_poor_limit_seen: 0.80
+tracking_loss_fair_limit_s: 30
+tracking_loss_camera_check: false
+vision_startup:
+  ir_exposure: 60
+
+lidar:
+  num_lidars: 1
+  lidar_0:
+    type: gazebo
+    simulated_model: stl27l
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26660
+    min_range_m: 0.15
+    max_range_m: 25.0
+    upside_down: true
+    reconnect: true
+
+sensor_extrinsics:
+  b_T_l0: [-0.01523208, 0.99988399, 0.0, 0.415885, -0.99988399, -0.01523208, 0.0, 0.001126, 0.0, 0.0, 1.0, 0.135, 0.0, 0.0, 0.0, 1.0]
+
+imu:
+  vendor: gazebo
+  gazebo:
+    endpoint: "tcp://127.0.0.1:26670"
+    stamp_path: "sample_clock"
+    # Identity matches the physical rig: imu_link is mounted upside-down in the URDF,
+    # and imu_yaw_gyro_invert: true flips raw gyro_z into base yaw.
+    b_T_imu: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false
+
+drift_reloc_enabled: false
+surge_nodes_gates:
+  drift_safeguard_hold: false
+  localization_hold: false
+  slam_health_gate: false
+  surge_outline_check: false
+  surge_turn_guard: false
+  surge_direct_window: false
+  surge_free_place: false
+  surge_topo_attach_limit: false
+  queue_replace_mission: false
+  motor_enable_admission: false
+  surge_watchdog_abort: false
+  surge_dock_check: false
+  surge_start_inflation_check: false
+
+surge_config: "surge_planner_2d_pointcloud.yaml"
+surge_drive: true
+surge_trace: false
+surge_nodes_docks: true
+surge_nodes_pass_straight: true
+planner_speed_scale: 1.0
+nav_planner: surge
+nav_params:
+  rgr:
+    max_v: 0.8
+    max_w: 0.8
+    accel: 0.5
+    base_speed: 0.1
+
+tool_capabilities:
+  arm: false
+  camera: false
+  io_board: false
+  st_tof: false
+  gripper: false
+
+worker_track:
+  shutter:
+    enabled: false

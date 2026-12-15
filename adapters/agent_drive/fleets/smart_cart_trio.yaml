@@ -1,0 +1,51 @@
+# Three-cart Smart-Cart fleet preset for Gazebo Jetty + agent_drive_web_live.
+# Pairs directly with adapters/agent_drive/config/{smart_cart,smart_cart2,smart_cart3}/
+# (port bases 26550, 26650, 26750; web ports 9091, 9092, 9093) and run_gazebo_fleet.sh.
+fleet_schema_version: 1
+world: basic/calibration_room.sdf
+fleet_seed: 20261215
+transport_mode: gzs1
+min_spawn_separation_m: 0.8
+
+sim_clock:
+  enabled: true
+  rate_hz: 100.0
+  stale_timeout_ms: 100
+
+network:
+  bind_host: "127.0.0.1"
+  port_stride: 100
+
+d2d:
+  mode: passthrough
+
+robots:
+  - name: smart_cart
+    role: lead
+    model: trolley_cart
+    profile: smart_cart
+    host: local
+    port_base: 26550
+    web_port: 9091
+    spawn: { x: 0.0, y: -1.8, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: smart_cart2
+    role: peer
+    model: trolley_cart
+    profile: smart_cart2
+    host: local
+    port_base: 26650
+    web_port: 9092
+    spawn: { x: 0.0, y: 0.0, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: smart_cart3
+    role: peer
+    model: trolley_cart
+    profile: smart_cart3
+    host: local
+    port_base: 26750
+    web_port: 9093
+    spawn: { x: 0.0, y: 1.8, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
