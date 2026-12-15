@@ -11,6 +11,7 @@ robot:
 wheel_base: 0.50
 wheel_radius: 0.08
 gear_ratio: 1.0
+encoder_counts_per_rev: 4096
 
 motor_type: zlac_can
 motor_config: motor.yaml

@@ -11,6 +11,7 @@ robot:
 wheel_base: 0.565
 wheel_radius: 0.080
 gear_ratio: 9.9609
+encoder_counts_per_rev: 10000
 
 motor_type: moons_can
 motor_config: motor.yaml

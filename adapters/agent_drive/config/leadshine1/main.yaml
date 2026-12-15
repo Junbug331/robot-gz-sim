@@ -11,6 +11,7 @@ robot:
 wheel_base: 0.552
 wheel_radius: 0.080
 gear_ratio: 18.8569
+encoder_counts_per_rev: 131072
 
 motor_type: leadshine_can
 motor_config: motor.yaml

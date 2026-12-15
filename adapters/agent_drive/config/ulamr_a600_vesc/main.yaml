@@ -11,6 +11,7 @@ robot:
 wheel_base: 0.613
 wheel_radius: 0.050
 gear_ratio: 14.6394
+encoder_counts_per_rev: 60
 
 motor_type: vesc_can
 motor_config: motor.yaml
