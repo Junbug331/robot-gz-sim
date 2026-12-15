@@ -280,10 +280,10 @@ TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetHoldsAsymmetricPreloadWith
         prev_tl = out.left_torque_nm;
         prev_tr = out.right_torque_nm;
     }
-    ASSERT_NEAR(vl, 0.0, 1e-3);
-    ASSERT_NEAR(vr, 0.0, 1e-3);
-    ASSERT_NEAR(ctrl.leftIntegratorNm(), -kPreloadL, 0.02);
-    ASSERT_NEAR(ctrl.rightIntegratorNm(), -kPreloadR, 0.02);
+    ASSERT_LT(std::abs(vl), cfg.idle_stop_vel_rad_s);
+    ASSERT_LT(std::abs(vr), cfg.idle_stop_vel_rad_s);
+    ASSERT_NEAR(ctrl.leftIntegratorNm() - cfg.kp_nm_per_rad_s * vl, -kPreloadL, 0.05);
+    ASSERT_NEAR(ctrl.rightIntegratorNm() - cfg.kp_nm_per_rad_s * vr, -kPreloadR, 0.05);
 
     // 2. Hold for 2.0 s while wheels stay inside idle_stop_vel_rad_s (0.02 rad/s), then
     //    smoothly unload over 0.5 s (as the cart transfers onto its floor casters) and
@@ -303,11 +303,90 @@ TEST(WheelSpeedTorqueControllerTest, EnabledZeroTargetHoldsAsymmetricPreloadWith
             peak_v_hold = std::max({peak_v_hold, std::abs(vl), std::abs(vr)});
         }
     }
-    EXPECT_LT(max_step_tl, 0.05);
-    EXPECT_LT(max_step_tr, 0.05);
-    EXPECT_LT(peak_v_hold, 0.005);
+    EXPECT_LT(max_step_tl, 0.01);
+    EXPECT_LT(max_step_tr, 0.01);
+    EXPECT_LT(peak_v_hold, cfg.idle_stop_vel_rad_s);
     EXPECT_NEAR(vl, 0.0, 1e-3);
     EXPECT_NEAR(vr, 0.0, 1e-3);
+    EXPECT_NEAR(ctrl.leftIntegratorNm(), 0.0, 1e-3);
+    EXPECT_NEAR(ctrl.rightIntegratorNm(), 0.0, 1e-3);
+}
+
+TEST(WheelSpeedTorqueControllerTest, ArmedStandstillBleedsDockingPreloadBeforeLiftAndLeave)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled                     = true;
+    cfg.kp_nm_per_rad_s             = 16.0;
+    cfg.ki_nm_per_rad               = 64.0;
+    cfg.max_wheel_torque_nm         = 35.0;
+    cfg.idle_stop_vel_rad_s         = 0.02;
+    cfg.standstill_integrator_tau_s = 0.20;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Build strong asymmetric docking/turn preload while driving (target != 0).
+    for (int i = 0; i < 400; ++i)
+    {
+        ctrl.step(true, 2.0, -2.0, 1.85, -1.90, 0.001);
+    }
+    ASSERT_GT(ctrl.leftIntegratorNm(), 1.5);
+    ASSERT_LT(ctrl.rightIntegratorNm(), -1.0);
+
+    // 1. Hold armed at standstill on a flat floor (static Coulomb friction holds wheels at 0.0)
+    //    for 1.0 s (PAD_CHECK dwell), then release friction to 0.05 N*m (deck lifts cart).
+    //    Leftover integrator must bleed smoothly to ~0 before lift so 0 encoder ticks occur.
+    constexpr double kWheelJ     = 0.184;
+    constexpr double kDt         = 0.001;
+    double           vl          = 0.0;
+    double           vr          = 0.0;
+    double           thl         = 0.0;
+    double           thr         = 0.0;
+    double           thl_lift0   = 0.0;
+    double           thr_lift0   = 0.0;
+    double           prev_tl     = ctrl.leftIntegratorNm();
+    double           prev_tr     = ctrl.rightIntegratorNm();
+    double           max_step_nm = 0.0;
+    for (int step = 0; step < 3000; ++step)
+    {
+        const auto   out  = ctrl.step(true, 0.0, 0.0, vl, vr, kDt);
+        const double fric = (step < 1000) ? 4.0 : 0.05;
+        if (step > 0)
+        {
+            max_step_nm = std::max({max_step_nm, std::abs(out.left_torque_nm - prev_tl),
+                                    std::abs(out.right_torque_nm - prev_tr)});
+        }
+        prev_tl = out.left_torque_nm;
+        prev_tr = out.right_torque_nm;
+        auto advance = [&](double u, double &v, double &th) {
+            if (std::abs(v) < 1e-6 && std::abs(u) <= fric)
+            {
+                v = 0.0;
+            }
+            else
+            {
+                const double f = std::copysign(fric, (std::abs(v) >= 1e-6) ? v : u);
+                v += ((u - f) / kWheelJ) * kDt;
+            }
+            th += v * kDt;
+        };
+        advance(out.left_torque_nm, vl, thl);
+        advance(out.right_torque_nm, vr, thr);
+        if (step == 999)
+        {
+            thl_lift0 = thl;
+            thr_lift0 = thr;
+            EXPECT_LT(std::abs(ctrl.leftIntegratorNm()), 0.05);
+            EXPECT_LT(std::abs(ctrl.rightIntegratorNm()), 0.05);
+        }
+    }
+    const double dl_ticks = std::abs(thl - thl_lift0) * 887.0 / (2.0 * M_PI);
+    const double dr_ticks = std::abs(thr - thr_lift0) * 887.0 / (2.0 * M_PI);
+    EXPECT_LT(max_step_nm, 0.05);
+    EXPECT_LT(dl_ticks, 0.1);
+    EXPECT_LT(dr_ticks, 0.1);
+    // After 3.0 s standstill (e.g. lowering -> LEAVE_CART), both integrators are effectively zero.
+    EXPECT_NEAR(ctrl.leftIntegratorNm(), 0.0, 1e-4);
+    EXPECT_NEAR(ctrl.rightIntegratorNm(), 0.0, 1e-4);
 }
 
 TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
@@ -328,6 +407,8 @@ TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
     checkBad([](auto &c) { c.drag_bias_right_nm = std::numeric_limits<double>::quiet_NaN(); });
     checkBad([](auto &c) { c.drag_vel_ramp_rad_s = 0.0; });
     checkBad([](auto &c) { c.idle_stop_vel_rad_s = -0.01; });
+    checkBad([](auto &c) { c.standstill_integrator_tau_s = -0.05; });
+    checkBad([](auto &c) { c.standstill_integrator_tau_s = std::numeric_limits<double>::quiet_NaN(); });
 
     WheelTorqueControlConfig valid{};
     valid.enabled = true;

@@ -19,7 +19,8 @@ struct WheelTorqueControlConfig
     double drag_bias_left_nm    = 0.0;    // Passive rolling/gearbox resistive drag on left wheel [N*m].
     double drag_bias_right_nm   = 0.0;    // Passive rolling/gearbox resistive drag on right wheel [N*m].
     double drag_vel_ramp_rad_s  = 0.20;   // Smooth sign ramp width around zero speed [rad/s].
-    double idle_stop_vel_rad_s  = 0.02;   // Disabled rest speed ceiling below which integrator resets [rad/s].
+    double idle_stop_vel_rad_s  = 0.02;   // Rest speed band for disabled reset and smooth armed bleed [rad/s].
+    double standstill_integrator_tau_s = 0.20;  // Smooth armed standstill integrator decay time constant [s] (0 = off).
 };
 
 struct WheelTorqueControlOutput
@@ -66,6 +67,11 @@ inline bool validateWheelTorqueControlConfig(const WheelTorqueControlConfig &cfg
     if (!finite(cfg.idle_stop_vel_rad_s) || cfg.idle_stop_vel_rad_s < 0.0)
     {
         why = "idle_stop_vel_rad_s must be finite and >= 0";
+        return false;
+    }
+    if (!finite(cfg.standstill_integrator_tau_s) || cfg.standstill_integrator_tau_s < 0.0)
+    {
+        why = "standstill_integrator_tau_s must be finite and >= 0";
         return false;
     }
     return true;
@@ -141,7 +147,21 @@ private:
             return u_out;
         }
 
-        const double i_candidate = std::clamp(integrator_nm + ki * err * dt_s, -max_t, max_t);
+        // Smoothly bleed leftover docking/turn integrator torque to zero while armed at rest so
+        // there is no sudden step kick during lift lowering and no stale preload left for leave/lift.
+        // Weight w(v) -> 0 as |meas_vel| -> idle_stop_vel_rad_s, bounding sustained-load speed < idle_stop_vel_rad_s.
+        double i_base = integrator_nm;
+        if (enabled && std::abs(target_vel) <= 1e-9 && cfg_.standstill_integrator_tau_s > 0.0)
+        {
+            const double band = std::max(1e-6, cfg_.idle_stop_vel_rad_s);
+            const double w    = std::clamp(1.0 - std::abs(meas_vel) / band, 0.0, 1.0);
+            if (w > 0.0)
+            {
+                i_base *= std::exp(-w * dt_s / cfg_.standstill_integrator_tau_s);
+            }
+        }
+
+        const double i_candidate = std::clamp(i_base + ki * err * dt_s, -max_t, max_t);
         const double u_candidate = p_term + i_candidate - drag_nm;
 
         // Conditional integration anti-windup: freeze integrator while saturated in the error direction.
