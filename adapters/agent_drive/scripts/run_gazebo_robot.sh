@@ -86,6 +86,14 @@ WORKER_TRACK_MODEL=""
 WORKER_TRACK_CAMERA=""
 CAMERA_CALIB_DIR=""
 ENABLE_IO_BOARD=0
+ENABLE_BLOB_TRACKER=0
+FUSION_MODE="lidar"
+FUSION_MODE_EXPLICIT=0
+BUILD_BLOB_MAP=0
+NO_SEED_MARKERS=0
+CAMERA_WIDTH=""
+CAMERA_HEIGHT=""
+CAMERA_FPS=""
 ENABLE_JOYSTICK=0
 JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
 DRY_RUN=0
@@ -153,6 +161,15 @@ and physics ORGO-30 lift deck on simulator-private can2 (--can-lift-deck).
                               (agent_drive_web_live is launched with ROBOT_MANIPULATOR_OBSERVE_ONLY=1 interlock)
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU) and stage
                               camera_source: gazebo in main.yaml
+  --camera-width <W>          Override simulator RGB/fisheye camera width (default: robot calibration width, e.g. 1920)
+  --camera-height <H>         Override simulator RGB/fisheye camera height (default: robot calibration height, e.g. 1080)
+  --camera-fps <N>            Override simulator RGB/fisheye camera frame rate (default: 30)
+  --enable-blob-tracker       Enable ceiling blob tracker (implies --enable-cameras and --build-blob-map)
+  --fusion-mode <mode>        SLAM vision/LiDAR fusion mode: lidar|vision_lidar|vision_only
+                              (non-lidar implies --enable-blob-tracker, --enable-cameras, --build-blob-map)
+  --build-blob-map            Stage canonical map folder maps/<world>/ (map.yaml, <world>.pcd 3D XYZI,
+                              <world>_2d.pcd, and blobs/markers.txt unless --no-seed-markers)
+  --no-seed-markers           Omit blobs/markers.txt when staging maps/<world>/ so Extract Markers can build it
   --enable-worker-track       Enable Gazebo cameras + stage vision.worker_track and motor.yaml follow:
                               parameters for one-command camera worker-following
   --worker-track-model <path> Detector model path for vision.worker_track.model (requires --enable-worker-track)
@@ -211,6 +228,13 @@ while [ $# -gt 0 ]; do
         --allow-lift-motion) ALLOW_LIFT_MOTION=1; shift ;;
         --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
         --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+        --camera-width) require_val "$@"; CAMERA_WIDTH="$2"; shift 2 ;;
+        --camera-height) require_val "$@"; CAMERA_HEIGHT="$2"; shift 2 ;;
+        --camera-fps) require_val "$@"; CAMERA_FPS="$2"; shift 2 ;;
+        --enable-blob-tracker) ENABLE_BLOB_TRACKER=1; ENABLE_CAMERAS=1; BUILD_BLOB_MAP=1; shift ;;
+        --fusion-mode) require_val "$@"; FUSION_MODE="${2,,}"; FUSION_MODE_EXPLICIT=1; shift 2 ;;
+        --build-blob-map) BUILD_BLOB_MAP=1; shift ;;
+        --no-seed-markers) NO_SEED_MARKERS=1; shift ;;
         --enable-depth) ENABLE_DEPTH=1; shift ;;
         --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
         --depth-mode) require_val "$@"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
@@ -245,6 +269,28 @@ if [ "$ENABLE_IMU" -eq 1 ] && [ "$DISABLE_IMU" -eq 1 ]; then
     echo "[run_gazebo_robot] REFUSED: --enable-imu and --disable-imu are mutually exclusive" >&2
     exit 2
 fi
+case "$FUSION_MODE" in
+    lidar|vision_lidar|vision_only) ;;
+    *)
+        echo "[run_gazebo_robot] REFUSED: unsupported --fusion-mode '${FUSION_MODE}' (expected lidar|vision_lidar|vision_only)" >&2
+        exit 2
+        ;;
+esac
+if [ "$FUSION_MODE" != "lidar" ]; then
+    ENABLE_BLOB_TRACKER=1
+    ENABLE_CAMERAS=1
+    BUILD_BLOB_MAP=1
+fi
+for _cam_kv in "camera-width:${CAMERA_WIDTH}" "camera-height:${CAMERA_HEIGHT}" "camera-fps:${CAMERA_FPS}"; do
+    _cam_k="${_cam_kv%%:*}"
+    _cam_v="${_cam_kv#*:}"
+    if [ -n "$_cam_v" ]; then
+        if ! [[ "$_cam_v" =~ ^[1-9][0-9]*$ ]]; then
+            echo "[run_gazebo_robot] REFUSED: --${_cam_k} must be a positive integer (got '${_cam_v}')" >&2
+            exit 2
+        fi
+    fi
+done
 case "$DEPTH_MODE" in
     auto|cpu|gpu) ;;
     *)
@@ -564,6 +610,9 @@ STAGE_CMD=(
 [ -n "$WORKER_TRACK_CAMERA" ] && STAGE_CMD+=(--worker-track-camera "$WORKER_TRACK_CAMERA")
 [ -n "$CAMERA_CALIB_DIR" ] && STAGE_CMD+=(--camera-calib-dir "$CAMERA_CALIB_DIR")
 [ "$ENABLE_IO_BOARD" -eq 1 ] && STAGE_CMD+=(--enable-io-board)
+[ "$ENABLE_BLOB_TRACKER" -eq 1 ] && STAGE_CMD+=(--enable-blob-tracker)
+[ "$FUSION_MODE_EXPLICIT" -eq 1 ] && STAGE_CMD+=(--fusion-mode "$FUSION_MODE")
+[ -n "${AGENT_DRIVE_ROOT:-}" ] && STAGE_CMD+=(--agent-drive-root "$AGENT_DRIVE_ROOT")
 "${STAGE_CMD[@]}"
 if [ -d "${RUN_DIR}/profile/tools" ]; then
     cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
@@ -699,7 +748,34 @@ else
     fi
 fi
 if [ -z "$MAP_FOLDER" ]; then
-    cp "${RUN_DIR}/map.pcd" "${RUN_DIR}/$MAP_FILE"
+    if [ "$BUILD_BLOB_MAP" -eq 1 ]; then
+        MAP_DIR="${RUN_DIR}/maps/${MAP_STEM}"
+        mkdir -p "${MAP_DIR}/blobs" "${MAP_DIR}/nav"
+        cat > "${MAP_DIR}/map.yaml" <<YAML
+format: agent_drive_map_folder
+version: 1
+name: ${MAP_STEM}
+YAML
+        cp "${RUN_DIR}/map.pcd" "${MAP_DIR}/${MAP_STEM}_2d.pcd"
+        MAP_FILE="maps/${MAP_STEM}/${MAP_STEM}_2d.pcd"
+        if [ -f "$NODES_DST" ]; then
+            cp "$NODES_DST" "${MAP_DIR}/nav/${MAP_STEM}_2d_nodes.json"
+            rm -f -- "$NODES_DST"
+            NODES_DST="${MAP_DIR}/nav/${MAP_STEM}_2d_nodes.json"
+        fi
+        if [ "$IMAGE_BAKED_WORLD" -eq 0 ] && [ -f "$EFFECTIVE_WORLD" ]; then
+            BLOB_GEN_ARGS=(
+                --world "$EFFECTIVE_WORLD"
+                --out-3d-pcd "${MAP_DIR}/${MAP_STEM}.pcd"
+            )
+            if [ "$NO_SEED_MARKERS" -eq 0 ]; then
+                BLOB_GEN_ARGS+=(--out-blobs-txt "${MAP_DIR}/blobs/markers.txt")
+            fi
+            python3 -B "${SIM_SCRIPTS}/generators/generate_world_map.py" "${BLOB_GEN_ARGS[@]}" >/dev/null
+        fi
+    else
+        cp "${RUN_DIR}/map.pcd" "${RUN_DIR}/$MAP_FILE"
+    fi
 fi
 MAP_SHA256="$(sha256sum "${RUN_DIR}/map.pcd" | awk '{print $1}')"
 
@@ -761,7 +837,25 @@ if [ "$CAN_LIFT_DECK" -eq 1 ]; then
     fi
 fi
 [ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
-[ "${#EXTRA_SIM_ARGS[@]}" -gt 0 ] && SIM_CMD+=("${EXTRA_SIM_ARGS[@]}")
+CAM_LAUNCH_ARGS=()
+[ -n "$CAMERA_WIDTH" ] && CAM_LAUNCH_ARGS+=("camera_width:=${CAMERA_WIDTH}")
+[ -n "$CAMERA_HEIGHT" ] && CAM_LAUNCH_ARGS+=("camera_height:=${CAMERA_HEIGHT}")
+[ -n "$CAMERA_FPS" ] && CAM_LAUNCH_ARGS+=("camera_fps:=${CAMERA_FPS}")
+if [ "${#CAM_LAUNCH_ARGS[@]}" -gt 0 ]; then
+    _HAS_SEP=0
+    for _ea in "${EXTRA_SIM_ARGS[@]}"; do
+        [ "$_ea" = "--" ] && _HAS_SEP=1
+    done
+    if [ "${#EXTRA_SIM_ARGS[@]}" -gt 0 ]; then
+        SIM_CMD+=("${EXTRA_SIM_ARGS[@]}")
+    fi
+    if [ "$_HAS_SEP" -eq 0 ]; then
+        SIM_CMD+=(--)
+    fi
+    SIM_CMD+=("${CAM_LAUNCH_ARGS[@]}")
+elif [ "${#EXTRA_SIM_ARGS[@]}" -gt 0 ]; then
+    SIM_CMD+=("${EXTRA_SIM_ARGS[@]}")
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
     "${SIM_CMD[@]}" --dry-run
@@ -773,7 +867,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
         _container_label="ephemeral:${WEB_IMAGE}"
     fi
-    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY}"
+    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY} enable_blob_tracker=${ENABLE_BLOB_TRACKER} fusion_mode=${FUSION_MODE} build_blob_map=${BUILD_BLOB_MAP}"
     if [ "$NEED_WEB" -eq 1 ]; then
         if [ "$CAN_LIFT_DECK" -eq 1 ]; then
             echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (loopback relay into isolated simulator container)"

@@ -57,6 +57,37 @@ def _load_robot_defaults(model: str) -> dict:
     }
 
 
+def _ensure_world_sensors_plugin(world_path: str) -> str:
+    if not world_path or not os.path.isfile(world_path):
+        return world_path
+    with open(world_path, encoding="utf-8") as fh:
+        text = fh.read()
+    if "gz-sim-sensors-system" in text or "gz::sim::systems::Sensors" in text:
+        return world_path
+    snippet = (
+        '    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">\n'
+        "      <render_engine>ogre2</render_engine>\n"
+        "    </plugin>\n"
+    )
+    insert_at = text.rfind("</world>")
+    if insert_at < 0:
+        return world_path
+    patched = text[:insert_at] + snippet + text[insert_at:]
+    tmp_dir = os.environ.get("ROS_HOME") or tempfile.gettempdir()
+    os.makedirs(tmp_dir, exist_ok=True)
+    fd, out_path = tempfile.mkstemp(prefix="gz_fleet_sensors_world_", suffix=".sdf", dir=tmp_dir)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(patched)
+    return out_path
+
+
+def _camera_info_topic_for(image_topic: str) -> str:
+    if image_topic.endswith("/image"):
+        return image_topic[: -len("/image")] + "/camera_info"
+    parent, _, _ = image_topic.rpartition("/")
+    return f"{parent}/camera_info" if parent else "/camera_info"
+
+
 def _load_robot_kinematics(model: str) -> dict:
     path = os.path.join(MODELS_ROOT, model, "model.yaml")
     with open(path, encoding="utf-8") as fh:
@@ -64,11 +95,28 @@ def _load_robot_kinematics(model: str) -> dict:
     geom = data.get("geometry", {}) or {}
     limits = data.get("limits", {}) or {}
     sensors = data.get("sensors", {}) or {}
+    cameras = []
+    for key, raw in sensors.items():
+        if not isinstance(raw, dict):
+            continue
+        kstr = str(key)
+        if kstr.startswith("camera_") or ("device_id" in raw and "sensor_id" in raw):
+            cameras.append(
+                {
+                    "sensor_id": int(raw.get("sensor_id", 0)),
+                    "device_id": int(raw.get("device_id", 0)),
+                    "topic": str(raw.get("topic", f"/{kstr}/image")),
+                    "nominal_exposure_absolute": int(raw.get("nominal_exposure_absolute", 157)),
+                }
+            )
+    cameras.sort(key=lambda item: item["sensor_id"])
     return {
         "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
         "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
         "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
         "has_depth": ("front_depth" in sensors) or ("back_depth" in sensors),
+        "has_cameras": bool(cameras),
+        "cameras": cameras,
     }
 
 
@@ -83,6 +131,8 @@ def _build_fleet_actions(context, *args, **kwargs):
         fleet = json.load(fh)
 
     world_path = world_override or fleet["world_container_path"]
+    if any(bool(r.get("enable_cameras", False)) for r in fleet.get("robots", [])):
+        world_path = _ensure_world_sensors_plugin(world_path)
     transport_mode = fleet.get("transport_mode", "gzs1")
     use_gzs1 = transport_mode in ("gzs1", "both")
     use_ros2 = transport_mode in ("ros2", "both")
@@ -150,6 +200,16 @@ def _build_fleet_actions(context, *args, **kwargs):
         ]
         if robot["enable_arm"]:
             xacro_args.append("enable_arm:=true")
+        robot_cameras_on = bool(robot.get("enable_cameras", False)) and kin["has_cameras"]
+        if robot_cameras_on:
+            xacro_args.extend(
+                [
+                    "enable_cameras:=true",
+                    f"camera_width:={int(robot.get('camera_width', 1920))}",
+                    f"camera_height:={int(robot.get('camera_height', 1080))}",
+                    f"camera_fps:={int(robot.get('camera_fps', 30))}",
+                ]
+            )
         if defaults["requires_body_visual_xacro"]:
             if model not in body_vis_cache:
                 gen_dir = os.path.join(tmp_vis_root, model)
@@ -204,6 +264,12 @@ def _build_fleet_actions(context, *args, **kwargs):
             if robot["enable_lidar_1"]:
                 bridge_args.append(f"{ns}/lidar_1/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
                 bridge_remaps.append((f"{ns}/lidar_1/scan", f"{ns}/scan_1"))
+            if robot_cameras_on:
+                for cam in kin["cameras"]:
+                    img_t = f"{ns}{cam['topic']}"
+                    info_t = f"{ns}{_camera_info_topic_for(cam['topic'])}"
+                    bridge_args.append(f"{img_t}@sensor_msgs/msg/Image[gz.msgs.Image")
+                    bridge_args.append(f"{info_t}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo")
 
         gz_sensor_bridge = Node(
             package="ros_gz_bridge",
@@ -251,33 +317,51 @@ def _build_fleet_actions(context, *args, **kwargs):
         group_nodes = [PushRosNamespace(rname), rsp_node, spawn_node, gz_sensor_bridge, imu_node]
 
         if use_gzs1:
+            link_params = {
+                "bind_host": "127.0.0.1",
+                "topic_prefix": ns,
+                "sim_clock_port": int(ports["sim_clock"]),
+                "clock_sync_port": int(ports["clock_sync"]),
+                "wheel_state_port": int(ports["wheel_state"]),
+                "wheel_cmd_port": int(ports["wheel_cmd"]),
+                "lidar0_port": int(ports["lidar_0"]),
+                "lidar1_port": int(ports["lidar_1"]),
+                "imu_port": int(ports["imu"]),
+                "depth0_port": int(ports["depth_0"]),
+                "depth1_port": int(ports["depth_1"]),
+                "arm_state_port": int(ports["arm_state"]),
+                "arm_cmd_port": int(ports["arm_cmd"]),
+                "ground_truth_port": int(ports["ground_truth"]),
+                "enable_lidar_1": bool(robot["enable_lidar_1"]),
+                "enable_arm": bool(robot["enable_arm"]),
+                "enable_sim_clock": sim_clock_enabled,
+                "sim_clock_rate_hz": sim_clock_rate_hz,
+                "enable_depth": bool(robot["enable_depth"]),
+                "enable_cameras": robot_cameras_on,
+                "enable_camera_0": robot_cameras_on and len(kin["cameras"]) >= 1,
+                "enable_camera_1": robot_cameras_on and len(kin["cameras"]) >= 2,
+                "camera_width_px": int(robot.get("camera_width", 1920)),
+                "camera_height_px": int(robot.get("camera_height", 1080)),
+                "camera_rate_hz": float(robot.get("camera_fps", 30)),
+                "default_watchdog_ms": defaults["watchdog_ms"],
+            }
+            if robot_cameras_on:
+                link_params["camera0_port"] = int(ports["camera_0"])
+                link_params["camera1_port"] = int(ports["camera_1"])
+                link_params["camera_control_port"] = int(ports["camera_control"])
+                cam0 = kin["cameras"][0]
+                link_params["camera0_device_id"] = int(cam0["device_id"])
+                link_params["camera0_topic"] = cam0["topic"]
+                link_params["camera0_nominal_exposure_absolute"] = int(cam0["nominal_exposure_absolute"])
+                if len(kin["cameras"]) >= 2:
+                    cam1 = kin["cameras"][1]
+                    link_params["camera1_device_id"] = int(cam1["device_id"])
+                    link_params["camera1_topic"] = cam1["topic"]
+                    link_params["camera1_nominal_exposure_absolute"] = int(cam1["nominal_exposure_absolute"])
             link_bridge = Node(
                 package="gazebo_sim_bridge",
                 executable="gazebo_sim_link_bridge_node",
-                parameters=[
-                    {
-                        "bind_host": "127.0.0.1",
-                        "topic_prefix": ns,
-                        "sim_clock_port": int(ports["sim_clock"]),
-                        "clock_sync_port": int(ports["clock_sync"]),
-                        "wheel_state_port": int(ports["wheel_state"]),
-                        "wheel_cmd_port": int(ports["wheel_cmd"]),
-                        "lidar0_port": int(ports["lidar_0"]),
-                        "lidar1_port": int(ports["lidar_1"]),
-                        "imu_port": int(ports["imu"]),
-                        "depth0_port": int(ports["depth_0"]),
-                        "depth1_port": int(ports["depth_1"]),
-                        "arm_state_port": int(ports["arm_state"]),
-                        "arm_cmd_port": int(ports["arm_cmd"]),
-                        "ground_truth_port": int(ports["ground_truth"]),
-                        "enable_lidar_1": bool(robot["enable_lidar_1"]),
-                        "enable_arm": bool(robot["enable_arm"]),
-                        "enable_sim_clock": sim_clock_enabled,
-                        "sim_clock_rate_hz": sim_clock_rate_hz,
-                        "enable_depth": bool(robot["enable_depth"]),
-                        "default_watchdog_ms": defaults["watchdog_ms"],
-                    }
-                ],
+                parameters=[link_params],
                 output="screen",
                 respawn=True,
                 respawn_delay=1.0,

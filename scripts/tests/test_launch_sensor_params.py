@@ -317,10 +317,28 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 self.assertFalse(cp["enable_depth_1"])
                 self.assertEqual(cp["camera0_device_id"], 0)
                 self.assertEqual(cp["camera0_topic"], "/camera_0/image")
-                self.assertEqual(cp["camera0_nominal_exposure_absolute"], 15)
+                self.assertEqual(cp["camera0_nominal_exposure_absolute"], 60)
                 self.assertEqual(cp["camera1_device_id"], 4)
                 self.assertEqual(cp["camera1_topic"], "/camera_4/image")
                 self.assertEqual(cp["camera1_nominal_exposure_absolute"], 157)
+                self.assertEqual(cp["camera_width_px"], 640)
+                self.assertEqual(cp["camera_height_px"], 360)
+
+                # trolley_cart with auto camera_width/camera_height defaults to calibration resolution 1920x1080.
+                cart_auto = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "trolley_cart",
+                        world,
+                        transport_mode="gzs1",
+                        enable_cameras="true",
+                        camera_width="auto",
+                        camera_height="auto",
+                        body_visual_xacro=str(body_vis),
+                    )
+                )
+                cp_auto = _nodes_by_exec(cart_auto, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertEqual(cp_auto["camera_width_px"], 1920)
+                self.assertEqual(cp_auto["camera_height_px"], 1080)
                 cam_bridge = _node_by_name(cart_actions, "robot_camera_bridge")
                 self.assertEqual(
                     cam_bridge.arguments,

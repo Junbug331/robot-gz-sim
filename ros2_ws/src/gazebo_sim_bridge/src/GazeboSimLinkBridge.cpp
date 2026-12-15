@@ -281,7 +281,12 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 
         // Spawn worker threads only after all throwing setup completes so partial construction never leaves joinable threads.
         if (enable_sim_clock) clock_sync_thread_ = std::thread([this]() { runClockSyncLoop(); });
-        if (enable_cameras) camera_ctrl_thread_ = std::thread([this]() { runCameraControlLoop(); });
+        if (enable_cameras)
+        {
+            camera_ctrl_thread_ = std::thread([this]() { runCameraControlLoop(); });
+            if (enable_camera_0) camera_encode_threads_[0] = std::thread([this]() { runCameraEncodeLoop(0u); });
+            if (enable_camera_1) camera_encode_threads_[1] = std::thread([this]() { runCameraEncodeLoop(1u); });
+        }
     }
     catch (...)
     {
@@ -300,6 +305,15 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
         camera_ctrl_stop_.store(true, std::memory_order_release);
         if (camera_ctrl_thread_.joinable()) camera_ctrl_thread_.join();
+        camera_encode_stop_.store(true, std::memory_order_release);
+        for (std::size_t i = 0u; i < camera_mailboxes_.size(); ++i)
+        {
+            {
+                std::lock_guard<std::mutex> lock(camera_mailboxes_[i].mtx);
+            }
+            camera_mailboxes_[i].cv.notify_all();
+            if (camera_encode_threads_[i].joinable()) camera_encode_threads_[i].join();
+        }
         closeZmqSockets();
         throw;
     }
@@ -334,6 +348,15 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
     camera_ctrl_stop_.store(true, std::memory_order_release);
     if (camera_ctrl_thread_.joinable()) camera_ctrl_thread_.join();
+    camera_encode_stop_.store(true, std::memory_order_release);
+    for (std::size_t i = 0u; i < camera_mailboxes_.size(); ++i)
+    {
+        {
+            std::lock_guard<std::mutex> lock(camera_mailboxes_[i].mtx);
+        }
+        camera_mailboxes_[i].cv.notify_all();
+        if (camera_encode_threads_[i].joinable()) camera_encode_threads_[i].join();
+    }
     closeZmqSockets();
 }
 
@@ -542,82 +565,117 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
 
 void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg)
 {
-    if (shutting_down_.load(std::memory_order_acquire) || msg.width() == 0u || msg.height() == 0u ||
-        msg.data().empty())
+    if (sensor_id >= camera_mailboxes_.size() || shutting_down_.load(std::memory_order_acquire) ||
+        msg.width() == 0u || msg.height() == 0u || msg.data().empty())
         return;
     const bool unplugged = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
                                            : unplug_camera1_.load(std::memory_order_acquire);
     if (unplugged) return;
     const int64_t recv_mono_ns = steadyNowNs();
 
-    BaselineJpegEncoder::PixelLayout layout = BaselineJpegEncoder::PixelLayout::Rgb8;
-    std::size_t                      bpp    = 3u;
-    switch (msg.pixel_format_type())
+    auto &box = camera_mailboxes_[sensor_id];
     {
-    case gz::msgs::PixelFormatType::RGB_INT8:
-        layout = BaselineJpegEncoder::PixelLayout::Rgb8;
-        bpp    = 3u;
-        break;
-    case gz::msgs::PixelFormatType::BGR_INT8:
-        layout = BaselineJpegEncoder::PixelLayout::Bgr8;
-        bpp    = 3u;
-        break;
-    case gz::msgs::PixelFormatType::RGBA_INT8:
-        layout = BaselineJpegEncoder::PixelLayout::Rgba8;
-        bpp    = 4u;
-        break;
-    case gz::msgs::PixelFormatType::L_INT8:
-        layout = BaselineJpegEncoder::PixelLayout::Gray8;
-        bpp    = 1u;
-        break;
-    default: return;
+        std::lock_guard<std::mutex> lock(box.mtx);
+        if (camera_encode_stop_.load(std::memory_order_acquire)) return;
+        // Latest-frame overwrite keeps gz-transport's receive thread non-blocking for wheel_state & lidar_0.
+        box.recv_mono_ns = recv_mono_ns;
+        box.msg          = msg;
+        box.has_frame    = true;
     }
-    const std::size_t need = static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * bpp;
-    if (msg.data().size() < need) return;
+    box.cv.notify_one();
+}
 
-    double gain = 1.0;
+void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
+{
+    auto &box = camera_mailboxes_[sensor_id];
+    while (true)
     {
-        std::lock_guard<std::mutex> lock(camera_ctrl_mtx_);
-        for (auto &cfg : camera_streams_)
+        gz::msgs::Image msg;
+        int64_t         recv_mono_ns = 0;
         {
-            if (cfg.sensor_id == sensor_id)
+            std::unique_lock<std::mutex> lock(box.mtx);
+            box.cv.wait(lock, [this, &box]() {
+                return camera_encode_stop_.load(std::memory_order_acquire) || box.has_frame;
+            });
+            if (camera_encode_stop_.load(std::memory_order_acquire)) break;
+            msg           = std::move(box.msg);
+            recv_mono_ns  = box.recv_mono_ns;
+            box.has_frame = false;
+        }
+        if (shutting_down_.load(std::memory_order_acquire)) break;
+        const bool unplugged = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                               : unplug_camera1_.load(std::memory_order_acquire);
+        if (unplugged) continue;
+
+        BaselineJpegEncoder::PixelLayout layout = BaselineJpegEncoder::PixelLayout::Rgb8;
+        std::size_t                      bpp    = 3u;
+        switch (msg.pixel_format_type())
+        {
+        case gz::msgs::PixelFormatType::RGB_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Rgb8;
+            bpp    = 3u;
+            break;
+        case gz::msgs::PixelFormatType::BGR_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Bgr8;
+            bpp    = 3u;
+            break;
+        case gz::msgs::PixelFormatType::RGBA_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Rgba8;
+            bpp    = 4u;
+            break;
+        case gz::msgs::PixelFormatType::L_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Gray8;
+            bpp    = 1u;
+            break;
+        default: continue;
+        }
+        const std::size_t need = static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * bpp;
+        if (msg.data().size() < need) continue;
+
+        double gain = 1.0;
+        {
+            std::lock_guard<std::mutex> lock(camera_ctrl_mtx_);
+            for (auto &cfg : camera_streams_)
             {
-                cfg.width_px  = msg.width();
-                cfg.height_px = msg.height();
-                if (cfg.exposure_auto == kV4l2ExposureManual)
+                if (cfg.sensor_id == sensor_id)
                 {
-                    const double nom = static_cast<double>(std::max<int32_t>(1, cfg.nominal_exposure_absolute));
-                    gain = std::clamp(static_cast<double>(cfg.exposure_absolute) / nom, 0.1, 4.0);
+                    cfg.width_px  = msg.width();
+                    cfg.height_px = msg.height();
+                    if (cfg.exposure_auto == kV4l2ExposureManual)
+                    {
+                        const double nom = static_cast<double>(std::max<int32_t>(1, cfg.nominal_exposure_absolute));
+                        gain             = std::clamp(static_cast<double>(cfg.exposure_absolute) / nom, 0.1, 4.0);
+                    }
+                    break;
                 }
-                break;
             }
         }
-    }
 
-    const auto jpeg = BaselineJpegEncoder::encode(
-        reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), layout,
-        camera_jpeg_quality_, gain);
-    if (jpeg.empty()) return;
-    const int64_t frame_sim_ns =
-        static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
-        static_cast<int64_t>(msg.header().stamp().nsec());
-    int64_t stamp_mono_ns = recv_mono_ns;
-    if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
-    {
-        const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
-        if (recv_mono_ns - updated_ns <= 2000000000LL)
+        const auto jpeg = BaselineJpegEncoder::encode(
+            reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), layout,
+            camera_jpeg_quality_, gain);
+        if (jpeg.empty() || shutting_down_.load(std::memory_order_acquire)) continue;
+        const int64_t frame_sim_ns =
+            static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
+            static_cast<int64_t>(msg.header().stamp().nsec());
+        int64_t stamp_mono_ns = recv_mono_ns;
+        if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
         {
-            const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
-            if (mapped > 0 && mapped <= recv_mono_ns && (recv_mono_ns - mapped) <= 5000000000LL)
+            const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
+            if (recv_mono_ns - updated_ns <= 2000000000LL)
             {
-                stamp_mono_ns = mapped;
+                const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
+                if (mapped > 0 && mapped <= recv_mono_ns && (recv_mono_ns - mapped) <= 5000000000LL)
+                {
+                    stamp_mono_ns = mapped;
+                }
             }
         }
+        const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, stamp_mono_ns};
+        const auto       frame = encodeCameraFrame(origin, msg.width(), msg.height(), jpeg);
+        sendFrame(sensor_id == 0u ? camera0_pub_ : camera1_pub_,
+                  sensor_id == 0u ? camera0_pub_mtx_ : camera1_pub_mtx_, frame);
     }
-    const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, stamp_mono_ns};
-    const auto       frame = encodeCameraFrame(origin, msg.width(), msg.height(), jpeg);
-    sendFrame(sensor_id == 0u ? camera0_pub_ : camera1_pub_,
-              sensor_id == 0u ? camera0_pub_mtx_ : camera1_pub_mtx_, frame);
 }
 
 void GazeboSimLinkBridge::runCameraControlLoop()

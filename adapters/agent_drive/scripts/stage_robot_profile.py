@@ -579,17 +579,20 @@ def _apply_capability_toggles(
 
     if camera_calib_dir is not None:
         _stage_camera_calibrations(camera_calib_dir, out_dir)
-    elif effective_blob_tracker and not (out_dir / "camera0_calibration.json").is_file():
-        copied_from_source = False
-        if agent_drive_root is not None:
-            src_profile_dir = resolve_source_profile_dir(agent_drive_root, robot_cfg)
-            if src_profile_dir is not None and (src_profile_dir / "camera0_calibration.json").is_file():
-                shutil.copy2(src_profile_dir / "camera0_calibration.json", out_dir / "camera0_calibration.json")
-                copied_from_source = True
-        if not copied_from_source and gazebo_dir is not None and sim_model == "trolley_cart":
-            fallback_calib = gazebo_dir / "config" / "smart_cart" / "camera0_calibration.json"
-            if fallback_calib.is_file():
-                shutil.copy2(fallback_calib, out_dir / "camera0_calibration.json")
+    elif effective_cameras:
+        for calib_name in ("camera0_calibration.json", "camera4_calibration.json"):
+            if (out_dir / calib_name).is_file():
+                continue
+            copied_from_source = False
+            if agent_drive_root is not None:
+                src_profile_dir = resolve_source_profile_dir(agent_drive_root, robot_cfg)
+                if src_profile_dir is not None and (src_profile_dir / calib_name).is_file():
+                    shutil.copy2(src_profile_dir / calib_name, out_dir / calib_name)
+                    copied_from_source = True
+            if not copied_from_source and gazebo_dir is not None and sim_model == "trolley_cart":
+                fallback_calib = gazebo_dir / "config" / "smart_cart" / calib_name
+                if fallback_calib.is_file():
+                    shutil.copy2(fallback_calib, out_dir / calib_name)
 
     if enable_arm:
         link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg.get("link"), dict) else {}

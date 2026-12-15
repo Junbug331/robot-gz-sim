@@ -58,10 +58,12 @@ struct FisheyeRemapConfig
     double                natural_vignette_strength = 0.0;
 
     // Optional 850 nm IR-bandpass + LED ring response: suppresses non-emissive visible background
-    // below ir_highlight_knee to monochrome low luminance while preserving bright retro-reflective blobs.
+    // below ir_highlight_knee to monochrome low luminance while preserving bright retro-reflective blobs
+    // and their concentric IR bloom halo via a concave highlight shoulder (ir_highlight_gamma <= 1.0).
     bool                  ir_bandpass_enabled       = false;
     double                ir_background_gain        = 0.06;
-    double                ir_highlight_knee         = 200.0;
+    double                ir_highlight_knee         = 175.0;
+    double                ir_highlight_gamma        = 0.75;
 
     // Normalized [0, 1] per-channel Gaussian pixel noise stddev (0.0 disables noise).
     double                noise_stddev              = 0.0;
@@ -132,6 +134,11 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
     if (!std::isfinite(cfg.ir_highlight_knee) || cfg.ir_highlight_knee < 1.0 || cfg.ir_highlight_knee > 254.0)
     {
         why = "ir_highlight_knee must be in [1, 254]";
+        return false;
+    }
+    if (!std::isfinite(cfg.ir_highlight_gamma) || cfg.ir_highlight_gamma < 0.1 || cfg.ir_highlight_gamma > 4.0)
+    {
+        why = "ir_highlight_gamma must be in [0.1, 4.0]";
         return false;
     }
     if (!std::isfinite(cfg.src_f) || cfg.src_f <= 0.0)
@@ -397,7 +404,8 @@ private:
             else
             {
                 const double t = (x - knee) / span;
-                out = bg_at_knee + (255.0 - bg_at_knee) * t;
+                const double curved = std::pow(std::clamp(t, 0.0, 1.0), cfg_.ir_highlight_gamma);
+                out = bg_at_knee + (255.0 - bg_at_knee) * curved;
             }
             ir_lut_[i] = static_cast<uint8_t>(std::clamp(std::lround(out), 0L, 255L));
         }

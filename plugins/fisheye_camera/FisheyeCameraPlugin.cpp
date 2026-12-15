@@ -1,9 +1,12 @@
 #include <gazebo_sim_policy/FisheyeCameraRemap.h>
 
 #include <array>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <utility>
 
 #include <gz/msgs/camera_info.pb.h>
 #include <gz/msgs/image.pb.h>
@@ -22,8 +25,19 @@ class FisheyeCameraPlugin final : public gz::sim::System,
 public:
     ~FisheyeCameraPlugin() override
     {
-        std::lock_guard<std::mutex> lock(mtx_);
-        shutting_down_ = true;
+        if (!input_topic_.empty())
+        {
+            node_.Unsubscribe(input_topic_);
+        }
+        {
+            std::lock_guard<std::mutex> lock(work_mtx_);
+            shutting_down_ = true;
+        }
+        work_cv_.notify_all();
+        if (worker_.joinable())
+        {
+            worker_.join();
+        }
     }
 
     void Configure(const gz::sim::Entity &,
@@ -89,7 +103,8 @@ public:
         cfg.natural_vignette_strength = sdf->Get<double>("natural_vignette_strength", 0.0).first;
         cfg.ir_bandpass_enabled       = sdf->Get<bool>("ir_bandpass", false).first;
         cfg.ir_background_gain        = sdf->Get<double>("ir_background_gain", 0.06).first;
-        cfg.ir_highlight_knee         = sdf->Get<double>("ir_highlight_knee", 200.0).first;
+        cfg.ir_highlight_knee         = sdf->Get<double>("ir_highlight_knee", 175.0).first;
+        cfg.ir_highlight_gamma        = sdf->Get<double>("ir_highlight_gamma", 0.75).first;
         cfg.noise_stddev              = sdf->Get<double>("noise_stddev", 0.0).first;
         cfg.noise_seed                = sdf->Get<unsigned int>("noise_seed", 0u).first;
 
@@ -152,9 +167,17 @@ public:
             info_pub_ = node_.Advertise<gz::msgs::CameraInfo>(info_topic_);
         }
 
+        worker_ = std::thread([this]() { runWorkerLoop(); });
+
         if (!node_.Subscribe(input_topic_, &FisheyeCameraPlugin::onRawImage, this))
         {
             spdlog::error("[Gazebo/FisheyeCamera] failed to subscribe to '{}'", input_topic_);
+            {
+                std::lock_guard<std::mutex> lock(work_mtx_);
+                shutting_down_ = true;
+            }
+            work_cv_.notify_all();
+            if (worker_.joinable()) worker_.join();
             return;
         }
 
@@ -173,18 +196,35 @@ private:
             static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * 3u;
         if (msg.width() < 2u || msg.height() < 2u || msg.data().size() < need) return;
 
-        gz::msgs::Image img_to_pub;
-        gz::msgs::CameraInfo info_to_pub;
-        bool pub_info = false;
         {
-            std::lock_guard<std::mutex> lock(mtx_);
-            if (shutting_down_ || !remap_.configured()) return;
+            std::lock_guard<std::mutex> lock(work_mtx_);
+            if (shutting_down_) return;
+            // Latest-frame overwrite keeps gz-transport's receive thread non-blocking for wheel_cmd.
+            pending_img_ = msg;
+            has_pending_ = true;
+        }
+        work_cv_.notify_one();
+    }
+
+    void runWorkerLoop()
+    {
+        while (true)
+        {
+            gz::msgs::Image msg;
+            {
+                std::unique_lock<std::mutex> lock(work_mtx_);
+                work_cv_.wait(lock, [this]() { return shutting_down_ || has_pending_; });
+                if (shutting_down_) break;
+                msg = std::move(pending_img_);
+                has_pending_ = false;
+            }
+            if (!remap_.configured()) continue;
 
             auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
             if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
                                   msg.width(), msg.height(), dst_bytes))
             {
-                return;
+                continue;
             }
 
             // Preserve exact simulation timestamp and stamp frame_id on both Image and CameraInfo.
@@ -196,36 +236,34 @@ private:
                 kv->set_key("frame_id");
                 kv->add_value(frame_id_);
             }
-            img_to_pub = out_img_;
+            img_pub_.Publish(out_img_);
 
             if (info_pub_.Valid())
             {
                 out_info_.clear_header();
                 out_info_.mutable_header()->CopyFrom(out_img_.header());
-                info_to_pub = out_info_;
-                pub_info = true;
+                info_pub_.Publish(out_info_);
             }
-        }
-        img_pub_.Publish(img_to_pub);
-        if (pub_info)
-        {
-            info_pub_.Publish(info_to_pub);
         }
     }
 
-    gz::transport::Node           node_;
+    gz::transport::Node            node_;
     gz::transport::Node::Publisher img_pub_;
     gz::transport::Node::Publisher info_pub_;
-    std::string                   input_topic_;
-    std::string                   output_topic_;
-    std::string                   info_topic_;
-    std::string                   frame_id_;
+    std::string                    input_topic_;
+    std::string                    output_topic_;
+    std::string                    info_topic_;
+    std::string                    frame_id_;
 
-    std::mutex                    mtx_;
-    bool                          shutting_down_ = false;
-    FisheyeCameraRemap            remap_;
-    gz::msgs::Image               out_img_;
-    gz::msgs::CameraInfo          out_info_;
+    std::mutex                     work_mtx_;
+    std::condition_variable        work_cv_;
+    bool                           shutting_down_ = false;
+    bool                           has_pending_   = false;
+    gz::msgs::Image                pending_img_;
+    std::thread                    worker_;
+    FisheyeCameraRemap             remap_;
+    gz::msgs::Image                out_img_;
+    gz::msgs::CameraInfo           out_info_;
 };
 
 }  // namespace gazebo_sim

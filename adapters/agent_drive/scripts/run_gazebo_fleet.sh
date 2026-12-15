@@ -259,19 +259,20 @@ bind_host = resolved["network"]["bind_host"]
 world_host = resolved.get("world_host_path") or ""
 
 shared_map_pcd = os.path.join(run_dir, "fleet_world.pcd")
+shared_map_3d_pcd = os.path.join(run_dir, "fleet_world_3d.pcd")
+shared_blobs_txt = os.path.join(run_dir, "fleet_world_markers.txt")
+any_fleet_vision = any(r.get("enable_cameras") or r.get("enable_blob_tracker") for r in resolved["robots"])
 if world_host and os.path.isfile(world_host):
-    subprocess.run(
-        [
-            sys.executable, "-B", os.path.join(sim_dir, "scripts", "generators", "generate_world_map.py"),
-            "--world", world_host,
-            "--resource-path", f"{sim_dir}/models:{sim_dir}/models/jetty_demo",
-            "--ignore-unresolved-includes",
-            "--write-map", shared_map_pcd,
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
+    gen_cmd = [
+        sys.executable, "-B", os.path.join(sim_dir, "scripts", "generators", "generate_world_map.py"),
+        "--world", world_host,
+        "--resource-path", f"{sim_dir}/models:{sim_dir}/models/jetty_demo",
+        "--ignore-unresolved-includes",
+        "--write-map", shared_map_pcd,
+    ]
+    if any_fleet_vision:
+        gen_cmd.extend(["--out-3d-pcd", shared_map_3d_pcd, "--out-blobs-txt", shared_blobs_txt])
+    subprocess.run(gen_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 check_ports = []
 for idx, robot in enumerate(resolved["robots"]):
@@ -298,6 +299,12 @@ for idx, robot in enumerate(resolved["robots"]):
         stage_cmd.append("--enable-depth")
     if robot.get("enable_arm"):
         stage_cmd.append("--enable-arm")
+    if robot.get("enable_cameras"):
+        stage_cmd.append("--enable-cameras")
+    if robot.get("enable_blob_tracker"):
+        stage_cmd.append("--enable-blob-tracker")
+    if robot.get("fusion_mode") and robot.get("fusion_mode") != "lidar":
+        stage_cmd.extend(["--fusion-mode", str(robot["fusion_mode"])])
     subprocess.run(stage_cmd, check=True)
 
     staged_tools = os.path.join(dst_profile, "tools")
@@ -330,7 +337,18 @@ for idx, robot in enumerate(resolved["robots"]):
 
     if os.path.isfile(shared_map_pcd) and os.path.getsize(shared_map_pcd) > 0:
         world_stem = os.path.splitext(os.path.basename(world_host))[0]
-        shutil.copy2(shared_map_pcd, os.path.join(maps_dir, f"{world_stem}.pcd"))
+        if robot.get("enable_cameras") or robot.get("enable_blob_tracker"):
+            mfolder = os.path.join(maps_dir, world_stem)
+            os.makedirs(os.path.join(mfolder, "blobs"), exist_ok=True)
+            with open(os.path.join(mfolder, "map.yaml"), "w", encoding="utf-8") as mfh:
+                mfh.write(f"format: agent_drive_map_folder\nversion: 1\nname: {world_stem}\n")
+            shutil.copy2(shared_map_pcd, os.path.join(mfolder, f"{world_stem}_2d.pcd"))
+            if os.path.isfile(shared_map_3d_pcd) and os.path.getsize(shared_map_3d_pcd) > 0:
+                shutil.copy2(shared_map_3d_pcd, os.path.join(mfolder, f"{world_stem}.pcd"))
+            if os.path.isfile(shared_blobs_txt) and os.path.getsize(shared_blobs_txt) > 0:
+                shutil.copy2(shared_blobs_txt, os.path.join(mfolder, "blobs", "markers.txt"))
+        else:
+            shutil.copy2(shared_map_pcd, os.path.join(maps_dir, f"{world_stem}.pcd"))
         shutil.copy2(shared_map_pcd, os.path.join(rdir, "map.pcd"))
 
     ports = robot["ports"]

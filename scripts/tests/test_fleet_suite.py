@@ -372,6 +372,57 @@ class FleetSuiteTests(unittest.TestCase):
             self.assertIn("body_visual_generator", script)
             self.assertNotIn("trolley_visuals", script)
 
+    def test_multi_cart_fleet_camera_port_and_topic_isolation(self) -> None:
+        with open(os.path.join(SIM_DIR, "fleets", "trolley_cart_convoy_2.fleet.yaml"), encoding="utf-8") as fh:
+            raw = yaml.safe_load(fh)
+        cam_fleet = copy.deepcopy(raw)
+        cam_fleet["robots"][0]["enable_cameras"] = True
+        cam_fleet["robots"][1]["enable_cameras"] = True
+        cam_fleet["robots"][1]["fusion_mode"] = "vision_lidar"
+
+        resolved = validate_and_resolve_fleet(cam_fleet, sim_dir=SIM_DIR)
+        r0, r1 = resolved["robots"]
+        self.assertTrue(r0["enable_cameras"])
+        self.assertTrue(r1["enable_cameras"])
+        self.assertEqual((r0["camera_width"], r0["camera_height"]), (1920, 1080))
+        self.assertEqual((r1["camera_width"], r1["camera_height"]), (1920, 1080))
+        # Canonical GZS1 camera ports: +36 (cam0), +37 (cam1), +40 (control), strictly disjoint across robots.
+        self.assertEqual(r0["ports"]["camera_0"], 26586)
+        self.assertEqual(r0["ports"]["camera_1"], 26587)
+        self.assertEqual(r0["ports"]["camera_control"], 26590)
+        self.assertEqual(r1["ports"]["camera_0"], 26686)
+        self.assertEqual(r1["ports"]["camera_1"], 26687)
+        self.assertEqual(r1["ports"]["camera_control"], 26690)
+        for p in (26586, 26587, 26590):
+            self.assertIn(p, r0["active_ports"])
+        for p in (26686, 26687, 26690):
+            self.assertIn(p, r1["active_ports"])
+        self.assertEqual(set(r0["active_ports"]) & set(r1["active_ports"]), set())
+
+        # Model without camera sensors must fail closed when enable_cameras=True.
+        bad_cam = copy.deepcopy(raw)
+        bad_cam["robots"][0]["model"] = "lifter_amr"
+        bad_cam["robots"][0]["enable_cameras"] = True
+        with self.assertRaises(ValueError):
+            validate_and_resolve_fleet(bad_cam, sim_dir=SIM_DIR)
+
+        # Verify fleet_ns_props.xacro and trolley_cart.urdf.xacro namespace all camera topics cleanly.
+        ns_props = open(os.path.join(SIM_DIR, "models", "common", "fleet_ns_props.xacro"), encoding="utf-8").read()
+        for prop in (
+            "fleet_camera0_image_topic",
+            "fleet_camera0_info_topic",
+            "fleet_camera0_raw_topic",
+            "fleet_camera4_image_topic",
+            "fleet_camera4_info_topic",
+            "fleet_camera4_raw_topic",
+        ):
+            self.assertIn(prop, ns_props)
+        trolley = open(os.path.join(SIM_DIR, "models", "trolley_cart", "trolley_cart.urdf.xacro"), encoding="utf-8").read()
+        self.assertIn('image_topic="${fleet_camera0_image_topic}"', trolley)
+        self.assertIn('raw_topic="${fleet_camera0_raw_topic}"', trolley)
+        self.assertIn('image_topic="${fleet_camera4_image_topic}"', trolley)
+        self.assertIn('raw_topic="${fleet_camera4_raw_topic}"', trolley)
+
 
 if __name__ == "__main__":
     unittest.main()

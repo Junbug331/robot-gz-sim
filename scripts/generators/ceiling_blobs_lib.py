@@ -32,6 +32,8 @@ DEFAULT_BLOB_DIAMETER_M = 0.020
 DEFAULT_BLOB_THICKNESS_M = 0.004
 DEFAULT_BLOOM_DIAMETER_M = 0.048
 DEFAULT_OUTER_GLOW_DIAMETER_M = 0.068
+DEFAULT_BLOOM_EMISSIVE = 0.90
+DEFAULT_OUTER_GLOW_EMISSIVE = 0.45
 
 
 def generate_sparse_ceiling_blobs(
@@ -203,6 +205,8 @@ def render_ceiling_blobs_xml(
     thickness_m: float = DEFAULT_BLOB_THICKNESS_M,
     bloom_diameter_m: float = DEFAULT_BLOOM_DIAMETER_M,
     outer_glow_diameter_m: float = DEFAULT_OUTER_GLOW_DIAMETER_M,
+    bloom_emissive: float = DEFAULT_BLOOM_EMISSIVE,
+    outer_glow_emissive: float = DEFAULT_OUTER_GLOW_EMISSIVE,
     model_name: str = "warehouse_ceiling_blobs",
 ) -> str:
     """Render standalone static visual-only retro-reflective ceiling stickers + IR bloom halos.
@@ -211,9 +215,10 @@ def render_ceiling_blobs_xml(
     - `ceiling_blob_NNN`: physical 2.0 cm (`diameter_m`) pure bright white emissive core disc
       flush on the ceiling underside (`z = blob_z - thickness_m / 2`).
     - `ceiling_blob_NNN_bloom` (optional, visual-only): concentric inner IR-LED shine halo
-      (`0.62` emissive, offset slightly toward ceiling so zero Z-fighting with core).
+      (`0.90` emissive default, clearing the 850 nm IR highlight knee so spots stay 15..55 px^2
+      at half-scale across 3.5..3.85 m ceilings).
     - `ceiling_blob_NNN_glow` (optional, visual-only): concentric outer soft IR-LED bloom
-      (`0.25` emissive, closest to ceiling underside).
+      (`0.45` emissive default, closest to ceiling underside).
     """
     if diameter_m <= 0.0 or thickness_m <= 0.0:
         raise ValueError(f"diameter_m and thickness_m must be > 0 (got {diameter_m}, {thickness_m})")
@@ -240,22 +245,24 @@ def render_ceiling_blobs_xml(
             bloom_len = min(0.0020, 0.5 * core_len)
             # Bottom face at bz - (bloom_len + 0.0005), strictly behind core bottom (bz - core_len).
             bloom_cz = float(bz) - 0.5 * bloom_len - 0.0005
+            be = f"{float(bloom_emissive):.2f}"
             visuals.append(
                 f'        <visual name="ceiling_blob_{idx:03d}_bloom">'
                 f"<pose>{cx:.4f} {cy:.4f} {bloom_cz:.4f} 0 0 0</pose>"
                 f"<geometry><cylinder><radius>{bloom_r:.4f}</radius><length>{bloom_len:.4f}</length></cylinder></geometry>"
-                f"<material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material>"
+                f"<material><ambient>{be} {be} {be} 1</ambient><diffuse>{be} {be} {be} 1</diffuse><emissive>{be} {be} {be} 1</emissive></material>"
                 f"</visual>"
             )
         if emit_glow:
             glow_len = min(0.0010, 0.25 * core_len)
             # Bottom face at bz - glow_len, strictly behind bloom bottom.
             glow_cz = float(bz) - 0.5 * glow_len
+            ge = f"{float(outer_glow_emissive):.2f}"
             visuals.append(
                 f'        <visual name="ceiling_blob_{idx:03d}_glow">'
                 f"<pose>{cx:.4f} {cy:.4f} {glow_cz:.4f} 0 0 0</pose>"
                 f"<geometry><cylinder><radius>{glow_r:.4f}</radius><length>{glow_len:.4f}</length></cylinder></geometry>"
-                f"<material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material>"
+                f"<material><ambient>{ge} {ge} {ge} 1</ambient><diffuse>{ge} {ge} {ge} 1</diffuse><emissive>{ge} {ge} {ge} 1</emissive></material>"
                 f"</visual>"
             )
 

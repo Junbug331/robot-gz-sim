@@ -282,6 +282,8 @@ TEST(FisheyeCameraRemapTest, RejectsInvalidConfigs)
     expectBad([](auto &c) { c.ir_background_gain = 1.2; });
     expectBad([](auto &c) { c.ir_highlight_knee = 0.5; });
     expectBad([](auto &c) { c.ir_highlight_knee = 255.0; });
+    expectBad([](auto &c) { c.ir_highlight_gamma = 0.05; });
+    expectBad([](auto &c) { c.ir_highlight_gamma = 4.5; });
     expectBad([](auto &c) { c.standard_dist[0] = std::numeric_limits<double>::infinity(); });
 }
 
@@ -398,6 +400,139 @@ TEST(FisheyeCameraRemapTest, IrBandpassSuppressesBackgroundAndPreservesBrightBlo
     EXPECT_EQ(dst[c_off], 255u);
     EXPECT_EQ(dst[c_off + 1], 255u);
     EXPECT_EQ(dst[c_off + 2], 255u);
+}
+
+TEST(FisheyeCameraRemapTest, IrBandpassBloomProducesRealisticHalfScaleSpotsAt3p5To3p85m)
+{
+    // Exact smart_cart camera_0 configuration at full 1920x1080 with updated IR highlight knee/gamma.
+    FisheyeRemapConfig cfg{};
+    cfg.lens_kind                 = CameraLensKind::Standard;
+    cfg.output_width              = 1920u;
+    cfg.output_height             = 1080u;
+    cfg.calib_width               = 1920u;
+    cfg.calib_height              = 1080u;
+    cfg.fx                        = 1355.851630;
+    cfg.fy                        = 1357.700469;
+    cfg.cx                        = 1015.200457;
+    cfg.cy                        = 563.307101;
+    cfg.standard_dist             = {-0.417129, 0.144704, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    cfg.src_width                 = 1408u;
+    cfg.src_height                = 1408u;
+    cfg.src_cutoff_rad            = 1.20;
+    cfg.src_f                     = 1.0 / cfg.src_cutoff_rad;
+    cfg.image_circle_radius_px    = 0.0;
+    cfg.natural_vignette_strength = 0.0;
+    cfg.ir_bandpass_enabled       = true;
+    cfg.ir_background_gain        = 0.06;
+    cfg.ir_highlight_knee         = 175.0;
+    cfg.ir_highlight_gamma        = 0.75;
+    cfg.noise_stddev              = 0.0;
+
+    FisheyeCameraRemap remap;
+    std::string        why;
+    ASSERT_TRUE(remap.configure(cfg, why)) << why;
+
+    // 1. Verify IR LUT suppresses non-emissive ceiling (luma=60) & bright wall (180,165,140 -> lum=166)
+    //    while preserving 0.90 bloom (linear=230, sRGB=243) and legacy 0.62 sRGB bloom (205) well above min_contrast=18.
+    std::vector<uint8_t> src(static_cast<std::size_t>(cfg.src_width) * cfg.src_height * 3u);
+    std::vector<uint8_t> dst(static_cast<std::size_t>(cfg.output_width) * cfg.output_height * 3u);
+    const std::size_t c_off =
+        (static_cast<std::size_t>(std::lround(cfg.cy)) * cfg.output_width +
+         static_cast<std::size_t>(std::lround(cfg.cx))) * 3u;
+
+    auto evalUniform = [&](uint8_t r, uint8_t g, uint8_t b) -> uint8_t {
+        for (std::size_t i = 0; i < src.size(); i += 3u)
+        {
+            src[i] = r; src[i + 1] = g; src[i + 2] = b;
+        }
+        EXPECT_TRUE(remap.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst.data()));
+        return dst[c_off];
+    };
+    EXPECT_LE(evalUniform(60u, 60u, 60u), 5u);
+    EXPECT_LE(evalUniform(180u, 165u, 140u), 12u);
+    EXPECT_GE(evalUniform(205u, 205u, 205u), 115u);
+    EXPECT_GE(evalUniform(230u, 230u, 230u), 185u);
+    EXPECT_EQ(evalUniform(255u, 255u, 255u), 255u);
+
+    // 2. Render concentric 2.0 cm core (255) + 4.8 cm bloom (linear 230) on dark ceiling (40)
+    //    at H = 3.50 m and H = 3.85 m along optical center (elev = 47.034 deg, cam_z = 0.163 m),
+    //    then run half-scale 2x2 INTER_AREA + 3x3 Gaussian blur (matching blobtrack::Detector).
+    const double sin_elev = std::sin(47.034 * kPi / 180.0);
+    const double src_cx   = 0.5 * static_cast<double>(cfg.src_width) - 0.5;
+    const double src_cy   = 0.5 * static_cast<double>(cfg.src_height) - 0.5;
+    const double src_f_px = 0.5 * static_cast<double>(cfg.src_width) * cfg.src_f;
+
+    for (double ceil_z : {3.50, 3.85})
+    {
+        const double range_m = (ceil_z - 0.162941) / sin_elev;
+        const double r_core_ang_x  = (0.010) / range_m;
+        const double r_core_ang_y  = r_core_ang_x * sin_elev;
+        const double r_bloom_ang_x = (0.024) / range_m;
+        const double r_bloom_ang_y = r_bloom_ang_x * sin_elev;
+        const double a_core  = src_f_px * r_core_ang_x;
+        const double b_core  = src_f_px * r_core_ang_y;
+        const double a_bloom = src_f_px * r_bloom_ang_x;
+        const double b_bloom = src_f_px * r_bloom_ang_y;
+
+        std::fill(src.begin(), src.end(), static_cast<uint8_t>(40u));
+        const int y0 = std::max(0, static_cast<int>(std::floor(src_cy - a_bloom - 4.0)));
+        const int y1 = std::min(static_cast<int>(cfg.src_height) - 1, static_cast<int>(std::ceil(src_cy + a_bloom + 4.0)));
+        const int x0 = std::max(0, static_cast<int>(std::floor(src_cx - a_bloom - 4.0)));
+        const int x1 = std::min(static_cast<int>(cfg.src_width) - 1, static_cast<int>(std::ceil(src_cx + a_bloom + 4.0)));
+        for (int y = y0; y <= y1; ++y)
+        {
+            for (int x = x0; x <= x1; ++x)
+            {
+                const double dx = static_cast<double>(x) - src_cx;
+                const double dy = static_cast<double>(y) - src_cy;
+                uint8_t val = 40u;
+                if ((dx / a_core) * (dx / a_core) + (dy / b_core) * (dy / b_core) <= 1.0)
+                    val = 255u;
+                else if ((dx / a_bloom) * (dx / a_bloom) + (dy / b_bloom) * (dy / b_bloom) <= 1.0)
+                    val = 230u;
+                const std::size_t off = (static_cast<std::size_t>(y) * cfg.src_width + static_cast<std::size_t>(x)) * 3u;
+                src[off] = src[off + 1] = src[off + 2] = val;
+            }
+        }
+        ASSERT_TRUE(remap.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst.data()));
+
+        // Extract 64x64 ROI around principal point -> 32x32 half-scale -> 3x3 Gaussian blur -> contrast >= 18.
+        const int ox = static_cast<int>(std::lround(cfg.cx)) - 32;
+        const int oy = static_cast<int>(std::lround(cfg.cy)) - 32;
+        double half[32][32]{};
+        for (int hy = 0; hy < 32; ++hy)
+        {
+            for (int hx = 0; hx < 32; ++hx)
+            {
+                const int fx0 = ox + 2 * hx;
+                const int fy0 = oy + 2 * hy;
+                auto p = [&](int xx, int yy) -> double {
+                    return static_cast<double>(dst[(static_cast<std::size_t>(yy) * cfg.output_width + static_cast<std::size_t>(xx)) * 3u]);
+                };
+                half[hy][hx] = 0.25 * (p(fx0, fy0) + p(fx0 + 1, fy0) + p(fx0, fy0 + 1) + p(fx0 + 1, fy0 + 1));
+            }
+        }
+        const double bg_val = half[0][0];
+        const int kw[3][3] = {{1, 2, 1}, {2, 4, 2}, {1, 2, 1}};
+        int area_half = 0;
+        double peak_contrast = 0.0;
+        for (int hy = 1; hy < 31; ++hy)
+        {
+            for (int hx = 1; hx < 31; ++hx)
+            {
+                double s = 0.0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        s += static_cast<double>(kw[dy + 1][dx + 1]) * half[hy + dy][hx + dx];
+                const double tophat = (s / 16.0) - bg_val;
+                peak_contrast = std::max(peak_contrast, tophat);
+                if (tophat >= 18.0) ++area_half;
+            }
+        }
+        EXPECT_GE(area_half, 15) << "H=" << ceil_z << "m spot area too small";
+        EXPECT_LE(area_half, 55) << "H=" << ceil_z << "m spot area too large";
+        EXPECT_GT(peak_contrast, 150.0) << "H=" << ceil_z << "m weak contrast";
+    }
 }
 
 }  // namespace

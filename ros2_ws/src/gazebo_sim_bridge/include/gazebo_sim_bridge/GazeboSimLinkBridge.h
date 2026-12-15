@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -65,6 +66,7 @@ private:
     void pollGripperCommands();
     void runClockSyncLoop();
     void runCameraControlLoop();
+    void runCameraEncodeLoop(uint16_t sensor_id);
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
                            std::shared_ptr<srv::InjectFault::Response> res);
     rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcpp::Parameter> &params);
@@ -156,6 +158,17 @@ private:
     std::thread       clock_sync_thread_;
     std::atomic<bool> camera_ctrl_stop_{false};
     std::thread       camera_ctrl_thread_;
+    struct CameraMailbox
+    {
+        std::mutex              mtx;
+        std::condition_variable cv;
+        bool                    has_frame    = false;
+        int64_t                 recv_mono_ns = 0;
+        gz::msgs::Image         msg;
+    };
+    std::array<CameraMailbox, 2> camera_mailboxes_;
+    std::atomic<bool>            camera_encode_stop_{false};
+    std::array<std::thread, 2>   camera_encode_threads_;
 
     uint32_t             default_watchdog_ms_          = 400u;
     int64_t              last_forwarded_stamp_mono_ns_ = 0;

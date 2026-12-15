@@ -625,6 +625,11 @@ if [ "$ENABLE_DEPTH" -eq 1 ]; then
         fi
     fi
 fi
+if [ -n "$FLEET_YAML" ] && [ -n "$FLEET_RESOLVED_JSON_TEXT" ]; then
+    if python3 -B -c 'import json,sys; sys.exit(0 if any(r.get("enable_cameras") for r in json.loads(sys.argv[1]).get("robots", [])) else 1)' "$FLEET_RESOLVED_JSON_TEXT"; then
+        CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}fleet:enable_cameras"
+    fi
+fi
 if [ "$ENABLE_CAMERAS" -eq 1 ]; then
     CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}enable_cameras:=true"
 fi
@@ -661,7 +666,12 @@ else
     if [ "$ENABLE_GRIPPER" -eq 1 ]; then
         TARGET_PORTS+=(26584 26585)
     fi
-    if [ "$ENABLE_CAMERAS" -eq 1 ]; then
+    if [ -n "$FLEET_YAML" ] && [ -n "$FLEET_RESOLVED_JSON_TEXT" ]; then
+    if python3 -B -c 'import json,sys; sys.exit(0 if any(r.get("enable_cameras") for r in json.loads(sys.argv[1]).get("robots", [])) else 1)' "$FLEET_RESOLVED_JSON_TEXT"; then
+        CAMERA_SENSORS="${CAMERA_SENSORS:+${CAMERA_SENSORS},}fleet:enable_cameras"
+    fi
+fi
+if [ "$ENABLE_CAMERAS" -eq 1 ]; then
         TARGET_PORTS+=(26586 26587 26590)
     fi
     if [ "$EXPOSE_GT" -eq 1 ]; then
@@ -857,7 +867,7 @@ DOCKER_ARGS=(
     -e "GAZEBO_SIM_RMW=${RMW_ARG}"
     -e "GAZEBO_SIM_SEED=${SIM_SEED}"
     -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
-    -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage"
+    -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage:/opt/gazebo_sim/worlds/vision_lidar"
 )
 if [ "$TRANSPORT_MODE" = "ros2" ] || [ "$TRANSPORT_MODE" = "both" ]; then
     DOCKER_ARGS+=(

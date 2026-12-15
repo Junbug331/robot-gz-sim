@@ -178,12 +178,23 @@ def _simulated_scaled_blob_area_px2(
     exposure_gain: float = 0.38,
     bg_luma: float = 16.0,
     min_contrast: float = 18.0,
+    core_luma_override: float | None = None,
+    bloom_luma_override: float | None = None,
+    glow_luma_override: float | None = None,
 ) -> tuple[int, float]:
     """Simulate 1920x1080 render -> 2x2 INTER_AREA (960x540) -> 3x3 Gaussian blur -> tophat >= 18."""
     # Emissive 1.0 saturates to 255 in IR camera; concentric bloom layers model IR LED shine.
-    core_luma = 255.0
-    bloom_luma = min(255.0, max(bg_luma, 0.62 * 255.0 * (0.55 + exposure_gain)))
-    glow_luma = min(255.0, max(bg_luma, 0.25 * 255.0 * (0.55 + exposure_gain)))
+    core_luma = 255.0 if core_luma_override is None else float(core_luma_override)
+    bloom_luma = (
+        min(255.0, max(bg_luma, 0.62 * 255.0 * (0.55 + exposure_gain)))
+        if bloom_luma_override is None
+        else float(bloom_luma_override)
+    )
+    glow_luma = (
+        min(255.0, max(bg_luma, 0.25 * 255.0 * (0.55 + exposure_gain)))
+        if glow_luma_override is None
+        else float(glow_luma_override)
+    )
 
     a_core = 0.5 * core_diam_m * fx / range_m
     b_core = max(0.1, a_core * sin_elev)
@@ -602,6 +613,91 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
             self.assertEqual(vl_cfg["vision"]["fusion"]["mode"], "vision_lidar")
             self.assertTrue(vl_cfg["vision"]["fusion"]["enabled"])
             self.assertFalse(vl_cfg["vision"]["fusion"]["vision_only"])
+
+    def test_vision_lidar_benchmark_3zone_world_ir_lut_and_launcher_wiring(self) -> None:
+        bench_sdf = WORLDS_DIR / "vision_lidar" / "vision_lidar_benchmark.sdf"
+        self.assertTrue(bench_sdf.is_file(), f"missing {bench_sdf}")
+        _, violations = check_world_primitives.inspect_sdf_collisions(str(bench_sdf))
+        self.assertEqual(violations, [], f"primitive collision violations: {violations}")
+
+        blobs = gwm.extract_ceiling_blobs_from_world(str(bench_sdf))
+        self.assertGreaterEqual(len(blobs), 100)
+        zone_a = [b for b in blobs if -6.0 <= b[0] <= 6.0 and -6.0 <= b[1] <= 6.0]
+        zone_b = [b for b in blobs if 6.0 < b[0] <= 28.0]
+        zone_c = [b for b in blobs if b[0] < -6.0]
+        self.assertGreaterEqual(len(zone_a), 35, "Zone A needs dense blobs for calibration")
+        self.assertGreaterEqual(len(zone_b), 60, "Zone B needs dense blobs for vision_only")
+        self.assertEqual(zone_c, [], "Zone C (Dark Bay) must have strictly ZERO ceiling blobs")
+        for _bx, _by, bz, diam in blobs:
+            self.assertAlmostEqual(bz, 3.50, places=3)
+            self.assertLessEqual(bz, 4.0, "ceiling must be <= 4.0 m for BlobDbGen")
+            self.assertAlmostEqual(diam, 0.020, places=4)
+
+        # Verify IR LUT (knee=175, bg_gain=0.06, gamma=0.75) + 0.90 bloom at H=3.50m & 3.85m
+        # yields realistic 15..55 px^2 half-scale spots and strong contrast at ir_exposure=60 (gain=1.0).
+        def ir_lut(luma: float, knee: float = 175.0, bg_gain: float = 0.06, gamma: float = 0.75) -> float:
+            if luma <= knee:
+                return luma * bg_gain
+            t = max(0.0, min(1.0, (luma - knee) / (255.0 - knee)))
+            bg_k = knee * bg_gain
+            return bg_k + (255.0 - bg_k) * (t ** gamma)
+
+        self.assertLessEqual(ir_lut(166.0), 12.0, "non-emissive wall must stay suppressed")
+        self.assertGreaterEqual(ir_lut(230.0), 185.0, "0.90 bloom must clear IR knee strongly")
+
+        adapter_dir = _discover_adapter_dir()
+        calib = json.loads((adapter_dir / "config" / "smart_cart" / "camera0_calibration.json").read_text(encoding="utf-8"))
+        fx = float(calib["lens"]["fx"])
+        sin_elev = math.sin(math.radians(47.034))
+        core_luma_ir = ir_lut(255.0)
+        bloom_luma_ir = ir_lut(255.0 * cbl.DEFAULT_BLOOM_EMISSIVE)
+        glow_luma_ir = ir_lut(255.0 * cbl.DEFAULT_OUTER_GLOW_EMISSIVE)
+        bg_luma_ir = ir_lut(60.0)
+        for ceil_z in (3.50, 3.85):
+            rng = (ceil_z - 0.162941) / sin_elev
+            area_px2, peak = _simulated_scaled_blob_area_px2(
+                rng,
+                sin_elev,
+                fx,
+                bg_luma=bg_luma_ir,
+                core_luma_override=core_luma_ir,
+                bloom_luma_override=bloom_luma_ir,
+                glow_luma_override=glow_luma_ir,
+            )
+            self.assertGreaterEqual(area_px2, 15, f"H={ceil_z}m spot too small ({area_px2} px^2)")
+            self.assertLessEqual(area_px2, 55, f"H={ceil_z}m spot too large ({area_px2} px^2)")
+            self.assertGreater(peak, 150.0, f"H={ceil_z}m weak contrast ({peak:.1f})")
+
+        # Verify run_gazebo_robot.sh wires --enable-blob-tracker, --fusion-mode, --build-blob-map, --no-seed-markers.
+        launcher = adapter_dir / "scripts" / "run_gazebo_robot.sh"
+        proc = subprocess.run(
+            [
+                "bash",
+                str(launcher),
+                "--robot",
+                "smart_cart",
+                "--world",
+                str(bench_sdf),
+                "--headless",
+                "--gpu",
+                "cpu",
+                "--sim-only",
+                "--enable-blob-tracker",
+                "--fusion-mode",
+                "vision_lidar",
+                "--build-blob-map",
+                "--no-seed-markers",
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("DRY_RUN_ROBOT: PASS", proc.stdout)
+        self.assertIn("enable_blob_tracker=1", proc.stdout)
+        self.assertIn("fusion_mode=vision_lidar", proc.stdout)
+        self.assertIn("build_blob_map=1", proc.stdout)
 
 
 if __name__ == "__main__":

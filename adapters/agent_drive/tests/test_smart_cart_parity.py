@@ -48,6 +48,13 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertIsInstance(gates, dict)
         for key in EXPECTED_SURGE_NODES_GATES:
             self.assertIs(gates.get(key), False, msg=f"surge_nodes_gates.{key} must match Smart-Cart (false)")
+        self.assertAlmostEqual(float(main_doc.get("weight_odom_theta", 0.0)), 0.1, places=6)
+        self.assertAlmostEqual(float(main_doc.get("weight_odom_translation", 0.0)), 0.01, places=6)
+        self.assertEqual(main_doc.get("filter_mode"), "eskf")
+        self.assertEqual(main_doc.get("eskf_q_mode"), "odom_prop")
+        self.assertEqual(main_doc.get("fuse_guard_mode"), "dead_imu")
+        self.assertAlmostEqual(float(main_doc.get("tracking_loss_dead_reckon_m", 0.0)), 4.0, places=6)
+        self.assertEqual((main_doc.get("vision_startup") or {}).get("ir_exposure"), 60)
 
         surge_yaml = (cfg_dir / "surge_planner_2d_pointcloud.yaml").read_text(encoding="utf-8")
         self.assertIn("x_min: -0.30", surge_yaml)

@@ -39,5 +39,11 @@
   <xacro:property name="fleet_gripper_cmd_topic" value="${fleet_ns_prefix + '/gripper_cmd' if fleet_has_ns else '/gazebo_sim/gripper_cmd'}"/>
   <xacro:property name="fleet_gripper_state_topic" value="${fleet_ns_prefix + '/gripper_state' if fleet_has_ns else '/gazebo_sim/gripper_state'}"/>
   <xacro:property name="fleet_wrist_d435_ns" value="${fleet_ns_prefix + '/wrist_d435'}"/>
+  <xacro:property name="fleet_camera0_image_topic" value="${fleet_ns_prefix + '/camera_0/image'}"/>
+  <xacro:property name="fleet_camera0_info_topic" value="${fleet_ns_prefix + '/camera_0/camera_info'}"/>
+  <xacro:property name="fleet_camera0_raw_topic" value="${fleet_ns_prefix + '/camera_0/raw_equidistant'}"/>
+  <xacro:property name="fleet_camera4_image_topic" value="${fleet_ns_prefix + '/camera_4/image'}"/>
+  <xacro:property name="fleet_camera4_info_topic" value="${fleet_ns_prefix + '/camera_4/camera_info'}"/>
+  <xacro:property name="fleet_camera4_raw_topic" value="${fleet_ns_prefix + '/camera_4/raw_equidistant'}"/>
 
 </robot>

@@ -18,6 +18,7 @@
       image_topic:=__default__
       camera_info_topic:=__default__
       raw_topic:=__default__
+      topic_prefix:=''
       width:=640
       height:=360
       fps:=30
@@ -36,7 +37,8 @@
       lens_model:=fisheye
       ir_bandpass:=false
       ir_background_gain:=0.06
-      ir_highlight_knee:=200.0
+      ir_highlight_knee:=175.0
+      ir_highlight_gamma:=0.75
       raw_cutoff_rad:=1.56
       raw_size:=0
       env_texture_size:=1024
@@ -52,9 +54,10 @@
       noise_seed:=0
       add_lens_visual:=true">
 
-    <xacro:property name="_out_img_topic" value="${'/' + name + '/image' if image_topic == '__default__' else image_topic}"/>
-    <xacro:property name="_out_info_topic" value="${'/' + name + '/camera_info' if camera_info_topic == '__default__' else camera_info_topic}"/>
-    <xacro:property name="_raw_img_topic" value="${'/' + name + '/raw_equidistant' if raw_topic == '__default__' else raw_topic}"/>
+    <xacro:property name="_tp" value="${str(topic_prefix).strip().rstrip('/')}"/>
+    <xacro:property name="_out_img_topic" value="${_tp + '/' + name + '/image' if image_topic == '__default__' else image_topic}"/>
+    <xacro:property name="_out_info_topic" value="${_tp + '/' + name + '/camera_info' if camera_info_topic == '__default__' else camera_info_topic}"/>
+    <xacro:property name="_raw_img_topic" value="${_tp + '/' + name + '/raw_equidistant' if raw_topic == '__default__' else raw_topic}"/>
     <xacro:property name="_raw_info_topic" value="${_raw_img_topic + '_info'}"/>
     <xacro:property name="_raw_f" value="${1.0 / float(raw_cutoff_rad)}"/>
     <xacro:property name="_auto_raw_sz" value="${min(1536, max(512, int(((int(height) * 130) // 100 + 15) // 16) * 16))}"/>
@@ -150,6 +153,7 @@
         <ir_bandpass>${str(ir_bandpass).lower()}</ir_bandpass>
         <ir_background_gain>${ir_background_gain}</ir_background_gain>
         <ir_highlight_knee>${ir_highlight_knee}</ir_highlight_knee>
+        <ir_highlight_gamma>${ir_highlight_gamma}</ir_highlight_gamma>
         <raw_width>${_eff_raw_sz}</raw_width>
         <raw_height>${_eff_raw_sz}</raw_height>
         <raw_f>${_raw_f}</raw_f>

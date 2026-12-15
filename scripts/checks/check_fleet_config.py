@@ -296,6 +296,36 @@ def validate_and_resolve_fleet(
         en_l1 = _parse_bool_auto(entry.get("enable_lidar_1", "auto"), def_l1, f"{name}.enable_lidar_1")
         en_arm = _parse_bool_auto(entry.get("enable_arm", "auto"), def_arm, f"{name}.enable_arm")
         en_depth = _parse_bool_auto(entry.get("enable_depth", False), False, f"{name}.enable_depth")
+        fusion_mode = str(entry.get("fusion_mode", "lidar")).strip().lower()
+        if fusion_mode not in ("lidar", "vision_lidar", "vision_only"):
+            raise ValueError(
+                f"robot '{name}' invalid fusion_mode '{fusion_mode}' (allowed: lidar|vision_lidar|vision_only)"
+            )
+        en_blob_tracker = _parse_bool_auto(
+            entry.get("enable_blob_tracker", False), False, f"{name}.enable_blob_tracker"
+        ) or (fusion_mode != "lidar")
+        en_cameras = _parse_bool_auto(
+            entry.get("enable_cameras", False), False, f"{name}.enable_cameras"
+        ) or en_blob_tracker
+        cam_entries = [
+            (k, v)
+            for k, v in sensors_spec.items()
+            if isinstance(v, dict) and (str(k).startswith("camera_") or ("device_id" in v and "sensor_id" in v))
+        ]
+        if en_cameras and not cam_entries:
+            raise ValueError(f"robot '{name}' enables cameras, but model '{model}' defines no camera sensors")
+        def_cam_w, def_cam_h = 640, 360
+        for _, cspec in sorted(cam_entries, key=lambda kv: int(kv[1].get("sensor_id", 0))):
+            cres = cspec.get("calib_resolution")
+            if isinstance(cres, (list, tuple)) and len(cres) == 2:
+                def_cam_w, def_cam_h = int(cres[0]), int(cres[1])
+                break
+        cam_w = entry.get("camera_width", def_cam_w)
+        cam_h = entry.get("camera_height", def_cam_h)
+        cam_fps = entry.get("camera_fps", 30)
+        for cname, cval in (("camera_width", cam_w), ("camera_height", cam_h), ("camera_fps", cam_fps)):
+            if isinstance(cval, bool) or not isinstance(cval, int) or cval <= 0:
+                raise ValueError(f"robot '{name}' {cname} must be a positive integer, got {cval!r}")
         exp_gt = _parse_bool_auto(entry.get("expose_ground_truth", False), False, f"{name}.expose_ground_truth")
         if d2d_mode == "impaired" and d2d_cfg["max_range_m"] > 0.0:
             exp_gt = True
@@ -325,6 +355,9 @@ def validate_and_resolve_fleet(
             "depth_1": port_base_val + 26,
             "arm_state": port_base_val + 32,
             "arm_cmd": port_base_val + 33,
+            "camera_0": port_base_val + 36,
+            "camera_1": port_base_val + 37,
+            "camera_control": port_base_val + 40,
             "clock_sync": port_base_val + 44,
             "ground_truth": port_base_val + 45,
         }
@@ -342,6 +375,8 @@ def validate_and_resolve_fleet(
             active_ports.extend([ports["depth_0"], ports["depth_1"]])
         if en_arm:
             active_ports.extend([ports["arm_state"], ports["arm_cmd"]])
+        if en_cameras:
+            active_ports.extend([ports["camera_0"], ports["camera_1"], ports["camera_control"]])
         if exp_gt:
             active_ports.append(ports["ground_truth"])
 
@@ -377,6 +412,12 @@ def validate_and_resolve_fleet(
                 "enable_lidar_1": en_l1,
                 "enable_arm": en_arm,
                 "enable_depth": en_depth,
+                "enable_cameras": en_cameras,
+                "camera_width": int(cam_w),
+                "camera_height": int(cam_h),
+                "camera_fps": int(cam_fps),
+                "enable_blob_tracker": en_blob_tracker,
+                "fusion_mode": fusion_mode,
                 "expose_ground_truth": exp_gt,
                 "web_port": web_port,
                 "d2d_pub_port": d2d_pub_port,

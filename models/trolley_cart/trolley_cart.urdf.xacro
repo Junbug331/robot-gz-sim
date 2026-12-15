@@ -21,8 +21,8 @@
   <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_cameras" default="false"/>
-  <xacro:arg name="camera_width" default="640"/>
-  <xacro:arg name="camera_height" default="360"/>
+  <xacro:arg name="camera_width" default="1920"/>
+  <xacro:arg name="camera_height" default="1080"/>
   <xacro:arg name="camera_fps" default="30"/>
   <xacro:arg name="delta_r_left" default="0.0005"/>
   <xacro:arg name="delta_r_right" default="-0.0005"/>
@@ -253,8 +253,9 @@
         parent="base_link"
         xyz="0.410000 0.050000 0.162941"
         rpy="0.038676 -0.820906 -0.043652"
-        image_topic="/camera_0/image"
-        camera_info_topic="/camera_0/camera_info"
+        image_topic="${fleet_camera0_image_topic}"
+        camera_info_topic="${fleet_camera0_info_topic}"
+        raw_topic="${fleet_camera0_raw_topic}"
         width="$(arg camera_width)"
         height="$(arg camera_height)"
         fps="$(arg camera_fps)"
@@ -279,7 +280,8 @@
         natural_vignette_strength="0.0"
         ir_bandpass="true"
         ir_background_gain="0.06"
-        ir_highlight_knee="200.0"
+        ir_highlight_knee="175.0"
+        ir_highlight_gamma="0.75"
         noise_stddev="0.005"/>
 
     <xacro:fisheye_camera
@@ -287,8 +289,9 @@
         parent="base_link"
         xyz="0.413114 -0.049176 0.165668"
         rpy="-0.002689 -0.805118 0.001758"
-        image_topic="/camera_4/image"
-        camera_info_topic="/camera_4/camera_info"
+        image_topic="${fleet_camera4_image_topic}"
+        camera_info_topic="${fleet_camera4_info_topic}"
+        raw_topic="${fleet_camera4_raw_topic}"
         width="$(arg camera_width)"
         height="$(arg camera_height)"
         fps="$(arg camera_fps)"

@@ -416,6 +416,34 @@ def _parse_camera_nominal_exposures(sensors: dict, model_path: str) -> dict[int,
     return out
 
 
+def _parse_camera_default_resolution(sensors: dict, model_path: str) -> tuple[int, int]:
+    candidates: list[tuple[int, int, int]] = []
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera or not isinstance(raw, dict):
+            continue
+        res = raw.get("calib_resolution")
+        if res is None:
+            continue
+        if (
+            not isinstance(res, (list, tuple))
+            or len(res) != 2
+            or any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in res)
+        ):
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.calib_resolution={res!r} in '{model_path}': expected [width, height] positive ints"
+            )
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        candidates.append((sensor_id, int(res[0]), int(res[1])))
+    if not candidates:
+        return (640, 360)
+    candidates.sort(key=lambda item: item[0])
+    return (candidates[0][1], candidates[0][2])
+
+
 def _load_robot_kinematics(robot: str) -> dict:
     model_path = os.path.join(MODELS_ROOT, robot, "model.yaml")
     if not os.path.isfile(model_path):
@@ -463,6 +491,7 @@ def _load_robot_kinematics(robot: str) -> dict:
             )
     cameras = _parse_camera_sensors(sensors, model_path)
     camera_nominal_exposures = _parse_camera_nominal_exposures(sensors, model_path)
+    default_cam_w, default_cam_h = _parse_camera_default_resolution(sensors, model_path)
 
     def _lidar_spec(key: str) -> dict:
         raw_l = sensors.get(key)
@@ -508,6 +537,8 @@ def _load_robot_kinematics(robot: str) -> dict:
         "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
         "cameras": cameras,
         "camera_nominal_exposure_absolute": camera_nominal_exposures,
+        "default_camera_width": default_cam_w,
+        "default_camera_height": default_cam_h,
         "lidar_0": _lidar_spec("lidar_0"),
         "lidar_1": _lidar_spec("lidar_1"),
         "front_depth": front_depth,
@@ -595,8 +626,8 @@ def _build_robot_nodes(context, *args, **kwargs):
     if enable_gpu_depth and depth_mode == "cpu":
         raise RuntimeError("enable_gpu_depth:=true conflicts with depth_mode:=cpu")
     enable_cameras = LaunchConfiguration("enable_cameras").perform(context).strip().lower() == "true"
-    camera_width = LaunchConfiguration("camera_width").perform(context).strip() or "640"
-    camera_height = LaunchConfiguration("camera_height").perform(context).strip() or "360"
+    camera_width = _resolve_arg(context, "camera_width", str(kinematics["default_camera_width"]))
+    camera_height = _resolve_arg(context, "camera_height", str(kinematics["default_camera_height"]))
     camera_fps = LaunchConfiguration("camera_fps").perform(context).strip() or "30"
     publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() != "false"
     enable_d455_full = LaunchConfiguration("enable_d455_full_streams").perform(context).strip().lower() == "true"
@@ -1300,8 +1331,8 @@ def generate_launch_description():
         description="Depth camera backend mode when depth is enabled: cpu (fast 64x48 analytic hook), gpu (full 848x480 OGRE2 stereo depth), or auto (resolved by launcher).",
     )
     enable_cameras_arg = DeclareLaunchArgument("enable_cameras", default_value="false")
-    camera_width_arg = DeclareLaunchArgument("camera_width", default_value="640")
-    camera_height_arg = DeclareLaunchArgument("camera_height", default_value="360")
+    camera_width_arg = DeclareLaunchArgument("camera_width", default_value="auto")
+    camera_height_arg = DeclareLaunchArgument("camera_height", default_value="auto")
     camera_fps_arg = DeclareLaunchArgument("camera_fps", default_value="30")
     publish_odom_tf_arg = DeclareLaunchArgument(
         "publish_odom_tf",

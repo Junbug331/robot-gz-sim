@@ -30,20 +30,41 @@ auto_start_slam: false
 joystick_type: none
 camera_devices: []
 
-# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+# RoviSlam2D 2D scan-matching parameters (aligned with real Smart-Cart ESKF/odom tuning; resolutions in mm).
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
 alpha: 0.333
 weight_prev_p2p: 0.01
-weight_odom_theta: 0.01
-weight_odom_translation: 0.1
+weight_odom_theta: 0.1
+weight_odom_translation: 0.01
 apply_filter: true
-filter_window_size: 5
-filter_mode: fir
+filter_window_size: 10
+filter_mode: eskf
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
-iir_alpha: 0.2
-ceres_num_threads: 2
+iir_alpha: 0.33
+ceres_num_threads: 3
+eskf_q_trans_std: 0.008
+eskf_q_rot_std: 0.008
+eskf_r_trans_std: 0.04
+eskf_r_rot_std: 0.03
+eskf_identity_q_inflate: 1
+eskf_q_mode: odom_prop
+eskf_icp_reject_reseed_frames: 30
+fuse_guard_mode: dead_imu
+fuse_dead_imu_ratio: 0.0
+fuse_imu_wheel_max_disagree_deg: 10.0
+fuse_reset_imu_on_disagree: true
+catastrophic_frame_guard_enabled: true
+catastrophic_max_v_m_s: 3.6
+catastrophic_max_w_rad_s: 5.0
+tracking_loss_dead_reckon_m: 4.0
+tracking_local_reanchor: false
+tracking_loss_poor_limit_seen: 0.80
+tracking_loss_fair_limit_s: 30
+tracking_loss_camera_check: false
+vision_startup:
+  ir_exposure: 60
 
 lidar:
   num_lidars: 1
