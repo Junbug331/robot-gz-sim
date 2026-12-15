@@ -131,10 +131,10 @@ class Tb3ManipulatorsTests(unittest.TestCase):
 
     def test_swappable_lidar_macro_matches_pinned_presets(self) -> None:
         txt = (COMMON_DIR / "tb3_lidar_2d.urdf.xacro").read_text(encoding="utf-8")
-        for preset in ("lds_02", "ydlidar_tg50", "ydlidar_tg15", "rplidar_s3"):
+        for preset in ("lds_01", "lds_02", "ydlidar_tg50", "ydlidar_tg15", "rplidar_s3"):
             self.assertIn(preset, txt)
         # Verify pinned beam counts, scan rates, and range bounds appear in macro.
-        for token in ("360", "2857", "3200", "0.16", "8.0", "50.0", "15.0", "40.0", "0.005", "0.010", "0.015", "0.008"):
+        for token in ("360", "2857", "3200", "0.12", "3.5", "0.16", "8.0", "50.0", "15.0", "40.0", "0.005", "0.010", "0.015", "0.008"):
             self.assertIn(token, txt)
 
     def test_wire_arm_model_ids_fit_16_bytes_without_truncation(self) -> None:

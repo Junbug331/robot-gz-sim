@@ -695,6 +695,7 @@ def run_gate_3(image: str, gpu: str) -> None:
 def run_gate_4(image: str, gpu: str) -> None:
     print("\n=== GATE 4: Swappable 360-deg 2D LiDAR on tb3_pi_omx ===", flush=True)
     presets = [
+        ("lds_01",       360,  5.0,  0.12, 3.5),
         ("lds_02",       360,  5.0,  0.16, 8.0),
         ("ydlidar_tg50", 2857, 7.0,  0.05, 50.0),
         ("ydlidar_tg15", 2857, 7.0,  0.05, 15.0),
