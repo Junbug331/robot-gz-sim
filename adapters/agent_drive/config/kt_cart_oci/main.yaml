@@ -80,6 +80,22 @@ plc:
 fms:
   enabled: false
 
+drift_reloc_enabled: false
+surge_nodes_gates:
+  drift_safeguard_hold: false
+  localization_hold: false
+  slam_health_gate: false
+  surge_outline_check: false
+  surge_turn_guard: false
+  surge_direct_window: false
+  surge_free_place: false
+  surge_topo_attach_limit: false
+  queue_replace_mission: false
+  motor_enable_admission: false
+  surge_watchdog_abort: false
+  surge_dock_check: false
+  surge_start_inflation_check: false
+
 surge_config: "surge_planner_2d_pointcloud.yaml"
 surge_drive: true
 surge_trace: false
