@@ -315,6 +315,25 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
                     elif sha256_file(gen_path) != sha256_file(cur_path):
                         problems.append(f"ARM_AMR_DETERMINISM: byte drift on models/{rel_stl.as_posix()}")
 
+    # 9. Verify generate_generic_diff_drive_model.py deterministic regeneration matches models/generic_diff_drive/model.stl.
+    generic_gen = models_root / "generic_diff_drive" / "generate_generic_diff_drive_model.py"
+    generic_model_stl = models_root / "generic_diff_drive" / "model.stl"
+    if check_determinism and generic_gen.is_file() and generic_model_stl.is_file():
+        with tempfile.TemporaryDirectory(prefix="generic_model_det_") as tmp:
+            gen_stl = Path(tmp) / "model.stl"
+            proc = subprocess.run(
+                [sys.executable, "-B", str(generic_gen), "--out", str(gen_stl)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                problems.append(
+                    f"GENERIC_MODEL_DETERMINISM: generator failed rc={proc.returncode}: {proc.stderr.strip()}"
+                )
+            elif sha256_file(gen_stl) != sha256_file(generic_model_stl):
+                problems.append("GENERIC_MODEL_DETERMINISM: byte drift on models/generic_diff_drive/model.stl")
+
     return problems, counts
 
 

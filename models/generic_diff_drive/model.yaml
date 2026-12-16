@@ -22,4 +22,6 @@ sensors:
     beams: 2160
   imu:
     rate_hz: 100.0
-meshes: []
+profile_model_stl: model.stl
+meshes:
+  - model.stl

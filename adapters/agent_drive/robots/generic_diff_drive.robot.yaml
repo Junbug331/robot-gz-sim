@@ -1,6 +1,7 @@
 # Generic configurable diff-drive rig description (claims nothing about any physical robot).
 robot: generic_diff_drive
 sim_model: generic_diff_drive
+profile_model_stl: models/generic_diff_drive/model.stl
 kind: generic_rig
 disclaimer: "Generic diff-drive rig result — claims nothing about any physical robot."
 link:

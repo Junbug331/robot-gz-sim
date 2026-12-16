@@ -232,9 +232,49 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertEqual(my["sensors"]["imu"]["model"], "wt901")
         self.assertEqual(my["profile_model_stl"], "model.stl")
 
-        # Protected path adapter config directory must not carry generated model.stl.
-        cfg_stls = list((REPO_ROOT / "adapters" / "agent_drive" / "config").rglob("model.stl"))
-        self.assertEqual(cfg_stls, [], f"unexpected model.stl under protected cfg/: {cfg_stls}")
+        # Every checked-in adapter config profile must carry model.stl beside main.yaml
+        # matching its canonical models/<sim_model>/model.stl byte-for-byte.
+        expected_profile_models = {
+            "gazebo_generic": "generic_diff_drive",
+            "leadshine1": "dual_lidar_amr",
+            "moons": "arm_amr",
+            "smart_cart": "trolley_cart",
+            "smart_cart2": "trolley_cart",
+            "smart_cart3": "trolley_cart",
+            "tb3_burger_omx": "tb3_burger_omx",
+            "tb3_pi_omx": "tb3_pi_omx",
+            "tb3_pi_so101": "tb3_pi_so101",
+            "ulamr_a600_vesc": "lifter_amr",
+        }
+        cfg_root = REPO_ROOT / "adapters" / "agent_drive" / "config"
+        actual_profiles = sorted(p.name for p in cfg_root.iterdir() if p.is_dir())
+        self.assertEqual(actual_profiles, sorted(expected_profile_models))
+        for profile, sim_model in expected_profile_models.items():
+            cfg_stl = cfg_root / profile / "model.stl"
+            src_stl = REPO_ROOT / "models" / sim_model / "model.stl"
+            self.assertTrue(cfg_stl.is_file(), f"missing {cfg_stl}")
+            self.assertTrue(src_stl.is_file(), f"missing {src_stl}")
+            raw = cfg_stl.read_bytes()
+            self.assertEqual(raw, src_stl.read_bytes(), f"byte drift on {cfg_stl} vs {src_stl}")
+            self.assertFalse(raw[:5] == b"solid", f"binary STL header starts with solid: {cfg_stl}")
+            tris = struct.unpack_from("<I", raw, 80)[0]
+            self.assertEqual(len(raw), 84 + 50 * tris)
+            self.assertGreater(tris, 50)
+            self.assertLess(tris, 120000)
+            p_mn = [math.inf, math.inf, math.inf]
+            p_mx = [-math.inf, -math.inf, -math.inf]
+            for tri in _read_stl_triangles(cfg_stl):
+                for v in tri:
+                    for a in range(3):
+                        self.assertTrue(math.isfinite(v[a]))
+                        p_mn[a] = min(p_mn[a], v[a])
+                        p_mx[a] = max(p_mx[a], v[a])
+            self.assertLess(max(p_mx[a] - p_mn[a] for a in range(3)), 50.0)
+            self.assertGreaterEqual(p_mn[2], -0.001)
+            if profile == "tb3_burger_omx":
+                self.assertLessEqual(p_mx[2], 0.106)
+            elif profile in ("tb3_pi_omx", "tb3_pi_so101"):
+                self.assertLessEqual(p_mx[2], 0.095)
 
     def test_xacro_expansion_and_camera_sensor_gate_when_xacro_available(self) -> None:
         xacro_bin = shutil.which("xacro")
