@@ -233,5 +233,30 @@ TEST(WalkingPersonTrajectoryTest, ParsesTwoThreeAndFourFieldWaypointsAndAppliesD
     EXPECT_NEAR(finished.yaw_rad, 0.7853981634, 1e-9);
 }
 
+TEST(WalkingPersonTrajectoryTest, DwellPoseDriftDetectionCatchesContactDisplacementAndHandlesYawWrap)
+{
+    WalkingPersonSample cmd{};
+    cmd.x_m = 2.0;
+    cmd.y_m = -4.0;
+    cmd.z_m = 0.0;
+    cmd.yaw_rad = 3.14159265358979323846;
+
+    // Undisturbed dwell (within tolerance, including +/-pi yaw wrap) does not trigger re-assert.
+    EXPECT_FALSE(walkingPersonPoseDrifted(cmd, 2.0, -4.0, 0.0, 3.14159265358979323846));
+    EXPECT_FALSE(walkingPersonPoseDrifted(cmd, 2.0 + 5e-5, -4.0 - 5e-5, 0.0, -3.14159265358979323846));
+
+    // DART contact push (> 1e-4 m in any axis or > 1e-4 rad yaw) triggers pose re-assert.
+    EXPECT_TRUE(walkingPersonPoseDrifted(cmd, 2.0002, -4.0, 0.0, cmd.yaw_rad));
+    EXPECT_TRUE(walkingPersonPoseDrifted(cmd, 2.0, -2.85, 0.0, cmd.yaw_rad));
+    EXPECT_TRUE(walkingPersonPoseDrifted(cmd, 2.0, -4.0, 0.0005, cmd.yaw_rad));
+    EXPECT_TRUE(walkingPersonPoseDrifted(cmd, 2.0, -4.0, 0.0, cmd.yaw_rad - 0.001));
+    EXPECT_TRUE(walkingPersonPoseDrifted(cmd, std::numeric_limits<double>::quiet_NaN(), -4.0, 0.0, cmd.yaw_rad));
+
+    WalkingPersonSample same = cmd;
+    EXPECT_TRUE(walkingPersonSampleMatches(cmd, same));
+    same.left_hip_rad = 1e-3;
+    EXPECT_FALSE(walkingPersonSampleMatches(cmd, same));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

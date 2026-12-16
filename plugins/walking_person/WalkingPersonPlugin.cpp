@@ -7,11 +7,13 @@
 #include <vector>
 
 #include <gz/math/Pose3.hh>
+#include <gz/math/Vector3.hh>
 #include <gz/msgs/boolean.pb.h>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Link.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
+#include <gz/sim/Util.hh>
 #include <gz/sim/components/JointPositionReset.hh>
 #include <gz/sim/components/Kinematic.hh>
 #include <gz/transport/Node.hh>
@@ -108,10 +110,10 @@ public:
         right_shoulder_ = model_.JointByName(
             ecm, sdf->Get<std::string>("right_shoulder_joint", "right_shoulder_joint").first);
 
+        model_links_ = model_.Links(ecm);
         kinematic_toggle_topic_ = sdf->Get<std::string>("kinematic_toggle_topic", "").first;
         if (!kinematic_toggle_topic_.empty())
         {
-            model_links_ = model_.Links(ecm);
             if (!model_links_.empty())
             {
                 const auto initial = gz::sim::Link(model_links_.front()).Kinematic(ecm);
@@ -204,21 +206,34 @@ private:
     void applySample(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm, bool force)
     {
         last_apply_sim_s_ = sim_time_s_;
-        if (!force && has_last_sample_ &&
-            std::abs(s.x_m - last_sample_.x_m) < 1e-6 &&
-            std::abs(s.y_m - last_sample_.y_m) < 1e-6 &&
-            std::abs(s.z_m - last_sample_.z_m) < 1e-6 &&
-            std::abs(s.yaw_rad - last_sample_.yaw_rad) < 1e-6 &&
-            std::abs(s.left_hip_rad - last_sample_.left_hip_rad) < 1e-6 &&
-            std::abs(s.right_hip_rad - last_sample_.right_hip_rad) < 1e-6 &&
-            std::abs(s.left_shoulder_rad - last_sample_.left_shoulder_rad) < 1e-6 &&
-            std::abs(s.right_shoulder_rad - last_sample_.right_shoulder_rad) < 1e-6)
+        bool drifted = false;
+        if (!force && has_last_sample_ && walkingPersonSampleMatches(s, last_sample_))
         {
-            return;
+            const gz::math::Pose3d world_T_person = gz::sim::worldPose(model_.Entity(), ecm);
+            drifted = walkingPersonPoseDrifted(
+                s,
+                world_T_person.Pos().X(),
+                world_T_person.Pos().Y(),
+                world_T_person.Pos().Z(),
+                world_T_person.Rot().Yaw());
+            if (!drifted)
+            {
+                return;
+            }
         }
         last_sample_ = s;
         has_last_sample_ = true;
-        model_.SetWorldPoseCmd(ecm, gz::math::Pose3d(s.x_m, s.y_m, s.z_m, 0.0, 0.0, s.yaw_rad));
+        const gz::math::Pose3d world_T_cmd(s.x_m, s.y_m, s.z_m, 0.0, 0.0, s.yaw_rad);
+        model_.SetWorldPoseCmd(ecm, world_T_cmd);
+        if (drifted)
+        {
+            for (const auto link_ent : model_links_)
+            {
+                gz::sim::Link link(link_ent);
+                link.SetLinearVelocity(ecm, gz::math::Vector3d::Zero);
+                link.SetAngularVelocity(ecm, gz::math::Vector3d::Zero);
+            }
+        }
         if (left_hip_ != gz::sim::kNullEntity)
         {
             ecm.SetComponentData<gz::sim::components::JointPositionReset>(left_hip_, {s.left_hip_rad});

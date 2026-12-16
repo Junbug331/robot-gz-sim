@@ -86,6 +86,45 @@ struct WalkingPersonSample
     bool finished = false;
 };
 
+inline bool walkingPersonSampleMatches(const WalkingPersonSample &a,
+                                       const WalkingPersonSample &b,
+                                       double eps = 1e-6)
+{
+    return std::abs(a.x_m - b.x_m) < eps &&
+           std::abs(a.y_m - b.y_m) < eps &&
+           std::abs(a.z_m - b.z_m) < eps &&
+           std::abs(a.yaw_rad - b.yaw_rad) < eps &&
+           std::abs(a.left_hip_rad - b.left_hip_rad) < eps &&
+           std::abs(a.right_hip_rad - b.right_hip_rad) < eps &&
+           std::abs(a.left_shoulder_rad - b.left_shoulder_rad) < eps &&
+           std::abs(a.right_shoulder_rad - b.right_shoulder_rad) < eps;
+}
+
+inline bool walkingPersonPoseDrifted(const WalkingPersonSample &cmd,
+                                     double actual_world_x_m,
+                                     double actual_world_y_m,
+                                     double actual_world_z_m,
+                                     double actual_world_yaw_rad,
+                                     double pos_tol_m = 1e-4,
+                                     double yaw_tol_rad = 1e-4)
+{
+    if (!std::isfinite(actual_world_x_m) || !std::isfinite(actual_world_y_m) ||
+        !std::isfinite(actual_world_z_m) || !std::isfinite(actual_world_yaw_rad))
+    {
+        return true;
+    }
+    const double dx_m = actual_world_x_m - cmd.x_m;
+    const double dy_m = actual_world_y_m - cmd.y_m;
+    const double dz_m = actual_world_z_m - cmd.z_m;
+    if ((dx_m * dx_m + dy_m * dy_m + dz_m * dz_m) > (pos_tol_m * pos_tol_m))
+    {
+        return true;
+    }
+    constexpr double kTwoPi = 6.28318530717958647692;
+    const double dyaw_rad = std::remainder(actual_world_yaw_rad - cmd.yaw_rad, kTwoPi);
+    return std::abs(dyaw_rad) > yaw_tol_rad;
+}
+
 class WalkingPersonTrajectory
 {
 public:
