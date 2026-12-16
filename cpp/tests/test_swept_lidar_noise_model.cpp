@@ -783,5 +783,87 @@ TEST(SweptLidarNoiseModelTest, LoneGhostOpenSpaceClearanceAndCommandValidation)
     EXPECT_LT(hits[0].mixed_range_m, 4.0);
 }
 
+TEST(SweptLidarNoiseModelTest, IntensityRangeZeroInvariantHoldsAcrossTenThousandNoisyScans)
+{
+    SweptLidarNoiseConfig cfg = makeSweptLidarRealismConfig("tim571_calibrated");
+    cfg.min_range_m           = 0.05;
+    cfg.max_range_m           = 10.0;
+    cfg.edge_veiling_prob     = 0.35;
+    cfg.heavy_tail_prob       = 0.08;
+    cfg.heavy_tail_std_m      = 0.25;
+    cfg.burst_dropout_prob    = 0.04;
+    cfg.burst_dropout_max_len = 4u;
+    cfg.grazing_noise_scale_m = 0.05;
+    cfg.grazing_dropout_prob  = 0.25;
+    cfg.stray_clutter_prob    = 0.03;
+    cfg.normal_intensity      = 10000.0f;
+    cfg.low_remission_intensity = 40.0f;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // 48-beam scan containing near-min beams, grazing slope, sharp depth jump, dark surface, and initial dropouts.
+    constexpr std::size_t kBeams = 48u;
+    std::vector<float>    base_ranges(kBeams, 0.0f);
+    std::vector<float>    base_intens(kBeams, 0.0f);
+    for (std::size_t i = 0; i < kBeams; ++i)
+    {
+        if (i < 8u)
+        {
+            base_ranges[i] = 0.0f;
+            base_intens[i] = 0.0f;
+        }
+        else if (i < 20u)
+        {
+            // Oblique wall to trigger grazing scatter & dropout.
+            base_ranges[i] = 0.06f + 0.04f * static_cast<float>(i - 8u);
+            base_intens[i] = cfg.normal_intensity;
+        }
+        else if (i < 34u)
+        {
+            // Sharp jump up to a far wall near max_range_m so heavy-tail can push OOB.
+            base_ranges[i] = 9.90f;
+            base_intens[i] = cfg.low_remission_intensity;
+        }
+        else
+        {
+            base_ranges[i] = 1.20f;
+            base_intens[i] = cfg.normal_intensity;
+        }
+    }
+
+    const double dtheta = (270.0 * 3.14159265358979323846 / 180.0) / 810.0;
+    std::mt19937 rng(20261217u);
+    uint64_t     dropped_from_valid = 0u;
+    uint64_t     clutter_on_empty   = 0u;
+    uint64_t     veiled_kept_int    = 0u;
+
+    for (int scan = 0; scan < 10000; ++scan)
+    {
+        std::vector<float> ranges = base_ranges;
+        std::vector<float> intens = base_intens;
+        applyEdgeVeilingPass(cfg, ranges, rng, nullptr, &intens);
+        applyGrazingAndClutterPass(cfg, dtheta, ranges, rng, &intens);
+        applyHeavyTailAndBurstDropoutPass(cfg, ranges, rng, &intens);
+
+        for (std::size_t i = 0; i < kBeams; ++i)
+        {
+            const bool range_zero = (ranges[i] == 0.0f);
+            const bool int_zero   = (intens[i] == 0.0f);
+            ASSERT_EQ(range_zero, int_zero)
+                << "scan=" << scan << " beam=" << i << " range=" << ranges[i] << " intens=" << intens[i];
+            if (base_ranges[i] > 0.0f && range_zero) ++dropped_from_valid;
+            if (base_ranges[i] == 0.0f && !range_zero)
+            {
+                EXPECT_FLOAT_EQ(intens[i], cfg.normal_intensity);
+                ++clutter_on_empty;
+            }
+            if (i == 19u && ranges[i] > base_ranges[i] + 0.5f && intens[i] > 0.0f) ++veiled_kept_int;
+        }
+    }
+    EXPECT_GT(dropped_from_valid, 1000u);
+    EXPECT_GT(clutter_on_empty, 500u);
+    EXPECT_GT(veiled_kept_int, 100u);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

@@ -269,12 +269,14 @@ void SweptLidarPlugin::onFaultMessage(const gz::msgs::StringMsg &msg)
     }
     if (target_id >= 0 && static_cast<uint16_t>(target_id) != sensor_id_) return;
 
-    std::lock_guard<std::mutex> lock(fault_mutex_);
-    fault_state_.dropout_override = dropout;
-    fault_state_.silence          = silence != 0;
-    pending_fault_duration_       = dur_s > 0.0;
-    pending_fault_dur_s_          = dur_s;
-    if (dur_s <= 0.0) fault_state_.expire_sim_ns = 0;
+    {
+        std::lock_guard<std::mutex> lock(fault_mutex_);
+        fault_state_.dropout_override = dropout;
+        fault_state_.silence          = silence != 0;
+        pending_fault_duration_       = dur_s > 0.0;
+        pending_fault_dur_s_          = dur_s;
+        if (dur_s <= 0.0) fault_state_.expire_sim_ns = 0;
+    }
     gzmsg << "[SweptLidarPlugin] fault update id=" << sensor_id_
           << " dropout=" << dropout << " silence=" << silence << " duration_s=" << dur_s << std::endl;
 }
@@ -387,8 +389,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     }
     last_sim_ns_ = sim_ns;
 
-    double active_dropout = dropout_prob_;
-    bool   silenced       = false;
+    double active_dropout  = dropout_prob_;
+    bool   silenced        = false;
+    bool   fault_expired   = false;
+    double expired_dropout = -1.0;
+    bool   expired_silence = false;
     {
         std::lock_guard<std::mutex> lock(fault_mutex_);
         if (pending_fault_duration_)
@@ -398,13 +403,19 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         }
         if (fault_state_.expire_sim_ns > 0 && sim_ns >= fault_state_.expire_sim_ns)
         {
-            gzmsg << "[SweptLidarPlugin] lidar fault timer expired id=" << sensor_id_
-                  << " at sim_ns=" << sim_ns << " (cleared dropout=" << fault_state_.dropout_override
-                  << " silence=" << (fault_state_.silence ? 1 : 0) << ")" << std::endl;
-            fault_state_ = LidarFaultState{};
+            fault_expired   = true;
+            expired_dropout = fault_state_.dropout_override;
+            expired_silence = fault_state_.silence;
+            fault_state_    = LidarFaultState{};
         }
         if (fault_state_.dropout_override >= 0.0) active_dropout = fault_state_.dropout_override;
         silenced = fault_state_.silence;
+    }
+    if (fault_expired)
+    {
+        gzmsg << "[SweptLidarPlugin] lidar fault timer expired id=" << sensor_id_
+              << " at sim_ns=" << sim_ns << " (cleared dropout=" << expired_dropout
+              << " silence=" << (expired_silence ? 1 : 0) << ")" << std::endl;
     }
 
     if (!scan_active_)
@@ -480,9 +491,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                     active_range_bias_m_, noise_cfg_, static_cast<double>(scan_period_ns_) * 1e-9, noise_dist_(rng_));
             }
             std::vector<EdgeVeilingHit> edge_hits;
-            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits);
-            applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_);
-            applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_);
+            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
+                                 &intensities_buf_);
+            applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
+                                       &intensities_buf_);
+            applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
 
             std::vector<LidarGhostCommand> cmds_this_scan;
             {

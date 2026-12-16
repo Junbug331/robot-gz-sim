@@ -393,9 +393,11 @@ struct EdgeVeilingHit
 inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
                                  std::vector<float> &ranges_m,
                                  std::mt19937 &rng,
-                                 std::vector<EdgeVeilingHit> *hits_out = nullptr)
+                                 std::vector<EdgeVeilingHit> *hits_out = nullptr,
+                                 std::vector<float> *intensities = nullptr)
 {
     if (cfg.edge_veiling_prob <= 0.0 || ranges_m.size() < 2u) return;
+    const bool sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
     const std::vector<float> orig = ranges_m;
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     std::uniform_real_distribution<double> ufrac(cfg.edge_veiling_min_frac, cfg.edge_veiling_max_frac);
@@ -421,6 +423,7 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
         if (mixed >= cfg.min_range_m && mixed <= cfg.max_range_m)
         {
             ranges_m[i] = static_cast<float>(mixed);
+            if (sync_int && (*intensities)[i] <= 0.0f) (*intensities)[i] = cfg.normal_intensity;
             if (hits_out)
             {
                 hits_out->push_back({static_cast<uint32_t>(i), r, best_far, mixed});
@@ -432,10 +435,12 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
 // Applies SICK TiM571 heavy-tail range perturbations and 1..N beam contiguous burst dropouts.
 inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
                                               std::vector<float> &ranges_m,
-                                              std::mt19937 &rng)
+                                              std::mt19937 &rng,
+                                              std::vector<float> *intensities = nullptr)
 {
     if (ranges_m.empty()) return;
     if (cfg.heavy_tail_prob <= 0.0 && cfg.burst_dropout_prob <= 0.0) return;
+    const bool sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
 
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     std::normal_distribution<double>       norm(0.0, 1.0);
@@ -457,6 +462,7 @@ inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
             for (uint32_t k = 0; k < len && (i + k) < ranges_m.size(); ++k)
             {
                 ranges_m[i + k] = 0.0f;
+                if (sync_int) (*intensities)[i + k] = 0.0f;
             }
             i += len;
             continue;
@@ -467,9 +473,15 @@ inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
             const double extra_var  = cfg.heavy_tail_std_m * cfg.heavy_tail_std_m - base_sigma * base_sigma;
             const double extra_std  = extra_var > 0.0 ? std::sqrt(extra_var) : cfg.heavy_tail_std_m;
             const double perturbed  = r + extra_std * norm(rng);
-            ranges_m[i] = (std::isfinite(perturbed) && perturbed >= cfg.min_range_m && perturbed <= cfg.max_range_m)
-                              ? static_cast<float>(perturbed)
-                              : 0.0f;
+            if (std::isfinite(perturbed) && perturbed >= cfg.min_range_m && perturbed <= cfg.max_range_m)
+            {
+                ranges_m[i] = static_cast<float>(perturbed);
+            }
+            else
+            {
+                ranges_m[i] = 0.0f;
+                if (sync_int) (*intensities)[i] = 0.0f;
+            }
         }
         ++i;
     }
@@ -480,7 +492,8 @@ inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
 inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
                                        double angle_increment_rad,
                                        std::vector<float> &ranges_m,
-                                       std::mt19937 &rng)
+                                       std::mt19937 &rng,
+                                       std::vector<float> *intensities = nullptr)
 {
     if (ranges_m.empty()) return;
     const bool do_grazing =
@@ -488,6 +501,7 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
         std::isfinite(angle_increment_rad) && std::abs(angle_increment_rad) > 1e-9 && ranges_m.size() >= 2u;
     const bool do_clutter = cfg.stray_clutter_prob > 0.0;
     if (!do_grazing && !do_clutter) return;
+    const bool sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
 
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     std::normal_distribution<double>       norm(0.0, 1.0);
@@ -526,15 +540,22 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
                 if (u01(rng) < drop_p)
                 {
                     ranges_m[i] = 0.0f;
+                    if (sync_int) (*intensities)[i] = 0.0f;
                     continue;
                 }
             }
             if (cfg.grazing_noise_scale_m > 0.0)
             {
                 const double noisy = r + cfg.grazing_noise_scale_m * excess * norm(rng);
-                ranges_m[i] = (std::isfinite(noisy) && noisy >= cfg.min_range_m && noisy <= cfg.max_range_m)
-                                  ? static_cast<float>(noisy)
-                                  : 0.0f;
+                if (std::isfinite(noisy) && noisy >= cfg.min_range_m && noisy <= cfg.max_range_m)
+                {
+                    ranges_m[i] = static_cast<float>(noisy);
+                }
+                else
+                {
+                    ranges_m[i] = 0.0f;
+                    if (sync_int) (*intensities)[i] = 0.0f;
+                }
             }
         }
     }
@@ -553,6 +574,7 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
                 if (ranges_m[i] <= 0.0f || c_r < static_cast<double>(ranges_m[i]))
                 {
                     ranges_m[i] = static_cast<float>(c_r);
+                    if (sync_int) (*intensities)[i] = cfg.normal_intensity;
                 }
             }
         }
