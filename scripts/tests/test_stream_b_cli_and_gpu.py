@@ -301,6 +301,7 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 '    exit 1\n'
                 '    ;;\n'
                 '  logs|rm|stop) exit 0 ;;\n'
+                '  wait) echo "0"; exit 0 ;;\n'
                 'esac\n'
                 'exit 0\n',
             )
@@ -333,6 +334,7 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 '  inspect) echo "true"; exit 0 ;;\n'
                 '  exec) exit 1 ;;\n'
                 '  logs|rm|stop) exit 0 ;;\n'
+                '  wait) echo "0"; exit 0 ;;\n'
                 'esac\n'
                 'exit 0\n',
             )
