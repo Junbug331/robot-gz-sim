@@ -2,8 +2,8 @@
 # Fast two-layer release builder and distributor for robot-gz-sim.
 #
 # Base images (built & pushed once per package_versions.env + transport-patch digest):
-#   ${BASE_REPO}:runtime-<hash10>   (Ubuntu + ROS 2 Lyrical + Gazebo Jetty + iproute2 + jetty_demo assets)
-#   ${BASE_REPO}:builder-<hash10>   (runtime_base + compilers + dev headers + patched libgz-transport)
+#   ${BASE_REPO}:base-runtime-<hash10>   (Ubuntu + ROS 2 Lyrical + Gazebo Jetty + iproute2 + jetty_demo assets)
+#   ${BASE_REPO}:base-builder-<hash10>   (runtime_base + compilers + dev headers + patched libgz-transport)
 #
 # Release images (built in ~45 s on top of the frozen base images, delta-pushed & delta-pulled):
 #   ${RELEASE_REPO}:<sha7>
@@ -19,7 +19,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SIM_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-BASE_REPO="${GAZEBO_SIM_BASE_REPO:-rovifylab/gazebo_sim_base}"
+BASE_REPO="${GAZEBO_SIM_BASE_REPO:-rovifylab/gazebo_sim}"
 RELEASE_REPO="${GAZEBO_SIM_RELEASE_REPO:-rovifylab/gazebo_sim}"
 BUILD_JOBS="${BUILD_JOBS:-8}"
 BUILD_BASE=0
@@ -28,6 +28,7 @@ ALLOW_DIRTY=0
 PRINT_ONLY=0
 NO_LATEST=0
 ROLLOUT_HOSTS=""
+GIT_SHA_ARG=""
 
 usage() {
     cat <<'EOF'
@@ -58,6 +59,7 @@ while [ $# -gt 0 ]; do
         --base-repo) BASE_REPO="${2:?--base-repo requires repo}"; shift 2 ;;
         --release-repo) RELEASE_REPO="${2:?--release-repo requires repo}"; shift 2 ;;
         --no-latest) NO_LATEST=1; shift ;;
+        --git-sha) GIT_SHA_ARG="${2:?--git-sha requires sha}"; shift 2 ;;
         --allow-dirty) ALLOW_DIRTY=1; shift ;;
         --print-base-tags) PRINT_ONLY=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -69,8 +71,8 @@ BASE_HASH="$(cat \
     "${SIM_DIR}/docker/package_versions.env" \
     "${SIM_DIR}/docker/patches/gz_transport_15_2_0_connect_routing_id.patch" \
     | sha256sum | cut -c1-10)"
-RUNTIME_BASE_TAG="${BASE_REPO}:runtime-${BASE_HASH}"
-BUILDER_BASE_TAG="${BASE_REPO}:builder-${BASE_HASH}"
+RUNTIME_BASE_TAG="${BASE_REPO}:base-runtime-${BASE_HASH}"
+BUILDER_BASE_TAG="${BASE_REPO}:base-builder-${BASE_HASH}"
 
 if [ "${PRINT_ONLY}" -eq 1 ]; then
     echo "BASE_HASH=${BASE_HASH}"
@@ -79,13 +81,18 @@ if [ "${PRINT_ONLY}" -eq 1 ]; then
     exit 0
 fi
 
-if [ "${ALLOW_DIRTY}" -eq 0 ] && [ -n "$(git -C "${SIM_DIR}" status --porcelain)" ]; then
+if [ "${ALLOW_DIRTY}" -eq 0 ] && [ -d "${SIM_DIR}/.git" ] && [ -n "$(git -C "${SIM_DIR}" status --porcelain)" ]; then
     echo "[release_image] REFUSED: working tree is dirty; commit changes first or pass --allow-dirty" >&2
     exit 2
 fi
 
-GIT_SHA_FULL="$(git -C "${SIM_DIR}" rev-parse HEAD)"
-GIT_SHA7="$(git -C "${SIM_DIR}" rev-parse --short=7 HEAD)"
+if [ -n "${GIT_SHA_ARG}" ]; then
+    GIT_SHA_FULL="${GIT_SHA_ARG}"
+    GIT_SHA7="${GIT_SHA_ARG:0:7}"
+else
+    GIT_SHA_FULL="$(git -C "${SIM_DIR}" rev-parse HEAD)"
+    GIT_SHA7="$(git -C "${SIM_DIR}" rev-parse --short=7 HEAD)"
+fi
 DATE_STAMP="$(date +%Y%m%d)"
 SHA_TAG="${RELEASE_REPO}:${GIT_SHA7}"
 REL_TAG="${RELEASE_REPO}:release-${DATE_STAMP}-${GIT_SHA7}"
