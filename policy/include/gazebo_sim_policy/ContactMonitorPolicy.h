@@ -135,7 +135,8 @@ inline void deduplicateContacts(std::vector<ContactEventRecord> &records)
     {
         if (write_idx == 0u)
         {
-            records[write_idx++] = std::move(records[i]);
+            if (i != 0u) records[0u] = std::move(records[i]);
+            write_idx = 1u;
             continue;
         }
         const ContactPairKey prev_key =
@@ -149,7 +150,8 @@ inline void deduplicateContacts(std::vector<ContactEventRecord> &records)
         {
             continue;
         }
-        records[write_idx++] = std::move(records[i]);
+        if (write_idx != i) records[write_idx] = std::move(records[i]);
+        ++write_idx;
     }
     records.resize(write_idx);
 }

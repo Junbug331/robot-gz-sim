@@ -65,8 +65,22 @@ TEST(ContactMonitorPolicyTest, DeduplicatesSymmetricPairsAndRejectsNonFinite)
     ASSERT_EQ(recs.size(), 2u);
     EXPECT_EQ(makeContactPairKey(recs[0].self_entity_id, recs[0].other_entity_id), ContactPairKey({10u, 20u}));
     EXPECT_DOUBLE_EQ(recs[0].depth_m, 0.008);
+    EXPECT_FALSE(recs[0].self_name.empty());
+    EXPECT_FALSE(recs[0].other_name.empty());
     EXPECT_EQ(makeContactPairKey(recs[1].self_entity_id, recs[1].other_entity_id), ContactPairKey({10u, 30u}));
     EXPECT_DOUBLE_EQ(recs[1].depth_m, 0.004);
+    EXPECT_FALSE(recs[1].self_name.empty());
+    EXPECT_FALSE(recs[1].other_name.empty());
+
+    // Single heap-allocated (>SSO) record must survive deduplicateContacts without self-move-assign clearing names.
+    std::vector<ContactEventRecord> single;
+    single.push_back(ContactEventRecord{
+        11u, 22u, "lifter_amr::base_link::lifter_body_col", "front_wall::link::collision_long_name",
+        2.7, -0.36, 0.14, -1.0, 0.0, 0.0, 0.0001});
+    deduplicateContacts(single);
+    ASSERT_EQ(single.size(), 1u);
+    EXPECT_EQ(single[0].self_name, "lifter_amr::base_link::lifter_body_col");
+    EXPECT_EQ(single[0].other_name, "front_wall::link::collision_long_name");
 }
 
 TEST(ContactMonitorPolicyTest, FormatsEscapedJsonAndMergesIntoGroundTruthBackwardCompatibly)
