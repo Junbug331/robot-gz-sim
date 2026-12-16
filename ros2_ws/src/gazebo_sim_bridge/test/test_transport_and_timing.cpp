@@ -1346,7 +1346,7 @@ TEST_F(Ros2Fixture, BridgeAlwaysTracksSimRateDisablesUnusedLidar0AndMergesContac
     zmq_ctx_term(zctx);
 }
 
-TEST(TransportAndTimingTest, ImuUsesSimTimeStampExpiresFaultsOnSimTimeAndMapsToMonoInBridge)
+TEST_F(Ros2Fixture, ImuUsesSimTimeStampExpiresFaultsOnSimTimeAndMapsToMonoInBridge)
 {
     rclcpp::NodeOptions imu_opts;
     imu_opts.parameter_overrides({
