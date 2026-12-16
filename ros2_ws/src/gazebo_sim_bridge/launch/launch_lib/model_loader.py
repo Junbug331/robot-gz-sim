@@ -1,0 +1,400 @@
+"""Robot model YAML/defaults loading, sensor spec validation, xacro expansion, and spawning."""
+
+import math
+import os
+import re
+from typing import NamedTuple
+
+import yaml
+
+REQUIRED_DEFAULT_KEYS = ("enable_lidar_1", "imu_latency_s", "watchdog_ms", "lidar_noise_std_m")
+EXPECTED_MODEL_SCHEMA_VERSION = 1
+_ROS_NS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_MAX_DEPTH_RANGE_M = 65.0
+
+
+class CameraSensorSpec(NamedTuple):
+    sensor_id: int
+    device_id: int
+    topic: str
+
+
+def yaml_scalar_to_arg(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def load_robot_defaults(robot: str, models_root: str) -> dict:
+    if not robot or "/" in robot or "\\" in robot or robot in (".", ".."):
+        raise RuntimeError(f"invalid robot stem '{robot}'")
+    defaults_path = os.path.join(models_root, robot, "launch_defaults.yaml")
+    if not os.path.isfile(defaults_path):
+        available = sorted(
+            d for d in os.listdir(models_root)
+            if os.path.isfile(os.path.join(models_root, d, "launch_defaults.yaml"))
+        ) if os.path.isdir(models_root) else []
+        raise RuntimeError(
+            f"unsupported robot '{robot}': missing '{defaults_path}' (available: {', '.join(available)})"
+        )
+    with open(defaults_path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict):
+        raise RuntimeError(f"invalid launch_defaults.yaml for robot '{robot}': expected mapping")
+    missing = [k for k in REQUIRED_DEFAULT_KEYS if k not in data]
+    if missing:
+        raise RuntimeError(f"launch_defaults.yaml for '{robot}' missing required keys: {', '.join(missing)}")
+    return {k: yaml_scalar_to_arg(data[k]) for k in REQUIRED_DEFAULT_KEYS} | {
+        "requires_body_visual_xacro": bool(data.get("requires_body_visual_xacro", False)),
+        "enable_arm": yaml_scalar_to_arg(data.get("enable_arm", False)),
+        "enable_gripper": yaml_scalar_to_arg(data.get("enable_gripper", False)),
+        "imu_accel_noise_std_mps2": float(data.get("imu_accel_noise_std_mps2", 0.02)),
+        "imu_gyro_noise_std_rad_s": float(data.get("imu_gyro_noise_std_rad_s", 0.002)),
+        "imu_accel_bias_rw_std": float(data.get("imu_accel_bias_rw_std", 0.001)),
+        "imu_gyro_bias_rw_std": float(data.get("imu_gyro_bias_rw_std", 0.0002)),
+        "imu_accel_bias_init_std_mps2": float(data.get("imu_accel_bias_init_std_mps2", 0.0)),
+        "imu_gyro_bias_init_std_rad_s": float(data.get("imu_gyro_bias_init_std_rad_s", 0.0)),
+        "imu_orient_rp_noise_std_rad": float(data.get("imu_orient_rp_noise_std_rad", 0.0)),
+        "imu_orient_yaw_noise_std_rad": float(data.get("imu_orient_yaw_noise_std_rad", 0.0)),
+        "imu_orient_yaw_bias_drift": str(data.get("imu_orient_yaw_bias_drift", "false")).strip().lower() == "true",
+        "imu_latency_jitter_s": float(data.get("imu_latency_jitter_s", 0.001)),
+        "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
+        "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
+    }
+
+
+def _validate_ros_ns(value, field_name: str, model_path: str) -> str:
+    if not isinstance(value, str) or not _ROS_NS_RE.fullmatch(value):
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return value
+
+
+def _validate_gz_topic(value, field_name: str, model_path: str) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) < 2
+        or not value.startswith("/")
+        or value.endswith("/")
+        or "//" in value
+        or any(ord(ch) <= 0x20 or ord(ch) >= 0x7F for ch in value)
+    ):
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return value
+
+
+def _validate_positive_float(value, field_name: str, model_path: str) -> float:
+    if isinstance(value, bool):
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    try:
+        out = float(value)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'") from exc
+    if not math.isfinite(out) or out <= 0.0:
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return out
+
+
+def _validate_non_negative_int(value, field_name: str, model_path: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise RuntimeError(f"invalid {field_name}={value!r} in '{model_path}'")
+    return value
+
+
+def camera_info_topic_for(image_topic: str) -> str:
+    if image_topic.endswith("/image"):
+        return image_topic[: -len("/image")] + "/camera_info"
+    parent, _, _ = image_topic.rpartition("/")
+    return f"{parent}/camera_info" if parent else "/camera_info"
+
+
+def _parse_depth_sensor(
+    sensors: dict,
+    key: str,
+    default_ros_ns: str,
+    default_topic: str,
+    default_min_m: float,
+    default_max_m: float,
+    model_path: str,
+) -> dict:
+    present = key in sensors and sensors[key] is not None
+    raw = sensors.get(key)
+    if raw is None:
+        cfg = {}
+    elif isinstance(raw, dict):
+        cfg = raw
+    else:
+        raise RuntimeError(f"invalid sensors.{key} in '{model_path}': expected mapping")
+    raw_model = cfg.get("model")
+    if raw_model is None:
+        sensor_model = None
+    elif isinstance(raw_model, str) and raw_model.strip():
+        sensor_model = raw_model.strip()
+    else:
+        raise RuntimeError(f"invalid sensors.{key}.model={raw_model!r} in '{model_path}'")
+    ros_ns = _validate_ros_ns(cfg.get("ros_ns", default_ros_ns), f"sensors.{key}.ros_ns", model_path)
+    topic = _validate_gz_topic(cfg.get("topic", default_topic), f"sensors.{key}.topic", model_path)
+    baseline_m = _validate_positive_float(cfg.get("baseline_m", 0.095), f"sensors.{key}.baseline_m", model_path)
+    min_depth_m = _validate_positive_float(cfg.get("min_depth_m", default_min_m), f"sensors.{key}.min_depth_m", model_path)
+    max_depth_m = _validate_positive_float(cfg.get("max_depth_m", default_max_m), f"sensors.{key}.max_depth_m", model_path)
+    if min_depth_m >= max_depth_m or max_depth_m > _MAX_DEPTH_RANGE_M:
+        raise RuntimeError(
+            f"invalid sensors.{key} depth range [{min_depth_m}, {max_depth_m}] in '{model_path}' "
+            f"(expected 0 < min_depth_m < max_depth_m <= {_MAX_DEPTH_RANGE_M})"
+        )
+    return {
+        "present": present,
+        "model": sensor_model,
+        "ros_ns": ros_ns,
+        "topic": topic,
+        "baseline_m": baseline_m,
+        "min_depth_m": min_depth_m,
+        "max_depth_m": max_depth_m,
+    }
+
+
+def _parse_depth_t_color_from_depth_opt_m(
+    sensors: dict,
+    key: str,
+    sensor_model: str | None,
+    model_path: str,
+) -> list[float]:
+    raw = sensors.get(key)
+    cfg = raw if isinstance(raw, dict) else {}
+    val = cfg.get("t_color_from_depth_opt_m")
+    if val is None:
+        if sensor_model == "realsense_d435":
+            return [0.015, 0.0, 0.0]
+        return [-0.059, 0.0, 0.0]
+    if not isinstance(val, (list, tuple)) or len(val) != 3:
+        raise RuntimeError(f"invalid sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}': expected 3 floats")
+    out = []
+    for item in val:
+        if isinstance(item, bool):
+            raise RuntimeError(f"invalid sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}'")
+        fv = float(item)
+        if not math.isfinite(fv):
+            raise RuntimeError(f"non-finite sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}'")
+        out.append(fv)
+    return out
+
+
+def _parse_camera_sensors(sensors: dict, model_path: str) -> list[CameraSensorSpec]:
+    cameras: list[CameraSensorSpec] = []
+    seen_sensor_ids: set[int] = set()
+    seen_device_ids: set[int] = set()
+    seen_topics: set[str] = set()
+    seen_info_topics: set[str] = set()
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera:
+            continue
+        if not isinstance(raw, dict):
+            raise RuntimeError(f"invalid sensors.{key_str} in '{model_path}': expected mapping")
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        device_id = _validate_non_negative_int(raw.get("device_id"), f"sensors.{key_str}.device_id", model_path)
+        if sensor_id in seen_sensor_ids:
+            raise RuntimeError(f"duplicate camera sensor_id={sensor_id} in '{model_path}'")
+        if device_id in seen_device_ids:
+            raise RuntimeError(f"duplicate camera device_id={device_id} in '{model_path}'")
+        topic = _validate_gz_topic(raw.get("topic", f"/{key_str}/image"), f"sensors.{key_str}.topic", model_path)
+        info_topic = camera_info_topic_for(topic)
+        if topic == info_topic:
+            raise RuntimeError(f"camera topic={topic!r} collides with its own camera_info topic in '{model_path}'")
+        if topic in seen_topics or topic in seen_info_topics:
+            raise RuntimeError(f"duplicate camera topic={topic!r} in '{model_path}'")
+        if info_topic in seen_info_topics or info_topic in seen_topics:
+            raise RuntimeError(
+                f"duplicate derived camera_info topic={info_topic!r} (from topic={topic!r}) in '{model_path}'"
+            )
+        seen_sensor_ids.add(sensor_id)
+        seen_device_ids.add(device_id)
+        seen_topics.add(topic)
+        seen_info_topics.add(info_topic)
+        cameras.append(CameraSensorSpec(sensor_id=sensor_id, device_id=device_id, topic=topic))
+    cameras.sort(key=lambda item: item.sensor_id)
+    return cameras
+
+
+def _parse_camera_nominal_exposures(sensors: dict, model_path: str) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera or not isinstance(raw, dict):
+            continue
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        raw_nom = raw.get("nominal_exposure_absolute", 157)
+        if isinstance(raw_nom, bool) or not isinstance(raw_nom, int) or raw_nom <= 0:
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.nominal_exposure_absolute={raw_nom!r} in '{model_path}': expected positive int"
+            )
+        out[sensor_id] = raw_nom
+    return out
+
+
+def _parse_camera_default_resolution(sensors: dict, model_path: str) -> tuple[int, int]:
+    candidates: list[tuple[int, int, int]] = []
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera or not isinstance(raw, dict):
+            continue
+        res = raw.get("calib_resolution")
+        if res is None:
+            continue
+        if (
+            not isinstance(res, (list, tuple))
+            or len(res) != 2
+            or any(isinstance(v, bool) or not isinstance(v, int) or v <= 0 for v in res)
+        ):
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.calib_resolution={res!r} in '{model_path}': expected [width, height] positive ints"
+            )
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        candidates.append((sensor_id, int(res[0]), int(res[1])))
+    if not candidates:
+        return (640, 360)
+    candidates.sort(key=lambda item: item[0])
+    return (candidates[0][1], candidates[0][2])
+
+
+def load_robot_kinematics(robot: str, models_root: str) -> dict:
+    model_path = os.path.join(models_root, robot, "model.yaml")
+    if not os.path.isfile(model_path):
+        raise RuntimeError(f"missing model spec '{model_path}'")
+    with open(model_path, encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+    if not isinstance(data, dict):
+        raise RuntimeError(f"invalid model.yaml for robot '{robot}': expected mapping")
+    schema_ver = data.get("model_schema_version")
+    if schema_ver != EXPECTED_MODEL_SCHEMA_VERSION or isinstance(schema_ver, bool):
+        raise RuntimeError(
+            f"unsupported model_schema_version={schema_ver!r} in '{model_path}' "
+            f"(required {EXPECTED_MODEL_SCHEMA_VERSION})"
+        )
+    geom = data.get("geometry", {}) or {}
+    limits = data.get("limits", {}) or {}
+    raw_sensors = data.get("sensors")
+    if raw_sensors is None:
+        sensors = {}
+    elif isinstance(raw_sensors, dict):
+        sensors = raw_sensors
+    else:
+        raise RuntimeError(f"invalid sensors section in '{model_path}': expected mapping")
+    capabilities = data.get("capabilities", {}) or {}
+    front_depth = _parse_depth_sensor(
+        sensors, "front_depth", "front_d455", "/depth_0/image", 0.35, 6.0, model_path
+    )
+    back_depth = _parse_depth_sensor(
+        sensors, "back_depth", "back_d455", "/depth_1/image",
+        front_depth["min_depth_m"], front_depth["max_depth_m"], model_path,
+    )
+    if front_depth["present"] and back_depth["present"]:
+        if front_depth["ros_ns"] == back_depth["ros_ns"]:
+            raise RuntimeError(
+                f"duplicate depth ros_ns={front_depth['ros_ns']!r} between front_depth and back_depth in '{model_path}'"
+            )
+        if front_depth["topic"] == back_depth["topic"]:
+            raise RuntimeError(
+                f"duplicate depth topic={front_depth['topic']!r} between front_depth and back_depth in '{model_path}'"
+            )
+    cameras = _parse_camera_sensors(sensors, model_path)
+    camera_nominal_exposures = _parse_camera_nominal_exposures(sensors, model_path)
+    default_cam_w, default_cam_h = _parse_camera_default_resolution(sensors, model_path)
+
+    def _lidar_spec(key: str) -> dict:
+        raw_l = sensors.get(key)
+        lcfg = raw_l if isinstance(raw_l, dict) else {}
+        fov_deg = float(lcfg.get("fov_deg", 360.0 if robot in ("trolley_cart", "generic_diff_drive") else 270.0))
+        full_circle = abs(fov_deg) >= 359.5
+        fov_min_deg = -180.0 if full_circle else -45.0
+        fov_max_deg = 180.0 if full_circle else (fov_min_deg + fov_deg)
+        default_beams = 720 if robot == "generic_diff_drive" else (2160 if robot == "trolley_cart" else 811)
+        beams = default_beams if robot == "generic_diff_drive" else int(lcfg.get("beams", default_beams))
+        rate_hz = float(lcfg.get("rate_hz", 10.0 if full_circle else 15.0))
+        sweep_dir = -1 if robot == "trolley_cart" else int(lcfg.get("sweep_direction", 1))
+        min_range_m = 0.03 if robot == "trolley_cart" else float(lcfg.get("min_range_m", 0.05))
+        max_range_m = float(lcfg.get("max_range_m", 25.0))
+        upside_down = bool(lcfg.get("upside_down", False))
+        raw_sv = lcfg.get("sim_view_deg")
+        sim_view_str = ""
+        if isinstance(raw_sv, (list, tuple)) and len(raw_sv) == 2:
+            sim_view_str = f"{float(raw_sv[0])} {float(raw_sv[1])}"
+        return {
+            "beams": beams,
+            "fov_min_deg": fov_min_deg,
+            "fov_max_deg": fov_max_deg,
+            "rate_hz": rate_hz,
+            "sweep_direction": sweep_dir,
+            "min_range_m": min_range_m,
+            "max_range_m": max_range_m,
+            "upside_down": upside_down,
+            "sim_view_deg": sim_view_str,
+            "range_noise_per_m": float(lcfg.get("range_noise_per_m", 0.0004)),
+            "range_bias_rw_std": float(lcfg.get("range_bias_rw_std", 0.0005)),
+            "dropout_prob": float(lcfg.get("dropout_prob", 0.0)),
+            "heavy_tail_prob": 0.0 if full_circle else 0.005,
+            "burst_dropout_prob": 0.0 if full_circle else 0.001,
+        }
+
+    return {
+        "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
+        "wheel_separation_m": float(geom.get("wheel_base_m", 0.50)),
+        "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
+        "has_depth": front_depth["present"] or back_depth["present"],
+        "has_cameras": bool(cameras),
+        "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
+        "cameras": cameras,
+        "camera_nominal_exposure_absolute": camera_nominal_exposures,
+        "default_camera_width": default_cam_w,
+        "default_camera_height": default_cam_h,
+        "lidar_0": _lidar_spec("lidar_0"),
+        "lidar_1": _lidar_spec("lidar_1"),
+        "front_depth": front_depth,
+        "back_depth": back_depth,
+        "front_depth_min_m": front_depth["min_depth_m"],
+        "back_depth_min_m": back_depth["min_depth_m"],
+        "front_depth_max_m": front_depth["max_depth_m"],
+        "back_depth_max_m": back_depth["max_depth_m"],
+        "front_depth_t_color_from_depth_opt_m": _parse_depth_t_color_from_depth_opt_m(
+            sensors, "front_depth", front_depth["model"], model_path
+        ),
+        "back_depth_t_color_from_depth_opt_m": _parse_depth_t_color_from_depth_opt_m(
+            sensors, "back_depth", back_depth["model"], model_path
+        ),
+    }
+
+
+def xacro_declares_arg(xacro_path: str, arg_name: str) -> bool:
+    try:
+        with open(xacro_path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return False
+    stripped = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    return bool(re.search(rf"""<xacro:arg\s+[^>]*name=["']{re.escape(arg_name)}["']""", stripped))
+
+
+def resolve_d455_min_depth_m(
+    model_min_depth_m: float,
+    width: str,
+    height: str,
+    sensor_model: str | None = "realsense_d455",
+    ros_ns: str | None = None,
+) -> float:
+    min_m = float(model_min_depth_m)
+    if (width, height) == ("640", "480"):
+        return min_m
+    if sensor_model == "realsense_d455":
+        return max(min_m, 0.35)
+    if sensor_model is None and (width, height) == ("848", "480") and ros_ns in (None, "front_d455", "back_d455"):
+        return max(min_m, 0.35)
+    return min_m
+

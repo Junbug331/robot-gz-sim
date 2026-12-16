@@ -242,13 +242,12 @@ def get_status(
 ) -> dict[str, bool]:
     out = run_ros_shell(f"ros2 param dump {shlex.quote(node)}", container, runner=runner)
     states = parse_param_dump(out)
-    missing = [s for s in SENSORS if s not in states]
-    if missing:
+    if not states:
         raise SwitchError(
-            f"node '{node}' does not expose unplug parameters ({', '.join(missing)}). "
+            f"node '{node}' does not expose unplug parameters ({', '.join(SENSORS)}). "
             "Update the gazebo_sim container image to a build with runtime sensor unplug support."
         )
-    return {s: states[s] for s in SENSORS}
+    return {s: states[s] for s in SENSORS if s in states}
 
 
 def set_sensors(
@@ -363,13 +362,31 @@ def _print_result(
         print(f"  {sensor:<10} {state_str}")
 
 
+def _reorder_global_flags(argv: Sequence[str]) -> list[str]:
+    """Allow global options (--container/--robot/--node/--local/--json) before or after subcommand."""
+    global_opts: list[str] = []
+    rest: list[str] = []
+    vflags, bflags = {"--container", "--robot", "--node"}, {"--local", "--json"}
+    i, items = 0, list(argv)
+    while i < len(items):
+        tok = items[i]
+        if tok in bflags or any(tok.startswith(f + "=") for f in vflags):
+            global_opts.append(tok); i += 1
+        elif tok in vflags and i + 1 < len(items):
+            global_opts.extend([tok, items[i + 1]]); i += 2
+        else:
+            rest.append(tok); i += 1
+    return global_opts + rest
+
+
 def main(
     argv: Optional[Sequence[str]] = None,
     runner: RunnerFn = _default_runner,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(_reorder_global_flags(raw_argv))
 
     try:
         container, node = _resolve_target(args, runner=runner)
@@ -383,6 +400,9 @@ def main(
             if args.duration is not None and args.duration < 0.0:
                 raise SwitchError("--duration must be >= 0")
             targets = resolve_sensors(args.sensors, all_flag=args.all)
+            if args.all:
+                cur = get_status(node, container, runner=runner)
+                targets = [s for s in targets if s in cur]
             set_sensors(node, {s: True for s in targets}, container, runner=runner)
             if args.duration is not None:
                 if not args.json:
@@ -395,15 +415,16 @@ def main(
                 except KeyboardInterrupt:
                     pass
                 finally:
-                    set_sensors(
-                        node, {s: False for s in targets}, container, runner=runner
-                    )
+                    set_sensors(node, {s: False for s in targets}, container, runner=runner)
             states = get_status(node, container, runner=runner)
             _print_result(node, container, states, args.json)
             return 0
 
         if args.command == "replug":
             targets = resolve_sensors(args.sensors, all_flag=args.all)
+            if args.all:
+                cur = get_status(node, container, runner=runner)
+                targets = [s for s in targets if s in cur]
             set_sensors(node, {s: False for s in targets}, container, runner=runner)
             states = get_status(node, container, runner=runner)
             _print_result(node, container, states, args.json)

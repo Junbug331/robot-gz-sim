@@ -1,0 +1,287 @@
+# Preflight guards (model/fleet, world resolution, Docker image, primitives, GPU, ports) for run_gazebo_sim.sh.
+# Sourced under set -euo pipefail; not directly executable.
+
+validate_model_or_fleet() {
+    if [ -n "$FLEET_YAML" ]; then
+        local -a fleet_check_args=("$FLEET_YAML" --sim-dir "$SIM_DIR" --json)
+        [ -z "$FLEET_BIND_IP" ] || fleet_check_args+=(--bind-host "$FLEET_BIND_IP")
+        FLEET_RESOLVED_JSON_TEXT="$(python3 -B "${CHECKS_DIR}/check_fleet_config.py" "${fleet_check_args[@]}")" || exit $?
+        FLEET_BIND_HOST="$(python3 -B -c 'import json,sys; print(json.loads(sys.argv[1])["network"]["bind_host"])' "$FLEET_RESOLVED_JSON_TEXT")"
+        if [ "$WORLD_ARG_EXPLICIT" -eq 0 ]; then
+            WORLD_ARG="$(python3 -B -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["world_host_path"] or d["world_arg"])' "$FLEET_RESOLVED_JSON_TEXT")"
+        fi
+    else
+        local model_yaml="${SIM_DIR}/models/${ROBOT_STEM}/model.yaml"
+        if [ ! -f "$model_yaml" ]; then
+            emit_sim_fail WORLD_MISSING "model spec '${model_yaml}' not found"
+            echo "[run_gazebo_sim] REFUSED: model spec '${model_yaml}' not found" >&2
+            exit 2
+        fi
+        validate_model_spec "$model_yaml" "$CAN_LIFT_DECK" "$ENABLE_DEPTH"
+        local robot_xacro="${SIM_DIR}/models/${ROBOT_STEM}/${ROBOT_STEM}.urdf.xacro"
+        if [ ! -f "$robot_xacro" ]; then
+            emit_sim_fail WORLD_MISSING "robot xacro '${robot_xacro}' not found"
+            echo "[run_gazebo_sim] REFUSED: robot xacro '${robot_xacro}' not found" >&2
+            exit 2
+        fi
+    fi
+    if [ -n "$CAMERA_POSE" ]; then
+        if ! python3 -B -c 'import math, sys; vals = [float(x) for x in sys.argv[1].split()]; sys.exit(0 if len(vals) == 6 and all(math.isfinite(v) for v in vals) else 1)' "$CAMERA_POSE" 2>/dev/null; then
+            echo "[run_gazebo_sim] REFUSED: invalid --camera-pose '${CAMERA_POSE}' (expected 6 finite numbers: x y z roll pitch yaw)" >&2
+            exit 2
+        fi
+    fi
+}
+
+resolve_world_paths() {
+    WORLD_HOST_PATH=""
+    WORLD_CONT_PATH=""
+    WORLD_MOUNT_ARG=""
+    WORLD_IMAGE_BAKED=0
+    WORLD_USES_JETTY_DEMO=0
+    if [ "$WORLD_ARG" = "jetty_demo.sdf" ] || [ "$WORLD_ARG" = "warehouse/jetty_demo.sdf" ]; then
+        WORLD_CONT_PATH="/opt/gazebo_sim/worlds/warehouse/jetty_demo.sdf"
+        WORLD_IMAGE_BAKED=1
+    elif WORLD_HOST_PATH="$(resolve_builtin_world "$WORLD_ARG")"; then
+        WORLD_CONT_PATH="/opt/gazebo_sim/worlds/${WORLD_HOST_PATH#"${SIM_DIR}/worlds/"}"
+        case "$(basename "$WORLD_HOST_PATH")" in
+            jetty_warehouse_dynamic.sdf|jetty_demo_warehouse.sdf) WORLD_USES_JETTY_DEMO=1 ;;
+        esac
+    elif [ -f "$WORLD_ARG" ]; then
+        WORLD_HOST_PATH="$(cd "$(dirname "$WORLD_ARG")" && pwd)/$(basename "$WORLD_ARG")"
+        if [[ "$WORLD_HOST_PATH" == "${SIM_DIR}/worlds/"* ]]; then
+            WORLD_CONT_PATH="/opt/gazebo_sim/worlds/${WORLD_HOST_PATH#"${SIM_DIR}/worlds/"}"
+            case "$(basename "$WORLD_HOST_PATH")" in
+                jetty_warehouse_dynamic.sdf|jetty_demo_warehouse.sdf) WORLD_USES_JETTY_DEMO=1 ;;
+            esac
+        else
+            WORLD_CONT_PATH="/run/gazebo_sim_world.sdf"
+            WORLD_MOUNT_ARG="${WORLD_HOST_PATH}:${WORLD_CONT_PATH}:ro"
+            if grep -qE '<uri>[[:space:]]*jetty_demo(_dart)?/' "$WORLD_HOST_PATH" 2>/dev/null; then
+                WORLD_USES_JETTY_DEMO=1
+            fi
+        fi
+    else
+        emit_sim_fail WORLD_MISSING "world SDF '${WORLD_ARG}' not found"
+        echo "[run_gazebo_sim] REFUSED: world SDF '${WORLD_ARG}' not found" >&2
+        exit 2
+    fi
+    if (( LOCAL_ASSETS && WORLD_IMAGE_BAKED )); then
+        echo "[run_gazebo_sim] REFUSED: this image-only world requires /opt/gazebo_sim/worlds from the image, omit --local-assets" >&2
+        exit 2
+    fi
+}
+
+check_docker_and_image() {
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    if ! command -v docker >/dev/null 2>&1; then
+        emit_sim_fail DOCKER_UNAVAILABLE "docker CLI not found in PATH"
+        echo "[run_gazebo_sim] REFUSED: docker CLI not found in PATH (install Docker Engine to run containerized Gazebo)" >&2
+        exit 2
+    fi
+    local docker_info_err="" docker_info_rc=0
+    set +e
+    docker_info_err="$(docker info 2>&1 >/dev/null)"
+    docker_info_rc=$?
+    set -e
+    if [ "$docker_info_rc" -ne 0 ]; then
+        docker_info_err="$(printf '%s' "$docker_info_err" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
+        emit_sim_fail DOCKER_UNAVAILABLE "docker daemon unreachable: ${docker_info_err:-docker info failed}"
+        echo "[run_gazebo_sim] REFUSED: docker daemon is unreachable (${docker_info_err:-docker info failed}); ensure Docker is running and your user has permission to access /var/run/docker.sock" >&2
+        exit 2
+    fi
+    if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+        if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$IMAGE" = "gazebo_sim:local" ] && docker image inspect "rovifylab/gazebo_sim:latest" >/dev/null 2>&1; then
+            echo "[run_gazebo_sim] INFO: 'gazebo_sim:local' not found locally; using local 'rovifylab/gazebo_sim:latest' (pass --image or set GAZEBO_SIM_IMAGE to override)" >&2
+            IMAGE="rovifylab/gazebo_sim:latest"
+        fi
+    fi
+    if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+        emit_sim_fail IMAGE_MISSING "local Docker image '${IMAGE}' not found"
+        echo "[run_gazebo_sim] REFUSED: local Docker image '${IMAGE}' not found." >&2
+        echo "[run_gazebo_sim] ACTION: pull with 'docker pull rovifylab/gazebo_sim:latest' (and optionally 'docker tag rovifylab/gazebo_sim:latest gazebo_sim:local'), or build locally with 'docker build -f docker/Dockerfile -t gazebo_sim:local .' (or scripts/build_simulator.sh for native ROS 2)." >&2
+        exit 2
+    fi
+    local img_proto
+    img_proto="$(docker image inspect --format '{{index .Config.Labels "gazebo_sim.protocol_version"}}' "$IMAGE" 2>/dev/null || true)"
+    if [ "$img_proto" != "$EXPECTED_PROTOCOL_VERSION" ]; then
+        emit_sim_fail BRIDGE_READY_TIMEOUT "image '${IMAGE}' gazebo_sim.protocol_version='${img_proto}' (required '${EXPECTED_PROTOCOL_VERSION}')"
+        echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' gazebo_sim.protocol_version='${img_proto}' (required '${EXPECTED_PROTOCOL_VERSION}'; rebuild image)" >&2
+        exit 2
+    fi
+}
+
+check_world_primitives_guard() {
+    if [ "$WORLD_IMAGE_BAKED" -eq 0 ] && [ "$WORLD_USES_JETTY_DEMO" -eq 0 ]; then
+        python3 -B "${CHECKS_DIR}/check_world_primitives.py" "$WORLD_HOST_PATH"
+    elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ -d "/opt/gazebo_sim/models/jetty_demo" ]; then
+        GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models/jetty_demo${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}" \
+            python3 -B "${CHECKS_DIR}/check_world_primitives.py" "$WORLD_HOST_PATH"
+    elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+        local -a probe_args=()
+        local probe_path="$WORLD_CONT_PATH"
+        if [ -n "$WORLD_HOST_PATH" ] && [ -f "$WORLD_HOST_PATH" ]; then
+            probe_args+=(-v "${WORLD_HOST_PATH}:/run/gazebo_sim_check_world.sdf:ro")
+            probe_path="/run/gazebo_sim_check_world.sdf"
+        fi
+        if [ -f "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py" ]; then
+            probe_args+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/run/simplify_jetty_collisions.py:ro")
+        fi
+        docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+            --security-opt no-new-privileges:true --cap-drop ALL \
+            "${probe_args[@]}" \
+            "$IMAGE" bash -lc '
+                set -e
+                EXTRA_PATH=""
+                if [ -d /opt/gazebo_sim/models/jetty_demo/Generator ] && [ ! -d /opt/gazebo_sim/models/jetty_demo_dart/Generator ] && [ -f /run/simplify_jetty_collisions.py ]; then
+                    python3 -B /run/simplify_jetty_collisions.py --src /opt/gazebo_sim/models/jetty_demo --dst /tmp/jdart_chk/jetty_demo_dart >/dev/null
+                    EXTRA_PATH="/tmp/jdart_chk:"
+                fi
+                GZ_SIM_RESOURCE_PATH="${EXTRA_PATH}${GZ_SIM_RESOURCE_PATH}" python3 -B /opt/gazebo_sim/scripts/check_world_primitives.py "$1"
+            ' _ "$probe_path"
+    fi
+}
+
+run_gpu_preflight_guard() {
+    local -a preflight_args=(--gpu "$GPU_ARG" --gpu-runtime "$GPU_RUNTIME_ARG" --print-env)
+    if [ "$DRY_RUN" -eq 0 ] && [ "$MODE" != "gui-virtual" ]; then
+        preflight_args+=(--image "$IMAGE" --check-container-egl)
+    fi
+    local preflight_out
+    preflight_out="$("${RUNTIME_DIR}/sim_gpu_preflight.sh" "${preflight_args[@]}")"
+    RESOLVED_GPU="$(grep '^RESOLVED_GPU=' <<<"$preflight_out" | sed 's/^RESOLVED_GPU=//' || true)"
+    GPU_RENDERER="$(grep '^GPU_RENDERER=' <<<"$preflight_out" | sed 's/^GPU_RENDERER=//' || true)"
+    GPU_REASON="$(grep '^GPU_REASON=' <<<"$preflight_out" | sed 's/^GPU_REASON=//' || true)"
+    GPU_DOCKER_MODE="$(grep '^GPU_DOCKER_MODE=' <<<"$preflight_out" | sed 's/^GPU_DOCKER_MODE=//' || true)"
+    [ -n "$GPU_DOCKER_MODE" ] || GPU_DOCKER_MODE="runtime"
+    if [ -z "$RESOLVED_GPU" ]; then
+        emit_sim_fail GPU_GATE "failed to parse sim_gpu_preflight.sh output"
+        echo "[run_gazebo_sim] FATAL: failed to parse sim_gpu_preflight.sh output" >&2
+        exit 1
+    fi
+    if [ "$GPU_ARG" = "auto" ] && [ "$RESOLVED_GPU" = "cpu" ] && [ "$MODE" != "gui-virtual" ]; then
+        echo "[run_gazebo_sim] GPU auto fallback -> CPU (llvmpipe): ${GPU_REASON:-unknown} (use --gpu nvidia to refuse instead)" >&2
+    fi
+}
+
+resolve_gpu_sensor_modes() {
+    local camera_sensors="" cam_check_rc=0
+    if [ "$WORLD_IMAGE_BAKED" -eq 0 ] && [ "$WORLD_USES_JETTY_DEMO" -eq 0 ]; then
+        set +e
+        camera_sensors="$(python3 -B "${CHECKS_DIR}/check_camera_sensors.py" --world "$WORLD_HOST_PATH" --models-dir "${SIM_DIR}/models")"
+        cam_check_rc=$?
+        set -e
+    elif [ "$WORLD_USES_JETTY_DEMO" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+        local -a probe_args=()
+        local probe_path="$WORLD_CONT_PATH"
+        if [ -n "$WORLD_HOST_PATH" ] && [ -f "$WORLD_HOST_PATH" ]; then
+            probe_args+=(-v "${WORLD_HOST_PATH}:/run/gazebo_sim_check_world.sdf:ro")
+            probe_path="/run/gazebo_sim_check_world.sdf"
+        fi
+        if [ -f "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py" ]; then
+            probe_args+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/run/simplify_jetty_collisions.py:ro")
+        fi
+        set +e
+        camera_sensors="$(docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+            --security-opt no-new-privileges:true --cap-drop ALL \
+            "${probe_args[@]}" \
+            "$IMAGE" bash -lc '
+                set -e
+                EXTRA_PATH=""
+                if [ -d /opt/gazebo_sim/models/jetty_demo/Generator ] && [ ! -d /opt/gazebo_sim/models/jetty_demo_dart/Generator ] && [ -f /run/simplify_jetty_collisions.py ]; then
+                    python3 -B /run/simplify_jetty_collisions.py --src /opt/gazebo_sim/models/jetty_demo --dst /tmp/jdart_chk/jetty_demo_dart >/dev/null
+                    EXTRA_PATH="/tmp/jdart_chk:"
+                fi
+                GZ_SIM_RESOURCE_PATH="${EXTRA_PATH}${GZ_SIM_RESOURCE_PATH}" python3 -B /opt/gazebo_sim/scripts/check_camera_sensors.py \
+                    --world "$1" --models-dir /opt/gazebo_sim/models
+            ' _ "$probe_path")"
+        cam_check_rc=$?
+        set -e
+    fi
+    if [ "$cam_check_rc" -ne 0 ]; then
+        emit_sim_fail GPU_GATE "camera-sensor guard failed closed on '${WORLD_HOST_PATH:-$WORLD_CONT_PATH}'"
+        echo "[run_gazebo_sim] REFUSED: camera-sensor guard failed closed on '${WORLD_HOST_PATH:-$WORLD_CONT_PATH}'" >&2
+        exit 1
+    fi
+    local _arg
+    if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        for _arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
+            if [[ "${_arg,,}" == "enable_cameras:=true" ]]; then
+                ENABLE_CAMERAS=1
+            elif [[ "${_arg,,}" == "lidar_backend:=gpu_lidar" ]]; then
+                LIDAR_BACKEND="gpu_lidar"
+            elif [[ "${_arg,,}" == "lidar_backend:=swept" ]]; then
+                LIDAR_BACKEND="swept"
+            fi
+        done
+    fi
+    if [ "$LIDAR_BACKEND" = "auto" ]; then
+        if [ "$RESOLVED_GPU" = "nvidia" ] && [ "$MODE" != "gui-virtual" ]; then
+            LIDAR_BACKEND="gpu_lidar"
+        else
+            LIDAR_BACKEND="swept"
+        fi
+    fi
+    RESOLVED_DEPTH_MODE="off"
+    if [ "$ENABLE_DEPTH" -eq 1 ]; then
+        if [ "$DEPTH_MODE" = "gpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
+            RESOLVED_DEPTH_MODE="gpu"
+        elif [ "$DEPTH_MODE" = "cpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ]; then
+            RESOLVED_DEPTH_MODE="cpu"
+        elif [ "$MODE" = "gui" ] && [ "$RESOLVED_GPU" = "nvidia" ]; then
+            RESOLVED_DEPTH_MODE="gpu"
+        else
+            RESOLVED_DEPTH_MODE="cpu"
+            if [ "$MODE" = "gui" ] && [ "$RESOLVED_GPU" = "cpu" ]; then
+                echo "[run_gazebo_sim] Depth auto fallback -> CPU (64x48 analytic): GPU unavailable (${GPU_REASON:-unknown}; pass --enable-gpu-depth to require GPU)" >&2
+            fi
+        fi
+    fi
+    if [ -n "$FLEET_YAML" ] && [ -n "$FLEET_RESOLVED_JSON_TEXT" ]; then
+        if python3 -B -c 'import json,sys; sys.exit(0 if any(r.get("enable_cameras") for r in json.loads(sys.argv[1]).get("robots", [])) else 1)' "$FLEET_RESOLVED_JSON_TEXT"; then
+            camera_sensors="${camera_sensors:+${camera_sensors},}fleet:enable_cameras"
+        fi
+    fi
+    if [ "$ENABLE_CAMERAS" -eq 1 ]; then
+        camera_sensors="${camera_sensors:+${camera_sensors},}enable_cameras:=true"
+    fi
+    if [ "$LIDAR_BACKEND" = "gpu_lidar" ]; then
+        camera_sensors="${camera_sensors:+${camera_sensors},}lidar_backend:=gpu_lidar"
+    fi
+    if [ "$RESOLVED_DEPTH_MODE" = "gpu" ]; then
+        camera_sensors="${camera_sensors:+${camera_sensors},}depth_mode:=gpu"
+    fi
+    if [ -n "$camera_sensors" ] && { [ "$RESOLVED_GPU" = "cpu" ] || [ "$MODE" = "gui-virtual" ]; }; then
+        local cam_cpu_reason="${GPU_REASON:-unknown}"
+        [ "$MODE" = "gui-virtual" ] && cam_cpu_reason="gui-virtual forces CPU software rendering"
+        if [ "$GPU_ARG" = "auto" ]; then
+            emit_sim_fail GPU_GATE "world/robot requires GPU for [${camera_sensors}] but GPU resolved to CPU (${cam_cpu_reason})"
+            echo "[run_gazebo_sim] REFUSED: world/robot has GPU-rendering sensor(s) [${camera_sensors}] but GPU resolved to CPU (${cam_cpu_reason}); CPU camera runs are VOID (RTF 0.49-0.59, LiDAR ~6 Hz) — fix GPU or pass --gpu cpu explicitly" >&2
+            exit 1
+        fi
+        echo "[run_gazebo_sim] VOID: world/robot has GPU-rendering sensor(s) [${camera_sensors}] on CPU (llvmpipe); run is invalid for timing claims (measured RTF 0.49-0.59, LiDAR ~6 Hz)" >&2
+    fi
+}
+
+check_target_ports() {
+    TARGET_PORTS=()
+    if [ -n "$FLEET_YAML" ]; then
+        local _fp
+        while IFS= read -r _fp; do
+            [ -n "$_fp" ] && TARGET_PORTS+=("$_fp")
+        done < <(python3 -B -c 'import json,sys; [print(p) for p in json.loads(sys.argv[1])["all_active_ports"]]' "$FLEET_RESOLVED_JSON_TEXT")
+    else
+        TARGET_PORTS=(26550 26551 26560 26561 26570)
+        if (( ENABLE_DEPTH )); then TARGET_PORTS+=(26575 26576); fi
+        if (( ENABLE_SIM_CLOCK )); then TARGET_PORTS+=(26549); fi
+        if [ "$ENABLE_ARM" -eq 1 ]; then TARGET_PORTS+=(26582 26583); fi
+        if [ "$ENABLE_GRIPPER" -eq 1 ]; then TARGET_PORTS+=(26584 26585); fi
+        if [ "$ENABLE_CAMERAS" -eq 1 ]; then TARGET_PORTS+=(26586 26587 26590); fi
+        if [ "$EXPOSE_GT" -eq 1 ]; then TARGET_PORTS+=(26595); fi
+        if [ -n "$WEB_RELAY_PORT" ]; then TARGET_PORTS+=("$WEB_RELAY_PORT"); fi
+    fi
+    PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
+    if [ "$TRANSPORT_MODE" != "ros2" ]; then
+        python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --host "$FLEET_BIND_HOST" --ports "$PORTS_CSV"
+    fi
+}

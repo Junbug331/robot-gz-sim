@@ -1,0 +1,366 @@
+# Argument defaults, CLI usage, parsing, and validation for run_gazebo_sim.sh.
+# Sourced under set -euo pipefail; not directly executable.
+
+init_sim_defaults() {
+    MODE="headless"
+    TRANSPORT_MODE="gzs1"
+    ROS_DOMAIN_ID_ARG="77"
+    REALISM_PRESET="${GAZEBO_SIM_REALISM:-nominal}"
+    GPU_ARG="auto"
+    GPU_RUNTIME_ARG="${GAZEBO_SIM_DOCKER_GPU_MODE:-auto}"
+    RMW_ARG="${GAZEBO_SIM_RMW:-auto}"
+    SEED_ARG="${GAZEBO_SIM_SEED:-0}"
+    WORLD_ARG="calibration_room.sdf"
+    WORLD_ARG_EXPLICIT=0
+    ROBOT_STEM="generic_diff_drive"
+    FLEET_YAML=""
+    FLEET_BIND_IP=""
+    FLEET_BIND_HOST="127.0.0.1"
+    FLEET_RESOLVED_JSON_TEXT=""
+    EXPOSE_GT=0
+    ENABLE_ARM=0
+    ENABLE_GRIPPER=0
+    ENABLE_CAMERAS=0
+    LIDAR_BACKEND="swept"
+    ENABLE_BUMPER_CONTACT=0
+    LOCAL_ASSETS=0
+    ENABLE_DEPTH=0
+    ENABLE_GPU_DEPTH=0
+    DEPTH_MODE="auto"
+    DEPTH_MODE_EXPLICIT=0
+    EXPLICIT_DEPTH_SOURCE=""
+    ENABLE_SIM_CLOCK=0
+    CAN_LIFT_DECK=0
+    ENABLE_JOYSTICK=0
+    JOYSTICK_DEVICE="$JOYSTICK_DEFAULT_DEVICE"
+    WEB_RELAY_PORT=""
+    DRY_RUN=0
+    MIN_RTF=""
+    SCREENSHOT_OUT=""
+    CAMERA_POSE=""
+    CHECK_MODE=""
+    IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+    IMAGE_EXPLICIT=0
+    if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+        IMAGE_EXPLICIT=1
+    fi
+    TIMEOUT_S="30"
+    READY_FILE=""
+    RUN_META_FILE=""
+    CONTAINER_LOG=""
+    PARENT_PID=""
+    WATCH_PID=""
+    RUN_ID_ARG=""
+    SHOW_VERSION=0
+    LIST_MODELS=0
+    LIST_WORLDS=0
+    DESCRIBE_MODELS=0
+    JSON_OUT=0
+    EXPORT_URDF_MODEL=""
+    EXPORT_OUT=""
+    RESOLVE_WORLD=""
+    PRINT_RESOURCE_PATH=0
+    EXTRA_LAUNCH_ARGS=()
+}
+
+usage() {
+    cat <<'EOF'
+Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
+  --headless                 Run gz sim server headless (default; never starts Xvfb)
+  --gui                      Attach GUI viewer to real local (:N) or ssh -X (localhost:N.M) display
+  --gui-virtual              Run GUI viewer inside in-container Xvfb virtual display (proof mode only)
+  --transport <mode>         Client transport: gzs1 (default, isolated --network=none + loopback UDS relay), ros2 (standard ROS 2 topics on loopback DDS), or both
+  --ros2                     Shorthand for --transport ros2 (standard ROS 2 Nav2 / slam_toolbox / RViz2 mode)
+  --ros-domain-id <77>       ROS_DOMAIN_ID for --transport ros2|both (pinned to 77 by localhost confinement policy)
+  --realism <preset>         Physics/sensor realism preset: nominal/ideal (default), standard/realistic, or field/harsh
+  --gpu cpu|nvidia|auto      GPU selection (default: auto; fail-closed gate, CPU fallback logged in one line)
+  --gpu-runtime <mode>       Docker GPU runtime mode: auto (default), gpus (--gpus all), or runtime (--runtime=nvidia)
+  --rmw zenoh|fastrtps       ROS 2 RMW implementation (default: auto -> zenoh when rmw_zenoh_cpp is installed)
+  --seed <uint32|random>     Master RNG seed (default: 0/random = fresh OS entropy; 1..4294967295 = deterministic)
+  --world <sdf>              World SDF category/name, short name, or host path (default: calibration_room.sdf)
+  --robot <stem>             Built-in model stem under models/ (default: generic_diff_drive)
+  --fleet <fleet.yaml>       Opt-in multi-robot fleet mode (schema v1, N >= 2)
+  --fleet-bind-ip <ip>       Opt-in fleet-only host relay bind IP (explicit RFC1918 IPv4 only)
+  --version                  Print module, wire protocol, and model schema versions and exit 0
+  --list-models              List built-in model stems under models/ and exit 0 (alias: --list-robots)
+  --list-robots              Alias for --list-models
+  --list-worlds              List built-in world SDF paths under worlds/ (pass --json for JSON) and exit 0
+  --describe-models          Print built-in model specs (pass --json for machine-readable JSON) and exit 0
+  --export-urdf <model>      Expand built-in model URDF via xacro into --out <path> and exit 0
+  --out <path>               Output path for --export-urdf
+  --resolve-world <name>     Print absolute path of a built-in world SDF and exit 0
+  --print-resource-path      Print GZ_SIM_RESOURCE_PATH for local native runs and exit 0
+  --local-assets             Mount local models, worlds and launch scripts read-only (single robot)
+  --enable-depth             Relay front and rear depth in single-robot mode (26575/26576)
+  --enable-gpu-depth         Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (requires GPU)
+  --depth-mode <mode>        Depth camera backend: auto, cpu (analytic), or gpu (OGRE2 stereo depth)
+  --enable-sim-clock         Relay the simulated clock in single-robot mode (26549)
+  --enable-arm               Enable optional physics manipulator arm and relay ports 26582/26583
+  --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
+  --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
+  --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
+  --enable-bumper-contact    Enable opt-in front bumper contact sensor (<sensor type="contact"> + gz-sim-contact-system)
+  --can-lift-deck            Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
+  --joystick                 Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug
+  --joystick-device <p>      Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick)
+  --web-relay-port <N>       Relay an external HTTP port to loopback when --can-lift-deck is active
+  --expose-ground-truth      Expose loopback TCP 127.0.0.1:26595 for verification harnesses
+  --dry-run                  Validate world/preflight/ports and print exact container + relay arguments
+  --min-rtf <float>          Minimum real-time factor before VOID exit 3
+  --screenshot-out <path>    Save Gazebo GUI screenshot PNG (with --gui-virtual or --gui)
+  --camera-pose "<6>"        Optional GUI camera pose "x y z roll pitch yaw" applied before screenshot
+  --check-mode <mode>        Run scripted check (parity, swept_lidar, wheel_drift, watchdog, imu_and_faults, ...)
+  --image <tag>              Simulator container image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
+  --timeout-s <float>        Startup/stream timeout in seconds (default: 30)
+  --ready-file <path>        Write READY atomically once relay + container are ready
+  --parent-pid <pid>         Remove the simulator container when this launcher parent dies
+  --container-log <path>     Save Docker stdout and stderr before container removal
+  --run-meta-file <path>     Write container_id/run_id/relay_pids/uds/xauth metadata before docker run
+  --run-id <id>              Pre-assigned gazebo_sim_run_id label (6..64 chars [A-Za-z0-9_.-])
+EOF
+}
+
+require_arg() {
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "[run_gazebo_sim] REFUSED: $1 requires a value" >&2
+        usage >&2
+        exit 2
+    fi
+}
+
+emit_sim_fail() {
+    local fail_class="$1"
+    shift
+    echo "SIM_FAIL[${fail_class}]: $*" >&2
+}
+
+parse_sim_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --headless) MODE="headless"; shift ;;
+            --gui) MODE="gui"; shift ;;
+            --gui-virtual) MODE="gui-virtual"; shift ;;
+            --transport) require_arg "$1" "${2:-}"; TRANSPORT_MODE="${2,,}"; shift 2 ;;
+            --ros2) TRANSPORT_MODE="ros2"; shift ;;
+            --ros-domain-id) require_arg "$1" "${2:-}"; ROS_DOMAIN_ID_ARG="$2"; shift 2 ;;
+            --realism) require_arg "$1" "${2:-}"; REALISM_PRESET="${2,,}"; shift 2 ;;
+            --gpu) require_arg "$1" "${2:-}"; GPU_ARG="$2"; shift 2 ;;
+            --gpu-runtime) require_arg "$1" "${2:-}"; GPU_RUNTIME_ARG="${2,,}"; shift 2 ;;
+            --rmw) require_arg "$1" "${2:-}"; RMW_ARG="$2"; shift 2 ;;
+            --seed) require_arg "$1" "${2:-}"; SEED_ARG="$2"; shift 2 ;;
+            --world) require_arg "$1" "${2:-}"; WORLD_ARG="$2"; WORLD_ARG_EXPLICIT=1; shift 2 ;;
+            --robot) require_arg "$1" "${2:-}"; ROBOT_STEM="$2"; shift 2 ;;
+            --fleet) require_arg "$1" "${2:-}"; FLEET_YAML="$2"; shift 2 ;;
+            --fleet-bind-ip) require_arg "$1" "${2:-}"; FLEET_BIND_IP="$2"; shift 2 ;;
+            --version) SHOW_VERSION=1; shift ;;
+            --list-models|--list-robots) LIST_MODELS=1; shift ;;
+            --list-worlds) LIST_WORLDS=1; shift ;;
+            --describe-models) DESCRIBE_MODELS=1; shift ;;
+            --json) JSON_OUT=1; shift ;;
+            --export-urdf) require_arg "$1" "${2:-}"; EXPORT_URDF_MODEL="$2"; shift 2 ;;
+            --out) require_arg "$1" "${2:-}"; EXPORT_OUT="$2"; shift 2 ;;
+            --resolve-world) require_arg "$1" "${2:-}"; RESOLVE_WORLD="$2"; shift 2 ;;
+            --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
+            --local-assets) LOCAL_ASSETS=1; shift ;;
+            --enable-depth) ENABLE_DEPTH=1; shift ;;
+            --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
+            --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
+            --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+            --enable-arm) ENABLE_ARM=1; shift ;;
+            --enable-gripper) ENABLE_GRIPPER=1; shift ;;
+            --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+            --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
+            --enable-bumper-contact) ENABLE_BUMPER_CONTACT=1; shift ;;
+            --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
+            --joystick) ENABLE_JOYSTICK=1; shift ;;
+            --joystick-device)
+                if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
+                    echo "[run_gazebo_sim] REFUSED: --joystick-device requires a non-empty /dev/input/* path" >&2
+                    exit 2
+                fi
+                ENABLE_JOYSTICK=1
+                JOYSTICK_DEVICE="$2"
+                shift 2
+                ;;
+            --web-relay-port) require_arg "$1" "${2:-}"; WEB_RELAY_PORT="$2"; shift 2 ;;
+            --expose-ground-truth) EXPOSE_GT=1; shift ;;
+            --dry-run) DRY_RUN=1; shift ;;
+            --min-rtf) require_arg "$1" "${2:-}"; MIN_RTF="$2"; shift 2 ;;
+            --screenshot-out) require_arg "$1" "${2:-}"; SCREENSHOT_OUT="$2"; shift 2 ;;
+            --camera-pose) require_arg "$1" "${2:-}"; CAMERA_POSE="$2"; shift 2 ;;
+            --check-mode) require_arg "$1" "${2:-}"; CHECK_MODE="$2"; shift 2 ;;
+            --image) require_arg "$1" "${2:-}"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
+            --timeout-s) require_arg "$1" "${2:-}"; TIMEOUT_S="$2"; shift 2 ;;
+            --ready-file) require_arg "$1" "${2:-}"; READY_FILE="$2"; shift 2 ;;
+            --parent-pid)
+                require_arg "$1" "${2:-}"
+                [[ "$2" =~ ^[1-9][0-9]*$ ]] || { echo "[run_gazebo_sim] REFUSED: invalid --parent-pid '$2'" >&2; exit 2; }
+                PARENT_PID="$2"; shift 2 ;;
+            --container-log) require_arg "$1" "${2:-}"; CONTAINER_LOG="$2"; shift 2 ;;
+            --run-meta-file) require_arg "$1" "${2:-}"; RUN_META_FILE="$2"; shift 2 ;;
+            --run-id) require_arg "$1" "${2:-}"; RUN_ID_ARG="$2"; shift 2 ;;
+            --) shift; EXTRA_LAUNCH_ARGS=("$@"); break ;;
+            -h|--help) usage; exit 0 ;;
+            *)
+                echo "[run_gazebo_sim] REFUSED: unknown option '$1'" >&2
+                usage >&2
+                exit 2
+                ;;
+        esac
+    done
+}
+
+validate_sim_args() {
+    case "$TRANSPORT_MODE" in
+        gzs1|ros2|both) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --transport '${TRANSPORT_MODE}' (expected gzs1|ros2|both)" >&2; exit 2 ;;
+    esac
+    if [ "$ROS_DOMAIN_ID_ARG" != "77" ]; then
+        echo "[run_gazebo_sim] REFUSED: --ros-domain-id '${ROS_DOMAIN_ID_ARG}' refused by localhost confinement policy (required: 77 so sim DDS never reaches real robots)" >&2
+        exit 2
+    fi
+    case "$REALISM_PRESET" in
+        ideal) REALISM_PRESET="nominal" ;;
+        realistic) REALISM_PRESET="standard" ;;
+        harsh) REALISM_PRESET="field" ;;
+        nominal|standard|field) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh)" >&2; exit 2 ;;
+    esac
+    case "$GPU_RUNTIME_ARG" in
+        auto|gpus|runtime) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --gpu-runtime '${GPU_RUNTIME_ARG}' (expected auto|gpus|runtime)" >&2; exit 2 ;;
+    esac
+    case "$RMW_ARG" in
+        ""|auto) RMW_ARG="auto" ;;
+        zenoh|fastrtps) ;;
+        *)
+            emit_sim_fail RMW_ROUTER "unsupported --rmw / GAZEBO_SIM_RMW '${RMW_ARG}' (expected zenoh|fastrtps|auto)"
+            echo "[run_gazebo_sim] REFUSED: unsupported --rmw '${RMW_ARG}' (expected zenoh|fastrtps|auto)" >&2
+            exit 2
+            ;;
+    esac
+    case "$LIDAR_BACKEND" in
+        swept|gpu_lidar|auto) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --lidar-backend '${LIDAR_BACKEND}' (expected swept|gpu_lidar|auto)" >&2; exit 2 ;;
+    esac
+    case "$DEPTH_MODE" in
+        auto|cpu|gpu) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --depth-mode '${DEPTH_MODE}' (expected cpu|gpu|auto)" >&2; exit 2 ;;
+    esac
+    if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
+        if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+            echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with --depth-mode cpu" >&2
+            exit 2
+        fi
+        DEPTH_MODE="gpu"
+    fi
+
+    SIM_SEED="0"
+    if [ -z "$SEED_ARG" ] || [ "${SEED_ARG,,}" = "random" ] || [ "$SEED_ARG" = "0" ]; then
+        SIM_SEED="0"
+    elif [[ "$SEED_ARG" =~ ^[0-9]+$ ]]; then
+        local _seed_trimmed="${SEED_ARG#"${SEED_ARG%%[!0]*}"}"
+        if [ -n "$_seed_trimmed" ] && [ "${#_seed_trimmed}" -le 10 ] && [ "$((10#$_seed_trimmed))" -ge 1 ] && [ "$((10#$_seed_trimmed))" -le 4294967295 ]; then
+            SIM_SEED="$((10#$_seed_trimmed))"
+        else
+            emit_sim_fail SEED_INVALID "invalid --seed / GAZEBO_SIM_SEED '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)"
+            echo "[run_gazebo_sim] REFUSED: invalid --seed '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)" >&2
+            exit 2
+        fi
+    else
+        emit_sim_fail SEED_INVALID "invalid --seed / GAZEBO_SIM_SEED '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)"
+        echo "[run_gazebo_sim] REFUSED: invalid --seed '${SEED_ARG}' (expected random, 0, or uint32 1..4294967295)" >&2
+        exit 2
+    fi
+
+    local transport_mode=gzs1 arg value enabled
+    if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
+            value="${arg#*:=}"
+            case "${arg%%:=*}" in
+                enable_depth|enable_sim_clock|enable_gpu_depth)
+                    case "${value,,}" in
+                        true) enabled=1 ;;
+                        false) enabled=0 ;;
+                        *) echo "[run_gazebo_sim] REFUSED: expected true or false for $arg" >&2; exit 2 ;;
+                    esac
+                    if [[ "$arg" == enable_depth:=* ]]; then
+                        ENABLE_DEPTH=$enabled
+                    elif [[ "$arg" == enable_gpu_depth:=* ]]; then
+                        if [ "$enabled" -eq 1 ]; then
+                            if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+                                echo "[run_gazebo_sim] REFUSED: enable_gpu_depth:=true conflicts with --depth-mode cpu" >&2
+                                exit 2
+                            fi
+                            ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; DEPTH_MODE="gpu"
+                        fi
+                    else
+                        ENABLE_SIM_CLOCK=$enabled
+                    fi ;;
+                depth_mode)
+                    case "${value,,}" in
+                        auto|cpu|gpu)
+                            if [ "$ENABLE_GPU_DEPTH" -eq 1 ] && [ "${value,,}" = "cpu" ]; then
+                                echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with depth_mode:=cpu" >&2
+                                exit 2
+                            fi
+                            DEPTH_MODE="${value,,}"; DEPTH_MODE_EXPLICIT=1 ;;
+                        *) echo "[run_gazebo_sim] REFUSED: unsupported depth_mode '${value}' (expected cpu|gpu|auto)" >&2; exit 2 ;;
+                    esac ;;
+                depth_source)
+                    case "${value,,}" in
+                        analytic|d455|realsense) EXPLICIT_DEPTH_SOURCE="${value,,}" ;;
+                        *) echo "[run_gazebo_sim] REFUSED: unsupported depth_source '${value}' (expected analytic|d455|realsense)" >&2; exit 2 ;;
+                    esac ;;
+                enable_arm)
+                    case "${value,,}" in
+                        true) ENABLE_ARM=1 ;;
+                        false) ENABLE_ARM=0 ;;
+                        auto) ;;
+                        *) echo "[run_gazebo_sim] REFUSED: expected true, false, or auto for $arg" >&2; exit 2 ;;
+                    esac ;;
+                enable_gripper)
+                    case "${value,,}" in
+                        true) ENABLE_GRIPPER=1 ;;
+                        false) ENABLE_GRIPPER=0 ;;
+                        auto) ;;
+                        *) echo "[run_gazebo_sim] REFUSED: expected true, false, or auto for $arg" >&2; exit 2 ;;
+                    esac ;;
+                transport_mode) transport_mode="${value,,}" ;;
+            esac
+        done
+    fi
+    if [ "$ENABLE_GPU_DEPTH" -eq 1 ] && [ "$ENABLE_DEPTH" -eq 0 ]; then
+        echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with enable_depth:=false" >&2; exit 2
+    fi
+    if [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ] && { [ "$ENABLE_GPU_DEPTH" -eq 1 ] || [ "$DEPTH_MODE" = "gpu" ]; }; then
+        echo "[run_gazebo_sim] REFUSED: depth_source:=analytic conflicts with GPU depth mode" >&2; exit 2
+    fi
+    if [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
+        if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+            echo "[run_gazebo_sim] REFUSED: depth_source:=${EXPLICIT_DEPTH_SOURCE} conflicts with --depth-mode cpu" >&2; exit 2
+        fi
+    fi
+    if (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
+        echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2; exit 2
+    fi
+    if [ -n "$FLEET_YAML" ] && (( LOCAL_ASSETS || ENABLE_DEPTH || ENABLE_SIM_CLOCK )); then
+        echo "[run_gazebo_sim] REFUSED: local assets and depth/clock relays require single-robot mode" >&2; exit 2
+    fi
+    if [ -n "$WEB_RELAY_PORT" ] && { [ "$CAN_LIFT_DECK" != 1 ] || ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
+        echo "[Gazebo/OrgoDeck] invalid web relay port" >&2; exit 2
+    fi
+    if [ -n "$RUN_ID_ARG" ] && ! [[ "$RUN_ID_ARG" =~ ^[A-Za-z0-9_.-]{6,64}$ ]]; then
+        echo "[run_gazebo_sim] REFUSED: invalid --run-id '${RUN_ID_ARG}' (expected 6..64 chars [A-Za-z0-9_.-])" >&2; exit 2
+    fi
+    if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+        validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_sim" || exit $?
+        validate_joystick_host_state "$JOYSTICK_DEVICE" "$DRY_RUN" "run_gazebo_sim" || exit $?
+    fi
+    if [ -z "$MIN_RTF" ]; then
+        MIN_RTF="$(python3 -B "${CHECKS_DIR}/zmtp_parity_check.py" --print-default-min-rtf)"
+    fi
+    if [ -z "$FLEET_YAML" ] && [ -n "$FLEET_BIND_IP" ]; then
+        echo "[run_gazebo_sim] REFUSED: --fleet-bind-ip is allowed in --fleet mode only (single-robot mode is loopback-only)" >&2; exit 2
+    fi
+}

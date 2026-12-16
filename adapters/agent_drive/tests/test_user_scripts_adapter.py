@@ -142,10 +142,13 @@ def _make_valid_map_folder(dst: Path, world_path: Path) -> Path:
 
 class AdapterScriptsSyntaxAndHelpTests(unittest.TestCase):
     def test_syntax_and_permissions_for_all_adapter_scripts(self) -> None:
-        for sh_path in sorted(SCRIPTS_DIR.glob("*.sh")):
-            with self.subTest(shell_script=sh_path.name):
+        for sh_path in sorted(SCRIPTS_DIR.glob("*.sh")) + sorted((SCRIPTS_DIR / "lib").glob("*.sh")):
+            with self.subTest(shell_script=str(sh_path.relative_to(SCRIPTS_DIR))):
                 proc = subprocess.run(["bash", "-n", str(sh_path)], capture_output=True, text=True, check=False)
                 self.assertEqual(proc.returncode, 0, f"bash -n failed on {sh_path}: {proc.stderr}")
+        for lib_sh in sorted((SCRIPTS_DIR / "lib").glob("*.sh")):
+            mode = lib_sh.stat().st_mode
+            self.assertFalse(bool(mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)), f"lib/{lib_sh.name} must NOT be executable (-x)")
 
         for py_path in sorted(SCRIPTS_DIR.glob("*.py")):
             with self.subTest(python_script=py_path.name):

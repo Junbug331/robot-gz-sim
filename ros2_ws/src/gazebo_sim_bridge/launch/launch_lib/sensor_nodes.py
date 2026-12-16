@@ -1,0 +1,407 @@
+"""Sensor option resolution and ROS 2 node builders for IMU, GPU LiDAR, depth, and cameras."""
+
+import math
+import re
+
+from launch_lib.model_loader import camera_info_topic_for, resolve_d455_min_depth_m, xacro_declares_arg
+from launch_lib.world_setup import resolve_bridge_script
+
+_ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
+_MAX_DEPTH_WIDTH = 4096
+_MAX_DEPTH_HEIGHT = 2048
+_MAX_DEPTH_PIXELS = 4194304
+
+_SWAPPABLE_LIDAR_PRESETS = {
+    "lds_02": {"beams": 360, "rate_hz": 5.0, "min_range_m": 0.16, "max_range_m": 8.0, "range_noise_per_m": 0.010},
+    "ydlidar_tg50": {"beams": 2857, "rate_hz": 7.0, "min_range_m": 0.05, "max_range_m": 50.0, "range_noise_per_m": 0.005},
+    "ydlidar_tg15": {"beams": 2857, "rate_hz": 7.0, "min_range_m": 0.05, "max_range_m": 15.0, "range_noise_per_m": 0.004},
+    "rplidar_s3": {"beams": 3200, "rate_hz": 10.0, "min_range_m": 0.05, "max_range_m": 40.0, "range_noise_per_m": 0.001},
+}
+
+
+def resolve_arg(context, name: str, fallback: str, LaunchConfiguration) -> str:
+    val = LaunchConfiguration(name).perform(context).strip()
+    return fallback if (not val or val == "auto") else val
+
+
+def resolve_sensor_options(
+    context,
+    robot: str,
+    defaults: dict,
+    kinematics: dict,
+    pose_spec: dict[str, float],
+    use_gzs1: bool,
+    *,
+    LaunchConfiguration,
+) -> dict:
+    """Resolve and validate depth, camera, LiDAR, IMU, and spawn-related launch arguments."""
+    enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
+    enable_depth = LaunchConfiguration("enable_depth").perform(context).strip().lower() == "true"
+    enable_gpu_depth_raw = LaunchConfiguration("enable_gpu_depth").perform(context).strip().lower()
+    if enable_gpu_depth_raw not in ("", "false", "true"):
+        raise RuntimeError(f"invalid enable_gpu_depth '{enable_gpu_depth_raw}' (expected true|false)")
+    enable_gpu_depth = enable_gpu_depth_raw == "true"
+    depth_mode = LaunchConfiguration("depth_mode").perform(context).strip().lower() or "auto"
+    if depth_mode not in ("auto", "cpu", "gpu"):
+        raise RuntimeError(f"invalid depth_mode '{depth_mode}' (expected cpu|gpu|auto)")
+    if enable_gpu_depth and depth_mode == "cpu":
+        raise RuntimeError("enable_gpu_depth:=true conflicts with depth_mode:=cpu")
+
+    enable_cameras = LaunchConfiguration("enable_cameras").perform(context).strip().lower() == "true"
+    camera_width = resolve_arg(context, "camera_width", str(kinematics["default_camera_width"]), LaunchConfiguration)
+    camera_height = resolve_arg(context, "camera_height", str(kinematics["default_camera_height"]), LaunchConfiguration)
+    camera_fps = LaunchConfiguration("camera_fps").perform(context).strip() or "30"
+    publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() != "false"
+
+    enable_d455_full = LaunchConfiguration("enable_d455_full_streams").perform(context).strip().lower() == "true"
+    f_color = enable_d455_full or (LaunchConfiguration("enable_front_d455_color").perform(context).strip().lower() == "true")
+    f_depth = enable_d455_full or (LaunchConfiguration("enable_front_d455_depth").perform(context).strip().lower() == "true")
+    f_aligned = enable_d455_full or (LaunchConfiguration("enable_front_d455_aligned_depth").perform(context).strip().lower() == "true")
+    f_pc = enable_d455_full or (LaunchConfiguration("enable_front_d455_pointcloud").perform(context).strip().lower() == "true")
+    f_infra = enable_d455_full or (LaunchConfiguration("enable_front_d455_infra").perform(context).strip().lower() == "true")
+    f_imu = LaunchConfiguration("enable_front_d455_imu").perform(context).strip().lower() == "true"
+
+    b_color = enable_d455_full or (LaunchConfiguration("enable_back_d455_color").perform(context).strip().lower() == "true")
+    b_depth = enable_d455_full or (LaunchConfiguration("enable_back_d455_depth").perform(context).strip().lower() == "true")
+    b_aligned = enable_d455_full or (LaunchConfiguration("enable_back_d455_aligned_depth").perform(context).strip().lower() == "true")
+    b_pc = enable_d455_full or (LaunchConfiguration("enable_back_d455_pointcloud").perform(context).strip().lower() == "true")
+    b_infra = enable_d455_full or (LaunchConfiguration("enable_back_d455_infra").perform(context).strip().lower() == "true")
+    b_imu = LaunchConfiguration("enable_back_d455_imu").perform(context).strip().lower() == "true"
+    enable_wt901_imu = LaunchConfiguration("enable_wt901_imu").perform(context).strip().lower() != "false"
+
+    d455_depth_w_raw = LaunchConfiguration("d455_depth_width").perform(context).strip() or "848"
+    d455_depth_h_raw = LaunchConfiguration("d455_depth_height").perform(context).strip() or "480"
+    if not _ASCII_DIGITS_RE.fullmatch(d455_depth_w_raw) or not _ASCII_DIGITS_RE.fullmatch(d455_depth_h_raw):
+        raise RuntimeError(f"invalid depth dimensions {d455_depth_w_raw!r}x{d455_depth_h_raw!r}")
+    d455_depth_w_int = int(d455_depth_w_raw, 10)
+    d455_depth_h_int = int(d455_depth_h_raw, 10)
+    if (
+        d455_depth_w_int <= 0
+        or d455_depth_w_int > _MAX_DEPTH_WIDTH
+        or d455_depth_h_int <= 0
+        or d455_depth_h_int > _MAX_DEPTH_HEIGHT
+        or d455_depth_w_int * d455_depth_h_int > _MAX_DEPTH_PIXELS
+    ):
+        raise RuntimeError(
+            f"unsupported depth dimensions {d455_depth_w_int}x{d455_depth_h_int} "
+            f"(expected 1..{_MAX_DEPTH_WIDTH} x 1..{_MAX_DEPTH_HEIGHT} with pixels <= {_MAX_DEPTH_PIXELS})"
+        )
+
+    depth_source = LaunchConfiguration("depth_source").perform(context).strip().lower() or "analytic"
+    if depth_source not in ("analytic", "d455", "realsense"):
+        raise RuntimeError("depth_source must be analytic, d455, or realsense")
+    is_rendered_depth = depth_source in ("d455", "realsense")
+    if depth_mode == "cpu" and is_rendered_depth:
+        raise RuntimeError(f"depth_mode:=cpu conflicts with depth_source:={depth_source}")
+    if enable_gpu_depth:
+        enable_depth = True
+        if not is_rendered_depth:
+            depth_source = "d455"
+            is_rendered_depth = True
+    elif depth_mode == "gpu" and enable_depth and not is_rendered_depth:
+        depth_source = "d455"
+        is_rendered_depth = True
+
+    front_depth_cfg = kinematics["front_depth"]
+    back_depth_cfg = kinematics["back_depth"]
+    if enable_depth and not kinematics["has_depth"]:
+        raise RuntimeError(f"enable_depth:=true requires a depth-capable robot model (robot '{robot}' has no depth sensors)")
+    if is_rendered_depth:
+        if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
+            raise RuntimeError(f"depth_source:={depth_source} requires a depth-capable robot model and GZS1 depth relay")
+        f_depth = f_depth or front_depth_cfg["present"]
+        b_depth = b_depth or back_depth_cfg["present"]
+    if f_aligned:
+        f_depth = True
+        f_color = True
+    if f_pc:
+        f_depth = True
+    if b_aligned:
+        b_depth = True
+        b_color = True
+    if b_pc:
+        b_depth = True
+
+    lidar_backend = LaunchConfiguration("lidar_backend").perform(context).strip().lower() or "swept"
+    if lidar_backend not in ("swept", "gpu_lidar"):
+        raise RuntimeError(f"invalid lidar_backend '{lidar_backend}' (expected swept|gpu_lidar)")
+    gpu_lidar_sub_sweeps_raw = LaunchConfiguration("gpu_lidar_sub_sweeps").perform(context).strip() or "10"
+    if not _ASCII_DIGITS_RE.fullmatch(gpu_lidar_sub_sweeps_raw) or int(gpu_lidar_sub_sweeps_raw, 10) < 1:
+        raise RuntimeError(f"invalid gpu_lidar_sub_sweeps '{gpu_lidar_sub_sweeps_raw}' (expected integer >= 1)")
+
+    lift_h_str = resolve_arg(context, "initial_lift_height_m", f"{pose_spec.get('lift_height_m', 0.0):.4f}", LaunchConfiguration)
+    initial_lift_h = float(lift_h_str)
+    if not math.isfinite(initial_lift_h) or initial_lift_h < 0.0:
+        raise RuntimeError(f"invalid initial_lift_height_m '{lift_h_str}'")
+
+    any_d455_gpu_stream = kinematics["has_depth"] and (f_color or f_depth or f_infra or b_color or b_depth or b_infra)
+    any_robot_camera_stream = kinematics["has_cameras"] and enable_cameras
+    use_gpu_lidar = lidar_backend == "gpu_lidar"
+    enable_bumper_contact = LaunchConfiguration("enable_bumper_contact").perform(context).strip().lower() == "true"
+
+    return {
+        "enable_sim_clock": enable_sim_clock,
+        "enable_depth": enable_depth,
+        "depth_source": depth_source,
+        "is_rendered_depth": is_rendered_depth,
+        "enable_cameras": enable_cameras,
+        "camera_width": camera_width,
+        "camera_height": camera_height,
+        "camera_fps": camera_fps,
+        "publish_odom_tf": publish_odom_tf,
+        "f_color": f_color,
+        "f_depth": f_depth,
+        "f_aligned": f_aligned,
+        "f_pc": f_pc,
+        "f_infra": f_infra,
+        "f_imu": f_imu,
+        "b_color": b_color,
+        "b_depth": b_depth,
+        "b_aligned": b_aligned,
+        "b_pc": b_pc,
+        "b_infra": b_infra,
+        "b_imu": b_imu,
+        "enable_wt901_imu": enable_wt901_imu,
+        "d455_depth_w_int": d455_depth_w_int,
+        "d455_depth_h_int": d455_depth_h_int,
+        "d455_depth_w": str(d455_depth_w_int),
+        "d455_depth_h": str(d455_depth_h_int),
+        "d455_depth_fps": LaunchConfiguration("d455_depth_fps").perform(context).strip() or "30",
+        "d455_color_w": LaunchConfiguration("d455_color_width").perform(context).strip() or "848",
+        "d455_color_h": LaunchConfiguration("d455_color_height").perform(context).strip() or "480",
+        "d455_color_fps": LaunchConfiguration("d455_color_fps").perform(context).strip() or "30",
+        "d455_subpixel_rms_px": float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08"),
+        "any_d455_gpu_stream": any_d455_gpu_stream,
+        "any_robot_camera_stream": any_robot_camera_stream,
+        "use_gpu_lidar": use_gpu_lidar,
+        "gpu_lidar_sub_sweeps": int(gpu_lidar_sub_sweeps_raw, 10),
+        "enable_bumper_contact": enable_bumper_contact,
+        "need_sensors_plugin": any_d455_gpu_stream or any_robot_camera_stream or use_gpu_lidar,
+        "enable_lidar_1": resolve_arg(context, "enable_lidar_1", defaults["enable_lidar_1"], LaunchConfiguration),
+        "enable_arm": resolve_arg(context, "enable_arm", defaults["enable_arm"], LaunchConfiguration),
+        "enable_gripper": resolve_arg(context, "enable_gripper", defaults["enable_gripper"], LaunchConfiguration),
+        "imu_latency_s": resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"], LaunchConfiguration),
+        "watchdog_ms": resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"], LaunchConfiguration),
+        "lidar_noise_std_m": resolve_arg(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"], LaunchConfiguration),
+        "lidar_scan_z_m": LaunchConfiguration("lidar_scan_z_m").perform(context).strip(),
+        "slices_per_rev": LaunchConfiguration("slices_per_rev").perform(context),
+        "zero_slip": LaunchConfiguration("zero_slip").perform(context),
+        "use_slip_map": LaunchConfiguration("use_slip_map").perform(context).strip(),
+        "slip_map_uri": LaunchConfiguration("slip_map_uri").perform(context).strip(),
+        "unsafe_wd": LaunchConfiguration("unsafe_disable_watchdog_for_red_test").perform(context),
+        "bind_host": LaunchConfiguration("bind_host").perform(context),
+        "initial_lift_h": initial_lift_h,
+        "body_visual_xacro": LaunchConfiguration("body_visual_xacro").perform(context).strip(),
+    }
+
+
+def build_imu_node(defaults: dict, derived_seeds: dict[str, int], imu_latency_s: str, imu_remappings: list, *, Node):
+    """Build ImuNoiseDelayNode for simulated IMU latency, bias, and Gaussian noise."""
+    return Node(
+        package="gazebo_sim_bridge",
+        executable="imu_noise_delay_node",
+        parameters=[
+            {
+                "noise_seed": int(derived_seeds["imu_model"]),
+                "jitter_seed": int(derived_seeds["imu_jitter"]),
+                "stamp_latency_s": float(imu_latency_s),
+                "latency_jitter_s": defaults["imu_latency_jitter_s"],
+                "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
+                "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
+                "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
+                "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
+                "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
+                "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
+                "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
+                "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
+                "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
+                "accel_scale": defaults["imu_accel_scale"],
+                "gyro_scale": defaults["imu_gyro_scale"],
+            }
+        ],
+        remappings=imu_remappings,
+        output="screen",
+    )
+
+
+def build_gpu_lidar_actions(
+    context,
+    kinematics: dict,
+    derived_seeds: dict[str, int],
+    sensor_opts: dict,
+    xacro_path: str,
+    use_gzs1: bool,
+    use_ros2: bool,
+    launch_file: str,
+    *,
+    LaunchConfiguration,
+    Node,
+    ExecuteProcess,
+    get_package_share_directory,
+) -> list:
+    """Wire Gazebo OGRE2 gpu_lidar raw bridges and swept rolling-shutter composers."""
+    if not sensor_opts["use_gpu_lidar"]:
+        return []
+    actions = []
+    gpu_lidar_bridge_args = [
+        "/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+        "/gazebo_sim/fault/lidar@std_msgs/msg/String[gz.msgs.StringMsg",
+    ]
+    enable_lidar_1 = sensor_opts["enable_lidar_1"].lower() == "true"
+    if enable_lidar_1:
+        gpu_lidar_bridge_args.append("/lidar_1/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
+    actions.append(
+        Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="gpu_lidar_raw_bridge",
+            arguments=gpu_lidar_bridge_args,
+            output="screen",
+        )
+    )
+    composer_script = resolve_bridge_script("gpu_lidar_swept_composer.py", launch_file, get_package_share_directory)
+    lidar_model_val = LaunchConfiguration("lidar_model").perform(context).strip().lower()
+    lidar_slots = [(0, "lidar_0", 26560, "/scan", derived_seeds["lidar_0"])]
+    if enable_lidar_1:
+        lidar_slots.append((1, "lidar_1", 26561, "/scan_1", derived_seeds["lidar_1"]))
+    zero_lidar_noise = float(sensor_opts["lidar_noise_std_m"]) <= 0.0
+    for sid, lkey, gzs1_port, ros2_alias, lseed in lidar_slots:
+        lspec = dict(kinematics[lkey])
+        if sid == 0 and lidar_model_val in _SWAPPABLE_LIDAR_PRESETS and xacro_declares_arg(xacro_path, "lidar_model"):
+            lspec.update(_SWAPPABLE_LIDAR_PRESETS[lidar_model_val])
+        cmd = [
+            "python3", "-B", composer_script,
+            "--sensor-id", str(sid),
+            "--frame-id", f"{lkey}_link",
+            "--raw-topic", f"/{lkey}/gpu_raw",
+            "--out-topic", f"/{lkey}/scan",
+            "--bind-host", sensor_opts["bind_host"],
+            "--gzs1-port", str(gzs1_port if use_gzs1 else 0),
+            "--num-beams", str(lspec["beams"]),
+            "--fov-min-deg", str(lspec["fov_min_deg"]),
+            "--fov-max-deg", str(lspec["fov_max_deg"]),
+            "--scan-rate-hz", str(lspec["rate_hz"]),
+            "--sweep-direction", str(lspec["sweep_direction"]),
+            "--min-range-m", str(lspec["min_range_m"]),
+            "--max-range-m", str(lspec["max_range_m"]),
+            "--sub-sweeps-per-rev", str(sensor_opts["gpu_lidar_sub_sweeps"]),
+            "--range-noise-per-m", str(0.0 if zero_lidar_noise else lspec["range_noise_per_m"]),
+            "--range-bias-rw-std", str(0.0 if zero_lidar_noise else lspec["range_bias_rw_std"]),
+            "--dropout-prob", str(0.0 if zero_lidar_noise else lspec["dropout_prob"]),
+            "--heavy-tail-prob", str(0.0 if zero_lidar_noise else lspec["heavy_tail_prob"]),
+            "--burst-dropout-prob", str(0.0 if zero_lidar_noise else lspec["burst_dropout_prob"]),
+            "--seed", str(lseed),
+        ]
+        if lspec["upside_down"]:
+            cmd.append("--upside-down")
+        if lspec["sim_view_deg"]:
+            cmd.extend(["--sim-view-deg", lspec["sim_view_deg"]])
+        if use_ros2:
+            cmd.extend(["--ros2-alias-topic", ros2_alias])
+        actions.append(ExecuteProcess(cmd=cmd, output="screen"))
+    return actions
+
+
+def build_depth_and_camera_actions(kinematics: dict, derived_seeds: dict[str, int], sensor_opts: dict, *, Node) -> list:
+    """Wire OGRE2 depth camera processors/bridges and robot RGB/fisheye camera bridges."""
+    actions = []
+    if kinematics["has_depth"]:
+        front_cfg = kinematics["front_depth"]
+        back_cfg = kinematics["back_depth"]
+        d455_bridge_args = []
+        cam_specs = (
+            (front_cfg["present"], front_cfg["model"], front_cfg["ros_ns"],
+             sensor_opts["f_color"], sensor_opts["f_depth"], sensor_opts["f_aligned"],
+             sensor_opts["f_pc"], sensor_opts["f_infra"], sensor_opts["f_imu"],
+             int(derived_seeds["d455_front"]), front_cfg["baseline_m"],
+             front_cfg["min_depth_m"], front_cfg["max_depth_m"],
+             kinematics["front_depth_t_color_from_depth_opt_m"]),
+            (back_cfg["present"], back_cfg["model"], back_cfg["ros_ns"],
+             sensor_opts["b_color"], sensor_opts["b_depth"], sensor_opts["b_aligned"],
+             sensor_opts["b_pc"], sensor_opts["b_infra"], sensor_opts["b_imu"],
+             int(derived_seeds["d455_back"]), back_cfg["baseline_m"],
+             back_cfg["min_depth_m"], back_cfg["max_depth_m"],
+             kinematics["back_depth_t_color_from_depth_opt_m"]),
+        )
+        for (
+            c_present, c_model, cname, c_col, c_dep, c_al, c_pc, c_ir, c_imu,
+            c_seed, c_baseline_m, c_min_m, c_max_m, c_t_opt,
+        ) in cam_specs:
+            if not c_present:
+                continue
+            ns = f"/{cname}"
+            if c_col:
+                d455_bridge_args.extend([
+                    f"{ns}/color/image_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/color/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ])
+            if c_dep:
+                d455_bridge_args.extend([
+                    f"{ns}/gz_depth_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/gz_depth_raw/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ])
+                actions.append(
+                    Node(
+                        package="gazebo_sim_bridge",
+                        executable="d455_depth_processor_node",
+                        name=f"{cname}_depth_processor",
+                        parameters=[
+                            {
+                                "topic_ns": ns,
+                                "depth_optical_frame": f"{cname}_depth_optical_frame",
+                                "color_optical_frame": f"{cname}_color_optical_frame",
+                                "enable_aligned_depth": c_al,
+                                "enable_pointcloud": c_pc,
+                                "enable_color": c_col,
+                                "baseline_m": c_baseline_m,
+                                "t_color_from_depth_opt_m": c_t_opt,
+                                "subpixel_rms_px": sensor_opts["d455_subpixel_rms_px"],
+                                "min_depth_m": resolve_d455_min_depth_m(
+                                    c_min_m, sensor_opts["d455_depth_w"], sensor_opts["d455_depth_h"], c_model, cname
+                                ),
+                                "require_depth_info": sensor_opts["is_rendered_depth"],
+                                "max_depth_m": c_max_m,
+                                "rng_seed": c_seed,
+                            }
+                        ],
+                        output="screen",
+                    )
+                )
+            if c_ir:
+                d455_bridge_args.extend([
+                    f"{ns}/infra1/image_rect_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/infra1/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                    f"{ns}/infra2/image_rect_raw@sensor_msgs/msg/Image[gz.msgs.Image",
+                    f"{ns}/infra2/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+                ])
+            if c_imu:
+                d455_bridge_args.append(f"{ns}/imu@sensor_msgs/msg/Imu[gz.msgs.IMU")
+        if d455_bridge_args:
+            actions.append(
+                Node(
+                    package="ros_gz_bridge",
+                    executable="parameter_bridge",
+                    name="d455_sensor_bridge",
+                    arguments=d455_bridge_args,
+                    output="screen",
+                )
+            )
+
+    if sensor_opts["any_robot_camera_stream"]:
+        cam_bridge_args = []
+        for cam in kinematics["cameras"]:
+            info_topic = camera_info_topic_for(cam.topic)
+            cam_bridge_args.extend([
+                f"{cam.topic}@sensor_msgs/msg/Image[gz.msgs.Image",
+                f"{info_topic}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
+            ])
+        actions.append(
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                name="robot_camera_bridge",
+                arguments=cam_bridge_args,
+                output="screen",
+            )
+        )
+    return actions

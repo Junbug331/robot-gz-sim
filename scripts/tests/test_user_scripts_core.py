@@ -495,7 +495,7 @@ class UserScriptsCoreContractTests(unittest.TestCase):
         for dirpath, dirnames, filenames in os.walk(SIM_ROOT):
             dirnames[:] = [d for d in dirnames if d not in skip_dirs and not d.startswith("build")]
             for fname in filenames:
-                if fname == ".git":
+                if fname in (".git", "test_module_boundaries.py"):
                     continue
                 fpath = Path(dirpath) / fname
                 rel = fpath.relative_to(SIM_ROOT).as_posix()

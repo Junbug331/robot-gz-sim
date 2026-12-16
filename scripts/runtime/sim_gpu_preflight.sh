@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Multi-host GPU preflight for Gazebo Jetty simulator (zero host modifications).
-# Default is CPU (no GPU use unless caller opts in with --gpu nvidia or --gpu auto).
-# Checks nvidia-smi / NVML health, foreign-user GPU compute & graphics processes, EGL vendor JSON,
-# NVIDIA container toolkit, and (optionally) in-container surfaceless EGL renderer (--pull=never).
+# Supports official Docker --gpus all (NVIDIA Container Toolkit / CDI) and --runtime=nvidia
+# with automatic detection/fallback, plus in-container surfaceless EGL and OGRE2 checks.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,30 +9,23 @@ CHECKS_DIR="$(cd "${SCRIPT_DIR}/../checks" && pwd)"
 
 GPU_MODE="cpu"
 GPU_SET=0
+GPU_RUNTIME_MODE="${GAZEBO_SIM_DOCKER_GPU_MODE:-auto}"
 IMAGE=""
 CHECK_CONTAINER_EGL=0
+CHECK_OGRE2=0
 PRINT_ENV=0
 DIAGNOSE_MODE=0
 DIAGNOSE_ERROR=""
 PROBE_ID=""
 SIGNAL_RC=0
 
-on_sigint() {
-    SIGNAL_RC=130
-    exit 130
-}
-
-on_sigterm() {
-    SIGNAL_RC=143
-    exit 143
-}
+on_sigint() { SIGNAL_RC=130; exit 130; }
+on_sigterm() { SIGNAL_RC=143; exit 143; }
 
 cleanup_probe() {
     local rc=$?
     trap - EXIT INT TERM
-    if [ "$SIGNAL_RC" -ne 0 ]; then
-        rc="$SIGNAL_RC"
-    fi
+    [ "$SIGNAL_RC" -ne 0 ] && rc="$SIGNAL_RC"
     if [ -n "$PROBE_ID" ]; then
         local cid
         while IFS= read -r cid; do
@@ -48,7 +40,7 @@ trap cleanup_probe EXIT
 
 usage() {
     cat <<'EOF'
-Usage: sim_gpu_preflight.sh [--gpu cpu|nvidia|auto] [--image <tag>] [--check-container-egl] [--print-env] [--diagnose-error <text>]
+Usage: sim_gpu_preflight.sh [--gpu cpu|nvidia|auto] [--gpu-runtime auto|gpus|runtime] [--image <tag>] [--check-container-egl] [--check-ogre2] [--print-env] [--diagnose-error <text>]
 EOF
 }
 
@@ -64,6 +56,17 @@ find_cdi_file_referencing() {
             printf '%s\n' "$path"
             return 0
         fi
+    done
+    return 1
+}
+
+has_cdi_nvidia_spec() {
+    local cdi_list="${SIM_GPU_CDI_FILES:-/var/run/cdi/nvidia.yaml:/etc/cdi/nvidia.yaml}"
+    local -a paths=()
+    local path
+    IFS=':' read -r -a paths <<<"$cdi_list"
+    for path in "${paths[@]}"; do
+        [ -n "$path" ] && [ -f "$path" ] && [ -r "$path" ] && return 0
     done
     return 1
 }
@@ -86,23 +89,18 @@ diagnose_gpu_start_failure() {
         mode_note=" (nvidia-container-runtime mode=${nctk_mode})"
     fi
 
-    if grep -Fq -- "$persist_sock" <<<"$err_text" \
-        || grep -qi 'nvidia-persistenced/socket' <<<"$err_text"; then
+    if grep -Fq -- "$persist_sock" <<<"$err_text" || grep -qi 'nvidia-persistenced/socket' <<<"$err_text"; then
         stale_cdi="$(find_cdi_file_referencing "$persist_sock" || find_cdi_file_referencing "nvidia-persistenced/socket" || true)"
         if [ ! -S "$persist_sock" ]; then
             if [ -n "$stale_cdi" ]; then
-                printf 'missing %s (checked: socket absent) referenced by stale CDI file %s%s; restart nvidia-persistenced (user step) or run with --gpu cpu\n' \
-                    "$persist_sock" "$stale_cdi" "$mode_note"
+                printf 'missing %s (checked: socket absent) referenced by stale CDI file %s%s; restart nvidia-persistenced (user step) or run with --gpu cpu\n' "$persist_sock" "$stale_cdi" "$mode_note"
             else
-                printf 'missing %s (checked: socket absent)%s; restart nvidia-persistenced (user step) or run with --gpu cpu\n' \
-                    "$persist_sock" "$mode_note"
+                printf 'missing %s (checked: socket absent)%s; restart nvidia-persistenced (user step) or run with --gpu cpu\n' "$persist_sock" "$mode_note"
             fi
         elif [ -n "$stale_cdi" ]; then
-            printf 'failed to mount %s (socket exists on host) referenced by CDI file %s%s; check permissions or run with --gpu cpu\n' \
-                "$persist_sock" "$stale_cdi" "$mode_note"
+            printf 'failed to mount %s (socket exists on host) referenced by CDI file %s%s; check permissions or run with --gpu cpu\n' "$persist_sock" "$stale_cdi" "$mode_note"
         else
-            printf 'failed to mount %s (socket exists on host)%s; check permissions or run with --gpu cpu\n' \
-                "$persist_sock" "$mode_note"
+            printf 'failed to mount %s (socket exists on host)%s; check permissions or run with --gpu cpu\n' "$persist_sock" "$mode_note"
         fi
         return 0
     fi
@@ -112,8 +110,7 @@ diagnose_gpu_start_failure() {
         if [ -n "$missing_path" ]; then
             stale_cdi="$(find_cdi_file_referencing "$missing_path" || true)"
             if [ -n "$stale_cdi" ]; then
-                printf 'missing host mount %s referenced by stale CDI file %s%s; regenerate host CDI spec (user step) or run with --gpu cpu\n' \
-                    "$missing_path" "$stale_cdi" "$mode_note"
+                printf 'missing host mount %s referenced by stale CDI file %s%s; regenerate host CDI spec (user step) or run with --gpu cpu\n' "$missing_path" "$stale_cdi" "$mode_note"
                 return 0
             fi
             printf 'missing host mount %s (see docker error)\n' "$missing_path"
@@ -125,22 +122,18 @@ diagnose_gpu_start_failure() {
 
     if grep -qiE 'libnvidia-ml[^[:space:]:]*.*(cannot open shared object|no such file|not found)' <<<"$err_text"; then
         detail="$(grep -oiE 'libnvidia-ml[^[:space:]:]*' <<<"$err_text" | sed -n '1,1p' || true)"
-        printf 'missing %s inside container (NVIDIA libraries not injected); check NVIDIA Container Toolkit or run with --gpu cpu\n' \
-            "${detail:-libnvidia-ml}"
+        printf 'missing %s inside container (NVIDIA libraries not injected); check NVIDIA Container Toolkit or run with --gpu cpu\n' "${detail:-libnvidia-ml}"
     elif grep -qiE 'version mismatch|failed to initialize nvml' <<<"$err_text"; then
         detail="$(grep -oiE '(driver/library version mismatch|version mismatch|failed to initialize nvml[^;]*)' <<<"$err_text" | sed -n '1,1p' || true)"
-        printf 'host NVIDIA driver/NVML failure (%s); verify host driver or run with --gpu cpu\n' \
-            "${detail:-NVML error}"
+        printf 'host NVIDIA driver/NVML failure (%s); verify host driver or run with --gpu cpu\n' "${detail:-NVML error}"
     elif grep -qiE 'eglInitialize failed|EGL_NOT_INITIALIZED|libEGL_nvidia|cannot open shared object' <<<"$err_text"; then
         detail="$(grep -oiE '(eglInitialize failed|EGL_NOT_INITIALIZED|libEGL_nvidia[^[:space:]:]*|[^[:space:]:]*\.so[^[:space:]:]*: cannot open shared object[^;]*)' <<<"$err_text" | sed -n '1,1p' || true)"
-        printf 'NVIDIA GLVND/EGL libraries unavailable in container (%s); check NVIDIA Container Toolkit or run with --gpu cpu\n' \
-            "${detail:-EGL init failed}"
+        printf 'NVIDIA GLVND/EGL libraries unavailable in container (%s); check NVIDIA Container Toolkit or run with --gpu cpu\n' "${detail:-EGL init failed}"
     elif grep -qiE 'unable to find image|no such image|pull access denied' <<<"$err_text"; then
         printf "local simulator image '%s' not found (--pull=never); build or load the image first\n" "${IMAGE:-unknown}"
     elif grep -qiE 'unknown or invalid runtime name|could not select device driver|nvidia-container-runtime.*(not found|no such file|executable file not found)' <<<"$err_text"; then
         detail="$(grep -oiE '(unknown or invalid runtime name: [^;]*|could not select device driver[^;]*|nvidia-container-runtime[^;]*)' <<<"$err_text" | sed -n '1,1p' || true)"
-        printf "NVIDIA Container Toolkit runtime 'nvidia' unavailable in Docker (%s)%s; check Docker daemon config or run with --gpu cpu\n" \
-            "${detail:-runtime unavailable}" "$mode_note"
+        printf "NVIDIA Container Toolkit runtime 'nvidia' unavailable in Docker (%s)%s; check Docker daemon config or run with --gpu cpu\n" "${detail:-runtime unavailable}" "$mode_note"
     else
         printf 'GPU container start failed (see docker error)\n'
     fi
@@ -149,51 +142,22 @@ diagnose_gpu_start_failure() {
 while [ $# -gt 0 ]; do
     case "$1" in
         --gpu)
-            if [ $# -lt 2 ]; then
-                echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2
-                usage >&2
-                exit 2
-            fi
-            GPU_MODE="$2"
-            GPU_SET=1
-            shift 2
-            ;;
+            [ $# -ge 2 ] || { echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2; usage >&2; exit 2; }
+            GPU_MODE="$2"; GPU_SET=1; shift 2 ;;
+        --gpu-runtime)
+            [ $# -ge 2 ] || { echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2; usage >&2; exit 2; }
+            GPU_RUNTIME_MODE="${2,,}"; shift 2 ;;
         --image)
-            if [ $# -lt 2 ]; then
-                echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2
-                usage >&2
-                exit 2
-            fi
-            IMAGE="$2"
-            shift 2
-            ;;
-        --check-container-egl)
-            CHECK_CONTAINER_EGL=1
-            shift
-            ;;
-        --print-env)
-            PRINT_ENV=1
-            shift
-            ;;
+            [ $# -ge 2 ] || { echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2; usage >&2; exit 2; }
+            IMAGE="$2"; shift 2 ;;
+        --check-container-egl) CHECK_CONTAINER_EGL=1; shift ;;
+        --check-ogre2) CHECK_OGRE2=1; CHECK_CONTAINER_EGL=1; shift ;;
+        --print-env) PRINT_ENV=1; shift ;;
         --diagnose-error)
-            if [ $# -lt 2 ]; then
-                echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2
-                usage >&2
-                exit 2
-            fi
-            DIAGNOSE_MODE=1
-            DIAGNOSE_ERROR="$2"
-            shift 2
-            ;;
-        -h|--help)
-            usage
-            exit 0
-            ;;
-        *)
-            echo "[sim_gpu_preflight] REFUSED: unknown option '$1'" >&2
-            usage >&2
-            exit 2
-            ;;
+            [ $# -ge 2 ] || { echo "[sim_gpu_preflight] REFUSED: $1 requires an argument" >&2; usage >&2; exit 2; }
+            DIAGNOSE_MODE=1; DIAGNOSE_ERROR="$2"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "[sim_gpu_preflight] REFUSED: unknown option '$1'" >&2; usage >&2; exit 2 ;;
     esac
 done
 
@@ -208,30 +172,23 @@ fi
 
 case "$GPU_MODE" in
     auto|nvidia|cpu) ;;
-    *)
-        echo "[sim_gpu_preflight] REFUSED: --gpu must be cpu, nvidia, or auto (got '${GPU_MODE}')" >&2
-        exit 2
-        ;;
+    *) echo "[sim_gpu_preflight] REFUSED: --gpu must be cpu, nvidia, or auto (got '${GPU_MODE}')" >&2; exit 2 ;;
+esac
+case "$GPU_RUNTIME_MODE" in
+    auto|gpus|runtime) ;;
+    *) echo "[sim_gpu_preflight] REFUSED: --gpu-runtime must be auto, gpus, or runtime (got '${GPU_RUNTIME_MODE}')" >&2; exit 2 ;;
 esac
 
 emit_cpu_result() {
-    local reason="$1"
-    local detail="${2:-}"
+    local reason="$1" detail="${2:-}"
     detail="$(printf '%s' "$detail" | tr '\r\n' '  ' | sed -e 's/[[:space:]]\+/ /g' -e 's/^ //;s/ $//')"
     if [ "$PRINT_ENV" = "1" ]; then
-        echo "RESOLVED_GPU=cpu"
-        echo "GPU_RENDERER=llvmpipe"
-        if [ -n "$detail" ]; then
-            echo "GPU_REASON=${reason} (${detail})"
-        else
-            echo "GPU_REASON=${reason}"
-        fi
+        printf 'RESOLVED_GPU=cpu\nGPU_RENDERER=llvmpipe\nGPU_DOCKER_MODE=none\nOGRE2_READY=0\n'
+        if [ -n "$detail" ]; then echo "GPU_REASON=${reason} (${detail})"; else echo "GPU_REASON=${reason}"; fi
+    elif [ -n "$detail" ]; then
+        echo "GPU_PREFLIGHT: PASS mode=cpu renderer=llvmpipe reason=${reason} detail=\"${detail}\""
     else
-        if [ -n "$detail" ]; then
-            echo "GPU_PREFLIGHT: PASS mode=cpu renderer=llvmpipe reason=${reason} detail=\"${detail}\""
-        else
-            echo "GPU_PREFLIGHT: PASS mode=cpu renderer=llvmpipe reason=${reason}"
-        fi
+        echo "GPU_PREFLIGHT: PASS mode=cpu renderer=llvmpipe reason=${reason}"
     fi
 }
 
@@ -248,9 +205,7 @@ if command -v nvidia-smi >/dev/null 2>&1; then
     NVSMI_OUT="$(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>&1)"
     NVSMI_RC=$?
     set -e
-    if [ "$NVSMI_RC" -eq 0 ] && [ -n "$NVSMI_OUT" ]; then
-        NVSMI_OK=1
-    fi
+    if [ "$NVSMI_RC" -eq 0 ] && [ -n "$NVSMI_OUT" ]; then NVSMI_OK=1; fi
 else
     NVSMI_OUT="nvidia-smi not found on host"
 fi
@@ -271,9 +226,7 @@ if [ "$NVSMI_OK" -ne 1 ]; then
     exit 0
 fi
 
-# Check 1b: Fail-closed GPU process audit via `nvidia-smi -q -x` (compute + graphics processes).
-# Empty <processes/> passes; failed query, N/A/malformed XML, unreadable /proc/<pid>, or any
-# foreign-UID process (C, G, or C+G) is refused. Same-UID processes (e.g. desktop display) pass.
+# Check 1b: Fail-closed GPU process audit via nvidia-smi -q -x (compute + graphics processes).
 set +e
 GPU_PROC_OUT="$(python3 -B "${CHECKS_DIR}/check_gpu_processes.py" 2>&1)"
 GPU_PROC_RC=$?
@@ -313,7 +266,7 @@ if [ ! -f "$EGL_NVIDIA_JSON" ]; then
     exit 0
 fi
 
-# Check 3: NVIDIA Container Toolkit registered in Docker daemon.
+# Check 3: Docker daemon & NVIDIA Container Toolkit (--runtime=nvidia and/or official --gpus all / CDI).
 set +e
 DOCKER_RUNTIMES="$(docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>&1)"
 DOCKER_INFO_RC=$?
@@ -329,28 +282,70 @@ if [ "$DOCKER_INFO_RC" -ne 0 ]; then
     emit_cpu_result "docker_daemon_unreachable" "${DOCKER_RUNTIMES}"
     exit 0
 fi
-if ! grep -qw "nvidia" <<<"$DOCKER_RUNTIMES"; then
+
+HAS_NVIDIA_RUNTIME=0
+if grep -qw "nvidia" <<<"$DOCKER_RUNTIMES"; then HAS_NVIDIA_RUNTIME=1; fi
+HAS_GPUS_TOOLKIT=0
+if [ "$HAS_NVIDIA_RUNTIME" -eq 1 ] || has_cdi_nvidia_spec || command -v nvidia-container-cli >/dev/null 2>&1 || command -v nvidia-ctk >/dev/null 2>&1; then
+    HAS_GPUS_TOOLKIT=1
+fi
+
+GPU_DOCKER_MODE=""
+FALLBACK_GPU_DOCKER_MODE=""
+if [ "$GPU_RUNTIME_MODE" = "gpus" ]; then
+    if [ "$HAS_GPUS_TOOLKIT" -eq 1 ]; then
+        GPU_DOCKER_MODE="gpus"
+        if [ "$HAS_NVIDIA_RUNTIME" -eq 1 ]; then FALLBACK_GPU_DOCKER_MODE="runtime"; fi
+    fi
+elif [ "$GPU_RUNTIME_MODE" = "runtime" ]; then
+    if [ "$HAS_NVIDIA_RUNTIME" -eq 1 ]; then GPU_DOCKER_MODE="runtime"; fi
+else
+    if [ "$HAS_NVIDIA_RUNTIME" -eq 1 ]; then
+        GPU_DOCKER_MODE="runtime"
+        FALLBACK_GPU_DOCKER_MODE="gpus"
+    elif [ "$HAS_GPUS_TOOLKIT" -eq 1 ]; then
+        GPU_DOCKER_MODE="gpus"
+    fi
+fi
+
+if [ -z "$GPU_DOCKER_MODE" ]; then
     if [ "$GPU_MODE" = "nvidia" ]; then
-        echo "[sim_gpu_preflight] REFUSED: NVIDIA Container Toolkit runtime 'nvidia' missing in docker info (found: '${DOCKER_RUNTIMES}')" >&2
-        echo "SIM_FAIL[GPU_GATE]: NVIDIA Container Toolkit runtime 'nvidia' missing in docker info" >&2
+        echo "[sim_gpu_preflight] REFUSED: NVIDIA Container Toolkit unavailable in Docker (runtimes: '${DOCKER_RUNTIMES}'; neither --runtime=nvidia nor --gpus all/CDI detected)" >&2
+        echo "SIM_FAIL[GPU_GATE]: NVIDIA Container Toolkit unavailable in Docker" >&2
         exit 1
     fi
-    echo "[sim_gpu_preflight] INFO: falling back to CPU (llvmpipe): docker nvidia runtime absent" >&2
+    echo "[sim_gpu_preflight] INFO: falling back to CPU (llvmpipe): docker NVIDIA Container Toolkit absent" >&2
     emit_cpu_result "missing_nvidia_container_toolkit"
     exit 0
 fi
 
-ACTIVE_RENDERER="$(printf '%s\n' "$NVSMI_OUT" | sed -n '1,1p')"
+FIRST_GPU_LINE="$(printf '%s\n' "$NVSMI_OUT" | sed -n '1,1p')"
+ACTIVE_RENDERER="$FIRST_GPU_LINE"
+GPU_HOST_MODEL="${FIRST_GPU_LINE%%,*}"
+GPU_DRIVER_VERSION="${FIRST_GPU_LINE#*, }"
+if [ "$GPU_DRIVER_VERSION" = "$FIRST_GPU_LINE" ]; then GPU_DRIVER_VERSION="unknown"; fi
+OGRE2_READY=0
+OGRE2_DETAIL=""
 
-# Check 4: In-container surfaceless EGL renderer query under DISPLAY="" when requested.
-if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
-    if [ -z "$IMAGE" ]; then
-        echo "[sim_gpu_preflight] REFUSED: --check-container-egl requires --image <tag>" >&2
-        exit 2
+run_egl_probe_mode() {
+    local mode="$1"
+    local -a gpu_flags=()
+    if [ "$mode" = "gpus" ]; then
+        gpu_flags=(--gpus all)
+    else
+        gpu_flags=(--runtime=nvidia)
+    fi
+    local probe_script='eglinfo -B -p surfaceless 2>&1 || eglinfo -B 2>&1'
+    if [ "$CHECK_OGRE2" = "1" ]; then
+        probe_script='(eglinfo -B -p surfaceless 2>&1 || eglinfo -B 2>&1); '
+        probe_script+='for _s in /opt/ros/*/setup.bash; do [ -f "$_s" ] && source "$_s" >/dev/null 2>&1; break; done; '
+        probe_script+='ogre_so=$(find /opt/ros /usr/lib /usr/local/lib -name "libgz-rendering*-ogre2.so*" 2>/dev/null | head -n1 || true); '
+        probe_script+='sens_so=$(find /opt/ros /usr/lib /usr/local/lib -name "libgz-sim*-sensors-system.so*" 2>/dev/null | head -n1 || true); '
+        probe_script+='gz_ver=$(gz sim --versions 2>/dev/null | head -n1 || true); '
+        probe_script+='if [ -n "$ogre_so" ] && [ -n "$sens_so" ]; then echo "OGRE2_PROBE: READY gz=${gz_ver:-unknown} ogre2=$(basename "$ogre_so")"; else echo "OGRE2_PROBE: MISSING"; fi'
     fi
     PROBE_ID="${$}_$(date +%s%N)"
-    set +e
-    EGL_OUT="$(docker run --rm --pull=never --network=none --runtime=nvidia \
+    docker run --rm --pull=never --network=none "${gpu_flags[@]}" \
         --label "gazebo_sim_probe_id=${PROBE_ID}" \
         --security-opt no-new-privileges:true --cap-drop ALL \
         -e DISPLAY= \
@@ -361,10 +356,34 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
         -e __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json \
         -e OGRE_RTT_MODE=Copy \
         "$IMAGE" \
-        bash -c 'eglinfo -B -p surfaceless 2>&1 || eglinfo -B 2>&1' 2>&1)"
+        bash -c "$probe_script" 2>&1
+}
+
+# Check 4: In-container surfaceless EGL (and optional Gazebo OGRE2) probe under DISPLAY="".
+if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
+    if [ -z "$IMAGE" ]; then
+        echo "[sim_gpu_preflight] REFUSED: --check-container-egl requires --image <tag>" >&2
+        exit 2
+    fi
+    set +e
+    EGL_OUT="$(run_egl_probe_mode "$GPU_DOCKER_MODE")"
     EGL_RC=$?
     set -e
     PROBE_ID=""
+    if [ "$EGL_RC" -ne 0 ] && [ -n "$FALLBACK_GPU_DOCKER_MODE" ]; then
+        if grep -qiE 'unknown or invalid runtime name|could not select device driver|invalid argument.*gpus' <<<"$EGL_OUT"; then
+            set +e
+            FB_OUT="$(run_egl_probe_mode "$FALLBACK_GPU_DOCKER_MODE")"
+            FB_RC=$?
+            set -e
+            PROBE_ID=""
+            if [ "$FB_RC" -eq 0 ]; then
+                GPU_DOCKER_MODE="$FALLBACK_GPU_DOCKER_MODE"
+                EGL_OUT="$FB_OUT"
+                EGL_RC=0
+            fi
+        fi
+    fi
     RENDERER_LINE="$(grep -E 'OpenGL core profile renderer:|OpenGL compatibility profile renderer:|OpenGL ES profile renderer:|EGL vendor string:' <<<"$EGL_OUT" || true)"
     if [ "$EGL_RC" -ne 0 ] || [ -z "$RENDERER_LINE" ]; then
         REFUSAL_CAUSE="$(diagnose_gpu_start_failure "$EGL_OUT")"
@@ -398,21 +417,29 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
         echo "SIM_FAIL[GPU_GATE]: active in-container EGL renderer is not NVIDIA" >&2
         exit 1
     fi
-    FIRST_RENDERER="$(grep -i 'NVIDIA' <<<"$RENDERER_LINE" | sed -n '1,1p')"
-    ACTIVE_RENDERER="${FIRST_RENDERER}"
+    ACTIVE_RENDERER="$(grep -iE 'OpenGL.*renderer:.*NVIDIA' <<<"$RENDERER_LINE" | sed -n '1,1p' || true)"
+    if [ -z "$ACTIVE_RENDERER" ]; then
+        ACTIVE_RENDERER="$(grep -i 'NVIDIA' <<<"$RENDERER_LINE" | sed -n '1,1p')"
+    fi
+    if [ "$CHECK_OGRE2" = "1" ]; then
+        OGRE2_LINE="$(grep '^OGRE2_PROBE:' <<<"$EGL_OUT" | sed -n '1,1p' || true)"
+        if grep -q 'READY' <<<"$OGRE2_LINE"; then
+            OGRE2_READY=1
+            OGRE2_DETAIL="${OGRE2_LINE#OGRE2_PROBE: READY }"
+        fi
+    fi
 fi
 
 if [ "$PRINT_ENV" = "1" ]; then
-    echo "RESOLVED_GPU=nvidia"
-    echo "GPU_RENDERER=${ACTIVE_RENDERER}"
-    echo "GPU_REASON=ok"
-    echo "__NV_PRIME_RENDER_OFFLOAD=1"
-    echo "__GLX_VENDOR_LIBRARY_NAME=nvidia"
-    echo "__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json"
-    echo "OGRE_RTT_MODE=Copy"
+    printf 'RESOLVED_GPU=nvidia\nGPU_RENDERER=%s\nGPU_HOST_MODEL=%s\nGPU_DRIVER_VERSION=%s\nGPU_DOCKER_MODE=%s\nOGRE2_READY=%s\n' \
+        "$ACTIVE_RENDERER" "$GPU_HOST_MODEL" "$GPU_DRIVER_VERSION" "$GPU_DOCKER_MODE" "$OGRE2_READY"
+    if [ -n "$OGRE2_DETAIL" ]; then echo "OGRE2_DETAIL=${OGRE2_DETAIL}"; fi
+    printf 'GPU_REASON=ok\n__NV_PRIME_RENDER_OFFLOAD=1\n__GLX_VENDOR_LIBRARY_NAME=nvidia\n__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json\nOGRE_RTT_MODE=Copy\n'
 else
     NCTK_MODE="$(read_nvidia_toolkit_mode || true)"
     TOOLKIT_SUFFIX=""
-    [ -n "$NCTK_MODE" ] && TOOLKIT_SUFFIX=" toolkit_mode=${NCTK_MODE}"
-    echo "GPU_PREFLIGHT: PASS mode=nvidia renderer=\"${ACTIVE_RENDERER}\" host_gpu=\"$(printf '%s\n' "$NVSMI_OUT" | sed -n '1,1p')\"${TOOLKIT_SUFFIX}"
+    if [ -n "$NCTK_MODE" ]; then TOOLKIT_SUFFIX=" toolkit_mode=${NCTK_MODE}"; fi
+    OGRE_SUFFIX=""
+    if [ "$CHECK_OGRE2" = "1" ]; then OGRE_SUFFIX=" ogre2_ready=${OGRE2_READY}"; fi
+    echo "GPU_PREFLIGHT: PASS mode=nvidia docker_gpu_mode=${GPU_DOCKER_MODE} renderer=\"${ACTIVE_RENDERER}\" host_gpu=\"${FIRST_GPU_LINE}\"${TOOLKIT_SUFFIX}${OGRE_SUFFIX}"
 fi
