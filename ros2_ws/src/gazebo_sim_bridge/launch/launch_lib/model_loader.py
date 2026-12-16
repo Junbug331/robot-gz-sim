@@ -57,6 +57,9 @@ def load_robot_defaults(robot: str, models_root: str) -> dict:
         "imu_orient_rp_noise_std_rad": float(data.get("imu_orient_rp_noise_std_rad", 0.0)),
         "imu_orient_yaw_noise_std_rad": float(data.get("imu_orient_yaw_noise_std_rad", 0.0)),
         "imu_orient_yaw_bias_drift": str(data.get("imu_orient_yaw_bias_drift", "false")).strip().lower() == "true",
+        "imu_accel_quant_mps2": float(data.get("imu_accel_quant_mps2", 0.0)),
+        "imu_gyro_quant_rad_s": float(data.get("imu_gyro_quant_rad_s", 0.0)),
+        "imu_reports_orientation": str(data.get("imu_reports_orientation", "true")).strip().lower() != "false",
         "imu_latency_jitter_s": float(data.get("imu_latency_jitter_s", 0.001)),
         "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
         "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
@@ -340,8 +343,8 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
             "range_noise_per_m": float(lcfg.get("range_noise_per_m", 0.0004)),
             "range_bias_rw_std": float(lcfg.get("range_bias_rw_std", 0.0005)),
             "dropout_prob": float(lcfg.get("dropout_prob", 0.0)),
-            "heavy_tail_prob": 0.0 if full_circle else 0.005,
-            "burst_dropout_prob": 0.0 if full_circle else 0.001,
+            "heavy_tail_prob": float(lcfg.get("heavy_tail_prob", 0.0 if full_circle else 0.005)),
+            "burst_dropout_prob": float(lcfg.get("burst_dropout_prob", 0.0 if full_circle else 0.001)),
         }
 
     return {

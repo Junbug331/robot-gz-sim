@@ -1141,4 +1141,74 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeRuntimeSensorUnplugReplug)
     zmq_ctx_term(zctx);
 }
 
+TEST_F(Ros2Fixture, ImuNoiseDelayNodeQuantizationAndNoOrientationFlag)
+{
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_imu_quant/raw"),
+        rclcpp::Parameter("out_topic", "/test_imu_quant/out"),
+        rclcpp::Parameter("fault_topic", "/test_imu_quant/fault"),
+        rclcpp::Parameter("noise_seed", int64_t{7777}),
+        rclcpp::Parameter("stamp_latency_s", 0.0),
+        rclcpp::Parameter("latency_jitter_s", 0.0),
+        rclcpp::Parameter("accel_noise_std_mps2", 0.0082),
+        rclcpp::Parameter("gyro_noise_std_rad_s", 0.00062),
+        rclcpp::Parameter("accel_quant_mps2", 0.004789),
+        rclcpp::Parameter("gyro_quant_rad_s", 0.0010652),
+        rclcpp::Parameter("reports_orientation", false),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt);
+    auto driver   = std::make_shared<rclcpp::Node>("test_imu_quant_driver");
+    auto raw_pub  = driver->create_publisher<sensor_msgs::msg::Imu>("/test_imu_quant/raw", rclcpp::SensorDataQoS());
+
+    std::mutex                        mtx;
+    std::condition_variable           cv;
+    std::vector<sensor_msgs::msg::Imu> out_msgs;
+    auto sub = driver->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_imu_quant/out", rclcpp::SensorDataQoS(),
+        [&](const sensor_msgs::msg::Imu::SharedPtr msg) {
+            std::lock_guard<std::mutex> lock(mtx);
+            out_msgs.push_back(*msg);
+            if (out_msgs.size() >= 10u) cv.notify_one();
+        });
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(imu_node);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    sensor_msgs::msg::Imu sample;
+    sample.linear_acceleration.x = -0.33;
+    sample.linear_acceleration.y = -0.27;
+    sample.linear_acceleration.z = -9.48;
+    sample.angular_velocity.z    = 0.15;
+    sample.orientation.w         = 1.0;
+    for (int i = 0; i < 12; ++i)
+    {
+        sample.header.stamp.sec     = 1;
+        sample.header.stamp.nanosec = static_cast<uint32_t>(i * 9415000);
+        raw_pub->publish(sample);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(3), [&]() { return out_msgs.size() >= 10u; }));
+    }
+
+    for (const auto &m : out_msgs)
+    {
+        EXPECT_NEAR(m.linear_acceleration.z / 0.004789, std::round(m.linear_acceleration.z / 0.004789), 1e-9);
+        EXPECT_NEAR(m.angular_velocity.z / 0.0010652, std::round(m.angular_velocity.z / 0.0010652), 1e-9);
+        EXPECT_DOUBLE_EQ(m.orientation.x, 0.0);
+        EXPECT_DOUBLE_EQ(m.orientation.y, 0.0);
+        EXPECT_DOUBLE_EQ(m.orientation.z, 0.0);
+        EXPECT_DOUBLE_EQ(m.orientation.w, 0.0);
+    }
+
+    exec.cancel();
+    spin_thread.join();
+}
+
 }  // namespace

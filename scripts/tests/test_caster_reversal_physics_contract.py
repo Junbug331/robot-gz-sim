@@ -82,7 +82,7 @@ class CasterReversalPhysicsContractTests(unittest.TestCase):
     def test_lifter_and_trolley_wire_caster_asymmetry_torque_control_and_zero_slip_guard(self) -> None:
         expected_defaults = {
             "lifter_amr": {"use_torque_control": True, "caster_asymmetry": True},
-            "trolley_cart": {"use_torque_control": False, "caster_asymmetry": True},
+            "trolley_cart": {"use_torque_control": True, "caster_asymmetry": True},
         }
         for robot, expected in expected_defaults.items():
             with self.subTest(robot=robot):

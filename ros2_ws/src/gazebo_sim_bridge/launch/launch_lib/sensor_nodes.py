@@ -215,6 +215,9 @@ def build_imu_node(defaults: dict, derived_seeds: dict[str, int], imu_latency_s:
                 "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
                 "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
                 "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
+                "accel_quant_mps2": defaults["imu_accel_quant_mps2"],
+                "gyro_quant_rad_s": defaults["imu_gyro_quant_rad_s"],
+                "reports_orientation": defaults["imu_reports_orientation"],
                 "accel_scale": defaults["imu_accel_scale"],
                 "gyro_scale": defaults["imu_gyro_scale"],
             }

@@ -110,6 +110,34 @@ class RealVsSimFidelityTests(unittest.TestCase):
             self.assertFalse(ok_bad)
             self.assertTrue(any("imu_monotonic" in f for f in report_bad["failures"]))
 
+    def test_variable_beam_count_stl27l_recording_bins_cleanly_for_trolley_cart(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="fidelity_var_beams_") as tmp:
+            rec_dir = Path(tmp) / "sensor_recording_idle_still"
+            rec_dir.mkdir(parents=True, exist_ok=True)
+            (rec_dir / "manifest.json").write_text(json.dumps({"format_version": 1, "io_error": False}), encoding="utf-8")
+            rng = np.random.default_rng(1216)
+
+            # Variable beam counts (2177..2188 like real free-running STL-27L)
+            lidar_rows = []
+            for k, n_b in enumerate((2177, 2180, 2182, 2185, 2188, 2181, 2179, 2184)):
+                t_ns = 1_000_000_000 + k * 101_061_142
+                ang = np.linspace(0.0, 2.0 * math.pi, n_b, endpoint=False, dtype=np.float32)
+                r = np.full(n_b, 2.0, dtype=np.float32) + rng.normal(0.0, 0.0018, size=n_b).astype(np.float32)
+                r[n_b // 2 :] += 2.0
+                hdr = bytearray(140)
+                struct.pack_into("<3d", hdr, 0, float(t_ns // 1000), 9.895, 21600.0)
+                struct.pack_into("<3f", hdr, 96, 0.0, float(2.0 * math.pi), float(2.0 * math.pi / n_b))
+                struct.pack_into("<fIHHB", hdr, 112, 46.296e-6, 0, k, n_b, 0)
+                struct.pack_into("<3I", hdr, 128, n_b, 0, n_b)
+                lidar_rows.append((t_ns, bytes(hdr) + r.tobytes() + ang.tobytes()))
+            _write_adsr_file(rec_dir / "lidar0" / "lidar0_000001.adsr", "lidar0", "lidar.scan", lidar_rows)
+
+            ok, report = fidelity.evaluate_fidelity(Path(tmp), REPO_ROOT, model="trolley_cart")
+            self.assertTrue(ok, f"variable-beam STL-27L failed: {report['failures']}")
+            lm = report["recordings"]["sensor_recording_idle_still"]["lidar0"]
+            self.assertAlmostEqual(lm["rate_hz"], 9.895, places=2)
+            self.assertGreater(lm["smooth_med_std_m"], 0.0)
+
     def test_gpu_lidar_composer_grazing_clutter_and_sim_rate_scaler(self) -> None:
         est = glc.SimRateEstimator()
         # Simulate RTF = 0.5 (sim advances 5 ms per 10 ms host time).

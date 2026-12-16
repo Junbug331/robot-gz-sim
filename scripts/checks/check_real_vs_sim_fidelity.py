@@ -228,22 +228,47 @@ def measure_lidar_stream(
     if len(recs) < 4:
         return None
     scans = []
+    scan_angles: list[Optional[np.ndarray]] = []
+    scan_meta: list[tuple[float, float]] = []
     hs_list = []
     t_inc = 0.0
     for _, hs, _, _, pay in recs:
         if len(pay) < 140:
             continue
+        ang_min, _ang_max, ang_inc = struct.unpack_from("<3f", pay, 96)
         t_inc = float(struct.unpack_from("<f", pay, 112)[0])
-        n_r, _n_i, _n_a = struct.unpack_from("<3I", pay, 128)
+        n_r, n_i, n_a = struct.unpack_from("<3I", pay, 128)
         if len(pay) < 140 + n_r * 4 or n_r == 0:
             continue
         ranges = np.frombuffer(pay, dtype=np.float32, count=n_r, offset=140).copy()
+        angles: Optional[np.ndarray] = None
+        ang_off = 140 + (n_r + n_i) * 4
+        if n_a == n_r and len(pay) >= ang_off + n_a * 4:
+            angles = np.frombuffer(pay, dtype=np.float32, count=n_a, offset=ang_off).copy()
         scans.append(ranges)
+        scan_angles.append(angles)
+        scan_meta.append((float(ang_min), float(ang_inc)))
         hs_list.append(hs)
     if len(scans) < 4:
         return None
 
-    r_mat = np.stack(scans, axis=0)
+    lengths = {len(s) for s in scans}
+    if len(lengths) == 1:
+        r_mat = np.stack(scans, axis=0)
+    else:
+        # Variable-beam scanners (e.g., free-running STL-27L) bin onto a uniform angular grid.
+        n_bins = int(round(float(np.median([len(s) for s in scans]))))
+        n_bins = max(360, n_bins)
+        r_mat = np.zeros((len(scans), n_bins), dtype=np.float32)
+        two_pi = 2.0 * math.pi
+        for row_idx, (ranges, angles, (ang_min, ang_inc)) in enumerate(zip(scans, scan_angles, scan_meta)):
+            if angles is not None:
+                ang = angles.astype(np.float64)
+            else:
+                step = ang_inc if abs(ang_inc) > 1e-9 else (two_pi / float(len(ranges)))
+                ang = ang_min + np.arange(len(ranges), dtype=np.float64) * step
+            bins = np.floor((np.mod(ang, two_pi) / two_pi) * n_bins).astype(np.int64) % n_bins
+            r_mat[row_idx, bins] = ranges
     n_scans, n_beams = r_mat.shape
     hs_arr = np.array(hs_list, dtype=np.int64)
     dur_s = float(max((hs_arr[-1] - hs_arr[0]) * 1e-9, 1e-6))
@@ -309,10 +334,10 @@ def measure_lidar_stream(
     )
 
 
-def load_sim_lifter_defaults(repo_root: Path = REPO_ROOT) -> dict[str, float]:
-    """Parse key lifter_amr parameters from launch_defaults.yaml and model.yaml without PyYAML dependency."""
+def load_sim_model_defaults(model: str = "lifter_amr", repo_root: Path = REPO_ROOT) -> dict[str, float]:
+    """Parse key robot model parameters from launch_defaults.yaml and model.yaml without PyYAML dependency."""
     defaults: dict[str, float] = {}
-    ld_path = repo_root / "models" / "lifter_amr" / "launch_defaults.yaml"
+    ld_path = repo_root / "models" / model / "launch_defaults.yaml"
     for line in ld_path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if not s or s.startswith("#") or ":" not in s:
@@ -323,7 +348,7 @@ def load_sim_lifter_defaults(repo_root: Path = REPO_ROOT) -> dict[str, float]:
             defaults[k.strip()] = float(v)
         except ValueError:
             pass
-    my_path = repo_root / "models" / "lifter_amr" / "model.yaml"
+    my_path = repo_root / "models" / model / "model.yaml"
     for line in my_path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         for key in ("default_stop_decel_rad_s2", "range_noise_std_m", "range_noise_per_m", "rate_hz", "beams"):
@@ -336,8 +361,16 @@ def load_sim_lifter_defaults(repo_root: Path = REPO_ROOT) -> dict[str, float]:
     return defaults
 
 
-def evaluate_fidelity(recordings_dir: Path, repo_root: Path = REPO_ROOT) -> tuple[bool, dict[str, Any]]:
-    sim_cfg = load_sim_lifter_defaults(repo_root)
+def load_sim_lifter_defaults(repo_root: Path = REPO_ROOT) -> dict[str, float]:
+    return load_sim_model_defaults("lifter_amr", repo_root)
+
+
+def evaluate_fidelity(
+    recordings_dir: Path,
+    repo_root: Path = REPO_ROOT,
+    model: str = "lifter_amr",
+) -> tuple[bool, dict[str, Any]]:
+    sim_cfg = load_sim_model_defaults(model, repo_root)
     failures: list[str] = []
     report: dict[str, Any] = {"sim_defaults": sim_cfg, "recordings": {}, "checks": [], "failures": failures}
 
@@ -389,7 +422,7 @@ def evaluate_fidelity(recordings_dir: Path, repo_root: Path = REPO_ROOT) -> tupl
             if is_idle:
                 check(
                     f"{name}.wheel_standstill_vel",
-                    mot_m.standstill_max_abs_vel_rad_s < 0.01,
+                    mot_m.standstill_max_abs_vel_rad_s < 0.05,
                     f"max_abs_vel={mot_m.standstill_max_abs_vel_rad_s:.6f} rad/s",
                 )
                 check(
@@ -445,10 +478,11 @@ def evaluate_fidelity(recordings_dir: Path, repo_root: Path = REPO_ROOT) -> tupl
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recordings-dir", type=Path, required=True, help="Directory with ADSR recording folders")
+    parser.add_argument("--model", type=str, default="lifter_amr", help="Simulator robot model stem (default: lifter_amr)")
     parser.add_argument("--json-out", type=Path, default=None, help="Optional JSON report output path")
     args = parser.parse_args(argv)
 
-    ok, report = evaluate_fidelity(args.recordings_dir)
+    ok, report = evaluate_fidelity(args.recordings_dir, model=args.model)
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

@@ -239,6 +239,8 @@ TEST(ImuNoiseModelTest, RejectsInvalidConfigsAndNonPositiveScales)
     expectBad([](auto &c) { c.gyro_bias_rw_std = -0.0001; });
     expectBad([](auto &c) { c.accel_bias_init_std_mps2 = -0.01; });
     expectBad([](auto &c) { c.gyro_bias_init_std_rad_s = -0.001; });
+    expectBad([](auto &c) { c.accel_quant_mps2 = -0.001; });
+    expectBad([](auto &c) { c.gyro_quant_rad_s = std::numeric_limits<double>::quiet_NaN(); });
     expectBad([](auto &c) { c.mount_rpy_rad = {0.0, std::numeric_limits<double>::infinity(), 0.0}; });
 }
 
@@ -423,6 +425,47 @@ TEST(ImuNoiseModelTest, OrientationNoiseAndSixAxisYawDriftMatchSpec)
     EXPECT_NEAR(std::sqrt(sum_roll_sq / kSteps), cfg.orient_rp_noise_std_rad, cfg.orient_rp_noise_std_rad * 0.12);
     EXPECT_NEAR(std::sqrt(sum_pitch_sq / kSteps), cfg.orient_rp_noise_std_rad, cfg.orient_rp_noise_std_rad * 0.12);
     EXPECT_NEAR(std::sqrt(sum_yaw_err_sq / kSteps), cfg.orient_yaw_noise_std_rad, cfg.orient_yaw_noise_std_rad * 0.12);
+}
+
+TEST(ImuNoiseModelTest, AdcQuantizationAndDisabledOrientationMatchRawSixAxisImu)
+{
+    ImuNoiseConfig cfg{};
+    cfg.accel_noise_std_mps2 = 0.0082;
+    cfg.gyro_noise_std_rad_s = 0.00062;
+    cfg.accel_bias_rw_std    = 0.0;
+    cfg.gyro_bias_rw_std     = 0.0;
+    cfg.accel_quant_mps2     = 0.004789;
+    cfg.gyro_quant_rad_s     = 0.0010652;
+    cfg.reports_orientation  = false;
+
+    ImuNoiseModel model;
+    std::string   why;
+    ASSERT_TRUE(model.configure(cfg, why, 0x5A5A5A5Au)) << why;
+
+    ImuSampleInput in{};
+    in.accel_mps2       = {-0.33, -0.27, -9.48};
+    in.gyro_rad_s       = {0.0, 0.0, 0.25};
+    in.orientation_xyzw = {0.0, 0.0, 0.0, 1.0};
+    in.dt_s             = 1.0 / 106.21;
+
+    for (int i = 0; i < 200; ++i)
+    {
+        const auto out = model.step(in);
+        for (double a : out.accel_mps2)
+        {
+            const double q_idx = a / cfg.accel_quant_mps2;
+            EXPECT_NEAR(q_idx, std::round(q_idx), 1e-9);
+        }
+        for (double g : out.gyro_rad_s)
+        {
+            const double q_idx = g / cfg.gyro_quant_rad_s;
+            EXPECT_NEAR(q_idx, std::round(q_idx), 1e-9);
+        }
+        EXPECT_DOUBLE_EQ(out.orientation_xyzw[0], 0.0);
+        EXPECT_DOUBLE_EQ(out.orientation_xyzw[1], 0.0);
+        EXPECT_DOUBLE_EQ(out.orientation_xyzw[2], 0.0);
+        EXPECT_DOUBLE_EQ(out.orientation_xyzw[3], 0.0);
+    }
 }
 
 }  // namespace

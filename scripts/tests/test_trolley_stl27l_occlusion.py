@@ -89,14 +89,14 @@ class TrolleyStl27lOcclusionTests(unittest.TestCase):
         self.assertTrue(l0["upside_down"])
         self.assertAlmostEqual(float(l0["fov_deg"]), 360.0, places=6)
         self.assertEqual(int(l0["beams"]), 2160)
-        self.assertAlmostEqual(float(l0["rate_hz"]), 10.0, places=6)
+        self.assertAlmostEqual(float(l0["rate_hz"]), 9.895, places=6)
         self.assertAlmostEqual(float(l0["min_range_m"]), 0.03, places=6)
         self.assertAlmostEqual(float(l0["max_range_m"]), 25.0, places=6)
         self.assertNotIn("sim_view_deg", l0, "trolley_cart must use physical 3D shroud occlusion, not sim_view_deg")
         self.assertEqual([round(float(v), 1) for v in l0["physical_clear_window_deg"]], [7.1, 175.8])
 
         defaults = yaml.safe_load((TROLLEY_DIR / "launch_defaults.yaml").read_text(encoding="utf-8"))
-        self.assertAlmostEqual(float(defaults["lidar_noise_std_m"]), 0.0014, places=6)
+        self.assertAlmostEqual(float(defaults["lidar_noise_std_m"]), 0.0016, places=6)
 
         xacro_text = (TROLLEY_DIR / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
         self.assertNotIn("<sim_view_deg>", xacro_text)

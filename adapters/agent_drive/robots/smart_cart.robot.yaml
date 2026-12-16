@@ -33,14 +33,14 @@ sensors:
     upside_down: true
     fov_deg: 360.0
     physical_clear_window_deg: [7.1, 175.8]
-    rate_hz: 10.0
+    rate_hz: 9.895
     beams: 2160
     mount_xyz_m: [0.415885, 0.001126, 0.135]
     mount_yaw_rad: -1.586029
   imu:
     model: wt901
     transport: pty_wt901_or_gazebo
-    rate_hz: 100.0
+    rate_hz: 106.21
     stamp_latency_s: 0.011
   camera_0:
     device_id: 0

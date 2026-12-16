@@ -70,6 +70,9 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     cfg.orient_rp_noise_std_rad  = std::max(0.0, declare_parameter<double>("orient_rp_noise_std_rad", 0.0));
     cfg.orient_yaw_noise_std_rad = std::max(0.0, declare_parameter<double>("orient_yaw_noise_std_rad", 0.0));
     cfg.orient_yaw_bias_drift    = declare_parameter<bool>("orient_yaw_bias_drift", false);
+    cfg.accel_quant_mps2         = declare_parameter<double>("accel_quant_mps2", 0.0);
+    cfg.gyro_quant_rad_s         = declare_parameter<double>("gyro_quant_rad_s", 0.0);
+    cfg.reports_orientation      = declare_parameter<bool>("reports_orientation", true);
 
     const auto accel_init = declare_parameter<std::vector<double>>("accel_bias_init_mps2", {0.0, 0.0, 0.0});
     if (accel_init.size() == 3u) cfg.accel_bias_init_mps2 = {accel_init[0], accel_init[1], accel_init[2]};
@@ -130,11 +133,12 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
 
     RCLCPP_INFO(get_logger(),
                 "[ImuNoiseDelay] raw=%s out=%s accel_std=%.5f gyro_std=%.6f accel_scale=%.4f gyro_scale=%.4f "
-                "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) latency=%.4fs jitter=%.4fs "
-                "noise_seed=%u(%s) jitter_seed=%u(%s)",
+                "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) quant=(%.6f,%.7f) reports_orient=%s "
+                "latency=%.4fs jitter=%.5fs noise_seed=%u(%s) jitter_seed=%u(%s)",
                 raw_topic.c_str(), out_topic.c_str(), cfg.accel_noise_std_mps2, cfg.gyro_noise_std_rad_s,
                 cfg.accel_scale, cfg.gyro_scale, cfg.accel_bias_rw_std, cfg.gyro_bias_rw_std,
-                cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, stamp_latency_s_, latency_jitter_s_,
+                cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, cfg.accel_quant_mps2, cfg.gyro_quant_rad_s,
+                cfg.reports_orientation ? "true" : "false", stamp_latency_s_, latency_jitter_s_,
                 noise_seed_, noise_from_entropy ? "entropy" : "explicit", jitter_seed_, jitter_src);
 }
 

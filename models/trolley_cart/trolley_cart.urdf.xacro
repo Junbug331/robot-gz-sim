@@ -11,14 +11,14 @@
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
-  <xacro:arg name="lidar_noise_std_m" default="0.0014"/>
-  <xacro:arg name="wheel_state_rate_hz" default="100.0"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.0016"/>
+  <xacro:arg name="wheel_state_rate_hz" default="50.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
-  <xacro:arg name="lidar_scan_rate_hz" default="10.0"/>
-  <xacro:arg name="lidar_low_remission_max_range_m" default="0.0"/>
-  <xacro:arg name="lidar_heavy_tail_prob" default="0.0"/>
-  <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_scan_rate_hz" default="9.895"/>
+  <xacro:arg name="lidar_low_remission_max_range_m" default="10.0"/>
+  <xacro:arg name="lidar_heavy_tail_prob" default="0.015"/>
+  <xacro:arg name="lidar_burst_dropout_prob" default="0.0025"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_cameras" default="false"/>
   <xacro:arg name="camera_width" default="1920"/>
@@ -26,14 +26,14 @@
   <xacro:arg name="camera_fps" default="30"/>
   <xacro:arg name="delta_r_left" default="0.0005"/>
   <xacro:arg name="delta_r_right" default="-0.0005"/>
-  <xacro:arg name="effective_wheelbase_scale" default="1.019"/>
-  <xacro:arg name="slip_noise_lon_std" default="0.006"/>
-  <xacro:arg name="slip_noise_yaw_std" default="0.010"/>
-  <xacro:arg name="slip_bias_lon_rw_std" default="0.001"/>
-  <xacro:arg name="slip_bias_yaw_rw_std" default="0.001"/>
+  <xacro:arg name="effective_wheelbase_scale" default="1.025"/>
+  <xacro:arg name="slip_noise_lon_std" default="0.008"/>
+  <xacro:arg name="slip_noise_yaw_std" default="0.018"/>
+  <xacro:arg name="slip_bias_lon_rw_std" default="0.0015"/>
+  <xacro:arg name="slip_bias_yaw_rw_std" default="0.0020"/>
   <xacro:arg name="slip_bias_corr_len_rad" default="20.0"/>
-  <xacro:arg name="start_stop_lurch_bias_rad" default="0.0"/>
-  <xacro:arg name="use_torque_control" default="false"/>
+  <xacro:arg name="start_stop_lurch_bias_rad" default="0.004"/>
+  <xacro:arg name="use_torque_control" default="true"/>
   <xacro:arg name="caster_asymmetry" default="true"/>
   <xacro:arg name="wheel_kp" default="3.0"/>
   <xacro:arg name="wheel_ki" default="10.0"/>
@@ -44,11 +44,13 @@
   <xacro:property name="wb" value="0.284"/>
   <xacro:property name="wr" value="0.0855"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
-  <xacro:property name="gpu_sub_rate_hz" value="${10.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
+  <xacro:property name="gpu_sub_rate_hz" value="${float('$(arg lidar_scan_rate_hz)') * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
-  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0010}"/>
+  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0012}"/>
   <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0005}"/>
-  <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0018}"/>
+  <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0040}"/>
+  <xacro:property name="lidar_heavy_tail" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_heavy_tail_prob)')}"/>
+  <xacro:property name="lidar_burst_drop" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_burst_dropout_prob)')}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="enc_ticks" value="${0 if zs else 5470}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
@@ -337,7 +339,7 @@
       <accel_limit_rad_s2>59.064</accel_limit_rad_s2>
       <decel_limit_rad_s2>59.064</decel_limit_rad_s2>
       <max_wheel_speed_rad_s>37.638</max_wheel_speed_rad_s>
-      <tau_motor_s>0.05</tau_motor_s>
+      <tau_motor_s>0.045</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
       <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
@@ -384,10 +386,10 @@
         <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
         <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
         <range_bias_corr_time_s>120.0</range_bias_corr_time_s>
-        <heavy_tail_prob>$(arg lidar_heavy_tail_prob)</heavy_tail_prob>
+        <heavy_tail_prob>${lidar_heavy_tail}</heavy_tail_prob>
         <heavy_tail_std_m>0.012</heavy_tail_std_m>
-        <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>
-        <burst_dropout_max_len>4</burst_dropout_max_len>
+        <burst_dropout_prob>${lidar_burst_drop}</burst_dropout_prob>
+        <burst_dropout_max_len>6</burst_dropout_max_len>
         <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
         <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <dropout_prob>${lidar_dropout_prob}</dropout_prob>

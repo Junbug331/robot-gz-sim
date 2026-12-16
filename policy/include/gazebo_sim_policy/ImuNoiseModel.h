@@ -28,6 +28,9 @@ struct ImuNoiseConfig
     double                orient_rp_noise_std_rad   = 0.0;     // Built-in AHRS roll/pitch white noise [rad]
     double                orient_yaw_noise_std_rad  = 0.0;     // Built-in AHRS yaw white noise [rad]
     bool                  orient_yaw_bias_drift     = false;   // 6-axis AHRS cumulative yaw drift from gyro Z bias
+    double                accel_quant_mps2          = 0.0;     // 0 = disabled; >0 = ADC LSB step [m/s^2]
+    double                gyro_quant_rad_s          = 0.0;     // 0 = disabled; >0 = ADC LSB step [rad/s]
+    bool                  reports_orientation       = true;    // false = output zero quaternion (6-axis raw IMU)
     std::array<double, 3> mount_rpy_rad{0.0, 0.0, 0.0};        // Z-Y-X RPY rotation from imu to body
 };
 
@@ -103,6 +106,16 @@ inline bool validateImuNoiseConfig(const ImuNoiseConfig &cfg, std::string &why)
     if (!std::isfinite(cfg.orient_yaw_noise_std_rad) || cfg.orient_yaw_noise_std_rad < 0.0)
     {
         why = "orient_yaw_noise_std_rad must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.accel_quant_mps2) || cfg.accel_quant_mps2 < 0.0)
+    {
+        why = "accel_quant_mps2 must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.gyro_quant_rad_s) || cfg.gyro_quant_rad_s < 0.0)
+    {
+        why = "gyro_quant_rad_s must be finite and >= 0";
         return false;
     }
     if (!finite3(cfg.accel_bias_init_mps2) || !finite3(cfg.gyro_bias_init_rad_s) || !finite3(cfg.mount_rpy_rad))
@@ -225,27 +238,42 @@ public:
             cfg_.gyro_scale * g_rot[2] + gyro_bias_[2] + in.fault_gyro_z_step +
                 cfg_.gyro_noise_std_rad_s * normal_(rng_),
         };
-        if (cfg_.orient_yaw_bias_drift)
+        if (cfg_.accel_quant_mps2 > 0.0)
         {
-            yaw_drift_rad_ += (gyro_bias_[2] + in.fault_gyro_z_step) * dt_s;
+            for (double &v : out.accel_mps2) v = std::round(v / cfg_.accel_quant_mps2) * cfg_.accel_quant_mps2;
         }
-        auto q_out = q_rot;
-        if (cfg_.orient_rp_noise_std_rad > 0.0 || cfg_.orient_yaw_noise_std_rad > 0.0 || cfg_.orient_yaw_bias_drift)
+        if (cfg_.gyro_quant_rad_s > 0.0)
         {
-            const double d_roll  = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
-            const double d_pitch = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
-            const double d_yaw   = yaw_drift_rad_ +
-                (cfg_.orient_yaw_noise_std_rad > 0.0 ? cfg_.orient_yaw_noise_std_rad * normal_(rng_) : 0.0);
-            q_out = imuQuatMul(imuQuatFromRpy(0.0, 0.0, d_yaw),
-                               imuQuatMul(q_rot, imuQuatFromRpy(d_roll, d_pitch, 0.0)));
-            const double n = std::sqrt(q_out[0] * q_out[0] + q_out[1] * q_out[1] +
-                                       q_out[2] * q_out[2] + q_out[3] * q_out[3]);
-            if (n > 1e-12 && std::isfinite(n))
+            for (double &v : out.gyro_rad_s) v = std::round(v / cfg_.gyro_quant_rad_s) * cfg_.gyro_quant_rad_s;
+        }
+        if (!cfg_.reports_orientation)
+        {
+            out.orientation_xyzw = {0.0, 0.0, 0.0, 0.0};
+        }
+        else
+        {
+            if (cfg_.orient_yaw_bias_drift)
             {
-                q_out = {q_out[0] / n, q_out[1] / n, q_out[2] / n, q_out[3] / n};
+                yaw_drift_rad_ += (gyro_bias_[2] + in.fault_gyro_z_step) * dt_s;
             }
+            auto q_out = q_rot;
+            if (cfg_.orient_rp_noise_std_rad > 0.0 || cfg_.orient_yaw_noise_std_rad > 0.0 || cfg_.orient_yaw_bias_drift)
+            {
+                const double d_roll  = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
+                const double d_pitch = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
+                const double d_yaw   = yaw_drift_rad_ +
+                    (cfg_.orient_yaw_noise_std_rad > 0.0 ? cfg_.orient_yaw_noise_std_rad * normal_(rng_) : 0.0);
+                q_out = imuQuatMul(imuQuatFromRpy(0.0, 0.0, d_yaw),
+                                   imuQuatMul(q_rot, imuQuatFromRpy(d_roll, d_pitch, 0.0)));
+                const double n = std::sqrt(q_out[0] * q_out[0] + q_out[1] * q_out[1] +
+                                           q_out[2] * q_out[2] + q_out[3] * q_out[3]);
+                if (n > 1e-12 && std::isfinite(n))
+                {
+                    q_out = {q_out[0] / n, q_out[1] / n, q_out[2] / n, q_out[3] / n};
+                }
+            }
+            out.orientation_xyzw = q_out;
         }
-        out.orientation_xyzw = q_out;
         out.accel_bias_mps2  = accel_bias_;
         out.gyro_bias_rad_s  = gyro_bias_;
         return out;

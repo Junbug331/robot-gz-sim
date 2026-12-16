@@ -54,10 +54,14 @@ class RobotImuDefaultsTests(unittest.TestCase):
         self.assertAlmostEqual(float(r93["imu_latency_jitter_s"]), 0.0002, places=4)
 
         r85 = yaml.safe_load((MODELS_DIR / "trolley_cart" / "launch_defaults.yaml").read_text(encoding="utf-8"))
-        self.assertAlmostEqual(float(r85["imu_accel_noise_std_mps2"]), 0.00498, places=5)
-        self.assertAlmostEqual(float(r85["imu_gyro_noise_std_rad_s"]), 0.000532, places=6)
+        self.assertAlmostEqual(float(r85["imu_accel_noise_std_mps2"]), 0.0082, places=4)
+        self.assertAlmostEqual(float(r85["imu_gyro_noise_std_rad_s"]), 0.00062, places=5)
         self.assertAlmostEqual(float(r85["imu_accel_scale"]), 0.9684, places=4)
         self.assertAlmostEqual(float(r85["imu_gyro_scale"]), 0.9931, places=4)
+        self.assertAlmostEqual(float(r85["imu_latency_jitter_s"]), 0.00001, places=5)
+        self.assertAlmostEqual(float(r85["imu_accel_quant_mps2"]), 0.004789, places=6)
+        self.assertAlmostEqual(float(r85["imu_gyro_quant_rad_s"]), 0.0010652, places=7)
+        self.assertEqual(str(r85["imu_reports_orientation"]).strip().lower(), "false")
 
     def test_imu_fidelity_register_covers_all_robots_and_unknowns(self) -> None:
         doc = (MODELS_DIR / "IMU_FIDELITY.md").read_text(encoding="utf-8")
