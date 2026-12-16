@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string>
 
 namespace gazebo_sim
@@ -21,6 +22,13 @@ struct WheelTorqueControlConfig
     double drag_vel_ramp_rad_s  = 0.20;   // Smooth sign ramp width around zero speed [rad/s].
     double idle_stop_vel_rad_s  = 0.02;   // Rest speed band for disabled reset and smooth armed bleed [rad/s].
     double standstill_integrator_tau_s = 0.20;  // Smooth armed standstill integrator decay time constant [s] (0 = off).
+};
+
+enum class WheelDriveMode : uint8_t
+{
+    Driven      = 0,  // Active PI wheel-speed tracking (enabled == true).
+    ActiveBrake = 1,  // Active PI braking toward target (watchdog expired or fault halted).
+    Coast       = 2,  // Disabled-drive freewheel coasting: zero active PI torque, passive drag only.
 };
 
 struct WheelTorqueControlOutput
@@ -95,9 +103,8 @@ public:
         right_integrator_nm_ = 0.0;
     }
 
-    // Compute one physics step of per-wheel PI torque commands with clamping anti-windup and
-    // passive resistive drag that opposes measured wheel rotation without inducing rest creep.
-    WheelTorqueControlOutput step(bool enabled, double target_left_rad_s, double target_right_rad_s,
+    // Compute one physics step of per-wheel torque commands for Driven, ActiveBrake, or Coast mode.
+    WheelTorqueControlOutput step(WheelDriveMode mode, double target_left_rad_s, double target_right_rad_s,
                                   double meas_left_rad_s, double meas_right_rad_s, double dt_s)
     {
         WheelTorqueControlOutput out;
@@ -107,11 +114,19 @@ public:
             return out;
         }
 
-        out.left_torque_nm = stepAxis(enabled, target_left_rad_s, meas_left_rad_s, cfg_.drag_bias_left_nm,
+        out.left_torque_nm = stepAxis(mode, target_left_rad_s, meas_left_rad_s, cfg_.drag_bias_left_nm,
                                       dt_s, left_integrator_nm_, out.left_saturated);
-        out.right_torque_nm = stepAxis(enabled, target_right_rad_s, meas_right_rad_s, cfg_.drag_bias_right_nm,
+        out.right_torque_nm = stepAxis(mode, target_right_rad_s, meas_right_rad_s, cfg_.drag_bias_right_nm,
                                        dt_s, right_integrator_nm_, out.right_saturated);
         return out;
+    }
+
+    // Legacy 2-mode overload: enabled=true -> Driven, enabled=false -> ActiveBrake.
+    WheelTorqueControlOutput step(bool enabled, double target_left_rad_s, double target_right_rad_s,
+                                  double meas_left_rad_s, double meas_right_rad_s, double dt_s)
+    {
+        return step(enabled ? WheelDriveMode::Driven : WheelDriveMode::ActiveBrake,
+                    target_left_rad_s, target_right_rad_s, meas_left_rad_s, meas_right_rad_s, dt_s);
     }
 
     double leftIntegratorNm() const { return left_integrator_nm_; }
@@ -119,10 +134,10 @@ public:
     const WheelTorqueControlConfig &config() const { return cfg_; }
 
 private:
-    double stepAxis(bool enabled, double target_vel, double meas_vel, double drag_bias_nm,
+    double stepAxis(WheelDriveMode mode, double target_vel, double meas_vel, double drag_bias_nm,
                     double dt_s, double &integrator_nm, bool &saturated) const
     {
-        if (!std::isfinite(target_vel) || !std::isfinite(meas_vel))
+        if (!std::isfinite(meas_vel) || (mode != WheelDriveMode::Coast && !std::isfinite(target_vel)))
         {
             integrator_nm = 0.0;
             saturated     = false;
@@ -130,13 +145,24 @@ private:
         }
 
         const double max_t      = cfg_.max_wheel_torque_nm;
-        const double kp         = std::max(0.0, cfg_.kp_nm_per_rad_s);
-        const double ki         = std::max(0.0, cfg_.ki_nm_per_rad);
-        const double err        = target_vel - meas_vel;
-        const double p_term     = kp * err;
         const double ramp       = std::max(1e-6, cfg_.drag_vel_ramp_rad_s);
         const double drag_scale = std::clamp(meas_vel / ramp, -1.0, 1.0);
         const double drag_nm    = std::max(0.0, drag_bias_nm) * drag_scale;
+
+        if (mode == WheelDriveMode::Coast)
+        {
+            integrator_nm      = 0.0;
+            const double u_raw = -drag_nm;
+            const double u_out = std::clamp(u_raw, -max_t, max_t);
+            saturated          = std::abs(u_raw) > max_t;
+            return u_out;
+        }
+
+        const bool   enabled = (mode == WheelDriveMode::Driven);
+        const double kp      = std::max(0.0, cfg_.kp_nm_per_rad_s);
+        const double ki      = std::max(0.0, cfg_.ki_nm_per_rad);
+        const double err     = target_vel - meas_vel;
+        const double p_term  = kp * err;
 
         if (!enabled && std::abs(target_vel) <= 1e-9 && std::abs(meas_vel) <= cfg_.idle_stop_vel_rad_s)
         {

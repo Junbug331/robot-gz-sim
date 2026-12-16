@@ -1314,6 +1314,44 @@ TEST(PluginSeedPolicy, EntropyDefaultDiffersAcrossInstancesAndExplicitOrEnvSeedR
     EXPECT_EQ(d_env.resolvedNoiseSeed(), 13579u);
 }
 
+TEST(DiffDrivePluginPolicy, TorqueModeSeparatesDisabledCoastFromWatchdogActiveBrake)
+{
+    RigFixture rig;
+    const std::string xml =
+        "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+        "<cmd_topic>/test/coast_brake/cmd</cmd_topic>"
+        "<state_topic>/test/coast_brake/state</state_topic>"
+        "<ground_truth_topic>/test/coast_brake/gt</ground_truth_topic>"
+        "<fault_topic>/test/coast_brake/fault</fault_topic>"
+        "<use_torque_control>true</use_torque_control>"
+        "<wheel_kp>24.0</wheel_kp>"
+        "<wheel_ki>32.0</wheel_ki>"
+        "<max_wheel_torque_nm>35.0</max_wheel_torque_nm>"
+        "<wheel_drag_bias_left_nm>0.12</wheel_drag_bias_left_nm>"
+        "<wheel_drag_bias_right_nm>0.06</wheel_drag_bias_right_nm>"
+        "<default_watchdog_ms>200</default_watchdog_ms>"
+        "</plugin>";
+    DiffDriveFidelityPlugin plugin;
+    plugin.Configure(rig.model_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+
+    // Wheel is spinning at +8 rad/s.
+    rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.left_joint, {8.0});
+    rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.right_joint, {8.0});
+
+    // 1. Fresh command with enable=false -> Coast mode (passive drag only, zero active PI braking).
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(0u, 200u, 0.0, 0.0, 10.0, 10.0, steadyNowNs()));
+    plugin.PreUpdate(makeStep(10, 1), rig.ecm);
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_NEAR(rig.jointForceCmd(rig.left_joint), -0.12, 1e-9);
+    EXPECT_NEAR(rig.jointForceCmd(rig.right_joint), -0.06, 1e-9);
+
+    // 2. Watchdog expires (>200 ms later) -> ActiveBrake mode (full PI braking torque opposing +8 rad/s).
+    plugin.PreUpdate(makeStep(400, 1), rig.ecm);
+    EXPECT_FALSE(plugin.lastAppliedEnabled());
+    EXPECT_LT(rig.jointForceCmd(rig.left_joint), -5.0);
+    EXPECT_LT(rig.jointForceCmd(rig.right_joint), -5.0);
+}
+
 }  // namespace
 
 int main(int argc, char **argv)

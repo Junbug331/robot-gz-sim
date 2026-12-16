@@ -1,4 +1,5 @@
 #include "../orgo_lift/OrgoDeckController.h"
+#include "../orgo_lift/OrgoDeckLoadEstimator.h"
 
 #include <gtest/gtest.h>
 #include <spdlog/spdlog.h>
@@ -692,5 +693,80 @@ TEST(OrgoDeck, PostLoweringSettleDelayHoldsMotionReadyUntilElapsed)
 
     ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), h).has_value());
     EXPECT_GT(deck.velocity(h, 0.01), 0.0);
+}
+
+TEST(OrgoDeck, LiveDynamicLoadEstimatorPreservesEmptyBaselineSlowsRolltainerAndTripsOverload)
+{
+    const auto &fx = loadFixture();
+    constexpr double kG = gazebo_sim::OrgoDeckLoadEstimator::kGravityMps2;
+
+    gazebo_sim::OrgoDeckController::Config ctrl_cfg{};
+    ctrl_cfg.load_speed_drop_per_100kg = 0.15;
+    ctrl_cfg.payload_mass_kg           = 0.0;
+    ctrl_cfg.overload_mass_kg          = 300.0;
+    gazebo_sim::OrgoDeckController deck(ctrl_cfg);
+
+    gazebo_sim::OrgoDeckLoadEstimator::Config est_cfg{};
+    est_cfg.static_fallback_mass_kg = 0.0;
+    est_cfg.filter_tau_s            = 0.08;
+    est_cfg.contact_hold_s          = 0.10;
+    gazebo_sim::OrgoDeckLoadEstimator est(est_cfg);
+
+    // 1. Empty deck: zero contact -> exact baseline UP speed and baseline idle/UP current.
+    for (int i = 0; i < 100; ++i)
+    {
+        deck.setLoadForceN(est.step(0.0, false, 0.001));
+    }
+    EXPECT_DOUBLE_EQ(est.filteredForceN(), 0.0);
+    EXPECT_DOUBLE_EQ(deck.effectiveUpSpeedMps(), gazebo_sim::OrgoDeckController::kDefaultUpSpeedMps);
+    ASSERT_TRUE(deck.handle(makeRequest(fx.requests.at("up")), 0.0).has_value());
+    const auto cur_empty = deck.handle(makeRequest(fx.requests.at("query_current")), 0.010);
+    ASSERT_TRUE(cur_empty.has_value());
+    const auto ch1_empty = static_cast<int16_t>(cur_empty->data[4] | (cur_empty->data[5] << 8));
+    EXPECT_EQ(ch1_empty, 118);
+
+    // 2. 45 kg rolltainer rests on deck: smooth convergence, drops UP speed by ~6.75%, raises current.
+    for (int i = 0; i < 600; ++i)
+    {
+        deck.setLoadForceN(est.step(45.0 * kG, true, 0.001));
+    }
+    EXPECT_NEAR(est.filteredMassKg(), 45.0, 0.05);
+    EXPECT_NEAR(deck.effectiveUpSpeedMps(),
+                gazebo_sim::OrgoDeckController::kDefaultUpSpeedMps * (1.0 - 0.15 * 0.45), 1e-5);
+    const auto cur_45 = deck.handle(makeRequest(fx.requests.at("query_current")), 0.020);
+    ASSERT_TRUE(cur_45.has_value());
+    const auto ch1_45 = static_cast<int16_t>(cur_45->data[4] | (cur_45->data[5] << 8));
+    EXPECT_EQ(ch1_45, 145);  // 118 + round(60 * 0.45 = 27)
+    EXPECT_EQ(deck.alarmCode(), 0u);
+
+    // 3. Transient 20 ms DART contact flicker (< 100 ms hold) does NOT drop sensed load.
+    for (int i = 0; i < 20; ++i)
+    {
+        deck.setLoadForceN(est.step(0.0, false, 0.001));
+    }
+    EXPECT_NEAR(est.filteredMassKg(), 45.0, 0.05);
+
+    // 4. Unloading (no contact for 1.0 s) decays cleanly back to static fallback (0 kg).
+    for (int i = 0; i < 1000; ++i)
+    {
+        deck.setLoadForceN(est.step(0.0, false, 0.001));
+    }
+    EXPECT_NEAR(est.filteredMassKg(), 0.0, 0.01);
+
+    // 5. Overloaded 350 kg dynamic load trips alarm 0x01 during UP stroke.
+    for (int i = 0; i < 400; ++i)
+    {
+        deck.setLoadForceN(est.step(350.0 * kG, true, 0.001));
+    }
+    EXPECT_GT(est.filteredMassKg(), 300.0);
+    EXPECT_DOUBLE_EQ(deck.velocity(0.030, 0.001), 0.0);
+    EXPECT_EQ(deck.alarmCode(), gazebo_sim::OrgoDeckController::kAlarmOverCurrent);
+
+    // 6. Static SDF fallback mass is preserved when unloaded & restored on reset().
+    est_cfg.static_fallback_mass_kg = 25.0;
+    est.reset(est_cfg);
+    EXPECT_NEAR(est.filteredMassKg(), 25.0, 1e-9);
+    est.step(std::numeric_limits<double>::quiet_NaN(), true, 0.01);
+    EXPECT_NEAR(est.filteredMassKg(), 25.0, 1e-9);
 }
 }  // namespace

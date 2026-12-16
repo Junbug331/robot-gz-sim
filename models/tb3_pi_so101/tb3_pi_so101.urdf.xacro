@@ -50,12 +50,24 @@
   <xacro:arg name="d455_color_height" default="480"/>
   <xacro:arg name="d455_color_fps" default="30"/>
   <xacro:arg name="enable_wt901_imu" default="true"/>
+  <xacro:arg name="use_torque_control" default="true"/>
+  <xacro:arg name="wheel_kp" default="0.20"/>
+  <xacro:arg name="wheel_ki" default="0.65"/>
+  <xacro:arg name="max_wheel_torque_nm" default="3.0"/>
+  <xacro:arg name="wheel_drag_bias_left_nm" default="0.010"/>
+  <xacro:arg name="wheel_drag_bias_right_nm" default="0.005"/>
 
   <xacro:property name="common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
   <xacro:property name="wb" value="0.288"/>
   <xacro:property name="wr" value="0.033"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="enc_ticks" value="${0 if zs else 4096}"/>
+  <xacro:property name="torque_ctrl_on" value="${(not zs) and (str('$(arg use_torque_control)').lower() == 'true')}"/>
+  <xacro:property name="w_kp" value="${float('$(arg wheel_kp)')}"/>
+  <xacro:property name="w_ki" value="${float('$(arg wheel_ki)')}"/>
+  <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
+  <xacro:property name="w_drag_l" value="${0.0 if zs else float('$(arg wheel_drag_bias_left_nm)')}"/>
+  <xacro:property name="w_drag_r" value="${0.0 if zs else float('$(arg wheel_drag_bias_right_nm)')}"/>
   <xacro:property name="en_anti_tip" value="${str('$(arg enable_front_anti_tip_caster)').lower() == 'true'}"/>
   <xacro:property name="ballast_kg" value="${max(0.0, float('$(arg rear_ballast_mass_kg)'))}"/>
   <xacro:property name="en_d435_col" value="${str('$(arg enable_front_d455_color)').lower() == 'true' or str('$(arg enable_cameras)').lower() == 'true'}"/>
@@ -284,6 +296,12 @@
       <effective_wheelbase_scale>1.0</effective_wheelbase_scale>
       <slip_noise_lon_std>0.0</slip_noise_lon_std>
       <slip_noise_yaw_std>0.0</slip_noise_yaw_std>
+      <use_torque_control>${'true' if torque_ctrl_on else 'false'}</use_torque_control>
+      <wheel_kp>${w_kp}</wheel_kp>
+      <wheel_ki>${w_ki}</wheel_ki>
+      <max_wheel_torque_nm>${w_max_tq}</max_wheel_torque_nm>
+      <wheel_drag_bias_left_nm>${w_drag_l}</wheel_drag_bias_left_nm>
+      <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
     </plugin>
   </gazebo>
 

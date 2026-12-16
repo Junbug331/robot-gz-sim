@@ -79,6 +79,9 @@
   <xacro:arg name="max_wheel_torque_nm" default="35.0"/>
   <xacro:arg name="wheel_drag_bias_left_nm" default="0.12"/>
   <xacro:arg name="wheel_drag_bias_right_nm" default="0.06"/>
+  <xacro:arg name="orgo_load_speed_drop_per_100kg" default="0.15"/>
+  <xacro:arg name="orgo_overload_mass_kg" default="300.0"/>
+  <xacro:arg name="orgo_enable_dynamic_load_sensing" default="true"/>
 
   <xacro:property name="wb" value="0.613"/>
   <xacro:property name="wr" value="0.050"/>
@@ -687,7 +690,11 @@
 
   <xacro:if value="$(optenv GAZEBO_SIM_ORGO_DECK false)">
     <gazebo>
-      <plugin filename="libOrgoDeckPlugin.so" name="gazebo_sim::OrgoDeckPlugin"/>
+      <plugin filename="libOrgoDeckPlugin.so" name="gazebo_sim::OrgoDeckPlugin">
+        <load_speed_drop_per_100kg>$(arg orgo_load_speed_drop_per_100kg)</load_speed_drop_per_100kg>
+        <overload_mass_kg>$(arg orgo_overload_mass_kg)</overload_mass_kg>
+        <enable_dynamic_load_sensing>$(arg orgo_enable_dynamic_load_sensing)</enable_dynamic_load_sensing>
+      </plugin>
       <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
         <joint_name>lift_deck_joint</joint_name>
         <topic>/model/lifter_amr/lift_joint_state</topic>

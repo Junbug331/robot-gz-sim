@@ -507,6 +507,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
                                 : isWatchdogLive(active_cmd_.received, sim_ns, last_cmd_sim_ns_, wd.effective_ms);
     const bool    fault_halted = cfg_.halt_on_native_fault && active_native_fault != 0u;
     const bool    active       = active_cmd_.enable && wd_live && !fault_halted;
+    const bool    coast        = !active_cmd_.enable && wd_live && !fault_halted;
     if (was_active_ && !active && active_cmd_.enable && !wd_live)
     {
         gzwarn << "[DiffDriveFidelityPlugin] wheel command watchdog expired (age_ms=" << (age_ns / 1000000LL)
@@ -558,6 +559,26 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         }
     }
 
+    if (cfg_.use_torque_control && coast)
+    {
+        const auto *lv = ecm.Component<gz::sim::components::JointVelocity>(left_joint_);
+        const auto *rv = ecm.Component<gz::sim::components::JointVelocity>(right_joint_);
+        const double vel_l = (lv && !lv->Data().empty() && std::isfinite(lv->Data()[0])) ? lv->Data()[0] : 0.0;
+        const double vel_r = (rv && !rv->Data().empty() && std::isfinite(rv->Data()[0])) ? rv->Data()[0] : 0.0;
+        ramped_left_rad_s_   = (std::abs(vel_l) < kDefaultStopZeroThresh) ? 0.0 : vel_l;
+        ramped_right_rad_s_  = (std::abs(vel_r) < kDefaultStopZeroThresh) ? 0.0 : vel_r;
+        applied_left_rad_s_  = ramped_left_rad_s_;
+        applied_right_rad_s_ = ramped_right_rad_s_;
+        const WheelTorqueControlOutput torque =
+            wheel_torque_ctrl_.step(WheelDriveMode::Coast, 0.0, 0.0, vel_l, vel_r, dt_s);
+        last_torque_left_nm_  = torque.left_torque_nm;
+        last_torque_right_nm_ = torque.right_torque_nm;
+        clearVelocityCmds(ecm);
+        ecm.SetComponentData<gz::sim::components::JointForceCmd>(left_joint_, {torque.left_torque_nm});
+        ecm.SetComponentData<gz::sim::components::JointForceCmd>(right_joint_, {torque.right_torque_nm});
+        return;
+    }
+
     const double acc =
         active_cmd_.accel_limit_rad_s2 > 0.0 ? active_cmd_.accel_limit_rad_s2 : cfg_.default_accel_rad_s2;
     double dec =
@@ -582,8 +603,9 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         const auto *rv = ecm.Component<gz::sim::components::JointVelocity>(right_joint_);
         const double vel_l = (lv && !lv->Data().empty() && std::isfinite(lv->Data()[0])) ? lv->Data()[0] : 0.0;
         const double vel_r = (rv && !rv->Data().empty() && std::isfinite(rv->Data()[0])) ? rv->Data()[0] : 0.0;
+        const WheelDriveMode mode = active ? WheelDriveMode::Driven : WheelDriveMode::ActiveBrake;
         const WheelTorqueControlOutput torque =
-            wheel_torque_ctrl_.step(active, applied_left_rad_s_, applied_right_rad_s_, vel_l, vel_r, dt_s);
+            wheel_torque_ctrl_.step(mode, applied_left_rad_s_, applied_right_rad_s_, vel_l, vel_r, dt_s);
         last_torque_left_nm_  = torque.left_torque_nm;
         last_torque_right_nm_ = torque.right_torque_nm;
         clearVelocityCmds(ecm);

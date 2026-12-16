@@ -1,5 +1,7 @@
 #include "OrgoDeckController.h"
+#include "OrgoDeckLoadEstimator.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -9,12 +11,21 @@
 #include <string>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <unordered_map>
+#include <vector>
 
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
+#include <gz/sim/components/Collision.hh>
+#include <gz/sim/components/ContactSensorData.hh>
+#include <gz/sim/components/Inertial.hh>
 #include <gz/sim/components/JointPosition.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
+#include <gz/sim/components/Link.hh>
+#include <gz/sim/components/Model.hh>
+#include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Static.hh>
 #include <sdf/Element.hh>
 #include <spdlog/spdlog.h>
 
@@ -22,7 +33,11 @@ namespace gazebo_sim
 {
 namespace comp = gz::sim::components;
 
-class OrgoDeckPlugin final : public gz::sim::System, public gz::sim::ISystemConfigure, public gz::sim::ISystemPreUpdate, public gz::sim::ISystemReset
+class OrgoDeckPlugin final : public gz::sim::System,
+                             public gz::sim::ISystemConfigure,
+                             public gz::sim::ISystemPreUpdate,
+                             public gz::sim::ISystemPostUpdate,
+                             public gz::sim::ISystemReset
 {
 public:
     ~OrgoDeckPlugin() override
@@ -33,11 +48,25 @@ public:
     void Configure(const gz::sim::Entity &entity, const std::shared_ptr<const sdf::Element> &sdf,
                    gz::sim::EntityComponentManager &ecm, gz::sim::EventManager &) override
     {
-        joint_ = gz::sim::Model(entity).JointByName(ecm, "lift_deck_joint");
+        model_entity_ = entity;
+        gz::sim::Model model(entity);
+        joint_ = model.JointByName(ecm, "lift_deck_joint");
         if (joint_ == gz::sim::kNullEntity)
         {
             spdlog::error("[Gazebo/OrgoDeck] lift_deck_joint is missing");
             return;
+        }
+        deck_link_ = model.LinkByName(ecm, "lift_deck_link");
+        if (deck_link_ != gz::sim::kNullEntity)
+        {
+            deck_collisions_ = ecm.ChildrenByComponents(deck_link_, comp::Collision());
+            for (const gz::sim::Entity col : deck_collisions_)
+            {
+                if (!ecm.EntityHasComponentType(col, comp::ContactSensorData::typeId))
+                {
+                    ecm.CreateComponent(col, comp::ContactSensorData());
+                }
+            }
         }
         if (!ecm.Component<comp::JointPosition>(joint_)) ecm.CreateComponent(joint_, comp::JointPosition());
         ecm.SetComponentData<comp::JointVelocityCmd>(joint_, {0.0});
@@ -110,6 +139,9 @@ public:
             spdlog::error("[Gazebo/OrgoDeck] invalid post_lower_settle_s {}", post_lower_settle_s);
             return;
         }
+        enable_dynamic_load_sensing_ = sdf->Get<bool>("enable_dynamic_load_sensing", true).first;
+        const double load_filter_tau_s = sdf->Get<double>("load_filter_tau_s", 0.08).first;
+        const double load_contact_hold_s = sdf->Get<double>("load_contact_hold_s", 0.10).first;
 
         config_                           = OrgoDeckController::Config{};
         config_.alarm                     = static_cast<uint8_t>(alarm);
@@ -123,6 +155,14 @@ public:
         config_.diff_alarm_threshold_mm   = diff_alarm_threshold_mm;
         config_.post_lower_settle_s       = post_lower_settle_s;
         controller_                       = OrgoDeckController(config_);
+
+        OrgoDeckLoadEstimator::Config load_cfg{};
+        load_cfg.static_fallback_mass_kg = payload_mass_kg;
+        load_cfg.filter_tau_s            = load_filter_tau_s;
+        load_cfg.contact_hold_s          = load_contact_hold_s;
+        load_estimator_.reset(load_cfg);
+        model_mass_cache_.clear();
+        collision_model_cache_.clear();
 
         socket_ = socket(PF_CAN, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, CAN_RAW);
         if (socket_ < 0)
@@ -175,7 +215,55 @@ public:
         }
         position_invalid_ = false;
         controller_       = OrgoDeckController(config_);
+        load_estimator_.reset();
+        model_mass_cache_.clear();
+        collision_model_cache_.clear();
         if (joint_ != gz::sim::kNullEntity) ecm.SetComponentData<comp::JointVelocityCmd>(joint_, {0.0});
+    }
+
+    void PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::EntityComponentManager &ecm) override
+    {
+        if (info.paused || !enable_dynamic_load_sensing_ || deck_collisions_.empty()) return;
+        const double dt_s = std::chrono::duration<double>(info.dt).count();
+        if (!std::isfinite(dt_s) || dt_s <= 0.0) return;
+
+        contacted_models_scratch_.clear();
+        for (const gz::sim::Entity col_ent : deck_collisions_)
+        {
+            const auto *data = ecm.Component<comp::ContactSensorData>(col_ent);
+            if (!data) continue;
+            const gz::msgs::Contacts &raw = data->Data();
+            const int n_contacts          = raw.contact_size();
+            for (int i = 0; i < n_contacts; ++i)
+            {
+                const gz::msgs::Contact &c            = raw.contact(i);
+                const gz::sim::Entity    e1           = static_cast<gz::sim::Entity>(c.collision1().id());
+                const gz::sim::Entity    e2           = static_cast<gz::sim::Entity>(c.collision2().id());
+                const gz::sim::Entity    other_entity = (e1 == col_ent) ? e2 : e1;
+                if (other_entity == gz::sim::kNullEntity) continue;
+
+                const gz::sim::Entity other_model = resolveTopLevelModel(other_entity, ecm);
+                if (other_model == gz::sim::kNullEntity || other_model == model_entity_) continue;
+                const auto *st = ecm.Component<comp::Static>(other_model);
+                if (st && st->Data()) continue;
+
+                if (std::find(contacted_models_scratch_.begin(), contacted_models_scratch_.end(), other_model) ==
+                    contacted_models_scratch_.end())
+                {
+                    contacted_models_scratch_.push_back(other_model);
+                }
+            }
+        }
+
+        double sensed_mass_kg = 0.0;
+        for (const gz::sim::Entity m_ent : contacted_models_scratch_)
+        {
+            sensed_mass_kg += lookupModelMassKg(m_ent, ecm);
+        }
+        const bool   has_contact    = !contacted_models_scratch_.empty() && sensed_mass_kg > 0.0;
+        const double sensed_force_n = sensed_mass_kg * OrgoDeckLoadEstimator::kGravityMps2;
+        const double filtered_n     = load_estimator_.step(sensed_force_n, has_contact, dt_s);
+        controller_.setLoadForceN(filtered_n);
     }
 
     void PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityComponentManager &ecm) override
@@ -246,6 +334,39 @@ public:
     }
 
 private:
+    gz::sim::Entity resolveTopLevelModel(gz::sim::Entity entity, const gz::sim::EntityComponentManager &ecm)
+    {
+        const auto it = collision_model_cache_.find(entity);
+        if (it != collision_model_cache_.end()) return it->second;
+        gz::sim::Entity cur       = entity;
+        gz::sim::Entity top_model = gz::sim::kNullEntity;
+        for (int depth = 0; depth < 32 && cur != gz::sim::kNullEntity; ++depth)
+        {
+            if (ecm.EntityHasComponentType(cur, comp::Model::typeId)) top_model = cur;
+            const auto *parent = ecm.Component<comp::ParentEntity>(cur);
+            if (!parent) break;
+            cur = parent->Data();
+        }
+        if (top_model != gz::sim::kNullEntity) collision_model_cache_.emplace(entity, top_model);
+        return top_model;
+    }
+
+    double lookupModelMassKg(gz::sim::Entity model_ent, const gz::sim::EntityComponentManager &ecm)
+    {
+        const auto it = model_mass_cache_.find(model_ent);
+        if (it != model_mass_cache_.end()) return it->second;
+        double total_kg = 0.0;
+        for (const gz::sim::Entity link_ent : ecm.ChildrenByComponents(model_ent, comp::Link()))
+        {
+            const auto *inertial = ecm.Component<comp::Inertial>(link_ent);
+            if (!inertial) continue;
+            const double m = inertial->Data().MassMatrix().Mass();
+            if (std::isfinite(m) && m > 0.0) total_kg += m;
+        }
+        model_mass_cache_.emplace(model_ent, total_kg);
+        return total_kg;
+    }
+
     void closeSocketAndHalt()
     {
         if (socket_ >= 0) close(socket_);
@@ -266,14 +387,22 @@ private:
         closeSocketAndHalt();
     }
 
-    gz::sim::Entity joint_            = gz::sim::kNullEntity;
-    int socket_                       = -1;
-    OrgoDeckController::Config config_{};
-    bool position_invalid_            = false;
-    std::string iface_                = "can2";
-    OrgoDeckController controller_;
+    gz::sim::Entity                           model_entity_                = gz::sim::kNullEntity;
+    gz::sim::Entity                           joint_                       = gz::sim::kNullEntity;
+    gz::sim::Entity                           deck_link_                   = gz::sim::kNullEntity;
+    std::vector<gz::sim::Entity>              deck_collisions_;
+    std::vector<gz::sim::Entity>              contacted_models_scratch_;
+    std::unordered_map<gz::sim::Entity, gz::sim::Entity> collision_model_cache_;
+    std::unordered_map<gz::sim::Entity, double>          model_mass_cache_;
+    bool                                      enable_dynamic_load_sensing_ = true;
+    int                                       socket_                      = -1;
+    OrgoDeckController::Config                config_{};
+    bool                                      position_invalid_            = false;
+    std::string                               iface_                       = "can2";
+    OrgoDeckController                        controller_;
+    OrgoDeckLoadEstimator                     load_estimator_;
 };
 }// namespace gazebo_sim
 
 GZ_ADD_PLUGIN(gazebo_sim::OrgoDeckPlugin, gz::sim::System, gz::sim::ISystemConfigure,
-              gz::sim::ISystemPreUpdate, gz::sim::ISystemReset)
+              gz::sim::ISystemPreUpdate, gz::sim::ISystemPostUpdate, gz::sim::ISystemReset)

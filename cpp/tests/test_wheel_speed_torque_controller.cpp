@@ -512,5 +512,84 @@ TEST(WheelSpeedTorqueControllerTest, ValidationAndNonFiniteGuardWork)
     EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
 }
 
+TEST(WheelSpeedTorqueControllerTest, CoastModeAppliesOnlyPassiveDragWhileActiveBrakeAppliesFullPi)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = true;
+    cfg.kp_nm_per_rad_s      = 24.0;
+    cfg.ki_nm_per_rad        = 32.0;
+    cfg.max_wheel_torque_nm  = 35.0;
+    cfg.drag_bias_left_nm    = 0.12;
+    cfg.drag_bias_right_nm   = 0.06;
+    cfg.drag_vel_ramp_rad_s  = 0.20;
+
+    WheelSpeedTorqueController ctrl(cfg);
+
+    // Build non-zero integrator while actively driving.
+    for (int i = 0; i < 100; ++i)
+    {
+        ctrl.step(WheelDriveMode::Driven, 10.0, 10.0, 9.0, 9.0, 0.001);
+    }
+    ASSERT_GT(ctrl.leftIntegratorNm(), 1.0);
+    ASSERT_GT(ctrl.rightIntegratorNm(), 1.0);
+
+    // Entering Coast mode while moving at +10 rad/s clears integrator and outputs ONLY passive drag.
+    const auto coast_fwd = ctrl.step(WheelDriveMode::Coast, 0.0, 0.0, 10.0, 10.0, 0.001);
+    EXPECT_DOUBLE_EQ(ctrl.leftIntegratorNm(), 0.0);
+    EXPECT_DOUBLE_EQ(ctrl.rightIntegratorNm(), 0.0);
+    EXPECT_NEAR(coast_fwd.left_torque_nm, -0.12, 1e-12);
+    EXPECT_NEAR(coast_fwd.right_torque_nm, -0.06, 1e-12);
+
+    // Moving in reverse in Coast mode opposes negative velocity with positive drag only.
+    const auto coast_rev = ctrl.step(WheelDriveMode::Coast, 0.0, 0.0, -5.0, -5.0, 0.001);
+    EXPECT_NEAR(coast_rev.left_torque_nm, 0.12, 1e-12);
+    EXPECT_NEAR(coast_rev.right_torque_nm, 0.06, 1e-12);
+
+    // At standstill in Coast mode, torque is exact zero (zero spontaneous creep).
+    const auto coast_rest = ctrl.step(WheelDriveMode::Coast, 0.0, 0.0, 0.0, 0.0, 0.001);
+    EXPECT_DOUBLE_EQ(coast_rest.left_torque_nm, 0.0);
+    EXPECT_DOUBLE_EQ(coast_rest.right_torque_nm, 0.0);
+
+    // Compare freewheel coast-down vs ActiveBrake from 10 rad/s on J = 0.184 kg*m^2:
+    // Coast allows long smooth roll-down; ActiveBrake halts rapidly with full PI braking torque.
+    constexpr double kWheelJ = 0.184;
+    constexpr double kDt     = 0.001;
+    double           v_coast = 10.0;
+    double           v_brake = 10.0;
+    WheelSpeedTorqueController ctrl_coast(cfg);
+    WheelSpeedTorqueController ctrl_brake(cfg);
+    for (int step = 0; step < 200; ++step)
+    {
+        const auto oc = ctrl_coast.step(WheelDriveMode::Coast, 0.0, 0.0, v_coast, v_coast, kDt);
+        const auto ob = ctrl_brake.step(WheelDriveMode::ActiveBrake, 0.0, 0.0, v_brake, v_brake, kDt);
+        v_coast += (oc.left_torque_nm / kWheelJ) * kDt;
+        v_brake += (ob.left_torque_nm / kWheelJ) * kDt;
+    }
+    EXPECT_GT(v_coast, 9.5) << "freewheel coast should lose little speed over 0.2 s";
+    EXPECT_LT(std::abs(v_brake), 0.1) << "active brake should arrest wheel within 0.2 s";
+
+    // Low-inertia TB3 torque-PI plant check (J = 0.001 kg*m^2, kp = 0.15, ki = 0.50, max = 1.4 N*m).
+    WheelTorqueControlConfig tb3_cfg{};
+    tb3_cfg.enabled             = true;
+    tb3_cfg.kp_nm_per_rad_s     = 0.15;
+    tb3_cfg.ki_nm_per_rad       = 0.50;
+    tb3_cfg.max_wheel_torque_nm = 1.4;
+    tb3_cfg.drag_bias_left_nm   = 0.008;
+    tb3_cfg.drag_bias_right_nm  = 0.004;
+    WheelSpeedTorqueController tb3_ctrl(tb3_cfg);
+    double v_tb3_l = 0.0;
+    double v_tb3_r = 0.0;
+    for (int step = 0; step < 500; ++step)
+    {
+        const auto out = tb3_ctrl.step(WheelDriveMode::Driven, 5.0, 5.0, v_tb3_l, v_tb3_r, kDt);
+        EXPECT_TRUE(std::isfinite(out.left_torque_nm));
+        EXPECT_LE(std::abs(out.left_torque_nm), tb3_cfg.max_wheel_torque_nm + 1e-12);
+        v_tb3_l += (out.left_torque_nm / 0.001) * kDt;
+        v_tb3_r += (out.right_torque_nm / 0.001) * kDt;
+    }
+    EXPECT_NEAR(v_tb3_l, 5.0, 0.05);
+    EXPECT_NEAR(v_tb3_r, 5.0, 0.05);
+}
+
 }  // namespace
 }  // namespace gazebo_sim
