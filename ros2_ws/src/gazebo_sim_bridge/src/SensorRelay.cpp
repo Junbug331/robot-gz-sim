@@ -1,5 +1,6 @@
 #include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
+#include "gazebo_sim_policy/ContactMonitorPolicy.h"
 
 #include <zmq.h>
 
@@ -96,11 +97,34 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     if (!send_buf.empty()) zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
 }
 
+void GazeboSimLinkBridge::onGzContacts(const gz::msgs::StringMsg &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire)) return;
+    gazebo_sim::ParsedContactsEnvelope parsed{};
+    if (!gazebo_sim::parseContactsJsonEnvelope(msg.data(), parsed)) return;
+    std::lock_guard<std::mutex> lock(contacts_mtx_);
+    cached_contacts_sim_ns_    = parsed.sim_ns;
+    cached_contacts_gt_suffix_.swap(parsed.gt_suffix);
+}
+
 void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
 {
     const std::string &js = msg.data();
     if (js.empty()) return;
-    sendBytes(gt_pub_, gt_pub_mtx_, js.data(), js.size());
+    int64_t gt_sim_ns = 0;
+    const bool has_gt_sim = gazebo_sim::extractJsonInt64Field(js, "sim_time_ns", gt_sim_ns);
+    std::string suffix_copy;
+    {
+        std::lock_guard<std::mutex> lock(contacts_mtx_);
+        if (has_gt_sim && cached_contacts_sim_ns_ > 0 && gt_sim_ns < cached_contacts_sim_ns_)
+        {
+            cached_contacts_sim_ns_    = 0;
+            cached_contacts_gt_suffix_ = gazebo_sim::emptyContactsGtSuffix();
+        }
+        suffix_copy = cached_contacts_gt_suffix_;
+    }
+    const std::string merged = gazebo_sim::mergeContactsIntoGroundTruthJson(js, suffix_copy);
+    sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());
 }
 
 void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)

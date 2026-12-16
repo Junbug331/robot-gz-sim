@@ -33,15 +33,24 @@ def resolve_bridge_script(filename: str, launch_file: str, get_package_share_dir
     raise RuntimeError(f"{filename} not found (checked: {', '.join(candidates)})")
 
 
-def ensure_world_plugins(world_path: str, *, need_sensors: bool = False, need_contact: bool = False) -> str:
-    """Return a world SDF path with requested Gazebo system plugins (ogre2 Sensors and/or Contact) present."""
-    if (not need_sensors and not need_contact) or not world_path or not os.path.isfile(world_path):
+def ensure_world_plugins(
+    world_path: str,
+    *,
+    need_sensors: bool = False,
+    need_contact: bool = False,
+    need_contact_monitor: bool = True,
+) -> str:
+    """Return a world SDF path with requested Gazebo system plugins present."""
+    if (not need_sensors and not need_contact and not need_contact_monitor) or not world_path or not os.path.isfile(world_path):
         return world_path
     with open(world_path, encoding="utf-8") as fh:
         text = fh.read()
     add_sensors = need_sensors and ("gz-sim-sensors-system" not in text and "gz::sim::systems::Sensors" not in text)
     add_contact = need_contact and ("gz-sim-contact-system" not in text and "gz::sim::systems::Contact" not in text)
-    if not add_sensors and not add_contact:
+    add_contact_monitor = need_contact_monitor and (
+        "libContactMonitorPlugin.so" not in text and "gazebo_sim::ContactMonitorPlugin" not in text
+    )
+    if not add_sensors and not add_contact and not add_contact_monitor:
         return world_path
     snippets = []
     if add_sensors:
@@ -53,6 +62,10 @@ def ensure_world_plugins(world_path: str, *, need_sensors: bool = False, need_co
     if add_contact:
         snippets.append(
             '    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>\n'
+        )
+    if add_contact_monitor:
+        snippets.append(
+            '    <plugin filename="libContactMonitorPlugin.so" name="gazebo_sim::ContactMonitorPlugin"/>\n'
         )
     insert_at = text.rfind("</world>")
     if insert_at >= 0:

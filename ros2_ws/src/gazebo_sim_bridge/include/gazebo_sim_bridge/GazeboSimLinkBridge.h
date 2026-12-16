@@ -55,6 +55,7 @@ private:
     void onGzArmState(const gz::msgs::Bytes &msg);
     void onGzGripperState(const gz::msgs::Bytes &msg);
     void onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg);
+    void onGzContacts(const gz::msgs::StringMsg &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
     void subscribeDepth(const std::string &prefix, bool enable_depth_0, bool enable_depth_1);
@@ -103,6 +104,7 @@ private:
     std::mutex arm_pub_mtx_;
     std::mutex gripper_pub_mtx_;
     std::mutex gt_pub_mtx_;
+    std::mutex contacts_mtx_;
     std::mutex clock_pub_mtx_;
     std::mutex depth0_pub_mtx_;
     std::mutex depth1_pub_mtx_;
@@ -191,6 +193,8 @@ private:
     std::mutex                    sim_rate_mtx_;
     gazebo_sim::SimRateEstimator  sim_rate_estimator_;
     std::atomic<double>           current_sim_rate_{1.0};
+    int64_t                       cached_contacts_sim_ns_{0};
+    std::string                   cached_contacts_gt_suffix_;
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;

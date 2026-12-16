@@ -193,6 +193,7 @@ COPY cpp/tests/test_ros2_diff_drive_adapter_policy.cpp /opt/gazebo_sim_build/cpp
 COPY cpp/tests/test_ros2_camera_and_arm_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_ros2_camera_and_arm_policy.cpp
 COPY cpp/tests/test_stereo_depth_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_stereo_depth_noise_model.cpp
 COPY cpp/tests/test_primitive_raycaster_parity.cpp /opt/gazebo_sim_build/cpp/tests/test_primitive_raycaster_parity.cpp
+COPY cpp/tests/test_contact_monitor.cpp /opt/gazebo_sim_build/cpp/tests/test_contact_monitor.cpp
 COPY models/ /opt/gazebo_sim_build/models/
 COPY worlds/ /opt/gazebo_sim_build/worlds/
 COPY scripts/tests/test_stop_bound.py /opt/gazebo_sim_build/scripts/tests/test_stop_bound.py

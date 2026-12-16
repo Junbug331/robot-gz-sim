@@ -135,7 +135,22 @@ target_link_libraries(FisheyeCameraPlugin PRIVATE
 )
 target_compile_options(FisheyeCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin Gzs1GripperPlugin WalkingPersonPlugin DepthCameraPlugin FisheyeCameraPlugin
+add_library(ContactMonitorPlugin SHARED contact_monitor/ContactMonitorPlugin.cpp)
+target_include_directories(ContactMonitorPlugin PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/contact_monitor
+)
+target_link_libraries(ContactMonitorPlugin PRIVATE
+    gazebo_sim_policy::gazebo_sim_policy
+    gz-sim::gz-sim
+    gz-plugin::register
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
+    gz-common::gz-common
+    sdformat::sdformat
+)
+target_compile_options(ContactMonitorPlugin PRIVATE -Wall -Wextra -Werror=switch)
+
+install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin Gzs1GripperPlugin WalkingPersonPlugin DepthCameraPlugin FisheyeCameraPlugin ContactMonitorPlugin
     LIBRARY DESTINATION lib
 )
 
@@ -329,6 +344,16 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_primitive_raycaster_parity PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_primitive_raycaster_parity COMMAND test_primitive_raycaster_parity)
+
+    add_executable(test_contact_monitor
+        ../cpp/tests/test_contact_monitor.cpp
+    )
+    target_link_libraries(test_contact_monitor PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_contact_monitor PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_contact_monitor COMMAND test_contact_monitor)
 
     add_executable(test_diff_drive_plugin_policy
         tests/test_diff_drive_plugin_policy.cpp

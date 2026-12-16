@@ -1,5 +1,6 @@
 #include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
 #include "gazebo_sim_bridge/Gzs1CameraCodec.h"
+#include "gazebo_sim_policy/ContactMonitorPolicy.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 #include <zmq.h>
@@ -47,6 +48,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int camera1_nom_exp      = std::max(1, static_cast<int>(declare_parameter<int>("camera1_nominal_exposure_absolute", 157)));
     const std::string camera0_topic = declare_parameter<std::string>("camera0_topic", "/camera_0/image");
     const std::string camera1_topic = declare_parameter<std::string>("camera1_topic", "/camera_4/image");
+    const std::string contacts_topic = declare_parameter<std::string>("contacts_topic", "/gazebo_sim/contacts");
+    cached_contacts_gt_suffix_       = gazebo_sim::emptyContactsGtSuffix();
     const int         camera_width_px  = declare_parameter<int>("camera_width_px", 640);
     const int         camera_height_px = declare_parameter<int>("camera_height_px", 360);
     const double      camera_rate_hz   = declare_parameter<double>("camera_rate_hz", 30.0);
@@ -178,6 +181,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         if (enable_gripper)
             gz_node_->Subscribe(scoped("/gazebo_sim", "/gripper_state"), &GazeboSimLinkBridge::onGzGripperState, this);
         gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
+        if (!contacts_topic.empty())
+            gz_node_->Subscribe(contacts_topic, &GazeboSimLinkBridge::onGzContacts, this);
         if (enable_sim_clock || enable_depth || enable_cameras)
             gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
         if (enable_depth) subscribeDepth(topic_prefix, enable_depth_0, enable_depth_1);

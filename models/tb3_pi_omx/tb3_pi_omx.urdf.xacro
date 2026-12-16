@@ -6,6 +6,7 @@
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/opencr_imu.urdf.xacro"/>
   <xacro:include filename="../common/gpu_lidar.urdf.xacro"/>
+  <xacro:include filename="../common/bumper_contact.urdf.xacro"/>
   <xacro:include filename="../common/tb3_lidar_2d.urdf.xacro"/>
   <xacro:include filename="../common/realsense_d435.urdf.xacro"/>
   <xacro:include filename="../common/open_manipulator_x.urdf.xacro"/>
@@ -13,6 +14,7 @@
   <xacro:arg name="lidar_model" default="lds_02"/>
   <xacro:arg name="lidar_backend" default="swept"/>
   <xacro:arg name="gpu_lidar_sub_sweeps" default="10"/>
+  <xacro:arg name="enable_bumper_contact" default="false"/>
   <xacro:arg name="slices_per_rev" default="20"/>
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="watchdog_ms" default="400"/>
@@ -243,6 +245,17 @@
       d435_color_width="${col_w}"
       d435_color_height="${col_h}"
       d435_color_fps="${col_fps}"/>
+
+  <!-- Opt-in front bumper contact sensor (default OFF; sits cleanly outside tb3_base_col x in [-0.197, +0.069]). -->
+  <xacro:bumper_contact
+      name="front_bumper"
+      parent="base_link"
+      xyz="0.074 0 0.051"
+      size_x="0.008"
+      size_y="0.250"
+      size_z="0.060"
+      topic="${fleet_bumper_contacts_topic}"
+      enable="$(arg enable_bumper_contact)"/>
 
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">

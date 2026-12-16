@@ -206,12 +206,12 @@ def _build_robot_nodes(context, *args, **kwargs):
     sensor_opts = resolve_sensor_options(
         context, robot, defaults, kinematics, pose_spec, use_gzs1, LaunchConfiguration=LaunchConfiguration
     )
-    if sensor_opts["need_sensors_plugin"] or sensor_opts["enable_bumper_contact"]:
-        world_path = _ensure_world_plugins(
-            world_path,
-            need_sensors=sensor_opts["need_sensors_plugin"],
-            need_contact=sensor_opts["enable_bumper_contact"],
-        )
+    world_path = _ensure_world_plugins(
+        world_path,
+        need_sensors=sensor_opts["need_sensors_plugin"],
+        need_contact=sensor_opts["enable_bumper_contact"],
+        need_contact_monitor=True,
+    )
 
     spawn_pose = {
         "x": resolve_arg(context, "spawn_x", f"{pose_spec.get('spawn_x', 0.0):.4f}", LaunchConfiguration),

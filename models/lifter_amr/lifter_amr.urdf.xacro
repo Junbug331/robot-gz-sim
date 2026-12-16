@@ -460,13 +460,14 @@
       enable_sensor="$(arg enable_wt901_imu)"
       show_visual="false"/>
 
-  <!-- Opt-in front bumper contact sensor (default OFF: zero extra collisions or physics changes). -->
+  <!-- Opt-in front bumper contact sensor (default OFF: zero extra collisions or physics changes).
+       Sits cleanly outside lifter_body_col (x in [-0.680, +0.680], y in [-0.360, +0.360]). -->
   <xacro:bumper_contact
       name="front_bumper"
       parent="base_link"
-      xyz="0.656 0 0.081"
+      xyz="0.686 0 0.081"
       size_x="0.012"
-      size_y="0.660"
+      size_y="0.700"
       size_z="0.090"
       topic="${fleet_bumper_contacts_topic}"
       enable="$(arg enable_bumper_contact)"/>

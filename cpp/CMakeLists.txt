@@ -257,4 +257,14 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_gzs1_gripper_codec PRIVATE
         gazebo_sim_link_client GTest::gtest_main)
     add_test(NAME gazebo_sim_gzs1_gripper_codec_test COMMAND test_gzs1_gripper_codec)
+
+    add_executable(test_contact_monitor
+        tests/test_contact_monitor.cpp
+    )
+    target_compile_features(test_contact_monitor PRIVATE cxx_std_17)
+    target_include_directories(test_contact_monitor PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_contact_monitor PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_contact_monitor_test COMMAND test_contact_monitor)
 endif()

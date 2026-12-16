@@ -60,28 +60,47 @@ def _load_robot_defaults(model: str) -> dict:
     }
 
 
-def _ensure_world_sensors_plugin(world_path: str) -> str:
-    if not world_path or not os.path.isfile(world_path):
+def _ensure_world_plugins(
+    world_path: str,
+    *,
+    need_sensors: bool = False,
+    need_contact_monitor: bool = True,
+) -> str:
+    if (not need_sensors and not need_contact_monitor) or not world_path or not os.path.isfile(world_path):
         return world_path
     with open(world_path, encoding="utf-8") as fh:
         text = fh.read()
-    if "gz-sim-sensors-system" in text or "gz::sim::systems::Sensors" in text:
-        return world_path
-    snippet = (
-        '    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">\n'
-        "      <render_engine>ogre2</render_engine>\n"
-        "    </plugin>\n"
+    add_sensors = need_sensors and ("gz-sim-sensors-system" not in text and "gz::sim::systems::Sensors" not in text)
+    add_contact_monitor = need_contact_monitor and (
+        "libContactMonitorPlugin.so" not in text and "gazebo_sim::ContactMonitorPlugin" not in text
     )
+    if not add_sensors and not add_contact_monitor:
+        return world_path
+    snippets = []
+    if add_sensors:
+        snippets.append(
+            '    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">\n'
+            "      <render_engine>ogre2</render_engine>\n"
+            "    </plugin>\n"
+        )
+    if add_contact_monitor:
+        snippets.append(
+            '    <plugin filename="libContactMonitorPlugin.so" name="gazebo_sim::ContactMonitorPlugin"/>\n'
+        )
     insert_at = text.rfind("</world>")
     if insert_at < 0:
         return world_path
-    patched = text[:insert_at] + snippet + text[insert_at:]
+    patched = text[:insert_at] + "".join(snippets) + text[insert_at:]
     tmp_dir = os.environ.get("ROS_HOME") or tempfile.gettempdir()
     os.makedirs(tmp_dir, exist_ok=True)
     fd, out_path = tempfile.mkstemp(prefix="gz_fleet_sensors_world_", suffix=".sdf", dir=tmp_dir)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(patched)
     return out_path
+
+
+def _ensure_world_sensors_plugin(world_path: str) -> str:
+    return _ensure_world_plugins(world_path, need_sensors=True, need_contact_monitor=True)
 
 
 def _camera_info_topic_for(image_topic: str) -> str:
@@ -134,8 +153,8 @@ def _build_fleet_actions(context, *args, **kwargs):
         fleet = json.load(fh)
 
     world_path = world_override or fleet["world_container_path"]
-    if any(bool(r.get("enable_cameras", False)) for r in fleet.get("robots", [])):
-        world_path = _ensure_world_sensors_plugin(world_path)
+    need_sensors = any(bool(r.get("enable_cameras", False)) for r in fleet.get("robots", []))
+    world_path = _ensure_world_plugins(world_path, need_sensors=need_sensors, need_contact_monitor=True)
     transport_mode = fleet.get("transport_mode", "gzs1")
     use_gzs1 = transport_mode in ("gzs1", "both")
     use_ros2 = transport_mode in ("ros2", "both")

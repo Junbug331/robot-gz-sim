@@ -442,6 +442,8 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                 self.assertIn("gz-sim-sensors-system", patched_text)
                 self.assertIn("<render_engine>ogre2</render_engine>", patched_text)
                 self.assertIn("gz-sim-contact-system", patched_text)
+                self.assertIn("libContactMonitorPlugin.so", patched_text)
+                self.assertIn("gazebo_sim::ContactMonitorPlugin", patched_text)
                 # gz-sim-contact-system must load AFTER gz-sim-user-commands-system so dynamically spawned sensors register in EachNew.
                 self.assertGreater(
                     patched_text.index("gz-sim-contact-system"),
