@@ -588,7 +588,9 @@ d = json.load(open(sys.argv[1], encoding="utf-8"))
 raw = yaml.safe_load(open(sys.argv[2], encoding="utf-8")) or {}
 bins = {str(r.get("name", "")): str(r.get("binary", "") or "").strip() for r in (raw.get("robots") or [])}
 for r in d["robots"]:
-    print(f"{r[\"name\"]}\t{r[\"profile\"] or r[\"model\"]}\t{r[\"web_port\"]}\t{r[\"host\"]}\t{bins.get(r[\"name\"], \"\")}")
+    name = str(r["name"])
+    prof = str(r["profile"] or r["model"])
+    print("\t".join([name, prof, str(r["web_port"]), str(r["host"]), bins.get(name, "")]))
 ' "$RESOLVED_JSON" "$FLEET_YAML")
 
 print_fleet_banner
