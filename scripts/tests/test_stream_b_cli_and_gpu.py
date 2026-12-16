@@ -289,7 +289,9 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 bin_dir / "docker",
                 "#!/usr/bin/env bash\n"
                 'case "${1:-}" in\n'
-                '  image) exit 0 ;;\n'
+                '  image)\n'
+                '    if [[ "$*" == *"protocol_version"* ]]; then echo "1"; fi\n'
+                '    exit 0 ;;\n'
                 '  run) echo "1234567890abcdef1234567890abcdef"; exit 0 ;;\n'
                 '  inspect) echo "true"; exit 0 ;;\n'
                 '  exec)\n'
@@ -324,7 +326,9 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 bin_dir / "docker",
                 "#!/usr/bin/env bash\n"
                 'case "${1:-}" in\n'
-                '  image) exit 0 ;;\n'
+                '  image)\n'
+                '    if [[ "$*" == *"protocol_version"* ]]; then echo "1"; fi\n'
+                '    exit 0 ;;\n'
                 '  run) echo "abcdef1234567890abcdef1234567890"; exit 0 ;;\n'
                 '  inspect) echo "true"; exit 0 ;;\n'
                 '  exec) exit 1 ;;\n'
