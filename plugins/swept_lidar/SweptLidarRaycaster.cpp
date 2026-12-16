@@ -244,8 +244,10 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
         {
             range = applyRangeNoise(cfg_.noise_cfg, range, noise_dist(rng), active_range_bias_m);
         }
-        ranges_buf[i]      = static_cast<float>(range);
-        intensities_buf[i] = range > 0.0 ? (hit_low_remission ? 40.0f : 200.0f) : 0.0f;
+        ranges_buf[i] = static_cast<float>(range);
+        intensities_buf[i] =
+            range > 0.0 ? (hit_low_remission ? cfg_.noise_cfg.low_remission_intensity : cfg_.noise_cfg.normal_intensity)
+                        : 0.0f;
     }
 }
 
@@ -375,6 +377,38 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("stray_clutter_max_range_m"))
         noise_cfg.stray_clutter_max_range_m =
             std::max(noise_cfg.stray_clutter_min_range_m + 0.05, sdf.Get<double>("stray_clutter_max_range_m"));
+    if (sdf.HasElement("normal_intensity"))
+        noise_cfg.normal_intensity = static_cast<float>(std::max(0.0, sdf.Get<double>("normal_intensity")));
+    if (sdf.HasElement("low_remission_intensity"))
+        noise_cfg.low_remission_intensity =
+            static_cast<float>(std::max(0.0, sdf.Get<double>("low_remission_intensity")));
+}
+
+void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg)
+{
+    if (sdf.HasElement("lone_ghost_rate_per_scan"))
+        ghost_cfg.lone_ghost_rate_per_scan = std::clamp(sdf.Get<double>("lone_ghost_rate_per_scan"), 0.0, 20.0);
+    if (sdf.HasElement("lone_ghost_min_range_m"))
+        ghost_cfg.lone_ghost_min_range_m = std::max(0.05, sdf.Get<double>("lone_ghost_min_range_m"));
+    if (sdf.HasElement("lone_ghost_max_range_m"))
+        ghost_cfg.lone_ghost_max_range_m =
+            std::max(ghost_cfg.lone_ghost_min_range_m + 0.05, sdf.Get<double>("lone_ghost_max_range_m"));
+    if (sdf.HasElement("lone_ghost_min_bearing_deg"))
+        ghost_cfg.lone_ghost_min_bearing_deg = sdf.Get<double>("lone_ghost_min_bearing_deg");
+    if (sdf.HasElement("lone_ghost_max_bearing_deg"))
+        ghost_cfg.lone_ghost_max_bearing_deg =
+            std::max(ghost_cfg.lone_ghost_min_bearing_deg, sdf.Get<double>("lone_ghost_max_bearing_deg"));
+    if (sdf.HasElement("lone_ghost_min_sweeps"))
+        ghost_cfg.lone_ghost_min_sweeps = std::clamp<uint32_t>(sdf.Get<unsigned int>("lone_ghost_min_sweeps"), 1u, 1000u);
+    if (sdf.HasElement("lone_ghost_max_sweeps"))
+        ghost_cfg.lone_ghost_max_sweeps = std::clamp<uint32_t>(
+            sdf.Get<unsigned int>("lone_ghost_max_sweeps"), ghost_cfg.lone_ghost_min_sweeps, 1000u);
+    if (sdf.HasElement("lone_ghost_open_clearance_m"))
+        ghost_cfg.lone_ghost_open_clearance_m = std::max(0.0, sdf.Get<double>("lone_ghost_open_clearance_m"));
+    if (sdf.HasElement("lone_ghost_intensity"))
+        ghost_cfg.lone_ghost_intensity = static_cast<float>(std::max(0.0, sdf.Get<double>("lone_ghost_intensity")));
+    if (sdf.HasElement("lone_ghost_world_anchored"))
+        ghost_cfg.lone_ghost_world_anchored = sdf.Get<bool>("lone_ghost_world_anchored");
 }
 
 gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::string &link_name,

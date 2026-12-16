@@ -8,6 +8,7 @@
 #include "SweptLidarRaycaster.h"
 #include "SweptLidarWorldCache.h"
 
+#include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
 
 #include <atomic>
@@ -58,6 +59,8 @@ public:
     const std::vector<float>   &lastIntensities() const { return intensities_buf_; }
     const std::vector<int32_t> &lastOffsetsUs() const { return offsets_us_buf_; }
     uint32_t                    resolvedNoiseSeed() const { return noise_seed_; }
+    bool                        enqueueGhostCommand(const std::string &payload, std::string *error = nullptr);
+    void                        flushGhostLogForTest();
 
 private:
     struct LidarFaultState
@@ -69,10 +72,12 @@ private:
 
     void    resetState();
     void    onFaultMessage(const gz::msgs::StringMsg &msg);
+    void    onGhostMessage(const gz::msgs::StringMsg &msg);
     void    onResetMessage(const gz::msgs::Empty &msg);
     bool    beamInsideSimView(double bearing_rad) const;
     void    publishCompletedScan(int64_t scan_end_sim_ns, bool silenced, const gz::math::Pose3d &world_T_lidar);
     void    runMarkerWorker();
+    void    runGhostLogWorker();
 
     gz::sim::Model  model_{gz::sim::kNullEntity};
     gz::sim::Entity sensor_link_{gz::sim::kNullEntity};
@@ -80,6 +85,8 @@ private:
     std::string     gz_topic_{"/lidar_0/scan"};
     std::string     swept_topic_{"/lidar_0/swept"};
     std::string     fault_topic_{"/gazebo_sim/fault/lidar"};
+    std::string     ghost_topic_{"/gazebo_sim/fault/lidar_ghost"};
+    std::string     ghost_log_path_;
     std::string     reset_topic_;
     std::string     marker_ns_prefix_;
     std::string     self_occlude_collision_pattern_;
@@ -99,6 +106,7 @@ private:
     double                active_range_bias_m_    = 0.0;
     bool                  continuous_beam_interp_ = false;
     SweptLidarNoiseConfig noise_cfg_{};
+    SweptLidarGhostConfig ghost_cfg_{};
     double                dropout_prob_           = 0.0;
     bool                  upside_down_            = false;
     bool                  has_sim_view_           = false;
@@ -124,11 +132,24 @@ private:
     std::vector<float>   ranges_buf_;
     std::vector<float>   intensities_buf_;
     std::vector<int32_t> offsets_us_buf_;
+    std::vector<uint8_t> beam_inside_view_;
     SweptLidarRaycaster  raycaster_;
 
     std::mt19937                           rng_{};
+    std::mt19937                           ghost_rng_{};
     std::normal_distribution<double>       noise_dist_{0.0, 1.0};
     std::uniform_real_distribution<double> unit_dist_{0.0, 1.0};
+    SweptLidarGhostTracker                 ghost_tracker_;
+    std::mutex                             ghost_cmd_mutex_;
+    std::vector<LidarGhostCommand>         pending_ghost_cmds_;
+
+    std::mutex                   ghost_log_mutex_;
+    std::condition_variable      ghost_log_wake_;
+    std::condition_variable      ghost_log_flushed_;
+    bool                         ghost_log_stop_    = false;
+    bool                         ghost_log_writing_ = false;
+    std::vector<LidarGhostEvent> ghost_log_pending_;
+    std::thread                  ghost_log_worker_;
 
     std::mutex      fault_mutex_;
     LidarFaultState fault_state_;

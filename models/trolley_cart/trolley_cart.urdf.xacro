@@ -12,6 +12,20 @@
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.0016"/>
+  <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_normal_intensity" default="200.0"/>
+  <xacro:arg name="lidar_low_remission_intensity" default="40.0"/>
+  <xacro:arg name="lidar_lone_ghost_rate_per_scan" default="0.0"/>
+  <xacro:arg name="lidar_lone_ghost_min_range_m" default="0.25"/>
+  <xacro:arg name="lidar_lone_ghost_max_range_m" default="4.0"/>
+  <xacro:arg name="lidar_lone_ghost_min_bearing_deg" default="-180.0"/>
+  <xacro:arg name="lidar_lone_ghost_max_bearing_deg" default="180.0"/>
+  <xacro:arg name="lidar_lone_ghost_min_sweeps" default="1"/>
+  <xacro:arg name="lidar_lone_ghost_max_sweeps" default="2"/>
+  <xacro:arg name="lidar_lone_ghost_open_clearance_m" default="0.30"/>
+  <xacro:arg name="lidar_lone_ghost_intensity" default="200.0"/>
+  <xacro:arg name="lidar_lone_ghost_world_anchored" default="true"/>
+  <xacro:arg name="lidar_ghost_log_path" default=""/>
   <xacro:arg name="wheel_state_rate_hz" default="50.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
@@ -369,6 +383,8 @@
         <topic>${fleet_lidar0_scan_topic}</topic>
         <swept_topic>${fleet_lidar0_swept_topic}</swept_topic>
         <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
+        <ghost_topic>${fleet_lidar_ghost_topic}</ghost_topic>
+        <ghost_log_path>$(arg lidar_ghost_log_path)</ghost_log_path>
         <xacro:if value="${fleet_has_ns}">
           <reset_topic>${fleet_reset_topic}</reset_topic>
           <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
@@ -390,6 +406,19 @@
         <heavy_tail_std_m>0.012</heavy_tail_std_m>
         <burst_dropout_prob>${lidar_burst_drop}</burst_dropout_prob>
         <burst_dropout_max_len>6</burst_dropout_max_len>
+        <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+        <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
+        <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
+        <lone_ghost_rate_per_scan>$(arg lidar_lone_ghost_rate_per_scan)</lone_ghost_rate_per_scan>
+        <lone_ghost_min_range_m>$(arg lidar_lone_ghost_min_range_m)</lone_ghost_min_range_m>
+        <lone_ghost_max_range_m>$(arg lidar_lone_ghost_max_range_m)</lone_ghost_max_range_m>
+        <lone_ghost_min_bearing_deg>$(arg lidar_lone_ghost_min_bearing_deg)</lone_ghost_min_bearing_deg>
+        <lone_ghost_max_bearing_deg>$(arg lidar_lone_ghost_max_bearing_deg)</lone_ghost_max_bearing_deg>
+        <lone_ghost_min_sweeps>$(arg lidar_lone_ghost_min_sweeps)</lone_ghost_min_sweeps>
+        <lone_ghost_max_sweeps>$(arg lidar_lone_ghost_max_sweeps)</lone_ghost_max_sweeps>
+        <lone_ghost_open_clearance_m>$(arg lidar_lone_ghost_open_clearance_m)</lone_ghost_open_clearance_m>
+        <lone_ghost_intensity>$(arg lidar_lone_ghost_intensity)</lone_ghost_intensity>
+        <lone_ghost_world_anchored>$(arg lidar_lone_ghost_world_anchored)</lone_ghost_world_anchored>
         <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
         <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <dropout_prob>${lidar_dropout_prob}</dropout_prob>

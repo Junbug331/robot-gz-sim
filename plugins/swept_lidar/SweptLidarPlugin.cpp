@@ -7,11 +7,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <limits>
 #include <memory>
 #include <ostream>
 #include <sstream>
+#include <unistd.h>
 
 #include <gz/common/Console.hh>
 #include <gz/math/Vector3.hh>
@@ -37,6 +40,13 @@ SweptLidarPlugin::~SweptLidarPlugin()
     }
     marker_wake_.notify_one();
     if (marker_worker_.joinable()) marker_worker_.join();
+
+    {
+        std::lock_guard<std::mutex> lock(ghost_log_mutex_);
+        ghost_log_stop_ = true;
+    }
+    ghost_log_wake_.notify_one();
+    if (ghost_log_worker_.joinable()) ghost_log_worker_.join();
 }
 
 void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
@@ -51,16 +61,19 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         return;
     }
 
-    noise_cfg_                 = SweptLidarNoiseConfig{};
+    noise_cfg_                   = SweptLidarNoiseConfig{};
     noise_cfg_.range_noise_std_m = 0.01;
-    uint32_t requested_seed    = 0u;
-    bool     sdf_had_seed      = false;
+    ghost_cfg_                   = SweptLidarGhostConfig{};
+    uint32_t requested_seed      = 0u;
+    bool     sdf_had_seed        = false;
     if (sdf)
     {
         if (sdf->HasElement("link_name")) link_name_ = sdf->Get<std::string>("link_name");
         if (sdf->HasElement("topic")) gz_topic_ = sdf->Get<std::string>("topic");
         if (sdf->HasElement("swept_topic")) swept_topic_ = sdf->Get<std::string>("swept_topic");
         if (sdf->HasElement("fault_topic")) fault_topic_ = sdf->Get<std::string>("fault_topic");
+        if (sdf->HasElement("ghost_topic")) ghost_topic_ = sdf->Get<std::string>("ghost_topic");
+        if (sdf->HasElement("ghost_log_path")) ghost_log_path_ = sdf->Get<std::string>("ghost_log_path");
         if (sdf->HasElement("reset_topic")) reset_topic_ = sdf->Get<std::string>("reset_topic");
         if (sdf->HasElement("marker_ns_prefix")) marker_ns_prefix_ = sdf->Get<std::string>("marker_ns_prefix");
         if (sdf->HasElement("self_occlude_collision_pattern"))
@@ -83,6 +96,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("min_range_m")) min_range_m_ = std::max(0.01, sdf->Get<double>("min_range_m"));
         if (sdf->HasElement("max_range_m")) max_range_m_ = std::max(min_range_m_ + 0.1, sdf->Get<double>("max_range_m"));
         parseSweptLidarNoiseFromSdf(*sdf, min_range_m_, noise_cfg_);
+        parseSweptLidarGhostFromSdf(*sdf, ghost_cfg_);
         if (sdf->HasElement("continuous_beam_interp"))
             continuous_beam_interp_ = sdf->Get<bool>("continuous_beam_interp");
         if (sdf->HasElement("dropout_prob")) dropout_prob_ = std::clamp(sdf->Get<double>("dropout_prob"), 0.0, 1.0);
@@ -150,13 +164,22 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         seed_source       = from_entropy ? "entropy" : "explicit";
     }
     rng_.seed(noise_seed_);
+    ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
+    ghost_tracker_.reset();
+    if (ghost_log_path_.empty())
+    {
+        if (const char *env_log = std::getenv("GAZEBO_SIM_LIDAR_GHOST_LOG"); env_log && *env_log)
+        {
+            ghost_log_path_ = env_log;
+        }
+    }
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
     offsets_us_buf_.assign(num_beams_, 0);
 
-    std::vector<double>  beam_cos(num_beams_);
-    std::vector<double>  beam_sin(num_beams_);
-    std::vector<uint8_t> beam_inside_view(num_beams_);
+    std::vector<double> beam_cos(num_beams_);
+    std::vector<double> beam_sin(num_beams_);
+    beam_inside_view_.assign(num_beams_, 0u);
     for (uint32_t i = 0; i < num_beams_; ++i)
     {
         const double dev_bearing = static_cast<double>(angle_min_rad_) +
@@ -165,7 +188,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         const double phys_bearing = upside_down_ ? -dev_bearing : dev_bearing;
         beam_cos[i]               = std::cos(phys_bearing);
         beam_sin[i]               = std::sin(phys_bearing);
-        beam_inside_view[i]       = beamInsideSimView(phys_bearing) ? 1u : 0u;
+        beam_inside_view_[i]      = beamInsideSimView(phys_bearing) ? 1u : 0u;
     }
 
     SweptRaycasterConfig ray_cfg{};
@@ -181,13 +204,27 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     ray_cfg.self_occlude_collision_pattern = self_occlude_collision_pattern_;
     ray_cfg.low_remission_tokens           = parsePipePatterns(low_remission_pattern_);
     ray_cfg.noise_cfg                      = noise_cfg_;
-    raycaster_.configure(ray_cfg, beam_cos, beam_sin, beam_inside_view);
+    raycaster_.configure(ray_cfg, beam_cos, beam_sin, beam_inside_view_);
     invalidateSweptWorldCache();
 
     laser_pub_ = node_.Advertise<gz::msgs::LaserScan>(gz_topic_);
     swept_pub_ = node_.Advertise<gz::msgs::Bytes>(swept_topic_);
     node_.Subscribe(fault_topic_, &SweptLidarPlugin::onFaultMessage, this);
+    if (!ghost_topic_.empty()) node_.Subscribe(ghost_topic_, &SweptLidarPlugin::onGhostMessage, this);
     if (!reset_topic_.empty()) node_.Subscribe(reset_topic_, &SweptLidarPlugin::onResetMessage, this);
+
+    if (!ghost_log_path_.empty())
+    {
+        ghost_log_worker_ = std::thread([this] {
+            const gazebo_sim::ThreadSignalStack signal_stack;
+            if (!signal_stack.installed())
+            {
+                gzwarn << "[SweptLidarPlugin] ghost log worker has no alternate signal stack: "
+                       << signal_stack.error() << std::endl;
+            }
+            runGhostLogWorker();
+        });
+    }
 
     marker_worker_ = std::thread([this] {
         const gazebo_sim::ThreadSignalStack signal_stack;
@@ -242,6 +279,37 @@ void SweptLidarPlugin::onFaultMessage(const gz::msgs::StringMsg &msg)
           << " dropout=" << dropout << " silence=" << silence << " duration_s=" << dur_s << std::endl;
 }
 
+bool SweptLidarPlugin::enqueueGhostCommand(const std::string &payload, std::string *error)
+{
+    LidarGhostCommand cmd{};
+    std::string       why;
+    if (!parseLidarGhostCommand(payload, cmd, why))
+    {
+        if (error) *error = why;
+        gzwarn << "[SweptLidarPlugin] refused lidar ghost message payload='" << payload << "': " << why << std::endl;
+        return false;
+    }
+    if (cmd.target_sensor_id >= 0 && static_cast<uint16_t>(cmd.target_sensor_id) != sensor_id_) return true;
+    {
+        std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
+        pending_ghost_cmds_.push_back(std::move(cmd));
+    }
+    return true;
+}
+
+void SweptLidarPlugin::onGhostMessage(const gz::msgs::StringMsg &msg)
+{
+    enqueueGhostCommand(msg.data());
+}
+
+void SweptLidarPlugin::flushGhostLogForTest()
+{
+    if (ghost_log_path_.empty()) return;
+    std::unique_lock<std::mutex> lock(ghost_log_mutex_);
+    ghost_log_flushed_.wait_for(lock, std::chrono::seconds(2),
+                                [this] { return ghost_log_pending_.empty() && !ghost_log_writing_; });
+}
+
 void SweptLidarPlugin::onResetMessage(const gz::msgs::Empty &)
 {
     pending_reset_.store(true, std::memory_order_release);
@@ -272,6 +340,12 @@ void SweptLidarPlugin::resetState()
     world_twist_lidar_    = SweptTwist2D{};
     active_range_bias_m_  = 0.0;
     rng_.seed(noise_seed_);
+    ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
+    ghost_tracker_.reset();
+    {
+        std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
+        pending_ghost_cmds_.clear();
+    }
     raycaster_.reset();
     invalidateSweptWorldCache();
     noise_dist_.reset();
@@ -405,9 +479,76 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 active_range_bias_m_ = stepRangeBiasDrift(
                     active_range_bias_m_, noise_cfg_, static_cast<double>(scan_period_ns_) * 1e-9, noise_dist_(rng_));
             }
-            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_);
+            std::vector<EdgeVeilingHit> edge_hits;
+            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits);
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_);
+
+            std::vector<LidarGhostCommand> cmds_this_scan;
+            {
+                std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
+                if (!pending_ghost_cmds_.empty()) cmds_this_scan.swap(pending_ghost_cmds_);
+            }
+            const bool                 log_ghosts = !ghost_log_path_.empty();
+            std::vector<LidarGhostEvent> ghost_events;
+            const SweptPose2D          world_pose_2d{
+                world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_T_lidar.Rot().Yaw()};
+            const LidarScanGeometry2D scan_geom{
+                num_beams_,
+                static_cast<double>(angle_min_rad_),
+                static_cast<double>(angle_increment_rad_),
+                sweep_direction_,
+                upside_down_,
+                min_range_m_,
+                max_range_m_,
+                &beam_inside_view_,
+            };
+            const uint64_t next_scan_seq = published_scan_count_ + 1u;
+            if (log_ghosts && !edge_hits.empty())
+            {
+                ghost_events.reserve(edge_hits.size());
+                for (const EdgeVeilingHit &eh : edge_hits)
+                {
+                    double wx = 0.0;
+                    double wy = 0.0;
+                    lidarPointToWorld2D(world_pose_2d, lidarBeamPhysBearingRad(scan_geom, eh.beam_idx),
+                                        eh.mixed_range_m, wx, wy);
+                    LidarGhostEvent ev{};
+                    ev.sim_ns              = sample_ns;
+                    ev.scan_seq            = next_scan_seq;
+                    ev.sensor_id           = sensor_id_;
+                    ev.link_name           = link_name_;
+                    ev.kind                = LidarGhostKind::EdgeVeiling;
+                    ev.tag                 = "edge_veiling";
+                    ev.ghost_id            = 0u;
+                    ev.sweep_k             = 1u;
+                    ev.lifetime_sweeps     = 1u;
+                    ev.beam_idx            = eh.beam_idx;
+                    ev.lidar_bearing_rad   = lidarBeamDeviceBearingRad(scan_geom, eh.beam_idx);
+                    ev.range_m             = eh.mixed_range_m;
+                    ev.true_range_m        = eh.orig_range_m;
+                    ev.intensity           = intensities_buf_[eh.beam_idx];
+                    ev.world_pt_x_m        = wx;
+                    ev.world_pt_y_m        = wy;
+                    ev.world_t_lidar_x_m   = world_pose_2d.x_m;
+                    ev.world_t_lidar_y_m   = world_pose_2d.y_m;
+                    ev.world_yaw_lidar_rad = world_pose_2d.yaw_rad;
+                    ghost_events.push_back(std::move(ev));
+                }
+            }
+            ghost_tracker_.stepScan(ghost_cfg_, scan_geom, world_pose_2d, sample_ns, next_scan_seq, sensor_id_,
+                                    link_name_, cmds_this_scan, ghost_rng_, ranges_buf_, intensities_buf_,
+                                    log_ghosts ? &ghost_events : nullptr);
+            if (log_ghosts && !ghost_events.empty())
+            {
+                {
+                    std::lock_guard<std::mutex> lock(ghost_log_mutex_);
+                    ghost_log_pending_.insert(ghost_log_pending_.end(),
+                                              std::make_move_iterator(ghost_events.begin()),
+                                              std::make_move_iterator(ghost_events.end()));
+                }
+                ghost_log_wake_.notify_one();
+            }
             publishCompletedScan(sample_ns, silenced, world_T_lidar);
             scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, scan_period_ns_, sim_ns);
             next_slice_idx_     = 0u;
@@ -478,6 +619,46 @@ void SweptLidarPlugin::runMarkerWorker()
         }
         marker_wake_.wait_for(lock, std::chrono::milliseconds(200), [this] { return marker_stop_; });
     }
+}
+
+void SweptLidarPlugin::runGhostLogWorker()
+{
+    int                          fd = -1;
+    std::vector<LidarGhostEvent> batch;
+    std::unique_lock<std::mutex> lock(ghost_log_mutex_);
+    while (true)
+    {
+        ghost_log_wake_.wait(lock, [this] { return ghost_log_stop_ || !ghost_log_pending_.empty(); });
+        if (ghost_log_pending_.empty())
+        {
+            if (ghost_log_stop_) break;
+            continue;
+        }
+        batch.clear();
+        batch.swap(ghost_log_pending_);
+        ghost_log_writing_ = true;
+        lock.unlock();
+
+        if (fd < 0)
+        {
+            fd = ::open(ghost_log_path_.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        }
+        if (fd >= 0)
+        {
+            for (const LidarGhostEvent &ev : batch)
+            {
+                const std::string line = formatLidarGhostEventJsonl(ev);
+                const ssize_t     rc   = ::write(fd, line.data(), line.size());
+                (void)rc;
+            }
+        }
+
+        lock.lock();
+        ghost_log_writing_ = false;
+        if (ghost_log_pending_.empty()) ghost_log_flushed_.notify_all();
+        if (ghost_log_stop_ && ghost_log_pending_.empty()) break;
+    }
+    if (fd >= 0) ::close(fd);
 }
 
 }  // namespace gazebo_sim

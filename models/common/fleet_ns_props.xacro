@@ -24,6 +24,7 @@
   <xacro:property name="fleet_lidar1_gpu_raw_topic" value="${fleet_ns_prefix + '/lidar_1/gpu_raw'}"/>
   <xacro:property name="fleet_bumper_contacts_topic" value="${fleet_ns_prefix + '/bumper/contacts'}"/>
   <xacro:property name="fleet_lidar_fault_topic" value="${fleet_ns_prefix + '/fault/lidar' if fleet_has_ns else '/gazebo_sim/fault/lidar'}"/>
+  <xacro:property name="fleet_lidar_ghost_topic" value="${fleet_ns_prefix + '/fault/lidar_ghost' if fleet_has_ns else '/gazebo_sim/fault/lidar_ghost'}"/>
   <xacro:property name="fleet_wheel_cmd_topic" value="${fleet_ns_prefix + '/wheel_cmd' if fleet_has_ns else '/gazebo_sim/wheel_cmd'}"/>
   <xacro:property name="fleet_wheel_state_topic" value="${fleet_ns_prefix + '/wheel_state' if fleet_has_ns else '/gazebo_sim/wheel_state'}"/>
   <xacro:property name="fleet_gt_topic" value="${fleet_ns_prefix + '/ground_truth' if fleet_has_ns else '/gazebo_sim/ground_truth'}"/>

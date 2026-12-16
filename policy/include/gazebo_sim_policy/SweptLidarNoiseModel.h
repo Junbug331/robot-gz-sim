@@ -39,6 +39,8 @@ struct SweptLidarNoiseConfig
     double   stray_clutter_prob        = 0.0; // Probability per beam of spurious near-field clutter/multipath hit (0.0 = disabled)
     double   stray_clutter_min_range_m = 0.25; // Lower bound [m] for stray clutter returns
     double   stray_clutter_max_range_m = 4.0;  // Upper bound [m] for stray clutter returns
+    float    normal_intensity          = 200.0f; // Emitted intensity on nominal surfaces (200.0 default; TiM571 real walls ~10000)
+    float    low_remission_intensity   = 40.0f;  // Emitted intensity on dark/low-remission surfaces
 
     bool validate(std::string &error) const
     {
@@ -127,6 +129,12 @@ struct SweptLidarNoiseConfig
             stray_clutter_min_range_m <= 0.0 || stray_clutter_max_range_m <= stray_clutter_min_range_m)
         {
             error = "stray clutter range bounds must be finite with 0 < min < max";
+            return false;
+        }
+        if (!std::isfinite(normal_intensity) || normal_intensity < 0.0f ||
+            !std::isfinite(low_remission_intensity) || low_remission_intensity < 0.0f)
+        {
+            error = "normal_intensity and low_remission_intensity must be finite and >= 0";
             return false;
         }
         return true;
@@ -374,9 +382,18 @@ inline double applyRangeNoise(const SweptLidarNoiseConfig &cfg,
     return noisy;
 }
 
+struct EdgeVeilingHit
+{
+    uint32_t beam_idx         = 0u;
+    double   orig_range_m     = 0.0;
+    double   far_range_m      = 0.0;
+    double   mixed_range_m    = 0.0;
+};
+
 inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
                                  std::vector<float> &ranges_m,
-                                 std::mt19937 &rng)
+                                 std::mt19937 &rng,
+                                 std::vector<EdgeVeilingHit> *hits_out = nullptr)
 {
     if (cfg.edge_veiling_prob <= 0.0 || ranges_m.size() < 2u) return;
     const std::vector<float> orig = ranges_m;
@@ -404,6 +421,10 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
         if (mixed >= cfg.min_range_m && mixed <= cfg.max_range_m)
         {
             ranges_m[i] = static_cast<float>(mixed);
+            if (hits_out)
+            {
+                hits_out->push_back({static_cast<uint32_t>(i), r, best_far, mixed});
+            }
         }
     }
 }

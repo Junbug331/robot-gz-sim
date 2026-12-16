@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -491,6 +493,74 @@ TEST(SweptLidarSharedCache, PausedStepObstacleRemovalEvictsOnResume)
     rig.finishStep();
     ASSERT_EQ(lidar.publishedScanCount(), 2u);
     EXPECT_NEAR(frontRange(lidar), 4.9f, 0.05f);
+}
+
+TEST(SweptLidarSharedCache, ScheduledTwoSweepGhostEmitsAndWritesGroundTruthJsonl)
+{
+    const std::string log_path = "/tmp/test_swept_lidar_ghost_gt.jsonl";
+    std::remove(log_path.c_str());
+
+    CacheRig rig;
+    rig.addBoxModel("far_wall", 6.0, 0.0, 0.2, 10.0, /*is_static=*/true);
+    rig.finishStep();
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+            "<topic>/test/ghost/scan</topic><swept_topic>/test/ghost/swept</swept_topic>"
+            "<ghost_topic>/test/ghost/cmd</ghost_topic>"
+            "<ghost_log_path>" + log_path + "</ghost_log_path>"
+            "<scan_rate_hz>10.0</scan_rate_hz><num_beams>33</num_beams><slices_per_rev>1</slices_per_rev>"
+            "<fov_min_deg>-90</fov_min_deg><fov_max_deg>90</fov_max_deg>"
+            "<normal_intensity>10000</normal_intensity>"
+            "<range_noise_std_m>0.0</range_noise_std_m><noise_seed>71</noise_seed></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    std::string err;
+    ASSERT_TRUE(lidar.enqueueGhostCommand(
+        "sensor_id=0 mode=beam range=0.40 bearing_deg=0.0 sweeps=2 intensity=46582 tag=gt_check", &err))
+        << err;
+
+    // Scan 1: ghost present on center beam (idx 16) with range 0.40 m and intensity 46582.
+    lidar.PostUpdate(makeStep(10), rig.ecm);
+    rig.finishStep();
+    lidar.PostUpdate(makeStep(110), rig.ecm);
+    rig.finishStep();
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    EXPECT_NEAR(lidar.lastRangesM()[16], 0.40f, 1e-3f);
+    EXPECT_FLOAT_EQ(lidar.lastIntensities()[16], 46582.0f);
+    EXPECT_FLOAT_EQ(lidar.lastIntensities()[15], 10000.0f);
+
+    // Scan 2: ghost still present on sweep 2.
+    lidar.PostUpdate(makeStep(210), rig.ecm);
+    rig.finishStep();
+    ASSERT_EQ(lidar.publishedScanCount(), 2u);
+    EXPECT_NEAR(lidar.lastRangesM()[16], 0.40f, 1e-3f);
+
+    // Scan 3: expired, back to real wall (~5.9 m) and normal wall intensity (10000).
+    lidar.PostUpdate(makeStep(310), rig.ecm);
+    rig.finishStep();
+    ASSERT_EQ(lidar.publishedScanCount(), 3u);
+    EXPECT_NEAR(lidar.lastRangesM()[16], 5.9f, 0.05f);
+    EXPECT_FLOAT_EQ(lidar.lastIntensities()[16], 10000.0f);
+
+    lidar.flushGhostLogForTest();
+    std::ifstream ifs(log_path);
+    ASSERT_TRUE(ifs.is_open());
+    std::vector<std::string> lines;
+    std::string              line;
+    while (std::getline(ifs, line))
+    {
+        if (!line.empty()) lines.push_back(line);
+    }
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_NE(lines[0].find("\"tag\":\"gt_check\""), std::string::npos);
+    EXPECT_NE(lines[0].find("\"sweep_k\":1"), std::string::npos);
+    EXPECT_NE(lines[1].find("\"sweep_k\":2"), std::string::npos);
+    std::remove(log_path.c_str());
 }
 
 }  // namespace

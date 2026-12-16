@@ -3,6 +3,7 @@
 #include "SweptLidarWorldCache.h"
 
 #include <gazebo_sim_policy/PrimitiveRaycaster.h>
+#include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
 
 #include <cstdint>
@@ -80,6 +81,8 @@ void publishSweptLidarMarker(gz::transport::Node &node, const std::string &marke
                              const gz::math::Pose3d &world_T_lidar, const std::vector<float> &ranges);
 
 void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, SweptLidarNoiseConfig &noise_cfg);
+
+void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg);
 
 gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::string &link_name,
                                            float angle_min_rad, float angle_increment_rad, int32_t sweep_direction,

@@ -1,3 +1,4 @@
+#include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
 
 #include <cmath>
@@ -618,6 +619,168 @@ TEST(SweptLidarNoiseModelTest, FullCircleScanSpanAndLastSliceReachLastBeamExactT
     EXPECT_EQ(computeSweptScanSpanNs(811u, 50000000LL, false), 50000000LL);
     EXPECT_EQ(computeSweptSliceOffsetNs(19u, 20u, 66666667LL, 50000000LL, false, 811u), 50000000LL);
     EXPECT_EQ(computeBeamOffsetUs(810u, 811u, 50000000LL, false), 50000);
+}
+
+TEST(SweptLidarNoiseModelTest, LoneGhostDefaultOffIsBitIdenticalAndIsolatedRng)
+{
+    SweptLidarGhostConfig cfg{};
+    std::string           err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(cfg.lone_ghost_rate_per_scan, 0.0);
+
+    LidarScanGeometry2D geom{};
+    geom.num_beams           = 811u;
+    geom.angle_min_rad       = -0.7853981633974483;
+    geom.angle_increment_rad = (4.712388980384690) / 810.0;
+    geom.sweep_direction     = 1;
+    geom.min_range_m         = 0.05;
+    geom.max_range_m         = 25.0;
+
+    std::vector<float> ranges(811u, 5.0f);
+    std::vector<float> intensities(811u, 10000.0f);
+    const auto         ranges_before      = ranges;
+    const auto         intensities_before = intensities;
+
+    std::mt19937                 ghost_rng(42u);
+    const std::mt19937           rng_before = ghost_rng;
+    SweptLidarGhostTracker       tracker;
+    std::vector<LidarGhostEvent> events;
+
+    tracker.stepScan(cfg, geom, {0.0, 0.0, 0.0}, 100000000LL, 1u, 1u, "lidar_1_link", {}, ghost_rng,
+                     ranges, intensities, &events);
+    EXPECT_EQ(ranges, ranges_before);
+    EXPECT_EQ(intensities, intensities_before);
+    EXPECT_TRUE(events.empty());
+    EXPECT_EQ(ghost_rng, rng_before);
+}
+
+TEST(SweptLidarNoiseModelTest, Rig93TwoSweepLoneGhostReprojectionAndJsonlFormat)
+{
+    // Exact rig .93 TiM571 (lidar_1) frames 1709 -> 1710 kinematics:
+    // base_T_lidar1 = (0.5872, -0.2859), yaw = -134.758 deg.
+    // Robot moves (2.1297, 0.1654, -173.97 deg) -> (2.1081, 0.1637, -173.99 deg).
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    auto composeWorldLidar = [&](double bx, double by, double byaw_deg) -> SweptPose2D {
+        const double byaw = byaw_deg * kDeg;
+        const double c    = std::cos(byaw);
+        const double s    = std::sin(byaw);
+        const double lx   = 0.58721947;
+        const double ly   = -0.28594198;
+        const double lyaw = -134.758089 * kDeg;
+        return {bx + c * lx - s * ly, by + s * lx + c * ly, wrapPiSwept(byaw + lyaw)};
+    };
+    const SweptPose2D world_T_lidar_1709 = composeWorldLidar(2.1297, 0.1654, -173.97);
+    const SweptPose2D world_T_lidar_1710 = composeWorldLidar(2.1081, 0.1637, -173.99);
+    const SweptPose2D world_T_lidar_1711 = composeWorldLidar(2.0845, 0.1616, -174.01);
+
+    LidarScanGeometry2D geom{};
+    geom.num_beams           = 811u;
+    geom.angle_min_rad       = -45.0 * kDeg;
+    geom.angle_increment_rad = (270.0 * kDeg) / 810.0;
+    geom.sweep_direction     = 1;
+    geom.min_range_m         = 0.05;
+    geom.max_range_m         = 25.0;
+
+    LidarGhostCommand cmd{};
+    std::string       err;
+    ASSERT_TRUE(parseLidarGhostCommand(
+        "sensor_id=1 mode=beam range=0.399 bearing_deg=78.32 sweeps=2 intensity=46582 world_anchored=1 tag=rig93_1709",
+        cmd, err))
+        << err;
+
+    SweptLidarGhostConfig        cfg{};
+    SweptLidarGhostTracker       tracker;
+    std::mt19937                 ghost_rng(77u);
+    std::vector<LidarGhostEvent> events;
+
+    // Sweep 1 (frame 1709): beam at +78.33 deg (idx 370), range 0.399 m, intensity 46582.
+    std::vector<float> r1(811u, 2.0f), i1(811u, 10000.0f);
+    tracker.stepScan(cfg, geom, world_T_lidar_1709, 48550000000LL, 1709u, 1u, "lidar_1_link", {cmd}, ghost_rng,
+                     r1, i1, &events);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0].beam_idx, 370u);
+    EXPECT_NEAR(r1[370u], 0.399f, 1e-4f);
+    EXPECT_FLOAT_EQ(i1[370u], 46582.0f);
+    EXPECT_NEAR(events[0].world_pt_x_m, 1.261, 0.01);
+    EXPECT_NEAR(events[0].world_pt_y_m, 0.696, 0.01);
+
+    // Sweep 2 (frame 1710): same world point reprojects closer in bearing as robot advances ~21.7 mm.
+    std::vector<float> r2(811u, 2.0f), i2(811u, 10000.0f);
+    tracker.stepScan(cfg, geom, world_T_lidar_1710, 48617000000LL, 1710u, 1u, "lidar_1_link", {}, ghost_rng,
+                     r2, i2, &events);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[1].sweep_k, 2u);
+    EXPECT_EQ(events[1].lifetime_sweeps, 2u);
+    EXPECT_LT(events[1].beam_idx, events[0].beam_idx);
+    EXPECT_NEAR(r2[events[1].beam_idx], 0.40f, 0.025f);
+    EXPECT_FLOAT_EQ(i2[events[1].beam_idx], 46582.0f);
+
+    // Sweep 3 (frame 1711): expired, scan completely clean.
+    std::vector<float> r3(811u, 2.0f), i3(811u, 10000.0f);
+    tracker.stepScan(cfg, geom, world_T_lidar_1711, 48684000000LL, 1711u, 1u, "lidar_1_link", {}, ghost_rng,
+                     r3, i3, &events);
+    EXPECT_EQ(events.size(), 2u);
+    EXPECT_FLOAT_EQ(r3[370u], 2.0f);
+    EXPECT_EQ(tracker.activeCount(), 0u);
+
+    const std::string line = formatLidarGhostEventJsonl(events[0]);
+    EXPECT_NE(line.find("\"kind\":\"scheduled_beam\""), std::string::npos);
+    EXPECT_NE(line.find("\"tag\":\"rig93_1709\""), std::string::npos);
+    EXPECT_NE(line.find("\"intensity\":46582.0"), std::string::npos);
+}
+
+TEST(SweptLidarNoiseModelTest, LoneGhostOpenSpaceClearanceAndCommandValidation)
+{
+    LidarGhostCommand cmd{};
+    std::string       err;
+    EXPECT_FALSE(parseLidarGhostCommand("mode=beam range=0.4", cmd, err));
+    EXPECT_FALSE(parseLidarGhostCommand("mode=unknown", cmd, err));
+    EXPECT_FALSE(parseLidarGhostCommand("mode=beam range=-1 bearing_deg=0", cmd, err));
+    EXPECT_TRUE(parseLidarGhostCommand(
+        "sensor_id=0 mode=random_ahead min_r=0.5 max_r=2.0 min_bearing_deg=-30 max_bearing_deg=30 sweeps=2 clearance_m=0.3 tag=leg1",
+        cmd, err))
+        << err;
+
+    // Close real wall at 0.4 m across the entire sector blocks random_ahead in [0.5, 2.0] m.
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    LidarScanGeometry2D geom{};
+    geom.num_beams           = 181u;
+    geom.angle_min_rad       = -90.0 * kDeg;
+    geom.angle_increment_rad = 1.0 * kDeg;
+    geom.sweep_direction     = 1;
+    geom.min_range_m         = 0.05;
+    geom.max_range_m         = 25.0;
+
+    SweptLidarGhostConfig        cfg{};
+    SweptLidarGhostTracker       tracker;
+    std::mt19937                 ghost_rng(99u);
+    std::vector<float>           close_wall(181u, 0.4f), intens(181u, 200.0f);
+    std::vector<LidarGhostEvent> events;
+    tracker.stepScan(cfg, geom, {0.0, 0.0, 0.0}, 100000000LL, 1u, 0u, "lidar_0_link", {cmd}, ghost_rng,
+                     close_wall, intens, &events);
+    EXPECT_TRUE(events.empty());
+
+    // Open floor at 6.0 m allows random_ahead to spawn exactly 1 lone ghost lasting 2 sweeps.
+    std::vector<float> open_floor(181u, 6.0f), intens2(181u, 200.0f);
+    tracker.stepScan(cfg, geom, {0.0, 0.0, 0.0}, 200000000LL, 2u, 0u, "lidar_0_link", {cmd}, ghost_rng,
+                     open_floor, intens2, &events);
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_GE(events[0].range_m, 0.5);
+    EXPECT_LE(events[0].range_m, 2.0);
+    EXPECT_EQ(tracker.activeCount(), 1u);
+
+    // Edge-veiling hit capture reports modified beams.
+    SweptLidarNoiseConfig ev_cfg{};
+    ev_cfg.edge_veiling_prob = 1.0;
+    ev_cfg.edge_jump_m       = 0.25;
+    std::vector<float>          edge_scan = {1.0f, 1.0f, 4.0f, 4.0f};
+    std::mt19937                ev_rng(11u);
+    std::vector<EdgeVeilingHit> hits;
+    applyEdgeVeilingPass(ev_cfg, edge_scan, ev_rng, &hits);
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_EQ(hits[0].beam_idx, 1u);
+    EXPECT_GT(hits[0].mixed_range_m, 1.0);
+    EXPECT_LT(hits[0].mixed_range_m, 4.0);
 }
 
 }  // namespace
