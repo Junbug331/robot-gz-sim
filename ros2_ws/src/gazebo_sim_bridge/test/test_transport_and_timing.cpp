@@ -1346,4 +1346,175 @@ TEST_F(Ros2Fixture, BridgeAlwaysTracksSimRateDisablesUnusedLidar0AndMergesContac
     zmq_ctx_term(zctx);
 }
 
+TEST(TransportAndTimingTest, ImuUsesSimTimeStampExpiresFaultsOnSimTimeAndMapsToMonoInBridge)
+{
+    rclcpp::NodeOptions imu_opts;
+    imu_opts.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_b14/imu_raw"),
+        rclcpp::Parameter("out_topic", "/test_b14/imu"),
+        rclcpp::Parameter("fault_topic", "/test_b14/fault/imu"),
+        rclcpp::Parameter("noise_seed", 42),
+        rclcpp::Parameter("jitter_seed", 43),
+        rclcpp::Parameter("accel_noise_std_mps2", 0.0),
+        rclcpp::Parameter("gyro_noise_std_rad_s", 0.0),
+        rclcpp::Parameter("accel_bias_rw_std", 0.0),
+        rclcpp::Parameter("gyro_bias_rw_std", 0.0),
+        rclcpp::Parameter("stamp_latency_s", 0.0),
+        rclcpp::Parameter("latency_jitter_s", 0.0),
+        rclcpp::Parameter("use_sim_time_stamp", true),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(imu_opts);
+
+    const int base_port = 27840;
+    rclcpp::NodeOptions br_opts;
+    br_opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_b14"),
+        rclcpp::Parameter("contacts_topic", "/test_b14/contacts"),
+        rclcpp::Parameter("enable_lidar_0", false),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", false),
+        rclcpp::Parameter("imu_uses_sim_time_stamp", true),
+        rclcpp::Parameter("wheel_state_port", base_port),
+        rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("ground_truth_port", base_port + 5),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(br_opts);
+    auto driver = std::make_shared<rclcpp::Node>("test_b14_driver");
+
+    std::mutex                          out_mtx;
+    std::condition_variable             out_cv;
+    std::vector<sensor_msgs::msg::Imu>  received;
+    auto out_sub = driver->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_b14/imu", rclcpp::QoS(20).reliable(), [&](const sensor_msgs::msg::Imu::SharedPtr m) {
+            std::lock_guard<std::mutex> lock(out_mtx);
+            received.push_back(*m);
+            out_cv.notify_all();
+        });
+    auto raw_pub = driver->create_publisher<sensor_msgs::msg::Imu>("/test_b14/imu_raw", rclcpp::SensorDataQoS());
+    auto flt_pub = driver->create_publisher<std_msgs::msg::String>("/test_b14/fault/imu", rclcpp::QoS(10).reliable());
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 4);
+    exec.add_node(imu_node);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    void *zctx    = zmq_ctx_new();
+    void *imu_sub = zmq_socket(zctx, ZMQ_SUB);
+    zmq_setsockopt(imu_sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(imu_sub, ("tcp://127.0.0.1:" + std::to_string(base_port + 4)).c_str()), 0);
+
+    gz::transport::Node gz_pub_node;
+    auto clk_pub = gz_pub_node.Advertise<gz::msgs::Clock>("/clock");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    auto publish_raw = [&](int64_t sim_ns) {
+        sensor_msgs::msg::Imu m;
+        m.header.stamp.sec     = static_cast<int32_t>(sim_ns / 1000000000LL);
+        m.header.stamp.nanosec = static_cast<uint32_t>(sim_ns % 1000000000LL);
+        m.linear_acceleration.z = 9.80665;
+        m.orientation.w         = 1.0;
+        raw_pub->publish(m);
+    };
+    auto wait_count = [&](std::size_t n) -> bool {
+        std::unique_lock<std::mutex> lock(out_mtx);
+        return out_cv.wait_for(lock, std::chrono::milliseconds(800), [&]() { return received.size() >= n; });
+    };
+
+    // 1. Outgoing ROS 2 /imu preserves exact Gazebo sim timestamp.
+    publish_raw(10000000000LL);
+    ASSERT_TRUE(wait_count(1u));
+    {
+        std::lock_guard<std::mutex> lock(out_mtx);
+        EXPECT_EQ(received[0].header.stamp.sec, 10);
+        EXPECT_EQ(received[0].header.stamp.nanosec, 0u);
+        EXPECT_NEAR(received[0].angular_velocity.z, 0.0, 1e-9);
+    }
+
+    // 2. Timed fault (0.2 s) expires strictly on sim time, NOT wall clock.
+    std_msgs::msg::String fmsg;
+    fmsg.data = "0.5 0.0 0 0.2";
+    flt_pub->publish(fmsg);
+    std::this_thread::sleep_for(std::chrono::milliseconds(260));  // > 0.2 s wall time!
+
+    publish_raw(10050000000LL);  // anchors fault_expire_sim_ns_ = 10.25 s
+    ASSERT_TRUE(wait_count(2u));
+    publish_raw(10150000000LL);  // +0.10 s sim: still active despite >260 ms wall clock
+    ASSERT_TRUE(wait_count(3u));
+    publish_raw(10260000000LL);  // +0.21 s sim: expired!
+    ASSERT_TRUE(wait_count(4u));
+    {
+        std::lock_guard<std::mutex> lock(out_mtx);
+        EXPECT_NEAR(received[1].angular_velocity.z, 0.5, 1e-9);
+        EXPECT_NEAR(received[2].angular_velocity.z, 0.5, 1e-9);
+        EXPECT_NEAR(received[3].angular_velocity.z, 0.0, 1e-9);
+    }
+
+    // 3. Timed silence fault (0.2 s) also expires in sim time.
+    fmsg.data = "0.0 0.0 1 0.2";
+    flt_pub->publish(fmsg);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    publish_raw(10300000000LL);  // anchored at 10.30 -> expires at 10.50; silenced
+    publish_raw(10450000000LL);  // silenced
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    {
+        std::lock_guard<std::mutex> lock(out_mtx);
+        EXPECT_EQ(received.size(), 4u);
+    }
+    publish_raw(10550000000LL);  // >= 10.50 -> un-silenced!
+    ASSERT_TRUE(wait_count(5u));
+
+    // 4. Bridge maps sim-stamped ROS IMU to host monotonic CLOCK_MONOTONIC in GZS1.
+    gz::msgs::Clock cmsg;
+    cmsg.mutable_sim()->set_sec(10);
+    cmsg.mutable_sim()->set_nsec(600000000);
+    clk_pub.Publish(cmsg);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+
+    // Drain any earlier GZS1 frames queued before /clock arrived.
+    while (true)
+    {
+        zmq_msg_t drain;
+        zmq_msg_init(&drain);
+        const int rc = zmq_msg_recv(&drain, imu_sub, ZMQ_DONTWAIT);
+        zmq_msg_close(&drain);
+        if (rc < 0) break;
+    }
+
+    const int64_t now_before_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      std::chrono::steady_clock::now().time_since_epoch())
+                                      .count();
+    publish_raw(10600000000LL);
+    ASSERT_TRUE(wait_count(6u));
+
+    std::vector<uint8_t> imu_frame;
+    zmq_pollitem_t imu_item{imu_sub, 0, ZMQ_POLLIN, 0};
+    if (zmq_poll(&imu_item, 1, 500) > 0 && (imu_item.revents & ZMQ_POLLIN))
+    {
+        zmq_msg_t zm;
+        zmq_msg_init(&zm);
+        if (zmq_msg_recv(&zm, imu_sub, ZMQ_DONTWAIT) > 0)
+        {
+            const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&zm));
+            imu_frame.assign(ptr, ptr + zmq_msg_size(&zm));
+        }
+        zmq_msg_close(&zm);
+    }
+    ASSERT_GE(imu_frame.size(), 32u + 88u);
+    int64_t gzs1_stamp_ns = 0;
+    // GZS1 header: magic(4), version(2), msg_type(2), sensor_id(2), flags(2), seq(4), stamp_mono_ns(8) at offset 16.
+    std::memcpy(&gzs1_stamp_ns, imu_frame.data() + 16u, sizeof(gzs1_stamp_ns));
+    EXPECT_GT(gzs1_stamp_ns, now_before_ns - 1000000000LL);
+    EXPECT_LT(gzs1_stamp_ns, now_before_ns + 2000000000LL);
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(imu_sub);
+    zmq_ctx_term(zctx);
+}
+
 }  // namespace

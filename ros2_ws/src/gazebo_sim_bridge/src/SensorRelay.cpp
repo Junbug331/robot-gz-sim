@@ -180,15 +180,48 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
     p.gyro_rad_s          = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
     p.accel_mps2          = gazebo_sim::scaleAccelForHostClock(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate);
 
-    const int64_t stamped_ns = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
-                               static_cast<int64_t>(msg->header.stamp.nanosec);
+    const int64_t stamped_ns  = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+                                static_cast<int64_t>(msg->header.stamp.nanosec);
+    const int64_t now_mono_ns = steadyNowNs();
+    int64_t       stamp_mono_ns = now_mono_ns;
+    if (imu_uses_sim_time_stamp_)
+    {
+        if (stamped_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
+        {
+            const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
+            if (now_mono_ns - updated_ns <= 2000000000LL)
+            {
+                const int64_t mapped = stamped_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
+                if (mapped > 0 && mapped <= now_mono_ns && (now_mono_ns - mapped) <= 5000000000LL)
+                {
+                    stamp_mono_ns = mapped;
+                }
+            }
+        }
+    }
+    else
+    {
+        stamp_mono_ns = stamped_ns > 0 ? stamped_ns : now_mono_ns;
+    }
+
     Gzs1Origin origin;
-    origin.sensor_id     = 0u;
-    origin.seq           = ++imu_seq_;
-    origin.stamp_mono_ns = stamped_ns > 0 ? stamped_ns : steadyNowNs();
+    origin.sensor_id = 0u;
+    origin.seq       = ++imu_seq_;
 
     std::lock_guard<std::mutex> lock(imu_pub_mtx_);
     if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+    if (imu_uses_sim_time_stamp_)
+    {
+        if (stamped_ns > 0 && last_imu_sim_ns_ > 0 && stamped_ns < last_imu_sim_ns_) last_imu_sim_ns_ = 0;
+        const bool sim_advanced = (stamped_ns <= 0) || (stamped_ns > last_imu_sim_ns_);
+        if (sim_advanced && last_imu_mono_ns_ > 0 && stamp_mono_ns <= last_imu_mono_ns_)
+        {
+            stamp_mono_ns = (last_imu_mono_ns_ < now_mono_ns) ? (last_imu_mono_ns_ + 1) : now_mono_ns;
+        }
+        if (stamped_ns > last_imu_sim_ns_) last_imu_sim_ns_ = stamped_ns;
+        if (stamp_mono_ns > last_imu_mono_ns_) last_imu_mono_ns_ = stamp_mono_ns;
+    }
+    origin.stamp_mono_ns = stamp_mono_ns;
     encodeImuSampleInto(origin, p, imu_send_buf_);
     if (!imu_send_buf_.empty()) zmq_send(imu_pub_, imu_send_buf_.data(), imu_send_buf_.size(), ZMQ_DONTWAIT);
 }

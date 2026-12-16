@@ -90,8 +90,9 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     }
     rng_.seed(jitter_seed_);
 
-    stamp_latency_s_  = declare_parameter<double>("stamp_latency_s", 0.011);
-    latency_jitter_s_ = declare_parameter<double>("latency_jitter_s", 0.001);
+    stamp_latency_s_    = declare_parameter<double>("stamp_latency_s", 0.011);
+    latency_jitter_s_   = declare_parameter<double>("latency_jitter_s", 0.001);
+    use_sim_time_stamp_ = declare_parameter<bool>("use_sim_time_stamp", false);
     if (!std::isfinite(stamp_latency_s_) || stamp_latency_s_ < 0.0 || stamp_latency_s_ > 10.0)
     {
         throw std::invalid_argument("ImuNoiseDelayNode: stamp_latency_s must be finite in [0.0, 10.0]");
@@ -134,11 +135,12 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     RCLCPP_INFO(get_logger(),
                 "[ImuNoiseDelay] raw=%s out=%s accel_std=%.5f gyro_std=%.6f accel_scale=%.4f gyro_scale=%.4f "
                 "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) quant=(%.6f,%.7f) reports_orient=%s "
-                "latency=%.4fs jitter=%.5fs noise_seed=%u(%s) jitter_seed=%u(%s)",
+                "latency=%.4fs jitter=%.5fs sim_time_stamp=%s noise_seed=%u(%s) jitter_seed=%u(%s)",
                 raw_topic.c_str(), out_topic.c_str(), cfg.accel_noise_std_mps2, cfg.gyro_noise_std_rad_s,
                 cfg.accel_scale, cfg.gyro_scale, cfg.accel_bias_rw_std, cfg.gyro_bias_rw_std,
                 cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, cfg.accel_quant_mps2, cfg.gyro_quant_rad_s,
                 cfg.reports_orientation ? "true" : "false", stamp_latency_s_, latency_jitter_s_,
+                use_sim_time_stamp_ ? "true" : "false",
                 noise_seed_, noise_from_entropy ? "entropy" : "explicit", jitter_seed_, jitter_src);
 }
 
@@ -191,10 +193,13 @@ void ImuNoiseDelayNode::onFault(const std_msgs::msg::String::SharedPtr msg)
 
     {
         std::lock_guard<std::mutex> lock(state_mtx_);
-        fault_gyro_z_step_  = gz_step;
-        fault_accel_x_step_ = ax_step;
-        fault_silence_      = silence != 0;
-        fault_has_expiry_   = dur_s > 0.0;
+        fault_gyro_z_step_      = gz_step;
+        fault_accel_x_step_     = ax_step;
+        fault_silence_          = silence != 0;
+        fault_has_expiry_       = dur_s > 0.0;
+        pending_fault_duration_ = dur_s > 0.0;
+        pending_fault_dur_s_    = dur_s > 0.0 ? dur_s : 0.0;
+        fault_expire_sim_ns_    = 0;
         if (fault_has_expiry_)
         {
             fault_expire_at_ = std::chrono::steady_clock::now() +
@@ -214,14 +219,18 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         model_.configure(cfg_, cfg_why, noise_seed_);
         rng_.seed(jitter_seed_);
         normal_.reset();
-        last_sample_mono_ns_ = 0;
-        last_out_stamp_ns_   = 0;
-        last_release_tp_     = {};
-        has_last_release_    = false;
-        fault_gyro_z_step_   = 0.0;
-        fault_accel_x_step_  = 0.0;
-        fault_silence_       = false;
-        fault_has_expiry_    = false;
+        last_sample_mono_ns_    = 0;
+        last_raw_sim_ns_        = 0;
+        last_out_stamp_ns_      = 0;
+        last_release_tp_        = {};
+        has_last_release_       = false;
+        fault_gyro_z_step_      = 0.0;
+        fault_accel_x_step_     = 0.0;
+        fault_silence_          = false;
+        fault_has_expiry_       = false;
+        pending_fault_duration_ = false;
+        pending_fault_dur_s_    = 0.0;
+        fault_expire_sim_ns_    = 0;
     }
     if (release_queue_) release_queue_->clear();
     RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] reset state noise_seed=%u jitter_seed=%u", noise_seed_, jitter_seed_);
@@ -242,17 +251,55 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
         const auto    now_tp = std::chrono::steady_clock::now();
         const int64_t now_ns =
             std::chrono::duration_cast<std::chrono::nanoseconds>(now_tp.time_since_epoch()).count();
+        const int64_t raw_sim_ns =
+            static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+            static_cast<int64_t>(msg->header.stamp.nanosec);
 
-        if (fault_has_expiry_ && now_tp >= fault_expire_at_)
+        if (raw_sim_ns > 0 && last_raw_sim_ns_ > 0 && raw_sim_ns < last_raw_sim_ns_)
         {
-            expired_fault       = true;
-            expired_gz          = fault_gyro_z_step_;
-            expired_ax          = fault_accel_x_step_;
-            expired_silent      = fault_silence_;
-            fault_gyro_z_step_  = 0.0;
-            fault_accel_x_step_ = 0.0;
-            fault_silence_      = false;
-            fault_has_expiry_   = false;
+            last_sample_mono_ns_    = 0;
+            if (use_sim_time_stamp_) last_out_stamp_ns_ = 0;
+            fault_gyro_z_step_      = 0.0;
+            fault_accel_x_step_     = 0.0;
+            fault_silence_          = false;
+            fault_has_expiry_       = false;
+            pending_fault_duration_ = false;
+            pending_fault_dur_s_    = 0.0;
+            fault_expire_sim_ns_    = 0;
+        }
+        if (raw_sim_ns > 0) last_raw_sim_ns_ = raw_sim_ns;
+
+        if (fault_has_expiry_)
+        {
+            bool should_expire = false;
+            if (raw_sim_ns > 0)
+            {
+                if (pending_fault_duration_)
+                {
+                    fault_expire_sim_ns_ =
+                        raw_sim_ns + static_cast<int64_t>(std::llround(pending_fault_dur_s_ * 1e9));
+                    pending_fault_duration_ = false;
+                }
+                should_expire = fault_expire_sim_ns_ > 0 && raw_sim_ns >= fault_expire_sim_ns_;
+            }
+            else
+            {
+                should_expire = now_tp >= fault_expire_at_;
+            }
+            if (should_expire)
+            {
+                expired_fault           = true;
+                expired_gz              = fault_gyro_z_step_;
+                expired_ax              = fault_accel_x_step_;
+                expired_silent          = fault_silence_;
+                fault_gyro_z_step_      = 0.0;
+                fault_accel_x_step_     = 0.0;
+                fault_silence_          = false;
+                fault_has_expiry_       = false;
+                pending_fault_duration_ = false;
+                pending_fault_dur_s_    = 0.0;
+                fault_expire_sim_ns_    = 0;
+            }
         }
         if (fault_silence_)
         {
@@ -260,9 +307,6 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
         }
         else
         {
-            const int64_t raw_sim_ns =
-                static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
-                static_cast<int64_t>(msg->header.stamp.nanosec);
             const int64_t sample_time_ns = (raw_sim_ns > 0) ? raw_sim_ns : now_ns;
             const double  dt_s =
                 (last_sample_mono_ns_ > 0 && sample_time_ns > last_sample_mono_ns_)
@@ -279,8 +323,11 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
             sample_in.fault_accel_x_step = fault_accel_x_step_;
             sample_out                   = model_.step(sample_in);
 
-            // Enforce strict monotonic capture timestamp and FIFO serial wire release order.
-            stamp_ns           = (last_out_stamp_ns_ > 0 && now_ns <= last_out_stamp_ns_) ? (last_out_stamp_ns_ + 1) : now_ns;
+            // Enforce strict monotonic capture timestamp (Gazebo sim time when requested, else CLOCK_MONOTONIC)
+            // and FIFO serial wire release order.
+            const int64_t base_stamp_ns = (use_sim_time_stamp_ && raw_sim_ns > 0) ? raw_sim_ns : now_ns;
+            stamp_ns = (last_out_stamp_ns_ > 0 && base_stamp_ns <= last_out_stamp_ns_) ? (last_out_stamp_ns_ + 1)
+                                                                                        : base_stamp_ns;
             last_out_stamp_ns_ = stamp_ns;
 
             const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;

@@ -468,5 +468,56 @@ TEST(ImuNoiseModelTest, AdcQuantizationAndDisabledOrientationMatchRawSixAxisImu)
     }
 }
 
+TEST(ImuNoiseModelTest, MountRotationRecoversBodyOrientationFromWorldImuQuaternion)
+{
+    ImuNoiseConfig cfg{};
+    cfg.accel_noise_std_mps2 = 0.0;
+    cfg.gyro_noise_std_rad_s = 0.0;
+    cfg.accel_bias_rw_std    = 0.0;
+    cfg.gyro_bias_rw_std     = 0.0;
+    cfg.mount_rpy_rad        = {0.37, -0.52, 1.13};
+
+    ImuNoiseModel model;
+    std::string   why;
+    ASSERT_TRUE(model.configure(cfg, why, 7u)) << why;
+
+    // 1. Body aligned with world (world_q_b = identity) => raw IMU reports world_q_imu = b_q_imu.
+    //    Mount un-rotation must recover world_q_b == (0, 0, 0, 1).
+    const auto b_q_imu = imuQuatFromRpy(cfg.mount_rpy_rad[0], cfg.mount_rpy_rad[1], cfg.mount_rpy_rad[2]);
+    ImuSampleInput in{};
+    in.orientation_xyzw = b_q_imu;
+    const auto out_id   = model.step(in);
+    EXPECT_NEAR(out_id.orientation_xyzw[0], 0.0, 1e-12);
+    EXPECT_NEAR(out_id.orientation_xyzw[1], 0.0, 1e-12);
+    EXPECT_NEAR(out_id.orientation_xyzw[2], 0.0, 1e-12);
+    EXPECT_NEAR(out_id.orientation_xyzw[3], 1.0, 1e-12);
+
+    // 2. Arbitrary body pose world_q_b_true => raw IMU reports world_q_imu = world_q_b_true * b_q_imu.
+    const auto world_q_b_true = imuQuatFromRpy(0.25, -0.31, 0.87);
+    const auto world_q_imu    = imuQuatMul(world_q_b_true, b_q_imu);
+    in.orientation_xyzw       = world_q_imu;
+    const auto out_rot        = model.step(in);
+    const double dot = out_rot.orientation_xyzw[0] * world_q_b_true[0] +
+                       out_rot.orientation_xyzw[1] * world_q_b_true[1] +
+                       out_rot.orientation_xyzw[2] * world_q_b_true[2] +
+                       out_rot.orientation_xyzw[3] * world_q_b_true[3];
+    EXPECT_NEAR(std::abs(dot), 1.0, 1e-12);
+    const double sign = dot >= 0.0 ? 1.0 : -1.0;
+    for (std::size_t k = 0; k < 4u; ++k)
+    {
+        EXPECT_NEAR(sign * out_rot.orientation_xyzw[k], world_q_b_true[k], 1e-12);
+    }
+
+    // 3. 90 deg yaw mount (common upside-down / sideways IMU mount) must not double to 180 deg.
+    cfg.mount_rpy_rad = {0.0, 0.0, 0.5 * kPi};
+    ASSERT_TRUE(model.configure(cfg, why, 8u)) << why;
+    in.orientation_xyzw = imuQuatFromRpy(0.0, 0.0, 0.5 * kPi);
+    const auto out90    = model.step(in);
+    EXPECT_NEAR(out90.orientation_xyzw[0], 0.0, 1e-12);
+    EXPECT_NEAR(out90.orientation_xyzw[1], 0.0, 1e-12);
+    EXPECT_NEAR(out90.orientation_xyzw[2], 0.0, 1e-12);
+    EXPECT_NEAR(out90.orientation_xyzw[3], 1.0, 1e-12);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

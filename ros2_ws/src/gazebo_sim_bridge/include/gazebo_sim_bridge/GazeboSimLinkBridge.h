@@ -195,6 +195,9 @@ private:
     std::atomic<double>           current_sim_rate_{1.0};
     int64_t                       cached_contacts_sim_ns_{0};
     std::string                   cached_contacts_gt_suffix_;
+    bool                          imu_uses_sim_time_stamp_ = false;
+    int64_t                       last_imu_sim_ns_         = 0;
+    int64_t                       last_imu_mono_ns_        = 0;
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;

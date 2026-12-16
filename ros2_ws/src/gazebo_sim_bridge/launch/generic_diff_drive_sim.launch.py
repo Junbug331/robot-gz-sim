@@ -206,6 +206,7 @@ def _build_robot_nodes(context, *args, **kwargs):
     sensor_opts = resolve_sensor_options(
         context, robot, defaults, kinematics, pose_spec, use_gzs1, LaunchConfiguration=LaunchConfiguration
     )
+    sensor_opts["use_ros2"] = use_ros2
     world_path = _ensure_world_plugins(
         world_path,
         need_sensors=sensor_opts["need_sensors_plugin"],
@@ -234,7 +235,14 @@ def _build_robot_nodes(context, *args, **kwargs):
         get_package_share_directory=get_package_share_directory,
     )
     imu_remappings = [("/gazebo_sim/imu", "/imu")] if (use_ros2 and not use_gzs1) else []
-    imu_node = build_imu_node(defaults, derived_seeds, sensor_opts["imu_latency_s"], imu_remappings, Node=Node)
+    imu_node = build_imu_node(
+        defaults,
+        derived_seeds,
+        sensor_opts["imu_latency_s"],
+        imu_remappings,
+        Node=Node,
+        use_sim_time_stamp=use_ros2,
+    )
 
     actions = [
         *build_seed_env_actions(derived_seeds, SetEnvironmentVariable=SetEnvironmentVariable),

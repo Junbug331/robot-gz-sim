@@ -38,21 +38,26 @@ private:
 
     gazebo_sim::ImuNoiseConfig cfg_{};
     gazebo_sim::ImuNoiseModel  model_{};
-    uint32_t                   noise_seed_         = 0u;
-    uint32_t                   jitter_seed_        = 0u;
-    double                     stamp_latency_s_    = 0.011;
-    double                     latency_jitter_s_   = 0.001;
+    uint32_t                   noise_seed_          = 0u;
+    uint32_t                   jitter_seed_         = 0u;
+    double                     stamp_latency_s_     = 0.011;
+    double                     latency_jitter_s_    = 0.001;
+    bool                       use_sim_time_stamp_  = false;
     int64_t                    last_sample_mono_ns_ = 0;
+    int64_t                    last_raw_sim_ns_     = 0;
 
     std::mutex                            state_mtx_;
-    int64_t                               last_out_stamp_ns_  = 0;
+    int64_t                               last_out_stamp_ns_      = 0;
     std::chrono::steady_clock::time_point last_release_tp_{};
-    bool                                  has_last_release_   = false;
-    double                                fault_gyro_z_step_  = 0.0;
-    double                                fault_accel_x_step_ = 0.0;
-    bool                                  fault_silence_      = false;
+    bool                                  has_last_release_       = false;
+    double                                fault_gyro_z_step_      = 0.0;
+    double                                fault_accel_x_step_     = 0.0;
+    bool                                  fault_silence_          = false;
     std::chrono::steady_clock::time_point fault_expire_at_{};
-    bool                                  fault_has_expiry_ = false;
+    bool                                  fault_has_expiry_       = false;
+    bool                                  pending_fault_duration_ = false;
+    double                                pending_fault_dur_s_    = 0.0;
+    int64_t                               fault_expire_sim_ns_    = 0;
 
     std::mt19937                                                       rng_{};
     std::normal_distribution<double>                                   normal_{0.0, 1.0};

@@ -195,7 +195,15 @@ def resolve_sensor_options(
     }
 
 
-def build_imu_node(defaults: dict, derived_seeds: dict[str, int], imu_latency_s: str, imu_remappings: list, *, Node):
+def build_imu_node(
+    defaults: dict,
+    derived_seeds: dict[str, int],
+    imu_latency_s: str,
+    imu_remappings: list,
+    *,
+    Node,
+    use_sim_time_stamp: bool = False,
+):
     """Build ImuNoiseDelayNode for simulated IMU latency, bias, and Gaussian noise."""
     return Node(
         package="gazebo_sim_bridge",
@@ -206,6 +214,7 @@ def build_imu_node(defaults: dict, derived_seeds: dict[str, int], imu_latency_s:
                 "jitter_seed": int(derived_seeds["imu_jitter"]),
                 "stamp_latency_s": float(imu_latency_s),
                 "latency_jitter_s": defaults["imu_latency_jitter_s"],
+                "use_sim_time_stamp": bool(use_sim_time_stamp),
                 "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
                 "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
                 "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],

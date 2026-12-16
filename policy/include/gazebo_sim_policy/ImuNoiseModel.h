@@ -176,6 +176,11 @@ inline std::array<double, 4> imuQuatMul(const std::array<double, 4> &a, const st
     };
 }
 
+inline std::array<double, 4> imuQuatConj(const std::array<double, 4> &a_q_b)
+{
+    return {-a_q_b[0], -a_q_b[1], -a_q_b[2], a_q_b[3]};
+}
+
 class ImuNoiseModel
 {
 public:
@@ -221,21 +226,23 @@ public:
             gyro_bias_[k] += cfg_.gyro_bias_rw_std * root_dt * normal_(rng_);
         }
 
-        const auto a_rot = imuRotateVec(b_R_imu_, in.accel_mps2);
-        const auto g_rot = imuRotateVec(b_R_imu_, in.gyro_rad_s);
-        const auto q_rot = imuQuatMul(in.orientation_xyzw, b_q_imu_);
+        const auto  b_accel_vec = imuRotateVec(b_R_imu_, in.accel_mps2);
+        const auto  b_gyro_vec  = imuRotateVec(b_R_imu_, in.gyro_rad_s);
+        const auto &world_q_imu = in.orientation_xyzw;
+        const auto  imu_q_b     = imuQuatConj(b_q_imu_);
+        const auto  world_q_b   = imuQuatMul(world_q_imu, imu_q_b);
 
         ImuSampleOutput out;
         out.accel_mps2 = {
-            cfg_.accel_scale * a_rot[0] + accel_bias_[0] + in.fault_accel_x_step +
+            cfg_.accel_scale * b_accel_vec[0] + accel_bias_[0] + in.fault_accel_x_step +
                 cfg_.accel_noise_std_mps2 * normal_(rng_),
-            cfg_.accel_scale * a_rot[1] + accel_bias_[1] + cfg_.accel_noise_std_mps2 * normal_(rng_),
-            cfg_.accel_scale * a_rot[2] + accel_bias_[2] + cfg_.accel_noise_std_mps2 * normal_(rng_),
+            cfg_.accel_scale * b_accel_vec[1] + accel_bias_[1] + cfg_.accel_noise_std_mps2 * normal_(rng_),
+            cfg_.accel_scale * b_accel_vec[2] + accel_bias_[2] + cfg_.accel_noise_std_mps2 * normal_(rng_),
         };
         out.gyro_rad_s = {
-            cfg_.gyro_scale * g_rot[0] + gyro_bias_[0] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
-            cfg_.gyro_scale * g_rot[1] + gyro_bias_[1] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
-            cfg_.gyro_scale * g_rot[2] + gyro_bias_[2] + in.fault_gyro_z_step +
+            cfg_.gyro_scale * b_gyro_vec[0] + gyro_bias_[0] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
+            cfg_.gyro_scale * b_gyro_vec[1] + gyro_bias_[1] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
+            cfg_.gyro_scale * b_gyro_vec[2] + gyro_bias_[2] + in.fault_gyro_z_step +
                 cfg_.gyro_noise_std_rad_s * normal_(rng_),
         };
         if (cfg_.accel_quant_mps2 > 0.0)
@@ -256,23 +263,24 @@ public:
             {
                 yaw_drift_rad_ += (gyro_bias_[2] + in.fault_gyro_z_step) * dt_s;
             }
-            auto q_out = q_rot;
+            auto world_q_b_out = world_q_b;
             if (cfg_.orient_rp_noise_std_rad > 0.0 || cfg_.orient_yaw_noise_std_rad > 0.0 || cfg_.orient_yaw_bias_drift)
             {
                 const double d_roll  = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
                 const double d_pitch = cfg_.orient_rp_noise_std_rad > 0.0 ? cfg_.orient_rp_noise_std_rad * normal_(rng_) : 0.0;
                 const double d_yaw   = yaw_drift_rad_ +
                     (cfg_.orient_yaw_noise_std_rad > 0.0 ? cfg_.orient_yaw_noise_std_rad * normal_(rng_) : 0.0);
-                q_out = imuQuatMul(imuQuatFromRpy(0.0, 0.0, d_yaw),
-                                   imuQuatMul(q_rot, imuQuatFromRpy(d_roll, d_pitch, 0.0)));
-                const double n = std::sqrt(q_out[0] * q_out[0] + q_out[1] * q_out[1] +
-                                           q_out[2] * q_out[2] + q_out[3] * q_out[3]);
+                world_q_b_out = imuQuatMul(imuQuatFromRpy(0.0, 0.0, d_yaw),
+                                           imuQuatMul(world_q_b, imuQuatFromRpy(d_roll, d_pitch, 0.0)));
+                const double n = std::sqrt(world_q_b_out[0] * world_q_b_out[0] + world_q_b_out[1] * world_q_b_out[1] +
+                                           world_q_b_out[2] * world_q_b_out[2] + world_q_b_out[3] * world_q_b_out[3]);
                 if (n > 1e-12 && std::isfinite(n))
                 {
-                    q_out = {q_out[0] / n, q_out[1] / n, q_out[2] / n, q_out[3] / n};
+                    world_q_b_out = {world_q_b_out[0] / n, world_q_b_out[1] / n, world_q_b_out[2] / n,
+                                     world_q_b_out[3] / n};
                 }
             }
-            out.orientation_xyzw = q_out;
+            out.orientation_xyzw = world_q_b_out;
         }
         out.accel_bias_mps2  = accel_bias_;
         out.gyro_bias_rad_s  = gyro_bias_;
