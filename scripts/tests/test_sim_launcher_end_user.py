@@ -25,6 +25,9 @@ class TestSimLauncherEndUser(unittest.TestCase):
             "dual_lidar_amr",
             "generic_diff_drive",
             "lifter_amr",
+            "tb3_burger_omx",
+            "tb3_pi_omx",
+            "tb3_pi_so101",
             "trolley_cart",
         }
         self.assertEqual(stems, expected)
@@ -113,7 +116,7 @@ class TestSimLauncherEndUser(unittest.TestCase):
         )
         plain = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout)
         self.assertIn("=== robot-gz-sim Doctor ===", plain)
-        self.assertIn("Models:        7", plain)
+        self.assertIn("Models:        10", plain)
         self.assertIn("./sim.sh --ros2", plain)
 
 

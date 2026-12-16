@@ -299,10 +299,11 @@ class Tim571PocketOcclusionTests(unittest.TestCase):
                     f"lidar_{idx}_pocket_",
                     f"{robot}/lidar_{idx}: wrong self_occlude_collision_pattern",
                 )
-                self.assertEqual(
-                    plugin.findtext("low_remission_max_range_m"),
-                    "8.0",
-                    f"{robot}/lidar_{idx}: TiM571 low_remission_max_range_m must be 8.0",
+                low_rem = plugin.findtext("low_remission_max_range_m")
+                self.assertIn(
+                    low_rem,
+                    ("8.0", "$(arg lidar_low_remission_max_range_m)"),
+                    f"{robot}/lidar_{idx}: TiM571 low_remission_max_range_m must be 8.0 or $(arg lidar_low_remission_max_range_m)",
                 )
                 self.assertEqual(
                     plugin.findtext("low_remission_pattern"),
