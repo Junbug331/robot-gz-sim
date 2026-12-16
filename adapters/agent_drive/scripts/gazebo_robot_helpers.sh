@@ -1,6 +1,15 @@
 # Shared helper functions for run_gazebo_robot.sh, run_gazebo_fleet.sh, and run_orgo_deck.sh
 # (sourced under set -euo pipefail; not directly executable).
 
+_HELPERS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -d "${_HELPERS_DIR}/lib" ]; then
+    _HELPERS_LIB_DIR="${_HELPERS_DIR}/lib"
+else
+    _HELPERS_LIB_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)/lib"
+fi
+# shellcheck source=./lib/lifecycle.sh
+source "${_HELPERS_LIB_DIR}/lifecycle.sh"
+
 gazebo_profile_model() {
     python3 -B - "$@" <<'PY'
 import re
@@ -180,20 +189,13 @@ EOF
     fi
 }
 
-# Resolve how agent_drive_web_live will be executed: container | ephemeral | host.
-# Sets WEB_LAUNCH_MODE, AGENT_CONTAINER, and WEB_IMAGE.
 WEB_LAUNCH_MODE="host"
 AGENT_CONTAINER=""
 WEB_IMAGE=""
 
 resolve_web_execution_mode() {
-    local agent_container_arg="$1"
-    local web_image_arg="$2"
-    local web_image_explicit="$3"
-    local can_lift_deck="$4"
-    local dry_run="$5"
-    local caller="${6:-run_gazebo_robot}"
-
+    local agent_container_arg="$1" web_image_arg="$2" web_image_explicit="$3"
+    local can_lift_deck="$4" dry_run="$5" caller="${6:-run_gazebo_robot}"
     WEB_LAUNCH_MODE="host"
     AGENT_CONTAINER=""
     WEB_IMAGE=""
@@ -220,10 +222,7 @@ resolve_web_execution_mode() {
                 return 2
             fi
         fi
-        WEB_LAUNCH_MODE="ephemeral"
-        AGENT_CONTAINER=""
-        WEB_IMAGE="$web_image_arg"
-        return 0
+        WEB_LAUNCH_MODE="ephemeral"; WEB_IMAGE="$web_image_arg"; return 0
     fi
 
     if [ "$agent_container_arg" = "ephemeral" ]; then
@@ -237,10 +236,7 @@ resolve_web_execution_mode() {
                 return 2
             fi
         fi
-        WEB_LAUNCH_MODE="ephemeral"
-        AGENT_CONTAINER=""
-        WEB_IMAGE="$web_image_arg"
-        return 0
+        WEB_LAUNCH_MODE="ephemeral"; WEB_IMAGE="$web_image_arg"; return 0
     fi
 
     if [ "$agent_container_arg" = "none" ]; then
@@ -248,10 +244,7 @@ resolve_web_execution_mode() {
             echo "[${caller}] REFUSED: --agent-container none conflicts with --web-image '${web_image_arg}' (omit --agent-container or pass --agent-container ephemeral for Docker, or omit --web-image for bare host)" >&2
             return 2
         fi
-        WEB_LAUNCH_MODE="host"
-        AGENT_CONTAINER=""
-        WEB_IMAGE=""
-        return 0
+        WEB_LAUNCH_MODE="host"; return 0
     fi
 
     if [ "$agent_container_arg" = "auto" ]; then
@@ -260,10 +253,7 @@ resolve_web_execution_mode() {
                 echo "[${caller}] REFUSED: --web-image '${web_image_arg}' is not present locally" >&2
                 return 2
             fi
-            WEB_LAUNCH_MODE="ephemeral"
-            AGENT_CONTAINER=""
-            WEB_IMAGE="$web_image_arg"
-            return 0
+            WEB_LAUNCH_MODE="ephemeral"; WEB_IMAGE="$web_image_arg"; return 0
         fi
         if [ "$has_docker" -eq 1 ]; then
             local _cand_c _running _net_mode
@@ -272,29 +262,18 @@ resolve_web_execution_mode() {
                 if [ "$_running" = "true" ]; then
                     _net_mode="$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$_cand_c" 2>/dev/null || echo "")"
                     if [ "$_net_mode" = "host" ]; then
-                        AGENT_CONTAINER="$_cand_c"
-                        WEB_LAUNCH_MODE="container"
-                        WEB_IMAGE=""
-                        return 0
+                        AGENT_CONTAINER="$_cand_c"; WEB_LAUNCH_MODE="container"; return 0
                     fi
                     echo "[${caller}] NOTE: skipping running container '${_cand_c}' because NetworkMode='${_net_mode}' (requires 'host' to reach loopback relays)" >&2
                 fi
             done
-            if [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ] &&
-                docker image inspect "$web_image_arg" >/dev/null 2>&1; then
-                WEB_LAUNCH_MODE="ephemeral"
-                AGENT_CONTAINER=""
-                WEB_IMAGE="$web_image_arg"
-                return 0
+            if [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ] && docker image inspect "$web_image_arg" >/dev/null 2>&1; then
+                WEB_LAUNCH_MODE="ephemeral"; WEB_IMAGE="$web_image_arg"; return 0
             fi
         fi
-        WEB_LAUNCH_MODE="host"
-        AGENT_CONTAINER=""
-        WEB_IMAGE=""
-        return 0
+        WEB_LAUNCH_MODE="host"; return 0
     fi
 
-    # Explicit external container name.
     AGENT_CONTAINER="$agent_container_arg"
     WEB_LAUNCH_MODE="container"
     if [ "$dry_run" -eq 0 ]; then
@@ -316,72 +295,6 @@ resolve_web_execution_mode() {
     return 0
 }
 
-# Keep at most max_keep inactive launcher-created folders matching <prefix>_YYYYmmdd_HHMMSS_<pid>.
-# Foreign folders, symlinks, keep_dir, and any folder whose trailing PID is still alive are untouched.
-prune_auto_log_dirs() {
-    local log_parent="$1" keep_dir="$2" max_keep="$3" marker_name="${4:-.gazebo_robot_auto_log}"
-    [ -d "$log_parent" ] || return 0
-    python3 -B - "$log_parent" "$keep_dir" "$max_keep" "${GAZEBO_DIR}/robots" "$marker_name" <<'PY'
-import os, re, shutil, sys
-parent = os.path.abspath(sys.argv[1])
-keep = os.path.abspath(sys.argv[2])
-max_keep = max(1, int(sys.argv[3]))
-robots_dir = sys.argv[4]
-marker_name = sys.argv[5]
-own_pat = re.compile(r"^[A-Za-z0-9_.-]+_[0-9]{8}_[0-9]{6}_([0-9]+)$")
-entries = []
-for name in os.listdir(parent):
-    m = own_pat.match(name)
-    if not m:
-        continue
-    path = os.path.join(parent, name)
-    if os.path.islink(path) or not os.path.isdir(path):
-        continue
-    stem = name.rsplit("_", 3)[0]
-    marker = os.path.join(path, marker_name)
-    if marker_name == ".gazebo_robot_auto_log" and not os.path.isfile(os.path.join(robots_dir, stem + ".robot.yaml")):
-        continue
-    if os.path.islink(marker) or not os.path.isfile(marker):
-        continue
-    if path == keep or os.path.isdir(f"/proc/{m.group(1)}"):
-        continue
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        continue
-    entries.append((mtime, path))
-entries.sort(key=lambda item: item[0], reverse=True)
-# Reserve one slot for keep_dir so total kept automatic folders (including the live run) stays <= max_keep.
-for _, path in entries[max(0, max_keep - 1):]:
-    shutil.rmtree(path, ignore_errors=True)
-PY
-}
-
-start_speed_monitor() {
-    parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
-    : > "${LOG_DIR}/sim_speed.log"
-    python3 -uB "${SIM_SCRIPTS:-${SCRIPT_DIR}/../../../scripts}/checks/sim_clock_ratio.py" --container "$META_CONTAINER_ID" \
-        --startup-timeout-s "$TIMEOUT_S" --stopping-file "${RUN_DIR}/gazebo.meta.stopping" \
-        --monitor "${LOG_DIR}/sim_speed.log" >&2 &
-    SPEED_PID=$!
-    while [ ! -s "${LOG_DIR}/sim_speed.log" ] && kill -0 "$SPEED_PID" 2>/dev/null; do
-        sleep 0.1
-    done
-}
-
-sim_is_exiting() {
-    [ -n "$SIM_PID" ] || return 1
-    if [ -f "${RUN_DIR}/gazebo.meta.stopping" ] || ! kill -0 "$SIM_PID" 2>/dev/null; then
-        return 0
-    fi
-    parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
-    [[ "$META_CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]] || return 1
-    local running
-    running="$(docker inspect -f '{{.State.Running}}' "$META_CONTAINER_ID" 2>/dev/null)" || return 1
-    [ "$running" = false ]
-}
-
-# Detect compiled Gazebo Sim wheel + LiDAR backends in an ELF binary (never guess from filename).
 is_gazebo_on_binary() {
     local container="$1" bin_path="$2"
     local probe='import sys
@@ -396,13 +309,12 @@ sys.exit(0 if ok else 1)'
     fi
 }
 
-# Resolve a verified BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary, or refuse with the exact build command.
 resolve_gazebo_web_binary() {
     local repo_root="$1" container="$2" explicit_bin="$3" dry_run="$4" caller="${5:-run_gazebo_robot}"
     local repo_name=""
-    [ -n "$repo_root" ] && repo_name="$(basename "$repo_root")"
+    if [ -n "$repo_root" ]; then repo_name="$(basename "$repo_root")"; fi
 
-    local candidates=()
+    local -a candidates=()
     local explicit=0
     if [ -n "$explicit_bin" ]; then
         if [ -z "$container" ] && [ ! -e "$explicit_bin" ] && [ -n "$repo_root" ] && [ -e "${repo_root}/${explicit_bin}" ]; then
@@ -442,10 +354,10 @@ resolve_gazebo_web_binary() {
     fi
 
     WEB_BIN=""
-    local off_bins=()
-    local cand
+    local -a off_bins=()
+    local cand is_exec
     for cand in "${candidates[@]}"; do
-        local is_exec=0
+        is_exec=0
         if [ -n "$container" ]; then
             docker exec "$container" test -x "$cand" 2>/dev/null && is_exec=1 || true
         else
@@ -478,7 +390,6 @@ resolve_gazebo_web_binary() {
         gazebo_build_hint "$repo_root" "$container" >&2
         return 2
     fi
-
     if [ "$dry_run" -eq 1 ]; then
         WEB_BIN="(unbuilt; needs BUILD_ROS_GAZEBO_SIM=ON)"
         if [ "${#off_bins[@]}" -gt 0 ]; then
@@ -486,7 +397,6 @@ resolve_gazebo_web_binary() {
         fi
         return 0
     fi
-
     if [ "${#off_bins[@]}" -gt 0 ]; then
         echo "[${caller}] REFUSED: only BUILD_ROS_GAZEBO_SIM=OFF agent_drive_web_live binary(ies) found (${off_bins[*]}). Refusing to launch into a CAN error." >&2
     else
@@ -494,277 +404,4 @@ resolve_gazebo_web_binary() {
     fi
     gazebo_build_hint "$repo_root" "$container" >&2
     return 2
-}
-
-# Parse key=value lines from gazebo.meta without external pipes (safe under set -o pipefail).
-META_CONTAINER_ID=""
-META_RUN_ID=""
-META_UDS_DIR=""
-META_XAUTH_FILE=""
-META_XAUTH_DIR=""
-META_HOST_RELAY_PID=""
-META_X11_RELAY_PID=""
-
-parse_gazebo_meta() {
-    local meta_file="$1"
-    META_CONTAINER_ID=""
-    META_RUN_ID=""
-    META_UDS_DIR=""
-    META_XAUTH_FILE=""
-    META_XAUTH_DIR=""
-    META_HOST_RELAY_PID=""
-    META_X11_RELAY_PID=""
-    [ -f "$meta_file" ] || return 0
-    local key val
-    while IFS='=' read -r key val; do
-        case "$key" in
-            container_id) META_CONTAINER_ID="$val" ;;
-            run_id) META_RUN_ID="$val" ;;
-            uds_dir) META_UDS_DIR="$val" ;;
-            xauth_file) META_XAUTH_FILE="$val" ;;
-            xauth_dir) META_XAUTH_DIR="$val" ;;
-            host_relay_pid) META_HOST_RELAY_PID="$val" ;;
-            x11_relay_pid) META_X11_RELAY_PID="$val" ;;
-        esac
-    done <"$meta_file"
-}
-
-# Remove a Docker container by ID, reporting unexpected errors instead of silencing them.
-docker_rm_checked() {
-    local cid="$1"
-    local err=""
-    if ! err="$(docker rm -f "$cid" 2>&1 >/dev/null)"; then
-        case "$err" in
-            *"No such container"*|*"already in progress"*) ;;
-            *) echo "[run_gazebo_robot] WARN: docker rm -f ${cid} failed: ${err}" >&2 ;;
-        esac
-    fi
-}
-
-stop_ephemeral_web_container() {
-    local cid_file="$1"
-    [ -n "$cid_file" ] && [ -s "$cid_file" ] || return 0
-    local cid=""
-    cid="$(tr -d ' \t\r\n' <"$cid_file" 2>/dev/null || true)"
-    if [[ "$cid" =~ ^[0-9a-f]{12,64}$ ]]; then
-        timeout -k 2 10 docker stop -t 5 "$cid" >/dev/null 2>&1 || true
-        docker_rm_checked "$cid"
-    fi
-}
-
-# Background pidfd watcher: if parent_pid dies (even via SIGKILL), reap the ephemeral container in cid_file.
-start_ephemeral_web_watchdog() {
-    local parent_pid="$1" cid_file="$2"
-    python3 -B - "$parent_pid" "$cid_file" >/dev/null 2>&1 <<'PY' &
-import os, select, subprocess, sys, time
-ppid = int(sys.argv[1])
-cid_file = sys.argv[2]
-try:
-    fd = os.pidfd_open(ppid)
-except OSError:
-    sys.exit(0)
-try:
-    select.select([fd], [], [])
-finally:
-    os.close(fd)
-for _ in range(5):
-    if os.path.isfile(cid_file) and os.path.getsize(cid_file) > 0:
-        break
-    time.sleep(0.05)
-if os.path.isfile(cid_file):
-    try:
-        cid = open(cid_file, encoding="utf-8").read().strip()
-    except OSError:
-        cid = ""
-    if cid:
-        subprocess.run(["docker", "stop", "-t", "5", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-PY
-    echo "$!"
-}
-
-# Wait briefly if a freshly forked child has not yet exec'd past run_gazebo_robot.sh.
-stop_child_with_exec_grace() {
-    local pid="$1" timeout_tenths="$2"
-    shift 2
-    [ -n "$pid" ] && [ -d "/proc/${pid}" ] || return 0
-    local i cmd
-    for i in 1 2 3 4 5; do
-        [ -r "/proc/${pid}/cmdline" ] || return 0
-        cmd="$(tr '\0' ' ' <"/proc/${pid}/cmdline" 2>/dev/null || true)"
-        case "$cmd" in
-            *run_gazebo_robot.sh*|*run_gazebo_fleet.sh*) sleep 0.1 ;;
-            *) break ;;
-        esac
-    done
-    stop_pid_if_cmdline_matches "$pid" "$timeout_tenths" "$@"
-}
-
-stop_web_process() {
-    local container="$1" run_dir="$2" cont_run_dir="$3" web_pid="$4" web_cid_file="${5:-}"
-    local needle="${cont_run_dir}/profile/main.yaml"
-    if [ -n "$web_cid_file" ]; then
-        stop_ephemeral_web_container "$web_cid_file"
-    fi
-    if [ -n "$container" ] && [ -n "$run_dir" ]; then
-        local cpid=""
-        if [ -f "${run_dir}/agent_drive.pid" ]; then
-            cpid="$(tr -dc '0-9' <"${run_dir}/agent_drive.pid" 2>/dev/null || true)"
-        fi
-        # Signal recorded PID if present, and also sweep any early-boot process matching this run's profile path.
-        docker exec "$container" bash -c '
-            cpid="$1"; needle="$2"
-            kill_pid() {
-                local p="$1"
-                [ -r "/proc/${p}/cmdline" ] || return 0
-                local cmd
-                cmd="$(tr "\0" " " <"/proc/${p}/cmdline" 2>/dev/null || true)"
-                case "$cmd" in *"$needle"*) ;; *) return 0 ;; esac
-                kill -TERM "$p" 2>/dev/null || true
-                for _ in $(seq 1 30); do
-                    [ ! -d "/proc/${p}" ] && return 0
-                    sleep 0.1
-                done
-                [ -r "/proc/${p}/cmdline" ] || return 0
-                cmd="$(tr "\0" " " <"/proc/${p}/cmdline" 2>/dev/null || true)"
-                case "$cmd" in *"$needle"*) kill -KILL "$p" 2>/dev/null || true ;; esac
-            }
-            [ -n "$cpid" ] && kill_pid "$cpid"
-            for entry in /proc/[0-9]*; do
-                p="${entry#/proc/}"
-                [ "$p" = "$$" ] && continue
-                [ "$p" = "$cpid" ] && continue
-                kill_pid "$p"
-            done
-        ' _ "$cpid" "$needle" || echo "[run_gazebo_robot] WARN: failed to stop web_live in container ${container}" >&2
-    fi
-    if [ -n "$web_pid" ]; then
-        if [ -n "$web_cid_file" ]; then
-            stop_child_with_exec_grace "$web_pid" 30 "docker" "$web_cid_file"
-        elif [ -n "$container" ]; then
-            stop_child_with_exec_grace "$web_pid" 30 "$container" "$cont_run_dir"
-        else
-            stop_child_with_exec_grace "$web_pid" 30 "main.yaml" "$cont_run_dir"
-        fi
-    fi
-}
-
-stop_sim_process() {
-    local run_dir="$1" sim_pid="$2"
-    if [ -n "$sim_pid" ]; then
-        stop_child_with_exec_grace "$sim_pid" 200 "run_gazebo_sim.sh" "$run_dir"
-    fi
-    [ -n "$run_dir" ] || return 0
-    parse_gazebo_meta "${run_dir}/gazebo.meta"
-    if [[ "$META_CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]; then
-        docker_rm_checked "$META_CONTAINER_ID"
-    fi
-    if [[ "$META_RUN_ID" =~ ^[A-Za-z0-9_.-]{6,64}$ ]]; then
-        local ps_out="" cid=""
-        if ps_out="$(docker ps -a -q --no-trunc --filter "label=gazebo_sim_run_id=${META_RUN_ID}" 2>&1)"; then
-            while IFS= read -r cid; do
-                if [[ "$cid" =~ ^[0-9a-f]{12,64}$ ]]; then
-                    docker_rm_checked "$cid"
-                elif [ -n "$cid" ]; then
-                    echo "[run_gazebo_robot] WARN: ignoring non-ID docker ps line: ${cid}" >&2
-                fi
-            done <<< "$ps_out"
-        else
-            echo "[run_gazebo_robot] WARN: docker ps leftover sweep failed for run_id=${META_RUN_ID}: ${ps_out}" >&2
-        fi
-    fi
-    if [ -n "$META_UDS_DIR" ]; then
-        [ -n "$META_HOST_RELAY_PID" ] && stop_pid_if_cmdline_matches "$META_HOST_RELAY_PID" 20 "tcp_uds_relay.py" "$META_UDS_DIR"
-        [ -n "$META_X11_RELAY_PID" ] && stop_pid_if_cmdline_matches "$META_X11_RELAY_PID" 20 "tcp_uds_relay.py" "$META_UDS_DIR"
-    fi
-    if [ -n "$META_XAUTH_FILE" ] && [ -f "$META_XAUTH_FILE" ] && [[ "$(basename "$META_XAUTH_FILE")" == xauth.* ]]; then
-        rm -f "$META_XAUTH_FILE"
-    fi
-    if [ -n "$META_XAUTH_DIR" ] && [ -d "$META_XAUTH_DIR" ] && [[ "$(basename "$META_XAUTH_DIR")" == gazebo_sim_xauth.* ]]; then
-        rm -rf "$META_XAUTH_DIR"
-    fi
-    if [ -n "$META_UDS_DIR" ] && [ -d "$META_UDS_DIR" ] && [[ "$(basename "$META_UDS_DIR")" == gazebo_sim_uds.* ]]; then
-        rm -rf "$META_UDS_DIR"
-    fi
-}
-
-# Wait within timeout_s for web_live HTTP readiness AND live robot wheel connection (proving spawn completed).
-wait_for_web_and_robot() {
-    local web_port="$1" timeout_s="$2" web_pid="$3" sim_pid="$4" web_log="$5" sim_log="$6"
-    local deadline_s now_s http_ok=0 motor_ok=0
-    deadline_s="$(python3 -c 'import sys, time; print(f"{time.monotonic() + float(sys.argv[1]):.3f}")' "$timeout_s")"
-    while true; do
-        if [ ! -d "/proc/${web_pid}" ]; then
-            echo "[run_gazebo_robot] FATAL: agent_drive_web_live exited before becoming ready (see ${web_log}):" >&2
-            tail -n 80 "$web_log" >&2 || true
-            return 1
-        fi
-        if [ ! -d "/proc/${sim_pid}" ]; then
-            echo "[run_gazebo_robot] FATAL: Gazebo exited while waiting for agent_drive_web_live (see ${sim_log}):" >&2
-            tail -n 80 "$sim_log" >&2 || true
-            return 1
-        fi
-        if [ "$http_ok" -eq 0 ]; then
-            if python3 -c 'import sys, urllib.request
-try:
-    with urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/tools", timeout=0.5) as r:
-        sys.exit(0 if r.status == 200 else 1)
-except Exception:
-    sys.exit(1)' "$web_port" 2>/dev/null; then
-                http_ok=1
-            fi
-        fi
-        if [ "$http_ok" -eq 1 ]; then
-            if python3 -c 'import json, sys, urllib.request
-try:
-    with urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/api/motor/status", timeout=0.5) as r:
-        data = json.loads(r.read().decode("utf-8"))
-        sys.exit(0 if data.get("motor_connected") is True else 1)
-except Exception:
-    sys.exit(1)' "$web_port" 2>/dev/null; then
-                motor_ok=1
-                return 0
-            fi
-        fi
-        now_s="$(python3 -c 'import time; print(f"{time.monotonic():.3f}")')"
-        if python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$now_s" "$deadline_s"; then
-            if [ "$http_ok" -eq 0 ]; then
-                echo "[run_gazebo_robot] FATAL: agent_drive_web_live did not answer HTTP on 127.0.0.1:${web_port} within ${timeout_s} s (see ${web_log}):" >&2
-            else
-                echo "[run_gazebo_robot] FATAL: Gazebo robot did not connect GZ_WHEEL_STATE to web_live within ${timeout_s} s (see ${sim_log} and ${web_log}):" >&2
-            fi
-            tail -n 80 "$web_log" >&2 || true
-            return 1
-        fi
-        sleep 0.2
-    done
-}
-
-# Pre-select the generated deterministic 2D map and verify the server accepted it (never silenced).
-preselect_deterministic_map() {
-    local web_port="$1" map_rel="$2"
-    python3 -B - "$web_port" "$map_rel" <<'PY'
-import json, sys, urllib.error, urllib.request
-port, map_rel = sys.argv[1], sys.argv[2]
-req = urllib.request.Request(
-    f"http://127.0.0.1:{port}/api/maps/mode",
-    data=json.dumps({"mode": "load", "file": map_rel}).encode("utf-8"),
-    headers={"Content-Type": "application/json"},
-    method="POST",
-)
-try:
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        body = resp.read().decode("utf-8", errors="replace")
-        if resp.status != 200:
-            print(f"[run_gazebo_robot] FATAL: map pre-select HTTP {resp.status}: {body}", file=sys.stderr)
-            sys.exit(1)
-        data = json.loads(body)
-        if data.get("ok") is False or data.get("error"):
-            print(f"[run_gazebo_robot] FATAL: map pre-select refused: {body}", file=sys.stderr)
-            sys.exit(1)
-        print(f"[run_gazebo_robot] Map pre-selected: {map_rel} ({body.strip()})")
-except Exception as exc:
-    print(f"[run_gazebo_robot] FATAL: map pre-select failed for {map_rel}: {exc}", file=sys.stderr)
-    sys.exit(1)
-PY
 }

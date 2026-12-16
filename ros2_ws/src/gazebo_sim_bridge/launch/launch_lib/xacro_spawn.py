@@ -1,0 +1,150 @@
+"""Robot xacro expansion, robot_state_publisher, and ros_gz_sim entity spawn actions."""
+
+import os
+
+from launch_lib.model_loader import xacro_declares_arg
+
+OPTIONAL_XACRO_ARGS = (
+    "wheel_state_rate_hz",
+    "enable_battery_discharge",
+    "hold_at_dock_torque_nm",
+    "lidar_scan_rate_hz",
+    "lidar_low_remission_max_range_m",
+    "lidar_heavy_tail_prob",
+    "lidar_burst_dropout_prob",
+    "lidar_model",
+    "stock_unballasted",
+    "enable_front_anti_tip_caster",
+    "rear_ballast_mass_kg",
+    "wrist_d435_pitch_rad",
+    "arm_init_pose",
+)
+
+
+def build_xacro_and_spawn_actions(
+    context,
+    robot: str,
+    models_root: str,
+    defaults: dict,
+    kinematics: dict,
+    derived_seeds: dict[str, int],
+    sensor_opts: dict,
+    spawn_pose: dict[str, str],
+    *,
+    LaunchConfiguration,
+    Command,
+    ParameterValue,
+    Node,
+) -> tuple[str, object, object]:
+    """Build robot_state_publisher (xacro) and ros_gz_sim create spawn nodes."""
+    xacro_path = os.path.join(models_root, robot, f"{robot}.urdf.xacro")
+    if not os.path.isfile(xacro_path):
+        raise RuntimeError(f"robot xacro not found: '{xacro_path}'")
+
+    xacro_args = [
+        f"slices_per_rev:={sensor_opts['slices_per_rev']}",
+        f"zero_slip:={sensor_opts['zero_slip']}",
+        f"watchdog_ms:={sensor_opts['watchdog_ms']}",
+        f"unsafe_disable_watchdog_for_red_test:={sensor_opts['unsafe_wd']}",
+        f"lidar_noise_std_m:={sensor_opts['lidar_noise_std_m']}",
+        f"enable_lidar_1:={sensor_opts['enable_lidar_1']}",
+        f"wheel_noise_seed:={derived_seeds['wheel']}",
+        f"lidar_0_noise_seed:={derived_seeds['lidar_0']}",
+        f"lidar_1_noise_seed:={derived_seeds['lidar_1']}",
+        f"depth_0_noise_seed:={derived_seeds['depth_0']}",
+        f"depth_1_noise_seed:={derived_seeds['depth_1']}",
+        f"arm_noise_seed:={derived_seeds['arm']}",
+    ]
+    calibrated = LaunchConfiguration("rig93_calibrated_lidar_mounts").perform(context).strip().lower()
+    if calibrated not in ("true", "false"):
+        raise RuntimeError("rig93_calibrated_lidar_mounts must be true or false")
+    if calibrated == "true":
+        if not (
+            kinematics["supports_calibrated_lidar_mounts"]
+            and xacro_declares_arg(xacro_path, "rig93_calibrated_lidar_mounts")
+        ):
+            raise RuntimeError(f"rig93_calibrated_lidar_mounts is not supported by robot '{robot}'")
+        xacro_args.append("rig93_calibrated_lidar_mounts:=true")
+    lidar_scan_z_m = sensor_opts["lidar_scan_z_m"]
+    if lidar_scan_z_m and lidar_scan_z_m != "auto":
+        xacro_args.append(f"lidar_scan_z_m:={lidar_scan_z_m}")
+    if sensor_opts["use_gpu_lidar"]:
+        xacro_args.extend([
+            "lidar_backend:=gpu_lidar",
+            f"gpu_lidar_sub_sweeps:={sensor_opts['gpu_lidar_sub_sweeps']}",
+        ])
+    if sensor_opts["enable_bumper_contact"]:
+        xacro_args.append("enable_bumper_contact:=true")
+    if sensor_opts["enable_arm"].lower() == "true":
+        xacro_args.append("enable_arm:=true")
+    if sensor_opts["enable_gripper"].lower() == "true" and xacro_declares_arg(xacro_path, "enable_gripper"):
+        xacro_args.append("enable_gripper:=true")
+    if sensor_opts["use_slip_map"].lower() == "true":
+        xacro_args.append("use_slip_map:=true")
+        if sensor_opts["slip_map_uri"]:
+            xacro_args.append(f"slip_map_uri:={sensor_opts['slip_map_uri']}")
+    if sensor_opts["initial_lift_h"] > 1e-6:
+        xacro_args.append(f"initial_lift_height_m:={sensor_opts['initial_lift_h']:.4f}")
+    if kinematics["has_depth"]:
+        xacro_args.extend([
+            f"enable_front_d455_color:={'true' if sensor_opts['f_color'] else 'false'}",
+            f"enable_front_d455_depth:={'true' if sensor_opts['f_depth'] else 'false'}",
+            f"enable_front_d455_infra:={'true' if sensor_opts['f_infra'] else 'false'}",
+            f"enable_front_d455_imu:={'true' if sensor_opts['f_imu'] else 'false'}",
+            f"enable_back_d455_color:={'true' if sensor_opts['b_color'] else 'false'}",
+            f"enable_back_d455_depth:={'true' if sensor_opts['b_depth'] else 'false'}",
+            f"enable_back_d455_infra:={'true' if sensor_opts['b_infra'] else 'false'}",
+            f"enable_back_d455_imu:={'true' if sensor_opts['b_imu'] else 'false'}",
+            f"d455_depth_width:={sensor_opts['d455_depth_w']}",
+            f"d455_depth_height:={sensor_opts['d455_depth_h']}",
+            f"d455_depth_fps:={sensor_opts['d455_depth_fps']}",
+            f"d455_color_width:={sensor_opts['d455_color_w']}",
+            f"d455_color_height:={sensor_opts['d455_color_h']}",
+            f"d455_color_fps:={sensor_opts['d455_color_fps']}",
+            f"enable_wt901_imu:={'true' if sensor_opts['enable_wt901_imu'] else 'false'}",
+        ])
+    if sensor_opts["any_robot_camera_stream"]:
+        xacro_args.extend([
+            "enable_cameras:=true",
+            f"camera_width:={sensor_opts['camera_width']}",
+            f"camera_height:={sensor_opts['camera_height']}",
+            f"camera_fps:={sensor_opts['camera_fps']}",
+        ])
+    body_visual_xacro = sensor_opts["body_visual_xacro"]
+    if defaults["requires_body_visual_xacro"]:
+        if not body_visual_xacro or not os.path.isfile(body_visual_xacro):
+            raise RuntimeError(
+                f"robot '{robot}' requires generated body_visual_xacro file (got '{body_visual_xacro}')"
+            )
+        xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
+
+    for opt_arg in OPTIONAL_XACRO_ARGS:
+        opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
+        if opt_val and xacro_declares_arg(xacro_path, opt_arg):
+            xacro_args.append(f"{opt_arg}:={opt_val}")
+
+    xacro_cmd = ["xacro", " ", xacro_path]
+    for item in xacro_args:
+        xacro_cmd.extend([" ", item])
+    robot_description = ParameterValue(Command(xacro_cmd), value_type=str)
+
+    rsp_node = Node(
+        package="robot_state_publisher",
+        executable="robot_state_publisher",
+        parameters=[{"robot_description": robot_description, "use_sim_time": True}],
+        output="screen",
+    )
+    spawn_entity = Node(
+        package="ros_gz_sim",
+        executable="create",
+        arguments=[
+            "-topic", "robot_description",
+            "-name", robot,
+            "-x", spawn_pose["x"],
+            "-y", spawn_pose["y"],
+            "-z", spawn_pose["z"],
+            "-Y", spawn_pose["yaw"],
+        ],
+        output="screen",
+    )
+    return xacro_path, rsp_node, spawn_entity

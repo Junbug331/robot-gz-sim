@@ -1,0 +1,387 @@
+# Argument defaults, usage, CLI parsing, and validation for run_gazebo_robot.sh.
+# Sourced under set -euo pipefail; not directly executable.
+
+init_robot_defaults() {
+    ROBOT_STEM="ulamr_a600_vesc"
+    WORLD_ARG=""
+    WORLD_EXPLICIT=0
+    MAP_FOLDER=""
+    CART_PRESET="reference"
+    CART_SET=0
+    CASTER_Z_OFFSET="0.0"
+    CASTER_Z_SET=0
+    CP_MODE="on"
+    MODE="gui"
+    GPU_ARG="auto"
+    GPU_RUNTIME_ARG="${GAZEBO_SIM_DOCKER_GPU_MODE:-auto}"
+    LIDAR_BACKEND_ARG=""
+    REALISM_ARG="${GAZEBO_SIM_REALISM:-}"
+    WEB_PORT="9090"
+    WEB_PORT_EXPLICIT=0
+    WEB_BIN_ARG=""
+    AGENT_DRIVE_ROOT_ARG=""
+    AGENT_CONTAINER_ARG="auto"
+    WEB_IMAGE_ARG="rovifylab/agent_drive_dev:latest"
+    WEB_IMAGE_EXPLICIT=0
+    IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+    IMAGE_EXPLICIT=0
+    if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+        IMAGE_EXPLICIT=1
+    fi
+    TIMEOUT_S="45"
+    READY_FILE=""
+    LOG_DIR_ARG=""
+    SCREENSHOT_OUT=""
+    CAMERA_POSE=""
+    SEED_ARG=""
+    SIM_ONLY=0
+    MANUAL_MODE=0
+    SAVE_CONFIG_BACK=0
+    SAVE_CONFIG_DIR=""
+    LOCAL_ASSETS=0
+    CAN_LIFT_DECK=0
+    ALLOW_LIFT_MOTION=0
+    ENABLE_ARM=0
+    ENABLE_CAMERAS=0
+    ENABLE_DEPTH=0
+    ENABLE_GPU_DEPTH=0
+    DEPTH_MODE="auto"
+    DEPTH_MODE_EXPLICIT=0
+    ENABLE_SIM_CLOCK=0
+    ENABLE_IMU=0
+    DISABLE_IMU=0
+    ENABLE_WORKER_TRACK=0
+    WORKER_TRACK_MODEL=""
+    WORKER_TRACK_CAMERA=""
+    CAMERA_CALIB_DIR=""
+    ENABLE_IO_BOARD=0
+    ENABLE_BLOB_TRACKER=0
+    FUSION_MODE="lidar"
+    FUSION_MODE_EXPLICIT=0
+    BUILD_BLOB_MAP=0
+    NO_SEED_MARKERS=0
+    CAMERA_WIDTH=""
+    CAMERA_HEIGHT=""
+    CAMERA_FPS=""
+    ENABLE_JOYSTICK=0
+    JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
+    DRY_RUN=0
+    EXTRA_SIM_ARGS=()
+    LOG_SAVE_KEYS=(LOG_SAVE SLAM_LOG_SAVE MOTOR_LOG_SAVE NAV_LOG_SAVE FMS_LOG_SAVE CALIB_LOG_SAVE DATASET_LOG_SAVE)
+    ARM_INTERLOCK_KEY=ROBOT_MANIPULATOR_OBSERVE_ONLY
+}
+
+usage() {
+    cat <<'EOF'
+Usage: run_gazebo_robot.sh [options] [-- <extra run_gazebo_sim.sh args>]
+Launches Gazebo Jetty + hardware-mode agent_drive_web_live (or --manual 2-terminal workflow)
+with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
+
+  --robot <stem>              Profile name, robot descriptor, or simulator model stem (default: ulamr_a600_vesc)
+  --agent-drive <path>        Alias for --agent-drive-root <path>
+  --agent-drive-root <path>   Path to agent_drive checkout (overrides AGENT_DRIVE_ROOT and auto-detection)
+  --manual                    Manual 2-terminal mode: start simulator + stage isolated config & env.sh,
+                              wait for all streams live, print copy-pasteable Terminal 2/3 commands
+  --save-config-back          In --manual mode, copy modified staged UI config files back on clean exit
+  --save-config-dir <path>    Destination directory for --save-config-back (default: source profile dir)
+  --map-folder <path>         Stage paired rolltainer map and SURGE tiles for this exact SDF
+  --world <sdf>               World SDF basename, category/name, or host path
+  --cart reference|narrow_long|t_rax_83
+                              Rolltainer preset for rolltainer_pick.sdf only (default: reference)
+  --caster-z-offset <m>       Raise rolltainer + casters by Z metres on rolltainer_pick.sdf only
+  --cp on|off                 Collision prevention toggle in staged profile copy (default: on)
+  --gui                       Attach Gazebo GUI to DISPLAY (:N or ssh -X localhost:N.M; default)
+  --headless                  Run Gazebo server headless (no GUI, no Xvfb)
+  --gui-virtual               Run Gazebo GUI inside in-container Xvfb (proof/screenshot mode)
+  --gpu cpu|nvidia|auto       GPU selection passed to run_gazebo_sim.sh (default: auto)
+  --gpu-runtime <mode>        Docker GPU runtime mode: auto, gpus (--gpus all), or runtime (--runtime=nvidia)
+  --lidar-backend <mode>      2D LiDAR backend: auto, swept, or gpu_lidar
+  --realism <preset>          Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field
+  --seed <uint32|random>      Master RNG seed passed to run_gazebo_sim.sh
+  --local-assets              Mount local models, worlds, and launch scripts read-only into simulator
+  --port <N|auto>             HTTP port for agent_drive_web_live (default: 9090; 'auto' picks first free)
+  --binary <path>             Path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary
+  --agent-container <c|ephemeral|none|auto>
+                              Execution target for agent_drive_web_live (default: auto)
+  --web-image <tag|none>      Docker image for ephemeral agent_drive_web_live execution
+  --log-dir <path>            Persistent log folder (canonicalized to absolute path)
+  --image <tag>               Simulator image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
+  --timeout-s <float>         Startup timeout in seconds for Gazebo and web_live (default: 45)
+  --ready-file <path>         Write READY atomically once simulator (and web_live) are live
+  --screenshot-out <path>     Capture Gazebo GUI screenshot PNG via run_gazebo_sim.sh and exit
+  --camera-pose "<6>"         Optional GUI camera pose "x y z roll pitch yaw" for screenshot
+  --sim-only                  Stage world + map and run Gazebo only (skip agent_drive_web_live)
+  --can-lift-deck             Enable ORGO-30 physics lift on private can2
+  --allow-lift-motion         Set allow_motion: true in staged can2 orgo_lift/config.yaml
+  --enable-depth              Enable D455 depth relays (26575,26576) and stage camera_source: gazebo [-5,-6]
+  --enable-gpu-depth          Enable full 848x480 OGRE2 GPU stereo depth (implies --enable-depth --depth-mode gpu)
+  --depth-mode <cpu|gpu|auto> Depth camera backend forwarded to run_gazebo_sim.sh
+  --enable-sim-clock          Enable simulated clock relay (26549) in single-robot mode
+  --enable-arm, --moons-arm   Enable optional physics arm (26582,26583) and tool_capabilities.arm=true
+  --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU)
+  --camera-width <W>          Override simulator RGB/fisheye camera width
+  --camera-height <H>         Override simulator RGB/fisheye camera height
+  --camera-fps <N>            Override simulator RGB/fisheye camera frame rate
+  --enable-blob-tracker       Enable ceiling blob tracker (implies --enable-cameras and --build-blob-map)
+  --fusion-mode <mode>        SLAM vision/LiDAR fusion mode: lidar|vision_lidar|vision_only
+  --build-blob-map            Stage canonical map folder maps/<world>/
+  --no-seed-markers           Omit blobs/markers.txt when staging maps/<world>/
+  --enable-worker-track       Enable Gazebo cameras + stage vision.worker_track and motor.yaml follow
+  --worker-track-model <path> Detector model path for vision.worker_track.model
+  --worker-track-camera <id>  Camera device_id for vision.worker_track.camera
+  --camera-calib-dir <dir>    Host directory with camera calibration JSON files to copy into staged profile
+  --enable-io-board           Set tool_capabilities.io_board: true in staged main.yaml
+  --enable-imu                Ensure Gazebo WT901 IMU and fuse odometry in staged main.yaml
+  --disable-imu               Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml
+  --joystick                  Opt-in least-privilege host /dev/input/js* passthrough
+  --joystick-device <path>    Host input device under /dev/input/* (implies --joystick)
+  --dry-run                   Validate config/world/ports, stage+verify map, print commands, and exit 0
+EOF
+}
+
+require_val() {
+    if [ "$#" -lt 2 ] || [ -z "${2}" ]; then
+        echo "[run_gazebo_robot] REFUSED: option '${1}' requires a non-empty argument" >&2
+        exit 2
+    fi
+}
+
+parse_robot_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --robot) require_val "$@"; ROBOT_STEM="$2"; shift 2 ;;
+            --agent-drive|--agent-drive-root) require_val "$@"; AGENT_DRIVE_ROOT_ARG="$2"; shift 2 ;;
+            --manual) MANUAL_MODE=1; shift ;;
+            --save-config-back) SAVE_CONFIG_BACK=1; shift ;;
+            --save-config-dir) require_val "$@"; SAVE_CONFIG_BACK=1; SAVE_CONFIG_DIR="$2"; shift 2 ;;
+            --map-folder) require_val "$@"; MAP_FOLDER="$2"; shift 2 ;;
+            --world) require_val "$@"; WORLD_ARG="$2"; WORLD_EXPLICIT=1; shift 2 ;;
+            --cart) require_val "$@"; CART_PRESET="$2"; CART_SET=1; shift 2 ;;
+            --caster-z-offset) require_val "$@"; CASTER_Z_OFFSET="$2"; CASTER_Z_SET=1; shift 2 ;;
+            --cp) require_val "$@"; CP_MODE="$2"; shift 2 ;;
+            --gui) MODE="gui"; shift ;;
+            --headless) MODE="headless"; shift ;;
+            --gui-virtual) MODE="gui-virtual"; shift ;;
+            --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
+            --gpu-runtime) require_val "$@"; GPU_RUNTIME_ARG="${2,,}"; shift 2 ;;
+            --lidar-backend) require_val "$@"; LIDAR_BACKEND_ARG="${2,,}"; shift 2 ;;
+            --realism) require_val "$@"; REALISM_ARG="${2,,}"; shift 2 ;;
+            --seed) require_val "$@"; SEED_ARG="$2"; shift 2 ;;
+            --local-assets) LOCAL_ASSETS=1; shift ;;
+            --port) require_val "$@"; WEB_PORT="$2"; WEB_PORT_EXPLICIT=1; shift 2 ;;
+            --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
+            --agent-container) require_val "$@"; AGENT_CONTAINER_ARG="$2"; shift 2 ;;
+            --web-image) require_val "$@"; WEB_IMAGE_ARG="$2"; WEB_IMAGE_EXPLICIT=1; shift 2 ;;
+            --log-dir) require_val "$@"; LOG_DIR_ARG="$2"; shift 2 ;;
+            --image) require_val "$@"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
+            --timeout-s) require_val "$@"; TIMEOUT_S="$2"; shift 2 ;;
+            --ready-file) require_val "$@"; READY_FILE="$2"; shift 2 ;;
+            --screenshot-out) require_val "$@"; SCREENSHOT_OUT="$2"; shift 2 ;;
+            --camera-pose) require_val "$@"; CAMERA_POSE="$2"; shift 2 ;;
+            --sim-only) SIM_ONLY=1; shift ;;
+            --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
+            --allow-lift-motion) ALLOW_LIFT_MOTION=1; shift ;;
+            --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
+            --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+            --camera-width) require_val "$@"; CAMERA_WIDTH="$2"; shift 2 ;;
+            --camera-height) require_val "$@"; CAMERA_HEIGHT="$2"; shift 2 ;;
+            --camera-fps) require_val "$@"; CAMERA_FPS="$2"; shift 2 ;;
+            --enable-blob-tracker) ENABLE_BLOB_TRACKER=1; ENABLE_CAMERAS=1; BUILD_BLOB_MAP=1; shift ;;
+            --fusion-mode) require_val "$@"; FUSION_MODE="${2,,}"; FUSION_MODE_EXPLICIT=1; shift 2 ;;
+            --build-blob-map) BUILD_BLOB_MAP=1; shift ;;
+            --no-seed-markers) NO_SEED_MARKERS=1; shift ;;
+            --enable-depth) ENABLE_DEPTH=1; shift ;;
+            --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
+            --depth-mode) require_val "$@"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
+            --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+            --enable-worker-track) ENABLE_WORKER_TRACK=1; ENABLE_CAMERAS=1; shift ;;
+            --worker-track-model) require_val "$@"; WORKER_TRACK_MODEL="$2"; shift 2 ;;
+            --worker-track-camera) require_val "$@"; WORKER_TRACK_CAMERA="$2"; shift 2 ;;
+            --camera-calib-dir) require_val "$@"; CAMERA_CALIB_DIR="$2"; shift 2 ;;
+            --enable-io-board) ENABLE_IO_BOARD=1; shift ;;
+            --enable-imu) ENABLE_IMU=1; shift ;;
+            --disable-imu) DISABLE_IMU=1; shift ;;
+            --joystick) ENABLE_JOYSTICK=1; shift ;;
+            --joystick-device) require_val "$@"; ENABLE_JOYSTICK=1; JOYSTICK_DEVICE="$2"; shift 2 ;;
+            --dry-run) DRY_RUN=1; shift ;;
+            --) shift; EXTRA_SIM_ARGS=("$@"); break ;;
+            -h|--help) usage; exit 0 ;;
+            *)
+                echo "[run_gazebo_robot] REFUSED: unknown option '$1'" >&2
+                usage >&2
+                exit 2
+                ;;
+        esac
+    done
+}
+
+validate_robot_args() {
+    if [ "$ENABLE_IMU" -eq 1 ] && [ "$DISABLE_IMU" -eq 1 ]; then
+        echo "[run_gazebo_robot] REFUSED: --enable-imu and --disable-imu are mutually exclusive" >&2; exit 2
+    fi
+    case "$FUSION_MODE" in
+        lidar|vision_lidar|vision_only) ;;
+        *) echo "[run_gazebo_robot] REFUSED: unsupported --fusion-mode '${FUSION_MODE}' (expected lidar|vision_lidar|vision_only)" >&2; exit 2 ;;
+    esac
+    if [ "$FUSION_MODE" != "lidar" ]; then
+        ENABLE_BLOB_TRACKER=1; ENABLE_CAMERAS=1; BUILD_BLOB_MAP=1
+    fi
+    if [ -n "$LIDAR_BACKEND_ARG" ]; then
+        case "$LIDAR_BACKEND_ARG" in
+            auto|swept|gpu_lidar) ;;
+            *) echo "[run_gazebo_robot] REFUSED: unsupported --lidar-backend '${LIDAR_BACKEND_ARG}' (expected auto|swept|gpu_lidar)" >&2; exit 2 ;;
+        esac
+    fi
+    if [ -n "$REALISM_ARG" ]; then
+        case "$REALISM_ARG" in
+            ideal|nominal|realistic|standard|harsh|field) ;;
+            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|nominal|standard|field)" >&2; exit 2 ;;
+        esac
+    fi
+    local _cam_kv _cam_k _cam_v
+    for _cam_kv in "camera-width:${CAMERA_WIDTH}" "camera-height:${CAMERA_HEIGHT}" "camera-fps:${CAMERA_FPS}"; do
+        _cam_k="${_cam_kv%%:*}"
+        _cam_v="${_cam_kv#*:}"
+        if [ -n "$_cam_v" ] && ! [[ "$_cam_v" =~ ^[1-9][0-9]*$ ]]; then
+            echo "[run_gazebo_robot] REFUSED: --${_cam_k} must be a positive integer (got '${_cam_v}')" >&2; exit 2
+        fi
+    done
+    case "$DEPTH_MODE" in
+        auto|cpu|gpu) ;;
+        *) echo "[run_gazebo_robot] REFUSED: unsupported --depth-mode '${DEPTH_MODE}' (expected cpu|gpu|auto)" >&2; exit 2 ;;
+    esac
+    if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
+        if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+            echo "[run_gazebo_robot] REFUSED: --enable-gpu-depth conflicts with --depth-mode cpu" >&2; exit 2
+        fi
+        DEPTH_MODE="gpu"
+    fi
+    if [ -n "$WORKER_TRACK_MODEL" ] && [ "$ENABLE_WORKER_TRACK" -eq 0 ]; then
+        echo "[run_gazebo_robot] REFUSED: --worker-track-model requires --enable-worker-track" >&2; exit 2
+    fi
+    if [ -n "$WORKER_TRACK_CAMERA" ]; then
+        if [ "$ENABLE_WORKER_TRACK" -eq 0 ]; then
+            echo "[run_gazebo_robot] REFUSED: --worker-track-camera requires --enable-worker-track" >&2; exit 2
+        fi
+        if ! [[ "$WORKER_TRACK_CAMERA" =~ ^[0-9]+$ ]]; then
+            echo "[run_gazebo_robot] REFUSED: --worker-track-camera must be a non-negative integer (got '${WORKER_TRACK_CAMERA}')" >&2; exit 2
+        fi
+    fi
+    if [ -n "$CAMERA_CALIB_DIR" ]; then
+        if [ ! -d "$CAMERA_CALIB_DIR" ]; then
+            echo "[run_gazebo_robot] REFUSED: --camera-calib-dir '${CAMERA_CALIB_DIR}' does not exist or is not a directory" >&2; exit 2
+        fi
+        CAMERA_CALIB_DIR="$(cd "$CAMERA_CALIB_DIR" && pwd)"
+    fi
+    if ! [[ "$ROBOT_STEM" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+        echo "[run_gazebo_robot] REFUSED: invalid --robot '${ROBOT_STEM}'" >&2; exit 2
+    fi
+    if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
+        validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_robot" || exit $?
+    fi
+
+    local selection
+    selection="$(gazebo_profile_model "${GAZEBO_DIR}/config" "$ROBOT_STEM")" || exit 2
+    read -r profile_name ROBOT_STEM <<< "$selection"
+    PROFILE_SRC_DIR="${GAZEBO_DIR}/config/${profile_name}"
+    ROBOT_YAML="${GAZEBO_DIR}/robots/${ROBOT_STEM}.robot.yaml"
+    if [ ! -f "$ROBOT_YAML" ]; then
+        echo "[run_gazebo_robot] REFUSED: profile '${profile_name}' names robot '${ROBOT_STEM}' with missing description '${ROBOT_YAML}'" >&2; exit 2
+    fi
+    SIM_MODEL="$(gazebo_sim_model_for_profile "$ROBOT_YAML")" || exit 2
+    local available_models
+    available_models="$("${SIM_SCRIPTS}/run_gazebo_sim.sh" --list-models)" || exit 2
+    if ! grep -Fx "$SIM_MODEL" >/dev/null <<<"$available_models"; then
+        echo "[run_gazebo_robot] REFUSED: simulator module does not provide model '${SIM_MODEL}' (from '${ROBOT_YAML}')" >&2; exit 2
+    fi
+
+    EXPECTED_MAP_WORLD=""
+    if [ -n "$MAP_FOLDER" ]; then
+        if [ ! -d "$MAP_FOLDER" ]; then
+            echo "[run_gazebo_robot] REFUSED: --map-folder '${MAP_FOLDER}' does not exist or is not a directory" >&2; exit 2
+        fi
+        MAP_FOLDER="$(cd "$MAP_FOLDER" && pwd)"
+        if [ ! -f "${MAP_FOLDER}/world.sha256" ] || [ ! -f "${MAP_FOLDER}/inputs.sha256" ]; then
+            echo "[run_gazebo_robot] REFUSED: --map-folder '${MAP_FOLDER}' is missing world.sha256 or inputs.sha256" >&2; exit 2
+        fi
+        EXPECTED_MAP_WORLD="$(awk 'NF >= 2 {print $2; exit}' "${MAP_FOLDER}/world.sha256" 2>/dev/null || true)"
+        if [ "$WORLD_EXPLICIT" -eq 0 ] && [ -n "$EXPECTED_MAP_WORLD" ]; then
+            WORLD_ARG="$EXPECTED_MAP_WORLD"
+            echo "[run_gazebo_robot] NOTE: auto-selected --world ${WORLD_ARG} from ${MAP_FOLDER}/world.sha256" >&2
+        fi
+    fi
+    if [ -z "$WORLD_ARG" ]; then
+        if [ "$ROBOT_STEM" = "ulamr_a600_vesc" ]; then WORLD_ARG="rolltainer_pick.sdf"; else WORLD_ARG="calibration_room.sdf"; fi
+    fi
+    if [ "$CP_MODE" != "on" ] && [ "$CP_MODE" != "off" ]; then
+        echo "[run_gazebo_robot] REFUSED: --cp must be 'on' or 'off' (got '${CP_MODE}')" >&2; exit 2
+    fi
+    SIM_CART="$CART_PRESET"
+    if [ "$CART_PRESET" = "t_rax_83" ]; then
+        SIM_CART="narrow_long"
+    elif [ "$CART_PRESET" != "reference" ] && [ "$CART_PRESET" != "narrow_long" ]; then
+        echo "[run_gazebo_robot] REFUSED: --cart must be 'reference', 'narrow_long', or 't_rax_83' (got '${CART_PRESET}')" >&2; exit 2
+    fi
+    if ! python3 -c 'import math, sys; v = float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and 0.0 <= v <= 0.5 else 1)' "$CASTER_Z_OFFSET" 2>/dev/null; then
+        echo "[run_gazebo_robot] REFUSED: --caster-z-offset must be a finite number in [0.0, 0.5] (got '${CASTER_Z_OFFSET}')" >&2; exit 2
+    fi
+    if ! python3 -c 'import math, sys; v = float(sys.argv[1]); sys.exit(0 if math.isfinite(v) and v > 0.0 and v <= 600.0 else 1)' "$TIMEOUT_S" 2>/dev/null; then
+        echo "[run_gazebo_robot] REFUSED: --timeout-s must be a finite number in (0, 600] (got '${TIMEOUT_S}')" >&2; exit 2
+    fi
+
+    NEED_WEB=1
+    if [ "$SIM_ONLY" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ] || [ -n "$SCREENSHOT_OUT" ]; then
+        NEED_WEB=0
+    fi
+    if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then
+        if [ "$WEB_PORT" = "auto" ] || [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
+            local available_port
+            available_port=$(python3 -B - <<'PY'
+import socket
+for p in range(9090, 9200):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("", p))
+            print(p)
+            break
+        except OSError:
+            continue
+PY
+)
+            if [ -z "$available_port" ]; then
+                echo "[run_gazebo_robot] REFUSED: no free web port in 9090..9199; stop a running page or pass --port" >&2; exit 2
+            fi
+            if [ "$available_port" != "9090" ] && [ "$WEB_PORT_EXPLICIT" -eq 0 ]; then
+                echo "[run_gazebo_robot] NOTE: Default port 9090 is in use; automatically selected port ${available_port}"
+                WEB_PORT="$available_port"
+            elif [ "$WEB_PORT" = "auto" ]; then
+                WEB_PORT="$available_port"
+            fi
+        fi
+    fi
+    if ! [[ "$WEB_PORT" =~ ^[0-9]+$ ]] || [ "$WEB_PORT" -lt 1 ] || [ "$WEB_PORT" -gt 65535 ]; then
+        echo "[run_gazebo_robot] REFUSED: --port must be an integer in 1..65535 (got '${WEB_PORT}')" >&2; exit 2
+    fi
+
+    WEB_BIN=""
+    if [ "$NEED_WEB" -eq 1 ]; then
+        resolve_web_execution_mode "$AGENT_CONTAINER_ARG" "$WEB_IMAGE_ARG" "$WEB_IMAGE_EXPLICIT" "$CAN_LIFT_DECK" "$DRY_RUN" "run_gazebo_robot" || exit $?
+        if [ "$DRY_RUN" -eq 0 ] && [ -z "$WEB_BIN_ARG" ] && [ -z "${AGENT_DRIVE_WEB_LIVE_BIN:-}" ]; then
+            adapter_require_agent_drive_root "run_gazebo_robot" || exit $?
+        elif [ "$DRY_RUN" -eq 0 ] && [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+            adapter_require_agent_drive_root "run_gazebo_robot" || exit $?
+        fi
+        resolve_gazebo_web_binary "$AGENT_DRIVE_ROOT" "$AGENT_CONTAINER" "$WEB_BIN_ARG" "$DRY_RUN" "run_gazebo_robot" || exit $?
+    elif [ "$MANUAL_MODE" -eq 1 ]; then
+        # Best-effort detect running dev container for Terminal 2 banner & shared staging visibility.
+        detect_manual_dev_container
+    fi
+
+    local check_ports="26550,26551,26560,26561,26570"
+    if [ "$ENABLE_ARM" -eq 1 ]; then check_ports="${check_ports},26582,26583"; fi
+    if [ "$ENABLE_CAMERAS" -eq 1 ]; then check_ports="${check_ports},26586,26587,26590"; fi
+    if [ "$ENABLE_DEPTH" -eq 1 ]; then check_ports="${check_ports},26575,26576"; fi
+    if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then check_ports="${check_ports},26549"; fi
+    if [ "$NEED_WEB" -eq 1 ]; then check_ports="${check_ports},${WEB_PORT}"; fi
+    python3 -B "${SIM_SCRIPTS}/checks/check_loopback_ports.py" --ports "$check_ports"
+}

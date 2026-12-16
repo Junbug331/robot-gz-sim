@@ -1,0 +1,182 @@
+"""GZS1 ZeroMQ link bridge, standard ROS 2 adapter, seed env, and launch argument declarations."""
+
+import os
+
+
+def build_seed_env_actions(derived_seeds: dict[str, int], *, SetEnvironmentVariable) -> list:
+    return [
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_WHEEL", str(derived_seeds["wheel"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_LIDAR_0", str(derived_seeds["lidar_0"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_LIDAR_1", str(derived_seeds["lidar_1"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_ARM", str(derived_seeds["arm"])),
+    ]
+
+
+def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict, *, Node):
+    """Build GazeboSimLinkBridge ZeroMQ transport node for GZS1 wire protocol."""
+    any_cam = sensor_opts["any_robot_camera_stream"]
+    if any_cam and len(kinematics["cameras"]) > 2:
+        raise RuntimeError(
+            f"GZS1 link bridge supports at most 2 camera streams; robot '{robot}' defines "
+            f"{len(kinematics['cameras'])}"
+        )
+    front_depth_cfg = kinematics["front_depth"]
+    back_depth_cfg = kinematics["back_depth"]
+    link_bridge_params = {
+        "bind_host": sensor_opts["bind_host"],
+        "enable_lidar_1": sensor_opts["enable_lidar_1"].lower() == "true",
+        "enable_arm": sensor_opts["enable_arm"].lower() == "true",
+        "enable_gripper": sensor_opts["enable_gripper"].lower() == "true",
+        "enable_sim_clock": sensor_opts["enable_sim_clock"],
+        "enable_depth": sensor_opts["enable_depth"],
+        "enable_depth_0": front_depth_cfg["present"],
+        "enable_depth_1": back_depth_cfg["present"],
+        "depth_source": sensor_opts["depth_source"],
+        "depth_width": sensor_opts["d455_depth_w_int"],
+        "depth_height": sensor_opts["d455_depth_h_int"],
+        "require_depth_stamp": kinematics["has_depth"] and sensor_opts["depth_source"] == "analytic",
+        "enable_cameras": any_cam,
+        "enable_camera_0": any_cam and len(kinematics["cameras"]) >= 1,
+        "enable_camera_1": any_cam and len(kinematics["cameras"]) >= 2,
+        "camera_width_px": int(sensor_opts["camera_width"]),
+        "camera_height_px": int(sensor_opts["camera_height"]),
+        "camera_rate_hz": float(sensor_opts["camera_fps"]),
+        "default_watchdog_ms": int(sensor_opts["watchdog_ms"]),
+    }
+    if front_depth_cfg["present"]:
+        link_bridge_params["depth0_ros_ns"] = front_depth_cfg["ros_ns"]
+        link_bridge_params["depth0_gz_topic"] = front_depth_cfg["topic"]
+    if back_depth_cfg["present"]:
+        link_bridge_params["depth1_ros_ns"] = back_depth_cfg["ros_ns"]
+        link_bridge_params["depth1_gz_topic"] = back_depth_cfg["topic"]
+    if any_cam:
+        nom_map = kinematics.get("camera_nominal_exposure_absolute") or {}
+        cam0 = kinematics["cameras"][0]
+        link_bridge_params["camera0_device_id"] = cam0.device_id
+        link_bridge_params["camera0_topic"] = cam0.topic
+        link_bridge_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
+        if len(kinematics["cameras"]) > 1:
+            cam1 = kinematics["cameras"][1]
+            link_bridge_params["camera1_device_id"] = cam1.device_id
+            link_bridge_params["camera1_topic"] = cam1.topic
+            link_bridge_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
+    if sensor_opts["use_gpu_lidar"]:
+        # Move unused SweptLidar ports out of the way when gpu_lidar_swept_composer binds 26560/26561.
+        link_bridge_params["lidar0_port"] = 26562
+        link_bridge_params["lidar1_port"] = 26563
+    return Node(
+        package="gazebo_sim_bridge",
+        executable="gazebo_sim_link_bridge_node",
+        parameters=[link_bridge_params],
+        output="screen",
+    )
+
+
+def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -> list:
+    """Declare standard, sensor, and realism launch arguments."""
+    return [
+        DeclareLaunchArgument(
+            "world",
+            default_value=os.path.join(worlds_root, "basic", "calibration_room.sdf"),
+            description="Path to Gazebo Jetty SDF world file.",
+        ),
+        DeclareLaunchArgument(
+            "robot",
+            default_value="generic_diff_drive",
+            description="Robot model stem under /opt/gazebo_sim/models/<robot>/.",
+        ),
+        DeclareLaunchArgument(
+            "body_visual_xacro",
+            default_value="",
+            description="Generated body visual xacro fragment path (when requires_body_visual_xacro is true).",
+        ),
+        DeclareLaunchArgument(
+            "headless",
+            default_value="true",
+            description="Run gz sim server headless (--headless-rendering); false attaches GUI viewer.",
+        ),
+        DeclareLaunchArgument(
+            "slices_per_rev",
+            default_value="20",
+            description="Angular sub-sectors per LiDAR revolution (1 = snapshot control, 15..30 = swept).",
+        ),
+        DeclareLaunchArgument(
+            "lidar_backend",
+            default_value="swept",
+            description="2D LiDAR backend: swept (CPU rolling-sweep) or gpu_lidar (OGRE2 GPU LiDAR + rolling-shutter composer).",
+        ),
+        DeclareLaunchArgument(
+            "gpu_lidar_sub_sweeps",
+            default_value="10",
+            description="GPU sub-sweeps per revolution for lidar_backend:=gpu_lidar motion distortion.",
+        ),
+        DeclareLaunchArgument(
+            "enable_bumper_contact",
+            default_value="false",
+            description="Enable opt-in front bumper contact sensor (<sensor type='contact'> + gz-sim-contact-system).",
+        ),
+        DeclareLaunchArgument("zero_slip", default_value="false"),
+        DeclareLaunchArgument("use_slip_map", default_value="false"),
+        DeclareLaunchArgument("slip_map_uri", default_value=""),
+        DeclareLaunchArgument("watchdog_ms", default_value="auto"),
+        DeclareLaunchArgument("unsafe_disable_watchdog_for_red_test", default_value="false"),
+        DeclareLaunchArgument("imu_latency_s", default_value="auto"),
+        DeclareLaunchArgument("lidar_noise_std_m", default_value="auto"),
+        DeclareLaunchArgument("enable_lidar_1", default_value="auto"),
+        DeclareLaunchArgument("enable_arm", default_value="auto"),
+        DeclareLaunchArgument("enable_gripper", default_value="auto"),
+        DeclareLaunchArgument("bind_host", default_value="127.0.0.1"),
+        DeclareLaunchArgument("spawn_x", default_value="auto"),
+        DeclareLaunchArgument("spawn_y", default_value="auto"),
+        DeclareLaunchArgument("spawn_z", default_value="auto"),
+        DeclareLaunchArgument("spawn_yaw", default_value="auto"),
+        DeclareLaunchArgument("initial_lift_height_m", default_value="auto"),
+        DeclareLaunchArgument("rig93_calibrated_lidar_mounts", default_value="false"),
+        DeclareLaunchArgument("lidar_scan_z_m", default_value="auto"),
+        DeclareLaunchArgument("sim_backend", default_value="cli"),
+        DeclareLaunchArgument("sim_seed", default_value="0"),
+        DeclareLaunchArgument("enable_sim_clock", default_value="false"),
+        DeclareLaunchArgument("depth_source", default_value="analytic"),
+        DeclareLaunchArgument("enable_depth", default_value="false"),
+        DeclareLaunchArgument("enable_gpu_depth", default_value="false"),
+        DeclareLaunchArgument("depth_mode", default_value="auto"),
+        DeclareLaunchArgument("enable_cameras", default_value="false"),
+        DeclareLaunchArgument("camera_width", default_value="auto"),
+        DeclareLaunchArgument("camera_height", default_value="auto"),
+        DeclareLaunchArgument("camera_fps", default_value="30"),
+        DeclareLaunchArgument("publish_odom_tf", default_value="true"),
+        DeclareLaunchArgument("enable_d455_full_streams", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_color", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_depth", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_aligned_depth", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_pointcloud", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_infra", default_value="false"),
+        DeclareLaunchArgument("enable_front_d455_imu", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_color", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_depth", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_aligned_depth", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_pointcloud", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_infra", default_value="false"),
+        DeclareLaunchArgument("enable_back_d455_imu", default_value="false"),
+        DeclareLaunchArgument("enable_wt901_imu", default_value="true"),
+        DeclareLaunchArgument("d455_depth_width", default_value="848"),
+        DeclareLaunchArgument("d455_depth_height", default_value="480"),
+        DeclareLaunchArgument("d455_depth_fps", default_value="30"),
+        DeclareLaunchArgument("d455_color_width", default_value="848"),
+        DeclareLaunchArgument("d455_color_height", default_value="480"),
+        DeclareLaunchArgument("d455_color_fps", default_value="30"),
+        DeclareLaunchArgument("d455_subpixel_rms_px", default_value="0.08"),
+        DeclareLaunchArgument("wheel_state_rate_hz", default_value=""),
+        DeclareLaunchArgument("enable_battery_discharge", default_value=""),
+        DeclareLaunchArgument("hold_at_dock_torque_nm", default_value=""),
+        DeclareLaunchArgument("lidar_scan_rate_hz", default_value=""),
+        DeclareLaunchArgument("lidar_low_remission_max_range_m", default_value=""),
+        DeclareLaunchArgument("lidar_heavy_tail_prob", default_value=""),
+        DeclareLaunchArgument("lidar_burst_dropout_prob", default_value=""),
+        DeclareLaunchArgument("lidar_model", default_value=""),
+        DeclareLaunchArgument("stock_unballasted", default_value=""),
+        DeclareLaunchArgument("enable_front_anti_tip_caster", default_value=""),
+        DeclareLaunchArgument("rear_ballast_mass_kg", default_value=""),
+        DeclareLaunchArgument("wrist_d435_pitch_rad", default_value=""),
+        DeclareLaunchArgument("arm_init_pose", default_value=""),
+    ]
