@@ -18,6 +18,7 @@ source "${_BOOT_SIM_SCRIPTS}/runtime/joystick_passthrough.sh"
 FLEET_YAML=""
 MODE="headless"
 GPU_ARG="auto"
+LIDAR_BACKEND_ARG="swept"
 BIND_IP=""
 IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
 IMAGE_EXPLICIT=0
@@ -44,6 +45,8 @@ Usage: run_gazebo_fleet.sh --fleet <fleet.yaml> [options]
                                 nested parent, and sibling ../agent_drive auto-detection)
   --headless|--gui              Simulator mode (default: headless)
   --gpu cpu|nvidia|auto         GPU mode passed to run_gazebo_sim.sh (default: auto)
+  --lidar-backend swept|gpu_lidar
+                                2D LiDAR backend passed to run_gazebo_sim.sh (default: swept)
   --fleet-bind-ip <ip>          Optional single RFC1918 IPv4 bind override for multi-host fleet mode
   --image <tag>                 Simulator image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
   --binary <path>               Path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary
@@ -77,6 +80,7 @@ while [ $# -gt 0 ]; do
         --headless) MODE="headless"; shift ;;
         --gui) MODE="gui"; shift ;;
         --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
+        --lidar-backend) require_val "$@"; LIDAR_BACKEND_ARG="$2"; shift 2 ;;
         --fleet-bind-ip) require_val "$@"; BIND_IP="$2"; shift 2 ;;
         --image) require_val "$@"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
         --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
@@ -84,7 +88,7 @@ while [ $# -gt 0 ]; do
         --web-image) require_val "$@"; WEB_IMAGE_ARG="$2"; WEB_IMAGE_EXPLICIT=1; shift 2 ;;
         --log-dir) require_val "$@"; LOG_DIR_ARG="$2"; shift 2 ;;
         --timeout-s) require_val "$@"; TIMEOUT_S="$2"; shift 2 ;;
-        --sim-only) SIM_ONLY=1; shift ;;
+        --sim-only|--manual) SIM_ONLY=1; shift ;;
         --joystick) ENABLE_JOYSTICK=1; shift ;;
         --joystick-device)
             if [ $# -lt 2 ] || [ -z "${2:-}" ]; then
@@ -122,15 +126,38 @@ if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
 fi
 
 WEB_BIN=""
+ALL_CUSTOM_BINS=0
 if [ "$SIM_ONLY" -eq 0 ]; then
+    ALL_CUSTOM_BINS="$(python3 -B -c '
+import sys, yaml
+raw = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
+robots = [r for r in (raw.get("robots") or []) if str(r.get("host", "local")).strip() in ("", "local")]
+print("1" if robots and all(isinstance(r.get("binary"), str) and r["binary"].strip() for r in robots) else "0")
+' "$FLEET_YAML" 2>/dev/null || echo 0)"
     resolve_web_execution_mode "$AGENT_CONTAINER_ARG" "$WEB_IMAGE_ARG" "$WEB_IMAGE_EXPLICIT" 0 "$DRY_RUN" "run_gazebo_fleet" || exit $?
-    if [ -z "$WEB_BIN_ARG" ] && [ -z "${AGENT_DRIVE_WEB_LIVE_BIN:-}" ]; then
-        adapter_require_agent_drive_root "run_gazebo_fleet" || exit $?
-    elif [ "$WEB_LAUNCH_MODE" = "ephemeral" ] && [ "$DRY_RUN" -eq 0 ]; then
-        adapter_require_agent_drive_root "run_gazebo_fleet" || exit $?
+    if [ "$ALL_CUSTOM_BINS" -eq 0 ]; then
+        if [ -z "$WEB_BIN_ARG" ] && [ -z "${AGENT_DRIVE_WEB_LIVE_BIN:-}" ]; then
+            adapter_require_agent_drive_root "run_gazebo_fleet" || exit $?
+        elif [ "$WEB_LAUNCH_MODE" = "ephemeral" ] && [ "$DRY_RUN" -eq 0 ]; then
+            adapter_require_agent_drive_root "run_gazebo_fleet" || exit $?
+        fi
+        # Require a verified BUILD_ROS_GAZEBO_SIM=ON binary even on --dry-run unless --sim-only was explicitly requested.
+        resolve_gazebo_web_binary "$AGENT_DRIVE_ROOT" "$AGENT_CONTAINER" "$WEB_BIN_ARG" 0 "run_gazebo_fleet" || exit $?
     fi
-    # Require a verified BUILD_ROS_GAZEBO_SIM=ON binary even on --dry-run unless --sim-only was explicitly requested.
-    resolve_gazebo_web_binary "$AGENT_DRIVE_ROOT" "$AGENT_CONTAINER" "$WEB_BIN_ARG" 0 "run_gazebo_fleet" || exit $?
+    python3 -B - "$FLEET_YAML" "$SCRIPT_DIR" <<'PY' || exit $?
+import pathlib, sys, yaml
+sys.path.insert(0, sys.argv[2])
+import fleet_runner as fr
+raw = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
+for r in raw.get("robots") or []:
+    b = str(r.get("binary", "") or "").strip()
+    if b:
+        try:
+            fr.verify_gazebo_binary(pathlib.Path(b))
+        except ValueError as exc:
+            print(f"[run_gazebo_fleet] REFUSED: robot '{r.get('name', '?')}' {exc}", file=sys.stderr)
+            raise SystemExit(2)
+PY
 fi
 
 WORKSPACE_PARENT="$(dirname "${AGENT_DRIVE_ROOT:-$SIM_DIR}")"
@@ -417,6 +444,7 @@ SIM_CMD=(
     bash "${SIM_SCRIPTS}/run_gazebo_sim.sh"
     "--${MODE}"
     --gpu "$GPU_ARG"
+    --lidar-backend "$LIDAR_BACKEND_ARG"
     --fleet "$FLEET_YAML"
     --parent-pid "$$"
     --timeout-s "$TIMEOUT_S"
@@ -475,9 +503,10 @@ if [ "$SIM_ONLY" -eq 1 ]; then
 fi
 
 # Launch local agent_drive_web_live instances with failure isolation (one dying never kills Gazebo or peers).
-while IFS=$'\t' read -r rname rprofile rweb rhost; do
+while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
     [ "$rhost" = "local" ] || continue
     [ -n "$rprofile" ] || continue
+    robot_bin="${rbin:-$WEB_BIN}"
     rdir="${RUN_DIR}/robots/${rname}"
     rlog="${LOG_DIR}/web_${rname}.log"
     mkdir -p "${LOG_DIR}/runtime_errors_${rname}"
@@ -485,17 +514,24 @@ while IFS=$'\t' read -r rname rprofile rweb rhost; do
         cid_file="${rdir}/web.cid"
         ROBOT_CIDS["$rname"]="$cid_file"
         ROBOT_CONT_DIRS["$rname"]="/run/gazebo_robot"
-        WEB_REAL_BIN="$(realpath -e -- "$WEB_BIN")"
+        WEB_REAL_BIN="$(realpath -e -- "$robot_bin")"
         WEB_EXTRA_MOUNTS=()
-        if [[ "$WEB_REAL_BIN" == "${AGENT_DRIVE_ROOT}/"* ]]; then
+        if [ -n "$AGENT_DRIVE_ROOT" ] && [[ "$WEB_REAL_BIN" == "${AGENT_DRIVE_ROOT}/"* ]]; then
             CONT_WEB_BIN="/opt/agent_drive/${WEB_REAL_BIN#"$AGENT_DRIVE_ROOT/"}"
         else
             WEB_EXTRA_MOUNTS+=(--mount "type=bind,src=${WEB_REAL_BIN},dst=/run/agent_drive_web_live,readonly")
+            if [ -d "$(dirname "$WEB_REAL_BIN")/lib" ]; then
+                WEB_EXTRA_MOUNTS+=(--mount "type=bind,src=$(dirname "$WEB_REAL_BIN")/lib,dst=/run/lib,readonly")
+            fi
             CONT_WEB_BIN="/run/agent_drive_web_live"
         fi
         WEB_FRONTEND_ARGS=()
-        if [ -d "${AGENT_DRIVE_ROOT}/web/frontend" ]; then
-            WEB_FRONTEND_ARGS=(--frontend-dir=/opt/agent_drive/web/frontend)
+        WEB_AD_MOUNT=()
+        if [ -n "$AGENT_DRIVE_ROOT" ] && [ -d "$AGENT_DRIVE_ROOT" ]; then
+            WEB_AD_MOUNT=(--mount "type=bind,src=${AGENT_DRIVE_ROOT},dst=/opt/agent_drive,readonly")
+            if [ -d "${AGENT_DRIVE_ROOT}/web/frontend" ]; then
+                WEB_FRONTEND_ARGS=(--frontend-dir=/opt/agent_drive/web/frontend)
+            fi
         fi
         WEB_JOYSTICK_ARGS=()
         if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
@@ -506,7 +542,7 @@ while IFS=$'\t' read -r rname rprofile rweb rhost; do
             --network host \
             --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
             "${WEB_JOYSTICK_ARGS[@]}" \
-            --mount "type=bind,src=${AGENT_DRIVE_ROOT},dst=/opt/agent_drive,readonly" \
+            "${WEB_AD_MOUNT[@]}" \
             --mount "type=bind,src=${rdir},dst=/run/gazebo_robot" \
             --mount "type=bind,src=${LOG_DIR},dst=/run/gazebo_logs" \
             "${WEB_EXTRA_MOUNTS[@]}" \
@@ -532,7 +568,7 @@ while IFS=$'\t' read -r rname rprofile rweb rhost; do
             export AGENT_DRIVE_TOOLS_DIR="$1/tools"
             echo "$$" > "$1/agent_drive.pid"
             exec "$2" "$1/profile/main.yaml" --port="$3"
-        ' _ "$c_rdir" "$WEB_BIN" "$rweb" >"$rlog" 2>&1 &
+        ' _ "$c_rdir" "$robot_bin" "$rweb" >"$rlog" 2>&1 &
     else
         ROBOT_CONT_DIRS["$rname"]="$rdir"
         (
@@ -541,12 +577,19 @@ while IFS=$'\t' read -r rname rprofile rweb rhost; do
             export AGENT_DRIVE_TOOLS_DIR="${rdir}/tools"
             export AGENT_DRIVE_RUNTIME_ERRORS_DIR="${LOG_DIR}/runtime_errors_${rname}"
             export ROBOT_MANIPULATOR_OBSERVE_ONLY=1
-            exec "$WEB_BIN" "${rdir}/profile/main.yaml" --port="$rweb"
+            exec "$robot_bin" "${rdir}/profile/main.yaml" --port="$rweb"
         ) >"$rlog" 2>&1 &
     fi
     ROBOT_PIDS["$rname"]=$!
-    echo "[run_gazebo_fleet] STARTED_AGENT robot=${rname} mode=${WEB_LAUNCH_MODE} pid=${ROBOT_PIDS[$rname]} url=http://127.0.0.1:${rweb} log=${rlog}"
-done < <(python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1])); [print(f"{r[\"name\"]}\t{r[\"profile\"] or r[\"model\"]}\t{r[\"web_port\"]}\t{r[\"host\"]}") for r in d["robots"]]' "$RESOLVED_JSON")
+    echo "[run_gazebo_fleet] STARTED_AGENT robot=${rname} mode=${WEB_LAUNCH_MODE} bin=${robot_bin} pid=${ROBOT_PIDS[$rname]} url=http://127.0.0.1:${rweb} log=${rlog}"
+done < <(python3 -B -c '
+import json, sys, yaml
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+raw = yaml.safe_load(open(sys.argv[2], encoding="utf-8")) or {}
+bins = {str(r.get("name", "")): str(r.get("binary", "") or "").strip() for r in (raw.get("robots") or [])}
+for r in d["robots"]:
+    print(f"{r[\"name\"]}\t{r[\"profile\"] or r[\"model\"]}\t{r[\"web_port\"]}\t{r[\"host\"]}\t{bins.get(r[\"name\"], \"\")}")
+' "$RESOLVED_JSON" "$FLEET_YAML")
 
 print_fleet_banner
 

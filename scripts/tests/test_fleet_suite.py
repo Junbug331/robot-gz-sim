@@ -23,6 +23,7 @@ for d in (CHECKS_DIR, RUNTIME_DIR):
 
 from check_fleet_config import load_fleet_file, validate_and_resolve_fleet, validate_bind_host  # noqa: E402
 from d2d_link_impair import LinkImpairmentModel  # noqa: E402
+import fleet_allocator  # noqa: E402
 import fleet_ctl  # noqa: E402
 from fleet_seed import SENSOR_TAGS, derive_robot_seed, derive_sensor_seeds  # noqa: E402
 from gzs1_edge_relay import (  # noqa: E402
@@ -407,7 +408,8 @@ class FleetSuiteTests(unittest.TestCase):
             validate_and_resolve_fleet(bad_cam, sim_dir=SIM_DIR)
 
         # Verify fleet_ns_props.xacro and trolley_cart.urdf.xacro namespace all camera topics cleanly.
-        ns_props = open(os.path.join(SIM_DIR, "models", "common", "fleet_ns_props.xacro"), encoding="utf-8").read()
+        with open(os.path.join(SIM_DIR, "models", "common", "fleet_ns_props.xacro"), encoding="utf-8") as fh:
+            ns_props = fh.read()
         for prop in (
             "fleet_camera0_image_topic",
             "fleet_camera0_info_topic",
@@ -417,11 +419,105 @@ class FleetSuiteTests(unittest.TestCase):
             "fleet_camera4_raw_topic",
         ):
             self.assertIn(prop, ns_props)
-        trolley = open(os.path.join(SIM_DIR, "models", "trolley_cart", "trolley_cart.urdf.xacro"), encoding="utf-8").read()
+        with open(os.path.join(SIM_DIR, "models", "trolley_cart", "trolley_cart.urdf.xacro"), encoding="utf-8") as fh:
+            trolley = fh.read()
         self.assertIn('image_topic="${fleet_camera0_image_topic}"', trolley)
         self.assertIn('raw_topic="${fleet_camera0_raw_topic}"', trolley)
         self.assertIn('image_topic="${fleet_camera4_image_topic}"', trolley)
         self.assertIn('raw_topic="${fleet_camera4_raw_topic}"', trolley)
+
+    def test_fleet_allocator_homogeneous_and_heterogeneous_zero_collision(self) -> None:
+        # 1) Homogeneous fleet spec: trolley_cart x3
+        homo_reqs = fleet_allocator.parse_fleet_spec_expression("trolley_cart x3")
+        self.assertEqual(len(homo_reqs), 3)
+        with tempfile.TemporaryDirectory(prefix="alloc_homo_") as td:
+            manifest, fleet_yaml = fleet_allocator.allocate_fleet(
+                homo_reqs, sim_dir=SIM_DIR, output_dir=td, gpu_mode="nvidia", lidar_backend="gpu_lidar"
+            )
+            self.assertEqual(manifest["robot_count"], 3)
+            self.assertEqual(manifest["gpu_mode"], "nvidia")
+            self.assertEqual(manifest["lidar_backend"], "gpu_lidar")
+            self.assertEqual([r["name"] for r in manifest["robots"]], ["robot_0", "robot_1", "robot_2"])
+            self.assertEqual([r["web_port"] for r in manifest["robots"]], [8080, 8081, 8082])
+            self.assertEqual([r["fms_tcp_port"] for r in manifest["robots"]], [5611, 5612, 5613])
+            self.assertEqual([r["vcan_iface"] for r in manifest["robots"]], ["vcan10", "vcan11", "vcan12"])
+            # Every single allocated port across all robots must be globally distinct.
+            all_ports = manifest["all_allocated_ports"]
+            self.assertEqual(len(all_ports), len(set(all_ports)))
+            # GPU LiDAR raw topics & composer ports must be unique per robot.
+            raw_topics = [r["topics"]["lidar_0_raw"] for r in manifest["robots"]]
+            self.assertEqual(raw_topics, ["/robot_0/lidar_0/gpu_raw", "/robot_1/lidar_0/gpu_raw", "/robot_2/lidar_0/gpu_raw"])
+            composer_ports = [r["gzs1_ports"]["gpu_lidar_0_composer"] for r in manifest["robots"]]
+            self.assertEqual(composer_ports, [26562, 26662, 26762])
+            # Schema-v1 fleet YAML validates through check_fleet_config.
+            resolved = validate_and_resolve_fleet(fleet_yaml, sim_dir=SIM_DIR)
+            self.assertEqual(len(resolved["robots"]), 3)
+
+        # 2) Heterogeneous mixed fleet: lifter_amr + trolley_cart + tb3_pi_omx
+        mix_reqs = fleet_allocator.parse_fleet_spec_expression(
+            "lifter_amr@0,0,0 + trolley_cart@3.5,0,0 + tb3_pi_omx@0,3.5,0"
+        )
+        with tempfile.TemporaryDirectory(prefix="alloc_mix_") as td:
+            manifest, _ = fleet_allocator.allocate_fleet(
+                mix_reqs, sim_dir=SIM_DIR, output_dir=td, naming="model", gpu_mode="auto", lidar_backend="gpu_lidar"
+            )
+            self.assertEqual([r["model"] for r in manifest["robots"]], ["lifter_amr", "trolley_cart", "tb3_pi_omx"])
+            self.assertEqual([r["name"] for r in manifest["robots"]], ["lifter_amr", "trolley_cart", "tb3_pi_omx"])
+            self.assertEqual(manifest["robots"][1]["spawn"]["x"], 3.5)
+            self.assertEqual(manifest["robots"][2]["spawn"]["y"], 3.5)
+            # Isolated directories per robot
+            cfg_dirs = {r["dirs"]["config_dir"] for r in manifest["robots"]}
+            rt_dirs = {r["dirs"]["runtime_dir"] for r in manifest["robots"]}
+            self.assertEqual(len(cfg_dirs), 3)
+            self.assertEqual(len(rt_dirs), 3)
+
+    def test_fleet_allocator_refusals_and_live_port_probe(self) -> None:
+        import socket
+
+        # Spawn overlap refused
+        close_reqs = fleet_allocator.parse_fleet_spec_expression("lifter_amr@0,0,0 + trolley_cart@0.2,0,0")
+        with self.assertRaises(ValueError):
+            fleet_allocator.allocate_fleet(close_reqs, sim_dir=SIM_DIR)
+
+        # Duplicate explicit names refused
+        dup_reqs = fleet_allocator.parse_fleet_spec_expression("bot=lifter_amr@0,0,0 + bot=trolley_cart@3.5,0,0")
+        with self.assertRaises(ValueError):
+            fleet_allocator.allocate_fleet(dup_reqs, sim_dir=SIM_DIR)
+
+        # Live TCP busy port probe refuses cleanly before launch
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            busy_port = srv.getsockname()[1]
+            reqs = fleet_allocator.parse_fleet_spec_expression("lifter_amr@0,0,0 + trolley_cart@3.5,0,0")
+            with self.assertRaisesRegex(ValueError, str(busy_port)):
+                fleet_allocator.allocate_fleet(
+                    reqs, sim_dir=SIM_DIR, web_port_base=busy_port, check_ports=True
+                )
+
+    def test_fleet_allocator_cli_and_fleet_ctl_manifest_support(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="alloc_cli_") as td:
+            manifest_path = os.path.join(td, "fleet_manifest.json")
+            yaml_path = os.path.join(td, "fleet.yaml")
+            proc = subprocess.run(
+                [
+                    sys.executable, "-B", os.path.join(RUNTIME_DIR, "fleet_allocator.py"),
+                    "--spec", "lifter_amr@0,0,0 + trolley_cart@3.5,0,0",
+                    "--gpu", "nvidia", "--lidar-backend", "gpu_lidar",
+                    "--manifest-out", manifest_path, "--fleet-yaml-out", yaml_path,
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(os.path.isfile(manifest_path))
+            self.assertTrue(os.path.isfile(yaml_path))
+            # fleet_ctl accepts --manifest and fails closed cleanly for unknown robot name.
+            ctl = subprocess.run(
+                [sys.executable, "-B", os.path.join(RUNTIME_DIR, "fleet_ctl.py"), "--manifest", manifest_path, "despawn", "missing_bot"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
+            )
+            self.assertEqual(ctl.returncode, 2)
+            self.assertIn("REFUSED: unknown robot 'missing_bot'", ctl.stderr)
 
 
 if __name__ == "__main__":
