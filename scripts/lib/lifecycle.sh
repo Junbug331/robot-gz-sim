@@ -189,13 +189,26 @@ print(max(100, int(math.ceil(t * 10.0))))
         docker logs "$CONTAINER_ID" >&2 || true
         exit 1
     fi
+    local _active_ports=()
+    local _dropped_optional_port=0
     for port in "${TARGET_PORTS[@]}"; do
         if [ ! -S "${UDS_DIR}/${port}.sock" ]; then
+            if [ "$port" = "26594" ] && [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then
+                echo "[run_gazebo_sim] WARN: image '${IMAGE}' did not create optional clock-sync relay socket 26594 (older pinned image); omitting 26594 from host relay" >&2
+                _dropped_optional_port=1
+                continue
+            fi
             emit_sim_fail BRIDGE_READY_TIMEOUT "image did not create relay socket for port ${port}"
             echo "[run_gazebo_sim] FATAL: image did not create the relay socket for port $port" >&2
             exit 1
         fi
+        _active_ports+=("$port")
     done
+    if [ "$_dropped_optional_port" -eq 1 ]; then
+        TARGET_PORTS=("${_active_ports[@]}")
+        PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
+        build_host_relay_cmds
+    fi
 
     "${HOST_RELAY_CMD[@]}" &
     HOST_RELAY_PID=$!
