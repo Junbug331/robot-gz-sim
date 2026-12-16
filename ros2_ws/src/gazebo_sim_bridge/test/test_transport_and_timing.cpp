@@ -1549,7 +1549,8 @@ TEST_F(Ros2Fixture, CommandPollThreadDispatchesWheelCmdLowLatencyAndTearsDownCle
     std::vector<double>       rx_left_vels;
     std::function<void(const gz::msgs::Bytes &)> on_cmd = [&](const gz::msgs::Bytes &msg) {
         gazebo_sim::PluginWheelCmdPacket pkt{};
-        if (!gazebo_sim::decodePluginWheelCmd(msg.data(), pkt)) return;
+        std::string                      why;
+        if (!gazebo_sim::decodePluginWheelCmd(msg.data(), pkt, why)) return;
         const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                    std::chrono::steady_clock::now().time_since_epoch())
                                    .count();
