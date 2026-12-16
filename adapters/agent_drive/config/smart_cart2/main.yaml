@@ -127,9 +127,9 @@ planner_speed_scale: 1.0
 nav_planner: surge
 nav_params:
   rgr:
-    max_v: 0.8
-    max_w: 0.8
-    accel: 0.5
+    max_v: 1.5
+    max_w: 1.0
+    accel: 1.0
     base_speed: 0.1
 
 tool_capabilities:

@@ -11,8 +11,8 @@ calibration:
   invert_right: false
 
 joystick:
-  max_v: 1.2
-  max_w: 1.0
+  max_v: 1.0
+  max_w: 1.5
 
 follow:
   distance_m: 1.15
@@ -22,8 +22,12 @@ follow:
 
 control:
   loop_hz: 50
+  coast_dwell_s: 5.0
+  release_on_track_stop: true
+  fault_recovery_s: 5.0
   hold_at_dock: false
   motor_detail_enabled: true
+  fit_to_wheel_limit: true
 
 zlac:
   counts_per_motor_rev: 4096
