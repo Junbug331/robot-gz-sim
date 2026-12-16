@@ -1,9 +1,13 @@
 # ROS 2 Lyrical + Gazebo Jetty simulator image (server + GUI viewer).
 # Base image digest is pinned below in this Dockerfile; apt versions are pinned in docker/package_versions.env.
 # Never installs nvidia-driver-* inside the image; uses GLVND + host nvidia-container-toolkit
-# with Mesa llvmpipe software rendering fallback. Never push to any registry.
+# with Mesa llvmpipe software rendering fallback.
+# Release builds may pass --build-arg BUILDER_BASE_IMAGE=... and RUNTIME_BASE_IMAGE=... to reuse
+# prebuilt base layers from rovifylab/gazebo_sim_base (see scripts/release_image.sh).
 
 ARG UBUNTU_BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+ARG BUILDER_BASE_IMAGE=builder_base
+ARG RUNTIME_BASE_IMAGE=runtime_release_base
 
 # ---------------------------------------------------------------------------
 # Stage 1: shared runtime base (ROS 2 Lyrical + official vendored Gazebo Jetty + GLVND/Mesa)
@@ -69,6 +73,7 @@ RUN . /etc/gazebo_sim_versions.env \
         "libxcb-render-util0=${VER_LIBXCB_RENDER_UTIL0}" \
         "libxcb-xinerama0=${VER_LIBXCB_XINERAMA0}" \
         "xvfb=${VER_XVFB}" \
+        "iproute2=${VER_IPROUTE2}" \
         "${_arch_runtime_pkgs[@]}" \
         "ros-lyrical-ros-core=${VER_ROS_CORE}" \
         "ros-lyrical-rclcpp=${VER_ROS_RCLCPP}" \
@@ -104,9 +109,9 @@ RUN . /etc/gazebo_sim_versions.env \
 ENV LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
 # ---------------------------------------------------------------------------
-# Stage 2: compile Gazebo Jetty C++ plugins and ROS 2 Lyrical bridge + tests
+# Stage 2a: reusable builder base (compilers, dev headers, patched gz-transport)
 # ---------------------------------------------------------------------------
-FROM runtime_base AS builder
+FROM runtime_base AS builder_base
 
 RUN . /etc/gazebo_sim_versions.env \
     && apt-get update && apt-get install -y --no-install-recommends \
@@ -157,7 +162,15 @@ RUN . /etc/gazebo_sim_versions.env \
     && rpath() { readelf -d "$1" | awk '/\((RUNPATH|RPATH)\)/ {print $NF}' | LC_ALL=C sort; } \
     && rpath "$stock" > stock.rpath && rpath "$built" > built.rpath \
     && diff -u stock.rpath built.rpath \
-    && install --strip -m 0644 "$built" "$stock"
+    && install --strip -m 0644 "$built" "$stock" \
+    && rm -rf /tmp/transport.tar.gz /tmp/transport.patch transport transport_build stock.* built.*
+
+# ---------------------------------------------------------------------------
+# Stage 2b: compile Gazebo Jetty C++ plugins and ROS 2 Lyrical bridge + tests
+# ---------------------------------------------------------------------------
+FROM ${BUILDER_BASE_IMAGE} AS builder
+WORKDIR /opt/gazebo_sim_build
+ARG BUILD_JOBS=6
 
 COPY policy/ /opt/gazebo_sim_build/policy/
 COPY plugins/ /opt/gazebo_sim_build/plugins/
@@ -243,12 +256,17 @@ RUN mkdir -p /opt/jetty_demo_stage/licenses /opt/jetty_demo_stage/models/jetty_d
     fi
 
 # ---------------------------------------------------------------------------
+# Stage 2d: reusable runtime release base (runtime_base + pinned jetty_demo assets)
+# ---------------------------------------------------------------------------
+FROM runtime_base AS runtime_release_base
+COPY --from=jetty_demo_assets /opt/jetty_demo_stage/licenses/ /opt/gazebo_sim/licenses/
+COPY --from=jetty_demo_assets /opt/jetty_demo_stage/models/jetty_demo/ /opt/gazebo_sim/models/jetty_demo/
+COPY --from=jetty_demo_assets /opt/jetty_demo_stage/worlds/ /opt/gazebo_sim/worlds/
+
+# ---------------------------------------------------------------------------
 # Stage 3: lean non-root runtime image with localhost-confined ROS 2 & Gazebo
 # ---------------------------------------------------------------------------
-FROM runtime_base AS runtime
-RUN . /etc/gazebo_sim_versions.env \
-    && apt-get update && apt-get install -y --no-install-recommends "iproute2=${VER_IPROUTE2}" \
-    && rm -rf /var/lib/apt/lists/*
+FROM ${RUNTIME_BASE_IMAGE} AS runtime
 
 ARG GAZEBO_SIM_GIT_SHA=unknown
 LABEL org.opencontainers.image.version="1.0.0" \
@@ -262,9 +280,6 @@ COPY VERSION /opt/gazebo_sim/VERSION
 COPY cpp/tests/golden_frames.json /opt/gazebo_sim/golden_frames.json
 COPY models/ /opt/gazebo_sim/models/
 COPY worlds/ /opt/gazebo_sim/worlds/
-COPY --from=jetty_demo_assets /opt/jetty_demo_stage/licenses/ /opt/gazebo_sim/licenses/
-COPY --from=jetty_demo_assets /opt/jetty_demo_stage/models/jetty_demo/ /opt/gazebo_sim/models/jetty_demo/
-COPY --from=jetty_demo_assets /opt/jetty_demo_stage/worlds/ /opt/gazebo_sim/worlds/
 COPY ros2_examples/ /opt/gazebo_sim/ros2_examples/
 COPY examples/ros2_probe/ /opt/gazebo_sim/examples/ros2_probe/
 COPY docker/zenoh/ /opt/gazebo_sim/zenoh/
