@@ -16,6 +16,10 @@
   <xacro:arg name="watchdog_ms" default="400"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.003"/>
+  <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
+  <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
   <xacro:arg name="enable_lidar_1" default="true"/>
   <xacro:arg name="enable_arm" default="false"/>
@@ -572,6 +576,10 @@
         <burst_dropout_prob>0.001</burst_dropout_prob>
         <burst_dropout_max_len>4</burst_dropout_max_len>
         <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+        <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+        <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
+        <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+        <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
         <low_remission_max_range_m>8.0</low_remission_max_range_m>
         <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <self_occlude_collision_pattern>lidar_0_pocket_</self_occlude_collision_pattern>
@@ -610,6 +618,10 @@
           <burst_dropout_prob>0.001</burst_dropout_prob>
           <burst_dropout_max_len>4</burst_dropout_max_len>
           <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+          <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+          <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
+          <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+          <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
           <low_remission_max_range_m>8.0</low_remission_max_range_m>
           <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
           <self_occlude_collision_pattern>lidar_1_pocket_</self_occlude_collision_pattern>

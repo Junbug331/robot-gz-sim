@@ -21,6 +21,10 @@
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.003"/>
+  <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
+  <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
   <xacro:arg name="lidar_normal_intensity" default="200.0"/>
   <xacro:arg name="lidar_low_remission_intensity" default="40.0"/>
@@ -579,6 +583,10 @@
         <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>
         <burst_dropout_max_len>4</burst_dropout_max_len>
         <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+        <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+        <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
+        <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+        <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
         <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
         <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
         <lone_ghost_rate_per_scan>$(arg lidar_lone_ghost_rate_per_scan)</lone_ghost_rate_per_scan>
@@ -635,6 +643,10 @@
           <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>
           <burst_dropout_max_len>4</burst_dropout_max_len>
           <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+          <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+          <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
+          <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+          <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
           <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
           <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
           <lone_ghost_rate_per_scan>$(arg lidar_lone_ghost_rate_per_scan)</lone_ghost_rate_per_scan>

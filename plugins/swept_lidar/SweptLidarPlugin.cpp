@@ -175,6 +175,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     }
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
+    cos_incidences_buf_.assign(num_beams_, -1.0f);
     offsets_us_buf_.assign(num_beams_, 0);
 
     std::vector<double> beam_cos(num_beams_);
@@ -354,6 +355,7 @@ void SweptLidarPlugin::resetState()
     unit_dist_.reset();
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
+    cos_incidences_buf_.assign(num_beams_, -1.0f);
     offsets_us_buf_.assign(num_beams_, 0);
     {
         std::lock_guard<std::mutex> lock(marker_mutex_);
@@ -482,7 +484,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         const int64_t pose_offset_ns = sim_ns - scan_start_sim_ns_;
         raycaster_.castSlice(next_slice_idx_, offset_us, pose_offset_ns, world_T_lidar, slice_twist, active_dropout,
                              active_range_bias_m_, *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
-                             ranges_buf_, intensities_buf_, offsets_us_buf_);
+                             ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
             if (noise_cfg_.range_bias_rw_std > 0.0 && scan_period_ns_ > 0)
@@ -494,7 +496,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
                                  &intensities_buf_);
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
-                                       &intensities_buf_);
+                                       &intensities_buf_, &cos_incidences_buf_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
 
             std::vector<LidarGhostCommand> cmds_this_scan;

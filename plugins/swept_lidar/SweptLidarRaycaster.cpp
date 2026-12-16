@@ -149,7 +149,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
                                     std::mt19937 &rng, std::normal_distribution<double> &noise_dist,
                                     std::uniform_real_distribution<double> &unit_dist,
                                     std::vector<float> &ranges_buf, std::vector<float> &intensities_buf,
-                                    std::vector<int32_t> &offsets_us_buf)
+                                    std::vector<int32_t> &offsets_us_buf,
+                                    std::vector<float> *cos_incidences_buf)
 {
     const bool        interp     = cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u;
     const bool        has_motion =
@@ -169,6 +170,12 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
     const RayVec3                static_world_origin_pt{world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_origin_z_m};
     const gz::math::Quaterniond &world_q_lidar = world_T_lidar.Rot();
     const bool                   shared_origin = !has_motion;
+    const bool                   has_cos_buf =
+        cos_incidences_buf != nullptr && cos_incidences_buf->size() >= cfg_.num_beams;
+    const bool                   need_hit_info =
+        cfg_.noise_cfg.physical_intensity_scaling ||
+        (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0));
+    const double                 beam_jitter_rad = cfg_.noise_cfg.beam_angle_jitter_rad;
 
     for (uint32_t i = i_begin; i < i_end; ++i)
     {
@@ -181,9 +188,20 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
         {
             ranges_buf[i]      = 0.0f;
             intensities_buf[i] = 0.0f;
+            if (has_cos_buf) (*cos_incidences_buf)[i] = -1.0f;
             continue;
         }
-        const gz::math::Vector3d lidar_dir_vec(beam_cos_[i], beam_sin_[i], 0.0);
+        double lidar_dir_x = beam_cos_[i];
+        double lidar_dir_y = beam_sin_[i];
+        if (beam_jitter_rad > 0.0)
+        {
+            const double delta_yaw_rad = beam_jitter_rad * noise_dist(rng);
+            const double c_j           = std::cos(delta_yaw_rad);
+            const double s_j           = std::sin(delta_yaw_rad);
+            lidar_dir_x                = c_j * beam_cos_[i] - s_j * beam_sin_[i];
+            lidar_dir_y                = s_j * beam_cos_[i] + c_j * beam_sin_[i];
+        }
+        const gz::math::Vector3d lidar_dir_vec(lidar_dir_x, lidar_dir_y, 0.0);
         const gz::math::Vector3d static_world_dir_vec = world_q_lidar.RotateVector(lidar_dir_vec);
         RayVec3                  world_origin_pt      = static_world_origin_pt;
         gz::math::Vector3d       world_dir_vec        = static_world_dir_vec;
@@ -198,16 +216,18 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
                 world_dir_vec = (world_q_delta_yaw * world_q_lidar).RotateVector(lidar_dir_vec);
             }
         }
-        double self_hit = 0.0;
+        double     self_hit = 0.0;
+        RayHitInfo self_hit_info{};
         if (!self_occluders_scratch_.empty())
         {
             self_hit = castRayCulled(
                 static_world_origin_pt,
                 {static_world_dir_vec.X(), static_world_dir_vec.Y(), static_world_dir_vec.Z()},
-                1e-4, cfg_.max_range_m, self_occluders_scratch_);
+                1e-4, cfg_.max_range_m, self_occluders_scratch_, need_hit_info ? &self_hit_info : nullptr);
         }
-        double range             = 0.0;
-        bool   hit_self_occluder = false;
+        double     range             = 0.0;
+        bool       hit_self_occluder = false;
+        RayHitInfo hit_info{};
         if (self_hit > 0.0 && self_hit < cfg_.min_range_m)
         {
             range = 0.0;
@@ -218,11 +238,12 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
             range = static_grid.castRayFast(
                 world_origin_pt, {world_dir_vec.X(), world_dir_vec.Y(), world_dir_vec.Z()},
                 cfg_.min_range_m, world_max, dynamic_colliders_scratch_, cfg_.self_owner_id,
-                shared_origin, grid_scratch_);
+                shared_origin, grid_scratch_, need_hit_info ? &hit_info : nullptr);
             if (self_hit > 0.0 && (range <= 0.0 || self_hit < range))
             {
                 range             = self_hit;
                 hit_self_occluder = true;
+                hit_info          = self_hit_info;
             }
         }
         bool hit_low_remission = false;
@@ -244,10 +265,14 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
         {
             range = applyRangeNoise(cfg_.noise_cfg, range, noise_dist(rng), active_range_bias_m);
         }
-        ranges_buf[i] = static_cast<float>(range);
-        intensities_buf[i] =
-            range > 0.0 ? (hit_low_remission ? cfg_.noise_cfg.low_remission_intensity : cfg_.noise_cfg.normal_intensity)
-                        : 0.0f;
+        const double hit_cos_inc =
+            (range > 0.0 && hit_info.has_normal && hit_info.cos_incidence >= 0.0) ? hit_info.cos_incidence : -1.0;
+        if (has_cos_buf)
+        {
+            (*cos_incidences_buf)[i] = hit_cos_inc >= 0.0 ? static_cast<float>(hit_cos_inc) : -1.0f;
+        }
+        ranges_buf[i]      = static_cast<float>(range);
+        intensities_buf[i] = computeScaledRemissionIntensity(cfg_.noise_cfg, range, hit_cos_inc, hit_low_remission);
     }
 }
 
@@ -382,6 +407,14 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("low_remission_intensity"))
         noise_cfg.low_remission_intensity =
             static_cast<float>(std::max(0.0, sdf.Get<double>("low_remission_intensity")));
+    if (sdf.HasElement("beam_angle_jitter_rad"))
+        noise_cfg.beam_angle_jitter_rad = std::clamp(sdf.Get<double>("beam_angle_jitter_rad"), 0.0, 0.1);
+    if (sdf.HasElement("physical_intensity_scaling"))
+        noise_cfg.physical_intensity_scaling = sdf.Get<bool>("physical_intensity_scaling");
+    if (sdf.HasElement("intensity_cos_floor"))
+        noise_cfg.intensity_cos_floor = std::clamp(sdf.Get<double>("intensity_cos_floor"), 0.01, 1.0);
+    if (sdf.HasElement("intensity_range_atten_k"))
+        noise_cfg.intensity_range_atten_k = std::max(0.0, sdf.Get<double>("intensity_range_atten_k"));
 }
 
 void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg)

@@ -191,8 +191,17 @@ assemble_docker_run_args() {
             _has_extra_launch_arg wheel_state_rate_hz || realism_launch_args+=("wheel_state_rate_hz:=50.0")
             _has_extra_launch_arg enable_battery_discharge || realism_launch_args+=("enable_battery_discharge:=true")
             _has_extra_launch_arg hold_at_dock_torque_nm || realism_launch_args+=("hold_at_dock_torque_nm:=6.0")
+            _has_extra_launch_arg lidar_beam_angle_jitter_rad || realism_launch_args+=("lidar_beam_angle_jitter_rad:=0.00087")
+            _has_extra_launch_arg lidar_physical_intensity_scaling || realism_launch_args+=("lidar_physical_intensity_scaling:=true")
         fi
-        if [ "$REALISM_PRESET" = "field" ]; then
+        if [ "$REALISM_PRESET" = "standard" ]; then
+            _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.002")
+            _has_extra_launch_arg lidar_grazing_dropout_prob || realism_launch_args+=("lidar_grazing_dropout_prob:=0.05")
+            _has_extra_launch_arg lidar_edge_veiling_prob || realism_launch_args+=("lidar_edge_veiling_prob:=0.10")
+        elif [ "$REALISM_PRESET" = "field" ]; then
+            _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.003")
+            _has_extra_launch_arg lidar_grazing_dropout_prob || realism_launch_args+=("lidar_grazing_dropout_prob:=0.08")
+            _has_extra_launch_arg lidar_edge_veiling_prob || realism_launch_args+=("lidar_edge_veiling_prob:=0.15")
             _has_extra_launch_arg lidar_low_remission_max_range_m || realism_launch_args+=("lidar_low_remission_max_range_m:=4.0")
             _has_extra_launch_arg lidar_heavy_tail_prob || realism_launch_args+=("lidar_heavy_tail_prob:=0.008")
             _has_extra_launch_arg lidar_burst_dropout_prob || realism_launch_args+=("lidar_burst_dropout_prob:=0.004")

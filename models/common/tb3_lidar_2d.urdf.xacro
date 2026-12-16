@@ -26,6 +26,11 @@
       lidar_low_remission_max_range_m:=''
       lidar_heavy_tail_prob:=0.0
       lidar_burst_dropout_prob:=0.0
+      lidar_edge_veiling_prob:=0.0
+      lidar_beam_angle_jitter_rad:=0.0
+      lidar_grazing_noise_scale_m:=0.0
+      lidar_grazing_dropout_prob:=0.0
+      lidar_physical_intensity_scaling:=false
       gz_topic:=/lidar_0/scan
       swept_topic:=/lidar_0/swept
       gpu_raw_topic:=/lidar_0/gpu_raw
@@ -130,6 +135,11 @@
           <range_bias_rw_std>0.0</range_bias_rw_std>
           <heavy_tail_prob>${lidar_heavy_tail_prob}</heavy_tail_prob>
           <burst_dropout_prob>${lidar_burst_dropout_prob}</burst_dropout_prob>
+          <edge_veiling_prob>${lidar_edge_veiling_prob}</edge_veiling_prob>
+          <beam_angle_jitter_rad>${lidar_beam_angle_jitter_rad}</beam_angle_jitter_rad>
+          <grazing_noise_scale_m>${lidar_grazing_noise_scale_m}</grazing_noise_scale_m>
+          <grazing_dropout_prob>${lidar_grazing_dropout_prob}</grazing_dropout_prob>
+          <physical_intensity_scaling>${lidar_physical_intensity_scaling}</physical_intensity_scaling>
           <low_remission_max_range_m>${_low_rem}</low_remission_max_range_m>
           <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
           <self_occlude_collision_pattern>${self_occlude_pattern}</self_occlude_collision_pattern>

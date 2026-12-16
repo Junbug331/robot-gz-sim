@@ -24,6 +24,11 @@
   <xacro:arg name="lidar_low_remission_max_range_m" default=""/>
   <xacro:arg name="lidar_heavy_tail_prob" default="0.0"/>
   <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
+  <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_arm" default="false"/>
   <xacro:arg name="enable_gripper" default="false"/>
@@ -219,6 +224,11 @@
       lidar_low_remission_max_range_m="$(arg lidar_low_remission_max_range_m)"
       lidar_heavy_tail_prob="$(arg lidar_heavy_tail_prob)"
       lidar_burst_dropout_prob="$(arg lidar_burst_dropout_prob)"
+      lidar_edge_veiling_prob="$(arg lidar_edge_veiling_prob)"
+      lidar_beam_angle_jitter_rad="$(arg lidar_beam_angle_jitter_rad)"
+      lidar_grazing_noise_scale_m="$(arg lidar_grazing_noise_scale_m)"
+      lidar_grazing_dropout_prob="$(arg lidar_grazing_dropout_prob)"
+      lidar_physical_intensity_scaling="$(arg lidar_physical_intensity_scaling)"
       gz_topic="${fleet_lidar0_scan_topic}"
       swept_topic="${fleet_lidar0_swept_topic}"
       gpu_raw_topic="${fleet_lidar0_gpu_raw_topic}"

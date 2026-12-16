@@ -865,5 +865,120 @@ TEST(SweptLidarNoiseModelTest, IntensityRangeZeroInvariantHoldsAcrossTenThousand
     EXPECT_GT(veiled_kept_int, 100u);
 }
 
+TEST(SweptLidarNoiseModelTest, AnalyticGrazingCosIncidenceElevatesNoiseAndDropoutOnOblique80DegWall)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m            = 0.05;
+    cfg.max_range_m            = 25.0;
+    cfg.grazing_noise_scale_m  = 0.004;
+    cfg.grazing_grad_threshold = 0.04;
+    cfg.grazing_dropout_prob   = 0.20;
+    cfg.normal_intensity       = 200.0f;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // Two isolated beams (identical range so neighbor-difference slope would be 0.0!):
+    // beam 0: perpendicular hit (cos_inc = 1.0, tan = 0.0)
+    // beam 1: 80 deg oblique wall (cos_inc = cos(80 deg) ~= 0.1736, tan ~= 5.67)
+    const double cos_80 = std::cos(80.0 * 3.14159265358979323846 / 180.0);
+    const std::vector<float> cos_inc = {1.0f, static_cast<float>(cos_80)};
+    std::mt19937             rng(20261217u);
+
+    int    perp_drops   = 0;
+    int    oblique_drops = 0;
+    double oblique_sq   = 0.0;
+    int    oblique_kept = 0;
+    constexpr int kTrials = 4000;
+    for (int t = 0; t < kTrials; ++t)
+    {
+        std::vector<float> ranges = {3.0f, 3.0f};
+        std::vector<float> intens = {200.0f, 120.0f};
+        applyGrazingAndClutterPass(cfg, 0.0058, ranges, rng, &intens, &cos_inc);
+
+        // Zero-intensity invariant on every beam.
+        ASSERT_EQ(ranges[0] == 0.0f, intens[0] == 0.0f);
+        ASSERT_EQ(ranges[1] == 0.0f, intens[1] == 0.0f);
+
+        if (ranges[0] == 0.0f)
+        {
+            ++perp_drops;
+        }
+        else
+        {
+            EXPECT_FLOAT_EQ(ranges[0], 3.0f);
+        }
+
+        if (ranges[1] == 0.0f)
+        {
+            ++oblique_drops;
+        }
+        else
+        {
+            const double diff = static_cast<double>(ranges[1]) - 3.0;
+            oblique_sq += diff * diff;
+            ++oblique_kept;
+        }
+    }
+    EXPECT_EQ(perp_drops, 0);
+    const double drop_rate = static_cast<double>(oblique_drops) / static_cast<double>(kTrials);
+    EXPECT_GT(drop_rate, 0.14);
+    EXPECT_LT(drop_rate, 0.26);
+    ASSERT_GT(oblique_kept, 2000);
+    const double oblique_std = std::sqrt(oblique_sq / static_cast<double>(oblique_kept));
+    // Expected std = grazing_noise_scale_m * (tan(80 deg) - 0.04) ~= 0.004 * 5.63 ~= 0.0225 m.
+    EXPECT_GT(oblique_std, 0.017);
+    EXPECT_LT(oblique_std, 0.029);
+}
+
+TEST(SweptLidarNoiseModelTest, PhysicalIntensityScalingIsMonotonicInCosIncidenceAndPreservesZeroInvariant)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.normal_intensity           = 10000.0f;
+    cfg.low_remission_intensity    = 1500.0f;
+    cfg.physical_intensity_scaling = false;
+    cfg.intensity_cos_floor        = 0.15;
+    cfg.intensity_range_atten_k    = 0.04;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // Legacy compatibility when physical_intensity_scaling == false.
+    EXPECT_FLOAT_EQ(computeScaledRemissionIntensity(cfg, 0.0, 1.0, false), 0.0f);
+    EXPECT_FLOAT_EQ(computeScaledRemissionIntensity(cfg, 3.0, 0.2, false), 10000.0f);
+    EXPECT_FLOAT_EQ(computeScaledRemissionIntensity(cfg, 3.0, 0.2, true), 1500.0f);
+
+    // Enable physically-scaled remission intensity: albedo * max(cos_inc, floor) / (1 + k * r^2).
+    cfg.physical_intensity_scaling = true;
+    EXPECT_FLOAT_EQ(computeScaledRemissionIntensity(cfg, 0.0, 1.0, false), 0.0f);
+    const std::vector<double> cosines = {0.15, 0.30, 0.50, 0.70, 0.90, 1.00};
+    float                     prev_i  = 0.0f;
+    for (double c : cosines)
+    {
+        const float val = computeScaledRemissionIntensity(cfg, 2.0, c, false);
+        EXPECT_GT(val, prev_i);
+        prev_i = val;
+    }
+    // Grazing angles below floor clamp at floor.
+    EXPECT_FLOAT_EQ(computeScaledRemissionIntensity(cfg, 2.0, 0.05, false),
+                    computeScaledRemissionIntensity(cfg, 2.0, 0.15, false));
+    // Monotonic range attenuation and low-remission surface contrast.
+    EXPECT_GT(computeScaledRemissionIntensity(cfg, 1.0, 1.0, false),
+              computeScaledRemissionIntensity(cfg, 4.0, 1.0, false));
+    EXPECT_GT(computeScaledRemissionIntensity(cfg, 2.0, 0.8, false),
+              computeScaledRemissionIntensity(cfg, 2.0, 0.8, true));
+
+    // Validation guards for new B2.2 config knobs.
+    SweptLidarNoiseConfig bad_jitter = cfg;
+    bad_jitter.beam_angle_jitter_rad = -0.001;
+    EXPECT_FALSE(bad_jitter.validate(err));
+    bad_jitter.beam_angle_jitter_rad = 0.5;
+    EXPECT_FALSE(bad_jitter.validate(err));
+    SweptLidarNoiseConfig bad_floor = cfg;
+    bad_floor.intensity_cos_floor   = 0.0;
+    EXPECT_FALSE(bad_floor.validate(err));
+    SweptLidarNoiseConfig bad_atten = cfg;
+    bad_atten.intensity_range_atten_k = -0.1;
+    EXPECT_FALSE(bad_atten.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

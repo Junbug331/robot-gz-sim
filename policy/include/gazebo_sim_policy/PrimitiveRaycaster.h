@@ -145,14 +145,49 @@ inline RayCollider makeRayCollider(RayPrimitiveKind kind,
     return makeRayColliderFromWorldAndInverse(kind, world_pos, world_rot, inv_pos, inv_rot, dims);
 }
 
-inline bool rayIntersectBoxLocal(const RayVec3 &o, const RayVec3 &d, const RayVec3 &h,
-                                 double t_min, double t_max, double &t_hit)
+struct RayHitInfo
 {
-    double       t0    = t_min;
-    double       t1    = t_max;
-    const double oc[3] = {o.x, o.y, o.z};
-    const double dc[3] = {d.x, d.y, d.z};
-    const double hc[3] = {h.x, h.y, h.z};
+    double  range_m          = 0.0;
+    RayVec3 world_normal_vec{0.0, 0.0, 0.0};
+    double  cos_incidence    = 1.0;
+    bool    has_normal       = false;
+};
+
+inline RayHitInfo makeWorldRayHitInfo(double range_m, const RayQuat &prim_q_world, const RayVec3 &prim_normal_vec,
+                                      const RayVec3 &world_ray_dir)
+{
+    RayHitInfo out{};
+    out.range_m = range_m;
+    const RayQuat world_q_prim     = rayQuatConjugate(prim_q_world);
+    const RayVec3 world_normal_vec = rayRotateVec(world_q_prim, prim_normal_vec);
+    const double  n_len = std::sqrt(world_normal_vec.x * world_normal_vec.x +
+                                    world_normal_vec.y * world_normal_vec.y +
+                                    world_normal_vec.z * world_normal_vec.z);
+    const double  d_len = std::sqrt(world_ray_dir.x * world_ray_dir.x +
+                                    world_ray_dir.y * world_ray_dir.y +
+                                    world_ray_dir.z * world_ray_dir.z);
+    if (n_len > 1e-12 && d_len > 1e-12)
+    {
+        const RayVec3 world_unit_n{world_normal_vec.x / n_len, world_normal_vec.y / n_len, world_normal_vec.z / n_len};
+        const double  dot = world_unit_n.x * world_ray_dir.x + world_unit_n.y * world_ray_dir.y +
+                            world_unit_n.z * world_ray_dir.z;
+        out.world_normal_vec = world_unit_n;
+        out.cos_incidence    = std::clamp(std::abs(dot) / d_len, 0.0, 1.0);
+        out.has_normal       = true;
+    }
+    return out;
+}
+
+inline bool rayIntersectBoxLocal(const RayVec3 &prim_origin_pt, const RayVec3 &prim_ray_dir, const RayVec3 &h,
+                                 double t_min, double t_max, double &t_hit, RayVec3 *prim_normal_vec_out = nullptr)
+{
+    double       t0       = t_min;
+    double       t1       = t_max;
+    int          hit_axis = -1;
+    double       hit_sign = 0.0;
+    const double oc[3]    = {prim_origin_pt.x, prim_origin_pt.y, prim_origin_pt.z};
+    const double dc[3]    = {prim_ray_dir.x, prim_ray_dir.y, prim_ray_dir.z};
+    const double hc[3]    = {h.x, h.y, h.z};
     for (int axis = 0; axis < 3; ++axis)
     {
         if (std::abs(dc[axis]) < 1e-12)
@@ -163,22 +198,53 @@ inline bool rayIntersectBoxLocal(const RayVec3 &o, const RayVec3 &d, const RayVe
         const double inv = 1.0 / dc[axis];
         double       ta  = (-hc[axis] - oc[axis]) * inv;
         double       tb  = (hc[axis] - oc[axis]) * inv;
-        if (ta > tb) std::swap(ta, tb);
-        t0 = std::max(t0, ta);
+        double       sgn = -1.0;
+        if (ta > tb)
+        {
+            std::swap(ta, tb);
+            sgn = 1.0;
+        }
+        if (ta > t0)
+        {
+            t0       = ta;
+            hit_axis = axis;
+            hit_sign = sgn;
+        }
         t1 = std::min(t1, tb);
         if (t0 > t1) return false;
     }
     t_hit = t0;
-    return t0 >= t_min && t0 <= t_max;
+    if (t0 < t_min || t0 > t_max) return false;
+    if (prim_normal_vec_out)
+    {
+        if (hit_axis == 0) *prim_normal_vec_out = {hit_sign, 0.0, 0.0};
+        else if (hit_axis == 1) *prim_normal_vec_out = {0.0, hit_sign, 0.0};
+        else if (hit_axis == 2) *prim_normal_vec_out = {0.0, 0.0, hit_sign};
+        else
+        {
+            const double hx = prim_origin_pt.x + t_hit * prim_ray_dir.x;
+            const double hy = prim_origin_pt.y + t_hit * prim_ray_dir.y;
+            const double hz = prim_origin_pt.z + t_hit * prim_ray_dir.z;
+            const double dx = std::abs(hc[0] - std::abs(hx));
+            const double dy = std::abs(hc[1] - std::abs(hy));
+            const double dz = std::abs(hc[2] - std::abs(hz));
+            if (dx <= dy && dx <= dz) *prim_normal_vec_out = {hx >= 0.0 ? 1.0 : -1.0, 0.0, 0.0};
+            else if (dy <= dz) *prim_normal_vec_out = {0.0, hy >= 0.0 ? 1.0 : -1.0, 0.0};
+            else *prim_normal_vec_out = {0.0, 0.0, hz >= 0.0 ? 1.0 : -1.0};
+        }
+    }
+    return true;
 }
 
-inline bool rayIntersectCylinderLocal(const RayVec3 &o, const RayVec3 &d, double r, double half_len,
-                                      double t_min, double t_max, double &t_hit)
+inline bool rayIntersectCylinderLocal(const RayVec3 &prim_origin_pt, const RayVec3 &prim_ray_dir, double r,
+                                      double half_len, double t_min, double t_max, double &t_hit,
+                                      RayVec3 *prim_normal_vec_out = nullptr)
 {
-    double       best = t_max + 1.0;
-    const double a    = d.x * d.x + d.y * d.y;
-    const double b    = 2.0 * (o.x * d.x + o.y * d.y);
-    const double c    = o.x * o.x + o.y * o.y - r * r;
+    double       best     = t_max + 1.0;
+    int          hit_kind = 0;  // 1 = curved wall, 2 = bottom cap, 3 = top cap
+    const double a        = prim_ray_dir.x * prim_ray_dir.x + prim_ray_dir.y * prim_ray_dir.y;
+    const double b        = 2.0 * (prim_origin_pt.x * prim_ray_dir.x + prim_origin_pt.y * prim_ray_dir.y);
+    const double c        = prim_origin_pt.x * prim_origin_pt.x + prim_origin_pt.y * prim_origin_pt.y - r * r;
     if (a > 1e-12)
     {
         const double disc = b * b - 4.0 * a * c;
@@ -189,98 +255,148 @@ inline bool rayIntersectCylinderLocal(const RayVec3 &o, const RayVec3 &d, double
             {
                 if (t >= t_min && t < best)
                 {
-                    const double z = o.z + t * d.z;
-                    if (z >= -half_len && z <= half_len) best = t;
+                    const double z = prim_origin_pt.z + t * prim_ray_dir.z;
+                    if (z >= -half_len && z <= half_len)
+                    {
+                        best     = t;
+                        hit_kind = 1;
+                    }
                 }
             }
         }
     }
-    if (std::abs(d.z) > 1e-12)
+    if (std::abs(prim_ray_dir.z) > 1e-12)
     {
         for (double z_cap : {-half_len, half_len})
         {
-            const double t = (z_cap - o.z) / d.z;
+            const double t = (z_cap - prim_origin_pt.z) / prim_ray_dir.z;
             if (t >= t_min && t < best)
             {
-                const double x = o.x + t * d.x;
-                const double y = o.y + t * d.y;
-                if (x * x + y * y <= r * r) best = t;
+                const double x = prim_origin_pt.x + t * prim_ray_dir.x;
+                const double y = prim_origin_pt.y + t * prim_ray_dir.y;
+                if (x * x + y * y <= r * r)
+                {
+                    best     = t;
+                    hit_kind = (z_cap < 0.0) ? 2 : 3;
+                }
             }
         }
     }
     if (best <= t_max)
     {
         t_hit = best;
+        if (prim_normal_vec_out)
+        {
+            if (hit_kind == 1)
+            {
+                const double hx = prim_origin_pt.x + best * prim_ray_dir.x;
+                const double hy = prim_origin_pt.y + best * prim_ray_dir.y;
+                const double rn = std::hypot(hx, hy);
+                if (rn > 1e-12) *prim_normal_vec_out = {hx / rn, hy / rn, 0.0};
+                else *prim_normal_vec_out = {1.0, 0.0, 0.0};
+            }
+            else
+            {
+                *prim_normal_vec_out = {0.0, 0.0, hit_kind == 2 ? -1.0 : 1.0};
+            }
+        }
         return true;
     }
     return false;
 }
 
-inline bool rayIntersectSphereLocal(const RayVec3 &o, const RayVec3 &d, double r,
-                                    double t_min, double t_max, double &t_hit)
+inline bool rayIntersectSphereLocal(const RayVec3 &prim_origin_pt, const RayVec3 &prim_ray_dir, double r,
+                                    double t_min, double t_max, double &t_hit, RayVec3 *prim_normal_vec_out = nullptr)
 {
-    const double a    = d.x * d.x + d.y * d.y + d.z * d.z;
-    const double b    = 2.0 * (o.x * d.x + o.y * d.y + o.z * d.z);
-    const double c    = (o.x * o.x + o.y * o.y + o.z * o.z) - r * r;
+    const double a    = prim_ray_dir.x * prim_ray_dir.x + prim_ray_dir.y * prim_ray_dir.y + prim_ray_dir.z * prim_ray_dir.z;
+    const double b    = 2.0 * (prim_origin_pt.x * prim_ray_dir.x + prim_origin_pt.y * prim_ray_dir.y +
+                               prim_origin_pt.z * prim_ray_dir.z);
+    const double c    = (prim_origin_pt.x * prim_origin_pt.x + prim_origin_pt.y * prim_origin_pt.y +
+                         prim_origin_pt.z * prim_origin_pt.z) - r * r;
     const double disc = b * b - 4.0 * a * c;
     if (disc < 0.0 || a <= 1e-12) return false;
     const double root = std::sqrt(disc);
     const double t0   = (-b - root) / (2.0 * a);
     const double t1   = (-b + root) / (2.0 * a);
-    if (t0 >= t_min && t0 <= t_max)
+    double       sel  = -1.0;
+    if (t0 >= t_min && t0 <= t_max) sel = t0;
+    else if (t1 >= t_min && t1 <= t_max) sel = t1;
+    else return false;
+
+    t_hit = sel;
+    if (prim_normal_vec_out)
     {
-        t_hit = t0;
-        return true;
+        const double hx  = prim_origin_pt.x + sel * prim_ray_dir.x;
+        const double hy  = prim_origin_pt.y + sel * prim_ray_dir.y;
+        const double hz  = prim_origin_pt.z + sel * prim_ray_dir.z;
+        const double len = std::sqrt(hx * hx + hy * hy + hz * hz);
+        *prim_normal_vec_out = (len > 1e-12) ? RayVec3{hx / len, hy / len, hz / len} : RayVec3{1.0, 0.0, 0.0};
     }
-    if (t1 >= t_min && t1 <= t_max)
-    {
-        t_hit = t1;
-        return true;
-    }
-    return false;
+    return true;
 }
 
 inline bool rayIntersectColliderExactWithOrigin(const RayCollider &col, const RayVec3 &col_origin_pt,
                                                 const RayVec3 &world_dir_vec, double min_range_m, double cur_max_m,
-                                                double &hit)
+                                                double &hit, RayVec3 *prim_normal_vec_out = nullptr)
 {
     const RayVec3 col_dir_vec = rayRotateVec(col.inv_rot, world_dir_vec);
     switch (col.kind)
     {
         case RayPrimitiveKind::Box:
-            return rayIntersectBoxLocal(col_origin_pt, col_dir_vec, col.dims, min_range_m, cur_max_m, hit);
+            return rayIntersectBoxLocal(col_origin_pt, col_dir_vec, col.dims, min_range_m, cur_max_m, hit,
+                                        prim_normal_vec_out);
         case RayPrimitiveKind::Cylinder:
             return rayIntersectCylinderLocal(col_origin_pt, col_dir_vec, col.dims.x, col.dims.y, min_range_m,
-                                             cur_max_m, hit);
+                                             cur_max_m, hit, prim_normal_vec_out);
         case RayPrimitiveKind::Sphere:
-            return rayIntersectSphereLocal(col_origin_pt, col_dir_vec, col.dims.x, min_range_m, cur_max_m, hit);
+            return rayIntersectSphereLocal(col_origin_pt, col_dir_vec, col.dims.x, min_range_m, cur_max_m, hit,
+                                           prim_normal_vec_out);
     }
     return false;
 }
 
 inline bool rayIntersectColliderExact(const RayCollider &col, const RayVec3 &origin_w, const RayVec3 &dir_w,
-                                      double min_range_m, double cur_max_m, double &hit)
+                                      double min_range_m, double cur_max_m, double &hit,
+                                      RayVec3 *prim_normal_vec_out = nullptr)
 {
     const RayVec3 ro  = rayRotateVec(col.inv_rot, origin_w);
     const RayVec3 o_c = {col.inv_pos.x + ro.x, col.inv_pos.y + ro.y, col.inv_pos.z + ro.z};
-    return rayIntersectColliderExactWithOrigin(col, o_c, dir_w, min_range_m, cur_max_m, hit);
+    return rayIntersectColliderExactWithOrigin(col, o_c, dir_w, min_range_m, cur_max_m, hit, prim_normal_vec_out);
 }
 
 inline double castRayBruteForce(const RayVec3 &origin_w, const RayVec3 &dir_w,
                                 double min_range_m, double max_range_m,
-                                const std::vector<RayCollider> &colliders)
+                                const std::vector<RayCollider> &colliders,
+                                RayHitInfo *hit_out = nullptr)
 {
-    double best = max_range_m + 1.0;
+    double  best = max_range_m + 1.0;
+    RayVec3 best_prim_normal{};
+    RayQuat best_inv_rot{};
+    bool    has_hit = false;
     for (const RayCollider &col : colliders)
     {
-        double hit = best;
-        if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, std::min(best, max_range_m), hit) &&
+        double  hit = best;
+        RayVec3 prim_n{};
+        if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, std::min(best, max_range_m), hit,
+                                      hit_out ? &prim_n : nullptr) &&
             hit < best)
         {
-            best = hit;
+            best    = hit;
+            has_hit = true;
+            if (hit_out)
+            {
+                best_prim_normal = prim_n;
+                best_inv_rot     = col.inv_rot;
+            }
         }
     }
-    return best <= max_range_m ? best : 0.0;
+    const double out_r = (best <= max_range_m) ? best : 0.0;
+    if (hit_out)
+    {
+        *hit_out = (has_hit && out_r > 0.0) ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w)
+                                            : RayHitInfo{};
+    }
+    return out_r;
 }
 
 inline bool rayIntersectsWorldAabb(const RayCollider &col,
@@ -340,7 +456,8 @@ inline bool rayIntersectsWorldAabb(const RayCollider &col,
 
 inline double castRayCulled(const RayVec3 &origin_w, const RayVec3 &dir_w,
                             double min_range_m, double max_range_m,
-                            const std::vector<RayCollider> &colliders)
+                            const std::vector<RayCollider> &colliders,
+                            RayHitInfo *hit_out = nullptr)
 {
     const bool   has_dx = std::abs(dir_w.x) >= 1e-12;
     const bool   has_dy = std::abs(dir_w.y) >= 1e-12;
@@ -349,7 +466,10 @@ inline double castRayCulled(const RayVec3 &origin_w, const RayVec3 &dir_w,
     const double inv_dy = has_dy ? (1.0 / dir_w.y) : 0.0;
     const double inv_dz = has_dz ? (1.0 / dir_w.z) : 0.0;
 
-    double best = max_range_m + 1.0;
+    double  best = max_range_m + 1.0;
+    RayVec3 best_prim_normal{};
+    RayQuat best_inv_rot{};
+    bool    has_hit = false;
     for (const RayCollider &col : colliders)
     {
         const double cur_max = std::min(best, max_range_m);
@@ -358,13 +478,27 @@ inline double castRayCulled(const RayVec3 &origin_w, const RayVec3 &dir_w,
         {
             continue;
         }
-        double hit = best;
-        if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, cur_max, hit) && hit < best)
+        double  hit = best;
+        RayVec3 prim_n{};
+        if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, cur_max, hit, hit_out ? &prim_n : nullptr) &&
+            hit < best)
         {
-            best = hit;
+            best    = hit;
+            has_hit = true;
+            if (hit_out)
+            {
+                best_prim_normal = prim_n;
+                best_inv_rot     = col.inv_rot;
+            }
         }
     }
-    return best <= max_range_m ? best : 0.0;
+    const double out_r = (best <= max_range_m) ? best : 0.0;
+    if (hit_out)
+    {
+        *hit_out = (has_hit && out_r > 0.0) ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w)
+                                            : RayHitInfo{};
+    }
+    return out_r;
 }
 
 // Conservative slice-level Z-band filter for 2D planar scans whose beam directions lie in the
@@ -713,13 +847,15 @@ public:
                        double min_range_m, double max_range_m,
                        const std::vector<RayCollider> &dynamic_colliders,
                        uint64_t ignore_owner_id, bool /*shared_origin*/,
-                       RayGrid2DScratch &scratch) const
+                       RayGrid2DScratch &scratch,
+                       RayHitInfo *hit_out = nullptr) const
     {
         const bool use_slice =
             (scratch.bound_grid == this && scratch.has_z_band && scratch.slice_ignore_owner == ignore_owner_id);
         if (!use_slice)
         {
-            return castRay(world_origin_pt, world_dir_vec, min_range_m, max_range_m, dynamic_colliders, ignore_owner_id);
+            return castRay(world_origin_pt, world_dir_vec, min_range_m, max_range_m, dynamic_colliders,
+                           ignore_owner_id, hit_out);
         }
 
         uint32_t visit_gen = 0u;
@@ -740,7 +876,10 @@ public:
         const double inv_dy = has_dy ? (1.0 / world_dir_vec.y) : 0.0;
         const double inv_dz = has_dz ? (1.0 / world_dir_vec.z) : 0.0;
 
-        double best = max_range_m + 1.0;
+        double  best = max_range_m + 1.0;
+        RayVec3 best_prim_normal{};
+        RayQuat best_inv_rot{};
+        bool    has_hit = false;
 
         // 1. Traverse the Z-compacted static grid first so nearby walls/racks tighten `best`
         // before testing distant perimeter walls or dynamic colliders.
@@ -798,12 +937,19 @@ public:
                         {
                             continue;
                         }
-                        double hit = best;
+                        double  hit = best;
+                        RayVec3 prim_n{};
                         if (rayIntersectColliderExact(items_[entry.idx], world_origin_pt, world_dir_vec, min_range_m,
-                                                      cur_max, hit) &&
+                                                      cur_max, hit, hit_out ? &prim_n : nullptr) &&
                             hit < best)
                         {
-                            best = hit;
+                            best    = hit;
+                            has_hit = true;
+                            if (hit_out)
+                            {
+                                best_prim_normal = prim_n;
+                                best_inv_rot     = items_[entry.idx].inv_rot;
+                            }
                         }
                     }
                 };
@@ -880,12 +1026,19 @@ public:
             {
                 continue;
             }
-            double hit = best;
+            double  hit = best;
+            RayVec3 prim_n{};
             if (rayIntersectColliderExact(items_[entry.idx], world_origin_pt, world_dir_vec, min_range_m, cur_max,
-                                          hit) &&
+                                          hit, hit_out ? &prim_n : nullptr) &&
                 hit < best)
             {
-                best = hit;
+                best    = hit;
+                has_hit = true;
+                if (hit_out)
+                {
+                    best_prim_normal = prim_n;
+                    best_inv_rot     = items_[entry.idx].inv_rot;
+                }
             }
         }
 
@@ -943,12 +1096,19 @@ public:
                         {
                             continue;
                         }
-                        double hit = best;
+                        double  hit = best;
+                        RayVec3 prim_n{};
                         if (rayIntersectColliderExact(dynamic_colliders[entry.idx], world_origin_pt, world_dir_vec,
-                                                      min_range_m, cur_max, hit) &&
+                                                      min_range_m, cur_max, hit, hit_out ? &prim_n : nullptr) &&
                             hit < best)
                         {
-                            best = hit;
+                            best    = hit;
+                            has_hit = true;
+                            if (hit_out)
+                            {
+                                best_prim_normal = prim_n;
+                                best_inv_rot     = dynamic_colliders[entry.idx].inv_rot;
+                            }
                         }
                     }
                 }
@@ -965,22 +1125,38 @@ public:
                 {
                     continue;
                 }
-                double hit = best;
-                if (rayIntersectColliderExact(col, world_origin_pt, world_dir_vec, min_range_m, cur_max, hit) &&
+                double  hit = best;
+                RayVec3 prim_n{};
+                if (rayIntersectColliderExact(col, world_origin_pt, world_dir_vec, min_range_m, cur_max, hit,
+                                              hit_out ? &prim_n : nullptr) &&
                     hit < best)
                 {
-                    best = hit;
+                    best    = hit;
+                    has_hit = true;
+                    if (hit_out)
+                    {
+                        best_prim_normal = prim_n;
+                        best_inv_rot     = col.inv_rot;
+                    }
                 }
             }
         }
 
-        return best <= max_range_m ? best : 0.0;
+        const double out_r = (best <= max_range_m) ? best : 0.0;
+        if (hit_out)
+        {
+            *hit_out = (has_hit && out_r > 0.0)
+                           ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, world_dir_vec)
+                           : RayHitInfo{};
+        }
+        return out_r;
     }
 
     double castRay(const RayVec3 &origin_w, const RayVec3 &dir_w,
                    double min_range_m, double max_range_m,
                    const std::vector<RayCollider> &dynamic_colliders,
-                   uint64_t ignore_owner_id = 0) const
+                   uint64_t ignore_owner_id = 0,
+                   RayHitInfo *hit_out = nullptr) const
     {
         const bool   has_dx = std::abs(dir_w.x) >= 1e-12;
         const bool   has_dy = std::abs(dir_w.y) >= 1e-12;
@@ -989,7 +1165,20 @@ public:
         const double inv_dy = has_dy ? (1.0 / dir_w.y) : 0.0;
         const double inv_dz = has_dz ? (1.0 / dir_w.z) : 0.0;
 
-        double best = max_range_m + 1.0;
+        double  best = max_range_m + 1.0;
+        RayVec3 best_prim_normal{};
+        RayQuat best_inv_rot{};
+        bool    has_hit = false;
+
+        const auto finalize = [&]() -> double {
+            const double out_r = (best <= max_range_m) ? best : 0.0;
+            if (hit_out)
+            {
+                *hit_out = (has_hit && out_r > 0.0) ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w)
+                                                    : RayHitInfo{};
+            }
+            return out_r;
+        };
 
         const auto testCollider = [&](const RayCollider &col) {
             if (ignore_owner_id != 0 && col.owner_id == ignore_owner_id) return;
@@ -999,10 +1188,19 @@ public:
             {
                 return;
             }
-            double hit = best;
-            if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, cur_max, hit) && hit < best)
+            double  hit = best;
+            RayVec3 prim_n{};
+            if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, cur_max, hit,
+                                          hit_out ? &prim_n : nullptr) &&
+                hit < best)
             {
-                best = hit;
+                best    = hit;
+                has_hit = true;
+                if (hit_out)
+                {
+                    best_prim_normal = prim_n;
+                    best_inv_rot     = col.inv_rot;
+                }
             }
         };
 
@@ -1016,14 +1214,14 @@ public:
         for (uint32_t idx : large_indices_) testCollider(items_[idx]);
         for (const RayCollider &col : dynamic_colliders) testCollider(col);
 
-        if (nx_ <= 0 || ny_ <= 0) return best <= max_range_m ? best : 0.0;
+        if (nx_ <= 0 || ny_ <= 0) return finalize();
 
         // Clip ray to outer 2D grid bounds [min_x_, max_x_] x [min_y_, max_y_].
         double t_enter = min_range_m;
         double t_exit  = std::min(best, max_range_m);
         if (!has_dx)
         {
-            if (origin_w.x < min_x_ || origin_w.x > max_x_) return best <= max_range_m ? best : 0.0;
+            if (origin_w.x < min_x_ || origin_w.x > max_x_) return finalize();
         }
         else
         {
@@ -1035,7 +1233,7 @@ public:
         }
         if (!has_dy)
         {
-            if (origin_w.y < min_y_ || origin_w.y > max_y_) return best <= max_range_m ? best : 0.0;
+            if (origin_w.y < min_y_ || origin_w.y > max_y_) return finalize();
         }
         else
         {
@@ -1045,7 +1243,7 @@ public:
             t_enter = std::max(t_enter, ty0);
             t_exit  = std::min(t_exit, ty1);
         }
-        if (t_enter > t_exit) return best <= max_range_m ? best : 0.0;
+        if (t_enter > t_exit) return finalize();
 
         // Start slightly inside [t_enter, t_exit] to determine initial cell cleanly.
         const double t_start = std::max(0.0, t_enter);
@@ -1109,7 +1307,7 @@ public:
             }
         }
 
-        return best <= max_range_m ? best : 0.0;
+        return finalize();
     }
 
 private:

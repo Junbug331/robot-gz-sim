@@ -316,4 +316,125 @@ TEST(PrimitiveRaycasterParity, FastGridIsBitIdenticalAndBenchmarkedAgainstBaseli
     (void)sink;
 }
 
+TEST(PrimitiveRaycasterParity, AnalyticSurfaceNormalsAndCosIncidenceMatchExactGeometryAndPreserveParity)
+{
+    const gazebo_sim::RayQuat id_q{0.0, 0.0, 0.0, 1.0};
+    // 1. Axis-aligned wall perpendicular to +X ray: cos_incidence = 1.0, world_normal_vec = (-1, 0, 0).
+    std::vector<gazebo_sim::RayCollider> scene;
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Box, {3.0, 0.0, 0.2}, id_q, {0.1, 2.0, 1.0}));
+    // 2. Oblique wall rotated so its inward-facing normal is 80 deg away from the incoming ray (+Y axis rotated by 10 deg).
+    const double oblique_deg = 80.0;
+    const double oblique_rad = oblique_deg * kPi / 180.0;
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Box, {0.0, 4.0, 0.2}, quatFromRpy(0.0, 0.0, oblique_rad), {0.05, 5.0, 1.0}));
+    // 3. Vertical cylinder at (-2.0, 0.0) of radius 0.25 m.
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Cylinder, {-2.0, 0.0, 0.2}, id_q, {0.25, 0.5, 0.0}));
+
+    gazebo_sim::RayGrid2D grid;
+    grid.build(scene, 1.0);
+    gazebo_sim::RayGrid2DScratch scratch;
+    const gazebo_sim::RayVec3    world_origin_pt{0.0, 0.0, 0.2};
+    grid.prepareSliceScratch(0.15, 0.25, scratch);
+    const std::vector<gazebo_sim::RayCollider> empty_dyn;
+
+    // Perpendicular box hit along +X.
+    {
+        const gazebo_sim::RayVec3 world_ray_dir{1.0, 0.0, 0.0};
+        gazebo_sim::RayHitInfo    hit_fast{};
+        gazebo_sim::RayHitInfo    hit_brute{};
+        const double r_plain = grid.castRayFast(world_origin_pt, world_ray_dir, 0.05, 25.0, empty_dyn, 0u, true, scratch);
+        const double r_fast  = grid.castRayFast(world_origin_pt, world_ray_dir, 0.05, 25.0, empty_dyn, 0u, true, scratch, &hit_fast);
+        const double r_brute = gazebo_sim::castRayBruteForce(world_origin_pt, world_ray_dir, 0.05, 25.0, scene, &hit_brute);
+        ASSERT_EQ(std::memcmp(&r_plain, &r_fast, sizeof(double)), 0);
+        ASSERT_EQ(std::memcmp(&r_brute, &r_fast, sizeof(double)), 0);
+        EXPECT_NEAR(r_fast, 2.9, 1e-9);
+        EXPECT_TRUE(hit_fast.has_normal);
+        EXPECT_NEAR(hit_fast.cos_incidence, 1.0, 1e-9);
+        EXPECT_NEAR(hit_fast.world_normal_vec.x, -1.0, 1e-9);
+        EXPECT_NEAR(hit_fast.world_normal_vec.y, 0.0, 1e-9);
+        EXPECT_NEAR(hit_brute.cos_incidence, hit_fast.cos_incidence, 1e-12);
+    }
+
+    // Oblique 80 deg wall hit along +Y: box local X-face normal is rotated by +80 deg from +X -> (-cos(80), -sin(80))?
+    // Actually box local X normal is (+cos(80), +sin(80)); ray along +Y has dot with (-cos(80), -sin(80)) = -sin(80).
+    // Let's test explicit 80 deg incidence: ray along +X hitting a wall rotated by 80 deg around Z.
+    {
+        std::vector<gazebo_sim::RayCollider> oblique_scene;
+        oblique_scene.push_back(gazebo_sim::makeRayCollider(
+            gazebo_sim::RayPrimitiveKind::Box, {3.0, 0.0, 0.2}, quatFromRpy(0.0, 0.0, oblique_rad), {0.02, 4.0, 1.0}));
+        gazebo_sim::RayGrid2D ob_grid;
+        ob_grid.build(oblique_scene, 1.0);
+        gazebo_sim::RayGrid2DScratch ob_scratch;
+        ob_grid.prepareSliceScratch(0.15, 0.25, ob_scratch);
+        gazebo_sim::RayHitInfo hit{};
+        const double           r = ob_grid.castRayFast(
+            world_origin_pt, {1.0, 0.0, 0.0}, 0.05, 25.0, empty_dyn, 0u, true, ob_scratch, &hit);
+        ASSERT_GT(r, 2.5);
+        EXPECT_TRUE(hit.has_normal);
+        EXPECT_NEAR(hit.cos_incidence, std::cos(oblique_rad), 1e-6);
+        const double n_norm = std::sqrt(hit.world_normal_vec.x * hit.world_normal_vec.x +
+                                        hit.world_normal_vec.y * hit.world_normal_vec.y +
+                                        hit.world_normal_vec.z * hit.world_normal_vec.z);
+        EXPECT_NEAR(n_norm, 1.0, 1e-9);
+    }
+
+    // Off-center cylinder hit along -X (y_offset = 0.125 = R/2 => angle = 30 deg => cos_incidence = sqrt(3)/2).
+    {
+        const gazebo_sim::RayVec3 off_world_origin_pt{0.0, 0.125, 0.2};
+        const gazebo_sim::RayVec3 world_ray_dir{-1.0, 0.0, 0.0};
+        gazebo_sim::RayHitInfo    hit{};
+        const double r = grid.castRayFast(off_world_origin_pt, world_ray_dir, 0.05, 25.0, empty_dyn, 0u, false, scratch, &hit);
+        EXPECT_NEAR(r, 2.0 - 0.25 * std::sqrt(3.0) * 0.5, 1e-6);
+        EXPECT_TRUE(hit.has_normal);
+        EXPECT_NEAR(hit.cos_incidence, std::sqrt(3.0) * 0.5, 1e-6);
+    }
+}
+
+TEST(PrimitiveRaycasterParity, ThinSixMmPoleBlinksRealisticallyWithBeamAngleJitter)
+{
+    // 6 mm diameter (3 mm radius) vertical pole at 2.0 m range.
+    // Offset transversely by 3.2 mm from the nominal beam axis (just outside the 3 mm radius),
+    // which is < 1 TiM571 angular step (0.333 deg => 11.6 mm spacing at 2 m).
+    const gazebo_sim::RayQuat id_q{0.0, 0.0, 0.0, 1.0};
+    std::vector<gazebo_sim::RayCollider> pole_scene;
+    pole_scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Cylinder, {2.0, 0.0032, 0.2}, id_q, {0.003, 0.5, 0.0}));
+    gazebo_sim::RayGrid2D pole_grid;
+    pole_grid.build(pole_scene, 0.5);
+    gazebo_sim::RayGrid2DScratch scratch;
+    pole_grid.prepareSliceScratch(0.15, 0.25, scratch);
+    const std::vector<gazebo_sim::RayCollider> empty_dyn;
+    const gazebo_sim::RayVec3                  world_origin_pt{0.0, 0.0, 0.2};
+
+    // Nominal (zero angular jitter): stays deterministically locked at 0% hits across all scans.
+    int nominal_hits = 0;
+    for (int scan = 0; scan < 500; ++scan)
+    {
+        const double r = pole_grid.castRayFast(
+            world_origin_pt, {1.0, 0.0, 0.0}, 0.05, 25.0, empty_dyn, 0u, true, scratch);
+        if (r > 0.0) ++nominal_hits;
+    }
+    EXPECT_EQ(nominal_hits, 0);
+
+    // With realistic 0.05 deg (0.00087 rad) angular jitter: thin pole blinks intermittently across scans.
+    constexpr double                 kJitterRad = 0.00087;
+    std::mt19937                     rng(20261217u);
+    std::normal_distribution<double> norm(0.0, 1.0);
+    int                              jitter_hits = 0;
+    constexpr int                    kScans      = 2000;
+    for (int scan = 0; scan < kScans; ++scan)
+    {
+        const double              delta_yaw_rad = kJitterRad * norm(rng);
+        const gazebo_sim::RayVec3 world_ray_dir{std::cos(delta_yaw_rad), std::sin(delta_yaw_rad), 0.0};
+        const double              r = pole_grid.castRayFast(
+            world_origin_pt, world_ray_dir, 0.05, 25.0, empty_dyn, 0u, true, scratch);
+        if (r > 0.0) ++jitter_hits;
+    }
+    const double hit_prob = static_cast<double>(jitter_hits) / static_cast<double>(kScans);
+    EXPECT_GT(hit_prob, 0.15);
+    EXPECT_LT(hit_prob, 0.75);
+}
+
 }  // namespace

@@ -41,6 +41,10 @@ struct SweptLidarNoiseConfig
     double   stray_clutter_max_range_m = 4.0;  // Upper bound [m] for stray clutter returns
     float    normal_intensity          = 200.0f; // Emitted intensity on nominal surfaces (200.0 default; TiM571 real walls ~10000)
     float    low_remission_intensity   = 40.0f;  // Emitted intensity on dark/low-remission surfaces
+    double   beam_angle_jitter_rad     = 0.0;    // Per-beam angular pointing jitter std [rad] (0.0 = disabled; 0.00087 = 0.05 deg)
+    bool     physical_intensity_scaling = false; // Scale remission by max(cos_inc, floor) / (1 + k * r^2)
+    double   intensity_cos_floor       = 0.15;   // Floor on cos(theta_inc) for intensity scaling [0.01..1.0]
+    double   intensity_range_atten_k   = 0.04;   // Range attenuation coefficient k [m^-2] in 1 / (1 + k * r^2)
 
     bool validate(std::string &error) const
     {
@@ -135,6 +139,21 @@ struct SweptLidarNoiseConfig
             !std::isfinite(low_remission_intensity) || low_remission_intensity < 0.0f)
         {
             error = "normal_intensity and low_remission_intensity must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(beam_angle_jitter_rad) || beam_angle_jitter_rad < 0.0 || beam_angle_jitter_rad > 0.1)
+        {
+            error = "beam_angle_jitter_rad must be finite in [0, 0.1]";
+            return false;
+        }
+        if (!std::isfinite(intensity_cos_floor) || intensity_cos_floor <= 0.0 || intensity_cos_floor > 1.0)
+        {
+            error = "intensity_cos_floor must be finite in (0, 1]";
+            return false;
+        }
+        if (!std::isfinite(intensity_range_atten_k) || intensity_range_atten_k < 0.0)
+        {
+            error = "intensity_range_atten_k must be finite and >= 0";
             return false;
         }
         return true;
@@ -326,6 +345,21 @@ inline bool matchesAnyPatternCaseInsensitive(const std::string &name,
     return false;
 }
 
+inline float computeScaledRemissionIntensity(const SweptLidarNoiseConfig &cfg,
+                                             double range_m,
+                                             double cos_incidence,
+                                             bool is_low_remission)
+{
+    if (!std::isfinite(range_m) || range_m <= 0.0) return 0.0f;
+    const float base = is_low_remission ? cfg.low_remission_intensity : cfg.normal_intensity;
+    if (!cfg.physical_intensity_scaling || base <= 0.0f) return base;
+    const double raw_c  = (std::isfinite(cos_incidence) && cos_incidence >= 0.0) ? cos_incidence : 1.0;
+    const double c_eff  = std::clamp(raw_c, cfg.intensity_cos_floor, 1.0);
+    const double atten  = 1.0 / (1.0 + cfg.intensity_range_atten_k * range_m * range_m);
+    const float  scaled = static_cast<float>(static_cast<double>(base) * c_eff * atten);
+    return std::max(scaled, std::min(base, 1.0f));
+}
+
 inline double applyLowRemissionRangeLimit(const SweptLidarNoiseConfig &cfg,
                                           double true_range_m,
                                           bool is_low_remission)
@@ -488,17 +522,20 @@ inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
 }
 
 // Applies incidence/grazing-angle range scatter & dropout and optional stray near-field clutter hits.
+// Uses exact analytic cos_incidences[i] when provided (>= 0), falling back to neighbor-slope estimation.
 // When grazing_noise_scale_m == 0, grazing_dropout_prob == 0, and stray_clutter_prob == 0, consumes zero RNG draws.
 inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
                                        double angle_increment_rad,
                                        std::vector<float> &ranges_m,
                                        std::mt19937 &rng,
-                                       std::vector<float> *intensities = nullptr)
+                                       std::vector<float> *intensities = nullptr,
+                                       const std::vector<float> *cos_incidences = nullptr)
 {
     if (ranges_m.empty()) return;
+    const bool has_cos = cos_incidences != nullptr && cos_incidences->size() == ranges_m.size();
     const bool do_grazing =
         (cfg.grazing_noise_scale_m > 0.0 || cfg.grazing_dropout_prob > 0.0) &&
-        std::isfinite(angle_increment_rad) && std::abs(angle_increment_rad) > 1e-9 && ranges_m.size() >= 2u;
+        (has_cos || (std::isfinite(angle_increment_rad) && std::abs(angle_increment_rad) > 1e-9 && ranges_m.size() >= 2u));
     const bool do_clutter = cfg.stray_clutter_prob > 0.0;
     if (!do_grazing && !do_clutter) return;
     const bool sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
@@ -515,22 +552,28 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
             const double r = static_cast<double>(orig[i]);
             if (r <= 0.0) continue;
 
-            // Estimate local range slope |dr / (r * dtheta)| = |tan(theta_inc)| using the smoother valid neighbor
-            // so genuine oblique surfaces are distinguished from isolated step discontinuities.
-            double best_dr = -1.0;
-            if (i > 0 && orig[i - 1] > 0.0)
+            double tan_inc = -1.0;
+            if (has_cos && std::isfinite((*cos_incidences)[i]) && (*cos_incidences)[i] >= 0.0f)
             {
-                const double dr = std::abs(r - static_cast<double>(orig[i - 1]));
-                if (dr < cfg.edge_jump_m) best_dr = dr;
+                const double c = std::clamp(static_cast<double>((*cos_incidences)[i]), 1e-3, 1.0);
+                tan_inc        = std::sqrt(std::max(0.0, 1.0 - c * c)) / c;
             }
-            if (i + 1 < orig.size() && orig[i + 1] > 0.0)
+            else if (std::isfinite(dtheta) && dtheta > 1e-9 && orig.size() >= 2u)
             {
-                const double dr = std::abs(static_cast<double>(orig[i + 1]) - r);
-                if (dr < cfg.edge_jump_m) best_dr = (best_dr < 0.0) ? dr : std::min(best_dr, dr);
+                // Fallback: estimate local slope |dr / (r * dtheta)| = |tan(theta_inc)| via smoother valid neighbor.
+                double best_dr = -1.0;
+                if (i > 0 && orig[i - 1] > 0.0)
+                {
+                    const double dr = std::abs(r - static_cast<double>(orig[i - 1]));
+                    if (dr < cfg.edge_jump_m) best_dr = dr;
+                }
+                if (i + 1 < orig.size() && orig[i + 1] > 0.0)
+                {
+                    const double dr = std::abs(static_cast<double>(orig[i + 1]) - r);
+                    if (dr < cfg.edge_jump_m) best_dr = (best_dr < 0.0) ? dr : std::min(best_dr, dr);
+                }
+                if (best_dr >= 0.0) tan_inc = best_dr / std::max(r * dtheta, 1e-4);
             }
-            if (best_dr < 0.0) continue;
-
-            const double tan_inc = best_dr / std::max(r * dtheta, 1e-4);
             if (tan_inc <= cfg.grazing_grad_threshold) continue;
             const double excess = std::min(tan_inc - cfg.grazing_grad_threshold, 10.0);
 

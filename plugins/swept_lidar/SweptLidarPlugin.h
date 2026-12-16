@@ -131,6 +131,7 @@ private:
     uint64_t             published_scan_count_ = 0u;
     std::vector<float>   ranges_buf_;
     std::vector<float>   intensities_buf_;
+    std::vector<float>   cos_incidences_buf_;
     std::vector<int32_t> offsets_us_buf_;
     std::vector<uint8_t> beam_inside_view_;
     SweptLidarRaycaster  raycaster_;
