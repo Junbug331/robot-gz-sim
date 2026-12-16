@@ -57,6 +57,12 @@ def _load_robot_defaults(model: str) -> dict:
         "imu_latency_jitter_s": float(data.get("imu_latency_jitter_s", 0.001)),
         "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
         "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
+        "imu_mount_rpy_rad": [
+            float(v) for v in (data.get("mount_rpy_rad", data.get("imu_mount_rpy_rad")) or [0.0, 0.0, 0.0])
+        ],
+        "imu_vib_accel_per_mps": float(data.get("imu_vib_accel_per_mps", 0.0)),
+        "imu_vib_gyro_per_mps": float(data.get("imu_vib_gyro_per_mps", 0.0)),
+        "imu_vib_lift_accel_mps2": float(data.get("imu_vib_lift_accel_mps2", 0.0)),
     }
 
 
@@ -335,6 +341,13 @@ def _build_fleet_actions(context, *args, **kwargs):
                     "reports_orientation": defaults["imu_reports_orientation"],
                     "accel_scale": defaults["imu_accel_scale"],
                     "gyro_scale": defaults["imu_gyro_scale"],
+                    "mount_rpy_rad": list(defaults["imu_mount_rpy_rad"]),
+                    "vib_accel_per_mps": defaults["imu_vib_accel_per_mps"],
+                    "vib_gyro_per_mps": defaults["imu_vib_gyro_per_mps"],
+                    "vib_lift_accel_mps2": defaults["imu_vib_lift_accel_mps2"],
+                    "wheel_state_gz_topic": f"{ns}/wheel_state",
+                    "wheel_radius_m": kin["wheel_radius_m"],
+                    "wheel_separation_m": kin["wheel_separation_m"],
                 }
             ],
             output="screen",

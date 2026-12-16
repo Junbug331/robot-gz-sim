@@ -520,5 +520,91 @@ TEST(ImuNoiseModelTest, MountRotationRecoversBodyOrientationFromWorldImuQuaterni
     EXPECT_NEAR(out90.orientation_xyzw[3], 1.0, 1e-12);
 }
 
+TEST(ImuNoiseModelTest, MotionAndLiftVibrationKeepRestRmsIdenticalAndElevateMovingRms)
+{
+    ImuNoiseConfig base_cfg{};
+    base_cfg.accel_noise_std_mps2 = 0.00516;
+    base_cfg.gyro_noise_std_rad_s = 0.000527;
+    base_cfg.accel_bias_rw_std    = 0.0;
+    base_cfg.gyro_bias_rw_std     = 0.0;
+
+    ImuNoiseConfig vib_cfg      = base_cfg;
+    vib_cfg.vib_accel_per_mps   = 0.08;
+    vib_cfg.vib_gyro_per_mps    = 0.008;
+    vib_cfg.vib_lift_accel_mps2 = 0.06;
+
+    ImuNoiseModel m_base;
+    ImuNoiseModel m_vib_rest;
+    std::string   why;
+    ASSERT_TRUE(m_base.configure(base_cfg, why, 0x20261217u)) << why;
+    ASSERT_TRUE(m_vib_rest.configure(vib_cfg, why, 0x20261217u)) << why;
+
+    ImuSampleInput rest_in{};
+    rest_in.accel_mps2 = {0.0, 0.0, kGravity};
+    rest_in.gyro_rad_s = {0.0, 0.0, 0.0};
+    rest_in.dt_s       = 0.01;
+    // 1. At rest, vibration-enabled model must match baseline bit-for-bit (preserving calibrated rest RMS).
+    for (int i = 0; i < 500; ++i)
+    {
+        const auto o_base = m_base.step(rest_in);
+        const auto o_vib  = m_vib_rest.step(rest_in);
+        EXPECT_EQ(o_base.accel_mps2, o_vib.accel_mps2);
+        EXPECT_EQ(o_base.gyro_rad_s, o_vib.gyro_rad_s);
+    }
+
+    // 2. Moving at 0.8 m/s elevates accel & gyro RMS per hypot(base, vib_gain * speed).
+    ImuNoiseModel m_move;
+    ASSERT_TRUE(m_move.configure(vib_cfg, why, 0x30261217u)) << why;
+    ImuSampleInput move_in     = rest_in;
+    move_in.linear_speed_mps   = 0.8;
+    constexpr int kSamples     = 20000;
+    double        sum_ax_sq    = 0.0;
+    double        sum_gz_sq    = 0.0;
+    for (int i = 0; i < kSamples; ++i)
+    {
+        const auto out = m_move.step(move_in);
+        sum_ax_sq += out.accel_mps2[0] * out.accel_mps2[0];
+        sum_gz_sq += out.gyro_rad_s[2] * out.gyro_rad_s[2];
+    }
+    const double emp_move_ax = std::sqrt(sum_ax_sq / static_cast<double>(kSamples));
+    const double emp_move_gz = std::sqrt(sum_gz_sq / static_cast<double>(kSamples));
+    const double exp_move_ax = std::hypot(vib_cfg.accel_noise_std_mps2, vib_cfg.vib_accel_per_mps * 0.8);
+    const double exp_move_gz = std::hypot(vib_cfg.gyro_noise_std_rad_s, vib_cfg.vib_gyro_per_mps * 0.8);
+    EXPECT_NEAR(emp_move_ax, exp_move_ax, exp_move_ax * 0.05);
+    EXPECT_NEAR(emp_move_gz, exp_move_gz, exp_move_gz * 0.05);
+    EXPECT_GT(emp_move_ax, base_cfg.accel_noise_std_mps2 * 5.0);
+    EXPECT_GT(emp_move_gz, base_cfg.gyro_noise_std_rad_s * 5.0);
+
+    // 3. Lift actuator vibration at rest elevates accel RMS without altering gyro RMS.
+    ImuNoiseModel m_lift;
+    ASSERT_TRUE(m_lift.configure(vib_cfg, why, 0x40261217u)) << why;
+    ImuSampleInput lift_in = rest_in;
+    lift_in.lift_moving    = true;
+    double sum_lift_ax_sq  = 0.0;
+    double sum_lift_gz_sq  = 0.0;
+    for (int i = 0; i < kSamples; ++i)
+    {
+        const auto out = m_lift.step(lift_in);
+        sum_lift_ax_sq += out.accel_mps2[0] * out.accel_mps2[0];
+        sum_lift_gz_sq += out.gyro_rad_s[2] * out.gyro_rad_s[2];
+    }
+    const double emp_lift_ax = std::sqrt(sum_lift_ax_sq / static_cast<double>(kSamples));
+    const double emp_lift_gz = std::sqrt(sum_lift_gz_sq / static_cast<double>(kSamples));
+    const double exp_lift_ax = std::hypot(vib_cfg.accel_noise_std_mps2, vib_cfg.vib_lift_accel_mps2);
+    EXPECT_NEAR(emp_lift_ax, exp_lift_ax, exp_lift_ax * 0.05);
+    EXPECT_NEAR(emp_lift_gz, base_cfg.gyro_noise_std_rad_s, base_cfg.gyro_noise_std_rad_s * 0.05);
+
+    // 4. Reject negative / NaN vibration gains.
+    ImuNoiseConfig bad = vib_cfg;
+    bad.vib_accel_per_mps = -0.01;
+    EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+    bad = vib_cfg;
+    bad.vib_gyro_per_mps = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+    bad = vib_cfg;
+    bad.vib_lift_accel_mps2 = -0.02;
+    EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

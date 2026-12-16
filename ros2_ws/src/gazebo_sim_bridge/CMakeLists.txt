@@ -46,7 +46,10 @@ target_include_directories(imu_noise_delay_node PRIVATE
 )
 target_link_libraries(imu_noise_delay_node PRIVATE
     gazebo_sim_policy::gazebo_sim_policy
+    gz-transport::gz-transport
+    gz-msgs::gz-msgs
     rclcpp::rclcpp
+    ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS}
     ${std_msgs_TARGETS}
 )
@@ -166,6 +169,7 @@ if(BUILD_TESTING)
         gz-transport::gz-transport
         gz-msgs::gz-msgs
         rclcpp::rclcpp
+        ${nav_msgs_TARGETS}
         ${sensor_msgs_TARGETS}
         ${std_msgs_TARGETS}
         "${cpp_typesupport_target}"

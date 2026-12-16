@@ -245,6 +245,9 @@ def _build_robot_nodes(context, *args, **kwargs):
         imu_remappings,
         Node=Node,
         use_sim_time_stamp=use_ros2,
+        robot=robot,
+        kinematics=kinematics,
+        sensor_opts=sensor_opts,
     )
 
     actions = [

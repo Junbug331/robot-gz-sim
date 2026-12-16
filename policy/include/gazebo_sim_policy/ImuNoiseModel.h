@@ -32,6 +32,9 @@ struct ImuNoiseConfig
     double                gyro_quant_rad_s          = 0.0;     // 0 = disabled; >0 = ADC LSB step [rad/s]
     bool                  reports_orientation       = true;    // false = output zero quaternion (6-axis raw IMU)
     std::array<double, 3> mount_rpy_rad{0.0, 0.0, 0.0};        // Z-Y-X RPY rotation from imu to body
+    double                vib_accel_per_mps         = 0.0;     // Motion-induced accel noise std [m/s^2 per m/s] (0 = off)
+    double                vib_gyro_per_mps          = 0.0;     // Motion-induced gyro noise std [rad/s per m/s] (0 = off)
+    double                vib_lift_accel_mps2       = 0.0;     // Lift-induced accel noise std [m/s^2] while moving (0 = off)
 };
 
 struct ImuSampleInput
@@ -39,9 +42,12 @@ struct ImuSampleInput
     std::array<double, 3> accel_mps2{0.0, 0.0, 9.80665};
     std::array<double, 3> gyro_rad_s{0.0, 0.0, 0.0};
     std::array<double, 4> orientation_xyzw{0.0, 0.0, 0.0, 1.0};
-    double                dt_s               = 0.01;
-    double                fault_gyro_z_step  = 0.0;
-    double                fault_accel_x_step = 0.0;
+    double                dt_s                = 0.01;
+    double                fault_gyro_z_step   = 0.0;
+    double                fault_accel_x_step  = 0.0;
+    double                linear_speed_mps    = 0.0;
+    double                angular_speed_rad_s = 0.0;
+    bool                  lift_moving         = false;
 };
 
 struct ImuSampleOutput
@@ -116,6 +122,21 @@ inline bool validateImuNoiseConfig(const ImuNoiseConfig &cfg, std::string &why)
     if (!std::isfinite(cfg.gyro_quant_rad_s) || cfg.gyro_quant_rad_s < 0.0)
     {
         why = "gyro_quant_rad_s must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.vib_accel_per_mps) || cfg.vib_accel_per_mps < 0.0)
+    {
+        why = "vib_accel_per_mps must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.vib_gyro_per_mps) || cfg.vib_gyro_per_mps < 0.0)
+    {
+        why = "vib_gyro_per_mps must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.vib_lift_accel_mps2) || cfg.vib_lift_accel_mps2 < 0.0)
+    {
+        why = "vib_lift_accel_mps2 must be finite and >= 0";
         return false;
     }
     if (!finite3(cfg.accel_bias_init_mps2) || !finite3(cfg.gyro_bias_init_rad_s) || !finite3(cfg.mount_rpy_rad))
@@ -232,18 +253,38 @@ public:
         const auto  imu_q_b     = imuQuatConj(b_q_imu_);
         const auto  world_q_b   = imuQuatMul(world_q_imu, imu_q_b);
 
+        double eff_accel_std = cfg_.accel_noise_std_mps2;
+        double eff_gyro_std  = cfg_.gyro_noise_std_rad_s;
+        if (cfg_.vib_accel_per_mps > 0.0 || cfg_.vib_gyro_per_mps > 0.0 || cfg_.vib_lift_accel_mps2 > 0.0)
+        {
+            const double v_abs = std::isfinite(in.linear_speed_mps) ? std::abs(in.linear_speed_mps) : 0.0;
+            const double w_abs = std::isfinite(in.angular_speed_rad_s) ? std::abs(in.angular_speed_rad_s) : 0.0;
+            const double motion_speed_mps = std::hypot(v_abs, 0.30 * w_abs);
+            const double vib_a_motion     = cfg_.vib_accel_per_mps * motion_speed_mps;
+            const double vib_a_lift       = in.lift_moving ? cfg_.vib_lift_accel_mps2 : 0.0;
+            const double vib_g_motion     = cfg_.vib_gyro_per_mps * motion_speed_mps;
+            if (vib_a_motion > 0.0 || vib_a_lift > 0.0)
+            {
+                eff_accel_std = std::hypot(eff_accel_std, std::hypot(vib_a_motion, vib_a_lift));
+            }
+            if (vib_g_motion > 0.0)
+            {
+                eff_gyro_std = std::hypot(eff_gyro_std, vib_g_motion);
+            }
+        }
+
         ImuSampleOutput out;
         out.accel_mps2 = {
             cfg_.accel_scale * b_accel_vec[0] + accel_bias_[0] + in.fault_accel_x_step +
-                cfg_.accel_noise_std_mps2 * normal_(rng_),
-            cfg_.accel_scale * b_accel_vec[1] + accel_bias_[1] + cfg_.accel_noise_std_mps2 * normal_(rng_),
-            cfg_.accel_scale * b_accel_vec[2] + accel_bias_[2] + cfg_.accel_noise_std_mps2 * normal_(rng_),
+                eff_accel_std * normal_(rng_),
+            cfg_.accel_scale * b_accel_vec[1] + accel_bias_[1] + eff_accel_std * normal_(rng_),
+            cfg_.accel_scale * b_accel_vec[2] + accel_bias_[2] + eff_accel_std * normal_(rng_),
         };
         out.gyro_rad_s = {
-            cfg_.gyro_scale * b_gyro_vec[0] + gyro_bias_[0] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
-            cfg_.gyro_scale * b_gyro_vec[1] + gyro_bias_[1] + cfg_.gyro_noise_std_rad_s * normal_(rng_),
+            cfg_.gyro_scale * b_gyro_vec[0] + gyro_bias_[0] + eff_gyro_std * normal_(rng_),
+            cfg_.gyro_scale * b_gyro_vec[1] + gyro_bias_[1] + eff_gyro_std * normal_(rng_),
             cfg_.gyro_scale * b_gyro_vec[2] + gyro_bias_[2] + in.fault_gyro_z_step +
-                cfg_.gyro_noise_std_rad_s * normal_(rng_),
+                eff_gyro_std * normal_(rng_),
         };
         if (cfg_.accel_quant_mps2 > 0.0)
         {

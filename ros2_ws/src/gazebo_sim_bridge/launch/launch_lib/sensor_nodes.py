@@ -181,6 +181,15 @@ def resolve_sensor_options(
         "enable_arm": resolve_arg(context, "enable_arm", defaults["enable_arm"], LaunchConfiguration),
         "enable_gripper": resolve_arg(context, "enable_gripper", defaults["enable_gripper"], LaunchConfiguration),
         "imu_latency_s": resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"], LaunchConfiguration),
+        "imu_vib_accel_per_mps": float(
+            resolve_arg(context, "imu_vib_accel_per_mps", str(defaults.get("imu_vib_accel_per_mps", 0.0)), LaunchConfiguration)
+        ),
+        "imu_vib_gyro_per_mps": float(
+            resolve_arg(context, "imu_vib_gyro_per_mps", str(defaults.get("imu_vib_gyro_per_mps", 0.0)), LaunchConfiguration)
+        ),
+        "imu_vib_lift_accel_mps2": float(
+            resolve_arg(context, "imu_vib_lift_accel_mps2", str(defaults.get("imu_vib_lift_accel_mps2", 0.0)), LaunchConfiguration)
+        ),
         "watchdog_ms": resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"], LaunchConfiguration),
         "lidar_noise_std_m": resolve_arg(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"], LaunchConfiguration),
         "lidar_scan_z_m": LaunchConfiguration("lidar_scan_z_m").perform(context).strip(),
@@ -203,8 +212,29 @@ def build_imu_node(
     *,
     Node,
     use_sim_time_stamp: bool = False,
+    robot: str = "",
+    kinematics: dict | None = None,
+    sensor_opts: dict | None = None,
 ):
-    """Build ImuNoiseDelayNode for simulated IMU latency, bias, and Gaussian noise."""
+    """Build ImuNoiseDelayNode for simulated IMU latency, bias, vibration, mount rotation, and Gaussian noise."""
+    vib_accel = float(
+        sensor_opts["imu_vib_accel_per_mps"]
+        if sensor_opts and "imu_vib_accel_per_mps" in sensor_opts
+        else defaults.get("imu_vib_accel_per_mps", 0.0)
+    )
+    vib_gyro = float(
+        sensor_opts["imu_vib_gyro_per_mps"]
+        if sensor_opts and "imu_vib_gyro_per_mps" in sensor_opts
+        else defaults.get("imu_vib_gyro_per_mps", 0.0)
+    )
+    vib_lift = float(
+        sensor_opts["imu_vib_lift_accel_mps2"]
+        if sensor_opts and "imu_vib_lift_accel_mps2" in sensor_opts
+        else defaults.get("imu_vib_lift_accel_mps2", 0.0)
+    )
+    wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
+    wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
+    lift_topic = "/model/lifter_amr/lift_joint_state" if robot == "lifter_amr" else ""
     return Node(
         package="gazebo_sim_bridge",
         executable="imu_noise_delay_node",
@@ -229,6 +259,14 @@ def build_imu_node(
                 "reports_orientation": defaults["imu_reports_orientation"],
                 "accel_scale": defaults["imu_accel_scale"],
                 "gyro_scale": defaults["imu_gyro_scale"],
+                "mount_rpy_rad": list(defaults.get("imu_mount_rpy_rad", [0.0, 0.0, 0.0])),
+                "vib_accel_per_mps": vib_accel,
+                "vib_gyro_per_mps": vib_gyro,
+                "vib_lift_accel_mps2": vib_lift,
+                "wheel_state_gz_topic": "/gazebo_sim/wheel_state",
+                "lift_state_gz_topic": lift_topic,
+                "wheel_radius_m": wheel_radius_m,
+                "wheel_separation_m": wheel_separation_m,
             }
         ],
         remappings=imu_remappings,

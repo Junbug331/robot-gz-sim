@@ -1,5 +1,6 @@
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
 #include "gazebo_sim_policy/FaultPolicy.h"
+#include "gazebo_sim_policy/PluginWireCodec.h"
 #include "gazebo_sim_policy/RngSeedPolicy.h"
 
 #include <algorithm>
@@ -19,6 +20,13 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     const std::string out_topic   = declare_parameter<std::string>("out_topic", "/gazebo_sim/imu");
     const std::string fault_topic = declare_parameter<std::string>("fault_topic", "/gazebo_sim/fault/imu");
     const std::string reset_topic = declare_parameter<std::string>("reset_topic", "");
+    const std::string odom_topic  = declare_parameter<std::string>("odom_topic", "");
+    const std::string wheel_state_gz_topic = declare_parameter<std::string>("wheel_state_gz_topic", "");
+    const std::string lift_state_gz_topic  = declare_parameter<std::string>("lift_state_gz_topic", "");
+    wheel_radius_m_     = declare_parameter<double>("wheel_radius_m", 0.08);
+    wheel_separation_m_ = declare_parameter<double>("wheel_separation_m", 0.50);
+    if (!std::isfinite(wheel_radius_m_) || wheel_radius_m_ <= 0.0) wheel_radius_m_ = 0.08;
+    if (!std::isfinite(wheel_separation_m_) || wheel_separation_m_ <= 0.0) wheel_separation_m_ = 0.50;
 
     const int64_t raw_noise_seed  = declare_parameter<int64_t>("noise_seed", 0LL);
     const int64_t raw_jitter_seed = declare_parameter<int64_t>("jitter_seed", -1LL);
@@ -73,6 +81,9 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     cfg.accel_quant_mps2         = declare_parameter<double>("accel_quant_mps2", 0.0);
     cfg.gyro_quant_rad_s         = declare_parameter<double>("gyro_quant_rad_s", 0.0);
     cfg.reports_orientation      = declare_parameter<bool>("reports_orientation", true);
+    cfg.vib_accel_per_mps        = std::max(0.0, declare_parameter<double>("vib_accel_per_mps", 0.0));
+    cfg.vib_gyro_per_mps         = std::max(0.0, declare_parameter<double>("vib_gyro_per_mps", 0.0));
+    cfg.vib_lift_accel_mps2      = std::max(0.0, declare_parameter<double>("vib_lift_accel_mps2", 0.0));
 
     const auto accel_init = declare_parameter<std::vector<double>>("accel_bias_init_mps2", {0.0, 0.0, 0.0});
     if (accel_init.size() == 3u) cfg.accel_bias_init_mps2 = {accel_init[0], accel_init[1], accel_init[2]};
@@ -131,25 +142,125 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
             reset_topic, rclcpp::QoS(10),
             [this](const std_msgs::msg::Empty::SharedPtr msg) { onReset(msg); });
     }
+    const bool vibration_enabled =
+        (cfg_.vib_accel_per_mps > 0.0 || cfg_.vib_gyro_per_mps > 0.0 || cfg_.vib_lift_accel_mps2 > 0.0);
+    if (vibration_enabled && !odom_topic.empty())
+    {
+        odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
+            odom_topic, rclcpp::SensorDataQoS(),
+            [this](const nav_msgs::msg::Odometry::SharedPtr msg) { onOdom(msg); });
+    }
+    if (vibration_enabled && (!wheel_state_gz_topic.empty() || !lift_state_gz_topic.empty()))
+    {
+        gz_node_ = std::make_unique<gz::transport::Node>();
+        if (!wheel_state_gz_topic.empty())
+        {
+            gz_node_->Subscribe(wheel_state_gz_topic, &ImuNoiseDelayNode::onWheelStateGz, this);
+        }
+        if (!lift_state_gz_topic.empty())
+        {
+            gz_node_->Subscribe(lift_state_gz_topic, &ImuNoiseDelayNode::onLiftStateGz, this);
+        }
+    }
 
     RCLCPP_INFO(get_logger(),
                 "[ImuNoiseDelay] raw=%s out=%s accel_std=%.5f gyro_std=%.6f accel_scale=%.4f gyro_scale=%.4f "
                 "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) quant=(%.6f,%.7f) reports_orient=%s "
+                "vib=(%.4f,%.5f,%.4f) mount_rpy=(%.4f,%.4f,%.4f) "
                 "latency=%.4fs jitter=%.5fs sim_time_stamp=%s noise_seed=%u(%s) jitter_seed=%u(%s)",
                 raw_topic.c_str(), out_topic.c_str(), cfg.accel_noise_std_mps2, cfg.gyro_noise_std_rad_s,
                 cfg.accel_scale, cfg.gyro_scale, cfg.accel_bias_rw_std, cfg.gyro_bias_rw_std,
                 cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, cfg.accel_quant_mps2, cfg.gyro_quant_rad_s,
-                cfg.reports_orientation ? "true" : "false", stamp_latency_s_, latency_jitter_s_,
+                cfg.reports_orientation ? "true" : "false", cfg.vib_accel_per_mps, cfg.vib_gyro_per_mps,
+                cfg.vib_lift_accel_mps2, cfg.mount_rpy_rad[0], cfg.mount_rpy_rad[1], cfg.mount_rpy_rad[2],
+                stamp_latency_s_, latency_jitter_s_,
                 use_sim_time_stamp_ ? "true" : "false",
                 noise_seed_, noise_from_entropy ? "entropy" : "explicit", jitter_seed_, jitter_src);
 }
 
 ImuNoiseDelayNode::~ImuNoiseDelayNode()
 {
+    gz_node_.reset();
+    odom_sub_.reset();
     raw_sub_.reset();
     fault_sub_.reset();
     reset_sub_.reset();
     if (release_queue_) release_queue_->stop();
+}
+
+void ImuNoiseDelayNode::onOdom(const nav_msgs::msg::Odometry::SharedPtr msg)
+{
+    if (!msg) return;
+    const double vx = msg->twist.twist.linear.x;
+    const double vy = msg->twist.twist.linear.y;
+    const double wz = msg->twist.twist.angular.z;
+    if (std::isfinite(vx) && std::isfinite(vy) && std::isfinite(wz))
+    {
+        motion_linear_speed_mps_.store(std::hypot(vx, vy), std::memory_order_relaxed);
+        motion_angular_speed_rad_s_.store(std::abs(wz), std::memory_order_relaxed);
+        motion_stamp_ns_.store(steadyNowNs(), std::memory_order_release);
+    }
+}
+
+void ImuNoiseDelayNode::onWheelStateGz(const gz::msgs::Bytes &msg)
+{
+    gazebo_sim::PluginWheelStatePacket pkt{};
+    if (!gazebo_sim::decodePluginWheelState(msg.data(), pkt)) return;
+    const double vl = pkt.left_vel_rad_s * wheel_radius_m_;
+    const double vr = pkt.right_vel_rad_s * wheel_radius_m_;
+    if (std::isfinite(vl) && std::isfinite(vr))
+    {
+        const double lin_mps   = 0.5 * (vl + vr);
+        const double ang_rad_s = (vr - vl) / wheel_separation_m_;
+        motion_linear_speed_mps_.store(std::abs(lin_mps), std::memory_order_relaxed);
+        motion_angular_speed_rad_s_.store(std::abs(ang_rad_s), std::memory_order_relaxed);
+        motion_stamp_ns_.store(steadyNowNs(), std::memory_order_release);
+    }
+}
+
+void ImuNoiseDelayNode::onLiftStateGz(const gz::msgs::Model &msg)
+{
+    bool   moving  = false;
+    bool   has_pos = false;
+    double pos_m   = 0.0;
+    for (int i = 0; i < msg.joint_size(); ++i)
+    {
+        const auto &j = msg.joint(i);
+        if (!j.has_axis1()) continue;
+        const double vel = j.axis1().velocity();
+        if (std::isfinite(vel) && std::abs(vel) > 0.002)
+        {
+            moving = true;
+        }
+        const double p = j.axis1().position();
+        if (std::isfinite(p))
+        {
+            pos_m   = p;
+            has_pos = true;
+        }
+    }
+    const int64_t now_ns = steadyNowNs();
+    if (!moving && has_pos)
+    {
+        const double prev_pos = last_lift_pos_m_.exchange(pos_m, std::memory_order_relaxed);
+        const bool   had_prev = has_last_lift_pos_.exchange(true, std::memory_order_relaxed);
+        const int64_t prev_ns = lift_stamp_ns_.load(std::memory_order_relaxed);
+        if (had_prev && prev_ns > 0 && now_ns > prev_ns)
+        {
+            const double dt_s = static_cast<double>(now_ns - prev_ns) * 1e-9;
+            if (dt_s > 1e-4 && dt_s < 0.5 && std::abs(pos_m - prev_pos) / dt_s > 0.002)
+            {
+                moving = true;
+            }
+        }
+    }
+    else if (has_pos)
+    {
+        last_lift_pos_m_.store(pos_m, std::memory_order_relaxed);
+        has_last_lift_pos_.store(true, std::memory_order_relaxed);
+    }
+    lift_moving_.store(moving, std::memory_order_relaxed);
+    lift_stamp_ns_.store(now_ns, std::memory_order_release);
 }
 
 int64_t ImuNoiseDelayNode::steadyNowNs()
@@ -232,6 +343,13 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         pending_fault_dur_s_    = 0.0;
         fault_expire_sim_ns_    = 0;
     }
+    motion_linear_speed_mps_.store(0.0, std::memory_order_relaxed);
+    motion_angular_speed_rad_s_.store(0.0, std::memory_order_relaxed);
+    motion_stamp_ns_.store(0, std::memory_order_release);
+    lift_moving_.store(false, std::memory_order_relaxed);
+    lift_stamp_ns_.store(0, std::memory_order_release);
+    last_lift_pos_m_.store(0.0, std::memory_order_relaxed);
+    has_last_lift_pos_.store(false, std::memory_order_relaxed);
     if (release_queue_) release_queue_->clear();
     RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] reset state noise_seed=%u jitter_seed=%u", noise_seed_, jitter_seed_);
 }
@@ -321,6 +439,18 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
             sample_in.dt_s               = dt_s;
             sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
             sample_in.fault_accel_x_step = fault_accel_x_step_;
+            constexpr int64_t kMotionStaleNs = 500000000LL;  // 500 ms stale expiry back to rest
+            const int64_t     m_ns           = motion_stamp_ns_.load(std::memory_order_acquire);
+            if (m_ns > 0 && now_ns - m_ns <= kMotionStaleNs)
+            {
+                sample_in.linear_speed_mps    = motion_linear_speed_mps_.load(std::memory_order_relaxed);
+                sample_in.angular_speed_rad_s = motion_angular_speed_rad_s_.load(std::memory_order_relaxed);
+            }
+            const int64_t l_ns = lift_stamp_ns_.load(std::memory_order_acquire);
+            if (l_ns > 0 && now_ns - l_ns <= kMotionStaleNs)
+            {
+                sample_in.lift_moving = lift_moving_.load(std::memory_order_relaxed);
+            }
             sample_out                   = model_.step(sample_in);
 
             // Enforce strict monotonic capture timestamp (Gazebo sim time when requested, else CLOCK_MONOTONIC)
