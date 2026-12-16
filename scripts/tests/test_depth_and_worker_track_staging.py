@@ -402,7 +402,9 @@ class BridgeClockConsistencySourceGuards(unittest.TestCase):
         self.assertIn("raw_sim_ns", imu_src)
         self.assertIn("sample_time_ns", imu_src)
 
-        bridge_src = (BRIDGE_DIR / "src" / "GazeboSimLinkBridge.cpp").read_text(encoding="utf-8")
+        bridge_src = "\n".join(
+            p.read_text(encoding="utf-8") for p in sorted((BRIDGE_DIR / "src").glob("*.cpp"))
+        )
         self.assertIn("enable_sim_clock || enable_depth || enable_cameras", bridge_src)
         self.assertIn("recv_mono_ns = steadyNowNs()", bridge_src)
 

@@ -22,7 +22,7 @@
 - `adapters/<client>/tests/test_manual_workflow.py`
 
 ### Explicitly Untouched (Disjoint Ownership)
-- `plugins/**`, `policy/**`, `cpp/**`, `ros2_ws/src/gazebo_sim_bridge/src/**`, `models/**`, `scripts/runtime/fleet_*.py`, `scripts/runtime/virtual_io_board.py`, `adapters/<client>/scripts/run_gazebo_multi_robots.sh`, `adapters/<client>/scripts/run_gazebo_fleet.sh`.
+- `plugins/**`, `policy/**`, `cpp/**`, `ros2_ws/src/gazebo_sim_bridge/src/**`, `models/**`, `scripts/runtime/fleet_ctl.py`, `scripts/runtime/fleet_seed.py`, `scripts/runtime/fleet_allocator.py`, `scripts/runtime/virtual_io_board.py`, `adapters/<client>/scripts/run_gazebo_multi_robots.sh`, `adapters/<client>/scripts/run_gazebo_fleet.sh`.
 
 ---
 

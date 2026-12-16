@@ -3,8 +3,8 @@
 - **Base commit:** `755cfea` (`main 7de3dca` + fidelity hardening `32e2551` + bit-identical depth-camera optimization `d92d850`)
 - **Branches merged:**
   1. **Stream A** (`feat/gz-upgrade-stream-a-realism-perf @ 3354f447`): 36 files in `plugins/`, `policy/`, `cpp/`, `ros2_ws/src/gazebo_sim_bridge/{src,include,test,scripts,CMakeLists.txt}`, `models/{common,tb3_*,lifter_amr}`, `scripts/checks/check_real_vs_sim_fidelity.py`, `scripts/tests/test_real_vs_sim_fidelity.py`.
-  2. **Stream B** (`feat/gz-upgrade-stream-b-modular-cli @ 573997b4`): 29 files in `sim.sh`, `scripts/run_gazebo_sim.sh`, `scripts/lib/`, `scripts/runtime/{sim_launcher.py,sim_gpu_preflight.sh,sensor_switch.py}`, `ros2_ws/src/gazebo_sim_bridge/launch/`, `adapters/agent_drive/scripts/{run_gazebo_robot.sh,gazebo_robot_helpers.sh,print_manual_hint.py,lib/}`, and CLI/manual tests.
-  3. **Stream C** (`feat/gz-upgrade-stream-c-multirobot @ 1c773bbc`): 14 files in `scripts/runtime/{fleet_allocator.py,fleet_ctl.py,fleet_seed.py,virtual_io_board.py,virtual_io_lib/}`, `adapters/agent_drive/scripts/{run_gazebo_multi_robots.sh,run_gazebo_fleet.sh,fleet_runner.py}`, and fleet/multi-binary tests.
+  2. **Stream B** (`feat/gz-upgrade-stream-b-modular-cli @ 573997b4`): 29 files in `sim.sh`, `scripts/run_gazebo_sim.sh`, `scripts/lib/`, `scripts/runtime/{sim_launcher.py,sim_gpu_preflight.sh,sensor_switch.py}`, `ros2_ws/src/gazebo_sim_bridge/launch/`, `adapters/<client>/scripts/{run_gazebo_robot.sh,gazebo_robot_helpers.sh,print_manual_hint.py,lib/}`, and CLI/manual tests.
+  3. **Stream C** (`feat/gz-upgrade-stream-c-multirobot @ 1c773bbc`): 14 files in `scripts/runtime/{fleet_allocator.py,fleet_ctl.py,fleet_seed.py,virtual_io_board.py,virtual_io_lib/}`, `adapters/<client>/scripts/{run_gazebo_multi_robots.sh,run_gazebo_fleet.sh,fleet_runner.py}`, and fleet/multi-binary tests.
 - **File overlap check:** Verified `comm -12` across sorted diff lists: `A&B = 0`, `A&C = 0`, `B&C = 0` (zero file conflicts).
 
 ## Cross-Stream Interface & Behavior Preservation Audit
@@ -26,9 +26,9 @@
    - Frozen rolltainer tags (`rovifylab/gazebo_sim:8c2a1a3-rscale-bleed`, `8c2a1a3-rscale-bleed-depthopt`, `:latest`) and `main` are NEVER touched; combined dev image uses separate tag `rovifylab/gazebo_sim:upgrade-1216-dev` built ONLY on `office-desktop-rtx4060` (never `jun-msi-ubuntu` or `jun-ubuntu-desktop`).
 
 ## Verification Plan (Proves Zero Regression After Merge)
-1. **Offline combined test suite on merged tree:** `bash -n` all scripts, `test_module_boundaries.py`, `check_gazebo_sim_meshes.py`, `check_real_vs_sim_fidelity.py` (20/20), and EVERY Python unittest suite across `scripts/tests/` and `adapters/agent_drive/tests/`.
+1. **Offline combined test suite on merged tree:** `bash -n` all scripts, `test_module_boundaries.py`, `check_gazebo_sim_meshes.py`, `check_real_vs_sim_fidelity.py` (20/20), and EVERY Python unittest suite across `scripts/tests/` and `adapters/<client>/tests/`.
 2. **Combined Docker image build (`rovifylab/gazebo_sim:upgrade-1216-dev`) on `office-desktop-rtx4060`:** All C++ plugin/policy `ctest`s (22/22) + ROS 2 `gazebo_sim_bridge` `colcon test` gtests (23/23) + in-container Python test suite.
 3. **Combined live GPU E2E proofs on `office-desktop-rtx4060`:**
    - `./sim.sh doctor` (official `--gpus all` + OGRE2 `--headless-rendering`)
-   - `./sim.sh manual` 2-terminal manual `agent_drive` workflow with official Gazebo OGRE2 `gpu_lidar` + live IMU/wheels/LiDAR + `./sim.sh sensor` unplug/replug + spotless teardown
-   - Multi-robot mixed fleet (`ulamr_a600_vesc` + `smart_cart`) with 2 separate `agent_drive_web_live` binaries in ONE shared GPU world with `--lidar-backend gpu_lidar`, independent `/api/status` READY, mutual LiDAR visibility, and spotless teardown!
+   - `./sim.sh manual` 2-terminal manual client workflow with official Gazebo OGRE2 `gpu_lidar` + live IMU/wheels/LiDAR + `./sim.sh sensor` unplug/replug + spotless teardown
+   - Multi-robot mixed fleet (`ulamr_a600_vesc` + `smart_cart`) with 2 separate client binaries in ONE shared GPU world with `--lidar-backend gpu_lidar`, independent `/api/status` READY, mutual LiDAR visibility, and spotless teardown!
