@@ -83,7 +83,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertEqual(len(cur_cols), 4)
         self.assertEqual(cur_cols[0][0], "base_link")
         self.assertIn('name="lifter_body_col"', cur_cols[0][1])
-        self.assertIn('size="1.300 0.700 0.118"', cur_cols[0][1])
+        self.assertIn('size="1.360 0.720 0.118"', cur_cols[0][1])
         self.assertIn('xyz="0 0 0.081"', cur_cols[0][1])
         self.assertEqual(cur_cols[1][0], "base_link")
         self.assertIn('name="rear_electronics_box_col"', cur_cols[1][1])
@@ -109,7 +109,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             )
             if proc.returncode == 0:
                 base_cols = _normalize_collision_elements(proc.stdout)
-                self.assertEqual(cur_cols[:1] + cur_cols[2:], base_cols[:1] + base_cols[2:4])
+                self.assertEqual(cur_cols[2:], base_cols[2:4])
 
     def test_reusable_d455_and_wt901_xacros_pin_datasheet_geometry_and_frames(self) -> None:
         d455_text = D455_XACRO.read_text(encoding="utf-8")

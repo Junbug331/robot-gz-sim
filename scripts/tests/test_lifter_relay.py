@@ -55,7 +55,7 @@ class LifterRelay(unittest.TestCase):
     def test_depth_requires_a_depth_model(self):
         result = launch("--enable-depth", robot="generic_diff_drive")
         self.assertEqual(result.returncode, 2)
-        self.assertIn("requires front_depth and back_depth", result.stderr)
+        self.assertIn("front_depth or back_depth", result.stderr)
 
 
 if __name__ == "__main__":
