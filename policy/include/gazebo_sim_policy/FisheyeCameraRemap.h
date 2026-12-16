@@ -60,10 +60,14 @@ struct FisheyeRemapConfig
     // Optional 850 nm IR-bandpass + LED ring response: suppresses non-emissive visible background
     // below ir_highlight_knee to monochrome low luminance while preserving bright retro-reflective blobs
     // and their concentric IR bloom halo via a concave highlight shoulder (ir_highlight_gamma <= 1.0).
-    bool                  ir_bandpass_enabled       = false;
-    double                ir_background_gain        = 0.06;
-    double                ir_highlight_knee         = 175.0;
-    double                ir_highlight_gamma        = 0.75;
+    // When ir_chromatic_key_enabled is true, ONLY magenta-keyed 850 nm IR emissive markers
+    // (R, B >> G) trigger the highlight shoulder so sunlit white/grey visible walls never bloom.
+    bool                  ir_bandpass_enabled          = false;
+    double                ir_background_gain           = 0.06;
+    double                ir_highlight_knee            = 175.0;
+    double                ir_highlight_gamma           = 0.75;
+    bool                  ir_chromatic_key_enabled     = false;
+    double                ir_coaxial_led_falloff_power = 0.0;
 
     // Normalized [0, 1] per-channel Gaussian pixel noise stddev (0.0 disables noise).
     double                noise_stddev              = 0.0;
@@ -139,6 +143,12 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
     if (!std::isfinite(cfg.ir_highlight_gamma) || cfg.ir_highlight_gamma < 0.1 || cfg.ir_highlight_gamma > 4.0)
     {
         why = "ir_highlight_gamma must be in [0.1, 4.0]";
+        return false;
+    }
+    if (!std::isfinite(cfg.ir_coaxial_led_falloff_power) || cfg.ir_coaxial_led_falloff_power < 0.0 ||
+        cfg.ir_coaxial_led_falloff_power > 6.0)
+    {
+        why = "ir_coaxial_led_falloff_power must be in [0, 6]";
         return false;
     }
     if (!std::isfinite(cfg.src_f) || cfg.src_f <= 0.0)
@@ -313,9 +323,30 @@ public:
                             w11 * static_cast<uint32_t>(p11[ch]);
                         c_val[ch] = static_cast<uint32_t>((static_cast<uint64_t>(interp) * g + (1ULL << 23)) >> 24);
                     }
-                    // Monochrome IR response keyed off luminance (emissive retro-reflective markers sit near 255).
-                    const uint32_t lum = std::min<uint32_t>(255u, (77u * c_val[0] + 150u * c_val[1] + 29u * c_val[2] + 128u) >> 8);
-                    int32_t val = static_cast<int32_t>(ir_lut_[lum]);
+                    // Monochrome 850 nm IR response:
+                    //   - ir_chromatic_key_enabled == true: only magenta-keyed emissive IR tags (min(R, B) - G)
+                    //     drive the highlight curve (attenuated by coaxial LED-ring cos(theta)^p gain), so sunlit
+                    //     white/grey walls (R ~= G ~= B) stay strictly at ir_bg_lut_[lum] and never bloom.
+                    //   - ir_chromatic_key_enabled == false: backward-compatible mode using max(lum, ir_key_sig)
+                    //     so both legacy white-emissive and chromatic-keyed ceiling blobs are detected cleanly.
+                    const uint32_t lum =
+                        std::min<uint32_t>(255u, (77u * c_val[0] + 150u * c_val[1] + 29u * c_val[2] + 128u) >> 8);
+                    const uint32_t min_rb     = std::min(c_val[0], c_val[2]);
+                    const uint32_t raw_chroma = (min_rb > c_val[1]) ? (min_rb - c_val[1]) : 0u;
+                    const uint32_t ir_key_sig =
+                        std::min<uint32_t>(255u, (raw_chroma * static_cast<uint32_t>(e.ir_led_gain) + 128u) >> 8);
+                    int32_t val = 0;
+                    if (cfg_.ir_chromatic_key_enabled)
+                    {
+                        const uint8_t bg_out  = ir_bg_lut_[lum];
+                        const uint8_t tag_out = (ir_key_sig > 0u) ? ir_lut_[ir_key_sig] : 0u;
+                        val                   = static_cast<int32_t>(std::max(bg_out, tag_out));
+                    }
+                    else
+                    {
+                        const uint32_t eff_sig = std::max(lum, ir_key_sig);
+                        val                    = static_cast<int32_t>(ir_lut_[eff_sig]);
+                    }
                     if (add_noise)
                     {
                         val += static_cast<int32_t>(noise_table_[noise_idx & kMask]);
@@ -356,10 +387,10 @@ private:
     struct LutEntry
     {
         uint32_t src_byte_offset = 0u;
-        uint16_t wx              = 0u;  // [0, 256]
-        uint16_t wy              = 0u;  // [0, 256]
-        uint16_t gain            = 0u;  // [0, 256]
-        uint16_t pad             = 0u;
+        uint16_t wx              = 0u;    // [0, 256]
+        uint16_t wy              = 0u;    // [0, 256]
+        uint16_t gain            = 0u;    // [0, 256]
+        uint16_t ir_led_gain     = 256u;  // [0, 256] coaxial 850 nm LED-ring angular falloff cos(theta)^p
     };
 
     struct RowSpan
@@ -407,7 +438,8 @@ private:
                 const double curved = std::pow(std::clamp(t, 0.0, 1.0), cfg_.ir_highlight_gamma);
                 out = bg_at_knee + (255.0 - bg_at_knee) * curved;
             }
-            ir_lut_[i] = static_cast<uint8_t>(std::clamp(std::lround(out), 0L, 255L));
+            ir_lut_[i]    = static_cast<uint8_t>(std::clamp(std::lround(out), 0L, 255L));
+            ir_bg_lut_[i] = static_cast<uint8_t>(std::clamp(std::lround(x * cfg_.ir_background_gain), 0L, 255L));
         }
     }
 
@@ -557,11 +589,17 @@ private:
                 const uint16_t g_q8   = static_cast<uint16_t>(std::lround(total_g * 256.0));
                 if (g_q8 == 0u) continue;
 
+                const double   led_gain =
+                    (cfg_.ir_coaxial_led_falloff_power > 0.0)
+                        ? std::clamp(std::pow(cos_t, cfg_.ir_coaxial_led_falloff_power), 0.0, 1.0)
+                        : 1.0;
+
                 LutEntry e{};
                 e.src_byte_offset = (y0 * src_w + x0) * 3u;
                 e.wx              = static_cast<uint16_t>(std::clamp(std::lround(fx_frac * 256.0), 0L, 256L));
                 e.wy              = static_cast<uint16_t>(std::clamp(std::lround(fy_frac * 256.0), 0L, 256L));
                 e.gain            = g_q8;
+                e.ir_led_gain     = static_cast<uint16_t>(std::clamp(std::lround(led_gain * 256.0), 0L, 256L));
 
                 row_buf[x] = e;
                 if (x < x_first) x_first = x;
@@ -589,6 +627,7 @@ private:
     std::vector<LutEntry>  lut_;
     std::vector<int16_t>   noise_table_;
     std::array<uint8_t, 256> ir_lut_{};
+    std::array<uint8_t, 256> ir_bg_lut_{};
     uint32_t               noise_state_   = 0x9E3779B9u;
     bool                   configured_    = false;
 };

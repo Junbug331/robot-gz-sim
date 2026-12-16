@@ -62,6 +62,7 @@ private:
     void onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
+    void runCommandPollLoop();
     void pollWheelCommands();
     void pollArmCommands();
     void pollGripperCommands();
@@ -112,9 +113,6 @@ private:
     std::mutex camera1_pub_mtx_;
     std::mutex camera_ctrl_mtx_;
     std::mutex depth_timing_pub_mtx_;
-    std::mutex wheel_cmd_poll_mtx_;
-    std::mutex arm_cmd_poll_mtx_;
-    std::mutex gripper_cmd_poll_mtx_;
 
     // Preallocated per-channel send/decode buffers guarded by their matching channel mutexes.
     std::vector<uint8_t>               wheel_send_buf_;
@@ -167,6 +165,8 @@ private:
     std::atomic<bool> unplug_wheels_{false};
     std::atomic<bool> unplug_arm_{false};
     std::atomic<bool> unplug_gripper_{false};
+    std::atomic<bool> cmd_poll_stop_{false};
+    std::thread       cmd_poll_thread_;
     std::atomic<bool> clock_sync_stop_{false};
     std::thread       clock_sync_thread_;
     std::atomic<bool> camera_ctrl_stop_{false};
@@ -231,7 +231,6 @@ private:
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      imu_fault_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      ros_lidar_fault_pub_;
     rclcpp::Service<srv::InjectFault>::SharedPtr             fault_srv_;
-    rclcpp::TimerBase::SharedPtr                             cmd_poll_timer_;
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
     std::optional<gz::transport::Node>                       gz_node_;
 };

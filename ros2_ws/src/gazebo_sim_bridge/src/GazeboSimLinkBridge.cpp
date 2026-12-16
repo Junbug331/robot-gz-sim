@@ -233,15 +233,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             [this](const std::shared_ptr<srv::InjectFault::Request> req,
                    std::shared_ptr<srv::InjectFault::Response> res) { handleInjectFault(req, res); },
             rclcpp::ServicesQoS(), service_cb_group_);
-        cmd_poll_timer_ = create_wall_timer(
-            std::chrono::milliseconds(5),
-            [this]() {
-                pollWheelCommands();
-                pollArmCommands();
-                pollGripperCommands();
-            },
-            cmd_cb_group_);
 
+        cmd_poll_thread_ = std::thread([this]() { runCommandPollLoop(); });
         if (enable_sim_clock) clock_sync_thread_ = std::thread([this]() { runClockSyncLoop(); });
         if (enable_cameras)
         {
@@ -253,9 +246,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     catch (...)
     {
         shutting_down_.store(true, std::memory_order_release);
+        cmd_poll_stop_.store(true, std::memory_order_release);
+        if (cmd_poll_thread_.joinable()) cmd_poll_thread_.join();
         param_cb_handle_.reset();
         gz_node_.reset();
-        if (cmd_poll_timer_) cmd_poll_timer_->cancel();
         depth_sub_[0].reset();
         depth_sub_[1].reset();
         depth_info_sub_[0].reset();
@@ -295,9 +289,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 GazeboSimLinkBridge::~GazeboSimLinkBridge()
 {
     shutting_down_.store(true, std::memory_order_release);
+    cmd_poll_stop_.store(true, std::memory_order_release);
+    if (cmd_poll_thread_.joinable()) cmd_poll_thread_.join();
     param_cb_handle_.reset();
     gz_node_.reset();
-    if (cmd_poll_timer_) cmd_poll_timer_->cancel();
     depth_sub_[0].reset();
     depth_sub_[1].reset();
     depth_info_sub_[0].reset();
@@ -336,14 +331,14 @@ void GazeboSimLinkBridge::closeZmqSockets()
         close_sock(s);
     };
     close_locked(wheel_pub_, wheel_pub_mtx_);
-    close_locked(wheel_cmd_sub_, wheel_cmd_poll_mtx_);
+    close_sock(wheel_cmd_sub_);
     close_locked(lidar0_pub_, lidar0_pub_mtx_);
     close_locked(lidar1_pub_, lidar1_pub_mtx_);
     close_locked(imu_pub_, imu_pub_mtx_);
     close_locked(arm_pub_, arm_pub_mtx_);
-    close_locked(arm_cmd_sub_, arm_cmd_poll_mtx_);
+    close_sock(arm_cmd_sub_);
     close_locked(gripper_pub_, gripper_pub_mtx_);
-    close_locked(gripper_cmd_sub_, gripper_cmd_poll_mtx_);
+    close_sock(gripper_cmd_sub_);
     close_locked(gt_pub_, gt_pub_mtx_);
     close_locked(clock_pub_, clock_pub_mtx_);
     close_sock(clock_sync_rep_);

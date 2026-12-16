@@ -535,5 +535,109 @@ TEST(FisheyeCameraRemapTest, IrBandpassBloomProducesRealisticHalfScaleSpotsAt3p5
     }
 }
 
+TEST(FisheyeCameraRemapTest, ChromaticIrKeyRejectsSunlitWhiteWallsAndDetectsTaggedBlobsUnderBrightAndDarkAmbient)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.lens_kind                    = CameraLensKind::Standard;
+    cfg.output_width                 = 160u;
+    cfg.output_height                = 120u;
+    cfg.calib_width                  = 160u;
+    cfg.calib_height                 = 120u;
+    cfg.fx                           = 120.0;
+    cfg.fy                           = 120.0;
+    cfg.cx                           = 80.0;
+    cfg.cy                           = 60.0;
+    cfg.src_width                    = 160u;
+    cfg.src_height                   = 160u;
+    cfg.src_cutoff_rad               = 1.20;
+    cfg.src_f                        = 1.0 / cfg.src_cutoff_rad;
+    cfg.ir_bandpass_enabled          = true;
+    cfg.ir_chromatic_key_enabled     = true;
+    cfg.ir_background_gain           = 0.06;
+    cfg.ir_highlight_knee            = 175.0;
+    cfg.ir_highlight_gamma           = 0.75;
+    cfg.ir_coaxial_led_falloff_power = 1.5;
+    cfg.noise_stddev                 = 0.0;
+
+    FisheyeCameraRemap remap;
+    std::string        why;
+    ASSERT_TRUE(remap.configure(cfg, why)) << why;
+
+    std::vector<uint8_t> dst(160u * 120u * 3u);
+
+    // 1. Bright sunlit white wall (255, 255, 255) across entire frame -> ZERO false IR blob (all pixels <= 16).
+    std::vector<uint8_t> src_sunlit(160u * 160u * 3u, 255u);
+    ASSERT_TRUE(remap.remapRgb8(src_sunlit.data(), 160u, 160u, dst.data()));
+    uint8_t max_sunlit = 0u;
+    for (std::size_t i = 0; i < dst.size(); i += 3u)
+    {
+        EXPECT_EQ(dst[i], dst[i + 1u]);
+        EXPECT_EQ(dst[i], dst[i + 2u]);
+        max_sunlit = std::max(max_sunlit, dst[i]);
+    }
+    EXPECT_LE(max_sunlit, 16u) << "sunlit white wall must not bloom into a false IR ceiling blob";
+
+    // 2. Magenta-tagged 850 nm IR ceiling disc (255, 0, 255) at center produces clean bright peak under BOTH
+    //    dark ambient (10, 10, 10) and bright sunlit ambient (245, 245, 240) while surrounding wall stays <= 16.
+    auto paintTaggedDisc = [&](uint8_t bg_r, uint8_t bg_g, uint8_t bg_b, int cx, int cy, int rad, uint8_t tag_lvl) {
+        std::vector<uint8_t> img(160u * 160u * 3u);
+        for (int y = 0; y < 160; ++y)
+        {
+            for (int x = 0; x < 160; ++x)
+            {
+                const std::size_t off = (static_cast<std::size_t>(y) * 160u + static_cast<std::size_t>(x)) * 3u;
+                const int         dx  = x - cx;
+                const int         dy  = y - cy;
+                if (dx * dx + dy * dy <= rad * rad)
+                {
+                    img[off]     = tag_lvl;
+                    img[off + 1] = 0u;
+                    img[off + 2] = tag_lvl;
+                }
+                else
+                {
+                    img[off]     = bg_r;
+                    img[off + 1] = bg_g;
+                    img[off + 2] = bg_b;
+                }
+            }
+        }
+        return img;
+    };
+
+    const auto src_dark_tag   = paintTaggedDisc(10u, 10u, 10u, 80, 80, 5, 255u);
+    const auto src_bright_tag = paintTaggedDisc(245u, 245u, 240u, 80, 80, 5, 255u);
+
+    std::vector<uint8_t> dst_dark(160u * 120u * 3u);
+    std::vector<uint8_t> dst_bright(160u * 120u * 3u);
+    ASSERT_TRUE(remap.remapRgb8(src_dark_tag.data(), 160u, 160u, dst_dark.data()));
+    ASSERT_TRUE(remap.remapRgb8(src_bright_tag.data(), 160u, 160u, dst_bright.data()));
+
+    const std::size_t center_off = (60u * 160u + 80u) * 3u;
+    const std::size_t wall_off   = (15u * 160u + 15u) * 3u;
+    EXPECT_GE(dst_dark[center_off], 250u);
+    EXPECT_GE(dst_bright[center_off], 250u);
+    EXPECT_LE(dst_dark[wall_off], 2u);
+    EXPECT_LE(dst_bright[wall_off], 16u);
+
+    // 3. Coaxial LED-ring falloff (cos(theta)^1.5): an off-axis magenta disc (slightly below saturation)
+    //    is strictly dimmer than the same disc on-axis.
+    const auto src_on_axis  = paintTaggedDisc(20u, 20u, 20u, 80, 80, 5, 240u);
+    const auto src_off_axis = paintTaggedDisc(20u, 20u, 20u, 122, 80, 6, 240u);
+    ASSERT_TRUE(remap.remapRgb8(src_on_axis.data(), 160u, 160u, dst_dark.data()));
+    ASSERT_TRUE(remap.remapRgb8(src_off_axis.data(), 160u, 160u, dst_bright.data()));
+    const uint8_t peak_on  = *std::max_element(dst_dark.begin(), dst_dark.end());
+    const uint8_t peak_off = *std::max_element(dst_bright.begin(), dst_bright.end());
+    EXPECT_GT(peak_on, peak_off);
+    EXPECT_GT(peak_off, 30u);
+
+    // 4. Reject invalid coaxial LED falloff power.
+    FisheyeRemapConfig bad = cfg;
+    bad.ir_coaxial_led_falloff_power = -0.1;
+    EXPECT_FALSE(validateFisheyeRemapConfig(bad, why));
+    bad.ir_coaxial_led_falloff_power = 7.0;
+    EXPECT_FALSE(validateFisheyeRemapConfig(bad, why));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

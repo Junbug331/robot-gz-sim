@@ -207,18 +207,17 @@ def render_ceiling_blobs_xml(
     outer_glow_diameter_m: float = DEFAULT_OUTER_GLOW_DIAMETER_M,
     bloom_emissive: float = DEFAULT_BLOOM_EMISSIVE,
     outer_glow_emissive: float = DEFAULT_OUTER_GLOW_EMISSIVE,
+    ir_chromatic_key: bool = False,
     model_name: str = "warehouse_ceiling_blobs",
 ) -> str:
     """Render standalone static visual-only retro-reflective ceiling stickers + IR bloom halos.
 
-    Each sticker consists of:
-    - `ceiling_blob_NNN`: physical 2.0 cm (`diameter_m`) pure bright white emissive core disc
-      flush on the ceiling underside (`z = blob_z - thickness_m / 2`).
-    - `ceiling_blob_NNN_bloom` (optional, visual-only): concentric inner IR-LED shine halo
-      (`0.90` emissive default, clearing the 850 nm IR highlight knee so spots stay 15..55 px^2
-      at half-scale across 3.5..3.85 m ceilings).
-    - `ceiling_blob_NNN_glow` (optional, visual-only): concentric outer soft IR-LED bloom
-      (`0.45` emissive default, closest to ceiling underside).
+    When `ir_chromatic_key=True`, materials use zero ambient/diffuse/specular reflection and a
+    pure-magenta 850 nm IR chromatic emissive key (`(e, 0, e)`). This keeps ceiling marker
+    returns strictly invariant to Gazebo visible sun/ambient illumination and cleanly separable
+    from sunlit white/grey walls in `FisheyeCameraRemap`. Setting `ir_chromatic_key=False`
+    (default, preserving byte-for-byte compatibility with checked-in SDF worlds) emits legacy
+    white emissive materials.
     """
     if diameter_m <= 0.0 or thickness_m <= 0.0:
         raise ValueError(f"diameter_m and thickness_m must be > 0 (got {diameter_m}, {thickness_m})")
@@ -229,6 +228,24 @@ def render_ceiling_blobs_xml(
     emit_bloom = bloom_diameter_m > diameter_m + 1e-6
     emit_glow = outer_glow_diameter_m > max(diameter_m, bloom_diameter_m) + 1e-6
 
+    def _mat_xml(emissive_val: str) -> str:
+        if ir_chromatic_key:
+            return (
+                "<material>"
+                "<ambient>0 0 0 1</ambient>"
+                "<diffuse>0 0 0 1</diffuse>"
+                "<specular>0 0 0 1</specular>"
+                f"<emissive>{emissive_val} 0 {emissive_val} 1</emissive>"
+                "</material>"
+            )
+        return (
+            f"<material>"
+            f"<ambient>{emissive_val} {emissive_val} {emissive_val} 1</ambient>"
+            f"<diffuse>{emissive_val} {emissive_val} {emissive_val} 1</diffuse>"
+            f"<emissive>{emissive_val} {emissive_val} {emissive_val} 1</emissive>"
+            f"</material>"
+        )
+
     visuals: list[str] = []
     for idx, (bx, by, bz) in enumerate(blobs):
         cx = float(bx)
@@ -238,7 +255,7 @@ def render_ceiling_blobs_xml(
             f'        <visual name="ceiling_blob_{idx:03d}">'
             f"<pose>{cx:.4f} {cy:.4f} {cz:.4f} 0 0 0</pose>"
             f"<geometry><cylinder><radius>{core_r:.4f}</radius><length>{core_len:.4f}</length></cylinder></geometry>"
-            f"<material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material>"
+            f"{_mat_xml('1')}"
             f"</visual>"
         )
         if emit_bloom:
@@ -250,7 +267,7 @@ def render_ceiling_blobs_xml(
                 f'        <visual name="ceiling_blob_{idx:03d}_bloom">'
                 f"<pose>{cx:.4f} {cy:.4f} {bloom_cz:.4f} 0 0 0</pose>"
                 f"<geometry><cylinder><radius>{bloom_r:.4f}</radius><length>{bloom_len:.4f}</length></cylinder></geometry>"
-                f"<material><ambient>{be} {be} {be} 1</ambient><diffuse>{be} {be} {be} 1</diffuse><emissive>{be} {be} {be} 1</emissive></material>"
+                f"{_mat_xml(be)}"
                 f"</visual>"
             )
         if emit_glow:
@@ -262,7 +279,7 @@ def render_ceiling_blobs_xml(
                 f'        <visual name="ceiling_blob_{idx:03d}_glow">'
                 f"<pose>{cx:.4f} {cy:.4f} {glow_cz:.4f} 0 0 0</pose>"
                 f"<geometry><cylinder><radius>{glow_r:.4f}</radius><length>{glow_len:.4f}</length></cylinder></geometry>"
-                f"<material><ambient>{ge} {ge} {ge} 1</ambient><diffuse>{ge} {ge} {ge} 1</diffuse><emissive>{ge} {ge} {ge} 1</emissive></material>"
+                f"{_mat_xml(ge)}"
                 f"</visual>"
             )
 

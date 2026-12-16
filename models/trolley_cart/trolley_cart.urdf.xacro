@@ -42,6 +42,8 @@
   <xacro:arg name="camera_width" default="1920"/>
   <xacro:arg name="camera_height" default="1080"/>
   <xacro:arg name="camera_fps" default="30"/>
+  <xacro:arg name="camera_0_ir_chromatic_key" default="false"/>
+  <xacro:arg name="camera_0_ir_coaxial_led_falloff_power" default="0.0"/>
   <xacro:arg name="delta_r_left" default="0.0005"/>
   <xacro:arg name="delta_r_right" default="-0.0005"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.025"/>
@@ -302,6 +304,8 @@
         ir_background_gain="0.06"
         ir_highlight_knee="175.0"
         ir_highlight_gamma="0.75"
+        ir_chromatic_key="$(arg camera_0_ir_chromatic_key)"
+        ir_coaxial_led_falloff_power="$(arg camera_0_ir_coaxial_led_falloff_power)"
         noise_stddev="0.005"
         sensor_id="0"
         noise_seed="$(arg camera_0_noise_seed)"/>

@@ -193,6 +193,9 @@ assemble_docker_run_args() {
             _has_extra_launch_arg hold_at_dock_torque_nm || realism_launch_args+=("hold_at_dock_torque_nm:=6.0")
             _has_extra_launch_arg lidar_beam_angle_jitter_rad || realism_launch_args+=("lidar_beam_angle_jitter_rad:=0.00087")
             _has_extra_launch_arg lidar_physical_intensity_scaling || realism_launch_args+=("lidar_physical_intensity_scaling:=true")
+            _has_extra_launch_arg d455_edge_dropout_prob || realism_launch_args+=("d455_edge_dropout_prob:=0.15")
+            _has_extra_launch_arg d455_edge_flying_pixel_prob || realism_launch_args+=("d455_edge_flying_pixel_prob:=0.03")
+            _has_extra_launch_arg d455_far_dropout_prob || realism_launch_args+=("d455_far_dropout_prob:=0.05")
         fi
         if [ "$REALISM_PRESET" = "standard" ]; then
             _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.002")

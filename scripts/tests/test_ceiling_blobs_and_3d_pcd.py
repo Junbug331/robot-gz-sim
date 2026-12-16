@@ -699,6 +699,17 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
         self.assertIn("fusion_mode=vision_lidar", proc.stdout)
         self.assertIn("build_blob_map=1", proc.stdout)
 
+    def test_chromatic_ir_key_material_is_lighting_independent(self) -> None:
+        xml_key = cbl.render_ceiling_blobs_xml([(1.0, 2.0, 3.85)], ir_chromatic_key=True)
+        self.assertIn("<ambient>0 0 0 1</ambient>", xml_key)
+        self.assertIn("<diffuse>0 0 0 1</diffuse>", xml_key)
+        self.assertIn("<specular>0 0 0 1</specular>", xml_key)
+        self.assertIn("<emissive>1 0 1 1</emissive>", xml_key)
+        self.assertIn("<emissive>0.90 0 0.90 1</emissive>", xml_key)
+
+        xml_legacy = cbl.render_ceiling_blobs_xml([(1.0, 2.0, 3.85)], ir_chromatic_key=False)
+        self.assertIn("<emissive>1 1 1 1</emissive>", xml_legacy)
+
 
 if __name__ == "__main__":
     unittest.main()

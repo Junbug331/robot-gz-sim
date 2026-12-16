@@ -39,6 +39,8 @@
       ir_background_gain:=0.06
       ir_highlight_knee:=175.0
       ir_highlight_gamma:=0.75
+      ir_chromatic_key:=false
+      ir_coaxial_led_falloff_power:=0.0
       raw_cutoff_rad:=1.56
       raw_size:=0
       env_texture_size:=1024
@@ -155,6 +157,8 @@
         <ir_background_gain>${ir_background_gain}</ir_background_gain>
         <ir_highlight_knee>${ir_highlight_knee}</ir_highlight_knee>
         <ir_highlight_gamma>${ir_highlight_gamma}</ir_highlight_gamma>
+        <ir_chromatic_key>${str(ir_chromatic_key).lower()}</ir_chromatic_key>
+        <ir_coaxial_led_falloff_power>${ir_coaxial_led_falloff_power}</ir_coaxial_led_falloff_power>
         <raw_width>${_eff_raw_sz}</raw_width>
         <raw_height>${_eff_raw_sz}</raw_height>
         <raw_f>${_raw_f}</raw_f>

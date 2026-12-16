@@ -37,6 +37,8 @@ OPTIONAL_XACRO_ARGS = (
     "rear_ballast_mass_kg",
     "wrist_d435_pitch_rad",
     "arm_init_pose",
+    "camera_0_ir_chromatic_key",
+    "camera_0_ir_coaxial_led_falloff_power",
 )
 
 

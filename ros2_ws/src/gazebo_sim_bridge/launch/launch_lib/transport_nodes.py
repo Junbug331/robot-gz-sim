@@ -166,6 +166,9 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("d455_color_height", default_value="480"),
         DeclareLaunchArgument("d455_color_fps", default_value="30"),
         DeclareLaunchArgument("d455_subpixel_rms_px", default_value="0.08"),
+        DeclareLaunchArgument("d455_edge_dropout_prob", default_value="0.0"),
+        DeclareLaunchArgument("d455_edge_flying_pixel_prob", default_value="0.0"),
+        DeclareLaunchArgument("d455_far_dropout_prob", default_value="0.0"),
         DeclareLaunchArgument("wheel_state_rate_hz", default_value=""),
         DeclareLaunchArgument("imu_vib_accel_per_mps", default_value=""),
         DeclareLaunchArgument("imu_vib_gyro_per_mps", default_value=""),
@@ -201,4 +204,6 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("rear_ballast_mass_kg", default_value=""),
         DeclareLaunchArgument("wrist_d435_pitch_rad", default_value=""),
         DeclareLaunchArgument("arm_init_pose", default_value=""),
+        DeclareLaunchArgument("camera_0_ir_chromatic_key", default_value=""),
+        DeclareLaunchArgument("camera_0_ir_coaxial_led_falloff_power", default_value=""),
     ]

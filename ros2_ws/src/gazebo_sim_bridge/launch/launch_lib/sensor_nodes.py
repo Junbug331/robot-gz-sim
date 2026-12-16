@@ -171,6 +171,11 @@ def resolve_sensor_options(
         "d455_color_h": LaunchConfiguration("d455_color_height").perform(context).strip() or "480",
         "d455_color_fps": LaunchConfiguration("d455_color_fps").perform(context).strip() or "30",
         "d455_subpixel_rms_px": float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08"),
+        "d455_edge_dropout_prob": float(LaunchConfiguration("d455_edge_dropout_prob").perform(context).strip() or "0.0"),
+        "d455_edge_flying_pixel_prob": float(
+            LaunchConfiguration("d455_edge_flying_pixel_prob").perform(context).strip() or "0.0"
+        ),
+        "d455_far_dropout_prob": float(LaunchConfiguration("d455_far_dropout_prob").perform(context).strip() or "0.0"),
         "any_d455_gpu_stream": any_d455_gpu_stream,
         "any_robot_camera_stream": any_robot_camera_stream,
         "use_gpu_lidar": use_gpu_lidar,
@@ -406,6 +411,9 @@ def build_depth_and_camera_actions(kinematics: dict, derived_seeds: dict[str, in
                                 "baseline_m": c_baseline_m,
                                 "t_color_from_depth_opt_m": c_t_opt,
                                 "subpixel_rms_px": sensor_opts["d455_subpixel_rms_px"],
+                                "edge_dropout_prob": sensor_opts["d455_edge_dropout_prob"],
+                                "edge_flying_pixel_prob": sensor_opts["d455_edge_flying_pixel_prob"],
+                                "far_dropout_prob": sensor_opts["d455_far_dropout_prob"],
                                 "min_depth_m": resolve_d455_min_depth_m(
                                     c_min_m, sensor_opts["d455_depth_w"], sensor_opts["d455_depth_h"], c_model, cname
                                 ),

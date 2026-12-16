@@ -5,6 +5,7 @@
 
 #include <zmq.h>
 
+#include <cerrno>
 #include <string>
 
 namespace gazebo_sim_bridge
@@ -77,9 +78,59 @@ void GazeboSimLinkBridge::onGzGripperState(const gz::msgs::Bytes &msg)
     }
 }
 
+void GazeboSimLinkBridge::runCommandPollLoop()
+{
+    zmq_pollitem_t items[3]{};
+    int            kind[3]{};  // 0 = wheel, 1 = arm, 2 = gripper
+    int            n_items = 0;
+    if (wheel_cmd_sub_)
+    {
+        items[n_items] = {wheel_cmd_sub_, 0, ZMQ_POLLIN, 0};
+        kind[n_items++] = 0;
+    }
+    if (arm_cmd_sub_)
+    {
+        items[n_items] = {arm_cmd_sub_, 0, ZMQ_POLLIN, 0};
+        kind[n_items++] = 1;
+    }
+    if (gripper_cmd_sub_)
+    {
+        items[n_items] = {gripper_cmd_sub_, 0, ZMQ_POLLIN, 0};
+        kind[n_items++] = 2;
+    }
+    if (n_items == 0) return;
+
+    while (!cmd_poll_stop_.load(std::memory_order_acquire) &&
+           !shutting_down_.load(std::memory_order_acquire))
+    {
+        for (int i = 0; i < n_items; ++i) items[i].revents = 0;
+        const int rc = zmq_poll(items, n_items, 20);
+        if (rc < 0)
+        {
+            if (zmq_errno() == EINTR) continue;
+            break;
+        }
+        if (rc == 0) continue;
+        if (cmd_poll_stop_.load(std::memory_order_acquire) ||
+            shutting_down_.load(std::memory_order_acquire))
+        {
+            break;
+        }
+        for (int i = 0; i < n_items; ++i)
+        {
+            if (!(items[i].revents & ZMQ_POLLIN)) continue;
+            if (kind[i] == 0)
+                pollWheelCommands();
+            else if (kind[i] == 1)
+                pollArmCommands();
+            else if (kind[i] == 2)
+                pollGripperCommands();
+        }
+    }
+}
+
 void GazeboSimLinkBridge::pollWheelCommands()
 {
-    std::lock_guard<std::mutex> lock(wheel_cmd_poll_mtx_);
     if (!wheel_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t         now_mono_ns = steadyNowNs();
     WheelCmdDrainSelector selector(now_mono_ns, default_watchdog_ms_, last_forwarded_stamp_mono_ns_);
@@ -138,7 +189,6 @@ void GazeboSimLinkBridge::pollWheelCommands()
 
 void GazeboSimLinkBridge::pollArmCommands()
 {
-    std::lock_guard<std::mutex> lock(arm_cmd_poll_mtx_);
     if (!arm_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t now_mono_ns = steadyNowNs();
     for (int drained = 0; drained < 64; ++drained)
@@ -181,7 +231,6 @@ void GazeboSimLinkBridge::pollArmCommands()
 
 void GazeboSimLinkBridge::pollGripperCommands()
 {
-    std::lock_guard<std::mutex> lock(gripper_cmd_poll_mtx_);
     if (!gripper_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t now_mono_ns = steadyNowNs();
     for (int drained = 0; drained < 64; ++drained)

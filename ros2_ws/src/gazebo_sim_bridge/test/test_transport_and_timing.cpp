@@ -7,6 +7,7 @@
 #include "gazebo_sim_bridge/Gzs1CameraCodec.h"
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
+#include "gazebo_sim_policy/PluginWireCodec.h"
 
 #include <gtest/gtest.h>
 #include <rclcpp/rclcpp.hpp>
@@ -17,6 +18,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <zmq.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -1514,6 +1516,111 @@ TEST_F(Ros2Fixture, ImuUsesSimTimeStampExpiresFaultsOnSimTimeAndMapsToMonoInBrid
     exec.cancel();
     spin_thread.join();
     zmq_close(imu_sub);
+    zmq_ctx_term(zctx);
+}
+
+TEST_F(Ros2Fixture, CommandPollThreadDispatchesWheelCmdLowLatencyAndTearsDownCleanly)
+{
+    rclcpp::NodeOptions opts;
+    opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_cmd_poll"),
+        rclcpp::Parameter("wheel_state_port", 39550),
+        rclcpp::Parameter("wheel_cmd_port", 39551),
+        rclcpp::Parameter("lidar0_port", 39560),
+        rclcpp::Parameter("imu_port", 39570),
+        rclcpp::Parameter("arm_state_port", 39582),
+        rclcpp::Parameter("arm_cmd_port", 39583),
+        rclcpp::Parameter("gripper_state_port", 39584),
+        rclcpp::Parameter("gripper_cmd_port", 39585),
+        rclcpp::Parameter("ground_truth_port", 39595),
+        rclcpp::Parameter("enable_arm", true),
+        rclcpp::Parameter("enable_gripper", true),
+    });
+
+    // Intentionally do NOT spin a ROS executor: proves zmq_poll command thread dispatches independently
+    // of ROS wall-timer scheduling and achieves sub-2 ms median latency (replacing the 0..5 ms wall timer).
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opts);
+
+    gz::transport::Node       gz_sub_node;
+    std::mutex                rx_mtx;
+    std::condition_variable   rx_cv;
+    std::vector<int64_t>      rx_times_ns;
+    std::vector<double>       rx_left_vels;
+    std::function<void(const gz::msgs::Bytes &)> on_cmd = [&](const gz::msgs::Bytes &msg) {
+        gazebo_sim::PluginWheelCmdPacket pkt{};
+        if (!gazebo_sim::decodePluginWheelCmd(msg.data(), pkt)) return;
+        const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+        {
+            std::lock_guard<std::mutex> lock(rx_mtx);
+            rx_times_ns.push_back(now_ns);
+            rx_left_vels.push_back(pkt.left_vel_rad_s);
+        }
+        rx_cv.notify_all();
+    };
+    ASSERT_TRUE(gz_sub_node.Subscribe("/test_cmd_poll/wheel_cmd", on_cmd));
+
+    void *zctx = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+    void *push_sock = zmq_socket(zctx, ZMQ_PUSH);
+    ASSERT_NE(push_sock, nullptr);
+    const int linger = 0;
+    zmq_setsockopt(push_sock, ZMQ_LINGER, &linger, sizeof(linger));
+    ASSERT_EQ(zmq_connect(push_sock, "tcp://127.0.0.1:39551"), 0);
+
+    // Allow ZMQ TCP handshake + gz-transport discovery to settle before measuring latency.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    constexpr int       kFrames = 10;
+    std::vector<double> latencies_ms;
+    latencies_ms.reserve(kFrames);
+    for (int i = 0; i < kFrames; ++i)
+    {
+        const std::size_t expected_count = static_cast<std::size_t>(i + 1);
+        const int64_t     t_send_ns      = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count();
+        gazebo_sim_bridge::Gzs1Origin      origin{0u, static_cast<uint32_t>(i + 1), t_send_ns};
+        gazebo_sim_bridge::WheelCmdPayload payload{};
+        payload.enable         = true;
+        payload.watchdog_ms    = 400u;
+        payload.left_vel_rad_s = 1.0 + 0.1 * static_cast<double>(i);
+        payload.right_vel_rad_s = payload.left_vel_rad_s;
+        const auto frame = gazebo_sim_bridge::encodeWheelCmd(origin, payload);
+        ASSERT_EQ(zmq_send(push_sock, frame.data(), frame.size(), 0), static_cast<int>(frame.size()));
+
+        std::unique_lock<std::mutex> lock(rx_mtx);
+        ASSERT_TRUE(rx_cv.wait_for(lock, std::chrono::seconds(2),
+                                   [&]() { return rx_times_ns.size() >= expected_count; }))
+            << "timed out waiting for wheel_cmd frame " << i;
+        const double dt_ms = static_cast<double>(rx_times_ns[i] - t_send_ns) * 1e-6;
+        latencies_ms.push_back(dt_ms);
+        EXPECT_NEAR(rx_left_vels[i], payload.left_vel_rad_s, 1e-9);
+        lock.unlock();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    std::sort(latencies_ms.begin(), latencies_ms.end());
+    const double median_ms = latencies_ms[latencies_ms.size() / 2u];
+    EXPECT_LT(median_ms, 2.0) << "expected zmq_poll median dispatch latency < 2.0 ms, got " << median_ms << " ms";
+
+    // Clean teardown speed check + rapid start/stop stability.
+    const auto t_destroy0 = std::chrono::steady_clock::now();
+    bridge.reset();
+    const double destroy_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_destroy0).count();
+    EXPECT_LT(destroy_ms, 500.0) << "bridge destructor took too long: " << destroy_ms << " ms";
+
+    for (int iter = 0; iter < 3; ++iter)
+    {
+        auto transient = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opts);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        transient.reset();
+    }
+
+    zmq_close(push_sock);
     zmq_ctx_term(zctx);
 }
 

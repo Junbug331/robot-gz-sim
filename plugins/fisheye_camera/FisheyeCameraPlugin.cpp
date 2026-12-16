@@ -102,10 +102,12 @@ public:
         cfg.barrel_rim_feather_px     = sdf->Get<double>("barrel_rim_feather_px", 20.0).first;
         cfg.barrel_rim_gain           = sdf->Get<double>("barrel_rim_gain", 0.0).first;
         cfg.natural_vignette_strength = sdf->Get<double>("natural_vignette_strength", 0.0).first;
-        cfg.ir_bandpass_enabled       = sdf->Get<bool>("ir_bandpass", false).first;
-        cfg.ir_background_gain        = sdf->Get<double>("ir_background_gain", 0.06).first;
-        cfg.ir_highlight_knee         = sdf->Get<double>("ir_highlight_knee", 175.0).first;
-        cfg.ir_highlight_gamma        = sdf->Get<double>("ir_highlight_gamma", 0.75).first;
+        cfg.ir_bandpass_enabled          = sdf->Get<bool>("ir_bandpass", false).first;
+        cfg.ir_background_gain           = sdf->Get<double>("ir_background_gain", 0.06).first;
+        cfg.ir_highlight_knee            = sdf->Get<double>("ir_highlight_knee", 175.0).first;
+        cfg.ir_highlight_gamma           = sdf->Get<double>("ir_highlight_gamma", 0.75).first;
+        cfg.ir_chromatic_key_enabled     = sdf->Get<bool>("ir_chromatic_key", false).first;
+        cfg.ir_coaxial_led_falloff_power = sdf->Get<double>("ir_coaxial_led_falloff_power", 0.0).first;
         cfg.noise_stddev              = sdf->Get<double>("noise_stddev", 0.0).first;
         const unsigned int sensor_id  = sdf->Get<unsigned int>("sensor_id", 0u).first;
         uint32_t           seed       = static_cast<uint32_t>(sdf->Get<unsigned int>("noise_seed", 0u).first);
