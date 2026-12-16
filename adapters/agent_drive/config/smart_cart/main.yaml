@@ -3,6 +3,7 @@
 # and trolley_cart.urdf.xacro; loopback-only simulator endpoints and zero external CAN/USB/network device addresses.
 
 simulation_enabled: false
+page_body: smart_cart
 
 robot:
   name: smart_cart

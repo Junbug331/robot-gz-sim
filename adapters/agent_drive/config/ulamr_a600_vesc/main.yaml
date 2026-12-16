@@ -3,6 +3,7 @@
 # Zero CAN, USB, or external network device addresses so no host hardware is opened.
 
 simulation_enabled: false
+page_body: ulamr_a600_vesc
 
 robot:
   name: ulamr_a600_vesc
