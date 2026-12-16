@@ -41,7 +41,7 @@ void SweptLidarRaycaster::reset()
 int64_t SweptLidarRaycaster::sliceOffsetNs(uint32_t slice) const
 {
     return computeSweptSliceOffsetNs(slice, cfg_.slices_per_rev, cfg_.scan_period_ns,
-                                     cfg_.active_sweep_ns, cfg_.full_circle);
+                                     cfg_.active_sweep_ns, cfg_.full_circle, cfg_.num_beams);
 }
 
 void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapshot,
@@ -158,12 +158,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
                    world_twist_lidar.wz_rad_s != 0.0);
     const SweptPose2D ref_world_pose_2d{
         world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_T_lidar.Rot().Yaw()};
-    const double  world_origin_z_m = world_T_lidar.Pos().Z();
-    const int64_t scan_span_ns     = cfg_.slices_per_rev == 1u ? 0LL : sliceOffsetNs(cfg_.slices_per_rev - 1u);
-    const int64_t cur_slice_ns     = static_cast<int64_t>(offset_us) * 1000LL;
-    const int64_t next_slice_ns    =
-        (slice + 1u < cfg_.slices_per_rev) ? sliceOffsetNs(slice + 1u) : scan_span_ns;
-    const double max_interp_dt_s = std::clamp(
+    const double world_origin_z_m = world_T_lidar.Pos().Z();
+    const double max_interp_dt_s  = std::clamp(
         2.0 * static_cast<double>(cfg_.scan_period_ns) * 1e-9 /
                 static_cast<double>(std::max<uint32_t>(1u, cfg_.slices_per_rev)) +
             0.002,
@@ -178,8 +174,7 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
     {
         const int32_t beam_us = !interp
                                     ? offset_us
-                                    : computeSliceBeamOffsetUs(
-                                          i, i_begin, i_end, cur_slice_ns, next_slice_ns, scan_span_ns);
+                                    : computeBeamOffsetUs(i, cfg_.num_beams, cfg_.active_sweep_ns, cfg_.full_circle);
         offsets_us_buf[i] = beam_us;
 
         if (!beam_inside_view_[i] || (active_dropout > 0.0 && unit_dist(rng) < active_dropout))
