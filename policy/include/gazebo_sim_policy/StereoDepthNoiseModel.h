@@ -27,8 +27,14 @@ struct StereoDepthNoiseConfig
     double focal_length_px   = 446.80;
     double subpixel_rms_px   = 0.08;
     double floor_noise_std_m = 0.0005;
-    double min_depth_m       = 0.35;
-    double max_depth_m       = 6.0;
+    double min_depth_m            = 0.35;
+    double max_depth_m            = 6.0;
+    double edge_jump_m            = 0.15;  // Depth step [m] to classify a foreground-to-background stereo edge
+    double edge_flying_pixel_prob = 0.0;   // Mixed/flying-pixel probability at sharp depth discontinuities (0.0 = off)
+    double edge_dropout_prob      = 0.0;   // Stereo occlusion shadow dropout probability at depth edges (0.0 = off)
+    double edge_flying_min_frac   = 0.15;  // Min interpolation fraction toward background for flying pixels
+    double edge_flying_max_frac   = 0.85;  // Max interpolation fraction toward background for flying pixels
+    double far_dropout_prob       = 0.0;   // Max texture/SNR dropout probability at max_depth_m (scales with (z/z_max)^2)
 
     bool validate(std::string &why) const
     {
@@ -56,6 +62,33 @@ struct StereoDepthNoiseConfig
             min_depth_m <= 0.0 || max_depth_m <= min_depth_m || max_depth_m > 65.0)
         {
             why = "invalid [min_depth_m, max_depth_m] range";
+            return false;
+        }
+        if (!std::isfinite(edge_jump_m) || edge_jump_m <= 0.0)
+        {
+            why = "edge_jump_m must be finite and > 0";
+            return false;
+        }
+        if (!std::isfinite(edge_flying_pixel_prob) || edge_flying_pixel_prob < 0.0 || edge_flying_pixel_prob > 1.0)
+        {
+            why = "edge_flying_pixel_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(edge_dropout_prob) || edge_dropout_prob < 0.0 || edge_dropout_prob > 1.0)
+        {
+            why = "edge_dropout_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(edge_flying_min_frac) || !std::isfinite(edge_flying_max_frac) ||
+            edge_flying_min_frac < 0.0 || edge_flying_max_frac > 1.0 ||
+            edge_flying_min_frac > edge_flying_max_frac)
+        {
+            why = "edge flying fractions must satisfy 0 <= min <= max <= 1";
+            return false;
+        }
+        if (!std::isfinite(far_dropout_prob) || far_dropout_prob < 0.0 || far_dropout_prob > 1.0)
+        {
+            why = "far_dropout_prob must be in [0, 1]";
             return false;
         }
         return true;
@@ -117,6 +150,83 @@ inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t coun
         if (!std::isfinite(noisy) || noisy < cfg.min_depth_m || noisy > cfg.max_depth_m) continue;
         const double mm = std::round(noisy * 1000.0);
         out_mm[i]       = static_cast<uint16_t>(std::clamp(mm, 1.0, 65535.0));
+    }
+    return true;
+}
+
+// 2D image-aware stereo depth noise model: applies quadratic stereo triangulation RMS noise
+// sigma_Z(Z) ~ Z^2 plus optional depth-edge flying pixels, stereo occlusion edge dropouts, and
+// quadratic far-range low-SNR dropouts. When all 2D artifact probabilities are 0.0, results are
+// bit-identical to applyStereoDepthNoiseToMm().
+inline bool applyStereoDepthNoise2DToMm(const float *raw_depth_m, uint32_t width, uint32_t height,
+                                        const StereoDepthNoiseConfig &cfg, std::mt19937 *rng,
+                                        std::vector<uint16_t> &out_mm, std::string &why)
+{
+    const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    if (!applyStereoDepthNoiseToMm(raw_depth_m, count, cfg, rng, out_mm, why)) return false;
+    if (!raw_depth_m || !rng || count == 0u) return true;
+
+    const bool do_far  = cfg.far_dropout_prob > 0.0;
+    const bool do_edge = (cfg.edge_flying_pixel_prob > 0.0 || cfg.edge_dropout_prob > 0.0) &&
+                         width >= 2u && height >= 2u;
+    if (!do_far && !do_edge) return true;
+
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::uniform_real_distribution<double> ufrac(cfg.edge_flying_min_frac, cfg.edge_flying_max_frac);
+    const double inv_max_z = 1.0 / cfg.max_depth_m;
+
+    for (uint32_t r = 0; r < height; ++r)
+    {
+        const std::size_t row_off = static_cast<std::size_t>(r) * width;
+        for (uint32_t c = 0; c < width; ++c)
+        {
+            const std::size_t idx = row_off + c;
+            if (out_mm[idx] == 0u) continue;
+            const double z_raw = static_cast<double>(raw_depth_m[idx]);
+            if (!std::isfinite(z_raw) || z_raw < cfg.min_depth_m || z_raw > cfg.max_depth_m) continue;
+
+            if (do_far)
+            {
+                const double ratio = z_raw * inv_max_z;
+                if (u01(*rng) < cfg.far_dropout_prob * ratio * ratio)
+                {
+                    out_mm[idx] = 0u;
+                    continue;
+                }
+            }
+
+            if (do_edge)
+            {
+                double max_far_z = 0.0;
+                const auto check_nb = [&](std::size_t nb_idx) {
+                    const double z_nb = static_cast<double>(raw_depth_m[nb_idx]);
+                    if (std::isfinite(z_nb) && z_nb >= cfg.min_depth_m && z_nb <= cfg.max_depth_m &&
+                        (z_nb - z_raw) >= cfg.edge_jump_m)
+                    {
+                        max_far_z = std::max(max_far_z, z_nb);
+                    }
+                };
+                if (c > 0u) check_nb(idx - 1u);
+                if (c + 1u < width) check_nb(idx + 1u);
+                if (r > 0u) check_nb(idx - width);
+                if (r + 1u < height) check_nb(idx + width);
+                if (max_far_z <= 0.0) continue;
+
+                const double u = u01(*rng);
+                if (u < cfg.edge_dropout_prob)
+                {
+                    out_mm[idx] = 0u;
+                }
+                else if (u < cfg.edge_dropout_prob + cfg.edge_flying_pixel_prob)
+                {
+                    const double z_mix = z_raw + ufrac(*rng) * (max_far_z - z_raw);
+                    if (std::isfinite(z_mix) && z_mix >= cfg.min_depth_m && z_mix <= cfg.max_depth_m)
+                    {
+                        out_mm[idx] = static_cast<uint16_t>(std::clamp(std::round(z_mix * 1000.0), 1.0, 65535.0));
+                    }
+                }
+            }
+        }
     }
     return true;
 }

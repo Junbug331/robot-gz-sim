@@ -162,4 +162,79 @@ TEST(StereoDepthNoiseModel, BuildsColoredPointCloudWithStereoNoise)
     EXPECT_EQ(pts[0].rgb_packed, packRgb8(12u, 34u, 56u));
 }
 
+TEST(StereoDepthNoiseModel, Depth2DFlyingPixelsEdgeDropoutAndFarDropoutAreDefaultSafeAndPhysical)
+{
+    constexpr uint32_t kW = 40u;
+    constexpr uint32_t kH = 30u;
+    // Left half foreground box at 1.2 m, right half background wall at 4.5 m (sharp 3.3 m edge at col 19/20).
+    std::vector<float> raw(kW * kH, 4.5f);
+    for (uint32_t r = 0; r < kH; ++r)
+    {
+        for (uint32_t c = 0; c < kW / 2u; ++c) raw[r * kW + c] = 1.2f;
+    }
+
+    // Default config (2D edge/far artifacts off): bit-identical to 1D applyStereoDepthNoiseToMm.
+    StereoDepthNoiseConfig base_cfg{};
+    std::vector<uint16_t>  out_1d, out_2d;
+    std::mt19937           rng_a(555u), rng_b(555u);
+    std::string            why;
+    ASSERT_TRUE(gazebo_sim::applyStereoDepthNoiseToMm(raw.data(), raw.size(), base_cfg, &rng_a, out_1d, why)) << why;
+    ASSERT_TRUE(gazebo_sim::applyStereoDepthNoise2DToMm(raw.data(), kW, kH, base_cfg, &rng_b, out_2d, why)) << why;
+    EXPECT_EQ(out_1d, out_2d);
+
+    // Enable flying pixels + edge dropout with zero base noise so interior stays exact and edge shows artifacts.
+    StereoDepthNoiseConfig edge_cfg{};
+    edge_cfg.subpixel_rms_px        = 0.0;
+    edge_cfg.floor_noise_std_m      = 0.0;
+    edge_cfg.edge_jump_m            = 0.20;
+    edge_cfg.edge_dropout_prob      = 0.35;
+    edge_cfg.edge_flying_pixel_prob = 0.55;
+    edge_cfg.far_dropout_prob       = 0.25;
+    ASSERT_TRUE(edge_cfg.validate(why)) << why;
+
+    std::mt19937          rng_e(777u);
+    std::vector<uint16_t> out_edge;
+    ASSERT_TRUE(gazebo_sim::applyStereoDepthNoise2DToMm(raw.data(), kW, kH, edge_cfg, &rng_e, out_edge, why)) << why;
+
+    int edge_drops   = 0;
+    int edge_flying  = 0;
+    int fg_interior  = 0;
+    int fg_drops     = 0;
+    int bg_drops     = 0;
+    for (uint32_t r = 0; r < kH; ++r)
+    {
+        for (uint32_t c = 0; c < kW; ++c)
+        {
+            const uint16_t mm = out_edge[r * kW + c];
+            if (c == kW / 2u - 1u)
+            {
+                if (mm == 0u) ++edge_drops;
+                else if (mm > 1300u && mm < 4400u) ++edge_flying;
+            }
+            else if (c < kW / 2u - 2u)
+            {
+                ++fg_interior;
+                if (mm == 0u) ++fg_drops;
+                else EXPECT_EQ(mm, 1200u);
+            }
+            else if (c > kW / 2u + 1u)
+            {
+                if (mm == 0u) ++bg_drops;
+            }
+        }
+    }
+    EXPECT_GT(edge_drops, 3);
+    EXPECT_GT(edge_flying, 5);
+    // Far-range dropout scales quadratically with Z^2: 4.5 m background drops much more often than 1.2 m foreground.
+    EXPECT_GT(bg_drops, fg_drops * 3 + 5);
+
+    // Invalid configs fail validation cleanly.
+    StereoDepthNoiseConfig bad = edge_cfg;
+    bad.edge_flying_pixel_prob = 1.2;
+    EXPECT_FALSE(bad.validate(why));
+    bad = edge_cfg;
+    bad.far_dropout_prob = -0.1;
+    EXPECT_FALSE(bad.validate(why));
+}
+
 }  // namespace

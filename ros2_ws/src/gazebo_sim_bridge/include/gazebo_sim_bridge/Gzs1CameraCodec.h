@@ -65,19 +65,32 @@ struct CameraRepPayload
     std::vector<CameraCatalogEntry> cameras;
 };
 
-inline std::vector<uint8_t> encodeCameraFrame(const Gzs1Origin &origin, uint32_t width_px, uint32_t height_px,
-                                              const std::vector<uint8_t> &jpeg)
+inline bool encodeCameraFrameInto(const Gzs1Origin &origin, uint32_t width_px, uint32_t height_px,
+                                  const std::vector<uint8_t> &jpeg, std::vector<uint8_t> &buf)
 {
-    if (width_px == 0u || height_px == 0u || jpeg.empty() || jpeg.size() > kGzs1MaxCameraJpegBytes) return {};
-    const uint32_t       jpeg_bytes    = static_cast<uint32_t>(jpeg.size());
-    const uint32_t       payload_bytes = static_cast<uint32_t>(kGzs1CameraFrameHeaderBytes) + jpeg_bytes;
-    std::vector<uint8_t> buf;
+    if (width_px == 0u || height_px == 0u || jpeg.empty() || jpeg.size() > kGzs1MaxCameraJpegBytes)
+    {
+        buf.clear();
+        return false;
+    }
+    const uint32_t jpeg_bytes    = static_cast<uint32_t>(jpeg.size());
+    const uint32_t payload_bytes = static_cast<uint32_t>(kGzs1CameraFrameHeaderBytes) + jpeg_bytes;
     detail::writeExtHeader(buf, origin, kGzs1TypeCameraFrame, payload_bytes);
     detail::putExtLe<uint32_t>(buf, width_px);
     detail::putExtLe<uint32_t>(buf, height_px);
     detail::putExtLe<uint32_t>(buf, kGzs1FourccMjpg);
     detail::putExtLe<uint32_t>(buf, jpeg_bytes);
-    buf.insert(buf.end(), jpeg.begin(), jpeg.end());
+    const std::size_t off = buf.size();
+    buf.resize(off + jpeg.size());
+    std::memcpy(&buf[off], jpeg.data(), jpeg.size());
+    return true;
+}
+
+inline std::vector<uint8_t> encodeCameraFrame(const Gzs1Origin &origin, uint32_t width_px, uint32_t height_px,
+                                              const std::vector<uint8_t> &jpeg)
+{
+    std::vector<uint8_t> buf;
+    encodeCameraFrameInto(origin, width_px, height_px, jpeg, buf);
     return buf;
 }
 

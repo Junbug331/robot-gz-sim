@@ -54,7 +54,11 @@ target_compile_options(imu_noise_delay_node PRIVATE -Wall -Wextra -Werror=switch
 
 add_executable(gazebo_sim_link_bridge_node
     src/GazeboSimLinkBridge.cpp
+    src/SensorRelay.cpp
+    src/ActuatorRelay.cpp
+    src/CameraRelay.cpp
     src/DepthRelay.cpp
+    src/FaultRelay.cpp
     src/gazebo_sim_link_bridge_main.cpp
 )
 target_include_directories(gazebo_sim_link_bridge_node PRIVATE
@@ -143,7 +147,11 @@ if(BUILD_TESTING)
         src/ImuNoiseDelayNode.cpp
         src/D455DepthProcessorNode.cpp
         src/GazeboSimLinkBridge.cpp
+        src/SensorRelay.cpp
+        src/ActuatorRelay.cpp
+        src/CameraRelay.cpp
         src/DepthRelay.cpp
+        src/FaultRelay.cpp
     )
     if(NOT TARGET test_transport_and_timing)
         message(FATAL_ERROR "ament_add_gtest failed to register test_transport_and_timing")
@@ -167,7 +175,11 @@ if(BUILD_TESTING)
     ament_add_gtest(test_gzs1_gripper_bridge
         test/test_gzs1_gripper_bridge.cpp
         src/GazeboSimLinkBridge.cpp
+        src/SensorRelay.cpp
+        src/ActuatorRelay.cpp
+        src/CameraRelay.cpp
         src/DepthRelay.cpp
+        src/FaultRelay.cpp
     )
     if(NOT TARGET test_gzs1_gripper_bridge)
         message(FATAL_ERROR "ament_add_gtest failed to register test_gzs1_gripper_bridge")

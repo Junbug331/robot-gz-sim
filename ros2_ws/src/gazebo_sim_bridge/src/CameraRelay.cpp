@@ -1,0 +1,251 @@
+#include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
+#include "gazebo_sim_bridge/BaselineJpegEncoder.h"
+#include "gazebo_sim_bridge/Gzs1CameraCodec.h"
+
+#include <zmq.h>
+
+#include <algorithm>
+#include <string>
+#include <utility>
+
+namespace gazebo_sim_bridge
+{
+
+void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg)
+{
+    if (sensor_id >= camera_mailboxes_.size() || shutting_down_.load(std::memory_order_acquire) ||
+        msg.width() == 0u || msg.height() == 0u || msg.data().empty())
+    {
+        return;
+    }
+    const bool unplugged = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                           : unplug_camera1_.load(std::memory_order_acquire);
+    if (unplugged) return;
+    const int64_t recv_mono_ns = steadyNowNs();
+
+    auto &box = camera_mailboxes_[sensor_id];
+    {
+        std::lock_guard<std::mutex> lock(box.mtx);
+        if (camera_encode_stop_.load(std::memory_order_acquire)) return;
+        box.recv_mono_ns = recv_mono_ns;
+        box.msg          = msg;
+        box.has_frame    = true;
+    }
+    box.cv.notify_one();
+}
+
+void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
+{
+    auto &box = camera_mailboxes_[sensor_id];
+    while (true)
+    {
+        gz::msgs::Image msg;
+        int64_t         recv_mono_ns = 0;
+        {
+            std::unique_lock<std::mutex> lock(box.mtx);
+            box.cv.wait(lock, [this, &box]() {
+                return camera_encode_stop_.load(std::memory_order_acquire) || box.has_frame;
+            });
+            if (camera_encode_stop_.load(std::memory_order_acquire)) break;
+            msg           = std::move(box.msg);
+            recv_mono_ns  = box.recv_mono_ns;
+            box.has_frame = false;
+        }
+        if (shutting_down_.load(std::memory_order_acquire)) break;
+        const bool unplugged = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                               : unplug_camera1_.load(std::memory_order_acquire);
+        if (unplugged) continue;
+
+        BaselineJpegEncoder::PixelLayout layout = BaselineJpegEncoder::PixelLayout::Rgb8;
+        std::size_t                      bpp    = 3u;
+        switch (msg.pixel_format_type())
+        {
+        case gz::msgs::PixelFormatType::RGB_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Rgb8;
+            bpp    = 3u;
+            break;
+        case gz::msgs::PixelFormatType::BGR_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Bgr8;
+            bpp    = 3u;
+            break;
+        case gz::msgs::PixelFormatType::RGBA_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Rgba8;
+            bpp    = 4u;
+            break;
+        case gz::msgs::PixelFormatType::L_INT8:
+            layout = BaselineJpegEncoder::PixelLayout::Gray8;
+            bpp    = 1u;
+            break;
+        default: continue;
+        }
+        const std::size_t need = static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * bpp;
+        if (msg.data().size() < need) continue;
+
+        double gain = 1.0;
+        {
+            std::lock_guard<std::mutex> lock(camera_ctrl_mtx_);
+            for (auto &cfg : camera_streams_)
+            {
+                if (cfg.sensor_id == sensor_id)
+                {
+                    cfg.width_px  = msg.width();
+                    cfg.height_px = msg.height();
+                    if (cfg.exposure_auto == kV4l2ExposureManual)
+                    {
+                        const double nom = static_cast<double>(std::max<int32_t>(1, cfg.nominal_exposure_absolute));
+                        gain             = std::clamp(static_cast<double>(cfg.exposure_absolute) / nom, 0.1, 4.0);
+                    }
+                    break;
+                }
+            }
+        }
+
+        const auto jpeg = BaselineJpegEncoder::encode(
+            reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), layout,
+            camera_jpeg_quality_, gain);
+        if (jpeg.empty() || shutting_down_.load(std::memory_order_acquire)) continue;
+
+        const int64_t frame_sim_ns =
+            static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
+            static_cast<int64_t>(msg.header().stamp().nsec());
+        int64_t stamp_mono_ns = recv_mono_ns;
+        if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
+        {
+            const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
+            if (recv_mono_ns - updated_ns <= 2000000000LL)
+            {
+                const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
+                if (mapped > 0 && mapped <= recv_mono_ns && (recv_mono_ns - mapped) <= 5000000000LL)
+                {
+                    stamp_mono_ns = mapped;
+                }
+            }
+        }
+
+        const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, stamp_mono_ns};
+        void           *&pub_sock = sensor_id == 0u ? camera0_pub_ : camera1_pub_;
+        std::mutex      &pub_mtx  = sensor_id == 0u ? camera0_pub_mtx_ : camera1_pub_mtx_;
+        auto            &send_buf = camera_send_buf_[sensor_id];
+        std::lock_guard<std::mutex> lock(pub_mtx);
+        if (!pub_sock || shutting_down_.load(std::memory_order_acquire)) continue;
+        if (encodeCameraFrameInto(origin, msg.width(), msg.height(), jpeg, send_buf) && !send_buf.empty())
+        {
+            zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+        }
+    }
+}
+
+void GazeboSimLinkBridge::runCameraControlLoop()
+{
+    while (!camera_ctrl_stop_.load(std::memory_order_acquire))
+    {
+        zmq_pollitem_t item{camera_rep_, 0, ZMQ_POLLIN, 0};
+        if (zmq_poll(&item, 1, 50) <= 0 || !(item.revents & ZMQ_POLLIN)) continue;
+        zmq_msg_t req;
+        zmq_msg_init(&req);
+        const int rc = zmq_msg_recv(&req, camera_rep_, ZMQ_DONTWAIT);
+        if (rc < 0)
+        {
+            zmq_msg_close(&req);
+            continue;
+        }
+        std::string why;
+        const auto  decoded =
+            decodeCameraReq(static_cast<const uint8_t *>(zmq_msg_data(&req)), zmq_msg_size(&req), why);
+        zmq_msg_close(&req);
+
+        CameraRepPayload rep;
+        uint16_t         rep_sensor_id = 0u;
+        if (!decoded)
+        {
+            rep.op   = CameraOp::Catalog;
+            rep.ok   = false;
+            rep.text = why;
+        }
+        else
+        {
+            rep.op        = decoded->op;
+            rep_sensor_id = decoded->sensor_id;
+            std::lock_guard<std::mutex> lock(camera_ctrl_mtx_);
+            if (decoded->op == CameraOp::Catalog)
+            {
+                rep.ok = true;
+                for (const auto &cfg : camera_streams_)
+                {
+                    rep.cameras.push_back(CameraCatalogEntry{cfg.device_id, cfg.sensor_id, cfg.width_px, cfg.height_px,
+                                                             kGzs1FourccMjpg, cfg.rate_hz, cfg.frame_endpoint});
+                }
+            }
+            else
+            {
+                CameraStreamConfig *target = nullptr;
+                for (auto &cfg : camera_streams_)
+                {
+                    if (cfg.device_id == static_cast<int32_t>(decoded->sensor_id))
+                    {
+                        target = &cfg;
+                        break;
+                    }
+                }
+                if (!target)
+                {
+                    rep.ok   = false;
+                    rep.text = "unknown camera device_id=" + std::to_string(decoded->sensor_id);
+                }
+                else if (target->sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                                 : unplug_camera1_.load(std::memory_order_acquire))
+                {
+                    rep.ok   = false;
+                    rep.text = "camera unplugged: device_id=" + std::to_string(decoded->sensor_id);
+                }
+                else if (decoded->cid == kV4l2CidExposureAuto)
+                {
+                    if (decoded->op == CameraOp::Get)
+                    {
+                        rep.ok    = true;
+                        rep.value = target->exposure_auto;
+                    }
+                    else if (decoded->value == kV4l2ExposureManual || decoded->value == kV4l2ExposureAperturePriority)
+                    {
+                        target->exposure_auto = decoded->value;
+                        rep.ok                = true;
+                        rep.value             = target->exposure_auto;
+                    }
+                    else
+                    {
+                        rep.ok   = false;
+                        rep.text = "unsupported V4L2_CID_EXPOSURE_AUTO value=" + std::to_string(decoded->value);
+                    }
+                }
+                else if (decoded->cid == kV4l2CidExposureAbsolute)
+                {
+                    if (decoded->op == CameraOp::Get)
+                    {
+                        rep.ok    = true;
+                        rep.value = target->exposure_absolute;
+                    }
+                    else if (decoded->value >= 1 && decoded->value <= 10000)
+                    {
+                        target->exposure_absolute = decoded->value;
+                        rep.ok                    = true;
+                        rep.value                 = target->exposure_absolute;
+                    }
+                    else
+                    {
+                        rep.ok   = false;
+                        rep.text = "V4L2_CID_EXPOSURE_ABSOLUTE out of range 1..10000: " + std::to_string(decoded->value);
+                    }
+                }
+                else
+                {
+                    rep.ok   = false;
+                    rep.text = "unsupported V4L2 control cid=" + std::to_string(decoded->cid);
+                }
+            }
+        }
+        const auto frame = encodeCameraRep({rep_sensor_id, ++camera_rep_seq_, steadyNowNs()}, rep);
+        zmq_send(camera_rep_, frame.data(), frame.size(), ZMQ_DONTWAIT);
+    }
+}
+
+}  // namespace gazebo_sim_bridge

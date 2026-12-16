@@ -1,0 +1,97 @@
+#pragma once
+
+#include "SweptLidarWorldCache.h"
+
+#include <gazebo_sim_policy/PrimitiveRaycaster.h>
+#include <gazebo_sim_policy/SweptLidarNoiseModel.h>
+
+#include <cstdint>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <gz/math/Pose3.hh>
+#include <gz/msgs/laserscan.pb.h>
+#include <gz/transport/Node.hh>
+#include <sdf/Element.hh>
+
+namespace gazebo_sim
+{
+
+struct SweptRaycasterConfig
+{
+    uint64_t                 self_owner_id   = 0u;
+    uint32_t                 num_beams       = 720u;
+    uint32_t                 slices_per_rev  = 20u;
+    int64_t                  scan_period_ns  = 100000000LL;
+    int64_t                  active_sweep_ns = 100000000LL;
+    bool                     full_circle     = true;
+    bool                     continuous_beam_interp = false;
+    double                   min_range_m     = 0.05;
+    double                   max_range_m     = 25.0;
+    std::string              self_occlude_collision_pattern;
+    std::vector<std::string> low_remission_tokens;
+    SweptLidarNoiseConfig    noise_cfg{};
+};
+
+// Per-plugin slice raycaster with precomputed collider pattern flags, Z-band filtering, and
+// bit-identical accelerated RayGrid2D queries.
+class SweptLidarRaycaster
+{
+public:
+    void configure(const SweptRaycasterConfig &cfg, const std::vector<double> &beam_cos,
+                   const std::vector<double> &beam_sin, const std::vector<uint8_t> &beam_inside_view);
+
+    void reset();
+
+    void prepareSliceColliders(const SweptWorldSnapshot &snapshot, const gz::math::Pose3d &world_T_lidar);
+
+    void castSlice(uint32_t slice, int32_t offset_us, int64_t pose_offset_ns,
+                   const gz::math::Pose3d &world_T_lidar, const SweptTwist2D &world_twist_lidar,
+                   double active_dropout, double active_range_bias_m, const RayGrid2D &static_grid,
+                   std::mt19937 &rng, std::normal_distribution<double> &noise_dist,
+                   std::uniform_real_distribution<double> &unit_dist,
+                   std::vector<float> &ranges_buf, std::vector<float> &intensities_buf,
+                   std::vector<int32_t> &offsets_us_buf);
+
+    int64_t sliceOffsetNs(uint32_t slice) const;
+
+private:
+    SweptRaycasterConfig     cfg_{};
+    std::vector<double>      beam_cos_;
+    std::vector<double>      beam_sin_;
+    std::vector<uint8_t>     beam_inside_view_;
+    uint64_t                 cached_static_build_seq_    = 0u;
+    uint64_t                 cached_dynamic_topology_seq_ = 0u;
+    std::vector<RayCollider> cached_static_low_remission_;
+    std::vector<uint8_t>     cached_dyn_is_self_occluder_;
+    std::vector<uint8_t>     cached_dyn_is_low_remission_;
+    std::vector<RayCollider> dynamic_colliders_scratch_;
+    std::vector<RayCollider> self_occluders_scratch_;
+    std::vector<RayCollider> low_remission_colliders_scratch_;
+    RayGrid2DScratch         grid_scratch_;
+};
+
+bool sharedSweptMarkerServicePresent();
+
+void publishSweptLidarMarker(gz::transport::Node &node, const std::string &marker_ns_prefix, uint16_t sensor_id,
+                             uint32_t num_beams, float angle_min_rad, float angle_increment_rad,
+                             int32_t sweep_direction, bool upside_down,
+                             const gz::math::Pose3d &world_T_lidar, const std::vector<float> &ranges);
+
+void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, SweptLidarNoiseConfig &noise_cfg);
+
+gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::string &link_name,
+                                           float angle_min_rad, float angle_increment_rad, int32_t sweep_direction,
+                                           uint32_t num_beams, double min_range_m, double max_range_m,
+                                           const std::vector<float> &ranges_buf,
+                                           const std::vector<float> &intensities_buf);
+
+std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, int64_t end_sim_ns,
+                                      float angle_min_rad, float angle_increment_rad, double min_range_m,
+                                      double max_range_m, int32_t sweep_direction, uint32_t num_beams,
+                                      const std::vector<float> &ranges_buf,
+                                      const std::vector<float> &intensities_buf,
+                                      const std::vector<int32_t> &offsets_us_buf);
+
+}  // namespace gazebo_sim

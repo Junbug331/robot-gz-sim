@@ -453,4 +453,44 @@ TEST(SweptLidarSharedCache, PocketSelfOcclusionBlocksInwardCornerAndPreservesCle
     EXPECT_GT(dead_checked, 160);
 }
 
+TEST(SweptLidarSharedCache, PausedStepObstacleRemovalEvictsOnResume)
+{
+    CacheRig rig;
+    rig.addBoxModel("far_wall", 5.0, 0.0, 0.2, 8.0, /*is_static=*/true);
+    const auto box = rig.addBoxModel("paused_box", 1.1, 0.0, 0.2, 1.0, /*is_static=*/true);
+    rig.finishStep();
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+            "<topic>/test/paused/scan</topic><swept_topic>/test/paused/swept</swept_topic>"
+            "<scan_rate_hz>10.0</scan_rate_hz><num_beams>33</num_beams><slices_per_rev>1</slices_per_rev>"
+            "<fov_min_deg>-90</fov_min_deg><fov_max_deg>90</fov_max_deg>"
+            "<range_noise_std_m>0.0</range_noise_std_m><noise_seed>55</noise_seed></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    lidar.PostUpdate(makeStep(10), rig.ecm);
+    rig.finishStep();
+    lidar.PostUpdate(makeStep(110), rig.ecm);
+    rig.finishStep();
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    ASSERT_NEAR(frontRange(lidar), 1.0f, 0.05f);
+
+    // Queue removal while simulation is paused, then process removals while still paused.
+    rig.ecm.RequestRemoveEntity(box);
+    gz::sim::UpdateInfo paused_step = makeStep(110, 0);
+    paused_step.paused              = true;
+    lidar.PostUpdate(paused_step, rig.ecm);
+    rig.finishStep();
+
+    // Unpause on the next scan step: cache must evict the removed box cleanly.
+    lidar.PostUpdate(makeStep(210), rig.ecm);
+    rig.finishStep();
+    ASSERT_EQ(lidar.publishedScanCount(), 2u);
+    EXPECT_NEAR(frontRange(lidar), 4.9f, 0.05f);
+}
+
 }  // namespace

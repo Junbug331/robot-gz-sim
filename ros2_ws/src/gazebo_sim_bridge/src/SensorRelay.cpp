@@ -1,0 +1,208 @@
+#include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
+#include "gazebo_sim_bridge/Gzs1ExtCodec.h"
+
+#include <zmq.h>
+
+#include <cmath>
+#include <cstring>
+#include <string>
+
+namespace gazebo_sim_bridge
+{
+namespace
+{
+
+constexpr uint32_t kSweptMagic     = 0x54505753u;  // "SWPT" from SweptLidarPlugin
+constexpr uint32_t kClockSyncMagic = 0x53435A47u;  // "GZCS" Cristian clock-sync probe
+
+template <typename T>
+bool readLe(const std::string &buf, std::size_t &off, T &out)
+{
+    if (off + sizeof(T) > buf.size()) return false;
+    std::memcpy(&out, &buf[off], sizeof(T));
+    off += sizeof(T);
+    return true;
+}
+
+}  // namespace
+
+void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire)) return;
+    const bool unplugged = sensor_id == 0u ? unplug_lidar0_.load(std::memory_order_acquire)
+                                           : unplug_lidar1_.load(std::memory_order_acquire);
+    if (unplugged) return;
+    const std::string &d            = msg.data();
+    std::size_t        off          = 0u;
+    uint32_t           magic        = 0u;
+    uint16_t           pkt_id       = 0u;
+    uint16_t           pad          = 0u;
+    int64_t            sim_start_ns = 0;
+    int64_t            sim_end_ns   = 0;
+    float              angle_min    = 0.0f;
+    float              angle_inc    = 0.0f;
+    float              range_min    = 0.0f;
+    float              range_max    = 0.0f;
+    int32_t            sweep_dir    = 1;
+    uint32_t           n            = 0u;
+    if (!readLe(d, off, magic) || magic != kSweptMagic || !readLe(d, off, pkt_id) || !readLe(d, off, pad) ||
+        !readLe(d, off, sim_start_ns) || !readLe(d, off, sim_end_ns) || !readLe(d, off, angle_min) ||
+        !readLe(d, off, angle_inc) || !readLe(d, off, range_min) || !readLe(d, off, range_max) ||
+        !readLe(d, off, sweep_dir) || !readLe(d, off, n) || n == 0u || n > kGzs1MaxScanBeams)
+    {
+        return;
+    }
+
+    const std::size_t need = static_cast<std::size_t>(n) * (2u * sizeof(float) + sizeof(int32_t));
+    if (off + need > d.size()) return;
+
+    const std::size_t slot     = sensor_id == 0u ? 0u : 1u;
+    void            *&pub_sock = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
+    std::mutex       &pub_mtx  = sensor_id == 0u ? lidar0_pub_mtx_ : lidar1_pub_mtx_;
+
+    std::lock_guard<std::mutex> lock(pub_mtx);
+    if (!pub_sock || shutting_down_.load(std::memory_order_acquire)) return;
+
+    LidarScanPayload &p = lidar_payload_scratch_[slot];
+    p.angle_min_rad       = angle_min;
+    p.angle_increment_rad = angle_inc;
+    p.range_min_m         = range_min;
+    p.range_max_m         = range_max;
+    p.sweep_direction     = sweep_dir;
+    p.ranges_m.resize(n);
+    p.intensities.resize(n);
+    p.beam_time_offset_us.resize(n);
+    std::memcpy(p.ranges_m.data(), &d[off], static_cast<std::size_t>(n) * sizeof(float));
+    off += static_cast<std::size_t>(n) * sizeof(float);
+    std::memcpy(p.intensities.data(), &d[off], static_cast<std::size_t>(n) * sizeof(float));
+    off += static_cast<std::size_t>(n) * sizeof(float);
+    std::memcpy(p.beam_time_offset_us.data(), &d[off], static_cast<std::size_t>(n) * sizeof(int32_t));
+
+    const double  sim_rate    = current_sim_rate_.load(std::memory_order_acquire);
+    const int64_t end_mono_ns = steadyNowNs();
+    const int64_t sim_dur_ns  = sim_end_ns >= sim_start_ns ? (sim_end_ns - sim_start_ns) : 0;
+    const int64_t host_dur_ns = gazebo_sim::scaleScanDurationNsForHostClock(sim_dur_ns, sim_rate);
+    gazebo_sim::scaleBeamTimeOffsetsUsForHostClock(p.beam_time_offset_us, sim_rate);
+    p.scan_end_ns   = end_mono_ns;
+    p.scan_start_ns = end_mono_ns - host_dur_ns;
+
+    Gzs1Origin origin;
+    origin.sensor_id     = sensor_id;
+    origin.seq           = sensor_id == 0u ? ++lidar0_seq_ : ++lidar1_seq_;
+    origin.stamp_mono_ns = end_mono_ns;
+
+    auto &send_buf = lidar_send_buf_[slot];
+    encodeLidarScanInto(origin, p, send_buf);
+    if (!send_buf.empty()) zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+}
+
+void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
+{
+    const std::string &js = msg.data();
+    if (js.empty()) return;
+    sendBytes(gt_pub_, gt_pub_mtx_, js.data(), js.size());
+}
+
+void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire)) return;
+    const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
+                           static_cast<int64_t>(msg.sim().nsec());
+    const int64_t now_mono_ns = steadyNowNs();
+    if (sim_ns > 0)
+    {
+        sim_to_mono_offset_ns_.store(now_mono_ns - sim_ns, std::memory_order_relaxed);
+        sim_clock_mono_updated_ns_.store(now_mono_ns, std::memory_order_relaxed);
+        has_sim_clock_offset_.store(true, std::memory_order_release);
+    }
+    gazebo_sim::SimRateUpdate rate_u;
+    {
+        std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
+        rate_u = sim_rate_estimator_.update(sim_ns, now_mono_ns);
+    }
+    current_sim_rate_.store(rate_u.rate, std::memory_order_release);
+    if (rate_u.should_log)
+    {
+        RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] sim rate clock notice: %s", rate_u.log_message.c_str());
+    }
+    std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+    if (!clock_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+    if (sim_clock_period_ns_ > 0 && last_sim_clock_sim_ns_ >= 0 && sim_ns >= last_sim_clock_sim_ns_ &&
+        (sim_ns - last_sim_clock_sim_ns_) < sim_clock_period_ns_)
+    {
+        return;
+    }
+    last_sim_clock_sim_ns_ = sim_ns;
+    if (encodeSimClockExtInto({0u, ++clock_seq_, now_mono_ns}, sim_ns, false, clock_send_buf_) &&
+        !clock_send_buf_.empty())
+    {
+        zmq_send(clock_pub_, clock_send_buf_.data(), clock_send_buf_.size(), ZMQ_DONTWAIT);
+    }
+}
+
+void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire) || unplug_imu_.load(std::memory_order_acquire)) return;
+    ImuSamplePayload p;
+    p.accel_mps2 = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
+    p.gyro_rad_s = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
+    p.quat_xyzw  = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+    const double qn = p.quat_xyzw[0] * p.quat_xyzw[0] + p.quat_xyzw[1] * p.quat_xyzw[1] +
+                      p.quat_xyzw[2] * p.quat_xyzw[2] + p.quat_xyzw[3] * p.quat_xyzw[3];
+    p.flags = (std::isfinite(qn) && qn > 0.5) ? kImuFlagOrientationValid : 0u;
+
+    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+    const bool   ori_ok   = (p.flags & kImuFlagOrientationValid) != 0u;
+    p.gyro_rad_s          = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
+    p.accel_mps2          = gazebo_sim::scaleAccelForHostClock(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate);
+
+    const int64_t stamped_ns = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+                               static_cast<int64_t>(msg->header.stamp.nanosec);
+    Gzs1Origin origin;
+    origin.sensor_id     = 0u;
+    origin.seq           = ++imu_seq_;
+    origin.stamp_mono_ns = stamped_ns > 0 ? stamped_ns : steadyNowNs();
+
+    std::lock_guard<std::mutex> lock(imu_pub_mtx_);
+    if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+    encodeImuSampleInto(origin, p, imu_send_buf_);
+    if (!imu_send_buf_.empty()) zmq_send(imu_pub_, imu_send_buf_.data(), imu_send_buf_.size(), ZMQ_DONTWAIT);
+}
+
+void GazeboSimLinkBridge::runClockSyncLoop()
+{
+    while (!clock_sync_stop_.load(std::memory_order_acquire))
+    {
+        zmq_pollitem_t item{clock_sync_rep_, 0, ZMQ_POLLIN, 0};
+        if (zmq_poll(&item, 1, 50) <= 0 || !(item.revents & ZMQ_POLLIN)) continue;
+        zmq_msg_t req;
+        zmq_msg_init(&req);
+        const int rc = zmq_msg_recv(&req, clock_sync_rep_, ZMQ_DONTWAIT);
+        if (rc < 0)
+        {
+            zmq_msg_close(&req);
+            continue;
+        }
+        const int64_t     t2_ns = steadyNowNs();
+        uint32_t          magic = 0u;
+        int64_t           t1_ns = 0;
+        const auto       *bytes = static_cast<const uint8_t *>(zmq_msg_data(&req));
+        const std::size_t n     = zmq_msg_size(&req);
+        if (n == 12u)
+        {
+            std::memcpy(&magic, bytes, 4u);
+            std::memcpy(&t1_ns, bytes + 4u, 8u);
+        }
+        zmq_msg_close(&req);
+        uint8_t        reply[28]{};
+        const uint32_t out_magic = (magic == kClockSyncMagic) ? kClockSyncMagic : 0u;
+        const int64_t  t3_ns     = steadyNowNs();
+        std::memcpy(reply, &out_magic, 4u);
+        std::memcpy(reply + 4u, &t1_ns, 8u);
+        std::memcpy(reply + 12u, &t2_ns, 8u);
+        std::memcpy(reply + 20u, &t3_ns, 8u);
+        zmq_send(clock_sync_rep_, reply, sizeof(reply), ZMQ_DONTWAIT);
+    }
+}
+
+}  // namespace gazebo_sim_bridge

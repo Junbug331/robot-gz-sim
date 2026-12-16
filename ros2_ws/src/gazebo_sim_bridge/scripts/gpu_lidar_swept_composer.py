@@ -15,6 +15,7 @@ and stitches consecutive angular sectors across each revolution period as the ro
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from dataclasses import dataclass
 import math
 import os
@@ -57,6 +58,12 @@ class ComposerConfig:
     burst_dropout_prob: float = 0.001
     burst_dropout_max_len: int = 4
     dropout_prob: float = 0.0
+    grazing_noise_scale_m: float = 0.0
+    grazing_grad_threshold: float = 0.04
+    grazing_dropout_prob: float = 0.0
+    stray_clutter_prob: float = 0.0
+    stray_clutter_min_range_m: float = 0.25
+    stray_clutter_max_range_m: float = 4.0
     seed: int = 1398228304
 
 
@@ -76,6 +83,90 @@ class ComposedScan:
     intensities: np.ndarray     # float32[N]
     offsets_us: np.ndarray      # int32[N], monotonic us from sim_start_ns
     active_range_bias_m: float  # current OU thermal bias [m]
+
+
+def sanitize_sim_rate(rate: float, min_rate: float = 0.3, max_rate: float = 1.2) -> float:
+    if not math.isfinite(rate) or rate <= 0.0:
+        return 1.0
+    clamped = max(min_rate, min(max_rate, rate))
+    return 1.0 if abs(clamped - 1.0) <= 1e-9 else clamped
+
+
+def scale_scan_duration_ns_for_host_clock(sim_dur_ns: int, rate: float) -> int:
+    if sim_dur_ns <= 0:
+        return 0
+    r = sanitize_sim_rate(rate)
+    if r == 1.0:
+        return int(sim_dur_ns)
+    return int(round(float(sim_dur_ns) / r))
+
+
+def scale_beam_offsets_us_for_host_clock(offsets_us: np.ndarray, rate: float) -> np.ndarray:
+    r = sanitize_sim_rate(rate)
+    if r == 1.0:
+        return offsets_us
+    return np.rint(offsets_us.astype(np.float64) / r).astype(np.int32)
+
+
+class SimRateEstimator:
+    """Sliding-window d_sim / d_host estimator matching policy SimRateScaler.h."""
+
+    def __init__(
+        self,
+        window_ns: int = 100_000_000,
+        min_span_ns: int = 20_000_000,
+        min_rate: float = 0.3,
+        max_rate: float = 1.2,
+    ) -> None:
+        self._window_ns = max(1, int(window_ns))
+        self._min_span_ns = max(1, int(min_span_ns))
+        self._min_rate = float(min_rate)
+        self._max_rate = float(max_rate)
+        self._window: deque[tuple[int, int]] = deque()
+        self._has_last = False
+        self._last_sim_ns = 0
+        self._last_host_ns = 0
+        self._rate = 1.0
+
+    @property
+    def rate(self) -> float:
+        return self._rate
+
+    def reset(self) -> None:
+        self._window.clear()
+        self._has_last = False
+        self._last_sim_ns = 0
+        self._last_host_ns = 0
+        self._rate = 1.0
+
+    def update(self, sim_ns: int, host_ns: int) -> float:
+        if sim_ns < 0 or host_ns <= 0:
+            return self._rate
+        if not self._has_last:
+            self._has_last = True
+            self._last_sim_ns = sim_ns
+            self._last_host_ns = host_ns
+            self._window.append((sim_ns, host_ns))
+            return self._rate
+        if host_ns <= self._last_host_ns:
+            return self._rate
+        if sim_ns <= self._last_sim_ns:
+            self._window.clear()
+            self._last_sim_ns = sim_ns
+            self._last_host_ns = host_ns
+            self._window.append((sim_ns, host_ns))
+            return self._rate
+        self._last_sim_ns = sim_ns
+        self._last_host_ns = host_ns
+        self._window.append((sim_ns, host_ns))
+        cutoff = host_ns - self._window_ns
+        while len(self._window) >= 2 and self._window[1][1] <= cutoff:
+            self._window.popleft()
+        d_host = host_ns - self._window[0][1]
+        d_sim = sim_ns - self._window[0][0]
+        if d_host >= self._min_span_ns and d_sim > 0:
+            self._rate = sanitize_sim_rate(float(d_sim) / float(d_host), self._min_rate, self._max_rate)
+        return self._rate
 
 
 def compute_midpoint_sectors(num_beams: int, num_captures: int) -> list[tuple[int, int]]:
@@ -317,6 +408,47 @@ class RollingShutterLidarComposer:
                     if cfg.min_range_m <= mixed <= cfg.max_range_m:
                         out[i] = mixed
 
+        # Grazing-angle incidence scatter & dropout (matching SweptLidarNoiseModel::applyGrazingAndClutterPass).
+        if (cfg.grazing_noise_scale_m > 0.0 or cfg.grazing_dropout_prob > 0.0) and out.size >= 2:
+            dtheta = max(abs(self.angle_inc_rad), 1e-9)
+            orig = out.copy()
+            valid_g = orig > 0.0
+            dr_left = np.full(out.size, np.inf, dtype=np.float64)
+            dr_right = np.full(out.size, np.inf, dtype=np.float64)
+            dl = np.abs(orig[1:] - orig[:-1])
+            ok_pair = valid_g[1:] & valid_g[:-1] & (dl < cfg.edge_jump_m)
+            dr_left[1:] = np.where(ok_pair, dl, np.inf)
+            dr_right[:-1] = np.where(ok_pair, dl, np.inf)
+            best_dr = np.minimum(dr_left, dr_right)
+            has_nb = valid_g & np.isfinite(best_dr)
+            tan_inc = np.zeros(out.size, dtype=np.float64)
+            tan_inc[has_nb] = best_dr[has_nb] / np.maximum(orig[has_nb] * dtheta, 1e-4)
+            excess = np.clip(tan_inc - cfg.grazing_grad_threshold, 0.0, 10.0)
+            trig = has_nb & (excess > 0.0)
+            if np.any(trig):
+                if cfg.grazing_dropout_prob > 0.0:
+                    drop_p = np.clip(cfg.grazing_dropout_prob * np.minimum(1.0, excess * 0.5), 0.0, 1.0)
+                    g_drop = trig & (self.rng.random(out.size) < drop_p)
+                    out[g_drop] = 0.0
+                    trig &= ~g_drop
+                if cfg.grazing_noise_scale_m > 0.0 and np.any(trig):
+                    idx_t = np.nonzero(trig)[0]
+                    noisy = out[idx_t] + cfg.grazing_noise_scale_m * excess[idx_t] * self.rng.standard_normal(idx_t.size)
+                    keep = np.isfinite(noisy) & (noisy >= cfg.min_range_m) & (noisy <= cfg.max_range_m)
+                    out[idx_t] = np.where(keep, noisy, 0.0)
+
+        # Optional stray near-field clutter / dust / multipath hits.
+        if cfg.stray_clutter_prob > 0.0:
+            c_lo = max(cfg.min_range_m, cfg.stray_clutter_min_range_m)
+            c_hi = min(cfg.max_range_m, cfg.stray_clutter_max_range_m)
+            if c_hi > c_lo:
+                c_mask = self.rng.random(out.size) < cfg.stray_clutter_prob
+                if np.any(c_mask):
+                    c_idx = np.nonzero(c_mask)[0]
+                    c_r = self.rng.uniform(c_lo, c_hi, size=c_idx.size)
+                    take = (out[c_idx] <= 0.0) | (c_r < out[c_idx])
+                    out[c_idx] = np.where(take, c_r, out[c_idx])
+
         # Heavy-tail range outliers and contiguous burst dropouts (SICK TiM571 class).
         if cfg.burst_dropout_prob > 0.0 or (cfg.heavy_tail_prob > 0.0 and cfg.heavy_tail_std_m > 0.0):
             i = 0
@@ -506,9 +638,16 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         burst_dropout_prob=args.burst_dropout_prob,
         burst_dropout_max_len=args.burst_dropout_max_len,
         dropout_prob=args.dropout_prob,
+        grazing_noise_scale_m=args.grazing_noise_scale_m,
+        grazing_grad_threshold=args.grazing_grad_threshold,
+        grazing_dropout_prob=args.grazing_dropout_prob,
+        stray_clutter_prob=args.stray_clutter_prob,
+        stray_clutter_min_range_m=args.stray_clutter_min_range_m,
+        stray_clutter_max_range_m=args.stray_clutter_max_range_m,
         seed=args.seed,
     )
     composer = RollingShutterLidarComposer(cfg)
+    rate_estimator = SimRateEstimator()
 
     zmq_ctx = None
     zmq_pub = None
@@ -555,6 +694,10 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
 
         def _on_raw_scan(self, msg: LaserScan) -> None:
             sim_ns = int(msg.header.stamp.sec) * 1_000_000_000 + int(msg.header.stamp.nanosec)
+            recv_mono_ns = mono_ns()
+            if self._last_sim_ns > 0 and sim_ns < self._last_sim_ns:
+                rate_estimator.reset()
+            sim_rate = rate_estimator.update(sim_ns, recv_mono_ns)
             self._last_sim_ns = sim_ns
             composed = composer.ingest_subscan(sim_ns, msg.ranges, msg.angle_min, msg.angle_increment)
             if composed is None:
@@ -584,10 +727,12 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
             for pub in self._scan_pubs:
                 pub.publish(out_msg)
 
-            # 2. Publish GZS1 GZ_LIDAR_SCAN on synchronized CLOCK_MONOTONIC.
+            # 2. Publish GZS1 GZ_LIDAR_SCAN on host CLOCK_MONOTONIC scaled by d_sim / d_host.
             if zmq_pub is not None:
                 end_mono_ns = mono_ns()
-                start_mono_ns = end_mono_ns - dur_ns
+                host_dur_ns = scale_scan_duration_ns_for_host_clock(dur_ns, sim_rate)
+                host_offsets_us = scale_beam_offsets_us_for_host_clock(composed.offsets_us, sim_rate)
+                start_mono_ns = end_mono_ns - host_dur_ns
                 frame = encode_lidar_scan(
                     composed.sensor_id,
                     self._seq,
@@ -601,7 +746,7 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
                     composed.sweep_direction,
                     composed.ranges_m,
                     composed.intensities,
-                    composed.offsets_us,
+                    host_offsets_us,
                 )
                 try:
                     zmq_pub.send(frame, zmq.NOBLOCK)
@@ -652,6 +797,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--burst-dropout-prob", type=float, default=0.001)
     parser.add_argument("--burst-dropout-max-len", type=int, default=4)
     parser.add_argument("--dropout-prob", type=float, default=0.0)
+    parser.add_argument("--grazing-noise-scale-m", type=float, default=0.0)
+    parser.add_argument("--grazing-grad-threshold", type=float, default=0.04)
+    parser.add_argument("--grazing-dropout-prob", type=float, default=0.0)
+    parser.add_argument("--stray-clutter-prob", type=float, default=0.0)
+    parser.add_argument("--stray-clutter-min-range-m", type=float, default=0.25)
+    parser.add_argument("--stray-clutter-max-range-m", type=float, default=4.0)
     parser.add_argument("--seed", type=int, default=1398228304)
     args = parser.parse_args(argv)
     return _run_ros2_node(args)
