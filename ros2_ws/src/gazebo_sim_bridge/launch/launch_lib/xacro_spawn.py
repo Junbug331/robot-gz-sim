@@ -68,6 +68,8 @@ def build_xacro_and_spawn_actions(
         f"depth_0_noise_seed:={derived_seeds['depth_0']}",
         f"depth_1_noise_seed:={derived_seeds['depth_1']}",
         f"arm_noise_seed:={derived_seeds['arm']}",
+        f"camera_0_noise_seed:={derived_seeds['camera_0']}",
+        f"camera_1_noise_seed:={derived_seeds['camera_1']}",
     ]
     calibrated = LaunchConfiguration("rig93_calibrated_lidar_mounts").perform(context).strip().lower()
     if calibrated not in ("true", "false"):

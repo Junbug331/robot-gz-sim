@@ -51,6 +51,7 @@
       barrel_rim_gain:=0.0
       natural_vignette_strength:=0.20
       noise_stddev:=0.005
+      sensor_id:=0
       noise_seed:=0
       add_lens_visual:=true">
 
@@ -165,6 +166,7 @@
         <barrel_rim_gain>${barrel_rim_gain}</barrel_rim_gain>
         <natural_vignette_strength>${natural_vignette_strength}</natural_vignette_strength>
         <noise_stddev>${noise_stddev}</noise_stddev>
+        <sensor_id>${sensor_id}</sensor_id>
         <noise_seed>${noise_seed}</noise_seed>
       </plugin>
     </gazebo>

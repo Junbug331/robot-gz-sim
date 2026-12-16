@@ -68,6 +68,9 @@ class TransportTimingAndFailureTests(unittest.TestCase):
         self.assertEqual((m_exp, src_exp), (42, "explicit"))
         self.assertEqual(seeds_exp["wheel"], 0x094A8555)
         self.assertEqual(seeds_exp["d455_front"], 0x9F53740C)
+        self.assertIn("camera_0", seeds_exp)
+        self.assertIn("camera_1", seeds_exp)
+        self.assertNotEqual(seeds_exp["camera_0"], seeds_exp["camera_1"])
 
         for bad in ("-1", "abc", "4294967296", "3.14"):
             with self.assertRaises(RuntimeError) as ctx:

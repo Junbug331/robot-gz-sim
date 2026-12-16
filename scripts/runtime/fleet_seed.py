@@ -15,6 +15,8 @@ SENSOR_TAGS = (
     "d455_front",
     "d455_back",
     "arm",
+    "camera_0",
+    "camera_1",
 )
 
 

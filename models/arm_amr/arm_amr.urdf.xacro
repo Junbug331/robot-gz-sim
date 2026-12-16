@@ -86,10 +86,10 @@
       <geometry><mesh filename="${mesh_root}/arm_amr_base_red_details.stl" scale="1 1 1"/></geometry>
       <material name="arm_amr_safety_red"><color rgba="0.82 0.12 0.10 1.0"/></material>
     </visual>
-    <!-- Outer chassis collision envelope: x +-0.400, y +-0.300, z from the shell underside 0.0415 to the top 0.2745 m. -->
+    <!-- Outer chassis collision envelope enclosing model.stl hull: x in [-0.4075, +0.4115], y in [-0.3065, +0.3215], z in [0.0415, 0.2745] m. -->
     <collision name="arm_amr_body_col">
-      <origin xyz="0 0 0.158" rpy="0 0 0"/>
-      <geometry><box size="0.800 0.600 0.233"/></geometry>
+      <origin xyz="0.0020 0.0075 0.158" rpy="0 0 0"/>
+      <geometry><box size="0.819 0.628 0.233"/></geometry>
     </collision>
     <!-- Internal corner-pocket self-occluders strictly inside arm_amr_body_col (zero external DART contact).
          Pocket backs drop inward 90-deg blind-corner rays (< 0.05 m); lidar_1_pocket_column reproduces the
@@ -626,7 +626,7 @@
   <xacro:bumper_contact
       name="front_bumper"
       parent="base_link"
-      xyz="0.406 0 0.158"
+      xyz="0.418 0 0.158"
       size_x="0.012"
       size_y="0.560"
       size_z="0.140"

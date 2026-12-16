@@ -1,4 +1,5 @@
 #include <gazebo_sim_policy/FisheyeCameraRemap.h>
+#include <gazebo_sim_policy/RngSeedPolicy.h>
 
 #include <array>
 #include <condition_variable>
@@ -106,7 +107,23 @@ public:
         cfg.ir_highlight_knee         = sdf->Get<double>("ir_highlight_knee", 175.0).first;
         cfg.ir_highlight_gamma        = sdf->Get<double>("ir_highlight_gamma", 0.75).first;
         cfg.noise_stddev              = sdf->Get<double>("noise_stddev", 0.0).first;
-        cfg.noise_seed                = sdf->Get<unsigned int>("noise_seed", 0u).first;
+        const unsigned int sensor_id  = sdf->Get<unsigned int>("sensor_id", 0u).first;
+        uint32_t           seed       = static_cast<uint32_t>(sdf->Get<unsigned int>("noise_seed", 0u).first);
+        const char        *seed_src   = "sdf";
+        if (seed == 0u)
+        {
+            const std::string env_key = "GAZEBO_SIM_SEED_CAMERA_" + std::to_string(sensor_id);
+            if (parseEnvSeed32(env_key.c_str(), seed))
+            {
+                seed_src = "env";
+            }
+            else
+            {
+                seed     = resolveSeed32(0u);
+                seed_src = "entropy";
+            }
+        }
+        cfg.noise_seed = seed;
 
         std::string why;
         if (!remap_.configure(cfg, why))
@@ -182,10 +199,11 @@ public:
         }
 
         spdlog::info(
-            "[Gazebo/FisheyeCamera] active model={} ir={} in='{}' -> out='{}' info='{}' {}x{} (fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={})",
-            lens_model, cfg.ir_bandpass_enabled ? "on" : "off",
+            "[Gazebo/FisheyeCamera] active id={} model={} ir={} in='{}' -> out='{}' info='{}' {}x{} "
+            "(fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={}, noise_seed={}({}))",
+            sensor_id, lens_model, cfg.ir_bandpass_enabled ? "on" : "off",
             input_topic_, output_topic_, info_topic_, sc.width, sc.height,
-            sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount());
+            sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount(), cfg.noise_seed, seed_src);
     }
 
 private:

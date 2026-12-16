@@ -59,10 +59,10 @@
       </geometry>
       <material name="dual_lidar_amr_chassis_slate"><color rgba="0.34 0.43 0.52 1.0"/></material>
     </visual>
-    <!-- bench_amr_hull.stl outer extent: x +-0.400, y +-0.300, z from the shell underside 0.0415 to the top 0.2745 m. -->
+    <!-- Outer chassis collision envelope enclosing model.stl hull: x in [-0.4184, +0.4106], y in [-0.3208, +0.3152], z in [0.0415, 0.2745] m. -->
     <collision name="dual_lidar_amr_body_col">
-      <origin xyz="0 0 0.158" rpy="0 0 0"/>
-      <geometry><box size="0.800 0.600 0.233"/></geometry>
+      <origin xyz="-0.0039 -0.0028 0.158" rpy="0 0 0"/>
+      <geometry><box size="0.829 0.636 0.233"/></geometry>
     </collision>
     <!-- Internal corner-pocket self-occluders strictly inside dual_lidar_amr_body_col (zero external DART contact).
          Block inward 90-deg blind-corner rays inside < 0.05 m sensor min_range while leaving all 811 beams in [-45, +225] deg clear. -->
@@ -310,7 +310,7 @@
   <xacro:bumper_contact
       name="front_bumper"
       parent="base_link"
-      xyz="0.406 0 0.158"
+      xyz="0.417 0 0.158"
       size_x="0.012"
       size_y="0.560"
       size_z="0.140"

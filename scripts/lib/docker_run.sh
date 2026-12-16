@@ -186,17 +186,19 @@ assemble_docker_run_args() {
     fi
 
     local -a realism_launch_args=()
-    if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ]; then
-        _has_extra_launch_arg wheel_state_rate_hz || realism_launch_args+=("wheel_state_rate_hz:=50.0")
-        _has_extra_launch_arg enable_battery_discharge || realism_launch_args+=("enable_battery_discharge:=true")
-        _has_extra_launch_arg hold_at_dock_torque_nm || realism_launch_args+=("hold_at_dock_torque_nm:=6.0")
-        _has_extra_launch_arg lidar_low_remission_max_range_m || realism_launch_args+=("lidar_low_remission_max_range_m:=4.0")
-    fi
-    if [ "$REALISM_PRESET" = "field" ]; then
-        _has_extra_launch_arg lidar_heavy_tail_prob || realism_launch_args+=("lidar_heavy_tail_prob:=0.008")
-        _has_extra_launch_arg lidar_burst_dropout_prob || realism_launch_args+=("lidar_burst_dropout_prob:=0.004")
-        if [ "$ROBOT_STEM" = "trolley_cart" ]; then
-            _has_extra_launch_arg lidar_scan_rate_hz || realism_launch_args+=("lidar_scan_rate_hz:=9.90")
+    if [ -z "$FLEET_YAML" ]; then
+        if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ]; then
+            _has_extra_launch_arg wheel_state_rate_hz || realism_launch_args+=("wheel_state_rate_hz:=50.0")
+            _has_extra_launch_arg enable_battery_discharge || realism_launch_args+=("enable_battery_discharge:=true")
+            _has_extra_launch_arg hold_at_dock_torque_nm || realism_launch_args+=("hold_at_dock_torque_nm:=6.0")
+        fi
+        if [ "$REALISM_PRESET" = "field" ]; then
+            _has_extra_launch_arg lidar_low_remission_max_range_m || realism_launch_args+=("lidar_low_remission_max_range_m:=4.0")
+            _has_extra_launch_arg lidar_heavy_tail_prob || realism_launch_args+=("lidar_heavy_tail_prob:=0.008")
+            _has_extra_launch_arg lidar_burst_dropout_prob || realism_launch_args+=("lidar_burst_dropout_prob:=0.004")
+            if [ "$ROBOT_STEM" = "trolley_cart" ]; then
+                _has_extra_launch_arg lidar_scan_rate_hz || realism_launch_args+=("lidar_scan_rate_hz:=9.90")
+            fi
         fi
     fi
 
@@ -222,7 +224,7 @@ assemble_docker_run_args() {
         if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}"); fi
     else
         DOCKER_ARGS+=("$IMAGE" /usr/local/bin/gazebo_sim_container_launch.sh)
-        if [ "$ENABLE_DEPTH" -eq 1 ] && [ "$RESOLVED_DEPTH_MODE" = "gpu" ] && [ -z "$EXPLICIT_DEPTH_SOURCE" ]; then
+        if [ -z "$FLEET_YAML" ] && [ "$ENABLE_DEPTH" -eq 1 ] && [ "$RESOLVED_DEPTH_MODE" = "gpu" ] && [ -z "$EXPLICIT_DEPTH_SOURCE" ]; then
             DOCKER_ARGS+=("depth_source:=d455")
         fi
         if [ "${#realism_launch_args[@]}" -gt 0 ]; then DOCKER_ARGS+=("${realism_launch_args[@]}"); fi

@@ -219,6 +219,8 @@ def _build_fleet_actions(context, *args, **kwargs):
             f"depth_0_noise_seed:={seeds['depth_0']}",
             f"depth_1_noise_seed:={seeds['depth_1']}",
             f"arm_noise_seed:={seeds['arm']}",
+            f"camera_0_noise_seed:={seeds['camera_0']}",
+            f"camera_1_noise_seed:={seeds['camera_1']}",
         ]
         if robot["enable_arm"]:
             xacro_args.append("enable_arm:=true")

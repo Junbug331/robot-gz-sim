@@ -16,7 +16,7 @@ encoder_counts_per_rev: 4096
 motor_type: zlac_can
 motor_config: motor.yaml
 
-robot_footprint: [[0.1405, 0.153], [-0.1405, 0.153], [-0.1405, -0.153], [0.1405, -0.153]]
+robot_footprint: [[0.069, 0.153], [-0.197, 0.153], [-0.197, -0.153], [0.069, -0.153]]
 surge_robot_radius_m: 0.22
 
 odom_mode: fuse

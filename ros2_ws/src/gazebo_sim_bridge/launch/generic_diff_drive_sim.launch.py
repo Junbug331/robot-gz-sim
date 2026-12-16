@@ -76,6 +76,8 @@ _SENSOR_SEED_STREAMS = {
     "d455_front": 8,
     "d455_back": 9,
     "arm": 10,
+    "camera_0": 11,
+    "camera_1": 12,
 }
 
 
@@ -187,7 +189,8 @@ def _build_robot_nodes(context, *args, **kwargs):
         f"wheel={derived_seeds['wheel']} lidar={derived_seeds['lidar_0']}/{derived_seeds['lidar_1']} "
         f"imu={derived_seeds['imu_model']}/{derived_seeds['imu_jitter']} "
         f"depth={derived_seeds['depth_0']}/{derived_seeds['depth_1']} "
-        f"d455={derived_seeds['d455_front']}/{derived_seeds['d455_back']} arm={derived_seeds['arm']}",
+        f"d455={derived_seeds['d455_front']}/{derived_seeds['d455_back']} arm={derived_seeds['arm']} "
+        f"cam={derived_seeds['camera_0']}/{derived_seeds['camera_1']}",
         flush=True,
     )
     defaults = _load_robot_defaults(robot)

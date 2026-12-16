@@ -264,12 +264,13 @@ TEST(ImuNoiseModelTest, EntropySeedsAreUncorrelatedAndExplicitSeedsReplayBitIden
 
     // SplitMix64 derivation produces distinct non-zero seeds across all sensor streams.
     std::set<uint32_t> derived;
-    for (uint64_t idx = 1u; idx <= 10u; ++idx)
+    for (uint64_t idx = 1u; idx <= 12u; ++idx)
     {
         const uint32_t s = deriveSensorSeed(42u, idx);
         EXPECT_NE(s, 0u);
         EXPECT_TRUE(derived.insert(s).second);
     }
+    EXPECT_NE(deriveSensorSeed(42u, SensorSeedStream::Camera0), deriveSensorSeed(42u, SensorSeedStream::Camera1));
     // Pin SplitMix64 golden vector (cross-checked with Python launch derivation).
     EXPECT_EQ(deriveSensorSeed(42u, SensorSeedStream::Wheel), 0x094A8555u);
     EXPECT_EQ(deriveSensorSeed(42u, SensorSeedStream::D455Front), 0x9F53740Cu);

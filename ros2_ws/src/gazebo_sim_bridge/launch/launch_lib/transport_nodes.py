@@ -9,6 +9,8 @@ def build_seed_env_actions(derived_seeds: dict[str, int], *, SetEnvironmentVaria
         SetEnvironmentVariable("GAZEBO_SIM_SEED_LIDAR_0", str(derived_seeds["lidar_0"])),
         SetEnvironmentVariable("GAZEBO_SIM_SEED_LIDAR_1", str(derived_seeds["lidar_1"])),
         SetEnvironmentVariable("GAZEBO_SIM_SEED_ARM", str(derived_seeds["arm"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_CAMERA_0", str(derived_seeds["camera_0"])),
+        SetEnvironmentVariable("GAZEBO_SIM_SEED_CAMERA_1", str(derived_seeds["camera_1"])),
     ]
 
 

@@ -234,6 +234,115 @@ class StreamBCliAndGpuTests(unittest.TestCase):
             self.assertIn("GPU_DOCKER_MODE=runtime", p_fb.stdout)
             self.assertIn("--runtime=nvidia", args_log.read_text(encoding="utf-8").splitlines())
 
+    def test_realism_standard_preserves_low_remission_and_fleet_isolates_single_robot_args(self) -> None:
+        # --realism standard must NOT globally clobber per-model lidar_low_remission_max_range_m down to 4.0 m.
+        p_std = subprocess.run(
+            [
+                str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
+                "--robot", "lifter_amr", "--world", "calibration_room.sdf",
+                "--realism", "standard", "--dry-run",
+            ],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(p_std.returncode, 0, p_std.stdout + p_std.stderr)
+        self.assertIn("wheel_state_rate_hz:=50.0", p_std.stdout)
+        self.assertNotIn("lidar_low_remission_max_range_m:=4.0", p_std.stdout)
+
+        # --realism field applies harsh 4.0 m dark-surface range cap.
+        p_fld = subprocess.run(
+            [
+                str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
+                "--robot", "lifter_amr", "--world", "calibration_room.sdf",
+                "--realism", "field", "--dry-run",
+            ],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(p_fld.returncode, 0, p_fld.stdout + p_fld.stderr)
+        self.assertIn("lidar_low_remission_max_range_m:=4.0", p_fld.stdout)
+
+        # --fleet mode must never receive single-robot realism/depth_source launch arguments.
+        fleet_yaml = SIM_ROOT / "fleet" / "examples" / "two_amrs.fleet.yaml"
+        if fleet_yaml.is_file():
+            p_fl = subprocess.run(
+                [
+                    str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
+                    "--fleet", str(fleet_yaml), "--realism", "field", "--dry-run",
+                ],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(p_fl.returncode, 0, p_fl.stdout + p_fl.stderr)
+            self.assertNotIn("wheel_state_rate_hz:=", p_fl.stdout)
+            self.assertNotIn("lidar_low_remission_max_range_m:=", p_fl.stdout)
+            self.assertNotIn("depth_source:=d455", p_fl.stdout)
+
+    def test_ros2_readiness_probe_checks_bridge_and_clock(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ros2_ready_test_") as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            exec_log = root / "docker_exec.log"
+            ready_file = root / "sim.ready"
+
+            # 1. Mock docker where docker exec probe succeeds on the 2nd check.
+            count_file = root / "probe_count"
+            _write_exec(
+                bin_dir / "docker",
+                "#!/usr/bin/env bash\n"
+                'case "${1:-}" in\n'
+                '  image) exit 0 ;;\n'
+                '  run) echo "1234567890abcdef1234567890abcdef"; exit 0 ;;\n'
+                '  inspect) echo "true"; exit 0 ;;\n'
+                '  exec)\n'
+                f'    printf "%s\\n" "$*" >> "{exec_log}"\n'
+                f'    c="$(cat "{count_file}" 2>/dev/null || echo 0)"; c=$((c + 1)); echo "$c" > "{count_file}"\n'
+                '    if [ "$c" -ge 2 ]; then exit 0; fi\n'
+                '    exit 1\n'
+                '    ;;\n'
+                '  logs|rm|stop) exit 0 ;;\n'
+                'esac\n'
+                'exit 0\n',
+            )
+            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}", TMPDIR=td)
+            p_ok = subprocess.run(
+                [
+                    "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu", "--transport", "ros2",
+                    "--robot", "generic_diff_drive", "--world", "calibration_room.sdf",
+                    "--timeout", "3", "--ready-file", str(ready_file), "--image", "dummy:local",
+                ],
+                env=env, capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+            self.assertIn("GAZEBO_SIM_RUNNING:", p_ok.stdout)
+            self.assertTrue(ready_file.is_file())
+            logged = exec_log.read_text(encoding="utf-8")
+            self.assertIn("ros2_standard_adapter_node", logged)
+            self.assertIn("gz topic -e -n 1 -t /clock", logged)
+            self.assertGreaterEqual(int(count_file.read_text(encoding="utf-8").strip()), 2)
+
+            # 2. Mock docker where readiness probe never becomes ready -> BRIDGE_READY_TIMEOUT.
+            _write_exec(
+                bin_dir / "docker",
+                "#!/usr/bin/env bash\n"
+                'case "${1:-}" in\n'
+                '  image) exit 0 ;;\n'
+                '  run) echo "abcdef1234567890abcdef1234567890"; exit 0 ;;\n'
+                '  inspect) echo "true"; exit 0 ;;\n'
+                '  exec) exit 1 ;;\n'
+                '  logs|rm|stop) exit 0 ;;\n'
+                'esac\n'
+                'exit 0\n',
+            )
+            p_fail = subprocess.run(
+                [
+                    "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu", "--transport", "ros2",
+                    "--robot", "generic_diff_drive", "--world", "calibration_room.sdf",
+                    "--timeout", "1", "--image", "dummy:local",
+                ],
+                env=env, capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertNotEqual(p_fail.returncode, 0)
+            self.assertIn("SIM_FAIL[BRIDGE_READY_TIMEOUT]", p_fail.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,10 +59,10 @@
       </geometry>
       <material name="compact_amr_wb474_chassis_teal"><color rgba="0.26 0.42 0.48 1.0"/></material>
     </visual>
-    <!-- Chosen/derived compact envelope: x +-0.410, y +-0.260, z in [0.0415, 0.2745] m. -->
+    <!-- Outer chassis collision envelope enclosing model.stl hull: x in [-0.4253, +0.4287], y in [-0.2737, +0.2683], z in [0.0415, 0.2745] m. -->
     <collision name="compact_amr_wb474_body_col">
-      <origin xyz="0 0 0.158" rpy="0 0 0"/>
-      <geometry><box size="0.820 0.520 0.233"/></geometry>
+      <origin xyz="0.0017 -0.0027 0.158" rpy="0 0 0"/>
+      <geometry><box size="0.854 0.542 0.233"/></geometry>
     </collision>
     <!-- Internal corner-pocket self-occluders strictly inside compact_amr_wb474_body_col (zero external DART contact).
          Block inward 90-deg blind-corner rays inside < 0.05 m sensor min_range while leaving all 811 beams in [-45, +225] deg clear. -->
@@ -309,7 +309,7 @@
   <xacro:bumper_contact
       name="front_bumper"
       parent="base_link"
-      xyz="0.416 0 0.158"
+      xyz="0.435 0 0.158"
       size_x="0.012"
       size_y="0.480"
       size_z="0.140"

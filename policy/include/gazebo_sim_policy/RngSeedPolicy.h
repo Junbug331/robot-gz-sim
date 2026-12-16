@@ -26,6 +26,8 @@ enum class SensorSeedStream : uint64_t
     D455Front = 8u,
     D455Back  = 9u,
     Arm       = 10u,
+    Camera0   = 11u,
+    Camera1   = 12u,
 };
 
 inline uint64_t splitMix64Next(uint64_t &state) noexcept

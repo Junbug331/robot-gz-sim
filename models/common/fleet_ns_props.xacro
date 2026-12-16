@@ -11,6 +11,8 @@
   <xacro:arg name="depth_0_noise_seed" default="101"/>
   <xacro:arg name="depth_1_noise_seed" default="102"/>
   <xacro:arg name="arm_noise_seed" default="1179792688"/>
+  <xacro:arg name="camera_0_noise_seed" default="0"/>
+  <xacro:arg name="camera_1_noise_seed" default="0"/>
 
   <xacro:property name="_rns_raw" value="${str('$(arg robot_ns)').strip().strip('/')}"/>
   <xacro:property name="fleet_has_ns" value="${_rns_raw != ''}"/>

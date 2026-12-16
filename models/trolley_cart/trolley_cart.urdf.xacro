@@ -298,7 +298,9 @@
         ir_background_gain="0.06"
         ir_highlight_knee="175.0"
         ir_highlight_gamma="0.75"
-        noise_stddev="0.005"/>
+        noise_stddev="0.005"
+        sensor_id="0"
+        noise_seed="$(arg camera_0_noise_seed)"/>
 
     <xacro:fisheye_camera
         name="camera_4"
@@ -329,7 +331,9 @@
         barrel_rim_feather_px="22.0"
         barrel_rim_gain="0.28"
         natural_vignette_strength="0.20"
-        noise_stddev="0.005"/>
+        noise_stddev="0.005"
+        sensor_id="1"
+        noise_seed="$(arg camera_1_noise_seed)"/>
   </xacro:if>
 
   <gazebo>

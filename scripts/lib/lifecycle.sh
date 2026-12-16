@@ -123,12 +123,34 @@ start_sim_container_and_relays() {
     fi
 
     if [ "$TRANSPORT_MODE" = "ros2" ]; then
-        sleep 1.0
-        local status
-        status="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
-        if [ "$status" != "true" ]; then
-            emit_sim_fail BRIDGE_READY_TIMEOUT "ROS 2 simulator container exited early"
-            echo "[run_gazebo_sim] FATAL: ROS 2 simulator container exited early:" >&2
+        local ros2_wait_ticks status ros2_ready=0
+        ros2_wait_ticks="$(python3 -B -c 'import math,sys
+try:
+    t = float(sys.argv[1])
+    t = t if math.isfinite(t) and t > 0 else 10.0
+except Exception:
+    t = 10.0
+print(max(4, int(math.ceil(t * 4.0))))
+' "$TIMEOUT_S")"
+        for _ in $(seq 1 "$ros2_wait_ticks"); do
+            status="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
+            if [ "$status" != "true" ]; then
+                emit_sim_fail BRIDGE_READY_TIMEOUT "ROS 2 simulator container exited early"
+                echo "[run_gazebo_sim] FATAL: ROS 2 simulator container exited early:" >&2
+                docker logs "$CONTAINER_ID" >&2 || true
+                exit 1
+            fi
+            if docker exec "$CONTAINER_ID" /usr/local/bin/gazebo_sim_entrypoint.sh \
+                bash -lc 'pgrep -f ros2_standard_adapter_node >/dev/null 2>&1 && timeout 2 gz topic -e -n 1 -t /clock >/dev/null 2>&1' \
+                >/dev/null 2>&1; then
+                ros2_ready=1
+                break
+            fi
+            sleep 0.25
+        done
+        if [ "$ros2_ready" -ne 1 ]; then
+            emit_sim_fail BRIDGE_READY_TIMEOUT "timed out waiting ${TIMEOUT_S}s for ROS 2 bridge and Gazebo /clock readiness"
+            echo "[run_gazebo_sim] FATAL: timed out waiting ${TIMEOUT_S}s for ROS 2 bridge and Gazebo /clock readiness:" >&2
             docker logs "$CONTAINER_ID" >&2 || true
             exit 1
         fi

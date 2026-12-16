@@ -7,9 +7,12 @@ Queries the simulator module strictly through its stated CLI (`run_gazebo_sim.sh
 from __future__ import annotations
 
 import json
+import re
+import struct
 import subprocess
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import yaml
 
@@ -155,6 +158,106 @@ class GazeboModelConformanceTests(unittest.TestCase):
                     self.assertAlmostEqual(float(cfg["range_noise_std_m"]), 0.003, places=6)
                     self.assertAlmostEqual(float(cfg["range_noise_per_m"]), 0.0004, places=6)
                     self.assertAlmostEqual(float(cfg["range_bias_rw_std"]), 0.0005, places=6)
+
+    @staticmethod
+    def _binary_stl_xy_bbox(stl_path: Path) -> tuple[float, float, float, float]:
+        data = stl_path.read_bytes()
+        tri_count = struct.unpack_from("<I", data, 80)[0]
+        xs: list[float] = []
+        ys: list[float] = []
+        off = 84
+        for _ in range(tri_count):
+            if off + 50 > len(data):
+                break
+            vals = struct.unpack_from("<12fH", data, off)
+            off += 50
+            xs.extend((vals[3], vals[6], vals[9]))
+            ys.extend((vals[4], vals[7], vals[10]))
+        return (min(xs), max(xs), min(ys), max(ys))
+
+    @staticmethod
+    def _find_box_collider_xy(xacro_path: Path, col_name: str) -> tuple[float, float, float, float]:
+        root = ET.fromstring(xacro_path.read_text(encoding="utf-8"))
+        for col in root.findall(".//collision"):
+            if col.attrib.get("name") == col_name:
+                origin = col.find("origin")
+                box = col.find("geometry/box")
+                assert origin is not None and box is not None
+                cx, cy, _ = (float(v) for v in origin.attrib["xyz"].split())
+                sx, sy, _ = (float(v) for v in box.attrib["size"].split())
+                return (cx - 0.5 * sx, cx + 0.5 * sx, cy - 0.5 * sy, cy + 0.5 * sy)
+        raise AssertionError(f"box collision '{col_name}' not found in {xacro_path}")
+
+    def test_amr_body_colliders_enclose_model_stl_hulls(self) -> None:
+        models_dir = SIM_ROOT / "models"
+        for stem in ("compact_amr_wb461", "compact_amr_wb474", "arm_amr", "dual_lidar_amr"):
+            with self.subTest(model=stem):
+                stl_min_x, stl_max_x, stl_min_y, stl_max_y = self._binary_stl_xy_bbox(
+                    models_dir / stem / "model.stl"
+                )
+                col_min_x, col_max_x, col_min_y, col_max_y = self._find_box_collider_xy(
+                    models_dir / stem / f"{stem}.urdf.xacro", f"{stem}_body_col"
+                )
+                self.assertLessEqual(col_min_x, stl_min_x + 1e-4)
+                self.assertGreaterEqual(col_max_x, stl_max_x - 1e-4)
+                self.assertLessEqual(col_min_y, stl_min_y + 1e-4)
+                self.assertGreaterEqual(col_max_y, stl_max_y - 1e-4)
+
+    def test_front_bumpers_sit_outside_chassis_colliders(self) -> None:
+        models_dir = SIM_ROOT / "models"
+        cases = (
+            ("lifter_amr", "lifter_body_col"),
+            ("compact_amr_wb461", "compact_amr_wb461_body_col"),
+            ("compact_amr_wb474", "compact_amr_wb474_body_col"),
+            ("arm_amr", "arm_amr_body_col"),
+            ("dual_lidar_amr", "dual_lidar_amr_body_col"),
+            ("tb3_burger_omx", "tb3_base_col"),
+            ("tb3_pi_omx", "tb3_base_col"),
+            ("tb3_pi_so101", "tb3_base_col"),
+        )
+        for stem, body_col in cases:
+            with self.subTest(model=stem):
+                xacro_path = models_dir / stem / f"{stem}.urdf.xacro"
+                _, body_max_x, _, _ = self._find_box_collider_xy(xacro_path, body_col)
+                text = xacro_path.read_text(encoding="utf-8")
+                m = re.search(
+                    r'<xacro:bumper_contact\b[^>]*name="front_bumper"[^>]*xyz="([^"]+)"[^>]*size_x="([^"]+)"',
+                    text,
+                    re.S,
+                )
+                self.assertIsNotNone(m, f"front_bumper macro missing in {xacro_path}")
+                bx = float(m.group(1).split()[0])
+                bsx = float(m.group(2))
+                bumper_min_x = bx - 0.5 * bsx
+                self.assertGreaterEqual(
+                    bumper_min_x,
+                    body_max_x - 1e-6,
+                    f"{stem}: front_bumper min_x={bumper_min_x:.4f} buried inside {body_col} max_x={body_max_x:.4f}",
+                )
+
+    def test_tb3_footprints_enclose_asymmetric_rear_chassis(self) -> None:
+        models_dir = SIM_ROOT / "models"
+        cfg_dir = SIM_ROOT / "adapters" / "agent_drive" / "config"
+        expected = {
+            "tb3_burger_omx": (-0.102, 0.038),
+            "tb3_pi_omx": (-0.197, 0.069),
+            "tb3_pi_so101": (-0.197, 0.069),
+        }
+        for stem, (exp_min_x, exp_max_x) in expected.items():
+            with self.subTest(model=stem):
+                cfg = yaml.safe_load((cfg_dir / stem / "main.yaml").read_text(encoding="utf-8"))
+                fp = cfg["robot_footprint"]
+                fp_xs = [float(p[0]) for p in fp]
+                fp_ys = [float(p[1]) for p in fp]
+                col_min_x, col_max_x, col_min_y, col_max_y = self._find_box_collider_xy(
+                    models_dir / stem / f"{stem}.urdf.xacro", "tb3_base_col"
+                )
+                self.assertAlmostEqual(min(fp_xs), exp_min_x, places=4)
+                self.assertAlmostEqual(max(fp_xs), exp_max_x, places=4)
+                self.assertLessEqual(min(fp_xs), col_min_x + 1e-6)
+                self.assertGreaterEqual(max(fp_xs), col_max_x - 1e-6)
+                self.assertLessEqual(min(fp_ys), col_min_y + 1e-6)
+                self.assertGreaterEqual(max(fp_ys), col_max_y - 1e-6)
 
 
 if __name__ == "__main__":
