@@ -224,9 +224,37 @@ def cmd_spawn(world_name: str, robot: dict, pose_override: list[float] | None, c
     print(f"[fleet_ctl] SPAWN_OK robot={name} model={model} world={world_name} pose=({x:.3f},{y:.3f},{z:.3f},{yaw:.4f})")
 
 
+def _load_target_fleet(fleet_path: str | None, manifest_path: str | None, sim_dir: str) -> dict:
+    if manifest_path:
+        with open(manifest_path, encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        robots = []
+        for entry in manifest.get("robots", []):
+            robots.append(
+                {
+                    "name": entry["name"],
+                    "model": entry["model"],
+                    "spawn": entry["spawn"],
+                    "sensor_seeds": entry["sensor_seeds"],
+                    "enable_lidar_1": bool(entry.get("enable_lidar_1", False)),
+                    "enable_arm": bool(entry.get("enable_arm", False)),
+                    "slices_per_rev": int(entry.get("slices_per_rev", 20)),
+                    "lidar_phase_offset_ns": int(entry.get("lidar_phase_offset_ns", 0)),
+                }
+            )
+        return {
+            "world_host_path": manifest.get("world_host_path", ""),
+            "world_container_path": manifest.get("world_container_path", ""),
+            "robots": robots,
+        }
+    return load_fleet_file(fleet_path or "", sim_dir=sim_dir, allow_single=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fleet", required=True, help="Path to fleet.yaml.")
+    src_grp = parser.add_mutually_exclusive_group(required=True)
+    src_grp.add_argument("--fleet", default=None, help="Path to fleet.yaml.")
+    src_grp.add_argument("--manifest", default=None, help="Path to fleet_manifest.json from fleet_allocator.py.")
     parser.add_argument("--sim-dir", default=SIM_DIR, help="Path to robot-gz-sim root (containing models/ and worlds/).")
     parser.add_argument("--container", default="", help="Optional Docker container name/ID (omit when inside container).")
     parser.add_argument("--world-name", default="", help="Override Gazebo world name.")
@@ -234,16 +262,16 @@ def main(argv: list[str] | None = None) -> int:
 
     for act in ("reset", "spawn"):
         sp = sub.add_parser(act)
-        sp.add_argument("robot", help="Robot name from fleet.yaml.")
+        sp.add_argument("robot", help="Robot name from fleet.yaml or fleet_manifest.json.")
         sp.add_argument("--pose", nargs=4, type=float, metavar=("X", "Y", "Z", "YAW"), default=None)
 
     dp = sub.add_parser("despawn")
-    dp.add_argument("robot", help="Robot name from fleet.yaml.")
+    dp.add_argument("robot", help="Robot name from fleet.yaml or fleet_manifest.json.")
 
     sub.add_parser("status")
 
     args = parser.parse_args(argv)
-    resolved = load_fleet_file(args.fleet, sim_dir=args.sim_dir, allow_single=True)
+    resolved = _load_target_fleet(args.fleet, args.manifest, args.sim_dir)
     world_name = args.world_name or _resolve_world_name(resolved["world_host_path"] or resolved["world_container_path"])
 
     if args.action == "status":
