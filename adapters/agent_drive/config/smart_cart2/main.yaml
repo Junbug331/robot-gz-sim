@@ -28,6 +28,9 @@ deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011
 auto_start_slam: false
 joystick_type: none
+slow_speed_scale: 0.3
+mid_speed_scale: 0.6
+fast_speed_scale: 1.0
 camera_devices: []
 
 # RoviSlam2D 2D scan-matching parameters (aligned with real Smart-Cart ESKF/odom tuning; resolutions in mm).
