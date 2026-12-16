@@ -114,6 +114,17 @@ private:
     std::mutex arm_cmd_poll_mtx_;
     std::mutex gripper_cmd_poll_mtx_;
 
+    // Preallocated per-channel send/decode buffers guarded by their matching channel mutexes.
+    std::vector<uint8_t>               wheel_send_buf_;
+    std::vector<uint8_t>               arm_send_buf_;
+    std::vector<uint8_t>               gripper_send_buf_;
+    std::vector<uint8_t>               imu_send_buf_;
+    std::vector<uint8_t>               clock_send_buf_;
+    std::array<std::vector<uint8_t>, 2> lidar_send_buf_;
+    std::array<LidarScanPayload, 2>    lidar_payload_scratch_;
+    std::array<std::vector<uint8_t>, 2> depth_send_buf_;
+    std::array<std::vector<uint8_t>, 2> camera_send_buf_;
+
     struct CameraStreamConfig
     {
         int32_t     device_id         = -1;

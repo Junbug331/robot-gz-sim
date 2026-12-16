@@ -43,7 +43,7 @@ private:
     bool        enable_color_         = false;
 
     gazebo_sim::StereoDepthNoiseConfig noise_cfg_{};
-    std::array<double, 3>              t_color_from_depth_opt_m_{-0.059, 0.0, 0.0};
+    std::array<double, 3>              color_opt_t_depth_opt_m_{-0.059, 0.0, 0.0};
     uint32_t                           rng_seed_ = 0u;
     std::mt19937                       rng_{};
 
@@ -53,8 +53,10 @@ private:
     sensor_msgs::msg::Image                    depth_out_msg_;
     std::vector<uint16_t>                      aligned_mm_buf_;
     sensor_msgs::msg::Image                    aligned_out_msg_;
+    std::vector<uint8_t>                       color_rgb_scratch_;
     std::vector<gazebo_sim::StereoPointXYZRGB> pc_pts_buf_;
     sensor_msgs::msg::PointCloud2              pc_out_msg_;
+    int                                        cached_pc_has_rgb_ = -1;
 
     std::mutex                             mtx_;
     bool                                   has_depth_info_ = false;

@@ -33,6 +33,12 @@ struct SweptLidarNoiseConfig
     double   burst_dropout_prob    = 0.0;   // Probability of starting a contiguous dropout burst (TiM571: 0.001)
     uint32_t burst_dropout_max_len = 4u;    // Max consecutive dropped beams per burst (TiM571: 4)
     double   low_remission_max_range_m = 0.0; // Max range [m] on low-remission/dark surfaces (0.0 = disabled; TiM571: 8.0, STL-27L: 10.0)
+    double   grazing_noise_scale_m     = 0.0; // Extra range std [m] per unit excess |tan(theta_inc)| on oblique hits (0.0 = disabled)
+    double   grazing_grad_threshold    = 0.04; // Minimum |dr / (r * dtheta)| slope to trigger grazing-angle scatter
+    double   grazing_dropout_prob      = 0.0; // Max dropout probability at extreme grazing incidence (0.0 = disabled)
+    double   stray_clutter_prob        = 0.0; // Probability per beam of spurious near-field clutter/multipath hit (0.0 = disabled)
+    double   stray_clutter_min_range_m = 0.25; // Lower bound [m] for stray clutter returns
+    double   stray_clutter_max_range_m = 4.0;  // Upper bound [m] for stray clutter returns
 
     bool validate(std::string &error) const
     {
@@ -95,6 +101,32 @@ struct SweptLidarNoiseConfig
             (low_remission_max_range_m > 0.0 && low_remission_max_range_m < min_range_m))
         {
             error = "low_remission_max_range_m must be 0.0 (disabled) or >= min_range_m";
+            return false;
+        }
+        if (!std::isfinite(grazing_noise_scale_m) || grazing_noise_scale_m < 0.0)
+        {
+            error = "grazing_noise_scale_m must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(grazing_grad_threshold) || grazing_grad_threshold <= 0.0)
+        {
+            error = "grazing_grad_threshold must be finite and > 0";
+            return false;
+        }
+        if (!std::isfinite(grazing_dropout_prob) || grazing_dropout_prob < 0.0 || grazing_dropout_prob > 1.0)
+        {
+            error = "grazing_dropout_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(stray_clutter_prob) || stray_clutter_prob < 0.0 || stray_clutter_prob > 1.0)
+        {
+            error = "stray_clutter_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(stray_clutter_min_range_m) || !std::isfinite(stray_clutter_max_range_m) ||
+            stray_clutter_min_range_m <= 0.0 || stray_clutter_max_range_m <= stray_clutter_min_range_m)
+        {
+            error = "stray clutter range bounds must be finite with 0 < min < max";
             return false;
         }
         return true;
@@ -398,6 +430,127 @@ inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
         }
         ++i;
     }
+}
+
+// Applies incidence/grazing-angle range scatter & dropout and optional stray near-field clutter hits.
+// When grazing_noise_scale_m == 0, grazing_dropout_prob == 0, and stray_clutter_prob == 0, consumes zero RNG draws.
+inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
+                                       double angle_increment_rad,
+                                       std::vector<float> &ranges_m,
+                                       std::mt19937 &rng)
+{
+    if (ranges_m.empty()) return;
+    const bool do_grazing =
+        (cfg.grazing_noise_scale_m > 0.0 || cfg.grazing_dropout_prob > 0.0) &&
+        std::isfinite(angle_increment_rad) && std::abs(angle_increment_rad) > 1e-9 && ranges_m.size() >= 2u;
+    const bool do_clutter = cfg.stray_clutter_prob > 0.0;
+    if (!do_grazing && !do_clutter) return;
+
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::normal_distribution<double>       norm(0.0, 1.0);
+
+    if (do_grazing)
+    {
+        const double             dtheta = std::abs(angle_increment_rad);
+        const std::vector<float> orig   = ranges_m;
+        for (std::size_t i = 0; i < orig.size(); ++i)
+        {
+            const double r = static_cast<double>(orig[i]);
+            if (r <= 0.0) continue;
+
+            // Estimate local range slope |dr / (r * dtheta)| = |tan(theta_inc)| using the smoother valid neighbor
+            // so genuine oblique surfaces are distinguished from isolated step discontinuities.
+            double best_dr = -1.0;
+            if (i > 0 && orig[i - 1] > 0.0)
+            {
+                const double dr = std::abs(r - static_cast<double>(orig[i - 1]));
+                if (dr < cfg.edge_jump_m) best_dr = dr;
+            }
+            if (i + 1 < orig.size() && orig[i + 1] > 0.0)
+            {
+                const double dr = std::abs(static_cast<double>(orig[i + 1]) - r);
+                if (dr < cfg.edge_jump_m) best_dr = (best_dr < 0.0) ? dr : std::min(best_dr, dr);
+            }
+            if (best_dr < 0.0) continue;
+
+            const double tan_inc = best_dr / std::max(r * dtheta, 1e-4);
+            if (tan_inc <= cfg.grazing_grad_threshold) continue;
+            const double excess = std::min(tan_inc - cfg.grazing_grad_threshold, 10.0);
+
+            if (cfg.grazing_dropout_prob > 0.0)
+            {
+                const double drop_p = std::clamp(cfg.grazing_dropout_prob * std::min(1.0, excess * 0.5), 0.0, 1.0);
+                if (u01(rng) < drop_p)
+                {
+                    ranges_m[i] = 0.0f;
+                    continue;
+                }
+            }
+            if (cfg.grazing_noise_scale_m > 0.0)
+            {
+                const double noisy = r + cfg.grazing_noise_scale_m * excess * norm(rng);
+                ranges_m[i] = (std::isfinite(noisy) && noisy >= cfg.min_range_m && noisy <= cfg.max_range_m)
+                                  ? static_cast<float>(noisy)
+                                  : 0.0f;
+            }
+        }
+    }
+
+    if (do_clutter)
+    {
+        const double lo = std::max(cfg.min_range_m, cfg.stray_clutter_min_range_m);
+        const double hi = std::min(cfg.max_range_m, cfg.stray_clutter_max_range_m);
+        if (hi > lo)
+        {
+            std::uniform_real_distribution<double> uclutter(lo, hi);
+            for (std::size_t i = 0; i < ranges_m.size(); ++i)
+            {
+                if (u01(rng) >= cfg.stray_clutter_prob) continue;
+                const double c_r = uclutter(rng);
+                if (ranges_m[i] <= 0.0f || c_r < static_cast<double>(ranges_m[i]))
+                {
+                    ranges_m[i] = static_cast<float>(c_r);
+                }
+            }
+        }
+    }
+}
+
+inline SweptLidarNoiseConfig makeSweptLidarRealismConfig(const std::string &profile)
+{
+    SweptLidarNoiseConfig cfg{};
+    if (profile == "tim571_calibrated")
+    {
+        cfg.min_range_m               = 0.05;
+        cfg.max_range_m               = 25.0;
+        cfg.range_noise_std_m         = 0.003;
+        cfg.range_noise_per_m         = 0.0004;
+        cfg.range_bias_rw_std         = 0.0005;
+        cfg.range_bias_corr_time_s    = 120.0;
+        cfg.edge_veiling_prob         = 0.15;
+        cfg.edge_jump_m               = 0.25;
+        cfg.heavy_tail_prob           = 0.005;
+        cfg.heavy_tail_std_m          = 0.012;
+        cfg.burst_dropout_prob        = 0.001;
+        cfg.burst_dropout_max_len     = 4u;
+        cfg.low_remission_max_range_m = 8.0;
+        cfg.grazing_noise_scale_m     = 0.002;
+        cfg.grazing_grad_threshold    = 0.04;
+        cfg.grazing_dropout_prob      = 0.05;
+        cfg.stray_clutter_prob        = 0.0005;
+    }
+    else if (profile == "lds03_calibrated")
+    {
+        cfg.min_range_m               = 0.05;
+        cfg.max_range_m               = 12.0;
+        cfg.range_noise_std_m         = 0.010;
+        cfg.range_noise_per_m         = 0.003;
+        cfg.edge_veiling_prob         = 0.10;
+        cfg.grazing_noise_scale_m     = 0.003;
+        cfg.grazing_grad_threshold    = 0.05;
+        cfg.grazing_dropout_prob      = 0.04;
+    }
+    return cfg;
 }
 
 }  // namespace gazebo_sim

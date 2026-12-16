@@ -26,7 +26,7 @@ limits:
 sensors:
   lidar_0:
     model: lds_02
-    swappable_models: [lds_02, ydlidar_tg50, ydlidar_tg15, rplidar_s3]
+    swappable_models: [lds_01, lds_02, lds_03, ydlidar_tg50, ydlidar_tg15, rplidar_s3]
     upside_down: false
     fov_deg: 360.0
     angular_resolution_deg: 1.0

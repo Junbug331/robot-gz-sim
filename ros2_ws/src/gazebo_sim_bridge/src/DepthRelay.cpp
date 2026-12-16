@@ -1,6 +1,8 @@
 #include "gazebo_sim_bridge/GazeboSimLinkBridge.h"
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 
+#include <zmq.h>
+
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -314,11 +316,23 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
                 if (frame_sim_ns > stamp_tracker->last_sim_ns) stamp_tracker->last_sim_ns = frame_sim_ns;
                 if (capture_ns > stamp_tracker->last_capture_ns) stamp_tracker->last_capture_ns = capture_ns;
                 const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
-                const auto frame = encodeDepthFrame16UC1MmPinholeExt(
-                    origin, msg->width, msg->height, intr.fx, intr.fy, intr.cx, intr.cy, capture_ns,
-                    msg->data.data(), msg->data.size());
-                if (frame.empty()) return;
-                sendFrame(id == 0 ? depth0_pub_ : depth1_pub_, id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
+                void           *&pub_sock = id == 0 ? depth0_pub_ : depth1_pub_;
+                std::mutex      &pub_mtx  = id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_;
+                auto            &send_buf = depth_send_buf_[id == 0 ? 0u : 1u];
+                bool             sent_ok  = false;
+                {
+                    std::lock_guard<std::mutex> lock(pub_mtx);
+                    if (pub_sock && !shutting_down_.load(std::memory_order_acquire) &&
+                        encodeDepthFrame16UC1MmPinholeExtInto(origin, msg->width, msg->height, intr.fx, intr.fy,
+                                                              intr.cx, intr.cy, capture_ns, msg->data.data(),
+                                                              msg->data.size(), send_buf) &&
+                        !send_buf.empty())
+                    {
+                        zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+                        sent_ok = true;
+                    }
+                }
+                if (!sent_ok) return;
                 std::lock_guard<std::mutex> timing_lock(depth_timing_pub_mtx_);
                 if (!shutting_down_.load(std::memory_order_acquire) && depth_timing_pub_.HasConnections())
                 {
@@ -377,31 +391,56 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
         RCLCPP_WARN_ONCE(get_logger(), "Legacy depth producer without capture_steady_ns, using receipt time");
     else
         RCLCPP_INFO_ONCE(get_logger(), "Depth relay source=analytic stamp=bridge_receipt timing=/depth/timing_v1");
-    const Gzs1Origin     origin{sensor_id, sensor_id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
-    const int64_t        capture_ns = stamp > 0 ? stamp : now;
-    std::vector<uint8_t> frame;
-    if (pinhole_status == PinholeParseStatus::Valid)
+    const Gzs1Origin origin{sensor_id, sensor_id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
+    const int64_t    capture_ns = stamp > 0 ? stamp : now;
+    const std::size_t slot      = sensor_id == 0u ? 0u : 1u;
+    void            *&pub_sock  = sensor_id == 0u ? depth0_pub_ : depth1_pub_;
+    std::mutex       &pub_mtx   = sensor_id == 0u ? depth0_pub_mtx_ : depth1_pub_mtx_;
+    bool              sent_ok   = false;
     {
-        if (msg.pixel_format_type() == gz::msgs::PixelFormatType::L_INT16)
-            frame = encodeDepthFrame16UC1MmPinholeExt(origin, msg.width(), msg.height(), pinhole.fx, pinhole.fy,
-                                                      pinhole.cx, pinhole.cy, capture_ns, msg.data().data(),
-                                                      msg.data().size());
-        else if (msg.pixel_format_type() == gz::msgs::PixelFormatType::R_FLOAT32)
-            frame = encodeDepthFrameFloatMetersPinholeExt(origin, msg.width(), msg.height(), pinhole.fx, pinhole.fy,
-                                                          pinhole.cx, pinhole.cy, capture_ns, msg.data().data(),
-                                                          msg.data().size());
+        std::lock_guard<std::mutex> lock(pub_mtx);
+        if (pub_sock && !shutting_down_.load(std::memory_order_acquire))
+        {
+            auto &send_buf = depth_send_buf_[slot];
+            bool  encoded  = false;
+            if (pinhole_status == PinholeParseStatus::Valid)
+            {
+                if (msg.pixel_format_type() == gz::msgs::PixelFormatType::L_INT16)
+                {
+                    encoded = encodeDepthFrame16UC1MmPinholeExtInto(
+                        origin, msg.width(), msg.height(), pinhole.fx, pinhole.fy, pinhole.cx, pinhole.cy,
+                        capture_ns, msg.data().data(), msg.data().size(), send_buf);
+                }
+                else if (msg.pixel_format_type() == gz::msgs::PixelFormatType::R_FLOAT32)
+                {
+                    send_buf = encodeDepthFrameFloatMetersPinholeExt(
+                        origin, msg.width(), msg.height(), pinhole.fx, pinhole.fy, pinhole.cx, pinhole.cy,
+                        capture_ns, msg.data().data(), msg.data().size());
+                    encoded = !send_buf.empty();
+                }
+            }
+            else
+            {
+                if (msg.pixel_format_type() == gz::msgs::PixelFormatType::L_INT16)
+                {
+                    encoded = encodeDepthFrame16UC1MmExtInto(
+                        origin, msg.width(), msg.height(), msg.data().data(), msg.data().size(), send_buf);
+                }
+                else if (msg.pixel_format_type() == gz::msgs::PixelFormatType::R_FLOAT32)
+                {
+                    send_buf = encodeDepthFrameFloatMetersExt(
+                        origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
+                    encoded = !send_buf.empty();
+                }
+            }
+            if (encoded && !send_buf.empty())
+            {
+                zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+                sent_ok = true;
+            }
+        }
     }
-    else
-    {
-        if (msg.pixel_format_type() == gz::msgs::PixelFormatType::L_INT16)
-            frame = encodeDepthFrame16UC1MmExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
-        else if (msg.pixel_format_type() == gz::msgs::PixelFormatType::R_FLOAT32)
-            frame =
-                encodeDepthFrameFloatMetersExt(origin, msg.width(), msg.height(), msg.data().data(), msg.data().size());
-    }
-    if (frame.empty()) return;
-    sendFrame(sensor_id == 0 ? depth0_pub_ : depth1_pub_,
-              sensor_id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_, frame);
+    if (!sent_ok) return;
     if (stamp)
     {
         std::lock_guard<std::mutex> timing_lock(depth_timing_pub_mtx_);

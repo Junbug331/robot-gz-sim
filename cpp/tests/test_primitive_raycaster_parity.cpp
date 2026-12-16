@@ -1,8 +1,10 @@
 #include "gazebo_sim_policy/PrimitiveRaycaster.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
 #include <random>
 #include <vector>
 
@@ -129,18 +131,28 @@ void verifyByteIdenticalScan(const std::vector<gazebo_sim::RayCollider> &scene,
     std::vector<float> culled_full_ranges(num_beams, 0.0f);
     std::vector<float> culled_z_ranges(num_beams, 0.0f);
     std::vector<float> grid_ranges(num_beams, 0.0f);
+    std::vector<float> fast_shared_ranges(num_beams, 0.0f);
+    std::vector<float> fast_moving_ranges(num_beams, 0.0f);
     std::size_t        nonzero_hits = 0;
+
+    const double z_tol = max_range_m * std::max(0.0, max_abs_dir_z) + 0.01;
+    gazebo_sim::RayGrid2DScratch fast_scratch;
+    grid.prepareSliceScratch(origin.z - z_tol, origin.z + z_tol, fast_scratch);
+    double max_abs_diff_shared = 0.0;
+    double max_abs_diff_moving = 0.0;
 
     for (uint32_t i = 0; i < num_beams; ++i)
     {
-        const double              bearing   = -kPi + (2.0 * kPi * static_cast<double>(i)) / static_cast<double>(num_beams);
-        const gazebo_sim::RayVec3 dir_local = {std::cos(bearing), std::sin(bearing), 0.0};
-        const gazebo_sim::RayVec3 dir_w     = gazebo_sim::rayRotateVec(sensor_rot, dir_local);
+        const double              bearing       = -kPi + (2.0 * kPi * static_cast<double>(i)) / static_cast<double>(num_beams);
+        const gazebo_sim::RayVec3 lidar_dir_vec = {std::cos(bearing), std::sin(bearing), 0.0};
+        const gazebo_sim::RayVec3 world_dir_vec = gazebo_sim::rayRotateVec(sensor_rot, lidar_dir_vec);
 
-        const double r_brute = gazebo_sim::castRayBruteForce(origin, dir_w, min_range_m, max_range_m, scene);
-        const double r_full  = gazebo_sim::castRayCulled(origin, dir_w, min_range_m, max_range_m, scene);
-        const double r_z     = gazebo_sim::castRayCulled(origin, dir_w, min_range_m, max_range_m, z_filtered);
-        const double r_grid  = grid.castRay(origin, dir_w, min_range_m, max_range_m, dynamic_part);
+        const double r_brute       = gazebo_sim::castRayBruteForce(origin, world_dir_vec, min_range_m, max_range_m, scene);
+        const double r_full        = gazebo_sim::castRayCulled(origin, world_dir_vec, min_range_m, max_range_m, scene);
+        const double r_z           = gazebo_sim::castRayCulled(origin, world_dir_vec, min_range_m, max_range_m, z_filtered);
+        const double r_grid        = grid.castRay(origin, world_dir_vec, min_range_m, max_range_m, dynamic_part);
+        const double r_fast_shared = grid.castRayFast(origin, world_dir_vec, min_range_m, max_range_m, dynamic_part, 0u, true, fast_scratch);
+        const double r_fast_moving = grid.castRayFast(origin, world_dir_vec, min_range_m, max_range_m, dynamic_part, 0u, false, fast_scratch);
 
         ASSERT_EQ(std::memcmp(&r_brute, &r_full, sizeof(double)), 0)
             << "double mismatch (full) beam=" << i << " brute=" << r_brute << " culled=" << r_full;
@@ -148,18 +160,31 @@ void verifyByteIdenticalScan(const std::vector<gazebo_sim::RayCollider> &scene,
             << "double mismatch (z-band) beam=" << i << " brute=" << r_brute << " culled_z=" << r_z;
         ASSERT_EQ(std::memcmp(&r_brute, &r_grid, sizeof(double)), 0)
             << "double mismatch (grid2d) beam=" << i << " brute=" << r_brute << " grid=" << r_grid;
+        ASSERT_EQ(std::memcmp(&r_brute, &r_fast_shared, sizeof(double)), 0)
+            << "double mismatch (grid2d fast shared) beam=" << i << " brute=" << r_brute << " fast=" << r_fast_shared;
+        ASSERT_EQ(std::memcmp(&r_brute, &r_fast_moving, sizeof(double)), 0)
+            << "double mismatch (grid2d fast moving) beam=" << i << " brute=" << r_brute << " fast=" << r_fast_moving;
+
+        max_abs_diff_shared = std::max(max_abs_diff_shared, std::abs(r_brute - r_fast_shared));
+        max_abs_diff_moving = std::max(max_abs_diff_moving, std::abs(r_brute - r_fast_moving));
 
         brute_ranges[i]       = static_cast<float>(r_brute);
         culled_full_ranges[i] = static_cast<float>(r_full);
         culled_z_ranges[i]    = static_cast<float>(r_z);
         grid_ranges[i]        = static_cast<float>(r_grid);
+        fast_shared_ranges[i] = static_cast<float>(r_fast_shared);
+        fast_moving_ranges[i] = static_cast<float>(r_fast_moving);
         if (r_brute > 0.0) ++nonzero_hits;
     }
 
     EXPECT_GT(nonzero_hits, num_beams / 2u);
+    EXPECT_DOUBLE_EQ(max_abs_diff_shared, 0.0);
+    EXPECT_DOUBLE_EQ(max_abs_diff_moving, 0.0);
     EXPECT_EQ(std::memcmp(brute_ranges.data(), culled_full_ranges.data(), num_beams * sizeof(float)), 0);
     EXPECT_EQ(std::memcmp(brute_ranges.data(), culled_z_ranges.data(), num_beams * sizeof(float)), 0);
     EXPECT_EQ(std::memcmp(brute_ranges.data(), grid_ranges.data(), num_beams * sizeof(float)), 0);
+    EXPECT_EQ(std::memcmp(brute_ranges.data(), fast_shared_ranges.data(), num_beams * sizeof(float)), 0);
+    EXPECT_EQ(std::memcmp(brute_ranges.data(), fast_moving_ranges.data(), num_beams * sizeof(float)), 0);
 }
 
 TEST(PrimitiveRaycasterParity, SingleRobotRoomSceneIsByteIdenticalLevelAndTilted)
@@ -206,6 +231,89 @@ TEST(PrimitiveRaycasterParity, FleetWarehouseSceneIsByteIdenticalAndZBandCullsUp
         const double              r1  = tagged_grid.castRay(origin, dir, 0.05, 25.0, empty_dyn, 777u);
         ASSERT_EQ(std::memcmp(&r0, &r1, sizeof(double)), 0) << "ignore_owner_id mismatch beam=" << i;
     }
+}
+
+TEST(PrimitiveRaycasterParity, FastGridIsBitIdenticalAndBenchmarkedAgainstBaseline)
+{
+    const auto scene = buildFleetWarehouseScene(8u);
+    const std::size_t split = (scene.size() * 4u) / 5u;
+    std::vector<gazebo_sim::RayCollider> static_part(scene.begin(), scene.begin() + static_cast<std::ptrdiff_t>(split));
+    std::vector<gazebo_sim::RayCollider> dynamic_part(scene.begin() + static_cast<std::ptrdiff_t>(split), scene.end());
+    gazebo_sim::RayGrid2D grid;
+    grid.build(static_part, 2.0);
+
+    const gazebo_sim::RayVec3 world_origin_pt{1.3676, 0.2719, 0.211};
+    const gazebo_sim::RayQuat world_q_lidar = quatFromRpy(0.0, 0.0, -0.780788);
+    constexpr uint32_t        kBeams        = 811u;
+    std::vector<gazebo_sim::RayVec3> world_dirs(kBeams);
+    for (uint32_t i = 0; i < kBeams; ++i)
+    {
+        const double              bearing       = -kPi + (2.0 * kPi * static_cast<double>(i)) / static_cast<double>(kBeams);
+        const gazebo_sim::RayVec3 lidar_dir_vec = {std::cos(bearing), std::sin(bearing), 0.0};
+        world_dirs[i]                           = gazebo_sim::rayRotateVec(world_q_lidar, lidar_dir_vec);
+    }
+
+    gazebo_sim::RayGrid2DScratch scratch;
+    grid.prepareSliceScratch(world_origin_pt.z - 0.01, world_origin_pt.z + 0.01, scratch);
+    grid.prepareDynamicScratch(dynamic_part, 0u, scratch);
+
+    std::vector<double> baseline_out(kBeams, 0.0);
+    std::vector<double> fast_out(kBeams, 0.0);
+    double              max_abs_diff = 0.0;
+    for (uint32_t i = 0; i < kBeams; ++i)
+    {
+        baseline_out[i] = grid.castRay(world_origin_pt, world_dirs[i], 0.05, 25.0, dynamic_part);
+        fast_out[i]     = grid.castRayFast(world_origin_pt, world_dirs[i], 0.05, 25.0, dynamic_part, 0u, true, scratch);
+        max_abs_diff    = std::max(max_abs_diff, std::abs(baseline_out[i] - fast_out[i]));
+        ASSERT_EQ(std::memcmp(&baseline_out[i], &fast_out[i], sizeof(double)), 0) << "beam=" << i;
+    }
+    EXPECT_DOUBLE_EQ(max_abs_diff, 0.0);
+
+    constexpr int kIters = 100;
+    volatile double sink = 0.0;
+    const auto t_bf0 = std::chrono::steady_clock::now();
+    for (int it = 0; it < 20; ++it)
+    {
+        double acc = 0.0;
+        for (uint32_t i = 0; i < kBeams; ++i)
+        {
+            acc += gazebo_sim::castRayBruteForce(world_origin_pt, world_dirs[i], 0.05, 25.0, scene);
+        }
+        sink = acc;
+    }
+    const auto t_bf1 = std::chrono::steady_clock::now();
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int it = 0; it < kIters; ++it)
+    {
+        double acc = 0.0;
+        for (uint32_t i = 0; i < kBeams; ++i)
+        {
+            acc += grid.castRay(world_origin_pt, world_dirs[i], 0.05, 25.0, dynamic_part);
+        }
+        sink = acc;
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    for (int it = 0; it < kIters; ++it)
+    {
+        grid.prepareSliceScratch(world_origin_pt.z - 0.01, world_origin_pt.z + 0.01, scratch);
+        grid.prepareDynamicScratch(dynamic_part, 0u, scratch);
+        double acc = 0.0;
+        for (uint32_t i = 0; i < kBeams; ++i)
+        {
+            acc += grid.castRayFast(world_origin_pt, world_dirs[i], 0.05, 25.0, dynamic_part, 0u, true, scratch);
+        }
+        sink = acc;
+    }
+    const auto t2 = std::chrono::steady_clock::now();
+    const double brute_us = std::chrono::duration<double, std::micro>(t_bf1 - t_bf0).count() / 20.0;
+    const double base_us  = std::chrono::duration<double, std::micro>(t1 - t0).count() / kIters;
+    const double fast_us  = std::chrono::duration<double, std::micro>(t2 - t1).count() / kIters;
+    std::cout << "[BENCH] RayGrid2D 811-beam warehouse scan: brute=" << brute_us
+              << " us/scan, grid_baseline=" << base_us << " us/scan, grid_fast=" << fast_us
+              << " us/scan, speedup_vs_grid=" << (base_us / std::max(fast_us, 1e-6))
+              << "x, speedup_vs_brute=" << (brute_us / std::max(fast_us, 1e-6))
+              << "x, max_abs_diff=" << max_abs_diff << std::endl;
+    (void)sink;
 }
 
 }  // namespace

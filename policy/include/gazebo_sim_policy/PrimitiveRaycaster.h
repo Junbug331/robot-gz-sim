@@ -240,22 +240,30 @@ inline bool rayIntersectSphereLocal(const RayVec3 &o, const RayVec3 &d, double r
     return false;
 }
 
+inline bool rayIntersectColliderExactWithOrigin(const RayCollider &col, const RayVec3 &col_origin_pt,
+                                                const RayVec3 &world_dir_vec, double min_range_m, double cur_max_m,
+                                                double &hit)
+{
+    const RayVec3 col_dir_vec = rayRotateVec(col.inv_rot, world_dir_vec);
+    switch (col.kind)
+    {
+        case RayPrimitiveKind::Box:
+            return rayIntersectBoxLocal(col_origin_pt, col_dir_vec, col.dims, min_range_m, cur_max_m, hit);
+        case RayPrimitiveKind::Cylinder:
+            return rayIntersectCylinderLocal(col_origin_pt, col_dir_vec, col.dims.x, col.dims.y, min_range_m,
+                                             cur_max_m, hit);
+        case RayPrimitiveKind::Sphere:
+            return rayIntersectSphereLocal(col_origin_pt, col_dir_vec, col.dims.x, min_range_m, cur_max_m, hit);
+    }
+    return false;
+}
+
 inline bool rayIntersectColliderExact(const RayCollider &col, const RayVec3 &origin_w, const RayVec3 &dir_w,
                                       double min_range_m, double cur_max_m, double &hit)
 {
     const RayVec3 ro  = rayRotateVec(col.inv_rot, origin_w);
     const RayVec3 o_c = {col.inv_pos.x + ro.x, col.inv_pos.y + ro.y, col.inv_pos.z + ro.z};
-    const RayVec3 d_c = rayRotateVec(col.inv_rot, dir_w);
-    switch (col.kind)
-    {
-        case RayPrimitiveKind::Box:
-            return rayIntersectBoxLocal(o_c, d_c, col.dims, min_range_m, cur_max_m, hit);
-        case RayPrimitiveKind::Cylinder:
-            return rayIntersectCylinderLocal(o_c, d_c, col.dims.x, col.dims.y, min_range_m, cur_max_m, hit);
-        case RayPrimitiveKind::Sphere:
-            return rayIntersectSphereLocal(o_c, d_c, col.dims.x, min_range_m, cur_max_m, hit);
-    }
-    return false;
+    return rayIntersectColliderExactWithOrigin(col, o_c, dir_w, min_range_m, cur_max_m, hit);
 }
 
 inline double castRayBruteForce(const RayVec3 &origin_w, const RayVec3 &dir_w,
@@ -375,6 +383,112 @@ inline void filterCollidersByZBand(const std::vector<RayCollider> &in,
     }
 }
 
+// Compact L1-friendly world-space AABB entry for slice-compacted grid cells and active collider lists.
+struct RaySliceEntry
+{
+    double   min_x    = 0.0;
+    double   max_x    = 0.0;
+    double   min_y    = 0.0;
+    double   max_y    = 0.0;
+    double   min_z    = 0.0;
+    double   max_z    = 0.0;
+    uint32_t idx      = 0u;
+    uint8_t  is_multi = 0u;
+};
+
+inline bool rayIntersectsSliceAabb(const RaySliceEntry &e,
+                                   const RayVec3 &world_origin_pt,
+                                   bool has_dx, double inv_dx,
+                                   bool has_dy, double inv_dy,
+                                   bool has_dz, double inv_dz,
+                                   double t_min, double t_max)
+{
+    double t0 = t_min;
+    double t1 = t_max;
+
+    if (!has_dz)
+    {
+        if (world_origin_pt.z < e.min_z || world_origin_pt.z > e.max_z) return false;
+    }
+    else
+    {
+        double tz0 = (e.min_z - world_origin_pt.z) * inv_dz;
+        double tz1 = (e.max_z - world_origin_pt.z) * inv_dz;
+        if (tz0 > tz1) std::swap(tz0, tz1);
+        t0 = std::max(t0, tz0);
+        t1 = std::min(t1, tz1);
+        if (t0 > t1) return false;
+    }
+
+    if (!has_dx)
+    {
+        if (world_origin_pt.x < e.min_x || world_origin_pt.x > e.max_x) return false;
+    }
+    else
+    {
+        double tx0 = (e.min_x - world_origin_pt.x) * inv_dx;
+        double tx1 = (e.max_x - world_origin_pt.x) * inv_dx;
+        if (tx0 > tx1) std::swap(tx0, tx1);
+        t0 = std::max(t0, tx0);
+        t1 = std::min(t1, tx1);
+        if (t0 > t1) return false;
+    }
+
+    if (!has_dy)
+    {
+        if (world_origin_pt.y < e.min_y || world_origin_pt.y > e.max_y) return false;
+    }
+    else
+    {
+        double ty0 = (e.min_y - world_origin_pt.y) * inv_dy;
+        double ty1 = (e.max_y - world_origin_pt.y) * inv_dy;
+        if (ty0 > ty1) std::swap(ty0, ty1);
+        t0 = std::max(t0, ty0);
+        t1 = std::min(t1, ty1);
+        if (t0 > t1) return false;
+    }
+
+    return t1 >= t_min && t0 <= t_max;
+}
+
+// Reusable per-caller raycast scratch buffer enabling bit-identical slice-level Z-band grid
+// compaction, compact L1-friendly AABB lists, and multi-cell deduplication.
+struct RayGrid2DScratch
+{
+    std::vector<uint32_t>      visit_stamp;
+    uint32_t                   current_visit_stamp = 0u;
+    bool                       has_z_band          = false;
+    bool                       has_multi_cell      = false;
+    double                     slice_z_lo          = 0.0;
+    double                     slice_z_hi          = 0.0;
+    uint64_t                   slice_ignore_owner  = 0u;
+    std::vector<RaySliceEntry> active_large_entries;
+    std::vector<uint32_t>      slice_cell_offsets;
+    std::vector<RaySliceEntry> slice_cell_entries;
+    std::vector<RaySliceEntry> active_dyn_entries;
+    bool                       has_dyn_prepared    = false;
+    double                     dyn_min_x           = 0.0;
+    double                     dyn_max_x           = 0.0;
+    double                     dyn_min_y           = 0.0;
+    double                     dyn_max_y           = 0.0;
+    const void                *bound_grid          = nullptr;
+
+    void reset()
+    {
+        visit_stamp.clear();
+        current_visit_stamp = 0u;
+        has_z_band          = false;
+        has_multi_cell      = false;
+        slice_ignore_owner  = 0u;
+        active_large_entries.clear();
+        slice_cell_offsets.clear();
+        slice_cell_entries.clear();
+        active_dyn_entries.clear();
+        has_dyn_prepared    = false;
+        bound_grid          = nullptr;
+    }
+};
+
 // Exact 2D uniform-grid DDA raycast accelerator for static world colliders paired with a dynamic
 // collider list. Because DDA visits every cell along the ray in strictly non-decreasing entry
 // distance order and stops only once cell entry exceeds the current best hit, results are
@@ -388,6 +502,7 @@ public:
         large_indices_.clear();
         cell_offsets_.clear();
         cell_items_.clear();
+        is_multi_cell_.clear();
         nx_ = 0;
         ny_ = 0;
     }
@@ -480,10 +595,15 @@ public:
             cell_offsets_[c + 1u] = cell_offsets_[c] + counts[c];
         }
         cell_items_.assign(cell_offsets_.back(), 0u);
+        is_multi_cell_.assign(items_.size(), 0u);
         std::vector<uint32_t> write_pos = cell_offsets_;
         for (uint32_t idx = 0; idx < items_.size(); ++idx)
         {
             if (!spans[idx].in_grid) continue;
+            if (spans[idx].ix1 > spans[idx].ix0 || spans[idx].iy1 > spans[idx].iy0)
+            {
+                is_multi_cell_[idx] = 1u;
+            }
             for (int iy = spans[idx].iy0; iy <= spans[idx].iy1; ++iy)
             {
                 for (int ix = spans[idx].ix0; ix <= spans[idx].ix1; ++ix)
@@ -493,6 +613,368 @@ public:
                 }
             }
         }
+    }
+
+    void prepareSliceScratch(double z_lo, double z_hi, RayGrid2DScratch &scratch,
+                             uint64_t ignore_owner_id = 0u) const
+    {
+        const bool grid_changed = (scratch.bound_grid != this || scratch.visit_stamp.size() != items_.size());
+        if (grid_changed)
+        {
+            scratch.visit_stamp.assign(items_.size(), 0u);
+            scratch.current_visit_stamp = 0u;
+            scratch.has_z_band          = false;
+            scratch.has_multi_cell      = false;
+            scratch.bound_grid          = this;
+        }
+        scratch.has_dyn_prepared = false;
+
+        // Reuse the Z-compacted grid slice when the sensor Z-band and owner filter are unchanged.
+        if (!grid_changed && scratch.has_z_band && scratch.slice_z_lo == z_lo && scratch.slice_z_hi == z_hi &&
+            scratch.slice_ignore_owner == ignore_owner_id)
+        {
+            return;
+        }
+        scratch.has_z_band         = true;
+        scratch.slice_z_lo         = z_lo;
+        scratch.slice_z_hi         = z_hi;
+        scratch.slice_ignore_owner = ignore_owner_id;
+
+        scratch.active_large_entries.clear();
+        scratch.active_large_entries.reserve(large_indices_.size());
+        for (uint32_t idx : large_indices_)
+        {
+            const RayCollider &col = items_[idx];
+            if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
+            if (col.max_z < z_lo || col.min_z > z_hi) continue;
+            scratch.active_large_entries.push_back(
+                {col.min_x, col.max_x, col.min_y, col.max_y, col.min_z, col.max_z, idx, 0u});
+        }
+
+        const std::size_t n_cells = cell_offsets_.empty() ? 0u : (cell_offsets_.size() - 1u);
+        scratch.slice_cell_offsets.resize(n_cells + 1u);
+        scratch.slice_cell_entries.clear();
+        scratch.slice_cell_entries.reserve(cell_items_.size());
+        scratch.slice_cell_offsets[0] = 0u;
+        bool any_multi_cell           = false;
+        for (std::size_t c = 0u; c < n_cells; ++c)
+        {
+            const uint32_t begin = cell_offsets_[c];
+            const uint32_t end   = cell_offsets_[c + 1u];
+            for (uint32_t k = begin; k < end; ++k)
+            {
+                const uint32_t     idx = cell_items_[k];
+                const RayCollider &col = items_[idx];
+                if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
+                if (col.max_z < z_lo || col.min_z > z_hi) continue;
+                const uint8_t multi = is_multi_cell_[idx];
+                if (multi != 0u) any_multi_cell = true;
+                scratch.slice_cell_entries.push_back(
+                    {col.min_x, col.max_x, col.min_y, col.max_y, col.min_z, col.max_z, idx, multi});
+            }
+            scratch.slice_cell_offsets[c + 1u] = static_cast<uint32_t>(scratch.slice_cell_entries.size());
+        }
+        scratch.has_multi_cell = any_multi_cell;
+    }
+
+    void prepareDynamicScratch(const std::vector<RayCollider> &dynamic_colliders, uint64_t ignore_owner_id,
+                               RayGrid2DScratch &scratch) const
+    {
+        scratch.active_dyn_entries.clear();
+        scratch.has_dyn_prepared = true;
+        if (dynamic_colliders.empty()) return;
+
+        scratch.active_dyn_entries.reserve(dynamic_colliders.size());
+        double dmin_x = std::numeric_limits<double>::infinity();
+        double dmax_x = -std::numeric_limits<double>::infinity();
+        double dmin_y = std::numeric_limits<double>::infinity();
+        double dmax_y = -std::numeric_limits<double>::infinity();
+        for (uint32_t d = 0u; d < static_cast<uint32_t>(dynamic_colliders.size()); ++d)
+        {
+            const RayCollider &col = dynamic_colliders[d];
+            if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
+            if (scratch.has_z_band && (col.max_z < scratch.slice_z_lo || col.min_z > scratch.slice_z_hi)) continue;
+            scratch.active_dyn_entries.push_back(
+                {col.min_x, col.max_x, col.min_y, col.max_y, col.min_z, col.max_z, d, 0u});
+            dmin_x = std::min(dmin_x, col.min_x);
+            dmax_x = std::max(dmax_x, col.max_x);
+            dmin_y = std::min(dmin_y, col.min_y);
+            dmax_y = std::max(dmax_y, col.max_y);
+        }
+        scratch.dyn_min_x = dmin_x;
+        scratch.dyn_max_x = dmax_x;
+        scratch.dyn_min_y = dmin_y;
+        scratch.dyn_max_y = dmax_y;
+    }
+
+    // Bit-identical accelerated raycast using Z-compacted L1-friendly AABB lists, grid-DDA-first
+    // best-hit tightening, enclosing dynamic-cluster AABB culling, and multi-cell deduplication.
+    double castRayFast(const RayVec3 &world_origin_pt, const RayVec3 &world_dir_vec,
+                       double min_range_m, double max_range_m,
+                       const std::vector<RayCollider> &dynamic_colliders,
+                       uint64_t ignore_owner_id, bool /*shared_origin*/,
+                       RayGrid2DScratch &scratch) const
+    {
+        const bool use_slice =
+            (scratch.bound_grid == this && scratch.has_z_band && scratch.slice_ignore_owner == ignore_owner_id);
+        if (!use_slice)
+        {
+            return castRay(world_origin_pt, world_dir_vec, min_range_m, max_range_m, dynamic_colliders, ignore_owner_id);
+        }
+
+        uint32_t visit_gen = 0u;
+        if (scratch.has_multi_cell)
+        {
+            if (++scratch.current_visit_stamp == 0u)
+            {
+                std::fill(scratch.visit_stamp.begin(), scratch.visit_stamp.end(), 0u);
+                scratch.current_visit_stamp = 1u;
+            }
+            visit_gen = scratch.current_visit_stamp;
+        }
+
+        const bool   has_dx = std::abs(world_dir_vec.x) >= 1e-12;
+        const bool   has_dy = std::abs(world_dir_vec.y) >= 1e-12;
+        const bool   has_dz = std::abs(world_dir_vec.z) >= 1e-12;
+        const double inv_dx = has_dx ? (1.0 / world_dir_vec.x) : 0.0;
+        const double inv_dy = has_dy ? (1.0 / world_dir_vec.y) : 0.0;
+        const double inv_dz = has_dz ? (1.0 / world_dir_vec.z) : 0.0;
+
+        double best = max_range_m + 1.0;
+
+        // 1. Traverse the Z-compacted static grid first so nearby walls/racks tighten `best`
+        // before testing distant perimeter walls or dynamic colliders.
+        if (nx_ > 0 && ny_ > 0 && !scratch.slice_cell_entries.empty())
+        {
+            double t_enter = min_range_m;
+            double t_exit  = max_range_m;
+            bool   in_grid = true;
+            if (!has_dx)
+            {
+                if (world_origin_pt.x < min_x_ || world_origin_pt.x > max_x_) in_grid = false;
+            }
+            else
+            {
+                double tx0 = (min_x_ - world_origin_pt.x) * inv_dx;
+                double tx1 = (max_x_ - world_origin_pt.x) * inv_dx;
+                if (tx0 > tx1) std::swap(tx0, tx1);
+                t_enter = std::max(t_enter, tx0);
+                t_exit  = std::min(t_exit, tx1);
+            }
+            if (in_grid)
+            {
+                if (!has_dy)
+                {
+                    if (world_origin_pt.y < min_y_ || world_origin_pt.y > max_y_) in_grid = false;
+                }
+                else
+                {
+                    double ty0 = (min_y_ - world_origin_pt.y) * inv_dy;
+                    double ty1 = (max_y_ - world_origin_pt.y) * inv_dy;
+                    if (ty0 > ty1) std::swap(ty0, ty1);
+                    t_enter = std::max(t_enter, ty0);
+                    t_exit  = std::min(t_exit, ty1);
+                }
+            }
+            if (in_grid && t_enter <= t_exit)
+            {
+                const auto *offsets_ptr = scratch.slice_cell_offsets.data();
+                const auto *entries_ptr = scratch.slice_cell_entries.data();
+                const auto  testCell    = [&](int cx, int cy) {
+                    const std::size_t cell  = static_cast<std::size_t>(cy * nx_ + cx);
+                    const uint32_t    begin = offsets_ptr[cell];
+                    const uint32_t    end   = offsets_ptr[cell + 1u];
+                    for (uint32_t k = begin; k < end; ++k)
+                    {
+                        const RaySliceEntry &entry = entries_ptr[k];
+                        if (entry.is_multi != 0u)
+                        {
+                            if (scratch.visit_stamp[entry.idx] == visit_gen) continue;
+                            scratch.visit_stamp[entry.idx] = visit_gen;
+                        }
+                        const double cur_max = std::min(best, max_range_m);
+                        if (!rayIntersectsSliceAabb(entry, world_origin_pt, has_dx, inv_dx, has_dy, inv_dy, has_dz,
+                                                    inv_dz, min_range_m, cur_max))
+                        {
+                            continue;
+                        }
+                        double hit = best;
+                        if (rayIntersectColliderExact(items_[entry.idx], world_origin_pt, world_dir_vec, min_range_m,
+                                                      cur_max, hit) &&
+                            hit < best)
+                        {
+                            best = hit;
+                        }
+                    }
+                };
+
+                const double t_start = std::max(0.0, t_enter);
+                const double sx      = world_origin_pt.x + world_dir_vec.x * t_start;
+                const double sy      = world_origin_pt.y + world_dir_vec.y * t_start;
+                int ix = std::clamp(static_cast<int>(std::floor((sx - min_x_) * inv_cell_size_x_)), 0, nx_ - 1);
+                int iy = std::clamp(static_cast<int>(std::floor((sy - min_y_) * inv_cell_size_y_)), 0, ny_ - 1);
+
+                const int    step_x = has_dx ? (world_dir_vec.x > 0.0 ? 1 : -1) : 0;
+                const int    step_y = has_dy ? (world_dir_vec.y > 0.0 ? 1 : -1) : 0;
+                const double dt_x   = has_dx ? std::abs(cell_size_x_ * inv_dx) : std::numeric_limits<double>::infinity();
+                const double dt_y   = has_dy ? std::abs(cell_size_y_ * inv_dy) : std::numeric_limits<double>::infinity();
+
+                double t_max_x = std::numeric_limits<double>::infinity();
+                if (has_dx)
+                {
+                    const double next_bx = min_x_ + static_cast<double>(step_x > 0 ? (ix + 1) : ix) * cell_size_x_;
+                    t_max_x              = (next_bx - world_origin_pt.x) * inv_dx;
+                    if (t_max_x < t_start) t_max_x = t_start;
+                }
+                double t_max_y = std::numeric_limits<double>::infinity();
+                if (has_dy)
+                {
+                    const double next_by = min_y_ + static_cast<double>(step_y > 0 ? (iy + 1) : iy) * cell_size_y_;
+                    t_max_y              = (next_by - world_origin_pt.y) * inv_dy;
+                    if (t_max_y < t_start) t_max_y = t_start;
+                }
+
+                double t_cur = t_start;
+                while (ix >= 0 && ix < nx_ && iy >= 0 && iy < ny_)
+                {
+                    const double stop_t = std::min(best, t_exit) + 1e-6;
+                    if (t_cur > stop_t) break;
+
+                    testCell(ix, iy);
+
+                    if (t_max_x < t_max_y)
+                    {
+                        t_cur = t_max_x;
+                        t_max_x += dt_x;
+                        ix += step_x;
+                    }
+                    else if (t_max_y < t_max_x)
+                    {
+                        t_cur = t_max_y;
+                        t_max_y += dt_y;
+                        iy += step_y;
+                    }
+                    else
+                    {
+                        const double t_corner = t_max_x;
+                        const int    nx_c     = ix + step_x;
+                        const int    ny_c     = iy + step_y;
+                        if (nx_c >= 0 && nx_c < nx_ && iy >= 0 && iy < ny_) testCell(nx_c, iy);
+                        if (ix >= 0 && ix < nx_ && ny_c >= 0 && ny_c < ny_) testCell(ix, ny_c);
+                        t_cur = t_corner;
+                        t_max_x += dt_x;
+                        t_max_y += dt_y;
+                        ix = nx_c;
+                        iy = ny_c;
+                    }
+                }
+            }
+        }
+
+        // 2. Test Z-compacted large static colliders (e.g. perimeter walls) against the tightened `best`.
+        for (const RaySliceEntry &entry : scratch.active_large_entries)
+        {
+            const double cur_max = std::min(best, max_range_m);
+            if (!rayIntersectsSliceAabb(entry, world_origin_pt, has_dx, inv_dx, has_dy, inv_dy, has_dz, inv_dz,
+                                        min_range_m, cur_max))
+            {
+                continue;
+            }
+            double hit = best;
+            if (rayIntersectColliderExact(items_[entry.idx], world_origin_pt, world_dir_vec, min_range_m, cur_max,
+                                          hit) &&
+                hit < best)
+            {
+                best = hit;
+            }
+        }
+
+        // 3. Test dynamic colliders with enclosing 2D AABB reject and tightened `best`.
+        if (scratch.has_dyn_prepared)
+        {
+            if (!scratch.active_dyn_entries.empty())
+            {
+                const double cur_dyn_max = std::min(best, max_range_m);
+                double       t0          = min_range_m;
+                double       t1          = cur_dyn_max;
+                bool         hit_cluster = true;
+                if (!has_dx)
+                {
+                    if (world_origin_pt.x < scratch.dyn_min_x || world_origin_pt.x > scratch.dyn_max_x)
+                    {
+                        hit_cluster = false;
+                    }
+                }
+                else
+                {
+                    double tx0 = (scratch.dyn_min_x - world_origin_pt.x) * inv_dx;
+                    double tx1 = (scratch.dyn_max_x - world_origin_pt.x) * inv_dx;
+                    if (tx0 > tx1) std::swap(tx0, tx1);
+                    t0 = std::max(t0, tx0);
+                    t1 = std::min(t1, tx1);
+                    if (t0 > t1) hit_cluster = false;
+                }
+                if (hit_cluster)
+                {
+                    if (!has_dy)
+                    {
+                        if (world_origin_pt.y < scratch.dyn_min_y || world_origin_pt.y > scratch.dyn_max_y)
+                        {
+                            hit_cluster = false;
+                        }
+                    }
+                    else
+                    {
+                        double ty0 = (scratch.dyn_min_y - world_origin_pt.y) * inv_dy;
+                        double ty1 = (scratch.dyn_max_y - world_origin_pt.y) * inv_dy;
+                        if (ty0 > ty1) std::swap(ty0, ty1);
+                        t0 = std::max(t0, ty0);
+                        t1 = std::min(t1, ty1);
+                        if (t0 > t1) hit_cluster = false;
+                    }
+                }
+                if (hit_cluster && t1 >= min_range_m && t0 <= cur_dyn_max)
+                {
+                    for (const RaySliceEntry &entry : scratch.active_dyn_entries)
+                    {
+                        const double cur_max = std::min(best, max_range_m);
+                        if (!rayIntersectsSliceAabb(entry, world_origin_pt, has_dx, inv_dx, has_dy, inv_dy, has_dz,
+                                                    inv_dz, min_range_m, cur_max))
+                        {
+                            continue;
+                        }
+                        double hit = best;
+                        if (rayIntersectColliderExact(dynamic_colliders[entry.idx], world_origin_pt, world_dir_vec,
+                                                      min_range_m, cur_max, hit) &&
+                            hit < best)
+                        {
+                            best = hit;
+                        }
+                    }
+                }
+            }
+        }
+        else if (!dynamic_colliders.empty())
+        {
+            for (const RayCollider &col : dynamic_colliders)
+            {
+                if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
+                const double cur_max = std::min(best, max_range_m);
+                if (!rayIntersectsWorldAabb(col, world_origin_pt, has_dx, inv_dx, has_dy, inv_dy, has_dz, inv_dz,
+                                            min_range_m, cur_max))
+                {
+                    continue;
+                }
+                double hit = best;
+                if (rayIntersectColliderExact(col, world_origin_pt, world_dir_vec, min_range_m, cur_max, hit) &&
+                    hit < best)
+                {
+                    best = hit;
+                }
+            }
+        }
+
+        return best <= max_range_m ? best : 0.0;
     }
 
     double castRay(const RayVec3 &origin_w, const RayVec3 &dir_w,
@@ -635,6 +1117,7 @@ private:
     std::vector<uint32_t>    large_indices_;
     std::vector<uint32_t>    cell_offsets_;
     std::vector<uint32_t>    cell_items_;
+    std::vector<uint8_t>     is_multi_cell_;
     int                                nx_              = 0;
     int                                ny_              = 0;
     double                             min_x_           = 0.0;

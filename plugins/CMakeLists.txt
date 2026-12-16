@@ -23,6 +23,8 @@ find_package(gz-common REQUIRED)
 find_package(sdformat REQUIRED)
 
 add_library(SweptLidarPlugin SHARED
+    swept_lidar/SweptLidarWorldCache.cpp
+    swept_lidar/SweptLidarRaycaster.cpp
     swept_lidar/SweptLidarPlugin.cpp
 )
 target_include_directories(SweptLidarPlugin PRIVATE

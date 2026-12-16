@@ -97,9 +97,8 @@ bool parseHeader(const uint8_t *data, std::size_t size, Gzs1MessageType expected
 
 }  // namespace
 
-std::vector<uint8_t> encodeWheelState(const Gzs1Origin &origin, const WheelStatePayload &p)
+void encodeWheelStateInto(const Gzs1Origin &origin, const WheelStatePayload &p, std::vector<uint8_t> &buf)
 {
-    std::vector<uint8_t> buf;
     writeHeader(buf, origin, Gzs1MessageType::WheelState, static_cast<uint32_t>(kWheelStatePayloadBytes));
     putLe<double>(buf, p.left_pos_rad);
     putLe<double>(buf, p.right_pos_rad);
@@ -113,6 +112,12 @@ std::vector<uint8_t> encodeWheelState(const Gzs1Origin &origin, const WheelState
     putLe<uint8_t>(buf, 0u);
     putLe<uint8_t>(buf, 0u);
     putLe<uint32_t>(buf, p.fault_mask);
+}
+
+std::vector<uint8_t> encodeWheelState(const Gzs1Origin &origin, const WheelStatePayload &p)
+{
+    std::vector<uint8_t> buf;
+    encodeWheelStateInto(origin, p, buf);
     return buf;
 }
 
@@ -132,14 +137,13 @@ std::vector<uint8_t> encodeWheelCmd(const Gzs1Origin &origin, const WheelCmdPayl
     return buf;
 }
 
-std::vector<uint8_t> encodeLidarScan(const Gzs1Origin &origin, const LidarScanPayload &p)
+void encodeLidarScanInto(const Gzs1Origin &origin, const LidarScanPayload &p, std::vector<uint8_t> &buf)
 {
     const uint32_t n = static_cast<uint32_t>(p.ranges_m.size());
     const uint32_t i = static_cast<uint32_t>(p.intensities.size());
     const uint32_t t = static_cast<uint32_t>(p.beam_time_offset_us.size());
     const uint32_t payload_bytes =
         static_cast<uint32_t>(kLidarScanPayloadHeaderBytes + 4u * (n + i + t));
-    std::vector<uint8_t> buf;
     writeHeader(buf, origin, Gzs1MessageType::LidarScan, payload_bytes);
     putLe<int64_t>(buf, p.scan_start_ns);
     putLe<int64_t>(buf, p.scan_end_ns);
@@ -151,21 +155,37 @@ std::vector<uint8_t> encodeLidarScan(const Gzs1Origin &origin, const LidarScanPa
     putLe<uint32_t>(buf, n);
     putLe<uint32_t>(buf, i);
     putLe<uint32_t>(buf, t);
-    for (float v : p.ranges_m) putLe<float>(buf, v);
-    for (float v : p.intensities) putLe<float>(buf, v);
-    for (int32_t v : p.beam_time_offset_us) putLe<int32_t>(buf, v);
+    const std::size_t off0 = buf.size();
+    const std::size_t rn   = static_cast<std::size_t>(n) * sizeof(float);
+    const std::size_t in   = static_cast<std::size_t>(i) * sizeof(float);
+    const std::size_t tn   = static_cast<std::size_t>(t) * sizeof(int32_t);
+    buf.resize(off0 + rn + in + tn);
+    if (rn > 0u) std::memcpy(&buf[off0], p.ranges_m.data(), rn);
+    if (in > 0u) std::memcpy(&buf[off0 + rn], p.intensities.data(), in);
+    if (tn > 0u) std::memcpy(&buf[off0 + rn + in], p.beam_time_offset_us.data(), tn);
+}
+
+std::vector<uint8_t> encodeLidarScan(const Gzs1Origin &origin, const LidarScanPayload &p)
+{
+    std::vector<uint8_t> buf;
+    encodeLidarScanInto(origin, p, buf);
     return buf;
 }
 
-std::vector<uint8_t> encodeImuSample(const Gzs1Origin &origin, const ImuSamplePayload &p)
+void encodeImuSampleInto(const Gzs1Origin &origin, const ImuSamplePayload &p, std::vector<uint8_t> &buf)
 {
-    std::vector<uint8_t> buf;
     writeHeader(buf, origin, Gzs1MessageType::ImuSample, static_cast<uint32_t>(kImuSamplePayloadBytes));
     for (double v : p.accel_mps2) putLe<double>(buf, v);
     for (double v : p.gyro_rad_s) putLe<double>(buf, v);
     for (double v : p.quat_xyzw) putLe<double>(buf, v);
     putLe<uint32_t>(buf, p.flags);
     putLe<uint32_t>(buf, 0u);
+}
+
+std::vector<uint8_t> encodeImuSample(const Gzs1Origin &origin, const ImuSamplePayload &p)
+{
+    std::vector<uint8_t> buf;
+    encodeImuSampleInto(origin, p, buf);
     return buf;
 }
 
@@ -182,11 +202,10 @@ std::vector<uint8_t> encodeLiftFrame(const Gzs1Origin &origin, const LiftFramePa
     return buf;
 }
 
-std::vector<uint8_t> encodeArmState(const Gzs1Origin &origin, const ArmStatePayload &p)
+void encodeArmStateInto(const Gzs1Origin &origin, const ArmStatePayload &p, std::vector<uint8_t> &buf)
 {
     const uint32_t n             = static_cast<uint32_t>(p.pos_rad.size());
     const uint32_t payload_bytes = static_cast<uint32_t>(kArmStatePayloadHeaderBytes + 24u * n);
-    std::vector<uint8_t> buf;
     writeHeader(buf, origin, Gzs1MessageType::ArmState, payload_bytes);
     putLe<uint32_t>(buf, p.status_bits);
     putLe<uint32_t>(buf, n);
@@ -199,6 +218,12 @@ std::vector<uint8_t> encodeArmState(const Gzs1Origin &origin, const ArmStatePayl
     for (uint32_t i = 0; i < n; ++i) putLe<double>(buf, p.pos_rad[i]);
     for (uint32_t i = 0; i < n; ++i) putLe<double>(buf, i < p.vel_rad_s.size() ? p.vel_rad_s[i] : 0.0);
     for (uint32_t i = 0; i < n; ++i) putLe<double>(buf, i < p.effort_nm.size() ? p.effort_nm[i] : 0.0);
+}
+
+std::vector<uint8_t> encodeArmState(const Gzs1Origin &origin, const ArmStatePayload &p)
+{
+    std::vector<uint8_t> buf;
+    encodeArmStateInto(origin, p, buf);
     return buf;
 }
 
@@ -215,9 +240,8 @@ std::vector<uint8_t> encodeArmCmd(const Gzs1Origin &origin, const ArmCmdPayload 
     return buf;
 }
 
-std::vector<uint8_t> encodeGripperState(const Gzs1Origin &origin, const GripperStatePayload &p)
+void encodeGripperStateInto(const Gzs1Origin &origin, const GripperStatePayload &p, std::vector<uint8_t> &buf)
 {
-    std::vector<uint8_t> buf;
     writeHeader(buf, origin, Gzs1MessageType::GripperState, static_cast<uint32_t>(kGripperStatePayloadBytes));
     putLe<uint32_t>(buf, p.status_bits);
     putLe<uint32_t>(buf, static_cast<uint32_t>(p.kind));
@@ -227,6 +251,12 @@ std::vector<uint8_t> encodeGripperState(const Gzs1Origin &origin, const GripperS
     putLe<double>(buf, p.effort_phys);
     putLe<double>(buf, p.min_phys);
     putLe<double>(buf, p.max_phys);
+}
+
+std::vector<uint8_t> encodeGripperState(const Gzs1Origin &origin, const GripperStatePayload &p)
+{
+    std::vector<uint8_t> buf;
+    encodeGripperStateInto(origin, p, buf);
     return buf;
 }
 

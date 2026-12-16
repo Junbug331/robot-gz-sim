@@ -211,6 +211,12 @@ struct DecodedFrame
     T          payload;
 };
 
+void encodeWheelStateInto(const Gzs1Origin &origin, const WheelStatePayload &p, std::vector<uint8_t> &buf);
+void encodeLidarScanInto(const Gzs1Origin &origin, const LidarScanPayload &p, std::vector<uint8_t> &buf);
+void encodeImuSampleInto(const Gzs1Origin &origin, const ImuSamplePayload &p, std::vector<uint8_t> &buf);
+void encodeArmStateInto(const Gzs1Origin &origin, const ArmStatePayload &p, std::vector<uint8_t> &buf);
+void encodeGripperStateInto(const Gzs1Origin &origin, const GripperStatePayload &p, std::vector<uint8_t> &buf);
+
 std::vector<uint8_t> encodeWheelState(const Gzs1Origin &origin, const WheelStatePayload &p);
 std::vector<uint8_t> encodeWheelCmd(const Gzs1Origin &origin, const WheelCmdPayload &p);
 std::vector<uint8_t> encodeLidarScan(const Gzs1Origin &origin, const LidarScanPayload &p);
@@ -252,8 +258,8 @@ private:
 class WheelStateForwarder
 {
 public:
-    std::vector<uint8_t> forward(const gazebo_sim::PluginWheelStatePacket &raw, int64_t wall_ns,
-                                 double sim_rate_scale = 1.0)
+    void forwardInto(const gazebo_sim::PluginWheelStatePacket &raw, int64_t wall_ns,
+                     std::vector<uint8_t> &out_buf, double sim_rate_scale = 1.0)
     {
         WheelStatePayload p;
         p.left_pos_rad    = raw.left_pos_rad;
@@ -265,7 +271,15 @@ public:
         p.bus_voltage_v   = raw.bus_voltage_v;
         p.enabled         = raw.enabled_byte != 0u;
         p.fault_mask      = raw.fault_mask;
-        return encodeWheelState({0u, ++seq_, wall_ns}, p);
+        encodeWheelStateInto({0u, ++seq_, wall_ns}, p, out_buf);
+    }
+
+    std::vector<uint8_t> forward(const gazebo_sim::PluginWheelStatePacket &raw, int64_t wall_ns,
+                                 double sim_rate_scale = 1.0)
+    {
+        std::vector<uint8_t> buf;
+        forwardInto(raw, wall_ns, buf, sim_rate_scale);
+        return buf;
     }
 
 private:

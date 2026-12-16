@@ -35,14 +35,18 @@ D455DepthProcessorNode::D455DepthProcessorNode(const rclcpp::NodeOptions &option
     require_depth_info_ = declare_parameter<bool>("require_depth_info", false);
     enable_color_         = declare_parameter<bool>("enable_color", false);
 
-    noise_cfg_.baseline_m        = declare_parameter<double>("baseline_m", 0.095);
-    noise_cfg_.focal_length_px   = declare_parameter<double>("focal_length_px", 446.80);
-    noise_cfg_.subpixel_rms_px   = declare_parameter<double>("subpixel_rms_px", 0.08);
-    noise_cfg_.floor_noise_std_m = declare_parameter<double>("floor_noise_std_m", 0.0005);
-    noise_cfg_.min_depth_m       = declare_parameter<double>("min_depth_m", 0.35);
-    noise_cfg_.max_depth_m       = declare_parameter<double>("max_depth_m", 6.0);
+    noise_cfg_.baseline_m             = declare_parameter<double>("baseline_m", 0.095);
+    noise_cfg_.focal_length_px        = declare_parameter<double>("focal_length_px", 446.80);
+    noise_cfg_.subpixel_rms_px        = declare_parameter<double>("subpixel_rms_px", 0.08);
+    noise_cfg_.floor_noise_std_m      = declare_parameter<double>("floor_noise_std_m", 0.0005);
+    noise_cfg_.min_depth_m            = declare_parameter<double>("min_depth_m", 0.35);
+    noise_cfg_.max_depth_m            = declare_parameter<double>("max_depth_m", 6.0);
+    noise_cfg_.edge_jump_m            = declare_parameter<double>("edge_jump_m", 0.15);
+    noise_cfg_.edge_flying_pixel_prob = declare_parameter<double>("edge_flying_pixel_prob", 0.0);
+    noise_cfg_.edge_dropout_prob      = declare_parameter<double>("edge_dropout_prob", 0.0);
+    noise_cfg_.far_dropout_prob       = declare_parameter<double>("far_dropout_prob", 0.0);
     const auto t_opt = declare_parameter<std::vector<double>>("t_color_from_depth_opt_m", {-0.059, 0.0, 0.0});
-    if (t_opt.size() == 3u) t_color_from_depth_opt_m_ = {t_opt[0], t_opt[1], t_opt[2]};
+    if (t_opt.size() == 3u) color_opt_t_depth_opt_m_ = {t_opt[0], t_opt[1], t_opt[2]};
     const int64_t raw_seed = declare_parameter<int64_t>("rng_seed", 0LL);
     if (raw_seed < 0LL || raw_seed > 0xFFFFFFFFLL)
     {
@@ -153,7 +157,6 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
     gazebo_sim::StereoPinholeIntrinsics c_intr;
     sensor_msgs::msg::CameraInfo        d_info;
     sensor_msgs::msg::CameraInfo        c_info;
-    std::vector<uint8_t>                c_rgb;
     bool                                have_d_info = false;
     bool                                have_c_info = false;
     bool                                have_c_img  = false;
@@ -167,7 +170,14 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         have_d_info = has_depth_info_;
         have_c_info = has_color_info_;
         have_c_img  = has_color_img_;
-        if (enable_pointcloud_ && have_c_img && have_c_info) c_rgb = latest_color_rgb8_;
+        if (enable_pointcloud_ && have_c_img && have_c_info)
+        {
+            color_rgb_scratch_.assign(latest_color_rgb8_.begin(), latest_color_rgb8_.end());
+        }
+        else
+        {
+            color_rgb_scratch_.clear();
+        }
     }
 
     const bool depth_info_matches = have_d_info && d_info.width == msg->width && d_info.height == msg->height;
@@ -192,11 +202,21 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         d_info.p                 = {fx, 0.0, d_intr.cx, 0.0, 0.0, fx, d_intr.cy, 0.0, 0.0, 0.0, 1.0, 0.0};
     }
 
-    raw_floats_buf_.resize(n_px);
-    std::memcpy(raw_floats_buf_.data(), msg->data.data(), n_px * sizeof(float));
+    const float *raw_depth_ptr = nullptr;
+    if ((reinterpret_cast<std::uintptr_t>(msg->data.data()) % alignof(float)) == 0u)
+    {
+        raw_depth_ptr = reinterpret_cast<const float *>(msg->data.data());
+    }
+    else
+    {
+        raw_floats_buf_.resize(n_px);
+        std::memcpy(raw_floats_buf_.data(), msg->data.data(), n_px * sizeof(float));
+        raw_depth_ptr = raw_floats_buf_.data();
+    }
 
     std::string why;
-    if (!gazebo_sim::applyStereoDepthNoiseToMm(raw_floats_buf_.data(), n_px, cfg_copy, &rng_, noisy_mm_buf_, why))
+    if (!gazebo_sim::applyStereoDepthNoise2DToMm(
+            raw_depth_ptr, msg->width, msg->height, cfg_copy, &rng_, noisy_mm_buf_, why))
     {
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "[D455DepthProcessor] noise failed: %s", why.c_str());
         return;
@@ -220,7 +240,7 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
     bool published_aligned = false;
     if (enable_aligned_depth_ && aligned_pub_ && have_c_info)
     {
-        if (gazebo_sim::alignDepthMmToColor(noisy_mm_buf_, d_intr, c_intr, t_color_from_depth_opt_m_, aligned_mm_buf_,
+        if (gazebo_sim::alignDepthMmToColor(noisy_mm_buf_, d_intr, c_intr, color_opt_t_depth_opt_m_, aligned_mm_buf_,
                                             why))
         {
             aligned_out_msg_.header.stamp    = msg->header.stamp;
@@ -246,8 +266,8 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         const std::size_t expected_rgb_bytes =
             static_cast<std::size_t>(c_intr.width) * static_cast<std::size_t>(c_intr.height) * 3u;
         const uint8_t *rgb_ptr =
-            (have_c_img && have_c_info && expected_rgb_bytes > 0u && c_rgb.size() == expected_rgb_bytes)
-                ? c_rgb.data()
+            (have_c_img && have_c_info && expected_rgb_bytes > 0u && color_rgb_scratch_.size() == expected_rgb_bytes)
+                ? color_rgb_scratch_.data()
                 : nullptr;
         std_msgs::msg::Header pc_hdr;
         pc_hdr.stamp = msg->header.stamp;
@@ -262,7 +282,7 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         {
             pc_hdr.frame_id = depth_optical_frame_;
             ok              = gazebo_sim::buildPointCloudFromDepthMm(
-                noisy_mm_buf_, d_intr, rgb_ptr, c_intr, t_color_from_depth_opt_m_, false, pc_pts_buf_, why);
+                noisy_mm_buf_, d_intr, rgb_ptr, c_intr, color_opt_t_depth_opt_m_, false, pc_pts_buf_, why);
         }
         if (ok) publishPointCloud(pc_hdr, pc_pts_buf_, rgb_ptr != nullptr);
     }
@@ -282,19 +302,24 @@ void D455DepthProcessorNode::publishPointCloud(const std_msgs::msg::Header &head
     pc_out_msg_.point_step = step;
     pc_out_msg_.row_step   = step * pc_out_msg_.width;
 
-    auto make_field = [](const char *name, uint32_t offset) {
-        sensor_msgs::msg::PointField f;
-        f.name     = name;
-        f.offset   = offset;
-        f.datatype = sensor_msgs::msg::PointField::FLOAT32;
-        f.count    = 1u;
-        return f;
-    };
-    pc_out_msg_.fields.clear();
-    pc_out_msg_.fields.push_back(make_field("x", 0u));
-    pc_out_msg_.fields.push_back(make_field("y", 4u));
-    pc_out_msg_.fields.push_back(make_field("z", 8u));
-    if (has_rgb) pc_out_msg_.fields.push_back(make_field("rgb", 12u));
+    const int rgb_flag = has_rgb ? 1 : 0;
+    if (cached_pc_has_rgb_ != rgb_flag)
+    {
+        auto make_field = [](const char *name, uint32_t offset) {
+            sensor_msgs::msg::PointField f;
+            f.name     = name;
+            f.offset   = offset;
+            f.datatype = sensor_msgs::msg::PointField::FLOAT32;
+            f.count    = 1u;
+            return f;
+        };
+        pc_out_msg_.fields.clear();
+        pc_out_msg_.fields.push_back(make_field("x", 0u));
+        pc_out_msg_.fields.push_back(make_field("y", 4u));
+        pc_out_msg_.fields.push_back(make_field("z", 8u));
+        if (has_rgb) pc_out_msg_.fields.push_back(make_field("rgb", 12u));
+        cached_pc_has_rgb_ = rgb_flag;
+    }
 
     pc_out_msg_.data.resize(static_cast<std::size_t>(pc_out_msg_.row_step));
     uint8_t *dst = pc_out_msg_.data.data();

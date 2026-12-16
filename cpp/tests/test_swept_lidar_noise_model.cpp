@@ -522,5 +522,85 @@ TEST(SweptLidarNoiseModelTest, LowRemissionSurfacePatternAndRangeAttenuation)
     EXPECT_FALSE(cfg.validate(err));
 }
 
+TEST(SweptLidarNoiseModelTest, GrazingAngleScatterDropoutAndStrayClutterAreDefaultSafeAndPhysical)
+{
+    constexpr double kDtheta = 0.3333 * 3.14159265358979323846 / 180.0;
+    // Construct a straight wall at x = 2.0 m scanned across bearings [0..75] deg:
+    // near 0 deg incidence is perpendicular (|tan_inc| ~ 0), near 75 deg incidence is steep grazing (|tan_inc| ~ 3.7).
+    std::vector<float> base_wall(225u, 0.0f);
+    for (std::size_t i = 0; i < base_wall.size(); ++i)
+    {
+        const double th = static_cast<double>(i) * kDtheta;
+        base_wall[i]    = static_cast<float>(2.0 / std::cos(th));
+    }
+
+    // Default config (grazing & clutter disabled): exact bit-identical no-op.
+    SweptLidarNoiseConfig off_cfg{};
+    auto                  scan_off = base_wall;
+    std::mt19937          rng0(101u);
+    applyGrazingAndClutterPass(off_cfg, kDtheta, scan_off, rng0);
+    EXPECT_EQ(scan_off, base_wall);
+
+    // Grazing scatter enabled: perpendicular beams (< 10 deg) remain untouched while grazing beams (> 60 deg) scatter.
+    SweptLidarNoiseConfig grazing_cfg{};
+    grazing_cfg.grazing_noise_scale_m  = 0.008;
+    grazing_cfg.grazing_grad_threshold = 0.25;
+    grazing_cfg.grazing_dropout_prob   = 0.20;
+    std::string err;
+    ASSERT_TRUE(grazing_cfg.validate(err)) << err;
+
+    auto         scan_g = base_wall;
+    std::mt19937 rng1(202u);
+    applyGrazingAndClutterPass(grazing_cfg, kDtheta, scan_g, rng1);
+
+    int perp_changed    = 0;
+    int grazing_changed = 0;
+    int grazing_drops   = 0;
+    for (std::size_t i = 0; i < base_wall.size(); ++i)
+    {
+        const double deg = static_cast<double>(i) * 0.3333;
+        if (deg < 10.0 && scan_g[i] != base_wall[i]) ++perp_changed;
+        if (deg > 60.0)
+        {
+            if (scan_g[i] != base_wall[i]) ++grazing_changed;
+            if (scan_g[i] == 0.0f) ++grazing_drops;
+        }
+    }
+    EXPECT_EQ(perp_changed, 0);
+    EXPECT_GT(grazing_changed, 30);
+    EXPECT_GT(grazing_drops, 2);
+
+    // Stray clutter injects near-field spurious hits without pushing close real returns farther away.
+    SweptLidarNoiseConfig clutter_cfg{};
+    clutter_cfg.stray_clutter_prob        = 0.10;
+    clutter_cfg.stray_clutter_min_range_m = 0.30;
+    clutter_cfg.stray_clutter_max_range_m = 2.00;
+    ASSERT_TRUE(clutter_cfg.validate(err)) << err;
+
+    std::vector<float> far_wall(500u, 8.0f);
+    std::mt19937       rng2(303u);
+    applyGrazingAndClutterPass(clutter_cfg, kDtheta, far_wall, rng2);
+    int clutter_hits = 0;
+    for (float r : far_wall)
+    {
+        if (r < 7.99f)
+        {
+            EXPECT_GE(r, 0.30f);
+            EXPECT_LE(r, 2.00f);
+            ++clutter_hits;
+        }
+    }
+    EXPECT_GT(clutter_hits, 20);
+    EXPECT_LT(clutter_hits, 100);
+
+    // Calibrated realism presets validate cleanly.
+    const auto tim_prof = makeSweptLidarRealismConfig("tim571_calibrated");
+    EXPECT_TRUE(tim_prof.validate(err)) << err;
+    EXPECT_GT(tim_prof.grazing_noise_scale_m, 0.0);
+    const auto lds03_prof = makeSweptLidarRealismConfig("lds03_calibrated");
+    EXPECT_TRUE(lds03_prof.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(lds03_prof.max_range_m, 12.0);
+}
+
 }  // namespace
 }  // namespace gazebo_sim
