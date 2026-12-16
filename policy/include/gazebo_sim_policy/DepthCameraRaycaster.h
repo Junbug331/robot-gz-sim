@@ -5,6 +5,7 @@
 // ROS-free and Gazebo-free so host and simulator ctest share one implementation.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -295,7 +296,87 @@ inline bool intersectPlane(const DepthVec3 &o, const DepthVec3 &d,
     return true;
 }
 
+inline bool projectObbToPixelRect(const DepthVec3 &c_s, const DepthVec3 &ax0_s, const DepthVec3 &ax1_s,
+                                  const DepthVec3 &ax2_s, uint32_t cols, uint32_t rows,
+                                  double tan_half_h, double tan_half_v,
+                                  uint32_t &r_begin, uint32_t &r_end,
+                                  uint32_t &c_begin, uint32_t &c_end)
+{
+    const double min_x = c_s.x - (std::abs(ax0_s.x) + std::abs(ax1_s.x) + std::abs(ax2_s.x));
+    if (min_x <= 1e-3)
+    {
+        r_begin = 0u;
+        r_end   = rows;
+        c_begin = 0u;
+        c_end   = cols;
+        return true;
+    }
+
+    double min_ty = std::numeric_limits<double>::infinity();
+    double max_ty = -std::numeric_limits<double>::infinity();
+    double min_tz = std::numeric_limits<double>::infinity();
+    double max_tz = -std::numeric_limits<double>::infinity();
+    for (int s0 = -1; s0 <= 1; s0 += 2)
+    {
+        const DepthVec3 v0 = c_s + ax0_s * static_cast<double>(s0);
+        for (int s1 = -1; s1 <= 1; s1 += 2)
+        {
+            const DepthVec3 v1 = v0 + ax1_s * static_cast<double>(s1);
+            for (int s2 = -1; s2 <= 1; s2 += 2)
+            {
+                const DepthVec3 v = v1 + ax2_s * static_cast<double>(s2);
+                const double inv_x = 1.0 / v.x;
+                const double ty = v.y * inv_x;
+                const double tz = v.z * inv_x;
+                if (ty < min_ty) min_ty = ty;
+                if (ty > max_ty) max_ty = ty;
+                if (tz < min_tz) min_tz = tz;
+                if (tz > max_tz) max_tz = tz;
+            }
+        }
+    }
+
+    const double cols_d = static_cast<double>(cols);
+    const double rows_d = static_cast<double>(rows);
+    const double c_lo_d = std::floor(0.5 * cols_d * (1.0 - max_ty / tan_half_h) - 0.5) - 1.0;
+    const double c_hi_d = std::ceil(0.5 * cols_d * (1.0 - min_ty / tan_half_h) - 0.5) + 1.0;
+    const double r_lo_d = std::floor(0.5 * rows_d * (1.0 - max_tz / tan_half_v) - 0.5) - 1.0;
+    const double r_hi_d = std::ceil(0.5 * rows_d * (1.0 - min_tz / tan_half_v) - 0.5) + 1.0;
+    if (c_hi_d < 0.0 || c_lo_d >= cols_d || r_hi_d < 0.0 || r_lo_d >= rows_d) return false;
+
+    c_begin = static_cast<uint32_t>(std::max(0.0, c_lo_d));
+    c_end   = static_cast<uint32_t>(std::min(cols_d - 1.0, c_hi_d)) + 1u;
+    r_begin = static_cast<uint32_t>(std::max(0.0, r_lo_d));
+    r_end   = static_cast<uint32_t>(std::min(rows_d - 1.0, r_hi_d)) + 1u;
+    return true;
+}
+
+inline bool finiteVec3(const DepthVec3 &v)
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+inline bool finitePose3(const DepthPose3 &p)
+{
+    if (!finiteVec3(p.pos)) return false;
+    for (int r = 0; r < 3; ++r)
+    {
+        for (int c = 0; c < 3; ++c)
+        {
+            if (!std::isfinite(p.rot.m[r][c])) return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace depth_detail
+
+struct DepthRaycasterScratch
+{
+    std::vector<DepthVec3> dirs_w;
+    std::vector<double> best_t;
+    std::vector<uint8_t> hit;
+};
 
 class DepthCameraRaycaster
 {
@@ -358,6 +439,46 @@ public:
                 }
             }
         }
+        rays_init_t_.assign(n_px, 0.0);
+        all_rays_forward_ = true;
+        any_valid_ray_    = false;
+        max_ray_len_      = 0.0;
+        double min_tan_y  = std::numeric_limits<double>::infinity();
+        double max_tan_y  = -std::numeric_limits<double>::infinity();
+        double min_tan_z  = std::numeric_limits<double>::infinity();
+        double max_tan_z  = -std::numeric_limits<double>::infinity();
+        for (std::size_t idx = 0; idx < n_px; ++idx)
+        {
+            if (!ray_valid_[idx]) continue;
+            any_valid_ray_ = true;
+            const DepthVec3 &d = rays_local_[idx];
+            const double inv_cos = 1.0 / std::max(d.x, 1e-6);
+            const double t_max = cfg_.max_depth_m * inv_cos;
+            rays_init_t_[idx] = t_max;
+            const double d_norm = std::sqrt(dot3(d, d));
+            max_ray_len_ = std::max(max_ray_len_, t_max * d_norm);
+            if (d.x <= 1e-5)
+            {
+                all_rays_forward_ = false;
+            }
+            else
+            {
+                const double ty = d.y / d.x;
+                const double tz = d.z / d.x;
+                if (ty < min_tan_y) min_tan_y = ty;
+                if (ty > max_tan_y) max_tan_y = ty;
+                if (tz < min_tan_z) min_tan_z = tz;
+                if (tz > max_tan_z) max_tan_z = tz;
+            }
+        }
+        if (any_valid_ray_ && all_rays_forward_)
+        {
+            // Inward unit normals in sensor local frame (+X forward, +Y left, +Z up).
+            frustum_normals_s_[0] = normalize3({max_tan_y, -1.0, 0.0});
+            frustum_normals_s_[1] = normalize3({-min_tan_y, 1.0, 0.0});
+            frustum_normals_s_[2] = normalize3({max_tan_z, 0.0, -1.0});
+            frustum_normals_s_[3] = normalize3({-min_tan_z, 0.0, 1.0});
+        }
         configured_ = true;
         return true;
     }
@@ -368,57 +489,269 @@ public:
     void renderDepthMm(const DepthPose3 &sensor_world_pose,
                        const std::vector<DepthPrimitive> &primitives,
                        std::vector<uint16_t> &out_depth_mm,
-                       std::mt19937 *rng = nullptr) const
+                       std::mt19937 *rng = nullptr,
+                       DepthRaycasterScratch *scratch = nullptr) const
     {
-        out_depth_mm.assign(rays_local_.size(), 0u);
-        if (!configured_) return;
+        const std::size_t n_px = rays_local_.size();
+        out_depth_mm.assign(n_px, 0u);
+        if (!configured_ || !any_valid_ray_ || primitives.empty()) return;
 
-        std::normal_distribution<double> noise_dist(0.0, cfg_.noise_std_m);
-        const DepthVec3 origin_w = sensor_world_pose.pos;
+        DepthRaycasterScratch local_scratch;
+        DepthRaycasterScratch &ws = scratch ? *scratch : local_scratch;
+        ws.dirs_w.resize(n_px);
+        ws.best_t.resize(n_px);
+        ws.hit.assign(n_px, 0u);
 
-        for (std::size_t idx = 0; idx < rays_local_.size(); ++idx)
+        for (std::size_t idx = 0; idx < n_px; ++idx)
         {
             if (!ray_valid_[idx]) continue;
-            const DepthVec3 &dir_l = rays_local_[idx];
-            const DepthVec3 dir_w = sensor_world_pose.rot.rotate(dir_l);
-            // Ray parameter t bounds corresponding to axial depth [min_depth_m, max_depth_m].
-            const double inv_cos = 1.0 / std::max(dir_l.x, 1e-6);
-            const double t_min_ray = 1e-4;
-            double best_t = cfg_.max_depth_m * inv_cos;
-            bool hit = false;
+            ws.dirs_w[idx] = sensor_world_pose.rot.rotate(rays_local_[idx]);
+            ws.best_t[idx] = rays_init_t_[idx];
+        }
 
-            for (const auto &prim : primitives)
+        const DepthVec3 origin_w = sensor_world_pose.pos;
+        const bool can_cull_sensor = all_rays_forward_ && depth_detail::finitePose3(sensor_world_pose);
+        const bool use_pinhole_rect = !cfg_.use_lens_model && tan_half_h_ > 0.0 && tan_half_v_ > 0.0;
+        const uint32_t cols = cfg_.cols;
+        const uint32_t rows = cfg_.rows;
+        constexpr double kTMinRay = 1e-4;
+
+        for (const auto &prim : primitives)
+        {
+            const DepthVec3 o_p = prim.pose.toLocalPoint(origin_w);
+            uint32_t r_begin = 0u;
+            uint32_t r_end   = rows;
+            uint32_t c_begin = 0u;
+            uint32_t c_end   = cols;
+
+            if (can_cull_sensor && prim.kind != DepthPrimitiveKind::Plane && depth_detail::finitePose3(prim.pose))
             {
-                const DepthVec3 o_p = prim.pose.toLocalPoint(origin_w);
-                const DepthVec3 d_p = prim.pose.toLocalDir(dir_w);
-                double t_cand = 0.0;
-                bool ok = false;
-                switch (prim.kind)
+                if (prim.kind == DepthPrimitiveKind::Box)
                 {
-                    case DepthPrimitiveKind::Box:
-                        ok = depth_detail::intersectBox(o_p, d_p, prim.dims, t_min_ray, best_t, t_cand);
-                        break;
-                    case DepthPrimitiveKind::Cylinder:
-                        ok = depth_detail::intersectCylinder(
-                            o_p, d_p, prim.dims.x, prim.dims.y, t_min_ray, best_t, t_cand);
-                        break;
-                    case DepthPrimitiveKind::Sphere:
-                        ok = depth_detail::intersectSphere(o_p, d_p, prim.dims.x, t_min_ray, best_t, t_cand);
-                        break;
-                    case DepthPrimitiveKind::Plane:
-                        ok = depth_detail::intersectPlane(
-                            o_p, d_p, prim.dims.x, prim.dims.y, t_min_ray, best_t, t_cand);
-                        break;
+                    const double hx = prim.dims.x;
+                    const double hy = prim.dims.y;
+                    const double hz = prim.dims.z;
+                    if (std::isfinite(hx) && std::isfinite(hy) && std::isfinite(hz) &&
+                        hx >= 0.0 && hy >= 0.0 && hz >= 0.0)
+                    {
+                        const double r_bound = std::sqrt(hx * hx + hy * hy + hz * hz);
+                        const double eps = 1e-3 + 1e-6 * r_bound;
+                        const double dx = std::max(0.0, std::abs(o_p.x) - hx);
+                        const double dy = std::max(0.0, std::abs(o_p.y) - hy);
+                        const double dz = std::max(0.0, std::abs(o_p.z) - hz);
+                        const double max_d = max_ray_len_ + eps;
+                        if (dx * dx + dy * dy + dz * dz > max_d * max_d) continue;
+
+                        const DepthVec3 c_s = sensor_world_pose.rot.rotateTranspose(prim.pose.pos - origin_w);
+                        const auto &pm = prim.pose.rot.m;
+                        const DepthVec3 ax0_s =
+                            sensor_world_pose.rot.rotateTranspose({pm[0][0], pm[1][0], pm[2][0]}) * hx;
+                        const DepthVec3 ax1_s =
+                            sensor_world_pose.rot.rotateTranspose({pm[0][1], pm[1][1], pm[2][1]}) * hy;
+                        const DepthVec3 ax2_s =
+                            sensor_world_pose.rot.rotateTranspose({pm[0][2], pm[1][2], pm[2][2]}) * hz;
+                        const double ext_x = std::abs(ax0_s.x) + std::abs(ax1_s.x) + std::abs(ax2_s.x) + eps;
+                        if (c_s.x + ext_x < 0.0 || c_s.x - ext_x > cfg_.max_depth_m) continue;
+
+                        bool outside = false;
+                        for (const DepthVec3 &n : frustum_normals_s_)
+                        {
+                            const double ext = std::abs(dot3(n, ax0_s)) + std::abs(dot3(n, ax1_s)) +
+                                               std::abs(dot3(n, ax2_s)) + eps;
+                            if (dot3(n, c_s) + ext < 0.0)
+                            {
+                                outside = true;
+                                break;
+                            }
+                        }
+                        if (outside) continue;
+
+                        if (use_pinhole_rect &&
+                            !depth_detail::projectObbToPixelRect(c_s, ax0_s, ax1_s, ax2_s, cols, rows,
+                                                                 tan_half_h_, tan_half_v_,
+                                                                 r_begin, r_end, c_begin, c_end))
+                        {
+                            continue;
+                        }
+                    }
                 }
-                if (ok && t_cand < best_t)
+                else if (prim.kind == DepthPrimitiveKind::Cylinder)
                 {
-                    best_t = t_cand;
-                    hit = true;
+                    const double rad = prim.dims.x;
+                    const double hl  = prim.dims.y;
+                    if (std::isfinite(rad) && std::isfinite(hl) && rad >= 0.0 && hl >= 0.0)
+                    {
+                        const double r_bound = std::hypot(rad, hl);
+                        const double eps = 1e-3 + 1e-6 * r_bound;
+                        const double dr = std::max(0.0, std::hypot(o_p.x, o_p.y) - rad);
+                        const double dz = std::max(0.0, std::abs(o_p.z) - hl);
+                        const double max_d = max_ray_len_ + eps;
+                        if (dr * dr + dz * dz > max_d * max_d) continue;
+
+                        const DepthVec3 c_s = sensor_world_pose.rot.rotateTranspose(prim.pose.pos - origin_w);
+                        const auto &pm = prim.pose.rot.m;
+                        const DepthVec3 a_s =
+                            sensor_world_pose.rot.rotateTranspose({pm[0][2], pm[1][2], pm[2][2]});
+                        const double ca_x = std::min(1.0, std::abs(a_s.x));
+                        const double sa_x = std::sqrt(std::max(0.0, 1.0 - ca_x * ca_x));
+                        const double ext_x = ca_x * hl + sa_x * rad + eps;
+                        if (c_s.x + ext_x < 0.0 || c_s.x - ext_x > cfg_.max_depth_m) continue;
+
+                        bool outside = false;
+                        for (const DepthVec3 &n : frustum_normals_s_)
+                        {
+                            const double ca = std::min(1.0, std::abs(dot3(n, a_s)));
+                            const double sa = std::sqrt(std::max(0.0, 1.0 - ca * ca));
+                            const double ext = ca * hl + sa * rad + eps;
+                            if (dot3(n, c_s) + ext < 0.0)
+                            {
+                                outside = true;
+                                break;
+                            }
+                        }
+                        if (outside) continue;
+
+                        if (use_pinhole_rect)
+                        {
+                            const DepthVec3 ax0_s =
+                                sensor_world_pose.rot.rotateTranspose({pm[0][0], pm[1][0], pm[2][0]}) * rad;
+                            const DepthVec3 ax1_s =
+                                sensor_world_pose.rot.rotateTranspose({pm[0][1], pm[1][1], pm[2][1]}) * rad;
+                            const DepthVec3 ax2_s = a_s * hl;
+                            if (!depth_detail::projectObbToPixelRect(c_s, ax0_s, ax1_s, ax2_s, cols, rows,
+                                                                     tan_half_h_, tan_half_v_,
+                                                                     r_begin, r_end, c_begin, c_end))
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
+                else if (prim.kind == DepthPrimitiveKind::Sphere)
+                {
+                    const double rad = prim.dims.x;
+                    if (std::isfinite(rad) && rad >= 0.0)
+                    {
+                        const double eps = 1e-3 + 1e-6 * rad;
+                        const double dist_c = std::sqrt(dot3(o_p, o_p));
+                        if (dist_c - rad > max_ray_len_ + eps) continue;
+
+                        const DepthVec3 c_s = sensor_world_pose.rot.rotateTranspose(prim.pose.pos - origin_w);
+                        const double ext = rad + eps;
+                        if (c_s.x + ext < 0.0 || c_s.x - ext > cfg_.max_depth_m) continue;
+
+                        bool outside = false;
+                        for (const DepthVec3 &n : frustum_normals_s_)
+                        {
+                            if (dot3(n, c_s) + ext < 0.0)
+                            {
+                                outside = true;
+                                break;
+                            }
+                        }
+                        if (outside) continue;
+
+                        if (use_pinhole_rect &&
+                            !depth_detail::projectObbToPixelRect(c_s, {rad, 0.0, 0.0}, {0.0, rad, 0.0},
+                                                                 {0.0, 0.0, rad}, cols, rows,
+                                                                 tan_half_h_, tan_half_v_,
+                                                                 r_begin, r_end, c_begin, c_end))
+                        {
+                            continue;
+                        }
+                    }
                 }
             }
 
-            if (!hit) continue;
-            double depth_m = best_t * dir_l.x;
+            switch (prim.kind)
+            {
+                case DepthPrimitiveKind::Box:
+                    for (uint32_t r = r_begin; r < r_end; ++r)
+                    {
+                        const std::size_t row_off = static_cast<std::size_t>(r) * cols;
+                        for (uint32_t c = c_begin; c < c_end; ++c)
+                        {
+                            const std::size_t idx = row_off + c;
+                            if (!ray_valid_[idx]) continue;
+                            const DepthVec3 d_p = prim.pose.toLocalDir(ws.dirs_w[idx]);
+                            double t_cand = 0.0;
+                            if (depth_detail::intersectBox(o_p, d_p, prim.dims, kTMinRay, ws.best_t[idx], t_cand) &&
+                                t_cand < ws.best_t[idx])
+                            {
+                                ws.best_t[idx] = t_cand;
+                                ws.hit[idx] = 1u;
+                            }
+                        }
+                    }
+                    break;
+                case DepthPrimitiveKind::Cylinder:
+                    for (uint32_t r = r_begin; r < r_end; ++r)
+                    {
+                        const std::size_t row_off = static_cast<std::size_t>(r) * cols;
+                        for (uint32_t c = c_begin; c < c_end; ++c)
+                        {
+                            const std::size_t idx = row_off + c;
+                            if (!ray_valid_[idx]) continue;
+                            const DepthVec3 d_p = prim.pose.toLocalDir(ws.dirs_w[idx]);
+                            double t_cand = 0.0;
+                            if (depth_detail::intersectCylinder(o_p, d_p, prim.dims.x, prim.dims.y,
+                                                                kTMinRay, ws.best_t[idx], t_cand) &&
+                                t_cand < ws.best_t[idx])
+                            {
+                                ws.best_t[idx] = t_cand;
+                                ws.hit[idx] = 1u;
+                            }
+                        }
+                    }
+                    break;
+                case DepthPrimitiveKind::Sphere:
+                    for (uint32_t r = r_begin; r < r_end; ++r)
+                    {
+                        const std::size_t row_off = static_cast<std::size_t>(r) * cols;
+                        for (uint32_t c = c_begin; c < c_end; ++c)
+                        {
+                            const std::size_t idx = row_off + c;
+                            if (!ray_valid_[idx]) continue;
+                            const DepthVec3 d_p = prim.pose.toLocalDir(ws.dirs_w[idx]);
+                            double t_cand = 0.0;
+                            if (depth_detail::intersectSphere(o_p, d_p, prim.dims.x,
+                                                              kTMinRay, ws.best_t[idx], t_cand) &&
+                                t_cand < ws.best_t[idx])
+                            {
+                                ws.best_t[idx] = t_cand;
+                                ws.hit[idx] = 1u;
+                            }
+                        }
+                    }
+                    break;
+                case DepthPrimitiveKind::Plane:
+                    for (uint32_t r = r_begin; r < r_end; ++r)
+                    {
+                        const std::size_t row_off = static_cast<std::size_t>(r) * cols;
+                        for (uint32_t c = c_begin; c < c_end; ++c)
+                        {
+                            const std::size_t idx = row_off + c;
+                            if (!ray_valid_[idx]) continue;
+                            const DepthVec3 d_p = prim.pose.toLocalDir(ws.dirs_w[idx]);
+                            double t_cand = 0.0;
+                            if (depth_detail::intersectPlane(o_p, d_p, prim.dims.x, prim.dims.y,
+                                                             kTMinRay, ws.best_t[idx], t_cand) &&
+                                t_cand < ws.best_t[idx])
+                            {
+                                ws.best_t[idx] = t_cand;
+                                ws.hit[idx] = 1u;
+                            }
+                        }
+                    }
+                    break;
+            }
+        }
+
+        std::normal_distribution<double> noise_dist(0.0, cfg_.noise_std_m);
+        for (std::size_t idx = 0; idx < n_px; ++idx)
+        {
+            if (!ws.hit[idx]) continue;
+            double depth_m = ws.best_t[idx] * rays_local_[idx].x;
             if (rng && cfg_.noise_std_m > 0.0)
             {
                 depth_m += noise_dist(*rng);
@@ -453,8 +786,13 @@ private:
     DepthCameraConfig cfg_{};
     double tan_half_h_ = 0.0;
     double tan_half_v_ = 0.0;
+    double max_ray_len_ = 0.0;
+    std::array<DepthVec3, 4> frustum_normals_s_{};
     std::vector<DepthVec3> rays_local_;
+    std::vector<double> rays_init_t_;
     std::vector<uint8_t> ray_valid_;
+    bool all_rays_forward_ = false;
+    bool any_valid_ray_ = false;
     bool configured_ = false;
 };
 

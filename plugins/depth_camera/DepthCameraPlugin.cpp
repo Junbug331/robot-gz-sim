@@ -1,30 +1,33 @@
-#include <gazebo_sim_policy/DepthCameraRaycaster.h>
+#include "DepthCameraPlugin.h"
+
 #include <gazebo_sim_policy/RngSeedPolicy.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <locale>
-#include <random>
+#include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <gz/math/Pose3.hh>
 #include <gz/msgs/image.pb.h>
 #include <gz/plugin/Register.hh>
-#include <gz/sim/Model.hh>
-#include <gz/sim/System.hh>
 #include <gz/sim/Util.hh>
 #include <gz/sim/components/Collision.hh>
 #include <gz/sim/components/Geometry.hh>
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/ParentEntity.hh>
-#include <gz/transport/Node.hh>
+#include <gz/sim/components/Static.hh>
+#include <gz/sim/components/World.hh>
 #include <sdf/Box.hh>
 #include <sdf/Cylinder.hh>
-#include <sdf/Element.hh>
 #include <sdf/Geometry.hh>
 #include <sdf/Plane.hh>
 #include <sdf/Sphere.hh>
@@ -68,239 +71,487 @@ DepthPose3 toDepthPose3(const gz::math::Pose3d &p)
     return out;
 }
 
-}  // namespace
-
-class DepthCameraPlugin final : public gz::sim::System,
-                                public gz::sim::ISystemConfigure,
-                                public gz::sim::ISystemPostUpdate,
-                                public gz::sim::ISystemReset
+std::string formatHeaderDouble(double val)
 {
-public:
-    void Configure(const gz::sim::Entity &entity,
-                   const std::shared_ptr<const sdf::Element> &sdf,
-                   gz::sim::EntityComponentManager &ecm,
-                   gz::sim::EventManager &) override
+    std::ostringstream os;
+    os.imbue(std::locale::classic());
+    os << std::setprecision(17) << val;
+    return os.str();
+}
+
+bool extractDepthPrimitiveShape(const sdf::Geometry &g, DepthPrimitiveKind &kind, DepthVec3 &dims)
+{
+    if (g.Type() == sdf::GeometryType::BOX && g.BoxShape())
     {
-        if (!sdf)
-        {
-            spdlog::error("[Gazebo/DepthCamera] missing SDF element");
-            return;
-        }
-        model_ = gz::sim::Model(entity);
-        if (!model_.Valid(ecm))
-        {
-            spdlog::error("[Gazebo/DepthCamera] plugin must be attached to a <model>");
-            return;
-        }
+        kind = DepthPrimitiveKind::Box;
+        const auto s = g.BoxShape()->Size();
+        dims = {0.5 * s.X(), 0.5 * s.Y(), 0.5 * s.Z()};
+        return true;
+    }
+    if (g.Type() == sdf::GeometryType::CYLINDER && g.CylinderShape())
+    {
+        kind = DepthPrimitiveKind::Cylinder;
+        dims = {g.CylinderShape()->Radius(), 0.5 * g.CylinderShape()->Length(), 0.0};
+        return true;
+    }
+    if (g.Type() == sdf::GeometryType::SPHERE && g.SphereShape())
+    {
+        kind = DepthPrimitiveKind::Sphere;
+        dims = {g.SphereShape()->Radius(), 0.0, 0.0};
+        return true;
+    }
+    if (g.Type() == sdf::GeometryType::PLANE && g.PlaneShape())
+    {
+        kind = DepthPrimitiveKind::Plane;
+        const auto s = g.PlaneShape()->Size();
+        dims = {0.5 * s.X(), 0.5 * s.Y(), 0.0};
+        return true;
+    }
+    return false;
+}
 
-        const std::string link_name = sdf->Get<std::string>("link_name", "front_depth_link").first;
-        link_entity_ = model_.LinkByName(ecm, link_name);
-        if (link_entity_ == gz::sim::kNullEntity)
-        {
-            spdlog::error("[Gazebo/DepthCamera] link '{}' not found on model '{}'", link_name, model_.Name(ecm));
-            return;
-        }
+struct CachedDepthPrimitive
+{
+    gz::sim::Entity owner_model = gz::sim::kNullEntity;
+    DepthPrimitive  prim{};
+};
 
-        topic_ = sdf->Get<std::string>("topic", "/depth_0/image").first;
-        rate_hz_ = sdf->Get<double>("rate_hz", 30.0).first;
-        if (!std::isfinite(rate_hz_) || rate_hz_ <= 0.0)
-        {
-            spdlog::error("[Gazebo/DepthCamera] invalid rate_hz={}", rate_hz_);
-            return;
-        }
-        period_s_ = 1.0 / rate_hz_;
+// Process-wide static/dynamic depth primitive cache shared across all DepthCameraPlugin
+// instances on the same ECM. Static world-child models are transformed once per topology
+// change; dynamic models refresh exact gz::sim::worldPose() once per sim_ns.
+struct SharedDepthWorldCache
+{
+    struct DynamicEntry
+    {
+        gz::sim::Entity    entity      = gz::sim::kNullEntity;
+        gz::sim::Entity    owner_model = gz::sim::kNullEntity;
+        DepthPrimitiveKind kind        = DepthPrimitiveKind::Box;
+        DepthVec3          dims{};
+        bool               has_cached  = false;
+        gz::math::Pose3d   last_world_pose{};
+        DepthPrimitive     cached_prim{};
+    };
 
-        constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
-        DepthCameraConfig cfg{};
-        cfg.cols = sdf->Get<unsigned int>("cols", 64u).first;
-        cfg.rows = sdf->Get<unsigned int>("rows", 48u).first;
-        cfg.fov_h_rad = sdf->Get<double>("fov_h_deg", 75.0).first * kDegToRad;
-        cfg.fov_v_rad = sdf->Get<double>("fov_v_deg", 62.0).first * kDegToRad;
-        cfg.min_depth_m = sdf->Get<double>("min_depth_m", 0.32).first;
-        cfg.max_depth_m = sdf->Get<double>("max_depth_m", 6.0).first;
-        cfg.noise_std_m = sdf->Get<double>("noise_std_m", 0.005).first;
+    std::mutex                                               mutex;
+    const gz::sim::EntityComponentManager                   *ecm                    = nullptr;
+    uint64_t                                                 built_epoch            = 0;
+    bool                                                     dirty                  = true;
+    bool                                                     pending_removal_paused = false;
+    int64_t                                                  dirty_check_sim_ns     = -1;
+    int64_t                                                  pending_removal_sim_ns = -1;
+    const DepthCameraPlugin                                 *dirty_check_caller     = nullptr;
+    std::shared_ptr<const std::vector<CachedDepthPrimitive>> static_primitives;
+    std::vector<DynamicEntry>                                dynamic_entries;
+    int64_t                                                  dynamic_sim_ns         = -1;
+    const DepthCameraPlugin                                 *dynamic_updater        = nullptr;
+    std::shared_ptr<const std::vector<CachedDepthPrimitive>> dynamic_primitives;
+};
 
-        const std::string lens_kind = sdf->Get<std::string>("lens_model", "pinhole").first;
-        if (lens_kind == "standard" || lens_kind == "fisheye")
-        {
-            cfg.use_lens_model = true;
-            cfg.lens = CameraLensConfig::fromPinholeFov(cfg.cols, cfg.rows, cfg.fov_h_rad, cfg.fov_v_rad);
-            cfg.lens.kind = (lens_kind == "fisheye") ? CameraLensKind::Fisheye : CameraLensKind::Standard;
-            if (sdf->HasElement("fx")) cfg.lens.fx = sdf->Get<double>("fx");
-            if (sdf->HasElement("fy")) cfg.lens.fy = sdf->Get<double>("fy");
-            if (sdf->HasElement("cx")) cfg.lens.cx = sdf->Get<double>("cx");
-            if (sdf->HasElement("cy")) cfg.lens.cy = sdf->Get<double>("cy");
-            if (sdf->HasElement("dist_coeffs"))
-            {
-                std::istringstream iss(sdf->Get<std::string>("dist_coeffs"));
-                double val = 0.0;
-                std::size_t idx = 0u;
-                while (iss >> val)
-                {
-                    if (cfg.lens.kind == CameraLensKind::Fisheye)
-                    {
-                        if (idx < cfg.lens.fisheye_k.size()) cfg.lens.fisheye_k[idx] = val;
-                    }
-                    else if (idx < cfg.lens.standard_dist.size())
-                    {
-                        cfg.lens.standard_dist[idx] = val;
-                    }
-                    ++idx;
-                }
-            }
-        }
-        else if (lens_kind != "pinhole")
-        {
-            spdlog::error("[Gazebo/DepthCamera] unsupported lens_model='{}' (expected pinhole|standard|fisheye)",
-                          lens_kind);
-            return;
-        }
+struct DepthWorldSnapshot
+{
+    std::shared_ptr<const std::vector<CachedDepthPrimitive>> static_primitives;
+    std::shared_ptr<const std::vector<CachedDepthPrimitive>> dynamic_primitives;
+};
 
-        std::string err;
-        if (!raycaster_.configure(cfg, err))
-        {
-            spdlog::error("[Gazebo/DepthCamera] invalid config for '{}': {}", topic_, err);
-            return;
-        }
-        if (!cfg.use_lens_model)
-        {
-            pinhole_valid_ = true;
-            pinhole_fx_    = 0.5 * static_cast<double>(cfg.cols) / std::tan(0.5 * cfg.fov_h_rad);
-            pinhole_fy_    = 0.5 * static_cast<double>(cfg.rows) / std::tan(0.5 * cfg.fov_v_rad);
-            pinhole_cx_    = 0.5 * static_cast<double>(cfg.cols) - 0.5;
-            pinhole_cy_    = 0.5 * static_cast<double>(cfg.rows) - 0.5;
-        }
+SharedDepthWorldCache &sharedDepthWorldCache()
+{
+    static SharedDepthWorldCache cache;
+    return cache;
+}
 
-        pub_ = node_.Advertise<gz::msgs::Image>(topic_);
-        const uint32_t requested_seed = static_cast<uint32_t>(sdf->Get<unsigned int>("rng_seed", 0u).first);
-        bool           from_entropy   = false;
-        rng_seed_                     = resolveSeed32(requested_seed, &from_entropy);
-        rng_.seed(rng_seed_);
-        accum_s_ = period_s_;
-        configured_ = true;
-        spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m "
-                     "rng_seed={}({})",
-                     link_name, topic_, cfg.cols, cfg.rows, rate_hz_, cfg.min_depth_m, cfg.max_depth_m,
-                     rng_seed_, from_entropy ? "entropy" : "explicit");
+std::atomic<uint64_t> g_depth_scene_config_epoch{1};
+
+void invalidateSharedDepthWorldCache()
+{
+    g_depth_scene_config_epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void noteEcmTopologyChanges(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns, bool paused,
+                            const DepthCameraPlugin *caller)
+{
+    auto &cache = sharedDepthWorldCache();
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    const uint64_t epoch = g_depth_scene_config_epoch.load(std::memory_order_acquire);
+    if (cache.ecm != &ecm || cache.built_epoch != epoch)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = -1;
+        cache.pending_removal_paused = false;
+        return;
+    }
+    if (!paused && cache.pending_removal_sim_ns >= 0 && sim_ns != cache.pending_removal_sim_ns)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = -1;
+    }
+    if (!paused && cache.pending_removal_paused)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_paused = false;
+    }
+    if (!paused && cache.dirty && cache.pending_removal_sim_ns == sim_ns) return;
+    if (!paused && cache.dirty_check_sim_ns == sim_ns && cache.dirty_check_caller != caller) return;
+    if (!paused)
+    {
+        cache.dirty_check_sim_ns = sim_ns;
+        cache.dirty_check_caller = caller;
     }
 
-    void Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &) override
+    bool added   = false;
+    bool removed = false;
+    ecm.EachRemoved<gz::sim::components::Collision, gz::sim::components::Geometry>(
+        [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
+            const gz::sim::components::Geometry *) -> bool {
+            removed = true;
+            return false;
+        });
+    if (!removed)
     {
-        accum_s_ = period_s_;
-        rng_.seed(rng_seed_);
-        depth_mm_.clear();
+        ecm.EachRemoved<gz::sim::components::Model>(
+            [&](const gz::sim::Entity &, const gz::sim::components::Model *) -> bool {
+                removed = true;
+                return false;
+            });
+    }
+    if (!removed && !cache.dirty)
+    {
+        ecm.EachNew<gz::sim::components::Collision, gz::sim::components::Geometry>(
+            [&](const gz::sim::Entity &, const gz::sim::components::Collision *,
+                const gz::sim::components::Geometry *) -> bool {
+                added = true;
+                return false;
+            });
+    }
+    if (removed)
+    {
+        cache.dirty = true;
+        if (paused)
+            cache.pending_removal_paused = true;
+        else
+            cache.pending_removal_sim_ns = sim_ns;
+    }
+    else if (added)
+    {
+        cache.dirty = true;
+    }
+}
+
+DepthWorldSnapshot acquireDepthWorldSnapshot(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns,
+                                             const DepthCameraPlugin *caller)
+{
+    auto &cache = sharedDepthWorldCache();
+    std::lock_guard<std::mutex> lock(cache.mutex);
+    const uint64_t epoch = g_depth_scene_config_epoch.load(std::memory_order_acquire);
+    if (cache.pending_removal_sim_ns >= 0 && sim_ns != cache.pending_removal_sim_ns)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_sim_ns = -1;
+    }
+    if (cache.pending_removal_paused)
+    {
+        cache.dirty                  = true;
+        cache.pending_removal_paused = false;
     }
 
-    void PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::EntityComponentManager &ecm) override
+    if (cache.dirty || cache.ecm != &ecm || cache.built_epoch != epoch || !cache.static_primitives)
     {
-        if (!configured_ || info.paused) return;
-        const double dt_s = std::chrono::duration<double>(info.dt).count();
-        if (std::isfinite(dt_s) && dt_s > 0.0)
-        {
-            accum_s_ += dt_s;
-        }
-        if (accum_s_ + 1e-9 < period_s_) return;
-        accum_s_ = std::fmod(accum_s_, period_s_);
+        std::unordered_set<gz::sim::Entity> removed_cols;
+        std::unordered_set<gz::sim::Entity> removed_models;
+        ecm.EachRemoved<gz::sim::components::Collision, gz::sim::components::Geometry>(
+            [&](const gz::sim::Entity &col_ent, const gz::sim::components::Collision *,
+                const gz::sim::components::Geometry *) -> bool {
+                removed_cols.insert(col_ent);
+                return true;
+            });
+        ecm.EachRemoved<gz::sim::components::Model>(
+            [&](const gz::sim::Entity &model_ent, const gz::sim::components::Model *) -> bool {
+                removed_models.insert(model_ent);
+                return true;
+            });
 
-        const auto capture_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        collectPrimitives(ecm);
-        const DepthPose3 sensor_pose = toDepthPose3(gz::sim::worldPose(link_entity_, ecm));
-        raycaster_.renderDepthMm(sensor_pose, primitives_, depth_mm_, &rng_);
-
-        gz::msgs::Image msg;
-        const auto sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
-        msg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
-        msg.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
-        auto *capture = msg.mutable_header()->add_data();
-        capture->set_key("capture_steady_ns");
-        capture->add_value(std::to_string(capture_ns));
-        if (pinhole_valid_)
-        {
-            const auto add_num = [&msg](const char *key, double val) {
-                std::ostringstream os;
-                os.imbue(std::locale::classic());
-                os << std::setprecision(17) << val;
-                auto *kv = msg.mutable_header()->add_data();
-                kv->set_key(key);
-                kv->add_value(os.str());
-            };
-            add_num("pinhole_fx", pinhole_fx_);
-            add_num("pinhole_fy", pinhole_fy_);
-            add_num("pinhole_cx", pinhole_cx_);
-            add_num("pinhole_cy", pinhole_cy_);
-        }
-        msg.set_width(raycaster_.config().cols);
-        msg.set_height(raycaster_.config().rows);
-        msg.set_step(raycaster_.config().cols * static_cast<uint32_t>(sizeof(uint16_t)));
-        msg.set_pixel_format_type(gz::msgs::PixelFormatType::L_INT16);
-        msg.set_data(reinterpret_cast<const char *>(depth_mm_.data()), depth_mm_.size() * sizeof(uint16_t));
-        pub_.Publish(msg);
-    }
-
-private:
-    void collectPrimitives(const gz::sim::EntityComponentManager &ecm)
-    {
-        primitives_.clear();
+        auto static_prims = std::make_shared<std::vector<CachedDepthPrimitive>>();
+        cache.dynamic_entries.clear();
         ecm.Each<gz::sim::components::Collision, gz::sim::components::Geometry>(
             [&](const gz::sim::Entity &col_ent,
                 const gz::sim::components::Collision *,
                 const gz::sim::components::Geometry *geom_comp) -> bool {
-                if (owningModelOf(col_ent, ecm) == model_.Entity()) return true;
-                const sdf::Geometry &g = geom_comp->Data();
-                DepthPrimitive prim{};
-                if (g.Type() == sdf::GeometryType::BOX && g.BoxShape())
+                if (!removed_cols.empty() && removed_cols.count(col_ent) != 0u) return true;
+                const gz::sim::Entity owner = owningModelOf(col_ent, ecm);
+                if (!removed_models.empty() && removed_models.count(owner) != 0u) return true;
+
+                DepthPrimitiveKind kind = DepthPrimitiveKind::Box;
+                DepthVec3          dims{};
+                if (!extractDepthPrimitiveShape(geom_comp->Data(), kind, dims)) return true;
+
+                bool is_static_world_model = false;
+                if (owner != gz::sim::kNullEntity)
                 {
-                    prim.kind = DepthPrimitiveKind::Box;
-                    const auto s = g.BoxShape()->Size();
-                    prim.dims = {0.5 * s.X(), 0.5 * s.Y(), 0.5 * s.Z()};
+                    const auto *static_comp = ecm.Component<gz::sim::components::Static>(owner);
+                    if (static_comp && static_comp->Data())
+                    {
+                        const auto *p_model = ecm.Component<gz::sim::components::ParentEntity>(owner);
+                        if (p_model && ecm.EntityHasComponentType(p_model->Data(), gz::sim::components::World::typeId))
+                        {
+                            is_static_world_model = true;
+                        }
+                    }
                 }
-                else if (g.Type() == sdf::GeometryType::CYLINDER && g.CylinderShape())
+
+                if (is_static_world_model)
                 {
-                    prim.kind = DepthPrimitiveKind::Cylinder;
-                    prim.dims = {g.CylinderShape()->Radius(), 0.5 * g.CylinderShape()->Length(), 0.0};
-                }
-                else if (g.Type() == sdf::GeometryType::SPHERE && g.SphereShape())
-                {
-                    prim.kind = DepthPrimitiveKind::Sphere;
-                    prim.dims = {g.SphereShape()->Radius(), 0.0, 0.0};
-                }
-                else if (g.Type() == sdf::GeometryType::PLANE && g.PlaneShape())
-                {
-                    prim.kind = DepthPrimitiveKind::Plane;
-                    const auto s = g.PlaneShape()->Size();
-                    prim.dims = {0.5 * s.X(), 0.5 * s.Y(), 0.0};
+                    DepthPrimitive prim{};
+                    prim.kind = kind;
+                    prim.dims = dims;
+                    prim.pose = toDepthPose3(gz::sim::worldPose(col_ent, ecm));
+                    static_prims->push_back({owner, prim});
                 }
                 else
                 {
-                    return true;
+                    SharedDepthWorldCache::DynamicEntry entry{};
+                    entry.entity      = col_ent;
+                    entry.owner_model = owner;
+                    entry.kind        = kind;
+                    entry.dims        = dims;
+                    cache.dynamic_entries.push_back(entry);
                 }
-                prim.pose = toDepthPose3(gz::sim::worldPose(col_ent, ecm));
-                primitives_.push_back(prim);
                 return true;
             });
+
+        cache.static_primitives = std::move(static_prims);
+        cache.ecm               = &ecm;
+        cache.built_epoch       = epoch;
+        const bool had_pending_removal =
+            !removed_cols.empty() || !removed_models.empty() || (cache.pending_removal_sim_ns == sim_ns);
+        if (had_pending_removal)
+        {
+            cache.pending_removal_sim_ns = sim_ns;
+            cache.dirty                  = true;
+        }
+        else
+        {
+            cache.dirty = false;
+        }
+        cache.dynamic_sim_ns = -1;
+        cache.dynamic_primitives.reset();
     }
 
-    gz::sim::Model model_{gz::sim::kNullEntity};
-    gz::sim::Entity link_entity_{gz::sim::kNullEntity};
-    gz::transport::Node node_;
-    gz::transport::Node::Publisher pub_;
-    DepthCameraRaycaster raycaster_;
-    std::vector<DepthPrimitive> primitives_;
-    std::vector<uint16_t> depth_mm_;
-    uint32_t rng_seed_ = 0u;
-    std::mt19937 rng_{};
-    std::string topic_;
-    double rate_hz_ = 30.0;
-    double period_s_ = 1.0 / 30.0;
-    double accum_s_ = 0.0;
-    bool   pinhole_valid_ = false;
-    double pinhole_fx_ = 0.0;
-    double pinhole_fy_ = 0.0;
-    double pinhole_cx_ = 0.0;
-    double pinhole_cy_ = 0.0;
-    bool configured_ = false;
-};
+    if (!cache.dynamic_primitives || cache.dynamic_sim_ns != sim_ns || cache.dynamic_updater == caller)
+    {
+        auto dyn = std::make_shared<std::vector<CachedDepthPrimitive>>();
+        dyn->reserve(cache.dynamic_entries.size());
+        for (auto &entry : cache.dynamic_entries)
+        {
+            const gz::math::Pose3d wp = gz::sim::worldPose(entry.entity, ecm);
+            if (!entry.has_cached || wp != entry.last_world_pose)
+            {
+                entry.cached_prim.kind = entry.kind;
+                entry.cached_prim.dims = entry.dims;
+                entry.cached_prim.pose = toDepthPose3(wp);
+                entry.last_world_pose  = wp;
+                entry.has_cached       = true;
+            }
+            dyn->push_back({entry.owner_model, entry.cached_prim});
+        }
+        cache.dynamic_primitives = std::move(dyn);
+        cache.dynamic_sim_ns     = sim_ns;
+        cache.dynamic_updater    = caller;
+    }
+
+    return {cache.static_primitives, cache.dynamic_primitives};
+}
+
+}  // namespace
+
+void DepthCameraPlugin::Configure(const gz::sim::Entity &entity,
+                                  const std::shared_ptr<const sdf::Element> &sdf,
+                                  gz::sim::EntityComponentManager &ecm,
+                                  gz::sim::EventManager &)
+{
+    if (!sdf)
+    {
+        spdlog::error("[Gazebo/DepthCamera] missing SDF element");
+        return;
+    }
+    model_ = gz::sim::Model(entity);
+    if (!model_.Valid(ecm))
+    {
+        spdlog::error("[Gazebo/DepthCamera] plugin must be attached to a <model>");
+        return;
+    }
+
+    const std::string link_name = sdf->Get<std::string>("link_name", "front_depth_link").first;
+    link_entity_ = model_.LinkByName(ecm, link_name);
+    if (link_entity_ == gz::sim::kNullEntity)
+    {
+        spdlog::error("[Gazebo/DepthCamera] link '{}' not found on model '{}'", link_name, model_.Name(ecm));
+        return;
+    }
+
+    topic_ = sdf->Get<std::string>("topic", "/depth_0/image").first;
+    rate_hz_ = sdf->Get<double>("rate_hz", 30.0).first;
+    if (!std::isfinite(rate_hz_) || rate_hz_ <= 0.0)
+    {
+        spdlog::error("[Gazebo/DepthCamera] invalid rate_hz={}", rate_hz_);
+        return;
+    }
+    period_s_ = 1.0 / rate_hz_;
+
+    constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+    DepthCameraConfig cfg{};
+    cfg.cols = sdf->Get<unsigned int>("cols", 64u).first;
+    cfg.rows = sdf->Get<unsigned int>("rows", 48u).first;
+    cfg.fov_h_rad = sdf->Get<double>("fov_h_deg", 75.0).first * kDegToRad;
+    cfg.fov_v_rad = sdf->Get<double>("fov_v_deg", 62.0).first * kDegToRad;
+    cfg.min_depth_m = sdf->Get<double>("min_depth_m", 0.32).first;
+    cfg.max_depth_m = sdf->Get<double>("max_depth_m", 6.0).first;
+    cfg.noise_std_m = sdf->Get<double>("noise_std_m", 0.005).first;
+
+    const std::string lens_kind = sdf->Get<std::string>("lens_model", "pinhole").first;
+    if (lens_kind == "standard" || lens_kind == "fisheye")
+    {
+        cfg.use_lens_model = true;
+        cfg.lens = CameraLensConfig::fromPinholeFov(cfg.cols, cfg.rows, cfg.fov_h_rad, cfg.fov_v_rad);
+        cfg.lens.kind = (lens_kind == "fisheye") ? CameraLensKind::Fisheye : CameraLensKind::Standard;
+        if (sdf->HasElement("fx")) cfg.lens.fx = sdf->Get<double>("fx");
+        if (sdf->HasElement("fy")) cfg.lens.fy = sdf->Get<double>("fy");
+        if (sdf->HasElement("cx")) cfg.lens.cx = sdf->Get<double>("cx");
+        if (sdf->HasElement("cy")) cfg.lens.cy = sdf->Get<double>("cy");
+        if (sdf->HasElement("dist_coeffs"))
+        {
+            std::istringstream iss(sdf->Get<std::string>("dist_coeffs"));
+            double val = 0.0;
+            std::size_t idx = 0u;
+            while (iss >> val)
+            {
+                if (cfg.lens.kind == CameraLensKind::Fisheye)
+                {
+                    if (idx < cfg.lens.fisheye_k.size()) cfg.lens.fisheye_k[idx] = val;
+                }
+                else if (idx < cfg.lens.standard_dist.size())
+                {
+                    cfg.lens.standard_dist[idx] = val;
+                }
+                ++idx;
+            }
+        }
+    }
+    else if (lens_kind != "pinhole")
+    {
+        spdlog::error("[Gazebo/DepthCamera] unsupported lens_model='{}' (expected pinhole|standard|fisheye)",
+                      lens_kind);
+        return;
+    }
+
+    std::string err;
+    if (!raycaster_.configure(cfg, err))
+    {
+        spdlog::error("[Gazebo/DepthCamera] invalid config for '{}': {}", topic_, err);
+        return;
+    }
+    if (!cfg.use_lens_model)
+    {
+        pinhole_valid_  = true;
+        pinhole_fx_str_ = formatHeaderDouble(0.5 * static_cast<double>(cfg.cols) / std::tan(0.5 * cfg.fov_h_rad));
+        pinhole_fy_str_ = formatHeaderDouble(0.5 * static_cast<double>(cfg.rows) / std::tan(0.5 * cfg.fov_v_rad));
+        pinhole_cx_str_ = formatHeaderDouble(0.5 * static_cast<double>(cfg.cols) - 0.5);
+        pinhole_cy_str_ = formatHeaderDouble(0.5 * static_cast<double>(cfg.rows) - 0.5);
+    }
+
+    pub_ = node_.Advertise<gz::msgs::Image>(topic_);
+    const uint32_t requested_seed = static_cast<uint32_t>(sdf->Get<unsigned int>("rng_seed", 0u).first);
+    bool           from_entropy   = false;
+    rng_seed_                     = resolveSeed32(requested_seed, &from_entropy);
+    rng_.seed(rng_seed_);
+    accum_s_               = period_s_;
+    published_frame_count_ = 0u;
+    configured_            = true;
+    invalidateSharedDepthWorldCache();
+    spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m "
+                 "rng_seed={}({})",
+                 link_name, topic_, cfg.cols, cfg.rows, rate_hz_, cfg.min_depth_m, cfg.max_depth_m,
+                 rng_seed_, from_entropy ? "entropy" : "explicit");
+}
+
+void DepthCameraPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &)
+{
+    accum_s_ = period_s_;
+    rng_.seed(rng_seed_);
+    depth_mm_.clear();
+    primitives_.clear();
+    invalidateSharedDepthWorldCache();
+}
+
+void DepthCameraPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::EntityComponentManager &ecm)
+{
+    if (!configured_) return;
+    const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    noteEcmTopologyChanges(ecm, sim_ns, info.paused, this);
+    if (info.paused) return;
+
+    const double dt_s = std::chrono::duration<double>(info.dt).count();
+    if (std::isfinite(dt_s) && dt_s > 0.0)
+    {
+        accum_s_ += dt_s;
+    }
+    if (accum_s_ + 1e-9 < period_s_) return;
+    accum_s_ = std::fmod(accum_s_, period_s_);
+
+    const auto capture_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    collectPrimitives(ecm, sim_ns);
+    const DepthPose3 sensor_pose = toDepthPose3(gz::sim::worldPose(link_entity_, ecm));
+    raycaster_.renderDepthMm(sensor_pose, primitives_, depth_mm_, &rng_, &raycaster_scratch_);
+
+    gz::msgs::Image msg;
+    msg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
+    msg.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+    auto *capture = msg.mutable_header()->add_data();
+    capture->set_key("capture_steady_ns");
+    capture->add_value(std::to_string(capture_ns));
+    if (pinhole_valid_)
+    {
+        const auto add_kv = [&msg](const char *key, const std::string &val) {
+            auto *kv = msg.mutable_header()->add_data();
+            kv->set_key(key);
+            kv->add_value(val);
+        };
+        add_kv("pinhole_fx", pinhole_fx_str_);
+        add_kv("pinhole_fy", pinhole_fy_str_);
+        add_kv("pinhole_cx", pinhole_cx_str_);
+        add_kv("pinhole_cy", pinhole_cy_str_);
+    }
+    msg.set_width(raycaster_.config().cols);
+    msg.set_height(raycaster_.config().rows);
+    msg.set_step(raycaster_.config().cols * static_cast<uint32_t>(sizeof(uint16_t)));
+    msg.set_pixel_format_type(gz::msgs::PixelFormatType::L_INT16);
+    msg.set_data(reinterpret_cast<const char *>(depth_mm_.data()), depth_mm_.size() * sizeof(uint16_t));
+    pub_.Publish(msg);
+    ++published_frame_count_;
+}
+
+void DepthCameraPlugin::collectPrimitives(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns)
+{
+    const DepthWorldSnapshot snapshot = acquireDepthWorldSnapshot(ecm, sim_ns, this);
+    primitives_.clear();
+    const std::size_t static_n = snapshot.static_primitives ? snapshot.static_primitives->size() : 0u;
+    const std::size_t dyn_n    = snapshot.dynamic_primitives ? snapshot.dynamic_primitives->size() : 0u;
+    primitives_.reserve(static_n + dyn_n);
+    const gz::sim::Entity self_model = model_.Entity();
+    if (snapshot.static_primitives)
+    {
+        for (const auto &item : *snapshot.static_primitives)
+        {
+            if (item.owner_model != self_model) primitives_.push_back(item.prim);
+        }
+    }
+    if (snapshot.dynamic_primitives)
+    {
+        for (const auto &item : *snapshot.dynamic_primitives)
+        {
+            if (item.owner_model != self_model) primitives_.push_back(item.prim);
+        }
+    }
+}
 
 }  // namespace gazebo_sim
 

@@ -106,6 +106,9 @@ target_link_libraries(WalkingPersonPlugin PRIVATE
 target_compile_options(WalkingPersonPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
 add_library(DepthCameraPlugin SHARED depth_camera/DepthCameraPlugin.cpp)
+target_include_directories(DepthCameraPlugin PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/depth_camera
+)
 target_link_libraries(DepthCameraPlugin PRIVATE
     gazebo_sim_policy::gazebo_sim_policy
     gz-sim::gz-sim
@@ -362,6 +365,24 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_swept_lidar_cache PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_swept_lidar_cache COMMAND test_swept_lidar_cache)
+
+    add_executable(test_depth_camera_cache
+        tests/test_depth_camera_cache.cpp
+    )
+    target_include_directories(test_depth_camera_cache PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/depth_camera
+    )
+    target_link_libraries(test_depth_camera_cache PRIVATE
+        DepthCameraPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest_main
+    )
+    target_compile_options(test_depth_camera_cache PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_depth_camera_cache COMMAND test_depth_camera_cache)
 
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp
