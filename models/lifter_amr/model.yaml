@@ -9,8 +9,8 @@ geometry:
   wheel_base_m: 0.613
   wheel_radius_m: 0.050
   gear_ratio: 14.6394
-  hull_length_m: 1.300
-  hull_width_m: 0.700
+  hull_length_m: 1.360
+  hull_width_m: 0.720
   footprint_length_m: 1.360
   footprint_width_m: 0.720
   chassis_top_z_m: 0.140

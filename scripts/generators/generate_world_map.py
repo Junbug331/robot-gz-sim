@@ -663,7 +663,7 @@ def generate_3d_intensity_pcd_from_world(
     out_pcd_path: str,
     *,
     wall_step_m: float = 0.038,
-    floor_step_m: float = 0.10,
+    floor_step_m: float = 0.045,
     ceiling_step_m: float = 0.15,
     exclude_prefixes: tuple[str, ...] = DEFAULT_MOVABLE_KEYWORDS,
     resource_path: str = "",
@@ -908,7 +908,7 @@ def main() -> int:
     parser.add_argument("--slice-z", type=float, default=0.120, help="LiDAR scan-plane slice height [m]")
     parser.add_argument("--step-m", type=float, default=0.005, help="Map boundary point spacing [m]")
     parser.add_argument("--wall-step-m", type=float, default=0.038, help="3D PCD wall/racking sampling spacing [m]")
-    parser.add_argument("--floor-step-m", type=float, default=0.10, help="3D PCD floor grid spacing [m]")
+    parser.add_argument("--floor-step-m", type=float, default=0.045, help="3D PCD floor grid spacing [m]")
     parser.add_argument("--ceiling-step-m", type=float, default=0.15, help="3D PCD ceiling grid spacing [m]")
     parser.add_argument(
         "--resource-path",

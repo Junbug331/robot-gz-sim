@@ -89,11 +89,11 @@ class GazeboModelConformanceTests(unittest.TestCase):
         mod = self.module_models["lifter_amr"]
         ad = yaml.safe_load((ROBOTS_DIR / "ulamr_a600_vesc.robot.yaml").read_text(encoding="utf-8"))
         self.assertEqual(ad["sim_model"], "lifter_amr")
-        # Approximate tape hull (1.300 x 0.700 m) sits strictly inside 1.360 x 0.720 m safety footprint.
-        self.assertAlmostEqual(float(mod["geometry"]["hull_length_m"]), 1.300, places=6)
-        self.assertAlmostEqual(float(mod["geometry"]["hull_width_m"]), 0.700, places=6)
-        self.assertLessEqual(float(mod["geometry"]["hull_length_m"]), float(ad["geometry"]["chassis_length_m"]))
-        self.assertLessEqual(float(mod["geometry"]["hull_width_m"]), float(ad["geometry"]["chassis_width_m"]))
+        # Hull collider (1.360 x 0.720 m) matches the declared robot_footprint and .83/.93 model.stl bounding box.
+        self.assertAlmostEqual(float(mod["geometry"]["hull_length_m"]), 1.360, places=6)
+        self.assertAlmostEqual(float(mod["geometry"]["hull_width_m"]), 0.720, places=6)
+        self.assertAlmostEqual(float(mod["geometry"]["hull_length_m"]), float(ad["geometry"]["chassis_length_m"]), places=6)
+        self.assertAlmostEqual(float(mod["geometry"]["hull_width_m"]), float(ad["geometry"]["chassis_width_m"]), places=6)
         # Deck dimensions and stroke agree exactly.
         for key in ("lift_deck_length_m", "lift_deck_width_m", "lift_deck_down_top_z_m", "lift_deck_stroke_m"):
             self.assertAlmostEqual(float(mod["geometry"][key]), float(ad["geometry"][key]), places=6)

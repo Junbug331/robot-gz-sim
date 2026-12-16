@@ -200,10 +200,10 @@
       <material name="rear_shell"><color rgba="0.335 0.335 0.365 1"/></material>
     </visual>
 
-    <!-- Primitive box colliders matching 1.300 x 0.700 m approximate-tape hull (within 1.36 x 0.72 m footprint) and rear box. -->
+    <!-- Primitive box colliders matching the 1.360 x 0.720 m chassis footprint (real .83/.93 model.stl bounding box) and rear box. -->
     <collision name="lifter_body_col">
       <origin xyz="0 0 0.081" rpy="0 0 0"/>
-      <geometry><box size="1.300 0.700 0.118"/></geometry>
+      <geometry><box size="1.360 0.720 0.118"/></geometry>
     </collision>
     <collision name="rear_electronics_box_col">
       <origin xyz="-0.5025 0 0.2025" rpy="0 0 0"/>

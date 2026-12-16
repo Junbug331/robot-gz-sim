@@ -1,6 +1,6 @@
 # Conventional ROS 2 Jazzy Nav2 parameters for sim/robot-gz-sim robot `lifter_amr`.
 # Geometry from models/lifter_amr/SPEC.md & rig_params.py:
-#   hull envelope: 1.300 x 0.700 m (circumscribed radius 0.738 m)
+#   hull envelope: 1.360 x 0.720 m (circumscribed radius 0.769 m)
 #   kinematics: wheel_base = 0.613 m, wheel_radius = 0.050 m, max_wheel_speed = 40.0 rad/s (2.0 m/s)
 #   sensors: dual diagonal 270-deg LiDARs on /scan (lidar_0_link) and /scan_1 (lidar_1_link)
 
