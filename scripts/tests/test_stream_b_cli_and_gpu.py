@@ -307,7 +307,7 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 [
                     "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu", "--transport", "ros2",
                     "--robot", "generic_diff_drive", "--world", "calibration_room.sdf",
-                    "--timeout", "3", "--ready-file", str(ready_file), "--image", "dummy:local",
+                    "--timeout-s", "3", "--ready-file", str(ready_file), "--image", "dummy:local",
                 ],
                 env=env, capture_output=True, text=True, timeout=15, check=False,
             )
@@ -336,7 +336,7 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 [
                     "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu", "--transport", "ros2",
                     "--robot", "generic_diff_drive", "--world", "calibration_room.sdf",
-                    "--timeout", "1", "--image", "dummy:local",
+                    "--timeout-s", "1", "--image", "dummy:local",
                 ],
                 env=env, capture_output=True, text=True, timeout=15, check=False,
             )
