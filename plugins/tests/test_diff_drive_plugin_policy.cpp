@@ -1338,15 +1338,21 @@ TEST(DiffDrivePluginPolicy, TorqueModeSeparatesDisabledCoastFromWatchdogActiveBr
     rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.left_joint, {8.0});
     rig.ecm.SetComponentData<gz::sim::components::JointVelocity>(rig.right_joint, {8.0});
 
-    // 1. Fresh command with enable=false -> Coast mode (passive drag only, zero active PI braking).
+    // 1. Fresh command with enable=false -> Coast mode (passive drag only, zero active PI braking across 50 ms).
     PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(0u, 200u, 0.0, 0.0, 10.0, 10.0, steadyNowNs()));
-    plugin.PreUpdate(makeStep(10, 1), rig.ecm);
-    EXPECT_FALSE(plugin.lastAppliedEnabled());
-    EXPECT_NEAR(rig.jointForceCmd(rig.left_joint), -0.12, 1e-9);
-    EXPECT_NEAR(rig.jointForceCmd(rig.right_joint), -0.06, 1e-9);
+    for (int step = 0; step < 50; ++step)
+    {
+        plugin.PreUpdate(makeStep(10 + step, 1), rig.ecm);
+        EXPECT_FALSE(plugin.lastAppliedEnabled());
+        EXPECT_NEAR(rig.jointForceCmd(rig.left_joint), -0.12, 1e-9);
+        EXPECT_NEAR(rig.jointForceCmd(rig.right_joint), -0.06, 1e-9);
+    }
 
-    // 2. Watchdog expires (>200 ms later) -> ActiveBrake mode (full PI braking torque opposing +8 rad/s).
-    plugin.PreUpdate(makeStep(400, 1), rig.ecm);
+    // 2. Watchdog expires (>200 ms later) -> ActiveBrake mode ramps reference down and applies strong PI braking.
+    for (int step = 0; step < 50; ++step)
+    {
+        plugin.PreUpdate(makeStep(400 + step, 1), rig.ecm);
+    }
     EXPECT_FALSE(plugin.lastAppliedEnabled());
     EXPECT_LT(rig.jointForceCmd(rig.left_joint), -5.0);
     EXPECT_LT(rig.jointForceCmd(rig.right_joint), -5.0);
