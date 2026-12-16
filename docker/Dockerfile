@@ -269,7 +269,8 @@ COPY --from=jetty_demo_assets /opt/jetty_demo_stage/worlds/ /opt/gazebo_sim/worl
 FROM ${RUNTIME_BASE_IMAGE} AS runtime
 
 ARG GAZEBO_SIM_GIT_SHA=unknown
-LABEL org.opencontainers.image.version="1.0.0" \
+LABEL org.opencontainers.image.source="https://github.com/Junbug331/robot-gz-sim" \
+      org.opencontainers.image.version="1.0.0" \
       gazebo_sim.protocol_version="1" \
       gazebo_sim.git_sha="${GAZEBO_SIM_GIT_SHA}"
 

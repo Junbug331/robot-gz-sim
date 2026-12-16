@@ -1,0 +1,107 @@
+name: Release Gazebo Sim Image (GHCR)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docker/**"
+      - "policy/**"
+      - "plugins/**"
+      - "cpp/**"
+      - "ros2_ws/**"
+      - "models/**"
+      - "worlds/**"
+      - "fleets/**"
+      - "scripts/runtime/**"
+      - "scripts/generators/**"
+      - "scripts/checks/**"
+      - "scripts/release_image.sh"
+      - "VERSION"
+      - ".github/workflows/release-image.yml"
+    tags:
+      - "release-*"
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      push_latest:
+        description: "Move the :latest tag to this build"
+        type: boolean
+        default: true
+      rebuild_base:
+        description: "Force rebuild and push of frozen base-runtime/base-builder layers"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GAZEBO_SIM_BASE_REPO: ghcr.io/junbug331/gazebo_sim
+  GAZEBO_SIM_RELEASE_REPO: ghcr.io/junbug331/gazebo_sim
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout robot-gz-sim
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for ROS 2 + Gazebo Jetty image build
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Ensure frozen base layers exist in GHCR
+        run: |
+          set -euo pipefail
+          eval "$(./scripts/release_image.sh --print-base-tags)"
+          echo "BASE_HASH=${BASE_HASH}"
+          echo "RUNTIME_BASE_TAG=${RUNTIME_BASE_TAG}"
+          echo "BUILDER_BASE_TAG=${BUILDER_BASE_TAG}"
+          NEED_BASE=0
+          if [ "${{ inputs.rebuild_base || false }}" = "true" ]; then
+            NEED_BASE=1
+          elif ! docker manifest inspect "${RUNTIME_BASE_TAG}" >/dev/null 2>&1 || ! docker manifest inspect "${BUILDER_BASE_TAG}" >/dev/null 2>&1; then
+            NEED_BASE=1
+          fi
+          if [ "${NEED_BASE}" -eq 1 ]; then
+            ./scripts/release_image.sh --build-base --push --jobs 4
+          else
+            echo "Reusing cached GHCR base images: ${RUNTIME_BASE_TAG}, ${BUILDER_BASE_TAG}"
+          fi
+
+      - name: Build, test, and push release image to ghcr.io/junbug331/gazebo_sim
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.push_latest }}" = "false" ]; then
+            EXTRA_ARGS+=(--no-latest)
+          fi
+          ./scripts/release_image.sh --push --jobs 4 "${EXTRA_ARGS[@]}"
+          SHA7="$(git rev-parse --short=7 HEAD)"
+          DATE_STAMP="$(date +%Y%m%d)"
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${GAZEBO_SIM_RELEASE_REPO}:${SHA7}" || true)"
+          {
+            echo "### Published Gazebo Sim Release Image"
+            echo "- \`${GAZEBO_SIM_RELEASE_REPO}:${SHA7}\`"
+            echo "- \`${GAZEBO_SIM_RELEASE_REPO}:release-${DATE_STAMP}-${SHA7}\`"
+            if [ "${#EXTRA_ARGS[@]}" -eq 0 ]; then
+              echo "- \`${GAZEBO_SIM_RELEASE_REPO}:latest\`"
+            fi
+            echo "- Digest: \`${DIGEST}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"

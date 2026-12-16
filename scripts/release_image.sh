@@ -19,8 +19,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SIM_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-BASE_REPO="${GAZEBO_SIM_BASE_REPO:-rovifylab/gazebo_sim}"
-RELEASE_REPO="${GAZEBO_SIM_RELEASE_REPO:-rovifylab/gazebo_sim}"
+BASE_REPO="${GAZEBO_SIM_BASE_REPO:-ghcr.io/junbug331/gazebo_sim}"
+RELEASE_REPO="${GAZEBO_SIM_RELEASE_REPO:-ghcr.io/junbug331/gazebo_sim}"
 BUILD_JOBS="${BUILD_JOBS:-8}"
 BUILD_BASE=0
 DO_PUSH=0
@@ -37,12 +37,12 @@ Usage: ./scripts/release_image.sh [options]
 Options:
   --build-base          Build the frozen runtime_release_base and builder_base images
                         (only needed when docker/package_versions.env or transport patch changes).
-  --push                Push built image(s) to Docker Hub (rovifylab/gazebo_sim*).
+  --push                Push built image(s) to the configured registry (default: ghcr.io/junbug331/gazebo_sim).
   --rollout <csv>       Comma-separated SSH hosts to pull the pushed release image onto
                         (also updates :latest unless --no-latest is set; leaves pinned gate tags untouched).
   --jobs <N>            Parallel build jobs passed to BUILD_JOBS (default: 8).
-  --base-repo <repo>    Base image repository (default: rovifylab/gazebo_sim_base).
-  --release-repo <repo> Release image repository (default: rovifylab/gazebo_sim).
+  --base-repo <repo>    Base image repository (default: ghcr.io/junbug331/gazebo_sim).
+  --release-repo <repo> Release image repository (default: ghcr.io/junbug331/gazebo_sim).
   --no-latest           Do not move the :latest tag.
   --allow-dirty         Allow building with uncommitted working-tree edits.
   --print-base-tags     Print computed base image tags and exit 0.
