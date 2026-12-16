@@ -180,18 +180,40 @@ inline int32_t computeBeamOffsetUs(uint32_t beam_idx,
     return static_cast<int32_t>(ns / 1000LL);
 }
 
+// Exact nominal span [ns] from beam 0 to beam (num_beams - 1):
+// full-circle scans span (N - 1) / N * active_sweep_ns; partial-FOV scans span active_sweep_ns.
+inline int64_t computeSweptScanSpanNs(uint32_t num_beams,
+                                      int64_t active_sweep_ns,
+                                      bool full_circle)
+{
+    if (num_beams <= 1u || active_sweep_ns <= 0) return 0;
+    if (!full_circle) return active_sweep_ns;
+    return static_cast<int64_t>(
+        std::llround(static_cast<double>(num_beams - 1u) * static_cast<double>(active_sweep_ns) /
+                     static_cast<double>(num_beams)));
+}
+
 // Exact nominal slice offset [ns] from scan_start_sim_ns without integer truncation or 1 ms floor clamp.
-// Full-circle scans place N slices at k * active_sweep_ns / N; partial-FOV scans span [0, active_sweep_ns].
+// When num_beams > 1 is provided on a full-circle scan, slices span [0, (N - 1)/N * active_sweep_ns] so
+// the final slice fires at the last beam's timestamp rather than clamping early at (K - 1)/K * period.
 inline int64_t computeSweptSliceOffsetNs(uint32_t slice,
                                          uint32_t slices_per_rev,
                                          int64_t scan_period_ns,
                                          int64_t active_sweep_ns,
-                                         bool full_circle)
+                                         bool full_circle,
+                                         uint32_t num_beams = 0u)
 {
     if (slices_per_rev <= 1u) return std::max<int64_t>(0, scan_period_ns);
     const uint32_t clamped_slice = std::min(slice, slices_per_rev - 1u);
-    const int64_t  span_ns       = std::max<int64_t>(0, active_sweep_ns);
-    const double   denom         = static_cast<double>(full_circle ? slices_per_rev : (slices_per_rev - 1u));
+    if (full_circle && num_beams > 1u)
+    {
+        const int64_t span_ns = computeSweptScanSpanNs(num_beams, active_sweep_ns, true);
+        return static_cast<int64_t>(std::llround(
+            static_cast<double>(clamped_slice) * static_cast<double>(span_ns) /
+            static_cast<double>(slices_per_rev - 1u)));
+    }
+    const int64_t span_ns = std::max<int64_t>(0, active_sweep_ns);
+    const double  denom   = static_cast<double>(full_circle ? slices_per_rev : (slices_per_rev - 1u));
     return static_cast<int64_t>(std::llround(static_cast<double>(clamped_slice) * static_cast<double>(span_ns) / denom));
 }
 

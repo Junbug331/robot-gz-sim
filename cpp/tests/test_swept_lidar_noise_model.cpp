@@ -602,5 +602,23 @@ TEST(SweptLidarNoiseModelTest, GrazingAngleScatterDropoutAndStrayClutterAreDefau
     EXPECT_DOUBLE_EQ(lds03_prof.max_range_m, 12.0);
 }
 
+TEST(SweptLidarNoiseModelTest, FullCircleScanSpanAndLastSliceReachLastBeamExactTimestamp)
+{
+    // LDS-02: 360 beams @ 5 Hz (200 ms period) -> beam 359 at 359/360 * 200 ms = 199,444.444 us.
+    EXPECT_EQ(computeSweptScanSpanNs(360u, 200000000LL, true), 199444444LL);
+    EXPECT_EQ(computeSweptSliceOffsetNs(19u, 20u, 200000000LL, 200000000LL, true, 360u), 199444444LL);
+    EXPECT_EQ(computeBeamOffsetUs(359u, 360u, 200000000LL, true), 199444);
+
+    // LDS-03: 400 beams @ 10 Hz (100 ms period) -> beam 399 at 399/400 * 100 ms = 99,750 us.
+    EXPECT_EQ(computeSweptScanSpanNs(400u, 100000000LL, true), 99750000LL);
+    EXPECT_EQ(computeSweptSliceOffsetNs(19u, 20u, 100000000LL, 100000000LL, true, 400u), 99750000LL);
+    EXPECT_EQ(computeBeamOffsetUs(399u, 400u, 100000000LL, true), 99750);
+
+    // TiM571 partial FOV (811 beams, 270 deg, 50 ms active sweep) unchanged.
+    EXPECT_EQ(computeSweptScanSpanNs(811u, 50000000LL, false), 50000000LL);
+    EXPECT_EQ(computeSweptSliceOffsetNs(19u, 20u, 66666667LL, 50000000LL, false, 811u), 50000000LL);
+    EXPECT_EQ(computeBeamOffsetUs(810u, 811u, 50000000LL, false), 50000);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

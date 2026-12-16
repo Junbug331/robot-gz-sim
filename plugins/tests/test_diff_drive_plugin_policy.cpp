@@ -620,9 +620,67 @@ TEST(SweptLidarPolicy, ActiveFanTimingAndRevolutionCadence)
         }
     };
     check(-45, 225, 811, 15, 20, 50000000, 66666667);
-    check(-180, 180, 720, 10, 20, 95000000, 100000000);
+    check(-180, 180, 720, 10, 20, 99861111, 100000000);
     check(0, 359, 811, 15, 20, 66481482, 66666667);
     check(-45, 225, 811, 15, 1, 0, 66666667);
+}
+
+TEST(SweptLidarPolicy, ContinuousBeamInterpMatchesFullCircleLds02AndLds03WithoutFinalSliceClamp)
+{
+    auto verify_full_circle = [](uint32_t beams, int hz, int32_t expected_last_us, int64_t expected_span_ns) {
+        SCOPED_TRACE(::testing::Message() << beams << " beams @ " << hz << " Hz");
+        RigFixture rig;
+        std::mutex mutex;
+        std::condition_variable received;
+        std::vector<std::string> packets;
+        gz::transport::Node observer;
+        const auto topic = "/test/full_circle_" + std::to_string(beams) + "_" + std::to_string(hz);
+        std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+            std::lock_guard<std::mutex> lock(mutex);
+            packets.push_back(msg.data());
+            received.notify_one();
+        };
+        ASSERT_TRUE(observer.Subscribe(topic, on_scan));
+        SweptLidarPlugin lidar;
+        lidar.Configure(rig.model_ent, parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<swept_topic>" + topic + "</swept_topic><fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+            "<num_beams>" + std::to_string(beams) + "</num_beams><scan_rate_hz>" + std::to_string(hz) +
+            "</scan_rate_hz><slices_per_rev>20</slices_per_rev>"
+            "<continuous_beam_interp>true</continuous_beam_interp></plugin>"),
+            rig.ecm, rig.event_mgr);
+
+        const int max_ms = (2000 / hz) + 20;
+        for (int ms = 1; ms <= max_ms && lidar.publishedScanCount() < 2u; ++ms)
+            lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+        ASSERT_EQ(lidar.publishedScanCount(), 2u);
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return packets.size() == 2u; }));
+
+        const auto &packet = packets.back();
+        size_t cursor = 8;
+        int64_t start_ns = 0, end_ns = 0;
+        ASSERT_TRUE(detail::readLittleEndian(packet, cursor, start_ns));
+        ASSERT_TRUE(detail::readLittleEndian(packet, cursor, end_ns));
+        EXPECT_EQ(end_ns - start_ns, expected_span_ns);
+
+        cursor = 48 + 8 * beams;
+        std::vector<int32_t> offsets(beams);
+        for (auto &offset : offsets) ASSERT_TRUE(detail::readLittleEndian(packet, cursor, offset));
+        EXPECT_EQ(offsets.front(), 0);
+        EXPECT_EQ(offsets.back(), expected_last_us);
+        EXPECT_TRUE(std::is_sorted(offsets.begin(), offsets.end()));
+        // Final slice must advance strictly monotonically (no 19/20 * period clamp plateau).
+        const uint32_t last_slice_begin = (19u * beams) / 20u;
+        for (uint32_t i = last_slice_begin + 1u; i < beams; ++i)
+            EXPECT_GT(offsets[i], offsets[i - 1u]) << "beam " << i;
+        const double derived_beam_us = static_cast<double>(offsets.back() - offsets.front()) / (beams - 1u);
+        const double derived_hz      = 1e6 / (derived_beam_us * static_cast<double>(beams));
+        EXPECT_NEAR(derived_hz, static_cast<double>(hz), 1e-4);
+    };
+    verify_full_circle(360u, 5, 199444, 199444444LL);   // LDS-02 (G4)
+    verify_full_circle(400u, 10, 99750, 99750000LL);    // LDS-03 (G5)
+    verify_full_circle(2160u, 10, 99953, 99953704LL);   // STL-27L
 }
 
 TEST(SweptLidarPolicy, MovingRigCastsEachSliceAtItsOwnTick)
@@ -831,7 +889,7 @@ TEST(SweptLidarPolicy, MarkerServicePreservesSweptPacket)
             packet.clear();
         }
         lidar.PostUpdate(makeStep(10, 1), rig.ecm);
-        lidar.PostUpdate(makeStep(60, 1), rig.ecm);
+        lidar.PostUpdate(makeStep(107, 1), rig.ecm);
         std::unique_lock<std::mutex> lock(mutex);
         received.wait_for(lock, 2s, [&] { return !packet.empty(); });
         return packet;
@@ -1150,7 +1208,7 @@ TEST(SweptLidarPolicy, ResetRestoresDeterminismAndClearsPersistentFault)
 
     auto run_scan = [&]() -> std::vector<float> {
         lidar.PostUpdate(makeStep(10, 1), rig.ecm);
-        lidar.PostUpdate(makeStep(60, 1), rig.ecm);
+        lidar.PostUpdate(makeStep(107, 1), rig.ecm);
         return lidar.lastRangesM();
     };
 
@@ -1168,7 +1226,7 @@ TEST(SweptLidarPolicy, ResetRestoresDeterminismAndClearsPersistentFault)
     }
     const uint64_t before_silenced = lidar.publishedScanCount();
     lidar.PostUpdate(makeStep(110, 1), rig.ecm);
-    lidar.PostUpdate(makeStep(160, 1), rig.ecm);
+    lidar.PostUpdate(makeStep(207, 1), rig.ecm);
     EXPECT_EQ(lidar.publishedScanCount(), before_silenced);
 
     // Reset must clear scan buffers, persistent fault, and RNG state for bit-for-bit repeatability.
