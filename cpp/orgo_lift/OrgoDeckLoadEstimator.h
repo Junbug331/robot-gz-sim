@@ -22,7 +22,9 @@ public:
         double contact_hold_s          = 0.10;  // Contact-bounce hysteresis hold duration [s].
     };
 
-    explicit OrgoDeckLoadEstimator(const Config &cfg = Config{})
+    OrgoDeckLoadEstimator() = default;
+
+    explicit OrgoDeckLoadEstimator(const Config &cfg)
         : cfg_(sanitize(cfg)),
           filtered_force_n_(cfg_.static_fallback_mass_kg * kGravityMps2)
     {
