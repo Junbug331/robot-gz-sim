@@ -458,10 +458,12 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                 self.assertIn("gpu_lidar_sub_sweeps:=12", xacro_cmd)
                 self.assertIn("enable_bumper_contact:=true", xacro_cmd)
 
-                # Bridge moves unused SweptLidar ports out of 26560/26561; composer binds 26560 & 26561.
+                # Bridge disables SweptLidar sockets under gpu_lidar so no unused ports are bound; composer binds 26560 & 26561.
                 bridge = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
-                self.assertEqual(bridge.parameters[0]["lidar0_port"], 26562)
-                self.assertEqual(bridge.parameters[0]["lidar1_port"], 26563)
+                self.assertFalse(bridge.parameters[0]["enable_lidar_0"])
+                self.assertFalse(bridge.parameters[0]["enable_lidar_1"])
+                self.assertNotIn("lidar0_port", bridge.parameters[0])
+                self.assertNotIn("lidar1_port", bridge.parameters[0])
 
                 raw_bridge = [a for a in actions if isinstance(a, _FakeNode) and a.name == "gpu_lidar_raw_bridge"][0]
                 self.assertIn("/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan", raw_bridge.arguments)

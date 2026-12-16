@@ -273,7 +273,7 @@ check_target_ports() {
     else
         TARGET_PORTS=(26550 26551 26560 26561 26570)
         if (( ENABLE_DEPTH )); then TARGET_PORTS+=(26575 26576); fi
-        if (( ENABLE_SIM_CLOCK )); then TARGET_PORTS+=(26549); fi
+        if (( ENABLE_SIM_CLOCK )); then TARGET_PORTS+=(26549 26594); fi
         if [ "$ENABLE_ARM" -eq 1 ]; then TARGET_PORTS+=(26582 26583); fi
         if [ "$ENABLE_GRIPPER" -eq 1 ]; then TARGET_PORTS+=(26584 26585); fi
         if [ "$ENABLE_CAMERAS" -eq 1 ]; then TARGET_PORTS+=(26586 26587 26590); fi

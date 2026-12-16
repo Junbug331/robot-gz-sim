@@ -24,7 +24,8 @@ def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict,
     back_depth_cfg = kinematics["back_depth"]
     link_bridge_params = {
         "bind_host": sensor_opts["bind_host"],
-        "enable_lidar_1": sensor_opts["enable_lidar_1"].lower() == "true",
+        "enable_lidar_0": not sensor_opts["use_gpu_lidar"],
+        "enable_lidar_1": (not sensor_opts["use_gpu_lidar"]) and (sensor_opts["enable_lidar_1"].lower() == "true"),
         "enable_arm": sensor_opts["enable_arm"].lower() == "true",
         "enable_gripper": sensor_opts["enable_gripper"].lower() == "true",
         "enable_sim_clock": sensor_opts["enable_sim_clock"],
@@ -60,10 +61,6 @@ def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict,
             link_bridge_params["camera1_device_id"] = cam1.device_id
             link_bridge_params["camera1_topic"] = cam1.topic
             link_bridge_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
-    if sensor_opts["use_gpu_lidar"]:
-        # Move unused SweptLidar ports out of the way when gpu_lidar_swept_composer binds 26560/26561.
-        link_bridge_params["lidar0_port"] = 26562
-        link_bridge_params["lidar1_port"] = 26563
     return Node(
         package="gazebo_sim_bridge",
         executable="gazebo_sim_link_bridge_node",

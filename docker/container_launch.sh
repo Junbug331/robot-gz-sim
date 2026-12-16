@@ -198,7 +198,10 @@ if [ -z "$FLEET_JSON" ]; then
         )
     fi
     if [ "$ENABLE_SIM_CLOCK" = "1" ]; then
-        RELAY_ARGS+=(--map "${BRIDGE_DIR}/26549.sock=127.0.0.1:26549")
+        RELAY_ARGS+=(
+            --map "${BRIDGE_DIR}/26549.sock=127.0.0.1:26549"
+            --map "${BRIDGE_DIR}/26594.sock=127.0.0.1:26594"
+        )
     fi
     if [ "$ENABLE_DEPTH" = "1" ]; then
         RELAY_ARGS+=(

@@ -405,7 +405,8 @@ class BridgeClockConsistencySourceGuards(unittest.TestCase):
         bridge_src = "\n".join(
             p.read_text(encoding="utf-8") for p in sorted((BRIDGE_DIR / "src").glob("*.cpp"))
         )
-        self.assertIn("enable_sim_clock || enable_depth || enable_cameras", bridge_src)
+        self.assertIn('gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);', bridge_src)
+        self.assertNotIn("enable_sim_clock || enable_depth || enable_cameras", bridge_src)
         self.assertIn("recv_mono_ns = steadyNowNs()", bridge_src)
 
         depth_src = (BRIDGE_DIR / "src" / "DepthRelay.cpp").read_text(encoding="utf-8")

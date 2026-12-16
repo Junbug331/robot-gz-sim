@@ -54,6 +54,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int         camera_height_px = declare_parameter<int>("camera_height_px", 360);
     const double      camera_rate_hz   = declare_parameter<double>("camera_rate_hz", 30.0);
     camera_jpeg_quality_ = std::clamp(static_cast<int>(declare_parameter<int>("camera_jpeg_quality", 80)), 10, 95);
+    const bool enable_lidar0    = declare_parameter<bool>("enable_lidar_0", true);
     const bool enable_lidar1    = declare_parameter<bool>("enable_lidar_1", false);
     const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
     const bool enable_gripper   = declare_parameter<bool>("enable_gripper", false);
@@ -97,7 +98,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         const auto ep = [&](int port) { return "tcp://" + host + ":" + std::to_string(port); };
         wheel_pub_     = bindSocket(ZMQ_PUB, ep(wheel_state_port));
         wheel_cmd_sub_ = bindSocket(ZMQ_PULL, ep(wheel_cmd_port));
-        lidar0_pub_    = bindSocket(ZMQ_PUB, ep(lidar0_port));
+        if (enable_lidar0) lidar0_pub_ = bindSocket(ZMQ_PUB, ep(lidar0_port));
         if (enable_lidar1) lidar1_pub_ = bindSocket(ZMQ_PUB, ep(lidar1_port));
         imu_pub_ = bindSocket(ZMQ_PUB, ep(imu_port));
         if (enable_arm)
@@ -183,8 +184,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
         if (!contacts_topic.empty())
             gz_node_->Subscribe(contacts_topic, &GazeboSimLinkBridge::onGzContacts, this);
-        if (enable_sim_clock || enable_depth || enable_cameras)
-            gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
+        gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
         if (enable_depth) subscribeDepth(topic_prefix, enable_depth_0, enable_depth_1);
         if (enable_cameras)
         {
@@ -203,10 +203,13 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
                 gz_node_->Subscribe(scoped("", camera1_topic), on_c1);
             }
         }
-        const std::function<void(const gz::msgs::Bytes &)> on_lidar0 = [this](const gz::msgs::Bytes &m) {
-            onGzSweptLidar(0u, m);
-        };
-        gz_node_->Subscribe(scoped("", "/lidar_0/swept"), on_lidar0);
+        if (enable_lidar0)
+        {
+            const std::function<void(const gz::msgs::Bytes &)> on_lidar0 = [this](const gz::msgs::Bytes &m) {
+                onGzSweptLidar(0u, m);
+            };
+            gz_node_->Subscribe(scoped("", "/lidar_0/swept"), on_lidar0);
+        }
         if (enable_lidar1)
         {
             const std::function<void(const gz::msgs::Bytes &)> on_lidar1 = [this](const gz::msgs::Bytes &m) {
@@ -277,8 +280,9 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
 
     RCLCPP_INFO(get_logger(),
-                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d imu=%d arm=%d/%d(en=%d) gripper=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(en=%d:%d/%d) default_wd_ms=%u",
-                host.c_str(), topic_prefix.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port, imu_port,
+                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d(en=%d) imu=%d arm=%d/%d(en=%d) gripper=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(en=%d:%d/%d) default_wd_ms=%u",
+                host.c_str(), topic_prefix.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port,
+                enable_lidar0 ? 1 : 0, imu_port,
                 arm_state_port, arm_cmd_port, enable_arm ? 1 : 0, gripper_state_port, gripper_cmd_port,
                 enable_gripper ? 1 : 0, gt_port, sim_clock_port, clock_sync_port, enable_sim_clock ? 1 : 0,
                 depth0_port, depth1_port, enable_depth ? 1 : 0, (enable_depth && enable_depth_0) ? 1 : 0,

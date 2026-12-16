@@ -1211,4 +1211,139 @@ TEST_F(Ros2Fixture, ImuNoiseDelayNodeQuantizationAndNoOrientationFlag)
     spin_thread.join();
 }
 
+TEST_F(Ros2Fixture, BridgeAlwaysTracksSimRateDisablesUnusedLidar0AndMergesContactsIntoGt)
+{
+    rclcpp::NodeOptions opts;
+    opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_b12_bridge"),
+        rclcpp::Parameter("contacts_topic", "/test_b12_bridge/contacts"),
+        rclcpp::Parameter("wheel_state_port", 40550),
+        rclcpp::Parameter("wheel_cmd_port", 40551),
+        rclcpp::Parameter("lidar0_port", 40560),
+        rclcpp::Parameter("imu_port", 40570),
+        rclcpp::Parameter("ground_truth_port", 40595),
+        rclcpp::Parameter("enable_lidar_0", false),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", false),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opts);
+
+    // 1. With enable_lidar_0=false, port 40560 must remain completely unbound.
+    void *zctx = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+    void *probe_bind = zmq_socket(zctx, ZMQ_PUB);
+    ASSERT_NE(probe_bind, nullptr);
+    const int linger = 0;
+    zmq_setsockopt(probe_bind, ZMQ_LINGER, &linger, sizeof(linger));
+    EXPECT_EQ(zmq_bind(probe_bind, "tcp://127.0.0.1:40560"), 0)
+        << "enable_lidar_0=false must not bind lidar0_port";
+    zmq_close(probe_bind);
+
+    void *imu_sub = zmq_socket(zctx, ZMQ_SUB);
+    ASSERT_NE(imu_sub, nullptr);
+    zmq_setsockopt(imu_sub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(imu_sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(imu_sub, "tcp://127.0.0.1:40570"), 0);
+
+    void *gt_sub = zmq_socket(zctx, ZMQ_SUB);
+    ASSERT_NE(gt_sub, nullptr);
+    zmq_setsockopt(gt_sub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(gt_sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(gt_sub, "tcp://127.0.0.1:40595"), 0);
+
+    auto driver  = std::make_shared<rclcpp::Node>("test_b12_driver");
+    auto imu_pub = driver->create_publisher<sensor_msgs::msg::Imu>("/test_b12_bridge/imu", rclcpp::QoS(10).reliable());
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    gz::transport::Node gz_pub_node;
+    auto clk_pub      = gz_pub_node.Advertise<gz::msgs::Clock>("/clock");
+    auto gt_gz_pub    = gz_pub_node.Advertise<gz::msgs::StringMsg>("/test_b12_bridge/ground_truth");
+    auto contacts_pub = gz_pub_node.Advertise<gz::msgs::StringMsg>("/test_b12_bridge/contacts");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // 2. Even with enable_sim_clock=false, /clock updates SimRateScaler (0.5x sim rate scales gyro by 0.5).
+    for (int i = 0; i < 8; ++i)
+    {
+        gz::msgs::Clock cmsg;
+        const int64_t sim_ns = 1000000000LL + static_cast<int64_t>(i) * 10000000LL;  // +10 ms sim per 20 ms wall = 0.5x
+        cmsg.mutable_sim()->set_sec(sim_ns / 1000000000LL);
+        cmsg.mutable_sim()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+        clk_pub.Publish(cmsg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
+    sensor_msgs::msg::Imu imu_msg;
+    imu_msg.angular_velocity.z    = 1.0;
+    imu_msg.linear_acceleration.z = 9.80665;
+    imu_msg.orientation.w         = 1.0;
+    std::vector<uint8_t> imu_frame;
+    zmq_pollitem_t imu_item{imu_sub, 0, ZMQ_POLLIN, 0};
+    for (int i = 0; i < 15 && imu_frame.empty(); ++i)
+    {
+        imu_pub->publish(imu_msg);
+        if (zmq_poll(&imu_item, 1, 50) > 0 && (imu_item.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t zm;
+            zmq_msg_init(&zm);
+            if (zmq_msg_recv(&zm, imu_sub, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&zm));
+                imu_frame.assign(ptr, ptr + zmq_msg_size(&zm));
+            }
+            zmq_msg_close(&zm);
+        }
+    }
+    ASSERT_GE(imu_frame.size(), 32u + 88u);
+    double gz_out = 0.0;
+    // GZS1 IMU payload layout: accel[3] (24 B), gyro[3] (24 B) -> gyro_z at offset 32 + 40.
+    std::memcpy(&gz_out, imu_frame.data() + 32u + 40u, sizeof(gz_out));
+    EXPECT_LT(gz_out, 0.75) << "SimRateScaler must be active even when enable_sim_clock=false (gz_out=" << gz_out << ")";
+    EXPECT_GT(gz_out, 0.25);
+
+    // 3. Contacts telemetry merges into Ground Truth JSON on ZMQ 26595.
+    gz::msgs::StringMsg cjs;
+    cjs.set_data("{\"sim_ns\":2000000000,\"contact_seq\":3,\"contact_count\":1,"
+                 "\"contacts\":[{\"self\":\"lifter_amr::base_link::lifter_body_col\","
+                 "\"other\":\"rack::post\",\"px\":1.0,\"py\":0.0,\"pz\":0.1,"
+                 "\"nx\":1.0,\"ny\":0.0,\"nz\":0.0,\"depth_m\":0.004}]}");
+    contacts_pub.Publish(cjs);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    gz::msgs::StringMsg gt_msg;
+    gt_msg.set_data("{\"sim_time_ns\":2000000000,\"x\":1.000000,\"y\":0.000000,\"z\":0.000000,"
+                    "\"yaw\":0.000000,\"qx\":0.000000,\"qy\":0.000000,\"qz\":0.000000,\"qw\":1.000000,"
+                    "\"vx\":0.000000,\"vy\":0.000000,\"wz\":0.000000}");
+    std::string recv_gt;
+    zmq_pollitem_t gt_item{gt_sub, 0, ZMQ_POLLIN, 0};
+    for (int i = 0; i < 15 && recv_gt.empty(); ++i)
+    {
+        gt_gz_pub.Publish(gt_msg);
+        if (zmq_poll(&gt_item, 1, 50) > 0 && (gt_item.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t zm;
+            zmq_msg_init(&zm);
+            if (zmq_msg_recv(&zm, gt_sub, ZMQ_DONTWAIT) > 0)
+            {
+                recv_gt.assign(static_cast<const char *>(zmq_msg_data(&zm)), zmq_msg_size(&zm));
+            }
+            zmq_msg_close(&zm);
+        }
+    }
+    EXPECT_NE(recv_gt.find("\"sim_time_ns\":2000000000"), std::string::npos);
+    EXPECT_NE(recv_gt.find("\"contact_count\":1"), std::string::npos);
+    EXPECT_NE(recv_gt.find("\"contact_seq\":3"), std::string::npos);
+    EXPECT_NE(recv_gt.find("\"other\":\"rack::post\""), std::string::npos);
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(imu_sub);
+    zmq_close(gt_sub);
+    zmq_ctx_term(zctx);
+}
+
 }  // namespace

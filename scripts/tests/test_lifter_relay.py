@@ -28,10 +28,12 @@ class LifterRelay(unittest.TestCase):
     def test_optional_streams(self):
         self.check_ports([], [])
         self.check_ports(["--enable-depth"], [26575, 26576])
-        self.check_ports(["--enable-sim-clock"], [26549])
+        self.check_ports(["--enable-sim-clock"], [26549, 26594])
+        container_launch = (ROOT / "docker" / "container_launch.sh").read_text(encoding="utf-8")
+        self.assertIn("26594.sock=127.0.0.1:26594", container_launch)
 
     def test_forwarded_launch_arguments(self):
-        self.check_ports(["--", "enable_depth:=true", "enable_sim_clock:=true"], [26549, 26575, 26576])
+        self.check_ports(["--", "enable_depth:=true", "enable_sim_clock:=true"], [26549, 26594, 26575, 26576])
 
     def test_local_assets(self):
         result = launch("--local-assets", "--enable-depth", "--enable-sim-clock")
@@ -48,7 +50,7 @@ class LifterRelay(unittest.TestCase):
         result = launch("--enable-depth", "--", "transport_mode:=ros2")
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertIn("require GZS1", result.stderr)
-        self.check_ports(["--enable-sim-clock", "--", "transport_mode:=both"], [26549])
+        self.check_ports(["--enable-sim-clock", "--", "transport_mode:=both"], [26549, 26594])
 
     def test_depth_requires_a_depth_model(self):
         result = launch("--enable-depth", robot="generic_diff_drive")
