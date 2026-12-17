@@ -195,6 +195,16 @@ if(BUILD_TESTING)
     target_compile_options(test_walking_person_trajectory PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_walking_person_trajectory COMMAND test_walking_person_trajectory)
 
+    add_executable(test_walking_person_yield
+        tests/test_walking_person_yield.cpp
+    )
+    target_link_libraries(test_walking_person_yield PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_walking_person_yield PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_walking_person_yield COMMAND test_walking_person_yield)
+
     add_executable(test_depth_camera_raycaster
         ../cpp/tests/test_depth_camera_raycaster.cpp
     )

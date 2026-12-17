@@ -1,0 +1,374 @@
+#include <gazebo_sim_policy/WalkingPersonTrajectory.h>
+
+#include <cmath>
+#include <limits>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace gazebo_sim
+{
+namespace
+{
+
+constexpr double kLifterHalfLengthM = 0.68;
+constexpr double kLifterHalfWidthM = 0.36;
+constexpr double kHipHalfSepYM = 0.11;
+constexpr double kLegRadiusM = 0.065;
+constexpr double kTorsoRadiusM = 0.17;
+
+double minPersonBodyClearanceToRobotM(const WalkingPersonSample &s, const RobotObstacle2D &obs)
+{
+    const double torso_clear_m = signedDistanceToRobotObb2D(s.x_m, s.y_m, obs) - kTorsoRadiusM;
+    const double left_x_m = -std::sin(s.yaw_rad);
+    const double left_y_m = std::cos(s.yaw_rad);
+    const double world_pt_lleg_x_m = s.x_m + kHipHalfSepYM * left_x_m;
+    const double world_pt_lleg_y_m = s.y_m + kHipHalfSepYM * left_y_m;
+    const double world_pt_rleg_x_m = s.x_m - kHipHalfSepYM * left_x_m;
+    const double world_pt_rleg_y_m = s.y_m - kHipHalfSepYM * left_y_m;
+    const double lleg_clear_m = signedDistanceToRobotObb2D(world_pt_lleg_x_m, world_pt_lleg_y_m, obs) - kLegRadiusM;
+    const double rleg_clear_m = signedDistanceToRobotObb2D(world_pt_rleg_x_m, world_pt_rleg_y_m, obs) - kLegRadiusM;
+    return std::min(torso_clear_m, std::min(lleg_clear_m, rleg_clear_m));
+}
+
+WalkingPersonConfig makeStraightConfig(bool yield_enabled)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 1.0;
+    cfg.stride_length_m = 1.30;
+    cfg.max_leg_swing_rad = 0.35;
+    cfg.max_arm_swing_rad = 0.25;
+    cfg.gait_taper_m = 0.15;
+    cfg.z_m = 0.0;
+    cfg.loop = false;
+    cfg.waypoints = {
+        {0.0, 0.0, 0.0},
+        {12.0, 0.0, 0.0},
+    };
+    cfg.yield_enabled = yield_enabled;
+    cfg.yield_stop_radius_m = 1.15;
+    cfg.yield_detour_offset_m = 0.95;
+    cfg.yield_robot_half_length_m = kLifterHalfLengthM;
+    cfg.yield_robot_half_width_m = kLifterHalfWidthM;
+    cfg.yield_wait_before_detour_s = 1.5;
+    return cfg;
+}
+
+WalkingPersonConfig makeWorkerFollowD3Config(bool yield_enabled)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 1.05;
+    cfg.stride_length_m = 1.30;
+    cfg.max_leg_swing_rad = 0.35;
+    cfg.max_arm_swing_rad = 0.25;
+    cfg.gait_taper_m = 0.15;
+    cfg.z_m = 0.0;
+    cfg.loop = true;
+    cfg.waypoints = {
+        {2.0, -4.0, 15.0},
+        {9.5, -3.8, 0.0},
+        {16.5, -3.8, 0.0},
+        {18.2, -2.0, 0.0},
+        {18.2, 2.8, 0.0},
+        {16.5, 4.4, 0.0},
+        {10.0, 4.4, 0.0},
+        {3.5, 4.4, 0.0},
+        {1.8, 2.8, 0.0},
+        {1.8, -2.0, 0.0},
+    };
+    cfg.yield_enabled = yield_enabled;
+    cfg.yield_stop_radius_m = 1.15;
+    cfg.yield_detour_offset_m = 0.95;
+    cfg.yield_robot_half_length_m = kLifterHalfLengthM;
+    cfg.yield_robot_half_width_m = kLifterHalfWidthM;
+    cfg.yield_wait_before_detour_s = 1.5;
+    cfg.yield_corridor_half_width_m = 1.40;
+    return cfg;
+}
+
+TEST(WalkingPersonYieldTest, DisabledYieldIsBitIdenticalToLegacySample)
+{
+    const WalkingPersonConfig cfg = makeWorkerFollowD3Config(/*yield_enabled=*/false);
+    ASSERT_FALSE(cfg.yield_enabled);
+    ASSERT_DOUBLE_EQ(cfg.trigger_robot_within_m, 0.0);
+
+    WalkingPersonTrajectory legacy(cfg);
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(legacy.valid());
+    ASSERT_TRUE(ctrl.valid());
+
+    // Place a robot directly on the path; disabled yield must ignore it bit-for-bit.
+    const std::vector<RobotObstacle2D> robots = {
+        {5.0, -3.9, 0.0, kLifterHalfLengthM, kLifterHalfWidthM},
+    };
+
+    double t_s = 0.0;
+    constexpr double kDtSec = 0.02;
+    for (int i = 0; i < 4000; ++i)
+    {
+        t_s += kDtSec;
+        const WalkingPersonSample expected = legacy.sample(t_s);
+        const WalkingPersonSample actual = ctrl.step(kDtSec, robots);
+        EXPECT_DOUBLE_EQ(actual.x_m, expected.x_m);
+        EXPECT_DOUBLE_EQ(actual.y_m, expected.y_m);
+        EXPECT_DOUBLE_EQ(actual.z_m, expected.z_m);
+        EXPECT_DOUBLE_EQ(actual.yaw_rad, expected.yaw_rad);
+        EXPECT_DOUBLE_EQ(actual.speed_mps, expected.speed_mps);
+        EXPECT_DOUBLE_EQ(actual.left_hip_rad, expected.left_hip_rad);
+        EXPECT_DOUBLE_EQ(actual.right_hip_rad, expected.right_hip_rad);
+        EXPECT_DOUBLE_EQ(actual.left_shoulder_rad, expected.left_shoulder_rad);
+        EXPECT_DOUBLE_EQ(actual.right_shoulder_rad, expected.right_shoulder_rad);
+        EXPECT_EQ(actual.paused, expected.paused);
+        EXPECT_EQ(actual.finished, expected.finished);
+    }
+}
+
+TEST(WalkingPersonYieldTest, StopsWaitsDetoursAndRejoinsAroundStationaryLifterRobot)
+{
+    const WalkingPersonConfig cfg = makeStraightConfig(/*yield_enabled=*/true);
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid()) << ctrl.error();
+
+    const RobotObstacle2D world_robot{5.0, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM};
+    const std::vector<RobotObstacle2D> robots = {world_robot};
+
+    bool saw_yielding_stop = false;
+    bool saw_detouring = false;
+    double max_abs_lateral_m = 0.0;
+    double min_center_obb_dist_m = std::numeric_limits<double>::infinity();
+    double min_body_clear_m = std::numeric_limits<double>::infinity();
+    double stopped_duration_s = 0.0;
+
+    constexpr double kDtSec = 0.02;
+    WalkingPersonSample last{};
+    for (int i = 0; i < 1200; ++i)
+    {
+        last = ctrl.step(kDtSec, robots);
+        const double center_dist_m = signedDistanceToRobotObb2D(last.x_m, last.y_m, world_robot);
+        const double body_clear_m = minPersonBodyClearanceToRobotM(last, world_robot);
+        min_center_obb_dist_m = std::min(min_center_obb_dist_m, center_dist_m);
+        min_body_clear_m = std::min(min_body_clear_m, body_clear_m);
+        max_abs_lateral_m = std::max(max_abs_lateral_m, std::abs(last.y_m));
+
+        if (ctrl.yieldState() == WalkingYieldState::Yielding && last.speed_mps < 0.05)
+        {
+            saw_yielding_stop = true;
+            stopped_duration_s += kDtSec;
+        }
+        if (ctrl.yieldState() == WalkingYieldState::Detouring)
+        {
+            saw_detouring = true;
+        }
+    }
+
+    EXPECT_TRUE(saw_yielding_stop);
+    EXPECT_GE(stopped_duration_s, 1.40);
+    EXPECT_TRUE(saw_detouring);
+    EXPECT_GE(max_abs_lateral_m, 0.85);
+    EXPECT_GT(min_center_obb_dist_m, 0.35);
+    EXPECT_GT(min_body_clear_m, 0.15);
+    EXPECT_TRUE(last.finished);
+    EXPECT_NEAR(last.x_m, 12.0, 0.02);
+    EXPECT_NEAR(last.y_m, 0.0, 0.02);
+    EXPECT_EQ(ctrl.yieldState(), WalkingYieldState::Nominal);
+}
+
+TEST(WalkingPersonYieldTest, ReturnLapExactD3GeometryNeverOverlapsStationaryRobotDeck)
+{
+    // Exact D3 grazing & centered return-lap scenarios on worker_follow.sdf:
+    // Return leg runs (1.8, 2.8) -> (1.8, -2.0) -> (2.0, -4.0).
+    // Robot offset so right leg clips ~49 mm inside deck when yield_enabled=false.
+    const RobotObstacle2D world_robot_grazing{1.314, -0.5, -1.5707963268, kLifterHalfLengthM, kLifterHalfWidthM};
+    const RobotObstacle2D world_robot_centered{1.80, -0.5, -1.5707963268, kLifterHalfLengthM, kLifterHalfWidthM};
+
+    // Baseline check: legacy fixed trajectory DOES overlap the grazing stationary robot deck.
+    {
+        WalkingPersonTrajectory legacy(makeWorkerFollowD3Config(/*yield_enabled=*/false));
+        double min_legacy_clear_m = std::numeric_limits<double>::infinity();
+        for (int i = 0; i < 6000; ++i)
+        {
+            const WalkingPersonSample s = legacy.sample(0.02 * static_cast<double>(i));
+            min_legacy_clear_m = std::min(min_legacy_clear_m, minPersonBodyClearanceToRobotM(s, world_robot_grazing));
+        }
+        EXPECT_LT(min_legacy_clear_m, -0.04);
+    }
+
+    // With yield_enabled=true, both grazing and centered return-lap robots keep strictly positive clearance.
+    for (const RobotObstacle2D &world_robot : {world_robot_grazing, world_robot_centered})
+    {
+        WalkingPersonYieldController ctrl(makeWorkerFollowD3Config(/*yield_enabled=*/true));
+        ASSERT_TRUE(ctrl.valid());
+        const std::vector<RobotObstacle2D> robots = {world_robot};
+        double min_body_clear_m = std::numeric_limits<double>::infinity();
+        double min_center_dist_m = std::numeric_limits<double>::infinity();
+        bool saw_detour = false;
+
+        constexpr double kDtSec = 0.02;
+        for (int i = 0; i < 6500; ++i)
+        {
+            const WalkingPersonSample s = ctrl.step(kDtSec, robots);
+            ASSERT_TRUE(std::isfinite(s.x_m));
+            ASSERT_TRUE(std::isfinite(s.y_m));
+            ASSERT_TRUE(std::isfinite(s.yaw_rad));
+            min_center_dist_m = std::min(min_center_dist_m, signedDistanceToRobotObb2D(s.x_m, s.y_m, world_robot));
+            min_body_clear_m = std::min(min_body_clear_m, minPersonBodyClearanceToRobotM(s, world_robot));
+            if (ctrl.yieldState() == WalkingYieldState::Detouring)
+            {
+                saw_detour = true;
+            }
+        }
+        EXPECT_TRUE(saw_detour);
+        EXPECT_GT(min_center_dist_m, 0.35);
+        EXPECT_GT(min_body_clear_m, 0.15);
+    }
+}
+
+TEST(WalkingPersonYieldTest, ProximityStepOutTriggerHoldsBehindRackUntilRobotEntersRadius)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 0.85;
+    cfg.loop = false;
+    cfg.waypoints = {
+        {4.0, 5.0, 0.0},
+        {1.0, 5.0, 0.0},
+        {1.0, 0.0, 0.0},
+    };
+    cfg.yield_enabled = true;
+    cfg.trigger_robot_within_m = 5.5;
+
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid());
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Robot far away (> 5.5 m): worker remains completely stationary behind rack.
+    const std::vector<RobotObstacle2D> far_robots = {
+        {12.0, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM},
+    };
+    for (int i = 0; i < 100; ++i)
+    {
+        const WalkingPersonSample s = ctrl.step(0.02, far_robots);
+        EXPECT_FALSE(ctrl.triggered());
+        EXPECT_TRUE(s.paused);
+        EXPECT_NEAR(s.x_m, 4.0, 1e-9);
+        EXPECT_NEAR(s.y_m, 5.0, 1e-9);
+        EXPECT_DOUBLE_EQ(s.left_hip_rad, 0.0);
+    }
+
+    // Robot approaches within trigger radius (distance = 5.0 m <= 5.5 m).
+    const std::vector<RobotObstacle2D> near_robots = {
+        {4.0, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM},
+    };
+    WalkingPersonSample after{};
+    for (int i = 0; i < 150; ++i)
+    {
+        after = ctrl.step(0.02, near_robots);
+    }
+    EXPECT_TRUE(ctrl.triggered());
+    EXPECT_LT(after.x_m, 2.0);
+    EXPECT_GT(after.speed_mps, 0.5);
+}
+
+TEST(WalkingPersonYieldTest, HandlesNanMissingRobotPauseResetCorridorClampAndMultiRobot)
+{
+    WalkingPersonConfig cfg = makeStraightConfig(/*yield_enabled=*/true);
+    cfg.yield_corridor_half_width_m = 0.60;  // Narrow corridor: cannot fit 0.95 m detour.
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid());
+
+    // NaN / Inf / non-positive robot obstacles are ignored safely with zero NaNs.
+    const double nan_val = std::numeric_limits<double>::quiet_NaN();
+    const double inf_val = std::numeric_limits<double>::infinity();
+    const std::vector<RobotObstacle2D> bad_robots = {
+        {nan_val, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM},
+        {5.0, inf_val, 0.0, kLifterHalfLengthM, kLifterHalfWidthM},
+        {5.0, 0.0, 0.0, -0.5, kLifterHalfWidthM},
+    };
+    const WalkingPersonSample s_bad_dt = ctrl.step(nan_val, bad_robots);
+    EXPECT_TRUE(std::isfinite(s_bad_dt.x_m));
+    EXPECT_TRUE(std::isfinite(s_bad_dt.y_m));
+
+    const WalkingPersonSample s_zero_dt = ctrl.step(0.0, bad_robots);
+    EXPECT_NEAR(s_zero_dt.x_m, 0.0, 1e-9);
+
+    for (int i = 0; i < 50; ++i)
+    {
+        const WalkingPersonSample s = ctrl.step(0.02, bad_robots);
+        ASSERT_TRUE(std::isfinite(s.x_m));
+        ASSERT_TRUE(std::isfinite(s.y_m));
+        ASSERT_TRUE(std::isfinite(s.yaw_rad));
+    }
+    EXPECT_GT(ctrl.currentSample().x_m, 0.5);
+
+    // Narrow corridor blocked wall-to-wall: holds safely in Yielding rather than clipping wall or robot.
+    const RobotObstacle2D blocker{5.0, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM};
+    const std::vector<RobotObstacle2D> blocked = {blocker};
+    for (int i = 0; i < 400; ++i)
+    {
+        const WalkingPersonSample s = ctrl.step(0.02, blocked);
+        EXPECT_GT(minPersonBodyClearanceToRobotM(s, blocker), 0.10);
+        EXPECT_LE(std::abs(s.y_m), cfg.yield_corridor_half_width_m + 1e-6);
+    }
+    EXPECT_EQ(ctrl.yieldState(), WalkingYieldState::Yielding);
+
+    // Once robot clears (empty robot list), pedestrian resumes smoothly to finish.
+    const std::vector<RobotObstacle2D> no_robots{};
+    for (int i = 0; i < 500; ++i)
+    {
+        ctrl.step(0.02, no_robots);
+    }
+    EXPECT_TRUE(ctrl.currentSample().finished);
+
+    // Reset returns cleanly to waypoint 0.
+    ctrl.reset();
+    EXPECT_NEAR(ctrl.currentSample().x_m, 0.0, 1e-9);
+    EXPECT_NEAR(ctrl.currentSample().y_m, 0.0, 1e-9);
+    EXPECT_EQ(ctrl.yieldState(), WalkingYieldState::Nominal);
+
+    // Model name parsing and fleet suffix matching.
+    const auto defaults = parseYieldRobotModelNames("");
+    EXPECT_TRUE(matchesYieldRobotModelName("lifter_amr", defaults));
+    EXPECT_TRUE(matchesYieldRobotModelName("lifter_amr_2", defaults));
+    EXPECT_TRUE(matchesYieldRobotModelName("trolley_cart", defaults));
+    EXPECT_TRUE(matchesYieldRobotModelName("moons", defaults));
+    EXPECT_TRUE(matchesYieldRobotModelName("leadshine1", defaults));
+    EXPECT_TRUE(matchesYieldRobotModelName("generic_diff_drive", defaults));
+    EXPECT_FALSE(matchesYieldRobotModelName("pallet_rack_01", defaults));
+
+    const auto custom = parseYieldRobotModelNames(" lifter_amr , custom_amr ");
+    ASSERT_EQ(custom.size(), 2u);
+    EXPECT_TRUE(matchesYieldRobotModelName("custom_amr", custom));
+    EXPECT_FALSE(matchesYieldRobotModelName("moons", custom));
+}
+
+TEST(WalkingPersonYieldTest, MultiRobotStaggeredCorridorKeepsPositiveClearanceFromAllRobots)
+{
+    WalkingPersonConfig cfg = makeStraightConfig(/*yield_enabled=*/true);
+    cfg.waypoints = {
+        {0.0, 0.0, 0.0},
+        {16.0, 0.0, 0.0},
+    };
+    cfg.yield_corridor_half_width_m = 2.0;
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid());
+
+    // Two stationary robots at x=4.5 (slightly left) and x=10.5 (slightly right).
+    const RobotObstacle2D world_robot_a{4.5, 0.25, 0.0, kLifterHalfLengthM, kLifterHalfWidthM};
+    const RobotObstacle2D world_robot_b{10.5, -0.25, 0.0, kLifterHalfLengthM, kLifterHalfWidthM};
+    const std::vector<RobotObstacle2D> robots = {world_robot_a, world_robot_b};
+
+    double min_clear_a_m = std::numeric_limits<double>::infinity();
+    double min_clear_b_m = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < 1800; ++i)
+    {
+        const WalkingPersonSample s = ctrl.step(0.02, robots);
+        min_clear_a_m = std::min(min_clear_a_m, minPersonBodyClearanceToRobotM(s, world_robot_a));
+        min_clear_b_m = std::min(min_clear_b_m, minPersonBodyClearanceToRobotM(s, world_robot_b));
+    }
+    EXPECT_GT(min_clear_a_m, 0.15);
+    EXPECT_GT(min_clear_b_m, 0.15);
+    EXPECT_TRUE(ctrl.currentSample().finished);
+    EXPECT_NEAR(ctrl.currentSample().y_m, 0.0, 0.02);
+}
+
+}  // namespace
+}  // namespace gazebo_sim

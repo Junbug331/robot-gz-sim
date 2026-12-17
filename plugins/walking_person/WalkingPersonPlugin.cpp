@@ -1,5 +1,6 @@
 #include <gazebo_sim_policy/WalkingPersonTrajectory.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <mutex>
@@ -16,6 +17,9 @@
 #include <gz/sim/Util.hh>
 #include <gz/sim/components/JointPositionReset.hh>
 #include <gz/sim/components/Kinematic.hh>
+#include <gz/sim/components/Model.hh>
+#include <gz/sim/components/Name.hh>
+#include <gz/sim/components/Static.hh>
 #include <gz/transport/Node.hh>
 #include <sdf/Element.hh>
 #include <spdlog/spdlog.h>
@@ -69,6 +73,26 @@ public:
         cfg.gait_taper_m = sdf->Get<double>("gait_taper_m", cfg.gait_taper_m).first;
         cfg.z_m = sdf->Get<double>("z_m", cfg.z_m).first;
         cfg.loop = sdf->Get<bool>("loop", cfg.loop).first;
+        cfg.yield_enabled = sdf->Get<bool>("yield_enabled", cfg.yield_enabled).first;
+        cfg.yield_stop_radius_m = sdf->Get<double>("yield_stop_radius_m", cfg.yield_stop_radius_m).first;
+        cfg.yield_detour_offset_m = sdf->Get<double>("yield_detour_offset_m", cfg.yield_detour_offset_m).first;
+        cfg.yield_robot_half_length_m =
+            sdf->Get<double>("yield_robot_half_length_m", cfg.yield_robot_half_length_m).first;
+        cfg.yield_robot_half_width_m =
+            sdf->Get<double>("yield_robot_half_width_m", cfg.yield_robot_half_width_m).first;
+        cfg.yield_wait_before_detour_s =
+            sdf->Get<double>("yield_wait_before_detour_s", cfg.yield_wait_before_detour_s).first;
+        cfg.yield_corridor_half_width_m =
+            sdf->Get<double>("yield_corridor_half_width_m", cfg.yield_corridor_half_width_m).first;
+        cfg.yield_person_radius_m = sdf->Get<double>("yield_person_radius_m", cfg.yield_person_radius_m).first;
+        cfg.yield_safety_margin_m = sdf->Get<double>("yield_safety_margin_m", cfg.yield_safety_margin_m).first;
+        cfg.yield_decel_mps2 = sdf->Get<double>("yield_decel_mps2", cfg.yield_decel_mps2).first;
+        cfg.yield_accel_mps2 = sdf->Get<double>("yield_accel_mps2", cfg.yield_accel_mps2).first;
+        cfg.yield_lateral_speed_mps =
+            sdf->Get<double>("yield_lateral_speed_mps", cfg.yield_lateral_speed_mps).first;
+        cfg.trigger_robot_within_m = sdf->Get<double>("trigger_robot_within_m", cfg.trigger_robot_within_m).first;
+        const std::string yield_models_csv = sdf->Get<std::string>("yield_robot_models", "").first;
+        cfg.yield_robot_models = parseYieldRobotModelNames(yield_models_csv);
         update_rate_hz_ = sdf->Get<double>("update_rate_hz", update_rate_hz_).first;
         if (!std::isfinite(update_rate_hz_) || update_rate_hz_ < 0.0) update_rate_hz_ = 50.0;
         min_update_dt_s_ = update_rate_hz_ > 0.0 ? (1.0 / update_rate_hz_) : 0.0;
@@ -97,10 +121,17 @@ public:
             return;
         }
 
-        if (!trajectory_.configure(cfg))
+        if (!trajectory_.configure(cfg) || !yield_controller_.configure(cfg))
         {
             spdlog::error("[Gazebo/WalkingPerson] invalid trajectory: {}", trajectory_.error());
             return;
+        }
+        cfg_ = cfg;
+        reactive_mode_ = cfg.yield_enabled || (cfg.trigger_robot_within_m > 0.0);
+        if (reactive_mode_)
+        {
+            tracked_robot_entities_.reserve(8);
+            robot_scratch_.reserve(8);
         }
 
         left_hip_ = model_.JointByName(ecm, sdf->Get<std::string>("left_hip_joint", "left_hip_joint").first);
@@ -123,27 +154,40 @@ public:
         }
 
         sim_time_s_ = 0.0;
+        last_step_sim_s_ = 0.0;
         last_apply_sim_s_ = -phase_offset_s_;
         has_last_sample_ = false;
+        initial_robot_scan_done_ = false;
+        tracked_robot_entities_.clear();
         configured_ = true;
-        applySample(trajectory_.sample(0.0), ecm, /*force=*/true);
+        const WalkingPersonSample init_sample =
+            reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
+        applySample(init_sample, ecm, /*force=*/true);
         last_apply_sim_s_ = -phase_offset_s_;
 
-        spdlog::info("[Gazebo/WalkingPerson] configured model={} waypoints={} speed_mps={:.2f} period_s={:.2f} loop={} kinematic_toggle_topic={}",
-                     model_.Name(ecm),
-                     cfg.waypoints.size(),
-                     cfg.speed_mps,
-                     trajectory_.totalPeriodSec(),
-                     cfg.loop,
-                     kinematic_toggle_topic_.empty() ? "<none>" : kinematic_toggle_topic_);
+        spdlog::info(
+            "[Gazebo/WalkingPerson] configured model={} waypoints={} speed_mps={:.2f} period_s={:.2f} "
+            "loop={} yield_enabled={} trigger_robot_within_m={:.2f} kinematic_toggle_topic={}",
+            model_.Name(ecm),
+            cfg.waypoints.size(),
+            cfg.speed_mps,
+            trajectory_.totalPeriodSec(),
+            cfg.loop,
+            cfg.yield_enabled,
+            cfg.trigger_robot_within_m,
+            kinematic_toggle_topic_.empty() ? "<none>" : kinematic_toggle_topic_);
     }
 
     void Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm) override
     {
         if (!configured_) return;
         sim_time_s_ = 0.0;
+        last_step_sim_s_ = 0.0;
         last_apply_sim_s_ = -phase_offset_s_;
         has_last_sample_ = false;
+        initial_robot_scan_done_ = false;
+        tracked_robot_entities_.clear();
+        yield_controller_.reset();
         {
             std::lock_guard<std::mutex> lock(toggle_mutex_);
             has_pending_kinematic_ = false;
@@ -156,7 +200,9 @@ public:
             }
             kinematic_toggled_ = false;
         }
-        applySample(trajectory_.sample(0.0), ecm, /*force=*/true);
+        const WalkingPersonSample init_sample =
+            reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
+        applySample(init_sample, ecm, /*force=*/true);
         last_apply_sim_s_ = -phase_offset_s_;
     }
 
@@ -164,6 +210,10 @@ public:
     {
         if (!configured_) return;
         applyPendingKinematicToggle(ecm);
+        if (reactive_mode_)
+        {
+            syncTrackedRobots(ecm);
+        }
         if (info.paused) return;
         const double dt_s = std::chrono::duration<double>(info.dt).count();
         if (std::isfinite(dt_s) && dt_s > 0.0)
@@ -175,10 +225,92 @@ public:
         {
             return;
         }
+        if (reactive_mode_)
+        {
+            collectRobotObstacles(ecm);
+            const double step_dt_s = sim_time_s_ - last_step_sim_s_;
+            last_step_sim_s_ = sim_time_s_;
+            applySample(yield_controller_.step(step_dt_s, robot_scratch_), ecm, /*force=*/false);
+            return;
+        }
         applySample(trajectory_.sample(sim_time_s_), ecm, /*force=*/false);
     }
 
 private:
+    void tryTrackRobotModel(gz::sim::Entity model_ent,
+                            const std::string &model_name,
+                            const gz::sim::EntityComponentManager &ecm)
+    {
+        if (model_ent == model_.Entity() || model_ent == gz::sim::kNullEntity) return;
+        if (const auto *st = ecm.Component<gz::sim::components::Static>(model_ent); st && st->Data())
+        {
+            return;
+        }
+        if (!matchesYieldRobotModelName(model_name, cfg_.yield_robot_models)) return;
+        if (std::find(tracked_robot_entities_.begin(), tracked_robot_entities_.end(), model_ent) ==
+            tracked_robot_entities_.end())
+        {
+            tracked_robot_entities_.push_back(model_ent);
+        }
+    }
+
+    void syncTrackedRobots(const gz::sim::EntityComponentManager &ecm)
+    {
+        if (!initial_robot_scan_done_)
+        {
+            initial_robot_scan_done_ = true;
+            ecm.Each<gz::sim::components::Model, gz::sim::components::Name>(
+                [this, &ecm](const gz::sim::Entity &ent,
+                             const gz::sim::components::Model *,
+                             const gz::sim::components::Name *name_comp) {
+                    if (name_comp)
+                    {
+                        tryTrackRobotModel(ent, name_comp->Data(), ecm);
+                    }
+                    return true;
+                });
+        }
+        else
+        {
+            ecm.EachNew<gz::sim::components::Model, gz::sim::components::Name>(
+                [this, &ecm](const gz::sim::Entity &ent,
+                             const gz::sim::components::Model *,
+                             const gz::sim::components::Name *name_comp) {
+                    if (name_comp)
+                    {
+                        tryTrackRobotModel(ent, name_comp->Data(), ecm);
+                    }
+                    return true;
+                });
+        }
+
+        ecm.EachRemoved<gz::sim::components::Model>(
+            [this](const gz::sim::Entity &ent, const gz::sim::components::Model *) {
+                tracked_robot_entities_.erase(
+                    std::remove(tracked_robot_entities_.begin(), tracked_robot_entities_.end(), ent),
+                    tracked_robot_entities_.end());
+                return true;
+            });
+    }
+
+    void collectRobotObstacles(const gz::sim::EntityComponentManager &ecm)
+    {
+        robot_scratch_.clear();
+        for (const auto robot_ent : tracked_robot_entities_)
+        {
+            const gz::math::Pose3d world_T_robot = gz::sim::worldPose(robot_ent, ecm);
+            RobotObstacle2D obs{};
+            obs.world_t_robot_x_m = world_T_robot.Pos().X();
+            obs.world_t_robot_y_m = world_T_robot.Pos().Y();
+            obs.world_yaw_robot_rad = world_T_robot.Rot().Yaw();
+            obs.half_length_m = cfg_.yield_robot_half_length_m;
+            obs.half_width_m = cfg_.yield_robot_half_width_m;
+            if (isRobotObstacleValid(obs))
+            {
+                robot_scratch_.push_back(obs);
+            }
+        }
+    }
     void onKinematicToggle(const gz::msgs::Boolean &msg)
     {
         std::lock_guard<std::mutex> lock(toggle_mutex_);
@@ -257,8 +389,15 @@ private:
     gz::sim::Entity right_hip_{gz::sim::kNullEntity};
     gz::sim::Entity left_shoulder_{gz::sim::kNullEntity};
     gz::sim::Entity right_shoulder_{gz::sim::kNullEntity};
+    WalkingPersonConfig cfg_{};
     WalkingPersonTrajectory trajectory_{};
+    WalkingPersonYieldController yield_controller_{};
+    bool reactive_mode_ = false;
+    bool initial_robot_scan_done_ = false;
+    std::vector<gz::sim::Entity> tracked_robot_entities_;
+    std::vector<RobotObstacle2D> robot_scratch_;
     double sim_time_s_ = 0.0;
+    double last_step_sim_s_ = 0.0;
     double update_rate_hz_ = 50.0;
     double min_update_dt_s_ = 0.02;
     double phase_offset_s_ = 0.0;
