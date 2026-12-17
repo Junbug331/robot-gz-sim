@@ -3,6 +3,7 @@
 // Gazebo Harmonic System plugin driving a 6-axis manipulator via synchronized trapezoidal
 // velocity control over /gazebo_sim/arm_cmd and publishing 50 Hz state on /gazebo_sim/arm_state.
 
+#include "ArmSelfCollisionGuard.h"
 #include "gazebo_sim_policy/ArmKinematicsAndEncoderModel.h"
 #include "gazebo_sim_policy/ArmTrajectoryController.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
@@ -52,6 +53,9 @@ private:
     ArmJointSensorConfig         sensor_cfg_;
     ArmJointSensorModel          sensor_model_{};
     uint32_t                     rng_seed_ = 0u;
+    bool                         enable_self_collision_guard_  = false;
+    bool                         self_collision_protective_stop_ = false;
+    ArmSelfCollisionGuard        self_collision_guard_{};
 
     std::mutex                      cmd_mutex_;
     std::deque<PluginArmCmdPacket>  pending_cmds_;

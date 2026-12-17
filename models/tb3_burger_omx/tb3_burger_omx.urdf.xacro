@@ -284,6 +284,25 @@
       topic="${fleet_bumper_contacts_topic}"
       enable="$(arg enable_bumper_contact)"/>
 
+  <!-- Physical arm-vs-chassis/LiDAR self-collision: non-adjacent links cleared at ready/stowed/reach (>= +9.9 mm);
+       wheels, casters, and base turret links (link1, link2) stay excluded from self-collision. -->
+  <gazebo>
+    <self_collide>true</self_collide>
+  </gazebo>
+  <gazebo reference="base_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="lidar_0_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link3"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link4"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link5"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="gripper_left_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="gripper_right_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="wrist_d435_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link1"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="link2"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="left_wheel_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="right_wheel_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="caster_back_link"><self_collide>false</self_collide></gazebo>
+
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">
       <left_joint>left_wheel_joint</left_joint>

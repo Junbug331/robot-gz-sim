@@ -503,6 +503,46 @@
       <limit lower="-3.054326190990" upper="3.054326190990" effort="500.0" velocity="3.141592653590"/>
       <dynamics damping="0.2" friction="0.0"/>
     </joint>
+
+    <!-- Physical arm-vs-chassis/pedestal self-collision: enable DART self-collision on the model while
+         keeping caster wheels (which sit under the hull skirt), drive wheels, and base/turret links
+         (arm_base_link, arm_link1) on bitmask 0x01 and chassis/pedestal/articulated links on bitmask 0x02. -->
+    <gazebo>
+      <self_collide>true</self_collide>
+    </gazebo>
+    <gazebo reference="base_link"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_pedestal_link"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_link2"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_link3"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_link4"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_link5"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_link6"><self_collide>true</self_collide></gazebo>
+    <gazebo reference="arm_base_link"><self_collide>false</self_collide></gazebo>
+    <gazebo reference="arm_link1"><self_collide>false</self_collide></gazebo>
+    <gazebo reference="left_wheel_link">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x01</collide_bitmask></contact></surface></collision>
+    </gazebo>
+    <gazebo reference="right_wheel_link">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x01</collide_bitmask></contact></surface></collision>
+    </gazebo>
+    <gazebo reference="front_left_caster_wheel_link">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x01</collide_bitmask></contact></surface></collision>
+    </gazebo>
+    <gazebo reference="front_right_caster_wheel_link">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x01</collide_bitmask></contact></surface></collision>
+    </gazebo>
+    <gazebo reference="rear_left_caster_wheel_link">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x01</collide_bitmask></contact></surface></collision>
+    </gazebo>
+    <gazebo reference="rear_right_caster_wheel_link">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x01</collide_bitmask></contact></surface></collision>
+    </gazebo>
   </xacro:if>
 
   <gazebo>
@@ -583,6 +623,7 @@
         <low_remission_max_range_m>8.0</low_remission_max_range_m>
         <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <self_occlude_collision_pattern>lidar_0_pocket_</self_occlude_collision_pattern>
+        <occlude_own_link_patterns>arm_pedestal|arm_base|arm_link</occlude_own_link_patterns>
         <continuous_beam_interp>true</continuous_beam_interp>
         <dropout_prob>0.0</dropout_prob>
         <upside_down>true</upside_down>
@@ -625,6 +666,7 @@
           <low_remission_max_range_m>8.0</low_remission_max_range_m>
           <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
           <self_occlude_collision_pattern>lidar_1_pocket_</self_occlude_collision_pattern>
+          <occlude_own_link_patterns>arm_pedestal|arm_base|arm_link</occlude_own_link_patterns>
           <continuous_beam_interp>true</continuous_beam_interp>
           <dropout_prob>0.0</dropout_prob>
           <upside_down>true</upside_down>

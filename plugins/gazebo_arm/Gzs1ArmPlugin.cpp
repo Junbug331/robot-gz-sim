@@ -64,6 +64,8 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     std::string              vel_deg_str  = "180 180 180 180 180 180";
     std::string              acc_deg_str  = "180 180 180 180 180 180";
 
+    std::string self_collision_profile;
+    double      self_collision_margin_m = 0.002;
     if (sdf)
     {
         if (sdf->HasElement("model_id")) model_id_ = sdf->Get<std::string>("model_id");
@@ -96,6 +98,12 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
         if (sdf->HasElement("joint_encoder_ticks_per_rev"))
             sensor_cfg_.encoder_ticks_per_rev = sdf->Get<unsigned int>("joint_encoder_ticks_per_rev");
         if (sdf->HasElement("rng_seed")) rng_seed_ = sdf->Get<unsigned int>("rng_seed");
+        if (sdf->HasElement("enable_self_collision_guard"))
+            enable_self_collision_guard_ = sdf->Get<bool>("enable_self_collision_guard");
+        if (sdf->HasElement("self_collision_profile"))
+            self_collision_profile = sdf->Get<std::string>("self_collision_profile");
+        if (sdf->HasElement("self_collision_margin_m"))
+            self_collision_margin_m = std::max(0.0, sdf->Get<double>("self_collision_margin_m"));
     }
 
     const std::size_t n = joint_names.size();
@@ -119,6 +127,12 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     cfg_.max_vel_rad_s    = parseDegList(vel_deg_str, n, 180.0);
     cfg_.max_accel_rad_s2 = parseDegList(acc_deg_str, n, 180.0);
     controller_.configure(cfg_);
+    self_collision_protective_stop_ = false;
+    if (enable_self_collision_guard_)
+    {
+        const std::string profile_key = self_collision_profile.empty() ? model_id_ : self_collision_profile;
+        self_collision_guard_.configureByName(profile_key, self_collision_margin_m);
+    }
     const char *seed_source = "explicit";
     if (rng_seed_ == 0u)
     {
@@ -172,6 +186,7 @@ void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentM
         pending_cmds_.clear();
     }
     controller_.resetToInit();
+    self_collision_protective_stop_ = false;
     sensor_model_.reset(rng_seed_);
     next_state_sim_ns_ = 0;
     for (std::size_t i = 0; i < joints_.size(); ++i)
@@ -224,9 +239,43 @@ void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityCo
     for (const auto &pkt : cmds)
     {
         std::string why;
+        if (enable_self_collision_guard_ && pkt.kind == kPluginArmCmdClearFault)
+        {
+            self_collision_protective_stop_ = false;
+        }
+        if (enable_self_collision_guard_ && self_collision_protective_stop_ &&
+            (pkt.kind == kPluginArmCmdEnable || pkt.kind == kPluginArmCmdMoveJoints))
+        {
+            gzwarn << "[Gzs1ArmPlugin] rejected arm command kind=" << pkt.kind
+                   << ": self-collision protective stop is latched (clear fault first)" << std::endl;
+            continue;
+        }
+        if (enable_self_collision_guard_ && pkt.kind == kPluginArmCmdMoveJoints)
+        {
+            ArmSelfCollisionResult col_res;
+            if (!self_collision_guard_.checkJointPath(q_meas, pkt.target_rad, 16u, col_res))
+            {
+                gzwarn << "[Gzs1ArmPlugin] rejected self-colliding arm target: " << col_res.link_a << " <-> "
+                       << col_res.link_b << " clearance=" << col_res.min_clearance_m << " m" << std::endl;
+                continue;
+            }
+        }
         if (!controller_.applyCommand(pkt.kind, pkt.scalar, pkt.target_rad, q_meas, why))
         {
             gzwarn << "[Gzs1ArmPlugin] rejected arm command kind=" << pkt.kind << ": " << why << std::endl;
+        }
+    }
+
+    if (enable_self_collision_guard_ && controller_.enabled() && !self_collision_protective_stop_)
+    {
+        ArmSelfCollisionResult col_res;
+        if (!self_collision_guard_.checkJointPositions(q_meas, col_res))
+        {
+            self_collision_protective_stop_ = true;
+            std::string stop_why;
+            controller_.applyCommand(kPluginArmCmdStop, 0.0, {}, q_meas, stop_why);
+            gzwarn << "[Gzs1ArmPlugin] self-collision protective stop latched: " << col_res.link_a << " <-> "
+                   << col_res.link_b << " clearance=" << col_res.min_clearance_m << " m" << std::endl;
         }
     }
 
@@ -250,6 +299,7 @@ void Gzs1ArmPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::E
     PluginArmStatePacket pkt;
     pkt.sim_ns      = sim_ns;
     pkt.status_bits = controller_.statusBits();
+    if (self_collision_protective_stop_) pkt.status_bits |= kPluginArmStatusProtectiveStop;
     pkt.model_id    = model_id_;
     pkt.pos_rad.assign(n, 0.0);
     pkt.vel_rad_s.assign(n, 0.0);
