@@ -80,7 +80,7 @@ _ROS_ENV_PREAMBLE = (
     "if [ -n \"$_bpid\" ] && [ -r \"/proc/$_bpid/environ\" ]; then "
     "while IFS= read -r -d '' _kv; do "
     "case \"$_kv\" in "
-    "ROS_DOMAIN_ID=*|ROS_AUTOMATIC_DISCOVERY_RANGE=*|RMW_IMPLEMENTATION=*|"
+    "ROS_DOMAIN_ID=*|ROS_AUTOMATIC_DISCOVERY_RANGE=*|ROS_HOME=*|RMW_IMPLEMENTATION=*|"
     "ZENOH_SESSION_CONFIG_URI=*|ZENOH_ROUTER_CONFIG_URI=*) export \"$_kv\" ;; "
     "esac; done < \"/proc/$_bpid/environ\"; fi; "
     "for _s in /opt/ros/*/setup.bash; do [ -f \"$_s\" ] && source \"$_s\" >/dev/null 2>&1; break; done; "
@@ -201,7 +201,7 @@ def discover_bridge_node(
             raise SwitchError("--robot cannot be empty")
         return f"/{ns}/{BRIDGE_NODE_BASENAME}"
 
-    out = run_ros_shell("ros2 node list", container, runner=runner)
+    out = run_ros_shell("ros2 node list --no-daemon", container, runner=runner)
     candidates = [
         line.strip()
         for line in out.splitlines()
@@ -240,7 +240,7 @@ def parse_param_dump(dump_text: str) -> dict[str, bool]:
 def get_status(
     node: str, container: Optional[str], runner: RunnerFn = _default_runner
 ) -> dict[str, bool]:
-    out = run_ros_shell(f"ros2 param dump {shlex.quote(node)}", container, runner=runner)
+    out = run_ros_shell(f"ros2 param dump --no-daemon {shlex.quote(node)}", container, runner=runner)
     states = parse_param_dump(out)
     if not states:
         raise SwitchError(
@@ -260,7 +260,7 @@ def set_sensors(
         return
     q_node = shlex.quote(node)
     parts = [
-        f"ros2 param set {q_node} {shlex.quote(PARAM_PREFIX + sensor)} {'true' if unplugged else 'false'}"
+        f"ros2 param set --no-daemon {q_node} {shlex.quote(PARAM_PREFIX + sensor)} {'true' if unplugged else 'false'}"
         for sensor, unplugged in updates.items()
     ]
     run_ros_shell(" && ".join(parts), container, runner=runner)

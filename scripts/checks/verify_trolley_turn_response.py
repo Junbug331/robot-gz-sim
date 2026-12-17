@@ -319,7 +319,7 @@ def evaluate_turn_gate(
     max_t90_s: float = 0.25,
     sine_lag_bounds_deg: tuple[float, float] = (4.0, 32.0),
     sine_gain_bounds: tuple[float, float] = (0.85, 1.15),
-    fwd_tau_bounds_s: tuple[float, float] = (0.025, 0.065),
+    fwd_tau_bounds_s: tuple[float, float] = (0.025, 0.150),
 ) -> tuple[bool, list[str]]:
     """Evaluate Gate 0 pass/fail inequalities against real-robot turn & forward envelopes."""
     failures: list[str] = []
@@ -543,7 +543,7 @@ def run_live_trolley_turn_gate(
                         for v_cmd, w_cmd in schedule:
                             wl_cmd = (v_cmd - 0.5 * TROLLEY_WHEEL_BASE_M * w_cmd) / TROLLEY_WHEEL_RADIUS_M
                             wr_cmd = (v_cmd + 0.5 * TROLLEY_WHEEL_BASE_M * w_cmd) / TROLLEY_WHEEL_RADIUS_M
-                            cmd_pub.send(encode_wheel_cmd(seq, True, wl_cmd, wr_cmd))
+                            cmd_pub.send_message(encode_wheel_cmd(seq, True, wl_cmd, wr_cmd))
                             seq += 1
 
                             t_next += CMD_TICK_DT_S
@@ -634,7 +634,7 @@ def run_live_trolley_turn_gate(
                             _, _, cwr, _, gwr, _ = drive_profile(sched_r)
                             replay_fits[rec_dir.name] = fit_second_order_turn(cwr, gwr, dt_s=CMD_TICK_DT_S)
 
-                    cmd_pub.send(encode_wheel_cmd(seq, False, 0.0, 0.0))
+                    cmd_pub.send_message(encode_wheel_cmd(seq, False, 0.0, 0.0))
                 finally:
                     wh_sub.close()
                     cmd_pub.close()

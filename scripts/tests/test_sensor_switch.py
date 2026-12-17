@@ -116,6 +116,8 @@ class SensorSwitchTests(unittest.TestCase):
         with redirect_stdout(out):
             rc = sw.main(["--container", "sim_c", "--json", "unplug", "imu", "lidar0"], runner=fake_runner)
         self.assertEqual(rc, 0)
+        self.assertTrue(all("--no-daemon" in " ".join(c) for c in recorded))
+        self.assertTrue(all("ROS_HOME=" in " ".join(c) for c in recorded))
         data = json.loads(out.getvalue())
         self.assertEqual(data["unplugged"], ["imu", "lidar_0"])
         self.assertEqual(data["container"], "sim_c")
