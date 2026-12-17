@@ -916,6 +916,221 @@ TEST(SweptLidarPolicy, MarkerServicePreservesSweptPacket)
     EXPECT_EQ(scan(), without_marker);
 }
 
+TEST(SweptLidarPolicy, CausalSe3SpinWithLeverArmMatchesAnalyticalWall)
+{
+    RigFixture rig;
+    rig.addWall("east_wall", 4.1, 0.0, 0.2, 20.0);  // near face x = +4.0 m
+    // Mount lidar_0_link at an off-center +0.58 m lever arm in model frame.
+    constexpr double kLeverArmM = 0.58;
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(
+        rig.lidar_link, gz::math::Pose3d(kLeverArmM, 0.0, 0.20, 0.0, 0.0, 0.0));
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>/test/causal_lever/swept</swept_topic>"
+        "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>720</num_beams><scan_rate_hz>10.0</scan_rate_hz>"
+        "<slices_per_rev>20</slices_per_rev><continuous_beam_interp>true</continuous_beam_interp>"
+        "<range_noise_std_m>0.0</range_noise_std_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    constexpr double kOmegaRadS = 2.0;
+    for (int ms = 1; ms <= 105 && lidar.publishedScanCount() == 0u; ++ms)
+    {
+        const double t_s = static_cast<double>(ms - 1) * 1e-3;
+        rig.ecm.SetComponentData<gz::sim::components::Pose>(
+            rig.model_ent, gz::math::Pose3d(0.0, 0.0, 0.0, 0.0, 0.0, kOmegaRadS * t_s));
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    const auto &ranges = lidar.lastRangesM();
+    ASSERT_EQ(ranges.size(), 720u);
+
+    double max_err_m = 0.0;
+    int    checked   = 0;
+    for (uint32_t i = 0u; i < 720u; ++i)
+    {
+        const int64_t offset_ns   = computeBeamOffsetNs(i, 720u, 100000000LL, true);
+        const double  t_s         = static_cast<double>(offset_ns) * 1e-9;
+        const double  yaw_rad     = kOmegaRadS * t_s;
+        const double  bearing_rad = -M_PI + static_cast<double>(i) * (2.0 * M_PI / 720.0);
+        const double  dx          = std::cos(yaw_rad + bearing_rad);
+        if (dx < 0.40) continue;
+        const double ox         = kLeverArmM * std::cos(yaw_rad);
+        const double exact_r_m  = (4.0 - ox) / dx;
+        ASSERT_GT(ranges[i], 0.0f) << "beam=" << i;
+        max_err_m = std::max(max_err_m, std::abs(static_cast<double>(ranges[i]) - exact_r_m));
+        ++checked;
+    }
+    ASSERT_GT(checked, 200);
+    EXPECT_LT(max_err_m, 1e-4) << "max_err_m=" << max_err_m;
+}
+
+TEST(SweptLidarPolicy, CausalSe3TracksHighAngularAcceleration)
+{
+    RigFixture rig;
+    rig.addWall("east_wall", 4.1, 0.0, 0.2, 30.0);  // near face x = +4.0 m
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>/test/causal_alpha/swept</swept_topic>"
+        "<fov_min_deg>-60.0</fov_min_deg><fov_max_deg>60.0</fov_max_deg>"
+        "<num_beams>241</num_beams><scan_rate_hz>10.0</scan_rate_hz>"
+        "<slices_per_rev>10</slices_per_rev><continuous_beam_interp>true</continuous_beam_interp>"
+        "<range_noise_std_m>0.0</range_noise_std_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // High angular acceleration alpha = 20 rad/s^2 (changing angular momentum).
+    constexpr double kOmega0RadS  = 0.30;
+    constexpr double kAlphaRadS2  = 20.0;
+    for (int ms = 1; ms <= 105 && lidar.publishedScanCount() == 0u; ++ms)
+    {
+        const double t_s = static_cast<double>(ms - 1) * 1e-3;
+        const double yaw = kOmega0RadS * t_s + 0.5 * kAlphaRadS2 * t_s * t_s;
+        rig.ecm.SetComponentData<gz::sim::components::Pose>(
+            rig.model_ent, gz::math::Pose3d(0.0, 0.0, 0.0, 0.0, 0.0, yaw));
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    const auto &ranges = lidar.lastRangesM();
+    ASSERT_EQ(ranges.size(), 241u);
+
+    const int64_t active_sweep_ns = std::llround(1e8 * (120.0 / 360.0));
+    double        max_angle_err_deg = 0.0;
+    int           checked           = 0;
+    for (uint32_t i = 0u; i < 241u; ++i)
+    {
+        const int64_t offset_ns   = computeBeamOffsetNs(i, 241u, active_sweep_ns, false);
+        const double  t_s         = static_cast<double>(offset_ns) * 1e-9;
+        const double  exact_yaw   = kOmega0RadS * t_s + 0.5 * kAlphaRadS2 * t_s * t_s;
+        const double  bearing_rad = (-60.0 + static_cast<double>(i) * 0.5) * (M_PI / 180.0);
+        const double  world_ang   = exact_yaw + bearing_rad;
+        if (std::abs(world_ang) < 0.25 || std::abs(world_ang) > 1.0) continue;
+        // Invert r = 4.0 / cos(world_ang) back to |world_ang| to verify angular accuracy directly.
+        const double cos_meas = std::clamp(4.0 / static_cast<double>(ranges[i]), -1.0, 1.0);
+        const double meas_ang = std::copysign(std::acos(cos_meas), world_ang);
+        const double err_deg  = std::abs(meas_ang - world_ang) * (180.0 / M_PI);
+        max_angle_err_deg     = std::max(max_angle_err_deg, err_deg);
+        ++checked;
+    }
+    ASSERT_GT(checked, 60);
+    EXPECT_LT(max_angle_err_deg, 0.005) << "max_angle_err_deg=" << max_angle_err_deg;
+}
+
+TEST(SweptLidarPolicy, CausalSe3Applies3DRollPitchTiltDuringSweep)
+{
+    RigFixture rig;
+    // Elevated shelf box centered at x = 3.1 m, z = 0.75 m (z in [0.45, 1.05] m).
+    // A flat ray at z = 0 passes cleanly underneath; pitching nose up (negative Y pitch) hits it!
+    {
+        const auto m = rig.ecm.CreateEntity();
+        rig.ecm.CreateComponent(m, gz::sim::components::Model());
+        rig.ecm.CreateComponent(m, gz::sim::components::Name("elevated_shelf"));
+        rig.ecm.CreateComponent(m, gz::sim::components::Pose(gz::math::Pose3d(3.1, 0.0, 0.75, 0.0, 0.0, 0.0)));
+        const auto l = rig.ecm.CreateEntity();
+        rig.ecm.CreateComponent(l, gz::sim::components::Link());
+        rig.ecm.CreateComponent(l, gz::sim::components::ParentEntity(m));
+        rig.ecm.CreateComponent(l, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+        const auto c = rig.ecm.CreateEntity();
+        rig.ecm.CreateComponent(c, gz::sim::components::Collision());
+        rig.ecm.CreateComponent(c, gz::sim::components::ParentEntity(l));
+        rig.ecm.CreateComponent(c, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+        sdf::Geometry geom;
+        geom.SetType(sdf::GeometryType::BOX);
+        sdf::Box box;
+        box.SetSize(gz::math::Vector3d(0.2, 6.0, 0.6));
+        geom.SetBoxShape(box);
+        rig.ecm.CreateComponent(c, gz::sim::components::Geometry(geom));
+    }
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>/test/causal_tilt/swept</swept_topic>"
+        "<fov_min_deg>-10.0</fov_min_deg><fov_max_deg>10.0</fov_max_deg>"
+        "<num_beams>21</num_beams><scan_rate_hz>10.0</scan_rate_hz>"
+        "<slices_per_rev>5</slices_per_rev><continuous_beam_interp>true</continuous_beam_interp>"
+        "<range_noise_std_m>0.0</range_noise_std_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // Pitch smoothly nose-up at -80 rad/s across the 5.556 ms sweep so Beam 0 (t=0, pitch=0)
+    // passes underneath the elevated shelf, while Beam 10 (t=2.778 ms, exact interpolated pitch
+    // -0.2222 rad between 3 ms and 4 ms ticks) exercises continuous 3D SLERP and hits x = 3.0 m.
+    constexpr double kPitchRateRadS = -80.0;
+    for (int ms = 1; ms <= 30 && lidar.publishedScanCount() == 0u; ++ms)
+    {
+        const double t_s           = static_cast<double>(ms - 1) * 1e-3;
+        const double dynamic_pitch = kPitchRateRadS * t_s;
+        rig.ecm.SetComponentData<gz::sim::components::Pose>(
+            rig.model_ent, gz::math::Pose3d(0.0, 0.0, 0.0, 0.0, dynamic_pitch, 0.0));
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_EQ(lidar.publishedScanCount(), 1u);
+    const auto &ranges = lidar.lastRangesM();
+    ASSERT_EQ(ranges.size(), 21u);
+    EXPECT_FLOAT_EQ(ranges[0], 0.0f);
+    const int64_t active_sweep_ns      = std::llround(1e8 * (20.0 / 360.0));
+    const double  beam10_t_s           = static_cast<double>(computeBeamOffsetNs(10u, 21u, active_sweep_ns, false)) * 1e-9;
+    const double  exact_beam10_pitch   = kPitchRateRadS * beam10_t_s;
+    const double  expected_3d_range_m  = 3.0 / std::cos(exact_beam10_pitch);
+    EXPECT_NEAR(ranges[10], expected_3d_range_m, 1e-3);
+}
+
+TEST(SweptLidarPolicy, GaussianRangeNoiseMatchesStl27lDistribution)
+{
+    RigFixture rig;
+    rig.addWall("east_wall", 3.1, 0.0, 0.2, 10.0);  // near face x = +3.0 m
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.model_ent, parsePluginElement(
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<swept_topic>/test/gaussian_stl27l/swept</swept_topic>"
+        "<fov_min_deg>-10.0</fov_min_deg><fov_max_deg>10.0</fov_max_deg>"
+        "<num_beams>41</num_beams><scan_rate_hz>20.0</scan_rate_hz>"
+        "<slices_per_rev>2</slices_per_rev><continuous_beam_interp>true</continuous_beam_interp>"
+        "<range_noise_std_m>0.0045</range_noise_std_m>"
+        "<range_noise_per_m>0.0022</range_noise_per_m>"
+        "<noise_seed>424242</noise_seed></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // Collect 2000 samples across the 5 near-normal beams (bearing in [-1, +1] deg, r ~= 3.0 m)
+    // over 400 scans to verify zero-mean Gaussian distribution with exact STL-27L realistic sigma.
+    std::vector<double> errors;
+    errors.reserve(2000u);
+    uint64_t seen = 0u;
+    for (int ms = 1; ms <= 25000 && errors.size() < 2000u; ++ms)
+    {
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+        if (lidar.publishedScanCount() > seen)
+        {
+            seen = lidar.publishedScanCount();
+            const auto &ranges = lidar.lastRangesM();
+            for (uint32_t b = 18u; b <= 22u && errors.size() < 2000u; ++b)
+            {
+                const double bearing_rad = (-10.0 + static_cast<double>(b) * 0.5) * (M_PI / 180.0);
+                const double true_r_m    = 3.0 / std::cos(bearing_rad);
+                const float  r           = ranges[b];
+                if (r > 0.0f) errors.push_back(static_cast<double>(r) - true_r_m);
+            }
+        }
+    }
+    ASSERT_EQ(errors.size(), 2000u);
+    double sum = 0.0, sum_sq = 0.0;
+    for (double e : errors)
+    {
+        sum += e;
+        sum_sq += e * e;
+    }
+    const double n              = static_cast<double>(errors.size());
+    const double mean           = sum / n;
+    const double std_meas       = std::sqrt(std::max(0.0, sum_sq / n - mean * mean));
+    const double expected_sigma = std::hypot(0.0045, 0.0022 * 3.0);
+    EXPECT_LT(std::abs(mean), 3.0 * expected_sigma / std::sqrt(n));
+    EXPECT_NEAR(std_meas, expected_sigma, 0.05 * expected_sigma);
+}
+
 TEST(DiffDriveFidelityPolicy, ResetClearsCommandRampEncoderAndPersistentFault)
 {
     using namespace std::chrono_literals;

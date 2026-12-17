@@ -328,6 +328,7 @@
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
         <dropout_prob>0.0</dropout_prob>
         <upside_down>$(arg lidar_upside_down)</upside_down>
+        <continuous_beam_interp>true</continuous_beam_interp>
         <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
       </plugin>
 
@@ -366,6 +367,7 @@
           <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
           <dropout_prob>0.0</dropout_prob>
           <upside_down>$(arg lidar_upside_down)</upside_down>
+          <continuous_beam_interp>true</continuous_beam_interp>
           <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
         </plugin>
       </xacro:if>

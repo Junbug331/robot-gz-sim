@@ -50,15 +50,44 @@ int64_t SweptLidarRaycaster::sliceOffsetNs(uint32_t slice) const
                                      cfg_.active_sweep_ns, cfg_.full_circle, cfg_.num_beams);
 }
 
+int64_t SweptLidarRaycaster::sliceDueOffsetNs(uint32_t slice) const
+{
+    if (cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u)
+    {
+        return computeCausalSliceDueOffsetNs(slice, cfg_.slices_per_rev, cfg_.scan_period_ns,
+                                             cfg_.active_sweep_ns, cfg_.full_circle, cfg_.num_beams);
+    }
+    return sliceOffsetNs(slice);
+}
+
+int64_t SweptLidarRaycaster::sliceFirstBeamOffsetNs(uint32_t slice) const
+{
+    if (!cfg_.continuous_beam_interp || cfg_.slices_per_rev <= 1u || cfg_.num_beams <= 1u)
+    {
+        return sliceOffsetNs(slice);
+    }
+    const uint32_t clamped_slice = std::min(slice, cfg_.slices_per_rev - 1u);
+    const uint32_t i_begin       = static_cast<uint32_t>(
+        (static_cast<uint64_t>(clamped_slice) * static_cast<uint64_t>(cfg_.num_beams)) / cfg_.slices_per_rev);
+    return computeBeamOffsetNs(i_begin, cfg_.num_beams, cfg_.active_sweep_ns, cfg_.full_circle);
+}
+
 void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapshot,
-                                                const gz::math::Pose3d &world_T_lidar)
+                                                const gz::math::Pose3d &world_T_lidar,
+                                                const SweptLidarPoseHistory<> *pose_history,
+                                                int64_t slice_min_sim_ns,
+                                                int64_t slice_max_sim_ns)
 {
     const gz::math::Vector3d world_axis_x = world_T_lidar.Rot().RotateVector(gz::math::Vector3d::UnitX);
     const gz::math::Vector3d world_axis_y = world_T_lidar.Rot().RotateVector(gz::math::Vector3d::UnitY);
     const double             max_abs_dir_z = std::hypot(world_axis_x.Z(), world_axis_y.Z());
     const double             z_tol         = cfg_.max_range_m * max_abs_dir_z + 0.01;
-    const double             z_lo          = world_T_lidar.Pos().Z() - z_tol;
-    const double             z_hi          = world_T_lidar.Pos().Z() + z_tol;
+    double                   z_lo          = world_T_lidar.Pos().Z() - z_tol;
+    double                   z_hi          = world_T_lidar.Pos().Z() + z_tol;
+    if (pose_history != nullptr && !pose_history->empty() && slice_max_sim_ns >= slice_min_sim_ns)
+    {
+        pose_history->expandZBandOverRange(slice_min_sim_ns, slice_max_sim_ns, cfg_.max_range_m, z_lo, z_hi);
+    }
 
     if (snapshot.static_grid)
     {
@@ -160,9 +189,9 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
     }
 }
 
-void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t pose_offset_ns,
+void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t scan_start_sim_ns,
                                     const gz::math::Pose3d &world_T_lidar,
-                                    const SweptTwist2D &world_twist_lidar, double active_dropout,
+                                    const SweptLidarPoseHistory<> *pose_history, double active_dropout,
                                     double active_range_bias_m, const RayGrid2D &static_grid,
                                     std::mt19937 &rng, std::normal_distribution<double> &noise_dist,
                                     std::uniform_real_distribution<double> &unit_dist,
@@ -170,37 +199,63 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
                                     std::vector<int32_t> &offsets_us_buf,
                                     std::vector<float> *cos_incidences_buf)
 {
-    const bool        interp     = cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u;
-    const bool        has_motion =
-        interp && (world_twist_lidar.vx_world_mps != 0.0 ||
-                   world_twist_lidar.vy_world_mps != 0.0 ||
-                   world_twist_lidar.wz_rad_s != 0.0);
-    const SweptPose2D ref_world_pose_2d{
-        world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_T_lidar.Rot().Yaw()};
-    const double world_origin_z_m = world_T_lidar.Pos().Z();
-    const double max_interp_dt_s  = std::clamp(
-        2.0 * static_cast<double>(cfg_.scan_period_ns) * 1e-9 /
-                static_cast<double>(std::max<uint32_t>(1u, cfg_.slices_per_rev)) +
-            0.002,
-        0.005, 0.05);
-    const uint32_t               i_begin = (static_cast<uint64_t>(slice) * cfg_.num_beams) / cfg_.slices_per_rev;
-    const uint32_t               i_end   = ((static_cast<uint64_t>(slice) + 1u) * cfg_.num_beams) / cfg_.slices_per_rev;
-    const RayVec3                static_world_origin_pt{world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_origin_z_m};
-    const gz::math::Quaterniond &world_q_lidar = world_T_lidar.Rot();
-    const bool                   shared_origin = !has_motion;
-    const bool                   has_cos_buf =
+    const bool     interp  = cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u;
+    const uint32_t i_begin = (static_cast<uint64_t>(slice) * cfg_.num_beams) / cfg_.slices_per_rev;
+    const uint32_t i_end   = ((static_cast<uint64_t>(slice) + 1u) * cfg_.num_beams) / cfg_.slices_per_rev;
+    const bool     have_pose_history = interp && pose_history != nullptr && !pose_history->empty();
+
+    const int64_t first_beam_sim_ns =
+        have_pose_history
+            ? (scan_start_sim_ns +
+               computeBeamOffsetNs(i_begin, cfg_.num_beams, cfg_.active_sweep_ns, cfg_.full_circle))
+            : scan_start_sim_ns;
+    const uint32_t last_beam_idx = (i_end > i_begin) ? (i_end - 1u) : i_begin;
+    const int64_t  last_beam_sim_ns =
+        have_pose_history
+            ? (scan_start_sim_ns +
+               computeBeamOffsetNs(last_beam_idx, cfg_.num_beams, cfg_.active_sweep_ns, cfg_.full_circle))
+            : scan_start_sim_ns;
+
+    const bool has_motion =
+        have_pose_history && pose_history->hasMotionOverRange(first_beam_sim_ns, last_beam_sim_ns);
+
+    // Self-occluder colliders are sampled in snapshot at the current tick pose (world_T_lidar),
+    // so robot-rigid self-occlusion queries always use that same tick pose.
+    const RayVec3                self_world_origin_pt{
+        world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_T_lidar.Pos().Z()};
+    const gz::math::Quaterniond &self_world_q_lidar = world_T_lidar.Rot();
+
+    // When stationary across the slice, sample the exact slice pose once so RayGrid2D keeps its
+    // shared-origin acceleration path while still reflecting the exact causal slice pose.
+    RayVec3               stationary_world_origin_pt = self_world_origin_pt;
+    std::array<double, 4> stationary_world_q_xyzw{
+        self_world_q_lidar.X(), self_world_q_lidar.Y(), self_world_q_lidar.Z(), self_world_q_lidar.W()};
+    if (have_pose_history && !has_motion)
+    {
+        StampedSe3Pose world_T_slice{};
+        if (pose_history->sample(first_beam_sim_ns, world_T_slice))
+        {
+            stationary_world_origin_pt = {
+                world_T_slice.world_t_lidar[0], world_T_slice.world_t_lidar[1], world_T_slice.world_t_lidar[2]};
+            stationary_world_q_xyzw = world_T_slice.world_q_lidar_xyzw;
+        }
+    }
+
+    const bool shared_origin = !has_motion;
+    const bool has_cos_buf =
         cos_incidences_buf != nullptr && cos_incidences_buf->size() >= cfg_.num_beams;
-    const bool                   need_hit_info =
+    const bool need_hit_info =
         cfg_.noise_cfg.physical_intensity_scaling ||
         (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0));
-    const double                 beam_jitter_rad = cfg_.noise_cfg.beam_angle_jitter_rad;
+    const double beam_jitter_rad = cfg_.noise_cfg.beam_angle_jitter_rad;
 
     for (uint32_t i = i_begin; i < i_end; ++i)
     {
-        const int32_t beam_us = !interp
-                                    ? offset_us
-                                    : computeBeamOffsetUs(i, cfg_.num_beams, cfg_.active_sweep_ns, cfg_.full_circle);
-        offsets_us_buf[i] = beam_us;
+        const int64_t beam_offset_ns =
+            !interp ? (static_cast<int64_t>(offset_us) * 1000LL)
+                    : computeBeamOffsetNs(i, cfg_.num_beams, cfg_.active_sweep_ns, cfg_.full_circle);
+        const int32_t beam_us = !interp ? offset_us : static_cast<int32_t>(beam_offset_ns / 1000LL);
+        offsets_us_buf[i]     = beam_us;
 
         if (!beam_inside_view_[i] || (active_dropout > 0.0 && unit_dist(rng) < active_dropout))
         {
@@ -219,19 +274,23 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
             lidar_dir_x                = c_j * beam_cos_[i] - s_j * beam_sin_[i];
             lidar_dir_y                = s_j * beam_cos_[i] + c_j * beam_sin_[i];
         }
-        const gz::math::Vector3d lidar_dir_vec(lidar_dir_x, lidar_dir_y, 0.0);
-        const gz::math::Vector3d static_world_dir_vec = world_q_lidar.RotateVector(lidar_dir_vec);
-        RayVec3                  world_origin_pt      = static_world_origin_pt;
-        gz::math::Vector3d       world_dir_vec        = static_world_dir_vec;
+        const std::array<double, 3> lidar_dir_arr{lidar_dir_x, lidar_dir_y, 0.0};
+        const gz::math::Vector3d    lidar_dir_vec(lidar_dir_x, lidar_dir_y, 0.0);
+        const gz::math::Vector3d    self_world_dir_vec = self_world_q_lidar.RotateVector(lidar_dir_vec);
+
+        RayVec3               world_origin_pt = stationary_world_origin_pt;
+        std::array<double, 3> world_dir_arr   = rotateVecByQuatXyzw(stationary_world_q_xyzw, lidar_dir_arr);
         if (has_motion)
         {
-            const double dt_beam_s = computeClampedBeamDtS(beam_us, pose_offset_ns, max_interp_dt_s);
-            if (dt_beam_s != 0.0)
+            StampedSe3Pose world_T_beam_lidar{};
+            if (pose_history->sample(scan_start_sim_ns + beam_offset_ns, world_T_beam_lidar))
             {
-                const SweptPose2D beam_world_2d = interpolateSweptPose2D(ref_world_pose_2d, world_twist_lidar, dt_beam_s);
-                world_origin_pt                 = {beam_world_2d.x_m, beam_world_2d.y_m, world_origin_z_m};
-                const gz::math::Quaterniond world_q_delta_yaw(0.0, 0.0, world_twist_lidar.wz_rad_s * dt_beam_s);
-                world_dir_vec = (world_q_delta_yaw * world_q_lidar).RotateVector(lidar_dir_vec);
+                world_origin_pt = {
+                    world_T_beam_lidar.world_t_lidar[0],
+                    world_T_beam_lidar.world_t_lidar[1],
+                    world_T_beam_lidar.world_t_lidar[2],
+                };
+                world_dir_arr = rotateVecByQuatXyzw(world_T_beam_lidar.world_q_lidar_xyzw, lidar_dir_arr);
             }
         }
         double     self_hit = 0.0;
@@ -239,8 +298,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
         if (!self_occluders_scratch_.empty())
         {
             self_hit = castRayCulled(
-                static_world_origin_pt,
-                {static_world_dir_vec.X(), static_world_dir_vec.Y(), static_world_dir_vec.Z()},
+                self_world_origin_pt,
+                {self_world_dir_vec.X(), self_world_dir_vec.Y(), self_world_dir_vec.Z()},
                 1e-4, cfg_.max_range_m, self_occluders_scratch_, need_hit_info ? &self_hit_info : nullptr);
         }
         double     range             = 0.0;
@@ -254,7 +313,7 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
         {
             const double world_max = (self_hit > 0.0) ? std::min(cfg_.max_range_m, self_hit) : cfg_.max_range_m;
             range = static_grid.castRayFast(
-                world_origin_pt, {world_dir_vec.X(), world_dir_vec.Y(), world_dir_vec.Z()},
+                world_origin_pt, {world_dir_arr[0], world_dir_arr[1], world_dir_arr[2]},
                 cfg_.min_range_m, world_max, dynamic_colliders_scratch_, cfg_.self_owner_id,
                 shared_origin, grid_scratch_, need_hit_info ? &hit_info : nullptr);
             if (self_hit > 0.0 && (range <= 0.0 || self_hit < range))
@@ -270,7 +329,7 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
             !low_remission_colliders_scratch_.empty())
         {
             const double low_hit = castRayCulled(
-                world_origin_pt, {world_dir_vec.X(), world_dir_vec.Y(), world_dir_vec.Z()},
+                world_origin_pt, {world_dir_arr[0], world_dir_arr[1], world_dir_arr[2]},
                 cfg_.min_range_m, range + 1e-4, low_remission_colliders_scratch_);
             if (low_hit > 0.0 && std::abs(low_hit - range) <= 1e-3)
             {

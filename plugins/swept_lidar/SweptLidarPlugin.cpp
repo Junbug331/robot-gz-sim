@@ -144,9 +144,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     noise_cfg_.min_range_m = min_range_m_;
     noise_cfg_.max_range_m = max_range_m_;
     active_range_bias_m_   = 0.0;
-    have_prev_slice_pose_  = false;
-    prev_slice_sim_ns_     = 0;
-    world_twist_lidar_     = SweptTwist2D{};
+    pose_history_.reset();
 
     constexpr uint32_t kLegacySingleRobotLidar1Seed = 1398228305u;
     const std::string  env_seed_var                 = "GAZEBO_SIM_SEED_LIDAR_" + std::to_string(sensor_id_);
@@ -366,10 +364,7 @@ void SweptLidarPlugin::resetState()
     last_sim_ns_             = 0;
     last_scan_start_sim_ns_  = 0;
     last_scan_end_sim_ns_    = 0;
-    have_prev_slice_pose_    = false;
-    prev_slice_sim_ns_       = 0;
-    world_T_prev_lidar_      = gz::math::Pose3d{};
-    world_twist_lidar_       = SweptTwist2D{};
+    pose_history_.reset();
     active_range_bias_m_     = 0.0;
     current_scan_period_ns_  = scan_period_ns_;
     current_active_sweep_ns_ = active_sweep_ns_;
@@ -454,6 +449,19 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
               << " silence=" << (expired_silence ? 1 : 0) << ")" << std::endl;
     }
 
+    const bool       use_causal_se3     = continuous_beam_interp_ && slices_per_rev_ > 1u;
+    bool             have_world_T_lidar = false;
+    gz::math::Pose3d world_T_lidar{};
+    if (use_causal_se3)
+    {
+        world_T_lidar      = gz::sim::worldPose(sensor_link_, ecm);
+        have_world_T_lidar = true;
+        pose_history_.push(
+            sim_ns,
+            {world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_T_lidar.Pos().Z()},
+            {world_T_lidar.Rot().X(), world_T_lidar.Rot().Y(), world_T_lidar.Rot().Z(), world_T_lidar.Rot().W()});
+    }
+
     if (!scan_active_)
     {
         scan_active_       = true;
@@ -462,53 +470,20 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         armNextRevolutionTiming();
     }
 
-    const int64_t first_due_ns = scan_start_sim_ns_ + raycaster_.sliceOffsetNs(0u);
+    const int64_t first_due_ns = scan_start_sim_ns_ + raycaster_.sliceDueOffsetNs(0u);
     if (next_slice_idx_ == 0u && current_scan_period_ns_ > 0 && sim_ns - first_due_ns >= current_scan_period_ns_)
     {
         scan_start_sim_ns_ += ((sim_ns - first_due_ns) / current_scan_period_ns_) * current_scan_period_ns_;
     }
 
-    bool             have_world_T_lidar = false;
-    gz::math::Pose3d world_T_lidar{};
-    if (continuous_beam_interp_ && slices_per_rev_ > 1u)
-    {
-        world_T_lidar      = gz::sim::worldPose(sensor_link_, ecm);
-        have_world_T_lidar = true;
-        if (have_prev_slice_pose_ && sim_ns > prev_slice_sim_ns_)
-        {
-            const double dt_s = static_cast<double>(sim_ns - prev_slice_sim_ns_) * 1e-9;
-            if (dt_s > 1e-6 && dt_s < 0.25)
-            {
-                world_twist_lidar_.vx_world_mps = (world_T_lidar.Pos().X() - world_T_prev_lidar_.Pos().X()) / dt_s;
-                world_twist_lidar_.vy_world_mps = (world_T_lidar.Pos().Y() - world_T_prev_lidar_.Pos().Y()) / dt_s;
-                world_twist_lidar_.wz_rad_s =
-                    wrapPiSwept(world_T_lidar.Rot().Yaw() - world_T_prev_lidar_.Rot().Yaw()) / dt_s;
-            }
-            else
-            {
-                world_twist_lidar_ = SweptTwist2D{};
-            }
-            world_T_prev_lidar_ = world_T_lidar;
-            prev_slice_sim_ns_  = sim_ns;
-        }
-        else if (!have_prev_slice_pose_)
-        {
-            world_T_prev_lidar_   = world_T_lidar;
-            prev_slice_sim_ns_    = sim_ns;
-            have_prev_slice_pose_ = true;
-            world_twist_lidar_    = SweptTwist2D{};
-        }
-    }
-
-    int64_t target_ns = scan_start_sim_ns_ + raycaster_.sliceOffsetNs(next_slice_idx_);
+    int64_t target_ns = scan_start_sim_ns_ + raycaster_.sliceDueOffsetNs(next_slice_idx_);
     if (sim_ns < target_ns) return;
 
     const SweptWorldSnapshot snapshot = acquireSweptWorldSnapshot(ecm, sim_ns, this);
     if (!have_world_T_lidar) world_T_lidar = gz::sim::worldPose(sensor_link_, ecm);
-    raycaster_.prepareSliceColliders(snapshot, world_T_lidar);
-
-    const SweptTwist2D slice_twist =
-        (continuous_beam_interp_ && slices_per_rev_ > 1u) ? world_twist_lidar_ : SweptTwist2D{};
+    const int64_t slice_min_sim_ns = scan_start_sim_ns_ + raycaster_.sliceFirstBeamOffsetNs(next_slice_idx_);
+    raycaster_.prepareSliceColliders(
+        snapshot, world_T_lidar, use_causal_se3 ? &pose_history_ : nullptr, slice_min_sim_ns, sim_ns);
 
     bool published_this_tick = false;
     do
@@ -516,9 +491,9 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         const int64_t sample_ns = target_ns;
         const int32_t offset_us =
             slices_per_rev_ == 1u ? 0 : static_cast<int32_t>((sample_ns - scan_start_sim_ns_) / 1000LL);
-        const int64_t pose_offset_ns = sim_ns - scan_start_sim_ns_;
-        raycaster_.castSlice(next_slice_idx_, offset_us, pose_offset_ns, world_T_lidar, slice_twist, active_dropout,
-                             active_range_bias_m_, *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
+        raycaster_.castSlice(next_slice_idx_, offset_us, scan_start_sim_ns_, world_T_lidar,
+                             use_causal_se3 ? &pose_history_ : nullptr, active_dropout, active_range_bias_m_,
+                             *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
                              ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
@@ -544,8 +519,24 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             }
             const bool                 log_ghosts = !ghost_log_path_.empty();
             std::vector<LidarGhostEvent> ghost_events;
+            gz::math::Pose3d           world_T_scan_end = world_T_lidar;
+            if (use_causal_se3)
+            {
+                StampedSe3Pose world_T_end_se3{};
+                if (pose_history_.sample(sample_ns, world_T_end_se3))
+                {
+                    world_T_scan_end = gz::math::Pose3d(
+                        world_T_end_se3.world_t_lidar[0],
+                        world_T_end_se3.world_t_lidar[1],
+                        world_T_end_se3.world_t_lidar[2],
+                        world_T_end_se3.world_q_lidar_xyzw[3],
+                        world_T_end_se3.world_q_lidar_xyzw[0],
+                        world_T_end_se3.world_q_lidar_xyzw[1],
+                        world_T_end_se3.world_q_lidar_xyzw[2]);
+                }
+            }
             const SweptPose2D          world_pose_2d{
-                world_T_lidar.Pos().X(), world_T_lidar.Pos().Y(), world_T_lidar.Rot().Yaw()};
+                world_T_scan_end.Pos().X(), world_T_scan_end.Pos().Y(), world_T_scan_end.Rot().Yaw()};
             const LidarScanGeometry2D scan_geom{
                 num_beams_,
                 static_cast<double>(angle_min_rad_),
@@ -602,14 +593,14 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 }
                 ghost_log_wake_.notify_one();
             }
-            publishCompletedScan(sample_ns, silenced, world_T_lidar);
+            publishCompletedScan(sample_ns, silenced, world_T_scan_end);
             scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, current_scan_period_ns_, sim_ns);
             next_slice_idx_     = 0u;
             armNextRevolutionTiming();
             published_this_tick = true;
             if (slices_per_rev_ == 1u) return;
         }
-        target_ns = scan_start_sim_ns_ + raycaster_.sliceOffsetNs(next_slice_idx_);
+        target_ns = scan_start_sim_ns_ + raycaster_.sliceDueOffsetNs(next_slice_idx_);
     } while (target_ns <= sim_ns && (!published_this_tick || next_slice_idx_ + 1u < slices_per_rev_));
 }
 

@@ -5,6 +5,7 @@
 #include <gazebo_sim_policy/PrimitiveRaycaster.h>
 #include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
+#include <gazebo_sim_policy/SweptLidarPoseHistory.h>
 
 #include <cstdint>
 #include <random>
@@ -49,10 +50,15 @@ public:
 
     void setCurrentRevolutionTiming(int64_t rev_period_ns, int64_t rev_active_sweep_ns);
 
-    void prepareSliceColliders(const SweptWorldSnapshot &snapshot, const gz::math::Pose3d &world_T_lidar);
+    void prepareSliceColliders(const SweptWorldSnapshot &snapshot,
+                               const gz::math::Pose3d &world_T_lidar,
+                               const SweptLidarPoseHistory<> *pose_history = nullptr,
+                               int64_t slice_min_sim_ns = 0,
+                               int64_t slice_max_sim_ns = 0);
 
-    void castSlice(uint32_t slice, int32_t offset_us, int64_t pose_offset_ns,
-                   const gz::math::Pose3d &world_T_lidar, const SweptTwist2D &world_twist_lidar,
+    void castSlice(uint32_t slice, int32_t offset_us, int64_t scan_start_sim_ns,
+                   const gz::math::Pose3d &world_T_lidar,
+                   const SweptLidarPoseHistory<> *pose_history,
                    double active_dropout, double active_range_bias_m, const RayGrid2D &static_grid,
                    std::mt19937 &rng, std::normal_distribution<double> &noise_dist,
                    std::uniform_real_distribution<double> &unit_dist,
@@ -61,6 +67,8 @@ public:
                    std::vector<float> *cos_incidences_buf = nullptr);
 
     int64_t sliceOffsetNs(uint32_t slice) const;
+    int64_t sliceDueOffsetNs(uint32_t slice) const;
+    int64_t sliceFirstBeamOffsetNs(uint32_t slice) const;
 
 private:
     SweptRaycasterConfig     cfg_{};

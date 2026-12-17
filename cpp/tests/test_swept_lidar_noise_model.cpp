@@ -1,5 +1,6 @@
 #include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
+#include <gazebo_sim_policy/SweptLidarPoseHistory.h>
 
 #include <cmath>
 #include <random>
@@ -978,6 +979,170 @@ TEST(SweptLidarNoiseModelTest, PhysicalIntensityScalingIsMonotonicInCosIncidence
     SweptLidarNoiseConfig bad_atten = cfg;
     bad_atten.intensity_range_atten_k = -0.1;
     EXPECT_FALSE(bad_atten.validate(err));
+}
+
+TEST(SweptLidarNoiseModelTest, CausalPoseHistoryConstantOmegaLeverArmMatchesAnalyticalWall)
+{
+    // Constant-omega spin (2.0 rad/s) with an off-center 0.58 m lever arm sampled at 1 kHz.
+    // Every interpolated beam ray against an east wall at x = 4.0 m must agree with exact
+    // analytical moving-wall geometry to < 0.1 mm.
+    constexpr double   kPi         = 3.14159265358979323846;
+    constexpr double   kOmegaRadS  = 2.0;
+    constexpr double   kLeverArmM  = 0.58;
+    constexpr double   kWallXM     = 4.0;
+    constexpr uint32_t kBeams      = 720u;
+    constexpr int64_t  kSweepNs    = 100000000LL;
+    constexpr int64_t  kStartNs    = 1000000LL;
+
+    SweptLidarPoseHistory<> pose_history;
+    for (int ms = 1; ms <= 105; ++ms)
+    {
+        const double t_s     = static_cast<double>(ms - 1) * 1e-3;
+        const double yaw_rad = kOmegaRadS * t_s;
+        const std::array<double, 3> world_t_lidar{
+            kLeverArmM * std::cos(yaw_rad),
+            kLeverArmM * std::sin(yaw_rad),
+            0.20,
+        };
+        const std::array<double, 4> world_q_lidar{
+            0.0, 0.0, std::sin(0.5 * yaw_rad), std::cos(0.5 * yaw_rad)};
+        pose_history.push(static_cast<int64_t>(ms) * 1000000LL, world_t_lidar, world_q_lidar);
+    }
+
+    double max_range_err_m = 0.0;
+    int    checked_beams   = 0;
+    for (uint32_t i = 0u; i < kBeams; ++i)
+    {
+        const int64_t beam_offset_ns = computeBeamOffsetNs(i, kBeams, kSweepNs, true);
+        const int64_t beam_sim_ns    = kStartNs + beam_offset_ns;
+        const double  t_s            = static_cast<double>(beam_offset_ns) * 1e-9;
+        const double  bearing_rad    = -kPi + static_cast<double>(i) * (2.0 * kPi / static_cast<double>(kBeams));
+
+        const double exact_yaw = kOmegaRadS * t_s;
+        const double exact_ox  = kLeverArmM * std::cos(exact_yaw);
+        const double exact_dx  = std::cos(exact_yaw + bearing_rad);
+        if (exact_dx < 0.35) continue;  // forward hemisphere facing x = +4.0 m wall
+
+        const double exact_range_m = (kWallXM - exact_ox) / exact_dx;
+
+        StampedSe3Pose world_T_beam{};
+        ASSERT_TRUE(pose_history.sample(beam_sim_ns, world_T_beam));
+        const std::array<double, 3> lidar_dir_vec{std::cos(bearing_rad), std::sin(bearing_rad), 0.0};
+        const std::array<double, 3> world_dir_vec =
+            rotateVecByQuatXyzw(world_T_beam.world_q_lidar_xyzw, lidar_dir_vec);
+        const double sim_range_m = (kWallXM - world_T_beam.world_t_lidar[0]) / world_dir_vec[0];
+
+        max_range_err_m = std::max(max_range_err_m, std::abs(sim_range_m - exact_range_m));
+        ++checked_beams;
+    }
+    ASSERT_GT(checked_beams, 200);
+    EXPECT_LT(max_range_err_m, 1e-4) << "max_range_err_m=" << max_range_err_m;
+}
+
+TEST(SweptLidarNoiseModelTest, CausalPoseHistoryTracksHighAngularAccelerationWithin0005Deg)
+{
+    // High angular acceleration (alpha = 20 rad/s^2, changing angular momentum) over 100 ms:
+    // theta(t) = theta_0 + w_0 * t + 0.5 * alpha * t^2.
+    // Causal 1 kHz SLERP must stay within < 0.005 deg everywhere and vastly beat 5 ms forward extrapolation.
+    constexpr double kPi        = 3.14159265358979323846;
+    constexpr double kRadToDeg  = 180.0 / kPi;
+    constexpr double kTheta0Rad = 0.15;
+    constexpr double kOmega0    = 0.40;
+    constexpr double kAlpha     = 20.0;
+
+    SweptLidarPoseHistory<> pose_history;
+    for (int ms = 1; ms <= 105; ++ms)
+    {
+        const double t_s     = static_cast<double>(ms - 1) * 1e-3;
+        const double yaw_rad = kTheta0Rad + kOmega0 * t_s + 0.5 * kAlpha * t_s * t_s;
+        pose_history.push(static_cast<int64_t>(ms) * 1000000LL, {0.0, 0.0, 0.0},
+                          {0.0, 0.0, std::sin(0.5 * yaw_rad), std::cos(0.5 * yaw_rad)});
+    }
+
+    double max_causal_err_deg = 0.0;
+    for (uint32_t i = 0u; i < 1000u; ++i)
+    {
+        const int64_t offset_ns = computeBeamOffsetNs(i, 1000u, 100000000LL, true);
+        const double  t_s       = static_cast<double>(offset_ns) * 1e-9;
+        const double  exact_yaw = kTheta0Rad + kOmega0 * t_s + 0.5 * kAlpha * t_s * t_s;
+
+        StampedSe3Pose world_T_beam{};
+        ASSERT_TRUE(pose_history.sample(1000000LL + offset_ns, world_T_beam));
+        const auto   world_x_axis = rotateVecByQuatXyzw(world_T_beam.world_q_lidar_xyzw, {1.0, 0.0, 0.0});
+        const double interp_yaw   = std::atan2(world_x_axis[1], world_x_axis[0]);
+        const double err_deg      = std::abs(wrapPiSwept(interp_yaw - exact_yaw)) * kRadToDeg;
+        max_causal_err_deg        = std::max(max_causal_err_deg, err_deg);
+    }
+
+    // Compare against legacy +5 ms forward linear extrapolation from 1-tick finite difference:
+    // error = 0.5 * alpha * (0.005)^2 + alpha * 0.001 * 0.005 = 0.00035 rad (~0.020 deg).
+    const double legacy_forward_err_deg = (0.5 * kAlpha * 0.005 * 0.005) * kRadToDeg;
+    EXPECT_LT(max_causal_err_deg, 0.005) << "max_causal_err_deg=" << max_causal_err_deg;
+    EXPECT_LT(max_causal_err_deg * 20.0, legacy_forward_err_deg);
+}
+
+TEST(SweptLidarNoiseModelTest, CausalPoseHistoryApplies3DRollPitchAndExpandsZBand)
+{
+    // Pure pitch rotation around Y from 0 to -0.20 rad over 10 ms (pitches +X ray upward to +Z).
+    SweptLidarPoseHistory<> pose_history;
+    for (int ms = 0; ms <= 10; ++ms)
+    {
+        const double pitch_rad = -0.02 * static_cast<double>(ms);
+        pose_history.push(static_cast<int64_t>(ms) * 1000000LL,
+                          {0.0, 0.0, 0.20 + 0.002 * static_cast<double>(ms)},
+                          {0.0, std::sin(0.5 * pitch_rad), 0.0, std::cos(0.5 * pitch_rad)});
+    }
+
+    StampedSe3Pose world_T_mid{};
+    ASSERT_TRUE(pose_history.sample(5500000LL, world_T_mid));
+    const double expected_pitch = -0.11;
+    const auto   world_dir_vec  = rotateVecByQuatXyzw(world_T_mid.world_q_lidar_xyzw, {1.0, 0.0, 0.0});
+    EXPECT_NEAR(world_T_mid.world_t_lidar[2], 0.211, 1e-9);
+    EXPECT_NEAR(world_dir_vec[0], std::cos(expected_pitch), 1e-9);
+    EXPECT_NEAR(world_dir_vec[1], 0.0, 1e-9);
+    EXPECT_NEAR(world_dir_vec[2], -std::sin(expected_pitch), 1e-9);
+
+    double z_lo = 0.20;
+    double z_hi = 0.20;
+    pose_history.expandZBandOverRange(0LL, 10000000LL, 5.0, z_lo, z_hi);
+    EXPECT_GT(z_hi, 0.22 + 5.0 * std::sin(0.20));
+    EXPECT_LT(z_lo, 0.22 - 5.0 * std::sin(0.20));
+}
+
+TEST(SweptLidarNoiseModelTest, GaussianRangeNoiseMatchesTheoreticalMeanAndStd)
+{
+    // Verify STL-27L realistic Gaussian range noise sigma(r) = sqrt(sigma_0^2 + (sigma_1 * r)^2).
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m       = 0.03;
+    cfg.max_range_m       = 25.0;
+    cfg.range_noise_std_m = 0.0045;
+    cfg.range_noise_per_m = 0.0022;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    std::mt19937                     rng(20261218u);
+    std::normal_distribution<double> z_dist(0.0, 1.0);
+    constexpr int                    kSamples = 20000;
+
+    for (double true_r : {1.0, 3.0, 7.0})
+    {
+        const double expected_sigma = std::hypot(cfg.range_noise_std_m, cfg.range_noise_per_m * true_r);
+        double       sum            = 0.0;
+        double       sum_sq         = 0.0;
+        for (int k = 0; k < kSamples; ++k)
+        {
+            const double meas = applyRangeNoise(cfg, true_r, z_dist(rng), 0.0);
+            const double d    = meas - true_r;
+            sum += d;
+            sum_sq += d * d;
+        }
+        const double mean = sum / static_cast<double>(kSamples);
+        const double var  = (sum_sq / static_cast<double>(kSamples)) - mean * mean;
+        const double std  = std::sqrt(std::max(0.0, var));
+        EXPECT_LT(std::abs(mean), 3.0 * expected_sigma / std::sqrt(static_cast<double>(kSamples)))
+            << "true_r=" << true_r;
+        EXPECT_NEAR(std, expected_sigma, 0.05 * expected_sigma) << "true_r=" << true_r;
+    }
 }
 
 }  // namespace

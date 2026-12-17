@@ -10,6 +10,7 @@
 
 #include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
+#include <gazebo_sim_policy/SweptLidarPoseHistory.h>
 
 #include <atomic>
 #include <condition_variable>
@@ -127,14 +128,11 @@ private:
     int64_t current_active_sweep_ns_ = 100000000;
     bool    full_circle_             = true;
 
-    bool                 scan_active_          = false;
-    int64_t              scan_start_sim_ns_    = 0;
-    uint32_t             next_slice_idx_       = 0;
-    int64_t              last_sim_ns_          = 0;
-    bool                 have_prev_slice_pose_ = false;
-    int64_t              prev_slice_sim_ns_    = 0;
-    gz::math::Pose3d     world_T_prev_lidar_{};
-    SweptTwist2D         world_twist_lidar_{};
+    bool                    scan_active_          = false;
+    int64_t                 scan_start_sim_ns_    = 0;
+    uint32_t                next_slice_idx_       = 0;
+    int64_t                 last_sim_ns_          = 0;
+    SweptLidarPoseHistory<> pose_history_{};
     uint64_t             published_scan_count_   = 0u;
     int64_t              last_scan_start_sim_ns_ = 0;
     int64_t              last_scan_end_sim_ns_   = 0;

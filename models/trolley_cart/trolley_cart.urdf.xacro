@@ -457,6 +457,7 @@
         <dropout_prob>${lidar_dropout_prob}</dropout_prob>
         <upside_down>true</upside_down>
         <self_occlude_collision_pattern>lidar_0_shroud_</self_occlude_collision_pattern>
+        <continuous_beam_interp>true</continuous_beam_interp>
         <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
       </plugin>
     </xacro:if>
