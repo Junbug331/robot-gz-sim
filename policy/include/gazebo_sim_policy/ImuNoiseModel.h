@@ -19,6 +19,8 @@ struct ImuNoiseConfig
     double                gyro_noise_std_rad_s      = 0.002;
     double                accel_bias_rw_std         = 0.001;   // m/s^2 / sqrt(s)
     double                gyro_bias_rw_std          = 0.0002;  // rad/s / sqrt(s)
+    double                accel_bias_rw_bound_mps2  = 0.0;     // 0 = unbounded; >0 = max |drift| around initial bias [m/s^2]
+    double                gyro_bias_rw_bound_rad_s  = 0.0;     // 0 = unbounded; >0 = max |drift| around initial bias [rad/s]
     double                accel_scale               = 1.0;
     double                gyro_scale                = 1.0;
     std::array<double, 3> accel_bias_init_mps2{0.0, 0.0, 0.0};
@@ -92,6 +94,16 @@ inline bool validateImuNoiseConfig(const ImuNoiseConfig &cfg, std::string &why)
     if (!std::isfinite(cfg.gyro_bias_rw_std) || cfg.gyro_bias_rw_std < 0.0)
     {
         why = "gyro_bias_rw_std must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.accel_bias_rw_bound_mps2) || cfg.accel_bias_rw_bound_mps2 < 0.0)
+    {
+        why = "accel_bias_rw_bound_mps2 must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.gyro_bias_rw_bound_rad_s) || cfg.gyro_bias_rw_bound_rad_s < 0.0)
+    {
+        why = "gyro_bias_rw_bound_rad_s must be finite and >= 0";
         return false;
     }
     if (!std::isfinite(cfg.accel_bias_init_std_mps2) || cfg.accel_bias_init_std_mps2 < 0.0)
@@ -228,6 +240,8 @@ public:
             for (std::size_t k = 0; k < 3u; ++k)
                 gyro_bias_[k] += cfg_.gyro_bias_init_std_rad_s * normal_(rng_);
         }
+        accel_bias_origin_ = accel_bias_;
+        gyro_bias_origin_  = gyro_bias_;
         return true;
     }
 
@@ -245,6 +259,18 @@ public:
         {
             accel_bias_[k] += cfg_.accel_bias_rw_std * root_dt * normal_(rng_);
             gyro_bias_[k] += cfg_.gyro_bias_rw_std * root_dt * normal_(rng_);
+            if (cfg_.accel_bias_rw_bound_mps2 > 0.0)
+            {
+                accel_bias_[k] = std::clamp(accel_bias_[k],
+                                            accel_bias_origin_[k] - cfg_.accel_bias_rw_bound_mps2,
+                                            accel_bias_origin_[k] + cfg_.accel_bias_rw_bound_mps2);
+            }
+            if (cfg_.gyro_bias_rw_bound_rad_s > 0.0)
+            {
+                gyro_bias_[k] = std::clamp(gyro_bias_[k],
+                                           gyro_bias_origin_[k] - cfg_.gyro_bias_rw_bound_rad_s,
+                                           gyro_bias_origin_[k] + cfg_.gyro_bias_rw_bound_rad_s);
+            }
         }
 
         const auto  b_accel_vec = imuRotateVec(b_R_imu_, in.accel_mps2);
@@ -339,7 +365,104 @@ private:
     std::array<double, 4>            b_q_imu_{0.0, 0.0, 0.0, 1.0};
     std::array<double, 3>            accel_bias_{0.0, 0.0, 0.0};
     std::array<double, 3>            gyro_bias_{0.0, 0.0, 0.0};
+    std::array<double, 3>            accel_bias_origin_{0.0, 0.0, 0.0};
+    std::array<double, 3>            gyro_bias_origin_{0.0, 0.0, 0.0};
     double                           yaw_drift_rad_{0.0};
+    std::mt19937                     rng_;
+    std::normal_distribution<double> normal_{0.0, 1.0};
+};
+
+struct ImuDeliveryTimingConfig
+{
+    double  base_latency_s        = 0.0;
+    double  delivery_jitter_std_s = 0.0;   // Gaussian delivery timing jitter std [s] (0 = deterministic)
+    double  max_jitter_abs_s      = 0.0;   // Optional clamp [s]; 0 = 3 * delivery_jitter_std_s
+    double  max_total_delay_s     = 10.0;  // Upper bound on total scheduled delay [s]
+    int64_t min_fifo_gap_ns       = 1000LL;
+};
+
+inline bool validateImuDeliveryTimingConfig(const ImuDeliveryTimingConfig &cfg, std::string &why)
+{
+    if (!std::isfinite(cfg.base_latency_s) || cfg.base_latency_s < 0.0 || cfg.base_latency_s > 10.0)
+    {
+        why = "base_latency_s must be finite in [0.0, 10.0]";
+        return false;
+    }
+    if (!std::isfinite(cfg.delivery_jitter_std_s) || cfg.delivery_jitter_std_s < 0.0 || cfg.delivery_jitter_std_s > 10.0)
+    {
+        why = "delivery_jitter_std_s must be finite in [0.0, 10.0]";
+        return false;
+    }
+    if (!std::isfinite(cfg.max_jitter_abs_s) || cfg.max_jitter_abs_s < 0.0 || cfg.max_jitter_abs_s > 10.0)
+    {
+        why = "max_jitter_abs_s must be finite in [0.0, 10.0]";
+        return false;
+    }
+    if (!std::isfinite(cfg.max_total_delay_s) || cfg.max_total_delay_s <= 0.0 || cfg.max_total_delay_s > 10.0)
+    {
+        why = "max_total_delay_s must be finite in (0.0, 10.0]";
+        return false;
+    }
+    if (cfg.min_fifo_gap_ns < 1LL)
+    {
+        why = "min_fifo_gap_ns must be >= 1";
+        return false;
+    }
+    return true;
+}
+
+// Bounded Gaussian IMU delivery delay generator enforcing strict FIFO monotonic release timestamps.
+class ImuDeliveryTimingModel
+{
+public:
+    explicit ImuDeliveryTimingModel(uint32_t seed = 0x494D5532u) : seed_(seed), rng_(seed) {}
+
+    bool configure(const ImuDeliveryTimingConfig &cfg, std::string &why, uint32_t seed = 0x494D5532u)
+    {
+        if (!validateImuDeliveryTimingConfig(cfg, why)) return false;
+        cfg_  = cfg;
+        seed_ = seed;
+        reset();
+        return true;
+    }
+
+    void reset()
+    {
+        rng_.seed(seed_);
+        normal_.reset();
+        last_release_ns_  = 0;
+        has_last_release_ = false;
+    }
+
+    int64_t computeReleaseNs(int64_t arrival_ns)
+    {
+        double jitter_s = 0.0;
+        if (cfg_.delivery_jitter_std_s > 0.0)
+        {
+            const double bound_s =
+                cfg_.max_jitter_abs_s > 0.0 ? cfg_.max_jitter_abs_s : (3.0 * cfg_.delivery_jitter_std_s);
+            jitter_s = std::clamp(cfg_.delivery_jitter_std_s * normal_(rng_), -bound_s, bound_s);
+        }
+        const double  delay_s  = std::clamp(cfg_.base_latency_s + jitter_s, 0.0, cfg_.max_total_delay_s);
+        const int64_t delay_ns = static_cast<int64_t>(std::llround(delay_s * 1e9));
+        int64_t       rel_ns   = arrival_ns + delay_ns;
+        if (has_last_release_)
+        {
+            const int64_t min_rel_ns = last_release_ns_ + cfg_.min_fifo_gap_ns;
+            if (rel_ns < min_rel_ns) rel_ns = min_rel_ns;
+        }
+        last_release_ns_  = rel_ns;
+        has_last_release_ = true;
+        return rel_ns;
+    }
+
+    const ImuDeliveryTimingConfig &config() const { return cfg_; }
+
+private:
+    ImuDeliveryTimingConfig          cfg_{};
+    uint32_t                         seed_            = 0x494D5532u;
+    int64_t                          last_release_ns_ = 0;
+    bool                             has_last_release_{false};
     std::mt19937                     rng_;
     std::normal_distribution<double> normal_{0.0, 1.0};
 };

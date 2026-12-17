@@ -45,6 +45,13 @@ struct SweptLidarNoiseConfig
     bool     physical_intensity_scaling = false; // Scale remission by max(cos_inc, floor) / (1 + k * r^2)
     double   intensity_cos_floor       = 0.15;   // Floor on cos(theta_inc) for intensity scaling [0.01..1.0]
     double   intensity_range_atten_k   = 0.04;   // Range attenuation coefficient k [m^-2] in 1 / (1 + k * r^2)
+    double   baseline_dropout_prob     = 0.0;    // Per-beam baseline dropout probability [0..1] (0.0 = disabled)
+    double   low_remission_dropout_prob = 0.0;   // Extra dropout probability on low-remission surfaces [0..1]
+    double   edge_stray_prob           = 0.0;    // Probability of near-edge stray offset at depth jumps (0.0 = disabled)
+    double   edge_stray_jump_m         = 0.25;   // Minimum adjacent range jump [m] to trigger edge stray
+    double   edge_stray_offset_min_m   = 0.13;   // Minimum edge stray perturbation magnitude [m]
+    double   edge_stray_offset_max_m   = 0.45;   // Maximum edge stray perturbation magnitude [m]
+    double   period_jitter_std_s       = 0.0;    // Per-revolution rotor period jitter std [s] (0.0 = exact nominal)
 
     bool validate(std::string &error) const
     {
@@ -156,6 +163,38 @@ struct SweptLidarNoiseConfig
             error = "intensity_range_atten_k must be finite and >= 0";
             return false;
         }
+        if (!std::isfinite(baseline_dropout_prob) || baseline_dropout_prob < 0.0 || baseline_dropout_prob > 1.0)
+        {
+            error = "baseline_dropout_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(low_remission_dropout_prob) || low_remission_dropout_prob < 0.0 ||
+            low_remission_dropout_prob > 1.0)
+        {
+            error = "low_remission_dropout_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(edge_stray_prob) || edge_stray_prob < 0.0 || edge_stray_prob > 1.0)
+        {
+            error = "edge_stray_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(edge_stray_jump_m) || edge_stray_jump_m <= 0.0)
+        {
+            error = "edge_stray_jump_m must be finite and > 0";
+            return false;
+        }
+        if (!std::isfinite(edge_stray_offset_min_m) || !std::isfinite(edge_stray_offset_max_m) ||
+            edge_stray_offset_min_m <= 0.0 || edge_stray_offset_max_m < edge_stray_offset_min_m)
+        {
+            error = "edge stray offsets must be finite with 0 < min <= max";
+            return false;
+        }
+        if (!std::isfinite(period_jitter_std_s) || period_jitter_std_s < 0.0 || period_jitter_std_s > 0.05)
+        {
+            error = "period_jitter_std_s must be finite in [0, 0.05]";
+            return false;
+        }
         return true;
     }
 };
@@ -259,6 +298,31 @@ inline int64_t advanceSweptScanStartNs(int64_t scan_start_sim_ns,
     return next_start;
 }
 
+// Perturb one revolution period [ns] with a bounded Gaussian offset while preserving strictly positive cadence.
+inline int64_t computeJitteredScanPeriodNs(int64_t nominal_period_ns,
+                                           double period_jitter_std_s,
+                                           double z_standard_normal)
+{
+    if (nominal_period_ns <= 0 || !std::isfinite(period_jitter_std_s) || period_jitter_std_s <= 0.0)
+    {
+        return nominal_period_ns;
+    }
+    const double z          = std::isfinite(z_standard_normal) ? z_standard_normal : 0.0;
+    const double nominal_s  = static_cast<double>(nominal_period_ns) * 1e-9;
+    const double max_abs_s  = std::min(3.0 * period_jitter_std_s, 0.15 * nominal_s);
+    const double delta_s    = std::clamp(period_jitter_std_s * z, -max_abs_s, max_abs_s);
+    const int64_t jitter_ns = static_cast<int64_t>(std::llround(delta_s * 1e9));
+    return std::max<int64_t>(1000000LL, nominal_period_ns + jitter_ns);
+}
+
+inline int64_t computeActiveSweepNsForPeriod(int64_t rev_period_ns, double fov_span_deg, bool full_circle)
+{
+    if (rev_period_ns <= 0) return 0;
+    if (full_circle) return rev_period_ns;
+    return std::max<int64_t>(
+        1000LL, static_cast<int64_t>(std::llround(static_cast<double>(rev_period_ns) * (std::abs(fov_span_deg) / 360.0))));
+}
+
 // Compute a continuous, strictly monotonic microsecond offset for beam `beam_idx` within
 // slice [i_begin, i_end) anchored at [slice_offset_ns, next_slice_offset_ns] and clamped to
 // scan_span_ns so:
@@ -345,6 +409,61 @@ inline bool matchesAnyPatternCaseInsensitive(const std::string &name,
     return false;
 }
 
+// Parse comma- or pipe-separated substring tokens into trimmed lowercase entries.
+inline std::vector<std::string> parseDelimitedPatterns(const std::string &pattern)
+{
+    std::vector<std::string> out;
+    std::size_t              pos = 0;
+    while (pos <= pattern.size())
+    {
+        std::size_t sep = pattern.find_first_of(",|", pos);
+        std::size_t end = (sep == std::string::npos) ? pattern.size() : sep;
+        std::size_t b   = pos;
+        std::size_t e   = end;
+        while (b < e && (pattern[b] == ' ' || pattern[b] == '\t' || pattern[b] == '\r' || pattern[b] == '\n')) ++b;
+        while (e > b && (pattern[e - 1] == ' ' || pattern[e - 1] == '\t' || pattern[e - 1] == '\r' || pattern[e - 1] == '\n')) --e;
+        if (e > b)
+        {
+            std::string tok;
+            tok.reserve(e - b);
+            for (std::size_t k = b; k < e; ++k)
+            {
+                const unsigned char ch = static_cast<unsigned char>(pattern[k]);
+                tok.push_back((ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : static_cast<char>(ch));
+            }
+            out.push_back(std::move(tok));
+        }
+        if (sep == std::string::npos) break;
+        pos = sep + 1;
+    }
+    return out;
+}
+
+// Resolve a collider's logical link name, unwrapping sdformat fixed-joint lumping when present.
+inline std::string extractEffectiveLinkName(const std::string &parent_link_name, const std::string &collision_name)
+{
+    constexpr const char *kLumpTag = "_fixed_joint_lump__";
+    const std::size_t     pos      = collision_name.find(kLumpTag);
+    if (pos != std::string::npos)
+    {
+        return collision_name.substr(pos + 19u);
+    }
+    return parent_link_name;
+}
+
+// Match an own-model collider against opt-in arm/link occlusion tokens without matching base chassis or sensor links.
+inline bool shouldOccludeOwnLink(const std::string &parent_link_name,
+                                 const std::string &collision_name,
+                                 const std::string &sensor_link_name,
+                                 const std::vector<std::string> &occlude_link_tokens)
+{
+    if (occlude_link_tokens.empty()) return false;
+    const bool is_lumped = collision_name.find("_fixed_joint_lump__") != std::string::npos;
+    if (!is_lumped && !sensor_link_name.empty() && parent_link_name == sensor_link_name) return false;
+    const std::string eff_link = extractEffectiveLinkName(parent_link_name, collision_name);
+    return matchesAnyPatternCaseInsensitive(eff_link, occlude_link_tokens);
+}
+
 inline float computeScaledRemissionIntensity(const SweptLidarNoiseConfig &cfg,
                                              double range_m,
                                              double cos_incidence,
@@ -370,6 +489,39 @@ inline double applyLowRemissionRangeLimit(const SweptLidarNoiseConfig &cfg,
         return 0.0;
     }
     return true_range_m;
+}
+
+inline double applyLowRemissionDropout(const SweptLidarNoiseConfig &cfg,
+                                       double range_m,
+                                       bool is_low_remission,
+                                       double u01_draw)
+{
+    if (!std::isfinite(range_m) || range_m <= 0.0) return 0.0;
+    if (is_low_remission && cfg.low_remission_dropout_prob > 0.0 && u01_draw < cfg.low_remission_dropout_prob)
+    {
+        return 0.0;
+    }
+    return range_m;
+}
+
+// Drop valid beams independently at cfg.baseline_dropout_prob; consumes zero RNG draws when disabled.
+inline void applyBaselineDropoutPass(const SweptLidarNoiseConfig &cfg,
+                                     std::vector<float> &ranges_m,
+                                     std::mt19937 &rng,
+                                     std::vector<float> *intensities = nullptr)
+{
+    if (cfg.baseline_dropout_prob <= 0.0 || ranges_m.empty()) return;
+    const bool                             sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    for (std::size_t i = 0; i < ranges_m.size(); ++i)
+    {
+        if (ranges_m[i] <= 0.0f) continue;
+        if (u01(rng) < cfg.baseline_dropout_prob)
+        {
+            ranges_m[i] = 0.0f;
+            if (sync_int) (*intensities)[i] = 0.0f;
+        }
+    }
 }
 
 inline double rangeNoiseSigma(const SweptLidarNoiseConfig &cfg, double true_range_m)
@@ -462,6 +614,51 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
             {
                 hits_out->push_back({static_cast<uint32_t>(i), r, best_far, mixed});
             }
+        }
+    }
+}
+
+// Perturb depth-discontinuity edge beams by a bounded offset in [edge_stray_offset_min_m, edge_stray_offset_max_m].
+// Consumes zero RNG draws when edge_stray_prob <= 0.
+inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
+                               std::vector<float> &ranges_m,
+                               std::mt19937 &rng,
+                               std::vector<float> *intensities = nullptr)
+{
+    if (cfg.edge_stray_prob <= 0.0 || ranges_m.size() < 2u) return;
+    const bool                             sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
+    const std::vector<float>               orig     = ranges_m;
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::uniform_real_distribution<double> uoff(cfg.edge_stray_offset_min_m, cfg.edge_stray_offset_max_m);
+
+    for (std::size_t i = 0; i < orig.size(); ++i)
+    {
+        const double r = static_cast<double>(orig[i]);
+        if (r <= 0.0) continue;
+
+        bool has_far_jump  = false;
+        bool has_near_jump = false;
+        if (i > 0 && orig[i - 1] > 0.0)
+        {
+            const double diff = static_cast<double>(orig[i - 1]) - r;
+            if (diff >= cfg.edge_stray_jump_m) has_far_jump = true;
+            if (-diff >= cfg.edge_stray_jump_m) has_near_jump = true;
+        }
+        if (i + 1 < orig.size() && orig[i + 1] > 0.0)
+        {
+            const double diff = static_cast<double>(orig[i + 1]) - r;
+            if (diff >= cfg.edge_stray_jump_m) has_far_jump = true;
+            if (-diff >= cfg.edge_stray_jump_m) has_near_jump = true;
+        }
+        if (!has_far_jump && !has_near_jump) continue;
+        if (u01(rng) >= cfg.edge_stray_prob) continue;
+
+        const double delta     = uoff(rng);
+        const double perturbed = has_far_jump ? (r + delta) : (r - delta);
+        if (perturbed >= cfg.min_range_m && perturbed <= cfg.max_range_m)
+        {
+            ranges_m[i] = static_cast<float>(perturbed);
+            if (sync_int && (*intensities)[i] <= 0.0f) (*intensities)[i] = cfg.normal_intensity;
         }
     }
 }
@@ -629,23 +826,50 @@ inline SweptLidarNoiseConfig makeSweptLidarRealismConfig(const std::string &prof
     SweptLidarNoiseConfig cfg{};
     if (profile == "tim571_calibrated")
     {
-        cfg.min_range_m               = 0.05;
-        cfg.max_range_m               = 25.0;
-        cfg.range_noise_std_m         = 0.003;
-        cfg.range_noise_per_m         = 0.0004;
-        cfg.range_bias_rw_std         = 0.0005;
-        cfg.range_bias_corr_time_s    = 120.0;
-        cfg.edge_veiling_prob         = 0.15;
-        cfg.edge_jump_m               = 0.25;
-        cfg.heavy_tail_prob           = 0.005;
-        cfg.heavy_tail_std_m          = 0.012;
-        cfg.burst_dropout_prob        = 0.001;
-        cfg.burst_dropout_max_len     = 4u;
-        cfg.low_remission_max_range_m = 8.0;
-        cfg.grazing_noise_scale_m     = 0.002;
-        cfg.grazing_grad_threshold    = 0.04;
-        cfg.grazing_dropout_prob      = 0.05;
-        cfg.stray_clutter_prob        = 0.0005;
+        cfg.min_range_m                = 0.05;
+        cfg.max_range_m                = 25.0;
+        cfg.range_noise_std_m          = 0.003;
+        cfg.range_noise_per_m          = 0.0004;
+        cfg.range_bias_rw_std          = 0.0005;
+        cfg.range_bias_corr_time_s     = 120.0;
+        cfg.edge_veiling_prob          = 0.15;
+        cfg.edge_jump_m                = 0.25;
+        cfg.edge_stray_prob            = 0.015;
+        cfg.edge_stray_jump_m          = 0.25;
+        cfg.edge_stray_offset_min_m    = 0.13;
+        cfg.edge_stray_offset_max_m    = 0.45;
+        cfg.heavy_tail_prob            = 0.005;
+        cfg.heavy_tail_std_m           = 0.012;
+        cfg.burst_dropout_prob         = 0.001;
+        cfg.burst_dropout_max_len      = 4u;
+        cfg.baseline_dropout_prob      = 0.0003;
+        cfg.low_remission_max_range_m  = 8.0;
+        cfg.low_remission_dropout_prob = 0.02;
+        cfg.grazing_noise_scale_m      = 0.002;
+        cfg.grazing_grad_threshold     = 0.04;
+        cfg.grazing_dropout_prob       = 0.05;
+        cfg.stray_clutter_prob         = 0.0005;
+        cfg.period_jitter_std_s        = 0.00015;
+    }
+    else if (profile == "stl27l_calibrated")
+    {
+        cfg.min_range_m                = 0.03;
+        cfg.max_range_m                = 25.0;
+        cfg.range_noise_std_m          = 0.002;
+        cfg.range_noise_per_m          = 0.0006;
+        cfg.edge_veiling_prob          = 0.10;
+        cfg.edge_jump_m                = 0.25;
+        cfg.edge_stray_prob            = 0.02;
+        cfg.edge_stray_jump_m          = 0.25;
+        cfg.edge_stray_offset_min_m    = 0.13;
+        cfg.edge_stray_offset_max_m    = 0.45;
+        cfg.baseline_dropout_prob      = 0.005;
+        cfg.low_remission_max_range_m  = 10.0;
+        cfg.low_remission_dropout_prob = 0.03;
+        cfg.grazing_noise_scale_m      = 0.003;
+        cfg.grazing_grad_threshold     = 0.04;
+        cfg.grazing_dropout_prob       = 0.05;
+        cfg.period_jitter_std_s        = 0.00040;
     }
     else if (profile == "lds03_calibrated")
     {

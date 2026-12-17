@@ -38,6 +38,12 @@ void SweptLidarRaycaster::reset()
     grid_scratch_.reset();
 }
 
+void SweptLidarRaycaster::setCurrentRevolutionTiming(int64_t rev_period_ns, int64_t rev_active_sweep_ns)
+{
+    cfg_.scan_period_ns  = rev_period_ns;
+    cfg_.active_sweep_ns = rev_active_sweep_ns;
+}
+
 int64_t SweptLidarRaycaster::sliceOffsetNs(uint32_t slice) const
 {
     return computeSweptSliceOffsetNs(slice, cfg_.slices_per_rev, cfg_.scan_period_ns,
@@ -60,8 +66,9 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
     }
 
     const bool track_low_remission =
-        cfg_.noise_cfg.low_remission_max_range_m > 0.0 &&
-        cfg_.noise_cfg.low_remission_max_range_m < cfg_.max_range_m &&
+        ((cfg_.noise_cfg.low_remission_max_range_m > 0.0 &&
+          cfg_.noise_cfg.low_remission_max_range_m < cfg_.max_range_m) ||
+         cfg_.noise_cfg.low_remission_dropout_prob > 0.0) &&
         !cfg_.low_remission_tokens.empty();
 
     low_remission_colliders_scratch_.clear();
@@ -97,8 +104,19 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
         cached_dyn_is_low_remission_.assign(n_dyn, 0u);
         for (std::size_t idx = 0u; idx < n_dyn; ++idx)
         {
-            if (!cfg_.self_occlude_collision_pattern.empty() &&
-                (*snapshot.dynamic_names)[idx].find(cfg_.self_occlude_collision_pattern) != std::string::npos)
+            const std::string &col_name = (*snapshot.dynamic_names)[idx];
+            const std::string  empty_str;
+            const std::string &link_name =
+                (snapshot.dynamic_link_names && idx < snapshot.dynamic_link_names->size())
+                    ? (*snapshot.dynamic_link_names)[idx]
+                    : empty_str;
+            const bool match_pocket =
+                !cfg_.self_occlude_collision_pattern.empty() &&
+                col_name.find(cfg_.self_occlude_collision_pattern) != std::string::npos;
+            const bool match_own_link =
+                !cfg_.occlude_own_link_tokens.empty() &&
+                shouldOccludeOwnLink(link_name, col_name, cfg_.sensor_link_name, cfg_.occlude_own_link_tokens);
+            if (match_pocket || match_own_link)
             {
                 cached_dyn_is_self_occluder_[idx] = 1u;
             }
@@ -247,7 +265,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
             }
         }
         bool hit_low_remission = false;
-        if (range > 0.0 && !hit_self_occluder && cfg_.noise_cfg.low_remission_max_range_m > 0.0 &&
+        if (range > 0.0 && !hit_self_occluder &&
+            (cfg_.noise_cfg.low_remission_max_range_m > 0.0 || cfg_.noise_cfg.low_remission_dropout_prob > 0.0) &&
             !low_remission_colliders_scratch_.empty())
         {
             const double low_hit = castRayCulled(
@@ -257,6 +276,10 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t p
             {
                 hit_low_remission = true;
                 range             = applyLowRemissionRangeLimit(cfg_.noise_cfg, range, true);
+                if (range > 0.0 && cfg_.noise_cfg.low_remission_dropout_prob > 0.0)
+                {
+                    range = applyLowRemissionDropout(cfg_.noise_cfg, range, true, unit_dist(rng));
+                }
             }
         }
         if (range > 0.0 &&
@@ -415,6 +438,23 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.intensity_cos_floor = std::clamp(sdf.Get<double>("intensity_cos_floor"), 0.01, 1.0);
     if (sdf.HasElement("intensity_range_atten_k"))
         noise_cfg.intensity_range_atten_k = std::max(0.0, sdf.Get<double>("intensity_range_atten_k"));
+    if (sdf.HasElement("baseline_dropout_prob"))
+        noise_cfg.baseline_dropout_prob = std::clamp(sdf.Get<double>("baseline_dropout_prob"), 0.0, 1.0);
+    if (sdf.HasElement("low_remission_dropout_prob"))
+        noise_cfg.low_remission_dropout_prob = std::clamp(sdf.Get<double>("low_remission_dropout_prob"), 0.0, 1.0);
+    if (sdf.HasElement("edge_stray_prob"))
+        noise_cfg.edge_stray_prob = std::clamp(sdf.Get<double>("edge_stray_prob"), 0.0, 1.0);
+    if (sdf.HasElement("edge_stray_jump_m"))
+        noise_cfg.edge_stray_jump_m = std::max(0.05, sdf.Get<double>("edge_stray_jump_m"));
+    if (sdf.HasElement("edge_stray_offset_min_m"))
+        noise_cfg.edge_stray_offset_min_m = std::max(0.01, sdf.Get<double>("edge_stray_offset_min_m"));
+    if (sdf.HasElement("edge_stray_offset_max_m"))
+        noise_cfg.edge_stray_offset_max_m =
+            std::max(noise_cfg.edge_stray_offset_min_m, sdf.Get<double>("edge_stray_offset_max_m"));
+    if (noise_cfg.edge_stray_offset_max_m < noise_cfg.edge_stray_offset_min_m)
+        noise_cfg.edge_stray_offset_max_m = noise_cfg.edge_stray_offset_min_m;
+    if (sdf.HasElement("period_jitter_std_s"))
+        noise_cfg.period_jitter_std_s = std::clamp(sdf.Get<double>("period_jitter_std_s"), 0.0, 0.05);
 }
 
 void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg)

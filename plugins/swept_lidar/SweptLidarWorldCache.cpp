@@ -40,6 +40,19 @@ gz::sim::Entity owningModelOf(gz::sim::Entity entity, const gz::sim::EntityCompo
     return gz::sim::kNullEntity;
 }
 
+gz::sim::Entity owningLinkOf(gz::sim::Entity entity, const gz::sim::EntityComponentManager &ecm)
+{
+    gz::sim::Entity cur = entity;
+    for (int depth = 0; depth < 8; ++depth)
+    {
+        if (ecm.EntityHasComponentType(cur, gz::sim::components::Link::typeId)) return cur;
+        const auto *parent_comp = ecm.Component<gz::sim::components::ParentEntity>(cur);
+        if (!parent_comp) return gz::sim::kNullEntity;
+        cur = parent_comp->Data();
+    }
+    return gz::sim::kNullEntity;
+}
+
 bool extractPrimitiveShape(const sdf::Geometry &geom, RayPrimitiveKind &kind, RayVec3 &dims)
 {
     if (geom.Type() == sdf::GeometryType::BOX && geom.BoxShape())
@@ -111,6 +124,7 @@ struct SharedWorldCache
     std::vector<DynamicEntry>                       dynamic_entries;
     std::shared_ptr<const std::vector<std::string>> dynamic_names;
     std::shared_ptr<const std::vector<std::string>> dynamic_full_names;
+    std::shared_ptr<const std::vector<std::string>> dynamic_link_names;
     int64_t                                         dynamic_sim_ns  = -1;
     const void                                     *dynamic_updater = nullptr;
     std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
@@ -145,6 +159,7 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
     auto static_names   = std::make_shared<std::vector<std::string>>();
     auto dyn_names      = std::make_shared<std::vector<std::string>>();
     auto dyn_full_names = std::make_shared<std::vector<std::string>>();
+    auto dyn_link_names = std::make_shared<std::vector<std::string>>();
     cache.dynamic_entries.clear();
 
     ecm.Each<gz::sim::components::Collision, gz::sim::components::Geometry>(
@@ -202,9 +217,19 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
                         }
                     }
                 }
+                std::string           link_name;
+                const gz::sim::Entity parent_link_ent = owningLinkOf(col_ent, ecm);
+                if (parent_link_ent != gz::sim::kNullEntity)
+                {
+                    if (const auto *link_name_comp = ecm.Component<gz::sim::components::Name>(parent_link_ent))
+                    {
+                        link_name = link_name_comp->Data();
+                    }
+                }
                 cache.dynamic_entries.push_back(entry);
                 dyn_names->push_back(std::move(col_name));
                 dyn_full_names->push_back(full_name);
+                dyn_link_names->push_back(std::move(link_name));
             }
             return true;
         });
@@ -216,6 +241,7 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
     cache.static_names       = std::move(static_names);
     cache.dynamic_names      = std::move(dyn_names);
     cache.dynamic_full_names = std::move(dyn_full_names);
+    cache.dynamic_link_names = std::move(dyn_link_names);
     ++cache.static_build_seq;
     ++cache.dynamic_topology_seq;
     cache.ecm         = &ecm;
@@ -382,7 +408,8 @@ SweptWorldSnapshot acquireSweptWorldSnapshot(const gz::sim::EntityComponentManag
     }
 
     return {cache.static_grid, cache.static_colliders, cache.static_names, cache.static_build_seq,
-            cache.dynamic_colliders, cache.dynamic_names, cache.dynamic_full_names, cache.dynamic_topology_seq};
+            cache.dynamic_colliders, cache.dynamic_names, cache.dynamic_full_names, cache.dynamic_link_names,
+            cache.dynamic_topology_seq};
 }
 
 }  // namespace gazebo_sim

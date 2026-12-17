@@ -71,6 +71,8 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     cfg.gyro_noise_std_rad_s     = std::max(0.0, declare_parameter<double>("gyro_noise_std_rad_s", 0.002));
     cfg.accel_bias_rw_std        = std::max(0.0, declare_parameter<double>("accel_bias_rw_std", 0.001));
     cfg.gyro_bias_rw_std         = std::max(0.0, declare_parameter<double>("gyro_bias_rw_std", 0.0002));
+    cfg.accel_bias_rw_bound_mps2 = std::max(0.0, declare_parameter<double>("accel_bias_rw_bound_mps2", 0.0));
+    cfg.gyro_bias_rw_bound_rad_s = std::max(0.0, declare_parameter<double>("gyro_bias_rw_bound_rad_s", 0.0));
     cfg.accel_scale              = declare_parameter<double>("accel_scale", 1.0);
     cfg.gyro_scale               = declare_parameter<double>("gyro_scale", 1.0);
     cfg.accel_bias_init_std_mps2 = std::max(0.0, declare_parameter<double>("accel_bias_init_std_mps2", 0.0));
@@ -79,6 +81,8 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     cfg.orient_yaw_noise_std_rad = std::max(0.0, declare_parameter<double>("orient_yaw_noise_std_rad", 0.0));
     cfg.orient_yaw_bias_drift    = declare_parameter<bool>("orient_yaw_bias_drift", false);
     cfg.accel_quant_mps2         = declare_parameter<double>("accel_quant_mps2", 0.0);
+    const double accel_quant_alt = declare_parameter<double>("accel_quant_m_s2", 0.0);
+    if (cfg.accel_quant_mps2 == 0.0 && accel_quant_alt > 0.0) cfg.accel_quant_mps2 = accel_quant_alt;
     cfg.gyro_quant_rad_s         = declare_parameter<double>("gyro_quant_rad_s", 0.0);
     cfg.reports_orientation      = declare_parameter<bool>("reports_orientation", true);
     cfg.vib_accel_per_mps        = std::max(0.0, declare_parameter<double>("vib_accel_per_mps", 0.0));
@@ -87,8 +91,18 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
 
     const auto accel_init = declare_parameter<std::vector<double>>("accel_bias_init_mps2", {0.0, 0.0, 0.0});
     if (accel_init.size() == 3u) cfg.accel_bias_init_mps2 = {accel_init[0], accel_init[1], accel_init[2]};
+    const auto accel_bias_add = declare_parameter<std::vector<double>>("accel_bias_m_s2", {0.0, 0.0, 0.0});
+    if (accel_bias_add.size() == 3u)
+    {
+        for (std::size_t k = 0; k < 3u; ++k) cfg.accel_bias_init_mps2[k] += accel_bias_add[k];
+    }
     const auto gyro_init = declare_parameter<std::vector<double>>("gyro_bias_init_rad_s", {0.0, 0.0, 0.0});
     if (gyro_init.size() == 3u) cfg.gyro_bias_init_rad_s = {gyro_init[0], gyro_init[1], gyro_init[2]};
+    const auto gyro_bias_add = declare_parameter<std::vector<double>>("gyro_bias_rad_s", {0.0, 0.0, 0.0});
+    if (gyro_bias_add.size() == 3u)
+    {
+        for (std::size_t k = 0; k < 3u; ++k) cfg.gyro_bias_init_rad_s[k] += gyro_bias_add[k];
+    }
     const auto rpy = declare_parameter<std::vector<double>>("mount_rpy_rad", {0.0, 0.0, 0.0});
     if (rpy.size() == 3u) cfg.mount_rpy_rad = {rpy[0], rpy[1], rpy[2]};
 
@@ -99,11 +113,12 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
         RCLCPP_FATAL(get_logger(), "[ImuNoiseDelay] refused config: %s", cfg_why.c_str());
         throw std::invalid_argument("ImuNoiseDelayNode: " + cfg_why);
     }
-    rng_.seed(jitter_seed_);
 
-    stamp_latency_s_    = declare_parameter<double>("stamp_latency_s", 0.011);
-    latency_jitter_s_   = declare_parameter<double>("latency_jitter_s", 0.001);
-    use_sim_time_stamp_ = declare_parameter<bool>("use_sim_time_stamp", false);
+    stamp_latency_s_           = declare_parameter<double>("stamp_latency_s", 0.011);
+    latency_jitter_s_          = declare_parameter<double>("latency_jitter_s", 0.001);
+    delivery_jitter_std_s_     = declare_parameter<double>("delivery_jitter_std_s", 0.0);
+    delivery_jitter_max_abs_s_ = declare_parameter<double>("delivery_jitter_max_abs_s", 0.0);
+    use_sim_time_stamp_        = declare_parameter<bool>("use_sim_time_stamp", false);
     if (!std::isfinite(stamp_latency_s_) || stamp_latency_s_ < 0.0 || stamp_latency_s_ > 10.0)
     {
         throw std::invalid_argument("ImuNoiseDelayNode: stamp_latency_s must be finite in [0.0, 10.0]");
@@ -111,6 +126,25 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     if (!std::isfinite(latency_jitter_s_) || latency_jitter_s_ < 0.0 || latency_jitter_s_ > 10.0)
     {
         throw std::invalid_argument("ImuNoiseDelayNode: latency_jitter_s must be finite in [0.0, 10.0]");
+    }
+    if (!std::isfinite(delivery_jitter_std_s_) || delivery_jitter_std_s_ < 0.0 || delivery_jitter_std_s_ > 10.0)
+    {
+        throw std::invalid_argument("ImuNoiseDelayNode: delivery_jitter_std_s must be finite in [0.0, 10.0]");
+    }
+    if (!std::isfinite(delivery_jitter_max_abs_s_) || delivery_jitter_max_abs_s_ < 0.0 ||
+        delivery_jitter_max_abs_s_ > 10.0)
+    {
+        throw std::invalid_argument("ImuNoiseDelayNode: delivery_jitter_max_abs_s must be finite in [0.0, 10.0]");
+    }
+    delivery_cfg_.base_latency_s = stamp_latency_s_;
+    delivery_cfg_.delivery_jitter_std_s =
+        delivery_jitter_std_s_ > 0.0 ? delivery_jitter_std_s_ : latency_jitter_s_;
+    delivery_cfg_.max_jitter_abs_s = delivery_jitter_max_abs_s_;
+    std::string timing_why;
+    if (!delivery_timing_.configure(delivery_cfg_, timing_why, jitter_seed_))
+    {
+        RCLCPP_FATAL(get_logger(), "[ImuNoiseDelay] refused timing config: %s", timing_why.c_str());
+        throw std::invalid_argument("ImuNoiseDelayNode: " + timing_why);
     }
 
     // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
@@ -328,13 +362,10 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         std::lock_guard<std::mutex> lock(state_mtx_);
         std::string cfg_why;
         model_.configure(cfg_, cfg_why, noise_seed_);
-        rng_.seed(jitter_seed_);
-        normal_.reset();
+        delivery_timing_.reset();
         last_sample_mono_ns_    = 0;
         last_raw_sim_ns_        = 0;
         last_out_stamp_ns_      = 0;
-        last_release_tp_        = {};
-        has_last_release_       = false;
         fault_gyro_z_step_      = 0.0;
         fault_accel_x_step_     = 0.0;
         fault_silence_          = false;
@@ -460,17 +491,8 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
                                                                                         : base_stamp_ns;
             last_out_stamp_ns_ = stamp_ns;
 
-            const double jitter_s = latency_jitter_s_ > 0.0 ? latency_jitter_s_ * normal_(rng_) : 0.0;
-            const double delay_s  = std::clamp(stamp_latency_s_ + jitter_s, 0.0, 10.0);
-            release               = now_tp + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                 std::chrono::duration<double>(delay_s));
-            if (has_last_release_)
-            {
-                const auto min_release = last_release_tp_ + std::chrono::microseconds(1);
-                if (release < min_release) release = min_release;
-            }
-            last_release_tp_  = release;
-            has_last_release_ = true;
+            const int64_t release_ns = delivery_timing_.computeReleaseNs(now_ns);
+            release                  = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(release_ns));
         }
     }
 
