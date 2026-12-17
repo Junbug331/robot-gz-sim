@@ -239,7 +239,7 @@ class DriveFaultSwitchTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         payload_gz = json.loads(out.getvalue())
         self.assertEqual(payload_gz["mode"], "gz")
-        self.assertIn("gz topic -t /bot_1/gazebo_sim/fault/voltage_sag_v -m gz.msgs.Double", payload_gz["commands"][0][-1])
+        self.assertIn("gz topic -t /bot_1/gazebo_sim/fault/voltage_sag_v -m gz.msgs.StringMsg", payload_gz["commands"][0][-1])
 
         # Gazebo topic mode clear-all
         out = io.StringIO()
@@ -251,7 +251,7 @@ class DriveFaultSwitchTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         payload_clr = json.loads(out.getvalue())
         self.assertEqual(payload_clr["commands"][0][:2], ["bash", "-lc"])
-        self.assertIn("1.0 0 0 0.0 clear", payload_clr["commands"][0][-1])
+        self.assertIn("clear_drive_faults", payload_clr["commands"][0][-1])
 
     def test_auto_mode_falls_back_to_gz_topic_when_ros2_param_missing(self) -> None:
         recorded: list[list[str]] = []
@@ -276,7 +276,7 @@ class DriveFaultSwitchTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         payload = json.loads(out.getvalue())
         self.assertEqual(payload["mode"], "gz_fallback")
-        self.assertTrue(any("native overtemp 4" in p for p in payload["published"]))
+        self.assertTrue(any("fault_overtemp_stop 1" in p for p in payload["published"]))
         self.assertTrue(any("gz topic -t /gazebo_sim/fault/wheel" in c[-1] for c in recorded))
 
     def test_discover_sim_container(self) -> None:

@@ -322,29 +322,29 @@ def build_gz_topic_shells(
         assert volts is not None
         if gz_voltage_sag_topic:
             vtopic_q = shlex.quote(validate_gz_topic(gz_voltage_sag_topic))
-            shells.append(f"gz topic -t {vtopic_q} -m gz.msgs.Double -p {shlex.quote(f'data: {volts:.6g}')}")
+            shells.append(f"gz topic -t {vtopic_q} -m gz.msgs.StringMsg -p {shlex.quote(f'data: \"{volts:.6g}\"')}")
         else:
-            payload = f"native undervoltage {dur_str}" if volts > 0.0 else "native clear 0.0"
+            payload = f"fault_voltage_sag_v {volts:.6g}" if volts > 0.0 else "fault_voltage_sag_v 0"
             shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote(f'data: \"{payload}\"')}")
     elif action == "voltage-clear":
         if gz_voltage_sag_topic:
             vtopic_q = shlex.quote(validate_gz_topic(gz_voltage_sag_topic))
-            shells.append(f"gz topic -t {vtopic_q} -m gz.msgs.Double -p {shlex.quote('data: 0.0')}")
+            shells.append(f"gz topic -t {vtopic_q} -m gz.msgs.StringMsg -p {shlex.quote('data: \"0\"')}")
         else:
-            shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote('data: \"native clear 0.0\"')}")
+            shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote('data: \"fault_voltage_sag_v 0\"')}")
     elif action == "encoder-dropout":
         assert enabled is not None
-        payload = f"1.0 1 0 {dur_str}" if enabled else "1.0 0 0 0.0"
+        payload = "fault_encoder_dropout 1" if enabled else "fault_encoder_dropout 0"
         shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote(f'data: \"{payload}\"')}")
     elif action == "overtemp-stop":
         assert enabled is not None
-        payload = f"native overtemp {dur_str}" if enabled else "native clear 0.0"
+        payload = "fault_overtemp_stop 1" if enabled else "fault_overtemp_stop 0"
         shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote(f'data: \"{payload}\"')}")
     elif action == "clear-all":
-        shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote('data: \"1.0 0 0 0.0 clear\"')}")
+        shells.append(f"gz topic -t {topic_q} -m gz.msgs.StringMsg -p {shlex.quote('data: \"clear_drive_faults\"')}")
         if gz_voltage_sag_topic:
             vtopic_q = shlex.quote(validate_gz_topic(gz_voltage_sag_topic))
-            shells.append(f"gz topic -t {vtopic_q} -m gz.msgs.Double -p {shlex.quote('data: 0.0')}")
+            shells.append(f"gz topic -t {vtopic_q} -m gz.msgs.StringMsg -p {shlex.quote('data: \"0\"')}")
     else:
         raise DriveFaultError(f"Gazebo topic mode does not support action '{action}'")
     return shells

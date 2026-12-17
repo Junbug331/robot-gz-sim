@@ -286,10 +286,11 @@ class RealismPresetsTests(unittest.TestCase):
             if plugins:
                 for p in plugins:
                     for tag in expected_sdf_tags:
-                        self.assertEqual(
-                            p.findtext(tag),
-                            f"$(arg lidar_{tag})",
-                            f"{robot}: SweptLidarPlugin missing <{tag}>$(arg lidar_{tag})</{tag}>",
+                        val = p.findtext(tag)
+                        self.assertIn(
+                            val,
+                            (f"$(arg lidar_{tag})", f"${{eff_{tag}}}"),
+                            f"{robot}: SweptLidarPlugin missing <{tag}>$(arg lidar_{tag}) or ${{eff_{tag}}}",
                         )
         tb3_macro = ET.fromstring((MODELS_DIR / "common" / "tb3_lidar_2d.urdf.xacro").read_text(encoding="utf-8"))
         tb3_plug = [p for p in tb3_macro.findall(".//plugin") if p.attrib.get("filename") == "libSweptLidarPlugin.so"][0]

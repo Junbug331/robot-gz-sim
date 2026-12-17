@@ -293,6 +293,7 @@ COPY scripts/runtime/fleet_allocator.py /opt/gazebo_sim/scripts/fleet_allocator.
 COPY scripts/runtime/fleet_seed.py /opt/gazebo_sim/scripts/fleet_seed.py
 COPY scripts/runtime/fleet_ctl.py /opt/gazebo_sim/scripts/fleet_ctl.py
 COPY scripts/runtime/sensor_switch.py /opt/gazebo_sim/scripts/sensor_switch.py
+COPY scripts/runtime/drive_fault_switch.py /opt/gazebo_sim/scripts/drive_fault_switch.py
 COPY scripts/checks/check_real_vs_sim_fidelity.py /opt/gazebo_sim/scripts/check_real_vs_sim_fidelity.py
 COPY scripts/checks/check_fleet_config.py /opt/gazebo_sim/scripts/check_fleet_config.py
 COPY scripts/checks/check_camera_sensors.py /opt/gazebo_sim/scripts/check_camera_sensors.py
@@ -311,6 +312,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
         /opt/gazebo_sim/scripts/can_lift_auto_raise.py \
         /opt/gazebo_sim/scripts/virtual_io_board.py \
         /opt/gazebo_sim/scripts/sensor_switch.py \
+        /opt/gazebo_sim/scripts/drive_fault_switch.py \
         /opt/gazebo_sim/scripts/generate_world_map.py \
         /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
         /opt/gazebo_sim/scripts/export_occupancy_grid.py \
