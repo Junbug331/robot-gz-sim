@@ -10,6 +10,6 @@ entry_side: long
 # Lifter AMR lift deck geometry in base frame (models/lifter_amr/lifter_amr.urdf.xacro).
 deck_length: 1.0000
 deck_width: 0.7000
-deck_rest_top_z: 0.1550
+deck_rest_top_z: 0.1500
 deck_center_x: 0.1500
 deck_center_y: 0.0000

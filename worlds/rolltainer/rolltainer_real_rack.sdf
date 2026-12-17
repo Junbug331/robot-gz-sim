@@ -79,7 +79,7 @@
             <iyy>13.4945</iyy><iyz>0</iyz><izz>13.0503</izz>
           </inertia>
         </inertial>
-        <!-- Steel frame underside at z=0.180 m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
+        <!-- Steel frame underside at z=0.180 m: clears lowered deck (0.150 m) and lifts on raised deck (0.250 m). -->
         <collision name="long_rail_0_col">
           <pose>0.00000 -0.28250 0.19750 0 0 0</pose>
           <geometry><box><size>1.86000 0.03500 0.03500</size></box></geometry><surface><friction><ode><mu>1.4</mu><mu2>1.4</mu2></ode></friction><contact><ode><kp>1000000.0</kp><kd>1000.0</kd><min_depth>0.0005</min_depth><max_vel>0.01</max_vel></ode></contact></surface>

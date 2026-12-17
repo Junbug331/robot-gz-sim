@@ -36,11 +36,11 @@ class RigParams:
     hull_bottom_z_m: float = 0.022      # UNKNOWN (ground clearance unmeasured)
     hull_corner_r_m: float = 0.068      # UNKNOWN (visual corner radius unmeasured)
 
-    # Measured on .93 rig (tape steps A, C, D, E) and ORGO-30-2-100 catalog p. 12.
+    # Measured on .93 rig (tape steps C, D, E; User 2026-12-17 lowered deck = 15 cm) and ORGO-30-2-100 catalog p. 12.
     deck_len_m: float = 1.000           # Tape step C (100 cm)
     deck_wid_m: float = 0.700           # Tape step D (70 cm)
-    deck_down_top_z_m: float = 0.155    # Tape step A (15.5 cm, lift down)
-    deck_stroke_m: float = 0.100        # ORGO-30-2-100 catalog p. 12 (raised top = 0.255 m)
+    deck_down_top_z_m: float = 0.150    # User 2026-12-17 measurement (15.0 cm, lift all the way down / reset position)
+    deck_stroke_m: float = 0.100        # ORGO-30-2-100 catalog p. 12 (raised top = 0.250 m)
     deck_plate_thick_m: float = 0.012   # UNKNOWN (aluminum plate thickness visual estimate)
     deck_pad_thick_m: float = 0.003     # UNKNOWN (blue-green anti-slip pad thickness estimate)
     deck_corner_r_m: float = 0.058      # UNKNOWN (visual corner radius from rig top photo)
@@ -113,7 +113,7 @@ class RealRackParams:
     """Parametric geometry of the real narrow divider rack rolltainer."""
 
     # Wheel layout & geometry (wheel rectangle from USER tape 12-08 19:3x approximate; wheel details UNKNOWN).
-    underside_z_m: float = 0.180        # UNKNOWN — tape step 1 (lowest underside above floor; > 0.155 m per video)
+    underside_z_m: float = 0.180        # UNKNOWN — tape step 1 (lowest underside above floor; > 0.150 m per video)
     length_nom_m: float = 1.400         # approximate (user tape 12-08 19:3x, step 2b: ~140 cm long-side bolt to bolt)
     width_m: float = 0.480              # approximate (user tape 12-08 19:3x, step 3b: ~48 cm across-rolltainer bolt to bolt)
     wheel_diam_m: float = 0.125         # UNKNOWN — tape step 4a (wheel diameter; default.yaml 125 mm)

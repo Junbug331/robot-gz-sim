@@ -126,8 +126,8 @@ class CpOnCellWorldsTests(unittest.TestCase):
         cart = root.find(".//world/model[@name='rolltainer_0']")
         self.assertIsNotNone(cart)
         cart_pose = [float(v) for v in cart.findtext("./pose").split()]
-        # Casters lifted 0.075 m clear of the floor (underside 0.180 + 0.075 = 0.255 m raised deck top).
-        self.assertAlmostEqual(cart_pose[2], 0.075, places=4)
+        # Casters lifted 0.070 m clear of the floor (underside 0.180 + 0.070 = 0.250 m raised deck top).
+        self.assertAlmostEqual(cart_pose[2], 0.070, places=4)
         # All three deck-contacting frame/bolster collisions must carry identical shiftable friction (MUST-CP2-2).
         for col_name in ("frame_base_col", "near_rail_bolster_col", "far_rail_bolster_col"):
             col_el = cart.find(f"./link[@name='rack_frame_link']/collision[@name='{col_name}']")

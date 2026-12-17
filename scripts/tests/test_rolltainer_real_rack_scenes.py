@@ -7,7 +7,7 @@ Verifies:
   2. Independent module rule: zero references to the upstream host workspace name in the
      generator, this test, or any generated world SDF.
   3. GZ-07 contact & clearance invariants:
-     - Rest vertical clearance = 25.0 mm (deck top 0.155 m vs rack steel underside 0.180 m).
+     - Rest vertical clearance = 30.0 mm (deck top 0.150 m vs rack steel underside 0.180 m; 40.0 mm rise at 70 mm lift).
      - Padded bolster collision boxes sit flush with the 0.600 m steel frame (|y| <= 0.300 m),
        giving 205.0 mm deck-centered, 55.0 mm axle-centered, and +5.514 mm near-enclosure
        non-overlapping clearance to rear_electronics_box_col (x <= -0.355 m).
@@ -16,9 +16,9 @@ Verifies:
      - rolltainer_crossing_person.sdf: WalkingPersonPlugin crossing corridor with >= 135 mm
        margins and zero 3D AABB overlap at spawn, mid-corridor hold, and exit.
      - rolltainer_loaded_turn.sdf: matches rack_on_deck_turn pose centered at x=+0.150 m,
-       lift=0.100 m, settled wheel clearance=75.0 mm, and generous wall turning margin.
+       lift=0.100 m, settled wheel clearance=70.0 mm, and generous wall turning margin.
      - rolltainer_loaded_side_obstacle.sdf: flank box (0.115 x 0.085 x 0.125 m) at
-       (0.120, 0.645, 0.0625) clears the 0.120 m scan plane by 5 mm, sits 130 mm below the
+       (0.120, 0.645, 0.0625) clears the 0.120 m scan plane by 5 mm, sits 125 mm below the
        raised rack underside and 134.5 mm ahead of rear-left tire 3, with zero 3D AABB overlap.
      - rolltainer_caster_returns.sdf: opt-in front-right diagnostic posts (11 x 11 x 200 mm)
        sit in the 90-150 mm band from Caster 0 pivot, low tie stays below z=0.120 m, zero
@@ -173,7 +173,8 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
         frame_link = rack.find("./link[@name='rack_frame_link']")
         self.assertIsNotNone(frame_link)
 
-        # Vertical clearance at rest: 0.180 m steel rail underside vs 0.155 m lowered deck top = 25.0 mm.
+        # Vertical clearance at rest: 0.180 m steel rail underside vs 0.150 m lowered deck top = 30.0 mm
+        # (giving 40.0 mm rise at 70 mm lift and 70.0 mm rise at 100 mm full lift).
         for rail_name in ("long_rail_0_col", "long_rail_1_col", "cross_1_col"):
             col = frame_link.find(f"./collision[@name='{rail_name}']")
             self.assertIsNotNone(col, rail_name)
@@ -181,7 +182,8 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
             _, _, sz = [float(v) for v in col.findtext("./geometry/box/size").split()]
             underside_z = cz - 0.5 * sz
             self.assertAlmostEqual(underside_z, 0.180, places=5)
-            self.assertAlmostEqual(underside_z - rr.DEFAULT_RIG.deck_down_top_z_m, 0.025, places=5)
+            self.assertAlmostEqual(underside_z - rr.DEFAULT_RIG.deck_down_top_z_m, 0.030, places=5)
+            self.assertAlmostEqual((rr.DEFAULT_RIG.deck_down_top_z_m + 0.070) - underside_z, 0.040, places=5)
 
             # Damped high-stiffness deck-to-rail contact parameters.
             self.assertAlmostEqual(float(col.findtext("./surface/friction/ode/mu")), 1.4, places=4)
@@ -250,7 +252,7 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
         rx, ry, rz, _, _, ryaw = [float(v) for v in turn_rack.findtext("./pose").split()]
         self.assertAlmostEqual(rx, rr.DEFAULT_RIG.deck_center_x_m, places=4)
         self.assertAlmostEqual(ry, 0.0, places=4)
-        self.assertAlmostEqual(rz, 0.095, places=4)
+        self.assertAlmostEqual(rz, 0.090, places=4)
         self.assertAlmostEqual(ryaw, math.pi / 2.0, places=5)
 
         # Side obstacle G4 scene: flank box (0.115 x 0.085 x 0.125 m) at (0.120, 0.645, 0.0625).
@@ -268,14 +270,14 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
         self.assertAlmostEqual(sx, 0.115, places=4)
         self.assertAlmostEqual(sy, 0.085, places=4)
         self.assertAlmostEqual(sz, 0.125, places=4)
-        # Clears 0.120 m scan plane by 5 mm and sits 130 mm below settled raised underside (0.255 m).
+        # Clears 0.120 m scan plane by 5 mm and sits 125 mm below settled raised underside (0.250 m).
         self.assertAlmostEqual((oz + 0.5 * sz) - 0.120, 0.005, places=5)
-        self.assertAlmostEqual(0.255 - (oz + 0.5 * sz), 0.130, places=5)
+        self.assertAlmostEqual(0.250 - (oz + 0.5 * sz), 0.125, places=5)
         # Sits 252.5 mm outside AMR hull (y <= 0.350 m).
         self.assertAlmostEqual((oy - 0.5 * sy) - 0.350, 0.2525, places=5)
 
         obs_boxes = _world_obbs(obs)
-        # Zero 3D OBB overlap at spawn (z=0.095) and at settled carry height (z=0.075, shift=-0.020).
+        # Zero 3D OBB overlap at spawn (z=0.090) and at settled carry height (z=0.070, shift=-0.020).
         for label, z_shift in (("spawn", 0.0), ("settled_carry", -0.020)):
             rack_boxes = _world_obbs(side_rack, override_z_shift=z_shift)
             robot_hull = ("lifter_hull", (0.0, 0.0, 0.650, 0.350, 0.0, 0.022, 0.265))

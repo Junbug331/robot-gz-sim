@@ -78,7 +78,7 @@
             <iyy>13.4945</iyy><iyz>0</iyz><izz>13.0503</izz>
           </inertia>
         </inertial>
-        <!-- Steel frame underside at z=0.180 m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
+        <!-- Steel frame underside at z=0.180 m: clears lowered deck (0.150 m) and lifts on raised deck (0.250 m). -->
         <collision name="frame_base_col">
           <pose>0 0 0.1975 0 0 0</pose>
           <geometry><box><size>1.8600 0.6000 0.0350</size></box></geometry>

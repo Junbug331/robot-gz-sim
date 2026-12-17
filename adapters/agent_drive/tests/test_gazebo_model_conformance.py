@@ -97,9 +97,18 @@ class GazeboModelConformanceTests(unittest.TestCase):
         self.assertAlmostEqual(float(mod["geometry"]["hull_width_m"]), 0.720, places=6)
         self.assertAlmostEqual(float(mod["geometry"]["hull_length_m"]), float(ad["geometry"]["chassis_length_m"]), places=6)
         self.assertAlmostEqual(float(mod["geometry"]["hull_width_m"]), float(ad["geometry"]["chassis_width_m"]), places=6)
-        # Deck dimensions and stroke agree exactly.
+        # Deck dimensions and stroke agree exactly (User 2026-12-17: lowered deck top = 0.150 m).
         for key in ("lift_deck_length_m", "lift_deck_width_m", "lift_deck_down_top_z_m", "lift_deck_stroke_m"):
             self.assertAlmostEqual(float(mod["geometry"][key]), float(ad["geometry"][key]), places=6)
+        self.assertAlmostEqual(float(mod["geometry"]["lift_deck_down_top_z_m"]), 0.150, places=6)
+        # Xacro lift_deck_joint origin + half deck box thickness and rolltainer_pose config agree with 0.150 m.
+        lifter_xacro = (SIM_ROOT / "models" / "lifter_amr" / "lifter_amr.urdf.xacro").read_text(encoding="utf-8")
+        self.assertIn('xyz="0.150 0 ${0.1425 + static_lift_z}"', lifter_xacro)
+        rt_cfg = yaml.safe_load(
+            (SIM_ROOT / "adapters" / "agent_drive" / "config" / "ulamr_a600_vesc" / "tools" / "rolltainer_pose" / "config.yaml")
+            .read_text(encoding="utf-8")
+        )
+        self.assertAlmostEqual(float(rt_cfg["deck_rest_top_z"]), 0.150, places=6)
         # Dedicated WT901 IMU and front/back D455 mounts agree between robot.yaml and model.yaml.
         self.assertEqual(ad["sensors"]["imu"]["model"], "wt901")
         self.assertEqual(mod["sensors"]["imu"]["model"], "wt901")

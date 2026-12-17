@@ -18,7 +18,7 @@ geometry:
   electronics_box_top_z_m: 0.265
   lift_deck_length_m: 1.000
   lift_deck_width_m: 0.700
-  lift_deck_down_top_z_m: 0.155
+  lift_deck_down_top_z_m: 0.150
   lift_deck_stroke_m: 0.100
 limits:
   max_wheel_speed_rad_s: 40.0

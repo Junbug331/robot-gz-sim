@@ -196,6 +196,106 @@ class RealismPresetsTests(unittest.TestCase):
                 imu_ov = [a for a in act_ov if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
                 self.assertAlmostEqual(imu_ov.parameters[0]["delivery_jitter_std_s"], 0.0009, places=6)
 
+                # Verify xacro command receives zero realism LiDAR overrides in ideal/nominal,
+                # and forwards edge_stray / baseline_dropout / low_remission_dropout / period_jitter
+                # under standard/realistic and high/harsh for both lifter_amr and trolley_cart.
+                def _xacro_tokens(actions: list) -> list[str]:
+                    rsp = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "robot_state_publisher"][0]
+                    param_val = rsp.parameters[0]["robot_description"]
+                    cmd_action = param_val.args[0]
+                    return [str(tok) for tok in cmd_action.args[0] if str(tok).strip()]
+
+                ideal_toks = _xacro_tokens(act_ideal)
+                for key in (
+                    "lidar_edge_stray_prob",
+                    "lidar_baseline_dropout_prob",
+                    "lidar_low_remission_dropout_prob",
+                    "lidar_period_jitter_std_s",
+                ):
+                    self.assertFalse(any(t.startswith(f"{key}:=") for t in ideal_toks), f"ideal leaked {key}: {ideal_toks}")
+
+                std_toks = _xacro_tokens(act_std)
+                for expected in (
+                    "lidar_baseline_dropout_prob:=0.0003",
+                    "lidar_low_remission_dropout_prob:=0.02",
+                    "lidar_edge_stray_prob:=0.015",
+                    "lidar_edge_stray_jump_m:=0.25",
+                    "lidar_edge_stray_offset_min_m:=0.13",
+                    "lidar_edge_stray_offset_max_m:=0.45",
+                    "lidar_period_jitter_std_s:=0.00015",
+                ):
+                    self.assertIn(expected, std_toks)
+
+                act_high = mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="harsh"))
+                high_toks = _xacro_tokens(act_high)
+                self.assertIn("lidar_edge_stray_prob:=0.04", high_toks)
+                self.assertIn("lidar_period_jitter_std_s:=0.0010", high_toks)
+
+                body_vis = pathlib.Path(tmp) / "trolley_body_visual.xacro"
+                body_vis.write_text('<robot xmlns:xacro="http://www.ros.org/wiki/xacro"/>\n', encoding="utf-8")
+                act_cart = mod._build_robot_nodes(
+                    _base_ctx("trolley_cart", world, realism="realistic", body_visual_xacro=str(body_vis))
+                )
+                cart_toks = _xacro_tokens(act_cart)
+                self.assertIn("lidar_edge_stray_prob:=0.02", cart_toks)
+                self.assertIn("lidar_baseline_dropout_prob:=0.005", cart_toks)
+                self.assertIn("lidar_period_jitter_std_s:=0.00040", cart_toks)
+
+    def test_all_robot_xacros_wire_opt_in_lidar_edge_stray_and_realism_tags_with_disabled_defaults(self) -> None:
+        robots = (
+            "lifter_amr",
+            "trolley_cart",
+            "arm_amr",
+            "dual_lidar_amr",
+            "compact_amr_wb461",
+            "compact_amr_wb474",
+            "generic_diff_drive",
+            "tb3_burger_omx",
+            "tb3_pi_omx",
+            "tb3_pi_so101",
+        )
+        expected_args = {
+            "lidar_baseline_dropout_prob": "0.0",
+            "lidar_low_remission_dropout_prob": "0.0",
+            "lidar_edge_stray_prob": "0.0",
+            "lidar_edge_stray_jump_m": "0.25",
+            "lidar_edge_stray_offset_min_m": "0.13",
+            "lidar_edge_stray_offset_max_m": "0.45",
+            "lidar_period_jitter_std_s": "0.0",
+        }
+        expected_sdf_tags = (
+            "baseline_dropout_prob",
+            "low_remission_dropout_prob",
+            "edge_stray_prob",
+            "edge_stray_jump_m",
+            "edge_stray_offset_min_m",
+            "edge_stray_offset_max_m",
+            "period_jitter_std_s",
+        )
+        import xml.etree.ElementTree as ET
+        xacro_ns = "{http://www.ros.org/wiki/xacro}"
+        for robot in robots:
+            xacro_path = MODELS_DIR / robot / f"{robot}.urdf.xacro"
+            root = ET.fromstring(xacro_path.read_text(encoding="utf-8"))
+            for arg_name, arg_default in expected_args.items():
+                el = root.find(f"./{xacro_ns}arg[@name='{arg_name}']")
+                self.assertIsNotNone(el, f"{robot}: missing xacro:arg {arg_name}")
+                assert el is not None
+                self.assertEqual(el.attrib.get("default"), arg_default, f"{robot}: {arg_name} default mismatch")
+            plugins = [p for p in root.findall(".//plugin") if p.attrib.get("filename") == "libSweptLidarPlugin.so"]
+            if plugins:
+                for p in plugins:
+                    for tag in expected_sdf_tags:
+                        self.assertEqual(
+                            p.findtext(tag),
+                            f"$(arg lidar_{tag})",
+                            f"{robot}: SweptLidarPlugin missing <{tag}>$(arg lidar_{tag})</{tag}>",
+                        )
+        tb3_macro = ET.fromstring((MODELS_DIR / "common" / "tb3_lidar_2d.urdf.xacro").read_text(encoding="utf-8"))
+        tb3_plug = [p for p in tb3_macro.findall(".//plugin") if p.attrib.get("filename") == "libSweptLidarPlugin.so"][0]
+        for tag in expected_sdf_tags:
+            self.assertEqual(tb3_plug.findtext(tag), f"${{lidar_{tag}}}")
+
 
 if __name__ == "__main__":
     unittest.main()

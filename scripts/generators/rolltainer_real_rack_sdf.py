@@ -650,7 +650,7 @@ def render_real_rack_model_xml(
             <iyy>{f_iyy:.4f}</iyy><iyz>0</iyz><izz>{f_izz:.4f}</izz>
           </inertia>
         </inertial>
-        <!-- Steel frame underside at z={uz:.3f} m: clears lowered deck (0.155 m) and lifts on raised deck (0.255 m). -->
+        <!-- Steel frame underside at z={uz:.3f} m: clears lowered deck ({DEFAULT_RIG.deck_down_top_z_m:.3f} m) and lifts on raised deck ({DEFAULT_RIG.deck_down_top_z_m + DEFAULT_RIG.deck_stroke_m:.3f} m). -->
 {frame_collisions}
         <collision name="headboard_col">
           <pose>{head_x:.4f} 0 {head_zc:.4f} 0 0 0</pose>
@@ -780,12 +780,14 @@ CROSSING_PERSON_WAYPOINTS = (
 )
 
 # G4 loaded carry & flank obstacle scene: rack centered on raised deck (x=+0.150 m, lift=0.100 m,
-# spawn z_offset=0.095 m settling to 0.075 m floor clearance). Side obstacle box matches the
+# spawn z_offset=0.090 m settling to 0.070 m floor clearance). Side obstacle box matches the
 # documented flank obstacle geometry (0.115 x 0.085 x 0.125 m at (0.120, +0.645, 0.0625) m):
-# 5 mm above the 0.120 m LiDAR plane, 130 mm below the raised rack underside (0.255 m),
+# 5 mm above the 0.120 m LiDAR plane, 125 mm below the raised rack underside (0.250 m),
 # 252.5 mm outside the AMR hull, and 134.5 mm ahead of rear-left tire 3 (-0.090, +0.655 m).
 LOADED_CART_X_M = DEFAULT_RIG.deck_center_x_m
-LOADED_CASTER_Z_OFFSET_M = 0.095
+LOADED_CASTER_Z_OFFSET_M = round(
+    (DEFAULT_RIG.deck_down_top_z_m + DEFAULT_RIG.deck_stroke_m - DEFAULT_REAL_RACK.underside_z_m) + 0.020, 4
+)
 LOADED_LIFT_HEIGHT_M = DEFAULT_RIG.deck_stroke_m
 SIDE_OBSTACLE_SIZE_M = (0.115, 0.085, 0.125)
 SIDE_OBSTACLE_CENTER_M = (0.120, 0.645, 0.0625)

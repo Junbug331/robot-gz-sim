@@ -184,13 +184,13 @@ NAMED_POSES: dict[str, PoseSpec] = {
     "rack_on_deck_turn": PoseSpec(
         name="rack_on_deck_turn",
         preset_name="real_rack",
-        description="Real_rack rolltainer centered on the raised lift deck (0.255 m top, wheels 0.075 m clear at rest) for turn-in-place carrying",
+        description="Real_rack rolltainer centered on the raised lift deck (0.250 m top, wheels 0.070 m clear at rest) for turn-in-place carrying",
         robot_spawn_xyz=(0.0, 0.0, 0.02),
         robot_spawn_yaw_rad=0.0,
         cart_x_m=DEFAULT_RIG.deck_center_x_m,
         cart_y_m=0.000,
         cart_yaw_rad=math.pi / 2.0,
-        caster_z_offset_m=0.095,
+        caster_z_offset_m=0.090,
         lift_height_m=0.100,
     ),
     "real_measured_1350x490_long_entry_start": PoseSpec(

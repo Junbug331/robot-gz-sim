@@ -196,7 +196,8 @@ def lift_base(rig: RigParams) -> list[Tri]:
     bottom = rig.hull_bottom_z_m + rig.lower_panel_height_m
     shoulder = rig.box_top_z_m - rig.upper_panel_height_m
     base = slab(-0.500, 0.500, -0.277, 0.277, bottom, shoulder, (0.026,) * 4)
-    base += slab(-0.345, 0.496, -0.273, 0.273, shoulder, rig.hull_top_z_m, (0.024,) * 4)
+    if rig.hull_top_z_m > shoulder + 1e-6:
+        base += slab(-0.345, 0.496, -0.273, 0.273, shoulder, rig.hull_top_z_m, (0.024,) * 4)
     for x, spacing in GUIDES:
         for y in (-spacing, spacing):
             cx = rig.deck_center_x_m + x

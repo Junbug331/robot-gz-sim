@@ -25,6 +25,13 @@
   <xacro:arg name="lidar_heavy_tail_prob" default="0.0"/>
   <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
+  <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
+  <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
+  <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
@@ -253,6 +260,13 @@
       lidar_heavy_tail_prob="$(arg lidar_heavy_tail_prob)"
       lidar_burst_dropout_prob="$(arg lidar_burst_dropout_prob)"
       lidar_edge_veiling_prob="$(arg lidar_edge_veiling_prob)"
+      lidar_baseline_dropout_prob="$(arg lidar_baseline_dropout_prob)"
+      lidar_low_remission_dropout_prob="$(arg lidar_low_remission_dropout_prob)"
+      lidar_edge_stray_prob="$(arg lidar_edge_stray_prob)"
+      lidar_edge_stray_jump_m="$(arg lidar_edge_stray_jump_m)"
+      lidar_edge_stray_offset_min_m="$(arg lidar_edge_stray_offset_min_m)"
+      lidar_edge_stray_offset_max_m="$(arg lidar_edge_stray_offset_max_m)"
+      lidar_period_jitter_std_s="$(arg lidar_period_jitter_std_s)"
       lidar_beam_angle_jitter_rad="$(arg lidar_beam_angle_jitter_rad)"
       lidar_grazing_noise_scale_m="$(arg lidar_grazing_noise_scale_m)"
       lidar_grazing_dropout_prob="$(arg lidar_grazing_dropout_prob)"
