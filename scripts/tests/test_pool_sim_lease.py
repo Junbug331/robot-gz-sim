@@ -490,8 +490,15 @@ class RunPoolSimCellWrapperTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
-            self.assertIn("GZ_SIM_CPUSET=4-11", proc.stdout)
-            self.assertIn("GZ_WEB_CPUSET=4-11", proc.stdout)
+            sys.path.insert(0, str(REPO_ROOT / "scripts" / "runtime"))
+            import split_cpuset_by_core as sc
+            kv = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+            sim_cpus = set(sc.parse_cpuset(kv["GZ_SIM_CPUSET"]))
+            web_cpus = set(sc.parse_cpuset(kv["GZ_WEB_CPUSET"]))
+            granted = set(sc.parse_cpuset("4-11"))
+            self.assertEqual(sim_cpus | web_cpus, granted)
+            self.assertTrue(sim_cpus and web_cpus)
+            self.assertEqual(sim_cpus & web_cpus, set())
             self.assertIn("GZ_WEB_DOCKER_LABELS=buildpool_run=lease_cell_42", proc.stdout)
 
             # Verify no pool_sim_rtf_heartbeat.py process referencing this rtf_path remains alive.
@@ -533,6 +540,50 @@ class RunPoolSimCellWrapperTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(proc.stdout.strip(), "UNSET UNSET")
+
+
+class SplitCpusetByCoreTests(unittest.TestCase):
+    @staticmethod
+    def _make_fake_sysfs(root: Path, mapping: dict[int, tuple[int, int]]) -> Path:
+        for cpu, (pkg, core) in mapping.items():
+            topo = root / f"cpu{cpu}" / "topology"
+            topo.mkdir(parents=True, exist_ok=True)
+            (topo / "physical_package_id").write_text(f"{pkg}\n", encoding="utf-8")
+            (topo / "core_id").write_text(f"{core}\n", encoding="utf-8")
+        return root
+
+    def test_splits_amd_smt_pairs_into_disjoint_physical_cores(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "runtime"))
+        import split_cpuset_by_core as sc
+        with tempfile.TemporaryDirectory() as td:
+            sysfs = self._make_fake_sysfs(
+                Path(td),
+                {0: (0, 0), 1: (0, 1), 2: (0, 2), 3: (0, 3), 16: (0, 0), 17: (0, 1), 18: (0, 2), 19: (0, 3)},
+            )
+            sim_s, web_s = sc.split_cpuset_by_core("0-3,16-19", sysfs)
+            self.assertEqual(sim_s, "0-1,16-17")
+            self.assertEqual(web_s, "2-3,18-19")
+
+    def test_splits_interleaved_intel_smt_pairs(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "runtime"))
+        import split_cpuset_by_core as sc
+        with tempfile.TemporaryDirectory() as td:
+            sysfs = self._make_fake_sysfs(
+                Path(td),
+                {0: (0, 0), 1: (0, 0), 2: (0, 1), 3: (0, 1), 4: (0, 2), 5: (0, 2), 6: (0, 3), 7: (0, 3)},
+            )
+            sim_s, web_s = sc.split_cpuset_by_core("0-7", sysfs)
+            self.assertEqual(sim_s, "0-3")
+            self.assertEqual(web_s, "4-7")
+
+    def test_single_core_and_missing_sysfs_fall_back_unchanged(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "runtime"))
+        import split_cpuset_by_core as sc
+        with tempfile.TemporaryDirectory() as td:
+            sysfs = self._make_fake_sysfs(Path(td), {0: (0, 0), 16: (0, 0)})
+            self.assertEqual(sc.split_cpuset_by_core("0,16", sysfs), ("0,16", "0,16"))
+            self.assertEqual(sc.split_cpuset_by_core("0", sysfs), ("0", "0"))
+            self.assertEqual(sc.split_cpuset_by_core("0-3,16-19", Path(td) / "missing"), ("0-3,16-19", "0-3,16-19"))
 
 
 if __name__ == "__main__":

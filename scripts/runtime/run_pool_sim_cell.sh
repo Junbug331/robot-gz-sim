@@ -44,6 +44,16 @@ fi
 if [ -n "${BUILDPOOL_SIM_CPUSET:-}" ]; then
     export GZ_SIM_CPUSET="${BUILDPOOL_SIM_CPUSET}"
     export GZ_WEB_CPUSET="${BUILDPOOL_SIM_CPUSET}"
+    if [ "${GZ_SIM_CPUSET_NO_SPLIT:-0}" != "1" ] && [ -f "${SCRIPT_DIR}/split_cpuset_by_core.py" ]; then
+        _split_out=""
+        if _split_out="$(python3 -B "${SCRIPT_DIR}/split_cpuset_by_core.py" "${BUILDPOOL_SIM_CPUSET}" 2>/dev/null)"; then
+            read -r _sim_set _web_set <<< "$_split_out"
+            if [ -n "${_sim_set:-}" ] && [ -n "${_web_set:-}" ]; then
+                export GZ_SIM_CPUSET="${_sim_set}"
+                export GZ_WEB_CPUSET="${_web_set}"
+            fi
+        fi
+    fi
 fi
 if [ -n "${BUILDPOOL_SIM_RUN_ID:-}" ]; then
     export GZ_WEB_DOCKER_LABELS="buildpool_run=${BUILDPOOL_SIM_RUN_ID}"
