@@ -237,9 +237,42 @@ class RealismPresetsTests(unittest.TestCase):
                     _base_ctx("trolley_cart", world, realism="realistic", body_visual_xacro=str(body_vis))
                 )
                 cart_toks = _xacro_tokens(act_cart)
+                self.assertIn("lidar_noise_std_m:=0.0045", cart_toks)
+                self.assertIn("lidar_noise_per_m:=0.0022", cart_toks)
                 self.assertIn("lidar_edge_stray_prob:=0.02", cart_toks)
                 self.assertIn("lidar_baseline_dropout_prob:=0.005", cart_toks)
                 self.assertIn("lidar_period_jitter_std_s:=0.00040", cart_toks)
+                cart_imu = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
+                self.assertAlmostEqual(cart_imu.parameters[0]["accel_bias_init_std_mps2"], 0.20, places=5)
+                self.assertAlmostEqual(cart_imu.parameters[0]["vib_accel_per_mps"], 0.65, places=5)
+                self.assertTrue(cart_imu.parameters[0]["host_clock_rate_scale"])
+                cart_bridge = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertTrue(cart_bridge.parameters[0]["imu_rate_scaled_upstream"])
+
+                # In transport_mode=both, ImuNoiseDelayNode keeps sim-time unscaled for ROS2 and bridge scales GZS1.
+                act_both = mod._build_robot_nodes(
+                    _base_ctx("trolley_cart", world, transport_mode="both", body_visual_xacro=str(body_vis))
+                )
+                both_imu = [a for a in act_both if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
+                both_bridge = [a for a in act_both if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertFalse(both_imu.parameters[0]["host_clock_rate_scale"])
+                self.assertFalse(both_bridge.parameters[0]["imu_rate_scaled_upstream"])
+
+                # wheel_kp / wheel_ki launch args forward to xacro when non-empty and stay omitted by default.
+                self.assertFalse(any(t.startswith("wheel_kp:=") or t.startswith("wheel_ki:=") for t in cart_toks))
+                act_pi = mod._build_robot_nodes(
+                    _base_ctx("trolley_cart", world, wheel_kp="12.5", wheel_ki="30.0", body_visual_xacro=str(body_vis))
+                )
+                pi_toks = _xacro_tokens(act_pi)
+                self.assertIn("wheel_kp:=12.5", pi_toks)
+                self.assertIn("wheel_ki:=30.0", pi_toks)
+
+                # TB3 OpenCR standstill IMU defaults (48.3 Hz, pitch gyro bias, accel scale/std) reach ImuNoiseDelayNode.
+                act_tb3 = mod._build_robot_nodes(_base_ctx("tb3_pi_omx", world))
+                tb3_imu = [a for a in act_tb3 if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
+                self.assertAlmostEqual(tb3_imu.parameters[0]["accel_noise_std_mps2"], 0.0495, places=5)
+                self.assertAlmostEqual(tb3_imu.parameters[0]["accel_scale"], 1.0202, places=4)
+                self.assertAlmostEqual(tb3_imu.parameters[0]["gyro_bias_rad_s"][1], -0.00612, places=5)
 
     def test_all_robot_xacros_wire_opt_in_lidar_edge_stray_and_realism_tags_with_disabled_defaults(self) -> None:
         robots = (

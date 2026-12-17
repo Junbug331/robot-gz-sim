@@ -249,14 +249,14 @@
     <gazebo reference="rear_ballast_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
   </xacro:if>
 
-  <!-- Stock OpenCR 1.0 onboard ICM-20648 IMU (100 Hz). -->
+  <!-- Stock OpenCR 1.0 onboard ICM-20648 IMU (48.3 Hz measured on physical OpenCR 1.0). -->
   <xacro:opencr_imu
       parent="base_link"
       link_name="imu_link"
       joint_name="imu_joint"
       xyz="-0.032 0.0 0.078"
       rpy="0 0 0"
-      update_rate="100.0"
+      update_rate="48.3"
       topic="${fleet_imu_raw_topic}"
       enable_sensor="true"/>
 

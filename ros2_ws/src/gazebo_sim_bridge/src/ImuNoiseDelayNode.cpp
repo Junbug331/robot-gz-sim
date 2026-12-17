@@ -119,6 +119,8 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     delivery_jitter_std_s_     = declare_parameter<double>("delivery_jitter_std_s", 0.0);
     delivery_jitter_max_abs_s_ = declare_parameter<double>("delivery_jitter_max_abs_s", 0.0);
     use_sim_time_stamp_        = declare_parameter<bool>("use_sim_time_stamp", false);
+    host_clock_rate_scale_     = declare_parameter<bool>("host_clock_rate_scale", !use_sim_time_stamp_);
+    clock_gz_topic_            = declare_parameter<std::string>("clock_gz_topic", "/clock");
     if (!std::isfinite(stamp_latency_s_) || stamp_latency_s_ < 0.0 || stamp_latency_s_ > 10.0)
     {
         throw std::invalid_argument("ImuNoiseDelayNode: stamp_latency_s must be finite in [0.0, 10.0]");
@@ -184,14 +186,20 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
             odom_topic, rclcpp::SensorDataQoS(),
             [this](const nav_msgs::msg::Odometry::SharedPtr msg) { onOdom(msg); });
     }
-    if (vibration_enabled && (!wheel_state_gz_topic.empty() || !lift_state_gz_topic.empty()))
+    const bool need_gz_clock = host_clock_rate_scale_ && !clock_gz_topic_.empty();
+    const bool need_gz_vib   = vibration_enabled && (!wheel_state_gz_topic.empty() || !lift_state_gz_topic.empty());
+    if (need_gz_clock || need_gz_vib)
     {
         gz_node_ = std::make_unique<gz::transport::Node>();
-        if (!wheel_state_gz_topic.empty())
+        if (need_gz_clock)
+        {
+            gz_node_->Subscribe(clock_gz_topic_, &ImuNoiseDelayNode::onGzClock, this);
+        }
+        if (need_gz_vib && !wheel_state_gz_topic.empty())
         {
             gz_node_->Subscribe(wheel_state_gz_topic, &ImuNoiseDelayNode::onWheelStateGz, this);
         }
-        if (!lift_state_gz_topic.empty())
+        if (need_gz_vib && !lift_state_gz_topic.empty())
         {
             gz_node_->Subscribe(lift_state_gz_topic, &ImuNoiseDelayNode::onLiftStateGz, this);
         }
@@ -201,7 +209,7 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
                 "[ImuNoiseDelay] raw=%s out=%s accel_std=%.5f gyro_std=%.6f accel_scale=%.4f gyro_scale=%.4f "
                 "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) quant=(%.6f,%.7f) reports_orient=%s "
                 "vib=(%.4f,%.5f,%.4f) mount_rpy=(%.4f,%.4f,%.4f) "
-                "latency=%.4fs jitter=%.5fs sim_time_stamp=%s noise_seed=%u(%s) jitter_seed=%u(%s)",
+                "latency=%.4fs jitter=%.5fs sim_time_stamp=%s host_clock_rate_scale=%s noise_seed=%u(%s) jitter_seed=%u(%s)",
                 raw_topic.c_str(), out_topic.c_str(), cfg.accel_noise_std_mps2, cfg.gyro_noise_std_rad_s,
                 cfg.accel_scale, cfg.gyro_scale, cfg.accel_bias_rw_std, cfg.gyro_bias_rw_std,
                 cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, cfg.accel_quant_mps2, cfg.gyro_quant_rad_s,
@@ -209,6 +217,7 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
                 cfg.vib_lift_accel_mps2, cfg.mount_rpy_rad[0], cfg.mount_rpy_rad[1], cfg.mount_rpy_rad[2],
                 stamp_latency_s_, latency_jitter_s_,
                 use_sim_time_stamp_ ? "true" : "false",
+                host_clock_rate_scale_ ? "true" : "false",
                 noise_seed_, noise_from_entropy ? "entropy" : "explicit", jitter_seed_, jitter_src);
 }
 
@@ -220,6 +229,19 @@ ImuNoiseDelayNode::~ImuNoiseDelayNode()
     fault_sub_.reset();
     reset_sub_.reset();
     if (release_queue_) release_queue_->stop();
+}
+
+void ImuNoiseDelayNode::onGzClock(const gz::msgs::Clock &msg)
+{
+    const int64_t sim_ns =
+        static_cast<int64_t>(msg.sim().sec()) * 1000000000LL + static_cast<int64_t>(msg.sim().nsec());
+    const int64_t now_mono_ns = steadyNowNs();
+    gazebo_sim::SimRateUpdate rate_u{};
+    {
+        std::lock_guard<std::mutex> lock(clock_mtx_);
+        rate_u = sim_rate_estimator_.update(sim_ns, now_mono_ns);
+    }
+    current_sim_rate_.store(rate_u.rate, std::memory_order_release);
 }
 
 void ImuNoiseDelayNode::onOdom(const nav_msgs::msg::Odometry::SharedPtr msg)
@@ -359,6 +381,11 @@ void ImuNoiseDelayNode::onFault(const std_msgs::msg::String::SharedPtr msg)
 void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
 {
     {
+        std::lock_guard<std::mutex> lock(clock_mtx_);
+        sim_rate_estimator_.reset();
+    }
+    current_sim_rate_.store(1.0, std::memory_order_release);
+    {
         std::lock_guard<std::mutex> lock(state_mtx_);
         std::string cfg_why;
         model_.configure(cfg_, cfg_why, noise_seed_);
@@ -463,10 +490,31 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
                     : 0.01;
             last_sample_mono_ns_ = sample_time_ns;
 
+            std::array<double, 3> imu_accel_vec{
+                msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
+            std::array<double, 3> imu_gyro_vec{
+                msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
+            const std::array<double, 4> world_q_imu{
+                msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+            if (host_clock_rate_scale_)
+            {
+                // Apply host-clock kinematic scaling to the physical Gazebo IMU sample using Gazebo's
+                // true world_q_imu BEFORE ImuNoiseModel strips orientation or adds bias/noise/quantization.
+                const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+                if (sim_rate != 1.0)
+                {
+                    const double qn2 = world_q_imu[0] * world_q_imu[0] + world_q_imu[1] * world_q_imu[1] +
+                                       world_q_imu[2] * world_q_imu[2] + world_q_imu[3] * world_q_imu[3];
+                    const bool q_ok = std::isfinite(qn2) && qn2 > 0.5;
+                    imu_gyro_vec    = gazebo_sim::scaleGyroForHostClock(imu_gyro_vec, sim_rate);
+                    imu_accel_vec   = gazebo_sim::scaleAccelForHostClock(imu_accel_vec, world_q_imu, q_ok, sim_rate);
+                }
+            }
+
             gazebo_sim::ImuSampleInput sample_in{};
-            sample_in.accel_mps2         = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
-            sample_in.gyro_rad_s         = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
-            sample_in.orientation_xyzw   = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+            sample_in.accel_mps2         = imu_accel_vec;
+            sample_in.gyro_rad_s         = imu_gyro_vec;
+            sample_in.orientation_xyzw   = world_q_imu;
             sample_in.dt_s               = dt_s;
             sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
             sample_in.fault_accel_x_step = fault_accel_x_step_;

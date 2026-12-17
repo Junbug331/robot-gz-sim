@@ -25,21 +25,31 @@ def yaml_scalar_to_arg(value) -> str:
     return str(value)
 
 
-def _parse_mount_rpy_rad(data: dict, robot: str) -> list[float]:
-    raw = data.get("mount_rpy_rad", data.get("imu_mount_rpy_rad"))
+def _parse_vec3(data: dict, keys: tuple[str, ...], robot: str) -> list[float]:
+    raw = None
+    found_key = keys[0]
+    for k in keys:
+        if k in data:
+            raw = data[k]
+            found_key = k
+            break
     if raw is None:
         return [0.0, 0.0, 0.0]
     if not isinstance(raw, (list, tuple)) or len(raw) != 3:
-        raise RuntimeError(f"invalid mount_rpy_rad={raw!r} in launch_defaults.yaml for '{robot}': expected 3 floats")
+        raise RuntimeError(f"invalid {found_key}={raw!r} in launch_defaults.yaml for '{robot}': expected 3 floats")
     out = []
     for item in raw:
         if isinstance(item, bool):
-            raise RuntimeError(f"invalid mount_rpy_rad={raw!r} in launch_defaults.yaml for '{robot}'")
+            raise RuntimeError(f"invalid {found_key}={raw!r} in launch_defaults.yaml for '{robot}'")
         fv = float(item)
         if not math.isfinite(fv):
-            raise RuntimeError(f"non-finite mount_rpy_rad={raw!r} in launch_defaults.yaml for '{robot}'")
+            raise RuntimeError(f"non-finite {found_key}={raw!r} in launch_defaults.yaml for '{robot}'")
         out.append(fv)
     return out
+
+
+def _parse_mount_rpy_rad(data: dict, robot: str) -> list[float]:
+    return _parse_vec3(data, ("mount_rpy_rad", "imu_mount_rpy_rad"), robot)
 
 
 def load_robot_defaults(robot: str, models_root: str) -> dict:
@@ -81,6 +91,8 @@ def load_robot_defaults(robot: str, models_root: str) -> dict:
         "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
         "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
         "imu_mount_rpy_rad": _parse_mount_rpy_rad(data, robot),
+        "imu_accel_bias_m_s2": _parse_vec3(data, ("imu_accel_bias_m_s2", "accel_bias_m_s2"), robot),
+        "imu_gyro_bias_rad_s": _parse_vec3(data, ("imu_gyro_bias_rad_s", "gyro_bias_rad_s"), robot),
         "imu_vib_accel_per_mps": float(data.get("imu_vib_accel_per_mps", 0.0)),
         "imu_vib_gyro_per_mps": float(data.get("imu_vib_gyro_per_mps", 0.0)),
         "imu_vib_lift_accel_mps2": float(data.get("imu_vib_lift_accel_mps2", 0.0)),

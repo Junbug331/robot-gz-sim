@@ -1711,4 +1711,151 @@ TEST_F(Ros2Fixture, ImuNoiseDelayNodeStaticBiasBoundedRwQuantizationAndDeliveryJ
     }
 }
 
+TEST_F(Ros2Fixture, InvertedSixAxisImuScalesPreNoisePreservesGravityAndAdcLsbWithoutDoubleScaling)
+{
+    constexpr double kGravity    = 9.80665;
+    constexpr double kAccelScale = 0.9684;
+    constexpr double kGyroScale  = 0.9931;
+    constexpr double kAccelQuant = 0.004789;
+    constexpr double kGyroQuant  = 0.0010652;
+    const int        base_port   = 27940;
+
+    rclcpp::NodeOptions imu_opts;
+    imu_opts.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_inv_rate/imu_raw"),
+        rclcpp::Parameter("out_topic", "/test_inv_rate/imu"),
+        rclcpp::Parameter("fault_topic", "/test_inv_rate/fault/imu"),
+        rclcpp::Parameter("clock_gz_topic", "/test_inv_rate/clock"),
+        rclcpp::Parameter("host_clock_rate_scale", true),
+        rclcpp::Parameter("noise_seed", int64_t{4242}),
+        rclcpp::Parameter("jitter_seed", int64_t{4243}),
+        rclcpp::Parameter("accel_noise_std_mps2", 0.0),
+        rclcpp::Parameter("gyro_noise_std_rad_s", 0.0),
+        rclcpp::Parameter("accel_bias_rw_std", 0.0),
+        rclcpp::Parameter("gyro_bias_rw_std", 0.0),
+        rclcpp::Parameter("accel_scale", kAccelScale),
+        rclcpp::Parameter("gyro_scale", kGyroScale),
+        rclcpp::Parameter("accel_quant_mps2", kAccelQuant),
+        rclcpp::Parameter("gyro_quant_rad_s", kGyroQuant),
+        rclcpp::Parameter("reports_orientation", false),
+        rclcpp::Parameter("stamp_latency_s", 0.0),
+        rclcpp::Parameter("latency_jitter_s", 0.0),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(imu_opts);
+
+    rclcpp::NodeOptions br_opts;
+    br_opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_inv_rate"),
+        rclcpp::Parameter("contacts_topic", "/test_inv_rate/contacts"),
+        rclcpp::Parameter("enable_lidar_0", false),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", false),
+        rclcpp::Parameter("imu_rate_scaled_upstream", true),
+        rclcpp::Parameter("wheel_state_port", base_port),
+        rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("ground_truth_port", base_port + 5),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(br_opts);
+    auto driver = std::make_shared<rclcpp::Node>("test_inv_rate_driver");
+    auto raw_pub =
+        driver->create_publisher<sensor_msgs::msg::Imu>("/test_inv_rate/imu_raw", rclcpp::SensorDataQoS());
+
+    void *zctx    = zmq_ctx_new();
+    ASSERT_NE(zctx, nullptr);
+    void *imu_sub = zmq_socket(zctx, ZMQ_SUB);
+    ASSERT_NE(imu_sub, nullptr);
+    const int linger = 0;
+    zmq_setsockopt(imu_sub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(imu_sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(imu_sub, ("tcp://127.0.0.1:" + std::to_string(base_port + 4)).c_str()), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 3u);
+    exec.add_node(imu_node);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    gz::transport::Node gz_pub_node;
+    auto                clk_pub = gz_pub_node.Advertise<gz::msgs::Clock>("/test_inv_rate/clock");
+    auto                br_clk  = gz_pub_node.Advertise<gz::msgs::Clock>("/clock");
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    // Drive BOTH clocks at 0.5x RTF (+10 ms sim per 20 ms wall) to prove single pre-noise scaling.
+    for (int i = 0; i < 10; ++i)
+    {
+        gz::msgs::Clock cmsg;
+        const int64_t   sim_ns = 1000000000LL + static_cast<int64_t>(i) * 10000000LL;
+        cmsg.mutable_sim()->set_sec(sim_ns / 1000000000LL);
+        cmsg.mutable_sim()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+        clk_pub.Publish(cmsg);
+        br_clk.Publish(cmsg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
+    // Physical upside-down WT901 sample (180 deg roll -> world_q_imu = (1, 0, 0, 0), az = -g, gz = 1.0 rad/s).
+    sensor_msgs::msg::Imu sample;
+    sample.header.stamp.sec     = 1;
+    sample.header.stamp.nanosec = 100000000u;
+    sample.orientation.x        = 1.0;
+    sample.orientation.y        = 0.0;
+    sample.orientation.z        = 0.0;
+    sample.orientation.w        = 0.0;
+    sample.linear_acceleration.x = 0.0;
+    sample.linear_acceleration.y = 0.0;
+    sample.linear_acceleration.z = -kGravity;
+    sample.angular_velocity.z    = 1.0;
+
+    std::vector<uint8_t> imu_frame;
+    zmq_pollitem_t       imu_item{imu_sub, 0, ZMQ_POLLIN, 0};
+    for (int i = 0; i < 15 && imu_frame.empty(); ++i)
+    {
+        raw_pub->publish(sample);
+        if (zmq_poll(&imu_item, 1, 60) > 0 && (imu_item.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t zm;
+            zmq_msg_init(&zm);
+            if (zmq_msg_recv(&zm, imu_sub, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&zm));
+                imu_frame.assign(ptr, ptr + zmq_msg_size(&zm));
+            }
+            zmq_msg_close(&zm);
+        }
+    }
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(imu_sub);
+    zmq_ctx_term(zctx);
+
+    ASSERT_GE(imu_frame.size(), 32u + 88u);
+    double ax = 0.0, ay = 0.0, az = 0.0, gz_out = 0.0;
+    uint32_t imu_flags = 0u;
+    // GZS1 IMU payload: accel[3] (0..23), gyro[3] (24..47), quat[4] (48..79), flags (80..83).
+    std::memcpy(&ax, imu_frame.data() + 32u + 0u, sizeof(ax));
+    std::memcpy(&ay, imu_frame.data() + 32u + 8u, sizeof(ay));
+    std::memcpy(&az, imu_frame.data() + 32u + 16u, sizeof(az));
+    std::memcpy(&gz_out, imu_frame.data() + 32u + 40u, sizeof(gz_out));
+    std::memcpy(&imu_flags, imu_frame.data() + 32u + 80u, sizeof(imu_flags));
+
+    // 1. Inverted static gravity has ZERO +19.29*(1-r^2) corruption: az == quant(-g * 0.9684) ~= -9.496 m/s^2.
+    const double exp_az = std::round((-kGravity * kAccelScale) / kAccelQuant) * kAccelQuant;
+    EXPECT_NEAR(ax, 0.0, 1e-6);
+    EXPECT_NEAR(ay, 0.0, 1e-6);
+    EXPECT_NEAR(az, exp_az, 0.01);
+    EXPECT_EQ(imu_flags, 0u);
+
+    // 2. Gyro scaled ONCE by ~0.5 * 0.9931 (~0.50), NOT double-scaled (~0.25).
+    EXPECT_GT(gz_out, 0.35);
+    EXPECT_LT(gz_out, 0.65);
+
+    // 3. Exact 16-bit ADC quantization LSBs survive end-to-end even when r = 0.50!
+    EXPECT_NEAR(az / kAccelQuant, std::round(az / kAccelQuant), 1e-6);
+    EXPECT_NEAR(gz_out / kGyroQuant, std::round(gz_out / kGyroQuant), 1e-6);
+}
+
 }  // namespace

@@ -12,6 +12,7 @@
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.0016"/>
+  <xacro:arg name="lidar_noise_per_m" default=""/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
@@ -73,7 +74,8 @@
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${float('$(arg lidar_scan_rate_hz)') * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
-  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0012}"/>
+  <xacro:property name="_ov_lidar_noise_per_m" value="${str('$(arg lidar_noise_per_m)').strip()}"/>
+  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else (float(_ov_lidar_noise_per_m) if _ov_lidar_noise_per_m else 0.0012)}"/>
   <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0005}"/>
   <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0040}"/>
   <xacro:property name="lidar_heavy_tail" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_heavy_tail_prob)')}"/>

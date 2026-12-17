@@ -189,42 +189,40 @@ inline double scaleWheelVelForHostClock(double vel_rad_s, double rate)
     return vel_rad_s * r;
 }
 
-// Preserve static gravity (+g along +z_world rotated into body frame via quat_xyzw) unchanged,
+// Preserve static gravity (+g along +z_world rotated into IMU frame via world_q_imu) unchanged,
 // and scale the dynamic linear-acceleration part by r^2 so dv = a_lin * dt_host^2 matches physics.
-inline std::array<double, 3> scaleAccelForHostClock(const std::array<double, 3> &accel_mps2,
-                                                    const std::array<double, 4> &quat_xyzw,
+// When orientation_valid is false (e.g. raw 6-axis inverted/tilted IMU), return imu_accel_vec
+// unchanged instead of assuming an upright +Z gravity vector.
+inline std::array<double, 3> scaleAccelForHostClock(const std::array<double, 3> &imu_accel_vec,
+                                                    const std::array<double, 4> &world_q_imu,
                                                     bool                         orientation_valid,
                                                     double                       rate,
                                                     double                       gravity_mps2 = 9.80665)
 {
     const double r = sanitizeSimRate(rate);
-    if (r == 1.0) return accel_mps2;
+    if (r == 1.0 || !orientation_valid) return imu_accel_vec;
 
-    std::array<double, 3> g_body{0.0, 0.0, gravity_mps2};
-    if (orientation_valid)
-    {
-        const double qx = quat_xyzw[0];
-        const double qy = quat_xyzw[1];
-        const double qz = quat_xyzw[2];
-        const double qw = quat_xyzw[3];
-        const double n2 = qx * qx + qy * qy + qz * qz + qw * qw;
-        if (std::isfinite(n2) && n2 > 1e-9)
-        {
-            const double inv = 1.0 / n2;
-            // Third row of R_world_body (= R_body_world * [0, 0, 1]^T):
-            //   r20 = 2*(qx*qz - qw*qy), r21 = 2*(qy*qz + qw*qx), r22 = 1 - 2*(qx*qx + qy*qy).
-            const double gx = 2.0 * (qx * qz - qw * qy) * inv * gravity_mps2;
-            const double gy = 2.0 * (qy * qz + qw * qx) * inv * gravity_mps2;
-            const double gz = (1.0 - 2.0 * (qx * qx + qy * qy) * inv) * gravity_mps2;
-            g_body          = {gx, gy, gz};
-        }
-    }
+    const double qx = world_q_imu[0];
+    const double qy = world_q_imu[1];
+    const double qz = world_q_imu[2];
+    const double qw = world_q_imu[3];
+    const double n2 = qx * qx + qy * qy + qz * qz + qw * qw;
+    if (!std::isfinite(n2) || n2 <= 1e-9) return imu_accel_vec;
+
+    const double inv = 1.0 / n2;
+    // imu_g_vec = world_R_imu^T * (0, 0, +g)^T:
+    //   r20 = 2*(qx*qz - qw*qy), r21 = 2*(qy*qz + qw*qx), r22 = 1 - 2*(qx*qx + qy*qy).
+    const std::array<double, 3> imu_g_vec{
+        2.0 * (qx * qz - qw * qy) * inv * gravity_mps2,
+        2.0 * (qy * qz + qw * qx) * inv * gravity_mps2,
+        (1.0 - 2.0 * (qx * qx + qy * qy) * inv) * gravity_mps2,
+    };
 
     const double r2 = r * r;
     return {
-        g_body[0] + (accel_mps2[0] - g_body[0]) * r2,
-        g_body[1] + (accel_mps2[1] - g_body[1]) * r2,
-        g_body[2] + (accel_mps2[2] - g_body[2]) * r2,
+        imu_g_vec[0] + (imu_accel_vec[0] - imu_g_vec[0]) * r2,
+        imu_g_vec[1] + (imu_accel_vec[1] - imu_g_vec[1]) * r2,
+        imu_g_vec[2] + (imu_accel_vec[2] - imu_g_vec[2]) * r2,
     };
 }
 

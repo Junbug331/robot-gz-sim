@@ -174,11 +174,32 @@ TEST(SimRateScalerTest, AccelPreservesGravityAndScalesLinearMotionByRateSquared)
     // Rolled +90 deg about X: world +Z maps to body +Y, so gravity in body frame is (0, +g, 0).
     // Check stationary rolled IMU: raw accel = (0, +g, 0) must stay (0, +g, 0) at r = 0.70!
     const double                 s45 = std::sqrt(0.5);
-    const std::array<double, 4>  q_roll90{s45, 0.0, 0.0, s45};
-    const auto a_rolled = scaleAccelForHostClock({1.0, g, 0.0}, q_roll90, true, 0.70, g);
+    const std::array<double, 4>  world_q_imu_roll90{s45, 0.0, 0.0, s45};
+    const auto a_rolled = scaleAccelForHostClock({1.0, g, 0.0}, world_q_imu_roll90, true, 0.70, g);
     EXPECT_NEAR(a_rolled[0], 1.0 * 0.49, 1e-5);
     EXPECT_NEAR(a_rolled[1], g, 1e-5);
     EXPECT_NEAR(a_rolled[2], 0.0, 1e-5);
+
+    // Inverted 180 deg about X (e.g. upside-down WT901): world +Z maps to imu -Z, so gravity is (0, 0, -g).
+    const std::array<double, 4> world_q_imu_inv{1.0, 0.0, 0.0, 0.0};
+    for (const double r : {0.50, 0.90, 0.92, 0.95, 1.00})
+    {
+        const auto a_inv = scaleAccelForHostClock({1.2, -0.4, -g + 0.5}, world_q_imu_inv, true, r, g);
+        const double r2  = r * r;
+        EXPECT_NEAR(a_inv[0], 1.2 * r2, 1e-6);
+        EXPECT_NEAR(a_inv[1], -0.4 * r2, 1e-6);
+        EXPECT_NEAR(a_inv[2], -g + 0.5 * r2, 1e-6);
+    }
+
+    // Raw 6-axis inverted/tilted IMU with orientation_valid=false must NEVER assume +g along +Z.
+    const std::array<double, 3> imu_accel_inverted{-0.35, -0.13, -9.48};
+    for (const double r : {0.50, 0.90, 0.92, 0.95, 1.00})
+    {
+        const auto a_no_ori = scaleAccelForHostClock(imu_accel_inverted, {0.0, 0.0, 0.0, 0.0}, false, r, g);
+        EXPECT_NEAR(a_no_ori[0], imu_accel_inverted[0], 1e-12);
+        EXPECT_NEAR(a_no_ori[1], imu_accel_inverted[1], 1e-12);
+        EXPECT_NEAR(a_no_ori[2], imu_accel_inverted[2], 1e-12);
+    }
 }
 
 TEST(SimRateScalerTest, LidarOffsetsAndDurationScaleInverselyWithRate)

@@ -12,6 +12,7 @@
 #include <random>
 
 #include <gz/msgs/bytes.pb.h>
+#include <gz/msgs/clock.pb.h>
 #include <gz/msgs/model.pb.h>
 #include <gz/transport/Node.hh>
 #include <nav_msgs/msg/odometry.hpp>
@@ -21,6 +22,7 @@
 #include <std_msgs/msg/string.hpp>
 
 #include "gazebo_sim_policy/ImuNoiseModel.h"
+#include "gazebo_sim_policy/SimRateScaler.h"
 #include "gazebo_sim_policy/TimedReleaseQueue.h"
 
 namespace gazebo_sim_bridge
@@ -38,6 +40,7 @@ public:
 private:
     void           onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg);
     void           onOdom(const nav_msgs::msg::Odometry::SharedPtr msg);
+    void           onGzClock(const gz::msgs::Clock &msg);
     void           onWheelStateGz(const gz::msgs::Bytes &msg);
     void           onLiftStateGz(const gz::msgs::Model &msg);
     void           onFault(const std_msgs::msg::String::SharedPtr msg);
@@ -54,7 +57,12 @@ private:
     double                              latency_jitter_s_    = 0.001;
     double                              delivery_jitter_std_s_     = 0.0;
     double                              delivery_jitter_max_abs_s_ = 0.0;
-    bool                                use_sim_time_stamp_  = false;
+    bool                                use_sim_time_stamp_    = false;
+    bool                                host_clock_rate_scale_ = true;
+    std::string                         clock_gz_topic_        = "/clock";
+    std::mutex                          clock_mtx_;
+    gazebo_sim::SimRateEstimator        sim_rate_estimator_;
+    std::atomic<double>                 current_sim_rate_{1.0};
     double                     wheel_radius_m_      = 0.08;
     double                     wheel_separation_m_  = 0.50;
     int64_t                    last_sample_mono_ns_ = 0;

@@ -259,11 +259,18 @@ def resolve_sensor_options(
         "imu_gyro_bias_rw_bound_rad_s": float(
             _resolve_with_realism(context, "imu_gyro_bias_rw_bound_rad_s", str(defaults.get("imu_gyro_bias_rw_bound_rad_s", 0.0)), realism_ov, LaunchConfiguration)
         ),
+        "imu_accel_bias_init_std_mps2": float(
+            _resolve_with_realism(context, "imu_accel_bias_init_std_mps2", str(defaults.get("imu_accel_bias_init_std_mps2", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_gyro_bias_init_std_rad_s": float(
+            _resolve_with_realism(context, "imu_gyro_bias_init_std_rad_s", str(defaults.get("imu_gyro_bias_init_std_rad_s", 0.0)), realism_ov, LaunchConfiguration)
+        ),
         "imu_delivery_jitter_std_s": float(
             _resolve_with_realism(context, "imu_delivery_jitter_std_s", str(defaults.get("imu_delivery_jitter_std_s", 0.0)), realism_ov, LaunchConfiguration)
         ),
         "watchdog_ms": resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"], LaunchConfiguration),
-        "lidar_noise_std_m": resolve_arg(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"], LaunchConfiguration),
+        "lidar_noise_std_m": _resolve_with_realism(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"], realism_ov, LaunchConfiguration),
+        "lidar_noise_per_m": _resolve_with_realism(context, "lidar_noise_per_m", "", realism_ov, LaunchConfiguration),
         "lidar_scan_z_m": LaunchConfiguration("lidar_scan_z_m").perform(context).strip(),
         "slices_per_rev": LaunchConfiguration("slices_per_rev").perform(context),
         "zero_slip": LaunchConfiguration("zero_slip").perform(context),
@@ -303,6 +310,8 @@ def build_imu_node(
     gyro_rw = _opt_float("imu_gyro_bias_rw_std", defaults["imu_gyro_bias_rw_std"])
     accel_rw_bound = _opt_float("imu_accel_bias_rw_bound_mps2", 0.0)
     gyro_rw_bound = _opt_float("imu_gyro_bias_rw_bound_rad_s", 0.0)
+    accel_bias_init_std = _opt_float("imu_accel_bias_init_std_mps2", defaults["imu_accel_bias_init_std_mps2"])
+    gyro_bias_init_std = _opt_float("imu_gyro_bias_init_std_rad_s", defaults["imu_gyro_bias_init_std_rad_s"])
     delivery_jitter = _opt_float("imu_delivery_jitter_std_s", 0.0)
     wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
     wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
@@ -318,14 +327,17 @@ def build_imu_node(
                 "latency_jitter_s": defaults["imu_latency_jitter_s"],
                 "delivery_jitter_std_s": delivery_jitter,
                 "use_sim_time_stamp": bool(use_sim_time_stamp),
+                "host_clock_rate_scale": not bool(use_sim_time_stamp),
                 "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
                 "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
                 "accel_bias_rw_std": accel_rw,
                 "gyro_bias_rw_std": gyro_rw,
                 "accel_bias_rw_bound_mps2": accel_rw_bound,
                 "gyro_bias_rw_bound_rad_s": gyro_rw_bound,
-                "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
-                "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
+                "accel_bias_init_std_mps2": accel_bias_init_std,
+                "gyro_bias_init_std_rad_s": gyro_bias_init_std,
+                "accel_bias_m_s2": list(defaults.get("imu_accel_bias_m_s2", [0.0, 0.0, 0.0])),
+                "gyro_bias_rad_s": list(defaults.get("imu_gyro_bias_rad_s", [0.0, 0.0, 0.0])),
                 "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
                 "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
                 "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
@@ -410,7 +422,11 @@ def build_gpu_lidar_actions(
             "--min-range-m", str(lspec["min_range_m"]),
             "--max-range-m", str(lspec["max_range_m"]),
             "--sub-sweeps-per-rev", str(sensor_opts["gpu_lidar_sub_sweeps"]),
-            "--range-noise-per-m", str(0.0 if zero_lidar_noise else lspec["range_noise_per_m"]),
+            "--range-noise-per-m", str(
+                0.0 if zero_lidar_noise else (
+                    sensor_opts["lidar_noise_per_m"] if sensor_opts.get("lidar_noise_per_m") else lspec["range_noise_per_m"]
+                )
+            ),
             "--range-bias-rw-std", str(0.0 if zero_lidar_noise else lspec["range_bias_rw_std"]),
             "--dropout-prob", str(0.0 if zero_lidar_noise else lspec["dropout_prob"]),
             "--heavy-tail-prob", str(0.0 if zero_lidar_noise else lspec["heavy_tail_prob"]),

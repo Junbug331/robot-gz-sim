@@ -195,7 +195,8 @@ private:
     std::atomic<double>           current_sim_rate_{1.0};
     int64_t                       cached_contacts_sim_ns_{0};
     std::string                   cached_contacts_gt_suffix_;
-    bool                          imu_uses_sim_time_stamp_ = false;
+    bool                          imu_uses_sim_time_stamp_  = false;
+    bool                          imu_rate_scaled_upstream_ = false;
     int64_t                       last_imu_sim_ns_         = 0;
     int64_t                       last_imu_mono_ns_        = 0;
 

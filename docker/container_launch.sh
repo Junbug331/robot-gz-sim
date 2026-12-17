@@ -449,10 +449,12 @@ PY
 
     HAS_SIM_SEED_ARG=0
     HAS_TRANSPORT_ARG=0
+    HAS_REALISM_ARG=0
     for _a in "$@"; do
         case "$_a" in
             sim_seed:=*) HAS_SIM_SEED_ARG=1 ;;
             transport_mode:=*) HAS_TRANSPORT_ARG=1 ;;
+            realism:=*) HAS_REALISM_ARG=1 ;;
         esac
     done
     if [ "$HAS_SIM_SEED_ARG" -eq 0 ]; then
@@ -461,6 +463,10 @@ PY
     SIM_TRANSPORT="${GAZEBO_SIM_TRANSPORT:-gzs1}"
     if [ "$HAS_TRANSPORT_ARG" -eq 0 ] && [ "$SIM_TRANSPORT" != "gzs1" ]; then
         LAUNCH_EXTRA+=("transport_mode:=${SIM_TRANSPORT}")
+    fi
+    SIM_REALISM="${GAZEBO_SIM_REALISM:-}"
+    if [ "$HAS_REALISM_ARG" -eq 0 ] && [ -n "$SIM_REALISM" ] && [ "$SIM_REALISM" != "nominal" ] && [ "$SIM_REALISM" != "ideal" ]; then
+        LAUNCH_EXTRA+=("realism:=${SIM_REALISM}")
     fi
 
     ros2 launch gazebo_sim_bridge generic_diff_drive_sim.launch.py \

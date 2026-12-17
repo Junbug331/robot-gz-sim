@@ -245,7 +245,9 @@ class StreamBCliAndGpuTests(unittest.TestCase):
             capture_output=True, text=True, timeout=15, check=False,
         )
         self.assertEqual(p_std.returncode, 0, p_std.stdout + p_std.stderr)
+        self.assertIn("realism:=standard", p_std.stdout)
         self.assertIn("wheel_state_rate_hz:=50.0", p_std.stdout)
+        self.assertNotIn("imu_vib_accel_per_mps:=0.06", p_std.stdout)
         self.assertNotIn("lidar_low_remission_max_range_m:=4.0", p_std.stdout)
 
         # --realism field applies harsh 4.0 m dark-surface range cap.

@@ -175,10 +175,13 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
                       p.quat_xyzw[2] * p.quat_xyzw[2] + p.quat_xyzw[3] * p.quat_xyzw[3];
     p.flags = (std::isfinite(qn) && qn > 0.5) ? kImuFlagOrientationValid : 0u;
 
-    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
-    const bool   ori_ok   = (p.flags & kImuFlagOrientationValid) != 0u;
-    p.gyro_rad_s          = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
-    p.accel_mps2          = gazebo_sim::scaleAccelForHostClock(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate);
+    if (!imu_rate_scaled_upstream_)
+    {
+        const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+        const bool   ori_ok   = (p.flags & kImuFlagOrientationValid) != 0u;
+        p.gyro_rad_s          = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
+        p.accel_mps2          = gazebo_sim::scaleAccelForHostClock(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate);
+    }
 
     const int64_t stamped_ns  = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
                                 static_cast<int64_t>(msg->header.stamp.nanosec);

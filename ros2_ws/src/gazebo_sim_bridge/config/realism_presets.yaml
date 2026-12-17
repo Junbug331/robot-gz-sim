@@ -32,6 +32,7 @@ presets:
     imu:
       imu_accel_quant_mps2: "0.004789"
       imu_gyro_quant_rad_s: "0.0010653"
+      imu_accel_bias_init_std_mps2: "0.20"
       imu_accel_bias_rw_std: "0.0005"
       imu_gyro_bias_rw_std: "0.00016"
       imu_accel_bias_rw_bound_mps2: "0.049"
@@ -44,10 +45,20 @@ presets:
       lifter_amr:
         lidar_period_jitter_std_s: "0.00015"
       trolley_cart:
+        lidar_noise_std_m: "0.0045"
+        lidar_noise_per_m: "0.0022"
         lidar_baseline_dropout_prob: "0.005"
         lidar_edge_stray_prob: "0.02"
         lidar_period_jitter_std_s: "0.00040"
         imu_delivery_jitter_std_s: "0.00018"
+        imu_vib_accel_per_mps: "0.65"
+        imu_vib_gyro_per_mps: "0.012"
+      tb3_pi_omx:
+        imu_accel_bias_init_std_mps2: "0.12"
+      tb3_burger_omx:
+        imu_accel_bias_init_std_mps2: "0.12"
+      tb3_pi_so101:
+        imu_accel_bias_init_std_mps2: "0.12"
 
   high:
     lidar:
@@ -69,6 +80,7 @@ presets:
     imu:
       imu_accel_quant_mps2: "0.004789"
       imu_gyro_quant_rad_s: "0.0010653"
+      imu_accel_bias_init_std_mps2: "0.35"
       imu_accel_bias_rw_std: "0.001"
       imu_gyro_bias_rw_std: "0.00025"
       imu_accel_bias_rw_bound_mps2: "0.098"
@@ -79,6 +91,16 @@ presets:
       imu_vib_lift_accel_mps2: "0.08"
     robot_overrides:
       trolley_cart:
+        lidar_noise_std_m: "0.0065"
+        lidar_noise_per_m: "0.0030"
         lidar_baseline_dropout_prob: "0.010"
         lidar_period_jitter_std_s: "0.00060"
         imu_delivery_jitter_std_s: "0.00035"
+        imu_vib_accel_per_mps: "0.95"
+        imu_vib_gyro_per_mps: "0.018"
+      tb3_pi_omx:
+        imu_accel_bias_init_std_mps2: "0.20"
+      tb3_burger_omx:
+        imu_accel_bias_init_std_mps2: "0.20"
+      tb3_pi_so101:
+        imu_accel_bias_init_std_mps2: "0.20"

@@ -57,6 +57,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const bool enable_lidar0    = declare_parameter<bool>("enable_lidar_0", true);
     const bool enable_lidar1    = declare_parameter<bool>("enable_lidar_1", false);
     imu_uses_sim_time_stamp_    = declare_parameter<bool>("imu_uses_sim_time_stamp", false);
+    imu_rate_scaled_upstream_   = declare_parameter<bool>("imu_rate_scaled_upstream", false);
     const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
     const bool enable_gripper   = declare_parameter<bool>("enable_gripper", false);
     const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false);

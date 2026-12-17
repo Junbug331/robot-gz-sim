@@ -7,8 +7,11 @@ from launch_lib.model_loader import xacro_declares_arg
 OPTIONAL_XACRO_ARGS = (
     "wheel_state_rate_hz",
     "use_torque_control",
+    "wheel_kp",
+    "wheel_ki",
     "enable_battery_discharge",
     "hold_at_dock_torque_nm",
+    "lidar_noise_per_m",
     "lidar_scan_rate_hz",
     "lidar_occlude_own_link_patterns",
     "lidar_baseline_dropout_prob",

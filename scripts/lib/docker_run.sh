@@ -204,6 +204,7 @@ assemble_docker_run_args() {
     local -a realism_launch_args=()
     if [ -z "$FLEET_YAML" ]; then
         if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ]; then
+            _has_extra_launch_arg realism || realism_launch_args+=("realism:=${REALISM_PRESET}")
             _has_extra_launch_arg wheel_state_rate_hz || realism_launch_args+=("wheel_state_rate_hz:=50.0")
             _has_extra_launch_arg enable_battery_discharge || realism_launch_args+=("enable_battery_discharge:=true")
             _has_extra_launch_arg hold_at_dock_torque_nm || realism_launch_args+=("hold_at_dock_torque_nm:=6.0")
@@ -217,16 +218,10 @@ assemble_docker_run_args() {
             _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.002")
             _has_extra_launch_arg lidar_grazing_dropout_prob || realism_launch_args+=("lidar_grazing_dropout_prob:=0.05")
             _has_extra_launch_arg lidar_edge_veiling_prob || realism_launch_args+=("lidar_edge_veiling_prob:=0.10")
-            _has_extra_launch_arg imu_vib_accel_per_mps || realism_launch_args+=("imu_vib_accel_per_mps:=0.06")
-            _has_extra_launch_arg imu_vib_gyro_per_mps || realism_launch_args+=("imu_vib_gyro_per_mps:=0.006")
-            _has_extra_launch_arg imu_vib_lift_accel_mps2 || realism_launch_args+=("imu_vib_lift_accel_mps2:=0.05")
         elif [ "$REALISM_PRESET" = "field" ]; then
             _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.003")
             _has_extra_launch_arg lidar_grazing_dropout_prob || realism_launch_args+=("lidar_grazing_dropout_prob:=0.08")
             _has_extra_launch_arg lidar_edge_veiling_prob || realism_launch_args+=("lidar_edge_veiling_prob:=0.15")
-            _has_extra_launch_arg imu_vib_accel_per_mps || realism_launch_args+=("imu_vib_accel_per_mps:=0.10")
-            _has_extra_launch_arg imu_vib_gyro_per_mps || realism_launch_args+=("imu_vib_gyro_per_mps:=0.010")
-            _has_extra_launch_arg imu_vib_lift_accel_mps2 || realism_launch_args+=("imu_vib_lift_accel_mps2:=0.08")
             _has_extra_launch_arg lidar_low_remission_max_range_m || realism_launch_args+=("lidar_low_remission_max_range_m:=4.0")
             _has_extra_launch_arg lidar_heavy_tail_prob || realism_launch_args+=("lidar_heavy_tail_prob:=0.008")
             _has_extra_launch_arg lidar_burst_dropout_prob || realism_launch_args+=("lidar_burst_dropout_prob:=0.004")
