@@ -263,6 +263,25 @@ resolve_gpu_sensor_modes() {
     fi
 }
 
+host_relay_port_for() {
+    local cport="$1"
+    if [ "${SIM_SLOT:-0}" -eq 0 ] || [ -n "$FLEET_YAML" ] || [ -n "$WEB_RELAY_PORT" -a "$cport" = "$WEB_RELAY_PORT" ]; then
+        printf '%s' "$cport"
+    else
+        printf '%s' "$((cport + SIM_SLOT * 100))"
+    fi
+}
+
+refresh_host_target_ports() {
+    HOST_TARGET_PORTS=()
+    local _cp
+    for _cp in "${TARGET_PORTS[@]}"; do
+        HOST_TARGET_PORTS+=("$(host_relay_port_for "$_cp")")
+    done
+    PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
+    HOST_PORTS_CSV="$(IFS=,; printf '%s' "${HOST_TARGET_PORTS[*]}")"
+}
+
 check_target_ports() {
     TARGET_PORTS=()
     if [ -n "$FLEET_YAML" ]; then
@@ -280,8 +299,8 @@ check_target_ports() {
         if [ "$EXPOSE_GT" -eq 1 ]; then TARGET_PORTS+=(26595); fi
         if [ -n "$WEB_RELAY_PORT" ]; then TARGET_PORTS+=("$WEB_RELAY_PORT"); fi
     fi
-    PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
+    refresh_host_target_ports
     if [ "$TRANSPORT_MODE" != "ros2" ]; then
-        python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --host "$FLEET_BIND_HOST" --ports "$PORTS_CSV"
+        python3 -B "${CHECKS_DIR}/check_loopback_ports.py" --host "$FLEET_BIND_HOST" --ports "$HOST_PORTS_CSV"
     fi
 }

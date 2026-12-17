@@ -60,6 +60,9 @@ XAUTH_DIR=""
 XAUTH_FILE=""
 RUN_ID="${RUN_ID_ARG:-${UDS_DIR##*.}_${$}}"
 CONTAINER_NAME="gazebo_sim_${$}_$(date +%s)"
+if [ "$SIM_SLOT" -gt 0 ]; then
+    CONTAINER_NAME="${CONTAINER_NAME}_s${SIM_SLOT}"
+fi
 CONTAINER_ID=""
 CONTAINER_STARTED=0
 CONTROL_DIR=""

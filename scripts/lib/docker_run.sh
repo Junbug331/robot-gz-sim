@@ -94,6 +94,7 @@ assemble_docker_run_args() {
         "$DOCKER_NET_ARG"
         --name "$CONTAINER_NAME"
         --label "gazebo_sim_run_id=${RUN_ID}"
+        --label "gazebo_sim_slot=${SIM_SLOT}"
         --user "$(id -u):$(id -g)"
         --security-opt no-new-privileges:true
         --cap-drop ALL
@@ -125,6 +126,9 @@ assemble_docker_run_args() {
     fi
     if [ "$CAN_LIFT_DECK" = 1 ]; then
         DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
+    fi
+    if [ -n "$CPUSET_CPUS" ]; then
+        DOCKER_ARGS+=(--cpuset-cpus "$CPUSET_CPUS")
     fi
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         append_joystick_docker_args DOCKER_ARGS "$JOYSTICK_DEVICE"
@@ -260,9 +264,10 @@ build_host_relay_cmds() {
     if [ -n "$FLEET_YAML" ] && [ "$FLEET_BIND_HOST" != "127.0.0.1" ] && [ "$FLEET_BIND_HOST" != "::1" ]; then
         HOST_RELAY_CMD+=(--allow-lan-bind)
     fi
-    local port
+    local port hport
     for port in "${TARGET_PORTS[@]}"; do
-        HOST_RELAY_CMD+=(--map "${FLEET_BIND_HOST}:${port}=${UDS_DIR}/${port}.sock")
+        hport="$(host_relay_port_for "$port")"
+        HOST_RELAY_CMD+=(--map "${FLEET_BIND_HOST}:${hport}=${UDS_DIR}/${port}.sock")
     done
 
     X11_HOST_RELAY_CMD=()
@@ -282,7 +287,7 @@ print_dry_run_summary() {
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         joystick_summary="joystick=on joystick_device=${JOYSTICK_DEVICE}"
     fi
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} lidar_backend=${LIDAR_BACKEND} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} ${joystick_summary}"
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} lidar_backend=${LIDAR_BACKEND} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} slot=${SIM_SLOT} cpuset=${CPUSET_CPUS:-none} ${joystick_summary}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi

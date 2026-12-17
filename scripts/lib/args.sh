@@ -31,6 +31,8 @@ init_sim_defaults() {
     EXPLICIT_DEPTH_SOURCE=""
     ENABLE_SIM_CLOCK=0
     CAN_LIFT_DECK=0
+    SIM_SLOT="${GAZEBO_SIM_SLOT:-0}"
+    CPUSET_CPUS="${GAZEBO_SIM_CPUSET_CPUS:-}"
     ENABLE_JOYSTICK=0
     JOYSTICK_DEVICE="$JOYSTICK_DEFAULT_DEVICE"
     WEB_RELAY_PORT=""
@@ -104,6 +106,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --joystick                 Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug
   --joystick-device <p>      Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick)
   --web-relay-port <N>       Relay an external HTTP port to loopback when --can-lift-deck is active
+  --slot <0..9>              Parallel simulation slot (default: 0; shifts single-robot host relay ports by slot*100)
+  --cpuset-cpus <spec>       Optional Docker --cpuset-cpus pin (e.g. 0-7) for multi-slot CPU isolation
   --expose-ground-truth      Expose loopback TCP 127.0.0.1:26595 for verification harnesses
   --dry-run                  Validate world/preflight/ports and print exact container + relay arguments
   --min-rtf <float>          Minimum real-time factor before VOID exit 3
@@ -183,6 +187,8 @@ parse_sim_args() {
                 shift 2
                 ;;
             --web-relay-port) require_arg "$1" "${2:-}"; WEB_RELAY_PORT="$2"; shift 2 ;;
+            --slot) require_arg "$1" "${2:-}"; SIM_SLOT="$2"; shift 2 ;;
+            --cpuset-cpus) require_arg "$1" "${2:-}"; CPUSET_CPUS="$2"; shift 2 ;;
             --expose-ground-truth) EXPOSE_GT=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             --min-rtf) require_arg "$1" "${2:-}"; MIN_RTF="$2"; shift 2 ;;
@@ -362,5 +368,22 @@ validate_sim_args() {
     fi
     if [ -z "$FLEET_YAML" ] && [ -n "$FLEET_BIND_IP" ]; then
         echo "[run_gazebo_sim] REFUSED: --fleet-bind-ip is allowed in --fleet mode only (single-robot mode is loopback-only)" >&2; exit 2
+    fi
+    if ! [[ "$SIM_SLOT" =~ ^[0-9]$ ]]; then
+        echo "[run_gazebo_sim] REFUSED: invalid --slot '${SIM_SLOT}' (expected integer 0..9)" >&2; exit 2
+    fi
+    if [ "$SIM_SLOT" -gt 0 ]; then
+        if [ -n "$FLEET_YAML" ]; then
+            echo "[run_gazebo_sim] REFUSED: --slot > 0 is for single-robot mode only (use distinct fleet.yaml ports for --fleet)" >&2; exit 2
+        fi
+        if [ "$TRANSPORT_MODE" != "gzs1" ]; then
+            echo "[run_gazebo_sim] REFUSED: --slot > 0 requires --transport gzs1 (got '${TRANSPORT_MODE}')" >&2; exit 2
+        fi
+        if [ "$CHECK_MODE" = "parity" ]; then
+            echo "[run_gazebo_sim] REFUSED: --check-mode parity requires --slot 0" >&2; exit 2
+        fi
+    fi
+    if [ -n "$CPUSET_CPUS" ] && ! [[ "$CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
+        echo "[run_gazebo_sim] REFUSED: invalid --cpuset-cpus '${CPUSET_CPUS}' (expected e.g. 0-7 or 0,2,4-7)" >&2; exit 2
     fi
 }

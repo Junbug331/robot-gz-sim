@@ -206,7 +206,7 @@ print(max(100, int(math.ceil(t * 10.0))))
     done
     if [ "$_dropped_optional_port" -eq 1 ]; then
         TARGET_PORTS=("${_active_ports[@]}")
-        PORTS_CSV="$(IFS=,; printf '%s' "${TARGET_PORTS[*]}")"
+        refresh_host_target_ports
         build_host_relay_cmds
     fi
 
@@ -217,8 +217,8 @@ print(max(100, int(math.ceil(t * 10.0))))
     wait_host_relay_ready "${UDS_DIR}/host_relay.ready" "$HOST_RELAY_PID" "host TCP->UDS relay"
 
     if [ -n "$READY_FILE" ]; then
-        printf 'READY version=%s protocol_version=%s container=%s container_id=%s run_id=%s uds_dir=%s host_relay_pid=%s\n' \
-            "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" "$UDS_DIR" "$HOST_RELAY_PID" > "${READY_FILE}.tmp.$$"
+        printf 'READY version=%s protocol_version=%s slot=%s container=%s container_id=%s run_id=%s uds_dir=%s host_relay_pid=%s host_ports=%s\n' \
+            "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$SIM_SLOT" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" "$UDS_DIR" "$HOST_RELAY_PID" "$HOST_PORTS_CSV" > "${READY_FILE}.tmp.$$"
         mv "${READY_FILE}.tmp.$$" "$READY_FILE"
     fi
 
@@ -253,5 +253,5 @@ print(max(100, int(math.ceil(t * 10.0))))
         exit 0
     fi
 
-    echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} lidar_backend=${LIDAR_BACKEND} ports=${PORTS_CSV} network=${DOCKER_NET_ARG#--network=}"
+    echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} slot=${SIM_SLOT} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} lidar_backend=${LIDAR_BACKEND} ports=${HOST_PORTS_CSV} network=${DOCKER_NET_ARG#--network=}"
 }
