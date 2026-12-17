@@ -1,7 +1,10 @@
 """Sensor option resolution and ROS 2 node builders for IMU, GPU LiDAR, depth, and cameras."""
 
 import math
+import os
 import re
+
+import yaml
 
 from launch_lib.model_loader import camera_info_topic_for, resolve_d455_min_depth_m, xacro_declares_arg
 from launch_lib.world_setup import resolve_bridge_script
@@ -22,6 +25,45 @@ _SWAPPABLE_LIDAR_PRESETS = {
 def resolve_arg(context, name: str, fallback: str, LaunchConfiguration) -> str:
     val = LaunchConfiguration(name).perform(context).strip()
     return fallback if (not val or val == "auto") else val
+
+
+def _load_realism_overrides(level: str, robot: str) -> dict[str, str]:
+    token = (level or "").strip().lower()
+    if not token:
+        return {}
+    candidates = (
+        os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "realism_presets.yaml")),
+        "/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/config/realism_presets.yaml",
+    )
+    yaml_path = next((p for p in candidates if os.path.isfile(p)), None)
+    if yaml_path is None:
+        raise RuntimeError(f"realism_presets.yaml not found for realism='{level}'")
+    with open(yaml_path, encoding="utf-8") as fh:
+        doc = yaml.safe_load(fh)
+    if not isinstance(doc, dict) or "presets" not in doc:
+        raise RuntimeError(f"invalid realism_presets.yaml at '{yaml_path}'")
+    aliases = doc.get("aliases") or {}
+    canonical = str(aliases.get(token, token))
+    if canonical not in doc["presets"]:
+        valid = sorted(set(doc["presets"].keys()) | set(aliases.keys()))
+        raise RuntimeError(f"invalid realism '{level}' (expected: {', '.join(valid)})")
+    spec = doc["presets"][canonical]
+    merged: dict[str, str] = {}
+    for section in ("lidar", "imu"):
+        for k, v in (spec.get(section) or {}).items():
+            merged[str(k)] = str(v)
+    for k, v in ((spec.get("robot_overrides") or {}).get(robot) or {}).items():
+        merged[str(k)] = str(v)
+    return merged
+
+
+def _resolve_with_realism(context, name: str, fallback: str, realism_ov: dict[str, str], LaunchConfiguration) -> str:
+    val = LaunchConfiguration(name).perform(context).strip()
+    if val and val != "auto":
+        return val
+    if name in realism_ov and realism_ov[name]:
+        return realism_ov[name]
+    return fallback
 
 
 def resolve_sensor_options(
@@ -138,8 +180,12 @@ def resolve_sensor_options(
     any_robot_camera_stream = kinematics["has_cameras"] and enable_cameras
     use_gpu_lidar = lidar_backend == "gpu_lidar"
     enable_bumper_contact = LaunchConfiguration("enable_bumper_contact").perform(context).strip().lower() == "true"
+    realism = LaunchConfiguration("realism").perform(context).strip().lower()
+    realism_ov = _load_realism_overrides(realism, robot)
 
     return {
+        "realism": realism,
+        "realism_overrides": realism_ov,
         "enable_sim_clock": enable_sim_clock,
         "enable_depth": enable_depth,
         "depth_source": depth_source,
@@ -187,13 +233,34 @@ def resolve_sensor_options(
         "enable_gripper": resolve_arg(context, "enable_gripper", defaults["enable_gripper"], LaunchConfiguration),
         "imu_latency_s": resolve_arg(context, "imu_latency_s", defaults["imu_latency_s"], LaunchConfiguration),
         "imu_vib_accel_per_mps": float(
-            resolve_arg(context, "imu_vib_accel_per_mps", str(defaults.get("imu_vib_accel_per_mps", 0.0)), LaunchConfiguration)
+            _resolve_with_realism(context, "imu_vib_accel_per_mps", str(defaults.get("imu_vib_accel_per_mps", 0.0)), realism_ov, LaunchConfiguration)
         ),
         "imu_vib_gyro_per_mps": float(
-            resolve_arg(context, "imu_vib_gyro_per_mps", str(defaults.get("imu_vib_gyro_per_mps", 0.0)), LaunchConfiguration)
+            _resolve_with_realism(context, "imu_vib_gyro_per_mps", str(defaults.get("imu_vib_gyro_per_mps", 0.0)), realism_ov, LaunchConfiguration)
         ),
         "imu_vib_lift_accel_mps2": float(
-            resolve_arg(context, "imu_vib_lift_accel_mps2", str(defaults.get("imu_vib_lift_accel_mps2", 0.0)), LaunchConfiguration)
+            _resolve_with_realism(context, "imu_vib_lift_accel_mps2", str(defaults.get("imu_vib_lift_accel_mps2", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_accel_quant_mps2": float(
+            _resolve_with_realism(context, "imu_accel_quant_mps2", str(defaults.get("imu_accel_quant_mps2", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_gyro_quant_rad_s": float(
+            _resolve_with_realism(context, "imu_gyro_quant_rad_s", str(defaults.get("imu_gyro_quant_rad_s", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_accel_bias_rw_std": float(
+            _resolve_with_realism(context, "imu_accel_bias_rw_std", str(defaults.get("imu_accel_bias_rw_std", 0.001)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_gyro_bias_rw_std": float(
+            _resolve_with_realism(context, "imu_gyro_bias_rw_std", str(defaults.get("imu_gyro_bias_rw_std", 0.0002)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_accel_bias_rw_bound_mps2": float(
+            _resolve_with_realism(context, "imu_accel_bias_rw_bound_mps2", str(defaults.get("imu_accel_bias_rw_bound_mps2", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_gyro_bias_rw_bound_rad_s": float(
+            _resolve_with_realism(context, "imu_gyro_bias_rw_bound_rad_s", str(defaults.get("imu_gyro_bias_rw_bound_rad_s", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_delivery_jitter_std_s": float(
+            _resolve_with_realism(context, "imu_delivery_jitter_std_s", str(defaults.get("imu_delivery_jitter_std_s", 0.0)), realism_ov, LaunchConfiguration)
         ),
         "watchdog_ms": resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"], LaunchConfiguration),
         "lidar_noise_std_m": resolve_arg(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"], LaunchConfiguration),
@@ -222,21 +289,21 @@ def build_imu_node(
     sensor_opts: dict | None = None,
 ):
     """Build ImuNoiseDelayNode for simulated IMU latency, bias, vibration, mount rotation, and Gaussian noise."""
-    vib_accel = float(
-        sensor_opts["imu_vib_accel_per_mps"]
-        if sensor_opts and "imu_vib_accel_per_mps" in sensor_opts
-        else defaults.get("imu_vib_accel_per_mps", 0.0)
-    )
-    vib_gyro = float(
-        sensor_opts["imu_vib_gyro_per_mps"]
-        if sensor_opts and "imu_vib_gyro_per_mps" in sensor_opts
-        else defaults.get("imu_vib_gyro_per_mps", 0.0)
-    )
-    vib_lift = float(
-        sensor_opts["imu_vib_lift_accel_mps2"]
-        if sensor_opts and "imu_vib_lift_accel_mps2" in sensor_opts
-        else defaults.get("imu_vib_lift_accel_mps2", 0.0)
-    )
+    def _opt_float(key: str, default_val: float) -> float:
+        if sensor_opts and key in sensor_opts:
+            return float(sensor_opts[key])
+        return float(defaults.get(key, default_val))
+
+    vib_accel = _opt_float("imu_vib_accel_per_mps", 0.0)
+    vib_gyro = _opt_float("imu_vib_gyro_per_mps", 0.0)
+    vib_lift = _opt_float("imu_vib_lift_accel_mps2", 0.0)
+    accel_quant = _opt_float("imu_accel_quant_mps2", defaults["imu_accel_quant_mps2"])
+    gyro_quant = _opt_float("imu_gyro_quant_rad_s", defaults["imu_gyro_quant_rad_s"])
+    accel_rw = _opt_float("imu_accel_bias_rw_std", defaults["imu_accel_bias_rw_std"])
+    gyro_rw = _opt_float("imu_gyro_bias_rw_std", defaults["imu_gyro_bias_rw_std"])
+    accel_rw_bound = _opt_float("imu_accel_bias_rw_bound_mps2", 0.0)
+    gyro_rw_bound = _opt_float("imu_gyro_bias_rw_bound_rad_s", 0.0)
+    delivery_jitter = _opt_float("imu_delivery_jitter_std_s", 0.0)
     wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
     wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
     lift_topic = "/model/lifter_amr/lift_joint_state" if robot == "lifter_amr" else ""
@@ -249,18 +316,21 @@ def build_imu_node(
                 "jitter_seed": int(derived_seeds["imu_jitter"]),
                 "stamp_latency_s": float(imu_latency_s),
                 "latency_jitter_s": defaults["imu_latency_jitter_s"],
+                "delivery_jitter_std_s": delivery_jitter,
                 "use_sim_time_stamp": bool(use_sim_time_stamp),
                 "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
                 "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
-                "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
-                "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
+                "accel_bias_rw_std": accel_rw,
+                "gyro_bias_rw_std": gyro_rw,
+                "accel_bias_rw_bound_mps2": accel_rw_bound,
+                "gyro_bias_rw_bound_rad_s": gyro_rw_bound,
                 "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
                 "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
                 "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
                 "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
                 "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
-                "accel_quant_mps2": defaults["imu_accel_quant_mps2"],
-                "gyro_quant_rad_s": defaults["imu_gyro_quant_rad_s"],
+                "accel_quant_mps2": accel_quant,
+                "gyro_quant_rad_s": gyro_quant,
                 "reports_orientation": defaults["imu_reports_orientation"],
                 "accel_scale": defaults["imu_accel_scale"],
                 "gyro_scale": defaults["imu_gyro_scale"],

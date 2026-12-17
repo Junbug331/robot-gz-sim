@@ -10,10 +10,18 @@ OPTIONAL_XACRO_ARGS = (
     "enable_battery_discharge",
     "hold_at_dock_torque_nm",
     "lidar_scan_rate_hz",
+    "lidar_occlude_own_link_patterns",
+    "lidar_baseline_dropout_prob",
+    "lidar_low_remission_dropout_prob",
     "lidar_low_remission_max_range_m",
     "lidar_heavy_tail_prob",
     "lidar_burst_dropout_prob",
     "lidar_edge_veiling_prob",
+    "lidar_edge_stray_prob",
+    "lidar_edge_stray_jump_m",
+    "lidar_edge_stray_offset_min_m",
+    "lidar_edge_stray_offset_max_m",
+    "lidar_period_jitter_std_s",
     "lidar_beam_angle_jitter_rad",
     "lidar_grazing_noise_scale_m",
     "lidar_grazing_dropout_prob",
@@ -141,8 +149,11 @@ def build_xacro_and_spawn_actions(
             )
         xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
 
+    realism_ov = sensor_opts.get("realism_overrides") or {}
     for opt_arg in OPTIONAL_XACRO_ARGS:
         opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
+        if not opt_val:
+            opt_val = str(realism_ov.get(opt_arg, "")).strip()
         if opt_val and xacro_declares_arg(xacro_path, opt_arg):
             xacro_args.append(f"{opt_arg}:={opt_val}")
 

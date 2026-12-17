@@ -55,6 +55,8 @@ public:
                gz::sim::EntityComponentManager &ecm) override;
 
     uint64_t                    publishedScanCount() const { return published_scan_count_; }
+    int64_t                     lastScanStartSimNs() const { return last_scan_start_sim_ns_; }
+    int64_t                     lastScanEndSimNs() const { return last_scan_end_sim_ns_; }
     const std::vector<float>   &lastRangesM() const { return ranges_buf_; }
     const std::vector<float>   &lastIntensities() const { return intensities_buf_; }
     const std::vector<int32_t> &lastOffsetsUs() const { return offsets_us_buf_; }
@@ -71,6 +73,7 @@ private:
     };
 
     void    resetState();
+    void    armNextRevolutionTiming();
     void    onFaultMessage(const gz::msgs::StringMsg &msg);
     void    onGhostMessage(const gz::msgs::StringMsg &msg);
     void    onResetMessage(const gz::msgs::Empty &msg);
@@ -90,6 +93,7 @@ private:
     std::string     reset_topic_;
     std::string     marker_ns_prefix_;
     std::string     self_occlude_collision_pattern_;
+    std::string     occlude_own_link_patterns_;
     std::string     low_remission_pattern_{"dark|black|rubber|tire|mat"};
     uint16_t        sensor_id_            = 0;
     uint32_t        noise_seed_           = 0u;
@@ -114,11 +118,14 @@ private:
     double                sim_view_max_deg_       = 180.0;
     uint32_t              slices_per_rev_         = 20;
 
-    float   angle_min_rad_       = 0.0f;
-    float   angle_increment_rad_ = 0.0f;
-    int64_t scan_period_ns_      = 100000000;
-    int64_t active_sweep_ns_     = 100000000;
-    bool    full_circle_         = true;
+    float   angle_min_rad_           = 0.0f;
+    float   angle_increment_rad_     = 0.0f;
+    double  fov_span_deg_            = 360.0;
+    int64_t scan_period_ns_          = 100000000;
+    int64_t active_sweep_ns_         = 100000000;
+    int64_t current_scan_period_ns_  = 100000000;
+    int64_t current_active_sweep_ns_ = 100000000;
+    bool    full_circle_             = true;
 
     bool                 scan_active_          = false;
     int64_t              scan_start_sim_ns_    = 0;
@@ -128,7 +135,9 @@ private:
     int64_t              prev_slice_sim_ns_    = 0;
     gz::math::Pose3d     world_T_prev_lidar_{};
     SweptTwist2D         world_twist_lidar_{};
-    uint64_t             published_scan_count_ = 0u;
+    uint64_t             published_scan_count_   = 0u;
+    int64_t              last_scan_start_sim_ns_ = 0;
+    int64_t              last_scan_end_sim_ns_   = 0;
     std::vector<float>   ranges_buf_;
     std::vector<float>   intensities_buf_;
     std::vector<float>   cos_incidences_buf_;
@@ -138,7 +147,9 @@ private:
 
     std::mt19937                           rng_{};
     std::mt19937                           ghost_rng_{};
+    std::mt19937                           rotor_rng_{};
     std::normal_distribution<double>       noise_dist_{0.0, 1.0};
+    std::normal_distribution<double>       rotor_dist_{0.0, 1.0};
     std::uniform_real_distribution<double> unit_dist_{0.0, 1.0};
     SweptLidarGhostTracker                 ghost_tracker_;
     std::mutex                             ghost_cmd_mutex_;

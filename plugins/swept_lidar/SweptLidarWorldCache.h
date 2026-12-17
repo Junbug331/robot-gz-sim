@@ -21,6 +21,7 @@ struct SweptWorldSnapshot
     std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
     std::shared_ptr<const std::vector<std::string>> dynamic_names;
     std::shared_ptr<const std::vector<std::string>> dynamic_full_names;
+    std::shared_ptr<const std::vector<std::string>> dynamic_link_names;
     uint64_t                                        dynamic_topology_seq = 0u;
 };
 

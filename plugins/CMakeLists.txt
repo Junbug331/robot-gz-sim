@@ -403,6 +403,24 @@ if(BUILD_TESTING)
     target_compile_options(test_swept_lidar_cache PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_swept_lidar_cache COMMAND test_swept_lidar_cache)
 
+    add_executable(test_sensor_fidelity_upgrades
+        tests/test_sensor_fidelity_upgrades.cpp
+    )
+    target_include_directories(test_sensor_fidelity_upgrades PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
+    )
+    target_link_libraries(test_sensor_fidelity_upgrades PRIVATE
+        SweptLidarPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest_main
+    )
+    target_compile_options(test_sensor_fidelity_upgrades PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_sensor_fidelity_upgrades COMMAND test_sensor_fidelity_upgrades)
+
     add_executable(test_depth_camera_cache
         tests/test_depth_camera_cache.cpp
     )

@@ -1625,4 +1625,90 @@ TEST_F(Ros2Fixture, CommandPollThreadDispatchesWheelCmdLowLatencyAndTearsDownCle
     zmq_ctx_term(zctx);
 }
 
+TEST_F(Ros2Fixture, ImuNoiseDelayNodeStaticBiasBoundedRwQuantizationAndDeliveryJitter)
+{
+    constexpr double kAccelQuant = 0.004789;
+    constexpr double kGyroQuant  = 0.0010653;
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_imu_fid/raw"),
+        rclcpp::Parameter("out_topic", "/test_imu_fid/out"),
+        rclcpp::Parameter("fault_topic", "/test_imu_fid/fault"),
+        rclcpp::Parameter("noise_seed", int64_t{54321}),
+        rclcpp::Parameter("jitter_seed", int64_t{98765}),
+        rclcpp::Parameter("accel_noise_std_mps2", 0.0),
+        rclcpp::Parameter("gyro_noise_std_rad_s", 0.0),
+        rclcpp::Parameter("accel_bias_m_s2", std::vector<double>{0.05, 0.0, 0.0}),
+        rclcpp::Parameter("gyro_bias_rad_s", std::vector<double>{0.0, 0.0, 0.01}),
+        rclcpp::Parameter("accel_bias_rw_std", 0.02),
+        rclcpp::Parameter("gyro_bias_rw_std", 0.005),
+        rclcpp::Parameter("accel_bias_rw_bound_mps2", 0.02),
+        rclcpp::Parameter("gyro_bias_rw_bound_rad_s", 0.002),
+        rclcpp::Parameter("accel_quant_m_s2", kAccelQuant),
+        rclcpp::Parameter("gyro_quant_rad_s", kGyroQuant),
+        rclcpp::Parameter("stamp_latency_s", 0.008),
+        rclcpp::Parameter("delivery_jitter_std_s", 0.003),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt);
+
+    auto driver  = std::make_shared<rclcpp::Node>("test_imu_fid_driver");
+    auto raw_pub = driver->create_publisher<sensor_msgs::msg::Imu>("/test_imu_fid/raw", rclcpp::QoS(100).reliable());
+
+    std::mutex                        mtx;
+    std::condition_variable           cv;
+    std::vector<sensor_msgs::msg::Imu> received;
+    auto sub = driver->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_imu_fid/out", rclcpp::QoS(100).reliable(),
+        [&](const sensor_msgs::msg::Imu::SharedPtr msg) {
+            std::lock_guard<std::mutex> lock(mtx);
+            received.push_back(*msg);
+            if (received.size() >= 60u) cv.notify_one();
+        });
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(imu_node);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    sensor_msgs::msg::Imu sample;
+    sample.linear_acceleration.z = 9.80665;
+    sample.orientation.w         = 1.0;
+    for (int i = 0; i < 60; ++i)
+    {
+        raw_pub->publish(sample);
+        if (i % 3 == 2) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    std::vector<sensor_msgs::msg::Imu> out;
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return received.size() >= 60u; }))
+            << "received only " << received.size() << "/60 IMU messages";
+        out = received;
+    }
+    exec.cancel();
+    spin_thread.join();
+
+    int64_t prev_stamp_ns = -1;
+    for (const auto &m : out)
+    {
+        const int64_t stamp_ns =
+            static_cast<int64_t>(m.header.stamp.sec) * 1000000000LL + static_cast<int64_t>(m.header.stamp.nanosec);
+        EXPECT_GT(stamp_ns, prev_stamp_ns);
+        prev_stamp_ns = stamp_ns;
+
+        // Static bias + bounded RW must stay within [init - bound, init + bound] (+ 1 quant step).
+        EXPECT_GE(m.linear_acceleration.x, 0.05 - 0.02 - kAccelQuant);
+        EXPECT_LE(m.linear_acceleration.x, 0.05 + 0.02 + kAccelQuant);
+        EXPECT_GE(m.angular_velocity.z, 0.01 - 0.002 - kGyroQuant);
+        EXPECT_LE(m.angular_velocity.z, 0.01 + 0.002 + kGyroQuant);
+
+        const double aq = m.linear_acceleration.x / kAccelQuant;
+        const double gq = m.angular_velocity.z / kGyroQuant;
+        EXPECT_NEAR(aq, std::round(aq), 1e-6);
+        EXPECT_NEAR(gq, std::round(gq), 1e-6);
+    }
+}
+
 }  // namespace

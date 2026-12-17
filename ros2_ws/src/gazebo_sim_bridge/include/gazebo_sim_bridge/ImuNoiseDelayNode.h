@@ -44,13 +44,17 @@ private:
     void           onReset(const std_msgs::msg::Empty::SharedPtr msg);
     static int64_t steadyNowNs();
 
-    gazebo_sim::ImuNoiseConfig cfg_{};
-    gazebo_sim::ImuNoiseModel  model_{};
-    uint32_t                   noise_seed_          = 0u;
-    uint32_t                   jitter_seed_         = 0u;
-    double                     stamp_latency_s_     = 0.011;
-    double                     latency_jitter_s_    = 0.001;
-    bool                       use_sim_time_stamp_  = false;
+    gazebo_sim::ImuNoiseConfig          cfg_{};
+    gazebo_sim::ImuNoiseModel           model_{};
+    gazebo_sim::ImuDeliveryTimingConfig delivery_cfg_{};
+    gazebo_sim::ImuDeliveryTimingModel  delivery_timing_{};
+    uint32_t                            noise_seed_          = 0u;
+    uint32_t                            jitter_seed_         = 0u;
+    double                              stamp_latency_s_     = 0.011;
+    double                              latency_jitter_s_    = 0.001;
+    double                              delivery_jitter_std_s_     = 0.0;
+    double                              delivery_jitter_max_abs_s_ = 0.0;
+    bool                                use_sim_time_stamp_  = false;
     double                     wheel_radius_m_      = 0.08;
     double                     wheel_separation_m_  = 0.50;
     int64_t                    last_sample_mono_ns_ = 0;
@@ -67,8 +71,6 @@ private:
 
     std::mutex                            state_mtx_;
     int64_t                               last_out_stamp_ns_      = 0;
-    std::chrono::steady_clock::time_point last_release_tp_{};
-    bool                                  has_last_release_       = false;
     double                                fault_gyro_z_step_      = 0.0;
     double                                fault_accel_x_step_     = 0.0;
     bool                                  fault_silence_          = false;
@@ -78,8 +80,6 @@ private:
     double                                pending_fault_dur_s_    = 0.0;
     int64_t                               fault_expire_sim_ns_    = 0;
 
-    std::mt19937                                                       rng_{};
-    std::normal_distribution<double>                                   normal_{0.0, 1.0};
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                out_pub_;
     std::unique_ptr<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>> release_queue_;
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr             raw_sub_;

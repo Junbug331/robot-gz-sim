@@ -26,9 +26,10 @@ namespace gazebo_sim
 namespace
 {
 
-constexpr double kPi       = 3.14159265358979323846;
-constexpr double kDegToRad = kPi / 180.0;
-constexpr double kRadToDeg = 180.0 / kPi;
+constexpr double   kPi                       = 3.14159265358979323846;
+constexpr double   kDegToRad                 = kPi / 180.0;
+constexpr double   kRadToDeg                 = 180.0 / kPi;
+constexpr uint64_t kLidarRotorJitterSeedSalt = 0x524F544FULL;
 
 }  // namespace
 
@@ -78,6 +79,10 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("marker_ns_prefix")) marker_ns_prefix_ = sdf->Get<std::string>("marker_ns_prefix");
         if (sdf->HasElement("self_occlude_collision_pattern"))
             self_occlude_collision_pattern_ = sdf->Get<std::string>("self_occlude_collision_pattern");
+        if (sdf->HasElement("occlude_own_link_patterns"))
+            occlude_own_link_patterns_ = sdf->Get<std::string>("occlude_own_link_patterns");
+        else if (sdf->HasElement("occlude_own_links"))
+            occlude_own_link_patterns_ = sdf->Get<std::string>("occlude_own_links");
         if (sdf->HasElement("low_remission_pattern"))
             low_remission_pattern_ = sdf->Get<std::string>("low_remission_pattern");
         if (sdf->HasElement("sensor_id")) sensor_id_ = static_cast<uint16_t>(sdf->Get<unsigned int>("sensor_id"));
@@ -125,14 +130,16 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         return;
     }
 
-    const double fov_span_deg = fov_max_deg_ - fov_min_deg_;
-    const double fov_span_rad = fov_span_deg * kDegToRad;
-    full_circle_              = std::abs(fov_span_deg) >= 359.5;
+    fov_span_deg_        = fov_max_deg_ - fov_min_deg_;
+    const double fov_span_rad = fov_span_deg_ * kDegToRad;
+    full_circle_              = std::abs(fov_span_deg_) >= 359.5;
     angle_min_rad_            = static_cast<float>((sweep_direction_ > 0 ? fov_min_deg_ : fov_max_deg_) * kDegToRad);
     angle_increment_rad_      = static_cast<float>(
         std::abs(fov_span_rad) / static_cast<double>(full_circle_ ? num_beams_ : (num_beams_ - 1u)));
-    scan_period_ns_  = static_cast<int64_t>(std::llround(1e9 / scan_rate_hz_));
-    active_sweep_ns_ = full_circle_ ? scan_period_ns_ : std::llround(scan_period_ns_ * (std::abs(fov_span_deg) / 360.0));
+    scan_period_ns_          = static_cast<int64_t>(std::llround(1e9 / scan_rate_hz_));
+    active_sweep_ns_         = computeActiveSweepNsForPeriod(scan_period_ns_, fov_span_deg_, full_circle_);
+    current_scan_period_ns_  = scan_period_ns_;
+    current_active_sweep_ns_ = active_sweep_ns_;
 
     noise_cfg_.min_range_m = min_range_m_;
     noise_cfg_.max_range_m = max_range_m_;
@@ -165,6 +172,8 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     }
     rng_.seed(noise_seed_);
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
+    rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
+    rotor_dist_.reset();
     ghost_tracker_.reset();
     if (ghost_log_path_.empty())
     {
@@ -203,6 +212,8 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     ray_cfg.min_range_m                    = min_range_m_;
     ray_cfg.max_range_m                    = max_range_m_;
     ray_cfg.self_occlude_collision_pattern = self_occlude_collision_pattern_;
+    ray_cfg.sensor_link_name               = link_name_;
+    ray_cfg.occlude_own_link_tokens        = parseDelimitedPatterns(occlude_own_link_patterns_);
     ray_cfg.low_remission_tokens           = parsePipePatterns(low_remission_pattern_);
     ray_cfg.noise_cfg                      = noise_cfg_;
     raycaster_.configure(ray_cfg, beam_cos, beam_sin, beam_inside_view_);
@@ -331,27 +342,50 @@ bool SweptLidarPlugin::beamInsideSimView(double bearing_rad) const
     return rel <= span + 1e-9;
 }
 
+void SweptLidarPlugin::armNextRevolutionTiming()
+{
+    if (noise_cfg_.period_jitter_std_s > 0.0)
+    {
+        current_scan_period_ns_ =
+            computeJitteredScanPeriodNs(scan_period_ns_, noise_cfg_.period_jitter_std_s, rotor_dist_(rotor_rng_));
+        current_active_sweep_ns_ = computeActiveSweepNsForPeriod(current_scan_period_ns_, fov_span_deg_, full_circle_);
+    }
+    else
+    {
+        current_scan_period_ns_  = scan_period_ns_;
+        current_active_sweep_ns_ = active_sweep_ns_;
+    }
+    raycaster_.setCurrentRevolutionTiming(current_scan_period_ns_, current_active_sweep_ns_);
+}
+
 void SweptLidarPlugin::resetState()
 {
-    scan_active_          = false;
-    scan_start_sim_ns_    = 0;
-    next_slice_idx_       = 0;
-    last_sim_ns_          = 0;
-    have_prev_slice_pose_ = false;
-    prev_slice_sim_ns_    = 0;
-    world_T_prev_lidar_   = gz::math::Pose3d{};
-    world_twist_lidar_    = SweptTwist2D{};
-    active_range_bias_m_  = 0.0;
+    scan_active_             = false;
+    scan_start_sim_ns_       = 0;
+    next_slice_idx_          = 0;
+    last_sim_ns_             = 0;
+    last_scan_start_sim_ns_  = 0;
+    last_scan_end_sim_ns_    = 0;
+    have_prev_slice_pose_    = false;
+    prev_slice_sim_ns_       = 0;
+    world_T_prev_lidar_      = gz::math::Pose3d{};
+    world_twist_lidar_       = SweptTwist2D{};
+    active_range_bias_m_     = 0.0;
+    current_scan_period_ns_  = scan_period_ns_;
+    current_active_sweep_ns_ = active_sweep_ns_;
     rng_.seed(noise_seed_);
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
+    rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
     {
         std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
         pending_ghost_cmds_.clear();
     }
     raycaster_.reset();
+    raycaster_.setCurrentRevolutionTiming(current_scan_period_ns_, current_active_sweep_ns_);
     invalidateSweptWorldCache();
     noise_dist_.reset();
+    rotor_dist_.reset();
     unit_dist_.reset();
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
@@ -425,12 +459,13 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         scan_active_       = true;
         scan_start_sim_ns_ = sim_ns + scan_phase_offset_ns_;
         next_slice_idx_    = 0;
+        armNextRevolutionTiming();
     }
 
     const int64_t first_due_ns = scan_start_sim_ns_ + raycaster_.sliceOffsetNs(0u);
-    if (next_slice_idx_ == 0u && scan_period_ns_ > 0 && sim_ns - first_due_ns >= scan_period_ns_)
+    if (next_slice_idx_ == 0u && current_scan_period_ns_ > 0 && sim_ns - first_due_ns >= current_scan_period_ns_)
     {
-        scan_start_sim_ns_ += ((sim_ns - first_due_ns) / scan_period_ns_) * scan_period_ns_;
+        scan_start_sim_ns_ += ((sim_ns - first_due_ns) / current_scan_period_ns_) * current_scan_period_ns_;
     }
 
     bool             have_world_T_lidar = false;
@@ -487,14 +522,17 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                              ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
-            if (noise_cfg_.range_bias_rw_std > 0.0 && scan_period_ns_ > 0)
+            if (noise_cfg_.range_bias_rw_std > 0.0 && current_scan_period_ns_ > 0)
             {
                 active_range_bias_m_ = stepRangeBiasDrift(
-                    active_range_bias_m_, noise_cfg_, static_cast<double>(scan_period_ns_) * 1e-9, noise_dist_(rng_));
+                    active_range_bias_m_, noise_cfg_, static_cast<double>(current_scan_period_ns_) * 1e-9,
+                    noise_dist_(rng_));
             }
+            applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
             std::vector<EdgeVeilingHit> edge_hits;
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
                                  &intensities_buf_);
+            applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
                                        &intensities_buf_, &cos_incidences_buf_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
@@ -565,8 +603,9 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 ghost_log_wake_.notify_one();
             }
             publishCompletedScan(sample_ns, silenced, world_T_lidar);
-            scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, scan_period_ns_, sim_ns);
+            scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, current_scan_period_ns_, sim_ns);
             next_slice_idx_     = 0u;
+            armNextRevolutionTiming();
             published_this_tick = true;
             if (slices_per_rev_ == 1u) return;
         }
@@ -595,7 +634,9 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, bool silenc
         }
     }
 
-    const int64_t start_ns = slices_per_rev_ == 1u ? scan_end_sim_ns : scan_start_sim_ns_;
+    const int64_t start_ns  = slices_per_rev_ == 1u ? scan_end_sim_ns : scan_start_sim_ns_;
+    last_scan_start_sim_ns_ = start_ns;
+    last_scan_end_sim_ns_   = scan_end_sim_ns;
     gz::msgs::Bytes raw;
     raw.set_data(buildSweptLidarWirePacket(
         sensor_id_, start_ns, scan_end_sim_ns, angle_min_rad_, angle_increment_rad_,

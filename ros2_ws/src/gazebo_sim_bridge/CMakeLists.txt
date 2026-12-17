@@ -121,7 +121,7 @@ install(TARGETS
     d455_depth_processor_node
     DESTINATION lib/${PROJECT_NAME}
 )
-install(DIRECTORY launch scripts
+install(DIRECTORY config launch scripts
     DESTINATION share/${PROJECT_NAME}
 )
 

@@ -31,6 +31,8 @@ struct SweptRaycasterConfig
     double                   min_range_m     = 0.05;
     double                   max_range_m     = 25.0;
     std::string              self_occlude_collision_pattern;
+    std::string              sensor_link_name;
+    std::vector<std::string> occlude_own_link_tokens;
     std::vector<std::string> low_remission_tokens;
     SweptLidarNoiseConfig    noise_cfg{};
 };
@@ -44,6 +46,8 @@ public:
                    const std::vector<double> &beam_sin, const std::vector<uint8_t> &beam_inside_view);
 
     void reset();
+
+    void setCurrentRevolutionTiming(int64_t rev_period_ns, int64_t rev_active_sweep_ns);
 
     void prepareSliceColliders(const SweptWorldSnapshot &snapshot, const gz::math::Pose3d &world_T_lidar);
 

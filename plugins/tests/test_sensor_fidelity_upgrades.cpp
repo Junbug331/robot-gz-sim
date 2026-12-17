@@ -1,0 +1,537 @@
+// Unit and plugin tests for SweptLidarPlugin and ImuNoiseModel fidelity upgrades:
+// own-arm link occlusion, grazing/baseline/low-remission dropouts, caster edge stray returns,
+// rotor period jitter, bounded IMU bias RW, ADC quantization, and monotonic delivery timing.
+#include "SweptLidarPlugin.h"
+#include "gazebo_sim_policy/ImuNoiseModel.h"
+#include "gazebo_sim_policy/SweptLidarNoiseModel.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <gz/math/Pose3.hh>
+#include <gz/math/Vector3.hh>
+#include <gz/sim/EntityComponentManager.hh>
+#include <gz/sim/EventManager.hh>
+#include <gz/sim/components/Collision.hh>
+#include <gz/sim/components/Geometry.hh>
+#include <gz/sim/components/Link.hh>
+#include <gz/sim/components/Model.hh>
+#include <gz/sim/components/Name.hh>
+#include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Pose.hh>
+#include <gz/sim/components/Static.hh>
+#include <gz/sim/components/World.hh>
+#include <sdf/Box.hh>
+#include <sdf/Geometry.hh>
+#include <sdf/Root.hh>
+
+namespace
+{
+
+using namespace gazebo_sim;
+
+std::shared_ptr<sdf::Element> parsePluginXml(const std::string &plugin_xml)
+{
+    const std::string doc =
+        "<sdf version='1.9'><world name='w'><model name='m'><link name='base_link'/>" + plugin_xml +
+        "</model></world></sdf>";
+    sdf::Root root;
+    const sdf::Errors errs = root.LoadSdfString(doc);
+    EXPECT_TRUE(errs.empty()) << (errs.empty() ? "" : errs.front().Message());
+    return root.Element()->GetElement("world")->GetElement("model")->GetElement("plugin");
+}
+
+gz::sim::UpdateInfo makeStep(int64_t sim_ms, int64_t dt_ms = 1)
+{
+    gz::sim::UpdateInfo info;
+    info.simTime = std::chrono::milliseconds(sim_ms);
+    info.dt      = std::chrono::milliseconds(dt_ms);
+    info.paused  = false;
+    return info;
+}
+
+struct FidelityRig
+{
+    gz::sim::EntityComponentManager ecm;
+    gz::sim::EventManager           event_mgr;
+    gz::sim::Entity                 world_ent{gz::sim::kNullEntity};
+    gz::sim::Entity                 robot_ent{gz::sim::kNullEntity};
+    gz::sim::Entity                 lidar0_link{gz::sim::kNullEntity};
+    gz::sim::Entity                 base_link{gz::sim::kNullEntity};
+
+    FidelityRig()
+    {
+        world_ent = ecm.CreateEntity();
+        ecm.CreateComponent(world_ent, gz::sim::components::World());
+
+        robot_ent = ecm.CreateEntity();
+        ecm.CreateComponent(robot_ent, gz::sim::components::Model());
+        ecm.CreateComponent(robot_ent, gz::sim::components::Name("arm_amr"));
+        ecm.CreateComponent(robot_ent, gz::sim::components::ParentEntity(world_ent));
+        ecm.CreateComponent(robot_ent, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+
+        lidar0_link = addRobotLink("lidar_0_link", gz::math::Pose3d::Zero);
+        base_link   = addRobotLink("base_link", gz::math::Pose3d::Zero);
+    }
+
+    gz::sim::Entity addRobotLink(const std::string &link_name, const gz::math::Pose3d &model_T_link)
+    {
+        const auto link_ent = ecm.CreateEntity();
+        ecm.CreateComponent(link_ent, gz::sim::components::Link());
+        ecm.CreateComponent(link_ent, gz::sim::components::Name(link_name));
+        ecm.CreateComponent(link_ent, gz::sim::components::ParentEntity(robot_ent));
+        ecm.CreateComponent(link_ent, gz::sim::components::Pose(model_T_link));
+        return link_ent;
+    }
+
+    gz::sim::Entity addBoxCollider(gz::sim::Entity parent_link, const std::string &col_name,
+                                   const gz::math::Pose3d &link_T_col, double sx, double sy, double sz)
+    {
+        const auto col_ent = ecm.CreateEntity();
+        ecm.CreateComponent(col_ent, gz::sim::components::Collision());
+        ecm.CreateComponent(col_ent, gz::sim::components::Name(col_name));
+        ecm.CreateComponent(col_ent, gz::sim::components::ParentEntity(parent_link));
+        ecm.CreateComponent(col_ent, gz::sim::components::Pose(link_T_col));
+        sdf::Geometry geom;
+        geom.SetType(sdf::GeometryType::BOX);
+        sdf::Box box;
+        box.SetSize(gz::math::Vector3d(sx, sy, sz));
+        geom.SetBoxShape(box);
+        ecm.CreateComponent(col_ent, gz::sim::components::Geometry(geom));
+        return col_ent;
+    }
+
+    gz::sim::Entity addStaticBoxModel(const std::string &name, const gz::math::Pose3d &world_T_box,
+                                      double sx, double sy, double sz, const std::string &col_name = "col")
+    {
+        const auto m = ecm.CreateEntity();
+        ecm.CreateComponent(m, gz::sim::components::Model());
+        ecm.CreateComponent(m, gz::sim::components::Name(name));
+        ecm.CreateComponent(m, gz::sim::components::ParentEntity(world_ent));
+        ecm.CreateComponent(m, gz::sim::components::Static(true));
+        ecm.CreateComponent(m, gz::sim::components::Pose(world_T_box));
+
+        const auto l = ecm.CreateEntity();
+        ecm.CreateComponent(l, gz::sim::components::Link());
+        ecm.CreateComponent(l, gz::sim::components::Name("link"));
+        ecm.CreateComponent(l, gz::sim::components::ParentEntity(m));
+        ecm.CreateComponent(l, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+
+        addBoxCollider(l, col_name, gz::math::Pose3d::Zero, sx, sy, sz);
+        return m;
+    }
+
+    void finishStep()
+    {
+        ecm.ProcessRemoveEntityRequests();
+        ecm.ClearNewlyCreatedEntities();
+    }
+};
+
+TEST(SensorFidelityUpgrades, IdealDefaultsAreBitIdenticalAcrossAllNewKnobs)
+{
+    SweptLidarNoiseConfig cfg{};
+    std::string           err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(cfg.baseline_dropout_prob, 0.0);
+    EXPECT_DOUBLE_EQ(cfg.low_remission_dropout_prob, 0.0);
+    EXPECT_DOUBLE_EQ(cfg.edge_stray_prob, 0.0);
+    EXPECT_DOUBLE_EQ(cfg.period_jitter_std_s, 0.0);
+
+    // Zero-flag passes consume zero RNG draws and leave range/intensity buffers bit-identical.
+    const std::vector<float> base_ranges = {4.50f, 4.50f, 1.10f, 1.10f, 4.50f, 4.50f};
+    const std::vector<float> base_intens = {200.0f, 200.0f, 200.0f, 200.0f, 200.0f, 200.0f};
+    auto                     r_copy      = base_ranges;
+    auto                     i_copy      = base_intens;
+    std::mt19937             rng(12345u);
+    const std::mt19937       rng_before = rng;
+    applyBaselineDropoutPass(cfg, r_copy, rng, &i_copy);
+    applyEdgeStrayPass(cfg, r_copy, rng, &i_copy);
+    EXPECT_EQ(r_copy, base_ranges);
+    EXPECT_EQ(i_copy, base_intens);
+    EXPECT_EQ(rng, rng_before);
+    EXPECT_EQ(computeJitteredScanPeriodNs(66666667LL, 0.0, 1.5), 66666667LL);
+
+    // Plugin with omitted vs explicit zero new SDF tags produces bit-identical scans & timestamps.
+    FidelityRig rig;
+    rig.addStaticBoxModel("wall", gz::math::Pose3d(4.0, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 8.0, 2.0);
+    rig.addStaticBoxModel("caster", gz::math::Pose3d(1.2, 0.0, 0.0, 0.0, 0.0, 0.0), 0.1, 0.2, 2.0);
+    rig.finishStep();
+
+    const std::string common_xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+        "<fov_min_deg>-90.0</fov_min_deg><fov_max_deg>90.0</fov_max_deg>"
+        "<num_beams>91</num_beams><scan_rate_hz>15.0</scan_rate_hz><slices_per_rev>10</slices_per_rev>"
+        "<range_noise_std_m>0.003</range_noise_std_m><noise_seed>9911</noise_seed>";
+
+    SweptLidarPlugin lidar_omitted;
+    SweptLidarPlugin lidar_explicit_zero;
+    lidar_omitted.Configure(
+        rig.robot_ent,
+        parsePluginXml(common_xml + "<topic>/test/id/a</topic><swept_topic>/test/id/as</swept_topic></plugin>"),
+        rig.ecm, rig.event_mgr);
+    lidar_explicit_zero.Configure(
+        rig.robot_ent,
+        parsePluginXml(common_xml + "<topic>/test/id/b</topic><swept_topic>/test/id/bs</swept_topic>"
+                                    "<occlude_own_link_patterns></occlude_own_link_patterns>"
+                                    "<baseline_dropout_prob>0.0</baseline_dropout_prob>"
+                                    "<low_remission_dropout_prob>0.0</low_remission_dropout_prob>"
+                                    "<edge_stray_prob>0.0</edge_stray_prob>"
+                                    "<period_jitter_std_s>0.0</period_jitter_std_s></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    for (int ms = 1; ms <= 150; ++ms)
+    {
+        lidar_omitted.PostUpdate(makeStep(ms, 1), rig.ecm);
+        lidar_explicit_zero.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_GE(lidar_omitted.publishedScanCount(), 2u);
+    EXPECT_EQ(lidar_omitted.publishedScanCount(), lidar_explicit_zero.publishedScanCount());
+    EXPECT_EQ(lidar_omitted.lastScanStartSimNs(), lidar_explicit_zero.lastScanStartSimNs());
+    EXPECT_EQ(lidar_omitted.lastScanEndSimNs(), lidar_explicit_zero.lastScanEndSimNs());
+    EXPECT_EQ(lidar_omitted.lastRangesM(), lidar_explicit_zero.lastRangesM());
+    EXPECT_EQ(lidar_omitted.lastIntensities(), lidar_explicit_zero.lastIntensities());
+    EXPECT_EQ(lidar_omitted.lastOffsetsUs(), lidar_explicit_zero.lastOffsetsUs());
+}
+
+TEST(SensorFidelityUpgrades, OwnArmLinkOcclusionBlocksArmLinksButIgnoresBaseChassisAndArmNamedBodyCol)
+{
+    // Pure policy checks: base_link with collision "arm_amr_body_col" must NOT occlude,
+    // while moving arm links and fixed-joint lumped arm links MUST occlude.
+    const auto tokens = parseDelimitedPatterns("arm_, link1, link2, link3, link4, link5, link6, gripper, wrist");
+    EXPECT_FALSE(shouldOccludeOwnLink("base_link", "arm_amr_body_col", "lidar_0_link", tokens));
+    EXPECT_FALSE(shouldOccludeOwnLink("lidar_0_link", "arm_lidar_housing", "lidar_0_link", tokens));
+    EXPECT_TRUE(shouldOccludeOwnLink("arm_link2", "col", "lidar_0_link", tokens));
+    EXPECT_TRUE(shouldOccludeOwnLink("link3", "link3_col", "lidar_0_link", tokens));
+    EXPECT_TRUE(shouldOccludeOwnLink("wrist_link", "collision", "lidar_0_link", tokens));
+    EXPECT_TRUE(shouldOccludeOwnLink("gripper_left_link", "collision", "lidar_0_link", tokens));
+    EXPECT_TRUE(shouldOccludeOwnLink("base_link", "base_link_fixed_joint_lump__arm_base_link_collision", "lidar_0_link",
+                                     tokens));
+
+    // Plugin integration test:
+    //  - Wall at x = 4.0 m (near face x = 3.9 m)
+    //  - Own chassis collider on base_link named "arm_amr_body_col" at x = 0.25 m (must be ignored!)
+    //  - Own arm link "arm_link3" at x = 0.60 m (near face x = 0.50 m, must occlude when enabled!)
+    FidelityRig rig;
+    rig.addStaticBoxModel("front_wall", gz::math::Pose3d(4.0, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 8.0, 2.0);
+    rig.addBoxCollider(rig.base_link, "arm_amr_body_col", gz::math::Pose3d(0.25, 0.0, 0.0, 0.0, 0.0, 0.0), 0.1, 0.4,
+                       0.4);
+    const auto arm_link3 = rig.addRobotLink("arm_link3", gz::math::Pose3d(0.60, 0.0, 0.0, 0.0, 0.0, 0.0));
+    rig.addBoxCollider(arm_link3, "collision", gz::math::Pose3d::Zero, 0.2, 0.2, 0.4);
+    rig.finishStep();
+
+    const std::string base_xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+        "<fov_min_deg>-90.0</fov_min_deg><fov_max_deg>90.0</fov_max_deg>"
+        "<num_beams>33</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+        "<range_noise_std_m>0.0</range_noise_std_m><noise_seed>42</noise_seed>";
+
+    SweptLidarPlugin lidar_off;
+    SweptLidarPlugin lidar_on;
+    lidar_off.Configure(
+        rig.robot_ent,
+        parsePluginXml(base_xml + "<topic>/test/arm/off</topic><swept_topic>/test/arm/offs</swept_topic></plugin>"),
+        rig.ecm, rig.event_mgr);
+    lidar_on.Configure(
+        rig.robot_ent,
+        parsePluginXml(base_xml +
+                       "<topic>/test/arm/on</topic><swept_topic>/test/arm/ons</swept_topic>"
+                       "<occlude_own_link_patterns>arm_,link1,link2,link3,link4,link5,link6,gripper,wrist"
+                       "</occlude_own_link_patterns></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    lidar_off.PostUpdate(makeStep(10, 10), rig.ecm);
+    lidar_on.PostUpdate(makeStep(10, 10), rig.ecm);
+    lidar_off.PostUpdate(makeStep(110, 100), rig.ecm);
+    lidar_on.PostUpdate(makeStep(110, 100), rig.ecm);
+    ASSERT_EQ(lidar_off.publishedScanCount(), 1u);
+    ASSERT_EQ(lidar_on.publishedScanCount(), 1u);
+
+    // Beam 16 points along +X: off sees wall (3.9 m), on sees arm_link3 (0.50 m), ignoring base_link arm_amr_body_col (0.20 m).
+    EXPECT_NEAR(lidar_off.lastRangesM()[16], 3.9f, 0.02f);
+    EXPECT_NEAR(lidar_on.lastRangesM()[16], 0.50f, 0.02f);
+
+    // Retract arm_link3 out of scan plane (z = +1.5 m): lidar_on sees straight through base_link to wall (3.9 m).
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(arm_link3, gz::math::Pose3d(0.60, 0.0, 1.5, 0.0, 0.0, 0.0));
+    lidar_on.PostUpdate(makeStep(210, 100), rig.ecm);
+    ASSERT_EQ(lidar_on.publishedScanCount(), 2u);
+    EXPECT_NEAR(lidar_on.lastRangesM()[16], 3.9f, 0.02f);
+}
+
+TEST(SensorFidelityUpgrades, EdgeStrayFiresOnlyAtDiscontinuitiesWithinBoundsAndIsDeterministic)
+{
+    // Smooth wall at 4.50 m with a 3-beam foreground caster at 1.10 m (indices 10, 11, 12).
+    std::vector<float> base(25u, 4.50f);
+    base[10] = 1.10f;
+    base[11] = 1.10f;
+    base[12] = 1.10f;
+
+    SweptLidarNoiseConfig cfg{};
+    cfg.edge_stray_prob         = 1.0;
+    cfg.edge_stray_jump_m       = 0.25;
+    cfg.edge_stray_offset_min_m = 0.13;
+    cfg.edge_stray_offset_max_m = 0.45;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    auto         scan_a = base;
+    auto         scan_b = base;
+    std::mt19937 rng_a(777u);
+    std::mt19937 rng_b(777u);
+    applyEdgeStrayPass(cfg, scan_a, rng_a);
+    applyEdgeStrayPass(cfg, scan_b, rng_b);
+    EXPECT_EQ(scan_a, scan_b);
+
+    // Edge beams: 9 (bg next to fg), 10 (fg next to bg), 12 (fg next to bg), 13 (bg next to fg).
+    for (std::size_t i = 0; i < base.size(); ++i)
+    {
+        const bool is_edge = (i == 9u || i == 10u || i == 12u || i == 13u);
+        if (!is_edge)
+        {
+            EXPECT_FLOAT_EQ(scan_a[i], base[i]) << "non-edge beam perturbed at i=" << i;
+        }
+        else
+        {
+            const double delta = std::abs(static_cast<double>(scan_a[i]) - static_cast<double>(base[i]));
+            EXPECT_GE(delta, 0.13 - 1e-5) << "edge stray below min at i=" << i;
+            EXPECT_LE(delta, 0.45 + 1e-5) << "edge stray above max at i=" << i;
+            if (i == 10u || i == 12u)
+            {
+                EXPECT_GT(scan_a[i], base[i]);  // foreground caster edge pulls outward toward background
+            }
+            else
+            {
+                EXPECT_LT(scan_a[i], base[i]);  // background wall edge pulls inward toward caster
+            }
+        }
+    }
+
+    // Smooth wall with gentle 0.05 m ramp (< 0.25 m jump) must remain 100% untouched.
+    std::vector<float> smooth(40u);
+    for (std::size_t i = 0; i < smooth.size(); ++i) smooth[i] = 2.0f + 0.05f * static_cast<float>(i);
+    auto         smooth_out = smooth;
+    std::mt19937 rng_s(888u);
+    applyEdgeStrayPass(cfg, smooth_out, rng_s);
+    EXPECT_EQ(smooth_out, smooth);
+
+    // Invalid bounds rejected.
+    SweptLidarNoiseConfig bad = cfg;
+    bad.edge_stray_offset_min_m = 0.50;
+    bad.edge_stray_offset_max_m = 0.40;
+    EXPECT_FALSE(bad.validate(err));
+}
+
+TEST(SensorFidelityUpgrades, BaselineLowRemissionGrazingDropoutsAndRotorJitterAreMonotonicAndDeterministic)
+{
+    // 1. Baseline & low-remission dropout pure policy checks.
+    SweptLidarNoiseConfig drop_cfg{};
+    drop_cfg.baseline_dropout_prob      = 0.10;
+    drop_cfg.low_remission_dropout_prob = 0.25;
+    std::string err;
+    ASSERT_TRUE(drop_cfg.validate(err)) << err;
+
+    std::vector<float> ranges(4000u, 3.0f);
+    std::vector<float> intens(4000u, 200.0f);
+    std::mt19937       rng(5050u);
+    applyBaselineDropoutPass(drop_cfg, ranges, rng, &intens);
+    int dropped = 0;
+    for (std::size_t i = 0; i < ranges.size(); ++i)
+    {
+        if (ranges[i] == 0.0f)
+        {
+            EXPECT_FLOAT_EQ(intens[i], 0.0f);
+            ++dropped;
+        }
+    }
+    EXPECT_NEAR(static_cast<double>(dropped) / static_cast<double>(ranges.size()), 0.10, 0.02);
+    EXPECT_DOUBLE_EQ(applyLowRemissionDropout(drop_cfg, 3.0, true, 0.10), 0.0);
+    EXPECT_DOUBLE_EQ(applyLowRemissionDropout(drop_cfg, 3.0, true, 0.50), 3.0);
+    EXPECT_DOUBLE_EQ(applyLowRemissionDropout(drop_cfg, 3.0, false, 0.01), 3.0);
+
+    // 2. Plugin rotor period jitter: monotonic intra-scan & cross-revolution timestamps + deterministic Reset().
+    FidelityRig rig;
+    rig.addStaticBoxModel("wall", gz::math::Pose3d(3.5, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 8.0, 2.0);
+    rig.addStaticBoxModel("dark_tire", gz::math::Pose3d(0.0, 2.5, 0.0, 0.0, 0.0, 0.0), 2.0, 0.2, 2.0, "tire_col");
+    rig.finishStep();
+
+    const std::string xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+        "<topic>/test/jit/scan</topic><swept_topic>/test/jit/swept</swept_topic>"
+        "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>180</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>10</slices_per_rev>"
+        "<continuous_beam_interp>true</continuous_beam_interp>"
+        "<range_noise_std_m>0.002</range_noise_std_m>"
+        "<baseline_dropout_prob>0.01</baseline_dropout_prob>"
+        "<low_remission_dropout_prob>0.20</low_remission_dropout_prob>"
+        "<grazing_dropout_prob>0.10</grazing_dropout_prob>"
+        "<period_jitter_std_s>0.002</period_jitter_std_s>"
+        "<noise_seed>314159</noise_seed></plugin>";
+
+    SweptLidarPlugin lidar;
+    lidar.Configure(rig.robot_ent, parsePluginXml(xml), rig.ecm, rig.event_mgr);
+
+    auto collectRun = [&]() {
+        std::vector<int64_t> starts;
+        std::vector<int64_t> ends;
+        int64_t              prev_last_beam_ns = -1;
+        uint64_t             seen              = lidar.publishedScanCount();
+        for (int ms = 1; ms <= 1600; ++ms)
+        {
+            lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+            if (lidar.publishedScanCount() > seen)
+            {
+                seen = lidar.publishedScanCount();
+                const int64_t s_ns = lidar.lastScanStartSimNs();
+                const int64_t e_ns = lidar.lastScanEndSimNs();
+                const auto   &offs = lidar.lastOffsetsUs();
+                EXPECT_TRUE(std::is_sorted(offs.begin(), offs.end()));
+                EXPECT_EQ(offs.front(), 0);
+                EXPECT_GT(e_ns, s_ns);
+                const int64_t first_beam_ns = s_ns + static_cast<int64_t>(offs.front()) * 1000LL;
+                const int64_t last_beam_ns  = s_ns + static_cast<int64_t>(offs.back()) * 1000LL;
+                EXPECT_GT(first_beam_ns, prev_last_beam_ns);
+                EXPECT_LE(last_beam_ns, e_ns);
+                prev_last_beam_ns = last_beam_ns;
+                starts.push_back(s_ns);
+                ends.push_back(e_ns);
+            }
+        }
+        return std::pair<std::vector<int64_t>, std::vector<int64_t>>{starts, ends};
+    };
+
+    const auto [starts1, ends1] = collectRun();
+    ASSERT_GE(starts1.size(), 12u);
+
+    // Revolution periods must exhibit non-zero jitter around 100 ms while staying bounded within +-15%.
+    double sum_dt = 0.0;
+    double sum_sq = 0.0;
+    for (std::size_t i = 1u; i < starts1.size(); ++i)
+    {
+        const double dt_s = static_cast<double>(starts1[i] - starts1[i - 1u]) * 1e-9;
+        EXPECT_GT(dt_s, 0.085);
+        EXPECT_LT(dt_s, 0.115);
+        sum_dt += dt_s;
+        sum_sq += dt_s * dt_s;
+    }
+    const double n_dt   = static_cast<double>(starts1.size() - 1u);
+    const double mean_s = sum_dt / n_dt;
+    const double std_s  = std::sqrt(std::max(0.0, sum_sq / n_dt - mean_s * mean_s));
+    EXPECT_NEAR(mean_s, 0.100, 0.004);
+    EXPECT_GT(std_s, 0.0005);
+
+    // Reset replays jittered revolution timestamps bit-for-bit identically.
+    lidar.Reset(makeStep(0, 0), rig.ecm);
+    const auto [starts2, ends2] = collectRun();
+    EXPECT_EQ(starts2, starts1);
+    EXPECT_EQ(ends2, ends1);
+}
+
+TEST(SensorFidelityUpgrades, ImuBoundedBiasRwQuantizationAndMonotonicDeliveryJitter)
+{
+    // 1. Static bias + bounded random-walk drift + WT901 16-bit ADC quantization.
+    ImuNoiseConfig cfg{};
+    cfg.accel_noise_std_mps2     = 0.00516;
+    cfg.gyro_noise_std_rad_s     = 0.000527;
+    cfg.accel_bias_init_mps2     = {0.05, -0.02, 0.01};
+    cfg.gyro_bias_init_rad_s     = {0.001, -0.001, 0.002};
+    cfg.accel_bias_rw_std        = 0.05;   // intentionally large to hit bound
+    cfg.gyro_bias_rw_std         = 0.005;  // intentionally large to hit bound
+    cfg.accel_bias_rw_bound_mps2 = 0.049;
+    cfg.gyro_bias_rw_bound_rad_s = 0.00087;
+    cfg.accel_quant_mps2         = 0.004789;
+    cfg.gyro_quant_rad_s         = 0.0010653;
+
+    ImuNoiseModel model;
+    std::string   why;
+    ASSERT_TRUE(model.configure(cfg, why, 0x12345678u)) << why;
+
+    ImuSampleInput in{};
+    in.dt_s = 0.01;
+    bool hit_gyro_bound = false;
+    bool hit_accel_bound = false;
+    for (int i = 0; i < 20000; ++i)
+    {
+        const auto out = model.step(in);
+        for (std::size_t k = 0; k < 3u; ++k)
+        {
+            const double da = out.accel_bias_mps2[k] - cfg.accel_bias_init_mps2[k];
+            const double dg = out.gyro_bias_rad_s[k] - cfg.gyro_bias_init_rad_s[k];
+            EXPECT_LE(std::abs(da), cfg.accel_bias_rw_bound_mps2 + 1e-12);
+            EXPECT_LE(std::abs(dg), cfg.gyro_bias_rw_bound_rad_s + 1e-12);
+            if (std::abs(da) >= cfg.accel_bias_rw_bound_mps2 - 1e-9) hit_accel_bound = true;
+            if (std::abs(dg) >= cfg.gyro_bias_rw_bound_rad_s - 1e-9) hit_gyro_bound = true;
+
+            const double aq = out.accel_mps2[k] / cfg.accel_quant_mps2;
+            const double gq = out.gyro_rad_s[k] / cfg.gyro_quant_rad_s;
+            EXPECT_NEAR(aq, std::round(aq), 1e-9);
+            EXPECT_NEAR(gq, std::round(gq), 1e-9);
+        }
+    }
+    EXPECT_TRUE(hit_accel_bound);
+    EXPECT_TRUE(hit_gyro_bound);
+
+    // 2. Bounded delivery timing jitter: strictly monotonic FIFO release even under tight burst arrivals.
+    ImuDeliveryTimingConfig tcfg{};
+    tcfg.base_latency_s        = 0.011;
+    tcfg.delivery_jitter_std_s = 0.004;
+    tcfg.max_jitter_abs_s      = 0.006;
+    ImuDeliveryTimingModel tm_a;
+    ImuDeliveryTimingModel tm_b;
+    ASSERT_TRUE(tm_a.configure(tcfg, why, 4242u)) << why;
+    ASSERT_TRUE(tm_b.configure(tcfg, why, 4242u)) << why;
+
+    int64_t              prev_rel_ns = -1;
+    std::vector<int64_t> seq_a;
+    std::vector<int64_t> seq_b;
+    int64_t              arrival_ns = 1000000000LL;
+    for (int i = 0; i < 2000; ++i)
+    {
+        // Alternate 0 ms burst arrivals and 10 ms nominal spacing to stress monotonic clamping.
+        if (i % 4 != 0) arrival_ns += 0LL;
+        else arrival_ns += 10000000LL;
+        const int64_t rel_a = tm_a.computeReleaseNs(arrival_ns);
+        const int64_t rel_b = tm_b.computeReleaseNs(arrival_ns);
+        EXPECT_EQ(rel_a, rel_b);
+        EXPECT_GT(rel_a, prev_rel_ns);
+        // On non-clamped arrivals, jitter stays bounded within base_latency + max_jitter_abs.
+        if (i == 0)
+        {
+            const double d_s = static_cast<double>(rel_a - arrival_ns) * 1e-9;
+            EXPECT_GE(d_s, tcfg.base_latency_s - tcfg.max_jitter_abs_s - 1e-6);
+            EXPECT_LE(d_s, tcfg.base_latency_s + tcfg.max_jitter_abs_s + 1e-6);
+        }
+        prev_rel_ns = rel_a;
+        seq_a.push_back(rel_a);
+        seq_b.push_back(rel_b);
+    }
+
+    // Reset replays identically.
+    tm_a.reset();
+    arrival_ns = 1000000000LL;
+    for (int i = 0; i < 2000; ++i)
+    {
+        if (i % 4 == 0) arrival_ns += 10000000LL;
+        EXPECT_EQ(tm_a.computeReleaseNs(arrival_ns), seq_a[static_cast<std::size_t>(i)]);
+    }
+
+    // Zero delivery jitter is exact deterministic base_latency_s.
+    ImuDeliveryTimingConfig ideal_tcfg{};
+    ideal_tcfg.base_latency_s        = 0.011;
+    ideal_tcfg.delivery_jitter_std_s = 0.0;
+    ImuDeliveryTimingModel tm_ideal;
+    ASSERT_TRUE(tm_ideal.configure(ideal_tcfg, why, 1u)) << why;
+    EXPECT_EQ(tm_ideal.computeReleaseNs(2000000000LL), 2011000000LL);
+    EXPECT_EQ(tm_ideal.computeReleaseNs(2010000000LL), 2021000000LL);
+}
+
+}  // namespace
