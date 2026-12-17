@@ -40,6 +40,18 @@
   <xacro:arg name="enable_arm" default="false"/>
   <xacro:arg name="enable_gripper" default="false"/>
   <xacro:arg name="arm_init_pose" default="ready"/>
+  <xacro:arg name="arm_realism_preset" default="nominal"/>
+  <xacro:arg name="enable_self_collision_guard" default="false"/>
+  <xacro:arg name="self_collision_margin_m" default="0.002"/>
+  <xacro:arg name="arm_joint_backlash_half_rad" default=""/>
+  <xacro:arg name="arm_joint_pos_noise_std_rad" default=""/>
+  <xacro:arg name="arm_joint_vel_noise_std_rad_s" default=""/>
+  <xacro:arg name="arm_joint_kp" default=""/>
+  <xacro:arg name="arm_joint_damping_implicit" default=""/>
+  <xacro:arg name="gripper_max_effort_phys" default=""/>
+  <xacro:arg name="gripper_stall_effort_fraction" default=""/>
+  <xacro:arg name="gripper_stall_debounce_s" default=""/>
+  <xacro:arg name="gripper_joint_kd" default=""/>
   <xacro:arg name="enable_front_anti_tip_caster" default="false"/>
   <xacro:arg name="rear_ballast_mass_kg" default="0.0"/>
   <xacro:arg name="wrist_d435_pitch_rad" default="0.0"/>
@@ -88,6 +100,31 @@
   <xacro:property name="col_fps" value="${'$(arg camera_fps)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_fps)'}"/>
   <xacro:property name="pose_key" value="${str('$(arg arm_init_pose)').strip().lower()}"/>
   <xacro:property name="omx_init_deg" value="${'0 -60 45 15' if pose_key == 'stowed' else ('0 45 -40 -5' if pose_key == 'reach' else '0 -25.8 20.1 5.7')}"/>
+  <xacro:property name="arm_realism_key" value="${str('$(arg arm_realism_preset)').strip().lower()}"/>
+  <xacro:property name="arm_calibrated" value="${arm_realism_key == 'calibrated'}"/>
+  <xacro:property name="arm_sc_guard_on" value="${str('$(arg enable_self_collision_guard)').strip().lower() == 'true'}"/>
+  <xacro:property name="arm_sc_margin" value="${max(0.0, float('$(arg self_collision_margin_m)'))}"/>
+  <xacro:property name="_ov_backlash" value="${str('$(arg arm_joint_backlash_half_rad)').strip()}"/>
+  <xacro:property name="_ov_pos_noise" value="${str('$(arg arm_joint_pos_noise_std_rad)').strip()}"/>
+  <xacro:property name="_ov_vel_noise" value="${str('$(arg arm_joint_vel_noise_std_rad_s)').strip()}"/>
+  <xacro:property name="_ov_arm_kp" value="${str('$(arg arm_joint_kp)').strip()}"/>
+  <xacro:property name="_ov_imp_damp" value="${str('$(arg arm_joint_damping_implicit)').strip().lower()}"/>
+  <xacro:property name="_ov_grp_eff" value="${str('$(arg gripper_max_effort_phys)').strip()}"/>
+  <xacro:property name="_ov_grp_stall_frac" value="${str('$(arg gripper_stall_effort_fraction)').strip()}"/>
+  <xacro:property name="_ov_grp_stall_deb" value="${str('$(arg gripper_stall_debounce_s)').strip()}"/>
+  <xacro:property name="_ov_grp_kd" value="${str('$(arg gripper_joint_kd)').strip()}"/>
+  <xacro:property name="_arm_custom_cfg" value="${arm_calibrated or arm_sc_guard_on or bool(_ov_backlash) or bool(_ov_pos_noise) or bool(_ov_vel_noise) or bool(_ov_arm_kp) or bool(_ov_imp_damp) or bool(_ov_grp_eff) or bool(_ov_grp_stall_frac) or bool(_ov_grp_stall_deb) or bool(_ov_grp_kd)}"/>
+  <xacro:property name="_arm_en" value="${str('$(arg enable_arm)').strip().lower() == 'true'}"/>
+  <xacro:property name="_grp_en" value="${str('$(arg enable_gripper)').strip().lower() == 'true'}"/>
+  <xacro:property name="arm_backlash_rad" value="${float(_ov_backlash) if _ov_backlash else (0.0026 if arm_calibrated else 0.0)}"/>
+  <xacro:property name="arm_pos_noise_rad" value="${float(_ov_pos_noise) if _ov_pos_noise else (0.0005 if arm_calibrated else 0.0)}"/>
+  <xacro:property name="arm_vel_noise_rad_s" value="${float(_ov_vel_noise) if _ov_vel_noise else (0.0030 if arm_calibrated else 0.0)}"/>
+  <xacro:property name="arm_kp_eff" value="${float(_ov_arm_kp) if _ov_arm_kp else (18.0 if arm_calibrated else 25.0)}"/>
+  <xacro:property name="arm_imp_damp_on" value="${(_ov_imp_damp == 'true') if _ov_imp_damp else arm_calibrated}"/>
+  <xacro:property name="grp_max_eff" value="${float(_ov_grp_eff) if _ov_grp_eff else (9.5 if arm_calibrated else 12.0)}"/>
+  <xacro:property name="grp_stall_frac" value="${float(_ov_grp_stall_frac) if _ov_grp_stall_frac else (0.40 if arm_calibrated else 0.35)}"/>
+  <xacro:property name="grp_stall_deb" value="${float(_ov_grp_stall_deb) if _ov_grp_stall_deb else (0.10 if arm_calibrated else 0.08)}"/>
+  <xacro:property name="grp_kd_eff" value="${float(_ov_grp_kd) if _ov_grp_kd else (8.0 if arm_calibrated else 5.0)}"/>
 
   <link name="base_link">
     <!-- Realistic Waffle Pi base CoM at geometric chassis/battery center x=-0.064 m (not wheel axle). -->
@@ -223,8 +260,8 @@
       parent="base_link"
       mount_xyz="-0.092 0.0 0.094"
       mount_rpy="0 0 0"
-      enable_arm="$(arg enable_arm)"
-      enable_gripper="$(arg enable_gripper)"
+      enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
+      enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"
       arm_init_pos_deg="${omx_init_deg}"
       arm_cmd_topic="${fleet_arm_cmd_topic}"
       arm_state_topic="${fleet_arm_state_topic}"
@@ -243,6 +280,76 @@
       d435_color_width="${col_w}"
       d435_color_height="${col_h}"
       d435_color_fps="${col_fps}"/>
+
+  <!-- Opt-in calibrated arm realism (backlash, encoder noise, servo compliance/damping, gripper stall torque)
+       and analytic self-collision guard; bypassed under default arm_realism_preset:=nominal. -->
+  <xacro:if value="${_arm_custom_cfg and _arm_en}">
+    <gazebo>
+      <plugin filename="libGzs1ArmPlugin.so" name="gazebo_sim::Gzs1ArmPlugin">
+        <model_id>openmanip_x</model_id>
+        <cmd_topic>${fleet_arm_cmd_topic}</cmd_topic>
+        <state_topic>${fleet_arm_state_topic}</state_topic>
+        <xacro:if value="${fleet_has_ns}">
+          <rng_seed>$(arg arm_noise_seed)</rng_seed>
+        </xacro:if>
+        <joint_names>joint1 joint2 joint3 joint4</joint_names>
+        <init_pos_deg>${omx_init_deg}</init_pos_deg>
+        <min_deg>-162.0 -102.6 -54.0 -102.6</min_deg>
+        <max_deg>162.0 90.0 79.2 117.0</max_deg>
+        <max_vel_deg_s>275.0 275.0 275.0 275.0</max_vel_deg_s>
+        <max_accel_deg_s2>360.0 360.0 360.0 360.0</max_accel_deg_s2>
+        <kp>${arm_kp_eff}</kp>
+        <joint_backlash_half_rad>${arm_backlash_rad}</joint_backlash_half_rad>
+        <joint_pos_noise_std_rad>${arm_pos_noise_rad}</joint_pos_noise_std_rad>
+        <joint_vel_noise_std_rad_s>${arm_vel_noise_rad_s}</joint_vel_noise_std_rad_s>
+        <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>
+        <enable_self_collision_guard>${'true' if arm_sc_guard_on else 'false'}</enable_self_collision_guard>
+        <self_collision_profile>tb3_pi_omx</self_collision_profile>
+        <self_collision_margin_m>${arm_sc_margin}</self_collision_margin_m>
+        <state_rate_hz>50.0</state_rate_hz>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${_arm_custom_cfg and _grp_en}">
+    <gazebo>
+      <plugin filename="libGzs1GripperPlugin.so" name="gazebo_sim::Gzs1GripperPlugin">
+        <kind>prismatic_parallel</kind>
+        <cmd_topic>${fleet_gripper_cmd_topic}</cmd_topic>
+        <state_topic>${fleet_gripper_state_topic}</state_topic>
+        <primary_joint>gripper_left_joint</primary_joint>
+        <mimic_joint>gripper_right_joint</mimic_joint>
+        <mimic_multiplier>1.0</mimic_multiplier>
+        <joint_closed>-0.010</joint_closed>
+        <joint_open>0.019</joint_open>
+        <init_joint>0.019</init_joint>
+        <min_phys>0.020</min_phys>
+        <max_phys>0.078</max_phys>
+        <max_speed_joint>0.05</max_speed_joint>
+        <max_effort_phys>${grp_max_eff}</max_effort_phys>
+        <kp>1000.0</kp>
+        <kd>${grp_kd_eff}</kd>
+        <sync_kp>250.0</sync_kp>
+        <settling_eps_joint>0.0005</settling_eps_joint>
+        <moving_vel_eps>0.002</moving_vel_eps>
+        <stall_pos_err_joint>0.0015</stall_pos_err_joint>
+        <stall_vel_eps_joint>0.005</stall_vel_eps_joint>
+        <stall_min_gap_joint>0.0015</stall_min_gap_joint>
+        <stall_effort_fraction>${grp_stall_frac}</stall_effort_fraction>
+        <stall_debounce_s>${grp_stall_deb}</stall_debounce_s>
+        <state_rate_hz>50.0</state_rate_hz>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${arm_imp_damp_on}">
+    <gazebo reference="joint1"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="joint2"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="joint3"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="joint4"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="gripper_left_joint"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="gripper_right_joint"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+  </xacro:if>
 
   <!-- Swappable 360-deg 2D LiDAR at exact base_t_lidar0 = (-0.024, 0, 0.132):
        attached to fixed link1 (-0.092, 0, 0.094) + (0.068, 0, 0.038) so DART treats
