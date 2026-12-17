@@ -64,6 +64,10 @@ if(GAZEBO_SIM_BUILD_TESTS)
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_caster_reversal_physics_contract.py"
     )
     set_tests_properties(gazebo_sim_caster_reversal_physics_contract_test PROPERTIES TIMEOUT 30)
+    add_test(NAME gazebo_sim_trolley_turn_response_contract_test
+        COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_trolley_turn_response_contract.py"
+    )
+    set_tests_properties(gazebo_sim_trolley_turn_response_contract_test PROPERTIES TIMEOUT 30)
     add_test(NAME gazebo_sim_robot_odom_drift_xacro_test
         COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tests/test_robot_odom_drift_xacro.py"
     )
