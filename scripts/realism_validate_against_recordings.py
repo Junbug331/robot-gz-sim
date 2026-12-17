@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 from pathlib import Path
 import struct
 import sys
@@ -458,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--recordings-root",
         type=Path,
-        default=Path("/home/rovi/agent_drive_ws/sensor_recordings"),
+        default=Path(os.environ.get("GAZEBO_SIM_RECORDINGS_DIR", str(REPO_ROOT.parent / "sensor_recordings"))),
         help="Root directory containing ulamr_a600_vesc/ and smart_cart/ ADSR recordings",
     )
     parser.add_argument("--report-out", type=Path, default=None, help="Optional Markdown report output path")
