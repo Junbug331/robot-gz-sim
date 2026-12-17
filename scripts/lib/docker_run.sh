@@ -127,6 +127,18 @@ assemble_docker_run_args() {
     if [ "$CAN_LIFT_DECK" = 1 ]; then
         DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
     fi
+    local _has_buildpool_run_label=0 _dl
+    if [ "${#DOCKER_LABELS[@]}" -gt 0 ]; then
+        for _dl in "${DOCKER_LABELS[@]}"; do
+            DOCKER_ARGS+=(--label "$_dl")
+            if [[ "$_dl" == buildpool_run=* ]]; then
+                _has_buildpool_run_label=1
+            fi
+        done
+    fi
+    if [ -n "${BUILDPOOL_SIM_RUN_ID:-}" ] && [ "$_has_buildpool_run_label" -eq 0 ]; then
+        DOCKER_ARGS+=(--label "buildpool_run=${BUILDPOOL_SIM_RUN_ID}")
+    fi
     if [ -n "$CPUSET_CPUS" ]; then
         DOCKER_ARGS+=(--cpuset-cpus "$CPUSET_CPUS")
     fi

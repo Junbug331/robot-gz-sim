@@ -31,8 +31,9 @@ init_sim_defaults() {
     EXPLICIT_DEPTH_SOURCE=""
     ENABLE_SIM_CLOCK=0
     CAN_LIFT_DECK=0
-    SIM_SLOT="${GAZEBO_SIM_SLOT:-0}"
-    CPUSET_CPUS="${GAZEBO_SIM_CPUSET_CPUS:-}"
+    SIM_SLOT="${GAZEBO_SIM_SLOT:-${BUILDPOOL_SIM_SLOT:-0}}"
+    CPUSET_CPUS="${GAZEBO_SIM_CPUSET_CPUS:-${BUILDPOOL_SIM_CPUSET:-}}"
+    DOCKER_LABELS=()
     ENABLE_JOYSTICK=0
     JOYSTICK_DEVICE="$JOYSTICK_DEFAULT_DEVICE"
     WEB_RELAY_PORT=""
@@ -41,10 +42,15 @@ init_sim_defaults() {
     SCREENSHOT_OUT=""
     CAMERA_POSE=""
     CHECK_MODE=""
-    IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
-    IMAGE_EXPLICIT=0
     if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
+        IMAGE="${GAZEBO_SIM_IMAGE}"
         IMAGE_EXPLICIT=1
+    elif [ -n "${BUILDPOOL_IMAGE:-}" ]; then
+        IMAGE="${BUILDPOOL_IMAGE}"
+        IMAGE_EXPLICIT=1
+    else
+        IMAGE="gazebo_sim:local"
+        IMAGE_EXPLICIT=0
     fi
     TIMEOUT_S="30"
     READY_FILE=""
@@ -108,6 +114,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --web-relay-port <N>       Relay an external HTTP port to loopback when --can-lift-deck is active
   --slot <0..9>              Parallel simulation slot (default: 0; shifts single-robot host relay ports by slot*100)
   --cpuset-cpus <spec>       Optional Docker --cpuset-cpus pin (e.g. 0-7) for multi-slot CPU isolation
+  --docker-label <k=v>       Optional extra Docker --label (repeatable; BUILDPOOL_SIM_RUN_ID also adds buildpool_run=<id>)
   --expose-ground-truth      Expose loopback TCP 127.0.0.1:26595 for verification harnesses
   --dry-run                  Validate world/preflight/ports and print exact container + relay arguments
   --min-rtf <float>          Minimum real-time factor before VOID exit 3
@@ -189,6 +196,7 @@ parse_sim_args() {
             --web-relay-port) require_arg "$1" "${2:-}"; WEB_RELAY_PORT="$2"; shift 2 ;;
             --slot) require_arg "$1" "${2:-}"; SIM_SLOT="$2"; shift 2 ;;
             --cpuset-cpus) require_arg "$1" "${2:-}"; CPUSET_CPUS="$2"; shift 2 ;;
+            --docker-label) require_arg "$1" "${2:-}"; DOCKER_LABELS+=("$2"); shift 2 ;;
             --expose-ground-truth) EXPOSE_GT=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             --min-rtf) require_arg "$1" "${2:-}"; MIN_RTF="$2"; shift 2 ;;
@@ -385,5 +393,21 @@ validate_sim_args() {
     fi
     if [ -n "$CPUSET_CPUS" ] && ! [[ "$CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
         echo "[run_gazebo_sim] REFUSED: invalid --cpuset-cpus '${CPUSET_CPUS}' (expected e.g. 0-7 or 0,2,4-7)" >&2; exit 2
+    fi
+    if [ "${#DOCKER_LABELS[@]}" -gt 0 ]; then
+        local _dl _dl_key _dl_val
+        for _dl in "${DOCKER_LABELS[@]}"; do
+            if [[ "$_dl" != *=* ]]; then
+                echo "[run_gazebo_sim] REFUSED: invalid --docker-label '${_dl}' (expected key=value)" >&2; exit 2
+            fi
+            _dl_key="${_dl%%=*}"
+            _dl_val="${_dl#*=}"
+            if ! [[ "$_dl_key" =~ ^[A-Za-z0-9_./-]+$ ]] || [[ "$_dl_val" == *$'\n'* ]] || [[ "$_dl_val" == *$'\r'* ]]; then
+                echo "[run_gazebo_sim] REFUSED: invalid --docker-label '${_dl}' (expected key=value with key [A-Za-z0-9_./-]+)" >&2; exit 2
+            fi
+        done
+    fi
+    if [ -n "${BUILDPOOL_SIM_RUN_ID:-}" ] && ! [[ "${BUILDPOOL_SIM_RUN_ID}" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+        echo "[run_gazebo_sim] REFUSED: invalid BUILDPOOL_SIM_RUN_ID '${BUILDPOOL_SIM_RUN_ID}'" >&2; exit 2
     fi
 }

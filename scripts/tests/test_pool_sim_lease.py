@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Targeted unit and loopback tests for buildpool --kind sim readiness."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RUN_SIM_SH = REPO_ROOT / "scripts" / "run_gazebo_sim.sh"
+RUNTIME_DIR = REPO_ROOT / "scripts" / "runtime"
+HEARTBEAT_PY = RUNTIME_DIR / "pool_sim_rtf_heartbeat.py"
+CELL_WRAPPER_SH = RUNTIME_DIR / "run_pool_sim_cell.sh"
+
+if str(RUNTIME_DIR) not in sys.path:
+    sys.path.insert(0, str(RUNTIME_DIR))
+
+import pool_sim_rtf_heartbeat as hb  # noqa: E402
+
+
+def _clean_sim_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = dict(os.environ)
+    for key in (
+        "GAZEBO_SIM_SLOT",
+        "GAZEBO_SIM_CPUSET_CPUS",
+        "GAZEBO_SIM_IMAGE",
+        "BUILDPOOL_SIM_SLOT",
+        "BUILDPOOL_SIM_CPUSET",
+        "BUILDPOOL_SIM_RUN_ID",
+        "BUILDPOOL_SIM_RTF_FILE",
+        "BUILDPOOL_SIM_CELL",
+        "BUILDPOOL_IMAGE",
+        "GZ_SIM_CPUSET",
+        "GZ_WEB_CPUSET",
+        "GZ_WEB_DOCKER_LABELS",
+    ):
+        env.pop(key, None)
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _dry_run(extra_args: list[str], env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    cmd = [
+        "bash",
+        str(RUN_SIM_SH),
+        "--dry-run",
+        "--headless",
+        "--gpu",
+        "cpu",
+        "--robot",
+        "lifter_amr",
+        "--world",
+        "basic/calibration_room.sdf",
+        *extra_args,
+    ]
+    return subprocess.run(cmd, capture_output=True, text=True, env=_clean_sim_env(env_extra), timeout=20, check=False)
+
+
+def _encode_sim_clock_gzs1(sim_time_ns: int, seq: int = 1, paused: bool = False) -> bytes:
+    hdr = struct.pack(
+        "<IHHHHIqII",
+        hb.GZS1_MAGIC,
+        hb.GZS1_VERSION,
+        hb.GZS1_TYPE_SIM_CLOCK,
+        0,
+        0,
+        seq,
+        time.monotonic_ns(),
+        hb.GZS1_SIM_CLOCK_PAYLOAD_BYTES,
+        0,
+    )
+    payload = struct.pack("<qII", int(sim_time_ns), 1 if paused else 0, 0)
+    return hdr + payload
+
+
+class _MockZmtpPubServer:
+    """Minimal stdlib ZMTP 3.0 NULL PUB server for loopback heartbeat tests."""
+
+    def __init__(self, frame_factory) -> None:
+        self._frame_factory = frame_factory
+        self._stop = threading.Event()
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._sock.bind(("127.0.0.1", 0))
+        self.port = int(self._sock.getsockname()[1])
+        self._sock.listen(2)
+        self._sock.settimeout(0.1)
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=3.0)
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+
+    def _serve(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            try:
+                conn.settimeout(1.0)
+                conn.sendall(hb.ZMTP_GREETING)
+                _ = hb._recv_exact(conn, 64, time.monotonic() + 1.0)
+                conn.sendall(hb._make_ready_frame("PUB"))
+                _ = hb.ZmtpSubStream._read_frame(time.monotonic() + 1.0, conn)  # READY
+                _ = hb.ZmtpSubStream._read_frame(time.monotonic() + 1.0, conn)  # SUB prefix
+                seq = 0
+                start_mono = time.monotonic()
+                while not self._stop.is_set():
+                    elapsed = time.monotonic() - start_mono
+                    payload = self._frame_factory(seq, elapsed)
+                    conn.sendall(hb._encode_zmtp_frame(0x00, payload))
+                    seq += 1
+                    time.sleep(0.05)
+            except OSError:
+                pass
+            finally:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+
+class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
+    def test_unset_buildpool_env_preserves_default_behavior(self) -> None:
+        p = _dry_run(["--enable-sim-clock", "--expose-ground-truth"])
+        self.assertEqual(p.returncode, 0, msg=p.stderr)
+        out = p.stdout
+        self.assertIn("DRY_RUN: PASS", out)
+        self.assertIn("slot=0", out)
+        self.assertIn("cpuset=none", out)
+        docker_line = next(ln for ln in out.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+        self.assertNotIn("--cpuset-cpus", docker_line)
+        self.assertNotIn("buildpool_run=", docker_line)
+        self.assertIn("gazebo_sim:local", docker_line)
+        self.assertIn("127.0.0.1:26550=", out)
+        self.assertIn("127.0.0.1:26549=", out)
+        self.assertIn("127.0.0.1:26595=", out)
+
+    def test_buildpool_env_defaults_apply_slot_cpuset_image_and_label(self) -> None:
+        p = _dry_run(
+            ["--enable-sim-clock", "--expose-ground-truth"],
+            env_extra={
+                "BUILDPOOL_SIM_SLOT": "2",
+                "BUILDPOOL_SIM_CPUSET": "8-15",
+                "BUILDPOOL_SIM_RUN_ID": "sim_lease_2026_abc",
+                "BUILDPOOL_SIM_CELL": "gpu-depth",
+                "BUILDPOOL_IMAGE": "rovifylab/gazebo_sim:21896fe",
+            },
+        )
+        self.assertEqual(p.returncode, 0, msg=p.stderr)
+        out = p.stdout
+        self.assertIn("DRY_RUN: PASS", out)
+        self.assertIn("slot=2", out)
+        self.assertIn("cpuset=8-15", out)
+        docker_line = next(ln for ln in out.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+        self.assertIn("--cpuset-cpus 8-15", docker_line)
+        self.assertIn("--label buildpool_run=sim_lease_2026_abc", docker_line)
+        self.assertIn("--label gazebo_sim_slot=2", docker_line)
+        self.assertIn("rovifylab/gazebo_sim:21896fe", docker_line)
+        self.assertRegex(out, r"127\.0\.0\.1:26750=[^ ]+/26550\.sock")
+        self.assertRegex(out, r"127\.0\.0\.1:26749=[^ ]+/26549\.sock")
+        self.assertRegex(out, r"127\.0\.0\.1:26795=[^ ]+/26595\.sock")
+
+    def test_explicit_cli_flags_override_buildpool_env_and_repeatable_labels(self) -> None:
+        p = _dry_run(
+            [
+                "--slot", "3",
+                "--cpuset-cpus", "16-23",
+                "--image", "custom/sim:override",
+                "--docker-label", "owner.team=sim",
+                "--docker-label", "cell=std",
+            ],
+            env_extra={
+                "BUILDPOOL_SIM_SLOT": "1",
+                "BUILDPOOL_SIM_CPUSET": "0-7",
+                "BUILDPOOL_SIM_RUN_ID": "run-xyz-99",
+                "BUILDPOOL_IMAGE": "rovifylab/gazebo_sim:21896fe",
+            },
+        )
+        self.assertEqual(p.returncode, 0, msg=p.stderr)
+        out = p.stdout
+        self.assertIn("slot=3", out)
+        self.assertIn("cpuset=16-23", out)
+        docker_line = next(ln for ln in out.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+        self.assertIn("--cpuset-cpus 16-23", docker_line)
+        self.assertIn("custom/sim:override", docker_line)
+        self.assertNotIn("rovifylab/gazebo_sim:21896fe", docker_line)
+        self.assertIn("--label owner.team=sim", docker_line)
+        self.assertIn("--label cell=std", docker_line)
+        self.assertIn("--label buildpool_run=run-xyz-99", docker_line)
+
+        # Explicit --docker-label buildpool_run=... is not duplicated by BUILDPOOL_SIM_RUN_ID.
+        p_dup = _dry_run(
+            ["--docker-label", "buildpool_run=explicit-1"],
+            env_extra={"BUILDPOOL_SIM_RUN_ID": "env-2"},
+        )
+        self.assertEqual(p_dup.returncode, 0, msg=p_dup.stderr)
+        docker_dup = next(ln for ln in p_dup.stdout.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+        self.assertEqual(docker_dup.count("buildpool_run="), 1)
+        self.assertIn("--label buildpool_run=explicit-1", docker_dup)
+
+    def test_invalid_docker_label_and_run_id_refused(self) -> None:
+        for bad_label in ("no_equals", "=empty_key", "bad key=val"):
+            p = _dry_run(["--docker-label", bad_label])
+            self.assertEqual(p.returncode, 2, msg=f"expected exit 2 for {bad_label!r}")
+            self.assertIn("REFUSED:", p.stderr)
+
+        p_bad_id = _dry_run([], env_extra={"BUILDPOOL_SIM_RUN_ID": "bad id;rm"})
+        self.assertEqual(p_bad_id.returncode, 2)
+        self.assertIn("REFUSED:", p_bad_id.stderr)
+
+    def test_buildpool_image_is_explicit_and_does_not_fallback_to_latest(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="bp_img_preflight_") as td:
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            mock_docker = bin_dir / "docker"
+            mock_docker.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [ "${1:-}" = "info" ]; then exit 0; fi\n'
+                'if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then\n'
+                '  last="${@: -1}"\n'
+                '  if [ "$last" = "rovifylab/gazebo_sim:latest" ]; then echo "{}"; exit 0; fi\n'
+                '  echo "No such image" >&2; exit 1\n'
+                "fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            mock_docker.chmod(0o755)
+            env = _clean_sim_env(
+                {
+                    "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+                    "BUILDPOOL_IMAGE": "rovifylab/gazebo_sim:21896fe",
+                }
+            )
+            proc = subprocess.run(
+                ["bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 2, msg=proc.stdout + proc.stderr)
+            self.assertIn("SIM_FAIL[IMAGE_MISSING]", proc.stderr)
+            self.assertIn("rovifylab/gazebo_sim:21896fe", proc.stderr)
+            self.assertNotIn("using local 'rovifylab/gazebo_sim:latest'", proc.stderr)
+
+
+class PoolSimRtfHeartbeatTests(unittest.TestCase):
+    def test_rolling_10s_minimum_of_1s_rtf_and_expiry(self) -> None:
+        tracker = hb.RollingRtfTracker(window_s=1.0, horizon_s=10.0)
+        sim_s = 0.0
+        wall_s = 100.0
+
+        # First 0.9 s: window not yet 1.0 s -> lowest_1s_rtf is None (idle).
+        for step in range(9):
+            w = wall_s + step * 0.1
+            s = sim_s + step * 0.1
+            self.assertIsNone(tracker.add_sample(w, s))
+        self.assertIsNone(tracker.lowest_1s_rtf(wall_s + 0.8))
+
+        # Steady 1.0x from t=0.9..3.0 s.
+        w_cur = wall_s + 0.8
+        s_cur = sim_s + 0.8
+        for _ in range(22):
+            w_cur += 0.1
+            s_cur += 0.1
+            tracker.add_sample(w_cur, s_cur)
+        self.assertAlmostEqual(tracker.lowest_1s_rtf(w_cur), 1.0, places=3)
+
+        # Transient dip: 0.80x for 1.0 s (10 steps of +0.08 s sim per +0.1 s wall).
+        for _ in range(10):
+            w_cur += 0.1
+            s_cur += 0.08
+            tracker.add_sample(w_cur, s_cur)
+        dip_end_wall = w_cur
+        self.assertAlmostEqual(tracker.lowest_1s_rtf(dip_end_wall), 0.80, places=2)
+
+        # Recover to 1.0x for 5.0 s: dip is still inside last 10 s horizon.
+        for _ in range(50):
+            w_cur += 0.1
+            s_cur += 0.1
+            tracker.add_sample(w_cur, s_cur)
+        self.assertAlmostEqual(tracker.lowest_1s_rtf(w_cur), 0.80, places=2)
+
+        # Advance another 6.5 s at 1.0x: dip is now > 10 s old and expires.
+        for _ in range(65):
+            w_cur += 0.1
+            s_cur += 0.1
+            tracker.add_sample(w_cur, s_cur)
+        self.assertAlmostEqual(tracker.lowest_1s_rtf(w_cur), 1.0, places=3)
+
+    def test_stalled_clock_and_cell_restart_reset(self) -> None:
+        tracker = hb.RollingRtfTracker(window_s=1.0, horizon_s=10.0)
+        # Stalled sim_s = 5.0 while wall advances 1.2 s -> RTF = 0.0.
+        for step in range(13):
+            tracker.add_sample(10.0 + step * 0.1, 5.0)
+        self.assertAlmostEqual(tracker.lowest_1s_rtf(11.2), 0.0, places=4)
+
+        # New cell starts with sim_s = 0.0 (< 5.0) -> history resets to None until 1.0 s elapses.
+        self.assertIsNone(tracker.add_sample(11.3, 0.0))
+        self.assertIsNone(tracker.lowest_1s_rtf(11.3))
+        for step in range(1, 12):
+            tracker.add_sample(11.3 + step * 0.1, step * 0.1)
+        self.assertAlmostEqual(tracker.lowest_1s_rtf(12.4), 1.0, places=3)
+
+    def test_atomic_write_and_idle_format(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rtf_hb_") as td:
+            rtf_path = Path(td) / "nested" / "sim_run_1.rtf"
+            idle_line = hb.atomic_write_heartbeat(rtf_path, 1797512400, None)
+            self.assertEqual(idle_line, "1797512400 idle\n")
+            self.assertEqual(rtf_path.read_text(encoding="utf-8"), "1797512400 idle\n")
+
+            nan_line = hb.atomic_write_heartbeat(rtf_path, 1797512402, float("nan"))
+            self.assertEqual(nan_line, "1797512402 idle\n")
+
+            rtf_line = hb.atomic_write_heartbeat(rtf_path, 1797512404, 0.99423)
+            self.assertEqual(rtf_line, "1797512404 0.9942\n")
+            self.assertEqual(rtf_path.read_text(encoding="utf-8"), "1797512404 0.9942\n")
+
+            # No leftover temp files in directory.
+            entries = sorted(p.name for p in rtf_path.parent.iterdir())
+            self.assertEqual(entries, ["sim_run_1.rtf"])
+
+    def test_live_loopback_sim_clock_and_ground_truth_streams(self) -> None:
+        # 1) SimClock binary stream -> active RTF, then server stop -> idle.
+        srv_clock = _MockZmtpPubServer(lambda seq, elapsed: _encode_sim_clock_gzs1(int(elapsed * 1e9), seq=seq))
+        srv_clock.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="rtf_live_clk_") as td:
+                rtf_path = Path(td) / "clk.rtf"
+                stop_ev = threading.Event()
+                worker = threading.Thread(
+                    target=hb.run_heartbeat_loop,
+                    kwargs={
+                        "rtf_file": rtf_path,
+                        "sim_clock_port": srv_clock.port,
+                        "ground_truth_port": 0,
+                        "interval_s": 0.25,
+                        "window_s": 0.5,
+                        "horizon_s": 5.0,
+                        "stale_s": 1.0,
+                        "stop_check": stop_ev.is_set,
+                    },
+                    daemon=True,
+                )
+                worker.start()
+                try:
+                    deadline = time.monotonic() + 5.0
+                    seen_rtf = None
+                    while time.monotonic() < deadline:
+                        if rtf_path.is_file():
+                            parts = rtf_path.read_text(encoding="utf-8").strip().split()
+                            if len(parts) == 2 and parts[1] != "idle":
+                                seen_rtf = float(parts[1])
+                                break
+                        time.sleep(0.05)
+                    self.assertIsNotNone(seen_rtf, "did not observe numeric RTF from SimClock stream")
+                    assert seen_rtf is not None
+                    self.assertTrue(0.7 <= seen_rtf <= 1.3, msg=f"unexpected SimClock RTF={seen_rtf}")
+
+                    srv_clock.stop()
+                    deadline = time.monotonic() + 3.0
+                    returned_idle = False
+                    while time.monotonic() < deadline:
+                        parts = rtf_path.read_text(encoding="utf-8").strip().split()
+                        if len(parts) == 2 and parts[1] == "idle":
+                            returned_idle = True
+                            break
+                        time.sleep(0.05)
+                    self.assertTrue(returned_idle, "heartbeat did not return to idle after stream closed")
+                finally:
+                    stop_ev.set()
+                    worker.join(timeout=3.0)
+        finally:
+            srv_clock.stop()
+
+        # 2) Ground-truth JSON stream when SimClock port is unavailable.
+        srv_gt = _MockZmtpPubServer(
+            lambda _seq, elapsed: json.dumps({"sim_time_ns": int(elapsed * 1e9), "x": 0.0}).encode("utf-8")
+        )
+        srv_gt.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="rtf_live_gt_") as td:
+                rtf_path = Path(td) / "gt.rtf"
+                stop_ev = threading.Event()
+                # Pick a closed loopback port for sim_clock_port to verify fallback to ground_truth_port.
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.bind(("127.0.0.1", 0))
+                    closed_port = int(s.getsockname()[1])
+                worker = threading.Thread(
+                    target=hb.run_heartbeat_loop,
+                    kwargs={
+                        "rtf_file": rtf_path,
+                        "sim_clock_port": closed_port,
+                        "ground_truth_port": srv_gt.port,
+                        "interval_s": 0.25,
+                        "window_s": 0.5,
+                        "horizon_s": 5.0,
+                        "stale_s": 1.0,
+                        "stop_check": stop_ev.is_set,
+                    },
+                    daemon=True,
+                )
+                worker.start()
+                try:
+                    deadline = time.monotonic() + 5.0
+                    seen_rtf = None
+                    while time.monotonic() < deadline:
+                        if rtf_path.is_file():
+                            parts = rtf_path.read_text(encoding="utf-8").strip().split()
+                            if len(parts) == 2 and parts[1] != "idle":
+                                seen_rtf = float(parts[1])
+                                break
+                        time.sleep(0.05)
+                    self.assertIsNotNone(seen_rtf, "did not observe numeric RTF from ground-truth stream")
+                    assert seen_rtf is not None
+                    self.assertTrue(0.7 <= seen_rtf <= 1.3, msg=f"unexpected GT RTF={seen_rtf}")
+                finally:
+                    stop_ev.set()
+                    worker.join(timeout=3.0)
+        finally:
+            srv_gt.stop()
+
+    def test_heartbeat_cli_help_under_isolated_python(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, "-IB", str(HEARTBEAT_PY), "--help"],
+            cwd="/tmp",
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("--rtf-file", proc.stdout)
+
+
+class RunPoolSimCellWrapperTests(unittest.TestCase):
+    def test_wrapper_exports_env_writes_initial_idle_and_cleans_up_heartbeat(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="pool_cell_") as td:
+            rtf_path = Path(td) / "run" / "sim_cell_42.rtf"
+            env = _clean_sim_env(
+                {
+                    "BUILDPOOL_SIM_CPUSET": "4-11",
+                    "BUILDPOOL_SIM_SLOT": "1",
+                    "BUILDPOOL_SIM_RUN_ID": "lease_cell_42",
+                    "BUILDPOOL_SIM_RTF_FILE": str(rtf_path),
+                    "BUILDPOOL_SIM_CELL": "std",
+                }
+            )
+            probe_py = (
+                "import os, pathlib, subprocess, sys; "
+                "rtf = pathlib.Path(os.environ['BUILDPOOL_SIM_RTF_FILE']); "
+                "assert rtf.is_file(), 'initial rtf file missing'; "
+                "line = rtf.read_text().strip(); "
+                "parts = line.split(); "
+                "assert len(parts) == 2 and parts[0].isdigit() and parts[1] == 'idle', line; "
+                "print('GZ_SIM_CPUSET=' + os.environ.get('GZ_SIM_CPUSET', '')); "
+                "print('GZ_WEB_CPUSET=' + os.environ.get('GZ_WEB_CPUSET', '')); "
+                "print('GZ_WEB_DOCKER_LABELS=' + os.environ.get('GZ_WEB_DOCKER_LABELS', '')); "
+                "sys.exit(0)"
+            )
+            proc = subprocess.run(
+                ["bash", str(CELL_WRAPPER_SH), "--", sys.executable, "-c", probe_py],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            self.assertIn("GZ_SIM_CPUSET=4-11", proc.stdout)
+            self.assertIn("GZ_WEB_CPUSET=4-11", proc.stdout)
+            self.assertIn("GZ_WEB_DOCKER_LABELS=buildpool_run=lease_cell_42", proc.stdout)
+
+            # Verify no pool_sim_rtf_heartbeat.py process referencing this rtf_path remains alive.
+            pgrep = subprocess.run(
+                ["pgrep", "-f", str(rtf_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(pgrep.returncode, 0, msg=f"leaked heartbeat process: {pgrep.stdout}")
+
+            # Verify non-zero exit code from wrapped command is propagated.
+            proc_rc = subprocess.run(
+                ["bash", str(CELL_WRAPPER_SH), "--", "bash", "-c", "exit 7"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(proc_rc.returncode, 7)
+
+    def test_wrapper_noop_when_buildpool_env_unset(self) -> None:
+        env = _clean_sim_env()
+        proc = subprocess.run(
+            [
+                "bash",
+                str(CELL_WRAPPER_SH),
+                "--",
+                sys.executable,
+                "-c",
+                "import os; print(os.environ.get('GZ_SIM_CPUSET','UNSET'), os.environ.get('GZ_WEB_DOCKER_LABELS','UNSET'))",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "UNSET UNSET")
+
+
+if __name__ == "__main__":
+    unittest.main()
