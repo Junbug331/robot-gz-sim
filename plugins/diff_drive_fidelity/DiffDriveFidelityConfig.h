@@ -20,6 +20,9 @@ struct DiffDriveFidelityConfig
     std::string state_topic{"/gazebo_sim/wheel_state"};
     std::string gt_topic{"/gazebo_sim/ground_truth"};
     std::string fault_topic{"/gazebo_sim/fault/wheel"};
+    std::string fault_voltage_sag_topic;
+    std::string fault_encoder_dropout_topic;
+    std::string fault_overtemp_stop_topic;
     std::string hold_cmd_topic;
     std::string reset_topic;
     uint32_t    noise_seed = 0u;
@@ -32,6 +35,8 @@ struct DiffDriveFidelityConfig
     double   default_accel_rad_s2             = 12.0;
     double   default_decel_rad_s2             = 16.0;
     double   max_wheel_speed_rad_s            = 25.0;
+    // Optional motor-drive electrical speed ceiling [rad/s] (<= 0 disables; e.g. VESC max_erpm ceiling).
+    double   max_wheel_radps                  = 0.0;
     double   tau_motor_s                      = 0.04;
     double   deadband_rad_s                   = 0.05;
     uint32_t default_watchdog_ms              = 400u;
@@ -67,6 +72,11 @@ struct DiffDriveFidelityConfig
     // De-energize and brake wheels when a native drive fault bit (bits >= 2) is active.
     bool halt_on_native_fault = true;
 
+    // Opt-in live motor-drive fault hooks (all OFF / nominal by default).
+    double fault_voltage_sag_v   = 0.0;
+    bool   fault_encoder_dropout = false;
+    bool   fault_overtemp_stop   = false;
+
     // Opt-in PI wheel-speed torque control via JointForceCmd (false preserves kinematic JointVelocityCmd).
     bool   use_torque_control       = false;
     double wheel_kp                 = 4.5;
@@ -76,6 +86,9 @@ struct DiffDriveFidelityConfig
     double wheel_drag_bias_right_nm = 0.0;
 };
 
-void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg);
+void        loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg);
+std::string deriveFaultTopicPrefix(const std::string &fault_topic);
+bool        parseBoolFaultToken(const std::string &raw, bool &out_value);
+bool        parseVoltageSagToken(const std::string &raw, double &out_v);
 
 }  // namespace gazebo_sim

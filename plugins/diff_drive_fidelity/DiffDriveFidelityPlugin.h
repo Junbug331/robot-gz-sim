@@ -55,6 +55,11 @@ public:
     bool     lastAppliedEnabled() const { return last_applied_enabled_; }
     bool     lastHoldEngaged() const { return last_hold_engaged_; }
     bool     useTorqueControl() const { return cfg_.use_torque_control; }
+    double   maxWheelRadps() const { return cfg_.max_wheel_radps; }
+    double   dockHoldTorqueNm() const { return cfg_.hold_at_dock_torque_nm; }
+    double   faultVoltageSagV() const { return fault_voltage_sag_v_.load(std::memory_order_acquire); }
+    bool     faultEncoderDropout() const { return fault_encoder_dropout_.load(std::memory_order_acquire); }
+    bool     faultOvertempStop() const { return fault_overtemp_stop_.load(std::memory_order_acquire); }
     double   lastTorqueLeftNm() const { return last_torque_left_nm_; }
     double   lastTorqueRightNm() const { return last_torque_right_nm_; }
     double   lastBusVoltageV() const { return last_published_bus_voltage_v_; }
@@ -100,6 +105,10 @@ private:
     void   resetState(gz::sim::EntityComponentManager *ecm);
     void   onWheelCmd(const gz::msgs::Bytes &msg);
     void   onWheelFault(const gz::msgs::StringMsg &msg);
+    void   onFaultVoltageSag(const gz::msgs::StringMsg &msg);
+    void   onFaultEncoderDropout(const gz::msgs::StringMsg &msg);
+    void   onFaultOvertempStop(const gz::msgs::StringMsg &msg);
+    bool   tryHandleLiveDriveFaultPayload(const std::string &payload);
     void   onHoldCmd(const gz::msgs::StringMsg &msg);
     void   onResetMsg(const gz::msgs::Empty &msg);
     void   warnWheelCmdRefused(const std::string &detail);
@@ -154,6 +163,9 @@ private:
     std::atomic<uint64_t> refusal_log_count_{0u};
     std::atomic<bool>     pending_reset_{false};
     std::atomic<bool>     explicit_hold_cmd_{false};
+    std::atomic<double>   fault_voltage_sag_v_{0.0};
+    std::atomic<bool>     fault_encoder_dropout_{false};
+    std::atomic<bool>     fault_overtemp_stop_{false};
 
     std::mutex      fault_mutex_;
     WheelFaultState fault_;

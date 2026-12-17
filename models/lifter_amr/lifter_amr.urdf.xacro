@@ -46,9 +46,16 @@
   <xacro:arg name="lidar_lone_ghost_intensity" default="46500.0"/>
   <xacro:arg name="lidar_lone_ghost_world_anchored" default="true"/>
   <xacro:arg name="lidar_ghost_log_path" default=""/>
+  <xacro:arg name="caster_stray_speckles" default="false"/>
   <xacro:arg name="wheel_state_rate_hz" default="100.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
+  <xacro:arg name="max_wheel_radps" default="60.088"/>
+  <xacro:arg name="hold_at_dock_enabled" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
+  <xacro:arg name="dock_hold_torque_nm" default="0.0"/>
+  <xacro:arg name="fault_voltage_sag_v" default="0.0"/>
+  <xacro:arg name="fault_encoder_dropout" default="false"/>
+  <xacro:arg name="fault_overtemp_stop" default="false"/>
   <xacro:arg name="lidar_low_remission_max_range_m" default="8.0"/>
   <xacro:arg name="lidar_heavy_tail_prob" default="0.005"/>
   <xacro:arg name="lidar_burst_dropout_prob" default="0.001"/>
@@ -129,6 +136,15 @@
   <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
   <xacro:property name="w_drag_l" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_left_nm)')}"/>
   <xacro:property name="w_drag_r" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_right_nm)')}"/>
+  <xacro:property name="hold_dock_on" value="${str('$(arg hold_at_dock_enabled)').lower() == 'true'}"/>
+  <xacro:property name="raw_hold_tq" value="${max(float('$(arg hold_at_dock_torque_nm)'), float('$(arg dock_hold_torque_nm)'))}"/>
+  <xacro:property name="eff_dock_hold_tq" value="${raw_hold_tq if raw_hold_tq > 0.0 else (6.0 if hold_dock_on else 0.0)}"/>
+  <xacro:property name="hold_cmd_topic" value="${fleet_ns_prefix + '/hold_cmd' if fleet_has_ns else '/gazebo_sim/hold_cmd'}"/>
+  <xacro:property name="caster_speckles_on" value="${str('$(arg caster_stray_speckles)').lower() == 'true'}"/>
+  <xacro:property name="eff_edge_stray_prob" value="${float('$(arg lidar_edge_stray_prob)') if float('$(arg lidar_edge_stray_prob)') > 0.0 else (0.04 if caster_speckles_on else 0.0)}"/>
+  <xacro:property name="eff_grazing_noise_scale_m" value="${float('$(arg lidar_grazing_noise_scale_m)') if float('$(arg lidar_grazing_noise_scale_m)') > 0.0 else (0.003 if caster_speckles_on else 0.0)}"/>
+  <xacro:property name="eff_grazing_dropout_prob" value="${float('$(arg lidar_grazing_dropout_prob)') if float('$(arg lidar_grazing_dropout_prob)') > 0.0 else (0.05 if caster_speckles_on else 0.0)}"/>
+  <xacro:property name="eff_lone_ghost_rate_per_scan" value="${float('$(arg lidar_lone_ghost_rate_per_scan)') if float('$(arg lidar_lone_ghost_rate_per_scan)') > 0.0 else (0.08 if caster_speckles_on else 0.0)}"/>
   <xacro:property name="mesh_root" value="file:///opt/gazebo_sim/models/lifter_amr/meshes"/>
   <xacro:property name="d455_all" value="${str('$(arg enable_d455_full_streams)').lower() == 'true'}"/>
   <xacro:property name="f_d455_color" value="${d455_all or str('$(arg enable_front_d455_color)').lower() == 'true'}"/>
@@ -523,6 +539,7 @@
       <state_topic>${fleet_wheel_state_topic}</state_topic>
       <ground_truth_topic>${fleet_gt_topic}</ground_truth_topic>
       <fault_topic>${fleet_wheel_fault_topic}</fault_topic>
+      <hold_cmd_topic>${hold_cmd_topic}</hold_cmd_topic>
       <xacro:if value="${fleet_has_ns}">
         <reset_topic>${fleet_reset_topic}</reset_topic>
         <noise_seed>$(arg wheel_noise_seed)</noise_seed>
@@ -536,6 +553,8 @@
       <decel_limit_rad_s2>10.0</decel_limit_rad_s2>
       <!-- Capped at WheelCommandPolicy::kMaxWheelSpeedRadS (40.0 rad/s = 2.00 m/s; covers rgr 0.8 & joystick 1.5 m/s). -->
       <max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>
+      <!-- Electrical VESC speed ceiling (max_erpm=84000, 10 pole pairs, gear_ratio=14.6394 -> 60.088 rad/s ~ 3.004 m/s). -->
+      <max_wheel_radps>$(arg max_wheel_radps)</max_wheel_radps>
       <tau_motor_s>0.08</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
@@ -555,7 +574,12 @@
       <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
       <bus_voltage_v>56.9</bus_voltage_v>
       <enable_battery_discharge>$(arg enable_battery_discharge)</enable_battery_discharge>
-      <hold_at_dock_torque_nm>$(arg hold_at_dock_torque_nm)</hold_at_dock_torque_nm>
+      <dock_hold_torque_nm>${eff_dock_hold_tq}</dock_hold_torque_nm>
+      <hold_engage_max_speed_rad_s>0.43</hold_engage_max_speed_rad_s>
+      <hold_current_a>5.0</hold_current_a>
+      <fault_voltage_sag_v>$(arg fault_voltage_sag_v)</fault_voltage_sag_v>
+      <fault_encoder_dropout>$(arg fault_encoder_dropout)</fault_encoder_dropout>
+      <fault_overtemp_stop>$(arg fault_overtemp_stop)</fault_overtemp_stop>
       <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
     </plugin>
 
@@ -592,18 +616,18 @@
         <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
         <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
         <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
-        <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
+        <edge_stray_prob>${eff_edge_stray_prob}</edge_stray_prob>
         <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
         <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
-        <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
-        <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+        <grazing_noise_scale_m>${eff_grazing_noise_scale_m}</grazing_noise_scale_m>
+        <grazing_dropout_prob>${eff_grazing_dropout_prob}</grazing_dropout_prob>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
         <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
         <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
-        <lone_ghost_rate_per_scan>$(arg lidar_lone_ghost_rate_per_scan)</lone_ghost_rate_per_scan>
+        <lone_ghost_rate_per_scan>${eff_lone_ghost_rate_per_scan}</lone_ghost_rate_per_scan>
         <lone_ghost_min_range_m>$(arg lidar_lone_ghost_min_range_m)</lone_ghost_min_range_m>
         <lone_ghost_max_range_m>$(arg lidar_lone_ghost_max_range_m)</lone_ghost_max_range_m>
         <lone_ghost_min_bearing_deg>$(arg lidar_lone_ghost_min_bearing_deg)</lone_ghost_min_bearing_deg>
@@ -659,18 +683,18 @@
           <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
           <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
           <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
-          <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
+          <edge_stray_prob>${eff_edge_stray_prob}</edge_stray_prob>
           <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
           <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
           <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
-          <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
-          <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+          <grazing_noise_scale_m>${eff_grazing_noise_scale_m}</grazing_noise_scale_m>
+          <grazing_dropout_prob>${eff_grazing_dropout_prob}</grazing_dropout_prob>
           <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
           <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
           <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
-          <lone_ghost_rate_per_scan>$(arg lidar_lone_ghost_rate_per_scan)</lone_ghost_rate_per_scan>
+          <lone_ghost_rate_per_scan>${eff_lone_ghost_rate_per_scan}</lone_ghost_rate_per_scan>
           <lone_ghost_min_range_m>$(arg lidar_lone_ghost_min_range_m)</lone_ghost_min_range_m>
           <lone_ghost_max_range_m>$(arg lidar_lone_ghost_max_range_m)</lone_ghost_max_range_m>
           <lone_ghost_min_bearing_deg>$(arg lidar_lone_ghost_min_bearing_deg)</lone_ghost_min_bearing_deg>

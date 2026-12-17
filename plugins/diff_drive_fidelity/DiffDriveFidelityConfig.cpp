@@ -2,7 +2,9 @@
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <ostream>
 
 #include <gz/common/Console.hh>
@@ -21,6 +23,12 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     if (sdf->HasElement("state_topic")) cfg.state_topic = sdf->Get<std::string>("state_topic");
     if (sdf->HasElement("ground_truth_topic")) cfg.gt_topic = sdf->Get<std::string>("ground_truth_topic");
     if (sdf->HasElement("fault_topic")) cfg.fault_topic = sdf->Get<std::string>("fault_topic");
+    if (sdf->HasElement("fault_voltage_sag_topic"))
+        cfg.fault_voltage_sag_topic = sdf->Get<std::string>("fault_voltage_sag_topic");
+    if (sdf->HasElement("fault_encoder_dropout_topic"))
+        cfg.fault_encoder_dropout_topic = sdf->Get<std::string>("fault_encoder_dropout_topic");
+    if (sdf->HasElement("fault_overtemp_stop_topic"))
+        cfg.fault_overtemp_stop_topic = sdf->Get<std::string>("fault_overtemp_stop_topic");
     if (sdf->HasElement("hold_cmd_topic")) cfg.hold_cmd_topic = sdf->Get<std::string>("hold_cmd_topic");
     if (sdf->HasElement("reset_topic")) cfg.reset_topic = sdf->Get<std::string>("reset_topic");
     if (sdf->HasElement("noise_seed")) cfg.noise_seed = sdf->Get<unsigned int>("noise_seed");
@@ -50,6 +58,20 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
         else
         {
             cfg.max_wheel_speed_rad_s = raw_max;
+        }
+    }
+
+    if (sdf->HasElement("max_wheel_radps"))
+    {
+        const double raw_elec = sdf->Get<double>("max_wheel_radps");
+        if (std::isfinite(raw_elec) && raw_elec >= 0.0)
+        {
+            cfg.max_wheel_radps = raw_elec;
+        }
+        else
+        {
+            gzwarn << "[DiffDriveFidelityPlugin] ignored invalid SDF max_wheel_radps=" << raw_elec
+                   << " (expected finite >= 0.0; keeping " << cfg.max_wheel_radps << " rad/s)" << std::endl;
         }
     }
 
@@ -150,6 +172,19 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
         const double raw = sdf->Get<double>("hold_at_dock_torque_nm");
         if (std::isfinite(raw) && raw >= 0.0) cfg.hold_at_dock_torque_nm = raw;
     }
+    if (sdf->HasElement("dock_hold_torque_nm"))
+    {
+        const double raw = sdf->Get<double>("dock_hold_torque_nm");
+        if (std::isfinite(raw) && raw >= 0.0)
+        {
+            cfg.hold_at_dock_torque_nm = raw;
+        }
+        else
+        {
+            gzwarn << "[DiffDriveFidelityPlugin] ignored invalid SDF dock_hold_torque_nm=" << raw
+                   << " (expected finite >= 0.0; keeping " << cfg.hold_at_dock_torque_nm << " N*m)" << std::endl;
+        }
+    }
     if (sdf->HasElement("hold_engage_max_speed_rad_s"))
     {
         const double raw = sdf->Get<double>("hold_engage_max_speed_rad_s");
@@ -172,6 +207,24 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     }
     if (sdf->HasElement("halt_on_native_fault"))
         cfg.halt_on_native_fault = sdf->Get<bool>("halt_on_native_fault");
+
+    if (sdf->HasElement("fault_voltage_sag_v"))
+    {
+        const double raw = sdf->Get<double>("fault_voltage_sag_v");
+        if (std::isfinite(raw) && raw >= 0.0)
+        {
+            cfg.fault_voltage_sag_v = raw;
+        }
+        else
+        {
+            gzwarn << "[DiffDriveFidelityPlugin] ignored invalid SDF fault_voltage_sag_v=" << raw
+                   << " (expected finite >= 0.0; keeping " << cfg.fault_voltage_sag_v << " V)" << std::endl;
+        }
+    }
+    if (sdf->HasElement("fault_encoder_dropout"))
+        cfg.fault_encoder_dropout = sdf->Get<bool>("fault_encoder_dropout");
+    if (sdf->HasElement("fault_overtemp_stop"))
+        cfg.fault_overtemp_stop = sdf->Get<bool>("fault_overtemp_stop");
 
     if (sdf->HasElement("use_torque_control"))
         cfg.use_torque_control = sdf->Get<bool>("use_torque_control");
@@ -199,6 +252,64 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     {
         const double raw = sdf->Get<double>("wheel_drag_bias_right_nm");
         if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_drag_bias_right_nm = raw;
+    }
+}
+
+namespace
+{
+
+std::string toLowerAsciiConfig(const std::string &raw)
+{
+    std::string out;
+    out.reserve(raw.size());
+    for (unsigned char c : raw) out.push_back(static_cast<char>(std::tolower(c)));
+    return out;
+}
+
+}  // namespace
+
+std::string deriveFaultTopicPrefix(const std::string &fault_topic)
+{
+    const std::size_t slash = fault_topic.rfind('/');
+    if (slash == std::string::npos || slash == 0u) return "/gazebo_sim/fault";
+    return fault_topic.substr(0u, slash);
+}
+
+bool parseBoolFaultToken(const std::string &raw, bool &out_value)
+{
+    const std::string tok = toLowerAsciiConfig(raw);
+    if (tok == "1" || tok == "true" || tok == "on")
+    {
+        out_value = true;
+        return true;
+    }
+    if (tok == "0" || tok == "false" || tok == "off" || tok == "clear" || tok == "none")
+    {
+        out_value = false;
+        return true;
+    }
+    return false;
+}
+
+bool parseVoltageSagToken(const std::string &raw, double &out_v)
+{
+    const std::string tok = toLowerAsciiConfig(raw);
+    if (tok == "0" || tok == "off" || tok == "clear" || tok == "none" || tok == "nominal")
+    {
+        out_v = 0.0;
+        return true;
+    }
+    try
+    {
+        std::size_t  pos = 0u;
+        const double val = std::stod(tok, &pos);
+        if (pos != tok.size() || !std::isfinite(val) || val < 0.0) return false;
+        out_v = val;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
     }
 }
 
