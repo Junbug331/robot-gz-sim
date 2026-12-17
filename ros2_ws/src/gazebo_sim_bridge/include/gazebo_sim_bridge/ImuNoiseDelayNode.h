@@ -87,6 +87,8 @@ private:
     bool                                  pending_fault_duration_ = false;
     double                                pending_fault_dur_s_    = 0.0;
     int64_t                               fault_expire_sim_ns_    = 0;
+    bool                                  has_ref_gravity_        = false;
+    std::array<double, 3>                 ref_gravity_mps2_{0.0, 0.0, 9.80665};
 
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                out_pub_;
     std::unique_ptr<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>> release_queue_;

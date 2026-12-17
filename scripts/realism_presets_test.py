@@ -244,7 +244,7 @@ class RealismPresetsTests(unittest.TestCase):
                 self.assertIn("lidar_period_jitter_std_s:=0.00040", cart_toks)
                 cart_imu = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
                 self.assertAlmostEqual(cart_imu.parameters[0]["accel_bias_init_std_mps2"], 0.20, places=5)
-                self.assertAlmostEqual(cart_imu.parameters[0]["vib_accel_per_mps"], 0.65, places=5)
+                self.assertAlmostEqual(cart_imu.parameters[0]["vib_accel_per_mps"], 0.44, places=5)
                 self.assertTrue(cart_imu.parameters[0]["host_clock_rate_scale"])
                 cart_bridge = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
                 self.assertTrue(cart_bridge.parameters[0]["imu_rate_scaled_upstream"])

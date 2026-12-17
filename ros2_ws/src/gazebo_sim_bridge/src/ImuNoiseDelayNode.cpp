@@ -400,6 +400,8 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         pending_fault_duration_ = false;
         pending_fault_dur_s_    = 0.0;
         fault_expire_sim_ns_    = 0;
+        has_ref_gravity_        = false;
+        ref_gravity_mps2_       = {0.0, 0.0, 9.80665};
     }
     motion_linear_speed_mps_.store(0.0, std::memory_order_relaxed);
     motion_angular_speed_rad_s_.store(0.0, std::memory_order_relaxed);
@@ -442,6 +444,8 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
             pending_fault_duration_ = false;
             pending_fault_dur_s_    = 0.0;
             fault_expire_sim_ns_    = 0;
+            has_ref_gravity_        = false;
+            ref_gravity_mps2_       = {0.0, 0.0, 9.80665};
         }
         if (raw_sim_ns > 0) last_raw_sim_ns_ = raw_sim_ns;
 
@@ -494,27 +498,31 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
                 msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
             std::array<double, 3> imu_gyro_vec{
                 msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
-            const std::array<double, 4> world_q_imu{
+            const std::array<double, 4> ref_q_imu{
                 msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
             if (host_clock_rate_scale_)
             {
-                // Apply host-clock kinematic scaling to the physical Gazebo IMU sample using Gazebo's
-                // true world_q_imu BEFORE ImuNoiseModel strips orientation or adds bias/noise/quantization.
+                // Resolve gravity in the sensor's orientation reference frame (ENU or Gazebo
+                // spawn-relative) on every raw noiseless sample, then apply host-clock kinematic
+                // scaling BEFORE ImuNoiseModel strips orientation or adds bias/noise/quantization.
+                const double qn2 = ref_q_imu[0] * ref_q_imu[0] + ref_q_imu[1] * ref_q_imu[1] +
+                                   ref_q_imu[2] * ref_q_imu[2] + ref_q_imu[3] * ref_q_imu[3];
+                const bool                  q_ok = std::isfinite(qn2) && qn2 > 0.5;
+                const std::array<double, 3> ref_g_vec = gazebo_sim::resolveRefGravityForRateScale(
+                    imu_accel_vec, imu_gyro_vec, ref_q_imu, q_ok, has_ref_gravity_, ref_gravity_mps2_);
                 const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
                 if (sim_rate != 1.0)
                 {
-                    const double qn2 = world_q_imu[0] * world_q_imu[0] + world_q_imu[1] * world_q_imu[1] +
-                                       world_q_imu[2] * world_q_imu[2] + world_q_imu[3] * world_q_imu[3];
-                    const bool q_ok = std::isfinite(qn2) && qn2 > 0.5;
-                    imu_gyro_vec    = gazebo_sim::scaleGyroForHostClock(imu_gyro_vec, sim_rate);
-                    imu_accel_vec   = gazebo_sim::scaleAccelForHostClock(imu_accel_vec, world_q_imu, q_ok, sim_rate);
+                    imu_gyro_vec  = gazebo_sim::scaleGyroForHostClock(imu_gyro_vec, sim_rate);
+                    imu_accel_vec = gazebo_sim::scaleAccelForHostClockWithRefGravity(
+                        imu_accel_vec, ref_q_imu, q_ok, sim_rate, ref_g_vec);
                 }
             }
 
             gazebo_sim::ImuSampleInput sample_in{};
             sample_in.accel_mps2         = imu_accel_vec;
             sample_in.gyro_rad_s         = imu_gyro_vec;
-            sample_in.orientation_xyzw   = world_q_imu;
+            sample_in.orientation_xyzw   = ref_q_imu;
             sample_in.dt_s               = dt_s;
             sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
             sample_in.fault_accel_x_step = fault_accel_x_step_;

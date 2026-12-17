@@ -213,5 +213,55 @@ TEST(SimRateScalerTest, LidarOffsetsAndDurationScaleInverselyWithRate)
     EXPECT_EQ(offs[3], 70000);
 }
 
+TEST(SimRateScalerTest, SpawnRelativeInvertedAndTiltedImuPreservesGravityAcrossRatesAndYawRotation)
+{
+    constexpr double g = 9.80665;
+    // Simulates Gazebo default ImuSensor on trolley_cart (inverted + 2.6 deg tilt):
+    // At spawn, Gazebo publishes ref_q_imu = (0,0,0,1) while raw physical accel is (-0.3474, -0.2779, -9.7966).
+    const std::array<double, 3> spawn_g_imu{-0.3474, -0.2779, -9.79655};
+    const double                s_norm = std::sqrt(spawn_g_imu[0] * spawn_g_imu[0] +
+                                                   spawn_g_imu[1] * spawn_g_imu[1] +
+                                                   spawn_g_imu[2] * spawn_g_imu[2]);
+    const std::array<double, 3> exact_g_imu{
+        spawn_g_imu[0] * (g / s_norm), spawn_g_imu[1] * (g / s_norm), spawn_g_imu[2] * (g / s_norm)};
+
+    bool                  has_ref_g = false;
+    std::array<double, 3> ref_g{0.0, 0.0, g};
+    const std::array<double, 4> q_identity{0.0, 0.0, 0.0, 1.0};
+
+    // First stationary tick locks exact reference gravity even when sim_rate == 1.0.
+    const auto locked_g =
+        resolveRefGravityForRateScale(exact_g_imu, {0.0, 0.0, 0.0}, q_identity, true, has_ref_g, ref_g, g);
+    ASSERT_TRUE(has_ref_g);
+    EXPECT_NEAR(locked_g[0], exact_g_imu[0], 1e-9);
+    EXPECT_NEAR(locked_g[1], exact_g_imu[1], 1e-9);
+    EXPECT_NEAR(locked_g[2], exact_g_imu[2], 1e-9);
+
+    // At sub-unity sim rates (0.50..0.99), parked inverted accel must have ZERO gravity corruption!
+    for (const double r : {0.50, 0.85, 0.95, 0.978, 1.00})
+    {
+        const auto a_rest = scaleAccelForHostClockWithRefGravity(exact_g_imu, q_identity, true, r, locked_g);
+        EXPECT_NEAR(a_rest[0], exact_g_imu[0], 1e-9) << "r=" << r;
+        EXPECT_NEAR(a_rest[1], exact_g_imu[1], 1e-9) << "r=" << r;
+        EXPECT_NEAR(a_rest[2], exact_g_imu[2], 1e-9) << "r=" << r;
+    }
+
+    // After robot rotates +90 deg in yaw around world Z (which is -90 deg in inverted IMU Z,
+    // wait: q_rel = world_q_init^{-1} * Rz(+pi/2) * world_q_init; test an arbitrary 3D delta rotation q_rel):
+    const double                ang = 0.7;
+    const std::array<double, 4> q_rel{0.0, std::sin(0.5 * ang), 0.0, std::cos(0.5 * ang)};
+    const std::array<double, 4> q_rel_inv{-q_rel[0], -q_rel[1], -q_rel[2], q_rel[3]};
+    const auto                  g_rot_imu = rotateVecByUnitQuat(q_rel_inv, exact_g_imu);
+    const std::array<double, 3> a_lin_imu{0.8, -0.4, 0.2};
+    const std::array<double, 3> a_total_imu{
+        g_rot_imu[0] + a_lin_imu[0], g_rot_imu[1] + a_lin_imu[1], g_rot_imu[2] + a_lin_imu[2]};
+    const double r  = 0.80;
+    const double r2 = r * r;
+    const auto   a_scaled = scaleAccelForHostClockWithRefGravity(a_total_imu, q_rel, true, r, locked_g);
+    EXPECT_NEAR(a_scaled[0], g_rot_imu[0] + a_lin_imu[0] * r2, 1e-6);
+    EXPECT_NEAR(a_scaled[1], g_rot_imu[1] + a_lin_imu[1] * r2, 1e-6);
+    EXPECT_NEAR(a_scaled[2], g_rot_imu[2] + a_lin_imu[2] * r2, 1e-6);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

@@ -189,34 +189,95 @@ inline double scaleWheelVelForHostClock(double vel_rad_s, double rate)
     return vel_rad_s * r;
 }
 
-// Preserve static gravity (+g along +z_world rotated into IMU frame via world_q_imu) unchanged,
+inline std::array<double, 3> rotateVecByUnitQuat(const std::array<double, 4> &q_xyzw,
+                                                 const std::array<double, 3> &v)
+{
+    const double qx = q_xyzw[0];
+    const double qy = q_xyzw[1];
+    const double qz = q_xyzw[2];
+    const double qw = q_xyzw[3];
+    const double tx = 2.0 * (qy * v[2] - qz * v[1]);
+    const double ty = 2.0 * (qz * v[0] - qx * v[2]);
+    const double tz = 2.0 * (qx * v[1] - qy * v[0]);
+    return {
+        v[0] + qw * tx + (qy * tz - qz * ty),
+        v[1] + qw * ty + (qz * tx - qx * tz),
+        v[2] + qw * tz + (qx * ty - qy * tx),
+    };
+}
+
+// Resolves the constant gravity specific-force vector expressed in the IMU sensor's orientation
+// reference frame (`ref`). Supports both world-referenced (ENU) and Gazebo spawn-relative
+// (`ref = imu_spawn`) orientations on arbitrarily mounted (inverted/tilted) IMUs.
+inline std::array<double, 3> resolveRefGravityForRateScale(const std::array<double, 3> &imu_accel_vec,
+                                                           const std::array<double, 3> &imu_gyro_vec,
+                                                           const std::array<double, 4> &ref_q_imu,
+                                                           bool                         orientation_valid,
+                                                           bool                        &has_ref_gravity,
+                                                           std::array<double, 3>       &ref_gravity_mps2,
+                                                           double                       gravity_mps2 = 9.80665)
+{
+    if (has_ref_gravity) return ref_gravity_mps2;
+    const std::array<double, 3> default_g{0.0, 0.0, gravity_mps2};
+    if (!orientation_valid) return default_g;
+
+    const double n2 = ref_q_imu[0] * ref_q_imu[0] + ref_q_imu[1] * ref_q_imu[1] +
+                      ref_q_imu[2] * ref_q_imu[2] + ref_q_imu[3] * ref_q_imu[3];
+    if (!std::isfinite(n2) || n2 <= 1e-9) return default_g;
+    const double                inv_n = 1.0 / std::sqrt(n2);
+    const std::array<double, 4> q_unit{
+        ref_q_imu[0] * inv_n, ref_q_imu[1] * inv_n, ref_q_imu[2] * inv_n, ref_q_imu[3] * inv_n};
+
+    const double a_norm = std::sqrt(imu_accel_vec[0] * imu_accel_vec[0] +
+                                    imu_accel_vec[1] * imu_accel_vec[1] +
+                                    imu_accel_vec[2] * imu_accel_vec[2]);
+    const double g_norm = std::sqrt(imu_gyro_vec[0] * imu_gyro_vec[0] +
+                                    imu_gyro_vec[1] * imu_gyro_vec[1] +
+                                    imu_gyro_vec[2] * imu_gyro_vec[2]);
+    if (!std::isfinite(a_norm) || a_norm <= 1e-6) return default_g;
+
+    const std::array<double, 3> ref_a_vec = rotateVecByUnitQuat(q_unit, imu_accel_vec);
+    const bool                  is_stationary =
+        std::isfinite(g_norm) && g_norm < 0.05 && std::abs(a_norm - gravity_mps2) < 0.15;
+    if (is_stationary)
+    {
+        const double scale = gravity_mps2 / a_norm;
+        ref_gravity_mps2   = {ref_a_vec[0] * scale, ref_a_vec[1] * scale, ref_a_vec[2] * scale};
+        has_ref_gravity    = true;
+        return ref_gravity_mps2;
+    }
+
+    // Non-stationary initial sample: if rotated accel already aligns with +Z_world, use world +Z
+    // without locking linear acceleration into gravity; otherwise use the instantaneous direction.
+    const double cos_up = ref_a_vec[2] / a_norm;
+    if (cos_up > 0.90) return default_g;
+    const double scale = gravity_mps2 / a_norm;
+    return {ref_a_vec[0] * scale, ref_a_vec[1] * scale, ref_a_vec[2] * scale};
+}
+
+// Preserve static gravity (ref_gravity_mps2 rotated into IMU frame via ref_q_imu^T) unchanged,
 // and scale the dynamic linear-acceleration part by r^2 so dv = a_lin * dt_host^2 matches physics.
 // When orientation_valid is false (e.g. raw 6-axis inverted/tilted IMU), return imu_accel_vec
 // unchanged instead of assuming an upright +Z gravity vector.
-inline std::array<double, 3> scaleAccelForHostClock(const std::array<double, 3> &imu_accel_vec,
-                                                    const std::array<double, 4> &world_q_imu,
-                                                    bool                         orientation_valid,
-                                                    double                       rate,
-                                                    double                       gravity_mps2 = 9.80665)
+inline std::array<double, 3> scaleAccelForHostClockWithRefGravity(const std::array<double, 3> &imu_accel_vec,
+                                                                  const std::array<double, 4> &ref_q_imu,
+                                                                  bool                         orientation_valid,
+                                                                  double                       rate,
+                                                                  const std::array<double, 3> &ref_gravity_mps2)
 {
     const double r = sanitizeSimRate(rate);
     if (r == 1.0 || !orientation_valid) return imu_accel_vec;
 
-    const double qx = world_q_imu[0];
-    const double qy = world_q_imu[1];
-    const double qz = world_q_imu[2];
-    const double qw = world_q_imu[3];
+    const double qx = ref_q_imu[0];
+    const double qy = ref_q_imu[1];
+    const double qz = ref_q_imu[2];
+    const double qw = ref_q_imu[3];
     const double n2 = qx * qx + qy * qy + qz * qz + qw * qw;
     if (!std::isfinite(n2) || n2 <= 1e-9) return imu_accel_vec;
 
-    const double inv = 1.0 / n2;
-    // imu_g_vec = world_R_imu^T * (0, 0, +g)^T:
-    //   r20 = 2*(qx*qz - qw*qy), r21 = 2*(qy*qz + qw*qx), r22 = 1 - 2*(qx*qx + qy*qy).
-    const std::array<double, 3> imu_g_vec{
-        2.0 * (qx * qz - qw * qy) * inv * gravity_mps2,
-        2.0 * (qy * qz + qw * qx) * inv * gravity_mps2,
-        (1.0 - 2.0 * (qx * qx + qy * qy) * inv) * gravity_mps2,
-    };
+    const double                inv_n = 1.0 / std::sqrt(n2);
+    const std::array<double, 4> q_inv{-qx * inv_n, -qy * inv_n, -qz * inv_n, qw * inv_n};
+    const std::array<double, 3> imu_g_vec = rotateVecByUnitQuat(q_inv, ref_gravity_mps2);
 
     const double r2 = r * r;
     return {
@@ -224,6 +285,16 @@ inline std::array<double, 3> scaleAccelForHostClock(const std::array<double, 3> 
         imu_g_vec[1] + (imu_accel_vec[1] - imu_g_vec[1]) * r2,
         imu_g_vec[2] + (imu_accel_vec[2] - imu_g_vec[2]) * r2,
     };
+}
+
+inline std::array<double, 3> scaleAccelForHostClock(const std::array<double, 3> &imu_accel_vec,
+                                                    const std::array<double, 4> &world_q_imu,
+                                                    bool                         orientation_valid,
+                                                    double                       rate,
+                                                    double                       gravity_mps2 = 9.80665)
+{
+    return scaleAccelForHostClockWithRefGravity(
+        imu_accel_vec, world_q_imu, orientation_valid, rate, {0.0, 0.0, gravity_mps2});
 }
 
 inline int64_t scaleScanDurationNsForHostClock(int64_t sim_dur_ns, double rate)
