@@ -1,0 +1,36 @@
+# Generic diff-drive rig motor configuration (maxon_can drive-law gate fixture) — claims nothing about any physical robot.
+# Consumed by GazeboMotorStack over GZS1; zero CAN keys.
+
+motor_type: maxon_can
+wheel_radius_m: 0.08
+wheel_base_m: 0.50
+gear_ratio: 20.0
+
+calibration:
+  invert_left: false
+  invert_right: false
+
+joystick:
+  max_v: 1.5
+  max_w: 1.0
+
+control:
+  loop_hz: 50
+  hold_at_dock: false
+  motor_detail_enabled: true
+  fault_recovery_s: 0.5
+
+maxon:
+  counts_per_motor_rev: 4096
+  cmd_units_per_motor_rev: 60
+
+gazebo:
+  state_endpoint: "tcp://127.0.0.1:26550"
+  command_endpoint: "tcp://127.0.0.1:26551"
+  # Derived fixture value: real MaxonActuator forced command refresh is 500 ms (kWriteRefreshPeriod),
+  # so the simulated wheel watchdog must exceed 500 ms to let G9 observe gated GZ_WHEEL_CMD frames
+  # without tripping watchdog stop during steady cruise. Models UNKNOWN real EPOS4 comm-loss timeout
+  # (adapters/agent_drive/FIDELITY.md row M-WD).
+  watchdog_ms: 800
+  max_wheel_speed_rad_s: 25.0
+  drive_bus_voltage_v: 24.0
