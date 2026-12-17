@@ -5,6 +5,22 @@
      so noise is never applied twice. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- Opt-in OpenCR 1.0 ICM-20648 IMU realism args (all default to existing baseline values;
+       native Gazebo <imu> noise block stays OFF unless enable_gz_imu_noise:=true or imu_realism_preset!=none).
+       Named preset icm20648_datasheet: TDK InvenSense ICM-20648 noise density
+       6.5 mdps/sqrt(Hz) (0.0001134464 rad/s/sqrt(Hz) -> 0.0011345 rad/s @ 100 Hz) and
+       100 ug/sqrt(Hz) (0.000980665 m/s^2/sqrt(Hz) -> 0.0098067 m/s^2 @ 100 Hz). -->
+  <xacro:arg name="imu_realism_preset" default="none"/>
+  <xacro:arg name="imu_gyro_bias_rw" default="0.0001"/>
+  <xacro:arg name="imu_accel_bias_rw" default="0.0005"/>
+  <xacro:arg name="imu_turnon_bias_radps" default="0.0002"/>
+  <xacro:arg name="imu_stamp_latency_s" default="0.010"/>
+  <xacro:property name="_arg_opencr_imu_preset" value="$(arg imu_realism_preset)"/>
+  <xacro:property name="_arg_opencr_gyro_bias_rw" value="$(arg imu_gyro_bias_rw)"/>
+  <xacro:property name="_arg_opencr_accel_bias_rw" value="$(arg imu_accel_bias_rw)"/>
+  <xacro:property name="_arg_opencr_turnon_bias_radps" value="$(arg imu_turnon_bias_radps)"/>
+  <xacro:property name="_arg_opencr_stamp_latency_s" value="$(arg imu_stamp_latency_s)"/>
+
   <xacro:macro name="opencr_imu" params="
       parent:=base_link
       link_name:=imu_link
@@ -15,11 +31,27 @@
       topic:=/imu/raw
       enable_sensor:=true
       enable_gz_imu_noise:=false
+      imu_realism_preset:=${_arg_opencr_imu_preset}
       gyro_noise_stddev:=0.00113
-      accel_noise_stddev:=0.00981">
+      accel_noise_stddev:=0.00981
+      imu_gyro_bias_rw:=${_arg_opencr_gyro_bias_rw}
+      imu_accel_bias_rw:=${_arg_opencr_accel_bias_rw}
+      imu_turnon_bias_radps:=${_arg_opencr_turnon_bias_radps}
+      imu_stamp_latency_s:=${_arg_opencr_stamp_latency_s}
+      accel_turnon_bias_mps2:=0.005
+      gyro_dynamic_bias_correlation_time:=300.0
+      accel_dynamic_bias_correlation_time:=300.0">
 
     <xacro:property name="_en_opencr_imu" value="${str(enable_sensor).lower() == 'true'}"/>
-    <xacro:property name="_en_opencr_gz_noise" value="${str(enable_gz_imu_noise).lower() == 'true'}"/>
+    <xacro:property name="_opencr_preset" value="${str(imu_realism_preset).strip().lower()}"/>
+    <xacro:property name="_opencr_is_icm20648" value="${_opencr_preset == 'icm20648_datasheet'}"/>
+    <xacro:property name="_en_opencr_gz_noise" value="${str(enable_gz_imu_noise).lower() == 'true' or (_opencr_preset != '' and _opencr_preset != 'none')}"/>
+    <xacro:property name="_eff_opencr_gyro_std" value="${0.00011344640137963142 * (float(update_rate) ** 0.5) if _opencr_is_icm20648 else float(gyro_noise_stddev)}"/>
+    <xacro:property name="_eff_opencr_accel_std" value="${0.000980665 * (float(update_rate) ** 0.5) if _opencr_is_icm20648 else float(accel_noise_stddev)}"/>
+    <xacro:property name="_eff_opencr_gyro_rw" value="${float(imu_gyro_bias_rw)}"/>
+    <xacro:property name="_eff_opencr_accel_rw" value="${float(imu_accel_bias_rw)}"/>
+    <xacro:property name="_eff_opencr_turnon_gyro" value="${float(imu_turnon_bias_radps)}"/>
+    <xacro:property name="_eff_opencr_stamp_latency_s" value="${float(imu_stamp_latency_s)}"/>
 
     <link name="${link_name}">
       <inertial>
@@ -51,14 +83,14 @@
           <xacro:if value="${_en_opencr_gz_noise}">
             <imu>
               <angular_velocity>
-                <x><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev></noise></x>
-                <y><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev></noise></y>
-                <z><noise type="gaussian"><mean>0.0</mean><stddev>${gyro_noise_stddev}</stddev></noise></z>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>${_eff_opencr_gyro_std}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${_eff_opencr_turnon_gyro}</bias_stddev><dynamic_bias_stddev>${_eff_opencr_gyro_rw}</dynamic_bias_stddev><dynamic_bias_correlation_time>${gyro_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>${_eff_opencr_gyro_std}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${_eff_opencr_turnon_gyro}</bias_stddev><dynamic_bias_stddev>${_eff_opencr_gyro_rw}</dynamic_bias_stddev><dynamic_bias_correlation_time>${gyro_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>${_eff_opencr_gyro_std}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${_eff_opencr_turnon_gyro}</bias_stddev><dynamic_bias_stddev>${_eff_opencr_gyro_rw}</dynamic_bias_stddev><dynamic_bias_correlation_time>${gyro_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></z>
               </angular_velocity>
               <linear_acceleration>
-                <x><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev></noise></x>
-                <y><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev></noise></y>
-                <z><noise type="gaussian"><mean>0.0</mean><stddev>${accel_noise_stddev}</stddev></noise></z>
+                <x><noise type="gaussian"><mean>0.0</mean><stddev>${_eff_opencr_accel_std}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${accel_turnon_bias_mps2}</bias_stddev><dynamic_bias_stddev>${_eff_opencr_accel_rw}</dynamic_bias_stddev><dynamic_bias_correlation_time>${accel_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></x>
+                <y><noise type="gaussian"><mean>0.0</mean><stddev>${_eff_opencr_accel_std}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${accel_turnon_bias_mps2}</bias_stddev><dynamic_bias_stddev>${_eff_opencr_accel_rw}</dynamic_bias_stddev><dynamic_bias_correlation_time>${accel_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></y>
+                <z><noise type="gaussian"><mean>0.0</mean><stddev>${_eff_opencr_accel_std}</stddev><bias_mean>0.0</bias_mean><bias_stddev>${accel_turnon_bias_mps2}</bias_stddev><dynamic_bias_stddev>${_eff_opencr_accel_rw}</dynamic_bias_stddev><dynamic_bias_correlation_time>${accel_dynamic_bias_correlation_time}</dynamic_bias_correlation_time></noise></z>
               </linear_acceleration>
             </imu>
           </xacro:if>
