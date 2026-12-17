@@ -211,37 +211,6 @@
       topic="${fleet_imu_raw_topic}"
       enable_sensor="true"/>
 
-  <!-- Swappable 360-deg 2D LiDAR on forward Waffle Pi manipulation mount (-0.024, 0, 0.132). -->
-  <xacro:tb3_lidar_2d
-      parent="base_link"
-      link_name="lidar_0_link"
-      joint_name="lidar_0_joint"
-      xyz="-0.024 0.0 0.132"
-      rpy="0 0 0"
-      lidar_model="$(arg lidar_model)"
-      lidar_backend="$(arg lidar_backend)"
-      gpu_lidar_sub_sweeps="$(arg gpu_lidar_sub_sweeps)"
-      slices_per_rev="$(arg slices_per_rev)"
-      lidar_noise_std_m="$(arg lidar_noise_std_m)"
-      lidar_scan_rate_hz="$(arg lidar_scan_rate_hz)"
-      lidar_low_remission_max_range_m="$(arg lidar_low_remission_max_range_m)"
-      lidar_heavy_tail_prob="$(arg lidar_heavy_tail_prob)"
-      lidar_burst_dropout_prob="$(arg lidar_burst_dropout_prob)"
-      lidar_edge_veiling_prob="$(arg lidar_edge_veiling_prob)"
-      lidar_beam_angle_jitter_rad="$(arg lidar_beam_angle_jitter_rad)"
-      lidar_grazing_noise_scale_m="$(arg lidar_grazing_noise_scale_m)"
-      lidar_grazing_dropout_prob="$(arg lidar_grazing_dropout_prob)"
-      lidar_physical_intensity_scaling="$(arg lidar_physical_intensity_scaling)"
-      gz_topic="${fleet_lidar0_scan_topic}"
-      swept_topic="${fleet_lidar0_swept_topic}"
-      gpu_raw_topic="${fleet_lidar0_gpu_raw_topic}"
-      fault_topic="${fleet_lidar_fault_topic}"
-      reset_topic="${fleet_reset_topic}"
-      marker_ns_prefix="${fleet_marker_ns_prefix}"
-      noise_seed="$(arg lidar_0_noise_seed)"
-      fleet_has_ns="${fleet_has_ns}"
-      phase_offset_ns="$(arg lidar_phase_offset_ns)"/>
-
   <!-- OpenMANIPULATOR-X 4-DOF arm + symmetric parallel gripper + wrist D435. -->
   <xacro:open_manipulator_x
       parent="base_link"
@@ -268,6 +237,39 @@
       d435_color_height="${col_h}"
       d435_color_fps="${col_fps}"/>
 
+  <!-- Swappable 360-deg 2D LiDAR at exact base_t_lidar0 = (-0.024, 0, 0.132):
+       attached to fixed link1 (-0.092, 0, 0.094) + (0.068, 0, 0.038) so DART treats
+       link1 <-> lidar_0_link as adjacent while articulated links still self-collide with both. -->
+  <xacro:tb3_lidar_2d
+      parent="link1"
+      link_name="lidar_0_link"
+      joint_name="lidar_0_joint"
+      xyz="0.068 0.0 0.038"
+      rpy="0 0 0"
+      lidar_model="$(arg lidar_model)"
+      lidar_backend="$(arg lidar_backend)"
+      gpu_lidar_sub_sweeps="$(arg gpu_lidar_sub_sweeps)"
+      slices_per_rev="$(arg slices_per_rev)"
+      lidar_noise_std_m="$(arg lidar_noise_std_m)"
+      lidar_scan_rate_hz="$(arg lidar_scan_rate_hz)"
+      lidar_low_remission_max_range_m="$(arg lidar_low_remission_max_range_m)"
+      lidar_heavy_tail_prob="$(arg lidar_heavy_tail_prob)"
+      lidar_burst_dropout_prob="$(arg lidar_burst_dropout_prob)"
+      lidar_edge_veiling_prob="$(arg lidar_edge_veiling_prob)"
+      lidar_beam_angle_jitter_rad="$(arg lidar_beam_angle_jitter_rad)"
+      lidar_grazing_noise_scale_m="$(arg lidar_grazing_noise_scale_m)"
+      lidar_grazing_dropout_prob="$(arg lidar_grazing_dropout_prob)"
+      lidar_physical_intensity_scaling="$(arg lidar_physical_intensity_scaling)"
+      gz_topic="${fleet_lidar0_scan_topic}"
+      swept_topic="${fleet_lidar0_swept_topic}"
+      gpu_raw_topic="${fleet_lidar0_gpu_raw_topic}"
+      fault_topic="${fleet_lidar_fault_topic}"
+      reset_topic="${fleet_reset_topic}"
+      marker_ns_prefix="${fleet_marker_ns_prefix}"
+      noise_seed="$(arg lidar_0_noise_seed)"
+      fleet_has_ns="${fleet_has_ns}"
+      phase_offset_ns="$(arg lidar_phase_offset_ns)"/>
+
   <!-- Opt-in front bumper contact sensor (default OFF; sits cleanly outside tb3_base_col x in [-0.197, +0.069]). -->
   <xacro:bumper_contact
       name="front_bumper"
@@ -278,6 +280,25 @@
       size_z="0.060"
       topic="${fleet_bumper_contacts_topic}"
       enable="$(arg enable_bumper_contact)"/>
+
+  <!-- Enable DART self-collision for arm-vs-chassis/LiDAR contact while keeping base-adjacent links clear. -->
+  <gazebo>
+    <self_collide>true</self_collide>
+  </gazebo>
+  <gazebo reference="base_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="lidar_0_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link3"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link4"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link5"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="gripper_left_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="gripper_right_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="wrist_d435_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="link1"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="link2"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="left_wheel_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="right_wheel_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="caster_back_left_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="caster_back_right_link"><self_collide>false</self_collide></gazebo>
 
   <gazebo>
     <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">

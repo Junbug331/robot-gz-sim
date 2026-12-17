@@ -11,13 +11,17 @@ if(NOT TARGET PkgConfig::LIBZMQ)
     pkg_check_modules(LIBZMQ REQUIRED IMPORTED_TARGET libzmq)
 endif()
 
+find_package(Threads REQUIRED)
+
 add_library(gazebo_sim_link_client STATIC
     src/GazeboSimLinkMessages.cpp
     src/GazeboSimLinkSockets.cpp
+    src/Stl27lPacketPacer.cpp
+    src/WheelStateClockAndFaultTracker.cpp
 )
 target_include_directories(gazebo_sim_link_client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(gazebo_sim_link_client PUBLIC cxx_std_17)
-target_link_libraries(gazebo_sim_link_client PRIVATE PkgConfig::LIBZMQ)
+target_link_libraries(gazebo_sim_link_client PRIVATE PkgConfig::LIBZMQ PUBLIC Threads::Threads)
 
 if(PROJECT_IS_TOP_LEVEL)
     enable_testing()
@@ -267,4 +271,31 @@ if(GAZEBO_SIM_BUILD_TESTS)
     )
     target_link_libraries(test_contact_monitor PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_contact_monitor_test COMMAND test_contact_monitor)
+
+    add_executable(test_stl27l_packet_pacer
+        tests/test_stl27l_packet_pacer.cpp
+    )
+    target_compile_features(test_stl27l_packet_pacer PRIVATE cxx_std_17)
+    target_link_libraries(test_stl27l_packet_pacer PRIVATE
+        gazebo_sim_link_client GTest::gtest_main)
+    add_test(NAME gazebo_sim_stl27l_packet_pacer_test COMMAND test_stl27l_packet_pacer)
+
+    add_executable(test_wheel_clock_and_fault_tracker
+        tests/test_wheel_clock_and_fault_tracker.cpp
+    )
+    target_compile_features(test_wheel_clock_and_fault_tracker PRIVATE cxx_std_17)
+    target_link_libraries(test_wheel_clock_and_fault_tracker PRIVATE
+        gazebo_sim_link_client GTest::gtest_main)
+    add_test(NAME gazebo_sim_wheel_clock_and_fault_tracker_test COMMAND test_wheel_clock_and_fault_tracker)
+
+    add_executable(test_arm_self_collision_guard
+        ../plugins/tests/test_arm_self_collision.cpp
+    )
+    target_compile_features(test_arm_self_collision_guard PRIVATE cxx_std_17)
+    target_include_directories(test_arm_self_collision_guard PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../plugins/gazebo_arm"
+    )
+    target_link_libraries(test_arm_self_collision_guard PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_arm_self_collision_guard_test COMMAND test_arm_self_collision_guard)
 endif()

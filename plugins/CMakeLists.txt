@@ -185,6 +185,25 @@ if(BUILD_TESTING)
     target_compile_options(test_arm_trajectory_policy PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_arm_trajectory_policy COMMAND test_arm_trajectory_policy)
 
+    add_executable(test_arm_self_collision
+        tests/test_arm_self_collision.cpp
+    )
+    target_compile_definitions(test_arm_self_collision PRIVATE GAZEBO_SIM_TEST_WITH_GZ_PLUGIN=1)
+    target_include_directories(test_arm_self_collision PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_arm
+    )
+    target_link_libraries(test_arm_self_collision PRIVATE
+        Gzs1ArmPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest_main
+    )
+    target_compile_options(test_arm_self_collision PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_arm_self_collision COMMAND test_arm_self_collision)
+
     add_executable(test_walking_person_trajectory
         ../cpp/tests/test_walking_person_trajectory.cpp
     )
