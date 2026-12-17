@@ -10,6 +10,24 @@
   <xacro:property name="d435_common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
   <xacro:property name="d435_deg_to_rad" value="0.017453292519943295"/>
 
+  <!-- Opt-in RealSense D435i depth realism args (all default OFF / 0.0 for zero regression).
+       Presets:
+         none          : quad=0.0,   edge_drop=0.0,  edge_jump=0.15 m, edge_noise=0.0 m,   glare_drop=0.0
+         d435i_typical : quad=0.005, edge_drop=0.25, edge_jump=0.15 m, edge_noise=0.015 m, glare_drop=0.015 (<=2% RMS @ 2 m)
+         d435i_harsh   : quad=0.010, edge_drop=0.50, edge_jump=0.10 m, edge_noise=0.035 m, glare_drop=0.05  (2.0% RMS @ 2 m) -->
+  <xacro:arg name="depth_realism_preset" default="none"/>
+  <xacro:arg name="depth_quad_noise_coeff" default="0.0"/>
+  <xacro:arg name="depth_edge_dropout_prob" default="0.0"/>
+  <xacro:arg name="depth_edge_jump_m" default="0.15"/>
+  <xacro:arg name="depth_edge_noise_std_m" default="0.0"/>
+  <xacro:arg name="depth_glare_dropout_prob" default="0.0"/>
+  <xacro:property name="_arg_depth_realism_preset" value="$(arg depth_realism_preset)"/>
+  <xacro:property name="_arg_depth_quad_noise_coeff" value="$(arg depth_quad_noise_coeff)"/>
+  <xacro:property name="_arg_depth_edge_dropout_prob" value="$(arg depth_edge_dropout_prob)"/>
+  <xacro:property name="_arg_depth_edge_jump_m" value="$(arg depth_edge_jump_m)"/>
+  <xacro:property name="_arg_depth_edge_noise_std_m" value="$(arg depth_edge_noise_std_m)"/>
+  <xacro:property name="_arg_depth_glare_dropout_prob" value="$(arg depth_glare_dropout_prob)"/>
+
   <xacro:macro name="realsense_d435" params="
       name:=wrist_d435
       parent:=link5
@@ -34,7 +52,21 @@
       color_fps:=30
       color_hfov_deg:=69.4
       color_noise_stddev:=0.005
-      infra_noise_stddev:=0.007">
+      infra_noise_stddev:=0.007
+      depth_realism_preset:=${_arg_depth_realism_preset}
+      depth_quad_noise_coeff:=${_arg_depth_quad_noise_coeff}
+      depth_edge_dropout_prob:=${_arg_depth_edge_dropout_prob}
+      depth_edge_jump_m:=${_arg_depth_edge_jump_m}
+      depth_edge_noise_std_m:=${_arg_depth_edge_noise_std_m}
+      depth_glare_dropout_prob:=${_arg_depth_glare_dropout_prob}
+      enable_gz_depth_noise:=false
+      enable_cpu_depth_plugin:=false
+      cpu_depth_topic:=__default__
+      cpu_depth_cols:=64
+      cpu_depth_rows:=48
+      cpu_depth_vfov_deg:=58.0
+      cpu_depth_noise_std_m:=0.0
+      cpu_depth_rng_seed:=101">
 
     <xacro:property name="_rlink" value="${name + '_link' if root_link == '__default__' else root_link}"/>
     <xacro:property name="_rjoint" value="${name + '_joint' if root_joint == '__default__' else root_joint}"/>
@@ -45,6 +77,15 @@
     <xacro:property name="_en_ir2" value="${str(enable_infra2).lower() == 'true'}"/>
     <xacro:property name="_depth_hfov_rad" value="${float(depth_hfov_deg) * d435_deg_to_rad}"/>
     <xacro:property name="_color_hfov_rad" value="${float(color_hfov_deg) * d435_deg_to_rad}"/>
+    <xacro:property name="_d435_preset" value="${str(depth_realism_preset).strip().lower()}"/>
+    <xacro:property name="_d435_quad_coeff" value="${float(depth_quad_noise_coeff) if float(depth_quad_noise_coeff) &gt; 0.0 else (0.005 if _d435_preset == 'd435i_typical' else (0.010 if _d435_preset == 'd435i_harsh' else 0.0))}"/>
+    <xacro:property name="_d435_edge_drop" value="${float(depth_edge_dropout_prob) if float(depth_edge_dropout_prob) &gt; 0.0 else (0.25 if _d435_preset == 'd435i_typical' else (0.50 if _d435_preset == 'd435i_harsh' else 0.0))}"/>
+    <xacro:property name="_d435_edge_jump" value="${0.10 if (_d435_preset == 'd435i_harsh' and float(depth_edge_jump_m) == 0.15) else float(depth_edge_jump_m)}"/>
+    <xacro:property name="_d435_edge_noise" value="${float(depth_edge_noise_std_m) if float(depth_edge_noise_std_m) &gt; 0.0 else (0.015 if _d435_preset == 'd435i_typical' else (0.035 if _d435_preset == 'd435i_harsh' else 0.0))}"/>
+    <xacro:property name="_d435_glare_drop" value="${float(depth_glare_dropout_prob) if float(depth_glare_dropout_prob) &gt; 0.0 else (0.015 if _d435_preset == 'd435i_typical' else (0.05 if _d435_preset == 'd435i_harsh' else 0.0))}"/>
+    <xacro:property name="_en_gz_depth_noise" value="${str(enable_gz_depth_noise).lower() == 'true'}"/>
+    <xacro:property name="_en_cpu_depth_plugin" value="${str(enable_cpu_depth_plugin).lower() == 'true'}"/>
+    <xacro:property name="_cpu_depth_topic" value="${_ns + '/depth/image' if cpu_depth_topic == '__default__' else cpu_depth_topic}"/>
 
     <link name="${_rlink}">
       <inertial>
@@ -192,8 +233,39 @@
               <near>${depth_min_m}</near>
               <far>${depth_clip_far_m}</far>
             </clip>
+            <xacro:if value="${_en_gz_depth_noise and _d435_quad_coeff &gt; 0.0}">
+              <noise>
+                <type>gaussian</type>
+                <mean>0.0</mean>
+                <stddev>${_d435_quad_coeff}</stddev>
+              </noise>
+            </xacro:if>
           </camera>
         </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <xacro:if value="${_en_cpu_depth_plugin}">
+      <gazebo>
+        <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
+          <link_name>${_rlink}</link_name>
+          <topic>${_cpu_depth_topic}</topic>
+          <cols>${cpu_depth_cols}</cols>
+          <rows>${cpu_depth_rows}</rows>
+          <fov_h_deg>${depth_hfov_deg}</fov_h_deg>
+          <fov_v_deg>${cpu_depth_vfov_deg}</fov_v_deg>
+          <min_depth_m>${depth_min_m}</min_depth_m>
+          <max_depth_m>${depth_clip_far_m}</max_depth_m>
+          <rate_hz>${depth_fps}</rate_hz>
+          <noise_std_m>${cpu_depth_noise_std_m}</noise_std_m>
+          <depth_realism_preset>${_d435_preset}</depth_realism_preset>
+          <depth_quad_noise_coeff>${_d435_quad_coeff}</depth_quad_noise_coeff>
+          <depth_edge_dropout_prob>${_d435_edge_drop}</depth_edge_dropout_prob>
+          <depth_edge_jump_m>${_d435_edge_jump}</depth_edge_jump_m>
+          <depth_edge_noise_std_m>${_d435_edge_noise}</depth_edge_noise_std_m>
+          <depth_glare_dropout_prob>${_d435_glare_drop}</depth_glare_dropout_prob>
+          <rng_seed>${cpu_depth_rng_seed}</rng_seed>
+        </plugin>
       </gazebo>
     </xacro:if>
 

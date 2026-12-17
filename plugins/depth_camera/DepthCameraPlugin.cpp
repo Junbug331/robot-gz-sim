@@ -443,6 +443,39 @@ void DepthCameraPlugin::Configure(const gz::sim::Entity &entity,
     }
 
     std::string err;
+    DepthRealismConfig realism_cfg{};
+    const std::string realism_preset = sdf->Get<std::string>("depth_realism_preset", "none").first;
+    if (!resolveDepthRealismPreset(realism_preset, realism_cfg, err))
+    {
+        spdlog::error("[Gazebo/DepthCamera] invalid realism preset for '{}': {}", topic_, err);
+        return;
+    }
+    if (sdf->HasElement("depth_quad_noise_coeff"))
+    {
+        realism_cfg.quad_noise_coeff = sdf->Get<double>("depth_quad_noise_coeff");
+    }
+    if (sdf->HasElement("depth_edge_dropout_prob"))
+    {
+        realism_cfg.edge_dropout_prob = sdf->Get<double>("depth_edge_dropout_prob");
+    }
+    if (sdf->HasElement("depth_edge_jump_m"))
+    {
+        realism_cfg.edge_jump_m = sdf->Get<double>("depth_edge_jump_m");
+    }
+    if (sdf->HasElement("depth_edge_noise_std_m"))
+    {
+        realism_cfg.edge_noise_std_m = sdf->Get<double>("depth_edge_noise_std_m");
+    }
+    if (sdf->HasElement("depth_glare_dropout_prob"))
+    {
+        realism_cfg.glare_dropout_prob = sdf->Get<double>("depth_glare_dropout_prob");
+    }
+    if (!validateDepthRealismConfig(realism_cfg, err))
+    {
+        spdlog::error("[Gazebo/DepthCamera] invalid realism config for '{}': {}", topic_, err);
+        return;
+    }
+
     if (!raycaster_.configure(cfg, err))
     {
         spdlog::error("[Gazebo/DepthCamera] invalid config for '{}': {}", topic_, err);
@@ -461,14 +494,20 @@ void DepthCameraPlugin::Configure(const gz::sim::Entity &entity,
     const uint32_t requested_seed = static_cast<uint32_t>(sdf->Get<unsigned int>("rng_seed", 0u).first);
     bool           from_entropy   = false;
     rng_seed_                     = resolveSeed32(requested_seed, &from_entropy);
+    realism_seed_                 = deriveSensorSeed(rng_seed_, 0x44343335ULL);
     rng_.seed(rng_seed_);
+    realism_rng_.seed(realism_seed_);
+    realism_cfg_           = realism_cfg;
     accum_s_               = period_s_;
     published_frame_count_ = 0u;
     configured_            = true;
     invalidateSharedDepthWorldCache();
     spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m "
+                 "realism={} quad={:.4f} edge_drop={:.3f}(jump={:.2f}m,std={:.3f}m) glare_drop={:.3f} "
                  "rng_seed={}({})",
                  link_name, topic_, cfg.cols, cfg.rows, rate_hz_, cfg.min_depth_m, cfg.max_depth_m,
+                 realism_preset, realism_cfg_.quad_noise_coeff, realism_cfg_.edge_dropout_prob,
+                 realism_cfg_.edge_jump_m, realism_cfg_.edge_noise_std_m, realism_cfg_.glare_dropout_prob,
                  rng_seed_, from_entropy ? "entropy" : "explicit");
 }
 
@@ -476,7 +515,9 @@ void DepthCameraPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityCompon
 {
     accum_s_ = period_s_;
     rng_.seed(rng_seed_);
+    realism_rng_.seed(realism_seed_);
     depth_mm_.clear();
+    realism_orig_scratch_.clear();
     primitives_.clear();
     invalidateSharedDepthWorldCache();
 }
@@ -499,8 +540,14 @@ void DepthCameraPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::si
     const auto capture_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     collectPrimitives(ecm, sim_ns);
-    const DepthPose3 sensor_pose = toDepthPose3(gz::sim::worldPose(link_entity_, ecm));
-    raycaster_.renderDepthMm(sensor_pose, primitives_, depth_mm_, &rng_, &raycaster_scratch_);
+    const DepthPose3 world_T_sensor = toDepthPose3(gz::sim::worldPose(link_entity_, ecm));
+    raycaster_.renderDepthMm(world_T_sensor, primitives_, depth_mm_, &rng_, &raycaster_scratch_);
+    if (realism_cfg_.enabled())
+    {
+        applyDepthRealismPostPass(depth_mm_, raycaster_.config().cols, raycaster_.config().rows,
+                                  raycaster_.config().min_depth_m, raycaster_.config().max_depth_m,
+                                  realism_cfg_, &realism_rng_, &realism_orig_scratch_);
+    }
 
     gz::msgs::Image msg;
     msg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);

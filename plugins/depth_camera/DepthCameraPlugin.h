@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DepthRealismModel.h"
+
 #include <gazebo_sim_policy/DepthCameraRaycaster.h>
 
 #include <cstdint>
@@ -34,6 +36,7 @@ public:
     uint64_t                     publishedFrameCount() const { return published_frame_count_; }
     const std::vector<uint16_t> &lastDepthMm() const { return depth_mm_; }
     std::size_t                  lastPrimitiveCount() const { return primitives_.size(); }
+    const DepthRealismConfig    &realismConfig() const { return realism_cfg_; }
 
 private:
     void collectPrimitives(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns);
@@ -46,9 +49,13 @@ private:
     DepthRaycasterScratch         raycaster_scratch_;
     std::vector<DepthPrimitive>   primitives_;
     std::vector<uint16_t>         depth_mm_;
+    std::vector<uint16_t>         realism_orig_scratch_;
+    DepthRealismConfig            realism_cfg_{};
     uint64_t                      published_frame_count_ = 0u;
     uint32_t                      rng_seed_              = 0u;
+    uint32_t                      realism_seed_          = 0u;
     std::mt19937                  rng_{};
+    std::mt19937                  realism_rng_{};
     std::string                   topic_;
     double                        rate_hz_        = 30.0;
     double                        period_s_       = 1.0 / 30.0;
