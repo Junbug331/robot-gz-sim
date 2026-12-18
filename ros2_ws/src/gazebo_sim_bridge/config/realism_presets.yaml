@@ -13,6 +13,7 @@ presets:
   ideal:
     lidar: {}
     imu: {}
+    depth: {}
     robot_overrides: {}
 
   standard:
@@ -41,6 +42,14 @@ presets:
       imu_vib_accel_per_mps: "0.06"
       imu_vib_gyro_per_mps: "0.006"
       imu_vib_lift_accel_mps2: "0.05"
+    depth:
+      d455_subpixel_rms_px: "0.08"
+      d455_edge_dropout_prob: "0.15"
+      d455_edge_flying_pixel_prob: "0.03"
+      d455_edge_jump_m: "0.15"
+      d455_edge_noise_std_m: "0.015"
+      d455_glare_dropout_prob: "0.015"
+      d455_far_dropout_prob: "0.05"
     robot_overrides:
       lifter_amr:
         lidar_period_jitter_std_s: "0.00015"
@@ -89,6 +98,14 @@ presets:
       imu_vib_accel_per_mps: "0.10"
       imu_vib_gyro_per_mps: "0.010"
       imu_vib_lift_accel_mps2: "0.08"
+    depth:
+      d455_subpixel_rms_px: "0.14"
+      d455_edge_dropout_prob: "0.35"
+      d455_edge_flying_pixel_prob: "0.08"
+      d455_edge_jump_m: "0.10"
+      d455_edge_noise_std_m: "0.035"
+      d455_glare_dropout_prob: "0.05"
+      d455_far_dropout_prob: "0.12"
     robot_overrides:
       trolley_cart:
         lidar_noise_std_m: "0.0065"

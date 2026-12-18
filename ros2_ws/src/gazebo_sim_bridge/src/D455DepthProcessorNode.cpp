@@ -44,6 +44,8 @@ D455DepthProcessorNode::D455DepthProcessorNode(const rclcpp::NodeOptions &option
     noise_cfg_.edge_jump_m            = declare_parameter<double>("edge_jump_m", 0.15);
     noise_cfg_.edge_flying_pixel_prob = declare_parameter<double>("edge_flying_pixel_prob", 0.0);
     noise_cfg_.edge_dropout_prob      = declare_parameter<double>("edge_dropout_prob", 0.0);
+    noise_cfg_.edge_noise_std_m       = declare_parameter<double>("edge_noise_std_m", 0.0);
+    noise_cfg_.glare_dropout_prob     = declare_parameter<double>("glare_dropout_prob", 0.0);
     noise_cfg_.far_dropout_prob       = declare_parameter<double>("far_dropout_prob", 0.0);
     const auto t_opt = declare_parameter<std::vector<double>>("t_color_from_depth_opt_m", {-0.059, 0.0, 0.0});
     if (t_opt.size() == 3u) color_opt_t_depth_opt_m_ = {t_opt[0], t_opt[1], t_opt[2]};
@@ -105,10 +107,13 @@ D455DepthProcessorNode::D455DepthProcessorNode(const rclcpp::NodeOptions &option
         [this](const sensor_msgs::msg::Image::SharedPtr msg) { onRawDepth(msg); });
 
     RCLCPP_INFO(get_logger(),
-                "[D455DepthProcessor] ns=%s B=%.3f m sigma_d=%.3f px range=[%.2f, %.2f] m aligned=%d pc=%d color=%d "
-                "rng_seed=%u(%s)",
+                "[D455DepthProcessor] ns=%s B=%.3f m sigma_d=%.3f px range=[%.2f, %.2f] m "
+                "edge=(drop=%.3f,fly=%.3f,noise=%.4fm,jump=%.2fm) glare=%.3f far=%.3f "
+                "aligned=%d pc=%d color=%d rng_seed=%u(%s)",
                 ns_.c_str(), noise_cfg_.baseline_m, noise_cfg_.subpixel_rms_px, noise_cfg_.min_depth_m,
-                noise_cfg_.max_depth_m, enable_aligned_depth_ ? 1 : 0, enable_pointcloud_ ? 1 : 0,
+                noise_cfg_.max_depth_m, noise_cfg_.edge_dropout_prob, noise_cfg_.edge_flying_pixel_prob,
+                noise_cfg_.edge_noise_std_m, noise_cfg_.edge_jump_m, noise_cfg_.glare_dropout_prob,
+                noise_cfg_.far_dropout_prob, enable_aligned_depth_ ? 1 : 0, enable_pointcloud_ ? 1 : 0,
                 enable_color_ ? 1 : 0, rng_seed_, seed_from_entropy ? "entropy" : "explicit");
 }
 

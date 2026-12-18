@@ -60,7 +60,7 @@ def resolve_realism_overrides(
     canonical = normalize_realism_level(token, doc)
     spec = doc["presets"][canonical]
     merged: dict[str, str] = {}
-    for section in ("lidar", "imu"):
+    for section in ("lidar", "imu", "depth"):
         for k, v in (spec.get(section) or {}).items():
             merged[str(k)] = str(v)
     robot_ov = (spec.get("robot_overrides") or {}).get(robot, {}) or {}

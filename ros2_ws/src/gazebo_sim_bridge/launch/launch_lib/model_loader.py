@@ -363,6 +363,12 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
         sim_view_str = ""
         if isinstance(raw_sv, (list, tuple)) and len(raw_sv) == 2:
             sim_view_str = f"{float(raw_sv[0])} {float(raw_sv[1])}"
+        raw_mxyz = lcfg.get("mount_xyz_m")
+        if isinstance(raw_mxyz, (list, tuple)) and len(raw_mxyz) == 3:
+            mount_xyz_m = [float(raw_mxyz[0]), float(raw_mxyz[1]), float(raw_mxyz[2])]
+        else:
+            mount_xyz_m = [0.0, 0.0, 0.0]
+        mount_yaw_rad = float(lcfg.get("mount_yaw_rad", 0.0))
         return {
             "beams": beams,
             "fov_min_deg": fov_min_deg,
@@ -373,11 +379,14 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
             "max_range_m": max_range_m,
             "upside_down": upside_down,
             "sim_view_deg": sim_view_str,
+            "mount_xyz_m": mount_xyz_m,
+            "mount_yaw_rad": mount_yaw_rad,
             "range_noise_per_m": float(lcfg.get("range_noise_per_m", 0.0004)),
             "range_bias_rw_std": float(lcfg.get("range_bias_rw_std", 0.0005)),
             "dropout_prob": float(lcfg.get("dropout_prob", 0.0)),
             "heavy_tail_prob": float(lcfg.get("heavy_tail_prob", 0.0 if full_circle else 0.005)),
             "burst_dropout_prob": float(lcfg.get("burst_dropout_prob", 0.0 if full_circle else 0.001)),
+            "normal_intensity": float(lcfg.get("normal_intensity", 200.0)),
         }
 
     return {

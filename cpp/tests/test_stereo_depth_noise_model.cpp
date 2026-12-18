@@ -235,6 +235,78 @@ TEST(StereoDepthNoiseModel, Depth2DFlyingPixelsEdgeDropoutAndFarDropoutAreDefaul
     bad = edge_cfg;
     bad.far_dropout_prob = -0.1;
     EXPECT_FALSE(bad.validate(why));
+    bad = edge_cfg;
+    bad.edge_noise_std_m = -0.01;
+    EXPECT_FALSE(bad.validate(why));
+    bad = edge_cfg;
+    bad.glare_dropout_prob = 1.1;
+    EXPECT_FALSE(bad.validate(why));
+}
+
+TEST(StereoDepthNoiseModel, Depth2DEdgeScatterAndGlareDropoutMatchCpuRealismParity)
+{
+    constexpr uint32_t kW = 40u;
+    constexpr uint32_t kH = 30u;
+    std::vector<float> raw(kW * kH, 4.0f);
+    for (uint32_t r = 0; r < kH; ++r)
+    {
+        for (uint32_t c = 0; c < kW / 2u; ++c) raw[r * kW + c] = 1.5f;
+    }
+
+    // Only edge_noise_std_m enabled (zero base noise): interior stays exact, BOTH sides of edge scatter.
+    StereoDepthNoiseConfig cfg{};
+    cfg.subpixel_rms_px   = 0.0;
+    cfg.floor_noise_std_m = 0.0;
+    cfg.edge_jump_m       = 0.15;
+    cfg.edge_noise_std_m  = 0.035;
+    std::string why;
+    ASSERT_TRUE(cfg.validate(why)) << why;
+
+    std::mt19937          rng(2026u);
+    std::vector<uint16_t> out;
+    ASSERT_TRUE(gazebo_sim::applyStereoDepthNoise2DToMm(raw.data(), kW, kH, cfg, &rng, out, why)) << why;
+
+    int edge_scattered = 0;
+    for (uint32_t r = 0; r < kH; ++r)
+    {
+        for (uint32_t c = 0; c < kW; ++c)
+        {
+            const uint16_t mm = out[r * kW + c];
+            if (c == kW / 2u - 1u)
+            {
+                if (mm != 1500u) ++edge_scattered;
+            }
+            else if (c == kW / 2u)
+            {
+                if (mm != 4000u) ++edge_scattered;
+            }
+            else if (c < kW / 2u - 1u)
+            {
+                EXPECT_EQ(mm, 1500u);
+            }
+            else
+            {
+                EXPECT_EQ(mm, 4000u);
+            }
+        }
+    }
+    EXPECT_GT(edge_scattered, 40);
+
+    // Glare dropout drops uniform fraction across flat surface.
+    StereoDepthNoiseConfig glare_cfg{};
+    glare_cfg.subpixel_rms_px    = 0.0;
+    glare_cfg.floor_noise_std_m  = 0.0;
+    glare_cfg.glare_dropout_prob = 0.10;
+    std::mt19937          rng_g(3030u);
+    std::vector<uint16_t> out_g;
+    ASSERT_TRUE(gazebo_sim::applyStereoDepthNoise2DToMm(raw.data(), kW, kH, glare_cfg, &rng_g, out_g, why)) << why;
+    int drops = 0;
+    for (uint16_t mm : out_g)
+    {
+        if (mm == 0u) ++drops;
+    }
+    const double drop_frac = static_cast<double>(drops) / static_cast<double>(out_g.size());
+    EXPECT_NEAR(drop_frac, 0.10, 0.03);
 }
 
 }  // namespace

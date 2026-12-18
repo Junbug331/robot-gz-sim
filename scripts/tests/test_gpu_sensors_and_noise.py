@@ -585,6 +585,232 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
             self.assertEqual(s3d.findtext(".//vertical/samples"), "16")
             self.assertEqual(s3d.findtext(".//horizontal/samples"), "1024")
 
+    def test_gpu_lidar_continuous_se2_reprojection_at_86deg_s_and_1mps(self) -> None:
+        """With 100 Hz pose history, 10-sub-sweep GPU LiDAR produces continuous < 2 mm deskew at 86 deg/s + 1 m/s."""
+        cfg = glc.ComposerConfig(
+            sensor_id=0,
+            num_beams=720,
+            fov_min_deg=-180.0,
+            fov_max_deg=180.0,
+            scan_rate_hz=10.0,
+            sweep_direction=-1,
+            upside_down=True,
+            sub_sweeps_per_rev=10,
+            mount_x_m=0.416,
+            mount_y_m=0.0,
+            mount_yaw_rad=0.0,
+            range_bias_rw_std=0.0,
+            range_noise_per_m=0.0,
+            heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0,
+            seed=123,
+        )
+        composer = glc.RollingShutterLidarComposer(cfg)
+        raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 720.0), 720)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        omega = 1.50  # 86 deg/s
+        vx_w = 0.60
+        vy_w = 0.20
+
+        t0_ns = 1_000_000_000
+        for k in range(16):
+            t_ns = t0_ns + k * 10_000_000
+            t_s = k * 0.01
+            bx = vx_w * t_s
+            by = vy_w * t_s
+            byaw = omega * t_s
+            c_b = math.cos(byaw)
+            s_b = math.sin(byaw)
+            vx_b = c_b * vx_w + s_b * vy_w
+            vy_b = -s_b * vx_w + c_b * vy_w
+            composer.ingest_pose(t_ns, bx, by, byaw, vx_b, vy_b, omega)
+
+        dt_sub_ns = 10_000_000
+        composed = None
+        for step in range(composer.active_captures):
+            t_ns = t0_ns + step * dt_sub_ns
+            t_s = step * 0.01
+            byaw = omega * t_s
+            lx = vx_w * t_s + cfg.mount_x_m * math.cos(byaw)
+            ly = vy_w * t_s + cfg.mount_x_m * math.sin(byaw)
+            raw_r = _ray_square_room(lx, ly, byaw, raw_angles, half_m=4.9)
+            composed = composer.ingest_subscan(t_ns, raw_r, float(raw_angles[0]), raw_inc)
+        assert composed is not None
+        diffs = np.diff(composed.offsets_us)
+        self.assertTrue(np.all(diffs >= 0))
+        self.assertLessEqual(int(diffs.max()), 200)
+
+        errs = []
+        for i in range(composed.ranges_m.size):
+            r = float(composed.ranges_m[i])
+            if r <= 0.1:
+                continue
+            dt_s = int(composed.offsets_us[i]) * 1e-6
+            byaw = omega * dt_s
+            lx = vx_w * dt_s + cfg.mount_x_m * math.cos(byaw)
+            ly = vy_w * dt_s + cfg.mount_x_m * math.sin(byaw)
+            dev_b = composed.angle_min_rad + i * composed.sweep_direction * composed.angle_increment_rad
+            phys_b = -dev_b
+            wx = lx + r * math.cos(byaw + phys_b)
+            wy = ly + r * math.sin(byaw + phys_b)
+            errs.append(min(abs(4.9 - wx), abs(-4.9 - wx), abs(4.9 - wy), abs(-4.9 - wy)))
+        rms_cont = math.sqrt(sum(e * e for e in errs) / len(errs))
+        self.assertLess(rms_cont, 0.002, f"continuous SE(2) GPU LiDAR deskew residual too high: {rms_cont:.4f} m")
+
+    def test_gpu_lidar_edge_stray_physical_intensity_period_jitter_and_ghosts(self) -> None:
+        """GPU LiDAR composer parity: edge stray, physical intensity scaling, period jitter, and world-anchored ghosts."""
+        with tempfile.TemporaryDirectory(prefix="gpu_lidar_parity_") as td:
+            ghost_log = pathlib.Path(td) / "ghosts.jsonl"
+            cfg = glc.ComposerConfig(
+                sensor_id=0,
+                num_beams=360,
+                fov_min_deg=-180.0,
+                fov_max_deg=180.0,
+                scan_rate_hz=10.0,
+                sweep_direction=1,
+                upside_down=False,
+                sub_sweeps_per_rev=1,
+                range_bias_rw_std=0.0,
+                range_noise_per_m=0.0,
+                heavy_tail_prob=0.0,
+                burst_dropout_prob=0.0,
+                edge_stray_prob=1.0,
+                edge_stray_jump_m=0.25,
+                edge_stray_offset_min_m=0.15,
+                edge_stray_offset_max_m=0.40,
+                beam_angle_jitter_rad=0.001,
+                period_jitter_std_s=0.0005,
+                normal_intensity=1000.0,
+                physical_intensity_scaling=True,
+                lone_ghost_rate_per_scan=0.0,
+                lone_ghost_intensity=46500.0,
+                ghost_log_path=str(ghost_log),
+                seed=77,
+            )
+            composer = glc.RollingShutterLidarComposer(cfg)
+            raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 360.0), 360)
+            raw_inc = float(raw_angles[1] - raw_angles[0])
+            raw = np.full(360, 5.0, dtype=np.float32)
+            raw[90:120] = 1.5
+
+            composer.ingest_pose(1_000_000_000, 0.0, 0.0, 0.0)
+            self.assertTrue(composer.enqueue_ghost_command("mode=beam range=1.20 bearing_deg=0.0 sweeps=2 tag=test_g"))
+            scan1 = composer.ingest_subscan(1_000_000_000, raw, float(raw_angles[0]), raw_inc)
+            assert scan1 is not None
+
+            near_int = float(np.median(scan1.intensities[95:115]))
+            far_int = float(np.median(scan1.intensities[200:260]))
+            self.assertGreater(near_int, far_int * 1.5)
+            self.assertTrue(np.all((scan1.ranges_m > 0.0) == (scan1.intensities > 0.0)))
+
+            self.assertAlmostEqual(float(scan1.ranges_m[180]), 1.20, places=2)
+            self.assertAlmostEqual(float(scan1.intensities[180]), 46500.0, places=0)
+
+            edge_vals = [float(scan1.ranges_m[k]) for k in (89, 90, 119, 120)]
+            self.assertTrue(any(abs(v - 1.5) > 0.10 and abs(v - 5.0) > 0.10 for v in edge_vals))
+
+            composer.ingest_pose(1_100_000_000, 0.20, 0.0, 0.0)
+            scan2 = composer.ingest_subscan(1_100_000_000, raw, float(raw_angles[0]), raw_inc)
+            assert scan2 is not None
+            self.assertAlmostEqual(float(scan2.ranges_m[180]), 1.00, places=2)
+
+            periods = [scan1.scan_period_s, scan2.scan_period_s]
+            for k in range(3, 8):
+                composer.ingest_pose(1_000_000_000 + k * 100_000_000, 0.20, 0.0, 0.0)
+                sk = composer.ingest_subscan(1_000_000_000 + k * 100_000_000, raw, float(raw_angles[0]), raw_inc)
+                assert sk is not None
+                periods.append(sk.scan_period_s)
+            self.assertGreater(float(np.std(periods)), 1e-5)
+
+            composer.close()
+            lines = [ln for ln in ghost_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 2)
+            self.assertIn('"tag":"test_g"', lines[0])
+
+    def test_realism_presets_wire_gpu_lidar_and_gpu_depth_params(self) -> None:
+        """--realism standard & high must forward ALL realism flags to gpu_lidar composer & d455 processor."""
+        with tempfile.TemporaryDirectory(prefix="launch_gpu_realism_") as tmp:
+            world = pathlib.Path(tmp) / "plain_world.sdf"
+            world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
+            with _load_launch_module() as mod:
+                for level, exp_edge_noise, exp_glare, exp_beam_jit in (
+                    ("standard", 0.015, 0.015, "0.00087"),
+                    ("high", 0.035, 0.05, "0.0012"),
+                ):
+                    ctx = {
+                        "world": str(world),
+                        "headless": "true",
+                        "robot": "lifter_amr",
+                        "sim_seed": "42",
+                        "transport_mode": "gzs1",
+                        "sim_backend": "cli",
+                        "enable_sim_clock": "false",
+                        "enable_depth": "true",
+                        "enable_gpu_depth": "true",
+                        "depth_source": "d455",
+                        "enable_cameras": "false",
+                        "camera_width": "640",
+                        "camera_height": "360",
+                        "camera_fps": "30",
+                        "publish_odom_tf": "true",
+                        "enable_wt901_imu": "true",
+                        "d455_depth_width": "848",
+                        "d455_depth_height": "480",
+                        "d455_depth_fps": "30",
+                        "d455_color_width": "848",
+                        "d455_color_height": "480",
+                        "d455_color_fps": "30",
+                        "enable_lidar_1": "false",
+                        "lidar_backend": "gpu_lidar",
+                        "gpu_lidar_sub_sweeps": "10",
+                        "realism": level,
+                        "enable_bumper_contact": "false",
+                        "enable_arm": "false",
+                        "imu_latency_s": "auto",
+                        "watchdog_ms": "auto",
+                        "lidar_noise_std_m": "auto",
+                        "lidar_scan_z_m": "auto",
+                        "slices_per_rev": "20",
+                        "zero_slip": "false",
+                        "use_slip_map": "false",
+                        "slip_map_uri": "",
+                        "unsafe_disable_watchdog_for_red_test": "false",
+                        "bind_host": "127.0.0.1",
+                        "spawn_x": "auto",
+                        "spawn_y": "auto",
+                        "spawn_z": "auto",
+                        "spawn_yaw": "auto",
+                        "initial_lift_height_m": "auto",
+                        "body_visual_xacro": "",
+                        "rig93_calibrated_lidar_mounts": "false",
+                    }
+                    actions = mod._build_robot_nodes(ctx)
+                    composers = [
+                        a for a in actions
+                        if isinstance(a, _FakeAction)
+                        and isinstance(a.kwargs.get("cmd"), list)
+                        and any("gpu_lidar_swept_composer.py" in str(x) for x in a.kwargs["cmd"])
+                    ]
+                    self.assertEqual(len(composers), 1)
+                    cmd = composers[0].kwargs["cmd"]
+                    self.assertIn("--physical-intensity-scaling", cmd)
+                    self.assertEqual(cmd[cmd.index("--beam-angle-jitter-rad") + 1], exp_beam_jit)
+                    self.assertGreater(float(cmd[cmd.index("--edge-stray-prob") + 1]), 0.0)
+                    self.assertGreater(float(cmd[cmd.index("--grazing-noise-scale-m") + 1]), 0.0)
+                    self.assertGreater(float(cmd[cmd.index("--period-jitter-std-s") + 1]), 0.0)
+
+                    raw_bridge = [a for a in actions if isinstance(a, _FakeNode) and a.name == "gpu_lidar_raw_bridge"][0]
+                    self.assertIn("/gazebo_sim/ghost/lidar@std_msgs/msg/String[gz.msgs.StringMsg", raw_bridge.arguments)
+                    self.assertIn("/gazebo_sim/ground_truth@std_msgs/msg/String[gz.msgs.StringMsg", raw_bridge.arguments)
+
+                    d455_nodes = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "d455_depth_processor_node"]
+                    self.assertGreaterEqual(len(d455_nodes), 1)
+                    dparams = d455_nodes[0].parameters[0]
+                    self.assertAlmostEqual(float(dparams["edge_noise_std_m"]), exp_edge_noise, places=5)
+                    self.assertAlmostEqual(float(dparams["glare_dropout_prob"]), exp_glare, places=5)
+                    self.assertGreater(float(dparams["edge_dropout_prob"]), 0.0)
+                    self.assertGreater(float(dparams["far_dropout_prob"]), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

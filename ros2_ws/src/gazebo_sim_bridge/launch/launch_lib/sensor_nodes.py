@@ -49,7 +49,7 @@ def _load_realism_overrides(level: str, robot: str) -> dict[str, str]:
         raise RuntimeError(f"invalid realism '{level}' (expected: {', '.join(valid)})")
     spec = doc["presets"][canonical]
     merged: dict[str, str] = {}
-    for section in ("lidar", "imu"):
+    for section in ("lidar", "imu", "depth"):
         for k, v in (spec.get(section) or {}).items():
             merged[str(k)] = str(v)
     for k, v in ((spec.get("robot_overrides") or {}).get(robot) or {}).items():
@@ -216,12 +216,27 @@ def resolve_sensor_options(
         "d455_color_w": LaunchConfiguration("d455_color_width").perform(context).strip() or "848",
         "d455_color_h": LaunchConfiguration("d455_color_height").perform(context).strip() or "480",
         "d455_color_fps": LaunchConfiguration("d455_color_fps").perform(context).strip() or "30",
-        "d455_subpixel_rms_px": float(LaunchConfiguration("d455_subpixel_rms_px").perform(context).strip() or "0.08"),
-        "d455_edge_dropout_prob": float(LaunchConfiguration("d455_edge_dropout_prob").perform(context).strip() or "0.0"),
-        "d455_edge_flying_pixel_prob": float(
-            LaunchConfiguration("d455_edge_flying_pixel_prob").perform(context).strip() or "0.0"
+        "d455_subpixel_rms_px": float(
+            _resolve_with_realism(context, "d455_subpixel_rms_px", "0.08", realism_ov, LaunchConfiguration)
         ),
-        "d455_far_dropout_prob": float(LaunchConfiguration("d455_far_dropout_prob").perform(context).strip() or "0.0"),
+        "d455_edge_dropout_prob": float(
+            _resolve_with_realism(context, "d455_edge_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
+        ),
+        "d455_edge_flying_pixel_prob": float(
+            _resolve_with_realism(context, "d455_edge_flying_pixel_prob", "0.0", realism_ov, LaunchConfiguration)
+        ),
+        "d455_edge_jump_m": float(
+            _resolve_with_realism(context, "d455_edge_jump_m", "0.15", realism_ov, LaunchConfiguration)
+        ),
+        "d455_edge_noise_std_m": float(
+            _resolve_with_realism(context, "d455_edge_noise_std_m", "0.0", realism_ov, LaunchConfiguration)
+        ),
+        "d455_glare_dropout_prob": float(
+            _resolve_with_realism(context, "d455_glare_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
+        ),
+        "d455_far_dropout_prob": float(
+            _resolve_with_realism(context, "d455_far_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
+        ),
         "any_d455_gpu_stream": any_d455_gpu_stream,
         "any_robot_camera_stream": any_robot_camera_stream,
         "use_gpu_lidar": use_gpu_lidar,
@@ -383,6 +398,9 @@ def build_gpu_lidar_actions(
     gpu_lidar_bridge_args = [
         "/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
         "/gazebo_sim/fault/lidar@std_msgs/msg/String[gz.msgs.StringMsg",
+        "/gazebo_sim/ghost/lidar@std_msgs/msg/String[gz.msgs.StringMsg",
+        "/gazebo_sim/reset@std_msgs/msg/Empty[gz.msgs.Empty",
+        "/gazebo_sim/ground_truth@std_msgs/msg/String[gz.msgs.StringMsg",
     ]
     enable_lidar_1 = sensor_opts["enable_lidar_1"].lower() == "true"
     if enable_lidar_1:
@@ -398,14 +416,50 @@ def build_gpu_lidar_actions(
     )
     composer_script = resolve_bridge_script("gpu_lidar_swept_composer.py", launch_file, get_package_share_directory)
     lidar_model_val = LaunchConfiguration("lidar_model").perform(context).strip().lower()
+    realism_ov = sensor_opts.get("realism_overrides") or {}
     lidar_slots = [(0, "lidar_0", 26560, "/scan", derived_seeds["lidar_0"])]
     if enable_lidar_1:
         lidar_slots.append((1, "lidar_1", 26561, "/scan_1", derived_seeds["lidar_1"]))
     zero_lidar_noise = float(sensor_opts["lidar_noise_std_m"]) <= 0.0
+
+    def _lval(name: str, fallback: str) -> str:
+        return _resolve_with_realism(context, name, fallback, realism_ov, LaunchConfiguration)
+
     for sid, lkey, gzs1_port, ros2_alias, lseed in lidar_slots:
         lspec = dict(kinematics[lkey])
         if sid == 0 and lidar_model_val in _SWAPPABLE_LIDAR_PRESETS and xacro_declares_arg(xacro_path, "lidar_model"):
             lspec.update(_SWAPPABLE_LIDAR_PRESETS[lidar_model_val])
+        eff_rate_hz = _lval("lidar_scan_rate_hz", str(lspec["rate_hz"]))
+        eff_noise_per_m = "0.0" if zero_lidar_noise else _lval("lidar_noise_per_m", str(lspec["range_noise_per_m"]))
+        eff_bias_rw = "0.0" if zero_lidar_noise else str(lspec["range_bias_rw_std"])
+        eff_dropout = "0.0" if zero_lidar_noise else str(lspec["dropout_prob"])
+        eff_baseline_drop = "0.0" if zero_lidar_noise else _lval("lidar_baseline_dropout_prob", "0.0")
+        eff_heavy_tail = "0.0" if zero_lidar_noise else _lval("lidar_heavy_tail_prob", str(lspec["heavy_tail_prob"]))
+        eff_burst_drop = "0.0" if zero_lidar_noise else _lval("lidar_burst_dropout_prob", str(lspec["burst_dropout_prob"]))
+        eff_edge_veiling = "0.0" if zero_lidar_noise else _lval("lidar_edge_veiling_prob", "0.0")
+        eff_edge_stray = "0.0" if zero_lidar_noise else _lval("lidar_edge_stray_prob", "0.0")
+        eff_edge_stray_jump = _lval("lidar_edge_stray_jump_m", "0.25")
+        eff_edge_stray_min = _lval("lidar_edge_stray_offset_min_m", "0.13")
+        eff_edge_stray_max = _lval("lidar_edge_stray_offset_max_m", "0.45")
+        eff_grazing_noise = "0.0" if zero_lidar_noise else _lval("lidar_grazing_noise_scale_m", "0.0")
+        eff_grazing_drop = "0.0" if zero_lidar_noise else _lval("lidar_grazing_dropout_prob", "0.0")
+        eff_beam_jitter = "0.0" if zero_lidar_noise else _lval("lidar_beam_angle_jitter_rad", "0.0")
+        eff_period_jitter = "0.0" if zero_lidar_noise else _lval("lidar_period_jitter_std_s", "0.0")
+        eff_phys_int = _lval("lidar_physical_intensity_scaling", "false").strip().lower() == "true"
+        eff_normal_int = _lval("lidar_normal_intensity", str(lspec.get("normal_intensity", 200.0)))
+        eff_ghost_rate = _lval("lidar_lone_ghost_rate_per_scan", "0.0")
+        eff_ghost_min_r = _lval("lidar_lone_ghost_min_range_m", "0.25")
+        eff_ghost_max_r = _lval("lidar_lone_ghost_max_range_m", "4.0")
+        eff_ghost_min_b = _lval("lidar_lone_ghost_min_bearing_deg", "-180.0")
+        eff_ghost_max_b = _lval("lidar_lone_ghost_max_bearing_deg", "180.0")
+        eff_ghost_min_sw = _lval("lidar_lone_ghost_min_sweeps", "1")
+        eff_ghost_max_sw = _lval("lidar_lone_ghost_max_sweeps", "2")
+        eff_ghost_clr = _lval("lidar_lone_ghost_open_clearance_m", "0.30")
+        eff_ghost_int = _lval("lidar_lone_ghost_intensity", "46500.0")
+        eff_ghost_wa = _lval("lidar_lone_ghost_world_anchored", "true").strip().lower() != "false"
+        eff_ghost_log = _lval("lidar_ghost_log_path", "")
+        mount_xyz = lspec.get("mount_xyz_m") or [0.0, 0.0, 0.0]
+        mount_yaw = float(lspec.get("mount_yaw_rad", 0.0))
         cmd = [
             "python3", "-B", composer_script,
             "--sensor-id", str(sid),
@@ -417,22 +471,48 @@ def build_gpu_lidar_actions(
             "--num-beams", str(lspec["beams"]),
             "--fov-min-deg", str(lspec["fov_min_deg"]),
             "--fov-max-deg", str(lspec["fov_max_deg"]),
-            "--scan-rate-hz", str(lspec["rate_hz"]),
+            "--scan-rate-hz", str(eff_rate_hz),
             "--sweep-direction", str(lspec["sweep_direction"]),
             "--min-range-m", str(lspec["min_range_m"]),
             "--max-range-m", str(lspec["max_range_m"]),
             "--sub-sweeps-per-rev", str(sensor_opts["gpu_lidar_sub_sweeps"]),
-            "--range-noise-per-m", str(
-                0.0 if zero_lidar_noise else (
-                    sensor_opts["lidar_noise_per_m"] if sensor_opts.get("lidar_noise_per_m") else lspec["range_noise_per_m"]
-                )
-            ),
-            "--range-bias-rw-std", str(0.0 if zero_lidar_noise else lspec["range_bias_rw_std"]),
-            "--dropout-prob", str(0.0 if zero_lidar_noise else lspec["dropout_prob"]),
-            "--heavy-tail-prob", str(0.0 if zero_lidar_noise else lspec["heavy_tail_prob"]),
-            "--burst-dropout-prob", str(0.0 if zero_lidar_noise else lspec["burst_dropout_prob"]),
+            "--mount-x", str(float(mount_xyz[0])),
+            "--mount-y", str(float(mount_xyz[1])),
+            "--mount-yaw-rad", str(mount_yaw),
+            "--range-noise-std-m", str(sensor_opts["lidar_noise_std_m"]),
+            "--range-noise-per-m", str(eff_noise_per_m),
+            "--range-bias-rw-std", str(eff_bias_rw),
+            "--dropout-prob", str(eff_dropout),
+            "--baseline-dropout-prob", str(eff_baseline_drop),
+            "--heavy-tail-prob", str(eff_heavy_tail),
+            "--burst-dropout-prob", str(eff_burst_drop),
+            "--edge-veiling-prob", str(eff_edge_veiling),
+            "--edge-stray-prob", str(eff_edge_stray),
+            "--edge-stray-jump-m", str(eff_edge_stray_jump),
+            "--edge-stray-offset-min-m", str(eff_edge_stray_min),
+            "--edge-stray-offset-max-m", str(eff_edge_stray_max),
+            "--grazing-noise-scale-m", str(eff_grazing_noise),
+            "--grazing-dropout-prob", str(eff_grazing_drop),
+            "--beam-angle-jitter-rad", str(eff_beam_jitter),
+            "--period-jitter-std-s", str(eff_period_jitter),
+            "--normal-intensity", str(eff_normal_int),
+            "--lone-ghost-rate-per-scan", str(eff_ghost_rate),
+            "--lone-ghost-min-range-m", str(eff_ghost_min_r),
+            "--lone-ghost-max-range-m", str(eff_ghost_max_r),
+            "--lone-ghost-min-bearing-deg", str(eff_ghost_min_b),
+            "--lone-ghost-max-bearing-deg", str(eff_ghost_max_b),
+            "--lone-ghost-min-sweeps", str(eff_ghost_min_sw),
+            "--lone-ghost-max-sweeps", str(eff_ghost_max_sw),
+            "--lone-ghost-open-clearance-m", str(eff_ghost_clr),
+            "--lone-ghost-intensity", str(eff_ghost_int),
             "--seed", str(lseed),
         ]
+        if eff_phys_int:
+            cmd.append("--physical-intensity-scaling")
+        if not eff_ghost_wa:
+            cmd.append("--no-lone-ghost-world-anchored")
+        if eff_ghost_log:
+            cmd.extend(["--ghost-log-path", eff_ghost_log])
         if lspec["upside_down"]:
             cmd.append("--upside-down")
         if lspec["sim_view_deg"]:
@@ -499,6 +579,9 @@ def build_depth_and_camera_actions(kinematics: dict, derived_seeds: dict[str, in
                                 "subpixel_rms_px": sensor_opts["d455_subpixel_rms_px"],
                                 "edge_dropout_prob": sensor_opts["d455_edge_dropout_prob"],
                                 "edge_flying_pixel_prob": sensor_opts["d455_edge_flying_pixel_prob"],
+                                "edge_jump_m": sensor_opts["d455_edge_jump_m"],
+                                "edge_noise_std_m": sensor_opts["d455_edge_noise_std_m"],
+                                "glare_dropout_prob": sensor_opts["d455_glare_dropout_prob"],
                                 "far_dropout_prob": sensor_opts["d455_far_dropout_prob"],
                                 "min_depth_m": resolve_d455_min_depth_m(
                                     c_min_m, sensor_opts["d455_depth_w"], sensor_opts["d455_depth_h"], c_model, cname
