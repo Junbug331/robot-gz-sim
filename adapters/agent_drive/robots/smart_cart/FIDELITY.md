@@ -45,3 +45,10 @@ Each host ran `smart_cart` in each mode for 60 s × 3 with `agent_drive_web_live
 **GAP.** jun-ubuntu-desktop gui-virtual run 1 missed the stationary pacing bar with whole/claim RTF 0.976247, worst one-second RTF 0.853761 and load 10.73 → 13.02.
 
 Receipts for simulator and web build `ed84437d6e` are archived at landing in `kt_powerbrains_task/archive/gclk_a_1207.tar.zst` (`gclk_a_1207/<host>/`).
+
+## Fresh Real-Robot Evidence (kt-cart-85, Release 364, 2026-12-18)
+
+Calibrated wheels + LiDAR mount mapping & sensor recordings stored locally on the office server for STL-27L LiDAR, WT901 IMU, wheel odometry, and mapping fidelity verification:
+- Run 1: `/home/rovi/agent_drive_ws/kt-cart-backup/kt-cart-85_20261218_mapping_364/` (`slam_data_2026-12-18_05-53-03_1` + `sensor_recording_20261218T055241Z`)
+- Run 2: `/home/rovi/agent_drive_ws/kt-cart-backup/kt-cart-85_20261218_mapping_364_run2/` (`slam_data_2026-12-18_06-22-01_1` + `sensor_recording_20261218T062200Z`)
+- Saved map: `/home/rovi/agent_drive_ws/agent_drive/maps/261218_mapping_long.pcd`
