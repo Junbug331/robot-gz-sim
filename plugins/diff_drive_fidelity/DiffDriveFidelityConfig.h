@@ -48,6 +48,8 @@ struct DiffDriveFidelityConfig
     double   slip_bias_yaw_rw_std             = 0.0;
     double   slip_bias_corr_len_rad           = 20.0;
     double   start_stop_lurch_bias_rad        = 0.0;
+    double   yaw_rate_slip_onset_rad_s        = 0.35;
+    double   yaw_rate_slip_quad               = 0.0;
     double   bus_voltage_v                    = 48.0;
     double   state_rate_hz                    = 100.0;
 

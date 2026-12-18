@@ -56,8 +56,8 @@ _CASTER_SIGNS = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 # contact band (caster_i_wheel_col, r=wr) plus a 1 mm recessed full-width carcass shoulder
 # (caster_i_tire_shoulder_col, r=wr-1mm) yields realistic PU patch spin resistance natively in DART
 # while preserving exact outer radius, full tire width for LiDAR/side hits, and <torsional> metadata.
-SWIVEL_DAMPING_NMS = 0.06
-SWIVEL_FRICTION_NM = 0.025
+SWIVEL_DAMPING_NMS = 0.012
+SWIVEL_FRICTION_NM = 0.006
 WHEEL_DAMPING_NMS = 0.01
 WHEEL_FRICTION_NM = 0.015
 WHEEL_CONTACT_MU = 0.85

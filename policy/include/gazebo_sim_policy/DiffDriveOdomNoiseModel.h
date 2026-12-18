@@ -25,6 +25,8 @@ struct DiffDriveOdomNoiseConfig
     double   slip_bias_yaw_rw_std       = 0.0;   // OU correlated yaw slip bias diffusion [1 / sqrt(rad)].
     double   slip_bias_corr_len_rad     = 20.0;  // OU correlation length in wheel radians (> 0).
     double   start_stop_lurch_bias_rad  = 0.0;   // Common-mode wheel angle impulse on abrupt spin-to-stop [rad].
+    double   yaw_rate_slip_onset_rad_s  = 0.35;  // Body |yaw_rate| threshold above which tire scrub slip rises [rad/s].
+    double   yaw_rate_slip_quad         = 0.0;   // Quadratic excess yaw scrub coefficient [(rad/s)^-2] (0 = disabled).
     uint32_t encoder_ticks_per_rev      = 0u;    // 0 disables tick quantization.
 };
 
@@ -91,6 +93,16 @@ inline bool validateDiffDriveOdomNoiseConfig(const DiffDriveOdomNoiseConfig &cfg
         why = "start_stop_lurch_bias_rad must be finite";
         return false;
     }
+    if (!finite(cfg.yaw_rate_slip_onset_rad_s) || cfg.yaw_rate_slip_onset_rad_s < 0.0)
+    {
+        why = "yaw_rate_slip_onset_rad_s must be finite and >= 0";
+        return false;
+    }
+    if (!finite(cfg.yaw_rate_slip_quad) || cfg.yaw_rate_slip_quad < 0.0)
+    {
+        why = "yaw_rate_slip_quad must be finite and >= 0";
+        return false;
+    }
     return true;
 }
 
@@ -138,7 +150,7 @@ public:
     //   exact bit-for-bit parity with the baseline white-slip model.
     DiffDriveEncoderStepResult step(const DiffDriveOdomNoiseConfig &cfg, double d_phys_left_rad,
                                     double d_phys_right_rad, double slip_multiplier = 1.0,
-                                    bool spin_stop_event = false)
+                                    bool spin_stop_event = false, double abs_body_yaw_rate_rad_s = 0.0)
     {
         const double d_common = 0.5 * (d_phys_left_rad + d_phys_right_rad);
         const double d_diff   = 0.5 * (d_phys_right_rad - d_phys_left_rad);
@@ -159,8 +171,15 @@ public:
             }
         }
 
+        double extra_yaw_scrub = 0.0;
+        if (cfg.yaw_rate_slip_quad > 0.0 && std::isfinite(abs_body_yaw_rate_rad_s))
+        {
+            const double excess_w = std::max(0.0, std::abs(abs_body_yaw_rate_rad_s) - cfg.yaw_rate_slip_onset_rad_s);
+            extra_yaw_scrub       = std::clamp(cfg.yaw_rate_slip_quad * excess_w * excess_w, 0.0, 0.50);
+        }
+
         const double scrub =
-            ((cfg.effective_wheelbase_scale - 1.0) + slip_bias_yaw_) * d_diff * slip_multiplier;
+            ((cfg.effective_wheelbase_scale - 1.0) + extra_yaw_scrub + slip_bias_yaw_) * d_diff * slip_multiplier;
         const double n_lon =
             cfg.slip_noise_lon_std * slip_multiplier * std::sqrt(std::abs(d_common)) * normal_(rng_) +
             slip_bias_lon_ * d_common * slip_multiplier;

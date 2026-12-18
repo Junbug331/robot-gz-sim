@@ -298,6 +298,29 @@ TEST(DiffDriveOdomNoiseModelTest, EncoderQuantizationAndInvalidConfigRefusal)
     checkBad([](auto &c) { c.slip_bias_lon_rw_std = -0.001; });
     checkBad([](auto &c) { c.slip_bias_corr_len_rad = 0.0; });
     checkBad([](auto &c) { c.start_stop_lurch_bias_rad = std::numeric_limits<double>::infinity(); });
+    checkBad([](auto &c) { c.yaw_rate_slip_onset_rad_s = -0.1; });
+    checkBad([](auto &c) { c.yaw_rate_slip_quad = -0.2; });
+}
+
+TEST(DiffDriveOdomNoiseModelTest, HighYawRateScrubSlipMatchesRealUlamrAndStaysZeroBelowOnset)
+{
+    DiffDriveOdomNoiseConfig cfg{};
+    cfg.effective_wheelbase_scale = 1.0007;
+    cfg.yaw_rate_slip_onset_rad_s = 0.35;
+    cfg.yaw_rate_slip_quad        = 0.58;
+    DiffDriveOdomNoiseModel model(20261218u);
+
+    // Below onset (0.30 rad/s): exact nominal wheelbase scale (1.0007), zero extra slip.
+    const auto gentle = model.step(cfg, -0.01, +0.01, 1.0, false, 0.30);
+    EXPECT_NEAR(0.5 * (gentle.d_enc_right_rad - gentle.d_enc_left_rad) / 0.01, 1.0007, 1e-12);
+
+    // At 1.00 rad/s loaded spin: matches real ULAMR Rec 3 ratio 1.2482 within 0.3%.
+    const auto fast = model.step(cfg, -0.01, +0.01, 1.0, false, 1.00);
+    EXPECT_NEAR(0.5 * (fast.d_enc_right_rad - fast.d_enc_left_rad) / 0.01, 1.0007 + 0.58 * 0.65 * 0.65, 1e-12);
+
+    // Extreme yaw rate clamps excess scrub at 0.50.
+    const auto extreme = model.step(cfg, -0.01, +0.01, 1.0, false, 5.0);
+    EXPECT_NEAR(0.5 * (extreme.d_enc_right_rad - extreme.d_enc_left_rad) / 0.01, 1.5007, 1e-12);
 }
 
 }  // namespace

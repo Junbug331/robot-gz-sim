@@ -146,7 +146,10 @@ class RealismPresetsTests(unittest.TestCase):
         self.assertEqual(std_lifter, real_lifter)
         self.assertAlmostEqual(float(std_lifter["imu_accel_quant_mps2"]), 0.004789, places=6)
         self.assertAlmostEqual(float(std_lifter["imu_gyro_quant_rad_s"]), 0.0010653, places=7)
-        self.assertAlmostEqual(float(std_lifter["lidar_period_jitter_std_s"]), 0.00015, places=6)
+        self.assertAlmostEqual(float(std_lifter["lidar_period_jitter_std_s"]), 0.00125, places=6)
+        self.assertAlmostEqual(float(std_lifter["lidar_normal_intensity"]), 11800.0, places=1)
+        self.assertEqual(int(std_lifter["lidar_1_extra_phase_offset_ns"]), 14000000)
+        self.assertAlmostEqual(float(std_lifter["wheel_yaw_rate_slip_quad"]), 0.58, places=3)
         self.assertAlmostEqual(float(std_lifter["lidar_edge_stray_offset_min_m"]), 0.13, places=3)
         self.assertAlmostEqual(float(std_lifter["lidar_edge_stray_offset_max_m"]), 0.45, places=3)
 
@@ -187,7 +190,11 @@ class RealismPresetsTests(unittest.TestCase):
                 self.assertAlmostEqual(p_std["gyro_quant_rad_s"], 0.0010653, places=7)
                 self.assertAlmostEqual(p_std["accel_bias_rw_bound_mps2"], 0.049, places=5)
                 self.assertAlmostEqual(p_std["gyro_bias_rw_bound_rad_s"], 0.00087, places=6)
-                self.assertAlmostEqual(p_std["delivery_jitter_std_s"], 0.00025, places=6)
+                self.assertAlmostEqual(p_std["delivery_jitter_std_s"], 0.00045, places=6)
+                self.assertAlmostEqual(p_std["accel_noise_std_mps2"], 0.028, places=5)
+                self.assertAlmostEqual(p_std["gyro_noise_std_rad_s"], 0.00070, places=6)
+                self.assertAlmostEqual(p_std["vib_accel_per_mps"], 0.38, places=3)
+                self.assertAlmostEqual(p_std["vib_gyro_per_mps"], 0.015, places=4)
 
                 # Explicit launch override beats preset.
                 act_ov = mod._build_robot_nodes(
@@ -216,20 +223,27 @@ class RealismPresetsTests(unittest.TestCase):
 
                 std_toks = _xacro_tokens(act_std)
                 for expected in (
-                    "lidar_baseline_dropout_prob:=0.0003",
+                    "lidar_baseline_dropout_prob:=0.006",
                     "lidar_low_remission_dropout_prob:=0.02",
+                    "lidar_heavy_tail_prob:=0.022",
+                    "lidar_burst_dropout_prob:=0.011",
                     "lidar_edge_stray_prob:=0.015",
                     "lidar_edge_stray_jump_m:=0.25",
                     "lidar_edge_stray_offset_min_m:=0.13",
                     "lidar_edge_stray_offset_max_m:=0.45",
-                    "lidar_period_jitter_std_s:=0.00015",
+                    "lidar_period_jitter_std_s:=0.00125",
+                    "lidar_normal_intensity:=11800.0",
+                    "lidar_low_remission_intensity:=2400.0",
+                    "lidar_intensity_range_atten_k:=0.008",
+                    "lidar_1_extra_phase_offset_ns:=14000000",
+                    "wheel_yaw_rate_slip_quad:=0.58",
                 ):
                     self.assertIn(expected, std_toks)
 
                 act_high = mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="harsh"))
                 high_toks = _xacro_tokens(act_high)
                 self.assertIn("lidar_edge_stray_prob:=0.04", high_toks)
-                self.assertIn("lidar_period_jitter_std_s:=0.0010", high_toks)
+                self.assertIn("lidar_period_jitter_std_s:=0.0020", high_toks)
 
                 body_vis = pathlib.Path(tmp) / "trolley_body_visual.xacro"
                 body_vis.write_text('<robot xmlns:xacro="http://www.ros.org/wiki/xacro"/>\n', encoding="utf-8")

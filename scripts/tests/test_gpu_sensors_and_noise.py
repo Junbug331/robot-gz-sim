@@ -870,6 +870,52 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
         self.assertTrue(np.allclose(tint[~jumped], 10000.0, atol=1.0))
         composer.close()
 
+    def test_gpu_lidar_phase_offset_and_tim571_intensity_decay(self) -> None:
+        raw_angles = np.linspace(math.radians(-45.0), math.radians(225.0), 811)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        raw = np.full(811, 3.0, dtype=np.float32)
+        dt_sub_ns = int(round(1e9 / (15.0 * 10)))
+
+        cfg0 = glc.ComposerConfig(
+            sensor_id=0, num_beams=811, fov_min_deg=-45.0, fov_max_deg=225.0,
+            scan_rate_hz=15.0, sub_sweeps_per_rev=10, range_noise_std_m=0.0,
+            range_noise_per_m=0.0, range_bias_rw_std=0.0, heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0, normal_intensity=11800.0,
+            physical_intensity_scaling=True, intensity_range_atten_k=0.008,
+            scan_phase_offset_ns=0, seed=42,
+        )
+        cfg1 = glc.ComposerConfig(
+            sensor_id=1, num_beams=811, fov_min_deg=-45.0, fov_max_deg=225.0,
+            scan_rate_hz=15.0, sub_sweeps_per_rev=10, range_noise_std_m=0.0,
+            range_noise_per_m=0.0, range_bias_rw_std=0.0, heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0, normal_intensity=11800.0,
+            physical_intensity_scaling=True, intensity_range_atten_k=0.008,
+            scan_phase_offset_ns=14_000_000, seed=43,
+        )
+        c0 = glc.RollingShutterLidarComposer(cfg0)
+        c1 = glc.RollingShutterLidarComposer(cfg1)
+        t_first_0, t_first_1, scan0 = None, None, None
+        for step in range(20):
+            t_ns = 1_000_000_000 + step * dt_sub_ns
+            s0 = c0.ingest_subscan(t_ns, raw, float(raw_angles[0]), raw_inc)
+            s1 = c1.ingest_subscan(t_ns, raw, float(raw_angles[0]), raw_inc)
+            if s0 is not None and t_first_0 is None:
+                t_first_0 = s0.sim_start_ns
+                scan0 = s0
+            if s1 is not None and t_first_1 is None:
+                t_first_1 = s1.sim_start_ns
+        assert t_first_0 is not None and t_first_1 is not None and scan0 is not None
+        # 14 ms offset on 10 sub-sweeps/rev (6.67 ms each) skips 2 sub-sweeps = +13.33 ms phase shift.
+        phase_ms = (t_first_1 - t_first_0) * 1e-6
+        self.assertGreaterEqual(phase_ms, 12.0)
+        self.assertLessEqual(phase_ms, 15.0)
+        # Physical intensity at 3.0 m perpendicular hit with k=0.008: 11800 / (1 + 0.008*9) ~= 11007.
+        med_i = float(np.median(scan0.intensities[scan0.ranges_m > 0.1]))
+        self.assertGreater(med_i, 9500.0)
+        self.assertLess(med_i, 11800.0)
+        c0.close()
+        c1.close()
+
 
 if __name__ == "__main__":
     unittest.main()

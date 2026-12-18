@@ -39,6 +39,9 @@
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
   <xacro:arg name="lidar_normal_intensity" default="200.0"/>
   <xacro:arg name="lidar_low_remission_intensity" default="40.0"/>
+  <xacro:arg name="lidar_intensity_range_atten_k" default="0.04"/>
+  <xacro:arg name="lidar_1_extra_phase_offset_ns" default="0"/>
+  <xacro:arg name="wheel_yaw_rate_slip_quad" default="0.0"/>
   <xacro:arg name="lidar_lone_ghost_rate_per_scan" default="0.0"/>
   <xacro:arg name="lidar_lone_ghost_min_range_m" default="0.25"/>
   <xacro:arg name="lidar_lone_ghost_max_range_m" default="4.0"/>
@@ -584,6 +587,7 @@
       <fault_voltage_sag_v>$(arg fault_voltage_sag_v)</fault_voltage_sag_v>
       <fault_encoder_dropout>$(arg fault_encoder_dropout)</fault_encoder_dropout>
       <fault_overtemp_stop>$(arg fault_overtemp_stop)</fault_overtemp_stop>
+      <yaw_rate_slip_quad>${0.0 if zs else float('$(arg wheel_yaw_rate_slip_quad)')}</yaw_rate_slip_quad>
       <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
     </plugin>
 
@@ -624,10 +628,6 @@
         <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
         <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
-      <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
-      <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
-      <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
-      <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
@@ -637,6 +637,7 @@
         <grazing_noise_scale_m>${eff_grazing_noise_scale_m}</grazing_noise_scale_m>
         <grazing_dropout_prob>${eff_grazing_dropout_prob}</grazing_dropout_prob>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
+        <intensity_range_atten_k>$(arg lidar_intensity_range_atten_k)</intensity_range_atten_k>
         <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
         <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
         <lone_ghost_rate_per_scan>${eff_lone_ghost_rate_per_scan}</lone_ghost_rate_per_scan>
@@ -671,11 +672,14 @@
             <reset_topic>${fleet_reset_topic}</reset_topic>
             <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
             <noise_seed>$(arg lidar_1_noise_seed)</noise_seed>
-            <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
+            <scan_phase_offset_ns>${int('$(arg lidar_phase_offset_ns)') + int('$(arg lidar_1_extra_phase_offset_ns)')}</scan_phase_offset_ns>
           </xacro:if>
-          <!-- Independent single-robot noise. Fleet seeds are assigned by the launcher. -->
+          <!-- Independent single-robot noise & optional realistic rotor phase offset. -->
           <xacro:unless value="${fleet_has_ns}">
             <noise_seed>1398228305</noise_seed>
+            <xacro:if value="${int('$(arg lidar_1_extra_phase_offset_ns)') > 0}">
+              <scan_phase_offset_ns>$(arg lidar_1_extra_phase_offset_ns)</scan_phase_offset_ns>
+            </xacro:if>
           </xacro:unless>
           <fov_min_deg>-45.0</fov_min_deg>
           <fov_max_deg>225.0</fov_max_deg>
@@ -699,23 +703,16 @@
           <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
           <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
           <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
-      <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
-      <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
-      <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
-      <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
           <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
           <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
           <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
-        <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
-        <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
-        <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
-        <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
           <grazing_noise_scale_m>${eff_grazing_noise_scale_m}</grazing_noise_scale_m>
           <grazing_dropout_prob>${eff_grazing_dropout_prob}</grazing_dropout_prob>
           <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
+          <intensity_range_atten_k>$(arg lidar_intensity_range_atten_k)</intensity_range_atten_k>
           <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
           <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
           <lone_ghost_rate_per_scan>${eff_lone_ghost_rate_per_scan}</lone_ghost_rate_per_scan>

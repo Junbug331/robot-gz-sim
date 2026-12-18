@@ -120,6 +120,16 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
         const double raw_lurch = sdf->Get<double>("start_stop_lurch_bias_rad");
         if (std::isfinite(raw_lurch)) cfg.start_stop_lurch_bias_rad = raw_lurch;
     }
+    if (sdf->HasElement("yaw_rate_slip_onset_rad_s"))
+    {
+        const double raw_onset = sdf->Get<double>("yaw_rate_slip_onset_rad_s");
+        if (std::isfinite(raw_onset) && raw_onset >= 0.0) cfg.yaw_rate_slip_onset_rad_s = raw_onset;
+    }
+    if (sdf->HasElement("yaw_rate_slip_quad"))
+    {
+        const double raw_quad = sdf->Get<double>("yaw_rate_slip_quad");
+        if (std::isfinite(raw_quad) && raw_quad >= 0.0) cfg.yaw_rate_slip_quad = raw_quad;
+    }
     if (sdf->HasElement("bus_voltage_v")) cfg.bus_voltage_v = sdf->Get<double>("bus_voltage_v");
     if (sdf->HasElement("state_rate_hz"))
         cfg.state_rate_hz = std::clamp(sdf->Get<double>("state_rate_hz"), 10.0, 250.0);

@@ -101,6 +101,7 @@ class ComposerConfig:
     physical_intensity_scaling: bool = False
     intensity_cos_floor: float = 0.15
     intensity_range_atten_k: float = 0.04
+    scan_phase_offset_ns: int = 0
     lone_ghost_rate_per_scan: float = 0.0
     lone_ghost_min_range_m: float = 0.25
     lone_ghost_max_range_m: float = 4.0
@@ -366,7 +367,12 @@ class RollingShutterLidarComposer:
         self._intensities = np.zeros(cfg.num_beams, dtype=np.float32)
         self._offsets_us = np.zeros(cfg.num_beams, dtype=np.int32)
         self._capture_idx = 0
-        self._skip_rem = 0
+        phase_ns = max(0, int(cfg.scan_phase_offset_ns))
+        if phase_ns > 0 and sub_per_rev > 1:
+            sub_period_ns = float(self._nominal_period_ns) / float(sub_per_rev)
+            self._skip_rem = int(round(float(phase_ns) / max(1.0, sub_period_ns))) % sub_per_rev
+        else:
+            self._skip_rem = 0
         self._scan_start_ns = 0
         self._last_sim_ns = -1
         self._last_published_end_ns = -1
@@ -965,6 +971,8 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         beam_angle_jitter_rad=args.beam_angle_jitter_rad,
         period_jitter_std_s=args.period_jitter_std_s,
         normal_intensity=args.normal_intensity,
+        intensity_range_atten_k=args.intensity_range_atten_k,
+        scan_phase_offset_ns=args.scan_phase_offset_ns,
         physical_intensity_scaling=args.physical_intensity_scaling,
         lone_ghost_rate_per_scan=args.lone_ghost_rate_per_scan,
         lone_ghost_min_range_m=args.lone_ghost_min_range_m,
@@ -1194,6 +1202,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--beam-angle-jitter-rad", type=float, default=0.0)
     parser.add_argument("--period-jitter-std-s", type=float, default=0.0)
     parser.add_argument("--normal-intensity", type=float, default=200.0)
+    parser.add_argument("--intensity-range-atten-k", type=float, default=0.04)
+    parser.add_argument("--scan-phase-offset-ns", type=int, default=0)
     parser.add_argument("--physical-intensity-scaling", action="store_true")
     parser.add_argument("--lone-ghost-rate-per-scan", type=float, default=0.0)
     parser.add_argument("--lone-ghost-min-range-m", type=float, default=0.25)

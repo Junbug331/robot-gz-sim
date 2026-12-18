@@ -63,16 +63,20 @@ void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys
     ncfg.slip_bias_yaw_rw_std      = cfg.slip_bias_yaw_rw_std;
     ncfg.slip_bias_corr_len_rad    = cfg.slip_bias_corr_len_rad;
     ncfg.start_stop_lurch_bias_rad = cfg.start_stop_lurch_bias_rad;
+    ncfg.yaw_rate_slip_onset_rad_s = cfg.yaw_rate_slip_onset_rad_s;
+    ncfg.yaw_rate_slip_quad        = cfg.yaw_rate_slip_quad;
     ncfg.encoder_ticks_per_rev     = cfg.encoder_ticks_per_rev;
 
-    const double diff_rate_rad_s = (dt_s > 1e-6) ? (0.5 * (d_phys_r - d_phys_l) / dt_s) : 0.0;
+    const double diff_rate_rad_s         = (dt_s > 1e-6) ? (0.5 * (d_phys_r - d_phys_l) / dt_s) : 0.0;
+    const double abs_body_yaw_rate_rad_s =
+        std::abs(2.0 * diff_rate_rad_s * cfg.wheel_radius_m / std::max(0.05, cfg.wheel_separation_m));
     const bool   spin_stop_event = (cfg.start_stop_lurch_bias_rad != 0.0) &&
                                    (std::abs(prev_diff_rate_rad_) >= 0.5) &&
                                    (std::abs(diff_rate_rad_s) < 0.05);
     prev_diff_rate_rad_ = diff_rate_rad_s;
 
     const DiffDriveEncoderStepResult res =
-        noise_model_.step(ncfg, d_phys_l, d_phys_r, slip_multiplier, spin_stop_event);
+        noise_model_.step(ncfg, d_phys_l, d_phys_r, slip_multiplier, spin_stop_event, abs_body_yaw_rate_rad_s);
     out_.enc_left_rad += res.d_enc_left_rad;
     out_.enc_right_rad += res.d_enc_right_rad;
     out_.enc_left_vel  = res.d_enc_left_rad / dt_s;

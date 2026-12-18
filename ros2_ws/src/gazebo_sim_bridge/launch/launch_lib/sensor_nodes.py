@@ -295,6 +295,12 @@ def resolve_sensor_options(
         "imu_delivery_jitter_std_s": float(
             _resolve_with_realism(context, "imu_delivery_jitter_std_s", str(defaults.get("imu_delivery_jitter_std_s", 0.0)), realism_ov, LaunchConfiguration)
         ),
+        "imu_accel_noise_std_mps2": float(
+            _resolve_with_realism(context, "imu_accel_noise_std_mps2", str(defaults["imu_accel_noise_std_mps2"]), realism_ov, LaunchConfiguration)
+        ),
+        "imu_gyro_noise_std_rad_s": float(
+            _resolve_with_realism(context, "imu_gyro_noise_std_rad_s", str(defaults["imu_gyro_noise_std_rad_s"]), realism_ov, LaunchConfiguration)
+        ),
         "watchdog_ms": resolve_arg(context, "watchdog_ms", defaults["watchdog_ms"], LaunchConfiguration),
         "lidar_noise_std_m": _resolve_with_realism(context, "lidar_noise_std_m", defaults["lidar_noise_std_m"], realism_ov, LaunchConfiguration),
         "lidar_noise_per_m": _resolve_with_realism(context, "lidar_noise_per_m", "", realism_ov, LaunchConfiguration),
@@ -355,8 +361,8 @@ def build_imu_node(
                 "delivery_jitter_std_s": delivery_jitter,
                 "use_sim_time_stamp": bool(use_sim_time_stamp),
                 "host_clock_rate_scale": not bool(use_sim_time_stamp),
-                "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
-                "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
+                "accel_noise_std_mps2": _opt_float("imu_accel_noise_std_mps2", defaults["imu_accel_noise_std_mps2"]),
+                "gyro_noise_std_rad_s": _opt_float("imu_gyro_noise_std_rad_s", defaults["imu_gyro_noise_std_rad_s"]),
                 "accel_bias_rw_std": accel_rw,
                 "gyro_bias_rw_std": gyro_rw,
                 "accel_bias_rw_bound_mps2": accel_rw_bound,
@@ -463,6 +469,8 @@ def build_gpu_lidar_actions(
         eff_period_jitter = "0.0" if zero_lidar_noise else _lval("lidar_period_jitter_std_s", "0.0")
         eff_phys_int = _lval("lidar_physical_intensity_scaling", "false").strip().lower() == "true"
         eff_normal_int = _lval("lidar_normal_intensity", str(lspec.get("normal_intensity", 200.0)))
+        eff_atten_k = _lval("lidar_intensity_range_atten_k", "0.04")
+        eff_phase_offset_ns = _lval("lidar_1_extra_phase_offset_ns", "0") if sid == 1 else "0"
         eff_ghost_rate = _lval("lidar_lone_ghost_rate_per_scan", "0.0")
         eff_ghost_min_r = _lval("lidar_lone_ghost_min_range_m", "0.25")
         eff_ghost_max_r = _lval("lidar_lone_ghost_max_range_m", "4.0")
@@ -516,6 +524,8 @@ def build_gpu_lidar_actions(
             "--beam-angle-jitter-rad", str(eff_beam_jitter),
             "--period-jitter-std-s", str(eff_period_jitter),
             "--normal-intensity", str(eff_normal_int),
+            "--intensity-range-atten-k", str(eff_atten_k),
+            "--scan-phase-offset-ns", str(eff_phase_offset_ns),
             "--lone-ghost-rate-per-scan", str(eff_ghost_rate),
             "--lone-ghost-min-range-m", str(eff_ghost_min_r),
             "--lone-ghost-max-range-m", str(eff_ghost_max_r),
