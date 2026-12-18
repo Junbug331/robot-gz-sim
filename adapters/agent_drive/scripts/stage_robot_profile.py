@@ -370,6 +370,15 @@ def _stage_camera_calibrations(camera_calib_dir: Path, out_dir: Path) -> list[st
     return copied
 
 
+def _depth_ids_and_serials(robot_cfg: dict) -> tuple[list[int], list[str]]:
+    sensors = robot_cfg.get("sensors")
+    if isinstance(sensors, dict) and "front_depth" in sensors and not (
+        "rear_depth" in sensors or "back_depth" in sensors
+    ):
+        return ([-5], [_DEFAULT_D455_SERIALS[0]])
+    return (list(_DEFAULT_D455_CAMERA_IDS), list(_DEFAULT_D455_SERIALS))
+
+
 def _apply_capability_toggles(
     out_dir: Path,
     sim_dir: Path,
@@ -379,6 +388,7 @@ def _apply_capability_toggles(
     enable_cameras: bool = False,
     enable_depth: bool = False,
     enable_arm: bool = False,
+    enable_gripper: bool = False,
     can_lift_deck: bool = False,
     allow_lift_motion: bool = False,
     enable_imu: bool = False,
@@ -428,10 +438,11 @@ def _apply_capability_toggles(
                 if worker_track_camera is not None and worker_track_camera not in cam_ids:
                     cam_ids.append(worker_track_camera)
             if enable_depth:
-                for did in _DEFAULT_D455_CAMERA_IDS:
+                depth_ids, depth_serials = _depth_ids_and_serials(robot_cfg)
+                for did in depth_ids:
                     if did not in cam_ids:
                         cam_ids.append(did)
-                main_cfg["realsense_serials"] = list(_DEFAULT_D455_SERIALS)
+                main_cfg["realsense_serials"] = depth_serials
             else:
                 main_cfg.pop("realsense_serials", None)
             main_cfg["camera_source"] = "gazebo"
@@ -445,6 +456,8 @@ def _apply_capability_toggles(
 
         if enable_arm:
             tool_caps["arm"] = True
+        if enable_gripper:
+            tool_caps["gripper"] = True
         if enable_io_board:
             tool_caps["io_board"] = True
 
@@ -594,27 +607,37 @@ def _apply_capability_toggles(
                 if fallback_calib.is_file():
                     shutil.copy2(fallback_calib, out_dir / calib_name)
 
-    if enable_arm:
+    if enable_arm or enable_gripper:
         link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg.get("link"), dict) else {}
         arm_blk = robot_cfg.get("arm", {}) if isinstance(robot_cfg.get("arm"), dict) else {}
         arm_ep = str(link_blk.get("arm_state_endpoint", "tcp://127.0.0.1:26582")).strip()
         if arm_ep.startswith("tcp://"):
             arm_ep = arm_ep[len("tcp://"):]
         arm_model = str(arm_blk.get("model", "fr5")).strip() or "fr5"
+        wire_model_id = str(arm_blk.get("wire_model_id", "")).strip()
         arm_dir = out_dir / "tools" / "robot_manipulator"
         arm_dir.mkdir(parents=True, exist_ok=True)
-        arm_cfg = {
+        arm_cfg: dict = {
             "driver": "gazebo",
             "address": arm_ep,
             "model": arm_model,
-            "poll_hz": 20.0,
-            "safety": {
-                "allow_motion": True,
-                "max_speed_pct": 30.0,
-                "max_joint_step_deg": 30.0,
-                "state_timeout_s": 0.5,
-                "arm_timeout_s": 300.0,
-            },
+        }
+        if wire_model_id:
+            arm_cfg["wire_model_id"] = wire_model_id
+        if enable_gripper or arm_blk.get("gripper_kind"):
+            arm_cfg["gripper_state_endpoint"] = str(
+                link_blk.get("gripper_state_endpoint", "tcp://127.0.0.1:26584")
+            ).strip()
+            arm_cfg["gripper_command_endpoint"] = str(
+                link_blk.get("gripper_command_endpoint", "tcp://127.0.0.1:26585")
+            ).strip()
+        arm_cfg["poll_hz"] = 20.0
+        arm_cfg["safety"] = {
+            "allow_motion": True,
+            "max_speed_pct": 30.0,
+            "max_joint_step_deg": 30.0,
+            "state_timeout_s": 0.5,
+            "arm_timeout_s": 300.0,
         }
         (arm_dir / "config.yaml").write_text(
             "# Gazebo physics manipulator over loopback GZS1 (state 26582, cmd 26583).\n"
@@ -649,6 +672,7 @@ def stage_profile(
     enable_cameras: bool = False,
     enable_depth: bool = False,
     enable_arm: bool = False,
+    enable_gripper: bool = False,
     can_lift_deck: bool = False,
     allow_lift_motion: bool = False,
     enable_imu: bool = False,
@@ -720,6 +744,7 @@ def stage_profile(
         enable_cameras=enable_cameras,
         enable_depth=enable_depth,
         enable_arm=enable_arm,
+        enable_gripper=enable_gripper,
         can_lift_deck=can_lift_deck,
         allow_lift_motion=allow_lift_motion,
         enable_imu=enable_imu,
@@ -751,6 +776,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--enable-cameras", action="store_true", help="Stage camera_source: gazebo and RGB/fisheye camera_devices")
     parser.add_argument("--enable-depth", action="store_true", help="Stage camera_source: gazebo, D455 depth IDs [-5, -6], and realsense_serials")
     parser.add_argument("--enable-arm", action="store_true", help="Enable tool_capabilities.arm in staged main.yaml")
+    parser.add_argument("--enable-gripper", action="store_true", help="Enable tool_capabilities.gripper and gripper endpoints")
     parser.add_argument("--can-lift-deck", action="store_true", help="Stage tools/orgo_lift/config.yaml with interface: can2")
     parser.add_argument("--allow-lift-motion", action="store_true", help="Set allow_motion: true in staged can2 orgo_lift/config.yaml")
     parser.add_argument("--enable-worker-track", action="store_true", help="Stage vision.worker_track, follow motor params, and Gazebo RGB/fisheye cameras")
@@ -779,6 +805,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_cameras=args.enable_cameras,
         enable_depth=args.enable_depth,
         enable_arm=args.enable_arm,
+        enable_gripper=args.enable_gripper,
         can_lift_deck=args.can_lift_deck,
         allow_lift_motion=args.allow_lift_motion,
         enable_imu=args.enable_imu,

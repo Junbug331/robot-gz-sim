@@ -87,7 +87,7 @@ wait_for_sim_streams_healthy() {
     local expect_imu=1
     if [ "$DISABLE_IMU" -eq 1 ]; then expect_imu=0; fi
     local out=""
-    out="$(python3 -B - "$SIM_SCRIPTS" "$TIMEOUT_S" "$SIM_PID" "$expect_imu" "$ENABLE_DEPTH" "$ENABLE_CAMERAS" "$ENABLE_ARM" "$CAN_LIFT_DECK" "${META_CONTAINER_ID:-}" <<'PY'
+    out="$(python3 -B - "$SIM_SCRIPTS" "$TIMEOUT_S" "$SIM_PID" "$expect_imu" "$ENABLE_DEPTH" "$ENABLE_CAMERAS" "$ENABLE_ARM" "$ENABLE_GRIPPER" "$CAN_LIFT_DECK" "${META_CONTAINER_ID:-}" <<'PY'
 import os, socket, subprocess, sys, time
 
 sim_scripts = sys.argv[1]
@@ -97,8 +97,9 @@ expect_imu = sys.argv[4] == "1"
 expect_depth = sys.argv[5] == "1"
 expect_cameras = sys.argv[6] == "1"
 expect_arm = sys.argv[7] == "1"
-expect_lift = sys.argv[8] == "1"
-sim_cid = sys.argv[9]
+expect_gripper = sys.argv[8] == "1"
+expect_lift = sys.argv[9] == "1"
+sim_cid = sys.argv[10]
 
 sys.path.insert(0, os.path.join(sim_scripts, "checks"))
 from zmtp_parity_check import ZmtpClient
@@ -112,6 +113,8 @@ if expect_cameras:
     sub_streams.append(("camera", 26586))
 if expect_arm:
     sub_streams.append(("arm", 26582))
+if expect_gripper:
+    sub_streams.append(("gripper", 26584))
 
 deadline = time.monotonic() + max(5.0, timeout_s)
 live = {}

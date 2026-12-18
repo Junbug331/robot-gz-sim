@@ -399,6 +399,45 @@ class StageRobotProfileAll15AndCapabilitiesTests(unittest.TestCase):
             self.assertEqual(arm_tool_cfg["model"], "fr5")
             self.assertTrue(arm_tool_cfg["safety"]["allow_motion"])
 
+    def test_stage_tb3_waffle_pi_manipulator_gripper_and_wrist_d435(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="stage_tb3_manip_") as td:
+            root = Path(td)
+            for robot, wire_id, arm_model in (
+                ("tb3_pi_omx", "openmanip_x", "open_manipulator_x"),
+                ("tb3_pi_so101", "so_arm101", "so_arm101"),
+            ):
+                out_dir = root / robot
+                proc = subprocess.run(
+                    [
+                        sys.executable, "-IB", str(SCRIPTS_DIR / "stage_robot_profile.py"),
+                        "--gazebo-dir", str(ADAPTER_DIR),
+                        "--sim-dir", str(SIM_DIR),
+                        "--profile", robot,
+                        "--robot", robot,
+                        "--out-dir", str(out_dir),
+                        "--enable-arm",
+                        "--enable-gripper",
+                        "--enable-depth",
+                        "--enable-cameras",
+                    ],
+                    capture_output=True, text=True, timeout=15, check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                main_cfg = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+                self.assertEqual(main_cfg["camera_source"], "gazebo")
+                self.assertEqual(main_cfg["camera_devices"], [0, -5])
+                self.assertEqual(main_cfg["realsense_serials"], ["gz-d455-front"])
+                self.assertTrue(main_cfg["tool_capabilities"]["arm"])
+                self.assertTrue(main_cfg["tool_capabilities"]["gripper"])
+                self.assertTrue(main_cfg["tool_capabilities"]["camera"])
+                arm_cfg = yaml.safe_load(
+                    (out_dir / "tools" / "robot_manipulator" / "config.yaml").read_text(encoding="utf-8")
+                )
+                self.assertEqual(arm_cfg["model"], arm_model)
+                self.assertEqual(arm_cfg["wire_model_id"], wire_id)
+                self.assertEqual(arm_cfg["gripper_state_endpoint"], "tcp://127.0.0.1:26584")
+                self.assertEqual(arm_cfg["gripper_command_endpoint"], "tcp://127.0.0.1:26585")
+
 
 class RunGazeboRobotDryRunTests(unittest.TestCase):
     def _run_robot(self, *args: str, cwd: str | None = None) -> subprocess.CompletedProcess[str]:

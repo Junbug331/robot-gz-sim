@@ -83,12 +83,15 @@ def _repo_root() -> Path:
 
 
 def _git_head_revision(repo_root: Path) -> str:
-    proc = subprocess.run(
-        ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return "0" * 40
     if proc.returncode == 0:
         sha = proc.stdout.strip()
         if re.fullmatch(r"[0-9a-fA-F]{40}", sha):

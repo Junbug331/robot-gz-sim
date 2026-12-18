@@ -42,6 +42,7 @@ init_robot_defaults() {
     CAN_LIFT_DECK=0
     ALLOW_LIFT_MOTION=0
     ENABLE_ARM=0
+    ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
@@ -118,6 +119,7 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --depth-mode <cpu|gpu|auto> Depth camera backend forwarded to run_gazebo_sim.sh
   --enable-sim-clock          Enable simulated clock relay (26549) in single-robot mode
   --enable-arm, --moons-arm   Enable optional physics arm (26582,26583) and tool_capabilities.arm=true
+  --enable-gripper            Enable optional physics gripper (26584,26585) and tool_capabilities.gripper=true
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU)
   --camera-width <W>          Override simulator RGB/fisheye camera width
   --camera-height <H>         Override simulator RGB/fisheye camera height
@@ -182,6 +184,7 @@ parse_robot_args() {
             --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
             --allow-lift-motion) ALLOW_LIFT_MOTION=1; shift ;;
             --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
+            --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --camera-width) require_val "$@"; CAMERA_WIDTH="$2"; shift 2 ;;
             --camera-height) require_val "$@"; CAMERA_HEIGHT="$2"; shift 2 ;;

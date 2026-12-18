@@ -1,22 +1,17 @@
 # robot-gz-sim
 
-Standalone 3D robot simulator built on Gazebo Sim (`10.7.0`) and ROS 2 Lyrical.
-Supports GPU-accelerated sensors, realistic sensor noise, motion-distorted LiDAR, dynamic warehouses, and multi-robot fleets.
+3D robot simulator on Gazebo Sim (`10.7.0`) and ROS 2 Lyrical.
 
 ---
 
 ## Quick Start
 
-Start the interactive terminal menu to pick a robot, world, and mode:
-
 ```bash
-./sim.sh
-```
-
-Pull the pre-built Docker image once (auto-pulled if missing):
-
-```bash
+# Pull the pre-built image (optional; auto-pulled on first run)
 docker pull rovifylab/gazebo_sim:latest
+
+# Launch the interactive menu
+./sim.sh
 ```
 
 ---
@@ -24,18 +19,19 @@ docker pull rovifylab/gazebo_sim:latest
 ## Common Commands
 
 ```bash
-# Interactive 3D GUI launch
-./sim.sh --robot trolley --world jetty_demo
+# 3D GUI launch
+./sim.sh --robot trolley --world cluttered_indoor_room
 ./sim.sh --robot lifter --world pick
 
-# Standalone simulator only (no client stack)
-./sim.sh --sim-only --robot dual --world warehouse
+# TB3 Waffle Pi + arm + gripper + mounted D435 camera
+./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
+./sim.sh --sim-only --gui --robot tb3_pi_so101 --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
 
-# Headless run with realistic sensor noise (LiDAR, IMU, depth, wheels)
-./sim.sh --sim-only --headless --robot trolley --world cluttered_indoor_room --realism realistic
-
-# GPU-accelerated 2D LiDAR + GPU depth camera
+# Headless with realistic sensor noise (GPU LiDAR + GPU depth)
 ./sim.sh --sim-only --headless --gpu nvidia --robot lifter --world warehouse --lidar-backend gpu_lidar --enable-gpu-depth --realism realistic
+
+# Two-shell manual mode (Host Gazebo + Separate client container)
+./sim.sh manual --robot trolley --world cluttered_indoor_room --realism realistic
 
 # Standard ROS 2 topics (Nav2 / slam_toolbox / RViz2)
 ./sim.sh --sim-only --ros2 --robot generic --world calib
@@ -44,7 +40,7 @@ docker pull rovifylab/gazebo_sim:latest
 ./sim.sh --fleet fleets/trolley_cart_convoy_2.fleet.yaml
 ```
 
-List built-in robots, worlds, and fleets:
+List models, worlds, and fleets:
 
 ```bash
 ./sim.sh --list-robots
@@ -56,120 +52,84 @@ List built-in robots, worlds, and fleets:
 
 ## Robots
 
-| `lifter_amr` | `trolley_cart` | `arm_amr` |
+| `tb3_pi_omx` | `tb3_pi_so101` | `lifter_amr` |
 | :---: | :---: | :---: |
-| <img src="docs/images/robot_lifter_amr.jpg" width="250" alt="lifter_amr" /> | <img src="docs/images/robot_trolley_cart.jpg" width="250" alt="trolley_cart" /> | <img src="docs/images/robot_arm_amr.jpg" width="250" alt="arm_amr" /> |
-| Lift AMR with dual corner LiDARs, dual D455 depth cameras, IMU, and CAN lift deck. | Motorized cart with 360° LiDAR, IMU, and wide-angle/fisheye cameras. | Mobile base with dual LiDARs, IMU, and 6-DOF arm with gripper. |
+| <img src="docs/images/robot_tb3_pi_omx.jpg" width="260" alt="tb3_pi_omx" /> | <img src="docs/images/robot_tb3_pi_so101.jpg" width="260" alt="tb3_pi_so101" /> | <img src="docs/images/robot_lifter_amr.jpg" width="260" alt="lifter_amr" /> |
+| TB3 Waffle Pi + OpenMANIPULATOR-X + gripper + D435 + LiDAR + IMU | TB3 Waffle Pi + SO-ARM101 + gripper + D435 + LiDAR + IMU | Lift AMR + 2× LiDAR + 2× D455 + IMU + CAN lift |
 
-| `dual_lidar_amr` | `compact_amr_wb474` / `wb461` | `rolltainer` |
+| `trolley_cart` | `arm_amr` | `dual_lidar_amr` |
 | :---: | :---: | :---: |
-| <img src="docs/images/robot_dual_lidar_amr.jpg" width="250" alt="dual_lidar_amr" /> | <img src="docs/images/robot_compact_amr.jpg" width="250" alt="compact_amr" /> | <img src="docs/images/object_rolltainer.jpg" width="250" alt="rolltainer" /> |
-| Dual-LiDAR warehouse AMR with IMU. | Compact AMR bases with corner LiDAR pockets and IMU. | Rolling rack payload with 4 swivel casters. |
+| <img src="docs/images/robot_trolley_cart.jpg" width="260" alt="trolley_cart" /> | <img src="docs/images/robot_arm_amr.jpg" width="260" alt="arm_amr" /> | <img src="docs/images/robot_dual_lidar_amr.jpg" width="260" alt="dual_lidar_amr" /> |
+| Motorized cart + 360° LiDAR + IMU + cameras | Mobile base + 6-DOF arm + gripper + 2× LiDAR + IMU | Dual-LiDAR warehouse AMR + IMU |
 
-Additional built-in robot models:
+| `compact_amr_wb474` / `wb461` | `rolltainer` |
+| :---: | :---: |
+| <img src="docs/images/robot_compact_amr.jpg" width="260" alt="compact_amr" /> | <img src="docs/images/object_rolltainer.jpg" width="260" alt="rolltainer" /> |
+| Compact AMR bases + corner LiDARs + IMU | Rolling rack payload + 4 swivel casters |
 
-- `tb3_pi_omx` / `tb3_burger_omx`: Compact mobile base with OpenMANIPULATOR-X arm, LiDAR, and IMU.
-- `tb3_pi_so101`: Compact mobile base with SO-ARM101 arm, LiDAR, and IMU.
-- `generic_diff_drive`: Configurable baseline differential-drive robot.
+Also included: `tb3_burger_omx`, `generic_diff_drive`.
 
 ---
 
 ## Worlds
 
-| Jetty Warehouse (`warehouse/jetty_demo_warehouse.sdf`) | Dynamic Warehouse (`warehouse/jetty_warehouse_dynamic.sdf`) |
+| Cluttered Indoor Room (`basic/cluttered_indoor_room.sdf`) | Jetty Warehouse (`warehouse/jetty_demo_warehouse.sdf`) |
 | :---: | :---: |
-| <img src="docs/images/world_jetty_demo.jpg" width="330" alt="Jetty warehouse" /> | <img src="docs/images/world_warehouse.jpg" width="330" alt="Dynamic warehouse" /> |
-| High-bay warehouse with racks, docks, forklift, and walking workers. | Multi-aisle warehouse with racks, forklifts, and walking workers. |
+| <img src="docs/images/world_cluttered_indoor_room.jpg" width="340" alt="Cluttered indoor room" /> | <img src="docs/images/world_jetty_demo.jpg" width="340" alt="Jetty warehouse" /> |
+
+| Loaded Aisle (`warehouse/loaded_aisle_warehouse.sdf`) | Mega Distribution (`warehouse/mega_distribution_center.sdf`) |
+| :---: | :---: |
+| <img src="docs/images/world_loaded_aisle_warehouse.jpg" width="340" alt="Loaded aisle warehouse" /> | <img src="docs/images/world_mega_distribution_center.jpg" width="340" alt="Mega distribution center" /> |
 
 | Rolltainer Pick (`rolltainer/rolltainer_real_rack.sdf`) | Worker Follow (`human_interaction/worker_follow.sdf`) |
 | :---: | :---: |
-| <img src="docs/images/world_rolltainer_pick.jpg" width="330" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="330" alt="Worker follow" /> |
-| Docking and lifting test scene with a rolling rack. | Warehouse loop with a walking worker to follow. |
+| <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow" /> |
 
-All main worlds:
-
-- `basic/calibration_room.sdf` (`calib`): Clean 10 m × 10 m room with reference pillar and checkerboard.
-- `basic/cluttered_indoor_room.sdf`: Tight 7 m × 10 m cluttered indoor room with shelves, table legs, boxes, and doorway alcove for multi-pass mapping.
-- `basic/corridor_corner.sdf` (`corridor`): L-shaped corner turn corridor.
-- `warehouse/warehouse.sdf` (`warehouse`): Standard static warehouse.
-- `warehouse/warehouse_challenging_dynamic.sdf`: Dense racking, narrow aisles, cluttered pick bay, and yielding workers.
-- `warehouse/loaded_aisle_warehouse.sdf`: 44 m × 34 m 6-aisle warehouse with mixed cargo and rolltainers.
-- `warehouse/mega_distribution_center.sdf`: 64 m × 44 m high-bay distribution center.
-- `rolltainer/rolltainer_pick.sdf` (`pick`): Rolltainer pick and alignment scene.
+Also included: `basic/calibration_room.sdf`, `basic/corridor_corner.sdf`, `warehouse/warehouse.sdf`, `warehouse/jetty_warehouse_dynamic.sdf`, `warehouse/warehouse_challenging_dynamic.sdf`, `rolltainer/rolltainer_pick.sdf`.
 
 ---
 
-## Useful Options
+## Build & Multi-Slot
 
 ```bash
-# Use local models, worlds, and launch files with an existing image
-./sim.sh --sim-only --local-assets --robot lifter --world rolltainer/rolltainer_real_rack.sdf
+# Build local Docker image
+./scripts/build_simulator.sh
 
-# Check the resolved command without starting Gazebo
-./scripts/run_gazebo_sim.sh --dry-run --robot trolley --world cluttered_indoor_room.sdf
+# Fast release build (optional: --push, --rollout "host1,host2")
+./scripts/release_image.sh --jobs 8
 
-# Enable host USB joystick passthrough (non-privileged)
-./sim.sh --joystick --robot trolley --world warehouse
-
-# Run parallel simulations on separate slots and CPU cores
+# Run 2 simulations in parallel
 ./scripts/run_gazebo_sim.sh --headless --slot 0 --cpuset-cpus 0-7 --robot dual --world warehouse
 ./scripts/run_gazebo_sim.sh --headless --slot 1 --cpuset-cpus 8-15 --robot dual --world warehouse
 ```
 
 ---
 
-## Build Locally & Release
-
-```bash
-# Build the local Docker image
-./scripts/build_simulator.sh
-
-# Fast two-layer release build (optional: --push, --rollout "host1,host2")
-./scripts/release_image.sh --jobs 8
-```
-
----
-
-## Project Structure
+## Project Layout
 
 ```text
 robot-gz-sim/
-├── sim.sh                  # Interactive launcher entrypoint
-├── models/                 # Built-in robot and payload URDF/xacro + model.yaml specs
-├── worlds/                 # SDF worlds (basic, warehouse, rolltainer, human_interaction, ...)
-├── fleets/                 # Multi-robot fleet YAML presets
-├── plugins/                # Gazebo Sim C++ sensor, drive, lift, and pedestrian plugins
-├── policy/                 # Pure header-only C++ physics and noise policy models
-├── cpp/                    # C++ wire client library and unit tests
-├── ros2_ws/                # ROS 2 bridge nodes, GPU LiDAR composer, launch files, realism YAML
-├── ros2_adapters/          # Optional GZS1-to-ROS 2 adapter package
-├── ros2_examples/          # Nav2 and slam_toolbox bringup examples
-├── adapters/               # Client-specific profiles, launchers, and adapter tests
-├── scripts/
-│   ├── run_gazebo_sim.sh   # Core CLI launcher
-│   ├── build_simulator.sh  # Local Docker image builder
-│   ├── release_image.sh    # Two-layer release builder and rollout script
-│   ├── lib/                # Shared shell/Python launcher helpers and realism loader
-│   ├── runtime/            # Host/container relays, fleet control, fault & sensor switches
-│   ├── generators/         # Deterministic world, mesh, slip-map, and 2D/3D map generators
-│   ├── checks/             # Fidelity, primitive, GPU, and hardware verification scripts
-│   └── tests/              # Offline Python unit and contract tests
-├── tools/                  # 3D mesh export and viewer rendering helpers
-├── examples/               # Minimal C++ GZS1 and ROS 2 probe examples
-├── docker/                 # Dockerfile, entrypoint, and Compose definitions
-└── docs/                   # Design docs, sensor models, and preview images
+├── sim.sh              # Main CLI launcher
+├── models/             # Robot & payload URDF/xacro + model.yaml
+├── worlds/             # SDF worlds (basic, warehouse, rolltainer, human_interaction)
+├── fleets/             # Multi-robot fleet configs
+├── plugins/            # Gazebo C++ plugins (drive, LiDAR, IMU, depth, arm, gripper, lift)
+├── policy/             # Header-only C++ physics & noise models
+├── ros2_ws/            # ROS 2 bridge, GPU LiDAR composer, launch files, realism YAML
+├── adapters/           # Client adapters & two-shell manual tutorial
+├── scripts/            # Core CLI (run_gazebo_sim.sh, build_simulator.sh, release_image.sh) + lib/runtime/generators/checks/tests
+├── tools/              # 3D mesh export & studio renderer
+├── docker/             # Dockerfile & Compose files
+└── docs/               # Sensor/protocol docs & preview images
 ```
 
 ---
 
-## Documentation
+## Docs
 
-- [CONTRACT.md](CONTRACT.md) — Module boundaries, stability rules, and test contracts.
-- [PROTOCOL.md](PROTOCOL.md) — GZS1 binary wire protocol and loopback port map.
-- [ROS2_QUICKSTART.md](ROS2_QUICKSTART.md) — Running Nav2, `slam_toolbox`, and RViz2 against the simulator.
-- [docs/GPU_SENSORS_AND_NOISE.md](docs/GPU_SENSORS_AND_NOISE.md) — GPU LiDAR, GPU depth, and sensor realism presets.
-- [docs/DYNAMIC_WAREHOUSE_AND_PEDESTRIAN_YIELD.md](docs/DYNAMIC_WAREHOUSE_AND_PEDESTRIAN_YIELD.md) — Dynamic warehouse and yielding worker design.
-- [docs/SINGLE_CLOCK_DESIGN.md](docs/SINGLE_CLOCK_DESIGN.md) — Simulation-time and host-clock rate scaling.
-- [docs/FISHEYE_CAMERA_MODEL.md](docs/FISHEYE_CAMERA_MODEL.md) — Fisheye and wide-angle camera model.
-- [docs/ORGO30_CAN_PROTOCOL.md](docs/ORGO30_CAN_PROTOCOL.md) — Simulated CAN lift-deck protocol.
-- [models/IMU_FIDELITY.md](models/IMU_FIDELITY.md) & [models/MANIPULATOR_FIDELITY.md](models/MANIPULATOR_FIDELITY.md) — Hardware-calibrated IMU and arm fidelity tables.
+- [adapters/README.md](adapters/README.md) — Two-shell manual tutorial (Host Gazebo + separate client container)
+- [CONTRACT.md](CONTRACT.md) — Module boundaries & stability rules
+- [PROTOCOL.md](PROTOCOL.md) — GZS1 binary protocol & port map
+- [ROS2_QUICKSTART.md](ROS2_QUICKSTART.md) — Nav2, `slam_toolbox`, and RViz2 guide
+- [docs/GPU_SENSORS_AND_NOISE.md](docs/GPU_SENSORS_AND_NOISE.md) — GPU LiDAR, GPU depth & noise presets
+- [models/IMU_FIDELITY.md](models/IMU_FIDELITY.md) · [models/MANIPULATOR_FIDELITY.md](models/MANIPULATOR_FIDELITY.md) — Calibrated IMU & arm tables

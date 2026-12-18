@@ -104,6 +104,7 @@ stage_profile_and_tools() {
     if [ "$ENABLE_CAMERAS" -eq 1 ]; then stage_cmd+=(--enable-cameras); fi
     if [ "$ENABLE_DEPTH" -eq 1 ]; then stage_cmd+=(--enable-depth); fi
     if [ "$ENABLE_ARM" -eq 1 ]; then stage_cmd+=(--enable-arm); fi
+    if [ "$ENABLE_GRIPPER" -eq 1 ]; then stage_cmd+=(--enable-gripper); fi
     if [ "$CAN_LIFT_DECK" -eq 1 ]; then stage_cmd+=(--can-lift-deck); fi
     if [ "$ALLOW_LIFT_MOTION" -eq 1 ]; then stage_cmd+=(--allow-lift-motion); fi
     if [ "$ENABLE_IMU" -eq 1 ]; then stage_cmd+=(--enable-imu); fi
@@ -324,6 +325,7 @@ assemble_sim_cmd() {
     if [ -n "$SEED_ARG" ]; then SIM_CMD+=(--seed "$SEED_ARG"); fi
     if [ "$LOCAL_ASSETS" -eq 1 ]; then SIM_CMD+=(--local-assets); fi
     if [ "$ENABLE_ARM" -eq 1 ]; then SIM_CMD+=(--enable-arm); fi
+    if [ "$ENABLE_GRIPPER" -eq 1 ]; then SIM_CMD+=(--enable-gripper); fi
     if [ "$ENABLE_CAMERAS" -eq 1 ]; then SIM_CMD+=(--enable-cameras); fi
     if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
         SIM_CMD+=(--enable-gpu-depth)

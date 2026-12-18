@@ -1130,6 +1130,7 @@ def run_live_profile_e2e(profile: str, args: argparse.Namespace) -> dict[str, An
             "--robot", profile,
             "--world", args.world,
             "--seed", str(args.seed),
+            "--expose-ground-truth",
             "--enable-arm", "--enable-gripper", "--enable-cameras", "--enable-gpu-depth",
             "--",
             "depth_source:=realsense",
@@ -1149,6 +1150,7 @@ def run_live_profile_e2e(profile: str, args: argparse.Namespace) -> dict[str, An
             "--gpu", args.gpu,
             "--image", args.image,
             "--enable-arm",
+            "--enable-gripper",
             "--enable-cameras",
             "--enable-depth",
         ]
