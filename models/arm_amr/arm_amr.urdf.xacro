@@ -34,6 +34,7 @@
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
   <xacro:arg name="enable_lidar_1" default="true"/>
   <xacro:arg name="enable_arm" default="false"/>
+  <xacro:arg name="arm_use_torque_control" default="false"/>
   <xacro:arg name="delta_r_left" default="0.003"/>
   <xacro:arg name="delta_r_right" default="-0.002"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.015"/>
@@ -69,6 +70,7 @@
   <xacro:property name="bias_corr_len" value="${float('$(arg slip_bias_corr_len_rad)')}"/>
   <xacro:property name="lurch_bias" value="${0.0 if zs else float('$(arg start_stop_lurch_bias_rad)')}"/>
   <xacro:property name="torque_ctrl_on" value="${(not zs) and (str('$(arg use_torque_control)').lower() == 'true')}"/>
+  <xacro:property name="arm_torque_on" value="${str('$(arg arm_use_torque_control)').strip().lower() == 'true'}"/>
   <xacro:property name="w_kp" value="${float('$(arg wheel_kp)')}"/>
   <xacro:property name="w_ki" value="${float('$(arg wheel_ki)')}"/>
   <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
@@ -723,6 +725,11 @@
         <max_vel_deg_s>180 180 180 180 180 180</max_vel_deg_s>
         <max_accel_deg_s2>180 180 180 180 180 180</max_accel_deg_s2>
         <kp>25.0</kp>
+        <use_torque_control>${'true' if arm_torque_on else 'false'}</use_torque_control>
+        <torque_kp>300.0 900.0 400.0 60.0 30.0 4.0</torque_kp>
+        <torque_kd>18.0 60.0 22.0 2.0 0.80 0.05</torque_kd>
+        <torque_ki>600.0 1800.0 800.0 120.0 60.0 8.0</torque_ki>
+        <max_effort_nm>180.0 180.0 120.0 45.0 45.0 30.0</max_effort_nm>
         <state_rate_hz>50.0</state_rate_hz>
       </plugin>
     </xacro:if>

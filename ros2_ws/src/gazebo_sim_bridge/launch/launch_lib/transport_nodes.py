@@ -238,6 +238,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("rear_ballast_mass_kg", default_value=""),
         DeclareLaunchArgument("wrist_d435_pitch_rad", default_value=""),
         DeclareLaunchArgument("arm_init_pose", default_value=""),
+        DeclareLaunchArgument("arm_realism_preset", default_value=""),
+        DeclareLaunchArgument("arm_use_torque_control", default_value=""),
         DeclareLaunchArgument("camera_0_ir_chromatic_key", default_value=""),
         DeclareLaunchArgument("camera_0_ir_coaxial_led_falloff_power", default_value=""),
     ]

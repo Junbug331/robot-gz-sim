@@ -86,10 +86,15 @@ presets:
         imu_vib_gyro_per_mps: "0.012"
       tb3_pi_omx:
         imu_accel_bias_init_std_mps2: "0.12"
+        arm_use_torque_control: "true"
       tb3_burger_omx:
         imu_accel_bias_init_std_mps2: "0.12"
+        arm_use_torque_control: "true"
       tb3_pi_so101:
         imu_accel_bias_init_std_mps2: "0.12"
+        arm_use_torque_control: "true"
+      arm_amr:
+        arm_use_torque_control: "true"
 
   high:
     lidar:
@@ -161,7 +166,12 @@ presets:
         imu_vib_gyro_per_mps: "0.018"
       tb3_pi_omx:
         imu_accel_bias_init_std_mps2: "0.20"
+        arm_use_torque_control: "true"
       tb3_burger_omx:
         imu_accel_bias_init_std_mps2: "0.20"
+        arm_use_torque_control: "true"
       tb3_pi_so101:
         imu_accel_bias_init_std_mps2: "0.20"
+        arm_use_torque_control: "true"
+      arm_amr:
+        arm_use_torque_control: "true"

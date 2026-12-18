@@ -18,6 +18,7 @@
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/EventManager.hh>
 #include <gz/sim/components/Joint.hh>
+#include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
 #include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
@@ -236,6 +237,69 @@ TEST(Gzs1ArmPluginSelfCollisionTest, OptInGuardBlocksSelfCollidingTargetAndLatch
     ASSERT_NE(vc, nullptr);
     ASSERT_FALSE(vc->Data().empty());
     EXPECT_NEAR(vc->Data()[0], 0.0, 1e-9);
+}
+
+TEST(Gzs1ArmPluginSelfCollisionTest, TorqueControlModeWritesJointForceCmdAndPublishesEffort)
+{
+    gz::sim::EntityComponentManager ecm;
+    gz::sim::EventManager           event_mgr;
+
+    const auto world_ent = ecm.CreateEntity();
+    ecm.CreateComponent(world_ent, gz::sim::components::World());
+    const auto model_ent = ecm.CreateEntity();
+    ecm.CreateComponent(model_ent, gz::sim::components::Model());
+    ecm.CreateComponent(model_ent, gz::sim::components::Name("omx_torque_test"));
+    ecm.CreateComponent(model_ent, gz::sim::components::ParentEntity(world_ent));
+
+    for (const char *jname : {"joint1", "joint2", "joint3", "joint4"})
+    {
+        const auto je = ecm.CreateEntity();
+        ecm.CreateComponent(je, gz::sim::components::Joint());
+        ecm.CreateComponent(je, gz::sim::components::Name(jname));
+        ecm.CreateComponent(je, gz::sim::components::ParentEntity(model_ent));
+    }
+
+    const std::string doc =
+        "<sdf version='1.9'><world name='w'><model name='omx_torque_test'><link name='base_link'/>"
+        "<plugin filename='libGzs1ArmPlugin.so' name='gazebo_sim::Gzs1ArmPlugin'>"
+        "  <model_id>openmanip_x</model_id>"
+        "  <cmd_topic>/test_arm_torque/cmd</cmd_topic>"
+        "  <state_topic>/test_arm_torque/state</state_topic>"
+        "  <joint_names>joint1 joint2 joint3 joint4</joint_names>"
+        "  <init_pos_deg>0 0 0 0</init_pos_deg>"
+        "  <use_torque_control>true</use_torque_control>"
+        "  <torque_kp>14.0 22.0 16.0 8.0</torque_kp>"
+        "  <torque_kd>0.50 1.10 0.50 0.20</torque_kd>"
+        "  <torque_ki>40.0 65.0 48.0 24.0</torque_ki>"
+        "  <max_effort_nm>4.1 4.1 4.1 4.1</max_effort_nm>"
+        "</plugin></model></world></sdf>";
+    sdf::Root         root;
+    const sdf::Errors errs = root.LoadSdfString(doc);
+    ASSERT_TRUE(errs.empty()) << (errs.empty() ? "" : errs.front().Message());
+    auto plugin_sdf = root.Element()->GetElement("world")->GetElement("model")->GetElement("plugin");
+
+    Gzs1ArmPlugin plugin;
+    plugin.Configure(model_ent, plugin_sdf, ecm, event_mgr);
+
+    // Perturb joint2 downward by 0.10 rad (simulating gravity droop) and step PreUpdate.
+    const auto j2 = gz::sim::Model(model_ent).JointByName(ecm, "joint2");
+    ecm.SetComponentData<gz::sim::components::JointPosition>(j2, {-0.10});
+    ecm.SetComponentData<gz::sim::components::JointVelocity>(j2, {0.0});
+
+    gz::sim::UpdateInfo info;
+    info.dt      = std::chrono::milliseconds(1);
+    info.simTime = std::chrono::milliseconds(1);
+    info.paused  = false;
+    plugin.PreUpdate(info, ecm);
+    plugin.PostUpdate(info, ecm);
+
+    // Torque mode must NOT attach JointVelocityCmd and MUST apply positive restoring JointForceCmd.
+    EXPECT_EQ(ecm.Component<gz::sim::components::JointVelocityCmd>(j2), nullptr);
+    const auto *fc = ecm.Component<gz::sim::components::JointForceCmd>(j2);
+    ASSERT_NE(fc, nullptr);
+    ASSERT_FALSE(fc->Data().empty());
+    EXPECT_GT(fc->Data()[0], 2.0);
+    EXPECT_LE(fc->Data()[0], 4.1 + 1e-9);
 }
 #endif
 

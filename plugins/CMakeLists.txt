@@ -185,6 +185,16 @@ if(BUILD_TESTING)
     target_compile_options(test_arm_trajectory_policy PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_arm_trajectory_policy COMMAND test_arm_trajectory_policy)
 
+    add_executable(test_arm_torque_controller
+        ../cpp/tests/test_arm_torque_controller.cpp
+    )
+    target_link_libraries(test_arm_torque_controller PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_arm_torque_controller PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_arm_torque_controller COMMAND test_arm_torque_controller)
+
     add_executable(test_arm_self_collision
         tests/test_arm_self_collision.cpp
     )

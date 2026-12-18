@@ -287,6 +287,17 @@ class RealismPresetsTests(unittest.TestCase):
                 self.assertAlmostEqual(tb3_imu.parameters[0]["accel_noise_std_mps2"], 0.0495, places=5)
                 self.assertAlmostEqual(tb3_imu.parameters[0]["accel_scale"], 1.0202, places=4)
                 self.assertAlmostEqual(tb3_imu.parameters[0]["gyro_bias_rad_s"][1], -0.00612, places=5)
+                # Nominal TB3 omits arm_use_torque_control; realistic enables it; explicit false overrides preset.
+                tb3_nom_toks = _xacro_tokens(act_tb3)
+                self.assertFalse(any(t.startswith("arm_use_torque_control:=") for t in tb3_nom_toks))
+                act_tb3_real = mod._build_robot_nodes(_base_ctx("tb3_pi_omx", world, realism="realistic"))
+                self.assertIn("arm_use_torque_control:=true", _xacro_tokens(act_tb3_real))
+                act_tb3_off = mod._build_robot_nodes(
+                    _base_ctx("tb3_pi_omx", world, realism="realistic", arm_use_torque_control="false")
+                )
+                self.assertIn("arm_use_torque_control:=false", _xacro_tokens(act_tb3_off))
+                act_arm_real = mod._build_robot_nodes(_base_ctx("arm_amr", world, realism="realistic"))
+                self.assertIn("arm_use_torque_control:=true", _xacro_tokens(act_arm_real))
 
     def test_all_robot_xacros_wire_opt_in_lidar_edge_stray_and_realism_tags_with_disabled_defaults(self) -> None:
         robots = (

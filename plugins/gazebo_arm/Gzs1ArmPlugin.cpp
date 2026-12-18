@@ -7,6 +7,7 @@
 
 #include <gz/common/Console.hh>
 #include <gz/plugin/Register.hh>
+#include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
 #include <gz/sim/components/JointPositionReset.hh>
 #include <gz/sim/components/JointVelocity.hh>
@@ -38,6 +39,17 @@ std::vector<double> parseDegList(const std::string &s, std::size_t n, double fal
     return out;
 }
 
+std::vector<double> parseDoubleList(const std::string &s, std::size_t n, double fallback)
+{
+    std::istringstream  iss(s);
+    std::vector<double> out;
+    double              v = 0.0;
+    while (iss >> v) out.push_back(v);
+    if (out.size() == 1u && n > 1u) out.assign(n, out[0]);
+    if (out.size() != n) out.assign(n, fallback);
+    return out;
+}
+
 }  // namespace
 
 int64_t Gzs1ArmPlugin::steadyNowNs()
@@ -66,6 +78,10 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
 
     std::string self_collision_profile;
     double      self_collision_margin_m = 0.002;
+    std::string torque_kp_str;
+    std::string torque_kd_str;
+    std::string torque_ki_str;
+    std::string max_effort_str;
     if (sdf)
     {
         if (sdf->HasElement("model_id")) model_id_ = sdf->Get<std::string>("model_id");
@@ -82,6 +98,11 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
         if (sdf->HasElement("max_vel_deg_s")) vel_deg_str = sdf->Get<std::string>("max_vel_deg_s");
         if (sdf->HasElement("max_accel_deg_s2")) acc_deg_str = sdf->Get<std::string>("max_accel_deg_s2");
         if (sdf->HasElement("kp")) cfg_.kp = std::max(1.0, sdf->Get<double>("kp"));
+        if (sdf->HasElement("use_torque_control")) use_torque_control_ = sdf->Get<bool>("use_torque_control");
+        if (sdf->HasElement("torque_kp")) torque_kp_str = sdf->Get<std::string>("torque_kp");
+        if (sdf->HasElement("torque_kd")) torque_kd_str = sdf->Get<std::string>("torque_kd");
+        if (sdf->HasElement("torque_ki")) torque_ki_str = sdf->Get<std::string>("torque_ki");
+        if (sdf->HasElement("max_effort_nm")) max_effort_str = sdf->Get<std::string>("max_effort_nm");
         if (sdf->HasElement("settling_pos_eps_rad"))
             cfg_.settling_pos_eps_rad = std::max(0.0, sdf->Get<double>("settling_pos_eps_rad"));
         if (sdf->HasElement("max_following_error_rad"))
@@ -127,6 +148,21 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     cfg_.max_vel_rad_s    = parseDegList(vel_deg_str, n, 180.0);
     cfg_.max_accel_rad_s2 = parseDegList(acc_deg_str, n, 180.0);
     controller_.configure(cfg_);
+    prev_safety_stop_ = false;
+    last_effort_nm_.assign(n, 0.0);
+    if (use_torque_control_)
+    {
+        torque_cfg_.kp            = parseDoubleList(torque_kp_str, n, 20.0);
+        torque_cfg_.kd            = parseDoubleList(torque_kd_str, n, 0.5);
+        torque_cfg_.ki            = parseDoubleList(torque_ki_str, n, 20.0);
+        torque_cfg_.max_effort_nm = parseDoubleList(max_effort_str, n, 5.0);
+        std::string torque_why;
+        if (!torque_ctrl_.configure(torque_cfg_, torque_why))
+        {
+            gzerr << "[Gzs1ArmPlugin] invalid torque control config: " << torque_why << std::endl;
+            return;
+        }
+    }
     self_collision_protective_stop_ = false;
     if (enable_self_collision_guard_)
     {
@@ -164,7 +200,16 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
         if (!ecm.EntityHasComponentType(joints_[i], gz::sim::components::JointVelocity::typeId))
             ecm.CreateComponent(joints_[i], gz::sim::components::JointVelocity({0.0}));
         ecm.SetComponentData<gz::sim::components::JointPositionReset>(joints_[i], {q0});
-        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {0.0});
+        if (use_torque_control_)
+        {
+            if (ecm.EntityHasComponentType(joints_[i], gz::sim::components::JointVelocityCmd::typeId))
+                ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(joints_[i]);
+            ecm.SetComponentData<gz::sim::components::JointForceCmd>(joints_[i], {0.0});
+        }
+        else
+        {
+            ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {0.0});
+        }
     }
 
     state_period_ns_   = static_cast<int64_t>(std::llround(1e9 / state_rate_hz_));
@@ -174,8 +219,9 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     configured_ = true;
 
     gzmsg << "[Gzs1ArmPlugin] configured model=" << model_.Name(ecm) << " model_id=" << model_id_
-          << " joints=" << n << " kp=" << cfg_.kp << " state_rate_hz=" << state_rate_hz_
-          << " rng_seed=" << rng_seed_ << "(" << seed_source << ")" << std::endl;
+          << " joints=" << n << " mode=" << (use_torque_control_ ? "torque" : "velocity") << " kp=" << cfg_.kp
+          << " state_rate_hz=" << state_rate_hz_ << " rng_seed=" << rng_seed_ << "(" << seed_source << ")"
+          << std::endl;
 }
 
 void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm)
@@ -186,13 +232,25 @@ void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentM
         pending_cmds_.clear();
     }
     controller_.resetToInit();
+    prev_safety_stop_ = false;
+    if (use_torque_control_) torque_ctrl_.reset();
+    last_effort_nm_.assign(joints_.size(), 0.0);
     self_collision_protective_stop_ = false;
     sensor_model_.reset(rng_seed_);
     next_state_sim_ns_ = 0;
     for (std::size_t i = 0; i < joints_.size(); ++i)
     {
         ecm.SetComponentData<gz::sim::components::JointPositionReset>(joints_[i], {cfg_.init_pos_rad[i]});
-        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {0.0});
+        if (use_torque_control_)
+        {
+            if (ecm.EntityHasComponentType(joints_[i], gz::sim::components::JointVelocityCmd::typeId))
+                ecm.RemoveComponent<gz::sim::components::JointVelocityCmd>(joints_[i]);
+            ecm.SetComponentData<gz::sim::components::JointForceCmd>(joints_[i], {0.0});
+        }
+        else
+        {
+            ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {0.0});
+        }
     }
 }
 
@@ -282,9 +340,25 @@ void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityCo
     const double        dt_s = std::chrono::duration<double>(info.dt).count();
     std::vector<double> v_cmd;
     controller_.step(dt_s, q_meas, q_vel, v_cmd);
-    for (std::size_t i = 0; i < n; ++i)
+    if (use_torque_control_)
     {
-        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {v_cmd[i]});
+        const bool safety_stop = controller_.protectiveStop() || controller_.eStop() || controller_.fault() ||
+                                 self_collision_protective_stop_;
+        if (safety_stop && !prev_safety_stop_) torque_ctrl_.reset();
+        prev_safety_stop_ = safety_stop;
+
+        torque_ctrl_.step(dt_s, controller_.qRef(), controller_.qDotRef(), q_meas, q_vel, last_effort_nm_);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            ecm.SetComponentData<gz::sim::components::JointForceCmd>(joints_[i], {last_effort_nm_[i]});
+        }
+    }
+    else
+    {
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(joints_[i], {v_cmd[i]});
+        }
     }
 }
 
@@ -303,9 +377,15 @@ void Gzs1ArmPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::E
     pkt.model_id    = model_id_;
     pkt.pos_rad.assign(n, 0.0);
     pkt.vel_rad_s.assign(n, 0.0);
-    // Gazebo's JointVelocityCmd servo does not populate JointForce constraint torque; wire effort_nm stays 0.0
-    // and GazeboManipulator leaves State::effort empty per manipulator.h.
-    pkt.effort_nm.assign(n, 0.0);
+    if (use_torque_control_ && last_effort_nm_.size() == n)
+    {
+        pkt.effort_nm = last_effort_nm_;
+    }
+    else
+    {
+        // Velocity-servo mode does not populate JointForce constraint torque; effort_nm stays 0.0.
+        pkt.effort_nm.assign(n, 0.0);
+    }
     std::vector<double> phys_pos(n, 0.0);
     std::vector<double> phys_vel(n, 0.0);
     for (std::size_t i = 0; i < n; ++i)

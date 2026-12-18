@@ -4,6 +4,7 @@
 // velocity control over /gazebo_sim/arm_cmd and publishing 50 Hz state on /gazebo_sim/arm_state.
 
 #include "ArmSelfCollisionGuard.h"
+#include "gazebo_sim_policy/ArmJointTorqueController.h"
 #include "gazebo_sim_policy/ArmKinematicsAndEncoderModel.h"
 #include "gazebo_sim_policy/ArmTrajectoryController.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
@@ -50,6 +51,11 @@ private:
     std::vector<gz::sim::Entity> joints_;
     ArmControllerConfig          cfg_;
     ArmTrajectoryController      controller_;
+    bool                         use_torque_control_ = false;
+    bool                         prev_safety_stop_   = false;
+    ArmJointTorqueConfig         torque_cfg_{};
+    ArmJointTorqueController     torque_ctrl_{};
+    std::vector<double>          last_effort_nm_;
     ArmJointSensorConfig         sensor_cfg_;
     ArmJointSensorModel          sensor_model_{};
     uint32_t                     rng_seed_ = 0u;

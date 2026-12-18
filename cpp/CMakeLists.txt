@@ -204,6 +204,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_arm_trajectory_policy PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_arm_trajectory_policy_test COMMAND test_arm_trajectory_policy)
 
+    add_executable(test_arm_torque_controller
+        tests/test_arm_torque_controller.cpp
+    )
+    target_compile_features(test_arm_torque_controller PRIVATE cxx_std_17)
+    target_include_directories(test_arm_torque_controller PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_arm_torque_controller PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_arm_torque_controller_test COMMAND test_arm_torque_controller)
+
     add_executable(test_ros2_diff_drive_adapter_policy
         tests/test_ros2_diff_drive_adapter_policy.cpp
     )
