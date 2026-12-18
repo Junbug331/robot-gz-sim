@@ -3,8 +3,8 @@
 
 motor_type: vesc_can
 wheel_radius_m: 0.050
-wheel_base_m: 0.613
-gear_ratio: 14.6394
+wheel_base_m: 0.605
+gear_ratio: 15.2187
 
 calibration:
   invert_left: false

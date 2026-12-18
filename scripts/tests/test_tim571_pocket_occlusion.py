@@ -131,8 +131,8 @@ class Tim571PocketOcclusionTests(unittest.TestCase):
             False,
             (0.120, 0.130),
             (
-                ("lidar_0", 0.580, -0.290, -2.356194, 0, None),
-                ("lidar_1", -0.580, 0.290, 0.785398, 0, None),
+                ("lidar_0", -0.592210, 0.313885, 0.783978, 0, None),
+                ("lidar_1", 0.589487, -0.290578, -2.362682, 0, None),
             ),
         ),
         (
@@ -142,8 +142,8 @@ class Tim571PocketOcclusionTests(unittest.TestCase):
             False,
             (0.120, 0.130),
             (
-                ("lidar_0", -0.5622, 0.2855, 0.782431, 0, None),
-                ("lidar_1", 0.597871, -0.291126, -2.357416, 0, None),
+                ("lidar_0", -0.592210, 0.313885, 0.783978, 0, None),
+                ("lidar_1", 0.589487, -0.290578, -2.362682, 0, None),
             ),
         ),
         (
@@ -314,6 +314,12 @@ class Tim571PocketOcclusionTests(unittest.TestCase):
                     plugin.findtext("edge_veiling_prob"),
                     "$(arg lidar_edge_veiling_prob)",
                     f"{robot}/lidar_{idx}: edge_veiling_prob must be configurable",
+                )
+                # Ensure no duplicate <multipath_behind_prob> tags inside any SweptLidarPlugin block.
+                self.assertEqual(
+                    len(plugin.findall("multipath_behind_prob")),
+                    1,
+                    f"{robot}/lidar_{idx}: expected exactly 1 <multipath_behind_prob> tag",
                 )
 
 

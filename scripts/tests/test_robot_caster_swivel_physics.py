@@ -33,7 +33,7 @@ CORNERS = ("front_left", "front_right", "rear_left", "rear_right")
 
 ROBOT_SPECS = {
     "trolley_cart": {
-        "wb": 0.284,
+        "wb": 0.288,
         "wr": 0.0855,
         "r_caster": 0.045,
         "corners": {
@@ -45,7 +45,7 @@ ROBOT_SPECS = {
         "extra_xacro": [f"body_visual_xacro:={MODELS_DIR}/trolley_cart/meshes/trolley_body_visual.xacro"],
     },
     "lifter_amr": {
-        "wb": 0.613,
+        "wb": 0.605,
         "wr": 0.050,
         "r_caster": 0.030,
         "corners": {

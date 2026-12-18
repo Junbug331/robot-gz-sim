@@ -3,8 +3,8 @@
 
 motor_type: zlac_can
 wheel_radius_m: 0.0855
-wheel_base_m: 0.284
-gear_ratio: 1.3355
+wheel_base_m: 0.288
+gear_ratio: 1.3462
 
 calibration:
   invert_left: false

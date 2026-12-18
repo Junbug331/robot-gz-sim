@@ -46,7 +46,7 @@ sensors:
   imu:
     model: opencr_icm20648
     transport: gazebo
-    rate_hz: 100.0
+    rate_hz: 48.3
     mount_xyz_m: [-0.032, 0.0, 0.078]
     mount_rpy_rad: [0.0, 0.0, 0.0]
   front_depth:

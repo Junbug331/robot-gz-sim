@@ -9,9 +9,9 @@ robot:
   name: ulamr_a600_vesc
   description: ulamr_a600_vesc
 
-wheel_base: 0.613
+wheel_base: 0.605
 wheel_radius: 0.050
-gear_ratio: 14.6394
+gear_ratio: 15.2187
 encoder_counts_per_rev: 60
 
 motor_type: vesc_can
@@ -22,26 +22,40 @@ surge_robot_radius_m: 0.77
 
 odom_mode: fuse
 imu_yaw_source: preintegrated
+fuse_guard_mode: dead_imu
 deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011
 auto_start_slam: false
+recovery_explore: false
+slam_use_secondaries: true
+secondary_scan_stale_threshold_ms: 100.0
 joystick_type: none
 camera_devices: []
 
-# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+# RoviSlam2D 2D scan-matching parameters (synced with real ULAMR-A600-VESC release-364; resolutions in mm).
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
 alpha: 0.333
 weight_prev_p2p: 0.01
-weight_odom_theta: 0.01
-weight_odom_translation: 0.1
+weight_odom_theta: 0.1
+weight_odom_translation: 0.01
+weight_prior_boost: 1.0
+adaptive_prior_boost_enabled: true
+adaptive_match_ref: 15
+max_effective_prior_boost: 500.0
+catastrophic_frame_guard_enabled: true
+catastrophic_max_v_m_s: 3.6
+catastrophic_max_w_rad_s: 5.0
+num_icp_loop: 1
+use_cauchy_on_tight_passes: true
+cauchy_start_pass_idx: 3
 apply_filter: true
-filter_window_size: 5
-filter_mode: fir
+filter_window_size: 10
+filter_mode: eskf
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
 iir_alpha: 0.2
-ceres_num_threads: 2
+ceres_num_threads: 3
 
 lidar:
   num_lidars: 2
@@ -65,8 +79,8 @@ lidar:
     reconnect: true
 
 sensor_extrinsics:
-  b_T_l0: [-0.70710678, 0.70710678, 0.0, 0.58, -0.70710678, -0.70710678, 0.0, -0.29, 0.0, 0.0, 1.0, 0.12, 0.0, 0.0, 0.0, 1.0]
-  l0_T_l1: [-1.0, 0.0, 0.0, 0.41012193, 0.0, -1.0, 0.0, -1.2303658, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+  b_T_l0: [0.708111, -0.706102, 0.0, -0.592210, 0.706102, 0.708111, 0.0, 0.313885, 0.0, 0.0, 1.0, 0.12, 0.0, 0.0, 0.0, 1.0]
+  l0_T_l1: [-0.99998716, -0.00506701, 0.0, 0.40995925, 0.00506701, -0.99998716, 0.0, -1.26242477, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
 imu:
   vendor: gazebo

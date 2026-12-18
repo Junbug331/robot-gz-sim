@@ -55,17 +55,17 @@ class RigParams:
     box_handle_len_m: float = 0.110     # UNKNOWN (top hatch pull handle span)
     box_handle_h_m: float = 0.032       # UNKNOWN (top hatch pull handle height)
 
-    # Dual diagonal SICK TiM571 mounts (z inside tape step E 0.12-0.13 m; XY UNKNOWN on .93).
-    lidar_scan_z_m: float = 0.120       # Tape step E (12~13 cm); matches existing profile
-    lidar_0_x_m: float = 0.580          # UNKNOWN (.93 b_T_l0 unmerged; front-right corner)
-    lidar_0_y_m: float = -0.290         # UNKNOWN (.93 b_T_l0 unmerged)
-    lidar_0_yaw_rad: float = -2.356194
-    lidar_1_x_m: float = -0.580         # UNKNOWN (.93 l0_T_l1 unmerged; rear-left corner)
-    lidar_1_y_m: float = 0.290          # UNKNOWN (.93 l0_T_l1 unmerged)
-    lidar_1_yaw_rad: float = 0.785398
+    # Dual diagonal SICK TiM571 mounts (calibrated release-364 XY/yaw; z=0.120 m inside tape step E 0.12-0.13 m).
+    lidar_scan_z_m: float = 0.120
+    lidar_0_x_m: float = -0.592210      # rear-left corner
+    lidar_0_y_m: float = 0.313885
+    lidar_0_yaw_rad: float = 0.783978
+    lidar_1_x_m: float = 0.589487       # front-right corner
+    lidar_1_y_m: float = -0.290578
+    lidar_1_yaw_rad: float = -2.362682
 
-    # Drive base kinematics (calibrated on .93) and unmeasured masses.
-    wheel_base_m: float = 0.613
+    # Drive base kinematics (calibrated release-364) and unmeasured masses.
+    wheel_base_m: float = 0.605
     wheel_radius_m: float = 0.050
     chassis_mass_kg: float = 120.0      # UNKNOWN
     deck_mass_kg: float = 18.0          # UNKNOWN

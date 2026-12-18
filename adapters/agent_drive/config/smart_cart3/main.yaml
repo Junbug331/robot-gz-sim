@@ -9,9 +9,9 @@ robot:
   name: smart_cart3
   description: smart_cart
 
-wheel_base: 0.284
+wheel_base: 0.288
 wheel_radius: 0.0855
-gear_ratio: 1.3355
+gear_ratio: 1.3462
 encoder_counts_per_rev: 4096
 
 motor_type: zlac_can
@@ -83,7 +83,7 @@ lidar:
     reconnect: true
 
 sensor_extrinsics:
-  b_T_l0: [-0.01523208, 0.99988399, 0.0, 0.415885, -0.99988399, -0.01523208, 0.0, 0.001126, 0.0, 0.0, 1.0, 0.135, 0.0, 0.0, 0.0, 1.0]
+  b_T_l0: [-0.02155701, 0.99976762, 0.0, 0.416663, -0.99976762, -0.02155701, 0.0, -0.003633, 0.0, 0.0, 1.0, 0.135, 0.0, 0.0, 0.0, 1.0]
 
 imu:
   vendor: gazebo

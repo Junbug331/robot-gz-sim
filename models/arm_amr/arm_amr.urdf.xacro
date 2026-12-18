@@ -637,10 +637,6 @@
       <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
       <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
       <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
-        <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
-        <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
-        <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
-        <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
         <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
@@ -695,14 +691,6 @@
       <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
       <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
       <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
-          <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
-          <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
-          <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
-          <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
-        <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
-        <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
-        <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
-        <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
           <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>

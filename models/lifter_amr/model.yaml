@@ -6,9 +6,9 @@ capabilities:
   has_arm: false
   calibrated_lidar_mounts: true
 geometry:
-  wheel_base_m: 0.613
+  wheel_base_m: 0.605
   wheel_radius_m: 0.050
-  gear_ratio: 14.6394
+  gear_ratio: 15.2187
   hull_length_m: 1.360
   hull_width_m: 0.720
   footprint_length_m: 1.360
@@ -37,8 +37,8 @@ sensors:
     range_noise_std_m: 0.003
     range_noise_per_m: 0.0004
     range_bias_rw_std: 0.0005
-    mount_xyz_m: [0.580, -0.290, 0.120]
-    mount_yaw_rad: -2.356194
+    mount_xyz_m: [-0.592210, 0.313885, 0.120]
+    mount_yaw_rad: 0.783978
   lidar_1:
     model: sick_tim571
     upside_down: false
@@ -51,8 +51,8 @@ sensors:
     range_noise_std_m: 0.003
     range_noise_per_m: 0.0004
     range_bias_rw_std: 0.0005
-    mount_xyz_m: [-0.580, 0.290, 0.120]
-    mount_yaw_rad: 0.785398
+    mount_xyz_m: [0.589487, -0.290578, 0.120]
+    mount_yaw_rad: -2.362682
   imu:
     model: wt901
     rate_hz: 106.26

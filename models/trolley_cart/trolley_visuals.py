@@ -19,7 +19,7 @@ import numpy as np
 
 # Gazebo's own 2D LiDAR device constant (2160 beams across 360 deg -> half beam = 1/12 deg).
 STL27L_HALF_BEAM_DEG = 360.0 / 2160.0 / 2.0
-TROLLEY_SCANNER_POSE = (0.415885, 0.001126, -1.586029)
+TROLLEY_SCANNER_POSE = (0.416663, -0.003633, -1.592355)
 TROLLEY_SCAN_Z_M = 0.135
 
 
@@ -309,7 +309,7 @@ def export_trolley_model_stl(out_path: Path) -> int:
         tris.extend(cylinder_axis((0.0, yc - 0.021, 0.0855), (0.0, yc + 0.021, 0.0855), 0.0855, segs=24))
         tris.extend(cylinder_axis((0.0, yc - 0.022, 0.0855), (0.0, yc + 0.022, 0.0855), 0.068, segs=20))
     stl_local = list(cylinder_axis((0.000186, -0.012184, -0.0093), (0.000186, -0.012184, 0.0067), 0.017645, segs=16))
-    tris.extend(transform_tris(stl_local, (0.415885, 0.001126, 0.135), (0.0, 0.0, -1.586029)))
+    tris.extend(transform_tris(stl_local, (0.416663, -0.003633, 0.135), (0.0, 0.0, -1.592355)))
     return write_binary_stl(out_path.resolve(), tris, "trolley_cart_model")
 
 

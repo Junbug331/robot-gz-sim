@@ -56,7 +56,7 @@
   <xacro:arg name="caster_stray_speckles" default="false"/>
   <xacro:arg name="wheel_state_rate_hz" default="100.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
-  <xacro:arg name="max_wheel_radps" default="60.088"/>
+  <xacro:arg name="max_wheel_radps" default="57.800"/>
   <xacro:arg name="hold_at_dock_enabled" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
   <xacro:arg name="dock_hold_torque_nm" default="0.0"/>
@@ -108,7 +108,7 @@
   <xacro:arg name="orgo_overload_mass_kg" default="300.0"/>
   <xacro:arg name="orgo_enable_dynamic_load_sensing" default="true"/>
 
-  <xacro:property name="wb" value="0.613"/>
+  <xacro:property name="wb" value="0.605"/>
   <xacro:property name="wr" value="0.050"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${15.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
@@ -117,16 +117,16 @@
   <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0005}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="rig93_cal" value="${str('$(arg rig93_calibrated_lidar_mounts)').lower() == 'true'}"/>
-  <xacro:property name="l0_x" value="${-0.5622 if rig93_cal else 0.580}"/>
-  <xacro:property name="l0_y" value="${0.2855 if rig93_cal else -0.290}"/>
-  <xacro:property name="l0_yaw" value="${0.782431 if rig93_cal else -2.356194}"/>
-  <xacro:property name="l1_x" value="${0.597871 if rig93_cal else -0.580}"/>
-  <xacro:property name="l1_y" value="${-0.291126 if rig93_cal else 0.290}"/>
-  <xacro:property name="l1_yaw" value="${-2.357416 if rig93_cal else 0.785398}"/>
+  <xacro:property name="l0_x" value="-0.592210"/>
+  <xacro:property name="l0_y" value="0.313885"/>
+  <xacro:property name="l0_yaw" value="0.783978"/>
+  <xacro:property name="l1_x" value="0.589487"/>
+  <xacro:property name="l1_y" value="-0.290578"/>
+  <xacro:property name="l1_yaw" value="-2.362682"/>
   <xacro:property name="orgo_deck_on" value="${str('$(optenv GAZEBO_SIM_ORGO_DECK false)').lower() == 'true'}"/>
   <xacro:property name="init_lift_h" value="${float('$(arg initial_lift_height_m)')}"/>
   <xacro:property name="static_lift_z" value="${0.0 if orgo_deck_on else init_lift_h}"/>
-  <xacro:property name="enc_ticks" value="${0 if zs else 887}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 913}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
   <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
   <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
@@ -250,21 +250,21 @@
          Block inward 90-deg blind-corner rays inside < 0.05 m sensor min_range while leaving all 811 beams in [-45, +225] deg clear. -->
     <xacro:unless value="${rig93_cal}">
       <collision name="lidar_0_pocket_back">
-        <origin xyz="0.559200 -0.269200 0.125" rpy="0 0 1.570797"/>
+        <origin xyz="-0.571440 0.293055 0.125" rpy="0 0 -1.572217"/>
         <geometry><box size="0.040 0.040 0.028"/></geometry>
       </collision>
       <collision name="lidar_1_pocket_back">
-        <origin xyz="-0.559200 0.269200 0.125" rpy="0 0 -1.570796"/>
+        <origin xyz="0.568822 -0.269644 0.125" rpy="0 0 1.564309"/>
         <geometry><box size="0.040 0.040 0.028"/></geometry>
       </collision>
     </xacro:unless>
     <xacro:if value="${rig93_cal}">
       <collision name="lidar_0_pocket_back">
-        <origin xyz="-0.541462 0.264638 0.125" rpy="0 0 -1.573763"/>
+        <origin xyz="-0.571440 0.293055 0.125" rpy="0 0 -1.572217"/>
         <geometry><box size="0.040 0.040 0.028"/></geometry>
       </collision>
       <collision name="lidar_1_pocket_back">
-        <origin xyz="0.577096 -0.270301 0.125" rpy="0 0 1.569575"/>
+        <origin xyz="0.568822 -0.269644 0.125" rpy="0 0 1.564309"/>
         <geometry><box size="0.040 0.040 0.028"/></geometry>
       </collision>
     </xacro:if>
@@ -560,7 +560,7 @@
       <decel_limit_rad_s2>10.0</decel_limit_rad_s2>
       <!-- Capped at WheelCommandPolicy::kMaxWheelSpeedRadS (40.0 rad/s = 2.00 m/s; covers rgr 0.8 & joystick 1.5 m/s). -->
       <max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>
-      <!-- Electrical VESC speed ceiling (max_erpm=84000, 10 pole pairs, gear_ratio=14.6394 -> 60.088 rad/s ~ 3.004 m/s). -->
+      <!-- Electrical VESC speed ceiling (max_erpm=84000, 10 pole pairs, gear_ratio=15.2187 -> 57.800 rad/s ~ 2.890 m/s). -->
       <max_wheel_radps>$(arg max_wheel_radps)</max_wheel_radps>
       <tau_motor_s>0.08</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>

@@ -5,9 +5,9 @@ capabilities:
   can_lift_deck: false
   has_arm: false
 geometry:
-  wheel_base_m: 0.284
+  wheel_base_m: 0.288
   wheel_radius_m: 0.0855
-  gear_ratio: 1.3355
+  gear_ratio: 1.3462
   deck_length_m: 0.750
   deck_width_m: 0.450
   deck_top_z_m: 0.171
@@ -32,8 +32,8 @@ sensors:
     heavy_tail_prob: 0.015
     burst_dropout_prob: 0.0025
     low_remission_max_range_m: 10.0
-    mount_xyz_m: [0.415885, 0.001126, 0.135]
-    mount_yaw_rad: -1.586029
+    mount_xyz_m: [0.416663, -0.003633, 0.135]
+    mount_yaw_rad: -1.592355
   imu:
     rate_hz: 106.21
     stamp_latency_s: 0.011

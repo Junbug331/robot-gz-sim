@@ -91,7 +91,9 @@ def bumpers(rig: RigParams) -> list[Tri]:
             # with a diagonal pocket cradling the lower scanner housing above z_shelf = 0.058 m.
             z_shelf = 0.058
             caps += extrude_polygon_z(ring, z0, z_shelf)
-            cx, cy = (rig.lidar_0_x_m, rig.lidar_0_y_m) if sx > 0 else (rig.lidar_1_x_m, rig.lidar_1_y_m)
+            # Pick the corner scanner matching this corner's X sign (regardless of lidar_0/lidar_1 index order).
+            scanners = ((rig.lidar_0_x_m, rig.lidar_0_y_m), (rig.lidar_1_x_m, rig.lidar_1_y_m))
+            cx, cy = next((px, py) for px, py in scanners if (px > 0) == (sx > 0))
             ux, uy = sx * s2, sy * s2
             vx, vy = -sy * s2, sx * s2
             v_half = 0.0335

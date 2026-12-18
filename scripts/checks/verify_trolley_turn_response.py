@@ -41,7 +41,7 @@ _BRIDGE_CANDIDATES = (
     _SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts",
 )
 
-TROLLEY_WHEEL_BASE_M = 0.284
+TROLLEY_WHEEL_BASE_M = 0.288
 TROLLEY_WHEEL_RADIUS_M = 0.0855
 CMD_TICK_DT_S = 0.02
 

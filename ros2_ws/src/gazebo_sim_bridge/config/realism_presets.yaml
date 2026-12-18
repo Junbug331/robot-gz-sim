@@ -72,6 +72,9 @@ presets:
         imu_delivery_jitter_std_s: "0.00045"
         wheel_yaw_rate_slip_quad: "0.58"
       trolley_cart:
+        lidar_normal_intensity: "235.0"
+        lidar_low_remission_intensity: "42.0"
+        lidar_intensity_range_atten_k: "0.06"
         lidar_noise_std_m: "0.0045"
         lidar_noise_per_m: "0.0022"
         lidar_baseline_dropout_prob: "0.005"
@@ -146,6 +149,9 @@ presets:
         imu_delivery_jitter_std_s: "0.00090"
         wheel_yaw_rate_slip_quad: "0.75"
       trolley_cart:
+        lidar_normal_intensity: "235.0"
+        lidar_low_remission_intensity: "42.0"
+        lidar_intensity_range_atten_k: "0.06"
         lidar_noise_std_m: "0.0065"
         lidar_noise_per_m: "0.0030"
         lidar_baseline_dropout_prob: "0.010"
