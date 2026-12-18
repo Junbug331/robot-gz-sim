@@ -1,0 +1,120 @@
+{
+  "world_name": "cluttered_indoor_room",
+  "world_rel_path": "worlds/basic/cluttered_indoor_room.sdf",
+  "room_inner_bounds_m": {
+    "x_min": -3.5,
+    "x_max": 3.5,
+    "y_min": -5.0,
+    "y_max": 5.0
+  },
+  "alcove_bounds_m": {
+    "x_min": 3.5,
+    "x_max": 6.0,
+    "y_min": -4.8,
+    "y_max": -1.4
+  },
+  "spawn_pose_world": {
+    "world_x_m": 0.0,
+    "world_y_m": 0.0,
+    "world_yaw_rad": 0.0
+  },
+  "min_corridor_half_width_m": 0.72,
+  "multipass_route": [
+    {
+      "name": "spawn_center_bay",
+      "world_x_m": 0.0,
+      "world_y_m": 0.0,
+      "spin_deg": 360.0
+    },
+    {
+      "name": "east_mid_1",
+      "world_x_m": 1.55,
+      "world_y_m": 0.0,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "ne_corner_1",
+      "world_x_m": 1.55,
+      "world_y_m": 3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "nw_corner_1",
+      "world_x_m": -1.55,
+      "world_y_m": 3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "west_mid_1",
+      "world_x_m": -1.55,
+      "world_y_m": 0.0,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "center_cross_1",
+      "world_x_m": 0.0,
+      "world_y_m": 0.0,
+      "spin_deg": -360.0
+    },
+    {
+      "name": "east_mid_2",
+      "world_x_m": 1.55,
+      "world_y_m": 0.0,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "se_doorway_bay",
+      "world_x_m": 1.55,
+      "world_y_m": -3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "sw_corner_1",
+      "world_x_m": -1.55,
+      "world_y_m": -3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "west_mid_2",
+      "world_x_m": -1.55,
+      "world_y_m": 0.0,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "nw_corner_2",
+      "world_x_m": -1.55,
+      "world_y_m": 3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "ne_corner_2",
+      "world_x_m": 1.55,
+      "world_y_m": 3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "se_doorway_bay_2",
+      "world_x_m": 1.55,
+      "world_y_m": -3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "sw_corner_2",
+      "world_x_m": -1.55,
+      "world_y_m": -3.4,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "west_mid_3",
+      "world_x_m": -1.55,
+      "world_y_m": 0.0,
+      "spin_deg": 0.0
+    },
+    {
+      "name": "return_center_bay",
+      "world_x_m": 0.0,
+      "world_y_m": 0.0,
+      "spin_deg": 360.0
+    }
+  ]
+}
