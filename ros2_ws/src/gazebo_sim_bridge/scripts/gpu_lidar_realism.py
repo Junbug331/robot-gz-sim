@@ -407,6 +407,42 @@ def apply_edge_stray_pass(
             out[i] = pert
 
 
+def apply_multipath_behind_pass(
+    out: np.ndarray,
+    intensities: Optional[np.ndarray],
+    min_range_m: float,
+    max_range_m: float,
+    multipath_behind_prob: float,
+    multipath_behind_min_m: float,
+    multipath_behind_max_m: float,
+    multipath_intensity_scale: float,
+    normal_intensity: float,
+    rng: np.random.Generator,
+) -> None:
+    """In-place behind-obstacle secondary-bounce multipath pass matching SweptLidarNoiseModel::applyMultipathBehindPass."""
+    if multipath_behind_prob <= 0.0 or out.size == 0:
+        return
+    lo = max(0.0, float(multipath_behind_min_m))
+    hi = max(lo, float(multipath_behind_max_m))
+    if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= 0.0:
+        return
+    sync_int = intensities is not None and intensities.size == out.size
+    int_scale = max(0.01, min(1.0, float(multipath_intensity_scale)))
+    base_default = float(max(0.0, normal_intensity))
+    for i in range(out.size):
+        r = float(out[i])
+        if not math.isfinite(r) or r <= 0.0:
+            continue
+        if float(rng.random()) >= multipath_behind_prob:
+            continue
+        r_mp = r + (lo + (hi - lo) * float(rng.random()))
+        if math.isfinite(r_mp) and min_range_m <= r_mp <= max_range_m:
+            out[i] = r_mp
+            if sync_int:
+                cur_i = float(intensities[i])
+                intensities[i] = (cur_i if cur_i > 0.0 else base_default) * int_scale
+
+
 def compute_physical_intensities(
     ranges_f32: np.ndarray,
     angle_inc_rad: float,

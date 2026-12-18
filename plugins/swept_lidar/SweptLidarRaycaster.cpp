@@ -512,6 +512,17 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
             std::max(noise_cfg.edge_stray_offset_min_m, sdf.Get<double>("edge_stray_offset_max_m"));
     if (noise_cfg.edge_stray_offset_max_m < noise_cfg.edge_stray_offset_min_m)
         noise_cfg.edge_stray_offset_max_m = noise_cfg.edge_stray_offset_min_m;
+    if (sdf.HasElement("multipath_behind_prob"))
+        noise_cfg.multipath_behind_prob = std::clamp(sdf.Get<double>("multipath_behind_prob"), 0.0, 1.0);
+    if (sdf.HasElement("multipath_behind_min_m"))
+        noise_cfg.multipath_behind_min_m = std::max(0.05, sdf.Get<double>("multipath_behind_min_m"));
+    if (sdf.HasElement("multipath_behind_max_m"))
+        noise_cfg.multipath_behind_max_m =
+            std::max(noise_cfg.multipath_behind_min_m, sdf.Get<double>("multipath_behind_max_m"));
+    if (noise_cfg.multipath_behind_max_m < noise_cfg.multipath_behind_min_m)
+        noise_cfg.multipath_behind_max_m = noise_cfg.multipath_behind_min_m;
+    if (sdf.HasElement("multipath_intensity_scale"))
+        noise_cfg.multipath_intensity_scale = std::clamp(sdf.Get<double>("multipath_intensity_scale"), 0.01, 1.0);
     if (sdf.HasElement("period_jitter_std_s"))
         noise_cfg.period_jitter_std_s = std::clamp(sdf.Get<double>("period_jitter_std_s"), 0.0, 0.05);
 }

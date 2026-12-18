@@ -38,6 +38,7 @@ from gpu_lidar_realism import (
     Pose2D,
     PoseHistory2D,
     apply_edge_stray_pass,
+    apply_multipath_behind_pass,
     compute_jittered_period_ns,
     compute_physical_intensities,
     derive_sub_seed,
@@ -80,6 +81,10 @@ class ComposerConfig:
     edge_stray_jump_m: float = 0.25
     edge_stray_offset_min_m: float = 0.13
     edge_stray_offset_max_m: float = 0.45
+    multipath_behind_prob: float = 0.0
+    multipath_behind_min_m: float = 0.60
+    multipath_behind_max_m: float = 2.60
+    multipath_intensity_scale: float = 0.72
     burst_dropout_prob: float = 0.001
     burst_dropout_max_len: int = 4
     dropout_prob: float = 0.0
@@ -625,6 +630,19 @@ class RollingShutterLidarComposer:
             cfg.intensity_cos_floor,
             cfg.intensity_range_atten_k,
         )
+        if cfg.multipath_behind_prob > 0.0:
+            apply_multipath_behind_pass(
+                out_f32,
+                intens,
+                cfg.min_range_m,
+                cfg.max_range_m,
+                cfg.multipath_behind_prob,
+                cfg.multipath_behind_min_m,
+                cfg.multipath_behind_max_m,
+                cfg.multipath_intensity_scale,
+                cfg.normal_intensity,
+                self.rng,
+            )
         return out_f32, intens
 
     def _fill_sector(
@@ -940,6 +958,10 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         stray_clutter_prob=args.stray_clutter_prob,
         stray_clutter_min_range_m=args.stray_clutter_min_range_m,
         stray_clutter_max_range_m=args.stray_clutter_max_range_m,
+        multipath_behind_prob=args.multipath_behind_prob,
+        multipath_behind_min_m=args.multipath_behind_min_m,
+        multipath_behind_max_m=args.multipath_behind_max_m,
+        multipath_intensity_scale=args.multipath_intensity_scale,
         beam_angle_jitter_rad=args.beam_angle_jitter_rad,
         period_jitter_std_s=args.period_jitter_std_s,
         normal_intensity=args.normal_intensity,
@@ -1155,6 +1177,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--edge-stray-jump-m", type=float, default=0.25)
     parser.add_argument("--edge-stray-offset-min-m", type=float, default=0.13)
     parser.add_argument("--edge-stray-offset-max-m", type=float, default=0.45)
+    parser.add_argument("--multipath-behind-prob", type=float, default=0.0)
+    parser.add_argument("--multipath-behind-min-m", type=float, default=0.60)
+    parser.add_argument("--multipath-behind-max-m", type=float, default=2.60)
+    parser.add_argument("--multipath-intensity-scale", type=float, default=0.72)
     parser.add_argument("--burst-dropout-prob", type=float, default=0.001)
     parser.add_argument("--burst-dropout-max-len", type=int, default=4)
     parser.add_argument("--dropout-prob", type=float, default=0.0)

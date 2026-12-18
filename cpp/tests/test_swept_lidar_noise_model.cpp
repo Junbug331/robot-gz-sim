@@ -1145,5 +1145,81 @@ TEST(SweptLidarNoiseModelTest, GaussianRangeNoiseMatchesTheoreticalMeanAndStd)
     }
 }
 
+TEST(SweptLidarNoiseModelTest, MultipathBehindObstaclePassMatchesRealBouncePhysicsAndZeroRngDisabled)
+{
+    // Disabled (multipath_behind_prob == 0.0) must consume zero RNG draws and leave scan bit-identical.
+    SweptLidarNoiseConfig off_cfg{};
+    off_cfg.multipath_behind_prob = 0.0;
+    std::string err;
+    ASSERT_TRUE(off_cfg.validate(err)) << err;
+    std::vector<float> r_off = {2.5f, 0.0f, 3.0f, 4.0f};
+    std::vector<float> i_off = {10000.0f, 0.0f, 10000.0f, 10000.0f};
+    std::mt19937       rng_a(42u), rng_b(42u);
+    applyMultipathBehindPass(off_cfg, r_off, rng_a, &i_off);
+    EXPECT_EQ(rng_a(), rng_b());
+    EXPECT_FLOAT_EQ(r_off[0], 2.5f);
+    EXPECT_FLOAT_EQ(r_off[1], 0.0f);
+    EXPECT_FLOAT_EQ(i_off[0], 10000.0f);
+
+    // Invalid bounds rejected.
+    SweptLidarNoiseConfig bad_cfg{};
+    bad_cfg.multipath_behind_prob = 1.5;
+    EXPECT_FALSE(bad_cfg.validate(err));
+    bad_cfg = SweptLidarNoiseConfig{};
+    bad_cfg.multipath_behind_min_m = 2.0;
+    bad_cfg.multipath_behind_max_m = 1.0;
+    EXPECT_FALSE(bad_cfg.validate(err));
+    bad_cfg = SweptLidarNoiseConfig{};
+    bad_cfg.multipath_intensity_scale = 0.0;
+    EXPECT_FALSE(bad_cfg.validate(err));
+
+    // Active pass: behind-obstacle jumps land in [r + min, r + max], skip invalid/OOB, attenuate intensity by 0.72.
+    SweptLidarNoiseConfig cfg = makeSweptLidarRealismConfig("tim571_calibrated");
+    EXPECT_NEAR(cfg.multipath_behind_prob, 0.005, 1e-9);
+    cfg.max_range_m               = 10.0;
+    cfg.multipath_behind_prob     = 0.50;
+    cfg.multipath_behind_min_m    = 0.60;
+    cfg.multipath_behind_max_m    = 2.60;
+    cfg.multipath_intensity_scale = 0.72;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    std::vector<float> ranges(2000u, 3.0f);
+    std::vector<float> intens(2000u, 10000.0f);
+    ranges[0] = 0.0f;
+    intens[0] = 0.0f;
+    ranges[1] = 9.8f;  // r + min = 10.4 > max_range_m -> must stay untouched (not dropped)
+    intens[1] = 10000.0f;
+    std::mt19937 rng(20261218u);
+    applyMultipathBehindPass(cfg, ranges, rng, &intens);
+
+    EXPECT_FLOAT_EQ(ranges[0], 0.0f);
+    EXPECT_FLOAT_EQ(intens[0], 0.0f);
+    EXPECT_FLOAT_EQ(ranges[1], 9.8f);
+    EXPECT_FLOAT_EQ(intens[1], 10000.0f);
+
+    int    jumped = 0;
+    double sum_d  = 0.0;
+    for (std::size_t k = 2u; k < ranges.size(); ++k)
+    {
+        if (ranges[k] > 3.001f)
+        {
+            const double delta = static_cast<double>(ranges[k]) - 3.0;
+            EXPECT_GE(delta, 0.60 - 1e-4);
+            EXPECT_LE(delta, 2.60 + 1e-4);
+            EXPECT_NEAR(intens[k], 7200.0f, 1.0f);
+            sum_d += delta;
+            ++jumped;
+        }
+        else
+        {
+            EXPECT_FLOAT_EQ(ranges[k], 3.0f);
+            EXPECT_FLOAT_EQ(intens[k], 10000.0f);
+        }
+    }
+    EXPECT_GT(jumped, 850);
+    EXPECT_LT(jumped, 1150);
+    EXPECT_NEAR(sum_d / static_cast<double>(jumped), 1.60, 0.10);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

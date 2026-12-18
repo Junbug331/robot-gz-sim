@@ -453,6 +453,10 @@ def build_gpu_lidar_actions(
         eff_edge_stray_jump = _lval("lidar_edge_stray_jump_m", "0.25")
         eff_edge_stray_min = _lval("lidar_edge_stray_offset_min_m", "0.13")
         eff_edge_stray_max = _lval("lidar_edge_stray_offset_max_m", "0.45")
+        eff_mp_behind_prob = "0.0" if zero_lidar_noise else _lval("lidar_multipath_behind_prob", "0.0")
+        eff_mp_behind_min = _lval("lidar_multipath_behind_min_m", "0.60")
+        eff_mp_behind_max = _lval("lidar_multipath_behind_max_m", "2.60")
+        eff_mp_int_scale = _lval("lidar_multipath_intensity_scale", "0.72")
         eff_grazing_noise = "0.0" if zero_lidar_noise else _lval("lidar_grazing_noise_scale_m", "0.0")
         eff_grazing_drop = "0.0" if zero_lidar_noise else _lval("lidar_grazing_dropout_prob", "0.0")
         eff_beam_jitter = "0.0" if zero_lidar_noise else _lval("lidar_beam_angle_jitter_rad", "0.0")
@@ -503,6 +507,10 @@ def build_gpu_lidar_actions(
             "--edge-stray-jump-m", str(eff_edge_stray_jump),
             "--edge-stray-offset-min-m", str(eff_edge_stray_min),
             "--edge-stray-offset-max-m", str(eff_edge_stray_max),
+            "--multipath-behind-prob", str(eff_mp_behind_prob),
+            "--multipath-behind-min-m", str(eff_mp_behind_min),
+            "--multipath-behind-max-m", str(eff_mp_behind_max),
+            "--multipath-intensity-scale", str(eff_mp_int_scale),
             "--grazing-noise-scale-m", str(eff_grazing_noise),
             "--grazing-dropout-prob", str(eff_grazing_drop),
             "--beam-angle-jitter-rad", str(eff_beam_jitter),

@@ -796,6 +796,7 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                     self.assertIn("--physical-intensity-scaling", cmd)
                     self.assertEqual(cmd[cmd.index("--beam-angle-jitter-rad") + 1], exp_beam_jit)
                     self.assertGreater(float(cmd[cmd.index("--edge-stray-prob") + 1]), 0.0)
+                    self.assertGreater(float(cmd[cmd.index("--multipath-behind-prob") + 1]), 0.0)
                     self.assertGreater(float(cmd[cmd.index("--grazing-noise-scale-m") + 1]), 0.0)
                     self.assertGreater(float(cmd[cmd.index("--period-jitter-std-s") + 1]), 0.0)
 
@@ -810,6 +811,64 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                     self.assertAlmostEqual(float(dparams["glare_dropout_prob"]), exp_glare, places=5)
                     self.assertGreater(float(dparams["edge_dropout_prob"]), 0.0)
                     self.assertGreater(float(dparams["far_dropout_prob"]), 0.0)
+
+    def test_gpu_lidar_multipath_behind_obstacle_parity_and_zero_rng_when_disabled(self) -> None:
+        """GPU apply_multipath_behind_pass & composer must match C++ behind-wall bounce physics and zero-RNG disabled."""
+        import gpu_lidar_realism as glr
+        import gpu_lidar_swept_composer as glc
+
+        rng_a = np.random.default_rng(12345)
+        rng_b = np.random.default_rng(12345)
+        r_off = np.array([2.5, 0.0, 3.0, 4.0], dtype=np.float32)
+        i_off = np.array([10000.0, 0.0, 10000.0, 10000.0], dtype=np.float32)
+        glr.apply_multipath_behind_pass(r_off, i_off, 0.05, 25.0, 0.0, 0.60, 2.60, 0.72, 200.0, rng_a)
+        self.assertEqual(float(rng_a.random()), float(rng_b.random()))
+        self.assertTrue(np.allclose(r_off, [2.5, 0.0, 3.0, 4.0]))
+
+        cfg = glc.ComposerConfig(
+            sensor_id=0,
+            num_beams=811,
+            fov_min_deg=-45.0,
+            fov_max_deg=225.0,
+            scan_rate_hz=15.0,
+            sub_sweeps_per_rev=1,
+            min_range_m=0.05,
+            max_range_m=10.0,
+            range_noise_std_m=0.0,
+            range_noise_per_m=0.0,
+            range_bias_rw_std=0.0,
+            heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0,
+            multipath_behind_prob=0.50,
+            multipath_behind_min_m=0.60,
+            multipath_behind_max_m=2.60,
+            multipath_intensity_scale=0.72,
+            normal_intensity=10000.0,
+            seed=20261218,
+        )
+        composer = glc.RollingShutterLidarComposer(cfg)
+        raw_angles = np.linspace(math.radians(-45.0), math.radians(225.0), 811)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        raw = np.full(811, 3.0, dtype=np.float32)
+        raw[0] = np.inf
+        raw[1] = 9.8
+        composer.ingest_pose(1_000_000_000, 0.0, 0.0, 0.0)
+        scan = composer.ingest_subscan(1_000_000_000, raw, float(raw_angles[0]), raw_inc)
+        assert scan is not None
+        self.assertEqual(float(scan.ranges_m[0]), 0.0)
+        self.assertEqual(float(scan.intensities[0]), 0.0)
+        self.assertAlmostEqual(float(scan.ranges_m[1]), 9.8, places=4)
+        self.assertAlmostEqual(float(scan.intensities[1]), 10000.0, places=1)
+        tail = scan.ranges_m[2:]
+        tint = scan.intensities[2:]
+        jumped = tail > 3.001
+        self.assertGreater(int(np.sum(jumped)), 320)
+        self.assertLess(int(np.sum(jumped)), 480)
+        deltas = tail[jumped] - 3.0
+        self.assertTrue(np.all((deltas >= 0.599) & (deltas <= 2.601)))
+        self.assertTrue(np.allclose(tint[jumped], 7200.0, atol=1.0))
+        self.assertTrue(np.allclose(tint[~jumped], 10000.0, atol=1.0))
+        composer.close()
 
 
 if __name__ == "__main__":

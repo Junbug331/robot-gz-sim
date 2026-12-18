@@ -511,6 +511,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
                                        &intensities_buf_, &cos_incidences_buf_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            applyMultipathBehindPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
 
             std::vector<LidarGhostCommand> cmds_this_scan;
             {

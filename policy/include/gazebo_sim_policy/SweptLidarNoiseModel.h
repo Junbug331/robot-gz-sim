@@ -51,6 +51,10 @@ struct SweptLidarNoiseConfig
     double   edge_stray_jump_m         = 0.25;   // Minimum adjacent range jump [m] to trigger edge stray
     double   edge_stray_offset_min_m   = 0.13;   // Minimum edge stray perturbation magnitude [m]
     double   edge_stray_offset_max_m   = 0.45;   // Maximum edge stray perturbation magnitude [m]
+    double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
+    double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
+    double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
+    double   multipath_intensity_scale = 0.72;   // Remission scale factor for attenuated secondary-bounce echoes (0, 1]
     double   period_jitter_std_s       = 0.0;    // Per-revolution rotor period jitter std [s] (0.0 = exact nominal)
 
     bool validate(std::string &error) const
@@ -188,6 +192,23 @@ struct SweptLidarNoiseConfig
             edge_stray_offset_min_m <= 0.0 || edge_stray_offset_max_m < edge_stray_offset_min_m)
         {
             error = "edge stray offsets must be finite with 0 < min <= max";
+            return false;
+        }
+        if (!std::isfinite(multipath_behind_prob) || multipath_behind_prob < 0.0 || multipath_behind_prob > 1.0)
+        {
+            error = "multipath_behind_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(multipath_behind_min_m) || !std::isfinite(multipath_behind_max_m) ||
+            multipath_behind_min_m <= 0.0 || multipath_behind_max_m < multipath_behind_min_m)
+        {
+            error = "multipath_behind bounds must be finite with 0 < min <= max";
+            return false;
+        }
+        if (!std::isfinite(multipath_intensity_scale) || multipath_intensity_scale <= 0.0 ||
+            multipath_intensity_scale > 1.0)
+        {
+            error = "multipath_intensity_scale must be finite in (0, 1]";
             return false;
         }
         if (!std::isfinite(period_jitter_std_s) || period_jitter_std_s < 0.0 || period_jitter_std_s > 0.05)
@@ -821,6 +842,41 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
     }
 }
 
+// Applies behind-obstacle secondary-bounce multipath echoes: r_mp = r + Uniform(min_m, max_m)
+// with attenuated remission intensity. Zero RNG draws when multipath_behind_prob <= 0.0.
+inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
+                                     std::vector<float> &ranges_m,
+                                     std::mt19937 &rng,
+                                     std::vector<float> *intensities = nullptr)
+{
+    if (ranges_m.empty() || cfg.multipath_behind_prob <= 0.0) return;
+    const double lo = std::max(0.0, cfg.multipath_behind_min_m);
+    const double hi = std::max(lo, cfg.multipath_behind_max_m);
+    if (!std::isfinite(lo) || !std::isfinite(hi) || hi <= 0.0) return;
+    const bool  sync_int  = intensities != nullptr && intensities->size() == ranges_m.size();
+    const float int_scale = static_cast<float>(std::clamp(cfg.multipath_intensity_scale, 0.01, 1.0));
+
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::uniform_real_distribution<double> udelta(lo, hi);
+
+    for (std::size_t i = 0; i < ranges_m.size(); ++i)
+    {
+        const double r = static_cast<double>(ranges_m[i]);
+        if (!std::isfinite(r) || r <= 0.0) continue;
+        if (u01(rng) >= cfg.multipath_behind_prob) continue;
+        const double r_mp = r + udelta(rng);
+        if (std::isfinite(r_mp) && r_mp >= cfg.min_range_m && r_mp <= cfg.max_range_m)
+        {
+            ranges_m[i] = static_cast<float>(r_mp);
+            if (sync_int)
+            {
+                const float base_i = ((*intensities)[i] > 0.0f) ? (*intensities)[i] : cfg.normal_intensity;
+                (*intensities)[i]  = base_i * int_scale;
+            }
+        }
+    }
+}
+
 inline SweptLidarNoiseConfig makeSweptLidarRealismConfig(const std::string &profile)
 {
     SweptLidarNoiseConfig cfg{};
@@ -849,6 +905,10 @@ inline SweptLidarNoiseConfig makeSweptLidarRealismConfig(const std::string &prof
         cfg.grazing_grad_threshold     = 0.04;
         cfg.grazing_dropout_prob       = 0.05;
         cfg.stray_clutter_prob         = 0.0005;
+        cfg.multipath_behind_prob      = 0.005;
+        cfg.multipath_behind_min_m     = 0.60;
+        cfg.multipath_behind_max_m     = 2.60;
+        cfg.multipath_intensity_scale  = 0.72;
         cfg.period_jitter_std_s        = 0.00015;
     }
     else if (profile == "stl27l_calibrated")
