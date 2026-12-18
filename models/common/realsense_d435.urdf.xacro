@@ -95,12 +95,12 @@
       </inertial>
       <visual name="${name}_body">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${d435_common_mesh_root}/realsense_d435_body.stl"/></geometry>
+        <geometry><mesh filename="${d435_common_mesh_root}/realsense/d435_housing.stl"/></geometry>
         <material name="d435_aluminum"><color rgba="0.74 0.76 0.79 1.0"/></material>
       </visual>
       <visual name="${name}_glass">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${d435_common_mesh_root}/realsense_d435_glass.stl"/></geometry>
+        <geometry><mesh filename="${d435_common_mesh_root}/realsense/d435_optics.stl"/></geometry>
         <material name="d435_front_glass"><color rgba="0.07 0.08 0.10 1.0"/></material>
       </visual>
       <collision name="${name}_col">

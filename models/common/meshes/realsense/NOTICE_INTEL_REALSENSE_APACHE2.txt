@@ -1,0 +1,9 @@
+Official Intel RealSense D435 and D455 3D CAD meshes sourced from IntelRealSense/realsense-ros
+(branch: ros2-development, realsense2_description/meshes/{d435.dae,d455.stl}) and converted to
+binary STL in the camera link frame preserving exact vendor geometry and outward normals:
+  - d435_housing.stl, d435_optics.stl
+  - d455_housing.stl, d455_optics.stl
+
+Copyright (c) Intel Corporation.
+Licensed under the Apache License, Version 2.0:
+  https://github.com/IntelRealSense/realsense-ros/blob/ros2-development/LICENSE

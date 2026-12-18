@@ -77,5 +77,5 @@ meshes:
   - ../common/meshes/open_manipulator_x/link5.stl
   - ../common/meshes/open_manipulator_x/gripper_left_palm.stl
   - ../common/meshes/open_manipulator_x/gripper_right_palm.stl
-  - ../common/meshes/realsense_d435_body.stl
-  - ../common/meshes/realsense_d435_glass.stl
+  - ../common/meshes/realsense/d435_housing.stl
+  - ../common/meshes/realsense/d435_optics.stl

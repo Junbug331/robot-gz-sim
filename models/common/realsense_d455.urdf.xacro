@@ -56,12 +56,12 @@
       </inertial>
       <visual name="${name}_body">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${d455_common_mesh_root}/realsense_d455_body.stl"/></geometry>
+        <geometry><mesh filename="${d455_common_mesh_root}/realsense/d455_housing.stl"/></geometry>
         <material name="d455_aluminum"><color rgba="0.72 0.75 0.78 1.0"/></material>
       </visual>
       <visual name="${name}_glass">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${d455_common_mesh_root}/realsense_d455_glass.stl"/></geometry>
+        <geometry><mesh filename="${d455_common_mesh_root}/realsense/d455_optics.stl"/></geometry>
         <material name="d455_front_glass"><color rgba="0.07 0.08 0.10 1.0"/></material>
       </visual>
     </link>
