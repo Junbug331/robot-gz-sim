@@ -896,14 +896,17 @@ def _probe_arm_grasp_and_self_collision(
         seq_a += 1
         _wait_arm_settle(arm_sub, pre_rad)
 
+        gt_sub.drain_all()
         gt_raw = _wait_frame(gt_sub, lambda b: json.loads(b.decode("utf-8", errors="replace")), "ground_truth", 10.0)
+        gt_ents = gt_raw.get("entities") if isinstance(gt_raw.get("entities"), dict) else {}
+        gt_pose = gt_ents.get(spec.name) or (next(iter(gt_ents.values())) if gt_ents else gt_raw)
         world_T_base = _se3_from_xyz_rpy(
-            float(gt_raw.get("x", 0.0)),
-            float(gt_raw.get("y", 0.0)),
+            float(gt_pose.get("x", 0.0)),
+            float(gt_pose.get("y", 0.0)),
             0.0,
             0.0,
             0.0,
-            float(gt_raw.get("yaw", gt_raw.get("theta", 0.0))),
+            float(gt_pose.get("yaw", gt_pose.get("theta", 0.0))),
         )
         world_pt_cube = _se3_transform_pt(world_T_base, spec.base_pt_cube_m)
 
@@ -997,12 +1000,14 @@ def _probe_arm_grasp_and_self_collision(
                 f"(protective_stop={protective_stop_seen}, err_to_col={err_to_col:.3f}, err_to_ready={err_to_ready:.3f})"
             )
 
-        # Clear any latched fault and return to safe ready pose
-        arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 7))  # CLEAR_FAULT
+        # Clear any latched fault and return to safe ready pose (kPluginArmCmdClearFault = 5)
+        arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 5))  # CLEAR_FAULT
         seq_a += 1
-        time.sleep(0.2)
+        time.sleep(0.35)
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 1))
         seq_a += 1
+        time.sleep(0.25)
+        arm_sub.drain_all()
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.4, target_rad=ready_rad))
         seq_a += 1
         _wait_arm_settle(arm_sub, ready_rad, timeout_s=10.0)

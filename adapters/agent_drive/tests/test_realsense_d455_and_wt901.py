@@ -116,8 +116,8 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         for token in (
             'name="realsense_d455"',
             'mass value="0.116"',
-            'realsense_d455_body.stl',
-            'realsense_d455_glass.stl',
+            'realsense/d455_housing.stl',
+            'realsense/d455_optics.stl',
             'xyz="0 -0.095 0"',
             'xyz="0 -0.059 0"',
             'xyz="-0.01602 -0.03022 0.0074"',

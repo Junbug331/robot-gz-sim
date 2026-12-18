@@ -395,6 +395,36 @@ class RunGazeboSimDepthModeCliTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 2, f"expected exit 2 for {argv}, got {res.returncode}: {res.stdout}")
                 self.assertIn(needle, res.stderr)
 
+    def test_tb3_d435_enable_depth_auto_promotes_to_realsense(self) -> None:
+        r_ok = self._run(
+            RUN_SIM_SH,
+            ["--headless", "--gpu", "cpu", "--robot", "tb3_pi_omx", "--world", "calibration_room.sdf", "--enable-depth", "--dry-run"],
+        )
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        self.assertIn("depth_source:=realsense", r_ok.stdout)
+
+        r_cpu = self._run(
+            RUN_SIM_SH,
+            ["--headless", "--gpu", "cpu", "--robot", "tb3_pi_omx", "--world", "calibration_room.sdf", "--enable-depth", "--depth-mode", "cpu", "--dry-run"],
+        )
+        self.assertEqual(r_cpu.returncode, 2, r_cpu.stdout)
+        self.assertIn("RealSense D435 GPU depth only", r_cpu.stderr)
+
+        with tempfile.TemporaryDirectory(prefix="gz_tb3_depth_mode_") as tmp, _load_launch_module(MODELS_DIR) as mod:
+            world = pathlib.Path(tmp) / "w.sdf"
+            world.write_text('<sdf version="1.9"><world name="w"></world></sdf>', encoding="utf-8")
+            actions = mod._build_robot_nodes(
+                _base_launch_context("tb3_pi_omx", world, enable_depth="true")
+            )
+            bp = _nodes_by_exec(actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+            self.assertEqual(bp["depth_source"], "realsense")
+            self.assertTrue(bp["enable_depth_0"])
+            self.assertFalse(bp["enable_depth_1"])
+            with self.assertRaisesRegex(RuntimeError, "RealSense D435 GPU depth only"):
+                mod._build_robot_nodes(
+                    _base_launch_context("tb3_pi_omx", world, enable_depth="true", depth_mode="cpu")
+                )
+
 
 class BridgeClockConsistencySourceGuards(unittest.TestCase):
     def test_bridge_sources_implement_sim_clock_consistency_fixes(self) -> None:

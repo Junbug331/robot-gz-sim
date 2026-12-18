@@ -148,6 +148,18 @@ def resolve_sensor_options(
     back_depth_cfg = kinematics["back_depth"]
     if enable_depth and not kinematics["has_depth"]:
         raise RuntimeError(f"enable_depth:=true requires a depth-capable robot model (robot '{robot}' has no depth sensors)")
+    is_realsense_only_depth = (
+        front_depth_cfg["present"]
+        and not back_depth_cfg["present"]
+        and front_depth_cfg.get("model") == "realsense_d435"
+    )
+    if enable_depth and is_realsense_only_depth and not is_rendered_depth:
+        if depth_mode == "cpu":
+            raise RuntimeError(
+                f"robot '{robot}' uses RealSense D435 GPU depth only (no analytic CPU depth); omit depth_mode:=cpu"
+            )
+        depth_source = "realsense"
+        is_rendered_depth = True
     if is_rendered_depth:
         if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
             raise RuntimeError(f"depth_source:={depth_source} requires a depth-capable robot model and GZS1 depth relay")
