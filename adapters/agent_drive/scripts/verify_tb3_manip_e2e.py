@@ -631,21 +631,104 @@ def _latest_frame(client: ZmtpClient, decoder):
     return decoder(frames[-1]) if frames else None
 
 
-def _wait_arm_settle(arm_sub: ZmtpClient, target_rad: list[float], timeout_s: float = 10.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout_s
+def _wait_sim_duration(
+    client: ZmtpClient,
+    decoder,
+    sim_dur_s: float,
+    *,
+    label: str = "state",
+    wall_timeout_s: float = 30.0,
+) -> dict[str, Any]:
+    """Advance at least `sim_dur_s` seconds in GZS1 `stamp_ns` simulation time."""
+    client.drain_all()
+    target_ns = max(0, int(round(sim_dur_s * 1e9)))
+    start_ns: int | None = None
+    last: dict[str, Any] | None = None
+    deadline = time.monotonic() + wall_timeout_s
+    while time.monotonic() < deadline:
+        raw = client.recv_message(min(0.2, max(0.02, deadline - time.monotonic())))
+        if raw is None:
+            continue
+        st = decoder(raw)
+        last = st
+        ts = int(st["stamp_ns"])
+        if start_ns is None:
+            start_ns = ts
+        if ts - start_ns >= target_ns:
+            return st
+    raise TimeoutError(
+        f"{label}: simulation duration {sim_dur_s:.2f}s did not elapse within {wall_timeout_s:.1f}s wall (last={last})"
+    )
+
+
+def _wait_fresh_state(
+    client: ZmtpClient,
+    decoder,
+    min_stamp_ns: int,
+    predicate,
+    label: str,
+    *,
+    sim_timeout_s: float = 10.0,
+    wall_timeout_s: float = 30.0,
+) -> dict[str, Any]:
+    """Wait for a post-command frame (`stamp_ns > min_stamp_ns`) satisfying `predicate`."""
+    sim_limit_ns = int(round(sim_timeout_s * 1e9))
+    first_fresh_ns: int | None = None
+    last: dict[str, Any] | None = None
+    deadline = time.monotonic() + wall_timeout_s
+    while time.monotonic() < deadline:
+        raw = client.recv_message(min(0.2, max(0.02, deadline - time.monotonic())))
+        if raw is None:
+            continue
+        st = decoder(raw)
+        ts = int(st["stamp_ns"])
+        if ts <= min_stamp_ns:
+            continue
+        last = st
+        if first_fresh_ns is None:
+            first_fresh_ns = ts
+        if predicate(st):
+            return st
+        if ts - first_fresh_ns >= sim_limit_ns:
+            raise TimeoutError(
+                f"{label}: condition not met within {sim_timeout_s:.1f}s sim time (last={last})"
+            )
+    raise TimeoutError(
+        f"{label}: condition not met within {wall_timeout_s:.1f}s wall time (last={last})"
+    )
+
+
+def _wait_arm_settle(
+    arm_sub: ZmtpClient,
+    target_rad: list[float],
+    timeout_s: float = 12.0,
+    *,
+    min_stamp_ns: int = 0,
+    wall_timeout_s: float = 35.0,
+) -> dict[str, Any]:
+    sim_limit_ns = int(round(timeout_s * 1e9))
+    first_fresh_ns: int | None = None
+    deadline = time.monotonic() + max(wall_timeout_s, timeout_s)
     last = None
     while time.monotonic() < deadline:
-        raw = arm_sub.recv_message(0.2)
+        raw = arm_sub.recv_message(min(0.2, max(0.02, deadline - time.monotonic())))
         if raw is None:
             continue
         st = gzs1_wire.decode_arm_state(raw)
+        ts = int(st["stamp_ns"])
+        if ts <= min_stamp_ns:
+            continue
         last = st
+        if first_fresh_ns is None:
+            first_fresh_ns = ts
         if st["status_bits"] & (0x08 | 0x40):
             raise AssertionError(f"arm fault/protective_stop during safe motion: status=0x{st['status_bits']:x}")
         err = max(abs(a - b) for a, b in zip(st["pos_rad"], target_rad))
         if err < 0.06 and (st["status_bits"] & 0x04) == 0:
             return st
-    raise TimeoutError(f"arm did not settle near {target_rad}; last={last}")
+        if ts - first_fresh_ns >= sim_limit_ns:
+            raise TimeoutError(f"arm did not settle near {target_rad} within {timeout_s:.1f}s sim time; last={last}")
+    raise TimeoutError(f"arm did not settle near {target_rad} within wall timeout; last={last}")
 
 
 def _http_get_json(port: int, path: str, host: str = "127.0.0.1", timeout_s: float = 8.0) -> dict[str, Any]:
@@ -769,11 +852,21 @@ def _probe_wrist_d435(spec: Tb3ManipProfileSpec, host: str, port_base: int) -> d
             raise AssertionError(f"{spec.name}: invalid JPEG payload ({len(jpeg)} B)")
 
         grp_push.send_message(gzs1_wire.encode_gripper_cmd(1, 1))
-        time.sleep(0.2)
+        _wait_sim_duration(
+            dep_sub,
+            lambda b: {"stamp_ns": gzs1_wire.decode_header(b)[3]},
+            0.25,
+            label="wrist_d435_enable_dwell",
+        )
         out: dict[str, Any] = {"pass": True, "rgb_w": rw, "rgb_h": rh, "rgb_bytes": len(jpeg)}
         for state_name, norm, seq_id in (("open", 1.0, 2), ("closed", 0.0, 3)):
             grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_id, 4, target=norm, speed_fraction=1.0, effort_fraction=0.8))
-            time.sleep(1.0)
+            _wait_sim_duration(
+                dep_sub,
+                lambda b: {"stamp_ns": gzs1_wire.decode_header(b)[3]},
+                1.0,
+                label=f"wrist_d435_{state_name}_dwell",
+            )
             dep_sub.drain_all()
             dep_raw = _wait_frame(dep_sub, lambda b: b, f"wrist_d435_depth_{state_name}", timeout_s=25.0)
             dtype, _, _, _ = gzs1_wire.decode_header(dep_raw)
@@ -882,19 +975,66 @@ def _probe_arm_grasp_and_self_collision(
 
         seq_a = 1
         seq_g = 1
+        arm_sub.drain_all()
+        grp_sub.drain_all()
+        arm_en_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_en")["stamp_ns"])
+        grp_en_ns = int(_wait_frame(grp_sub, gzs1_wire.decode_gripper_state, "gripper_state_pre_en")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 1))
         seq_a += 1
         grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 1))
         seq_g += 1
-        time.sleep(0.3)
+        _wait_fresh_state(
+            arm_sub,
+            gzs1_wire.decode_arm_state,
+            arm_en_ns,
+            lambda s: bool(s["status_bits"] & 0x02),
+            f"{spec.name}_arm_enable",
+            sim_timeout_s=5.0,
+        )
+        _wait_fresh_state(
+            grp_sub,
+            gzs1_wire.decode_gripper_state,
+            grp_en_ns,
+            lambda s: bool(s["status_bits"] & 0x02),
+            f"{spec.name}_gripper_enable",
+            sim_timeout_s=5.0,
+        )
 
-        # Gate (c): Open gripper, move to pre_grasp, spawn cube at current world_T_base * base_pt_cube, grasp & lift
+        # Gate (c): Open gripper (and verify jaws are actually open before descending onto cube),
+        # move to pre_grasp, spawn cube at current world_T_base * base_pt_cube, grasp & lift.
+        grp_sub.drain_all()
+        open_cmd_ns = int(_wait_frame(grp_sub, gzs1_wire.decode_gripper_state, "gripper_pre_open")["stamp_ns"])
         grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 4, target=1.0, speed_fraction=1.0, effort_fraction=0.8))
         seq_g += 1
         pre_rad = [v * DEG_TO_RAD for v in spec.pre_grasp_deg]
+        arm_sub.drain_all()
+        pre_cmd_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_move")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.5, target_rad=pre_rad))
         seq_a += 1
-        _wait_arm_settle(arm_sub, pre_rad)
+        _wait_arm_settle(arm_sub, pre_rad, min_stamp_ns=pre_cmd_ns)
+        try:
+            _wait_fresh_state(
+                grp_sub,
+                gzs1_wire.decode_gripper_state,
+                open_cmd_ns,
+                lambda s: s["position_norm"] >= 0.85 and (s["status_bits"] & 0x04) == 0,
+                f"{spec.name}_gripper_open",
+                sim_timeout_s=5.0,
+            )
+        except TimeoutError:
+            # Retry OPEN once in case the first PUSH frame raced the fresh ZMTP handshake.
+            grp_sub.drain_all()
+            open_cmd_ns = int(_wait_frame(grp_sub, gzs1_wire.decode_gripper_state, "gripper_retry_open")["stamp_ns"])
+            grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 4, target=1.0, speed_fraction=1.0, effort_fraction=0.8))
+            seq_g += 1
+            _wait_fresh_state(
+                grp_sub,
+                gzs1_wire.decode_gripper_state,
+                open_cmd_ns,
+                lambda s: s["position_norm"] >= 0.85 and (s["status_bits"] & 0x04) == 0,
+                f"{spec.name}_gripper_open_retry",
+                sim_timeout_s=5.0,
+            )
 
         gt_sub.drain_all()
         gt_raw = _wait_frame(gt_sub, lambda b: json.loads(b.decode("utf-8", errors="replace")), "ground_truth", 10.0)
@@ -913,80 +1053,124 @@ def _probe_arm_grasp_and_self_collision(
         z_before = None
         if container is not None:
             _spawn_pedestal_and_cube(container, world_name, world_pt_cube)
-            time.sleep(0.6)
+            _wait_sim_duration(arm_sub, gzs1_wire.decode_arm_state, 0.6, label=f"{spec.name}_cube_settle")
             z_before = _read_cube_z(container, world_name)
 
         grasp_rad = [v * DEG_TO_RAD for v in spec.grasp_deg]
+        arm_sub.drain_all()
+        grasp_move_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_grasp_move")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.4, target_rad=grasp_rad))
         seq_a += 1
-        _wait_arm_settle(arm_sub, grasp_rad)
-        time.sleep(0.25)
+        _wait_arm_settle(arm_sub, grasp_rad, min_stamp_ns=grasp_move_ns)
+        _wait_sim_duration(arm_sub, gzs1_wire.decode_arm_state, 0.25, label=f"{spec.name}_grasp_dwell")
 
+        grp_sub.drain_all()
+        close_cmd_ns = int(_wait_frame(grp_sub, gzs1_wire.decode_gripper_state, "gripper_pre_close")["stamp_ns"])
         grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 4, target=0.0, speed_fraction=0.7, effort_fraction=0.85))
         seq_g += 1
         grasped = None
-        g_deadline = time.monotonic() + 6.0
-        while time.monotonic() < g_deadline:
-            raw = grp_sub.recv_message(0.2)
-            if raw is None:
-                continue
-            st = gzs1_wire.decode_gripper_state(raw)
-            if st["status_bits"] & 0x10:
-                grasped = st
-                break
-        if container is not None and grasped is None:
-            raise AssertionError(f"{spec.name}: gripper never latched OBJECT_GRASPED (0x10)")
+        if container is not None:
+            try:
+                grasped = _wait_fresh_state(
+                    grp_sub,
+                    gzs1_wire.decode_gripper_state,
+                    close_cmd_ns,
+                    lambda s: bool(s["status_bits"] & 0x10),
+                    f"{spec.name}_object_grasped",
+                    sim_timeout_s=8.0,
+                    wall_timeout_s=30.0,
+                )
+            except TimeoutError as exc:
+                raise AssertionError(f"{spec.name}: gripper never latched OBJECT_GRASPED (0x10): {exc}") from exc
+            # Allow gripper contact friction and clamping force to stabilize in sim time before lifting.
+            _wait_sim_duration(grp_sub, gzs1_wire.decode_gripper_state, 0.25, label=f"{spec.name}_grasp_stabilize")
+        else:
+            _wait_sim_duration(grp_sub, gzs1_wire.decode_gripper_state, 1.5, label=f"{spec.name}_close_no_cube")
 
         lift_rad = [v * DEG_TO_RAD for v in spec.lift_deg]
+        arm_sub.drain_all()
+        lift_cmd_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_lift")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.35, target_rad=lift_rad))
         seq_a += 1
-        _wait_arm_settle(arm_sub, lift_rad)
+        _wait_arm_settle(arm_sub, lift_rad, min_stamp_ns=lift_cmd_ns)
 
         dz_lift_m = None
         z_lifted = None
         z_after = None
         if container is not None and z_before is not None:
-            time.sleep(2.0)
+            _wait_sim_duration(arm_sub, gzs1_wire.decode_arm_state, 1.5, label=f"{spec.name}_lift_hold")
             z_lifted = _read_cube_z(container, world_name)
             dz_lift_m = z_lifted - z_before
             if dz_lift_m < 0.080:
                 raise AssertionError(f"{spec.name}: cube lift dz={dz_lift_m:.4f} m < 0.080 m")
+            grp_sub.drain_all()
+            stop_cmd_ns = int(_wait_frame(grp_sub, gzs1_wire.decode_gripper_state, "gripper_pre_stop")["stamp_ns"])
             grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 3))  # STOP
             seq_g += 1
-            time.sleep(0.4)
-            gst_stop = _latest_frame(grp_sub, gzs1_wire.decode_gripper_state)
-            if gst_stop is None or gst_stop["effort_phys"] >= 0.05 or (gst_stop["status_bits"] & 0x12) != 0:
-                raise AssertionError(f"{spec.name}: gripper STOP failed: {gst_stop}")
+            try:
+                _wait_fresh_state(
+                    grp_sub,
+                    gzs1_wire.decode_gripper_state,
+                    stop_cmd_ns,
+                    lambda s: s["effort_phys"] < 0.05 and (s["status_bits"] & 0x12) == 0,
+                    f"{spec.name}_gripper_stop",
+                    sim_timeout_s=4.0,
+                    wall_timeout_s=20.0,
+                )
+            except TimeoutError as exc:
+                raise AssertionError(f"{spec.name}: gripper STOP failed: {exc}") from exc
+            grp_sub.drain_all()
+            re_en_ns = int(_wait_frame(grp_sub, gzs1_wire.decode_gripper_state, "gripper_pre_reenable")["stamp_ns"])
             grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 1))
             seq_g += 1
-            time.sleep(0.15)
+            _wait_fresh_state(
+                grp_sub,
+                gzs1_wire.decode_gripper_state,
+                re_en_ns,
+                lambda s: bool(s["status_bits"] & 0x02),
+                f"{spec.name}_gripper_reenable",
+                sim_timeout_s=4.0,
+            )
             grp_push.send_message(gzs1_wire.encode_gripper_cmd(seq_g, 4, target=1.0, speed_fraction=1.0, effort_fraction=0.8))
             seq_g += 1
-            time.sleep(1.0)
+            _wait_sim_duration(arm_sub, gzs1_wire.decode_arm_state, 1.0, label=f"{spec.name}_release_drop")
             z_after = _read_cube_z(container, world_name)
             if z_after >= z_lifted - 0.040:
                 raise AssertionError(f"{spec.name}: cube did not drop on release ({z_lifted:.4f} -> {z_after:.4f})")
 
         # Gate (d): Return to safe ready pose, then command intentionally self-colliding posture.
         ready_rad = [v * DEG_TO_RAD for v in spec.ready_deg]
+        arm_sub.drain_all()
+        ready_cmd_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_ready")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.5, target_rad=ready_rad))
         seq_a += 1
-        _wait_arm_settle(arm_sub, ready_rad)
+        _wait_arm_settle(arm_sub, ready_rad, min_stamp_ns=ready_cmd_ns)
 
         col_rad = [v * DEG_TO_RAD for v in spec.self_colliding_deg]
+        arm_sub.drain_all()
+        col_cmd_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_col")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.45, target_rad=col_rad))
         seq_a += 1
 
         protective_stop_seen = False
         last_arm = None
-        t_col_end = time.monotonic() + 4.0
+        col_first_ns: int | None = None
+        t_col_end = time.monotonic() + 25.0
         while time.monotonic() < t_col_end:
             raw = arm_sub.recv_message(0.15)
             if raw is None:
                 continue
-            last_arm = gzs1_wire.decode_arm_state(raw)
-            if last_arm["status_bits"] & 0x40:
+            st = gzs1_wire.decode_arm_state(raw)
+            ts = int(st["stamp_ns"])
+            if ts <= col_cmd_ns:
+                continue
+            last_arm = st
+            if col_first_ns is None:
+                col_first_ns = ts
+            if st["status_bits"] & 0x40:
                 protective_stop_seen = True
+                break
+            if ts - col_first_ns >= int(3.0 * 1e9):
                 break
         if last_arm is None:
             raise AssertionError(f"{spec.name}: lost arm_state during self-collision check")
@@ -1001,16 +1185,35 @@ def _probe_arm_grasp_and_self_collision(
             )
 
         # Clear any latched fault and return to safe ready pose (kPluginArmCmdClearFault = 5)
+        arm_sub.drain_all()
+        clr_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_clear")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 5))  # CLEAR_FAULT
         seq_a += 1
-        time.sleep(0.35)
+        _wait_fresh_state(
+            arm_sub,
+            gzs1_wire.decode_arm_state,
+            clr_ns,
+            lambda s: (s["status_bits"] & 0x48) == 0,
+            f"{spec.name}_clear_fault",
+            sim_timeout_s=4.0,
+        )
+        arm_sub.drain_all()
+        reen_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_reen")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 1))
         seq_a += 1
-        time.sleep(0.25)
+        _wait_fresh_state(
+            arm_sub,
+            gzs1_wire.decode_arm_state,
+            reen_ns,
+            lambda s: bool(s["status_bits"] & 0x02),
+            f"{spec.name}_arm_reenable",
+            sim_timeout_s=4.0,
+        )
         arm_sub.drain_all()
+        ret_ns = int(_wait_frame(arm_sub, gzs1_wire.decode_arm_state, "arm_state_pre_ret")["stamp_ns"])
         arm_push.send_message(gzs1_wire.encode_arm_cmd(seq_a, 4, scalar=0.4, target_rad=ready_rad))
         seq_a += 1
-        _wait_arm_settle(arm_sub, ready_rad, timeout_s=10.0)
+        _wait_arm_settle(arm_sub, ready_rad, timeout_s=12.0, min_stamp_ns=ret_ns)
 
         return {
             "grasp": {

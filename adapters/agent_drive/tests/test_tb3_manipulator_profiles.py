@@ -162,6 +162,68 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
                 self.assertTrue((out_dir / "model.stl").is_file())
                 self.assertTrue((out_dir / "tools" / "robot_manipulator" / "config.yaml").is_file())
 
+    def test_sim_time_wait_helpers_ignore_stale_frames_and_track_sim_clock(self) -> None:
+        e2e_path = ADAPTER_DIR / "scripts" / "verify_tb3_manip_e2e.py"
+        spec = importlib.util.spec_from_file_location("verify_tb3_manip_e2e_test_mod", str(e2e_path))
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["verify_tb3_manip_e2e_test_mod"] = mod
+        spec.loader.exec_module(mod)
+
+        class _FakeClient:
+            def __init__(self, queued: list[dict], live: list[dict]):
+                self._queued = list(queued)
+                self._live = list(live)
+
+            def drain_all(self):
+                out = list(self._queued)
+                self._queued.clear()
+                return out
+
+            def recv_message(self, _timeout: float = 0.1):
+                if self._queued:
+                    return self._queued.pop(0)
+                if self._live:
+                    return self._live.pop(0)
+                return None
+
+        # 1) _wait_sim_duration drains stale frames and waits until stamp_ns advances >= sim_dur_s
+        #    even when frames arrive in slow simulation steps (e.g. 0.25s steps).
+        fake_dur = _FakeClient(
+            queued=[{"stamp_ns": 1_000_000_000}, {"stamp_ns": 5_000_000_000}],
+            live=[
+                {"stamp_ns": 10_000_000_000},
+                {"stamp_ns": 10_250_000_000},
+                {"stamp_ns": 10_750_000_000},
+                {"stamp_ns": 11_000_000_000},
+                {"stamp_ns": 11_500_000_000},
+            ],
+        )
+        end_st = mod._wait_sim_duration(fake_dur, lambda x: x, 1.0, label="test_dwell", wall_timeout_s=2.0)
+        self.assertEqual(end_st["stamp_ns"], 11_000_000_000)
+
+        # 2) _wait_fresh_state ignores stale pre-command OBJECT_GRASPED (0x10) frames <= min_stamp_ns
+        #    and waits for a fresh post-command latch.
+        fake_fresh = _FakeClient(
+            queued=[],
+            live=[
+                {"stamp_ns": 19_900_000_000, "status_bits": 0x12},  # stale pre-command latch!
+                {"stamp_ns": 20_000_000_000, "status_bits": 0x12},  # equal to cmd_ns -> ignored!
+                {"stamp_ns": 20_100_000_000, "status_bits": 0x02},  # fresh, not grasped yet
+                {"stamp_ns": 20_400_000_000, "status_bits": 0x12},  # fresh post-command grasp!
+            ],
+        )
+        latched = mod._wait_fresh_state(
+            fake_fresh,
+            lambda x: x,
+            20_000_000_000,
+            lambda s: bool(s["status_bits"] & 0x10),
+            "test_grasp",
+            sim_timeout_s=5.0,
+            wall_timeout_s=2.0,
+        )
+        self.assertEqual(latched["stamp_ns"], 20_400_000_000)
+
 
 if __name__ == "__main__":
     unittest.main()
