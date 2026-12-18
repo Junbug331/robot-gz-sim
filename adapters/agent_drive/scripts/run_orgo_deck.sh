@@ -443,6 +443,7 @@ docker run --rm --pull=never --cidfile "$run/web.cid" --network "container:$sim_
     --mount "type=bind,src=$run,dst=/run/orgo-deck" \
     "${web_extra_mounts[@]}" \
     --workdir /run/orgo-deck -e ROBOT_MANIPULATOR_OBSERVE_ONLY=1 \
+    -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}" -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}" \
     -e HOME=/run/orgo-deck/home -e AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools \
     --entrypoint /bin/bash "$web_image" -ec '
         bin="$1"; port="$2"; shift 2

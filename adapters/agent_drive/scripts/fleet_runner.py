@@ -254,22 +254,27 @@ def _launch_robot_process(r: dict[str, Any], *, agent_container: str, web_image:
     (log_dir / f"runtime_errors_{rname}").mkdir(parents=True, exist_ok=True)
     log_fh, bin_path, cid_file = open(log_dir / f"web_{rname}.log", "wb"), str(Path(r["binary"]).resolve()), rdir / "web.cid"
     cid_file.unlink(missing_ok=True)
+    omp_threads = os.environ.get("OMP_NUM_THREADS") or "4"
+    omp_wait = os.environ.get("OMP_WAIT_POLICY") or "passive"
     if agent_container == "ephemeral":
         lib_mount = ["--mount", f"type=bind,src={Path(bin_path).parent / 'lib'},dst=/run/lib,readonly"] if (Path(bin_path).parent / "lib").is_dir() else []
         cmd = ["docker", "run", "--rm", "--pull=never", "--cidfile", str(cid_file), "--network", "host", "--cap-drop", "ALL",
                "--security-opt", "no-new-privileges:true", "--user", f"{os.getuid()}:{os.getgid()}",
                "--mount", f"type=bind,src={bin_path},dst=/run/agent_drive_web_live,readonly", *lib_mount, "--mount", f"type=bind,src={rdir},dst=/run/gazebo_robot",
                "--mount", f"type=bind,src={log_dir},dst=/run/gazebo_logs", "-e", f"AGENT_DRIVE_RUNTIME_ERRORS_DIR=/run/gazebo_logs/runtime_errors_{rname}",
-               "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1", "-e", "HOME=/run/gazebo_robot/home", "-e", "AGENT_DRIVE_TOOLS_DIR=/run/gazebo_robot/tools",
+               "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1", "-e", f"OMP_NUM_THREADS={omp_threads}", "-e", f"OMP_WAIT_POLICY={omp_wait}",
+               "-e", "HOME=/run/gazebo_robot/home", "-e", "AGENT_DRIVE_TOOLS_DIR=/run/gazebo_robot/tools",
                "--workdir", "/run/gazebo_robot", "--entrypoint", "/run/agent_drive_web_live", web_image, "/run/gazebo_robot/profile/main.yaml", f"--port={int(r['web_port'])}"]
         return subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT), str(cid_file)
     if agent_container not in ("none", ""):
         cmd = ["docker", "exec", "-i", "-u", f"{os.getuid()}:{os.getgid()}", "-e", f"HOME={rdir / 'home'}", "-e", f"AGENT_DRIVE_TOOLS_DIR={rdir / 'tools'}",
                "-e", f"AGENT_DRIVE_RUNTIME_ERRORS_DIR={log_dir / f'runtime_errors_{rname}'}", "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1",
+               "-e", f"OMP_NUM_THREADS={omp_threads}", "-e", f"OMP_WAIT_POLICY={omp_wait}",
                agent_container, bin_path, str(r["host_main_yaml"]), f"--port={int(r['web_port'])}"]
         return subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT), ""
     env = dict(os.environ, HOME=str(rdir / "home"), AGENT_DRIVE_TOOLS_DIR=str(rdir / "tools"),
-               AGENT_DRIVE_RUNTIME_ERRORS_DIR=str(log_dir / f"runtime_errors_{rname}"), ROBOT_MANIPULATOR_OBSERVE_ONLY="1")
+               AGENT_DRIVE_RUNTIME_ERRORS_DIR=str(log_dir / f"runtime_errors_{rname}"), ROBOT_MANIPULATOR_OBSERVE_ONLY="1",
+               OMP_NUM_THREADS=omp_threads, OMP_WAIT_POLICY=omp_wait)
     return subprocess.Popen([bin_path, str(r["host_main_yaml"]), f"--port={int(r['web_port'])}"], cwd=str(rdir), env=env, stdout=log_fh, stderr=subprocess.STDOUT), ""
 
 

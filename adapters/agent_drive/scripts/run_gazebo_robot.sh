@@ -194,7 +194,12 @@ if [ "$NEED_WEB" -eq 0 ]; then
     exit 0
 fi
 
-LOG_ENV_ARGS=(-e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=${CONT_LOG_DIR}/runtime_errors" -e "${ARM_INTERLOCK_KEY}=1")
+LOG_ENV_ARGS=(
+    -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=${CONT_LOG_DIR}/runtime_errors"
+    -e "${ARM_INTERLOCK_KEY}=1"
+    -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}"
+    -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}"
+)
 for _log_key in "${LOG_SAVE_KEYS[@]}"; do
     if [ -n "${!_log_key:-}" ]; then
         LOG_ENV_ARGS+=(-e "${_log_key}=${!_log_key}")
@@ -270,6 +275,8 @@ else
         cd "$RUN_DIR"
         export AGENT_DRIVE_RUNTIME_ERRORS_DIR="${LOG_DIR}/runtime_errors"
         export "${ARM_INTERLOCK_KEY}=1"
+        export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
+        export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-passive}"
         for _log_key in "${LOG_SAVE_KEYS[@]}"; do
             if [ -n "${!_log_key:-}" ]; then export "${_log_key}=${!_log_key}"; fi
         done

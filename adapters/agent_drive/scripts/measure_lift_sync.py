@@ -617,6 +617,8 @@ def start_stack(args, tmp_dir, repo_root: Path, web_rel: str) -> ManagedStack:
         stack.web_cid_file = tmp_dir / "web.cid"
         stack.web_log = (Path(args.out_dir) / "web_live.log").open("w")
         uid, gid = os.getuid(), os.getgid()
+        omp_threads = os.environ.get("OMP_NUM_THREADS") or "4"
+        omp_wait = os.environ.get("OMP_WAIT_POLICY") or "passive"
         stack.web_proc = subprocess.Popen(
             ["docker", "run", "--rm", "--pull=never", "--cidfile", str(stack.web_cid_file),
              "--network", f"container:{stack.sim_id}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
@@ -624,7 +626,9 @@ def start_stack(args, tmp_dir, repo_root: Path, web_rel: str) -> ManagedStack:
              "--mount", f"type=bind,src={repo_root},dst=/opt/agent_drive,readonly",
              "--mount", f"type=bind,src={tmp_dir},dst=/run/orgo-deck",
              "--workdir", "/run/orgo-deck",
-             "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1", "-e", "HOME=/run/orgo-deck/home",
+             "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1",
+             "-e", f"OMP_NUM_THREADS={omp_threads}", "-e", f"OMP_WAIT_POLICY={omp_wait}",
+             "-e", "HOME=/run/orgo-deck/home",
              "-e", "AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools", "--entrypoint", "/bin/bash", args.web_image, "-ec",
              'exec "/opt/agent_drive/$1" /run/orgo-deck/profile/main.yaml '
              '"--port=$2" --frontend-dir=/opt/agent_drive/web/frontend',

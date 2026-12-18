@@ -193,6 +193,8 @@ export AGENT_DRIVE_SIM_PORT="${WEB_PORT}"
 export AGENT_DRIVE_SIM_ROBOT="${ROBOT_STEM}"
 export AGENT_DRIVE_SIM_WORLD="${MAP_STEM}"
 export AGENT_DRIVE_SIM_CONTAINER="${META_CONTAINER_NAME:-$META_CONTAINER_ID}"
+export OMP_NUM_THREADS="\${OMP_NUM_THREADS:-4}"
+export OMP_WAIT_POLICY="\${OMP_WAIT_POLICY:-passive}"
 ${arm_export}
 
 run_agent_drive_web_live() {

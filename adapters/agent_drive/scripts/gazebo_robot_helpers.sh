@@ -297,11 +297,27 @@ resolve_web_execution_mode() {
 
 is_gazebo_on_binary() {
     local container="$1" bin_path="$2"
-    local probe='import sys
-with open(sys.argv[1], "rb") as fh:
+    local probe='import os, sys
+p = os.path.realpath(sys.argv[1])
+with open(p, "rb") as fh:
     data = fh.read()
-ok = (b"Gazebo Sim wheels (the motor file\x27s gazebo: block)" in data) and (b"[LiDAR-Gazebo]" in data)
-sys.exit(0 if ok else 1)'
+has_wheel = b"Gazebo Sim wheels (the motor file\x27s gazebo: block)" in data
+has_lidar = b"[LiDAR-Gazebo]" in data
+if has_wheel and not has_lidar:
+    bdir = os.path.dirname(p)
+    env_dir = os.environ.get("AGENT_DRIVE_DEVICE_PLUGINS_DIR", "")
+    cands = [
+        os.path.join(env_dir, "sim_devices_lidar_plugin.so") if env_dir else "",
+        os.path.join(bdir, "device_plugins", "sim_devices_lidar_plugin.so"),
+        os.path.join(bdir, "..", "device_plugins", "sim_devices_lidar_plugin.so"),
+    ]
+    for c in cands:
+        if c and os.path.isfile(c):
+            with open(c, "rb") as pfh:
+                if b"[LiDAR-Gazebo]" in pfh.read():
+                    has_lidar = True
+                    break
+sys.exit(0 if (has_wheel and has_lidar) else 1)'
     if [ -n "$container" ]; then
         docker exec "$container" python3 -c "$probe" "$bin_path" 2>/dev/null
     else
