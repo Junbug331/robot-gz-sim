@@ -124,6 +124,76 @@ stage_profile_and_tools() {
     fi
 }
 
+check_web_binary_sim_plugins() {
+    [ "${DRY_RUN:-0}" -eq 0 ] || return 0
+    [ "${SIM_ONLY:-0}" -eq 0 ] || return 0
+    local main_yaml="${RUN_DIR}/profile/main.yaml"
+    [ -f "$main_yaml" ] || return 0
+
+    local needs_gz_lidar="0"
+    needs_gz_lidar="$(python3 -B - "$main_yaml" <<'PY'
+import sys, yaml
+try:
+    doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
+except Exception:
+    print("0"); sys.exit(0)
+lidar = doc.get("lidar") or {}
+if isinstance(lidar, dict):
+    for v in lidar.values():
+        if isinstance(v, dict) and str(v.get("type", "")).strip().lower() == "gazebo":
+            print("1"); sys.exit(0)
+print("0")
+PY
+)"
+    [ "$needs_gz_lidar" = "1" ] || return 0
+
+    local target_bin=""
+    local check_container=""
+    if [ "${NEED_WEB:-0}" -eq 1 ]; then
+        target_bin="${WEB_BIN:-}"
+        if [ "${WEB_LAUNCH_MODE:-}" = "container" ] && [ -n "${AGENT_CONTAINER:-}" ]; then
+            check_container="$AGENT_CONTAINER"
+        fi
+    elif [ "${MANUAL_MODE:-0}" -eq 1 ] && [ -n "${WEB_BIN_ARG:-}" ]; then
+        target_bin="$WEB_BIN_ARG"
+        if [ ! -e "$target_bin" ] && [ -n "${MANUAL_DEV_CONTAINER:-}" ]; then
+            check_container="$MANUAL_DEV_CONTAINER"
+        fi
+    else
+        return 0
+    fi
+    [ -n "$target_bin" ] || return 0
+
+    local probe_script='
+        set -euo pipefail
+        bin="$1"
+        [ -f "$bin" ] && [ -x "$bin" ] || exit 0
+        magic="$(LC_ALL=C head -c 4 "$bin" 2>/dev/null | od -An -tx1 | tr -d " \n")"
+        [ "$magic" = "7f454c46" ] || exit 0
+        real_bin="$(realpath -e -- "$bin" 2>/dev/null || echo "$bin")"
+        bin_dir="$(dirname "$real_bin")"
+        for cand in \
+            "${AGENT_DRIVE_DEVICE_PLUGINS_DIR:-}/sim_devices_lidar_plugin.so" \
+            "${bin_dir}/device_plugins/sim_devices_lidar_plugin.so" \
+            "${bin_dir}/../device_plugins/sim_devices_lidar_plugin.so"; do
+            [ -f "$cand" ] && exit 0
+        done
+        exit 42
+    '
+    local rc=0
+    if [ -n "$check_container" ]; then
+        docker exec "$check_container" bash -c "$probe_script" _ "$target_bin" || rc=$?
+    else
+        bash -c "$probe_script" _ "$target_bin" || rc=$?
+    fi
+    if [ "$rc" -eq 42 ]; then
+        echo "[run_gazebo_robot] REFUSED: binary '${target_bin}' is missing Gazebo device plugin 'device_plugins/sim_devices_lidar_plugin.so' required by profile '${profile_name}'." >&2
+        echo "[run_gazebo_robot]   Rebuild agent_drive with Gazebo simulator devices enabled:" >&2
+        echo "[run_gazebo_robot]     cmake -S . -B build -G Ninja -DBUILD_SIM_DEVICES=ON && cmake --build build --target agent_drive_web_live" >&2
+        exit 2
+    fi
+}
+
 stage_map_from_image() {
     local stage_image="$IMAGE"
     if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$stage_image" = "gazebo_sim:local" ] &&

@@ -115,6 +115,80 @@ class ManualWorkflowTests(unittest.TestCase):
             self.assertIn("# modified", (dst_dir / "main.yaml").read_text(encoding="utf-8"))
             self.assertFalse((dst_dir / "collision_prevention.json").exists())
 
+    def test_upfront_sim_devices_plugin_guard_refuses_missing_and_allows_present(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="plugin_guard_") as td:
+            root = Path(td)
+            run_dir = root / "run"
+            prof_dir = run_dir / "profile"
+            prof_dir.mkdir(parents=True)
+            (prof_dir / "main.yaml").write_text(
+                "lidar:\n  lidar_0:\n    type: gazebo\n", encoding="utf-8"
+            )
+            (run_dir / "gazebo.meta").write_text("container=gazebo_sim_test_2\n", encoding="utf-8")
+
+            # Fake ELF binary WITHOUT device_plugins/sim_devices_lidar_plugin.so
+            build_bad = root / "build_bad"
+            (build_bad / "app").mkdir(parents=True)
+            elf_bad = build_bad / "app" / "agent_drive_web_live"
+            elf_bad.write_bytes(b"\x7fELF" + b"\x00" * 60)
+            elf_bad.chmod(0o755)
+
+            # Fake ELF binary WITH ../device_plugins/sim_devices_lidar_plugin.so
+            build_ok = root / "build_ok"
+            (build_ok / "app").mkdir(parents=True)
+            (build_ok / "device_plugins").mkdir(parents=True)
+            elf_ok = build_ok / "app" / "agent_drive_web_live"
+            elf_ok.write_bytes(b"\x7fELF" + b"\x00" * 60)
+            elf_ok.chmod(0o755)
+            (build_ok / "device_plugins" / "sim_devices_lidar_plugin.so").write_bytes(b"\x7fELF")
+
+            # Non-ELF shell stub (used by unit test mocks) must never be falsely rejected
+            stub_sh = root / "stub_web_live"
+            stub_sh.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            stub_sh.chmod(0o755)
+
+            def _run_guard(target: Path, manual: int = 1) -> subprocess.CompletedProcess:
+                cmd = (
+                    f'set -euo pipefail; '
+                    f'source "{SCRIPTS_DIR}/lib/staging.sh"; '
+                    f'RUN_DIR="{run_dir}"; DRY_RUN=0; SIM_ONLY=0; profile_name="tb3_pi_omx"; '
+                    f'NEED_WEB={0 if manual else 1}; MANUAL_MODE={manual}; '
+                    f'WEB_BIN="{target}"; WEB_BIN_ARG="{target}"; WEB_LAUNCH_MODE="host"; '
+                    f'AGENT_CONTAINER=""; MANUAL_DEV_CONTAINER=""; '
+                    f'check_web_binary_sim_plugins'
+                )
+                return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=15, check=False)
+
+            p_bad = _run_guard(elf_bad, manual=1)
+            self.assertEqual(p_bad.returncode, 2, p_bad.stdout + p_bad.stderr)
+            self.assertIn("sim_devices_lidar_plugin.so", p_bad.stderr)
+            self.assertIn("-DBUILD_SIM_DEVICES=ON", p_bad.stderr)
+
+            p_bad_managed = _run_guard(elf_bad, manual=0)
+            self.assertEqual(p_bad_managed.returncode, 2, p_bad_managed.stdout + p_bad_managed.stderr)
+            self.assertIn("-DBUILD_SIM_DEVICES=ON", p_bad_managed.stderr)
+
+            p_ok = _run_guard(elf_ok, manual=1)
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+
+            p_stub = _run_guard(stub_sh, manual=0)
+            self.assertEqual(p_stub.returncode, 0, p_stub.stdout + p_stub.stderr)
+
+            # Also verify Terminal 2 env.sh run_agent_drive_web_live() catches missing plugin immediately.
+            env_cmd = (
+                f'set -euo pipefail; '
+                f'source "{SCRIPTS_DIR}/gazebo_robot_helpers.sh"; '
+                f'source "{SCRIPTS_DIR}/lib/manual_mode.sh"; '
+                f'RUN_DIR="{run_dir}"; CONT_RUN_DIR="{run_dir}"; LOG_DIR="{root}/logs"; CONT_LOG_DIR="{root}/logs"; '
+                f'MAP_FILE="maps/test.pcd"; WEB_PORT=9096; ROBOT_STEM="tb3_pi_omx"; MAP_STEM="test"; '
+                f'ENABLE_ARM=0; ARM_INTERLOCK_KEY=ROBOT_MANIPULATOR_OBSERVE_ONLY; '
+                f'write_manual_env_sh; source "{run_dir}/env.sh"; '
+                f'run_agent_drive_web_live "{elf_bad}"'
+            )
+            p_t2_bad = subprocess.run(["bash", "-c", env_cmd], capture_output=True, text=True, timeout=15, check=False)
+            self.assertEqual(p_t2_bad.returncode, 2, p_t2_bad.stdout + p_t2_bad.stderr)
+            self.assertIn("-DBUILD_SIM_DEVICES=ON", p_t2_bad.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

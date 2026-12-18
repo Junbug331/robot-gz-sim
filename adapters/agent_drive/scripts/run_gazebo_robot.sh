@@ -117,6 +117,7 @@ trap cleanup EXIT
 
 setup_run_and_log_dirs
 stage_profile_and_tools
+check_web_binary_sim_plugins
 resolve_and_stage_world_and_map
 if [ "$MANUAL_MODE" -eq 1 ]; then
     snapshot_staged_config_checksums

@@ -202,6 +202,21 @@ run_agent_drive_web_live() {
         echo "[sim env] ERROR: binary not found or not executable: \$bin" >&2
         return 2
     fi
+    local _magic=""
+    _magic="\$(LC_ALL=C head -c 4 "\$bin" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+    if [ "\$_magic" = "7f454c46" ] && grep -Eq '^[[:space:]]*type:[[:space:]]*gazebo([[:space:]]|$)' "\$AGENT_DRIVE_SIM_CONFIG" 2>/dev/null; then
+        local _real_bin _bin_dir _found=0 _cand
+        _real_bin="\$(realpath -e -- "\$bin" 2>/dev/null || echo "\$bin")"
+        _bin_dir="\$(dirname "\$_real_bin")"
+        for _cand in "\${AGENT_DRIVE_DEVICE_PLUGINS_DIR:-}/sim_devices_lidar_plugin.so" "\${_bin_dir}/device_plugins/sim_devices_lidar_plugin.so" "\${_bin_dir}/../device_plugins/sim_devices_lidar_plugin.so"; do
+            if [ -f "\$_cand" ]; then _found=1; break; fi
+        done
+        if [ "\$_found" -eq 0 ]; then
+            echo "[sim env] ERROR: binary '\$bin' is missing 'device_plugins/sim_devices_lidar_plugin.so'." >&2
+            echo "[sim env]   Rebuild agent_drive with: cmake -S . -B build -G Ninja -DBUILD_SIM_DEVICES=ON && cmake --build build --target agent_drive_web_live" >&2
+            return 2
+        fi
+    fi
     (cd "\$AGENT_DRIVE_SIM_RUN_DIR" && exec "\$bin" "\$AGENT_DRIVE_SIM_CONFIG" "--port=\${AGENT_DRIVE_SIM_PORT}" --config-selected "\$@")
 }
 EOF
