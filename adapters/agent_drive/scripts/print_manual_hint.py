@@ -128,6 +128,8 @@ def _print_manual_banner(args: argparse.Namespace) -> int:
     if not args.dev_container:
         print("  Option B (direct host binary):")
         print(f"    {host_one_liner}")
+    if args.has_lift and sim_ctr:
+        print(f"  Lift note (--can-lift-deck): can2 is simulator-private; attach Terminal 2 with --network=container:{sim_ctr}")
     print()
     print("TERMINAL 3 — Live Sensor Cable Switch (unplug / replug without restarting):")
     print(f"  Status:       {sim_sh} sensor status{ctr_flag}")

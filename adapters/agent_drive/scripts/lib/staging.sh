@@ -338,7 +338,7 @@ assemble_sim_cmd() {
     if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then SIM_CMD+=(--enable-sim-clock); fi
     if [ "$CAN_LIFT_DECK" -eq 1 ]; then
         SIM_CMD+=(--can-lift-deck)
-        if [ "$NEED_WEB" -eq 1 ]; then SIM_CMD+=(--web-relay-port "$WEB_PORT"); fi
+        if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then SIM_CMD+=(--web-relay-port "$WEB_PORT"); fi
     fi
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE"); fi
 

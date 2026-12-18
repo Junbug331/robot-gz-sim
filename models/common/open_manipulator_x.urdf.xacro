@@ -72,7 +72,8 @@
       </visual>
       <collision name="arm_link2_col">
         <origin xyz="0 0 0.038" rpy="0 0 0"/>
-        <geometry><box size="0.036 0.044 0.068"/></geometry>
+        <!-- Cylindrical turret matching XM430 rotary base so joint1 clears lidar_0_link across [-162, +162] deg. -->
+        <geometry><cylinder radius="0.0175" length="0.068"/></geometry>
       </collision>
     </link>
     <joint name="joint1" type="revolute">
