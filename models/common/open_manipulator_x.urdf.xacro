@@ -44,8 +44,8 @@
       </inertial>
       <visual name="omx_link1_vis">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_link1.stl"/></geometry>
-        <material name="omx_dark_grey"><color rgba="0.18 0.19 0.21 1.0"/></material>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link1.stl" scale="0.001 0.001 0.001"/></geometry>
+        <material name="omx_dark_grey"><color rgba="0.22 0.24 0.27 1.0"/></material>
       </visual>
       <collision name="arm_link1_col">
         <origin xyz="0 0 0.0085" rpy="0 0 0"/>
@@ -66,8 +66,8 @@
         <inertia ixx="0.00008" ixy="0.0" ixz="0.0" iyy="0.00008" iyz="0.0" izz="0.00006"/>
       </inertial>
       <visual name="omx_link2_vis">
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_link2.stl"/></geometry>
+        <origin xyz="0 0 0.019" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link2.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_dark_grey"/>
       </visual>
       <collision name="arm_link2_col">
@@ -92,8 +92,8 @@
       </inertial>
       <visual name="omx_link3_vis">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_link3.stl"/></geometry>
-        <material name="omx_bracket_silver"><color rgba="0.62 0.65 0.69 1.0"/></material>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link3.stl" scale="0.001 0.001 0.001"/></geometry>
+        <material name="omx_bracket_silver"><color rgba="0.30 0.33 0.37 1.0"/></material>
       </visual>
       <collision name="arm_link3_col">
         <origin xyz="0.008 0 0.068" rpy="0 0 0"/>
@@ -117,7 +117,7 @@
       </inertial>
       <visual name="omx_link4_vis">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_link4.stl"/></geometry>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link4.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_bracket_silver"/>
       </visual>
       <collision name="arm_link4_col">
@@ -142,7 +142,7 @@
       </inertial>
       <visual name="omx_link5_vis">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_link5.stl"/></geometry>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link5.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_dark_grey"/>
       </visual>
       <collision name="arm_link5_col">
@@ -175,7 +175,7 @@
       </inertial>
       <visual name="gripper_left_vis">
         <origin xyz="0 0 0" rpy="0 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_finger.stl"/></geometry>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/gripper_left_palm.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_finger_orange"><color rgba="0.88 0.36 0.10 1.0"/></material>
       </visual>
       <!-- Inner pad face at y = -0.001 m -> total gap = 2 * (0.021 + q - 0.001) = 0.040 + 2*q. -->
@@ -206,8 +206,8 @@
         <inertia ixx="0.00001" ixy="0.0" ixz="0.0" iyy="0.00001" iyz="0.0" izz="0.00001"/>
       </inertial>
       <visual name="gripper_right_vis">
-        <origin xyz="0 0 0" rpy="3.14159265359 0 0"/>
-        <geometry><mesh filename="${omx_mesh_root}/omx_finger.stl"/></geometry>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/gripper_right_palm.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_finger_orange"/>
       </visual>
       <!-- Inner pad face at y = +0.001 m -> symmetric with left finger. -->

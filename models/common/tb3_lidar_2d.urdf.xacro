@@ -85,7 +85,7 @@
       <xacro:if value="${_is_lds01 or _is_lds02 or _is_lds03}">
         <visual name="lidar_lds02_visual">
           <origin xyz="0 0 0" rpy="0 0 0"/>
-          <geometry><mesh filename="${tb3_lidar_mesh_root}/lidar_lds02_housing.stl"/></geometry>
+          <geometry><mesh filename="${tb3_lidar_mesh_root}/turtlebot3/lds.stl" scale="0.001 0.001 0.001"/></geometry>
           <material name="tb3_lidar_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
         </visual>
       </xacro:if>

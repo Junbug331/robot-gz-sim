@@ -1126,6 +1126,7 @@ def run_live_profile_e2e(profile: str, args: argparse.Namespace) -> dict[str, An
             "bash", str(RUN_SIM),
             "--headless",
             "--gpu", args.gpu,
+            "--local-assets",
             "--image", args.image,
             "--robot", profile,
             "--world", args.world,

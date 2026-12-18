@@ -64,15 +64,18 @@ sensors:
     topic: /wrist_d435/color/image_raw
     nominal_exposure_absolute: 157
 meshes:
-  - ../common/meshes/tb3_waffle_pi_chassis.stl
-  - ../common/meshes/lidar_lds02_housing.stl
+  - ../common/meshes/turtlebot3/waffle_pi_base.stl
+  - ../common/meshes/turtlebot3/left_tire.stl
+  - ../common/meshes/turtlebot3/right_tire.stl
+  - ../common/meshes/turtlebot3/lds.stl
   - ../common/meshes/lidar_ydlidar_tg_housing.stl
   - ../common/meshes/lidar_rplidar_s3_housing.stl
-  - ../common/meshes/omx_link1.stl
-  - ../common/meshes/omx_link2.stl
-  - ../common/meshes/omx_link3.stl
-  - ../common/meshes/omx_link4.stl
-  - ../common/meshes/omx_link5.stl
-  - ../common/meshes/omx_finger.stl
+  - ../common/meshes/open_manipulator_x/link1.stl
+  - ../common/meshes/open_manipulator_x/link2.stl
+  - ../common/meshes/open_manipulator_x/link3.stl
+  - ../common/meshes/open_manipulator_x/link4.stl
+  - ../common/meshes/open_manipulator_x/link5.stl
+  - ../common/meshes/open_manipulator_x/gripper_left_palm.stl
+  - ../common/meshes/open_manipulator_x/gripper_right_palm.stl
   - ../common/meshes/realsense_d435_body.stl
   - ../common/meshes/realsense_d435_glass.stl

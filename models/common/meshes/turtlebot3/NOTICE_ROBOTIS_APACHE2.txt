@@ -1,0 +1,11 @@
+Official TurtleBot3 3D STL meshes sourced from ROBOTIS-GIT/turtlebot3 (branch: main,
+turtlebot3_description/meshes/{bases,wheels,sensors}/):
+  - waffle_pi_base.stl
+  - burger_base.stl
+  - left_tire.stl
+  - right_tire.stl
+  - lds.stl
+
+Copyright (c) ROBOTIS CO., LTD.
+Licensed under the Apache License, Version 2.0:
+  https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/LICENSE

@@ -138,9 +138,9 @@
       <inertia ixx="0.0028" ixy="0.0" ixz="0.0" iyy="0.0028" iyz="0.0" izz="0.0032"/>
     </inertial>
     <visual name="tb3_burger_chassis_vis">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="${common_mesh_root}/tb3_burger_chassis.stl"/></geometry>
-      <material name="tb3_matte_black"><color rgba="0.16 0.17 0.19 1.0"/></material>
+      <origin xyz="-0.032 0 0.0101" rpy="0 0 0"/>
+      <geometry><mesh filename="${common_mesh_root}/turtlebot3/burger_base.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="tb3_matte_black"><color rgba="0.18 0.20 0.23 1.0"/></material>
     </visual>
     <collision name="tb3_base_col">
       <origin xyz="-0.032 0.0 0.056" rpy="0 0 0"/>
@@ -157,14 +157,16 @@
         <inertia ixx="0.000025" ixy="0" ixz="0" iyy="0.000025" iyz="0" izz="0.000035"/>
       </inertial>
       <visual name="${prefix}_tire">
-        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${wr}" length="0.018"/></geometry>
-        <material name="tb3_tire_dark"><color rgba="0.09 0.09 0.11 1.0"/></material>
-      </visual>
-      <visual name="${prefix}_hub">
-        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="0.018" length="0.019"/></geometry>
-        <material name="tb3_hub_silver"><color rgba="0.65 0.67 0.70 1.0"/></material>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <xacro:if value="${prefix == 'left'}">
+            <mesh filename="${common_mesh_root}/turtlebot3/left_tire.stl" scale="0.001 0.001 0.001"/>
+          </xacro:if>
+          <xacro:unless value="${prefix == 'left'}">
+            <mesh filename="${common_mesh_root}/turtlebot3/right_tire.stl" scale="0.001 0.001 0.001"/>
+          </xacro:unless>
+        </geometry>
+        <material name="tb3_tire_dark"><color rgba="0.12 0.13 0.15 1.0"/></material>
       </visual>
       <collision>
         <origin xyz="0 0 0" rpy="0 0 0"/>
