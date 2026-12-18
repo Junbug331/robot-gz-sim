@@ -21,6 +21,7 @@
 #include <gz/sim/components/ContactSensorData.hh>
 #include <gz/sim/components/Inertial.hh>
 #include <gz/sim/components/JointPosition.hh>
+#include <gz/sim/components/JointPositionReset.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
 #include <gz/sim/components/Link.hh>
 #include <gz/sim/components/Model.hh>
@@ -329,8 +330,22 @@ public:
                 break;
             }
         }
-        const double dt_s = info.paused ? 0.0 : std::chrono::duration<double>(info.dt).count();
-        ecm.SetComponentData<comp::JointVelocityCmd>(joint_, {controller_.velocity(height_m, dt_s)});
+        const double dt_s    = info.paused ? 0.0 : std::chrono::duration<double>(info.dt).count();
+        const double cmd_vel = controller_.velocity(height_m, dt_s);
+        // DART's JointLimitConstraint locks JointVelocityCmd at v=0 whenever a prismatic joint rests
+        // infinitesimally past a hard stop (e.g. q = -1e-14 < lower = 0.0). A 10 um (0.2 pulse)
+        // inward JointPositionReset releases the active stop without changing quantized pulses.
+        constexpr double kLimitEscapeTriggerM = 1e-6;
+        constexpr double kLimitEscapeOffsetM  = 1e-5;
+        if (cmd_vel > 0.0 && height_m <= kLimitEscapeTriggerM)
+        {
+            ecm.SetComponentData<comp::JointPositionReset>(joint_, {kLimitEscapeOffsetM});
+        }
+        else if (cmd_vel < 0.0 && height_m >= OrgoDeckController::kTravelM - kLimitEscapeTriggerM)
+        {
+            ecm.SetComponentData<comp::JointPositionReset>(joint_, {OrgoDeckController::kTravelM - kLimitEscapeOffsetM});
+        }
+        ecm.SetComponentData<comp::JointVelocityCmd>(joint_, {cmd_vel});
     }
 
 private:
