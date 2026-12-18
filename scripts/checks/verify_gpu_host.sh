@@ -207,93 +207,39 @@ trap cleanup EXIT
 
 snapshot_sockets() {
     local out_json="$1"
-    python3 -B - "$out_json" <<'PY'
-import json
-import sys
-
-def parse_table(path, proto, is_v6):
-    rows = []
-    try:
-        lines = open(path, encoding="utf-8", errors="replace").readlines()[1:]
-    except OSError:
-        return rows
-    for line in lines:
-        fields = line.split()
-        if len(fields) < 4:
-            continue
-        state = fields[3]
-        if proto.startswith("tcp") and state != "0A":
-            continue
-        addr_hex, port_hex = fields[1].split(":", 1)
-        port = int(port_hex, 16)
-        if not is_v6:
-            octets = [str(int(addr_hex[i:i+2], 16)) for i in (6, 4, 2, 0)]
-            addr = ".".join(octets)
-        else:
-            addr = addr_hex
-        rows.append([proto, addr, port, state])
-    rows.sort()
-    return rows
-
-snap = {
-    "tcp": parse_table("/proc/net/tcp", "tcp", False),
-    "tcp6": parse_table("/proc/net/tcp6", "tcp6", True),
-    "udp": parse_table("/proc/net/udp", "udp", False),
-    "udp6": parse_table("/proc/net/udp6", "udp6", True),
-}
-with open(sys.argv[1], "w", encoding="utf-8") as fh:
-    json.dump(snap, fh)
-PY
+    python3 -B "${SCRIPT_DIR}/socket_audit.py" snapshot --out "$out_json"
 }
 
-diff_sockets() {
+build_sim_pid_csv() {
+    local csv="" p
+    for p in "$LAUNCHER_PID" "$RUN_HOST_RELAY_PID" "$RUN_X11_RELAY_PID"; do
+        if [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 0 ]; then
+            csv="${csv:+${csv},}${p}"
+        fi
+    done
+    echo "$csv"
+}
+
+audit_during_sockets() {
+    local allowed_ports_csv="$1"
+    local pid_csv
+    pid_csv="$(build_sim_pid_csv)"
+    python3 -B "${SCRIPT_DIR}/socket_audit.py" audit-during \
+        --pids "$pid_csv" \
+        --allowed-ports "$allowed_ports_csv" \
+        --label "during"
+}
+
+audit_after_sockets() {
     local before_json="$1"
-    local other_json="$2"
-    local label="$3"
-    local allowed_ports_csv="$4"
-    python3 -B - "$before_json" "$other_json" "$label" "$allowed_ports_csv" <<'PY'
-import json
-import sys
-
-before = json.load(open(sys.argv[1], encoding="utf-8"))
-other = json.load(open(sys.argv[2], encoding="utf-8"))
-label = sys.argv[3]
-allowed = {int(p) for p in sys.argv[4].split(",") if p}
-
-new_tcp = []
-wildcard_tcp = []
-unexpected_tcp = []
-new_udp = []
-
-for tbl in ("tcp", "tcp6"):
-    bset = {tuple(r) for r in before[tbl]}
-    for r in other[tbl]:
-        t = tuple(r)
-        if t not in bset:
-            new_tcp.append(t)
-            _, addr, port, _ = t
-            if addr in ("0.0.0.0", "00000000000000000000000000000000"):
-                wildcard_tcp.append(t)
-            elif addr != "127.0.0.1" or port not in allowed:
-                unexpected_tcp.append(t)
-
-for tbl in ("udp", "udp6"):
-    bset = {tuple(r) for r in before[tbl]}
-    for r in other[tbl]:
-        t = tuple(r)
-        if t not in bset:
-            new_udp.append(t)
-
-ports_found = sorted({t[2] for t in new_tcp if t[1] == "127.0.0.1"})
-print(
-    f"SOCKET_DIFF[{label}]: new_tcp={len(new_tcp)} loopback_ports={ports_found} "
-    f"wildcard_tcp={len(wildcard_tcp)} unexpected_tcp={len(unexpected_tcp)} new_udp={len(new_udp)}",
-    flush=True,
-)
-if wildcard_tcp or unexpected_tcp or new_udp:
-    print(f"SOCKET_DIFF_DETAIL[{label}]: wildcard={wildcard_tcp} unexpected={unexpected_tcp} udp={new_udp}", file=sys.stderr)
-    sys.exit(1)
-PY
+    local monitored_ports_csv="$2"
+    local pid_csv
+    pid_csv="$(build_sim_pid_csv)"
+    python3 -B "${SCRIPT_DIR}/socket_audit.py" audit-after \
+        --before-global "$before_json" \
+        --pids "$pid_csv" \
+        --monitored-ports "$monitored_ports_csv" \
+        --label "after"
 }
 
 read_gpu_vram_mb() {
@@ -359,9 +305,9 @@ if [ "$NET_MODE" != "none" ]; then
     exit 1
 fi
 
-# Step 4: During-run 4-table socket diff + parity/RTF gate + VRAM peak check.
-snapshot_sockets "${WORK_DIR}/sock_during.json"
-diff_sockets "${WORK_DIR}/sock_before.json" "${WORK_DIR}/sock_during.json" "during" "26550,26551,26560,26561,26570,26595"
+# Step 4: During-run PID-scoped 4-table socket audit + parity/RTF gate + VRAM peak check.
+MONITORED_PORTS="26550,26551,26560,26561,26570,26595"
+audit_during_sockets "$MONITORED_PORTS"
 
 set +e
 python3 -B "${SCRIPT_DIR}/zmtp_parity_check.py" \
@@ -383,8 +329,7 @@ echo "GPU_VRAM: before_mb=${VRAM_BEFORE_MB} during_mb=${VRAM_DURING_MB} delta_mb
 stop_launcher
 reclaim_run_artifacts 0
 sleep 0.5
-snapshot_sockets "${WORK_DIR}/sock_after.json"
-diff_sockets "${WORK_DIR}/sock_before.json" "${WORK_DIR}/sock_after.json" "after" ""
+audit_after_sockets "${WORK_DIR}/sock_before.json" "$MONITORED_PORTS"
 
 LEFT_CONT_QUERY_OK=1
 if LEFT_CONT_OUT="$(list_own_container_ids)"; then

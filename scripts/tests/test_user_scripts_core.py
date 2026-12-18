@@ -752,6 +752,166 @@ class UserScriptsCoreContractTests(unittest.TestCase):
                     except ProcessLookupError:
                         pass
 
+    def test_verify_gpu_host_socket_audit_scopes_to_pid_tree_and_catches_violations(self) -> None:
+        import socket as sock_mod
+
+        audit_py = str(SCRIPTS_DIR / "checks" / "socket_audit.py")
+        # Spawn a clean "target" child that binds one loopback TCP port, plus an "unrelated"
+        # child that binds BOTH a 0.0.0.0 wildcard TCP socket and a 0.0.0.0 UDP socket.
+        with tempfile.TemporaryDirectory(prefix="sock_audit_test_") as td:
+            before_json = str(Path(td) / "before.json")
+            res_b = _run([sys.executable, "-B", audit_py, "snapshot", "--out", before_json], cwd="/tmp")
+            self.assertEqual(res_b.returncode, 0, res_b.stderr)
+
+            target_port_file = Path(td) / "target_port.txt"
+            target_proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import pathlib, socket, sys, time; "
+                        "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); "
+                        "s.bind(('127.0.0.1', 0)); s.listen(1); "
+                        "pathlib.Path(sys.argv[1]).write_text(str(s.getsockname()[1])); "
+                        "time.sleep(30)"
+                    ),
+                    str(target_port_file),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            noise_proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import socket, time; "
+                        "st = socket.socket(socket.AF_INET, socket.SOCK_STREAM); "
+                        "st.bind(('0.0.0.0', 0)); st.listen(1); "
+                        "su = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); "
+                        "su.bind(('0.0.0.0', 0)); "
+                        "time.sleep(30)"
+                    ),
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            bad_proc = None
+            try:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and not target_port_file.is_file():
+                    time.sleep(0.02)
+                self.assertTrue(target_port_file.is_file(), "target test process did not bind port")
+                tport = int(target_port_file.read_text(encoding="utf-8").strip())
+                time.sleep(0.1)
+
+                # 1) Target PID passes even while unrelated noise_proc holds wildcard TCP + UDP sockets!
+                ok_dur = _run(
+                    [
+                        sys.executable,
+                        "-B",
+                        audit_py,
+                        "audit-during",
+                        "--pids",
+                        str(target_proc.pid),
+                        "--allowed-ports",
+                        str(tport),
+                        "--label",
+                        "during",
+                    ],
+                    cwd="/tmp",
+                )
+                self.assertEqual(ok_dur.returncode, 0, ok_dur.stdout + ok_dur.stderr)
+                self.assertIn("wildcard_tcp=0 unexpected_tcp=0 new_udp=0", ok_dur.stdout)
+
+                # 2) Missing expected loopback port fails closed.
+                miss_dur = _run(
+                    [
+                        sys.executable,
+                        "-B",
+                        audit_py,
+                        "audit-during",
+                        "--pids",
+                        str(target_proc.pid),
+                        "--allowed-ports",
+                        f"{tport},{tport + 1 if tport < 65000 else tport - 1}",
+                        "--label",
+                        "during",
+                    ],
+                    cwd="/tmp",
+                )
+                self.assertNotEqual(miss_dur.returncode, 0)
+                self.assertIn("missing=", miss_dur.stderr)
+
+                # 3) A wildcard TCP + UDP socket INSIDE the audited PID set fails closed.
+                bad_dur = _run(
+                    [
+                        sys.executable,
+                        "-B",
+                        audit_py,
+                        "audit-during",
+                        "--pids",
+                        f"{target_proc.pid},{noise_proc.pid}",
+                        "--allowed-ports",
+                        str(tport),
+                        "--label",
+                        "during",
+                    ],
+                    cwd="/tmp",
+                )
+                self.assertNotEqual(bad_dur.returncode, 0)
+                self.assertIn("wildcard_tcp=1", bad_dur.stdout)
+                self.assertIn("new_udp=1", bad_dur.stdout)
+
+                # 4) Still-running target socket on monitored port is caught by audit-after.
+                leak_after = _run(
+                    [
+                        sys.executable,
+                        "-B",
+                        audit_py,
+                        "audit-after",
+                        "--before-global",
+                        before_json,
+                        "--pids",
+                        str(target_proc.pid),
+                        "--monitored-ports",
+                        str(tport),
+                        "--label",
+                        "after",
+                    ],
+                    cwd="/tmp",
+                )
+                self.assertNotEqual(leak_after.returncode, 0)
+
+                # 5) After target exits, audit-after passes even while unrelated noise_proc still runs!
+                target_proc.kill()
+                target_proc.wait(timeout=3.0)
+                clean_after = _run(
+                    [
+                        sys.executable,
+                        "-B",
+                        audit_py,
+                        "audit-after",
+                        "--before-global",
+                        before_json,
+                        "--pids",
+                        str(target_proc.pid),
+                        "--monitored-ports",
+                        str(tport),
+                        "--label",
+                        "after",
+                    ],
+                    cwd="/tmp",
+                )
+                self.assertEqual(clean_after.returncode, 0, clean_after.stdout + clean_after.stderr)
+                self.assertIn("new_tcp=0", clean_after.stdout)
+            finally:
+                for p in (target_proc, noise_proc, bad_proc):
+                    if p is not None and p.poll() is None:
+                        p.kill()
+                        p.wait(timeout=2.0)
+        _ = sock_mod
+
 
 if __name__ == "__main__":
     unittest.main()
