@@ -5,11 +5,11 @@ Covers:
   - All 3 TB3 manipulator profiles (`tb3_pi_omx`, `tb3_burger_omx`, `tb3_pi_so101`):
     opt-in `arm_realism_preset:=nominal|calibrated`, joint damping/backlash/noise/gripper stall
     xacro args, analytic self-collision guard geometry, FK grasp-and-lift reach, and
-    `scripts/checks/verify_tb3_manip_e2e.py --offline`.
+    `adapters/agent_drive/scripts/verify_tb3_manip_e2e.py --offline`.
   - Multi-cart Smart-Cart Vision + LiDAR:
     `worlds/warehouse/warehouse_multicart_vision_lidar.sdf` determinism & primitive collisions,
     `1920x1080` `camera_0` + `3.50 m` ceiling halo landmarks, 2-cart & 3-cart port/ROS-namespace
-    isolation, 3-zone handoff geometry, and `scripts/checks/verify_multicart_vision_lidar.py --offline`.
+    isolation, 3-zone handoff geometry, and `adapters/agent_drive/scripts/verify_multicart_vision_lidar.py --offline`.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ import unittest
 import xml.etree.ElementTree as ET
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SIM_ROOT = SCRIPT_DIR.parents[1]
-CHECKS_DIR = SIM_ROOT / "scripts" / "checks"
+SIM_ROOT = SCRIPT_DIR.parents[2]
+CHECKS_DIR = SIM_ROOT / "adapters" / "agent_drive" / "scripts"
 if str(CHECKS_DIR) not in sys.path:
     sys.path.insert(0, str(CHECKS_DIR))
 

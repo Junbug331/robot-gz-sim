@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 _DEFAULT_YAML_CANDIDATES = (
-    Path(__file__).resolve().parents[1] / "ros2_ws" / "src" / "gazebo_sim_bridge" / "config" / "realism_presets.yaml",
+    Path(__file__).resolve().parents[2] / "ros2_ws" / "src" / "gazebo_sim_bridge" / "config" / "realism_presets.yaml",
     Path("/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/config/realism_presets.yaml"),
 )
 

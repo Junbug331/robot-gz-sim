@@ -112,6 +112,16 @@ class TestSmartCartParity(unittest.TestCase):
             self.assertEqual(staged_main["robot"]["name"], "smart_cart")
             self.assertEqual(staged_main["robot"]["description"], "smart_cart")
 
+    def test_smart_cart_fidelity_register_records_a_dyn_4(self) -> None:
+        text = (ADAPTER_ROOT / "robots" / "smart_cart" / "FIDELITY.md").read_text(encoding="utf-8")
+        line = next((ln for ln in text.splitlines() if ln.startswith("| A-DYN-4 |")), None)
+        self.assertIsNotNone(line, "smart_cart/FIDELITY.md missing A-DYN-4 row")
+        cols = [c.strip() for c in line.strip().strip("|").split("|")]
+        self.assertEqual(len(cols), 8)
+        status_first = cols[6].split()[0]
+        self.assertIn(status_first, ("SAME", "GAP", "INTENDED", "UNKNOWN"))
+        self.assertEqual(cols[7].split()[0], "ROBOT")
+
 
 if __name__ == "__main__":
     unittest.main()

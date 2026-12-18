@@ -40,11 +40,12 @@ from typing import Any
 import yaml
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SIM_ROOT = SCRIPT_DIR.parents[1]
+SIM_ROOT = SCRIPT_DIR.parents[2]
+CHECKS_DIR = SIM_ROOT / "scripts" / "checks"
 BRIDGE_SCRIPTS = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts"
 RUN_SIM = SIM_ROOT / "scripts" / "run_gazebo_sim.sh"
 
-for _p in (str(SCRIPT_DIR), str(BRIDGE_SCRIPTS)):
+for _p in (str(SCRIPT_DIR), str(CHECKS_DIR), str(BRIDGE_SCRIPTS)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

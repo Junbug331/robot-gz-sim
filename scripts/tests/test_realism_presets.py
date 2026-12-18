@@ -11,8 +11,8 @@ import tempfile
 import types
 import unittest
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-SCRIPTS_DIR = REPO_ROOT / "scripts"
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = REPO_ROOT / "scripts" / "lib"
 LAUNCH_PY = REPO_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch" / "generic_diff_drive_sim.launch.py"
 MODELS_DIR = REPO_ROOT / "models"
 

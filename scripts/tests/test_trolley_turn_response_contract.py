@@ -24,7 +24,6 @@ import xml.etree.ElementTree as ET
 
 MODULE_ROOT = Path(__file__).resolve().parents[2]
 TROLLEY_XACRO = MODULE_ROOT / "models" / "trolley_cart" / "trolley_cart.urdf.xacro"
-SMART_CART_FIDELITY = MODULE_ROOT / "adapters" / "agent_drive" / "robots" / "smart_cart" / "FIDELITY.md"
 GATE_SCRIPT = MODULE_ROOT / "scripts" / "checks" / "verify_trolley_turn_response.py"
 XACRO_NS = "http://www.ros.org/wiki/xacro"
 
@@ -104,16 +103,6 @@ class TrolleyTurnResponseContractTests(unittest.TestCase):
             inits[k] = float(val_str)
         self.assertTrue(any(v > 0.0 for v in inits.values()) and any(v < 0.0 for v in inits.values()))
         self.assertAlmostEqual(sum(inits.values()), 0.0, places=6)
-
-    def test_smart_cart_fidelity_register_records_a_dyn_4(self) -> None:
-        text = SMART_CART_FIDELITY.read_text(encoding="utf-8")
-        line = next((ln for ln in text.splitlines() if ln.startswith("| A-DYN-4 |")), None)
-        self.assertIsNotNone(line, "smart_cart/FIDELITY.md missing A-DYN-4 row")
-        cols = [c.strip() for c in line.strip().strip("|").split("|")]
-        self.assertEqual(len(cols), 8)
-        status_first = cols[6].split()[0]
-        self.assertIn(status_first, ("SAME", "GAP", "INTENDED", "UNKNOWN"))
-        self.assertEqual(cols[7].split()[0], "ROBOT")
 
     def test_turn_gate_rejects_slow_before_plant_and_passes_calibrated_plant(self) -> None:
         dt_s = 0.02

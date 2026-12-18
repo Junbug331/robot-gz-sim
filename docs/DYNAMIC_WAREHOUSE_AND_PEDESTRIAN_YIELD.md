@@ -38,12 +38,12 @@ worlds remain unchanged.
 
 ## 2. Challenging Dynamic Warehouse (`worlds/warehouse/warehouse_challenging_dynamic.sdf`)
 
-Generated deterministically by `worlds/warehouse/generate_challenging_warehouse.py` and verified by
-`tests/test_challenging_warehouse_world.py`.
+Generated deterministically by `scripts/generators/generate_challenging_warehouse_v2.py` and verified by
+`scripts/tests/test_challenging_warehouse_v2.py`.
 
 | ID | Feature | Gazebo Source | Status | Scope |
 |---|---|---|---|---|
-| W-CHAL-1 | Dense selective racking (`9` rack blocks), narrow shelving aisles, and tight blind T-intersection (`X = 11.5 m`) | `worlds/warehouse/generate_challenging_warehouse.py` (`RACK_BLOCKS`), primitive-only `<box>`/`<cylinder>` collisions | INTENDED — synthetic challenging warehouse passing `check_world_primitives.py` | GENERIC |
-| W-CHAL-2 | Cluttered rolltainer pickup bay (`rolltainer_0` `real_rack` + neighbor cage + stacked pallets + stray boxes + bollards + `movable_dark_rubber_bumper_obstacle`) | `generate_challenging_warehouse.py` (`WORLD_T_ROLLTAINER0`, `FLOOR_CLUTTER_BOXES`, `BAY_BOLLARDS_XY`), addresses uncluttered bay gap (`A-CART-2`); all movable floor props carry `DEFAULT_MOVABLE_KEYWORDS` so static 2D/3D PCD maps include only walls, columns, and fixed racking | INTENDED — realistic bay distractors and low-remission rear bumper clear of the `>= 2.4 m` long-side approach lane, excluded from static maps | GENERIC |
+| W-CHAL-1 | Dense selective racking (`9` rack blocks), narrow shelving aisles, and tight blind T-intersection (`X = 11.5 m`) | `scripts/generators/generate_challenging_warehouse_v2.py` (`RACK_BLOCKS`), primitive-only `<box>`/`<cylinder>` collisions | INTENDED — synthetic challenging warehouse passing `check_world_primitives.py` | GENERIC |
+| W-CHAL-2 | Cluttered rolltainer pickup bay (`rolltainer_0` `real_rack` + neighbor cage + stacked pallets + stray boxes + bollards + `movable_dark_rubber_bumper_obstacle`) | `generate_challenging_warehouse_v2.py` (`WORLD_T_ROLLTAINER0`, `FLOOR_CLUTTER_BOXES`, `BAY_BOLLARDS_XY`), addresses uncluttered bay gap (`A-CART-2`); all movable floor props carry `DEFAULT_MOVABLE_KEYWORDS` so static 2D/3D PCD maps include only walls, columns, and fixed racking | INTENDED — realistic bay distractors and low-remission rear bumper clear of the `>= 2.4 m` long-side approach lane, excluded from static maps | GENERIC |
 | W-CHAL-3 | Three yielding/detouring workers (`worker_crossing_aisle`, `worker_return_corridor`, `worker_blind_stepout` with `<trigger_robot_within_m>6.50</trigger_robot_within_m>`) and dynamic `motorized_pallet_jack_1` | `WalkingPersonPlugin` (`<yield_enabled>true</yield_enabled>`), articulated visual+collision links synced with physics | INTENDED — zero penetration around stationary robots (`GZ-WALKING-PERSON-YIELD-1217`), excluded from static maps | GENERIC |
 | W-CHAL-4 | 3D SLAM ceiling slab and `2 cm` retro-reflective ceiling blobs (`z = 3.85 m`, `seed = 20261217`) | `ceiling_blobs_lib.py` (`warehouse_ceiling`, `warehouse_ceiling_blobs`), verified via `generate_world_map.py --out-3d-pcd` | SAME physical `2 cm` sticker geometry & sparse Poisson distribution as sibling warehouse worlds | GENERIC |
