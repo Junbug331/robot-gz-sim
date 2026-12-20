@@ -1183,6 +1183,35 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             glr.parse_beam_bearing_bias_knots("10:0.1,10:0.2")
 
+    def test_fisheye_camera_rectilinear_xacro_and_trolley_cart_camera_modes(self) -> None:
+        """Pin single-pass rectilinear camera source for narrow/standard lenses while preserving wideangle fisheye."""
+        fisheye_xml = (COMMON_DIR / "fisheye_camera.urdf.xacro").read_text(encoding="utf-8")
+        for token in (
+            "src_projection:=equidistant",
+            "src_hfov_rad:=1.72",
+            "raw_width:=0",
+            "raw_height:=0",
+            "<xacro:if value=\"${_src_proj == 'rectilinear'}\">",
+            'type="camera"',
+            "<horizontal_fov>${src_hfov_rad}</horizontal_fov>",
+            "<src_projection>${_src_proj}</src_projection>",
+            "<src_hfov_rad>${src_hfov_rad}</src_hfov_rad>",
+            'type="wideanglecamera"',
+        ):
+            self.assertIn(token, fisheye_xml, f"fisheye_camera.urdf.xacro missing {token}")
+
+        cart_xml = (MODELS_DIR / "trolley_cart" / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
+        cam0_idx = cart_xml.index('name="camera_0"')
+        cam4_idx = cart_xml.index('name="camera_4"')
+        cam0_block = cart_xml[cam0_idx:cam4_idx]
+        cam4_block = cart_xml[cam4_idx:]
+        self.assertIn('lens_model="standard"', cam0_block)
+        self.assertIn('src_projection="rectilinear"', cam0_block)
+        self.assertIn('src_hfov_rad="1.72"', cam0_block)
+        self.assertNotIn('lens_model="standard"', cam4_block)
+        self.assertIn('raw_cutoff_rad="1.56"', cam4_block)
+        self.assertNotIn('src_projection="rectilinear"', cam4_block)
+
 
 if __name__ == "__main__":
     unittest.main()

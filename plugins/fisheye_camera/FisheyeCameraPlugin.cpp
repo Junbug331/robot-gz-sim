@@ -80,10 +80,26 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         const double k6               = sdf->Get<double>("k6", 0.0).first;
         cfg.fisheye_k                 = {k1, k2, k3, k4};
         cfg.standard_dist             = {k1, k2, p1, p2, k3, k4, k5, k6};
+        const std::string src_proj = sdf->Get<std::string>("src_projection", "equidistant").first;
+        if (src_proj == "equidistant")
+        {
+            cfg.src_projection = SourceProjection::Equidistant;
+        }
+        else if (src_proj == "rectilinear")
+        {
+            cfg.src_projection = SourceProjection::Rectilinear;
+        }
+        else
+        {
+            spdlog::error("[Gazebo/FisheyeCamera] invalid src_projection '{}' for '{}' (expected equidistant or rectilinear)",
+                          src_proj, output_topic_);
+            return;
+        }
         cfg.src_width                 = sdf->Get<unsigned int>("raw_width", 512u).first;
         cfg.src_height                = sdf->Get<unsigned int>("raw_height", 512u).first;
         cfg.src_cutoff_rad            = sdf->Get<double>("raw_cutoff_rad", 1.56).first;
         cfg.src_f                     = sdf->Get<double>("raw_f", 1.0 / cfg.src_cutoff_rad).first;
+        cfg.src_hfov_rad              = sdf->Get<double>("src_hfov_rad", 0.0).first;
         cfg.image_circle_radius_px    = sdf->Get<double>("image_circle_radius_px", 0.0).first;
         cfg.vignette_feather_px       = sdf->Get<double>("vignette_feather_px", 24.0).first;
         cfg.barrel_rim_outer_px       = sdf->Get<double>("barrel_rim_outer_px", 0.0).first;
@@ -199,9 +215,9 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         }
 
         spdlog::info(
-            "[Gazebo/FisheyeCamera] active id={} model={} ir={} in='{}' -> out='{}' info='{}' {}x{} "
+            "[Gazebo/FisheyeCamera] active id={} model={} src_proj={} ir={} in='{}' -> out='{}' info='{}' {}x{} "
             "(fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={}, noise_seed={}({}))",
-            sensor_id, lens_model, cfg.ir_bandpass_enabled ? "on" : "off",
+            sensor_id, lens_model, src_proj, cfg.ir_bandpass_enabled ? "on" : "off",
             input_topic_, output_topic_, info_topic_, sc.width, sc.height,
             sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount(), cfg.noise_seed, seed_src);
 }
@@ -225,14 +241,16 @@ void FisheyeCameraPlugin::onRawImage(const gz::msgs::Image &msg)
 
 void FisheyeCameraPlugin::runWorkerLoop()
 {
+    // Keep msg outside the loop and Swap() with pending_img_ so protobuf reuses both 4-6 MB buffers
+    // with zero per-frame heap malloc/free churn on the gz-transport receive thread.
+    gz::msgs::Image msg;
     while (true)
     {
-        gz::msgs::Image msg;
         {
             std::unique_lock<std::mutex> lock(work_mtx_);
             work_cv_.wait(lock, [this]() { return shutting_down_ || has_pending_; });
             if (shutting_down_) break;
-            msg = std::move(pending_img_);
+            msg.Swap(&pending_img_);
             has_pending_ = false;
         }
         if (!remap_.configured()) continue;

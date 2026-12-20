@@ -27,9 +27,16 @@
 namespace gazebo_sim
 {
 
+enum class SourceProjection
+{
+    Equidistant,
+    Rectilinear,
+};
+
 struct FisheyeRemapConfig
 {
     CameraLensKind        lens_kind                 = CameraLensKind::Fisheye;
+    SourceProjection      src_projection            = SourceProjection::Equidistant;
     uint32_t              output_width              = 640u;
     uint32_t              output_height             = 360u;
     uint32_t              calib_width               = 1920u;
@@ -42,11 +49,14 @@ struct FisheyeRemapConfig
     // OpenCV 8-term rational Brown-Conrady [k1, k2, p1, p2, k3, k4, k5, k6] when lens_kind == Standard.
     std::array<double, 8> standard_dist{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 
-    // Equidistant source image model: fragPos radius r = src_f * theta, where 1.0 fragPos unit = src_width / 2 px.
+    // Source image model:
+    //   - Equidistant: fragPos radius r = src_f * theta, where 1.0 fragPos unit = src_width / 2 px.
+    //   - Rectilinear: single-pass pinhole camera with horizontal FOV src_hfov_rad (square pixels).
     uint32_t              src_width                 = 512u;
     uint32_t              src_height                = 512u;
     double                src_f                     = 1.0 / 1.56;
     double                src_cutoff_rad            = 1.56;
+    double                src_hfov_rad              = 0.0;
 
     // Circular aperture & optical shading (pixel radii are expressed in calib_width x calib_height coordinates).
     // Set image_circle_radius_px <= 0.0 to disable circular aperture masking.
@@ -151,15 +161,28 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
         why = "ir_coaxial_led_falloff_power must be in [0, 6]";
         return false;
     }
-    if (!std::isfinite(cfg.src_f) || cfg.src_f <= 0.0)
+    if (cfg.src_projection == SourceProjection::Rectilinear)
     {
-        why = "src_f must be finite and > 0";
-        return false;
+        if (!std::isfinite(cfg.src_hfov_rad) || cfg.src_hfov_rad <= 0.05 ||
+            cfg.src_hfov_rad >= 3.05)
+        {
+            why = "src_hfov_rad must be in (0.05, 3.05) rad for rectilinear source projection";
+            return false;
+        }
     }
-    if (!std::isfinite(cfg.src_cutoff_rad) || cfg.src_cutoff_rad <= 0.0 || cfg.src_cutoff_rad >= 3.14159265358979323846)
+    else
     {
-        why = "src_cutoff_rad must be in (0, pi)";
-        return false;
+        if (!std::isfinite(cfg.src_f) || cfg.src_f <= 0.0)
+        {
+            why = "src_f must be finite and > 0";
+            return false;
+        }
+        if (!std::isfinite(cfg.src_cutoff_rad) || cfg.src_cutoff_rad <= 0.0 ||
+            cfg.src_cutoff_rad >= 3.14159265358979323846)
+        {
+            why = "src_cutoff_rad must be in (0, pi)";
+            return false;
+        }
     }
     if (!std::isfinite(cfg.image_circle_radius_px) || cfg.image_circle_radius_px < 0.0)
     {
@@ -271,29 +294,47 @@ public:
         if (!configured_ || !src_rgb || !dst_rgb) return false;
         if (!ensureSourceSize(src_w, src_h)) return false;
 
-        const uint32_t out_w      = cfg_.output_width;
-        const uint32_t out_h      = cfg_.output_height;
-        const std::size_t out_sz  = static_cast<std::size_t>(out_w) * static_cast<std::size_t>(out_h) * 3u;
+        const uint32_t    out_w   = cfg_.output_width;
+        const uint32_t    out_h   = cfg_.output_height;
+        const std::size_t out_str = static_cast<std::size_t>(out_w) * 3u;
         const std::size_t src_str = static_cast<std::size_t>(src_w) * 3u;
 
-        std::memset(dst_rgb, 0, out_sz);
-
-        const bool     add_noise  = !noise_table_.empty();
-        uint32_t       noise_idx  = nextNoiseOffset();
-        constexpr uint32_t kMask  = kNoiseTableSize - 1u;
+        const bool         add_noise = !noise_table_.empty();
+        uint32_t           noise_idx = nextNoiseOffset();
+        constexpr uint32_t kMask     = kNoiseTableSize - 1u;
 
         for (uint32_t y = 0u; y < out_h; ++y)
         {
-            const RowSpan span = row_spans_[y];
-            if (span.x_begin >= span.x_end) continue;
+            uint8_t       *dst_row = dst_rgb + static_cast<std::size_t>(y) * out_str;
+            const RowSpan  span    = row_spans_[y];
+            if (span.x_begin >= span.x_end)
+            {
+                std::memset(dst_row, 0, out_str);
+                continue;
+            }
+            if (span.x_begin > 0u)
+            {
+                std::memset(dst_row, 0, static_cast<std::size_t>(span.x_begin) * 3u);
+            }
+            if (span.x_end < out_w)
+            {
+                std::memset(dst_row + static_cast<std::size_t>(span.x_end) * 3u, 0,
+                            static_cast<std::size_t>(out_w - span.x_end) * 3u);
+            }
 
-            uint8_t       *dst_row = dst_rgb + static_cast<std::size_t>(y) * static_cast<std::size_t>(out_w) * 3u;
             const LutEntry *lut_row = &lut_[span.lut_offset];
 
             for (uint32_t x = span.x_begin, i = 0u; x < span.x_end; ++x, ++i)
             {
-                const LutEntry &e = lut_row[i];
-                if (e.gain == 0u) continue;
+                const LutEntry &e      = lut_row[i];
+                uint8_t        *dst_px = dst_row + static_cast<std::size_t>(x) * 3u;
+                if (e.gain == 0u)
+                {
+                    dst_px[0] = 0u;
+                    dst_px[1] = 0u;
+                    dst_px[2] = 0u;
+                    continue;
+                }
 
                 const uint8_t *p00 = src_rgb + e.src_byte_offset;
                 const uint8_t *p01 = p00 + 3u;
@@ -310,29 +351,35 @@ public:
                 const uint32_t w11 = wx1 * wy1;
                 const uint32_t g   = e.gain;
 
-                uint8_t *dst_px = dst_row + static_cast<std::size_t>(x) * 3u;
+                const uint32_t i0 = w00 * p00[0] + w01 * p01[0] + w10 * p10[0] + w11 * p11[0];
+                const uint32_t i1 = w00 * p00[1] + w01 * p01[1] + w10 * p10[1] + w11 * p11[1];
+                const uint32_t i2 = w00 * p00[2] + w01 * p01[2] + w10 * p10[2] + w11 * p11[2];
+
+                uint32_t c0, c1, c2;
+                if (g == 256u)
+                {
+                    c0 = (i0 + 32768u) >> 16;
+                    c1 = (i1 + 32768u) >> 16;
+                    c2 = (i2 + 32768u) >> 16;
+                }
+                else
+                {
+                    c0 = (((i0 + 128u) >> 8) * g + 32768u) >> 16;
+                    c1 = (((i1 + 128u) >> 8) * g + 32768u) >> 16;
+                    c2 = (((i2 + 128u) >> 8) * g + 32768u) >> 16;
+                }
+
                 if (cfg_.ir_bandpass_enabled)
                 {
-                    uint32_t c_val[3];
-                    for (int ch = 0; ch < 3; ++ch)
-                    {
-                        const uint32_t interp =
-                            w00 * static_cast<uint32_t>(p00[ch]) +
-                            w01 * static_cast<uint32_t>(p01[ch]) +
-                            w10 * static_cast<uint32_t>(p10[ch]) +
-                            w11 * static_cast<uint32_t>(p11[ch]);
-                        c_val[ch] = static_cast<uint32_t>((static_cast<uint64_t>(interp) * g + (1ULL << 23)) >> 24);
-                    }
                     // Monochrome 850 nm IR response:
                     //   - ir_chromatic_key_enabled == true: only magenta-keyed emissive IR tags (min(R, B) - G)
                     //     drive the highlight curve (attenuated by coaxial LED-ring cos(theta)^p gain), so sunlit
                     //     white/grey walls (R ~= G ~= B) stay strictly at ir_bg_lut_[lum] and never bloom.
                     //   - ir_chromatic_key_enabled == false: backward-compatible mode using max(lum, ir_key_sig)
                     //     so both legacy white-emissive and chromatic-keyed ceiling blobs are detected cleanly.
-                    const uint32_t lum =
-                        std::min<uint32_t>(255u, (77u * c_val[0] + 150u * c_val[1] + 29u * c_val[2] + 128u) >> 8);
-                    const uint32_t min_rb     = std::min(c_val[0], c_val[2]);
-                    const uint32_t raw_chroma = (min_rb > c_val[1]) ? (min_rb - c_val[1]) : 0u;
+                    const uint32_t lum        = std::min<uint32_t>(255u, (77u * c0 + 150u * c1 + 29u * c2 + 128u) >> 8);
+                    const uint32_t min_rb     = std::min(c0, c2);
+                    const uint32_t raw_chroma = (min_rb > c1) ? (min_rb - c1) : 0u;
                     const uint32_t ir_key_sig =
                         std::min<uint32_t>(255u, (raw_chroma * static_cast<uint32_t>(e.ir_led_gain) + 128u) >> 8);
                     int32_t val = 0;
@@ -357,24 +404,23 @@ public:
                     dst_px[1] = out_v;
                     dst_px[2] = out_v;
                 }
+                else if (add_noise)
+                {
+                    int32_t v0 = static_cast<int32_t>(c0) + static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                    noise_idx += 7u;
+                    int32_t v1 = static_cast<int32_t>(c1) + static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                    noise_idx += 7u;
+                    int32_t v2 = static_cast<int32_t>(c2) + static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                    noise_idx += 7u;
+                    dst_px[0] = static_cast<uint8_t>(std::clamp(v0, 0, 255));
+                    dst_px[1] = static_cast<uint8_t>(std::clamp(v1, 0, 255));
+                    dst_px[2] = static_cast<uint8_t>(std::clamp(v2, 0, 255));
+                }
                 else
                 {
-                    for (int ch = 0; ch < 3; ++ch)
-                    {
-                        const uint32_t interp =
-                            w00 * static_cast<uint32_t>(p00[ch]) +
-                            w01 * static_cast<uint32_t>(p01[ch]) +
-                            w10 * static_cast<uint32_t>(p10[ch]) +
-                            w11 * static_cast<uint32_t>(p11[ch]);
-                        // interp is in [0, 255 * 65536]; multiply by gain in [0, 256] and round-shift by 24.
-                        int32_t val = static_cast<int32_t>((static_cast<uint64_t>(interp) * g + (1ULL << 23)) >> 24);
-                        if (add_noise)
-                        {
-                            val += static_cast<int32_t>(noise_table_[noise_idx & kMask]);
-                            noise_idx += 7u;
-                        }
-                        dst_px[ch] = static_cast<uint8_t>(std::clamp(val, 0, 255));
-                    }
+                    dst_px[0] = static_cast<uint8_t>(std::min<uint32_t>(c0, 255u));
+                    dst_px[1] = static_cast<uint8_t>(std::min<uint32_t>(c1, 255u));
+                    dst_px[2] = static_cast<uint8_t>(std::min<uint32_t>(c2, 255u));
                 }
             }
         }
@@ -473,11 +519,13 @@ private:
         const double   sx    = static_cast<double>(out_w) / static_cast<double>(cfg_.calib_width);
         const double   sy    = static_cast<double>(out_h) / static_cast<double>(cfg_.calib_height);
 
-        const double src_cx   = 0.5 * static_cast<double>(src_w) - 0.5;
-        const double src_cy   = 0.5 * static_cast<double>(src_h) - 0.5;
-        const double src_f_px = 0.5 * static_cast<double>(src_w) * cfg_.src_f;
-        const double max_u    = static_cast<double>(src_w - 1u) - 1e-4;
-        const double max_v    = static_cast<double>(src_h - 1u) - 1e-4;
+        const double src_cx    = 0.5 * static_cast<double>(src_w) - 0.5;
+        const double src_cy    = 0.5 * static_cast<double>(src_h) - 0.5;
+        const double src_f_px  = 0.5 * static_cast<double>(src_w) * cfg_.src_f;
+        const bool   is_rect   = (cfg_.src_projection == SourceProjection::Rectilinear);
+        const double rect_f_px = is_rect ? ((0.5 * static_cast<double>(src_w)) / std::tan(0.5 * cfg_.src_hfov_rad)) : 0.0;
+        const double max_u     = static_cast<double>(src_w - 1u) - 1e-4;
+        const double max_v     = static_cast<double>(src_h - 1u) - 1e-4;
 
         const bool   use_circle = (cfg_.image_circle_radius_px > 0.0);
         const double half_f     = 0.5 * cfg_.vignette_feather_px;
@@ -571,11 +619,21 @@ private:
                     continue;
                 }
 
-                if (theta >= cfg_.src_cutoff_rad) continue;
-
-                const double r_src_px = src_f_px * theta;
-                const double u_src    = src_cx + r_src_px * dir_x;
-                const double v_src    = src_cy + r_src_px * dir_y;
+                double u_src = 0.0;
+                double v_src = 0.0;
+                if (is_rect)
+                {
+                    if (rz <= 1e-6) continue;
+                    u_src = src_cx + rect_f_px * (rx / rz);
+                    v_src = src_cy + rect_f_px * (ry / rz);
+                }
+                else
+                {
+                    if (theta >= cfg_.src_cutoff_rad) continue;
+                    const double r_src_px = src_f_px * theta;
+                    u_src                 = src_cx + r_src_px * dir_x;
+                    v_src                 = src_cy + r_src_px * dir_y;
+                }
                 if (u_src < 0.0 || v_src < 0.0 || u_src >= max_u || v_src >= max_v) continue;
 
                 const uint32_t x0 = static_cast<uint32_t>(std::floor(u_src));

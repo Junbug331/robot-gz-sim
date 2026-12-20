@@ -302,6 +302,8 @@
         calib_width="1920"
         calib_height="1080"
         lens_model="standard"
+        src_projection="rectilinear"
+        src_hfov_rad="1.72"
         fx="1355.851630"
         fy="1357.700469"
         cx="1015.200457"

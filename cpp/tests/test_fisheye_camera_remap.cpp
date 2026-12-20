@@ -1,9 +1,12 @@
 #include "gazebo_sim_policy/FisheyeCameraRemap.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -637,6 +640,178 @@ TEST(FisheyeCameraRemapTest, ChromaticIrKeyRejectsSunlitWhiteWallsAndDetectsTagg
     EXPECT_FALSE(validateFisheyeRemapConfig(bad, why));
     bad.ir_coaxial_led_falloff_power = 7.0;
     EXPECT_FALSE(validateFisheyeRemapConfig(bad, why));
+}
+
+TEST(FisheyeCameraRemapTest, RectilinearSourceCoversFullStandardCamera0AndMatchesEquidistantGeometry)
+{
+    // Trolley-cart ceiling camera_0 standard-lens intrinsics with 1536x864 rectilinear pinhole source.
+    FisheyeRemapConfig rect_cfg{};
+    rect_cfg.lens_kind      = CameraLensKind::Standard;
+    rect_cfg.src_projection = SourceProjection::Rectilinear;
+    rect_cfg.src_hfov_rad   = 1.72;
+    rect_cfg.src_width      = 1536u;
+    rect_cfg.src_height     = 864u;
+    rect_cfg.output_width   = 1920u;
+    rect_cfg.output_height  = 1080u;
+    rect_cfg.calib_width    = 1920u;
+    rect_cfg.calib_height   = 1080u;
+    rect_cfg.fx             = 1355.85;
+    rect_cfg.fy             = 1357.70;
+    rect_cfg.cx             = 1015.20;
+    rect_cfg.cy             = 563.30;
+    rect_cfg.standard_dist  = {-0.417129, 0.144704, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+
+    std::string        why;
+    FisheyeCameraRemap rect_remap;
+    ASSERT_TRUE(rect_remap.configure(rect_cfg, why)) << why;
+    EXPECT_EQ(rect_remap.activePixelCount(), 1920u * 1080u);
+
+    // Compare rendered centroid of a synthetic 3D scene point projected into BOTH a rectilinear source
+    // and an equidistant reference source -> output distorted pixel coordinates must agree to < 0.25 px.
+    FisheyeRemapConfig eq_cfg = rect_cfg;
+    eq_cfg.src_projection     = SourceProjection::Equidistant;
+    eq_cfg.src_width          = 1024u;
+    eq_cfg.src_height         = 1024u;
+    eq_cfg.src_f              = 1.0 / 1.56;
+    eq_cfg.src_cutoff_rad     = 1.56;
+    eq_cfg.output_width       = 480u;
+    eq_cfg.output_height      = 270u;
+
+    FisheyeRemapConfig rect_small = eq_cfg;
+    rect_small.src_projection     = SourceProjection::Rectilinear;
+    rect_small.src_hfov_rad       = 1.72;
+    rect_small.src_width          = 768u;
+    rect_small.src_height         = 432u;
+
+    FisheyeCameraRemap eq_remap;
+    FisheyeCameraRemap rect_small_remap;
+    ASSERT_TRUE(eq_remap.configure(eq_cfg, why)) << why;
+    ASSERT_TRUE(rect_small_remap.configure(rect_small, why)) << why;
+    EXPECT_EQ(rect_small_remap.activePixelCount(), 480u * 270u);
+
+    // Test 5 rays across the field (center + 4 off-axis quadrants up to ~40 deg).
+    const std::array<std::pair<double, double>, 5> test_rays = {
+        std::make_pair(0.0, 0.0),
+        std::make_pair(0.45, 0.22),
+        std::make_pair(-0.55, 0.30),
+        std::make_pair(0.65, -0.32),
+        std::make_pair(-0.75, -0.35),
+    };
+
+    const double rect_f  = 0.5 * static_cast<double>(rect_small.src_width) / std::tan(0.5 * rect_small.src_hfov_rad);
+    const double rect_cx = 0.5 * static_cast<double>(rect_small.src_width) - 0.5;
+    const double rect_cy = 0.5 * static_cast<double>(rect_small.src_height) - 0.5;
+
+    auto paintDot = [](std::uint32_t w, std::uint32_t h, double cx, double cy, double rad) {
+        std::vector<std::uint8_t> img(static_cast<std::size_t>(w) * h * 3u, 0u);
+        for (std::uint32_t y = 0; y < h; ++y)
+        {
+            for (std::uint32_t x = 0; x < w; ++x)
+            {
+                const double dx = static_cast<double>(x) - cx;
+                const double dy = static_cast<double>(y) - cy;
+                const double d2 = dx * dx + dy * dy;
+                if (d2 <= rad * rad)
+                {
+                    const double      val = 255.0 * std::exp(-0.5 * d2 / (0.35 * rad * rad));
+                    const auto        px  = static_cast<std::uint8_t>(std::clamp(std::lround(val), 0l, 255l));
+                    const std::size_t off = (static_cast<std::size_t>(y) * w + x) * 3u;
+                    img[off] = img[off + 1] = img[off + 2] = px;
+                }
+            }
+        }
+        return img;
+    };
+
+    auto centroid = [](const std::vector<std::uint8_t>& img, std::uint32_t w, std::uint32_t h) {
+        double sum_w = 0.0, sum_x = 0.0, sum_y = 0.0;
+        for (std::uint32_t y = 0; y < h; ++y)
+        {
+            for (std::uint32_t x = 0; x < w; ++x)
+            {
+                const double v = static_cast<double>(img[(static_cast<std::size_t>(y) * w + x) * 3u]);
+                if (v > 20.0)
+                {
+                    sum_w += v;
+                    sum_x += v * static_cast<double>(x);
+                    sum_y += v * static_cast<double>(y);
+                }
+            }
+        }
+        return std::make_pair(sum_w > 0.0 ? sum_x / sum_w : -1.0, sum_w > 0.0 ? sum_y / sum_w : -1.0);
+    };
+
+    std::vector<std::uint8_t> dst_eq(480u * 270u * 3u, 0xA5u);
+    std::vector<std::uint8_t> dst_rect(480u * 270u * 3u, 0xA5u);
+
+    for (const auto& [xu, yu] : test_rays)
+    {
+        const double inv_n = 1.0 / std::sqrt(xu * xu + yu * yu + 1.0);
+        const double rx    = xu * inv_n;
+        const double ry    = yu * inv_n;
+        const double rz    = inv_n;
+
+        const double u_rect   = rect_cx + rect_f * xu;
+        const double v_rect   = rect_cy + rect_f * yu;
+        const auto   src_rect = paintDot(rect_small.src_width, rect_small.src_height, u_rect, v_rect, 4.0);
+
+        std::vector<std::uint8_t> src_eq;
+        renderEquidistantSpot(eq_cfg.src_width, eq_cfg.src_height, eq_cfg.src_f, rx, ry, rz, 2.5, src_eq);
+
+        ASSERT_TRUE(rect_small_remap.remapRgb8(src_rect.data(), rect_small.src_width, rect_small.src_height,
+                                               dst_rect.data()));
+        ASSERT_TRUE(eq_remap.remapRgb8(src_eq.data(), eq_cfg.src_width, eq_cfg.src_height, dst_eq.data()));
+
+        const auto [rx_c, ry_c] = centroid(dst_rect, 480u, 270u);
+        const auto [ex_c, ey_c] = centroid(dst_eq, 480u, 270u);
+        EXPECT_NEAR(rx_c, ex_c, 0.25) << "xu=" << xu << " yu=" << yu;
+        EXPECT_NEAR(ry_c, ey_c, 0.25) << "xu=" << xu << " yu=" << yu;
+    }
+}
+
+TEST(FisheyeCameraRemapTest, RectilinearValidationAndOutOfBoundsMarginZeroing)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.lens_kind      = CameraLensKind::Standard;
+    cfg.src_projection = SourceProjection::Rectilinear;
+    cfg.src_width      = 160u;
+    cfg.src_height     = 120u;
+    cfg.output_width   = 160u;
+    cfg.output_height  = 120u;
+    cfg.calib_width    = 160u;
+    cfg.calib_height   = 120u;
+    cfg.fx             = 90.0;
+    cfg.fy             = 90.0;
+    cfg.cx             = 80.0;
+    cfg.cy             = 60.0;
+    cfg.standard_dist  = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+
+    std::string why;
+    cfg.src_hfov_rad = 0.0;
+    EXPECT_FALSE(validateFisheyeRemapConfig(cfg, why));
+    cfg.src_hfov_rad = kPi;
+    EXPECT_FALSE(validateFisheyeRemapConfig(cfg, why));
+
+    // Narrow rectilinear source (1.0 rad) leaves corner pixels outside source bounds -> must be zeroed even when
+    // dst starts with non-zero sentinel bytes.
+    cfg.src_hfov_rad = 1.0;
+    FisheyeCameraRemap remap;
+    ASSERT_TRUE(remap.configure(cfg, why)) << why;
+    EXPECT_LT(remap.activePixelCount(), 160u * 120u);
+    EXPECT_GT(remap.activePixelCount(), 0u);
+
+    std::vector<std::uint8_t> src(160u * 120u * 3u, 180u);
+    std::vector<std::uint8_t> dst(160u * 120u * 3u, 0xA5u);
+    ASSERT_TRUE(remap.remapRgb8(src.data(), 160u, 120u, dst.data()));
+
+    // Center pixel must sample the white source; far corner must be strictly zeroed (not 0xA5!).
+    const std::size_t center_off = (60u * 160u + 80u) * 3u;
+    EXPECT_EQ(dst[center_off], 180u);
+    EXPECT_EQ(dst[0], 0u);
+    EXPECT_EQ(dst[1], 0u);
+    EXPECT_EQ(dst[2], 0u);
+    const std::size_t last_off = (119u * 160u + 159u) * 3u;
+    EXPECT_EQ(dst[last_off], 0u);
 }
 
 }  // namespace

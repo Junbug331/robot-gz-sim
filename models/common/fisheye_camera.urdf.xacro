@@ -35,6 +35,8 @@
       p1:=0.0
       p2:=0.0
       lens_model:=fisheye
+      src_projection:=equidistant
+      src_hfov_rad:=1.72
       ir_bandpass:=false
       ir_background_gain:=0.06
       ir_highlight_knee:=175.0
@@ -43,6 +45,8 @@
       ir_coaxial_led_falloff_power:=0.0
       raw_cutoff_rad:=1.56
       raw_size:=0
+      raw_width:=0
+      raw_height:=0
       env_texture_size:=0
       clip_near:=0.05
       clip_far:=30.0
@@ -62,9 +66,14 @@
     <xacro:property name="_out_info_topic" value="${_tp + '/' + name + '/camera_info' if camera_info_topic == '__default__' else camera_info_topic}"/>
     <xacro:property name="_raw_img_topic" value="${_tp + '/' + name + '/raw_equidistant' if raw_topic == '__default__' else raw_topic}"/>
     <xacro:property name="_raw_info_topic" value="${_raw_img_topic + '_info'}"/>
+    <xacro:property name="_src_proj" value="${str(src_projection).strip().lower()}"/>
     <xacro:property name="_raw_f" value="${1.0 / float(raw_cutoff_rad)}"/>
     <xacro:property name="_auto_raw_sz" value="${min(1536, max(512, int(((int(height) * 130) // 100 + 15) // 16) * 16))}"/>
     <xacro:property name="_eff_raw_sz" value="${int(raw_size) if int(raw_size) > 0 else _auto_raw_sz}"/>
+    <xacro:property name="_auto_rect_w" value="${min(1536, max(640, int(((int(width) * 80) // 100 + 15) // 16) * 16))}"/>
+    <xacro:property name="_auto_rect_h" value="${max(360, int(((_auto_rect_w * int(height)) // max(1, int(width)) + 15) // 16) * 16)}"/>
+    <xacro:property name="_eff_raw_w" value="${int(raw_width) if int(raw_width) > 0 else (_auto_rect_w if _src_proj == 'rectilinear' else _eff_raw_sz)}"/>
+    <xacro:property name="_eff_raw_h" value="${int(raw_height) if int(raw_height) > 0 else (_auto_rect_h if _src_proj == 'rectilinear' else _eff_raw_sz)}"/>
     <xacro:property name="_auto_env_sz" value="${512 if int(height) &lt;= 480 else 1024}"/>
     <xacro:property name="_eff_env_sz" value="${int(env_texture_size) if int(env_texture_size) > 0 else _auto_env_sz}"/>
     <xacro:property name="_show_lens_vis" value="${str(add_lens_visual).lower() == 'true'}"/>
@@ -96,40 +105,63 @@
       <origin xyz="0 0 0" rpy="-1.570796326795 0 -1.570796326795"/>
     </joint>
 
-    <!-- Stage 1: GPU cubemap equidistant full-hemisphere raw capture. -->
+    <!-- Stage 1: Single-pass rectilinear GPU camera (for standard narrow-FOV lenses) or 6-face cubemap wideanglecamera. -->
     <gazebo reference="${name}_link">
-      <sensor name="${name}_sensor" type="wideanglecamera">
-        <always_on>1</always_on>
-        <update_rate>${fps}</update_rate>
-        <visualize>false</visualize>
-        <topic>${_raw_img_topic}</topic>
-        <camera name="${name}_raw">
-          <camera_info_topic>${_raw_info_topic}</camera_info_topic>
-          <horizontal_fov>${2.0 * float(raw_cutoff_rad)}</horizontal_fov>
-          <image>
-            <width>${_eff_raw_sz}</width>
-            <height>${_eff_raw_sz}</height>
-            <format>R8G8B8</format>
-          </image>
-          <clip>
-            <near>${clip_near}</near>
-            <far>${clip_far}</far>
-          </clip>
-          <lens>
-            <type>custom</type>
-            <custom_function>
-              <c1>1.0</c1>
-              <c2>1.0</c2>
-              <c3>0.0</c3>
-              <f>${_raw_f}</f>
-              <fun>id</fun>
-            </custom_function>
-            <scale_to_hfov>false</scale_to_hfov>
-            <cutoff_angle>${raw_cutoff_rad}</cutoff_angle>
-            <env_texture_size>${_eff_env_sz}</env_texture_size>
-          </lens>
-        </camera>
-      </sensor>
+      <xacro:if value="${_src_proj == 'rectilinear'}">
+        <sensor name="${name}_sensor" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_raw_img_topic}</topic>
+          <camera name="${name}_raw">
+            <camera_info_topic>${_raw_info_topic}</camera_info_topic>
+            <horizontal_fov>${src_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${_eff_raw_w}</width>
+              <height>${_eff_raw_h}</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>${clip_near}</near>
+              <far>${clip_far}</far>
+            </clip>
+          </camera>
+        </sensor>
+      </xacro:if>
+      <xacro:unless value="${_src_proj == 'rectilinear'}">
+        <sensor name="${name}_sensor" type="wideanglecamera">
+          <always_on>1</always_on>
+          <update_rate>${fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_raw_img_topic}</topic>
+          <camera name="${name}_raw">
+            <camera_info_topic>${_raw_info_topic}</camera_info_topic>
+            <horizontal_fov>${2.0 * float(raw_cutoff_rad)}</horizontal_fov>
+            <image>
+              <width>${_eff_raw_w}</width>
+              <height>${_eff_raw_h}</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>${clip_near}</near>
+              <far>${clip_far}</far>
+            </clip>
+            <lens>
+              <type>custom</type>
+              <custom_function>
+                <c1>1.0</c1>
+                <c2>1.0</c2>
+                <c3>0.0</c3>
+                <f>${_raw_f}</f>
+                <fun>id</fun>
+              </custom_function>
+              <scale_to_hfov>false</scale_to_hfov>
+              <cutoff_angle>${raw_cutoff_rad}</cutoff_angle>
+              <env_texture_size>${_eff_env_sz}</env_texture_size>
+            </lens>
+          </camera>
+        </sensor>
+      </xacro:unless>
     </gazebo>
 
     <!-- Stage 2: Exact OpenCV Kannala-Brandt remap, circular aperture vignette, and CameraInfo. -->
@@ -148,6 +180,8 @@
         <cx>${cx}</cx>
         <cy>${cy}</cy>
         <lens_model>${lens_model}</lens_model>
+        <src_projection>${_src_proj}</src_projection>
+        <src_hfov_rad>${src_hfov_rad}</src_hfov_rad>
         <k1>${k1}</k1>
         <k2>${k2}</k2>
         <k3>${k3}</k3>
@@ -160,8 +194,8 @@
         <ir_highlight_gamma>${ir_highlight_gamma}</ir_highlight_gamma>
         <ir_chromatic_key>${str(ir_chromatic_key).lower()}</ir_chromatic_key>
         <ir_coaxial_led_falloff_power>${ir_coaxial_led_falloff_power}</ir_coaxial_led_falloff_power>
-        <raw_width>${_eff_raw_sz}</raw_width>
-        <raw_height>${_eff_raw_sz}</raw_height>
+        <raw_width>${_eff_raw_w}</raw_width>
+        <raw_height>${_eff_raw_h}</raw_height>
         <raw_f>${_raw_f}</raw_f>
         <raw_cutoff_rad>${raw_cutoff_rad}</raw_cutoff_rad>
         <image_circle_radius_px>${image_circle_radius_px}</image_circle_radius_px>
