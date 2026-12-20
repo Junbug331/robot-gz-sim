@@ -255,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cp", choices=("on", "off"), default="on", help="Collision prevention toggle in both staged profiles")
     args = parser.parse_args(argv)
     effective_slot = _default_slot_from_env() if args.slot is None else args.slot
+    leased_raw = os.environ.get("BUILDPOOL_SIM_SLOT", "").strip()
+    if leased_raw and str(effective_slot) != leased_raw:
+        _refuse(f"slot={effective_slot} conflicts with leased BUILDPOOL_SIM_SLOT={leased_raw!r}")
 
     slam_out, mock_out = stage_pair(
         Path(args.gazebo_dir).resolve(),

@@ -386,6 +386,9 @@ validate_sim_args() {
     if ! [[ "$SIM_SLOT" =~ ^[0-9]$ ]]; then
         echo "[run_gazebo_sim] REFUSED: invalid --slot '${SIM_SLOT}' (expected integer 0..9)" >&2; exit 2
     fi
+    if [ -n "${BUILDPOOL_SIM_SLOT:-}" ] && [ "$SIM_SLOT" != "$BUILDPOOL_SIM_SLOT" ]; then
+        echo "[run_gazebo_sim] REFUSED: --slot '${SIM_SLOT}' conflicts with leased BUILDPOOL_SIM_SLOT='${BUILDPOOL_SIM_SLOT}'" >&2; exit 2
+    fi
     if [ "$SIM_SLOT" -gt 0 ]; then
         if [ -n "$FLEET_YAML" ]; then
             echo "[run_gazebo_sim] REFUSED: --slot > 0 is for single-robot mode only (use distinct fleet.yaml ports for --fleet)" >&2; exit 2

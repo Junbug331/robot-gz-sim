@@ -156,6 +156,9 @@ esac
 if ! [[ "$SIM_SLOT" =~ ^[0-9]$ ]]; then
     echo "[run_gazebo_slam_only_pair] REFUSED: invalid --slot '${SIM_SLOT}' (expected integer 0..9)" >&2; exit 2
 fi
+if [ -n "${BUILDPOOL_SIM_SLOT:-}" ] && [ "$SIM_SLOT" != "$BUILDPOOL_SIM_SLOT" ]; then
+    echo "[run_gazebo_slam_only_pair] REFUSED: --slot '${SIM_SLOT}' conflicts with leased BUILDPOOL_SIM_SLOT='${BUILDPOOL_SIM_SLOT}'" >&2; exit 2
+fi
 if [ -n "$WEB_CPUSET_CPUS" ] && ! [[ "$WEB_CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
     echo "[run_gazebo_slam_only_pair] REFUSED: invalid --cpuset-cpus '${WEB_CPUSET_CPUS}'" >&2; exit 2
 fi

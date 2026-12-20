@@ -85,6 +85,20 @@ class SlotAndSpawnCheckTests(unittest.TestCase):
             self.assertIn("LIDAR_BEAMS", combined)
             self.assertIn("LIDAR_RATE", combined)
 
+    def test_run_gazebo_sim_refuses_slot_conflicting_with_buildpool_lease(self) -> None:
+        import os
+        env = {k: v for k, v in os.environ.items() if k not in ("GAZEBO_SIM_SLOT", "BUILDPOOL_SIM_SLOT")}
+        env["BUILDPOOL_SIM_SLOT"] = "1"
+        res = subprocess.run(
+            ["bash", str(SIM_ROOT / "scripts" / "run_gazebo_sim.sh"), "--headless", "--dry-run", "--slot", "0", "--robot", "trolley_cart"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("conflicts with leased BUILDPOOL_SIM_SLOT", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
