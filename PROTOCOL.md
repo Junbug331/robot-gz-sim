@@ -258,3 +258,28 @@ The lifter launch rejects analytic messages without this metadata. Rendered
 images carry the simulation sample stamp. Steady exposure time is unknown.
 Record receiver arrival independently. Never subtract simulation time from
 host time. A dropped timing record leaves a gap in the evidence.
+
+## Authoritative Contact Stream (`/gazebo_sim/contacts` and `GZ_GROUND_TRUTH`)
+
+`ContactMonitorPlugin` publishes the **one authoritative contact stream** as compact JSON on Gazebo transport topic `/gazebo_sim/contacts` (`gz.msgs.StringMsg`), and `GazeboSimLinkBridge` merges the latest contact state directly into every `GZ_GROUND_TRUTH` JSON frame on `tcp://127.0.0.1:26595` (when `--expose-ground-truth` is active).
+
+- **`/gazebo_sim/contacts` JSON schema:**
+  ```json
+  {
+    "sim_ns": 1234567890,
+    "contact_seq": 1,
+    "contact_count": 1,
+    "contacts": [
+      {
+        "self": "<model>::<link>::<collision>",
+        "other": "<other_model>::<link>::<collision>",
+        "px": 1.250000, "py": -0.100000, "pz": 0.200000,
+        "nx": -1.000000, "ny": 0.000000, "nz": 0.000000,
+        "depth_m": 0.004200
+      }
+    ]
+  }
+  ```
+- **`GZ_GROUND_TRUTH` merged fields:** every ground-truth JSON object carries `"contact_count"`, `"contact_seq"`, and `"contacts": [...]` alongside `"sim_time_ns"`.
+- **No brittle protobuf text scraping:** harnesses and benchmarks MUST consume `/gazebo_sim/contacts` JSON (or `GZ_GROUND_TRUTH` `contacts[]`) via `scripts/runtime/record_contacts.py` rather than brace-counting raw `gz topic -e` protobuf text output.
+- **Explicit `contacts_available` semantics:** recorders and evaluators MUST emit `"contacts_available": true` only after observing at least one valid contact envelope (or `GZ_GROUND_TRUTH` frame carrying `"contacts"`), and `"contacts_available": false` otherwise so an unwired or silent contact stream is never misreported as zero collisions.

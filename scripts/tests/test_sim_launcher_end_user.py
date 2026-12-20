@@ -54,11 +54,10 @@ class TestSimLauncherEndUser(unittest.TestCase):
         self.assertEqual(r.returncode, 0, msg=f"STDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}")
         self.assertIn("transport=ros2", r.stdout)
         self.assertIn("realism=standard", r.stdout)
+        self.assertIn("realism:=standard", r.stdout)
         self.assertIn("ros_domain_id=77", r.stdout)
         self.assertIn("ros2_standard_sim.launch.py", r.stdout)
-        self.assertIn("wheel_state_rate_hz:=50.0", r.stdout)
-        self.assertIn("enable_battery_discharge:=true", r.stdout)
-        self.assertIn("hold_at_dock_torque_nm:=6.0", r.stdout)
+        self.assertNotIn("lidar_heavy_tail_prob:=0.008", r.stdout)
 
     def test_field_realism_trolley_adds_stl27l_rotor_jitter(self) -> None:
         r = subprocess.run(
@@ -76,9 +75,9 @@ class TestSimLauncherEndUser(unittest.TestCase):
         )
         self.assertEqual(r.returncode, 0, msg=f"STDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}")
         self.assertIn("realism=field", r.stdout)
-        self.assertIn("lidar_scan_rate_hz:=9.90", r.stdout)
-        self.assertIn("lidar_heavy_tail_prob:=0.008", r.stdout)
-        self.assertIn("lidar_burst_dropout_prob:=0.004", r.stdout)
+        self.assertIn("realism:=field", r.stdout)
+        self.assertNotIn("lidar_heavy_tail_prob:=0.008", r.stdout)
+        self.assertNotIn("lidar_burst_dropout_prob:=0.004", r.stdout)
 
     def test_cluttered_aisle_world_discovered_and_dry_run_clean(self) -> None:
         r = subprocess.run(

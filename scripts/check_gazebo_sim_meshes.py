@@ -1,1 +1,0 @@
-checks/check_gazebo_sim_meshes.py

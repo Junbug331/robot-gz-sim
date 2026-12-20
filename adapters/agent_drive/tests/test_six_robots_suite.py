@@ -525,6 +525,44 @@ class SixRobotsSuiteTests(unittest.TestCase):
                     self.assertEqual(st_motor["gazebo"]["sync_hz"], 100)
                     self.assertEqual(st_motor["gazebo"]["pdo_stale_ms"], 150)
 
+    def test_moons_and_leadshine1_nav_slam_parity_and_fidelity_sync(self) -> None:
+        for profile in ("moons", "leadshine1"):
+            with self.subTest(profile=profile):
+                doc = yaml.safe_load((ADAPTER_DIR / "config" / profile / "main.yaml").read_text(encoding="utf-8"))
+                rgr = doc["nav_params"]["rgr"]
+                self.assertAlmostEqual(float(rgr["max_v"]), 0.4, places=6)
+                self.assertAlmostEqual(float(rgr["max_w"]), 0.15, places=6)
+                self.assertAlmostEqual(float(rgr["accel"]), 0.30, places=6)
+                self.assertEqual(doc["filter_mode"], "eskf")
+                self.assertEqual(int(doc["filter_window_size"]), 10)
+                self.assertAlmostEqual(float(doc["weight_odom_theta"]), 0.1, places=6)
+                self.assertAlmostEqual(float(doc["weight_odom_translation"]), 0.01, places=6)
+                self.assertEqual(int(doc["ceres_num_threads"]), 3)
+
+                fm_lines = (ROBOTS_DIR / profile / "FIDELITY.md").read_text(encoding="utf-8").splitlines()
+                rows = {
+                    ln.split("|")[1].strip(): [c.strip() for c in ln.strip().strip("|").split("|")]
+                    for ln in fm_lines
+                    if re.match(r"^\|\s*[A-Z]-[A-Z0-9]+(?:-[0-9]+)?\s*\|", ln)
+                }
+                for rid in ("A-NAV-1", "A-SLAM-1", "C-FLT-2"):
+                    self.assertEqual(rows[rid][6].split()[0], "SAME", f"{profile} {rid} must be SAME")
+
+        gen_lines = (ROBOTS_DIR / "generic_diff_drive" / "FIDELITY.md").read_text(encoding="utf-8").splitlines()
+        gen_cflt2 = next(ln for ln in gen_lines if ln.startswith("| C-FLT-2 |"))
+        self.assertEqual(gen_cflt2.strip().strip("|").split("|")[6].strip().split()[0], "SAME")
+
+        kt_lines = (ROBOTS_DIR / "kt_cart" / "FIDELITY.md").read_text(encoding="utf-8").splitlines()
+        kt_rows = {
+            ln.split("|")[1].strip(): [c.strip() for c in ln.strip().strip("|").split("|")]
+            for ln in kt_lines
+            if re.match(r"^\|\s*[A-Z]-[A-Z0-9]+(?:-[0-9]+)?\s*\|", ln)
+        }
+        self.assertIn("9.895", kt_rows["B-L1"][3])
+        self.assertNotIn("sim_view_deg=\"2.8 181.0\"", kt_rows["B-L1"][3])
+        self.assertIn("reports_orientation=false", kt_rows["B-I1"][3])
+        self.assertIn("1920x1080", kt_rows["B-C1"][3])
+
 
 if __name__ == "__main__":
     unittest.main()

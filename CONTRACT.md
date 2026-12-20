@@ -18,7 +18,7 @@ Single-part little-endian ZeroMQ frames on loopback (`127.0.0.1` / `::1` only; `
 - **Camera catalog & controls (`ZMQ_REQ` <-> `ZMQ_REP`):** `26590` (`GZ_CAMERA_REQ`/`GZ_CAMERA_REP`, optional; `26591` reserved).
 - **Command channels (`ZMQ_PUSH` with `ZMQ_IMMEDIATE=1` -> `ZMQ_PULL`):** `26551` (`GZ_WHEEL_CMD`), `26581` (`GZ_LIFT_FRAME`), `26583` (`GZ_ARM_CMD`, optional).
 - **Clock sync (`GZCS` probe, multi-host edge relay):** `26594`.
-- **Ground truth (verification harness only):** `26595` (disabled unless `--expose-ground-truth`).
+- **Ground truth & authoritative contacts (verification harness only):** `26595` (`GZ_GROUND_TRUTH` JSON with merged `contact_count`, `contact_seq`, and `contacts[]`, disabled unless `--expose-ground-truth`) and Gazebo topic `/gazebo_sim/contacts` JSON (`gz.msgs.StringMsg`). This JSON stream is the ONE authoritative contact channel (never parse raw `gz topic -e` protobuf text with brace counting); recorders such as `scripts/runtime/record_contacts.py` MUST report explicit `contacts_available: true|false` metadata so an unreceived stream is never mistaken for zero collisions.
 - **CAN lift actuator (`--can-lift-deck`):** Container-private `can2` (`vcan`) answering ORGO-30 SDO frames (`0x607` -> `0x587`); see [`docs/ORGO30_CAN_PROTOCOL.md`](docs/ORGO30_CAN_PROTOCOL.md) and `cpp/tests/orgo30_golden_frames.json`.
 
 ## 3. ROS 2 Topics & Services

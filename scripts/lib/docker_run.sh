@@ -201,42 +201,12 @@ assemble_docker_run_args() {
         DOCKER_ARGS+=("${GUI_DOCKER_ARGS[@]}")
     fi
 
+    # Pass only canonical realism:=<preset> so realism_presets.yaml (and per-robot robot_overrides)
+    # remains the single source of truth; explicit user EXTRA_LAUNCH_ARGS still override the preset.
     local -a realism_launch_args=()
     if [ -z "$FLEET_YAML" ]; then
         if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ]; then
             _has_extra_launch_arg realism || realism_launch_args+=("realism:=${REALISM_PRESET}")
-            _has_extra_launch_arg wheel_state_rate_hz || realism_launch_args+=("wheel_state_rate_hz:=50.0")
-            _has_extra_launch_arg enable_battery_discharge || realism_launch_args+=("enable_battery_discharge:=true")
-            _has_extra_launch_arg hold_at_dock_torque_nm || realism_launch_args+=("hold_at_dock_torque_nm:=6.0")
-            _has_extra_launch_arg lidar_beam_angle_jitter_rad || realism_launch_args+=("lidar_beam_angle_jitter_rad:=0.00087")
-            _has_extra_launch_arg lidar_physical_intensity_scaling || realism_launch_args+=("lidar_physical_intensity_scaling:=true")
-        fi
-        if [ "$REALISM_PRESET" = "standard" ]; then
-            _has_extra_launch_arg d455_edge_dropout_prob || realism_launch_args+=("d455_edge_dropout_prob:=0.15")
-            _has_extra_launch_arg d455_edge_flying_pixel_prob || realism_launch_args+=("d455_edge_flying_pixel_prob:=0.03")
-            _has_extra_launch_arg d455_edge_noise_std_m || realism_launch_args+=("d455_edge_noise_std_m:=0.015")
-            _has_extra_launch_arg d455_glare_dropout_prob || realism_launch_args+=("d455_glare_dropout_prob:=0.015")
-            _has_extra_launch_arg d455_far_dropout_prob || realism_launch_args+=("d455_far_dropout_prob:=0.05")
-            _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.002")
-            _has_extra_launch_arg lidar_grazing_dropout_prob || realism_launch_args+=("lidar_grazing_dropout_prob:=0.05")
-            _has_extra_launch_arg lidar_edge_veiling_prob || realism_launch_args+=("lidar_edge_veiling_prob:=0.10")
-        elif [ "$REALISM_PRESET" = "field" ]; then
-            _has_extra_launch_arg d455_subpixel_rms_px || realism_launch_args+=("d455_subpixel_rms_px:=0.14")
-            _has_extra_launch_arg d455_edge_dropout_prob || realism_launch_args+=("d455_edge_dropout_prob:=0.35")
-            _has_extra_launch_arg d455_edge_flying_pixel_prob || realism_launch_args+=("d455_edge_flying_pixel_prob:=0.08")
-            _has_extra_launch_arg d455_edge_jump_m || realism_launch_args+=("d455_edge_jump_m:=0.10")
-            _has_extra_launch_arg d455_edge_noise_std_m || realism_launch_args+=("d455_edge_noise_std_m:=0.035")
-            _has_extra_launch_arg d455_glare_dropout_prob || realism_launch_args+=("d455_glare_dropout_prob:=0.05")
-            _has_extra_launch_arg d455_far_dropout_prob || realism_launch_args+=("d455_far_dropout_prob:=0.12")
-            _has_extra_launch_arg lidar_grazing_noise_scale_m || realism_launch_args+=("lidar_grazing_noise_scale_m:=0.003")
-            _has_extra_launch_arg lidar_grazing_dropout_prob || realism_launch_args+=("lidar_grazing_dropout_prob:=0.08")
-            _has_extra_launch_arg lidar_edge_veiling_prob || realism_launch_args+=("lidar_edge_veiling_prob:=0.15")
-            _has_extra_launch_arg lidar_low_remission_max_range_m || realism_launch_args+=("lidar_low_remission_max_range_m:=4.0")
-            _has_extra_launch_arg lidar_heavy_tail_prob || realism_launch_args+=("lidar_heavy_tail_prob:=0.008")
-            _has_extra_launch_arg lidar_burst_dropout_prob || realism_launch_args+=("lidar_burst_dropout_prob:=0.004")
-            if [ "$ROBOT_STEM" = "trolley_cart" ]; then
-                _has_extra_launch_arg lidar_scan_rate_hz || realism_launch_args+=("lidar_scan_rate_hz:=9.90")
-            fi
         fi
     fi
 

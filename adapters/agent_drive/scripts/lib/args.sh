@@ -100,7 +100,7 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --gpu cpu|nvidia|auto       GPU selection passed to run_gazebo_sim.sh (default: auto)
   --gpu-runtime <mode>        Docker GPU runtime mode: auto, gpus (--gpus all), or runtime (--runtime=nvidia)
   --lidar-backend <mode>      2D LiDAR backend: auto, swept, or gpu_lidar
-  --realism <preset>          Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field
+  --realism <preset>          Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high
   --seed <uint32|random>      Master RNG seed passed to run_gazebo_sim.sh
   --local-assets              Mount local models, worlds, and launch scripts read-only into simulator
   --port <N|auto>             HTTP port for agent_drive_web_live (default: 9090; 'auto' picks first free)
@@ -244,8 +244,8 @@ validate_robot_args() {
     fi
     if [ -n "$REALISM_ARG" ]; then
         case "$REALISM_ARG" in
-            ideal|nominal|realistic|standard|harsh|field) ;;
-            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|nominal|standard|field)" >&2; exit 2 ;;
+            ideal|nominal|realistic|standard|harsh|field|high) ;;
+            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field)" >&2; exit 2 ;;
         esac
     fi
     local _cam_kv _cam_k _cam_v

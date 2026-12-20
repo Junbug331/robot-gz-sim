@@ -62,8 +62,26 @@ fi
 RTF_FILE="${BUILDPOOL_SIM_RTF_FILE:-}"
 SIM_SLOT="${BUILDPOOL_SIM_SLOT:-0}"
 HEARTBEAT_PID=""
+WATCH_PID=""
 CMD_PID=""
 SIGNAL_RC=0
+
+watch_cell_parent() {
+    exec python3 -B - "$@" <<'PYCELLWATCH'
+import os, select, signal, sys
+cell = os.pidfd_open(int(sys.argv[2]))
+try:
+    parent = os.pidfd_open(int(sys.argv[1]))
+except ProcessLookupError:
+    pass
+else:
+    select.select([parent], [], [])
+try:
+    signal.pidfd_send_signal(cell, signal.SIGTERM)
+except ProcessLookupError:
+    pass
+PYCELLWATCH
+}
 
 write_idle_heartbeat() {
     [ -n "$RTF_FILE" ] || return 0
@@ -81,6 +99,10 @@ cleanup() {
     trap '' INT TERM HUP
     if [ "$SIGNAL_RC" -ne 0 ]; then
         rc="$SIGNAL_RC"
+    fi
+    if [ -n "$WATCH_PID" ]; then
+        kill "$WATCH_PID" 2>/dev/null || true
+        wait "$WATCH_PID" 2>/dev/null || true
     fi
     if [ -n "$CMD_PID" ] && kill -0 "$CMD_PID" 2>/dev/null; then
         kill -TERM "$CMD_PID" 2>/dev/null || true
@@ -109,6 +131,11 @@ trap 'on_signal INT 130' INT
 trap 'on_signal TERM 143' TERM
 trap 'on_signal HUP 129' HUP
 trap cleanup EXIT
+
+if [ ! -t 0 ] && [ "${PPID:-1}" -gt 1 ] && [ "${POOL_SIM_CELL_NO_PPID_WATCH:-0}" != "1" ]; then
+    watch_cell_parent "$PPID" "$$" &
+    WATCH_PID=$!
+fi
 
 if [ -n "$RTF_FILE" ]; then
     write_idle_heartbeat

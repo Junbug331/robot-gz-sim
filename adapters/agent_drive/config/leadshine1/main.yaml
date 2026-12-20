@@ -33,14 +33,14 @@ data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
 alpha: 0.333
 weight_prev_p2p: 0.01
-weight_odom_theta: 0.01
-weight_odom_translation: 0.1
+weight_odom_theta: 0.1
+weight_odom_translation: 0.01
 apply_filter: true
-filter_window_size: 5
-filter_mode: fir
+filter_window_size: 10
+filter_mode: eskf
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
 iir_alpha: 0.2
-ceres_num_threads: 2
+ceres_num_threads: 3
 
 lidar:
   num_lidars: 2
@@ -93,9 +93,9 @@ fms:
 nav_planner: rgr
 nav_params:
   rgr:
-    max_v: 0.8
-    max_w: 0.8
-    accel: 0.5
+    max_v: 0.4
+    max_w: 0.15
+    accel: 0.30
     base_speed: 0.1
 
 tool_capabilities:
