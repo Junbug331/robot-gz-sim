@@ -460,6 +460,12 @@ assemble_sim_cmd() {
         if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then SIM_CMD+=(--web-relay-port "$WEB_PORT"); fi
     fi
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE"); fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        SIM_CMD+=(--dry-run)
+    else
+        SIM_CMD+=(--container-log "${LOG_DIR}/gazebo_sim_container.log")
+        SIM_CMD+=(--ready-file "${RUN_DIR}/gazebo.ready" --run-meta-file "${RUN_DIR}/gazebo.meta")
+    fi
 
     local -a cam_launch_args=()
     if [ -n "$CAMERA_WIDTH" ]; then cam_launch_args+=("camera_width:=${CAMERA_WIDTH}"); fi

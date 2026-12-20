@@ -243,6 +243,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             "smart_cart3": "trolley_cart",
             "tb3_burger_omx": "tb3_burger_omx",
             "tb3_pi_omx": "tb3_pi_omx",
+            "tb3_pi_omx_surge": "tb3_pi_omx",
             "tb3_pi_so101": "tb3_pi_so101",
             "ulamr_a600_vesc": "lifter_amr",
         }
@@ -273,7 +274,7 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             self.assertGreaterEqual(p_mn[2], -0.001)
             if profile == "tb3_burger_omx":
                 self.assertLessEqual(p_mx[2], 0.106)
-            elif profile in ("tb3_pi_omx", "tb3_pi_so101"):
+            elif profile in ("tb3_pi_omx", "tb3_pi_omx_surge", "tb3_pi_so101"):
                 self.assertLessEqual(p_mx[2], 0.095)
 
     def test_xacro_expansion_and_camera_sensor_gate_when_xacro_available(self) -> None:

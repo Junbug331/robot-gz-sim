@@ -235,6 +235,116 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
         )
         self.assertEqual(latched["stamp_ns"], 20_400_000_000)
 
+    def test_tb3_pi_omx_surge_profile_preserves_default_and_encloses_stowed_geometry(self) -> None:
+        # Shipped default tb3_pi_omx profile must remain untouched (RGR default, unchanged limits).
+        default_main = yaml.safe_load((CONFIG_DIR / "tb3_pi_omx" / "main.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(default_main["nav_planner"], "rgr")
+        self.assertAlmostEqual(float(default_main["nav_params"]["rgr"]["max_v"]), 0.26, places=6)
+        self.assertAlmostEqual(float(default_main["nav_params"]["rgr"]["max_w"]), 1.82, places=6)
+        self.assertEqual(default_main["lidar"]["lidar_0"]["simulated_model"], "lds_02")
+
+        # Separate simulation-only SURGE profile must exist with complete stowed-arm geometry.
+        surge_dir = CONFIG_DIR / "tb3_pi_omx_surge"
+        for rel in ("main.yaml", "motor.yaml", "surge.yaml", "model.stl", "tools/robot_manipulator/config.yaml"):
+            self.assertTrue((surge_dir / rel).is_file(), f"missing tb3_pi_omx_surge/{rel}")
+
+        main_cfg = yaml.safe_load((surge_dir / "main.yaml").read_text(encoding="utf-8"))
+        motor_cfg = yaml.safe_load((surge_dir / "motor.yaml").read_text(encoding="utf-8"))
+        surge_cfg = yaml.safe_load((surge_dir / "surge.yaml").read_text(encoding="utf-8"))
+
+        self.assertFalse(main_cfg["simulation_enabled"])
+        self.assertEqual(main_cfg["robot"]["name"], "tb3_pi_omx_surge")
+        self.assertEqual(main_cfg["robot"]["description"], "tb3_pi_omx")
+        self.assertEqual(main_cfg["nav_planner"], "surge")
+        self.assertIs(main_cfg["surge_drive"], True)
+        self.assertEqual(main_cfg["surge_config"], "surge.yaml")
+        self.assertEqual(main_cfg["lidar"]["lidar_0"]["simulated_model"], "lds_02")
+        self.assertAlmostEqual(float(motor_cfg["joystick"]["max_v"]), 0.26, places=6)
+        self.assertAlmostEqual(float(motor_cfg["joystick"]["max_w"]), 1.82, places=6)
+        self.assertAlmostEqual(float(surge_cfg["traj_opt"]["boundary"]["max_vel"]), 0.26, places=6)
+        self.assertAlmostEqual(float(surge_cfg["traj_opt"]["boundary"]["max_omg"]), 1.82, places=6)
+        self.assertAlmostEqual(float(surge_cfg["controller"]["max_vel"]), 0.26, places=6)
+        self.assertAlmostEqual(float(surge_cfg["controller"]["max_omega"]), 1.82, places=6)
+
+        # Full stowed-arm (0, -60, +45, +15 deg) + DART spherical wheel collider bounds:
+        # arm_link3 rear x=-0.2000, gripper tips front x=+0.0786, wheel spheres y=+-0.1770, exact R=0.2377.
+        fp = main_cfg["robot_footprint"]
+        fp_xs = [float(v[0]) for v in fp]
+        fp_ys = [float(v[1]) for v in fp]
+        self.assertLessEqual(min(fp_xs), -0.2001)
+        self.assertGreaterEqual(max(fp_xs), 0.0787)
+        self.assertLessEqual(min(fp_ys), -0.1770)
+        self.assertGreaterEqual(max(fp_ys), 0.1770)
+        fp_corner_r = max((x * x + y * y) ** 0.5 for x, y in fp)
+        surge_r = float(main_cfg["surge_robot_radius_m"])
+        self.assertGreaterEqual(surge_r, fp_corner_r - 1e-6)
+        self.assertGreaterEqual(surge_r, 0.2377)
+
+        # Validate SurgeGeometry.h / SurgeClearanceRules.h / narrow_rules.h invariants.
+        file_r = float(surge_cfg["surge_planner"]["robot_r"])
+        self.assertGreaterEqual(file_r, surge_r - 1e-6)
+        inf_res = float(surge_cfg["surge_map"]["inflation_resolution"])
+        inf_step = int(surge_cfg["surge_map"]["inflation_step"])
+        file_inf = inf_res * inf_step
+        tol = float(surge_cfg["traj_opt"]["boundary"]["penna_pos_tolerance"])
+        cmargin = float(surge_cfg["traj_opt"]["boundary"]["corridor_safety_margin"])
+        self.assertLessEqual(max(0.0, tol - cmargin), file_inf - file_r + 1e-9)
+
+        narrow = surge_cfg["navigator"]["narrow"]
+        adaptive = surge_cfg["navigator"]["adaptive"]
+        self.assertTrue(narrow["enable"])
+        self.assertTrue(adaptive["enable"])
+        for vx, vy in fp:
+            self.assertGreaterEqual(float(vx), float(narrow["x_min"]) - 1e-6)
+            self.assertLessEqual(float(vx), float(narrow["x_max"]) + 1e-6)
+            self.assertGreaterEqual(float(vy), float(narrow["y_min"]) - 1e-6)
+            self.assertLessEqual(float(vy), float(narrow["y_max"]) + 1e-6)
+        half_w = max(-float(narrow["y_min"]), float(narrow["y_max"]))
+        narrow_r = float(narrow["robot_r"])
+        narrow_exp = float(narrow["expansion"])
+        self.assertGreaterEqual(narrow_r, half_w - 1e-6)
+        self.assertLess(narrow_r, file_r)
+        self.assertLessEqual(tol, narrow_exp - narrow_r + 1e-9)
+        self.assertGreaterEqual(file_inf, narrow_exp - 1e-9)
+
+        # Stage profile and verify run_gazebo_robot.sh --dry-run resolves tb3_pi_omx_surge -> tb3_pi_omx.
+        with tempfile.TemporaryDirectory(prefix="stage_tb3_surge_") as td:
+            out_dir = Path(td) / "profile"
+            proc = subprocess.run(
+                [
+                    sys.executable, "-B", str(STAGE_SCRIPT),
+                    "--gazebo-dir", str(ADAPTER_DIR),
+                    "--sim-dir", str(SIM_ROOT),
+                    "--profile", "tb3_pi_omx_surge",
+                    "--robot", "tb3_pi_omx_surge",
+                    "--out-dir", str(out_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((out_dir / "surge.yaml").is_file())
+            staged_main = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(staged_main["nav_planner"], "surge")
+            self.assertEqual(staged_main["surge_config"], "surge.yaml")
+
+        launcher = ADAPTER_DIR / "scripts" / "run_gazebo_robot.sh"
+        dry = subprocess.run(
+            [
+                "bash", str(launcher),
+                "--robot", "tb3_pi_omx_surge",
+                "--world", "loaded_aisle_warehouse.sdf",
+                "--headless", "--gpu", "cpu", "--sim-only", "--enable-arm", "--dry-run",
+                "--", "--", "arm_init_pose:=stowed",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("DRY_RUN_ROBOT: PASS robot=tb3_pi_omx", dry.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

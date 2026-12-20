@@ -193,17 +193,38 @@ def _render_rack_row_xml(row_label: str, cy: float, row_idx: int) -> str:
 
     post_w = 0.095
     half_d = 0.5 * (RACK_DEPTH_M - post_w)
+    guard_x_front_c = 0.5 * ((RACK_X_START_M - 0.315) + (RACK_X_START_M + 0.130))
+    guard_x_rear_c = 0.5 * ((RACK_X_END_M - 0.130) + (RACK_X_END_M + 0.315))
     parts: list[str] = [
-        # Single fast primitive bounding collision covering the full rack row + wrap-around end-guards.
+        # First collision covers the 6-bay rack frame + upright base shoes (exact 19.345 x 1.550 m envelope).
         col_box_xml(
             f"rack_{row_label}_col",
             RACK_X_CENTER_M,
             cy,
             0.5 * RACK_HEIGHT_M,
-            RACK_TOTAL_LEN_M + 0.76,
-            RACK_DEPTH_M + 0.22,
+            RACK_TOTAL_LEN_M + 0.145,
+            RACK_DEPTH_M + 0.050,
             RACK_HEIGHT_M,
-        )
+        ),
+        # Wrap-around front & rear end-guard colliders matching the yellow corner posts & floor-mounted returns.
+        col_box_xml(
+            f"r{row_label}_front_guard_col",
+            guard_x_front_c,
+            cy,
+            0.360,
+            0.445,
+            RACK_DEPTH_M + 0.320,
+            0.720,
+        ),
+        col_box_xml(
+            f"r{row_label}_rear_guard_col",
+            guard_x_rear_c,
+            cy,
+            0.360,
+            0.445,
+            RACK_DEPTH_M + 0.320,
+            0.720,
+        ),
     ]
 
     # Upright frames along the 6 bays + horizontal/diagonal bracing on front & rear end frames.
@@ -312,7 +333,7 @@ def _render_rack_row_xml(row_label: str, cy: float, row_idx: int) -> str:
         parts.append(vis_box_xml(f"r{row_label}_{end_tag}_rail", gx, cy, 0.44, 0.11, guard_w + 0.04, 0.22, guard_yellow))
         for s_tag, dy in (("l", +0.5 * guard_w), ("r", -0.5 * guard_w)):
             parts.append(vis_box_xml(f"r{row_label}_{end_tag}_post_{s_tag}", gx, cy + dy, 0.36, 0.15, 0.14, 0.72, guard_yellow))
-            parts.append(vis_box_xml(f"r{row_label}_{end_tag}_ret_{s_tag}", gx - sign * 0.20, cy + dy, 0.36, 0.34, 0.12, 0.22, guard_yellow))
+            parts.append(vis_box_xml(f"r{row_label}_{end_tag}_ret_{s_tag}", gx - sign * 0.20, cy + dy, 0.235, 0.34, 0.12, 0.47, guard_yellow))
 
     # Crisp white aisle-number plaque (01..06) + max-load sign on front (-X) and rear (+X) ends.
     for end_tag, sx in (("front", RACK_X_START_M - 0.065), ("rear", RACK_X_END_M + 0.065)):
@@ -431,6 +452,8 @@ def _render_building_shell_xml() -> str:
     for idx, py in enumerate((-11.0, -4.0, 4.0, 11.0), start=1):
         parts.append(vis_box_xml(f"pil_b_{idx}", HALL_X_MAX_M - 0.16, py, wall_cz, 0.32, 0.32, WALL_HEIGHT_M, col_steel))
         parts.append(vis_box_xml(f"pil_f_{idx}", HALL_X_MIN_M + 0.16, py, wall_cz, 0.32, 0.32, WALL_HEIGHT_M, col_steel))
+        parts.append(col_box_xml(f"pil_b_{idx}_col", HALL_X_MAX_M - 0.16, py, wall_cz, 0.34, 0.34, WALL_HEIGHT_M))
+        parts.append(col_box_xml(f"pil_f_{idx}_col", HALL_X_MIN_M + 0.16, py, wall_cz, 0.34, 0.34, WALL_HEIGHT_M))
 
     # Wall-mounted industrial electrical cabinets + steel conduit runs (Ref 1 right & back walls).
     parts.extend(render_electrical_cabinet_parts("elec_right_1", 10.5, HALL_Y_MIN_M + 0.14, facing_axis="+y", wall_height_m=WALL_HEIGHT_M))
@@ -557,9 +580,9 @@ def _render_spill_zone_props_xml() -> str:
     kraft_c = "0.80 0.65 0.45 1"
     tote_dark = "0.22 0.28 0.34 1"
 
-    # Tucked neatly at front mouth of aisle 04/05 (X in [4.3..6.2], Y in [-4.0..-2.3]) -> >= 4.7 m from spawn (0, 0).
+    # Tucked neatly at front mouth of aisle 04/05 (X in [4.130..6.236], Y in [-4.011..-2.389]) -> >= 4.77 m from spawn.
     parts: list[str] = [
-        col_box_xml("spill_cluster_col", 5.20, -3.15, 0.35, 1.90, 1.75, 0.70),
+        col_box_xml("spill_cluster_col", 5.183, -3.200, 0.330, 2.106, 1.622, 0.660),
         *render_safety_cone_parts("cone_1", 4.55, -2.55),
         *render_safety_cone_parts("cone_2", 4.45, -3.35),
         *render_safety_cone_parts("cone_3", 4.95, -3.85),
@@ -576,6 +599,30 @@ def _render_spill_zone_props_xml() -> str:
     return f"""    <model name="aisle_spill_props">
       <static>true</static>
       <link name="props">
+{body}
+      </link>
+    </model>"""
+
+
+def _render_staged_cross_aisle_pallet_xml() -> str:
+    """Loaded wooden Euro-pallet staged in the front cross-aisle (1.73 m clear passage to aisle_spill_props)."""
+    wood = "0.62 0.46 0.25 1"
+    kraft_a = "0.76 0.60 0.39 1"
+    kraft_b = "0.65 0.49 0.31 1"
+    wrap_grey = "0.83 0.85 0.87 1"
+
+    # X in [1.200, 2.400], Y in [-3.700, -2.700], Z in [0.000, 0.960] -> 2.955 m from spawn (0, 0).
+    parts: list[str] = [
+        col_box_xml("staged_pallet_col", 1.800, -3.200, 0.480, 1.200, 1.000, 0.960),
+        vis_box_xml("staged_pallet_base", 1.800, -3.200, 0.065, 1.200, 1.000, 0.130, wood),
+        vis_box_xml("staged_pallet_wrap", 1.800, -3.200, 0.415, 1.180, 0.980, 0.570, wrap_grey, spec="0.28 0.30 0.32 1"),
+        vis_box_xml("staged_pallet_top_l", 1.520, -3.200, 0.830, 0.560, 0.920, 0.260, kraft_a),
+        vis_box_xml("staged_pallet_top_r", 2.080, -3.200, 0.830, 0.560, 0.920, 0.260, kraft_b),
+    ]
+    body = "\n".join(parts)
+    return f"""    <model name="staged_cross_aisle_pallet">
+      <static>true</static>
+      <link name="pallet">
 {body}
       </link>
     </model>"""
@@ -600,6 +647,7 @@ def render_loaded_aisle_warehouse_sdf() -> str:
     floor_xml = _render_floor_and_markings_xml()
     racks_xml = "\n\n".join(_render_rack_row_xml(lbl, cy, idx) for idx, (lbl, cy) in enumerate(RACK_ROWS))
     spill_xml = _render_spill_zone_props_xml()
+    staged_pallet_xml = _render_staged_cross_aisle_pallet_xml()
     rolltainers_xml = "\n\n".join(
         render_staged_rolltainer_xml(f"staged_rolltainer_{i}", rx, ry, ryaw, loaded=(i != 3))
         for i, (rx, ry, ryaw) in enumerate(ROLLTAINER_POSES, start=1)
@@ -681,6 +729,8 @@ def render_loaded_aisle_warehouse_sdf() -> str:
 {racks_xml}
 
 {spill_xml}
+
+{staged_pallet_xml}
 
 {rolltainers_xml}
   </world>
