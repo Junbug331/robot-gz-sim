@@ -2360,4 +2360,129 @@ TEST_F(Ros2Fixture, D455DepthProcessorZeroCopyRgbAndSubscriberGatedPointCloud)
     EXPECT_EQ(packed_rgb, gazebo_sim::packRgb8(17u, 123u, 245u));
 }
 
+TEST_F(Ros2Fixture, GazeboSimLinkBridgePreservesSweptLidarAcquisitionTime)
+{
+    const int           base_port = 40150;
+    rclcpp::NodeOptions br_opts;
+    br_opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_lidar_acq"),
+        rclcpp::Parameter("enable_lidar_0", true),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", false),
+        rclcpp::Parameter("wheel_state_port", base_port),
+        rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("ground_truth_port", base_port + 5),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(br_opts);
+
+    void     *zctx = zmq_ctx_new();
+    void     *sub  = zmq_socket(zctx, ZMQ_SUB);
+    const int linger = 0;
+    const int rcvto  = 1500;
+    zmq_setsockopt(sub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(sub, ZMQ_RCVTIMEO, &rcvto, sizeof(rcvto));
+    zmq_setsockopt(sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(sub, ("tcp://127.0.0.1:" + std::to_string(base_port + 2)).c_str()), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    gz::transport::Node gz_pub_node;
+    auto swept_pub = gz_pub_node.Advertise<gz::msgs::Bytes>("/test_lidar_acq/lidar_0/swept");
+    std::this_thread::sleep_for(std::chrono::milliseconds(180));
+
+    auto make_swpt = [](bool with_trailer, int64_t acq_start_ns, int64_t acq_end_ns) {
+        std::string pkt;
+        auto put = [&](auto v) {
+            const char *p = reinterpret_cast<const char *>(&v);
+            pkt.append(p, sizeof(v));
+        };
+        const uint32_t magic      = 0x54505753u;
+        const uint16_t sid        = 0u;
+        const uint16_t flags      = with_trailer ? gazebo_sim::kSweptPktFlagHasAcqMonoNs : 0u;
+        const int64_t  sim_start  = 1'000'000LL;
+        const int64_t  sim_end    = 67'000'000LL;
+        const float    amin       = -1.0f;
+        const float    ainc       = 0.5f;
+        const float    rmin       = 0.05f;
+        const float    rmax       = 25.0f;
+        const int32_t  sdir       = 1;
+        const uint32_t n          = 3u;
+        put(magic);
+        put(sid);
+        put(flags);
+        put(sim_start);
+        put(sim_end);
+        put(amin);
+        put(ainc);
+        put(rmin);
+        put(rmax);
+        put(sdir);
+        put(n);
+        for (float r : {2.0f, 3.0f, 4.0f}) put(r);
+        for (float it : {100.0f, 100.0f, 100.0f}) put(it);
+        for (int32_t o : {0, 33000, 66000}) put(o);
+        if (with_trailer)
+        {
+            put(acq_start_ns);
+            put(acq_end_ns);
+        }
+        gz::msgs::Bytes m;
+        m.set_data(pkt);
+        return m;
+    };
+
+    auto recv_scan = [&](gazebo_sim_bridge::DecodedFrame<gazebo_sim_bridge::LidarScanPayload> &out) {
+        std::vector<uint8_t> buf(4096u);
+        const int            got = zmq_recv(sub, buf.data(), buf.size(), 0);
+        if (got <= 0) return false;
+        std::string why;
+        auto        dec = gazebo_sim_bridge::decodeLidarScan(buf.data(), static_cast<std::size_t>(got), why);
+        if (!dec) return false;
+        out = std::move(*dec);
+        return true;
+    };
+
+    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+    // 1. Valid acquisition bounds with 40 ms pre-relay delay and 75 ms host sweep span (RTF drop).
+    const int64_t acq_end_ns   = now_ns - 40'000'000LL;
+    const int64_t acq_start_ns = acq_end_ns - 75'000'000LL;
+    swept_pub.Publish(make_swpt(true, acq_start_ns, acq_end_ns));
+
+    gazebo_sim_bridge::DecodedFrame<gazebo_sim_bridge::LidarScanPayload> dec1;
+    ASSERT_TRUE(recv_scan(dec1));
+    EXPECT_EQ(dec1.header.flags, gazebo_sim_bridge::kGzs1HeaderFlagAcquisitionTimeValid);
+    EXPECT_EQ(dec1.header.stamp_mono_ns, acq_end_ns);
+    EXPECT_EQ(dec1.payload.scan_start_ns, acq_start_ns);
+    EXPECT_EQ(dec1.payload.scan_end_ns, acq_end_ns);
+    ASSERT_EQ(dec1.payload.beam_time_offset_us.size(), 3u);
+    EXPECT_EQ(dec1.payload.beam_time_offset_us[0], 0);
+    EXPECT_EQ(dec1.payload.beam_time_offset_us[2], 75000);
+
+    // 2. Legacy packet without trailer -> flags == 0 (unknown provenance).
+    swept_pub.Publish(make_swpt(false, 0, 0));
+    gazebo_sim_bridge::DecodedFrame<gazebo_sim_bridge::LidarScanPayload> dec2;
+    ASSERT_TRUE(recv_scan(dec2));
+    EXPECT_EQ(dec2.header.flags, 0u);
+    EXPECT_GE(dec2.payload.scan_end_ns, now_ns);
+
+    // 3. Future timestamp (acq_end_ns > recv_mono_ns) -> MUST NOT clamp and claim valid -> flags == 0.
+    swept_pub.Publish(make_swpt(true, now_ns + 5'000'000LL, now_ns + 70'000'000LL));
+    gazebo_sim_bridge::DecodedFrame<gazebo_sim_bridge::LidarScanPayload> dec3;
+    ASSERT_TRUE(recv_scan(dec3));
+    EXPECT_EQ(dec3.header.flags, 0u);
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(sub);
+    zmq_ctx_term(zctx);
+}
+
 }  // namespace

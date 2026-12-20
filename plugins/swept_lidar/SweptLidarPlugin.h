@@ -79,7 +79,8 @@ private:
     void    onGhostMessage(const gz::msgs::StringMsg &msg);
     void    onResetMessage(const gz::msgs::Empty &msg);
     bool    beamInsideSimView(double bearing_rad) const;
-    void    publishCompletedScan(int64_t scan_end_sim_ns, bool silenced, const gz::math::Pose3d &world_T_lidar);
+    void    publishCompletedScan(int64_t scan_end_sim_ns, int64_t tick_mono_ns, bool silenced,
+                                 const gz::math::Pose3d &world_T_lidar);
     void    runMarkerWorker();
     void    runGhostLogWorker();
 
@@ -133,6 +134,7 @@ private:
     int64_t                 scan_start_sim_ns_    = 0;
     uint32_t                next_slice_idx_       = 0;
     int64_t                 last_sim_ns_          = 0;
+    LidarAcquisitionTracker acq_tracker_{};
     SweptLidarPoseHistory<> pose_history_{};
     uint64_t             published_scan_count_   = 0u;
     int64_t              last_scan_start_sim_ns_ = 0;

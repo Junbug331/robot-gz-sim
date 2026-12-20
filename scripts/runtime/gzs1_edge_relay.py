@@ -25,6 +25,7 @@ GZS1_MAGIC = 0x31535A47   # "GZS1"
 GZS1_VERSION = 1
 GZS1_HEADER_BYTES = 32
 GZS1_TYPE_LIDAR_SCAN = 2
+GZS1_HEADER_FLAG_ACQ_TIME_VALID = 0x0001
 GZS1_TYPE_SIM_CLOCK = 9
 GZS1_TYPE_WHEEL_CMD = 101
 GZS1_TYPE_ARM_CMD = 102
@@ -198,22 +199,33 @@ def translate_gzs1_frame(frame: bytes, delta_mono_ns: int, direction: str) -> by
     """Shift GZS1 CLOCK_MONOTONIC timestamps between simulator and remote client epochs.
 
     delta_mono_ns = t_mono_sim - t_mono_client.
-      direction == 'sim_to_client': subtract delta_mono_ns (also shifts LiDAR scan_start/end_ns).
+      direction == 'sim_to_client': subtract delta_mono_ns (also shifts LiDAR scan_start/end_ns
+        and clears GZS1_HEADER_FLAG_ACQ_TIME_VALID even when delta_mono_ns == 0).
       direction == 'client_to_sim': add delta_mono_ns.
     """
     hdr = parse_gzs1_header(frame)
-    if hdr is None or delta_mono_ns == 0:
+    if hdr is None:
         return frame
-    msg_type, _, _, stamp_mono_ns, payload_bytes, _ = hdr
+    msg_type, _, _, stamp_mono_ns, payload_bytes, flags = hdr
+    clear_acq_flag = (
+        direction == "sim_to_client"
+        and msg_type == GZS1_TYPE_LIDAR_SCAN
+        and (flags & GZS1_HEADER_FLAG_ACQ_TIME_VALID) != 0
+    )
+    if delta_mono_ns == 0 and not clear_acq_flag:
+        return frame
     shift = -delta_mono_ns if direction == "sim_to_client" else delta_mono_ns
     out = bytearray(frame)
-    struct.pack_into("<q", out, 16, max(1, stamp_mono_ns + shift))
-    if direction == "sim_to_client" and msg_type == GZS1_TYPE_LIDAR_SCAN and payload_bytes >= 48:
-        scan_start_ns, scan_end_ns = struct.unpack_from("<qq", frame, GZS1_HEADER_BYTES)
-        dur_ns = max(0, scan_end_ns - scan_start_ns)
-        new_end = max(1, scan_end_ns + shift)
-        new_start = max(1, new_end - dur_ns)
-        struct.pack_into("<qq", out, GZS1_HEADER_BYTES, new_start, new_end)
+    if clear_acq_flag:
+        struct.pack_into("<H", out, 10, flags & ~GZS1_HEADER_FLAG_ACQ_TIME_VALID)
+    if delta_mono_ns != 0:
+        struct.pack_into("<q", out, 16, max(1, stamp_mono_ns + shift))
+        if direction == "sim_to_client" and msg_type == GZS1_TYPE_LIDAR_SCAN and payload_bytes >= 48:
+            scan_start_ns, scan_end_ns = struct.unpack_from("<qq", frame, GZS1_HEADER_BYTES)
+            dur_ns = max(0, scan_end_ns - scan_start_ns)
+            new_end = max(1, scan_end_ns + shift)
+            new_start = max(1, new_end - dur_ns)
+            struct.pack_into("<qq", out, GZS1_HEADER_BYTES, new_start, new_end)
     return bytes(out)
 
 

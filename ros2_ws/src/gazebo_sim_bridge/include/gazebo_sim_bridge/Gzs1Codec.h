@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "gazebo_sim_policy/LidarAcquisitionTiming.h"
 #include "gazebo_sim_policy/SimRateScaler.h"
 
 namespace gazebo_sim_bridge
@@ -21,7 +22,8 @@ namespace gazebo_sim_bridge
 inline constexpr uint32_t    kGzs1Magic                   = 0x31535A47u;  // "GZS1" LE
 inline constexpr uint16_t    kGzs1Version                 = 1u;
 inline constexpr std::size_t kGzs1HeaderBytes             = 32u;
-inline constexpr uint32_t    kGzs1MaxScanBeams            = 65535u;
+inline constexpr uint32_t    kGzs1MaxScanBeams                   = 65535u;
+inline constexpr uint16_t    kGzs1HeaderFlagAcquisitionTimeValid = gazebo_sim::kGzs1HeaderFlagAcquisitionTimeValid;
 inline constexpr std::size_t kWheelStatePayloadBytes      = 64u;
 inline constexpr std::size_t kWheelCmdPayloadBytes        = 40u;
 inline constexpr std::size_t kLidarScanPayloadHeaderBytes = 48u;
@@ -99,6 +101,7 @@ struct Gzs1Origin
     uint16_t sensor_id     = 0;
     uint32_t seq           = 0;
     int64_t  stamp_mono_ns = 0;
+    uint16_t flags         = 0;
 };
 
 struct Gzs1Header

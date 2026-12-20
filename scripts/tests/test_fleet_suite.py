@@ -182,18 +182,27 @@ class FleetSuiteTests(unittest.TestCase):
         off2, _ = est.observe(t_client, t_client + true_delta_ns + 19_000_000, t_client + true_delta_ns + 19_020_000, t_client + 20_020_000)
         self.assertLess(abs(off2 - true_delta_ns), 50_000)
 
-        # Frame translation: LiDAR scan preserves exact scan_end - scan_start duration.
+        # Frame translation: LiDAR scan preserves exact scan_end - scan_start duration and
+        # ALWAYS clears GZS1_HEADER_FLAG_ACQ_TIME_VALID (0x0001), even when delta_mono_ns == 0.
         sim_end = 5_000_000_000_000
         sim_start = sim_end - 95_000_000
         payload = struct.pack("<qqffffiIII", sim_start, sim_end, -3.14, 0.01, 0.05, 25.0, 1, 0, 0, 0)
-        hdr = struct.pack("<IHHHHIqII", GZS1_MAGIC, GZS1_VERSION, GZS1_TYPE_LIDAR_SCAN, 0, 0, 7, sim_end, len(payload), 0)
+        hdr = struct.pack("<IHHHHIqII", GZS1_MAGIC, GZS1_VERSION, GZS1_TYPE_LIDAR_SCAN, 0, 0x0003, 7, sim_end, len(payload), 0)
         translated = translate_gzs1_frame(hdr + payload, true_delta_ns, "sim_to_client")
         thdr = parse_gzs1_header(translated)
         self.assertIsNotNone(thdr)
         self.assertEqual(thdr[3], sim_end - true_delta_ns)
+        self.assertEqual(thdr[5], 0x0002)  # bit 0 cleared, unrelated bit 1 preserved
         c_start, c_end = struct.unpack_from("<qq", translated, 32)
         self.assertEqual(c_end - c_start, 95_000_000)
         self.assertEqual(c_end, sim_end - true_delta_ns)
+
+        # Zero-offset cross-host forwarding must STILL clear bit 0 before early return.
+        translated_zero = translate_gzs1_frame(hdr + payload, 0, "sim_to_client")
+        thdr_zero = parse_gzs1_header(translated_zero)
+        self.assertIsNotNone(thdr_zero)
+        self.assertEqual(thdr_zero[3], sim_end)
+        self.assertEqual(thdr_zero[5], 0x0002)
 
         # Command translation client -> sim adds delta_mono_ns back.
         cmd_payload = b"\x01\x00\x00\x00" + struct.pack("<Idddd", 300, 1.0, 1.0, 10.0, 10.0)

@@ -164,6 +164,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_sim_rate_scaler PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_rate_scaler_test COMMAND test_sim_rate_scaler)
 
+    add_executable(test_lidar_acquisition_timing
+        tests/test_lidar_acquisition_timing.cpp
+    )
+    target_compile_features(test_lidar_acquisition_timing PRIVATE cxx_std_17)
+    target_include_directories(test_lidar_acquisition_timing PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_lidar_acquisition_timing PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_lidar_acquisition_timing_test COMMAND test_lidar_acquisition_timing)
+
     add_executable(test_imu_noise_model
         tests/test_imu_noise_model.cpp
     )

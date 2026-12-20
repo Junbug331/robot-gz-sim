@@ -630,14 +630,18 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
                                       double max_range_m, int32_t sweep_direction, uint32_t num_beams,
                                       const std::vector<float> &ranges_buf,
                                       const std::vector<float> &intensities_buf,
-                                      const std::vector<int32_t> &offsets_us_buf)
+                                      const std::vector<int32_t> &offsets_us_buf,
+                                      bool acq_mono_valid,
+                                      int64_t acq_start_mono_ns,
+                                      int64_t acq_end_mono_ns)
 {
-    std::string pkt;
-    pkt.reserve(64 + num_beams * 12);
+    const bool     has_acq = acq_mono_valid && acq_start_mono_ns > 0 && acq_end_mono_ns >= acq_start_mono_ns;
+    const uint16_t flags   = has_acq ? kSweptPktFlagHasAcqMonoNs : 0u;
+    std::string    pkt;
+    pkt.reserve(80 + num_beams * 12);
     appendLe(pkt, kSweptMagic);
     appendLe(pkt, sensor_id);
-    const uint16_t pad = 0;
-    appendLe(pkt, pad);
+    appendLe(pkt, flags);
     appendLe(pkt, start_sim_ns);
     appendLe(pkt, end_sim_ns);
     appendLe(pkt, angle_min_rad);
@@ -655,6 +659,11 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
     std::memcpy(&pkt[off0], ranges_buf.data(), bytes_f);
     std::memcpy(&pkt[off0 + bytes_f], intensities_buf.data(), bytes_f);
     std::memcpy(&pkt[off0 + 2 * bytes_f], offsets_us_buf.data(), bytes_i);
+    if (has_acq)
+    {
+        appendLe(pkt, acq_start_mono_ns);
+        appendLe(pkt, acq_end_mono_ns);
+    }
     return pkt;
 }
 

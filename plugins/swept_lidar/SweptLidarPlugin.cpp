@@ -378,6 +378,7 @@ void SweptLidarPlugin::resetState()
     last_sim_ns_             = 0;
     last_scan_start_sim_ns_  = 0;
     last_scan_end_sim_ns_    = 0;
+    acq_tracker_.resetAll();
     pose_history_.reset();
     active_range_bias_m_     = 0.0;
     current_scan_period_ns_  = scan_period_ns_;
@@ -423,7 +424,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     if (sensor_link_ == gz::sim::kNullEntity) return;
     const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
     noteSweptEcmTopologyChanges(ecm, sim_ns, info.paused, this);
-    if (info.paused || sim_ns <= 0) return;
+    if (info.paused || sim_ns <= 0)
+    {
+        if (info.paused) acq_tracker_.onPauseOrReset(last_sim_ns_);
+        return;
+    }
 
     if (pending_reset_.exchange(false, std::memory_order_acq_rel)) resetState();
     if (sim_ns < last_sim_ns_)
@@ -433,6 +438,10 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         resetState();
     }
     last_sim_ns_ = sim_ns;
+    const int64_t tick_mono_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch())
+                                     .count();
+    acq_tracker_.onPhysicsTick(sim_ns, tick_mono_ns);
 
     double active_dropout  = dropout_prob_;
     bool   silenced        = false;
@@ -489,6 +498,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     {
         scan_start_sim_ns_ += ((sim_ns - first_due_ns) / current_scan_period_ns_) * current_scan_period_ns_;
     }
+    acq_tracker_.armOrLatchSweepStart(scan_start_sim_ns_);
 
     int64_t target_ns = scan_start_sim_ns_ + raycaster_.sliceDueOffsetNs(next_slice_idx_);
     if (sim_ns < target_ns) return;
@@ -608,10 +618,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 }
                 ghost_log_wake_.notify_one();
             }
-            publishCompletedScan(sample_ns, silenced, world_T_scan_end);
+            publishCompletedScan(sample_ns, tick_mono_ns, silenced, world_T_scan_end);
             scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, current_scan_period_ns_, sim_ns);
             next_slice_idx_     = 0u;
             armNextRevolutionTiming();
+            acq_tracker_.armOrLatchSweepStart(scan_start_sim_ns_);
             published_this_tick = true;
             if (slices_per_rev_ == 1u) return;
         }
@@ -619,9 +630,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     } while (target_ns <= sim_ns && (!published_this_tick || next_slice_idx_ + 1u < slices_per_rev_));
 }
 
-void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, bool silenced,
+void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, int64_t tick_mono_ns, bool silenced,
                                             const gz::math::Pose3d &world_T_lidar)
 {
+    const int64_t                start_ns = slices_per_rev_ == 1u ? scan_end_sim_ns : scan_start_sim_ns_;
+    const LidarAcquisitionBounds acq      = acq_tracker_.completeSweep(start_ns, scan_end_sim_ns, tick_mono_ns);
     if (silenced) return;
 
     if (laser_pub_.HasConnections())
@@ -644,13 +657,13 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, bool silenc
         }
     }
 
-    const int64_t start_ns  = slices_per_rev_ == 1u ? scan_end_sim_ns : scan_start_sim_ns_;
     last_scan_start_sim_ns_ = start_ns;
     last_scan_end_sim_ns_   = scan_end_sim_ns;
     gz::msgs::Bytes raw;
     raw.set_data(buildSweptLidarWirePacket(
         sensor_id_, start_ns, scan_end_sim_ns, angle_min_rad_, angle_increment_rad_,
-        min_range_m_, max_range_m_, sweep_direction_, num_beams_, ranges_buf_, intensities_buf_, offsets_us_buf_));
+        min_range_m_, max_range_m_, sweep_direction_, num_beams_, ranges_buf_, intensities_buf_, offsets_us_buf_,
+        acq.valid, acq.acq_start_mono_ns, acq.acq_end_mono_ns));
     swept_pub_.Publish(raw);
     ++published_scan_count_;
 }

@@ -33,11 +33,12 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     const bool unplugged = sensor_id == 0u ? unplug_lidar0_.load(std::memory_order_acquire)
                                            : unplug_lidar1_.load(std::memory_order_acquire);
     if (unplugged) return;
+    const int64_t      recv_mono_ns = steadyNowNs();
     const std::string &d            = msg.data();
     std::size_t        off          = 0u;
     uint32_t           magic        = 0u;
     uint16_t           pkt_id       = 0u;
-    uint16_t           pad          = 0u;
+    uint16_t           pkt_flags    = 0u;
     int64_t            sim_start_ns = 0;
     int64_t            sim_end_ns   = 0;
     float              angle_min    = 0.0f;
@@ -46,7 +47,7 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     float              range_max    = 0.0f;
     int32_t            sweep_dir    = 1;
     uint32_t           n            = 0u;
-    if (!readLe(d, off, magic) || magic != kSweptMagic || !readLe(d, off, pkt_id) || !readLe(d, off, pad) ||
+    if (!readLe(d, off, magic) || magic != kSweptMagic || !readLe(d, off, pkt_id) || !readLe(d, off, pkt_flags) ||
         !readLe(d, off, sim_start_ns) || !readLe(d, off, sim_end_ns) || !readLe(d, off, angle_min) ||
         !readLe(d, off, angle_inc) || !readLe(d, off, range_min) || !readLe(d, off, range_max) ||
         !readLe(d, off, sweep_dir) || !readLe(d, off, n) || n == 0u || n > kGzs1MaxScanBeams)
@@ -56,6 +57,22 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
 
     const std::size_t need = static_cast<std::size_t>(n) * (2u * sizeof(float) + sizeof(int32_t));
     if (off + need > d.size()) return;
+
+    bool    has_acq_trailer   = false;
+    int64_t acq_start_mono_ns = 0;
+    int64_t acq_end_mono_ns   = 0;
+    if ((pkt_flags & gazebo_sim::kSweptPktFlagHasAcqMonoNs) != 0u)
+    {
+        std::size_t trailer_off = off + need;
+        if (readLe(d, trailer_off, acq_start_mono_ns) && readLe(d, trailer_off, acq_end_mono_ns))
+        {
+            has_acq_trailer = true;
+        }
+    }
+
+    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+    const gazebo_sim::RelayLidarTiming timing = gazebo_sim::resolveRelayLidarAcquisitionTiming(
+        has_acq_trailer, acq_start_mono_ns, acq_end_mono_ns, recv_mono_ns, sim_start_ns, sim_end_ns, sim_rate);
 
     const std::size_t slot     = sensor_id == 0u ? 0u : 1u;
     void            *&pub_sock = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
@@ -79,18 +96,23 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     off += static_cast<std::size_t>(n) * sizeof(float);
     std::memcpy(p.beam_time_offset_us.data(), &d[off], static_cast<std::size_t>(n) * sizeof(int32_t));
 
-    const double  sim_rate    = current_sim_rate_.load(std::memory_order_acquire);
-    const int64_t end_mono_ns = steadyNowNs();
-    const int64_t sim_dur_ns  = sim_end_ns >= sim_start_ns ? (sim_end_ns - sim_start_ns) : 0;
-    const int64_t host_dur_ns = gazebo_sim::scaleScanDurationNsForHostClock(sim_dur_ns, sim_rate);
-    gazebo_sim::scaleBeamTimeOffsetsUsForHostClock(p.beam_time_offset_us, sim_rate);
-    p.scan_end_ns   = end_mono_ns;
-    p.scan_start_ns = end_mono_ns - host_dur_ns;
+    if (timing.valid)
+    {
+        gazebo_sim::scaleBeamOffsetsUsToAcqSpan(
+            p.beam_time_offset_us, sim_start_ns, sim_end_ns, timing.scan_start_ns, timing.scan_end_ns);
+    }
+    else
+    {
+        gazebo_sim::scaleBeamTimeOffsetsUsForHostClock(p.beam_time_offset_us, sim_rate);
+    }
+    p.scan_start_ns = timing.scan_start_ns;
+    p.scan_end_ns   = timing.scan_end_ns;
 
     Gzs1Origin origin;
     origin.sensor_id     = sensor_id;
     origin.seq           = sensor_id == 0u ? ++lidar0_seq_ : ++lidar1_seq_;
-    origin.stamp_mono_ns = end_mono_ns;
+    origin.stamp_mono_ns = timing.stamp_mono_ns;
+    origin.flags         = timing.header_flags;
 
     auto &send_buf = lidar_send_buf_[slot];
     encodeLidarScanInto(origin, p, send_buf);

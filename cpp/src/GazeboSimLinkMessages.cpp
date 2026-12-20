@@ -120,7 +120,7 @@ void writeHeader(std::vector<uint8_t> &out, const FrameOrigin &origin, MessageTy
     putU16(out, kVersion);
     putU16(out, static_cast<uint16_t>(type));
     putU16(out, origin.sensor_id);
-    putU16(out, 0u);
+    putU16(out, origin.flags);
     putU32(out, origin.seq);
     putI64(out, origin.stamp_mono_ns);
     putU32(out, payload_bytes);

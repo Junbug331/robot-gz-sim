@@ -591,11 +591,21 @@ TEST(SweptLidarPolicy, ActiveFanTimingAndRevolutionCadence)
         for (size_t frame = 0; frame < packets.size(); ++frame)
         {
             const auto &packet = packets[frame];
-            ASSERT_EQ(packet.size(), 48u + 12u * beams);
-            size_t cursor = 8;  // SWPT magic, sensor id and padding
+            const size_t base_bytes = 48u + 12u * beams;
+            ASSERT_EQ(packet.size(), base_bytes + 16u);
+            size_t cursor = 6;  // SWPT magic + sensor_id -> pad/flags uint16
+            uint16_t pad_flags = 0;
+            ASSERT_TRUE(detail::readLittleEndian(packet, cursor, pad_flags));
+            EXPECT_EQ(pad_flags, 0x0001u);
             int64_t start_ns, end_ns;
             ASSERT_TRUE(detail::readLittleEndian(packet, cursor, start_ns));
             ASSERT_TRUE(detail::readLittleEndian(packet, cursor, end_ns));
+            size_t trailer_cursor = base_bytes;
+            int64_t acq_start_mono_ns = 0, acq_end_mono_ns = 0;
+            ASSERT_TRUE(detail::readLittleEndian(packet, trailer_cursor, acq_start_mono_ns));
+            ASSERT_TRUE(detail::readLittleEndian(packet, trailer_cursor, acq_end_mono_ns));
+            EXPECT_GT(acq_start_mono_ns, 0);
+            EXPECT_LE(acq_start_mono_ns, acq_end_mono_ns);
             EXPECT_EQ(start_ns, expected_start_ns);
             EXPECT_EQ(end_ns - start_ns, span_ns);
             EXPECT_EQ(published_ms[frame], (expected_start_ns + span_ns + 999999) / 1000000);
@@ -719,7 +729,7 @@ TEST(SweptLidarPolicy, MovingRigCastsEachSliceAtItsOwnTick)
     ASSERT_EQ(lidar.publishedScanCount(), 1u);
     std::unique_lock<std::mutex> lock(mutex);
     ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return !packet.empty(); }));
-    ASSERT_EQ(packet.size(), 48u + 12u * 811u);
+    ASSERT_EQ(packet.size(), 48u + 12u * 811u + 16u);
 
     std::vector<float> ranges(811);
     size_t cursor = 48;
@@ -913,7 +923,11 @@ TEST(SweptLidarPolicy, MarkerServicePreservesSweptPacket)
         std::lock_guard<std::mutex> lock(mutex);
         ASSERT_TRUE(saw_rays);
     }
-    EXPECT_EQ(scan(), without_marker);
+    const std::string with_marker = scan();
+    constexpr size_t kBasePacketBytes = 48u + 12u * 32u;
+    ASSERT_EQ(without_marker.size(), kBasePacketBytes + 16u);
+    ASSERT_EQ(with_marker.size(), kBasePacketBytes + 16u);
+    EXPECT_EQ(with_marker.substr(0, kBasePacketBytes), without_marker.substr(0, kBasePacketBytes));
 }
 
 TEST(SweptLidarPolicy, CausalSe3SpinWithLeverArmMatchesAnalyticalWall)

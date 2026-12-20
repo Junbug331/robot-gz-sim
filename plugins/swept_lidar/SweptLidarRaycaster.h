@@ -2,6 +2,7 @@
 
 #include "SweptLidarWorldCache.h"
 
+#include <gazebo_sim_policy/LidarAcquisitionTiming.h>
 #include <gazebo_sim_policy/PrimitiveRaycaster.h>
 #include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
@@ -109,6 +110,9 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
                                       double max_range_m, int32_t sweep_direction, uint32_t num_beams,
                                       const std::vector<float> &ranges_buf,
                                       const std::vector<float> &intensities_buf,
-                                      const std::vector<int32_t> &offsets_us_buf);
+                                      const std::vector<int32_t> &offsets_us_buf,
+                                      bool acq_mono_valid = false,
+                                      int64_t acq_start_mono_ns = 0,
+                                      int64_t acq_end_mono_ns = 0);
 
 }  // namespace gazebo_sim

@@ -70,11 +70,14 @@ struct Header
     uint32_t reserved      = 0;
 };
 
+inline constexpr uint16_t kHeaderFlagAcquisitionTimeValid = 1u << 0;
+
 struct FrameOrigin
 {
     uint16_t sensor_id     = 0;
     uint32_t seq           = 0;
     int64_t  stamp_mono_ns = 0;
+    uint16_t flags         = 0;
 };
 
 enum class WheelSide : std::size_t

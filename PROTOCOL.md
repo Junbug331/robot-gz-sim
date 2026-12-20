@@ -36,7 +36,7 @@ Header timestamps are Linux `CLOCK_MONOTONIC` nanoseconds (`int64_t`), matching 
 | 4 | 2 | `uint16` | `version` | `1` |
 | 6 | 2 | `uint16` | `type` | `1`=`GZ_WHEEL_STATE`, `2`=`GZ_LIDAR_SCAN`, `3`=`GZ_IMU_SAMPLE`, `4`=`GZ_LIFT_FRAME`, `5`=`GZ_ARM_STATE`, `6`=`GZ_CAMERA_FRAME`, `7`=`GZ_CAMERA_REP`, `8`=`GZ_DEPTH_FRAME`, `9`=`GZ_SIM_CLOCK`, `10`=`GZ_GRIPPER_STATE`, `101`=`GZ_WHEEL_CMD`, `102`=`GZ_ARM_CMD`, `103`=`GZ_CAMERA_REQ`, `104`=`GZ_GRIPPER_CMD` |
 | 8 | 2 | `uint16` | `sensor_id` | LiDAR index (`0`, `1`); a camera frame's catalog `sensor_id`; a camera control request's `camera_devices` id; `0` for wheels/IMU/lift and the catalog |
-| 10 | 2 | `uint16` | `flags` | Reserved header flags (`0`) |
+| 10 | 2 | `uint16` | `flags` | Header flags (`0` by default; for `GZ_LIDAR_SCAN`, bit 0 `0x0001` = `kGzs1HeaderFlagAcquisitionTimeValid`: `scan_start_ns` is a verified conservative lower bound on beam 0 acquisition and `scan_end_ns == stamp_mono_ns` is the unclamped sweep completion instant in `CLOCK_MONOTONIC` ns; `0` means acquisition timing provenance is unknown) |
 | 12 | 4 | `uint32` | `seq` | Monotonically increasing sequence number per socket |
 | 16 | 8 | `int64` | `stamp_mono_ns` | `CLOCK_MONOTONIC` nanosecond timestamp of the data instant |
 | 24 | 4 | `uint32` | `payload_bytes` | Exact byte length of payload following the 32-byte header |

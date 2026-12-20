@@ -404,6 +404,16 @@ if(BUILD_TESTING)
     target_compile_options(test_contact_monitor PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_contact_monitor COMMAND test_contact_monitor)
 
+    add_executable(test_lidar_acquisition_timing
+        ../cpp/tests/test_lidar_acquisition_timing.cpp
+    )
+    target_link_libraries(test_lidar_acquisition_timing PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_lidar_acquisition_timing PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_lidar_acquisition_timing COMMAND test_lidar_acquisition_timing)
+
     add_executable(test_diff_drive_plugin_policy
         tests/test_diff_drive_plugin_policy.cpp
     )

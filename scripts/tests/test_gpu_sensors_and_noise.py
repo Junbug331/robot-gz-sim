@@ -1212,6 +1212,26 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
         self.assertIn('raw_cutoff_rad="1.56"', cam4_block)
         self.assertNotIn('src_projection="rectilinear"', cam4_block)
 
+    def test_gzs1_wire_flags_and_gpu_lidar_unknown_provenance(self) -> None:
+        """gzs1_wire exposes header flags (default 0) and gpu_lidar composer emits flags=0 (post-IPC unknown)."""
+        import gzs1_wire
+
+        f0 = gzs1_wire.encode_lidar_scan(
+            0, 1, 2000, 1000, 2000, -1.0, 0.5, 0.05, 25.0, 1, [2.0, 3.0], [100.0, 100.0], [0, 1]
+        )
+        d0 = gzs1_wire.decode_lidar_scan(f0)
+        self.assertEqual(d0["flags"], 0)
+
+        f1 = gzs1_wire.encode_lidar_scan(
+            0, 2, 2000, 1000, 2000, -1.0, 0.5, 0.05, 25.0, 1, [2.0, 3.0], [100.0, 100.0], [0, 1],
+            flags=gzs1_wire.GZS1_HEADER_FLAG_ACQ_TIME_VALID,
+        )
+        d1 = gzs1_wire.decode_lidar_scan(f1)
+        self.assertEqual(d1["flags"], 0x0001)
+
+        src = (SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts" / "gpu_lidar_swept_composer.py").read_text(encoding="utf-8")
+        self.assertNotIn("GZS1_HEADER_FLAG_ACQ_TIME_VALID", src)
+
 
 if __name__ == "__main__":
     unittest.main()

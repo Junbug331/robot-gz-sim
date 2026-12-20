@@ -43,7 +43,7 @@ void writeHeader(std::vector<uint8_t> &buf, const Gzs1Origin &origin, Gzs1Messag
     putLe<uint16_t>(buf, kGzs1Version);
     putLe<uint16_t>(buf, static_cast<uint16_t>(type));
     putLe<uint16_t>(buf, origin.sensor_id);
-    putLe<uint16_t>(buf, 0u);
+    putLe<uint16_t>(buf, origin.flags);
     putLe<uint32_t>(buf, origin.seq);
     putLe<int64_t>(buf, origin.stamp_mono_ns);
     putLe<uint32_t>(buf, payload_bytes);

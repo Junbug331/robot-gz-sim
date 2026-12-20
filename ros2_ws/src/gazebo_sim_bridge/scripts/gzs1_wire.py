@@ -13,6 +13,7 @@ import sys
 import time
 
 GZS1_MAGIC = 0x31535A47
+GZS1_HEADER_FLAG_ACQ_TIME_VALID = 0x0001
 PLUGIN_WCMD_MAGIC = 0x444D4357
 
 
@@ -64,12 +65,17 @@ def encode_plugin_wheel_cmd(enable, left_vel, right_vel, watchdog_ms=400, accel=
     )
 
 
-def decode_header(buf):
+def decode_header_with_flags(buf):
     if len(buf) < 32:
         raise ValueError("short GZS1 frame")
-    magic, ver, mtype, sid, _, seq, stamp_ns, pbytes, _ = struct.unpack_from("<IHHHHIqII", buf, 0)
+    magic, ver, mtype, sid, flags, seq, stamp_ns, pbytes, _ = struct.unpack_from("<IHHHHIqII", buf, 0)
     if magic != GZS1_MAGIC or ver != 1 or pbytes != len(buf) - 32:
         raise ValueError(f"bad GZS1 header magic={magic:#x} ver={ver} pbytes={pbytes} len={len(buf)}")
+    return mtype, sid, flags, seq, stamp_ns
+
+
+def decode_header(buf):
+    mtype, sid, _, seq, stamp_ns = decode_header_with_flags(buf)
     return mtype, sid, seq, stamp_ns
 
 
@@ -107,6 +113,7 @@ def encode_lidar_scan(
     ranges,
     intensities=(),
     offsets_us=(),
+    flags=0,
 ):
     n = len(ranges)
     ic = len(intensities)
@@ -118,7 +125,7 @@ def encode_lidar_scan(
         1,
         2,
         int(sensor_id),
-        0,
+        int(flags) & 0xFFFF,
         int(seq),
         int(stamp_ns),
         payload_bytes,
@@ -148,7 +155,7 @@ def encode_lidar_scan(
 
 
 def decode_lidar_scan(buf):
-    mtype, sid, seq, stamp_ns = decode_header(buf)
+    mtype, sid, flags, seq, stamp_ns = decode_header_with_flags(buf)
     if mtype != 2:
         raise ValueError(f"expected type 2 got {mtype}")
     s_ns, e_ns, amin, ainc, rmin, rmax, sdir, n, ic, tc = struct.unpack_from("<qqffffiIII", buf, 32)
@@ -160,6 +167,7 @@ def decode_lidar_scan(buf):
     offsets_us = struct.unpack_from(f"<{tc}i", buf, off) if tc else ()
     return {
         "sensor_id": sid,
+        "flags": flags,
         "seq": seq,
         "stamp_ns": stamp_ns,
         "scan_start_ns": s_ns,
