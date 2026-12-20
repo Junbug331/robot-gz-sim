@@ -66,6 +66,9 @@ init_robot_defaults() {
     CAMERA_FPS=""
     ENABLE_JOYSTICK=0
     JOYSTICK_DEVICE="${JOYSTICK_DEFAULT_DEVICE}"
+    SIM_SLOT="${GAZEBO_SIM_SLOT:-${BUILDPOOL_SIM_SLOT:-0}}"
+    WEB_CPUSET_CPUS="${GZ_WEB_CPUSET:-}"
+    WEB_DOCKER_LABELS=()
     DRY_RUN=0
     EXTRA_SIM_ARGS=()
     LOG_SAVE_KEYS=(LOG_SAVE SLAM_LOG_SAVE MOTOR_LOG_SAVE NAV_LOG_SAVE FMS_LOG_SAVE CALIB_LOG_SAVE DATASET_LOG_SAVE)
@@ -137,6 +140,8 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --disable-imu               Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml
   --joystick                  Opt-in least-privilege host /dev/input/js* passthrough
   --joystick-device <path>    Host input device under /dev/input/* (implies --joystick)
+  --slot <0..9>               Parallel simulation slot (default: $GAZEBO_SIM_SLOT / $BUILDPOOL_SIM_SLOT / 0; shifts GZS1 ports by slot*100)
+  --cpuset-cpus <spec>        Optional Docker --cpuset-cpus pin for ephemeral web_live (default: $GZ_WEB_CPUSET)
   --dry-run                   Validate config/world/ports, stage+verify map, print commands, and exit 0
 EOF
 }
@@ -206,6 +211,8 @@ parse_robot_args() {
             --disable-imu) DISABLE_IMU=1; shift ;;
             --joystick) ENABLE_JOYSTICK=1; shift ;;
             --joystick-device) require_val "$@"; ENABLE_JOYSTICK=1; JOYSTICK_DEVICE="$2"; shift 2 ;;
+            --slot) require_val "$@"; SIM_SLOT="$2"; shift 2 ;;
+            --cpuset-cpus) require_val "$@"; WEB_CPUSET_CPUS="$2"; shift 2 ;;
             --dry-run) DRY_RUN=1; shift ;;
             --) shift; EXTRA_SIM_ARGS=("$@"); break ;;
             -h|--help) usage; exit 0 ;;
@@ -281,6 +288,33 @@ validate_robot_args() {
     fi
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_robot" || exit $?
+    fi
+    if ! [[ "$SIM_SLOT" =~ ^[0-9]$ ]]; then
+        echo "[run_gazebo_robot] REFUSED: invalid --slot '${SIM_SLOT}' (expected integer 0..9)" >&2; exit 2
+    fi
+    if [ -n "$WEB_CPUSET_CPUS" ] && ! [[ "$WEB_CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
+        echo "[run_gazebo_robot] REFUSED: invalid --cpuset-cpus '${WEB_CPUSET_CPUS}' (expected e.g. 0-7 or 0,2,4-7)" >&2; exit 2
+    fi
+    WEB_DOCKER_LABELS=()
+    if [ -n "${GZ_WEB_DOCKER_LABELS:-}" ]; then
+        if [[ "${GZ_WEB_DOCKER_LABELS}" == *$'\n'* ]] || [[ "${GZ_WEB_DOCKER_LABELS}" == *$'\r'* ]]; then
+            echo "[run_gazebo_robot] REFUSED: GZ_WEB_DOCKER_LABELS must not contain newlines" >&2; exit 2
+        fi
+        local _raw_labels="${GZ_WEB_DOCKER_LABELS//,/ }"
+        local -a _label_tokens=()
+        IFS=$' \t' read -r -a _label_tokens <<< "$_raw_labels"
+        local _lbl _lkey
+        for _lbl in "${_label_tokens[@]}"; do
+            [ -n "$_lbl" ] || continue
+            if [[ "$_lbl" != *=* ]]; then
+                echo "[run_gazebo_robot] REFUSED: invalid GZ_WEB_DOCKER_LABELS entry '${_lbl}' (expected key=value)" >&2; exit 2
+            fi
+            _lkey="${_lbl%%=*}"
+            if ! [[ "$_lkey" =~ ^[A-Za-z0-9_./-]+$ ]]; then
+                echo "[run_gazebo_robot] REFUSED: invalid GZ_WEB_DOCKER_LABELS key '${_lkey}' (expected [A-Za-z0-9_./-]+)" >&2; exit 2
+            fi
+            WEB_DOCKER_LABELS+=("$_lbl")
+        done
     fi
 
     local selection
@@ -380,11 +414,19 @@ PY
         detect_manual_dev_container
     fi
 
-    local check_ports="26550,26551,26560,26561,26570"
-    if [ "$ENABLE_ARM" -eq 1 ]; then check_ports="${check_ports},26582,26583"; fi
-    if [ "$ENABLE_CAMERAS" -eq 1 ]; then check_ports="${check_ports},26586,26587,26590"; fi
-    if [ "$ENABLE_DEPTH" -eq 1 ]; then check_ports="${check_ports},26575,26576"; fi
-    if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then check_ports="${check_ports},26549"; fi
-    if [ "$NEED_WEB" -eq 1 ]; then check_ports="${check_ports},${WEB_PORT}"; fi
+    local slot_offset=$((SIM_SLOT * 100))
+    local -a check_port_list=(
+        $((26550 + slot_offset)) $((26551 + slot_offset))
+        $((26560 + slot_offset)) $((26561 + slot_offset))
+        $((26570 + slot_offset))
+    )
+    if [ "$ENABLE_ARM" -eq 1 ]; then check_port_list+=($((26582 + slot_offset)) $((26583 + slot_offset))); fi
+    if [ "$ENABLE_GRIPPER" -eq 1 ]; then check_port_list+=($((26584 + slot_offset)) $((26585 + slot_offset))); fi
+    if [ "$ENABLE_CAMERAS" -eq 1 ]; then check_port_list+=($((26586 + slot_offset)) $((26587 + slot_offset)) $((26590 + slot_offset))); fi
+    if [ "$ENABLE_DEPTH" -eq 1 ]; then check_port_list+=($((26575 + slot_offset)) $((26576 + slot_offset))); fi
+    if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then check_port_list+=($((26549 + slot_offset))); fi
+    if [ "$NEED_WEB" -eq 1 ]; then check_port_list+=("$WEB_PORT"); fi
+    local check_ports
+    check_ports="$(IFS=,; printf '%s' "${check_port_list[*]}")"
     python3 -B "${SIM_SCRIPTS}/checks/check_loopback_ports.py" --ports "$check_ports"
 }

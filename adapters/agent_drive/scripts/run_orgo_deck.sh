@@ -156,12 +156,8 @@ fi
 resolve_gazebo_web_binary "$repo" "" "$binary" 0 "Gazebo/OrgoDeck" || exit $?
 web_bin="$(realpath -e -- "$WEB_BIN")"
 web_extra_mounts=()
-if [[ "$web_bin" == "${repo}/"* ]]; then
-    cont_web_bin="/opt/agent_drive/${web_bin#"$repo/"}"
-else
-    web_extra_mounts+=(--mount "type=bind,src=${web_bin},dst=/run/agent_drive_web_live,readonly")
-    cont_web_bin="/run/agent_drive_web_live"
-fi
+append_ephemeral_web_binary_mounts web_extra_mounts "$web_bin" "$repo"
+cont_web_bin="/run/agent_drive_web_live"
 
 # Validate world & optional map folder before spawning Docker.
 resolved_world=""

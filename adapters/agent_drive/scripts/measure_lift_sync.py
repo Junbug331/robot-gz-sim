@@ -20,16 +20,38 @@ if _RUNTIME_DIR not in sys.path:
 from process_guard import stop_process  # noqa: E402
 
 GZ_ENTRYPOINT = "/usr/local/bin/gazebo_sim_entrypoint.sh"
-_GZ_WHEEL_MARKER = b"Gazebo Sim wheels (the motor file's gazebo: block)"
+_GZ_WHEEL_MARKER = b"Gazebo Sim wheels"
 _GZ_LIDAR_MARKER = b"[LiDAR-Gazebo]"
+
+
+def _find_device_plugins_dir(bin_path: Path) -> Path | None:
+    resolved = bin_path.expanduser().resolve()
+    for cand in (resolved.parent / "device_plugins", resolved.parent.parent / "device_plugins"):
+        if cand.is_dir():
+            return cand.resolve()
+    return None
 
 
 def is_gazebo_on_binary(bin_path: Path) -> bool:
     try:
-        data = bin_path.read_bytes()
+        resolved = bin_path.expanduser().resolve()
+        data = resolved.read_bytes()
     except OSError:
         return False
-    return (_GZ_WHEEL_MARKER in data) and (_GZ_LIDAR_MARKER in data)
+    if _GZ_WHEEL_MARKER not in data:
+        return False
+    if _GZ_LIDAR_MARKER in data:
+        return True
+    for cand_dir in (resolved.parent / "device_plugins", resolved.parent.parent / "device_plugins"):
+        so_path = cand_dir / "sim_devices_lidar_plugin.so"
+        drv_path = cand_dir / "sim_devices_lidar_plugin.driver"
+        if so_path.is_file() and drv_path.is_file() and not drv_path.is_symlink():
+            try:
+                if _GZ_LIDAR_MARKER in so_path.read_bytes():
+                    return True
+            except OSError:
+                continue
+    return False
 
 
 def resolve_web_binary(repo_root: Path, explicit: str) -> tuple[Path, str]:
@@ -619,20 +641,32 @@ def start_stack(args, tmp_dir, repo_root: Path, web_rel: str) -> ManagedStack:
         uid, gid = os.getuid(), os.getgid()
         omp_threads = os.environ.get("OMP_NUM_THREADS") or "4"
         omp_wait = os.environ.get("OMP_WAIT_POLICY") or "passive"
+        web_bin = (repo_root / web_rel).resolve()
+        web_extra_mounts: list[str] = [
+            "--mount", f"type=bind,src={web_bin},dst=/run/agent_drive_web_live,readonly",
+        ]
+        dp_dir = _find_device_plugins_dir(web_bin)
+        if dp_dir is not None:
+            web_extra_mounts.extend(["--mount", f"type=bind,src={dp_dir},dst=/run/device_plugins,readonly"])
+        if (web_bin.parent / "lib").is_dir():
+            web_extra_mounts.extend(["--mount", f"type=bind,src={(web_bin.parent / 'lib').resolve()},dst=/run/lib,readonly"])
+        elif (repo_root / "config" / "lib").is_dir():
+            web_extra_mounts.extend(["--mount", f"type=bind,src={(repo_root / 'config' / 'lib').resolve()},dst=/run/lib,readonly"])
         stack.web_proc = subprocess.Popen(
             ["docker", "run", "--rm", "--pull=never", "--cidfile", str(stack.web_cid_file),
              "--network", f"container:{stack.sim_id}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
              "--user", f"{uid}:{gid}",
              "--mount", f"type=bind,src={repo_root},dst=/opt/agent_drive,readonly",
              "--mount", f"type=bind,src={tmp_dir},dst=/run/orgo-deck",
+             *web_extra_mounts,
              "--workdir", "/run/orgo-deck",
              "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1",
              "-e", f"OMP_NUM_THREADS={omp_threads}", "-e", f"OMP_WAIT_POLICY={omp_wait}",
              "-e", "HOME=/run/orgo-deck/home",
              "-e", "AGENT_DRIVE_TOOLS_DIR=/run/orgo-deck/tools", "--entrypoint", "/bin/bash", args.web_image, "-ec",
-             'exec "/opt/agent_drive/$1" /run/orgo-deck/profile/main.yaml '
-             '"--port=$2" --frontend-dir=/opt/agent_drive/web/frontend',
-             "_", web_rel, str(args.port)],
+             'exec /run/agent_drive_web_live /run/orgo-deck/profile/main.yaml '
+             '"--port=$1" --frontend-dir=/opt/agent_drive/web/frontend',
+             "_", str(args.port)],
             stdout=stack.web_log, stderr=subprocess.STDOUT, start_new_session=True,
         )
 

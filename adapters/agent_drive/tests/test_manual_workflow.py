@@ -133,7 +133,16 @@ class ManualWorkflowTests(unittest.TestCase):
             elf_bad.write_bytes(b"\x7fELF" + b"\x00" * 60)
             elf_bad.chmod(0o755)
 
-            # Fake ELF binary WITH ../device_plugins/sim_devices_lidar_plugin.so
+            # Fake ELF binary WITH ../device_plugins/sim_devices_lidar_plugin.so ONLY (missing .driver -> refused!)
+            build_so_only = root / "build_so_only"
+            (build_so_only / "app").mkdir(parents=True)
+            (build_so_only / "device_plugins").mkdir(parents=True)
+            elf_so_only = build_so_only / "app" / "agent_drive_web_live"
+            elf_so_only.write_bytes(b"\x7fELF" + b"\x00" * 60)
+            elf_so_only.chmod(0o755)
+            (build_so_only / "device_plugins" / "sim_devices_lidar_plugin.so").write_bytes(b"\x7fELF")
+
+            # Fake ELF binary WITH BOTH ../device_plugins/sim_devices_lidar_plugin.{so,driver}
             build_ok = root / "build_ok"
             (build_ok / "app").mkdir(parents=True)
             (build_ok / "device_plugins").mkdir(parents=True)
@@ -141,13 +150,21 @@ class ManualWorkflowTests(unittest.TestCase):
             elf_ok.write_bytes(b"\x7fELF" + b"\x00" * 60)
             elf_ok.chmod(0o755)
             (build_ok / "device_plugins" / "sim_devices_lidar_plugin.so").write_bytes(b"\x7fELF")
+            (build_ok / "device_plugins" / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
+
+            # Legacy monolithic ELF with embedded [LiDAR-Gazebo] and no device_plugins/ dir
+            build_mono = root / "build_mono"
+            (build_mono / "app").mkdir(parents=True)
+            elf_mono = build_mono / "app" / "agent_drive_web_live"
+            elf_mono.write_bytes(b"\x7fELF\x00\x00[LiDAR-Gazebo]\x00")
+            elf_mono.chmod(0o755)
 
             # Non-ELF shell stub (used by unit test mocks) must never be falsely rejected
             stub_sh = root / "stub_web_live"
             stub_sh.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
             stub_sh.chmod(0o755)
 
-            def _run_guard(target: Path, manual: int = 1) -> subprocess.CompletedProcess:
+            def _run_guard(target: Path, manual: int = 1, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
                 cmd = (
                     f'set -euo pipefail; '
                     f'source "{SCRIPTS_DIR}/lib/staging.sh"; '
@@ -157,12 +174,21 @@ class ManualWorkflowTests(unittest.TestCase):
                     f'AGENT_CONTAINER=""; MANUAL_DEV_CONTAINER=""; '
                     f'check_web_binary_sim_plugins'
                 )
-                return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, timeout=15, check=False)
+                env = dict(os.environ, **(extra_env or {}))
+                return subprocess.run(["bash", "-c", cmd], env=env, capture_output=True, text=True, timeout=15, check=False)
 
             p_bad = _run_guard(elf_bad, manual=1)
             self.assertEqual(p_bad.returncode, 2, p_bad.stdout + p_bad.stderr)
             self.assertIn("sim_devices_lidar_plugin.so", p_bad.stderr)
             self.assertIn("-DBUILD_SIM_DEVICES=ON", p_bad.stderr)
+
+            # Dead AGENT_DRIVE_DEVICE_PLUGINS_DIR must NOT bypass refusal
+            p_dead_env = _run_guard(elf_bad, manual=1, extra_env={"AGENT_DRIVE_DEVICE_PLUGINS_DIR": str(build_ok / "device_plugins")})
+            self.assertEqual(p_dead_env.returncode, 2, p_dead_env.stdout + p_dead_env.stderr)
+
+            # .so without .driver must be refused
+            p_so_only = _run_guard(elf_so_only, manual=1)
+            self.assertEqual(p_so_only.returncode, 2, p_so_only.stdout + p_so_only.stderr)
 
             p_bad_managed = _run_guard(elf_bad, manual=0)
             self.assertEqual(p_bad_managed.returncode, 2, p_bad_managed.stdout + p_bad_managed.stderr)
@@ -171,23 +197,36 @@ class ManualWorkflowTests(unittest.TestCase):
             p_ok = _run_guard(elf_ok, manual=1)
             self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
 
+            p_mono = _run_guard(elf_mono, manual=0)
+            self.assertEqual(p_mono.returncode, 0, p_mono.stdout + p_mono.stderr)
+
             p_stub = _run_guard(stub_sh, manual=0)
             self.assertEqual(p_stub.returncode, 0, p_stub.stdout + p_stub.stderr)
 
-            # Also verify Terminal 2 env.sh run_agent_drive_web_live() catches missing plugin immediately.
-            env_cmd = (
-                f'set -euo pipefail; '
-                f'source "{SCRIPTS_DIR}/gazebo_robot_helpers.sh"; '
-                f'source "{SCRIPTS_DIR}/lib/manual_mode.sh"; '
-                f'RUN_DIR="{run_dir}"; CONT_RUN_DIR="{run_dir}"; LOG_DIR="{root}/logs"; CONT_LOG_DIR="{root}/logs"; '
-                f'MAP_FILE="maps/test.pcd"; WEB_PORT=9096; ROBOT_STEM="tb3_pi_omx"; MAP_STEM="test"; '
-                f'ENABLE_ARM=0; ARM_INTERLOCK_KEY=ROBOT_MANIPULATOR_OBSERVE_ONLY; '
-                f'write_manual_env_sh; source "{run_dir}/env.sh"; '
-                f'run_agent_drive_web_live "{elf_bad}"'
-            )
-            p_t2_bad = subprocess.run(["bash", "-c", env_cmd], capture_output=True, text=True, timeout=15, check=False)
+            # Also verify Terminal 2 env.sh run_agent_drive_web_live() catches missing plugin or missing .driver immediately.
+            def _run_t2(target: Path, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+                env_cmd = (
+                    f'set -euo pipefail; '
+                    f'source "{SCRIPTS_DIR}/gazebo_robot_helpers.sh"; '
+                    f'source "{SCRIPTS_DIR}/lib/manual_mode.sh"; '
+                    f'RUN_DIR="{run_dir}"; CONT_RUN_DIR="{run_dir}"; LOG_DIR="{root}/logs"; CONT_LOG_DIR="{root}/logs"; '
+                    f'MAP_FILE="maps/test.pcd"; WEB_PORT=9096; ROBOT_STEM="tb3_pi_omx"; MAP_STEM="test"; '
+                    f'ENABLE_ARM=0; ARM_INTERLOCK_KEY=ROBOT_MANIPULATOR_OBSERVE_ONLY; '
+                    f'write_manual_env_sh; source "{run_dir}/env.sh"; '
+                    f'run_agent_drive_web_live "{target}"'
+                )
+                env = dict(os.environ, **(extra_env or {}))
+                return subprocess.run(["bash", "-c", env_cmd], env=env, capture_output=True, text=True, timeout=15, check=False)
+
+            p_t2_bad = _run_t2(elf_bad)
             self.assertEqual(p_t2_bad.returncode, 2, p_t2_bad.stdout + p_t2_bad.stderr)
             self.assertIn("-DBUILD_SIM_DEVICES=ON", p_t2_bad.stderr)
+
+            p_t2_so_only = _run_t2(elf_so_only)
+            self.assertEqual(p_t2_so_only.returncode, 2, p_t2_so_only.stdout + p_t2_so_only.stderr)
+
+            p_t2_dead_env = _run_t2(elf_bad, extra_env={"AGENT_DRIVE_DEVICE_PLUGINS_DIR": str(build_ok / "device_plugins")})
+            self.assertEqual(p_t2_dead_env.returncode, 2, p_t2_dead_env.stdout + p_t2_dead_env.stderr)
 
 
 if __name__ == "__main__":

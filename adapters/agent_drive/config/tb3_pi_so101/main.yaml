@@ -46,8 +46,7 @@ lidar:
   num_lidars: 1
   lidar_0:
     type: gazebo
-    # Temporary placeholder accepted by current simulatedModelProblem() until feat/device-ports registers lds_02.
-    simulated_model: stl27l
+    simulated_model: lds_02
     lidar_ip: "127.0.0.1"
     lidar_port: 26560
     min_range_m: 0.16
