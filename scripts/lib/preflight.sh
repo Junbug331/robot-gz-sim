@@ -271,6 +271,40 @@ check_world_primitives_guard() {
     fi
 }
 
+check_actor_spawn_clearance_guard() {
+    [ "${ALLOW_CLOSE_ACTOR_SPAWN:-0}" -eq 1 ] && return 0
+    [ -n "${FLEET_YAML:-}" ] && return 0
+    [ -n "${WORLD_HOST_PATH:-}" ] && [ -f "$WORLD_HOST_PATH" ] || return 0
+    local model_yaml="${SIM_DIR}/models/${ROBOT_STEM}/model.yaml"
+    [ -f "$model_yaml" ] || return 0
+    [ -f "${RUNTIME_DIR}/check_actor_spawn_clearance.py" ] || return 0
+
+    local -a spawn_args=()
+    local _arg _val
+    if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+        for _arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
+            case "$_arg" in
+                spawn_x:=*)
+                    _val="${_arg#spawn_x:=}"
+                    [ "$_val" != "auto" ] && [ -n "$_val" ] && spawn_args+=(--spawn-x "$_val")
+                    ;;
+                spawn_y:=*)
+                    _val="${_arg#spawn_y:=}"
+                    [ "$_val" != "auto" ] && [ -n "$_val" ] && spawn_args+=(--spawn-y "$_val")
+                    ;;
+                spawn_yaw:=*)
+                    _val="${_arg#spawn_yaw:=}"
+                    [ "$_val" != "auto" ] && [ -n "$_val" ] && spawn_args+=(--spawn-yaw "$_val")
+                    ;;
+            esac
+        done
+    fi
+    python3 -B "${RUNTIME_DIR}/check_actor_spawn_clearance.py" \
+        --world-sdf "$WORLD_HOST_PATH" \
+        --robot-model-yaml "$model_yaml" \
+        "${spawn_args[@]}"
+}
+
 run_gpu_preflight_guard() {
     local -a preflight_args=(--gpu "$GPU_ARG" --gpu-runtime "$GPU_RUNTIME_ARG" --print-env)
     if [ "$DRY_RUN" -eq 0 ] && [ "$MODE" != "gui-virtual" ]; then

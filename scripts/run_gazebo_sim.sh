@@ -46,6 +46,7 @@ validate_model_or_fleet
 resolve_world_paths
 check_docker_and_image
 check_world_primitives_guard
+check_actor_spawn_clearance_guard
 run_gpu_preflight_guard
 resolve_gpu_sensor_modes
 check_target_ports

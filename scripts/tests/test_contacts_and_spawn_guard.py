@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -198,6 +199,128 @@ class ActorSpawnClearanceGuardTests(unittest.TestCase):
         )
         self.assertEqual(p_ref.returncode, 1, p_ref.stdout + p_ref.stderr)
         self.assertFalse(json.loads(p_ref.stdout)["ok"])
+
+    def test_shipped_walking_person_worlds_pass_and_launcher_refuses_close_actor_spawn(self) -> None:
+        if str(RUNTIME_DIR) not in sys.path:
+            sys.path.insert(0, str(RUNTIME_DIR))
+        import check_actor_spawn_clearance as guard  # noqa: E402
+
+        # 1) Every shipped world with WalkingPersonPlugin passes for both lifter_amr and trolley_cart.
+        walking_worlds = [
+            p for p in sorted((SIM_ROOT / "worlds").rglob("*.sdf"))
+            if "WalkingPersonPlugin" in p.read_text(encoding="utf-8", errors="replace")
+        ]
+        self.assertGreaterEqual(len(walking_worlds), 8)
+        for robot in ("lifter_amr", "trolley_cart"):
+            model_yaml = SIM_ROOT / "models" / robot / "model.yaml"
+            for world_sdf in walking_worlds:
+                verdict = guard.check_world_actor_spawns(world_sdf, model_yaml)
+                self.assertTrue(
+                    verdict["ok"],
+                    f"{world_sdf.name} failed for {robot}: {verdict['violations']}",
+                )
+
+        # 2) Synthetic world placing a walking person 0.17 m in front of trolley_cart nose -> refused by launcher.
+        close_world_xml = """<?xml version="1.0"?>
+<sdf version="1.9">
+  <world name="close_actor_test">
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="col"><geometry><plane><normal>0 0 1</normal><size>20 20</size></plane></geometry></collision>
+      </link>
+    </model>
+    <model name="walking_worker">
+      <pose>0.90 0.0 0.0 0 0 0</pose>
+      <link name="torso">
+        <collision name="torso_col"><geometry><cylinder><radius>0.30</radius><length>1.2</length></cylinder></geometry></collision>
+      </link>
+      <plugin filename="libWalkingPersonPlugin.so" name="gazebo_sim::WalkingPersonPlugin">
+        <waypoint>0.90 0.0 0.0</waypoint>
+        <waypoint>3.00 0.0 0.0</waypoint>
+      </plugin>
+    </model>
+  </world>
+</sdf>
+"""
+        with tempfile.TemporaryDirectory(prefix="gz_close_actor_") as td:
+            sdf_path = Path(td) / "close_actor_test.sdf"
+            sdf_path.write_text(close_world_xml, encoding="utf-8")
+
+            env = dict(os.environ)
+            env.pop("BUILDPOOL_SIM_SLOT", None)
+            env.pop("GAZEBO_SIM_SLOT", None)
+            base_cmd = [
+                "bash",
+                str(SIM_ROOT / "scripts" / "run_gazebo_sim.sh"),
+                "--dry-run",
+                "--gpu",
+                "cpu",
+                "--robot",
+                "trolley_cart",
+                "--world",
+                str(sdf_path),
+                "--image",
+                "gazebo_sim:local",
+            ]
+            proc_bad = subprocess.run(base_cmd, capture_output=True, text=True, env=env, timeout=20, check=False)
+            self.assertEqual(proc_bad.returncode, 2, proc_bad.stdout + proc_bad.stderr)
+            self.assertIn("SIM_FAIL[ACTOR_SPAWN_OVERLAP]", proc_bad.stderr)
+
+            # Moving robot spawn away via spawn_x:=-2.0 clears the actor cleanly.
+            proc_clear = subprocess.run(
+                [*base_cmd, "--", "spawn_x:=-2.0"],
+                capture_output=True, text=True, env=env, timeout=20, check=False,
+            )
+            self.assertNotIn("ACTOR_SPAWN_OVERLAP", proc_clear.stderr)
+            if proc_clear.returncode != 0 and "docker" not in (proc_clear.stderr + proc_clear.stdout).lower():
+                self.fail(f"unexpected failure with cleared spawn_x=-2.0: {proc_clear.stdout}\n{proc_clear.stderr}")
+
+            # Explicit --allow-close-actor-spawn bypasses the actor-spawn refusal.
+            proc_bypass = subprocess.run(
+                [*base_cmd, "--allow-close-actor-spawn"],
+                capture_output=True, text=True, env=env, timeout=20, check=False,
+            )
+            self.assertNotIn("ACTOR_SPAWN_OVERLAP", proc_bypass.stderr)
+
+            # 3) Scripted <actor> with close waypoint_0 (no top-level <pose>) is also caught with --json exit 2.
+            actor_wp_sdf = Path(td) / "close_scripted_actor.sdf"
+            actor_wp_sdf.write_text(
+                """<?xml version="1.0"?>
+<sdf version="1.9">
+  <world name="close_scripted_actor_test">
+    <actor name="skin_close">
+      <script>
+        <trajectory id="0" type="walk">
+          <waypoint><time>0.0</time><pose>0.60 0.0 0.9 0 0 0</pose></waypoint>
+          <waypoint><time>5.0</time><pose>4.00 0.0 0.9 0 0 0</pose></waypoint>
+        </trajectory>
+      </script>
+    </actor>
+  </world>
+</sdf>
+""",
+                encoding="utf-8",
+            )
+            proc_json = subprocess.run(
+                [
+                    sys.executable,
+                    str(SPAWN_GUARD_PY),
+                    "--world-sdf",
+                    str(actor_wp_sdf),
+                    "--robot-model-yaml",
+                    str(SIM_ROOT / "models" / "trolley_cart" / "model.yaml"),
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(proc_json.returncode, 2, proc_json.stdout + proc_json.stderr)
+            verdict_json = json.loads(proc_json.stdout)
+            self.assertFalse(verdict_json["ok"])
+            self.assertEqual(verdict_json["violations"][0]["source"], "actor_waypoint_0")
 
 
 class DeadLegacyWrapperRemovalTests(unittest.TestCase):

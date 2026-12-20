@@ -27,6 +27,7 @@ init_sim_defaults() {
     ENABLE_BUMPER_CONTACT=0
     LOCAL_ASSETS=0
     ALLOW_IMAGE_MISMATCH=0
+    ALLOW_CLOSE_ACTOR_SPAWN=0
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
     DEPTH_MODE="auto"
@@ -103,6 +104,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --print-resource-path      Print GZ_SIM_RESOURCE_PATH for local native runs and exit 0
   --local-assets             Mount local models, worlds and launch scripts read-only
   --allow-image-mismatch     Opt-in bypass for checkout-vs-image model extrinsics SHA-256 guard
+  --allow-close-actor-spawn  Opt-in bypass for launch-time dynamic actor-vs-robot spawn clearance guard
   --enable-depth             Relay front and rear depth in single-robot mode (26575/26576)
   --enable-gpu-depth         Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (requires GPU)
   --depth-mode <mode>        Depth camera backend: auto, cpu (analytic), or gpu (OGRE2 stereo depth)
@@ -180,6 +182,7 @@ parse_sim_args() {
             --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
             --local-assets) LOCAL_ASSETS=1; shift ;;
             --allow-image-mismatch) ALLOW_IMAGE_MISMATCH=1; shift ;;
+            --allow-close-actor-spawn) ALLOW_CLOSE_ACTOR_SPAWN=1; shift ;;
             --enable-depth) ENABLE_DEPTH=1; shift ;;
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
