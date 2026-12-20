@@ -72,6 +72,7 @@ presets:
         imu_vib_gyro_per_mps: "0.015"
         imu_delivery_jitter_std_s: "0.00045"
         wheel_yaw_rate_slip_quad: "0.58"
+        wheel_async_dual_clock_hz: "50.0"
       trolley_cart:
         lidar_normal_intensity: "235.0"
         lidar_low_remission_intensity: "42.0"
@@ -156,6 +157,7 @@ presets:
         imu_delivery_jitter_std_s: "0.00090"
         wheel_yaw_rate_slip_quad: "0.75"
         wheel_state_rate_hz: "50.0"
+        wheel_async_dual_clock_hz: "50.0"
         hold_at_dock_enabled: "true"
         caster_stray_speckles: "true"
       trolley_cart:

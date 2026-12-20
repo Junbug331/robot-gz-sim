@@ -6,6 +6,9 @@ from launch_lib.model_loader import xacro_declares_arg
 
 OPTIONAL_XACRO_ARGS = (
     "wheel_state_rate_hz",
+    "wheel_async_dual_clock_hz",
+    "wheel_async_right_phase_s",
+    "wheel_async_clock_drift_ppm",
     "use_torque_control",
     "wheel_kp",
     "wheel_ki",

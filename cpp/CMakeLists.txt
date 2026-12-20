@@ -124,6 +124,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_diff_drive_odom_noise_model PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_diff_drive_odom_noise_model_test COMMAND test_diff_drive_odom_noise_model)
 
+    add_executable(test_async_wheel_clock_model
+        tests/test_async_wheel_clock_model.cpp
+    )
+    target_compile_features(test_async_wheel_clock_model PRIVATE cxx_std_17)
+    target_include_directories(test_async_wheel_clock_model PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_async_wheel_clock_model PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_async_wheel_clock_model_test COMMAND test_async_wheel_clock_model)
+
     add_executable(test_battery_and_hold_policy
         tests/test_battery_and_hold_policy.cpp
     )

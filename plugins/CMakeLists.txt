@@ -264,6 +264,16 @@ if(BUILD_TESTING)
     target_compile_options(test_diff_drive_odom_noise_model PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_diff_drive_odom_noise_model COMMAND test_diff_drive_odom_noise_model)
 
+    add_executable(test_async_wheel_clock_model
+        ../cpp/tests/test_async_wheel_clock_model.cpp
+    )
+    target_link_libraries(test_async_wheel_clock_model PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_async_wheel_clock_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_async_wheel_clock_model COMMAND test_async_wheel_clock_model)
+
     add_executable(test_battery_and_hold_policy
         ../cpp/tests/test_battery_and_hold_policy.cpp
     )

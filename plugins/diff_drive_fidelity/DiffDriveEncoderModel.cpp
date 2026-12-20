@@ -21,7 +21,7 @@ double wrapPi(double angle_rad)
 
 }  // namespace
 
-void DiffDriveEncoderModel::reset(uint32_t seed)
+void DiffDriveEncoderModel::reset(uint32_t seed, const AsyncWheelClockConfig &async_cfg)
 {
     have_joint_pos_     = false;
     prev_phys_left_     = 0.0;
@@ -33,10 +33,11 @@ void DiffDriveEncoderModel::reset(uint32_t seed)
     accum_steps_        = 0u;
     out_                = WheelEncoderOutput{};
     noise_model_.reset(seed);
+    async_clock_.reset(async_cfg, seed);
 }
 
 void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
-                                 double dt_s, double slip_multiplier, bool encoder_dropout)
+                                 double dt_s, double slip_multiplier, bool encoder_dropout, int64_t sim_ns)
 {
     const bool had_joint_pos = have_joint_pos_;
     if (!have_joint_pos_)
@@ -60,6 +61,7 @@ void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys
         }
         out_.enc_left_vel  = 0.0;
         out_.enc_right_vel = 0.0;
+        async_clock_.step(sim_ns, dt_s, out_.enc_left_rad, out_.enc_right_rad, 0.0, 0.0, true);
         return;
     }
 
@@ -98,6 +100,9 @@ void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys
         accum_dt_s_ += dt_s;
         ++accum_steps_;
     }
+    async_clock_.step(sim_ns, dt_s, out_.enc_left_rad, out_.enc_right_rad,
+                      had_joint_pos ? res.d_enc_left_rad : 0.0,
+                      had_joint_pos ? res.d_enc_right_rad : 0.0, false);
 }
 
 void DiffDriveEncoderModel::consumePublishWindow(double pub_dt_s, double &left_vel_rad_s, double &right_vel_rad_s)
@@ -117,6 +122,14 @@ void DiffDriveEncoderModel::consumePublishWindow(double pub_dt_s, double &left_v
     accum_d_enc_right_ = 0.0;
     accum_dt_s_        = 0.0;
     accum_steps_       = 0u;
+}
+
+void DiffDriveEncoderModel::resolvePublishedSample(double &pos_left_rad, double &pos_right_rad,
+                                                   double &vel_left_rad_s, double &vel_right_rad_s) const
+{
+    pos_left_rad  = out_.enc_left_rad;
+    pos_right_rad = out_.enc_right_rad;
+    async_clock_.applyToPublish(pos_left_rad, pos_right_rad, vel_left_rad_s, vel_right_rad_s);
 }
 
 double DiffDriveEncoderModel::quantize(uint32_t ticks_per_rev, double pos_rad) const

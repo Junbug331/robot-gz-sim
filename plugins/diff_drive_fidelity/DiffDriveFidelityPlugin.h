@@ -68,6 +68,7 @@ public:
     uint64_t publishedWheelStateCount() const { return published_state_count_; }
     uint32_t lastPublishedFaultMask() const { return last_published_fault_mask_; }
     uint32_t resolvedNoiseSeed() const { return cfg_.noise_seed; }
+    double   asyncDualClockHz() const { return cfg_.wheel_async_dual_clock_hz; }
 
 private:
     friend struct DiffDriveFidelityPluginTestAccess;
@@ -100,6 +101,7 @@ private:
     BatteryDischargeConfig   buildBatteryConfig() const;
     StandstillHoldConfig     buildHoldConfig() const;
     WheelTorqueControlConfig buildTorqueControlConfig() const;
+    AsyncWheelClockConfig    buildAsyncClockConfig() const;
     void   clearHoldForceCmds(gz::sim::EntityComponentManager &ecm);
     void   clearVelocityCmds(gz::sim::EntityComponentManager &ecm);
     void   resetState(gz::sim::EntityComponentManager *ecm);

@@ -133,6 +133,22 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     if (sdf->HasElement("bus_voltage_v")) cfg.bus_voltage_v = sdf->Get<double>("bus_voltage_v");
     if (sdf->HasElement("state_rate_hz"))
         cfg.state_rate_hz = std::clamp(sdf->Get<double>("state_rate_hz"), 10.0, 250.0);
+    if (sdf->HasElement("wheel_async_dual_clock_hz"))
+    {
+        const double raw = sdf->Get<double>("wheel_async_dual_clock_hz");
+        if (std::isfinite(raw) && raw >= 0.0)
+            cfg.wheel_async_dual_clock_hz = (raw > 0.0) ? std::clamp(raw, 5.0, 250.0) : 0.0;
+    }
+    if (sdf->HasElement("wheel_async_right_phase_s"))
+    {
+        const double raw = sdf->Get<double>("wheel_async_right_phase_s");
+        if (std::isfinite(raw)) cfg.wheel_async_right_phase_s = raw;
+    }
+    if (sdf->HasElement("wheel_async_clock_drift_ppm"))
+    {
+        const double raw = sdf->Get<double>("wheel_async_clock_drift_ppm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_async_clock_drift_ppm = std::clamp(raw, 0.0, 2000.0);
+    }
 
     if (sdf->HasElement("enable_battery_discharge"))
         cfg.enable_battery_discharge = sdf->Get<bool>("enable_battery_discharge");

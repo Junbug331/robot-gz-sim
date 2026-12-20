@@ -53,6 +53,11 @@ struct DiffDriveFidelityConfig
     double   bus_voltage_v                    = 48.0;
     double   state_rate_hz                    = 100.0;
 
+    // Opt-in independent per-wheel telemetry latch clocks (<= 0 disables; e.g. 50.0 Hz dual VESC CAN).
+    double   wheel_async_dual_clock_hz        = 0.0;
+    double   wheel_async_right_phase_s        = -1.0;
+    double   wheel_async_clock_drift_ppm      = 100.0;
+
     // Opt-in battery discharge & internal-resistance voltage sag model (false preserves exact bus_voltage_v).
     bool   enable_battery_discharge         = false;
     double battery_capacity_ah              = 40.0;

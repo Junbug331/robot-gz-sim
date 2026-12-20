@@ -181,6 +181,7 @@ COPY cpp/tests/test_walking_person_trajectory.cpp /opt/gazebo_sim_build/cpp/test
 COPY cpp/tests/test_depth_camera_raycaster.cpp /opt/gazebo_sim_build/cpp/tests/test_depth_camera_raycaster.cpp
 COPY cpp/tests/test_swept_lidar_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_swept_lidar_noise_model.cpp
 COPY cpp/tests/test_diff_drive_odom_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_diff_drive_odom_noise_model.cpp
+COPY cpp/tests/test_async_wheel_clock_model.cpp /opt/gazebo_sim_build/cpp/tests/test_async_wheel_clock_model.cpp
 COPY cpp/tests/test_battery_and_hold_policy.cpp /opt/gazebo_sim_build/cpp/tests/test_battery_and_hold_policy.cpp
 COPY cpp/tests/test_wheel_speed_torque_controller.cpp /opt/gazebo_sim_build/cpp/tests/test_wheel_speed_torque_controller.cpp
 COPY cpp/tests/test_sim_rate_scaler.cpp /opt/gazebo_sim_build/cpp/tests/test_sim_rate_scaler.cpp

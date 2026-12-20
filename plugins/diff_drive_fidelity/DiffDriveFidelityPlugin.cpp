@@ -75,6 +75,15 @@ WheelTorqueControlConfig DiffDriveFidelityPlugin::buildTorqueControlConfig() con
     return tc;
 }
 
+AsyncWheelClockConfig DiffDriveFidelityPlugin::buildAsyncClockConfig() const
+{
+    AsyncWheelClockConfig ac;
+    ac.dual_clock_hz   = cfg_.wheel_async_dual_clock_hz;
+    ac.right_phase_s   = cfg_.wheel_async_right_phase_s;
+    ac.clock_drift_ppm = cfg_.wheel_async_clock_drift_ppm;
+    return ac;
+}
+
 void DiffDriveFidelityPlugin::clearHoldForceCmds(gz::sim::EntityComponentManager &ecm)
 {
     if (left_joint_ != gz::sim::kNullEntity &&
@@ -161,7 +170,7 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
         }
     }
 
-    encoder_model_.reset(cfg_.noise_seed);
+    encoder_model_.reset(cfg_.noise_seed, buildAsyncClockConfig());
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
@@ -202,6 +211,7 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " hold_torque_nm=" << cfg_.hold_at_dock_torque_nm
           << " torque_ctrl=" << (cfg_.use_torque_control ? 1 : 0)
           << " max_torque_nm=" << cfg_.max_wheel_torque_nm
+          << " async_dual_clock_hz=" << cfg_.wheel_async_dual_clock_hz
           << " fault_topics=[" << sag_topic << "," << enc_topic << "," << ot_topic << "]"
           << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
 }
@@ -829,7 +839,7 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     fault_voltage_sag_v_.store(cfg_.fault_voltage_sag_v, std::memory_order_release);
     fault_encoder_dropout_.store(cfg_.fault_encoder_dropout, std::memory_order_release);
     fault_overtemp_stop_.store(cfg_.fault_overtemp_stop, std::memory_order_release);
-    encoder_model_.reset(cfg_.noise_seed);
+    encoder_model_.reset(cfg_.noise_seed, buildAsyncClockConfig());
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
@@ -941,7 +951,7 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         f_snap.encoder_dropout || fault_encoder_dropout_.load(std::memory_order_acquire);
     const bool overtemp_stop = fault_overtemp_stop_.load(std::memory_order_acquire);
 
-    encoder_model_.step(cfg_, lp->Data()[0], rp->Data()[0], dt_s, f_snap.slip_multiplier, effective_enc_dropout);
+    encoder_model_.step(cfg_, lp->Data()[0], rp->Data()[0], dt_s, f_snap.slip_multiplier, effective_enc_dropout, sim_ns);
 
     if (cfg_.enable_battery_discharge)
     {
@@ -978,13 +988,15 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask,
                                                 double left_vel_rad_s, double right_vel_rad_s)
 {
-    const WheelEncoderOutput &enc = encoder_model_.output();
-    PluginWheelStatePacket    pkt;
+    double raw_left_pos_rad  = 0.0;
+    double raw_right_pos_rad = 0.0;
+    double left_vel          = left_vel_rad_s;
+    double right_vel         = right_vel_rad_s;
+    encoder_model_.resolvePublishedSample(raw_left_pos_rad, raw_right_pos_rad, left_vel, right_vel);
+    PluginWheelStatePacket pkt;
     pkt.sim_ns          = sim_ns;
-    pkt.left_pos_rad    = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_left_rad);
-    pkt.right_pos_rad   = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_right_rad);
-    double left_vel     = left_vel_rad_s;
-    double right_vel    = right_vel_rad_s;
+    pkt.left_pos_rad    = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, raw_left_pos_rad);
+    pkt.right_pos_rad   = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, raw_right_pos_rad);
     if (cfg_.encoder_ticks_per_rev > 0u)
     {
         const double standstill_zero_rad_s = std::max(kDefaultStopZeroThresh, 0.5 * cfg_.deadband_rad_s);

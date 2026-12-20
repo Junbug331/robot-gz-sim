@@ -9,6 +9,7 @@
 #include <gz/math/Pose3.hh>
 
 #include "DiffDriveFidelityConfig.h"
+#include "gazebo_sim_policy/AsyncWheelClockModel.h"
 #include "gazebo_sim_policy/DiffDriveOdomNoiseModel.h"
 
 namespace gazebo_sim
@@ -25,13 +26,16 @@ struct WheelEncoderOutput
 class DiffDriveEncoderModel
 {
 public:
-    void reset(uint32_t seed = 0x44445256u);
+    void reset(uint32_t seed = 0x44445256u, const AsyncWheelClockConfig &async_cfg = AsyncWheelClockConfig{});
     void step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
-              double dt_s, double slip_multiplier, bool encoder_dropout);
+              double dt_s, double slip_multiplier, bool encoder_dropout, int64_t sim_ns = 0);
     void consumePublishWindow(double pub_dt_s, double &left_vel_rad_s, double &right_vel_rad_s);
+    void resolvePublishedSample(double &pos_left_rad, double &pos_right_rad,
+                                double &vel_left_rad_s, double &vel_right_rad_s) const;
 
-    double                    quantize(uint32_t ticks_per_rev, double pos_rad) const;
-    const WheelEncoderOutput &output() const { return out_; }
+    double                      quantize(uint32_t ticks_per_rev, double pos_rad) const;
+    const WheelEncoderOutput   &output() const { return out_; }
+    const AsyncWheelClockModel &asyncClock() const { return async_clock_; }
 
 private:
     bool                    have_joint_pos_     = false;
@@ -44,6 +48,7 @@ private:
     uint32_t                accum_steps_        = 0u;
     WheelEncoderOutput      out_;
     DiffDriveOdomNoiseModel noise_model_{0x44445256u};
+    AsyncWheelClockModel    async_clock_;
 };
 
 class GroundTruthJsonFormatter
