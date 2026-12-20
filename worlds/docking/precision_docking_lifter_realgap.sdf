@@ -112,7 +112,7 @@
 
     <model name="dock_a_side_north">
       <static>true</static>
-      <pose>4.7300 0.7350 0.3000 0 0 0</pose>
+      <pose>3.7200 0.9350 0.3000 0 0 0</pose>
       <link name="link">
         <collision name="col">
           <geometry><box><size>0.8000 0.1500 0.6000</size></box></geometry>
@@ -126,13 +126,13 @@
 
     <model name="dock_a_side_south">
       <static>true</static>
-      <pose>4.7300 -0.7350 0.3000 0 0 0</pose>
+      <pose>4.4250 -0.7950 0.3000 0 0 0</pose>
       <link name="link">
         <collision name="col">
-          <geometry><box><size>0.8000 0.1500 0.6000</size></box></geometry>
+          <geometry><box><size>0.6500 0.1500 0.6000</size></box></geometry>
         </collision>
         <visual name="vis">
-          <geometry><box><size>0.8000 0.1500 0.6000</size></box></geometry>
+          <geometry><box><size>0.6500 0.1500 0.6000</size></box></geometry>
           <material><ambient>0.86 0.66 0.10 1</ambient><diffuse>0.86 0.66 0.10 1</diffuse></material>
         </visual>
       </link>
@@ -154,7 +154,7 @@
 
     <model name="dock_b_side_east">
       <static>true</static>
-      <pose>0.7350 3.7300 0.3000 0 0 0</pose>
+      <pose>0.9350 3.2800 0.3000 0 0 0</pose>
       <link name="link">
         <collision name="col">
           <geometry><box><size>0.1500 0.8000 0.6000</size></box></geometry>
@@ -168,13 +168,13 @@
 
     <model name="dock_b_side_west">
       <static>true</static>
-      <pose>-0.7350 3.7300 0.3000 0 0 0</pose>
+      <pose>-0.7950 2.5750 0.3000 0 0 0</pose>
       <link name="link">
         <collision name="col">
-          <geometry><box><size>0.1500 0.8000 0.6000</size></box></geometry>
+          <geometry><box><size>0.1500 0.6500 0.6000</size></box></geometry>
         </collision>
         <visual name="vis">
-          <geometry><box><size>0.1500 0.8000 0.6000</size></box></geometry>
+          <geometry><box><size>0.1500 0.6500 0.6000</size></box></geometry>
           <material><ambient>0.86 0.66 0.10 1</ambient><diffuse>0.86 0.66 0.10 1</diffuse></material>
         </visual>
       </link>

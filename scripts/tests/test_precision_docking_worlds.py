@@ -45,12 +45,20 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
 
     def test_both_worlds_nodes_geometry_and_clearances(self) -> None:
         cases = (
-            ("precision_docking_lifter", "lifter_amr", 0.020, 0.020, True, None),
-            ("precision_docking_smart_cart", "trolley_cart", 0.020, 0.020, True, None),
-            ("precision_docking_lifter_realgap", "lifter_amr", 0.150, 0.150, True, "precision_docking_lifter"),
-            ("precision_docking_smart_cart_realgap", "trolley_cart", 0.917, 0.358, False, "precision_docking_smart_cart"),
+            ("precision_docking_lifter", "lifter_amr", 0.020, 0.020, (0.300, 0.300), None, None),
+            ("precision_docking_smart_cart", "trolley_cart", 0.020, 0.020, (0.300, 0.300), None, None),
+            (
+                "precision_docking_lifter_realgap",
+                "lifter_amr",
+                0.150,
+                0.150,
+                (0.500, 0.360),
+                ((-0.680, 0.120), (0.100, 0.750)),
+                "precision_docking_lifter",
+            ),
+            ("precision_docking_smart_cart_realgap", "trolley_cart", 0.917, 0.358, None, None, "precision_docking_smart_cart"),
         )
-        for slug, expected_model, exp_gap_a, exp_gap_b, has_side_walls, base_slug in cases:
+        for slug, expected_model, exp_gap_a, exp_gap_b, side_clears_lr, side_bx_lr, base_slug in cases:
             with self.subTest(slug=slug):
                 sdf_path = DOCK_DIR / f"{slug}.sdf"
                 nodes_path = DOCK_DIR / f"{slug}_nodes.json"
@@ -134,11 +142,26 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                 rb_box = _robot_world_aabb(dock_b["x"], dock_b["y"], dock_b["theta"], rb["x_min"], rb["x_max"], rb["y_min"], rb["y_max"])
                 self.assertAlmostEqual(box_map["dock_b_charger"][2] - rb_box[3], exp_gap_b, places=4)
 
-                if has_side_walls:
-                    self.assertAlmostEqual(box_map["dock_a_side_north"][2] - ra[3], 0.300, places=4)
-                    self.assertAlmostEqual(ra[2] - box_map["dock_a_side_south"][3], 0.300, places=4)
-                    self.assertAlmostEqual(box_map["dock_b_side_east"][0] - rb_box[1], 0.300, places=4)
-                    self.assertAlmostEqual(rb_box[0] - box_map["dock_b_side_west"][1], 0.300, places=4)
+                if side_clears_lr is not None:
+                    exp_left_m, exp_right_m = side_clears_lr
+                    # Dock A (yaw=0): left=+y=north, right=-y=south
+                    self.assertAlmostEqual(box_map["dock_a_side_north"][2] - ra[3], exp_left_m, places=4)
+                    self.assertAlmostEqual(ra[2] - box_map["dock_a_side_south"][3], exp_right_m, places=4)
+                    # Dock B (yaw=-pi/2): left=+y_b=+x_w=east, right=-y_b=-x_w=west
+                    self.assertAlmostEqual(box_map["dock_b_side_east"][0] - rb_box[1], exp_left_m, places=4)
+                    self.assertAlmostEqual(rb_box[0] - box_map["dock_b_side_west"][1], exp_right_m, places=4)
+                    if side_bx_lr is not None:
+                        (lx0, lx1), (rx0, rx1) = side_bx_lr
+                        # Dock A (w_x = dock_a.x + b_x)
+                        self.assertAlmostEqual(box_map["dock_a_side_north"][0] - dock_a["x"], lx0, places=4)
+                        self.assertAlmostEqual(box_map["dock_a_side_north"][1] - dock_a["x"], lx1, places=4)
+                        self.assertAlmostEqual(box_map["dock_a_side_south"][0] - dock_a["x"], rx0, places=4)
+                        self.assertAlmostEqual(box_map["dock_a_side_south"][1] - dock_a["x"], rx1, places=4)
+                        # Dock B (w_y = dock_b.y - b_x)
+                        self.assertAlmostEqual(dock_b["y"] - box_map["dock_b_side_east"][3], lx0, places=4)
+                        self.assertAlmostEqual(dock_b["y"] - box_map["dock_b_side_east"][2], lx1, places=4)
+                        self.assertAlmostEqual(dock_b["y"] - box_map["dock_b_side_west"][3], rx0, places=4)
+                        self.assertAlmostEqual(dock_b["y"] - box_map["dock_b_side_west"][2], rx1, places=4)
                 else:
                     for side_name in ("dock_a_side_north", "dock_a_side_south", "dock_b_side_east", "dock_b_side_west"):
                         self.assertNotIn(side_name, box_map, f"{slug} must omit {side_name}")

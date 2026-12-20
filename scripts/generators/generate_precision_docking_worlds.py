@@ -32,6 +32,13 @@ DOCK_CONTACT_GAP_M = 0.020
 
 
 @dataclass(frozen=True)
+class BodySideFeature:
+    b_x_min_m: float
+    b_x_max_m: float
+    clearance_from_body_m: float
+
+
+@dataclass(frozen=True)
 class RobotDockSpec:
     slug: str
     robot_model: str
@@ -43,6 +50,8 @@ class RobotDockSpec:
     dock_a_gap_m: float = DOCK_CONTACT_GAP_M
     dock_b_gap_m: float = DOCK_CONTACT_GAP_M
     include_bay_side_walls: bool = True
+    side_left_feature: BodySideFeature | None = None
+    side_right_feature: BodySideFeature | None = None
 
 
 SPECS: tuple[RobotDockSpec, ...] = (
@@ -75,6 +84,11 @@ SPECS: tuple[RobotDockSpec, ...] = (
         dock_a_gap_m=0.150,
         dock_b_gap_m=0.150,
         include_bay_side_walls=True,
+        # Real .93 maps (docking_test_2.pcd / battery_test_map.pcd, node 3 frame):
+        # right (-y) structure at 0.36 m along front half & nose (b_x +0.10..+0.75 m),
+        # left (+y) open to 0.50 m (nearest cluster b_x -0.30..-0.26 m, forward exit open).
+        side_left_feature=BodySideFeature(b_x_min_m=-0.680, b_x_max_m=0.120, clearance_from_body_m=0.500),
+        side_right_feature=BodySideFeature(b_x_min_m=0.100, b_x_max_m=0.750, clearance_from_body_m=0.360),
     ),
     RobotDockSpec(
         slug="precision_docking_smart_cart_realgap",
@@ -137,6 +151,37 @@ def _box_model_xml(prop: BoxProp) -> str:
     )
 
 
+def _box_from_body_frame(
+    name: str,
+    w_x_b_m: float,
+    w_y_b_m: float,
+    w_yaw_b_rad: float,
+    b_x_min_m: float,
+    b_x_max_m: float,
+    b_y_min_m: float,
+    b_y_max_m: float,
+    height_m: float,
+    rgba: str,
+) -> BoxProp:
+    """Transform an axis-aligned body-frame box into world frame (valid for cardinal yaws)."""
+    c = round(math.cos(w_yaw_b_rad))
+    s = round(math.sin(w_yaw_b_rad))
+    w_xs = [w_x_b_m + c * bx - s * by for bx in (b_x_min_m, b_x_max_m) for by in (b_y_min_m, b_y_max_m)]
+    w_ys = [w_y_b_m + s * bx + c * by for bx in (b_x_min_m, b_x_max_m) for by in (b_y_min_m, b_y_max_m)]
+    w_x_min, w_x_max = min(w_xs), max(w_xs)
+    w_y_min, w_y_max = min(w_ys), max(w_ys)
+    return BoxProp(
+        name=name,
+        w_cx_m=round(0.5 * (w_x_min + w_x_max), 6),
+        w_cy_m=round(0.5 * (w_y_min + w_y_max), 6),
+        w_cz_m=round(0.5 * height_m, 6),
+        sx_m=round(w_x_max - w_x_min, 6),
+        sy_m=round(w_y_max - w_y_min, 6),
+        sz_m=round(height_m, 6),
+        rgba=rgba,
+    )
+
+
 def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
     """Build all static collision/visual boxes and exact docking bay / nav-graph geometry."""
     # Keep dock node coordinates anchored to the baseline 10 m x 8 m room; shift charger faces and
@@ -171,8 +216,9 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
 
     bay_inner_half_m = spec.b_y_half_m + BAY_SIDE_WALL_CLEARANCE_M
     bay_wall_center_offset_m = bay_inner_half_m + 0.5 * BAY_SIDE_WALL_THICK_M
+    has_custom_sides = spec.side_left_feature is not None or spec.side_right_feature is not None
 
-    # Bay A (forward dock on East wall)
+    # Bay A (forward dock on East wall, w_yaw_b = 0 -> left=+y=North, right=-y=South)
     boxes.append(
         BoxProp(
             "dock_a_charger",
@@ -180,7 +226,32 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
             CHARGER_DEPTH_M, CHARGER_WIDTH_M, CHARGER_HEIGHT_M, "0.14 0.58 0.24 1",
         )
     )
-    if spec.include_bay_side_walls:
+    if has_custom_sides:
+        if spec.side_left_feature is not None:
+            lf = spec.side_left_feature
+            b_y_in = spec.b_y_half_m + lf.clearance_from_body_m
+            boxes.append(
+                _box_from_body_frame(
+                    "dock_a_side_north",
+                    bay_a_w_x_b_m, 0.0, 0.0,
+                    lf.b_x_min_m, lf.b_x_max_m,
+                    b_y_in, b_y_in + BAY_SIDE_WALL_THICK_M,
+                    BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+                )
+            )
+        if spec.side_right_feature is not None:
+            rf = spec.side_right_feature
+            b_y_in = -(spec.b_y_half_m + rf.clearance_from_body_m)
+            boxes.append(
+                _box_from_body_frame(
+                    "dock_a_side_south",
+                    bay_a_w_x_b_m, 0.0, 0.0,
+                    rf.b_x_min_m, rf.b_x_max_m,
+                    b_y_in - BAY_SIDE_WALL_THICK_M, b_y_in,
+                    BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+                )
+            )
+    elif spec.include_bay_side_walls:
         boxes.extend([
             BoxProp(
                 "dock_a_side_north",
@@ -194,7 +265,7 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
             ),
         ])
 
-    # Bay B (backward dock on North wall, robot faces South yaw=-pi/2)
+    # Bay B (backward dock on North wall, w_yaw_b = -pi/2 -> left=+y=East, right=-y=West)
     boxes.append(
         BoxProp(
             "dock_b_charger",
@@ -202,7 +273,32 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
             CHARGER_WIDTH_M, CHARGER_DEPTH_M, CHARGER_HEIGHT_M, "0.14 0.42 0.72 1",
         )
     )
-    if spec.include_bay_side_walls:
+    if has_custom_sides:
+        if spec.side_left_feature is not None:
+            lf = spec.side_left_feature
+            b_y_in = spec.b_y_half_m + lf.clearance_from_body_m
+            boxes.append(
+                _box_from_body_frame(
+                    "dock_b_side_east",
+                    0.0, bay_b_w_y_b_m, -0.5 * math.pi,
+                    lf.b_x_min_m, lf.b_x_max_m,
+                    b_y_in, b_y_in + BAY_SIDE_WALL_THICK_M,
+                    BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+                )
+            )
+        if spec.side_right_feature is not None:
+            rf = spec.side_right_feature
+            b_y_in = -(spec.b_y_half_m + rf.clearance_from_body_m)
+            boxes.append(
+                _box_from_body_frame(
+                    "dock_b_side_west",
+                    0.0, bay_b_w_y_b_m, -0.5 * math.pi,
+                    rf.b_x_min_m, rf.b_x_max_m,
+                    b_y_in - BAY_SIDE_WALL_THICK_M, b_y_in,
+                    BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+                )
+            )
+    elif spec.include_bay_side_walls:
         boxes.extend([
             BoxProp(
                 "dock_b_side_east",
@@ -291,6 +387,35 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
         ],
     }
 
+    def _bay_side_meta() -> dict:
+        if has_custom_sides:
+            left_c = spec.side_left_feature.clearance_from_body_m if spec.side_left_feature else None
+            right_c = spec.side_right_feature.clearance_from_body_m if spec.side_right_feature else None
+            clear_w = (
+                round(2.0 * spec.b_y_half_m + left_c + right_c, 4)
+                if (left_c is not None and right_c is not None)
+                else None
+            )
+            return {
+                "side_wall_clear_left_m": left_c,
+                "side_wall_clear_right_m": right_c,
+                "side_wall_b_x_left_m": (
+                    [spec.side_left_feature.b_x_min_m, spec.side_left_feature.b_x_max_m]
+                    if spec.side_left_feature
+                    else None
+                ),
+                "side_wall_b_x_right_m": (
+                    [spec.side_right_feature.b_x_min_m, spec.side_right_feature.b_x_max_m]
+                    if spec.side_right_feature
+                    else None
+                ),
+                "bay_clear_width_m": clear_w,
+            }
+        return {
+            "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M if spec.include_bay_side_walls else None,
+            "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4) if spec.include_bay_side_walls else None,
+        }
+
     meta = {
         "schema_version": 1,
         "world_name": spec.slug,
@@ -313,8 +438,7 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
                 "dock_direction": "forward",
                 "charger_face_x_m": bay_a_charger_face_x_m,
                 "contact_face_gap_m": spec.dock_a_gap_m,
-                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M if spec.include_bay_side_walls else None,
-                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4) if spec.include_bay_side_walls else None,
+                **_bay_side_meta(),
                 "w_pose_b": {"x": round(bay_a_w_x_b_m, 6), "y": 0.0, "yaw_rad": 0.0},
             },
             "dock_backward_north": {
@@ -322,8 +446,7 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
                 "dock_direction": "backward",
                 "charger_face_y_m": bay_b_charger_face_y_m,
                 "contact_face_gap_m": spec.dock_b_gap_m,
-                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M if spec.include_bay_side_walls else None,
-                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4) if spec.include_bay_side_walls else None,
+                **_bay_side_meta(),
                 "w_pose_b": {"x": 0.0, "y": round(bay_b_w_y_b_m, 6), "yaw_rad": round(-0.5 * math.pi, 7)},
             },
         },

@@ -33,8 +33,17 @@
       "dock_direction": "forward",
       "charger_face_x_m": 4.83,
       "contact_face_gap_m": 0.15,
-      "side_wall_clear_per_side_m": 0.3,
-      "bay_clear_width_m": 1.32,
+      "side_wall_clear_left_m": 0.5,
+      "side_wall_clear_right_m": 0.36,
+      "side_wall_b_x_left_m": [
+        -0.68,
+        0.12
+      ],
+      "side_wall_b_x_right_m": [
+        0.1,
+        0.75
+      ],
+      "bay_clear_width_m": 1.58,
       "w_pose_b": {
         "x": 4.0,
         "y": 0.0,
@@ -46,8 +55,17 @@
       "dock_direction": "backward",
       "charger_face_y_m": 3.83,
       "contact_face_gap_m": 0.15,
-      "side_wall_clear_per_side_m": 0.3,
-      "bay_clear_width_m": 1.32,
+      "side_wall_clear_left_m": 0.5,
+      "side_wall_clear_right_m": 0.36,
+      "side_wall_b_x_left_m": [
+        -0.68,
+        0.12
+      ],
+      "side_wall_b_x_right_m": [
+        0.1,
+        0.75
+      ],
+      "bay_clear_width_m": 1.58,
       "w_pose_b": {
         "x": 0.0,
         "y": 3.0,
@@ -124,8 +142,8 @@
     {
       "name": "dock_a_side_north",
       "w_center_m": [
-        4.73,
-        0.7349999999999999,
+        3.72,
+        0.935,
         0.3
       ],
       "size_m": [
@@ -137,12 +155,12 @@
     {
       "name": "dock_a_side_south",
       "w_center_m": [
-        4.73,
-        -0.7349999999999999,
+        4.425,
+        -0.795,
         0.3
       ],
       "size_m": [
-        0.8,
+        0.65,
         0.15,
         0.6
       ]
@@ -163,8 +181,8 @@
     {
       "name": "dock_b_side_east",
       "w_center_m": [
-        0.7349999999999999,
-        3.73,
+        0.935,
+        3.28,
         0.3
       ],
       "size_m": [
@@ -176,13 +194,13 @@
     {
       "name": "dock_b_side_west",
       "w_center_m": [
-        -0.7349999999999999,
-        3.73,
+        -0.795,
+        2.575,
         0.3
       ],
       "size_m": [
         0.15,
-        0.8,
+        0.65,
         0.6
       ]
     },
@@ -330,6 +348,6 @@
       ]
     }
   ],
-  "sdf_sha256": "38b2c749f995ada5ae0bf132f87454d05da4e239e7bc46ec0ca3f4c94734e4c8",
+  "sdf_sha256": "8427b3e12fee216346dcb945d958419e22e49880743cb2d1cc995218cb93cd7d",
   "nodes_sha256": "476686e6a1616851ab2aca74be2b375277095ea55e79a5999a160585c0a65c54"
 }
