@@ -81,6 +81,38 @@ TEST(BaselineJpegEncoderTest, ProducesValidJfifMarkersAndDimensions)
     EXPECT_EQ(scratch.data(), ptr_after_first);
     EXPECT_FALSE(BaselineJpegEncoder::encodeInto(nullptr, w, h, scratch));
     EXPECT_TRUE(scratch.empty());
+
+    // Pure-C++ fallback remains valid and deterministic alongside libjpeg fast-path.
+    std::vector<uint8_t> fb_jpeg;
+    ASSERT_TRUE(BaselineJpegEncoder::encodeIntoFallback(rgb.data(), w, h, fb_jpeg,
+                                                        BaselineJpegEncoder::PixelLayout::Rgb8, 80, 1.0));
+    ASSERT_GT(fb_jpeg.size(), 100u);
+    EXPECT_EQ(fb_jpeg[0], 0xFFu);
+    EXPECT_EQ(fb_jpeg[1], 0xD8u);
+    EXPECT_EQ(fb_jpeg[fb_jpeg.size() - 2u], 0xFFu);
+    EXPECT_EQ(fb_jpeg[fb_jpeg.size() - 1u], 0xD9u);
+
+    // Exercise BGR8, RGBA8, and GRAY8 with both nominal (1.0) and non-unit (1.5) exposure gain.
+    std::vector<uint8_t> rgba(w * h * 4u, 120u);
+    std::vector<uint8_t> gray(w * h, 90u);
+    for (const double g : {1.0, 1.5})
+    {
+        std::vector<uint8_t> out_bgr, out_rgba, out_gray;
+        ASSERT_TRUE(BaselineJpegEncoder::encodeInto(rgb.data(), w, h, out_bgr,
+                                                    BaselineJpegEncoder::PixelLayout::Bgr8, 80, g));
+        ASSERT_TRUE(BaselineJpegEncoder::encodeInto(rgba.data(), w, h, out_rgba,
+                                                    BaselineJpegEncoder::PixelLayout::Rgba8, 80, g));
+        ASSERT_TRUE(BaselineJpegEncoder::encodeInto(gray.data(), w, h, out_gray,
+                                                    BaselineJpegEncoder::PixelLayout::Gray8, 80, g));
+        for (const auto &buf : {out_bgr, out_rgba, out_gray})
+        {
+            ASSERT_GT(buf.size(), 100u);
+            EXPECT_EQ(buf[0], 0xFFu);
+            EXPECT_EQ(buf[1], 0xD8u);
+            EXPECT_EQ(buf[buf.size() - 2u], 0xFFu);
+            EXPECT_EQ(buf[buf.size() - 1u], 0xD9u);
+        }
+    }
 }
 
 TEST(Gzs1CameraCodecTest, CameraFrameAndCatalogReplyWireLayoutMatchesClientContract)

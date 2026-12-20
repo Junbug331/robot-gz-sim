@@ -16,6 +16,7 @@ cameras and depth are both disabled so hardware-mode agent_drive never probes ho
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import sys
@@ -79,6 +80,8 @@ _DEFAULT_D455_SERIALS = ["gz-d455-front", "gz-d455-back"]
 _DEFAULT_WORKER_TRACK_MODEL = "yolov8n.onnx"
 _DEFAULT_WORKER_TRACK_BACKEND = "auto"
 _DEFAULT_WORKER_TRACK_IMGSZ = 416
+_DEFAULT_SLAM_CAMERA_EXPOSURE = 60
+_DEFAULT_CAMERA_CONTROL_ENDPOINT = "tcp://127.0.0.1:26590"
 _DEFAULT_FOLLOW_MOTOR_PARAMS: dict[str, float] = {
     "distance_m": 1.5,
     "max_v": 0.8,
@@ -350,6 +353,77 @@ def _rgb_camera_device_ids(robot_cfg: dict, sim_dir: Path, sim_model: str) -> li
     return sorted(set(ids)) if ids else [0, 4]
 
 
+def _camera_nominal_exposure(
+    robot_cfg: dict,
+    sim_dir: Path,
+    sim_model: str,
+    device_id: int,
+    main_cfg: dict,
+) -> int:
+    """Resolve manual exposure_absolute yielding gain=1.0 for the given camera device_id."""
+    def _lookup_sensors(sensors: object) -> int | None:
+        if not isinstance(sensors, dict):
+            return None
+        for key, spec in sorted(sensors.items()):
+            if not key.startswith("camera_") or not isinstance(spec, dict):
+                continue
+            if int(spec.get("device_id", -1)) != device_id:
+                continue
+            val = spec.get("nominal_exposure_absolute")
+            if isinstance(val, int) and not isinstance(val, bool) and val >= 1:
+                return val
+        return None
+
+    found = _lookup_sensors(robot_cfg.get("sensors") if isinstance(robot_cfg, dict) else None)
+    if found is not None:
+        return found
+    model_yaml = sim_dir / "models" / sim_model / "model.yaml"
+    if model_yaml.is_file():
+        mdata = _read_yaml_dict(model_yaml, "model spec")
+        found = _lookup_sensors(mdata.get("sensors"))
+        if found is not None:
+            return found
+    vs = main_cfg.get("vision_startup")
+    if isinstance(vs, dict):
+        ir_exp = vs.get("ir_exposure")
+        if isinstance(ir_exp, int) and not isinstance(ir_exp, bool) and ir_exp >= 1:
+            return ir_exp
+    return _DEFAULT_SLAM_CAMERA_EXPOSURE
+
+
+def _stage_worker_track_model_file(model_ref: str, out_dir: Path) -> str:
+    """Copy an existing host ONNX file into out_dir/<basename> so ProfileFilePath resolves it in all modes."""
+    src = Path(model_ref)
+    if src.is_dir():
+        raise SystemExit(
+            f"[stage_robot_profile] REFUSED: --worker-track-model '{model_ref}' is a directory, expected an ONNX file"
+        )
+    if src.is_file():
+        dst = out_dir / src.name
+        try:
+            same_file = dst.exists() and src.resolve() == dst.resolve()
+        except OSError:
+            same_file = False
+        if not same_file:
+            shutil.copy2(src, dst)
+        return src.name
+    return model_ref
+
+
+def camera_control_endpoint_for_slot(robot_cfg: dict, slot: int) -> str:
+    """Compute the slot-shifted GZS1 camera control REP endpoint (26590 + slot*100)."""
+    if isinstance(slot, bool) or not isinstance(slot, int) or not (0 <= slot <= 9):
+        print(f"[stage_robot_profile] REFUSED: --slot must be an integer in 0..9 (got {slot!r})", file=sys.stderr)
+        raise SystemExit(2)
+    link_blk = robot_cfg.get("link", {}) if isinstance(robot_cfg, dict) else {}
+    base_ep = (
+        str(link_blk.get("camera_control_endpoint", "")).strip()
+        if isinstance(link_blk, dict)
+        else ""
+    ) or _DEFAULT_CAMERA_CONTROL_ENDPOINT
+    return _shift_endpoint_port(base_ep, slot * 100)
+
+
 def _stage_camera_calibrations(camera_calib_dir: Path, out_dir: Path) -> list[str]:
     if not camera_calib_dir.is_dir():
         raise SystemExit(
@@ -481,6 +555,7 @@ def _apply_capability_toggles(
                 vision_blk["worker_track"] = wt_blk
             existing_model = str(wt_blk.get("model", "")).strip()
             wt_model = worker_track_model or existing_model or _DEFAULT_WORKER_TRACK_MODEL
+            wt_model = _stage_worker_track_model_file(wt_model, out_dir)
             wt_blk["enabled"] = True
             wt_blk["camera"] = wt_cam
             wt_blk["model"] = wt_model
@@ -503,6 +578,7 @@ def _apply_capability_toggles(
                 cam_blk = {}
                 vision_blk["camera"] = cam_blk
             cam_blk["device"] = slam_cam
+            cam_blk["exposure"] = _camera_nominal_exposure(robot_cfg, sim_dir, sim_model, slam_cam, main_cfg)
             bt_blk = vision_blk.get("blob_tracker")
             if not isinstance(bt_blk, dict):
                 bt_blk = {}
@@ -828,6 +904,14 @@ def stage_profile(
     )
 
     _apply_slot_port_shift(out_dir, slot)
+
+    staged_meta = {
+        "profile": profile_name,
+        "robot": robot_stem,
+        "slot": int(slot),
+        "camera_control_endpoint": camera_control_endpoint_for_slot(robot_cfg, slot),
+    }
+    (out_dir / "staged_meta.json").write_text(json.dumps(staged_meta, indent=2) + "\n", encoding="utf-8")
 
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
     stl_src = sim_dir / stl_rel
