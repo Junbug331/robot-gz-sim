@@ -45,9 +45,52 @@ class Ros2PortabilityContractTests(unittest.TestCase):
         self.assertIn('("/lidar_0/scan", "/scan")', base_src)
         self.assertIn('("/gazebo_sim/imu", "/imu")', base_src)
 
-        # Standard ROS 2 entry launch defaults transport_mode='ros2'.
+        # Standard ROS 2 entry launch defaults transport_mode='ros2' and forwards gripper/cameras/depth args.
         self.assertIn('DeclareLaunchArgument("transport_mode", default_value="ros2")', std_src)
         self.assertIn("generic_diff_drive_sim.launch.py", std_src)
+        for arg_name in ("enable_gripper", "enable_cameras", "enable_depth", "depth_source"):
+            self.assertIn(f'DeclareLaunchArgument("{arg_name}"', std_src)
+            self.assertIn(f'"{arg_name}": LaunchConfiguration("{arg_name}")', std_src)
+
+    def test_ros2_transport_forwards_gripper_cameras_and_depth_cli_flags(self) -> None:
+        import subprocess
+        run_sim = str(SIM_ROOT / "scripts" / "run_gazebo_sim.sh")
+        cases = (
+            (
+                ["--robot", "trolley_cart", "--enable-cameras"],
+                ("enable_cameras:=true",),
+            ),
+            (
+                ["--robot", "arm_amr", "--enable-arm", "--enable-gripper"],
+                ("enable_arm:=true", "enable_gripper:=true"),
+            ),
+            (
+                ["--robot", "lifter_amr", "--enable-depth"],
+                ("enable_depth:=true", "depth_source:=analytic"),
+            ),
+            (
+                ["--robot", "lifter_amr", "--enable-gpu-depth"],
+                ("enable_depth:=true", "depth_source:=d455"),
+            ),
+            (
+                ["--robot", "tb3_pi_omx", "--enable-arm", "--enable-gripper", "--enable-depth", "--enable-cameras"],
+                ("enable_arm:=true", "enable_gripper:=true", "enable_depth:=true", "depth_source:=realsense", "enable_cameras:=true"),
+            ),
+        )
+        for extra, expected_tokens in cases:
+            with self.subTest(args=extra):
+                p = subprocess.run(
+                    [
+                        "bash", run_sim, "--dry-run", "--headless", "--gpu", "cpu",
+                        "--transport", "ros2", "--world", "basic/calibration_room.sdf", *extra,
+                    ],
+                    capture_output=True, text=True, timeout=20, check=False,
+                )
+                self.assertEqual(p.returncode, 0, msg=p.stdout + p.stderr)
+                docker_line = next(ln for ln in p.stdout.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+                self.assertIn("ros2_standard_sim.launch.py", docker_line)
+                for tok in expected_tokens:
+                    self.assertIn(tok, docker_line)
 
     def test_package_manifest_and_cmake_wire_ros2_adapter(self) -> None:
         pkg_root = ET.parse(BRIDGE_DIR / "package.xml").getroot()

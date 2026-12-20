@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -217,7 +218,7 @@ def run_doctor(
     gzs1_port_line = (
         f"FREE ({','.join(str(p) for p in CORE_GZS1_PORTS)})"
         if not busy_gzs1
-        else f"BUSY ({','.join(str(p) for p in busy_gzs1)}) — run './sim.sh down' to clean up"
+        else f"BUSY ({','.join(str(p) for p in busy_gzs1)}) — run './sim.sh down --slot 0' (or '--container <name>') to clean up"
     )
     adapter_names = sorted(adapters.keys())
 
@@ -241,11 +242,36 @@ def run_doctor(
     if adapter_names:
         print(f"  Manual 2-terminal workflow:           ./sim.sh manual --robot lifter --world pick --adapter {adapter_names[0]}")
     print("  Live sensor unplug/replug:            ./sim.sh sensor status")
-    print("  Clean stop everything:                ./sim.sh down")
+    print("  Clean stop a slot:                    ./sim.sh down --slot 0  (or --run-id <id> / --container <name>)")
     return 0 if (docker_ok and image_ok and len(robots) > 0 and len(worlds) > 0 and not busy_gzs1) else 1
 
 
-def _find_sim_containers(include_all: bool, explicit_name: str | None) -> list[tuple[str, str, str]]:
+_RUN_ID_UDS_RE = re.compile(r"^([A-Za-z0-9]{6})_([1-9][0-9]*)$")
+_CONT_NAME_PID_RE = re.compile(r"^gazebo_sim_([1-9][0-9]*)_[0-9]+(?:_s[0-9]+)?$")
+_TEMP_DIR_PATTERNS = ("gazebo_sim_uds.*", "gazebo_sim_xauth.*", "gazebo_sim_control.*")
+
+
+def _parse_docker_labels(raw_labels: str) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for item in raw_labels.split(","):
+        if "=" in item:
+            k, v = item.split("=", 1)
+            k = k.strip()
+            if k:
+                parsed[k] = v.strip()
+    return parsed
+
+
+def _is_sim_container(name: str, image: str, labels: dict[str, str]) -> bool:
+    return (
+        "gazebo_sim_run_id" in labels
+        or "gazebo_sim_probe_id" in labels
+        or name.startswith("gazebo_sim_")
+        or "gazebo_sim" in image.lower()
+    )
+
+
+def _list_docker_containers(include_all: bool) -> list[dict]:
     if shutil.which("docker") is None:
         return []
     cmd = ["docker", "ps"]
@@ -255,33 +281,176 @@ def _find_sim_containers(include_all: bool, explicit_name: str | None) -> list[t
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=15)
     if proc.returncode != 0:
         raise RuntimeError(f"docker ps failed: {(proc.stderr or proc.stdout).strip()}")
-    found: list[tuple[str, str, str]] = []
+    rows: list[dict] = []
     for line in proc.stdout.splitlines():
         parts = line.split("\t")
         if len(parts) < 4:
             continue
-        cid, name, image, labels = parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3]
-        if explicit_name:
-            if name == explicit_name or cid.startswith(explicit_name):
-                found.append((cid, name, image))
-            continue
-        is_sim = (
-            "gazebo_sim_run_id=" in labels
-            or "gazebo_sim_probe_id=" in labels
-            or name.startswith("gazebo_sim_")
-            or "gazebo_sim" in image.lower()
+        cid, name, image, raw_labels = parts[0].strip(), parts[1].strip(), parts[2].strip(), parts[3]
+        labels = _parse_docker_labels(raw_labels)
+        rows.append(
+            {
+                "id": cid,
+                "name": name,
+                "image": image,
+                "labels": labels,
+                "run_id": labels.get("gazebo_sim_run_id"),
+                "probe_id": labels.get("gazebo_sim_probe_id"),
+                "slot": labels.get("gazebo_sim_slot"),
+                "is_sim": _is_sim_container(name, image, labels),
+            }
         )
-        if is_sim:
-            found.append((cid, name, image))
-    return found
+    return rows
 
 
-def _find_orphan_relays() -> list[tuple[int, str]]:
+def _find_sim_containers(
+    include_all: bool,
+    explicit_name: str | None = None,
+    run_id: str | None = None,
+    slot: int | None = None,
+) -> tuple[list[dict], list[dict]]:
+    all_rows = _list_docker_containers(include_all=include_all)
+    all_sim = [c for c in all_rows if c["is_sim"]]
+    has_filter = explicit_name is not None or run_id is not None or slot is not None
+    if not has_filter:
+        return all_sim, []
+
+    pool = all_rows if explicit_name is not None else all_sim
+    targets: list[dict] = []
+    for c in pool:
+        if explicit_name is not None and not (c["name"] == explicit_name or c["id"].startswith(explicit_name)):
+            continue
+        if run_id is not None and c["run_id"] != run_id:
+            continue
+        if slot is not None and c["slot"] != str(slot):
+            continue
+        targets.append(c)
+
+    target_ids = {c["id"] for c in targets}
+    siblings = [c for c in all_sim if c["id"] not in target_ids]
+    return targets, siblings
+
+
+def _inspect_container_mounts(containers: list[dict]) -> dict[str, dict[str, Path | None]]:
+    if not containers or shutil.which("docker") is None:
+        return {}
+    ids = [c["id"] for c in containers]
+    proc = subprocess.run(
+        ["docker", "inspect", "--format", "{{.Id}}\t{{range .Mounts}}{{.Source}}|{{.Destination}};{{end}}", *ids],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return {}
+    result: dict[str, dict[str, Path | None]] = {}
+    for line in proc.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        full_id, raw_mounts = line.split("\t", 1)
+        full_id = full_id.strip()
+        uds_dir: Path | None = None
+        xauth_dir: Path | None = None
+        for entry in raw_mounts.split(";"):
+            if "|" not in entry:
+                continue
+            src, dst = entry.split("|", 1)
+            src, dst = src.strip(), dst.strip()
+            if not src:
+                continue
+            if dst == "/run/gazebo_sim_bridge":
+                uds_dir = Path(src).resolve(strict=False)
+            elif dst == "/run/gazebo_sim_xauth":
+                parent = Path(src).resolve(strict=False).parent
+                if parent.name.startswith("gazebo_sim_xauth."):
+                    xauth_dir = parent
+        for cid in ids:
+            if full_id == cid or full_id.startswith(cid):
+                result[cid] = {"uds_dir": uds_dir, "xauth_dir": xauth_dir}
+    return result
+
+
+def _infer_container_launcher_info(container: dict, tmp_root: Path) -> tuple[int | None, Path | None]:
+    pid: int | None = None
+    inferred_uds: Path | None = None
+    run_id = container.get("run_id") or ""
+    m_rid = _RUN_ID_UDS_RE.match(run_id)
+    if m_rid:
+        inferred_uds = (tmp_root / f"gazebo_sim_uds.{m_rid.group(1)}").resolve(strict=False)
+        pid = int(m_rid.group(2))
+    if pid is None:
+        m_name = _CONT_NAME_PID_RE.match(container.get("name") or "")
+        if m_name:
+            pid = int(m_name.group(1))
+    return pid, inferred_uds
+
+
+def _is_pid_alive(pid: int, proc_root: Path = Path("/proc")) -> bool:
+    if pid <= 0:
+        return False
+    status_path = proc_root / str(pid) / "status"
+    try:
+        with open(status_path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("State:"):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].startswith("Z"):
+                        return False
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def _extract_uds_dir_from_token(token: str) -> Path | None:
+    for part in token.split("="):
+        if "gazebo_sim_uds." not in part:
+            continue
+        p = Path(part)
+        for cand in (p, *p.parents):
+            if cand.name.startswith("gazebo_sim_uds."):
+                return cand.resolve(strict=False)
+    return None
+
+
+def _parse_relay_argv(argv: list[str]) -> tuple[int | None, Path | None]:
+    parent_pid: int | None = None
+    uds_dir: Path | None = None
+    for idx, tok in enumerate(argv):
+        if tok == "--parent-pid" and idx + 1 < len(argv) and argv[idx + 1].isdigit():
+            parent_pid = int(argv[idx + 1])
+        elif tok.startswith("--parent-pid="):
+            val = tok.split("=", 1)[1]
+            if val.isdigit():
+                parent_pid = int(val)
+        if uds_dir is None and "gazebo_sim_uds." in tok:
+            uds_dir = _extract_uds_dir_from_token(tok)
+    return parent_pid, uds_dir
+
+
+def _find_orphan_relays(
+    target_uds_dirs: set[Path] | None = None,
+    sibling_uds_dirs: set[Path] | None = None,
+    target_parent_pids: set[int] | None = None,
+    proc_root: Path = Path("/proc"),
+) -> tuple[list[dict], list[dict]]:
+    """Classify UID tcp_uds_relay.py processes into (to_stop, preserved).
+
+    A relay is stopped only when it does not belong to a live sibling container AND either:
+      - its UDS directory or --parent-pid belongs to a container being stopped, OR
+      - its --parent-pid is confirmed dead (missing or zombie in /proc).
+    """
+    target_uds = target_uds_dirs or set()
+    sibling_uds = sibling_uds_dirs or set()
+    target_pids = target_parent_pids or set()
+
     my_uid = os.getuid()
-    relays: list[tuple[int, str]] = []
-    proc_root = Path("/proc")
+    to_stop: list[dict] = []
+    preserved: list[dict] = []
     if not proc_root.is_dir():
-        return relays
+        return to_stop, preserved
+
     for entry in proc_root.iterdir():
         if not entry.name.isdigit():
             continue
@@ -291,47 +460,252 @@ def _find_orphan_relays() -> list[tuple[int, str]]:
         try:
             if entry.stat().st_uid != my_uid:
                 continue
-            cmdline = (entry / "cmdline").read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+            raw_cmd = (entry / "cmdline").read_bytes()
         except OSError:
             continue
-        if "tcp_uds_relay.py" in cmdline and "gazebo_sim_uds." in cmdline:
-            relays.append((pid, cmdline.strip()))
-    return relays
+        argv = [part.decode("utf-8", errors="ignore") for part in raw_cmd.split(b"\x00") if part]
+        if not argv:
+            continue
+        cmdline = " ".join(argv)
+        if "tcp_uds_relay.py" not in cmdline or "gazebo_sim_uds." not in cmdline:
+            continue
+
+        parent_pid, relay_uds_dir = _parse_relay_argv(argv)
+        parent_alive = _is_pid_alive(parent_pid, proc_root=proc_root) if parent_pid is not None else None
+        info = {
+            "pid": pid,
+            "cmdline": cmdline,
+            "parent_pid": parent_pid,
+            "parent_alive": parent_alive,
+            "uds_dir": relay_uds_dir,
+        }
+        if relay_uds_dir is not None and relay_uds_dir in sibling_uds:
+            preserved.append(info)
+            continue
+        belongs_to_target = (
+            (relay_uds_dir is not None and relay_uds_dir in target_uds)
+            or (parent_pid is not None and parent_pid in target_pids)
+        )
+        parent_confirmed_dead = parent_pid is not None and parent_alive is False
+        if belongs_to_target or parent_confirmed_dead:
+            to_stop.append(info)
+        else:
+            preserved.append(info)
+    return to_stop, preserved
 
 
-def run_down(include_all: bool = False, container_name: str | None = None, dry_run: bool = False) -> int:
-    """Cleanly stop and remove simulator containers, orphan UDS relays, and stale temp dirs."""
+def _live_process_referenced_temp_dirs(
+    tmp_root: Path,
+    exclude_pids: set[int],
+    proc_root: Path = Path("/proc"),
+) -> set[Path]:
+    protected: set[Path] = set()
+    if not proc_root.is_dir() or not tmp_root.is_dir():
+        return protected
+    my_uid = os.getuid()
+    resolved_tmp = tmp_root.resolve(strict=False)
+    prefixes = ("gazebo_sim_uds.", "gazebo_sim_xauth.", "gazebo_sim_control.")
+
+    def _record_if_temp_dir(path_str: str) -> None:
+        if "gazebo_sim_" not in path_str:
+            return
+        p = Path(path_str)
+        for cand in (p, *p.parents):
+            if any(cand.name.startswith(pref) for pref in prefixes):
+                res = cand.resolve(strict=False)
+                if res.parent == resolved_tmp:
+                    protected.add(res)
+                break
+
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == os.getpid() or pid in exclude_pids:
+            continue
+        try:
+            if entry.stat().st_uid != my_uid:
+                continue
+            raw_cmd = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        for part in raw_cmd.split(b"\x00"):
+            if b"gazebo_sim_" in part:
+                tok = part.decode("utf-8", errors="ignore")
+                for seg in tok.split("="):
+                    _record_if_temp_dir(seg)
+        fd_dir = entry / "fd"
+        if fd_dir.is_dir():
+            try:
+                for fd_entry in fd_dir.iterdir():
+                    try:
+                        _record_if_temp_dir(os.readlink(fd_entry))
+                    except OSError:
+                        continue
+            except OSError:
+                continue
+    return protected
+
+
+def _print_active_containers_and_targets(containers: list[dict]) -> None:
+    if not containers:
+        print("[sim down] No active simulator containers detected on this host.")
+    else:
+        print(f"[sim down] Active simulator container(s) ({len(containers)}):")
+        for c in containers:
+            slot_str = c["slot"] if c["slot"] is not None else "-"
+            rid_str = c["run_id"] or "-"
+            if c["run_id"]:
+                suggested = f"./sim.sh down --run-id {c['run_id']}"
+            elif c["slot"] is not None:
+                suggested = f"./sim.sh down --slot {c['slot']}"
+            else:
+                suggested = f"./sim.sh down --container {c['name']}"
+            print(
+                f"  - name={c['name']} id={c['id']} slot={slot_str} run_id={rid_str}\n"
+                f"    stop with: {suggested}  (or ./sim.sh down --container {c['name']})"
+            )
+    print("[sim down] For deliberate host-wide teardown of all slots: ./sim.sh down --all-slots --force")
+
+
+def run_down(
+    include_all: bool = False,
+    container_name: str | None = None,
+    run_id: str | None = None,
+    slot: int | None = None,
+    all_slots: bool = False,
+    force: bool = False,
+    dry_run: bool = False,
+    proc_root: Path = Path("/proc"),
+) -> int:
+    """Cleanly stop and remove targeted simulator containers, owned/dead relays, and their temp dirs."""
+    if slot is not None and slot < 0:
+        print(f"[sim down] REFUSED: invalid --slot '{slot}' (expected integer >= 0)")
+        return 2
+
+    has_selector = container_name is not None or run_id is not None or slot is not None
+    if all_slots and not force:
+        print("[sim down] REFUSED: --all-slots requires --force for deliberate host-wide teardown.")
+        try:
+            active, _ = _find_sim_containers(include_all=include_all)
+            _print_active_containers_and_targets(active)
+        except RuntimeError as exc:
+            print(f"[sim down] ERROR: {exc}")
+        return 2
+
+    if not has_selector and not (all_slots and force):
+        print(
+            "[sim down] REFUSED: explicit target required (--container <id|name>, --run-id <id>, or --slot <N>) "
+            "to protect concurrent simulator slots."
+        )
+        try:
+            active, _ = _find_sim_containers(include_all=include_all)
+            _print_active_containers_and_targets(active)
+        except RuntimeError as exc:
+            print(f"[sim down] ERROR: {exc}")
+        return 2
+
     try:
-        containers = _find_sim_containers(include_all=include_all, explicit_name=container_name)
+        containers, siblings = _find_sim_containers(
+            include_all=include_all,
+            explicit_name=container_name,
+            run_id=run_id,
+            slot=slot,
+        )
     except RuntimeError as exc:
         print(f"[sim down] ERROR: {exc}")
         return 1
-    relays = _find_orphan_relays() if container_name is None else []
 
     tmp_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
-    stale_dirs: list[Path] = []
-    if container_name is None and tmp_root.is_dir():
-        my_uid = os.getuid()
-        for pat in ("gazebo_sim_uds.*", "gazebo_sim_xauth.*", "gazebo_sim_control.*"):
-            for p in tmp_root.glob(pat):
-                try:
-                    if p.is_dir() and not p.is_symlink() and p.stat().st_uid == my_uid:
-                        stale_dirs.append(p)
-                except OSError:
-                    continue
+    mounts = _inspect_container_mounts(containers + siblings)
 
-    if not containers and not relays and not stale_dirs:
-        print("[sim down] No running simulator containers or orphan relays found.")
+    sibling_uds_dirs: set[Path] = set()
+    sibling_xauth_dirs: set[Path] = set()
+    sibling_parent_pids: set[int] = set()
+    for s in siblings:
+        m = mounts.get(s["id"], {})
+        if m.get("uds_dir"):
+            sibling_uds_dirs.add(m["uds_dir"])  # type: ignore[arg-type]
+        if m.get("xauth_dir"):
+            sibling_xauth_dirs.add(m["xauth_dir"])  # type: ignore[arg-type]
+        spid, suds = _infer_container_launcher_info(s, tmp_root)
+        if spid is not None:
+            sibling_parent_pids.add(spid)
+        if suds is not None:
+            sibling_uds_dirs.add(suds)
+
+    target_uds_dirs: set[Path] = set()
+    target_xauth_dirs: set[Path] = set()
+    target_parent_pids: set[int] = set()
+    for c in containers:
+        m = mounts.get(c["id"], {})
+        if m.get("uds_dir") and m["uds_dir"] not in sibling_uds_dirs:
+            target_uds_dirs.add(m["uds_dir"])  # type: ignore[arg-type]
+        if m.get("xauth_dir") and m["xauth_dir"] not in sibling_xauth_dirs:
+            target_xauth_dirs.add(m["xauth_dir"])  # type: ignore[arg-type]
+        cpid, cuds = _infer_container_launcher_info(c, tmp_root)
+        if cpid is not None and cpid not in sibling_parent_pids:
+            target_parent_pids.add(cpid)
+        if cuds is not None and cuds not in sibling_uds_dirs:
+            target_uds_dirs.add(cuds)
+
+    relays_to_stop, preserved_relays = _find_orphan_relays(
+        target_uds_dirs=target_uds_dirs,
+        sibling_uds_dirs=sibling_uds_dirs,
+        target_parent_pids=target_parent_pids,
+        proc_root=proc_root,
+    )
+
+    stop_relay_pids = {r["pid"] for r in relays_to_stop}
+    protected_dirs: set[Path] = set(sibling_uds_dirs) | set(sibling_xauth_dirs)
+    for pr in preserved_relays:
+        if pr["uds_dir"] is not None:
+            protected_dirs.add(pr["uds_dir"])
+    protected_dirs |= _live_process_referenced_temp_dirs(
+        tmp_root,
+        exclude_pids=stop_relay_pids | target_parent_pids,
+        proc_root=proc_root,
+    )
+
+    stale_dirs: list[Path] = []
+    if tmp_root.is_dir():
+        my_uid = os.getuid()
+        resolved_tmp = tmp_root.resolve(strict=False)
+        owned_candidates: set[Path] = set(target_uds_dirs) | set(target_xauth_dirs)
+        for r in relays_to_stop:
+            if r["uds_dir"] is not None:
+                owned_candidates.add(r["uds_dir"])
+
+        if all_slots and force:
+            for pat in _TEMP_DIR_PATTERNS:
+                for p in tmp_root.glob(pat):
+                    owned_candidates.add(p.resolve(strict=False))
+
+        for cand in sorted(owned_candidates):
+            try:
+                if cand.parent != resolved_tmp:
+                    continue
+                if cand in protected_dirs:
+                    continue
+                if cand.is_dir() and not cand.is_symlink() and cand.stat().st_uid == my_uid:
+                    stale_dirs.append(cand)
+            except OSError:
+                continue
+
+    if not containers and not relays_to_stop and not stale_dirs:
+        print("[sim down] No matching simulator containers or orphan relays found.")
         return 0
 
-    for cid, name, image in containers:
+    for c in containers:
+        cid, name, image = c["id"], c["name"], c["image"]
         if dry_run:
             print(f"[sim down] DRY-RUN would remove container: {name} ({cid}, {image})")
         else:
             subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
             print(f"[sim down] Removed container: {name} ({cid})")
 
-    for pid, _cmd in relays:
+    for r in relays_to_stop:
+        pid = r["pid"]
         if dry_run:
             print(f"[sim down] DRY-RUN would stop relay PID {pid}")
         else:
@@ -348,7 +722,7 @@ def run_down(include_all: bool = False, container_name: str | None = None, dry_r
             shutil.rmtree(d, ignore_errors=True)
 
     if not dry_run:
-        print(f"[sim down] Clean teardown complete ({len(containers)} container(s), {len(relays)} relay(s)).")
+        print(f"[sim down] Clean teardown complete ({len(containers)} container(s), {len(relays_to_stop)} relay(s)).")
     return 0
 
 

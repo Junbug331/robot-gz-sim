@@ -258,6 +258,27 @@ assemble_docker_run_args() {
         if [ "$ENABLE_BUMPER_CONTACT" -eq 1 ]; then DOCKER_ARGS+=("enable_bumper_contact:=true"); fi
         if [ "$ENABLE_ARM" -eq 1 ]; then DOCKER_ARGS+=("enable_arm:=true"); fi
         if [ "$ENABLE_GRIPPER" -eq 1 ]; then DOCKER_ARGS+=("enable_gripper:=true"); fi
+        if [ "$ENABLE_CAMERAS" -eq 1 ] && ! _has_extra_launch_arg enable_cameras; then
+            DOCKER_ARGS+=("enable_cameras:=true")
+        fi
+        if [ "$ENABLE_DEPTH" -eq 1 ]; then
+            if ! _has_extra_launch_arg enable_depth; then
+                DOCKER_ARGS+=("enable_depth:=true")
+            fi
+            if [ -z "$EXPLICIT_DEPTH_SOURCE" ]; then
+                if [ "$ROBOT_STEM" = "tb3_pi_omx" ] || [ "$ROBOT_STEM" = "tb3_pi_so101" ] || [ "$ROBOT_STEM" = "tb3_burger_omx" ]; then
+                    if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
+                        echo "[run_gazebo_sim] REFUSED: robot '${ROBOT_STEM}' uses RealSense D435 GPU depth only (no analytic CPU depth)" >&2
+                        exit 2
+                    fi
+                    DOCKER_ARGS+=("depth_source:=realsense")
+                elif [ "$RESOLVED_DEPTH_MODE" = "gpu" ]; then
+                    DOCKER_ARGS+=("depth_source:=d455")
+                else
+                    DOCKER_ARGS+=("depth_source:=analytic")
+                fi
+            fi
+        fi
         if [ "${#realism_launch_args[@]}" -gt 0 ]; then DOCKER_ARGS+=("${realism_launch_args[@]}"); fi
         if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}"); fi
     else
