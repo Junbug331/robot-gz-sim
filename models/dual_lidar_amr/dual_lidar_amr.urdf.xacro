@@ -16,6 +16,8 @@
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.003"/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_bearing_scale_error" default="0.0"/>
+  <xacro:arg name="lidar_beam_bearing_bias_deg" default=""/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
@@ -302,6 +304,8 @@
       <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+        <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
+        <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
         <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
         <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
@@ -355,6 +359,8 @@
       <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+          <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
+          <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
           <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
           <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
           <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>

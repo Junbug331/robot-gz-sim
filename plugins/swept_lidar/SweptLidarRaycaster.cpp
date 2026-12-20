@@ -491,6 +491,19 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
             static_cast<float>(std::max(0.0, sdf.Get<double>("low_remission_intensity")));
     if (sdf.HasElement("beam_angle_jitter_rad"))
         noise_cfg.beam_angle_jitter_rad = std::clamp(sdf.Get<double>("beam_angle_jitter_rad"), 0.0, 0.1);
+    if (sdf.HasElement("bearing_scale_error"))
+    {
+        const double val = sdf.Get<double>("bearing_scale_error");
+        noise_cfg.bearing_scale_error = std::isfinite(val) ? std::clamp(val, -0.1, 0.1) : 0.0;
+    }
+    if (sdf.HasElement("beam_bearing_bias_deg"))
+    {
+        std::vector<BearingBiasKnot> knots;
+        if (parseBeamBearingBiasKnots(sdf.Get<std::string>("beam_bearing_bias_deg"), knots))
+        {
+            noise_cfg.beam_bearing_bias_knots = std::move(knots);
+        }
+    }
     if (sdf.HasElement("physical_intensity_scaling"))
         noise_cfg.physical_intensity_scaling = sdf.Get<bool>("physical_intensity_scaling");
     if (sdf.HasElement("intensity_cos_floor"))

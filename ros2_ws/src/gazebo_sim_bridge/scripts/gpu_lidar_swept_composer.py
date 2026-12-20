@@ -42,6 +42,8 @@ from gpu_lidar_realism import (
     compute_jittered_period_ns,
     compute_physical_intensities,
     derive_sub_seed,
+    evaluate_beam_bearing_bias_rad,
+    parse_beam_bearing_bias_knots,
     parse_lidar_ghost_command,
     reproject_sector_beams_se2,
     sample_raw_with_jitter,
@@ -96,6 +98,8 @@ class ComposerConfig:
     stray_clutter_min_range_m: float = 0.25
     stray_clutter_max_range_m: float = 4.0
     beam_angle_jitter_rad: float = 0.0
+    bearing_scale_error: float = 0.0
+    beam_bearing_bias_deg: str = ""
     period_jitter_std_s: float = 0.0
     normal_intensity: float = 200.0
     physical_intensity_scaling: bool = False
@@ -339,6 +343,69 @@ def _despike_gpu_seam_glitches(raw_arr: np.ndarray, jump_m: float = 0.08, smooth
     return out
 
 
+def _despike_gpu_seam_glitches_sector(
+    raw_arr: np.ndarray,
+    sector_lookup: np.ndarray,
+    full_circle: bool,
+    jump_m: float = 0.08,
+    smooth_m: float = 0.05,
+    pad: int = 4,
+) -> np.ndarray:
+    """Despike only the active sector slice of raw_arr (with a small neighbor margin for reprojection/jitter).
+
+    Uses copy-on-write so glitch-free sub-sweeps avoid allocating a full-scan copy.
+    """
+    n = raw_arr.size
+    if n < 3 or sector_lookup.size == 0:
+        return raw_arr
+
+    j_min = int(sector_lookup.min())
+    j_max = int(sector_lookup.max())
+    if full_circle and (j_max - j_min) > (n // 2):
+        # Active sector straddles the 0 / n-1 wrap boundary: despike both boundary arcs.
+        hi_part = sector_lookup[sector_lookup >= (n // 2)]
+        lo_part = sector_lookup[sector_lookup < (n // 2)]
+        arcs: list[tuple[int, int]] = []
+        if lo_part.size > 0:
+            arcs.append((0, min(n - 1, int(lo_part.max()) + pad)))
+        if hi_part.size > 0:
+            arcs.append((max(0, int(hi_part.min()) - pad), n - 1))
+    else:
+        arcs = [(max(0, j_min - pad), min(n - 1, j_max + pad))]
+
+    out: Optional[np.ndarray] = None
+    for a, b in arcs:
+        lo = max(1, a)
+        hi = min(n - 2, b)
+        if hi >= lo:
+            left = raw_arr[lo - 1 : hi]
+            mid = raw_arr[lo : hi + 1]
+            right = raw_arr[lo + 1 : hi + 2]
+            finite_all = np.isfinite(left) & np.isfinite(mid) & np.isfinite(right)
+            smooth = finite_all & (np.abs(left - right) < smooth_m)
+            interp = 0.5 * (left + right)
+            glitch = smooth & (np.abs(mid - interp) > jump_m)
+            if np.any(glitch):
+                if out is None:
+                    out = raw_arr.copy()
+                out[lo : hi + 1] = np.where(glitch, interp, mid)
+        if a == 0:
+            arr_ref = out if out is not None else raw_arr
+            if np.isfinite(arr_ref[0]) and np.isfinite(arr_ref[1]) and np.isfinite(arr_ref[2]):
+                if abs(float(arr_ref[1] - arr_ref[2])) < smooth_m and abs(float(arr_ref[0] - arr_ref[1])) > jump_m:
+                    if out is None:
+                        out = raw_arr.copy()
+                    out[0] = out[1]
+        if b == n - 1:
+            arr_ref = out if out is not None else raw_arr
+            if np.isfinite(arr_ref[-1]) and np.isfinite(arr_ref[-2]) and np.isfinite(arr_ref[-3]):
+                if abs(float(arr_ref[-2] - arr_ref[-3])) < smooth_m and abs(float(arr_ref[-1] - arr_ref[-2])) > jump_m:
+                    if out is None:
+                        out = raw_arr.copy()
+                    out[-1] = out[-2]
+    return out if out is not None else raw_arr
+
+
 class RollingShutterLidarComposer:
     """Stateful rolling-shutter sector stitcher + thermal drift & artifact model."""
 
@@ -377,10 +444,17 @@ class RollingShutterLidarComposer:
 
         self.sectors = compute_midpoint_sectors(cfg.num_beams, self.active_captures)
 
-        # Precompute device bearings and sim_view mask.
+        # Precompute device bearings (plus optional opt-in bearing non-uniformity distortion) and sim_view mask.
+        self._bearing_bias_knots = parse_beam_bearing_bias_knots(cfg.beam_bearing_bias_deg)
         idx = np.arange(cfg.num_beams, dtype=np.float64)
         dev_bearings = self.angle_min_rad + idx * float(self.sweep_dir) * self.angle_inc_rad
-        self.phys_bearings = -dev_bearings if cfg.upside_down else dev_bearings
+        if cfg.bearing_scale_error != 0.0 or self._bearing_bias_knots[0].size > 0:
+            distorted_dev = dev_bearings + evaluate_beam_bearing_bias_rad(
+                dev_bearings, self.angle_min_rad, cfg.bearing_scale_error, self._bearing_bias_knots
+            )
+            self.phys_bearings = -distorted_dev if cfg.upside_down else distorted_dev
+        else:
+            self.phys_bearings = -dev_bearings if cfg.upside_down else dev_bearings
         self.in_view_mask = np.array(
             [_beam_in_view(float(b), cfg.sim_view_deg) for b in self.phys_bearings],
             dtype=bool,
@@ -600,22 +674,30 @@ class RollingShutterLidarComposer:
         # Edge-veiling mixed pixels at sharp depth jumps.
         if cfg.edge_veiling_prob > 0.0 and out.size >= 2:
             orig = out.copy()
-            for i in range(out.size):
-                r = orig[i]
-                if r <= 0.0:
-                    continue
-                far = 0.0
-                if i > 0 and orig[i - 1] > 0.0 and orig[i - 1] - r >= cfg.edge_jump_m:
-                    far = max(far, float(orig[i - 1]))
-                if i + 1 < out.size and orig[i + 1] > 0.0 and orig[i + 1] - r >= cfg.edge_jump_m:
-                    far = max(far, float(orig[i + 1]))
-                if far > 0.0 and float(self.rng.random()) < cfg.edge_veiling_prob:
-                    frac = 0.15 + 0.55 * float(self.rng.random())
-                    mixed = r + frac * (far - r)
-                    if cfg.min_range_m <= mixed <= cfg.max_range_m:
-                        out[i] = mixed
-                        if record_edge_veiling:
-                            edge_veiling_hits.append((i, float(r), float(mixed)))
+            n_b = orig.size
+            valid_e = orig > 0.0
+            far_l = np.zeros(n_b, dtype=np.float64)
+            far_r = np.zeros(n_b, dtype=np.float64)
+            cond_l = valid_e[1:] & valid_e[:-1] & ((orig[:-1] - orig[1:]) >= cfg.edge_jump_m)
+            far_l[1:] = np.where(cond_l, orig[:-1], 0.0)
+            cond_r = valid_e[:-1] & valid_e[1:] & ((orig[1:] - orig[:-1]) >= cfg.edge_jump_m)
+            far_r[:-1] = np.where(cond_r, orig[1:], 0.0)
+            best_far = np.maximum(far_l, far_r)
+            cand_idx = np.nonzero(best_far > 0.0)[0]
+            if cand_idx.size > 0:
+                hit_idx = cand_idx[self.rng.random(cand_idx.size) < cfg.edge_veiling_prob]
+                if hit_idx.size > 0:
+                    fracs = 0.15 + 0.55 * self.rng.random(hit_idx.size)
+                    r_hit = orig[hit_idx]
+                    mixed = r_hit + fracs * (best_far[hit_idx] - r_hit)
+                    ok = (mixed >= cfg.min_range_m) & (mixed <= cfg.max_range_m)
+                    ok_idx = hit_idx[ok]
+                    ok_mixed = mixed[ok]
+                    out[ok_idx] = ok_mixed
+                    if record_edge_veiling and ok_idx.size > 0:
+                        ok_orig = r_hit[ok]
+                        for bi, ro, rm in zip(ok_idx.tolist(), ok_orig.tolist(), ok_mixed.tolist()):
+                            edge_veiling_hits.append((bi, float(ro), float(rm)))
 
         # Near-edge stray perturbations (caster / thin-post speckles, matching applyEdgeStrayPass).
         if cfg.edge_stray_prob > 0.0 and out.size >= 2:
@@ -673,25 +755,33 @@ class RollingShutterLidarComposer:
 
         # Heavy-tail range outliers and contiguous burst dropouts (SICK TiM571 class).
         if cfg.burst_dropout_prob > 0.0 or (cfg.heavy_tail_prob > 0.0 and cfg.heavy_tail_std_m > 0.0):
-            i = 0
-            max_len = max(1, int(cfg.burst_dropout_max_len))
-            while i < out.size:
-                r = out[i]
-                if r <= 0.0:
-                    i += 1
-                    continue
-                if cfg.burst_dropout_prob > 0.0 and float(self.rng.random()) < cfg.burst_dropout_prob:
-                    blen = int(self.rng.integers(1, max_len + 1))
-                    out[i : min(out.size, i + blen)] = 0.0
-                    i += blen
-                    continue
-                if cfg.heavy_tail_prob > 0.0 and cfg.heavy_tail_std_m > 0.0 and float(self.rng.random()) < cfg.heavy_tail_prob:
-                    base_sig = math.hypot(cfg.range_noise_std_m, cfg.range_noise_per_m * r)
-                    extra_var = cfg.heavy_tail_std_m * cfg.heavy_tail_std_m - base_sig * base_sig
-                    extra_std = math.sqrt(extra_var) if extra_var > 0.0 else cfg.heavy_tail_std_m
-                    pert = r + extra_std * float(self.rng.standard_normal())
-                    out[i] = pert if (cfg.min_range_m <= pert <= cfg.max_range_m) else 0.0
-                i += 1
+            valid_bh = out > 0.0
+            if cfg.burst_dropout_prob > 0.0 and valid_bh.any():
+                max_len = max(1, int(cfg.burst_dropout_max_len))
+                burst_starts = np.nonzero(valid_bh & (self.rng.random(out.size) < cfg.burst_dropout_prob))[0]
+                if burst_starts.size > 0:
+                    blens = self.rng.integers(1, max_len + 1, size=burst_starts.size)
+                    cur_end = -1
+                    for start, blen in zip(burst_starts.tolist(), blens.tolist()):
+                        if start < cur_end:
+                            continue
+                        end = min(out.size, start + blen)
+                        out[start:end] = 0.0
+                        valid_bh[start:end] = False
+                        cur_end = end
+            if cfg.heavy_tail_prob > 0.0 and cfg.heavy_tail_std_m > 0.0 and valid_bh.any():
+                ht_idx = np.nonzero(valid_bh & (self.rng.random(out.size) < cfg.heavy_tail_prob))[0]
+                if ht_idx.size > 0:
+                    r_ht = out[ht_idx]
+                    s0 = cfg.range_noise_std_m
+                    s1 = cfg.range_noise_per_m * r_ht
+                    base_var = s0 * s0 + s1 * s1
+                    ht_var = cfg.heavy_tail_std_m * cfg.heavy_tail_std_m
+                    extra_var = ht_var - base_var
+                    extra_std = np.where(extra_var > 0.0, np.sqrt(np.maximum(extra_var, 0.0)), cfg.heavy_tail_std_m)
+                    pert = r_ht + extra_std * self.rng.standard_normal(ht_idx.size)
+                    keep = (pert >= cfg.min_range_m) & (pert <= cfg.max_range_m)
+                    out[ht_idx] = np.where(keep, pert, 0.0)
 
         out_f32 = out.astype(np.float32)
         intens = compute_physical_intensities(
@@ -803,8 +893,10 @@ class RollingShutterLidarComposer:
             self._skip_rem -= 1
             return None
 
-        raw_arr = _despike_gpu_seam_glitches(np.asarray(raw_ranges, dtype=np.float32))
-        lookup = self._ensure_lookup(raw_arr.size, raw_angle_min, raw_angle_inc)
+        raw_in = np.asarray(raw_ranges, dtype=np.float32)
+        lookup = self._ensure_lookup(raw_in.size, raw_angle_min, raw_angle_inc)
+        s0, s1 = self.sectors[self._capture_idx]
+        raw_arr = _despike_gpu_seam_glitches_sector(raw_in, lookup[s0:s1], self.full_circle)
 
         if self._capture_idx == 0:
             self._scan_start_ns = sim_ns
@@ -842,7 +934,9 @@ class RollingShutterLidarComposer:
             self._scan_start_ns = sim_ns
             self._used_continuous_reproj = False
             self._arm_next_revolution_timing()
-            self._fill_sector(0, sim_ns, raw_arr, raw_angle_min, raw_angle_inc, lookup)
+            s0_next, s1_next = self.sectors[0]
+            raw_next = _despike_gpu_seam_glitches_sector(raw_arr, lookup[s0_next:s1_next], self.full_circle)
+            self._fill_sector(0, sim_ns, raw_next, raw_angle_min, raw_angle_inc, lookup)
             self._capture_idx = 1
         else:
             self._capture_idx = 0
@@ -1082,6 +1176,8 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         multipath_behind_max_m=args.multipath_behind_max_m,
         multipath_intensity_scale=args.multipath_intensity_scale,
         beam_angle_jitter_rad=args.beam_angle_jitter_rad,
+        bearing_scale_error=args.bearing_scale_error,
+        beam_bearing_bias_deg=args.beam_bearing_bias_deg,
         period_jitter_std_s=args.period_jitter_std_s,
         normal_intensity=args.normal_intensity,
         intensity_cos_floor=args.intensity_cos_floor,
@@ -1315,6 +1411,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--stray-clutter-min-range-m", type=float, default=0.25)
     parser.add_argument("--stray-clutter-max-range-m", type=float, default=4.0)
     parser.add_argument("--beam-angle-jitter-rad", type=float, default=0.0)
+    parser.add_argument("--bearing-scale-error", type=float, default=0.0)
+    parser.add_argument("--beam-bearing-bias-deg", default="")
     parser.add_argument("--period-jitter-std-s", type=float, default=0.0)
     parser.add_argument("--normal-intensity", type=float, default=200.0)
     parser.add_argument("--intensity-cos-floor", type=float, default=0.15)

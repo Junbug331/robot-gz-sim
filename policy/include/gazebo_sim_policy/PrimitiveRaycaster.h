@@ -606,6 +606,7 @@ struct RayGrid2DScratch
     double                     dyn_min_y           = 0.0;
     double                     dyn_max_y           = 0.0;
     const void                *bound_grid          = nullptr;
+    uint64_t                   z_band_rebuilds     = 0u;
 
     void reset()
     {
@@ -614,6 +615,7 @@ struct RayGrid2DScratch
         has_z_band          = false;
         has_multi_cell      = false;
         slice_ignore_owner  = 0u;
+        z_band_rebuilds     = 0u;
         active_large_entries.clear();
         slice_cell_offsets.clear();
         slice_cell_entries.clear();
@@ -763,16 +765,23 @@ public:
         }
         scratch.has_dyn_prepared = false;
 
-        // Reuse the Z-compacted grid slice when the sensor Z-band and owner filter are unchanged.
-        if (!grid_changed && scratch.has_z_band && scratch.slice_z_lo == z_lo && scratch.slice_z_hi == z_hi &&
+        // Reuse the Z-compacted grid slice whenever the requested Z-band lies within the cached
+        // padded band [slice_z_lo, slice_z_hi] and the owner filter is unchanged. Per-collider
+        // exact min_z/max_z bounds are still tested inside rayIntersectsSliceAabb, preserving
+        // bit-identical ray intersections across sub-decimeter Z suspension/pitch jitter.
+        if (!grid_changed && scratch.has_z_band && z_lo >= scratch.slice_z_lo && z_hi <= scratch.slice_z_hi &&
             scratch.slice_ignore_owner == ignore_owner_id)
         {
             return;
         }
+        constexpr double kZBandPadM = 0.05;
+        const double     pad_z_lo   = z_lo - kZBandPadM;
+        const double     pad_z_hi   = z_hi + kZBandPadM;
         scratch.has_z_band         = true;
-        scratch.slice_z_lo         = z_lo;
-        scratch.slice_z_hi         = z_hi;
+        scratch.slice_z_lo         = pad_z_lo;
+        scratch.slice_z_hi         = pad_z_hi;
         scratch.slice_ignore_owner = ignore_owner_id;
+        ++scratch.z_band_rebuilds;
 
         scratch.active_large_entries.clear();
         scratch.active_large_entries.reserve(large_indices_.size());
@@ -780,7 +789,7 @@ public:
         {
             const RayCollider &col = items_[idx];
             if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
-            if (col.max_z < z_lo || col.min_z > z_hi) continue;
+            if (col.max_z < pad_z_lo || col.min_z > pad_z_hi) continue;
             scratch.active_large_entries.push_back(
                 {col.min_x, col.max_x, col.min_y, col.max_y, col.min_z, col.max_z, idx, 0u});
         }
@@ -800,7 +809,7 @@ public:
                 const uint32_t     idx = cell_items_[k];
                 const RayCollider &col = items_[idx];
                 if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
-                if (col.max_z < z_lo || col.min_z > z_hi) continue;
+                if (col.max_z < pad_z_lo || col.min_z > pad_z_hi) continue;
                 const uint8_t multi = is_multi_cell_[idx];
                 if (multi != 0u) any_multi_cell = true;
                 scratch.slice_cell_entries.push_back(

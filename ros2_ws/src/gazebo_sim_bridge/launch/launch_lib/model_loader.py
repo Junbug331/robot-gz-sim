@@ -73,6 +73,8 @@ def load_robot_defaults(robot: str, models_root: str) -> dict:
         raise RuntimeError(f"launch_defaults.yaml for '{robot}' missing required keys: {', '.join(missing)}")
     return {k: yaml_scalar_to_arg(data[k]) for k in REQUIRED_DEFAULT_KEYS} | {
         "requires_body_visual_xacro": bool(data.get("requires_body_visual_xacro", False)),
+        "body_visual_generator": str(data.get("body_visual_generator", "")).strip(),
+        "body_visual_output": str(data.get("body_visual_output", "")).strip(),
         "enable_arm": yaml_scalar_to_arg(data.get("enable_arm", False)),
         "enable_gripper": yaml_scalar_to_arg(data.get("enable_gripper", False)),
         "imu_accel_noise_std_mps2": float(data.get("imu_accel_noise_std_mps2", 0.02)),

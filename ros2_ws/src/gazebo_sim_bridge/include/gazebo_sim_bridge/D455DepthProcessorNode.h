@@ -53,7 +53,6 @@ private:
     sensor_msgs::msg::Image                    depth_out_msg_;
     std::vector<uint16_t>                      aligned_mm_buf_;
     sensor_msgs::msg::Image                    aligned_out_msg_;
-    std::vector<uint8_t>                       color_rgb_scratch_;
     std::vector<gazebo_sim::StereoPointXYZRGB> pc_pts_buf_;
     sensor_msgs::msg::PointCloud2              pc_out_msg_;
     int                                        cached_pc_has_rgb_ = -1;
@@ -61,12 +60,11 @@ private:
     std::mutex                             mtx_;
     bool                                   has_depth_info_ = false;
     bool                                   has_color_info_ = false;
-    bool                                   has_color_img_  = false;
     sensor_msgs::msg::CameraInfo           depth_info_{};
     sensor_msgs::msg::CameraInfo           color_info_{};
     gazebo_sim::StereoPinholeIntrinsics    depth_intr_{};
     gazebo_sim::StereoPinholeIntrinsics    color_intr_{};
-    std::vector<uint8_t>                   latest_color_rgb8_;
+    sensor_msgs::msg::Image::ConstSharedPtr latest_color_msg_;
 
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr      raw_depth_sub_;
     rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr raw_depth_info_sub_;

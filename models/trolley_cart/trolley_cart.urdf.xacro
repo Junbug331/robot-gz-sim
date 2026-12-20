@@ -14,6 +14,8 @@
   <xacro:arg name="lidar_noise_std_m" default="0.0016"/>
   <xacro:arg name="lidar_noise_per_m" default=""/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_bearing_scale_error" default="0.0"/>
+  <xacro:arg name="lidar_beam_bearing_bias_deg" default=""/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
@@ -55,6 +57,7 @@
   <xacro:arg name="camera_width" default="1920"/>
   <xacro:arg name="camera_height" default="1080"/>
   <xacro:arg name="camera_fps" default="30"/>
+  <xacro:arg name="camera_env_texture_size" default="0"/>
   <xacro:arg name="camera_0_ir_chromatic_key" default="false"/>
   <xacro:arg name="camera_0_ir_coaxial_led_falloff_power" default="0.0"/>
   <xacro:arg name="delta_r_left" default="0.0005"/>
@@ -310,7 +313,7 @@
         p1="0.0"
         p2="0.0"
         raw_cutoff_rad="1.20"
-        env_texture_size="1024"
+        env_texture_size="$(arg camera_env_texture_size)"
         image_circle_radius_px="0.0"
         barrel_rim_outer_px="0.0"
         barrel_rim_gain="0.0"
@@ -347,7 +350,7 @@
         k3="-0.01658444"
         k4="0.00750827"
         raw_cutoff_rad="1.56"
-        env_texture_size="1024"
+        env_texture_size="$(arg camera_env_texture_size)"
         image_circle_radius_px="558.0"
         vignette_feather_px="26.0"
         barrel_rim_outer_px="644.0"
@@ -446,6 +449,8 @@
         <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+        <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
+        <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
         <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
         <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>

@@ -204,10 +204,13 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         const double dev_bearing = static_cast<double>(angle_min_rad_) +
                                    static_cast<double>(i) * static_cast<double>(sweep_direction_) *
                                        static_cast<double>(angle_increment_rad_);
-        const double phys_bearing = upside_down_ ? -dev_bearing : dev_bearing;
-        beam_cos[i]               = std::cos(phys_bearing);
-        beam_sin[i]               = std::sin(phys_bearing);
-        beam_inside_view_[i]      = beamInsideSimView(phys_bearing) ? 1u : 0u;
+        const double bias_rad =
+            evaluateBeamBearingBiasRad(noise_cfg_, dev_bearing, static_cast<double>(angle_min_rad_));
+        const double distorted_dev = (bias_rad != 0.0) ? (dev_bearing + bias_rad) : dev_bearing;
+        const double phys_bearing  = upside_down_ ? -distorted_dev : distorted_dev;
+        beam_cos[i]                = std::cos(phys_bearing);
+        beam_sin[i]                = std::sin(phys_bearing);
+        beam_inside_view_[i]       = beamInsideSimView(phys_bearing) ? 1u : 0u;
     }
 
     SweptRaycasterConfig ray_cfg{};

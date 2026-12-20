@@ -475,6 +475,8 @@ def build_gpu_lidar_actions(
         eff_stray_clutter_min = _lval("lidar_stray_clutter_min_range_m", "0.25")
         eff_stray_clutter_max = _lval("lidar_stray_clutter_max_range_m", "4.0")
         eff_beam_jitter = "0.0" if zero_lidar_noise else _lval("lidar_beam_angle_jitter_rad", "0.0")
+        eff_bearing_scale = "0.0" if zero_lidar_noise else _lval("lidar_bearing_scale_error", "0.0")
+        eff_bearing_knots = "" if zero_lidar_noise else _lval("lidar_beam_bearing_bias_deg", "")
         eff_period_jitter = "0.0" if zero_lidar_noise else _lval("lidar_period_jitter_std_s", "0.0")
         eff_phys_int = _lval("lidar_physical_intensity_scaling", "false").strip().lower() == "true"
         eff_normal_int = _lval("lidar_normal_intensity", str(lspec.get("normal_intensity", 200.0)))
@@ -539,6 +541,8 @@ def build_gpu_lidar_actions(
             "--stray-clutter-min-range-m", str(eff_stray_clutter_min),
             "--stray-clutter-max-range-m", str(eff_stray_clutter_max),
             "--beam-angle-jitter-rad", str(eff_beam_jitter),
+            "--bearing-scale-error", str(eff_bearing_scale),
+            "--beam-bearing-bias-deg", str(eff_bearing_knots),
             "--period-jitter-std-s", str(eff_period_jitter),
             "--normal-intensity", str(eff_normal_int),
             "--intensity-cos-floor", str(eff_cos_floor),

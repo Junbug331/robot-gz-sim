@@ -17,7 +17,6 @@ _LAUNCH_DIR = os.path.dirname(os.path.abspath(__file__))
 if _LAUNCH_DIR not in sys.path:
     sys.path.insert(0, _LAUNCH_DIR)
 
-import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
@@ -35,121 +34,27 @@ from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.parameter_descriptions import ParameterValue
 
 from launch_lib.model_loader import (
+    camera_info_topic_for as _camera_info_topic_for,
+    load_robot_defaults as _load_model_defaults_from_root,
     load_robot_kinematics as _load_model_kinematics_from_root,
     xacro_declares_arg as _xacro_declares_arg,
 )
 from launch_lib.transport_nodes import build_ros2_adapter_params
-from launch_lib.world_setup import resolve_bridge_script
+from launch_lib.world_setup import (
+    ensure_world_plugins as _ensure_world_plugins,
+    ensure_world_sensors_plugin as _ensure_world_sensors_plugin,
+    resolve_bridge_script,
+)
 
 MODELS_ROOT = os.environ.get("GAZEBO_SIM_MODELS_ROOT", "/opt/gazebo_sim/models")
 
 
 def _load_robot_defaults(model: str) -> dict:
-    path = os.path.join(MODELS_ROOT, model, "launch_defaults.yaml")
-    with open(path, encoding="utf-8") as fh:
-        data = yaml.safe_load(fh) or {}
-    return {
-        "imu_latency_s": float(data.get("imu_latency_s", 0.011)),
-        "watchdog_ms": int(data.get("watchdog_ms", 400)),
-        "lidar_noise_std_m": str(data.get("lidar_noise_std_m", "0.003")),
-        "requires_body_visual_xacro": bool(data.get("requires_body_visual_xacro", False)),
-        "body_visual_generator": str(data.get("body_visual_generator", "")).strip(),
-        "body_visual_output": str(data.get("body_visual_output", "")).strip(),
-        "imu_accel_noise_std_mps2": float(data.get("imu_accel_noise_std_mps2", 0.02)),
-        "imu_gyro_noise_std_rad_s": float(data.get("imu_gyro_noise_std_rad_s", 0.002)),
-        "imu_accel_bias_rw_std": float(data.get("imu_accel_bias_rw_std", 0.001)),
-        "imu_gyro_bias_rw_std": float(data.get("imu_gyro_bias_rw_std", 0.0002)),
-        "imu_accel_bias_init_std_mps2": float(data.get("imu_accel_bias_init_std_mps2", 0.0)),
-        "imu_gyro_bias_init_std_rad_s": float(data.get("imu_gyro_bias_init_std_rad_s", 0.0)),
-        "imu_orient_rp_noise_std_rad": float(data.get("imu_orient_rp_noise_std_rad", 0.0)),
-        "imu_orient_yaw_noise_std_rad": float(data.get("imu_orient_yaw_noise_std_rad", 0.0)),
-        "imu_orient_yaw_bias_drift": str(data.get("imu_orient_yaw_bias_drift", "false")).strip().lower() == "true",
-        "imu_accel_quant_mps2": float(data.get("imu_accel_quant_mps2", 0.0)),
-        "imu_gyro_quant_rad_s": float(data.get("imu_gyro_quant_rad_s", 0.0)),
-        "imu_reports_orientation": str(data.get("imu_reports_orientation", "true")).strip().lower() != "false",
-        "imu_latency_jitter_s": float(data.get("imu_latency_jitter_s", 0.001)),
-        "imu_accel_scale": float(data.get("imu_accel_scale", 1.0)),
-        "imu_gyro_scale": float(data.get("imu_gyro_scale", 1.0)),
-        "imu_mount_rpy_rad": [
-            float(v) for v in (data.get("mount_rpy_rad", data.get("imu_mount_rpy_rad")) or [0.0, 0.0, 0.0])
-        ],
-        "imu_accel_bias_m_s2": [
-            float(v) for v in (data.get("imu_accel_bias_m_s2", data.get("accel_bias_m_s2")) or [0.0, 0.0, 0.0])
-        ],
-        "imu_gyro_bias_rad_s": [
-            float(v) for v in (data.get("imu_gyro_bias_rad_s", data.get("gyro_bias_rad_s")) or [0.0, 0.0, 0.0])
-        ],
-        "imu_vib_accel_per_mps": float(data.get("imu_vib_accel_per_mps", 0.0)),
-        "imu_vib_gyro_per_mps": float(data.get("imu_vib_gyro_per_mps", 0.0)),
-        "imu_vib_lift_accel_mps2": float(data.get("imu_vib_lift_accel_mps2", 0.0)),
-    }
-
-
-def _ensure_world_plugins(
-    world_path: str,
-    *,
-    need_sensors: bool = False,
-    need_contact_monitor: bool = True,
-) -> str:
-    if (not need_sensors and not need_contact_monitor) or not world_path or not os.path.isfile(world_path):
-        return world_path
-    with open(world_path, encoding="utf-8") as fh:
-        text = fh.read()
-    add_sensors = need_sensors and ("gz-sim-sensors-system" not in text and "gz::sim::systems::Sensors" not in text)
-    add_contact_monitor = need_contact_monitor and (
-        "libContactMonitorPlugin.so" not in text and "gazebo_sim::ContactMonitorPlugin" not in text
-    )
-    if not add_sensors and not add_contact_monitor:
-        return world_path
-    snippets = []
-    if add_sensors:
-        snippets.append(
-            '    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">\n'
-            "      <render_engine>ogre2</render_engine>\n"
-            "    </plugin>\n"
-        )
-    if add_contact_monitor:
-        snippets.append(
-            '    <plugin filename="libContactMonitorPlugin.so" name="gazebo_sim::ContactMonitorPlugin"/>\n'
-        )
-    insert_at = text.rfind("</world>")
-    if insert_at < 0:
-        return world_path
-    patched = text[:insert_at] + "".join(snippets) + text[insert_at:]
-    tmp_dir = os.environ.get("ROS_HOME") or tempfile.gettempdir()
-    os.makedirs(tmp_dir, exist_ok=True)
-    fd, out_path = tempfile.mkstemp(prefix="gz_fleet_sensors_world_", suffix=".sdf", dir=tmp_dir)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(patched)
-    return out_path
-
-
-def _ensure_world_sensors_plugin(world_path: str) -> str:
-    return _ensure_world_plugins(world_path, need_sensors=True, need_contact_monitor=True)
-
-
-def _camera_info_topic_for(image_topic: str) -> str:
-    if image_topic.endswith("/image"):
-        return image_topic[: -len("/image")] + "/camera_info"
-    parent, _, _ = image_topic.rpartition("/")
-    return f"{parent}/camera_info" if parent else "/camera_info"
+    return _load_model_defaults_from_root(model, MODELS_ROOT)
 
 
 def _load_robot_kinematics(model: str) -> dict:
-    kin = _load_model_kinematics_from_root(model, MODELS_ROOT)
-    nom_map = kin.get("camera_nominal_exposure_absolute") or {}
-    cam_dicts = [
-        {
-            "sensor_id": int(cam.sensor_id),
-            "device_id": int(cam.device_id),
-            "topic": str(cam.topic),
-            "nominal_exposure_absolute": int(nom_map.get(cam.sensor_id, 157)),
-        }
-        for cam in kin.get("cameras", [])
-    ]
-    out = dict(kin)
-    out["cameras"] = cam_dicts
-    return out
+    return _load_model_kinematics_from_root(model, MODELS_ROOT)
 
 
 def _build_fleet_actions(context, *args, **kwargs):
@@ -344,8 +249,8 @@ def _build_fleet_actions(context, *args, **kwargs):
                     bridge_args.append(f"{ns}{kin['back_depth']['topic']}@sensor_msgs/msg/Image[gz.msgs.Image")
             if robot_cameras_on:
                 for cam in kin["cameras"]:
-                    img_t = f"{ns}{cam['topic']}"
-                    info_t = f"{ns}{_camera_info_topic_for(cam['topic'])}"
+                    img_t = f"{ns}{cam.topic}"
+                    info_t = f"{ns}{_camera_info_topic_for(cam.topic)}"
                     bridge_args.append(f"{img_t}@sensor_msgs/msg/Image[gz.msgs.Image")
                     bridge_args.append(f"{info_t}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo")
 
@@ -373,7 +278,7 @@ def _build_fleet_actions(context, *args, **kwargs):
                     "reset_topic": f"{ns}/reset",
                     "noise_seed": int(seeds["imu_model"]),
                     "jitter_seed": int(seeds["imu_jitter"]),
-                    "stamp_latency_s": defaults["imu_latency_s"],
+                    "stamp_latency_s": float(defaults["imu_latency_s"]),
                     "latency_jitter_s": defaults["imu_latency_jitter_s"],
                     "use_sim_time_stamp": use_ros2,
                     "host_clock_rate_scale": not use_ros2,
@@ -496,7 +401,7 @@ def _build_fleet_actions(context, *args, **kwargs):
                 "camera_width_px": int(robot.get("camera_width", 1920)),
                 "camera_height_px": int(robot.get("camera_height", 1080)),
                 "camera_rate_hz": float(robot.get("camera_fps", 30)),
-                "default_watchdog_ms": defaults["watchdog_ms"],
+                "default_watchdog_ms": int(defaults["watchdog_ms"]),
             }
             if kin["front_depth"]["present"]:
                 link_params["depth0_ros_ns"] = kin["front_depth"]["ros_ns"]
@@ -508,15 +413,16 @@ def _build_fleet_actions(context, *args, **kwargs):
                 link_params["camera0_port"] = int(ports["camera_0"])
                 link_params["camera1_port"] = int(ports["camera_1"])
                 link_params["camera_control_port"] = int(ports["camera_control"])
+                nom_map = kin.get("camera_nominal_exposure_absolute") or {}
                 cam0 = kin["cameras"][0]
-                link_params["camera0_device_id"] = int(cam0["device_id"])
-                link_params["camera0_topic"] = cam0["topic"]
-                link_params["camera0_nominal_exposure_absolute"] = int(cam0["nominal_exposure_absolute"])
+                link_params["camera0_device_id"] = int(cam0.device_id)
+                link_params["camera0_topic"] = cam0.topic
+                link_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
                 if len(kin["cameras"]) >= 2:
                     cam1 = kin["cameras"][1]
-                    link_params["camera1_device_id"] = int(cam1["device_id"])
-                    link_params["camera1_topic"] = cam1["topic"]
-                    link_params["camera1_nominal_exposure_absolute"] = int(cam1["nominal_exposure_absolute"])
+                    link_params["camera1_device_id"] = int(cam1.device_id)
+                    link_params["camera1_topic"] = cam1.topic
+                    link_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
             link_bridge = Node(
                 package="gazebo_sim_bridge",
                 executable="gazebo_sim_link_bridge_node",
@@ -534,7 +440,7 @@ def _build_fleet_actions(context, *args, **kwargs):
                 parameters=[
                     build_ros2_adapter_params(
                         kin,
-                        watchdog_ms=defaults["watchdog_ms"],
+                        watchdog_ms=int(defaults["watchdog_ms"]),
                         publish_tf=True,
                         enable_arm=bool(robot["enable_arm"]),
                         enable_gripper=robot_gripper_on,

@@ -8,18 +8,22 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gz/math/Pose3.hh>
 #include <gz/math/Vector3.hh>
+#include <gz/msgs/image.pb.h>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/EventManager.hh>
 #include <gz/sim/Util.hh>
+#include <gz/transport/Node.hh>
 #include <gz/sim/components/Collision.hh>
 #include <gz/sim/components/Geometry.hh>
 #include <gz/sim/components/Link.hh>
@@ -307,6 +311,17 @@ std::string makeCamXml(const std::string &link_name, const std::string &topic, u
            "<rng_seed>" + std::to_string(seed) + "</rng_seed></plugin>";
 }
 
+bool waitForConnectionState(const DepthCameraPlugin &cam, bool expected, int timeout_ms = 2000)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        if (cam.hasConnections() == expected) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return cam.hasConnections() == expected;
+}
+
 TEST(DepthCameraSharedCache, SpawnMoveSameTickRemovalAndPauseHaveZeroGhost)
 {
     DepthCacheRig rig;
@@ -324,6 +339,13 @@ TEST(DepthCameraSharedCache, SpawnMoveSameTickRemovalAndPauseHaveZeroGhost)
                         rig.ecm, rig.event_mgr);
     back_cam.Configure(rig.robot0_ent, parsePluginElement(makeCamXml("back_depth_link", "/test/d1", 12u)),
                        rig.ecm, rig.event_mgr);
+
+    gz::transport::Node sub_node;
+    std::function<void(const gz::msgs::Image &)> noop_cb = [](const gz::msgs::Image &) {};
+    ASSERT_TRUE(sub_node.Subscribe("/test/d0", noop_cb));
+    ASSERT_TRUE(sub_node.Subscribe("/test/d1", noop_cb));
+    ASSERT_TRUE(waitForConnectionState(front_cam, true));
+    ASSERT_TRUE(waitForConnectionState(back_cam, true));
 
     int64_t t_ms = 10;
     auto stepTick = [&](int64_t dt_ms = 1, bool paused = false) {
@@ -432,6 +454,13 @@ TEST(DepthCameraSharedCache, MultiRobotSharedSnapshotExcludesOnlyOwnModel)
     r1_front.Configure(rig.robot1_ent, parsePluginElement(makeCamXml("front_depth_link", "/test/r1_d0", 22u)),
                        rig.ecm, rig.event_mgr);
 
+    gz::transport::Node sub_node;
+    std::function<void(const gz::msgs::Image &)> noop_cb = [](const gz::msgs::Image &) {};
+    ASSERT_TRUE(sub_node.Subscribe("/test/r0_d0", noop_cb));
+    ASSERT_TRUE(sub_node.Subscribe("/test/r1_d0", noop_cb));
+    ASSERT_TRUE(waitForConnectionState(r0_front, true));
+    ASSERT_TRUE(waitForConnectionState(r1_front, true));
+
     const auto info = makeStep(10, 10, false);
     r0_front.PostUpdate(info, rig.ecm);
     r1_front.PostUpdate(info, rig.ecm);
@@ -444,6 +473,59 @@ TEST(DepthCameraSharedCache, MultiRobotSharedSnapshotExcludesOnlyOwnModel)
     EXPECT_EQ(r1_front.lastDepthMm(), renderUncachedReference(rig.ecm, rig.robot1_ent, rig.robot1_front_link));
     EXPECT_NEAR(centerDepthMm(r0_front), 1700.0, 20.0);
     EXPECT_NEAR(centerDepthMm(r1_front), 1700.0, 20.0);
+}
+
+TEST(DepthCameraSharedCache, SubscriberGatingZeroToOneToZeroAndStationarySnapshotReuse)
+{
+    DepthCacheRig rig;
+    rig.addFloorPlane();
+    const auto dyn_box = rig.addBoxModel("dyn_target", 2.0, 0.0, 0.5, 0.4, 1.2, 1.5, /*is_static=*/false);
+    rig.finishStep();
+
+    DepthCameraPlugin cam;
+    cam.Configure(rig.robot0_ent, parsePluginElement(makeCamXml("front_depth_link", "/test/gate_d0", 31u)),
+                  rig.ecm, rig.event_mgr);
+
+    // 1. With 0 subscribers, PostUpdate skips raycasting and publishes 0 frames.
+    for (int k = 1; k <= 5; ++k)
+    {
+        cam.PostUpdate(makeStep(k * 100, 100, false), rig.ecm);
+    }
+    EXPECT_EQ(cam.publishedFrameCount(), 0u);
+    EXPECT_EQ(cam.lastDynamicSnapshotPtr(), nullptr);
+
+    // 2. Transition 0 -> 1: first tick immediately renders and publishes.
+    gz::transport::Node sub_node;
+    std::function<void(const gz::msgs::Image &)> noop_cb = [](const gz::msgs::Image &) {};
+    ASSERT_TRUE(sub_node.Subscribe("/test/gate_d0", noop_cb));
+    ASSERT_TRUE(waitForConnectionState(cam, true));
+
+    cam.PostUpdate(makeStep(600, 100, false), rig.ecm);
+    ASSERT_EQ(cam.publishedFrameCount(), 1u);
+    const void *snap_ptr_1 = cam.lastDynamicSnapshotPtr();
+    ASSERT_NE(snap_ptr_1, nullptr);
+    EXPECT_NEAR(centerDepthMm(cam), 1400.0, 20.0);
+
+    // 3. Subsequent stationary tick reuses the exact cached dynamic snapshot shared_ptr.
+    cam.PostUpdate(makeStep(700, 100, false), rig.ecm);
+    ASSERT_EQ(cam.publishedFrameCount(), 2u);
+    EXPECT_EQ(cam.lastDynamicSnapshotPtr(), snap_ptr_1);
+
+    // 4. Moving a dynamic collider allocates a fresh snapshot with updated range.
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(dyn_box, gz::math::Pose3d(3.0, 0.0, 0.5, 0.0, 0.0, 0.0));
+    cam.PostUpdate(makeStep(800, 100, false), rig.ecm);
+    ASSERT_EQ(cam.publishedFrameCount(), 3u);
+    EXPECT_NE(cam.lastDynamicSnapshotPtr(), snap_ptr_1);
+    EXPECT_NEAR(centerDepthMm(cam), 1700.0, 20.0);  // robot1 hull at x=2.1 is nearer than moved box at x=2.8
+
+    // 5. Transition 1 -> 0: stops publishing again.
+    ASSERT_TRUE(sub_node.Unsubscribe("/test/gate_d0"));
+    ASSERT_TRUE(waitForConnectionState(cam, false));
+    for (int k = 9; k <= 12; ++k)
+    {
+        cam.PostUpdate(makeStep(k * 100, 100, false), rig.ecm);
+    }
+    EXPECT_EQ(cam.publishedFrameCount(), 3u);
 }
 
 }  // namespace

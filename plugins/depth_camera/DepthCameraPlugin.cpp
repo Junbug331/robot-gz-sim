@@ -337,8 +337,8 @@ DepthWorldSnapshot acquireDepthWorldSnapshot(const gz::sim::EntityComponentManag
 
     if (!cache.dynamic_primitives || cache.dynamic_sim_ns != sim_ns || cache.dynamic_updater == caller)
     {
-        auto dyn = std::make_shared<std::vector<CachedDepthPrimitive>>();
-        dyn->reserve(cache.dynamic_entries.size());
+        bool any_changed = !cache.dynamic_primitives ||
+                           cache.dynamic_primitives->size() != cache.dynamic_entries.size();
         for (auto &entry : cache.dynamic_entries)
         {
             const gz::math::Pose3d wp = gz::sim::worldPose(entry.entity, ecm);
@@ -349,12 +349,21 @@ DepthWorldSnapshot acquireDepthWorldSnapshot(const gz::sim::EntityComponentManag
                 entry.cached_prim.pose = toDepthPose3(wp);
                 entry.last_world_pose  = wp;
                 entry.has_cached       = true;
+                any_changed            = true;
             }
-            dyn->push_back({entry.owner_model, entry.cached_prim});
         }
-        cache.dynamic_primitives = std::move(dyn);
-        cache.dynamic_sim_ns     = sim_ns;
-        cache.dynamic_updater    = caller;
+        if (any_changed)
+        {
+            auto dyn = std::make_shared<std::vector<CachedDepthPrimitive>>();
+            dyn->reserve(cache.dynamic_entries.size());
+            for (const auto &entry : cache.dynamic_entries)
+            {
+                dyn->push_back({entry.owner_model, entry.cached_prim});
+            }
+            cache.dynamic_primitives = std::move(dyn);
+        }
+        cache.dynamic_sim_ns  = sim_ns;
+        cache.dynamic_updater = caller;
     }
 
     return {cache.static_primitives, cache.dynamic_primitives};
@@ -497,10 +506,12 @@ void DepthCameraPlugin::Configure(const gz::sim::Entity &entity,
     realism_seed_                 = deriveSensorSeed(rng_seed_, 0x44343335ULL);
     rng_.seed(rng_seed_);
     realism_rng_.seed(realism_seed_);
-    realism_cfg_           = realism_cfg;
-    accum_s_               = period_s_;
-    published_frame_count_ = 0u;
-    configured_            = true;
+    realism_cfg_               = realism_cfg;
+    accum_s_                   = period_s_;
+    last_sim_ns_               = 0;
+    last_dynamic_snapshot_ptr_ = nullptr;
+    published_frame_count_     = 0u;
+    configured_                = true;
     invalidateSharedDepthWorldCache();
     spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m "
                  "realism={} quad={:.4f} edge_drop={:.3f}(jump={:.2f}m,std={:.3f}m) glare_drop={:.3f} "
@@ -513,7 +524,9 @@ void DepthCameraPlugin::Configure(const gz::sim::Entity &entity,
 
 void DepthCameraPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &)
 {
-    accum_s_ = period_s_;
+    accum_s_                   = period_s_;
+    last_sim_ns_               = 0;
+    last_dynamic_snapshot_ptr_ = nullptr;
     rng_.seed(rng_seed_);
     realism_rng_.seed(realism_seed_);
     depth_mm_.clear();
@@ -528,6 +541,18 @@ void DepthCameraPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::si
     const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
     noteEcmTopologyChanges(ecm, sim_ns, info.paused, this);
     if (info.paused) return;
+
+    if (sim_ns < last_sim_ns_)
+    {
+        accum_s_ = period_s_;
+    }
+    last_sim_ns_ = sim_ns;
+
+    if (!pub_.HasConnections())
+    {
+        accum_s_ = period_s_;
+        return;
+    }
 
     const double dt_s = std::chrono::duration<double>(info.dt).count();
     if (std::isfinite(dt_s) && dt_s > 0.0)
@@ -579,6 +604,7 @@ void DepthCameraPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::si
 void DepthCameraPlugin::collectPrimitives(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns)
 {
     const DepthWorldSnapshot snapshot = acquireDepthWorldSnapshot(ecm, sim_ns, this);
+    last_dynamic_snapshot_ptr_        = snapshot.dynamic_primitives.get();
     primitives_.clear();
     const std::size_t static_n = snapshot.static_primitives ? snapshot.static_primitives->size() : 0u;
     const std::size_t dyn_n    = snapshot.dynamic_primitives ? snapshot.dynamic_primitives->size() : 0u;

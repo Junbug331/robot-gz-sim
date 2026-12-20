@@ -147,8 +147,7 @@ void D455DepthProcessorNode::onColorImage(const sensor_msgs::msg::Image::SharedP
     const std::size_t expected = static_cast<std::size_t>(msg->width) * msg->height * 3u;
     if (msg->data.size() < expected) return;
     std::lock_guard<std::mutex> lock(mtx_);
-    latest_color_rgb8_.assign(msg->data.begin(), msg->data.begin() + static_cast<std::ptrdiff_t>(expected));
-    has_color_img_ = true;
+    latest_color_msg_ = msg;
 }
 
 void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr msg)
@@ -157,14 +156,22 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
     const std::size_t n_px = static_cast<std::size_t>(msg->width) * msg->height;
     if (n_px == 0u || msg->data.size() < n_px * sizeof(float)) return;
 
-    gazebo_sim::StereoDepthNoiseConfig  cfg_copy;
-    gazebo_sim::StereoPinholeIntrinsics d_intr;
-    gazebo_sim::StereoPinholeIntrinsics c_intr;
-    sensor_msgs::msg::CameraInfo        d_info;
-    sensor_msgs::msg::CameraInfo        c_info;
-    bool                                have_d_info = false;
-    bool                                have_c_info = false;
-    bool                                have_c_img  = false;
+    const bool depth_sub   = depth_pub_ && depth_pub_->get_subscription_count() > 0u;
+    const bool d_info_sub  = depth_info_pub_ && depth_info_pub_->get_subscription_count() > 0u;
+    const bool aligned_sub = enable_aligned_depth_ && aligned_pub_ && aligned_pub_->get_subscription_count() > 0u;
+    const bool a_info_sub  =
+        enable_aligned_depth_ && aligned_info_pub_ && aligned_info_pub_->get_subscription_count() > 0u;
+    const bool pc_sub = enable_pointcloud_ && pc_pub_ && pc_pub_->get_subscription_count() > 0u;
+    if (!depth_sub && !d_info_sub && !aligned_sub && !a_info_sub && !pc_sub) return;
+
+    gazebo_sim::StereoDepthNoiseConfig      cfg_copy;
+    gazebo_sim::StereoPinholeIntrinsics     d_intr;
+    gazebo_sim::StereoPinholeIntrinsics     c_intr;
+    sensor_msgs::msg::CameraInfo            d_info;
+    sensor_msgs::msg::CameraInfo            c_info;
+    sensor_msgs::msg::Image::ConstSharedPtr color_msg;
+    bool                                    have_d_info = false;
+    bool                                    have_c_info = false;
     {
         std::lock_guard<std::mutex> lock(mtx_);
         cfg_copy    = noise_cfg_;
@@ -174,14 +181,9 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         c_info      = color_info_;
         have_d_info = has_depth_info_;
         have_c_info = has_color_info_;
-        have_c_img  = has_color_img_;
-        if (enable_pointcloud_ && have_c_img && have_c_info)
+        if (pc_sub && have_c_info)
         {
-            color_rgb_scratch_.assign(latest_color_rgb8_.begin(), latest_color_rgb8_.end());
-        }
-        else
-        {
-            color_rgb_scratch_.clear();
+            color_msg = latest_color_msg_;
         }
     }
 
@@ -207,77 +209,96 @@ void D455DepthProcessorNode::onRawDepth(const sensor_msgs::msg::Image::SharedPtr
         d_info.p                 = {fx, 0.0, d_intr.cx, 0.0, 0.0, fx, d_intr.cy, 0.0, 0.0, 0.0, 1.0, 0.0};
     }
 
-    const float *raw_depth_ptr = nullptr;
-    if ((reinterpret_cast<std::uintptr_t>(msg->data.data()) % alignof(float)) == 0u)
-    {
-        raw_depth_ptr = reinterpret_cast<const float *>(msg->data.data());
-    }
-    else
-    {
-        raw_floats_buf_.resize(n_px);
-        std::memcpy(raw_floats_buf_.data(), msg->data.data(), n_px * sizeof(float));
-        raw_depth_ptr = raw_floats_buf_.data();
-    }
-
     std::string why;
-    if (!gazebo_sim::applyStereoDepthNoise2DToMm(
-            raw_depth_ptr, msg->width, msg->height, cfg_copy, &rng_, noisy_mm_buf_, why))
+    if (depth_sub || aligned_sub || pc_sub)
     {
-        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "[D455DepthProcessor] noise failed: %s", why.c_str());
-        return;
-    }
-
-    d_info.header.stamp    = msg->header.stamp;
-    d_info.header.frame_id = depth_optical_frame_;
-    depth_info_pub_->publish(d_info);
-
-    depth_out_msg_.header.stamp    = msg->header.stamp;
-    depth_out_msg_.header.frame_id = depth_optical_frame_;
-    depth_out_msg_.height          = msg->height;
-    depth_out_msg_.width           = msg->width;
-    depth_out_msg_.encoding        = "16UC1";
-    depth_out_msg_.is_bigendian    = 0u;
-    depth_out_msg_.step            = msg->width * static_cast<uint32_t>(sizeof(uint16_t));
-    depth_out_msg_.data.resize(noisy_mm_buf_.size() * sizeof(uint16_t));
-    std::memcpy(depth_out_msg_.data.data(), noisy_mm_buf_.data(), depth_out_msg_.data.size());
-    depth_pub_->publish(depth_out_msg_);
-
-    bool published_aligned = false;
-    if (enable_aligned_depth_ && aligned_pub_ && have_c_info)
-    {
-        if (gazebo_sim::alignDepthMmToColor(noisy_mm_buf_, d_intr, c_intr, color_opt_t_depth_opt_m_, aligned_mm_buf_,
-                                            why))
+        const float *raw_depth_ptr = nullptr;
+        if ((reinterpret_cast<std::uintptr_t>(msg->data.data()) % alignof(float)) == 0u)
         {
-            aligned_out_msg_.header.stamp    = msg->header.stamp;
-            aligned_out_msg_.header.frame_id = color_optical_frame_;
-            aligned_out_msg_.height          = c_intr.height;
-            aligned_out_msg_.width           = c_intr.width;
-            aligned_out_msg_.encoding        = "16UC1";
-            aligned_out_msg_.is_bigendian    = 0u;
-            aligned_out_msg_.step            = c_intr.width * static_cast<uint32_t>(sizeof(uint16_t));
-            aligned_out_msg_.data.resize(aligned_mm_buf_.size() * sizeof(uint16_t));
-            std::memcpy(aligned_out_msg_.data.data(), aligned_mm_buf_.data(), aligned_out_msg_.data.size());
-            aligned_pub_->publish(aligned_out_msg_);
+            raw_depth_ptr = reinterpret_cast<const float *>(msg->data.data());
+        }
+        else
+        {
+            raw_floats_buf_.resize(n_px);
+            std::memcpy(raw_floats_buf_.data(), msg->data.data(), n_px * sizeof(float));
+            raw_depth_ptr = raw_floats_buf_.data();
+        }
 
-            c_info.header.stamp    = msg->header.stamp;
-            c_info.header.frame_id = color_optical_frame_;
-            aligned_info_pub_->publish(c_info);
-            published_aligned = true;
+        if (!gazebo_sim::applyStereoDepthNoise2DToMm(
+                raw_depth_ptr, msg->width, msg->height, cfg_copy, &rng_, noisy_mm_buf_, why))
+        {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "[D455DepthProcessor] noise failed: %s",
+                                 why.c_str());
+            return;
         }
     }
 
-    if (enable_pointcloud_ && pc_pub_)
+    if (d_info_sub)
+    {
+        d_info.header.stamp    = msg->header.stamp;
+        d_info.header.frame_id = depth_optical_frame_;
+        depth_info_pub_->publish(d_info);
+    }
+
+    if (depth_sub)
+    {
+        depth_out_msg_.header.stamp    = msg->header.stamp;
+        depth_out_msg_.header.frame_id = depth_optical_frame_;
+        depth_out_msg_.height          = msg->height;
+        depth_out_msg_.width           = msg->width;
+        depth_out_msg_.encoding        = "16UC1";
+        depth_out_msg_.is_bigendian    = 0u;
+        depth_out_msg_.step            = msg->width * static_cast<uint32_t>(sizeof(uint16_t));
+        depth_out_msg_.data.resize(noisy_mm_buf_.size() * sizeof(uint16_t));
+        std::memcpy(depth_out_msg_.data.data(), noisy_mm_buf_.data(), depth_out_msg_.data.size());
+        depth_pub_->publish(depth_out_msg_);
+    }
+
+    bool have_aligned_mm = false;
+    if (enable_aligned_depth_ && have_c_info)
+    {
+        if (aligned_sub || pc_sub)
+        {
+            if (gazebo_sim::alignDepthMmToColor(noisy_mm_buf_, d_intr, c_intr, color_opt_t_depth_opt_m_, aligned_mm_buf_,
+                                                why))
+            {
+                have_aligned_mm = true;
+                if (aligned_sub)
+                {
+                    aligned_out_msg_.header.stamp    = msg->header.stamp;
+                    aligned_out_msg_.header.frame_id = color_optical_frame_;
+                    aligned_out_msg_.height          = c_intr.height;
+                    aligned_out_msg_.width           = c_intr.width;
+                    aligned_out_msg_.encoding        = "16UC1";
+                    aligned_out_msg_.is_bigendian    = 0u;
+                    aligned_out_msg_.step            = c_intr.width * static_cast<uint32_t>(sizeof(uint16_t));
+                    aligned_out_msg_.data.resize(aligned_mm_buf_.size() * sizeof(uint16_t));
+                    std::memcpy(aligned_out_msg_.data.data(), aligned_mm_buf_.data(), aligned_out_msg_.data.size());
+                    aligned_pub_->publish(aligned_out_msg_);
+                }
+            }
+        }
+        if (a_info_sub)
+        {
+            c_info.header.stamp    = msg->header.stamp;
+            c_info.header.frame_id = color_optical_frame_;
+            aligned_info_pub_->publish(c_info);
+        }
+    }
+
+    if (pc_sub)
     {
         const std::size_t expected_rgb_bytes =
             static_cast<std::size_t>(c_intr.width) * static_cast<std::size_t>(c_intr.height) * 3u;
         const uint8_t *rgb_ptr =
-            (have_c_img && have_c_info && expected_rgb_bytes > 0u && color_rgb_scratch_.size() == expected_rgb_bytes)
-                ? color_rgb_scratch_.data()
+            (color_msg && have_c_info && expected_rgb_bytes > 0u && color_msg->width == c_intr.width &&
+             color_msg->height == c_intr.height && color_msg->data.size() >= expected_rgb_bytes)
+                ? color_msg->data.data()
                 : nullptr;
         std_msgs::msg::Header pc_hdr;
         pc_hdr.stamp = msg->header.stamp;
         bool ok      = false;
-        if (published_aligned)
+        if (have_aligned_mm)
         {
             pc_hdr.frame_id = color_optical_frame_;
             ok              = gazebo_sim::buildPointCloudFromDepthMm(
