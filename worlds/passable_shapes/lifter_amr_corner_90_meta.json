@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "world_name": "lifter_amr_corner_90",
+  "robot": "lifter_amr",
+  "geometry": "corner_90",
+  "wall_height_m": 2.0,
+  "wall_thick_m": 0.2,
+  "throat_width_m": 0.92,
+  "throat_length_m": 2.72,
+  "start_pose": {
+    "world_x_m": 0.0,
+    "world_y_m": 0.0,
+    "world_z_m": 0.02,
+    "world_yaw_rad": 0.0
+  },
+  "goal_pose": {
+    "world_x_m": 2.16,
+    "world_y_m": 5.64,
+    "world_yaw_rad": 1.570796
+  },
+  "goal_euclidean_m": 6.0395,
+  "reference_path_length_m": 7.8,
+  "reference_waypoints": [
+    {
+      "world_x_m": 0.0,
+      "world_y_m": 0.0,
+      "world_yaw_rad": 0.0,
+      "label": "start"
+    },
+    {
+      "world_x_m": 2.16,
+      "world_y_m": 0.0,
+      "world_yaw_rad": 0.0,
+      "label": "turn_bay_enter"
+    },
+    {
+      "world_x_m": 2.16,
+      "world_y_m": 0.0,
+      "world_yaw_rad": 1.5707963267948966,
+      "label": "turn_bay_rotated"
+    },
+    {
+      "world_x_m": 2.16,
+      "world_y_m": 0.88,
+      "world_yaw_rad": 1.5707963267948966,
+      "label": "throat_entry"
+    },
+    {
+      "world_x_m": 2.16,
+      "world_y_m": 3.6,
+      "world_yaw_rad": 1.5707963267948966,
+      "label": "throat_exit"
+    },
+    {
+      "world_x_m": 2.16,
+      "world_y_m": 5.64,
+      "world_yaw_rad": 1.5707963267948966,
+      "label": "goal"
+    }
+  ],
+  "robot_geometry": {
+    "robot": "lifter_amr",
+    "description": "Large rectangular lifter AMR (1.360 x 0.720 m full hull)",
+    "wheel_base_m": 0.605,
+    "wheel_radius_m": 0.05,
+    "max_wheel_speed_rad_s": 40.0,
+    "accel_limit_rad_s2": 18.0,
+    "decel_limit_rad_s2": 10.0,
+    "ref_max_v_mps": 0.4,
+    "ref_max_w_rad_s": 0.4,
+    "ref_accel_rad_s2": 10.0,
+    "ref_decel_rad_s2": 10.0,
+    "extra_cli_flags": [],
+    "extra_launch_args": [],
+    "robot_x_min_m": -0.68,
+    "robot_x_max_m": 0.68,
+    "robot_y_min_m": -0.36,
+    "robot_y_max_m": 0.36,
+    "length_m": 1.36,
+    "width_m": 0.72,
+    "robot_y_center_m": 0.0,
+    "turn_radius_m": 0.769415,
+    "boxes": [
+      {
+        "name": "lifter_body_col",
+        "robot_cx_m": 0.0,
+        "robot_cy_m": 0.0,
+        "half_x_m": 0.68,
+        "half_y_m": 0.36,
+        "robot_yaw_rad": 0.0
+      }
+    ],
+    "disks": []
+  },
+  "wall_count": 12,
+  "throat_axis": "y",
+  "throat_start_m": 0.88,
+  "throat_end_m": 3.6,
+  "throat_center_perp_m": 2.16,
+  "turn_bay_side_m": 1.76,
+  "turn_bay_center_xy_m": [
+    2.16,
+    0.0
+  ],
+  "entry_body_clearance_m": 2.36,
+  "exit_body_clearance_m": 1.36,
+  "camera_pose": "1.08 -4.50 6.50 0 0.85 1.35",
+  "sdf_filename": "lifter_amr_corner_90.sdf",
+  "sdf_sha256": "a1a94c30136a731ad170056b3e9a11fe0bfc5176f297791e20c504e5e2a00df5"
+}
