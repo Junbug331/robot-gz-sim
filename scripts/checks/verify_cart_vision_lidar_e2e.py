@@ -283,36 +283,72 @@ def _drive_and_sample(
     tol_yaw_rad: float = 0.22,
     leg_timeout_s: float = 35.0,
     on_tick: Any = None,
+    pose_poll_s: float = 0.01,
+    status_poll_s: float = 0.15,
 ) -> tuple[list[tuple[float, float]], list[dict[str, Any]]]:
-    """Drive waypoints via /api/nav/goal (rgr) and return (pos_err_m, yaw_err_deg) samples + status snapshots."""
+    """Drive waypoints via /api/nav/goal (rgr) and return frame-synchronized (pos_err_m, yaw_err_deg) + statuses.
+
+    Samples pose error on each new SLAM frame edge (`frame` strictly advancing) paired immediately with live
+    ground truth, eliminating the 0..100 ms sample-and-hold polling skew that biases turning yaw RMSE while
+    keeping `/api/status` and `on_tick` at `status_poll_s` cadence.
+    """
     web.post("/api/motor/enable", {})
     errors: list[tuple[float, float]] = []
     statuses: list[dict[str, Any]] = []
+    init_pose = web.get("/api/pose")
+    last_frame_key: tuple[int, int, int] | None = None
+    if "frame" in init_pose:
+        last_frame_key = (
+            int(init_pose.get("session", 0)),
+            int(init_pose.get("resets", 0)),
+            int(init_pose["frame"]),
+        )
     for gx, gy, gyaw in waypoints:
         resp = web.post("/api/nav/goal", {"x": gx, "y": gy, "theta": gyaw, "nav_mode": "rgr"})
         if not resp.get("ok"):
             raise RuntimeError(f"POST /api/nav/goal({gx},{gy},{gyaw}) failed: {resp}")
         deadline = time.monotonic() + leg_timeout_s
+        last_status_t = 0.0
         while time.monotonic() < deadline:
-            now_gt = gt.latest()
             pose = web.get("/api/pose")
-            st = web.get("/api/status")
-            statuses.append(st)
+            now_gt = gt.latest()
+            now_t = time.monotonic()
+
+            take_pose_sample = False
             if now_gt is not None and "x" in pose and "y" in pose:
+                if "frame" in pose:
+                    frame_key = (
+                        int(pose.get("session", 0)),
+                        int(pose.get("resets", 0)),
+                        int(pose["frame"]),
+                    )
+                    if last_frame_key is None or frame_key != last_frame_key:
+                        last_frame_key = frame_key
+                        take_pose_sample = True
+                elif now_t - last_status_t >= status_poll_s:
+                    take_pose_sample = True
+
+            if take_pose_sample and now_gt is not None:
                 px = float(pose["x"])
                 py = float(pose["y"])
                 pth = float(pose.get("theta", 0.0))
                 pos_err = math.hypot(px - now_gt["x"], py - now_gt["y"])
                 yaw_err = abs(math.degrees(_wrap_angle(pth - now_gt["yaw"])))
                 errors.append((pos_err, yaw_err))
-            if on_tick is not None:
-                on_tick(now_gt, st)
+
+            if now_t - last_status_t >= status_poll_s:
+                st = web.get("/api/status")
+                statuses.append(st)
+                last_status_t = now_t
+                if on_tick is not None:
+                    on_tick(now_gt, st)
+
             if now_gt is not None:
                 d_goal = math.hypot(now_gt["x"] - gx, now_gt["y"] - gy)
                 dyaw = abs(_wrap_angle(now_gt["yaw"] - gyaw))
                 if d_goal <= tol_m and dyaw <= tol_yaw_rad:
                     break
-            time.sleep(0.15)
+            time.sleep(pose_poll_s)
         else:
             cur = gt.latest()
             raise RuntimeError(f"waypoint ({gx:.2f}, {gy:.2f}, {gyaw:.2f}) timed out (gt={cur})")
@@ -762,6 +798,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--local-assets", action="store_true", help="Mount local simulator assets read-only")
     parser.add_argument("--log-dir", default=None, help="Persistent log directory for launcher output")
     parser.add_argument("--timeout-s", type=float, default=90.0, help="Startup timeout seconds")
+    parser.add_argument(
+        "--slot",
+        type=int,
+        default=int(os.environ.get("BUILDPOOL_SIM_SLOT", os.environ.get("GAZEBO_SIM_SLOT", "0")) or "0"),
+        help="Parallel simulation slot 0..9 (default: $BUILDPOOL_SIM_SLOT / $GAZEBO_SIM_SLOT / 0)",
+    )
     parser.add_argument("--gates", default="1,2,3,4,5,6", help="Comma-separated gate numbers to run (default: 1,2,3,4,5,6)")
     parser.add_argument("--web-port", type=int, default=0, help="Attach to existing web port (requires --run-dir)")
     parser.add_argument("--run-dir", default=None, help="Existing run_dir when attaching via --web-port")
@@ -778,10 +820,15 @@ def main(argv: list[str] | None = None) -> int:
     map_stem = world_path.stem
     map_rel = f"maps/{map_stem}/{map_stem}_2d.pcd"
 
+    if not (0 <= args.slot <= 9):
+        print(f"[verify_cart_vision_lidar_e2e] REFUSED: --slot must be in 0..9, got {args.slot}", file=sys.stderr)
+        return 2
+    gt_port = 26595 + args.slot * 100
     launcher_proc: subprocess.Popen[str] | None = None
     tmp_ctx = tempfile.TemporaryDirectory(prefix="cart_vl_e2e_")
-    gt = GroundTruthReader()
+    gt = GroundTruthReader(port=gt_port)
     results: list[dict[str, Any]] = []
+    ready_kv: dict[str, str] = {}
 
     try:
         if args.web_port > 0:
@@ -800,6 +847,8 @@ def main(argv: list[str] | None = None) -> int:
                 "--world",
                 str(world_path),
                 "--headless",
+                "--slot",
+                str(args.slot),
                 "--gpu",
                 args.gpu,
                 "--enable-blob-tracker",
@@ -846,14 +895,14 @@ def main(argv: list[str] | None = None) -> int:
                 tail = launcher_log.read_text(encoding="utf-8", errors="replace")[-3000:]
                 raise RuntimeError(f"launcher did not become READY within {args.timeout_s:.0f}s:\n{tail}")
 
-            kv = _parse_ready_kv(ready_file)
-            web_port = int(kv["port"])
-            run_dir = Path(kv["run_dir"])
+            ready_kv = _parse_ready_kv(ready_file)
+            web_port = int(ready_kv["port"])
+            run_dir = Path(ready_kv["run_dir"])
 
         gt.start()
         gt.wait_ready(15.0)
         web = WebClient(web_port)
-        sim_container = _find_sim_container()
+        sim_container = ready_kv.get("container") or _find_sim_container()
 
         gate_runners = [
             (1, lambda: run_gate1_extract_markers(web, world_path, map_stem, run_dir)),
