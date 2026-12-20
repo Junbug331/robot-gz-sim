@@ -52,15 +52,22 @@ def parse_ready_kv(path: Path) -> dict[str, str]:
 
 
 def parse_rtf_samples(log_text: str) -> list[float]:
-    samples: list[float] = []
-    for match in _RTF_LINE_RE.finditer(log_text):
+    live_samples: list[float] = []
+    all_samples: list[float] = []
+    for line in log_text.splitlines():
+        match = _RTF_LINE_RE.search(line)
+        if not match:
+            continue
         try:
             val = float(match.group(1))
         except ValueError:
             continue
-        if math.isfinite(val):
-            samples.append(val)
-    return samples
+        if not math.isfinite(val):
+            continue
+        all_samples.append(val)
+        if "STARTUP" not in line:
+            live_samples.append(val)
+    return live_samples if live_samples else all_samples
 
 
 def evaluate_worker_track_status(status: dict[str, Any]) -> dict[str, Any]:
@@ -216,6 +223,11 @@ class WebClient:
 
 
 def wait_for_worker_track_lock(web: WebClient, timeout_s: float) -> dict[str, Any]:
+    # Switch Tracking Mode ON so agent_drive loads the staged ONNX detector and starts tracking.
+    try:
+        web.post_json("/api/worker_track/control", {"mode": "track"})
+    except RuntimeError:
+        pass
     deadline = time.monotonic() + timeout_s
     last_eval: dict[str, Any] = {}
     while time.monotonic() < deadline:
@@ -313,6 +325,10 @@ def verify_follow_engagement(
 
     engage_mode = "none"
     engage_error = ""
+    try:
+        web.post_json("/api/tools/local_follow/enable", {"enabled": True})
+    except RuntimeError:
+        pass
     try:
         lf_resp = web.post_json("/api/tools/local_follow/cmd/engage", {})
         if lf_resp.get("ok") or lf_resp.get("engaged"):

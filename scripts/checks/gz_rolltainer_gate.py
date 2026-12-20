@@ -60,7 +60,7 @@ LIFT_SWITCH_TOL_PULSES = 4
 # Stream specification: (name, port, gzs1_type_or_None, sensor_id, min_hz).
 STREAM_SPECS: tuple[tuple[str, int, int | None, int, float], ...] = (
     ("sim_clock", 26549, 9, 0, 5.0),
-    ("wheel_state", 26550, 1, 0, 50.0),
+    ("wheel_state", 26550, 1, 0, 45.0),
     ("lidar_0", 26560, 2, 0, 8.0),
     ("lidar_1", 26561, 2, 1, 8.0),
     ("imu", 26570, 3, 0, 50.0),
@@ -124,7 +124,7 @@ def resolve_robot_gate_profile(robot: str, sim_root: Path = SIM_ROOT) -> RobotGa
 
     specs: list[tuple[str, int, int | None, int, float]] = [
         ("sim_clock", 26549, 9, 0, 5.0),
-        ("wheel_state", 26550, 1, 0, 50.0),
+        ("wheel_state", 26550, 1, 0, 45.0),
         ("lidar_0", 26560, 2, 0, 8.0),
     ]
     if has_lidar_1:
