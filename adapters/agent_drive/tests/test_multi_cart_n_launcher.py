@@ -298,6 +298,48 @@ class RunGazeboMultiRobotsDryRunTests(unittest.TestCase):
                 self.assertIn("REFUSED:", proc.stderr)
                 self.assertNotIn("Traceback", proc.stderr)
 
+    def test_fleet_and_robot_launchers_accept_realism_high_and_fleet_flag_parity(self) -> None:
+        preset = FLEETS_DIR / "smart_cart_trio.yaml"
+        with tempfile.TemporaryDirectory(prefix="fleet_parity_") as td:
+            ready_path = Path(td) / "fleet.ready"
+            p_fl = subprocess.run(
+                [
+                    "bash", str(FLEET_SCRIPT),
+                    "--fleet", str(preset),
+                    "--sim-only", "--headless", "--gpu", "cpu",
+                    "--local-assets",
+                    "--realism", "high",
+                    "--seed", "42",
+                    "--cpuset-cpus", "0-3",
+                    "--enable-gripper",
+                    "--ready-file", str(ready_path),
+                    "--dry-run",
+                ],
+                capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertEqual(p_fl.returncode, 0, msg=p_fl.stdout + p_fl.stderr)
+            self.assertIn("DRY_RUN: PASS", p_fl.stdout)
+            self.assertIn("realism=field", p_fl.stdout)
+            self.assertIn("seed=42", p_fl.stdout)
+            self.assertIn("cpuset=0-3", p_fl.stdout)
+            self.assertIn("GAZEBO_SIM_ENABLE_GRIPPER=1", p_fl.stdout)
+            self.assertIn(f"{SIM_DIR}/models:/opt/gazebo_sim/models:ro", p_fl.stdout)
+            self.assertIn(f"ready_file={ready_path}", p_fl.stdout)
+
+        p_rb = subprocess.run(
+            [
+                "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                "--robot", "smart_cart",
+                "--world", "calibration_room.sdf",
+                "--sim-only", "--headless", "--gpu", "cpu",
+                "--realism", "high",
+                "--dry-run",
+            ],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(p_rb.returncode, 0, msg=p_rb.stdout + p_rb.stderr)
+        self.assertIn("realism=field", p_rb.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

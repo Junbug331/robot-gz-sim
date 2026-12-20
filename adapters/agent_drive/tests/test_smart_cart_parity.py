@@ -121,6 +121,18 @@ class TestSmartCartParity(unittest.TestCase):
         status_first = cols[6].split()[0]
         self.assertIn(status_first, ("SAME", "GAP", "INTENDED", "UNKNOWN"))
         self.assertEqual(cols[7].split()[0], "ROBOT")
+        self.assertIn("map_364_r1", text)
+        self.assertIn("spin_115628", text)
+        self.assertIn("1.309x", text)
+
+    def test_smart_cart_all_slots_pin_surge_r2r_obstacles(self) -> None:
+        for profile in ("smart_cart", "smart_cart2", "smart_cart3"):
+            with self.subTest(profile=profile):
+                main_doc = yaml.safe_load((ADAPTER_ROOT / "config" / profile / "main.yaml").read_text(encoding="utf-8"))
+                r2r = main_doc.get("surge_r2r_obstacles")
+                self.assertIsInstance(r2r, dict, f"{profile}/main.yaml missing surge_r2r_obstacles block")
+                self.assertIs(r2r.get("enabled"), True)
+                self.assertEqual(r2r.get("lidar_fields_deg"), [[-82.0, 83.0]])
 
 
 if __name__ == "__main__":

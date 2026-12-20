@@ -58,6 +58,7 @@ REALISM_MAP: dict[str, str] = {
     "standard": "standard",
     "harsh": "field",
     "field": "field",
+    "high": "field",
 }
 
 IMAGE_BAKED_WORLDS = frozenset({"jetty_demo.sdf", "warehouse/jetty_demo.sdf"})
@@ -368,7 +369,7 @@ def _build_launch_parser(free_port: int | None, prog: str = "sim.sh") -> argpars
     parser.add_argument("--ros2", action="store_true", help="Standard ROS 2 mode (/clock, /odom, /scan, /imu, /cmd_vel, /tf)")
     parser.add_argument("--transport", choices=["gzs1", "ros2", "both"], default=None, help="Transport mode: gzs1, ros2, or both")
     parser.add_argument("--ros-domain-id", type=int, default=None, help="ROS_DOMAIN_ID for --ros2 / --transport ros2|both")
-    parser.add_argument("--realism", choices=sorted(REALISM_MAP.keys()), default=None, help="Realism preset: ideal/nominal, realistic/standard, harsh/field")
+    parser.add_argument("--realism", choices=sorted(REALISM_MAP.keys()), default=None, help="Realism preset: ideal/nominal, realistic/standard, harsh/field/high")
     parser.add_argument("--headless", action="store_true", help="Run simulation headless with OGRE2 --headless-rendering")
     parser.add_argument("--gui", action="store_true", help="Open Gazebo 3D GUI window")
     parser.add_argument("--gpu", choices=["auto", "nvidia", "cpu"], default="auto", help="GPU acceleration mode (default: auto)")
@@ -656,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.ros_domain_id is not None and target in ("standalone", "fleet_standalone"):
         cmd.extend(["--ros-domain-id", str(args.ros_domain_id)])
     if canon_realism:
-        if target in ("standalone", "fleet_standalone", "adapter", "manual"):
+        if target in ("standalone", "fleet_standalone", "fleet", "adapter", "manual"):
             cmd.extend(["--realism", canon_realism])
         else:
             os.environ["GAZEBO_SIM_REALISM"] = canon_realism

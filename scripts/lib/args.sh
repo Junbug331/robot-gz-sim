@@ -24,6 +24,7 @@ init_sim_defaults() {
     LIDAR_BACKEND="swept"
     ENABLE_BUMPER_CONTACT=0
     LOCAL_ASSETS=0
+    ALLOW_IMAGE_MISMATCH=0
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
     DEPTH_MODE="auto"
@@ -80,7 +81,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --transport <mode>         Client transport: gzs1 (default, isolated --network=none + loopback UDS relay), ros2 (standard ROS 2 topics on loopback DDS), or both
   --ros2                     Shorthand for --transport ros2 (standard ROS 2 Nav2 / slam_toolbox / RViz2 mode)
   --ros-domain-id <77>       ROS_DOMAIN_ID for --transport ros2|both (pinned to 77 by localhost confinement policy)
-  --realism <preset>         Physics/sensor realism preset: nominal/ideal (default), standard/realistic, or field/harsh
+  --realism <preset>         Physics/sensor realism preset: nominal/ideal (default), standard/realistic, or field/harsh/high
   --gpu cpu|nvidia|auto      GPU selection (default: auto; fail-closed gate, CPU fallback logged in one line)
   --gpu-runtime <mode>       Docker GPU runtime mode: auto (default), gpus (--gpus all), or runtime (--runtime=nvidia)
   --rmw zenoh|fastrtps       ROS 2 RMW implementation (default: auto -> zenoh when rmw_zenoh_cpp is installed)
@@ -98,7 +99,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --out <path>               Output path for --export-urdf
   --resolve-world <name>     Print absolute path of a built-in world SDF and exit 0
   --print-resource-path      Print GZ_SIM_RESOURCE_PATH for local native runs and exit 0
-  --local-assets             Mount local models, worlds and launch scripts read-only (single robot)
+  --local-assets             Mount local models, worlds and launch scripts read-only
+  --allow-image-mismatch     Opt-in bypass for checkout-vs-image model extrinsics SHA-256 guard
   --enable-depth             Relay front and rear depth in single-robot mode (26575/26576)
   --enable-gpu-depth         Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (requires GPU)
   --depth-mode <mode>        Depth camera backend: auto, cpu (analytic), or gpu (OGRE2 stereo depth)
@@ -173,6 +175,7 @@ parse_sim_args() {
             --resolve-world) require_arg "$1" "${2:-}"; RESOLVE_WORLD="$2"; shift 2 ;;
             --print-resource-path) PRINT_RESOURCE_PATH=1; shift ;;
             --local-assets) LOCAL_ASSETS=1; shift ;;
+            --allow-image-mismatch) ALLOW_IMAGE_MISMATCH=1; shift ;;
             --enable-depth) ENABLE_DEPTH=1; shift ;;
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
@@ -236,9 +239,9 @@ validate_sim_args() {
     case "$REALISM_PRESET" in
         ideal) REALISM_PRESET="nominal" ;;
         realistic) REALISM_PRESET="standard" ;;
-        harsh) REALISM_PRESET="field" ;;
+        harsh|high) REALISM_PRESET="field" ;;
         nominal|standard|field) ;;
-        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh)" >&2; exit 2 ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh|high)" >&2; exit 2 ;;
     esac
     case "$GPU_RUNTIME_ARG" in
         auto|gpus|runtime) ;;
@@ -287,7 +290,7 @@ validate_sim_args() {
         exit 2
     fi
 
-    local transport_mode=gzs1 arg value enabled
+    local transport_mode="$TRANSPORT_MODE" arg value enabled
     if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
         for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
             value="${arg#*:=}"
@@ -355,11 +358,14 @@ validate_sim_args() {
             echo "[run_gazebo_sim] REFUSED: depth_source:=${EXPLICIT_DEPTH_SOURCE} conflicts with --depth-mode cpu" >&2; exit 2
         fi
     fi
-    if (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
+    if (( ENABLE_SIM_CLOCK )) && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
+        echo "[run_gazebo_sim] REFUSED: sim-clock relay (--enable-sim-clock) requires GZS1 (transport_mode:=gzs1 or both)" >&2; exit 2
+    fi
+    if (( ENABLE_DEPTH )) && [ "$TRANSPORT_MODE" != "ros2" ] && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
         echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2; exit 2
     fi
-    if [ -n "$FLEET_YAML" ] && (( LOCAL_ASSETS || ENABLE_DEPTH || ENABLE_SIM_CLOCK )); then
-        echo "[run_gazebo_sim] REFUSED: local assets and depth/clock relays require single-robot mode" >&2; exit 2
+    if [ -n "$FLEET_YAML" ] && (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )); then
+        echo "[run_gazebo_sim] REFUSED: depth/clock relays require single-robot mode" >&2; exit 2
     fi
     if [ -n "$WEB_RELAY_PORT" ] && { [ "$CAN_LIFT_DECK" != 1 ] || ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
         echo "[Gazebo/OrgoDeck] invalid web relay port" >&2; exit 2

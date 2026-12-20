@@ -127,6 +127,9 @@ surge_drive: true
 surge_trace: false
 surge_nodes_docks: true
 surge_nodes_pass_straight: true
+surge_r2r_obstacles:
+  enabled: true
+  lidar_fields_deg: [[-82.0, 83.0]]
 planner_speed_scale: 1.0
 nav_planner: surge
 nav_params:

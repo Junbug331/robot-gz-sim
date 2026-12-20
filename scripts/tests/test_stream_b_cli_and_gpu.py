@@ -116,7 +116,12 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 "fi\n"
                 "exit 0\n",
             )
-            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}", TMPDIR=td)
+            env = dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ.get('PATH', '')}",
+                TMPDIR=td,
+                GAZEBO_SIM_SKIP_IMAGE_MODEL_CHECK="1",
+            )
             # Bare `sim.sh down` (and `--dry-run` without selector) must refuse and list targeted commands.
             p_bare = subprocess.run([str(SIM_SH), "down", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
             self.assertNotEqual(p_bare.returncode, 0, p_bare.stdout + p_bare.stderr)
@@ -364,7 +369,7 @@ class StreamBCliAndGpuTests(unittest.TestCase):
             self.assertIn("--runtime=nvidia", args_log.read_text(encoding="utf-8").splitlines())
 
     def test_realism_standard_preserves_low_remission_and_fleet_isolates_single_robot_args(self) -> None:
-        # --realism standard must NOT globally clobber per-model lidar_low_remission_max_range_m down to 4.0 m.
+        # --realism standard passes only realism:=standard so realism_presets.yaml is single source of truth.
         p_std = subprocess.run(
             [
                 str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
@@ -375,11 +380,11 @@ class StreamBCliAndGpuTests(unittest.TestCase):
         )
         self.assertEqual(p_std.returncode, 0, p_std.stdout + p_std.stderr)
         self.assertIn("realism:=standard", p_std.stdout)
-        self.assertIn("wheel_state_rate_hz:=50.0", p_std.stdout)
         self.assertNotIn("imu_vib_accel_per_mps:=0.06", p_std.stdout)
         self.assertNotIn("lidar_low_remission_max_range_m:=4.0", p_std.stdout)
+        self.assertNotIn("lidar_heavy_tail_prob:=0.008", p_std.stdout)
 
-        # --realism field applies harsh 4.0 m dark-surface range cap.
+        # --realism field/high passes only realism:=field without shadowing per-robot YAML robot_overrides.
         p_fld = subprocess.run(
             [
                 str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
@@ -389,7 +394,9 @@ class StreamBCliAndGpuTests(unittest.TestCase):
             capture_output=True, text=True, timeout=15, check=False,
         )
         self.assertEqual(p_fld.returncode, 0, p_fld.stdout + p_fld.stderr)
-        self.assertIn("lidar_low_remission_max_range_m:=4.0", p_fld.stdout)
+        self.assertIn("realism:=field", p_fld.stdout)
+        self.assertNotIn("lidar_heavy_tail_prob:=0.008", p_fld.stdout)
+        self.assertNotIn("lidar_burst_dropout_prob:=0.004", p_fld.stdout)
 
         # --fleet mode must never receive single-robot realism/depth_source launch arguments.
         fleet_yaml = SIM_ROOT / "fleet" / "examples" / "two_amrs.fleet.yaml"
@@ -436,7 +443,12 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 'esac\n'
                 'exit 0\n',
             )
-            env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}", TMPDIR=td)
+            env = dict(
+                os.environ,
+                PATH=f"{bin_dir}:{os.environ.get('PATH', '')}",
+                TMPDIR=td,
+                GAZEBO_SIM_SKIP_IMAGE_MODEL_CHECK="1",
+            )
             p_ok = subprocess.run(
                 [
                     "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu", "--transport", "ros2",

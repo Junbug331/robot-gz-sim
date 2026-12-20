@@ -109,6 +109,93 @@ check_docker_and_image() {
         echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' gazebo_sim.protocol_version='${img_proto}' (required '${EXPECTED_PROTOCOL_VERSION}'; rebuild image)" >&2
         exit 2
     fi
+    check_image_model_extrinsics_guard
+}
+
+check_image_model_extrinsics_guard() {
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ "$LOCAL_ASSETS" -eq 0 ] || return 0
+    [ "${ALLOW_IMAGE_MISMATCH:-0}" -eq 0 ] || return 0
+    [ "${GAZEBO_SIM_SKIP_IMAGE_MODEL_CHECK:-0}" != "1" ] || return 0
+
+    local -a models_to_check=()
+    if [ -n "$FLEET_YAML" ] && [ -n "$FLEET_RESOLVED_JSON_TEXT" ]; then
+        local _m
+        while IFS= read -r _m; do
+            [ -n "$_m" ] && models_to_check+=("$_m")
+        done < <(python3 -B -c 'import json,sys; print("\n".join(sorted({str(r["model"]) for r in json.loads(sys.argv[1]).get("robots", []) if r.get("model")})))' "$FLEET_RESOLVED_JSON_TEXT")
+    else
+        models_to_check=("$ROBOT_STEM")
+    fi
+    [ "${#models_to_check[@]}" -gt 0 ] || return 0
+
+    local -a local_files=()
+    local -a cont_files=()
+    local _m _f
+    for _m in "${models_to_check[@]}"; do
+        for _f in "models/${_m}/model.yaml" "models/${_m}/${_m}.urdf.xacro"; do
+            if [ -f "${SIM_DIR}/${_f}" ]; then
+                local_files+=("${SIM_DIR}/${_f}")
+                cont_files+=("/opt/gazebo_sim/${_f}")
+            fi
+        done
+    done
+    [ "${#cont_files[@]}" -gt 0 ] || return 0
+
+    local img_hashes="" img_rc=0
+    set +e
+    img_hashes="$(docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+        --security-opt no-new-privileges:true --cap-drop ALL \
+        --entrypoint sha256sum "$IMAGE" "${cont_files[@]}" 2>&1)"
+    img_rc=$?
+    set -e
+    if [ "$img_rc" -ne 0 ]; then
+        local _err_one
+        _err_one="$(printf '%s' "$img_hashes" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
+        emit_sim_fail IMAGE_MODEL_MISMATCH "image '${IMAGE}' missing or unreadable model definition (${_err_one})"
+        echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' does not match local checkout model definitions (${_err_one})." >&2
+        echo "[run_gazebo_sim] ACTION: pass --local-assets to mount local models/ read-only, use the matching --image tag, or pass --allow-image-mismatch to bypass." >&2
+        exit 2
+    fi
+
+    local mismatch_report="" cmp_rc=0
+    set +e
+    mismatch_report="$(python3 -B - "$SIM_DIR" "$img_hashes" "${cont_files[@]}" <<'PY'
+import hashlib, pathlib, re, sys
+
+sim_dir = pathlib.Path(sys.argv[1])
+img_output = sys.argv[2]
+cont_files = sys.argv[3:]
+
+img_map: dict[str, str] = {}
+for line in img_output.splitlines():
+    m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?(\S+)\s*$", line)
+    if m:
+        img_map[m.group(2)] = m.group(1).lower()
+
+mismatches: list[str] = []
+for cpath in cont_files:
+    rel = cpath.removeprefix("/opt/gazebo_sim/")
+    local_sha = hashlib.sha256((sim_dir / rel).read_bytes()).hexdigest()
+    img_sha = img_map.get(cpath)
+    if img_sha is None:
+        mismatches.append(f"{rel} (missing in image sha256 output)")
+    elif img_sha != local_sha:
+        mismatches.append(f"{rel} (checkout={local_sha[:12]} vs image={img_sha[:12]})")
+
+if mismatches:
+    print("; ".join(mismatches))
+    sys.exit(1)
+PY
+)"
+    cmp_rc=$?
+    set -e
+    if [ "$cmp_rc" -ne 0 ]; then
+        emit_sim_fail IMAGE_MODEL_MISMATCH "image '${IMAGE}' model extrinsics/URDF differ from local checkout: ${mismatch_report}"
+        echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' model extrinsics/URDF differ from local checkout: ${mismatch_report}" >&2
+        echo "[run_gazebo_sim] ACTION: pass --local-assets to mount local models/ read-only, use the matching --image tag, or pass --allow-image-mismatch to bypass." >&2
+        exit 2
+    fi
 }
 
 check_world_primitives_guard() {

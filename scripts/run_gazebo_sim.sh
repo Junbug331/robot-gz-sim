@@ -72,14 +72,13 @@ DOCKER_WAIT_PID=""
 RELAY_PIDS=()
 SIGNAL_RC=0
 
+on_sighup() { SIGNAL_RC=129; exit 129; }
+
 trap on_sigint INT
 trap on_sigterm TERM
+trap on_sighup HUP
 trap 'CONTAINER_LOG=""; exit 143' USR1
 trap cleanup EXIT
-if [ -n "$PARENT_PID" ]; then
-    watch_sim_parent "$PARENT_PID" "$$" "$RUN_ID" &
-    WATCH_PID=$!
-fi
 
 prepare_gui_display_args
 assemble_docker_run_args
@@ -88,6 +87,14 @@ build_host_relay_cmds
 if [ "$DRY_RUN" -eq 1 ]; then
     print_dry_run_summary
     exit 0
+fi
+
+if [ -n "$PARENT_PID" ]; then
+    watch_sim_parent "$PARENT_PID" "$$" "$RUN_ID" &
+    WATCH_PID=$!
+elif [ ! -t 0 ] && [ "${PPID:-1}" -gt 1 ] && [ "${GAZEBO_SIM_NO_PPID_WATCH:-0}" != "1" ]; then
+    watch_sim_parent "$PPID" "$$" "$RUN_ID" &
+    WATCH_PID=$!
 fi
 
 start_sim_container_and_relays

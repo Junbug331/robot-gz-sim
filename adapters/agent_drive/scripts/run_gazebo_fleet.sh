@@ -19,6 +19,12 @@ FLEET_YAML=""
 MODE="headless"
 GPU_ARG="auto"
 LIDAR_BACKEND_ARG="swept"
+REALISM_ARG="${GAZEBO_SIM_REALISM:-}"
+SEED_ARG=""
+CPUSET_CPUS=""
+LOCAL_ASSETS=0
+ENABLE_GRIPPER=0
+READY_FILE=""
 BIND_IP=""
 IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
 IMAGE_EXPLICIT=0
@@ -47,6 +53,12 @@ Usage: run_gazebo_fleet.sh --fleet <fleet.yaml> [options]
   --gpu cpu|nvidia|auto         GPU mode passed to run_gazebo_sim.sh (default: auto)
   --lidar-backend swept|gpu_lidar
                                 2D LiDAR backend passed to run_gazebo_sim.sh (default: swept)
+  --realism <preset>            Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high
+  --seed <uint32|random>        Master RNG seed passed to run_gazebo_sim.sh
+  --local-assets                Mount local models, worlds, and launch scripts read-only into simulator
+  --cpuset-cpus <spec>          Optional Docker --cpuset-cpus pin forwarded to run_gazebo_sim.sh
+  --enable-gripper              Enable optional physics gripper forwarded to run_gazebo_sim.sh
+  --ready-file <path>           Write READY atomically once Gazebo fleet (and local web_live) are ready
   --fleet-bind-ip <ip>          Optional single RFC1918 IPv4 bind override for multi-host fleet mode
   --image <tag>                 Simulator image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)
   --binary <path>               Path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary
@@ -81,6 +93,12 @@ while [ $# -gt 0 ]; do
         --gui) MODE="gui"; shift ;;
         --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
         --lidar-backend) require_val "$@"; LIDAR_BACKEND_ARG="$2"; shift 2 ;;
+        --realism) require_val "$@"; REALISM_ARG="${2,,}"; shift 2 ;;
+        --seed) require_val "$@"; SEED_ARG="$2"; shift 2 ;;
+        --local-assets) LOCAL_ASSETS=1; shift ;;
+        --cpuset-cpus) require_val "$@"; CPUSET_CPUS="$2"; shift 2 ;;
+        --enable-gripper) ENABLE_GRIPPER=1; shift ;;
+        --ready-file) require_val "$@"; READY_FILE="$2"; shift 2 ;;
         --fleet-bind-ip) require_val "$@"; BIND_IP="$2"; shift 2 ;;
         --image) require_val "$@"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
         --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
@@ -123,6 +141,16 @@ if ! python3 -c 'import math, sys; v = float(sys.argv[1]); sys.exit(0 if math.is
 fi
 if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
     validate_joystick_device_path "$JOYSTICK_DEVICE" "run_gazebo_fleet" || exit $?
+fi
+if [ -n "$REALISM_ARG" ]; then
+    case "$REALISM_ARG" in
+        ideal|nominal|realistic|standard|harsh|field|high) ;;
+        *) echo "[run_gazebo_fleet] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field)" >&2; exit 2 ;;
+    esac
+fi
+if [ -n "$CPUSET_CPUS" ] && ! [[ "$CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
+    echo "[run_gazebo_fleet] REFUSED: invalid --cpuset-cpus '${CPUSET_CPUS}' (expected e.g. 0-7 or 0,2,4-7)" >&2
+    exit 2
 fi
 
 WEB_BIN=""
@@ -440,6 +468,10 @@ if [ "$SIM_ONLY" -eq 0 ] && [ -n "$FLEET_LOCAL_PORTS" ]; then
     python3 -B "${SIM_SCRIPTS}/checks/check_loopback_ports.py" --ports "$FLEET_LOCAL_PORTS"
 fi
 
+SIM_READY_FILE="${RUN_DIR}/sim.ready"
+if [ "$SIM_ONLY" -eq 1 ] && [ -n "$READY_FILE" ]; then
+    SIM_READY_FILE="$READY_FILE"
+fi
 SIM_CMD=(
     bash "${SIM_SCRIPTS}/run_gazebo_sim.sh"
     "--${MODE}"
@@ -448,17 +480,26 @@ SIM_CMD=(
     --fleet "$FLEET_YAML"
     --parent-pid "$$"
     --timeout-s "$TIMEOUT_S"
-    --ready-file "${RUN_DIR}/sim.ready"
+    --ready-file "$SIM_READY_FILE"
     --run-meta-file "${RUN_DIR}/gazebo.meta"
 )
+[ "$LOCAL_ASSETS" -eq 1 ] && SIM_CMD+=(--local-assets)
+[ -n "$REALISM_ARG" ] && SIM_CMD+=(--realism "$REALISM_ARG")
+[ -n "$SEED_ARG" ] && SIM_CMD+=(--seed "$SEED_ARG")
+[ -n "$CPUSET_CPUS" ] && SIM_CMD+=(--cpuset-cpus "$CPUSET_CPUS")
+[ "$ENABLE_GRIPPER" -eq 1 ] && SIM_CMD+=(--enable-gripper)
 [ "$IMAGE_EXPLICIT" -eq 1 ] && SIM_CMD+=(--image "$IMAGE")
 [ -z "$BIND_IP" ] || SIM_CMD+=(--fleet-bind-ip "$BIND_IP")
 [ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
 
 if [ "$DRY_RUN" -eq 1 ]; then
     "${SIM_CMD[@]}" --dry-run
-    echo "DRY_RUN_FLEET: PASS fleet=${FLEET_YAML} sim_only=${SIM_ONLY} web_mode=${WEB_LAUNCH_MODE} binary=${WEB_BIN:-none} local_ports=${FLEET_LOCAL_PORTS:-none}"
+    echo "DRY_RUN_FLEET: PASS fleet=${FLEET_YAML} sim_only=${SIM_ONLY} web_mode=${WEB_LAUNCH_MODE} binary=${WEB_BIN:-none} local_ports=${FLEET_LOCAL_PORTS:-none} local_assets=${LOCAL_ASSETS} realism=${REALISM_ARG:-default} seed=${SEED_ARG:-default} cpuset=${CPUSET_CPUS:-none} enable_gripper=${ENABLE_GRIPPER} ready_file=${READY_FILE:-none}"
     exit 0
+fi
+
+if [ -n "$READY_FILE" ]; then
+    mkdir -p "$(dirname -- "$READY_FILE")"
 fi
 
 "${SIM_CMD[@]}" >"${LOG_DIR}/gazebo_fleet.log" 2>&1 &
@@ -466,7 +507,7 @@ SIM_PID=$!
 
 WAIT_TICKS="$(python3 -c 'import math, sys; print(max(10, int(math.ceil(float(sys.argv[1]) * 10))))' "$TIMEOUT_S")"
 for _ in $(seq 1 "$WAIT_TICKS"); do
-    [ -f "${RUN_DIR}/sim.ready" ] && break
+    [ -f "$SIM_READY_FILE" ] && break
     if ! kill -0 "$SIM_PID" 2>/dev/null; then
         echo "[run_gazebo_fleet] FATAL: Gazebo fleet exited early" >&2
         cat "${LOG_DIR}/gazebo_fleet.log" >&2 || true
@@ -474,8 +515,8 @@ for _ in $(seq 1 "$WAIT_TICKS"); do
     fi
     sleep 0.1
 done
-[ -f "${RUN_DIR}/sim.ready" ] || { echo "[run_gazebo_fleet] FATAL: Gazebo fleet did not become ready within ${TIMEOUT_S} s" >&2; exit 1; }
-echo "[run_gazebo_fleet] SIM_READY: $(cat "${RUN_DIR}/sim.ready")"
+[ -f "$SIM_READY_FILE" ] || { echo "[run_gazebo_fleet] FATAL: Gazebo fleet did not become ready within ${TIMEOUT_S} s" >&2; exit 1; }
+echo "[run_gazebo_fleet] SIM_READY: $(cat "$SIM_READY_FILE")"
 parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
 
 print_fleet_banner() {
@@ -593,6 +634,12 @@ for r in d["robots"]:
 ' "$RESOLVED_JSON" "$FLEET_YAML")
 
 print_fleet_banner
+
+if [ -n "$READY_FILE" ]; then
+    printf 'READY fleet=%s container_id=%s log_dir=%s\n' \
+        "$FLEET_YAML" "${META_CONTAINER_ID:-unknown}" "$LOG_DIR" >"${READY_FILE}.tmp.$$"
+    mv "${READY_FILE}.tmp.$$" "$READY_FILE"
+fi
 
 # Monitor loop: log any exited agent_drive without tearing down Gazebo or surviving robots.
 while kill -0 "$SIM_PID" 2>/dev/null; do
