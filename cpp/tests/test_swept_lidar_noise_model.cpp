@@ -1221,5 +1221,48 @@ TEST(SweptLidarNoiseModelTest, MultipathBehindObstaclePassMatchesRealBouncePhysi
     EXPECT_NEAR(sum_d / static_cast<double>(jumped), 1.60, 0.10);
 }
 
+TEST(SweptLidarNoiseModelTest, BearingNonUniformityScaleAndKnotInterpolation)
+{
+    SweptLidarNoiseConfig cfg{};
+    std::string           err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    constexpr double kPi       = 3.14159265358979323846;
+    constexpr double kDegToRad = kPi / 180.0;
+
+    // Default (0.0 scale and empty knots): exact zero distortion.
+    EXPECT_DOUBLE_EQ(evaluateBeamBearingBiasRad(cfg, 0.5, -kPi), 0.0);
+    EXPECT_DOUBLE_EQ(evaluateBeamBearingBiasRad(cfg, -kPi, -kPi), 0.0);
+
+    // Pure +0.77% bearing scale error (STL-27L): delta = 0.0077 * (dev - angle_min).
+    cfg.bearing_scale_error = 0.0077;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(evaluateBeamBearingBiasRad(cfg, -kPi, -kPi), 0.0);
+    EXPECT_NEAR(evaluateBeamBearingBiasRad(cfg, 0.0, -kPi), 0.0077 * kPi, 1e-12);
+    EXPECT_NEAR(evaluateBeamBearingBiasRad(cfg, kPi, -kPi), 0.0077 * 2.0 * kPi, 1e-12);
+
+    // Knot table parsing, sorting, clamping, and linear interpolation.
+    std::vector<BearingBiasKnot> knots;
+    ASSERT_TRUE(parseBeamBearingBiasKnots("90:0.4, -90:-0.2, 0:0.1", knots, &err)) << err;
+    ASSERT_EQ(knots.size(), 3u);
+    EXPECT_DOUBLE_EQ(knots[0].angle_deg, -90.0);
+    EXPECT_DOUBLE_EQ(knots[1].angle_deg, 0.0);
+    EXPECT_DOUBLE_EQ(knots[2].angle_deg, 90.0);
+
+    cfg.bearing_scale_error     = 0.0;
+    cfg.beam_bearing_bias_knots = knots;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_NEAR(evaluateBeamBearingBiasRad(cfg, -120.0 * kDegToRad, -kPi), -0.2 * kDegToRad, 1e-12);
+    EXPECT_NEAR(evaluateBeamBearingBiasRad(cfg, -45.0 * kDegToRad, -kPi), -0.05 * kDegToRad, 1e-12);
+    EXPECT_NEAR(evaluateBeamBearingBiasRad(cfg, 45.0 * kDegToRad, -kPi), 0.25 * kDegToRad, 1e-12);
+    EXPECT_NEAR(evaluateBeamBearingBiasRad(cfg, 150.0 * kDegToRad, -kPi), 0.4 * kDegToRad, 1e-12);
+
+    // Invalid configs and knot strings fail closed.
+    EXPECT_FALSE(parseBeamBearingBiasKnots("bad_token", knots, &err));
+    EXPECT_FALSE(parseBeamBearingBiasKnots("10:0.1, 10:0.2", knots, &err));
+    EXPECT_FALSE(parseBeamBearingBiasKnots("10:25.0", knots, &err));
+    cfg.bearing_scale_error = 0.25;
+    EXPECT_FALSE(cfg.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

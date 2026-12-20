@@ -68,6 +68,19 @@ TEST(BaselineJpegEncoderTest, ProducesValidJfifMarkersAndDimensions)
     const auto bright = BaselineJpegEncoder::encode(rgb.data(), w, h, BaselineJpegEncoder::PixelLayout::Rgb8, 80, 2.0);
     ASSERT_GT(bright.size(), 100u);
     EXPECT_NE(jpeg, bright);
+
+    // Reusable encodeInto overload matches encode() byte-for-byte and reuses buffer capacity.
+    std::vector<uint8_t> scratch;
+    ASSERT_TRUE(BaselineJpegEncoder::encodeInto(rgb.data(), w, h, scratch, BaselineJpegEncoder::PixelLayout::Rgb8, 80, 1.0));
+    EXPECT_EQ(scratch, jpeg);
+    const std::size_t cap_after_first = scratch.capacity();
+    const uint8_t    *ptr_after_first = scratch.data();
+    ASSERT_TRUE(BaselineJpegEncoder::encodeInto(rgb.data(), w, h, scratch, BaselineJpegEncoder::PixelLayout::Rgb8, 80, 1.0));
+    EXPECT_EQ(scratch, jpeg);
+    EXPECT_EQ(scratch.capacity(), cap_after_first);
+    EXPECT_EQ(scratch.data(), ptr_after_first);
+    EXPECT_FALSE(BaselineJpegEncoder::encodeInto(nullptr, w, h, scratch));
+    EXPECT_TRUE(scratch.empty());
 }
 
 TEST(Gzs1CameraCodecTest, CameraFrameAndCatalogReplyWireLayoutMatchesClientContract)

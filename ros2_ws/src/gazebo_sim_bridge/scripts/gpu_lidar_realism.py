@@ -6,7 +6,6 @@ backend shares identical sensor realism and bug-fix behavior with CPU SweptLidar
 
 from __future__ import annotations
 
-from collections import deque
 from dataclasses import dataclass
 import json
 import math
@@ -19,6 +18,52 @@ import numpy as np
 _TWO_PI = 2.0 * math.pi
 _K_GHOST_SEED_SALT = 0x47485354
 _K_ROTOR_SEED_SALT = 0x524F544F
+
+
+def parse_beam_bearing_bias_knots(spec: str) -> tuple[np.ndarray, np.ndarray]:
+    """Parse 'angle_deg:bias_deg,...' knot table into sorted (angles_deg, biases_deg) float64 arrays."""
+    raw = (spec or "").strip()
+    if not raw:
+        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
+    pairs: list[tuple[float, float]] = []
+    for tok in raw.replace(",", " ").split():
+        if ":" not in tok:
+            raise ValueError(f"invalid beam_bearing_bias_deg token '{tok}' (expected angle_deg:bias_deg)")
+        a_str, b_str = tok.split(":", 1)
+        ang = float(a_str)
+        bias = float(b_str)
+        if not (math.isfinite(ang) and math.isfinite(bias)) or abs(bias) > 10.0:
+            raise ValueError(f"out-of-range beam_bearing_bias_deg knot '{tok}'")
+        pairs.append((ang, bias))
+    pairs.sort(key=lambda item: item[0])
+    for i in range(1, len(pairs)):
+        if abs(pairs[i][0] - pairs[i - 1][0]) <= 1e-9:
+            raise ValueError(f"duplicate beam_bearing_bias_deg knot angle {pairs[i][0]}")
+    angles = np.array([p[0] for p in pairs], dtype=np.float64)
+    biases = np.array([p[1] for p in pairs], dtype=np.float64)
+    return angles, biases
+
+
+def evaluate_beam_bearing_bias_rad(
+    dev_bearings_rad: np.ndarray,
+    angle_min_rad: float,
+    bearing_scale_error: float = 0.0,
+    knots: Optional[tuple[np.ndarray, np.ndarray]] = None,
+) -> np.ndarray:
+    """Evaluate per-beam bearing distortion [rad] matching SweptLidarNoiseModel::evaluateBeamBearingBiasRad."""
+    has_knots = knots is not None and knots[0].size > 0
+    if bearing_scale_error == 0.0 and not has_knots:
+        return np.zeros_like(dev_bearings_rad, dtype=np.float64)
+    delta_rad = np.zeros_like(dev_bearings_rad, dtype=np.float64)
+    if bearing_scale_error != 0.0:
+        delta_rad = delta_rad + float(bearing_scale_error) * (dev_bearings_rad - float(angle_min_rad))
+    if has_knots:
+        assert knots is not None
+        knot_angles_deg, knot_biases_deg = knots
+        dev_deg = np.degrees(dev_bearings_rad)
+        bias_deg = np.interp(dev_deg, knot_angles_deg, knot_biases_deg)
+        delta_rad = delta_rad + np.radians(bias_deg)
+    return delta_rad
 
 
 def wrap_pi(angle_rad: float) -> float:
@@ -60,7 +105,11 @@ class Pose2D:
 
 
 class PoseHistory2D:
-    """Bounded sim-time pose ring buffer storing world_T_lidar composed from world_T_base * base_T_lidar."""
+    """Bounded sim-time pose ring buffer storing world_T_lidar composed from world_T_base * base_T_lidar.
+
+    Uses preallocated contiguous double-capacity NumPy arrays with incremental yaw unwrapping on
+    ingest so vectorized batch queries take zero-copy views with zero per-call array rebuilds.
+    """
 
     def __init__(
         self,
@@ -72,20 +121,31 @@ class PoseHistory2D:
         self._base_t_lidar_x_m = float(base_t_lidar_x_m)
         self._base_t_lidar_y_m = float(base_t_lidar_y_m)
         self._base_yaw_lidar_rad = float(base_yaw_lidar_rad)
-        # Entries: (sim_ns, world_t_lidar_x, world_t_lidar_y, world_yaw_lidar, world_vx, world_vy, world_wz)
-        self._buf: deque[tuple[int, float, float, float, float, float, float]] = deque(maxlen=max(8, int(maxlen)))
+        self._cap = max(8, int(maxlen))
+        buf_cap = self._cap * 2
+        self._ts = np.empty(buf_cap, dtype=np.int64)
+        self._x = np.empty(buf_cap, dtype=np.float64)
+        self._y = np.empty(buf_cap, dtype=np.float64)
+        self._yaw = np.empty(buf_cap, dtype=np.float64)
+        self._unwrapped_yaw = np.empty(buf_cap, dtype=np.float64)
+        self._vx = np.empty(buf_cap, dtype=np.float64)
+        self._vy = np.empty(buf_cap, dtype=np.float64)
+        self._wz = np.empty(buf_cap, dtype=np.float64)
+        self._head = 0
+        self._tail = 0
 
     def reset(self) -> None:
-        self._buf.clear()
+        self._head = 0
+        self._tail = 0
 
     def __len__(self) -> int:
-        return len(self._buf)
+        return self._tail - self._head
 
     def latest_world_T_lidar(self) -> Optional[Pose2D]:
-        if not self._buf:
+        if self._tail == self._head:
             return None
-        _, lx, ly, lyaw, _, _, _ = self._buf[-1]
-        return Pose2D(lx, ly, lyaw)
+        last = self._tail - 1
+        return Pose2D(float(self._x[last]), float(self._y[last]), float(self._yaw[last]))
 
     def ingest_base_pose(
         self,
@@ -104,10 +164,14 @@ class PoseHistory2D:
             for v in (world_t_base_x_m, world_t_base_y_m, world_yaw_base_rad, base_vx_mps, base_vy_mps, base_wz_rad_s)
         ):
             return
-        if self._buf and sim_ns < self._buf[-1][0]:
-            self._buf.clear()
-        elif self._buf and sim_ns == self._buf[-1][0]:
-            self._buf.pop()
+        sim_ns_i = int(sim_ns)
+        if self._tail > self._head:
+            last_t = int(self._ts[self._tail - 1])
+            if sim_ns_i < last_t:
+                self._head = 0
+                self._tail = 0
+            elif sim_ns_i == last_t:
+                self._tail -= 1
 
         c_b = math.cos(world_yaw_base_rad)
         s_b = math.sin(world_yaw_base_rad)
@@ -121,9 +185,40 @@ class PoseHistory2D:
         world_vy_base = s_b * base_vx_mps + c_b * base_vy_mps
         world_vx_lidar = world_vx_base - base_wz_rad_s * world_lever_y
         world_vy_lidar = world_vy_base + base_wz_rad_s * world_lever_x
-        self._buf.append(
-            (int(sim_ns), world_t_lidar_x, world_t_lidar_y, world_yaw_lidar, world_vx_lidar, world_vy_lidar, base_wz_rad_s)
-        )
+
+        if self._tail > self._head:
+            prev_u = float(self._unwrapped_yaw[self._tail - 1])
+            unwrapped_yaw = prev_u + wrap_pi(world_yaw_lidar - prev_u)
+        else:
+            unwrapped_yaw = world_yaw_lidar
+
+        if self._tail - self._head == self._cap:
+            self._head += 1
+        if self._tail == self._cap * 2:
+            n = self._tail - self._head
+            h = self._head
+            t = self._tail
+            self._ts[:n] = self._ts[h:t]
+            self._x[:n] = self._x[h:t]
+            self._y[:n] = self._y[h:t]
+            self._yaw[:n] = self._yaw[h:t]
+            self._unwrapped_yaw[:n] = self._unwrapped_yaw[h:t]
+            self._vx[:n] = self._vx[h:t]
+            self._vy[:n] = self._vy[h:t]
+            self._wz[:n] = self._wz[h:t]
+            self._head = 0
+            self._tail = n
+
+        idx = self._tail
+        self._ts[idx] = sim_ns_i
+        self._x[idx] = world_t_lidar_x
+        self._y[idx] = world_t_lidar_y
+        self._yaw[idx] = world_yaw_lidar
+        self._unwrapped_yaw[idx] = unwrapped_yaw
+        self._vx[idx] = world_vx_lidar
+        self._vy[idx] = world_vy_lidar
+        self._wz[idx] = base_wz_rad_s
+        self._tail = idx + 1
 
     def sample_world_T_lidar(
         self,
@@ -131,44 +226,47 @@ class PoseHistory2D:
         max_interp_gap_ns: int = 100_000_000,
         max_extrap_ns: int = 25_000_000,
     ) -> Optional[Pose2D]:
-        if not self._buf:
+        h = self._head
+        t = self._tail
+        if t == h:
             return None
-        t0 = self._buf[0][0]
-        t_last = self._buf[-1][0]
+        t0 = int(self._ts[h])
+        t_last = int(self._ts[t - 1])
         if target_sim_ns < t0:
             dt_ns = target_sim_ns - t0
             if -dt_ns > max_extrap_ns:
                 return None
             dt_s = float(dt_ns) * 1e-9
-            _, x, y, yaw, vx, vy, wz = self._buf[0]
-            return Pose2D(x + vx * dt_s, y + vy * dt_s, wrap_pi(yaw + wz * dt_s))
+            return Pose2D(
+                float(self._x[h]) + float(self._vx[h]) * dt_s,
+                float(self._y[h]) + float(self._vy[h]) * dt_s,
+                wrap_pi(float(self._yaw[h]) + float(self._wz[h]) * dt_s),
+            )
         if target_sim_ns >= t_last:
             dt_ns = target_sim_ns - t_last
             if dt_ns > max_extrap_ns:
                 return None
             dt_s = float(dt_ns) * 1e-9
-            _, x, y, yaw, vx, vy, wz = self._buf[-1]
-            return Pose2D(x + vx * dt_s, y + vy * dt_s, wrap_pi(yaw + wz * dt_s))
+            last = t - 1
+            return Pose2D(
+                float(self._x[last]) + float(self._vx[last]) * dt_s,
+                float(self._y[last]) + float(self._vy[last]) * dt_s,
+                wrap_pi(float(self._yaw[last]) + float(self._wz[last]) * dt_s),
+            )
 
-        # Binary search for bracketing samples.
-        lo = 0
-        hi = len(self._buf) - 1
-        while lo + 1 < hi:
-            mid = (lo + hi) // 2
-            if self._buf[mid][0] <= target_sim_ns:
-                lo = mid
-            else:
-                hi = mid
-        s0 = self._buf[lo]
-        s1 = self._buf[hi]
-        span = s1[0] - s0[0]
+        ts = self._ts[h:t]
+        hi_rel = int(np.searchsorted(ts, target_sim_ns, side="right"))
+        lo = h + hi_rel - 1
+        hi = h + hi_rel
+        span = int(self._ts[hi]) - int(self._ts[lo])
         if span <= 0 or span > max_interp_gap_ns:
             return None
-        alpha = float(target_sim_ns - s0[0]) / float(span)
-        x = s0[1] + alpha * (s1[1] - s0[1])
-        y = s0[2] + alpha * (s1[2] - s0[2])
-        dyaw = wrap_pi(s1[3] - s0[3])
-        return Pose2D(x, y, wrap_pi(s0[3] + alpha * dyaw))
+        alpha = float(target_sim_ns - int(self._ts[lo])) / float(span)
+        x = float(self._x[lo]) + alpha * (float(self._x[hi]) - float(self._x[lo]))
+        y = float(self._y[lo]) + alpha * (float(self._y[hi]) - float(self._y[lo]))
+        u0 = float(self._unwrapped_yaw[lo])
+        u1 = float(self._unwrapped_yaw[hi])
+        return Pose2D(x, y, wrap_pi(u0 + alpha * (u1 - u0)))
 
     def sample_batch_world_T_lidar(
         self,
@@ -177,20 +275,20 @@ class PoseHistory2D:
         max_extrap_ns: int = 25_000_000,
     ) -> Optional[tuple[np.ndarray, np.ndarray, np.ndarray]]:
         """Vectorized pose sampling returning (world_x, world_y, world_yaw) or None if out of window."""
-        if not self._buf or target_sim_ns_arr.size == 0:
+        h = self._head
+        t = self._tail
+        if t == h or target_sim_ns_arr.size == 0:
             return None
-        ts = np.fromiter((e[0] for e in self._buf), dtype=np.int64, count=len(self._buf))
-        xs = np.fromiter((e[1] for e in self._buf), dtype=np.float64, count=len(self._buf))
-        ys = np.fromiter((e[2] for e in self._buf), dtype=np.float64, count=len(self._buf))
-        yaws = np.fromiter((e[3] for e in self._buf), dtype=np.float64, count=len(self._buf))
+        ts = self._ts[h:t]
+        xs = self._x[h:t]
+        ys = self._y[h:t]
+        yaws_u = self._unwrapped_yaw[h:t]
 
         t_min = int(target_sim_ns_arr.min())
         t_max = int(target_sim_ns_arr.max())
         if t_min < int(ts[0]) - max_extrap_ns or t_max > int(ts[-1]) + max_extrap_ns:
             return None
 
-        # Unwrap yaw monotonically across buffer so linear interpolation never crosses +/-pi.
-        yaws_u = np.unwrap(yaws)
         idx_hi = np.searchsorted(ts, target_sim_ns_arr, side="right")
         n_buf = ts.size
         out_x = np.empty(target_sim_ns_arr.size, dtype=np.float64)
@@ -203,17 +301,16 @@ class PoseHistory2D:
 
         if np.any(before):
             dt_s = (target_sim_ns_arr[before] - ts[0]).astype(np.float64) * 1e-9
-            _, x0, y0, yaw0, vx0, vy0, wz0 = self._buf[0]
-            out_x[before] = x0 + vx0 * dt_s
-            out_y[before] = y0 + vy0 * dt_s
-            out_yaw[before] = wrap_pi_array(yaw0 + wz0 * dt_s)
+            out_x[before] = float(self._x[h]) + float(self._vx[h]) * dt_s
+            out_y[before] = float(self._y[h]) + float(self._vy[h]) * dt_s
+            out_yaw[before] = wrap_pi_array(float(self._yaw[h]) + float(self._wz[h]) * dt_s)
 
         if np.any(after):
+            last = t - 1
             dt_s = (target_sim_ns_arr[after] - ts[-1]).astype(np.float64) * 1e-9
-            _, xl, yl, yawl, vxl, vyl, wzl = self._buf[-1]
-            out_x[after] = xl + vxl * dt_s
-            out_y[after] = yl + vyl * dt_s
-            out_yaw[after] = wrap_pi_array(yawl + wzl * dt_s)
+            out_x[after] = float(self._x[last]) + float(self._vx[last]) * dt_s
+            out_y[after] = float(self._y[last]) + float(self._vy[last]) * dt_s
+            out_yaw[after] = wrap_pi_array(float(self._yaw[last]) + float(self._wz[last]) * dt_s)
 
         if np.any(mid):
             i1 = idx_hi[mid]
@@ -377,34 +474,30 @@ def apply_edge_stray_pass(
     if edge_stray_prob <= 0.0 or out.size < 2:
         return
     orig = out.copy()
+    valid = orig > 0.0
+    both = valid[:-1] & valid[1:]
+    diff_lr = orig[:-1] - orig[1:]
+    has_far = np.zeros(out.size, dtype=bool)
+    has_near = np.zeros(out.size, dtype=bool)
+    has_far[1:] |= both & (diff_lr >= edge_stray_jump_m)
+    has_near[1:] |= both & (-diff_lr >= edge_stray_jump_m)
+    has_far[:-1] |= both & (-diff_lr >= edge_stray_jump_m)
+    has_near[:-1] |= both & (diff_lr >= edge_stray_jump_m)
+
+    cand_idx = np.nonzero(valid & (has_far | has_near))[0]
+    if cand_idx.size == 0:
+        return
+    hit_idx = cand_idx[rng.random(cand_idx.size) < edge_stray_prob]
+    if hit_idx.size == 0:
+        return
     lo_off = max(0.0, float(edge_stray_offset_min_m))
     hi_off = max(lo_off, float(edge_stray_offset_max_m))
-    for i in range(out.size):
-        r = float(orig[i])
-        if r <= 0.0:
-            continue
-        has_far = False
-        has_near = False
-        if i > 0 and orig[i - 1] > 0.0:
-            diff = float(orig[i - 1]) - r
-            if diff >= edge_stray_jump_m:
-                has_far = True
-            if -diff >= edge_stray_jump_m:
-                has_near = True
-        if i + 1 < out.size and orig[i + 1] > 0.0:
-            diff = float(orig[i + 1]) - r
-            if diff >= edge_stray_jump_m:
-                has_far = True
-            if -diff >= edge_stray_jump_m:
-                has_near = True
-        if not (has_far or has_near):
-            continue
-        if float(rng.random()) >= edge_stray_prob:
-            continue
-        delta = lo_off + (hi_off - lo_off) * float(rng.random())
-        pert = (r + delta) if has_far else (r - delta)
-        if min_range_m <= pert <= max_range_m:
-            out[i] = pert
+    delta = lo_off + (hi_off - lo_off) * rng.random(hit_idx.size)
+    r_h = orig[hit_idx]
+    pert = np.where(has_far[hit_idx], r_h + delta, r_h - delta)
+    ok = (pert >= min_range_m) & (pert <= max_range_m)
+    if np.any(ok):
+        out[hit_idx[ok]] = pert[ok]
 
 
 def apply_multipath_behind_pass(
@@ -426,21 +519,23 @@ def apply_multipath_behind_pass(
     hi = max(lo, float(multipath_behind_max_m))
     if not (math.isfinite(lo) and math.isfinite(hi)) or hi <= 0.0:
         return
-    sync_int = intensities is not None and intensities.size == out.size
-    int_scale = max(0.01, min(1.0, float(multipath_intensity_scale)))
-    base_default = float(max(0.0, normal_intensity))
-    for i in range(out.size):
-        r = float(out[i])
-        if not math.isfinite(r) or r <= 0.0:
-            continue
-        if float(rng.random()) >= multipath_behind_prob:
-            continue
-        r_mp = r + (lo + (hi - lo) * float(rng.random()))
-        if math.isfinite(r_mp) and min_range_m <= r_mp <= max_range_m:
-            out[i] = r_mp
-            if sync_int:
-                cur_i = float(intensities[i])
-                intensities[i] = (cur_i if cur_i > 0.0 else base_default) * int_scale
+    valid = np.isfinite(out) & (out > 0.0)
+    if not np.any(valid):
+        return
+    hit_idx = np.nonzero(valid & (rng.random(out.size) < multipath_behind_prob))[0]
+    if hit_idx.size == 0:
+        return
+    r_mp = out[hit_idx].astype(np.float64) + (lo + (hi - lo) * rng.random(hit_idx.size))
+    ok = np.isfinite(r_mp) & (r_mp >= min_range_m) & (r_mp <= max_range_m)
+    if not np.any(ok):
+        return
+    ok_idx = hit_idx[ok]
+    out[ok_idx] = r_mp[ok]
+    if intensities is not None and intensities.size == out.size:
+        int_scale = max(0.01, min(1.0, float(multipath_intensity_scale)))
+        base_default = float(max(0.0, normal_intensity))
+        cur_i = intensities[ok_idx]
+        intensities[ok_idx] = np.where(cur_i > 0.0, cur_i, base_default) * int_scale
 
 
 def compute_physical_intensities(

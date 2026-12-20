@@ -534,4 +534,65 @@ TEST(SensorFidelityUpgrades, ImuBoundedBiasRwQuantizationAndMonotonicDeliveryJit
     EXPECT_EQ(tm_ideal.computeReleaseNs(2010000000LL), 2021000000LL);
 }
 
+TEST(SensorFidelityUpgrades, SweptLidarBearingNonUniformityShiftsHitBearingWithNominalHeader)
+{
+    FidelityRig rig;
+    // Narrow 8 cm pillar at (2.0, 0.0, 0.0) (nominal bearing 0 deg = beam index 180 of 360 in [-180, 180)).
+    rig.addStaticBoxModel("pillar", gz::math::Pose3d(2.0, 0.0, 0.0, 0.0, 0.0, 0.0), 0.08, 0.08, 1.0);
+    rig.finishStep();
+
+    auto runScan = [&](double bearing_scale_error, const std::string &knots_spec) {
+        SweptLidarPlugin lidar;
+        std::string      xml =
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<link_name>lidar_0_link</link_name><sensor_id>0</sensor_id>"
+            "<topic>/test/bn_scan</topic><swept_topic>/test/bn_swpt</swept_topic>"
+            "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+            "<num_beams>360</num_beams><scan_rate_hz>10.0</scan_rate_hz><sweep_direction>1</sweep_direction>"
+            "<min_range_m>0.05</min_range_m><max_range_m>10.0</max_range_m>"
+            "<range_noise_std_m>0.0</range_noise_std_m><slices_per_rev>1</slices_per_rev>"
+            "<bearing_scale_error>" + std::to_string(bearing_scale_error) + "</bearing_scale_error>";
+        if (!knots_spec.empty())
+        {
+            xml += "<beam_bearing_bias_deg>" + knots_spec + "</beam_bearing_bias_deg>";
+        }
+        xml += "<noise_seed>42</noise_seed></plugin>";
+        lidar.Configure(rig.robot_ent, parsePluginXml(xml), rig.ecm, rig.event_mgr);
+        for (int ms = 10; ms <= 300; ms += 10)
+        {
+            lidar.PostUpdate(makeStep(ms, 10), rig.ecm);
+            if (lidar.publishedScanCount() > 0u) break;
+        }
+        EXPECT_GT(lidar.publishedScanCount(), 0u);
+        return lidar.lastRangesM();
+    };
+
+    const auto nominal = runScan(0.0, "");
+    const auto scaled  = runScan(0.05, "");  // +5% scale -> at +180 deg from angle_min (-180 deg), +9 deg shift!
+    const auto knotted = runScan(0.0, "-180:5.0,180:5.0");
+
+    auto minBeamIdx = [](const std::vector<float> &r) -> int {
+        int   best = -1;
+        float best_r = 1e9f;
+        for (std::size_t i = 0; i < r.size(); ++i)
+        {
+            if (r[i] > 0.1f && r[i] < best_r)
+            {
+                best_r = r[i];
+                best   = static_cast<int>(i);
+            }
+        }
+        return best;
+    };
+
+    const int idx_nom = minBeamIdx(nominal);
+    const int idx_sc  = minBeamIdx(scaled);
+    const int idx_kn  = minBeamIdx(knotted);
+    EXPECT_NEAR(idx_nom, 180, 1);
+    // With +5% scale error, beam i samples at dev = -180 + 1.05 * i -> hits 0 deg at i = 180 / 1.05 ~= 171!
+    EXPECT_NEAR(idx_sc, 171, 2);
+    // With constant +5 deg knot bias, beam i samples at dev + 5 deg -> hits 0 deg at i = 175!
+    EXPECT_NEAR(idx_kn, 175, 2);
+}
+
 }  // namespace

@@ -437,4 +437,56 @@ TEST(PrimitiveRaycasterParity, ThinSixMmPoleBlinksRealisticallyWithBeamAngleJitt
     EXPECT_LT(hit_prob, 0.75);
 }
 
+TEST(PrimitiveRaycasterParity, PaddedZBandCacheReusesSliceAcrossJitterWithBitIdenticalRanges)
+{
+    const gazebo_sim::RayQuat            id_q{0.0, 0.0, 0.0, 1.0};
+    std::vector<gazebo_sim::RayCollider> scene;
+    // Place obstacles at various Z elevations (including one just outside the base Z band but inside the +50 mm pad).
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Box, {3.0, 0.0, 0.20}, id_q, {0.1, 2.0, 0.50}));
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Box, {2.0, 0.5, 0.30}, id_q, {0.1, 0.4, 0.03}));
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Cylinder, {2.5, -0.6, 0.18}, id_q, {0.15, 0.10, 0.0}));
+    scene.push_back(gazebo_sim::makeRayCollider(
+        gazebo_sim::RayPrimitiveKind::Box, {1.5, 0.0, 1.20}, id_q, {0.2, 1.0, 0.20}));
+
+    gazebo_sim::RayGrid2D grid;
+    grid.build(scene, 0.5);
+    gazebo_sim::RayGrid2DScratch               scratch;
+    const std::vector<gazebo_sim::RayCollider> empty_dyn;
+
+    // Initial Z-band centered at z=0.20 m -> 1 rebuild.
+    grid.prepareSliceScratch(0.18, 0.22, scratch);
+    EXPECT_EQ(scratch.z_band_rebuilds, 1u);
+
+    // 200 slices with +/-35 mm Z jitter stay strictly inside the +/-50 mm padded band -> 0 additional rebuilds!
+    for (int step = 0; step < 200; ++step)
+    {
+        const double z_mid = 0.20 + 0.035 * std::sin(static_cast<double>(step) * 0.17);
+        grid.prepareSliceScratch(z_mid - 0.01, z_mid + 0.01, scratch);
+        EXPECT_EQ(scratch.z_band_rebuilds, 1u);
+
+        for (int b = -20; b <= 20; b += 5)
+        {
+            const double              ang = static_cast<double>(b) * 0.04;
+            const gazebo_sim::RayVec3 origin{0.0, 0.0, z_mid};
+            const gazebo_sim::RayVec3 dir{std::cos(ang), std::sin(ang), 0.0};
+            const double              r_fast  = grid.castRayFast(origin, dir, 0.05, 25.0, empty_dyn, 0u, true, scratch);
+            const double              r_plain = grid.castRay(origin, dir, 0.05, 25.0, empty_dyn, 0u);
+            ASSERT_EQ(std::memcmp(&r_fast, &r_plain, sizeof(double)), 0)
+                << "bit-identity mismatch at step=" << step << " b=" << b;
+        }
+    }
+
+    // Moving outside the +/-50 mm padded band triggers a rebuild and stays bit-identical.
+    grid.prepareSliceScratch(1.10, 1.30, scratch);
+    EXPECT_EQ(scratch.z_band_rebuilds, 2u);
+    const double r_hi_fast =
+        grid.castRayFast({0.0, 0.0, 1.20}, {1.0, 0.0, 0.0}, 0.05, 25.0, empty_dyn, 0u, true, scratch);
+    const double r_hi_plain = grid.castRay({0.0, 0.0, 1.20}, {1.0, 0.0, 0.0}, 0.05, 25.0, empty_dyn, 0u);
+    ASSERT_EQ(std::memcmp(&r_hi_fast, &r_hi_plain, sizeof(double)), 0);
+    EXPECT_NEAR(r_hi_fast, 1.3, 1e-6);
+}
+
 }  // namespace

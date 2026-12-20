@@ -2237,4 +2237,127 @@ TEST_F(Ros2Fixture, Ros2StandardAdapterParameterizesArmOpticalDepthHalfPxGripper
     spam_thread.join();
 }
 
+TEST_F(Ros2Fixture, D455DepthProcessorZeroCopyRgbAndSubscriberGatedPointCloud)
+{
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("topic_ns", "/test_d455_zc"),
+        rclcpp::Parameter("enable_aligned_depth", true),
+        rclcpp::Parameter("enable_pointcloud", true),
+        rclcpp::Parameter("enable_color", true),
+        rclcpp::Parameter("subpixel_rms_px", 0.0),
+        rclcpp::Parameter("floor_noise_std_m", 0.0),
+        rclcpp::Parameter("rng_seed", int64_t{77}),
+    });
+    auto proc   = std::make_shared<gazebo_sim_bridge::D455DepthProcessorNode>(opt);
+    auto driver = std::make_shared<rclcpp::Node>("test_d455_zc_driver");
+
+    auto raw_pub = driver->create_publisher<sensor_msgs::msg::Image>("/test_d455_zc/gz_depth_raw",
+                                                                     rclcpp::SensorDataQoS());
+    auto dinfo_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>("/test_d455_zc/gz_depth_raw/camera_info",
+                                                                            rclcpp::SensorDataQoS());
+    auto cinfo_pub = driver->create_publisher<sensor_msgs::msg::CameraInfo>("/test_d455_zc/color/camera_info",
+                                                                            rclcpp::SensorDataQoS());
+    auto color_pub = driver->create_publisher<sensor_msgs::msg::Image>("/test_d455_zc/color/image_raw",
+                                                                       rclcpp::SensorDataQoS());
+
+    std::mutex                        mtx;
+    std::condition_variable           cv;
+    int                               depth_count = 0;
+    int                               pc_count    = 0;
+    sensor_msgs::msg::PointCloud2     last_pc;
+
+    auto depth_sub = driver->create_subscription<sensor_msgs::msg::Image>(
+        "/test_d455_zc/depth/image_rect_raw", rclcpp::QoS(4).reliable(),
+        [&](const sensor_msgs::msg::Image::SharedPtr msg) {
+            if (msg->encoding != "16UC1") return;
+            std::lock_guard<std::mutex> lock(mtx);
+            ++depth_count;
+            cv.notify_all();
+        });
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(proc);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    constexpr uint32_t kW = 8u;
+    constexpr uint32_t kH = 6u;
+    sensor_msgs::msg::CameraInfo ci;
+    ci.width  = kW;
+    ci.height = kH;
+    ci.k      = {200.0, 0.0, 4.0, 0.0, 200.0, 3.0, 0.0, 0.0, 1.0};
+    ci.p      = {200.0, 0.0, 4.0, 0.0, 0.0, 200.0, 3.0, 0.0, 0.0, 0.0, 1.0, 0.0};
+    dinfo_pub->publish(ci);
+    cinfo_pub->publish(ci);
+
+    sensor_msgs::msg::Image color;
+    color.width        = kW;
+    color.height       = kH;
+    color.encoding     = "rgb8";
+    color.step         = kW * 3u;
+    color.data.resize(kW * kH * 3u);
+    for (std::size_t i = 0; i < kW * kH; ++i)
+    {
+        color.data[i * 3u + 0u] = 17u;
+        color.data[i * 3u + 1u] = 123u;
+        color.data[i * 3u + 2u] = 245u;
+    }
+    color_pub->publish(color);
+
+    sensor_msgs::msg::Image raw;
+    raw.width    = kW;
+    raw.height   = kH;
+    raw.encoding = "32FC1";
+    raw.step     = kW * sizeof(float);
+    std::vector<float> px(kW * kH, 2.0f);
+    raw.data.resize(px.size() * sizeof(float));
+    std::memcpy(raw.data.data(), px.data(), raw.data.size());
+
+    // 1. With only raw depth subscribed, depth frames flow cleanly.
+    for (int i = 0; i < 10; ++i)
+    {
+        raw_pub->publish(raw);
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::lock_guard<std::mutex> lock(mtx);
+        if (depth_count > 0) break;
+    }
+    EXPECT_GT(depth_count, 0);
+
+    // 2. Connect PointCloud2 subscriber (0 -> 1): immediately receives colored XYZRGB cloud from zero-copy color msg.
+    auto pc_sub = driver->create_subscription<sensor_msgs::msg::PointCloud2>(
+        "/test_d455_zc/depth/color/points", rclcpp::QoS(4).reliable(),
+        [&](const sensor_msgs::msg::PointCloud2::SharedPtr msg) {
+            std::lock_guard<std::mutex> lock(mtx);
+            last_pc = *msg;
+            ++pc_count;
+            cv.notify_all();
+        });
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    for (int i = 0; i < 15; ++i)
+    {
+        dinfo_pub->publish(ci);
+        cinfo_pub->publish(ci);
+        color_pub->publish(color);
+        raw_pub->publish(raw);
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        std::lock_guard<std::mutex> lock(mtx);
+        if (pc_count > 0) break;
+    }
+
+    exec.cancel();
+    spin_thread.join();
+
+    ASSERT_GT(pc_count, 0);
+    EXPECT_GT(last_pc.width, 0u);
+    EXPECT_EQ(last_pc.point_step, 16u);
+    EXPECT_EQ(last_pc.header.frame_id, "front_d455_color_optical_frame");
+    ASSERT_GE(last_pc.data.size(), 16u);
+    uint32_t packed_rgb = 0u;
+    std::memcpy(&packed_rgb, last_pc.data.data() + 12u, 4u);
+    EXPECT_EQ(packed_rgb, gazebo_sim::packRgb8(17u, 123u, 245u));
+}
+
 }  // namespace

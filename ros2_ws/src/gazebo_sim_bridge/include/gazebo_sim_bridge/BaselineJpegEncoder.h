@@ -25,20 +25,22 @@ public:
         Gray8,
     };
 
-    static std::vector<uint8_t> encode(const uint8_t *pixels, uint32_t width, uint32_t height,
-                                       PixelLayout layout = PixelLayout::Rgb8, int quality = 80,
-                                       double exposure_gain = 1.0)
+    static bool encodeInto(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &out,
+                           PixelLayout layout = PixelLayout::Rgb8, int quality = 80, double exposure_gain = 1.0)
     {
-        if (!pixels || width == 0u || height == 0u || width > 8192u || height > 8192u) return {};
+        out.clear();
+        if (!pixels || width == 0u || height == 0u || width > 8192u || height > 8192u) return false;
         const int    q    = std::clamp(quality, 1, 100);
         const double gain = std::clamp(exposure_gain, 0.05, 8.0);
 
         std::array<uint8_t, 64> qy{};
         std::array<uint8_t, 64> qc{};
-        buildQuantTables(q, qy, qc);
+        std::array<float, 64>   inv_qy{};
+        std::array<float, 64>   inv_qc{};
+        buildQuantTables(q, qy, qc, inv_qy, inv_qc);
 
-        std::vector<uint8_t> out;
-        out.reserve(static_cast<std::size_t>(width) * height / 2u + 1024u);
+        const std::size_t min_cap = static_cast<std::size_t>(width) * height / 2u + 1024u;
+        if (out.capacity() < min_cap) out.reserve(min_cap);
 
         // SOI + APP0 (JFIF 1.01)
         putMarker(out, 0xD8u);
@@ -76,10 +78,7 @@ public:
         out.insert(out.end(), {3u, 0x11u});
         out.insert(out.end(), {0u, 63u, 0u});
 
-        const auto dc_luma   = buildHuffTable(kDcLumaBits, kDcLumaVals);
-        const auto ac_luma   = buildHuffTable(kAcLumaBits, kAcLumaVals);
-        const auto dc_chroma = buildHuffTable(kDcChromaBits, kDcChromaVals);
-        const auto ac_chroma = buildHuffTable(kAcChromaBits, kAcChromaVals);
+        const auto &huff = huffTables();
 
         BitWriter bw{out};
         int       prev_dc_y = 0, prev_dc_cb = 0, prev_dc_cr = 0;
@@ -93,7 +92,7 @@ public:
             {
                 for (uint32_t r = 0; r < 8u; ++r)
                 {
-                    const uint32_t sy = std::min(mcu_y + r, height - 1u);
+                    const uint32_t sy  = std::min(mcu_y + r, height - 1u);
                     const uint8_t *row = pixels + static_cast<std::size_t>(sy) * stride;
                     for (uint32_t c = 0; c < 8u; ++c)
                     {
@@ -106,13 +105,22 @@ public:
                         bcr[idx] = (0.5f * rf - 0.418688f * gf - 0.081312f * bf);
                     }
                 }
-                prev_dc_y  = encodeBlock(bw, by, qy, dc_luma, ac_luma, prev_dc_y);
-                prev_dc_cb = encodeBlock(bw, bcb, qc, dc_chroma, ac_chroma, prev_dc_cb);
-                prev_dc_cr = encodeBlock(bw, bcr, qc, dc_chroma, ac_chroma, prev_dc_cr);
+                prev_dc_y  = encodeBlock(bw, by, inv_qy, huff.dc_luma, huff.ac_luma, prev_dc_y);
+                prev_dc_cb = encodeBlock(bw, bcb, inv_qc, huff.dc_chroma, huff.ac_chroma, prev_dc_cb);
+                prev_dc_cr = encodeBlock(bw, bcr, inv_qc, huff.dc_chroma, huff.ac_chroma, prev_dc_cr);
             }
         }
         bw.flush();
         putMarker(out, 0xD9u);  // EOI
+        return !out.empty();
+    }
+
+    static std::vector<uint8_t> encode(const uint8_t *pixels, uint32_t width, uint32_t height,
+                                       PixelLayout layout = PixelLayout::Rgb8, int quality = 80,
+                                       double exposure_gain = 1.0)
+    {
+        std::vector<uint8_t> out;
+        encodeInto(pixels, width, height, out, layout, quality, exposure_gain);
         return out;
     }
 
@@ -246,7 +254,29 @@ private:
         return table;
     }
 
-    static void buildQuantTables(int quality, std::array<uint8_t, 64> &qy, std::array<uint8_t, 64> &qc)
+    struct HuffTables
+    {
+        std::array<HuffCode, 256> dc_luma{};
+        std::array<HuffCode, 256> ac_luma{};
+        std::array<HuffCode, 256> dc_chroma{};
+        std::array<HuffCode, 256> ac_chroma{};
+    };
+
+    static const HuffTables &huffTables()
+    {
+        static const HuffTables kTables = []() {
+            HuffTables t{};
+            t.dc_luma   = buildHuffTable(kDcLumaBits, kDcLumaVals);
+            t.ac_luma   = buildHuffTable(kAcLumaBits, kAcLumaVals);
+            t.dc_chroma = buildHuffTable(kDcChromaBits, kDcChromaVals);
+            t.ac_chroma = buildHuffTable(kAcChromaBits, kAcChromaVals);
+            return t;
+        }();
+        return kTables;
+    }
+
+    static void buildQuantTables(int quality, std::array<uint8_t, 64> &qy, std::array<uint8_t, 64> &qc,
+                                 std::array<float, 64> &inv_qy, std::array<float, 64> &inv_qc)
     {
         const int scale = (quality < 50) ? (5000 / quality) : (200 - 2 * quality);
         for (std::size_t i = 0; i < 64u; ++i)
@@ -255,6 +285,8 @@ private:
             const int vc = std::clamp((static_cast<int>(kBaseQuantC[i]) * scale + 50) / 100, 1, 255);
             qy[i]        = static_cast<uint8_t>(vy);
             qc[i]        = static_cast<uint8_t>(vc);
+            inv_qy[i]    = 1.0f / static_cast<float>(vy);
+            inv_qc[i]    = 1.0f / static_cast<float>(vc);
         }
     }
 
@@ -320,7 +352,7 @@ private:
         bw.putBits(code, bits);
     }
 
-    static int encodeBlock(BitWriter &bw, const float in[64], const std::array<uint8_t, 64> &q,
+    static int encodeBlock(BitWriter &bw, const float in[64], const std::array<float, 64> &inv_q,
                            const std::array<HuffCode, 256> &dc_tab, const std::array<HuffCode, 256> &ac_tab,
                            int prev_dc)
     {
@@ -330,7 +362,7 @@ private:
         for (int i = 0; i < 64; ++i)
         {
             const int idx = kZigZag[i];
-            zz[i]         = static_cast<int>(std::lround(dct[idx] / static_cast<float>(q[idx])));
+            zz[i]         = static_cast<int>(std::lround(dct[idx] * inv_q[idx]));
         }
         const int diff   = zz[0] - prev_dc;
         const int dc_cat = std::min(11, bitSize(diff));

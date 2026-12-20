@@ -36,18 +36,19 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
 
 void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
 {
-    auto &box = camera_mailboxes_[sensor_id];
+    auto                &box = camera_mailboxes_[sensor_id];
+    gz::msgs::Image      msg;
+    std::vector<uint8_t> jpeg_scratch;
     while (true)
     {
-        gz::msgs::Image msg;
-        int64_t         recv_mono_ns = 0;
+        int64_t recv_mono_ns = 0;
         {
             std::unique_lock<std::mutex> lock(box.mtx);
             box.cv.wait(lock, [this, &box]() {
                 return camera_encode_stop_.load(std::memory_order_acquire) || box.has_frame;
             });
             if (camera_encode_stop_.load(std::memory_order_acquire)) break;
-            msg           = std::move(box.msg);
+            msg.Swap(&box.msg);
             recv_mono_ns  = box.recv_mono_ns;
             box.has_frame = false;
         }
@@ -100,10 +101,10 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
             }
         }
 
-        const auto jpeg = BaselineJpegEncoder::encode(
-            reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), layout,
+        const bool encoded = BaselineJpegEncoder::encodeInto(
+            reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), jpeg_scratch, layout,
             camera_jpeg_quality_, gain);
-        if (jpeg.empty() || shutting_down_.load(std::memory_order_acquire)) continue;
+        if (!encoded || jpeg_scratch.empty() || shutting_down_.load(std::memory_order_acquire)) continue;
 
         const int64_t frame_sim_ns =
             static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
@@ -116,7 +117,7 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
         auto            &send_buf = camera_send_buf_[sensor_id];
         std::lock_guard<std::mutex> lock(pub_mtx);
         if (!pub_sock || shutting_down_.load(std::memory_order_acquire)) continue;
-        if (encodeCameraFrameInto(origin, msg.width(), msg.height(), jpeg, send_buf) && !send_buf.empty())
+        if (encodeCameraFrameInto(origin, msg.width(), msg.height(), jpeg_scratch, send_buf) && !send_buf.empty())
         {
             zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
         }

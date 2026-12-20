@@ -43,7 +43,7 @@
       ir_coaxial_led_falloff_power:=0.0
       raw_cutoff_rad:=1.56
       raw_size:=0
-      env_texture_size:=1024
+      env_texture_size:=0
       clip_near:=0.05
       clip_far:=30.0
       image_circle_radius_px:=0.0
@@ -65,7 +65,8 @@
     <xacro:property name="_raw_f" value="${1.0 / float(raw_cutoff_rad)}"/>
     <xacro:property name="_auto_raw_sz" value="${min(1536, max(512, int(((int(height) * 130) // 100 + 15) // 16) * 16))}"/>
     <xacro:property name="_eff_raw_sz" value="${int(raw_size) if int(raw_size) > 0 else _auto_raw_sz}"/>
-    <xacro:property name="_eff_env_sz" value="${int(env_texture_size)}"/>
+    <xacro:property name="_auto_env_sz" value="${512 if int(height) &lt;= 480 else 1024}"/>
+    <xacro:property name="_eff_env_sz" value="${int(env_texture_size) if int(env_texture_size) > 0 else _auto_env_sz}"/>
     <xacro:property name="_show_lens_vis" value="${str(add_lens_visual).lower() == 'true'}"/>
 
     <link name="${name}_link">

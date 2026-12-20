@@ -1089,6 +1089,100 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("--stray-clutter-min-range-m") + 1], "0.30")
                 self.assertEqual(cmd[cmd.index("--stray-clutter-max-range-m") + 1], "3.5")
 
+    def test_pose_history_ring_buffer_wrap_overwrite_and_rewind(self) -> None:
+        """Preallocated PoseHistory2D ring handles >2x overwrite, +/-pi yaw wrap, batch parity, and rewind."""
+        import gpu_lidar_realism as glr
+
+        hist = glr.PoseHistory2D(base_t_lidar_x_m=0.4, base_t_lidar_y_m=-0.05, base_yaw_lidar_rad=0.25, maxlen=8)
+        t0 = 1_000_000_000
+        # Push 20 entries (> 2*maxlen) crossing the +pi -> -pi yaw discontinuity smoothly.
+        for k in range(20):
+            t_ns = t0 + k * 10_000_000
+            raw_yaw = glr.wrap_pi(2.7 + 0.08 * k)
+            hist.ingest_base_pose(t_ns, 0.1 * k, -0.05 * k, raw_yaw, 10.0, 0.0, 8.0)
+
+        self.assertEqual(len(hist), 8)
+        query_ts = np.array([t0 + 13 * 10_000_000 + 5_000_000, t0 + 16 * 10_000_000 + 2_500_000, t0 + 19 * 10_000_000], dtype=np.int64)
+        batch = hist.sample_batch_world_T_lidar(query_ts)
+        assert batch is not None
+        bx, by, byaw = batch
+        for idx, q_ns in enumerate(query_ts.tolist()):
+            p = hist.sample_world_T_lidar(q_ns)
+            assert p is not None
+            self.assertAlmostEqual(float(bx[idx]), p.x_m, places=6)
+            self.assertAlmostEqual(float(by[idx]), p.y_m, places=6)
+            self.assertAlmostEqual(glr.wrap_pi(float(byaw[idx]) - p.yaw_rad), 0.0, places=6)
+
+        # Rewind clears old entries cleanly.
+        hist.ingest_base_pose(500_000_000, 1.0, 2.0, 0.0)
+        self.assertEqual(len(hist), 1)
+        p_rw = hist.latest_world_T_lidar()
+        assert p_rw is not None
+        self.assertAlmostEqual(p_rw.x_m, 1.4, places=5)
+
+    def test_active_sector_despike_and_bearing_non_uniformity(self) -> None:
+        """Active-sector despike preserves copy-on-write & fixes seam glitches; bearing non-uniformity shifts hits."""
+        import gpu_lidar_realism as glr
+
+        # 1. Copy-on-write when no glitch; fixes glitch inside active sector without mutating caller array.
+        clean = np.full(360, 4.0, dtype=np.float32)
+        lookup_sec = np.arange(50, 90, dtype=np.int32)
+        out_clean = glc._despike_gpu_seam_glitches_sector(clean, lookup_sec, full_circle=True)
+        self.assertIs(out_clean, clean)
+
+        glitched = np.full(360, 4.0, dtype=np.float32)
+        glitched[70] = 9.5  # seam glitch inside active sector
+        glitched[200] = 9.5  # outside active sector
+        out_fix = glc._despike_gpu_seam_glitches_sector(glitched, lookup_sec, full_circle=True)
+        self.assertIsNot(out_fix, glitched)
+        self.assertAlmostEqual(float(glitched[70]), 9.5, places=4)  # caller input not mutated
+        self.assertAlmostEqual(float(out_fix[70]), 4.0, places=4)
+        self.assertAlmostEqual(float(out_fix[200]), 9.5, places=4)
+
+        # Wraparound sector straddling 0 / n-1 boundary.
+        wrap_lookup = np.array([356, 357, 358, 359, 0, 1, 2, 3], dtype=np.int32)
+        glitched_w = np.full(360, 3.0, dtype=np.float32)
+        glitched_w[1] = 8.0
+        glitched_w[358] = 8.0
+        out_w = glc._despike_gpu_seam_glitches_sector(glitched_w, wrap_lookup, full_circle=True)
+        self.assertAlmostEqual(float(out_w[1]), 3.0, places=4)
+        self.assertAlmostEqual(float(out_w[358]), 3.0, places=4)
+
+        # 2. Bearing non-uniformity: 0.0 is bit-identical; +5% scale & knots shift sampled beam index while header stays nominal.
+        raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 360.0), 360)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        raw = np.full(360, 8.0, dtype=np.float32)
+        raw[179:182] = 1.5  # 3-beam pillar centered at 0 deg (not a 1-pixel OGRE2 seam glitch)
+
+        def _compose(scale_err: float, knots_spec: str) -> glc.ComposedScan:
+            cfg = glc.ComposerConfig(
+                sensor_id=0, num_beams=360, fov_min_deg=-180.0, fov_max_deg=180.0,
+                scan_rate_hz=10.0, sub_sweeps_per_rev=1, range_noise_std_m=0.0,
+                range_noise_per_m=0.0, range_bias_rw_std=0.0, heavy_tail_prob=0.0,
+                burst_dropout_prob=0.0, bearing_scale_error=scale_err,
+                beam_bearing_bias_deg=knots_spec, seed=99,
+            )
+            c = glc.RollingShutterLidarComposer(cfg)
+            s = c.ingest_subscan(1_000_000_000, raw, float(raw_angles[0]), raw_inc)
+            assert s is not None
+            return s
+
+        s_nom = _compose(0.0, "")
+        s_sc = _compose(0.05, "")
+        s_kn = _compose(0.0, "-180:5.0,180:5.0")
+        self.assertAlmostEqual(s_nom.angle_min_rad, s_sc.angle_min_rad, places=9)
+        self.assertAlmostEqual(s_nom.angle_increment_rad, s_sc.angle_increment_rad, places=9)
+        nom_center = float(np.mean(np.nonzero(s_nom.ranges_m < 3.0)[0]))
+        sc_center = float(np.mean(np.nonzero(s_sc.ranges_m < 3.0)[0]))
+        kn_center = float(np.mean(np.nonzero(s_kn.ranges_m < 3.0)[0]))
+        self.assertAlmostEqual(nom_center, 180.0, delta=0.5)
+        self.assertAlmostEqual(sc_center, 180.0 / 1.05, delta=1.5)
+        self.assertAlmostEqual(kn_center, 175.0, delta=1.0)
+
+        # Invalid knot spec fails closed.
+        with self.assertRaises(ValueError):
+            glr.parse_beam_bearing_bias_knots("10:0.1,10:0.2")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -22,6 +22,8 @@
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.003"/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_bearing_scale_error" default="0.0"/>
+  <xacro:arg name="lidar_beam_bearing_bias_deg" default=""/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
@@ -69,6 +71,12 @@
   <xacro:arg name="enable_lidar_1" default="true"/>
   <xacro:arg name="enable_depth_cameras" default="true"/>
   <xacro:arg name="depth_noise_std_m" default="0.005"/>
+  <xacro:arg name="depth_realism_preset" default="none"/>
+  <xacro:arg name="depth_quad_noise_coeff" default="0.0"/>
+  <xacro:arg name="depth_edge_dropout_prob" default="0.0"/>
+  <xacro:arg name="depth_edge_jump_m" default="0.15"/>
+  <xacro:arg name="depth_edge_noise_std_m" default="0.0"/>
+  <xacro:arg name="depth_glare_dropout_prob" default="0.0"/>
   <xacro:arg name="enable_d455_full_streams" default="false"/>
   <xacro:arg name="enable_front_d455_color" default="false"/>
   <xacro:arg name="enable_front_d455_depth" default="false"/>
@@ -152,6 +160,12 @@
   <xacro:property name="eff_grazing_noise_scale_m" value="${float('$(arg lidar_grazing_noise_scale_m)') if float('$(arg lidar_grazing_noise_scale_m)') > 0.0 else (0.003 if caster_speckles_on else 0.0)}"/>
   <xacro:property name="eff_grazing_dropout_prob" value="${float('$(arg lidar_grazing_dropout_prob)') if float('$(arg lidar_grazing_dropout_prob)') > 0.0 else (0.05 if caster_speckles_on else 0.0)}"/>
   <xacro:property name="eff_lone_ghost_rate_per_scan" value="${float('$(arg lidar_lone_ghost_rate_per_scan)') if float('$(arg lidar_lone_ghost_rate_per_scan)') > 0.0 else (0.08 if caster_speckles_on else 0.0)}"/>
+  <xacro:property name="_depth_preset" value="${str('$(arg depth_realism_preset)').strip().lower()}"/>
+  <xacro:property name="_eff_depth_quad_coeff" value="${float('$(arg depth_quad_noise_coeff)') if float('$(arg depth_quad_noise_coeff)') &gt; 0.0 else (0.005 if _depth_preset == 'd435i_typical' else (0.010 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="_eff_depth_edge_drop" value="${float('$(arg depth_edge_dropout_prob)') if float('$(arg depth_edge_dropout_prob)') &gt; 0.0 else (0.25 if _depth_preset == 'd435i_typical' else (0.50 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="_eff_depth_edge_jump" value="${0.10 if (_depth_preset == 'd435i_harsh' and float('$(arg depth_edge_jump_m)') == 0.15) else float('$(arg depth_edge_jump_m)')}"/>
+  <xacro:property name="_eff_depth_edge_noise" value="${float('$(arg depth_edge_noise_std_m)') if float('$(arg depth_edge_noise_std_m)') &gt; 0.0 else (0.015 if _depth_preset == 'd435i_typical' else (0.035 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="_eff_depth_glare_drop" value="${float('$(arg depth_glare_dropout_prob)') if float('$(arg depth_glare_dropout_prob)') &gt; 0.0 else (0.015 if _depth_preset == 'd435i_typical' else (0.05 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
   <xacro:property name="mesh_root" value="file:///opt/gazebo_sim/models/lifter_amr/meshes"/>
   <xacro:property name="d455_all" value="${str('$(arg enable_d455_full_streams)').lower() == 'true'}"/>
   <xacro:property name="f_d455_color" value="${d455_all or str('$(arg enable_front_d455_color)').lower() == 'true'}"/>
@@ -635,6 +649,8 @@
         <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+        <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
+        <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
         <grazing_noise_scale_m>${eff_grazing_noise_scale_m}</grazing_noise_scale_m>
         <grazing_dropout_prob>${eff_grazing_dropout_prob}</grazing_dropout_prob>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
@@ -710,6 +726,8 @@
           <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+          <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
+          <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
           <grazing_noise_scale_m>${eff_grazing_noise_scale_m}</grazing_noise_scale_m>
           <grazing_dropout_prob>${eff_grazing_dropout_prob}</grazing_dropout_prob>
           <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
@@ -749,6 +767,12 @@
         <max_depth_m>6.0</max_depth_m>
         <rate_hz>30.0</rate_hz>
         <noise_std_m>$(arg depth_noise_std_m)</noise_std_m>
+        <depth_realism_preset>$(arg depth_realism_preset)</depth_realism_preset>
+        <depth_quad_noise_coeff>${_eff_depth_quad_coeff}</depth_quad_noise_coeff>
+        <depth_edge_dropout_prob>${_eff_depth_edge_drop}</depth_edge_dropout_prob>
+        <depth_edge_jump_m>${_eff_depth_edge_jump}</depth_edge_jump_m>
+        <depth_edge_noise_std_m>${_eff_depth_edge_noise}</depth_edge_noise_std_m>
+        <depth_glare_dropout_prob>${_eff_depth_glare_drop}</depth_glare_dropout_prob>
         <rng_seed>$(arg depth_0_noise_seed)</rng_seed>
       </plugin>
       <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
@@ -762,6 +786,12 @@
         <max_depth_m>6.0</max_depth_m>
         <rate_hz>30.0</rate_hz>
         <noise_std_m>$(arg depth_noise_std_m)</noise_std_m>
+        <depth_realism_preset>$(arg depth_realism_preset)</depth_realism_preset>
+        <depth_quad_noise_coeff>${_eff_depth_quad_coeff}</depth_quad_noise_coeff>
+        <depth_edge_dropout_prob>${_eff_depth_edge_drop}</depth_edge_dropout_prob>
+        <depth_edge_jump_m>${_eff_depth_edge_jump}</depth_edge_jump_m>
+        <depth_edge_noise_std_m>${_eff_depth_edge_noise}</depth_edge_noise_std_m>
+        <depth_glare_dropout_prob>${_eff_depth_glare_drop}</depth_glare_dropout_prob>
         <rng_seed>$(arg depth_1_noise_seed)</rng_seed>
       </plugin>
     </xacro:if>

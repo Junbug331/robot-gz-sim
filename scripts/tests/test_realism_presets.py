@@ -164,6 +164,15 @@ class RealismPresetsTests(unittest.TestCase):
         self.assertEqual(high_lifter, harsh_lifter)
         self.assertGreater(float(high_lifter["lidar_edge_stray_prob"]), float(std_lifter["lidar_edge_stray_prob"]))
         self.assertGreater(float(high_lifter["imu_delivery_jitter_std_s"]), float(std_lifter["imu_delivery_jitter_std_s"]))
+        self.assertEqual(std_lifter["depth_realism_preset"], "d435i_typical")
+        self.assertEqual(high_lifter["depth_realism_preset"], "d435i_harsh")
+        self.assertEqual(high_lifter["wheel_state_rate_hz"], "50.0")
+        self.assertEqual(high_lifter["hold_at_dock_enabled"], "true")
+        self.assertEqual(high_lifter["caster_stray_speckles"], "true")
+
+        high_cart = rp.resolve_realism_overrides("high", "trolley_cart")
+        self.assertNotIn("lidar_bearing_scale_error", std_cart)
+        self.assertAlmostEqual(float(high_cart["lidar_bearing_scale_error"]), 0.0077, places=5)
 
         with self.assertRaises(RuntimeError):
             rp.resolve_realism_overrides("invalid_level")
@@ -244,6 +253,10 @@ class RealismPresetsTests(unittest.TestCase):
                 high_toks = _xacro_tokens(act_high)
                 self.assertIn("lidar_edge_stray_prob:=0.04", high_toks)
                 self.assertIn("lidar_period_jitter_std_s:=0.0020", high_toks)
+                self.assertIn("depth_realism_preset:=d435i_harsh", high_toks)
+                self.assertIn("wheel_state_rate_hz:=50.0", high_toks)
+                self.assertIn("hold_at_dock_enabled:=true", high_toks)
+                self.assertIn("caster_stray_speckles:=true", high_toks)
 
                 body_vis = pathlib.Path(tmp) / "trolley_body_visual.xacro"
                 body_vis.write_text('<robot xmlns:xacro="http://www.ros.org/wiki/xacro"/>\n', encoding="utf-8")
@@ -256,6 +269,11 @@ class RealismPresetsTests(unittest.TestCase):
                 self.assertIn("lidar_edge_stray_prob:=0.02", cart_toks)
                 self.assertIn("lidar_baseline_dropout_prob:=0.005", cart_toks)
                 self.assertIn("lidar_period_jitter_std_s:=0.00040", cart_toks)
+                self.assertFalse(any(t.startswith("lidar_bearing_scale_error:=") for t in cart_toks))
+                act_cart_high = mod._build_robot_nodes(
+                    _base_ctx("trolley_cart", world, realism="high", body_visual_xacro=str(body_vis))
+                )
+                self.assertIn("lidar_bearing_scale_error:=0.0077", _xacro_tokens(act_cart_high))
                 cart_imu = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
                 self.assertAlmostEqual(cart_imu.parameters[0]["accel_bias_init_std_mps2"], 0.20, places=5)
                 self.assertAlmostEqual(cart_imu.parameters[0]["vib_accel_per_mps"], 0.44, places=5)
@@ -354,6 +372,14 @@ class RealismPresetsTests(unittest.TestCase):
         tb3_plug = [p for p in tb3_macro.findall(".//plugin") if p.attrib.get("filename") == "libSweptLidarPlugin.so"][0]
         for tag in expected_sdf_tags:
             self.assertEqual(tb3_plug.findtext(tag), f"${{lidar_{tag}}}")
+
+        arm_root = ET.fromstring((MODELS_DIR / "arm_amr" / "arm_amr.urdf.xacro").read_text(encoding="utf-8"))
+        guard_arg = arm_root.find(f"./{xacro_ns}arg[@name='enable_self_collision_guard']")
+        self.assertIsNotNone(guard_arg)
+        assert guard_arg is not None
+        self.assertEqual(guard_arg.attrib.get("default"), "false")
+        arm_plug = [p for p in arm_root.findall(".//plugin") if p.attrib.get("filename") == "libGzs1ArmPlugin.so"][0]
+        self.assertEqual(arm_plug.findtext("enable_self_collision_guard"), "$(arg enable_self_collision_guard)")
 
 
 if __name__ == "__main__":

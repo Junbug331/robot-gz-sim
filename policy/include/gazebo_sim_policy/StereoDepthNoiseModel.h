@@ -137,7 +137,7 @@ inline double stereoDepthSigmaM(const StereoDepthNoiseConfig &cfg, double depth_
 {
     if (!std::isfinite(depth_m) || depth_m <= 0.0) return 0.0;
     const double quad = (depth_m * depth_m * cfg.subpixel_rms_px) / (cfg.focal_length_px * cfg.baseline_m);
-    return std::hypot(cfg.floor_noise_std_m, quad);
+    return std::sqrt(cfg.floor_noise_std_m * cfg.floor_noise_std_m + quad * quad);
 }
 
 inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t count,
@@ -145,21 +145,38 @@ inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t coun
                                       std::vector<uint16_t> &out_mm, std::string &why)
 {
     if (!cfg.validate(why)) return false;
-    out_mm.assign(count, 0u);
-    if (!raw_depth_m || count == 0u) return true;
+    if (!raw_depth_m || count == 0u)
+    {
+        out_mm.assign(count, 0u);
+        return true;
+    }
+
+    out_mm.resize(count);
+    const double quad_coeff = cfg.subpixel_rms_px / (cfg.focal_length_px * cfg.baseline_m);
+    const double floor_sq   = cfg.floor_noise_std_m * cfg.floor_noise_std_m;
+    const bool   has_noise  = (rng != nullptr) && (quad_coeff > 0.0 || floor_sq > 0.0);
 
     std::normal_distribution<double> normal(0.0, 1.0);
     for (std::size_t i = 0; i < count; ++i)
     {
         const double z = static_cast<double>(raw_depth_m[i]);
-        if (!std::isfinite(z) || z < cfg.min_depth_m || z > cfg.max_depth_m) continue;
-        double noisy = z;
-        if (rng)
+        if (!std::isfinite(z) || z < cfg.min_depth_m || z > cfg.max_depth_m)
         {
-            const double sigma = stereoDepthSigmaM(cfg, z);
+            out_mm[i] = 0u;
+            continue;
+        }
+        double noisy = z;
+        if (has_noise)
+        {
+            const double quad  = z * z * quad_coeff;
+            const double sigma = std::sqrt(floor_sq + quad * quad);
             if (sigma > 0.0) noisy += sigma * normal(*rng);
         }
-        if (!std::isfinite(noisy) || noisy < cfg.min_depth_m || noisy > cfg.max_depth_m) continue;
+        if (!std::isfinite(noisy) || noisy < cfg.min_depth_m || noisy > cfg.max_depth_m)
+        {
+            out_mm[i] = 0u;
+            continue;
+        }
         const double mm = std::round(noisy * 1000.0);
         out_mm[i]       = static_cast<uint16_t>(std::clamp(mm, 1.0, 65535.0));
     }
@@ -168,38 +185,62 @@ inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t coun
 
 // 2D image-aware stereo depth noise model: applies quadratic stereo triangulation RMS noise
 // sigma_Z(Z) ~ Z^2 plus optional depth-edge flying pixels, stereo occlusion edge dropouts, and
-// quadratic far-range low-SNR dropouts. When all 2D artifact probabilities are 0.0, results are
-// bit-identical to applyStereoDepthNoiseToMm().
+// quadratic far-range low-SNR dropouts in a single cache-friendly pass. When all 2D artifact
+// probabilities are 0.0, delegates to applyStereoDepthNoiseToMm() for bit-identical output.
 inline bool applyStereoDepthNoise2DToMm(const float *raw_depth_m, uint32_t width, uint32_t height,
                                         const StereoDepthNoiseConfig &cfg, std::mt19937 *rng,
                                         std::vector<uint16_t> &out_mm, std::string &why)
 {
     const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-    if (!applyStereoDepthNoiseToMm(raw_depth_m, count, cfg, rng, out_mm, why)) return false;
-    if (!raw_depth_m || !rng || count == 0u) return true;
-
     const bool do_far        = cfg.far_dropout_prob > 0.0;
     const bool do_glare      = cfg.glare_dropout_prob > 0.0;
     const bool do_edge_fg    = (cfg.edge_flying_pixel_prob > 0.0 || cfg.edge_dropout_prob > 0.0) &&
                                width >= 2u && height >= 2u;
     const bool do_edge_noise = cfg.edge_noise_std_m > 0.0 && width >= 2u && height >= 2u;
     const bool do_edge       = do_edge_fg || do_edge_noise;
-    if (!do_far && !do_glare && !do_edge) return true;
+    if (!raw_depth_m || !rng || count == 0u || (!do_far && !do_glare && !do_edge))
+    {
+        return applyStereoDepthNoiseToMm(raw_depth_m, count, cfg, rng, out_mm, why);
+    }
+    if (!cfg.validate(why)) return false;
 
+    out_mm.resize(count);
+    const double quad_coeff = cfg.subpixel_rms_px / (cfg.focal_length_px * cfg.baseline_m);
+    const double floor_sq   = cfg.floor_noise_std_m * cfg.floor_noise_std_m;
+    const bool   has_noise  = (quad_coeff > 0.0 || floor_sq > 0.0);
+    const double inv_max_z  = 1.0 / cfg.max_depth_m;
+
+    std::normal_distribution<double>       normal(0.0, 1.0);
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     std::uniform_real_distribution<double> ufrac(cfg.edge_flying_min_frac, cfg.edge_flying_max_frac);
     std::normal_distribution<double>       edge_norm(0.0, 1.0);
-    const double inv_max_z = 1.0 / cfg.max_depth_m;
 
     for (uint32_t r = 0; r < height; ++r)
     {
         const std::size_t row_off = static_cast<std::size_t>(r) * width;
         for (uint32_t c = 0; c < width; ++c)
         {
-            const std::size_t idx = row_off + c;
-            if (out_mm[idx] == 0u) continue;
-            const double z_raw = static_cast<double>(raw_depth_m[idx]);
-            if (!std::isfinite(z_raw) || z_raw < cfg.min_depth_m || z_raw > cfg.max_depth_m) continue;
+            const std::size_t idx   = row_off + c;
+            const double      z_raw = static_cast<double>(raw_depth_m[idx]);
+            if (!std::isfinite(z_raw) || z_raw < cfg.min_depth_m || z_raw > cfg.max_depth_m)
+            {
+                out_mm[idx] = 0u;
+                continue;
+            }
+
+            double noisy = z_raw;
+            if (has_noise)
+            {
+                const double quad  = z_raw * z_raw * quad_coeff;
+                const double sigma = std::sqrt(floor_sq + quad * quad);
+                if (sigma > 0.0) noisy += sigma * normal(*rng);
+            }
+            if (!std::isfinite(noisy) || noisy < cfg.min_depth_m || noisy > cfg.max_depth_m)
+            {
+                out_mm[idx] = 0u;
+                continue;
+            }
+            uint16_t px_mm = static_cast<uint16_t>(std::clamp(std::round(noisy * 1000.0), 1.0, 65535.0));
 
             if (do_far)
             {
@@ -248,7 +289,7 @@ inline bool applyStereoDepthNoise2DToMm(const float *raw_depth_m, uint32_t width
                     const double u = u01(*rng);
                     if (u < cfg.edge_dropout_prob)
                     {
-                        out_mm[idx]         = 0u;
+                        px_mm               = 0u;
                         replaced_or_dropped = true;
                     }
                     else if (u < cfg.edge_dropout_prob + cfg.edge_flying_pixel_prob)
@@ -256,25 +297,26 @@ inline bool applyStereoDepthNoise2DToMm(const float *raw_depth_m, uint32_t width
                         const double z_mix = z_raw + ufrac(*rng) * (max_far_z - z_raw);
                         if (std::isfinite(z_mix) && z_mix >= cfg.min_depth_m && z_mix <= cfg.max_depth_m)
                         {
-                            out_mm[idx]         = static_cast<uint16_t>(std::clamp(std::round(z_mix * 1000.0), 1.0, 65535.0));
+                            px_mm               = static_cast<uint16_t>(std::clamp(std::round(z_mix * 1000.0), 1.0, 65535.0));
                             replaced_or_dropped = true;
                         }
                     }
                 }
                 if (do_edge_noise && any_edge && !replaced_or_dropped)
                 {
-                    const double z_cur   = static_cast<double>(out_mm[idx]) * 0.001;
+                    const double z_cur   = static_cast<double>(px_mm) * 0.001;
                     const double z_noisy = z_cur + cfg.edge_noise_std_m * edge_norm(*rng);
                     if (!std::isfinite(z_noisy) || z_noisy < cfg.min_depth_m || z_noisy > cfg.max_depth_m)
                     {
-                        out_mm[idx] = 0u;
+                        px_mm = 0u;
                     }
                     else
                     {
-                        out_mm[idx] = static_cast<uint16_t>(std::clamp(std::round(z_noisy * 1000.0), 1.0, 65535.0));
+                        px_mm = static_cast<uint16_t>(std::clamp(std::round(z_noisy * 1000.0), 1.0, 65535.0));
                     }
                 }
             }
+            out_mm[idx] = px_mm;
         }
     }
     return true;

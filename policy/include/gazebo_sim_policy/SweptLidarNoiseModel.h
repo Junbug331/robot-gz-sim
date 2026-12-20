@@ -8,12 +8,19 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <random>
 #include <string>
 #include <vector>
 
 namespace gazebo_sim
 {
+
+struct BearingBiasKnot
+{
+    double angle_deg = 0.0;
+    double bias_deg  = 0.0;
+};
 
 struct SweptLidarNoiseConfig
 {
@@ -42,6 +49,8 @@ struct SweptLidarNoiseConfig
     float    normal_intensity          = 200.0f; // Emitted intensity on nominal surfaces (200.0 default; TiM571 real walls ~10000)
     float    low_remission_intensity   = 40.0f;  // Emitted intensity on dark/low-remission surfaces
     double   beam_angle_jitter_rad     = 0.0;    // Per-beam angular pointing jitter std [rad] (0.0 = disabled; 0.00087 = 0.05 deg)
+    double   bearing_scale_error       = 0.0;    // Systematic fractional bearing scale error (0.0 = ideal; e.g. +0.0077 for STL-27L)
+    std::vector<BearingBiasKnot> beam_bearing_bias_knots;  // Optional sorted knot table (angle_deg -> bias_deg)
     bool     physical_intensity_scaling = false; // Scale remission by max(cos_inc, floor) / (1 + k * r^2)
     double   intensity_cos_floor       = 0.15;   // Floor on cos(theta_inc) for intensity scaling [0.01..1.0]
     double   intensity_range_atten_k   = 0.04;   // Range attenuation coefficient k [m^-2] in 1 / (1 + k * r^2)
@@ -156,6 +165,25 @@ struct SweptLidarNoiseConfig
         {
             error = "beam_angle_jitter_rad must be finite in [0, 0.1]";
             return false;
+        }
+        if (!std::isfinite(bearing_scale_error) || std::abs(bearing_scale_error) > 0.1)
+        {
+            error = "bearing_scale_error must be finite in [-0.1, 0.1]";
+            return false;
+        }
+        for (std::size_t k = 0; k < beam_bearing_bias_knots.size(); ++k)
+        {
+            const auto &knot = beam_bearing_bias_knots[k];
+            if (!std::isfinite(knot.angle_deg) || !std::isfinite(knot.bias_deg) || std::abs(knot.bias_deg) > 10.0)
+            {
+                error = "beam_bearing_bias_knots must have finite angle_deg and |bias_deg| <= 10";
+                return false;
+            }
+            if (k > 0 && knot.angle_deg <= beam_bearing_bias_knots[k - 1].angle_deg + 1e-9)
+            {
+                error = "beam_bearing_bias_knots must be strictly ascending in angle_deg";
+                return false;
+            }
         }
         if (!std::isfinite(intensity_cos_floor) || intensity_cos_floor <= 0.0 || intensity_cos_floor > 1.0)
         {
@@ -875,6 +903,110 @@ inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
             }
         }
     }
+}
+
+// Parse 'angle_deg:bias_deg,...' knot table into strictly ascending BearingBiasKnot entries.
+inline bool parseBeamBearingBiasKnots(const std::string &spec,
+                                      std::vector<BearingBiasKnot> &out,
+                                      std::string *error = nullptr)
+{
+    out.clear();
+    std::size_t pos = 0;
+    while (pos < spec.size())
+    {
+        while (pos < spec.size() &&
+               (spec[pos] == ' ' || spec[pos] == '\t' || spec[pos] == '\r' || spec[pos] == '\n' || spec[pos] == ','))
+        {
+            ++pos;
+        }
+        if (pos >= spec.size()) break;
+        std::size_t end = pos;
+        while (end < spec.size() &&
+               spec[end] != ' ' && spec[end] != '\t' && spec[end] != '\r' && spec[end] != '\n' && spec[end] != ',')
+        {
+            ++end;
+        }
+        const std::string tok   = spec.substr(pos, end - pos);
+        const std::size_t colon = tok.find(':');
+        if (colon == std::string::npos || colon == 0 || colon + 1 >= tok.size())
+        {
+            if (error) *error = "invalid beam_bearing_bias_deg token '" + tok + "' (expected angle_deg:bias_deg)";
+            out.clear();
+            return false;
+        }
+        const std::string a_str = tok.substr(0, colon);
+        const std::string b_str = tok.substr(colon + 1);
+        char             *a_end = nullptr;
+        char             *b_end = nullptr;
+        const double      ang   = std::strtod(a_str.c_str(), &a_end);
+        const double      bias  = std::strtod(b_str.c_str(), &b_end);
+        if (a_end != a_str.c_str() + a_str.size() || b_end != b_str.c_str() + b_str.size() ||
+            !std::isfinite(ang) || !std::isfinite(bias) || std::abs(bias) > 10.0)
+        {
+            if (error) *error = "out-of-range beam_bearing_bias_deg knot '" + tok + "'";
+            out.clear();
+            return false;
+        }
+        out.push_back({ang, bias});
+        pos = end;
+    }
+    std::sort(out.begin(), out.end(), [](const BearingBiasKnot &a, const BearingBiasKnot &b) {
+        return a.angle_deg < b.angle_deg;
+    });
+    for (std::size_t i = 1; i < out.size(); ++i)
+    {
+        if (std::abs(out[i].angle_deg - out[i - 1].angle_deg) <= 1e-9)
+        {
+            if (error) *error = "duplicate beam_bearing_bias_deg knot angle";
+            out.clear();
+            return false;
+        }
+    }
+    return true;
+}
+
+// Evaluate systematic per-beam bearing distortion [rad] from bearing_scale_error and optional knot table.
+// Returns exact 0.0 when bearing_scale_error == 0.0 and beam_bearing_bias_knots is empty.
+inline double evaluateBeamBearingBiasRad(const SweptLidarNoiseConfig &cfg,
+                                         double dev_bearing_rad,
+                                         double angle_min_rad)
+{
+    if (cfg.bearing_scale_error == 0.0 && cfg.beam_bearing_bias_knots.empty()) return 0.0;
+    constexpr double kPi       = 3.14159265358979323846;
+    constexpr double kDegToRad = kPi / 180.0;
+    constexpr double kRadToDeg = 180.0 / kPi;
+
+    double delta_rad = 0.0;
+    if (cfg.bearing_scale_error != 0.0)
+    {
+        delta_rad += cfg.bearing_scale_error * (dev_bearing_rad - angle_min_rad);
+    }
+    if (!cfg.beam_bearing_bias_knots.empty())
+    {
+        const auto  &knots   = cfg.beam_bearing_bias_knots;
+        const double dev_deg = dev_bearing_rad * kRadToDeg;
+        double       bias_deg = 0.0;
+        if (dev_deg <= knots.front().angle_deg)
+        {
+            bias_deg = knots.front().bias_deg;
+        }
+        else if (dev_deg >= knots.back().angle_deg)
+        {
+            bias_deg = knots.back().bias_deg;
+        }
+        else
+        {
+            const auto it = std::upper_bound(
+                knots.begin(), knots.end(), dev_deg,
+                [](double val, const BearingBiasKnot &k) { return val < k.angle_deg; });
+            const auto &hi = *it;
+            const auto &lo = *(it - 1);
+            const double t = (dev_deg - lo.angle_deg) / (hi.angle_deg - lo.angle_deg);
+            bias_deg       = lo.bias_deg + t * (hi.bias_deg - lo.bias_deg);
+        }
+        delta_rad += bias_deg * kDegToRad;
+    }
+    return delta_rad;
 }
 
 inline SweptLidarNoiseConfig makeSweptLidarRealismConfig(const std::string &profile)

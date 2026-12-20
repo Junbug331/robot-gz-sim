@@ -37,6 +37,8 @@ public:
     const std::vector<uint16_t> &lastDepthMm() const { return depth_mm_; }
     std::size_t                  lastPrimitiveCount() const { return primitives_.size(); }
     const DepthRealismConfig    &realismConfig() const { return realism_cfg_; }
+    bool                         hasConnections() const { return pub_.HasConnections(); }
+    const void                  *lastDynamicSnapshotPtr() const { return last_dynamic_snapshot_ptr_; }
 
 private:
     void collectPrimitives(const gz::sim::EntityComponentManager &ecm, int64_t sim_ns);
@@ -60,6 +62,8 @@ private:
     double                        rate_hz_        = 30.0;
     double                        period_s_       = 1.0 / 30.0;
     double                        accum_s_        = 0.0;
+    int64_t                       last_sim_ns_    = 0;
+    const void                   *last_dynamic_snapshot_ptr_ = nullptr;
     bool                          pinhole_valid_  = false;
     std::string                   pinhole_fx_str_;
     std::string                   pinhole_fy_str_;
