@@ -48,5 +48,38 @@ sensors:
   imu:
     rate_hz: 100.0
     stamp_latency_s: 0.011
+  front_depth:
+    model: realsense_d455
+    topic: /depth_0/image
+    cols: 64
+    rows: 48
+    fov_h_deg: 75.0
+    fov_v_deg: 62.0
+    min_depth_m: 0.32
+    max_depth_m: 6.0
+    rate_hz: 30.0
+    mount_xyz_m: [0.400, 0.0475, 0.289]
+    mount_rpy_deg: [0.0, 0.0, 0.0]
+  back_depth:
+    model: realsense_d455
+    topic: /depth_1/image
+    cols: 64
+    rows: 48
+    fov_h_deg: 75.0
+    fov_v_deg: 62.0
+    min_depth_m: 0.32
+    max_depth_m: 6.0
+    rate_hz: 30.0
+    mount_xyz_m: [-0.400, -0.0475, 0.289]
+    mount_rpy_deg: [0.0, 0.0, 180.0]
+profile_model_stl: model.stl
 meshes:
-  - meshes/compact_hull.stl
+  - model.stl
+  - meshes/compact_amr_wb461_hull_lower.stl
+  - meshes/compact_amr_wb461_mid_channel.stl
+  - meshes/compact_amr_wb461_top_deck.stl
+  - meshes/compact_amr_wb461_bumpers.stl
+  - meshes/compact_amr_wb461_base_metal_details.stl
+  - meshes/compact_amr_wb461_base_red_details.stl
+  - ../common/meshes/realsense/d455_housing.stl
+  - ../common/meshes/realsense/d455_optics.stl

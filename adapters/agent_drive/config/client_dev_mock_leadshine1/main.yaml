@@ -1,0 +1,48 @@
+# LoadRunner 1 (leadshine1) Gazebo profile for client_dev_mock (hardware_mock: true, simulation_enabled: false).
+# Owns Gazebo motor ControlLoop (26550/26551) and optional joystick; mirrors slam_only_leadshine1 ZMQ (PUB 5560, SUB 5556).
+
+simulation_enabled: false
+hardware_mock: true
+
+robot:
+  name: client_dev_mock_leadshine1
+  description: client_dev_mock_leadshine1
+
+wheel_base: 0.552
+wheel_radius: 0.080
+gear_ratio: 18.8569
+encoder_counts_per_rev: 131072
+
+motor_type: leadshine_can
+motor_config: motor.yaml
+joystick_type: none
+
+robot_footprint: [[0.40, 0.30], [-0.40, 0.30], [-0.40, -0.30], [0.40, -0.30]]
+surge_robot_radius_m: 0.50
+
+nav_planner: rgr
+nav_params:
+  rgr:
+    max_v: 0.4
+    max_w: 0.15
+    accel: 0.30
+    base_speed: 0.1
+
+zmq:
+  pub_endpoint: "tcp://127.0.0.1:5560"
+  sub_endpoint: "tcp://127.0.0.1:5556"
+  pub_rate_hz: 20
+  vel_rate_hz: 100.0
+  empty_endpoint: refused
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false

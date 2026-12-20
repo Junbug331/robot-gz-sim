@@ -12,6 +12,7 @@ Generates:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import math
 from pathlib import Path
 import sys
@@ -247,16 +248,52 @@ def _dome_profile(radius: float, z_start: float, dome_len: float, steps: int = 8
 
 
 # ---------------------------------------------------------------------------
-# A. Mobile Base (base_link) visual mesh builders
+# A. Mobile Base (base_link) visual mesh builders (parameterized for AMR bases)
 # ---------------------------------------------------------------------------
 
 
-def build_hull_lower() -> list[Tri]:
+@dataclass(frozen=True)
+class MobileBaseSpec:
+    """Parameterized dimensions and sensor layout for MOONS-like dual-LiDAR AMR mobile bases."""
+
+    length_m: float = HULL_LEN_M
+    width_m: float = HULL_WID_M
+    corner_r_m: float = HULL_CORNER_R_M
+    z_bot_m: float = HULL_Z_BOT_M
+    z_top_m: float = HULL_Z_TOP_M
+    diagonal: str = "sw_ne"  # "sw_ne": (-X,-Y)/(+X,+Y) cutouts; "nw_se": (-X,+Y)/(+X,-Y) cutouts
+    mid_inset_x_m: float = 0.030
+    mid_inset_y_m: float = 0.030
+    cut_x_m: float = 0.255
+    cut_y_m: float = 0.155
+    bumper_pad_x_m: float = 0.007
+    bumper_pad_y_m: float = 0.006
+    charge_pad_offset_x_m: float = 0.003
+    charge_pad_thickness_m: float = 0.012
+    charge_bar_offset_x_m: float = 0.009
+    side_estop: bool = True
+    side_estop_protrusion_scale: float = 1.0
+    wheel_base_m: float = WHEEL_BASE_M
+    wheel_radius_m: float = WHEEL_RADIUS_M
+    caster_x_m: float = 0.300
+    caster_y_m: float = 0.0  # 0.0 -> 2 centerline preview casters (arm_amr); >0 -> 4 corner casters
+    lidars: tuple[tuple[float, float, float, float], ...] = (LIDAR_0_POSE, LIDAR_1_POSE)
+    lidar_upside_down: bool = True
+    use_wt901_imu: bool = True
+    imu_xyz: Vec3 = IMU_XYZ
+    imu_rpy: Vec3 = IMU_RPY
+    imu_box_size: Vec3 = (0.060, 0.035, 0.015)
+
+
+ARM_AMR_BASE_SPEC = MobileBaseSpec()
+
+
+def build_hull_lower_for(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
     """Two-tier light silver-grey sheet-metal chassis shell with recessed rear I/O bay and upper skirt."""
-    hx = HULL_LEN_M * 0.5
-    hy = HULL_WID_M * 0.5
-    r = HULL_CORNER_R_M
-    z_bot = HULL_Z_BOT_M
+    hx = spec.length_m * 0.5
+    hy = spec.width_m * 0.5
+    r = spec.corner_r_m
+    z_bot = spec.z_bot_m
     z_bay0 = 0.068
     z_bay1 = 0.154
     z_sh0 = 0.172
@@ -264,9 +301,9 @@ def build_hull_lower() -> list[Tri]:
     z_up0 = 0.236
     z_up1 = 0.266
 
-    bay_y = 0.110
-    bay_split_x = -0.340
-    bay_back_x = -0.372
+    bay_y = min(0.110, hy - 0.120)
+    bay_split_x = -hx + 0.060
+    bay_back_x = -hx + 0.028
 
     tris: list[Tri] = []
 
@@ -298,46 +335,78 @@ def build_hull_lower() -> list[Tri]:
     return tris
 
 
-def build_mid_channel() -> list[Tri]:
+def build_mid_channel_for(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
     """Full-perimeter dark recessed shadow band, deep diagonal LiDAR recesses, and corner standoffs."""
-    hx = HULL_LEN_M * 0.5 - 0.030  # 0.370 m
-    hy = HULL_WID_M * 0.5 - 0.030  # 0.270 m
-    cut_x = 0.255  # leaves generous clearance around lidar_0 (-0.333,-0.250) & lidar_1 (+0.337,+0.224)
-    cut_y = 0.155
+    hx = spec.length_m * 0.5 - spec.mid_inset_x_m
+    hy = spec.width_m * 0.5 - spec.mid_inset_y_m
+    cut_x = spec.cut_x_m
+    cut_y = spec.cut_y_m
     r = 0.028
     z0 = 0.175
     z1 = 0.238
 
-    # Build recessed mid core as 3 convex blocks (center spine + NW corner + SE corner)
-    # so (-X,-Y) and (+X,+Y) diagonal LiDAR pockets remain completely open.
     tris: list[Tri] = []
     center_core = rounded_rect_ring(-cut_x, cut_x, -hy, hy, 0.0, 0.0, 0.0, 0.0, segs=2)
-    nw_wing = rounded_rect_ring(-hx, -cut_x, -cut_y, hy, 0.0, 0.0, 0.0, r, segs=6)
-    se_wing = rounded_rect_ring(cut_x, hx, -hy, cut_y, 0.0, r, 0.0, 0.0, segs=6)
     tris.extend(extrude_polygon_z(center_core, z0, z1))
-    tris.extend(extrude_polygon_z(nw_wing, z0, z1))
-    tris.extend(extrude_polygon_z(se_wing, z0, z1))
+
+    if spec.diagonal == "sw_ne":
+        # (-X,-Y) and (+X,+Y) diagonal LiDAR pockets remain completely open.
+        nw_wing = rounded_rect_ring(-hx, -cut_x, -cut_y, hy, 0.0, 0.0, 0.0, r, segs=6)
+        se_wing = rounded_rect_ring(cut_x, hx, -hy, cut_y, 0.0, r, 0.0, 0.0, segs=6)
+        tris.extend(extrude_polygon_z(nw_wing, z0, z1))
+        tris.extend(extrude_polygon_z(se_wing, z0, z1))
+        st_outer_x = hx - 0.040
+        st_outer_y = hy - 0.040
+        st_inner_x = cut_x - 0.020
+        st_inner_y = hy - 0.040
+        standoffs = (
+            (-st_outer_x, st_outer_y),
+            (st_outer_x, -st_outer_y),
+            (-st_inner_x, -st_inner_y),
+            (st_inner_x, st_inner_y),
+        )
+    elif spec.diagonal == "nw_se":
+        # Opposite-diagonal (-X,+Y) and (+X,-Y) LiDAR pockets remain completely open.
+        sw_wing = rounded_rect_ring(-hx, -cut_x, -hy, cut_y, r, 0.0, 0.0, 0.0, segs=6)
+        ne_wing = rounded_rect_ring(cut_x, hx, -cut_y, hy, 0.0, 0.0, r, 0.0, segs=6)
+        tris.extend(extrude_polygon_z(sw_wing, z0, z1))
+        tris.extend(extrude_polygon_z(ne_wing, z0, z1))
+        st_outer_x = hx - 0.040
+        st_outer_y = hy - 0.036
+        st_inner_x = cut_x - 0.020
+        st_inner_y = hy - 0.036
+        standoffs = (
+            (-st_outer_x, -st_outer_y),
+            (st_outer_x, st_outer_y),
+            (-st_inner_x, st_inner_y),
+            (st_inner_x, -st_inner_y),
+        )
+    else:
+        raise ValueError(f"unsupported diagonal '{spec.diagonal}' (expected sw_ne|nw_se)")
 
     # Four dark cylindrical deck-support standoffs visible inside the shadow gap at non-LiDAR & inner corners.
-    for sx, sy in ((-0.330, 0.230), (0.330, -0.230), (-0.235, -0.230), (0.235, 0.230)):
+    for sx, sy in standoffs:
         tris.extend(cylinder_axis((sx, sy, 0.172), (sx, sy, 0.240), 0.015, segs=14))
 
-    # Dark lower chassis underpan + subtle wheel-arch shadow liners at x=0, y=+/-0.298.
-    underpan = rounded_rect_ring(-0.360, 0.360, -0.260, 0.260, 0.030, 0.030, 0.030, 0.030, segs=6)
+    # Dark lower chassis underpan + subtle wheel-arch shadow liners at x=0.
+    up_hx = spec.length_m * 0.5 - 0.040
+    up_hy = spec.width_m * 0.5 - 0.040
+    underpan = rounded_rect_ring(-up_hx, up_hx, -up_hy, up_hy, 0.030, 0.030, 0.030, 0.030, segs=6)
     tris.extend(extrude_polygon_z(underpan, 0.038, 0.043))
+    liner_y = spec.width_m * 0.5 - 0.004
     for sy in (-1.0, 1.0):
-        tris.extend(box_tris(0.0, sy * 0.296, 0.056, 0.185, 0.010, 0.034))
+        tris.extend(box_tris(0.0, sy * liner_y, 0.056, 0.185, 0.010, 0.034))
     return tris
 
 
-def build_top_deck() -> list[Tri]:
-    """Matte black Delrin/anodized top work plate flush at z_top = 0.2745 m."""
+def build_top_deck_for(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
+    """Matte black Delrin/anodized top work plate flush at z_top."""
     inset = 0.0035
-    hx = HULL_LEN_M * 0.5 - inset
-    hy = HULL_WID_M * 0.5 - inset
-    r = HULL_CORNER_R_M - inset
+    hx = spec.length_m * 0.5 - inset
+    hy = spec.width_m * 0.5 - inset
+    r = spec.corner_r_m - inset
     z0 = 0.266
-    z1 = HULL_Z_TOP_M
+    z1 = spec.z_top_m
 
     ring_base = rounded_rect_ring(-hx, hx, -hy, hy, r, r, r, r, segs=10)
     ring_top = rounded_rect_ring(-hx + 0.002, hx - 0.002, -hy + 0.002, hy - 0.002, r - 0.002, r - 0.002, r - 0.002, r - 0.002, segs=10)
@@ -346,72 +415,119 @@ def build_top_deck() -> list[Tri]:
     return tris
 
 
-def build_bumpers() -> list[Tri]:
+def build_bumpers_for(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
     """Matte dark-charcoal rubber wrap-around corner bumpers, front charging-pad housing, and fasteners."""
-    hx = HULL_LEN_M * 0.5 + 0.007  # subtle 7 mm rubber wrap around front/rear lower ends
-    hy = HULL_WID_M * 0.5 + 0.006
-    r = HULL_CORNER_R_M + 0.006
+    shell_hx = spec.length_m * 0.5
+    shell_hy = spec.width_m * 0.5
+    hx = shell_hx + spec.bumper_pad_x_m
+    hy = shell_hy + spec.bumper_pad_y_m
+    r = spec.corner_r_m + spec.bumper_pad_y_m
     z0 = 0.034
     z1 = 0.064
     wrap_x = 0.095
 
     tris: list[Tri] = []
-    # Front (+X) wrap-around rubber bumper guard (visible in booth photos _21/_22 and video).
     front_bumper = rounded_rect_ring(hx - wrap_x, hx, -hy, hy, 0.006, r, r, 0.006, segs=10)
     tris.extend(extrude_polygon_z(front_bumper, z0, z1))
-    # Rear (-X) wrap-around rubber bumper guard.
     rear_bumper = rounded_rect_ring(-hx, -hx + wrap_x, -hy, hy, r, 0.006, 0.006, r, segs=10)
     tris.extend(extrude_polygon_z(rear_bumper, z0, z1))
 
-    # Front (+X) black rectangular charging contact pad housing (visible in _02 and _17).
-    tris.extend(box_tris(HULL_LEN_M * 0.5 + 0.003, 0.0, 0.114, 0.012, 0.136, 0.056))
-    # Recessed black bezel for secondary corner E-stop on (+X, +Y) side (_17).
-    tris.extend(box_tris(0.342, HULL_WID_M * 0.5 + 0.001, 0.112, 0.044, 0.008, 0.044))
+    # Front (+X) black rectangular charging contact pad housing.
+    tris.extend(box_tris(shell_hx + spec.charge_pad_offset_x_m, 0.0, 0.114, spec.charge_pad_thickness_m, 0.136, 0.056))
+    # Optional secondary corner E-stop bezel on (+X, +Y) side.
+    if spec.side_estop:
+        tris.extend(box_tris(shell_hx - 0.058, shell_hy + 0.001, 0.112, 0.044, 0.008, 0.044))
 
-    # Small black lower sheet-metal perimeter screw bosses on +/-Y side panels (_00, _21).
+    # Small black lower sheet-metal perimeter screw bosses on +/-Y side panels.
     for sy in (-1.0, 1.0):
         for sx in (-0.235, -0.195, 0.195, 0.235):
-            tris.extend(cylinder_axis((sx, sy * 0.299, 0.052), (sx, sy * 0.303, 0.052), 0.0035, segs=8))
+            tris.extend(cylinder_axis((sx, sy * (shell_hy - 0.001), 0.052), (sx, sy * (shell_hy + 0.003), 0.052), 0.0035, segs=8))
     return tris
 
 
-def build_base_metal_details() -> list[Tri]:
+def build_base_metal_details_for(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
     """Brushed stainless rear I/O bay plate + key switches, front charge strips, and top deck inserts."""
+    shell_hx = spec.length_m * 0.5
+    shell_hy = spec.width_m * 0.5
+    bay_back_x = -shell_hx + 0.028
     tris: list[Tri] = []
-    # Rear (-X) stainless backplate inside recessed bay (-0.372) + two chrome rotary switches (_01).
-    tris.extend(box_tris(-0.373, 0.0, 0.111, 0.004, 0.214, 0.082))
+    # Rear (-X) stainless backplate inside recessed bay + two chrome rotary switches.
+    tris.extend(box_tris(bay_back_x - 0.001, 0.0, 0.111, 0.004, 0.214, 0.082))
     for sw_y in (-0.022, 0.022):
-        tris.extend(cylinder_axis((-0.374, sw_y, 0.112), (-0.390, sw_y, 0.112), 0.009, segs=14))
-        tris.extend(box_tris(-0.391, sw_y, 0.112, 0.008, 0.004, 0.016))
+        tris.extend(cylinder_axis((bay_back_x - 0.002, sw_y, 0.112), (bay_back_x - 0.018, sw_y, 0.112), 0.009, segs=14))
+        tris.extend(box_tris(bay_back_x - 0.019, sw_y, 0.112, 0.008, 0.004, 0.016))
 
-    # Front (+X) twin horizontal metallic/brass charging contact bars (_02, _17).
+    # Front (+X) twin horizontal metallic/brass charging contact bars.
     for cz in (0.103, 0.125):
-        tris.extend(box_tris(HULL_LEN_M * 0.5 + 0.009, 0.0, cz, 0.004, 0.106, 0.012))
+        tris.extend(box_tris(shell_hx + spec.charge_bar_offset_x_m, 0.0, cz, 0.004, 0.106, 0.012))
 
-    # Flush countersunk M6 deck mounting inserts on top of black work plate (_00, _21).
+    # Flush countersunk M6 deck mounting inserts on top of black work plate.
+    dy_outer = min(0.220, shell_hy - 0.080)
+    dy_inner = min(0.090, dy_outer * 0.45)
     for dx in (-0.080, 0.060, 0.200, 0.320):
-        for dy in (-0.220, -0.090, 0.090, 0.220):
-            tris.extend(cylinder_axis((dx, dy, HULL_Z_TOP_M - 0.001), (dx, dy, HULL_Z_TOP_M + 0.0008), 0.0045, segs=10))
+        for dy in (-dy_outer, -dy_inner, dy_inner, dy_outer):
+            tris.extend(cylinder_axis((dx, dy, spec.z_top_m - 0.001), (dx, dy, spec.z_top_m + 0.0008), 0.0045, segs=10))
     return tris
 
 
-def build_base_red_details() -> list[Tri]:
+def build_base_red_details_for(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
     """Safety-red E-stop mushrooms and red battery charge-port cap on chassis."""
+    shell_hx = spec.length_m * 0.5
+    shell_hy = spec.width_m * 0.5
+    bay_back_x = -shell_hx + 0.028
     tris: list[Tri] = []
-    # Rear (-X) recessed bay: red mushroom E-stop (right, y=+0.068) & red battery cap (left, y=-0.072) (_01).
+    # Rear (-X) recessed bay: red mushroom E-stop (right, y=+0.068) & red battery cap (left, y=-0.072).
     tris.extend(_revolved_solid(
-        (-0.374, 0.068, 0.116), (-1.0, 0.0, 0.0),
+        (bay_back_x - 0.002, 0.068, 0.116), (-1.0, 0.0, 0.0),
         [(0.012, 0.0), (0.012, 0.014), (0.020, 0.016), (0.020, 0.028), (0.016, 0.032), (0.0, 0.032)],
         segs=20,
     ))
-    tris.extend(box_tris(-0.382, -0.072, 0.106, 0.016, 0.024, 0.032))
-    # Secondary small red E-stop button near (+X, +Y) corner (_17).
-    tris.extend(_revolved_solid(
-        (0.342, HULL_WID_M * 0.5 + 0.004, 0.112), (0.0, 1.0, 0.0),
-        [(0.010, 0.0), (0.010, 0.006), (0.014, 0.008), (0.014, 0.015), (0.011, 0.017), (0.0, 0.017)],
-        segs=16,
-    ))
+    tris.extend(box_tris(bay_back_x - 0.010, -0.072, 0.106, 0.016, 0.024, 0.032))
+    # Optional secondary small red E-stop button near (+X, +Y) corner.
+    if spec.side_estop:
+        sc = spec.side_estop_protrusion_scale
+        tris.extend(_revolved_solid(
+            (shell_hx - 0.058, shell_hy + 0.004, 0.112), (0.0, 1.0, 0.0),
+            [(0.010, 0.0), (0.010, 0.006 * sc), (0.014, 0.008 * sc), (0.014, 0.015 * sc), (0.011, 0.017 * sc), (0.0, 0.017 * sc)],
+            segs=16,
+        ))
     return tris
+
+
+def build_mobile_base_parts(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> dict[str, list[Tri]]:
+    """Build all six multi-material mobile base STL parts for a given MobileBaseSpec."""
+    return {
+        "hull_lower": build_hull_lower_for(spec),
+        "mid_channel": build_mid_channel_for(spec),
+        "top_deck": build_top_deck_for(spec),
+        "bumpers": build_bumpers_for(spec),
+        "base_metal_details": build_base_metal_details_for(spec),
+        "base_red_details": build_base_red_details_for(spec),
+    }
+
+
+def build_hull_lower() -> list[Tri]:
+    return build_hull_lower_for(ARM_AMR_BASE_SPEC)
+
+
+def build_mid_channel() -> list[Tri]:
+    return build_mid_channel_for(ARM_AMR_BASE_SPEC)
+
+
+def build_top_deck() -> list[Tri]:
+    return build_top_deck_for(ARM_AMR_BASE_SPEC)
+
+
+def build_bumpers() -> list[Tri]:
+    return build_bumpers_for(ARM_AMR_BASE_SPEC)
+
+
+def build_base_metal_details() -> list[Tri]:
+    return build_base_metal_details_for(ARM_AMR_BASE_SPEC)
+
+
+def build_base_red_details() -> list[Tri]:
+    return build_base_red_details_for(ARM_AMR_BASE_SPEC)
 
 
 # ---------------------------------------------------------------------------
@@ -808,42 +924,60 @@ def build_arm_wrist_dark() -> list[Tri]:
 # ---------------------------------------------------------------------------
 
 
-def _build_inverted_tim571_tris(x: float, y: float, z: float, yaw: float) -> list[Tri]:
+def _build_tim571_tris(x: float, y: float, z: float, yaw: float, upside_down: bool = True) -> list[Tri]:
     local: list[Tri] = []
-    local.extend(box_tris(0.0, 0.0, 0.0365, 0.060, 0.061, 0.046))
-    local.extend(cylinder_axis((0.0, 0.0, -0.022), (0.0, 0.0, 0.014), 0.029, segs=18))
-    local.extend(cylinder_axis((0.0, 0.0, -0.026), (0.0, 0.0, -0.021), 0.030, segs=18))
+    if upside_down:
+        local.extend(box_tris(0.0, 0.0, 0.0365, 0.060, 0.061, 0.046))
+        local.extend(cylinder_axis((0.0, 0.0, -0.022), (0.0, 0.0, 0.014), 0.029, segs=18))
+        local.extend(cylinder_axis((0.0, 0.0, -0.026), (0.0, 0.0, -0.021), 0.030, segs=18))
+    else:
+        local.extend(box_tris(0.0, 0.0, -0.0365, 0.060, 0.061, 0.046))
+        local.extend(cylinder_axis((0.0, 0.0, -0.014), (0.0, 0.0, 0.022), 0.029, segs=18))
+        local.extend(cylinder_axis((0.0, 0.0, 0.021), (0.0, 0.0, 0.026), 0.030, segs=18))
     return transform_tris(local, (x, y, z), (0.0, 0.0, yaw))
+
+
+def build_mobile_base_model_stl(spec: MobileBaseSpec = ARM_AMR_BASE_SPEC) -> list[Tri]:
+    """Assemble full browser model.stl in metres for a MOONS-like dual-LiDAR AMR mobile base."""
+    parts = build_mobile_base_parts(spec)
+    tris: list[Tri] = []
+    for key in ("hull_lower", "mid_channel", "top_deck", "bumpers", "base_metal_details", "base_red_details"):
+        tris.extend(parts[key])
+
+    # Drive wheels touching z = 0 floor.
+    half_wb = spec.wheel_base_m * 0.5
+    wr = spec.wheel_radius_m
+    for sy in (-1.0, 1.0):
+        wy = sy * half_wb
+        tris.extend(cylinder_axis((0.0, wy - 0.018, wr), (0.0, wy + 0.018, wr), wr, segs=24))
+        tris.extend(cylinder_axis((0.0, wy - 0.020, wr), (0.0, wy + 0.020, wr), 0.044, segs=16))
+
+    # Casters touching z = 0 floor.
+    if spec.caster_y_m > 1e-6:
+        for cx in (spec.caster_x_m, -spec.caster_x_m):
+            for cy in (spec.caster_y_m, -spec.caster_y_m):
+                tris.extend(cylinder_axis((cx, cy - 0.013, 0.040), (cx, cy + 0.013, 0.040), 0.040, segs=16))
+    else:
+        for cx in (spec.caster_x_m, -spec.caster_x_m):
+            tris.extend(cylinder_axis((cx, -0.016, 0.040), (cx, 0.016, 0.040), 0.040, segs=16))
+
+    # Dual SICK TiM571 LiDARs.
+    for lx, ly, lz, lyaw in spec.lidars:
+        tris.extend(_build_tim571_tris(lx, ly, lz, lyaw, upside_down=spec.lidar_upside_down))
+
+    # IMU housing.
+    if spec.use_wt901_imu:
+        tris.extend(transform_tris(build_wt901_housing_tris(), spec.imu_xyz, spec.imu_rpy))
+    else:
+        ix, iy, iz = spec.imu_xyz
+        sx, sy, sz = spec.imu_box_size
+        tris.extend(box_tris(ix, iy, iz, sx, sy, sz))
+    return tris
 
 
 def build_combined_base_model_stl() -> list[Tri]:
     """Assemble full browser model.stl in metres for arm_amr mobile base (GET /api/models/<name>/mesh)."""
-    tris: list[Tri] = []
-    tris.extend(build_hull_lower())
-    tris.extend(build_mid_channel())
-    tris.extend(build_top_deck())
-    tris.extend(build_bumpers())
-    tris.extend(build_base_metal_details())
-    tris.extend(build_base_red_details())
-
-    # Drive wheels (y = +/- 0.2825, r = 0.080) touching z = 0 floor.
-    half_wb = WHEEL_BASE_M * 0.5
-    for sy in (-1.0, 1.0):
-        wy = sy * half_wb
-        tris.extend(cylinder_axis((0.0, wy - 0.018, WHEEL_RADIUS_M), (0.0, wy + 0.018, WHEEL_RADIUS_M), WHEEL_RADIUS_M, segs=24))
-        tris.extend(cylinder_axis((0.0, wy - 0.020, WHEEL_RADIUS_M), (0.0, wy + 0.020, WHEEL_RADIUS_M), 0.044, segs=16))
-
-    # Front/rear casters touching z = 0 floor.
-    for cx in (0.300, -0.300):
-        tris.extend(cylinder_axis((cx, -0.016, 0.040), (cx, 0.016, 0.040), 0.040, segs=16))
-
-    # Dual upside-down SICK TiM571 LiDARs.
-    tris.extend(_build_inverted_tim571_tris(*LIDAR_0_POSE))
-    tris.extend(_build_inverted_tim571_tris(*LIDAR_1_POSE))
-
-    # Upside-down WT901 IMU housing.
-    tris.extend(transform_tris(build_wt901_housing_tris(), IMU_XYZ, IMU_RPY))
-    return tris
+    return build_mobile_base_model_stl(ARM_AMR_BASE_SPEC)
 
 
 # ---------------------------------------------------------------------------

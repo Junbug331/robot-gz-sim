@@ -1,0 +1,48 @@
+# LoadRunner 3 (leadshine3) Gazebo profile for client_dev_mock (hardware_mock: true, simulation_enabled: false).
+# Geometry matches adapters/agent_drive/robots/leadshine3.robot.yaml; mirrors slam_only_leadshine3 ZMQ (PUB 5560, SUB 5556).
+
+simulation_enabled: false
+hardware_mock: true
+
+robot:
+  name: client_dev_mock_leadshine3
+  description: client_dev_mock_leadshine3
+
+wheel_base: 0.461
+wheel_radius: 0.080
+gear_ratio: 9.9156
+encoder_counts_per_rev: 131072
+
+motor_type: leadshine_can
+motor_config: motor.yaml
+joystick_type: none
+
+robot_footprint: [[0.41, 0.26], [-0.41, 0.26], [-0.41, -0.26], [0.41, -0.26]]
+surge_robot_radius_m: 0.49
+
+nav_planner: rgr
+nav_params:
+  rgr:
+    max_v: 0.4
+    max_w: 0.15
+    accel: 0.30
+    base_speed: 0.1
+
+zmq:
+  pub_endpoint: "tcp://127.0.0.1:5560"
+  sub_endpoint: "tcp://127.0.0.1:5556"
+  pub_rate_hz: 20
+  vel_rate_hz: 100.0
+  empty_endpoint: refused
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false

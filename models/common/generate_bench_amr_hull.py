@@ -19,9 +19,16 @@ from pathlib import Path
 import sys
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+_ARM_AMR_DIR = _HERE.parent / "arm_amr"
+for _p in (str(_HERE), str(_ARM_AMR_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+from generate_arm_amr_meshes import (  # noqa: E402
+    MobileBaseSpec,
+    build_mobile_base_model_stl,
+    build_mobile_base_parts,
+)
 from stl_primitives import (  # noqa: E402
     Tri,
     box_tris,
@@ -138,6 +145,95 @@ def build_amr_model_stl(
     return tris
 
 
+LEADSHINE_BASE_SPECS: dict[str, MobileBaseSpec] = {
+    "dual_lidar_amr": MobileBaseSpec(
+        length_m=0.794,
+        width_m=0.594,
+        corner_r_m=0.055,
+        diagonal="sw_ne",
+        mid_inset_x_m=0.042,
+        mid_inset_y_m=0.042,
+        cut_x_m=0.250,
+        cut_y_m=0.150,
+        bumper_pad_x_m=0.006,
+        bumper_pad_y_m=0.005,
+        charge_pad_offset_x_m=0.003,
+        charge_pad_thickness_m=0.012,
+        charge_bar_offset_x_m=0.009,
+        side_estop=True,
+        side_estop_protrusion_scale=0.65,
+        wheel_base_m=0.552,
+        wheel_radius_m=0.080,
+        caster_x_m=0.300,
+        caster_y_m=0.210,
+        lidars=(
+            (-0.375396, -0.277527, 0.211, 2.363027),
+            (0.367606, 0.271892, 0.211, -0.780788),
+        ),
+        lidar_upside_down=False,
+        use_wt901_imu=False,
+        imu_xyz=(0.0, 0.0, 0.150),
+        imu_rpy=(0.0, 0.0, 0.0),
+    ),
+    "compact_amr_wb474": MobileBaseSpec(
+        length_m=0.802,
+        width_m=0.506,
+        corner_r_m=0.048,
+        diagonal="nw_se",
+        mid_inset_x_m=0.056,
+        mid_inset_y_m=0.041,
+        cut_x_m=0.245,
+        cut_y_m=0.120,
+        bumper_pad_x_m=0.006,
+        bumper_pad_y_m=0.005,
+        charge_pad_offset_x_m=0.002,
+        charge_pad_thickness_m=0.010,
+        charge_bar_offset_x_m=0.0065,
+        side_estop=False,
+        wheel_base_m=0.474,
+        wheel_radius_m=0.080,
+        caster_x_m=0.300,
+        caster_y_m=0.180,
+        lidars=(
+            (-0.382227, 0.225045, 0.211, 0.798967),
+            (0.385541, -0.230343, 0.211, -2.351115),
+        ),
+        lidar_upside_down=False,
+        use_wt901_imu=False,
+        imu_xyz=(0.0, 0.0, 0.150),
+        imu_rpy=(0.0, 0.0, 0.0),
+    ),
+    "compact_amr_wb461": MobileBaseSpec(
+        length_m=0.802,
+        width_m=0.506,
+        corner_r_m=0.048,
+        diagonal="nw_se",
+        mid_inset_x_m=0.056,
+        mid_inset_y_m=0.041,
+        cut_x_m=0.245,
+        cut_y_m=0.120,
+        bumper_pad_x_m=0.006,
+        bumper_pad_y_m=0.005,
+        charge_pad_offset_x_m=0.002,
+        charge_pad_thickness_m=0.010,
+        charge_bar_offset_x_m=0.0065,
+        side_estop=False,
+        wheel_base_m=0.461,
+        wheel_radius_m=0.080,
+        caster_x_m=0.300,
+        caster_y_m=0.180,
+        lidars=(
+            (-0.382335, 0.232542, 0.211, 0.788392),
+            (0.359798, -0.227328, 0.211, -2.356972),
+        ),
+        lidar_upside_down=False,
+        use_wt901_imu=False,
+        imu_xyz=(0.0, 0.0, 0.150),
+        imu_rpy=(0.0, 0.0, 0.0),
+    ),
+}
+
+
 def generate_all_amr_meshes(models_root: Path) -> list[tuple[Path, int]]:
     results: list[tuple[Path, int]] = []
     targets: list[tuple[Path, list[Tri], str]] = [
@@ -147,43 +243,23 @@ def generate_all_amr_meshes(models_root: Path) -> list[tuple[Path, int]]:
             "bench_amr_hull",
         ),
         (
-            models_root / "dual_lidar_amr" / "model.stl",
-            build_amr_model_stl(
-                0.800, 0.600, "sw_ne", 0.552, 0.080,
-                [(-0.375396, -0.277527, 0.211, 2.363027), (0.367606, 0.271892, 0.211, -0.780788)],
-                lidar_upside_down=False,
-            ),
-            "dual_lidar_amr_model",
-        ),
-        (
             models_root / "compact_amr_wb474" / "meshes" / "compact_hull.stl",
             build_bench_amr_hull(0.820, 0.520, "nw_se"),
             "compact_amr_wb474_hull",
-        ),
-        (
-            models_root / "compact_amr_wb474" / "model.stl",
-            build_amr_model_stl(
-                0.820, 0.520, "nw_se", 0.474, 0.080,
-                [(-0.382227, 0.225045, 0.211, 0.798967), (0.385541, -0.230343, 0.211, -2.351115)],
-                lidar_upside_down=False,
-            ),
-            "compact_amr_wb474_model",
         ),
         (
             models_root / "compact_amr_wb461" / "meshes" / "compact_hull.stl",
             build_bench_amr_hull(0.820, 0.520, "nw_se"),
             "compact_amr_wb461_hull",
         ),
-        (
-            models_root / "compact_amr_wb461" / "model.stl",
-            build_amr_model_stl(
-                0.820, 0.520, "nw_se", 0.461, 0.080,
-                [(-0.382335, 0.232542, 0.211, 0.788392), (0.359798, -0.227328, 0.211, -2.356972)],
-                lidar_upside_down=False,
-            ),
-            "compact_amr_wb461_model",
-        ),
     ]
+    for model_name, spec in LEADSHINE_BASE_SPECS.items():
+        mdir = models_root / model_name
+        mesh_dir = mdir / "meshes"
+        parts = build_mobile_base_parts(spec)
+        for part_name, part_tris in parts.items():
+            targets.append((mesh_dir / f"{model_name}_{part_name}.stl", part_tris, f"{model_name}_{part_name}"))
+        targets.append((mdir / "model.stl", build_mobile_base_model_stl(spec), f"{model_name}_model"))
     for path, tris, label in targets:
         size = write_binary_stl(path, tris, label)
         results.append((path, size))
