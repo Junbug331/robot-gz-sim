@@ -607,7 +607,7 @@ def run_gate5_vision_only(
             bf = st.get("blob_fusion") or {}
             loc = st.get("localization") or {}
             if (
-                str(bf.get("carried_by", "")).lower() in ("none", "dead_reckon", "")
+                str(bf.get("carried_by", "")).lower() in ("none", "dead_reckon", "dead-reckoning", "dead_reckoning", "")
                 or float(bf.get("dead_reckon_frames", 0)) > 0
                 or not loc.get("trusted", True)
                 or bool(bf.get("no_blob"))

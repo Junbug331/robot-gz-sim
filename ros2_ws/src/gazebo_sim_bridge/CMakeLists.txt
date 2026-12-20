@@ -21,6 +21,7 @@ find_package(gz-transport REQUIRED)
 find_package(gz-msgs REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(ZMQ REQUIRED IMPORTED_TARGET libzmq)
+find_package(JPEG QUIET)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
     "srv/InjectFault.srv"
@@ -35,6 +36,10 @@ target_include_directories(gzs1_codec PUBLIC
 target_link_libraries(gzs1_codec PUBLIC
     gazebo_sim_policy::gazebo_sim_policy
 )
+if(JPEG_FOUND)
+    target_compile_definitions(gzs1_codec PUBLIC GAZEBO_SIM_HAVE_LIBJPEG=1)
+    target_link_libraries(gzs1_codec PUBLIC JPEG::JPEG)
+endif()
 target_compile_options(gzs1_codec PRIVATE -Wall -Wextra -Werror=switch)
 
 add_executable(imu_noise_delay_node

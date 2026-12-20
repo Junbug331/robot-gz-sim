@@ -186,6 +186,79 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
                 )
             self.assertIn("no camera*_calibration.json", str(cm.exception))
 
+    def test_stage_existing_host_onnx_copies_into_profile_and_rewrites_basename(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="stage_wt_onnx_") as tmp:
+            tmp_path = pathlib.Path(tmp)
+            model_dir = tmp_path / "external_models"
+            model_dir.mkdir()
+            real_onnx = model_dir / "custom_yolo26n.onnx"
+            payload = b"ONNX_TEST_MODEL_BYTES_V1"
+            real_onnx.write_bytes(payload)
+            link_onnx = model_dir / "linked_yolov8n.onnx"
+            link_onnx.symlink_to(real_onnx)
+
+            # Direct file copy
+            out_dir = tmp_path / "profile_direct"
+            stager.stage_profile(
+                ADAPTER_DIR,
+                SIM_ROOT,
+                "smart_cart",
+                "smart_cart",
+                out_dir,
+                enable_worker_track=True,
+                worker_track_model=str(real_onnx),
+            )
+            main_cfg = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(main_cfg["vision"]["worker_track"]["model"], "custom_yolo26n.onnx")
+            staged_file = out_dir / "custom_yolo26n.onnx"
+            self.assertTrue(staged_file.is_file())
+            self.assertFalse(staged_file.is_symlink())
+            self.assertEqual(staged_file.read_bytes(), payload)
+
+            # Symlink dereferenced to regular file inside staged profile (ephemeral Docker safe)
+            out_link = tmp_path / "profile_link"
+            stager.stage_profile(
+                ADAPTER_DIR,
+                SIM_ROOT,
+                "smart_cart",
+                "smart_cart",
+                out_link,
+                enable_worker_track=True,
+                worker_track_model=str(link_onnx),
+            )
+            link_cfg = yaml.safe_load((out_link / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(link_cfg["vision"]["worker_track"]["model"], "linked_yolov8n.onnx")
+            staged_link_file = out_link / "linked_yolov8n.onnx"
+            self.assertTrue(staged_link_file.is_file())
+            self.assertFalse(staged_link_file.is_symlink())
+            self.assertEqual(staged_link_file.read_bytes(), payload)
+
+    def test_stage_blob_tracker_coexistence_pins_exposure_and_slot_camera_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="stage_wt_blob_slot_") as tmp:
+            out_dir = pathlib.Path(tmp) / "profile"
+            stager.stage_profile(
+                ADAPTER_DIR,
+                SIM_ROOT,
+                "smart_cart",
+                "smart_cart",
+                out_dir,
+                enable_worker_track=True,
+                enable_blob_tracker=True,
+                fusion_mode="vision_lidar",
+                slot=2,
+            )
+            main_cfg = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(main_cfg["vision"]["camera"]["device"], 0)
+            self.assertEqual(main_cfg["vision"]["camera"]["exposure"], 60)
+            self.assertEqual(main_cfg["vision"]["worker_track"]["camera"], 4)
+            self.assertTrue(main_cfg["vision"]["worker_track"]["enabled"])
+
+            meta_path = out_dir / "staged_meta.json"
+            self.assertTrue(meta_path.is_file(), "staged_meta.json must record slot-shifted camera control endpoint")
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.assertEqual(meta["slot"], 2)
+            self.assertEqual(meta["camera_control_endpoint"], "tcp://127.0.0.1:26790")
+
 
 class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
     def _build_fake_workspace(self, scratch: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
@@ -354,6 +427,135 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
                     )
                     self.assertEqual(pb.returncode, 2, pb.stdout)
                     self.assertIn(needle, pb.stderr)
+
+    def test_worker_track_fail_closed_missing_onnx_and_real_onnx_and_slot_camera_env(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="robot_wt_onnx_gate_") as tmp:
+            scratch = pathlib.Path(tmp)
+            robot_sh, _recorded, snap_dir = self._build_fake_workspace(scratch)
+            fake_bin = scratch / "agent_drive_web_live"
+            _write_executable(
+                fake_bin,
+                "#!/usr/bin/env bash\n"
+                "# Gazebo Sim wheels (the motor file's gazebo: block)\n"
+                "# [LiDAR-Gazebo]\n"
+                "exit 0\n",
+            )
+            env = dict(os.environ, TMPDIR=str(scratch))
+
+            # 1. Missing ONNX without --sim-only fails closed with actionable error.
+            p_missing = subprocess.run(
+                [
+                    str(robot_sh),
+                    "--robot", "smart_cart",
+                    "--world", "worker_follow.sdf",
+                    "--enable-worker-track",
+                    "--binary", str(fake_bin),
+                    "--agent-container", "none",
+                    "--headless", "--dry-run",
+                ],
+                env=env, capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertEqual(p_missing.returncode, 2, p_missing.stdout + p_missing.stderr)
+            self.assertIn("REFUSED:", p_missing.stderr)
+            self.assertIn("yolov8n.onnx", p_missing.stderr)
+            self.assertIn("--worker-track-model", p_missing.stderr)
+
+            # 2. --allow-missing-worker-track-model permits offline YAML-only dry-run.
+            p_allow = subprocess.run(
+                [
+                    str(robot_sh),
+                    "--robot", "smart_cart",
+                    "--world", "worker_follow.sdf",
+                    "--enable-worker-track",
+                    "--allow-missing-worker-track-model",
+                    "--binary", str(fake_bin),
+                    "--agent-container", "none",
+                    "--headless", "--dry-run",
+                ],
+                env=env, capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertEqual(p_allow.returncode, 0, p_allow.stdout + p_allow.stderr)
+            self.assertIn("DRY_RUN_ROBOT: PASS", p_allow.stdout)
+
+            # 3. Passing a real host .onnx copies it into profile/ and passes --slot 2 camera endpoint.
+            real_onnx = scratch / "host_yolov8n.onnx"
+            real_onnx.write_bytes(b"FAKE_ONNX_PAYLOAD")
+            p_real = subprocess.run(
+                [
+                    str(robot_sh),
+                    "--robot", "smart_cart",
+                    "--world", "worker_follow.sdf",
+                    "--enable-worker-track",
+                    "--worker-track-model", str(real_onnx),
+                    "--enable-blob-tracker",
+                    "--slot", "2",
+                    "--binary", str(fake_bin),
+                    "--agent-container", "none",
+                    "--headless", "--dry-run",
+                ],
+                env=env, capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertEqual(p_real.returncode, 0, p_real.stdout + p_real.stderr)
+            self.assertIn("DRY_RUN_ROBOT: PASS", p_real.stdout)
+            self.assertIn("camera_endpoint=tcp://127.0.0.1:26790", p_real.stdout)
+            staged_main = yaml.safe_load((snap_dir / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(staged_main["vision"]["worker_track"]["model"], "host_yolov8n.onnx")
+            self.assertEqual(staged_main["vision"]["camera"]["exposure"], 60)
+            self.assertTrue((snap_dir / "host_yolov8n.onnx").is_file())
+            self.assertEqual((snap_dir / "host_yolov8n.onnx").read_bytes(), b"FAKE_ONNX_PAYLOAD")
+
+    def test_launchers_export_slot_and_fleet_gazebo_camera_endpoint(self) -> None:
+        robot_src = (SCRIPTS_DIR / "run_gazebo_robot.sh").read_text(encoding="utf-8")
+        fleet_src = (SCRIPTS_DIR / "run_gazebo_fleet.sh").read_text(encoding="utf-8")
+        manual_src = (SCRIPTS_DIR / "lib" / "manual_mode.sh").read_text(encoding="utf-8")
+        self.assertIn("AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT", robot_src)
+        self.assertGreaterEqual(robot_src.count("AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT"), 2)
+        self.assertGreaterEqual(fleet_src.count("AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT"), 3)
+        self.assertIn("AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT", manual_src)
+
+    def test_worker_track_e2e_verifier_help_and_helpers(self) -> None:
+        verifier = SCRIPTS_DIR / "verify_cart_worker_track_e2e.py"
+        self.assertTrue(verifier.is_file(), f"missing {verifier}")
+        for cwd in (str(SIM_ROOT), "/tmp"):
+            proc = subprocess.run(
+                [sys.executable, "-IB", str(verifier), "--help"],
+                cwd=cwd, capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"--help failed from {cwd}: {proc.stderr}")
+            self.assertIn("--worker-track-model", proc.stdout)
+            self.assertIn("--with-blob-tracker", proc.stdout)
+            self.assertIn("--engage-follow", proc.stdout)
+
+        import verify_cart_worker_track_e2e as wt_e2e  # noqa: E402
+        self.assertEqual(
+            wt_e2e.parse_rtf_samples(
+                "[2026-12-20 12:00:00] tick simulator speed 0.994 of real time (OK)\n"
+                "[2026-12-20 12:00:10] tick simulator speed 1.001 of real time (OK)\n"
+            ),
+            [0.994, 1.001],
+        )
+        ev_ok = wt_e2e.evaluate_worker_track_status({
+            "tracker": {
+                "thread_running": True,
+                "source_ok": True,
+                "model_state": "ready",
+                "lock_state": "LOCKED",
+                "n_tracks": 1,
+                "range_m": 1.85,
+            }
+        })
+        self.assertTrue(ev_ok["ready_and_locked"])
+        self.assertAlmostEqual(ev_ok["range_m"], 1.85)
+        ev_wait = wt_e2e.evaluate_worker_track_status({
+            "tracker": {
+                "thread_running": True,
+                "source_ok": True,
+                "model_state": "loading",
+                "lock_state": "SEARCHING",
+                "n_tracks": 0,
+            }
+        })
+        self.assertFalse(ev_wait["ready_and_locked"])
 
 
 if __name__ == "__main__":

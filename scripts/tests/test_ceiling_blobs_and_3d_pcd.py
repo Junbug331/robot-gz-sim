@@ -560,6 +560,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
             self.assertIn(0, vo_cfg["camera_devices"])
             self.assertTrue(vo_cfg["tool_capabilities"]["camera"])
             self.assertEqual(vo_cfg["vision"]["camera"]["device"], 0)
+            self.assertEqual(vo_cfg["vision"]["camera"]["exposure"], 60)
             self.assertEqual(vo_cfg["vision"]["blob_tracker"], {"enabled": True, "detect_scale": 0.5})
             self.assertEqual(
                 vo_cfg["vision"]["fusion"],
@@ -610,6 +611,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                 text=True,
             )
             vl_cfg = yaml.safe_load((out_vl / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(vl_cfg["vision"]["camera"]["exposure"], 60)
             self.assertEqual(vl_cfg["vision"]["fusion"]["mode"], "vision_lidar")
             self.assertTrue(vl_cfg["vision"]["fusion"]["enabled"])
             self.assertFalse(vl_cfg["vision"]["fusion"]["vision_only"])
@@ -709,6 +711,11 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
 
         xml_legacy = cbl.render_ceiling_blobs_xml([(1.0, 2.0, 3.85)], ir_chromatic_key=False)
         self.assertIn("<emissive>1 1 1 1</emissive>", xml_legacy)
+
+    def test_vision_lidar_e2e_verifier_accepts_dead_reckoning_carried_by(self) -> None:
+        src = (CHECKS_DIR / "verify_cart_vision_lidar_e2e.py").read_text(encoding="utf-8")
+        self.assertIn('"dead-reckoning"', src)
+        self.assertIn('"dead_reckon"', src)
 
 
 if __name__ == "__main__":

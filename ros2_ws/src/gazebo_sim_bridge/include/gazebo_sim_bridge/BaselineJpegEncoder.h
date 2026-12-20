@@ -1,8 +1,9 @@
 #pragma once
 
-// Minimal zero-dependency ITU-T T.81 baseline JPEG encoder (SOF0, 4:4:4 YCbCr, Annex K tables).
-// Encodes RGB8/BGR8/RGBA8/GRAY8 buffers directly into standard JFIF baseline JPEG bytes
-// suitable for GZ_CAMERA_FRAME (MJPG) without adding external codec dependencies.
+// ITU-T T.81 baseline JPEG encoder for GZ_CAMERA_FRAME (MJPG).
+// Uses SIMD-accelerated libjpeg/libjpeg-turbo (4:2:0 JFIF baseline, zero per-frame
+// output allocations) when GAZEBO_SIM_HAVE_LIBJPEG is enabled at compile time, and
+// preserves a zero-dependency pure-C++ 4:4:4 Annex K fallback otherwise.
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#if defined(GAZEBO_SIM_HAVE_LIBJPEG)
+#include <csetjmp>
+#include <cstdio>
+#include <jpeglib.h>
+#endif
 
 namespace gazebo_sim_bridge
 {
@@ -25,8 +32,32 @@ public:
         Gray8,
     };
 
+    static constexpr bool usesLibjpeg() noexcept
+    {
+#if defined(GAZEBO_SIM_HAVE_LIBJPEG)
+        return true;
+#else
+        return false;
+#endif
+    }
+
     static bool encodeInto(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &out,
                            PixelLayout layout = PixelLayout::Rgb8, int quality = 80, double exposure_gain = 1.0)
+    {
+        out.clear();
+        if (!pixels || width == 0u || height == 0u || width > 8192u || height > 8192u) return false;
+        const int    q    = std::clamp(quality, 1, 100);
+        const double gain = std::clamp(exposure_gain, 0.05, 8.0);
+#if defined(GAZEBO_SIM_HAVE_LIBJPEG)
+        return encodeIntoLibjpeg(pixels, width, height, out, layout, q, gain);
+#else
+        return encodeIntoFallback(pixels, width, height, out, layout, q, gain);
+#endif
+    }
+
+    static bool encodeIntoFallback(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &out,
+                                   PixelLayout layout = PixelLayout::Rgb8, int quality = 80,
+                                   double exposure_gain = 1.0)
     {
         out.clear();
         if (!pixels || width == 0u || height == 0u || width > 8192u || height > 8192u) return false;
@@ -125,6 +156,256 @@ public:
     }
 
 private:
+#if defined(GAZEBO_SIM_HAVE_LIBJPEG)
+    struct JpegErrorMgr
+    {
+        jpeg_error_mgr pub{};
+        std::jmp_buf   env{};
+
+        static void onError(j_common_ptr cinfo)
+        {
+            auto *self = reinterpret_cast<JpegErrorMgr *>(cinfo->err);
+            std::longjmp(self->env, 1);
+        }
+
+        static void suppressMessage(j_common_ptr) {}
+    };
+
+    struct VectorDestMgr
+    {
+        jpeg_destination_mgr  pub{};
+        std::vector<uint8_t> *out      = nullptr;
+        std::size_t           init_cap = 0u;
+
+        static void initDestination(j_compress_ptr cinfo)
+        {
+            auto             *self   = reinterpret_cast<VectorDestMgr *>(cinfo->dest);
+            const std::size_t target = std::max(self->out->capacity(), self->init_cap);
+            self->out->resize(target);
+            self->pub.next_output_byte = self->out->data();
+            self->pub.free_in_buffer   = self->out->size();
+        }
+
+        static boolean emptyOutputBuffer(j_compress_ptr cinfo)
+        {
+            auto             *self = reinterpret_cast<VectorDestMgr *>(cinfo->dest);
+            const std::size_t used = self->out->size();
+            const std::size_t next = std::max<std::size_t>(used * 2u, 4096u);
+            self->out->resize(next);
+            self->pub.next_output_byte = self->out->data() + used;
+            self->pub.free_in_buffer   = self->out->size() - used;
+            return TRUE;
+        }
+
+        static void termDestination(j_compress_ptr cinfo)
+        {
+            auto             *self    = reinterpret_cast<VectorDestMgr *>(cinfo->dest);
+            const std::size_t written = self->out->size() - self->pub.free_in_buffer;
+            self->out->resize(written);
+        }
+    };
+
+    struct LibjpegParams
+    {
+        const uint8_t           *pixels          = nullptr;
+        uint32_t                 width           = 0u;
+        uint32_t                 height          = 0u;
+        std::size_t              stride          = 0u;
+        PixelLayout              layout          = PixelLayout::Rgb8;
+        int                      quality         = 80;
+        bool                     apply_gain      = false;
+        bool                     direct_scanline = false;
+        J_COLOR_SPACE            color_space     = JCS_RGB;
+        int                      components      = 3;
+        std::array<uint8_t, 256> gain_lut{};
+        uint8_t                 *row_scratch     = nullptr;
+        std::vector<uint8_t>    *out             = nullptr;
+        std::size_t              init_cap        = 0u;
+    };
+
+    static void convertRowForLibjpeg(const uint8_t *src, uint8_t *dst, uint32_t width, PixelLayout layout,
+                                     bool apply_gain, const std::array<uint8_t, 256> &lut)
+    {
+        switch (layout)
+        {
+        case PixelLayout::Rgb8:
+            for (std::size_t i = 0u, n = static_cast<std::size_t>(width) * 3u; i < n; ++i)
+            {
+                dst[i] = apply_gain ? lut[src[i]] : src[i];
+            }
+            break;
+        case PixelLayout::Bgr8:
+            for (uint32_t x = 0u; x < width; ++x)
+            {
+                const std::size_t i = static_cast<std::size_t>(x) * 3u;
+                const uint8_t     b = src[i + 0u];
+                const uint8_t     g = src[i + 1u];
+                const uint8_t     r = src[i + 2u];
+                dst[i + 0u]         = apply_gain ? lut[r] : r;
+                dst[i + 1u]         = apply_gain ? lut[g] : g;
+                dst[i + 2u]         = apply_gain ? lut[b] : b;
+            }
+            break;
+        case PixelLayout::Rgba8:
+            for (uint32_t x = 0u; x < width; ++x)
+            {
+                const std::size_t si = static_cast<std::size_t>(x) * 4u;
+                const std::size_t di = static_cast<std::size_t>(x) * 3u;
+                dst[di + 0u]         = apply_gain ? lut[src[si + 0u]] : src[si + 0u];
+                dst[di + 1u]         = apply_gain ? lut[src[si + 1u]] : src[si + 1u];
+                dst[di + 2u]         = apply_gain ? lut[src[si + 2u]] : src[si + 2u];
+            }
+            break;
+        case PixelLayout::Gray8:
+            for (uint32_t x = 0u; x < width; ++x)
+            {
+                dst[x] = apply_gain ? lut[src[x]] : src[x];
+            }
+            break;
+        }
+    }
+
+    static bool runLibjpegCompress(const LibjpegParams &p)
+    {
+        jpeg_compress_struct cinfo{};
+        JpegErrorMgr         jerr{};
+        VectorDestMgr        dest{};
+
+        cinfo.err                = jpeg_std_error(&jerr.pub);
+        jerr.pub.error_exit      = &JpegErrorMgr::onError;
+        jerr.pub.output_message  = &JpegErrorMgr::suppressMessage;
+
+        if (setjmp(jerr.env) != 0)
+        {
+            jpeg_destroy_compress(&cinfo);
+            p.out->clear();
+            return false;
+        }
+
+        jpeg_create_compress(&cinfo);
+        dest.pub.init_destination    = &VectorDestMgr::initDestination;
+        dest.pub.empty_output_buffer = &VectorDestMgr::emptyOutputBuffer;
+        dest.pub.term_destination    = &VectorDestMgr::termDestination;
+        dest.out                     = p.out;
+        dest.init_cap                = p.init_cap;
+        cinfo.dest                   = &dest.pub;
+
+        cinfo.image_width      = static_cast<JDIMENSION>(p.width);
+        cinfo.image_height     = static_cast<JDIMENSION>(p.height);
+        cinfo.input_components = p.components;
+        cinfo.in_color_space   = p.color_space;
+        jpeg_set_defaults(&cinfo);
+        cinfo.dct_method = JDCT_ISLOW;
+        jpeg_set_quality(&cinfo, p.quality, TRUE);
+        jpeg_start_compress(&cinfo, TRUE);
+
+        if (p.direct_scanline)
+        {
+            JSAMPROW rows[16];
+            while (cinfo.next_scanline < cinfo.image_height)
+            {
+                const JDIMENSION rem   = cinfo.image_height - cinfo.next_scanline;
+                const JDIMENSION batch = std::min<JDIMENSION>(rem, 16u);
+                for (JDIMENSION i = 0u; i < batch; ++i)
+                {
+                    const std::size_t y = static_cast<std::size_t>(cinfo.next_scanline + i);
+                    rows[i]             = const_cast<JSAMPROW>(p.pixels + y * p.stride);
+                }
+                jpeg_write_scanlines(&cinfo, rows, batch);
+            }
+        }
+        else
+        {
+            JSAMPROW row_ptr = p.row_scratch;
+            while (cinfo.next_scanline < cinfo.image_height)
+            {
+                const uint8_t *src_row = p.pixels + static_cast<std::size_t>(cinfo.next_scanline) * p.stride;
+                convertRowForLibjpeg(src_row, p.row_scratch, p.width, p.layout, p.apply_gain, p.gain_lut);
+                jpeg_write_scanlines(&cinfo, &row_ptr, 1u);
+            }
+        }
+
+        jpeg_finish_compress(&cinfo);
+        jpeg_destroy_compress(&cinfo);
+        return !p.out->empty();
+    }
+
+    static bool encodeIntoLibjpeg(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &out,
+                                  PixelLayout layout, int quality, double gain)
+    {
+        LibjpegParams p{};
+        p.pixels     = pixels;
+        p.width      = width;
+        p.height     = height;
+        p.stride     = static_cast<std::size_t>(width) * bytesPerPixel(layout);
+        p.layout     = layout;
+        p.quality    = quality;
+        p.apply_gain = std::abs(gain - 1.0) > 1e-6;
+        p.out        = &out;
+        p.init_cap   = std::max<std::size_t>(static_cast<std::size_t>(width) * height / 2u + 4096u, 8192u);
+
+        if (p.apply_gain)
+        {
+            for (int i = 0; i < 256; ++i)
+            {
+                const double scaled = std::min(255.0, std::max(0.0, static_cast<double>(i) * gain));
+                p.gain_lut[static_cast<std::size_t>(i)] = static_cast<uint8_t>(std::lround(scaled));
+            }
+        }
+
+        switch (layout)
+        {
+        case PixelLayout::Rgb8:
+            p.color_space     = JCS_RGB;
+            p.components      = 3;
+            p.direct_scanline = !p.apply_gain;
+            break;
+        case PixelLayout::Bgr8:
+#if defined(JCS_EXTENSIONS)
+            if (!p.apply_gain)
+            {
+                p.color_space     = JCS_EXT_BGR;
+                p.components      = 3;
+                p.direct_scanline = true;
+                break;
+            }
+#endif
+            p.color_space     = JCS_RGB;
+            p.components      = 3;
+            p.direct_scanline = false;
+            break;
+        case PixelLayout::Rgba8:
+#if defined(JCS_EXTENSIONS)
+            if (!p.apply_gain)
+            {
+                p.color_space     = JCS_EXT_RGBA;
+                p.components      = 4;
+                p.direct_scanline = true;
+                break;
+            }
+#endif
+            p.color_space     = JCS_RGB;
+            p.components      = 3;
+            p.direct_scanline = false;
+            break;
+        case PixelLayout::Gray8:
+            p.color_space     = JCS_GRAYSCALE;
+            p.components      = 1;
+            p.direct_scanline = !p.apply_gain;
+            break;
+        }
+
+        if (!p.direct_scanline)
+        {
+            thread_local std::vector<uint8_t> row_buf;
+            const std::size_t need = static_cast<std::size_t>(width) * static_cast<std::size_t>(p.components);
+            if (row_buf.size() < need) row_buf.resize(need);
+            p.row_scratch = row_buf.data();
+        }
+        return runLibjpegCompress(p);
+    }
+#endif
+
     struct HuffCode
     {
         uint16_t code = 0;

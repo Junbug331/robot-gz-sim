@@ -440,6 +440,18 @@ for idx, robot in enumerate(resolved["robots"]):
         with open(motor_path, "w", encoding="utf-8") as fh:
             yaml.safe_dump(motor_cfg, fh, sort_keys=False)
 
+    meta_path = os.path.join(dst_profile, "staged_meta.json")
+    meta_doc = {}
+    if os.path.isfile(meta_path):
+        try:
+            meta_doc = json.load(open(meta_path, encoding="utf-8"))
+        except Exception:
+            meta_doc = {}
+    meta_doc["camera_control_endpoint"] = f"tcp://{target_ip}:{int(ports['camera_control'])}"
+    with open(meta_path, "w", encoding="utf-8") as fh:
+        json.dump(meta_doc, fh, indent=2)
+        fh.write("\n")
+
     # Mirror staged profile under config/<robot.description>/ for /api/models/<name>/mesh.
     mirror_name = profile
     if isinstance(main_cfg, dict):
@@ -544,7 +556,7 @@ if [ "$SIM_ONLY" -eq 1 ]; then
 fi
 
 # Launch local agent_drive_web_live instances with failure isolation (one dying never kills Gazebo or peers).
-while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
+while IFS=$'\t' read -r rname rprofile rweb rhost rbin rcam_ep; do
     [ "$rhost" = "local" ] || continue
     [ -n "$rprofile" ] || continue
     robot_bin="${rbin:-$WEB_BIN}"
@@ -581,6 +593,7 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
             --mount "type=bind,src=${LOG_DIR},dst=/run/gazebo_logs" \
             "${WEB_EXTRA_MOUNTS[@]}" \
             -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=/run/gazebo_logs/runtime_errors_${rname}" \
+            -e "AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT=${rcam_ep}" \
             -e "ROBOT_MANIPULATOR_OBSERVE_ONLY=1" \
             -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}" \
             -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}" \
@@ -596,6 +609,7 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
         ROBOT_CONT_DIRS["$rname"]="$c_rdir"
         docker exec -i -u "$(id -u):$(id -g)" \
             -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=${CONT_LOG_DIR}/runtime_errors_${rname}" \
+            -e "AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT=${rcam_ep}" \
             -e "ROBOT_MANIPULATOR_OBSERVE_ONLY=1" \
             -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}" \
             -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}" \
@@ -614,6 +628,7 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
             export HOME="${rdir}/home"
             export AGENT_DRIVE_TOOLS_DIR="${rdir}/tools"
             export AGENT_DRIVE_RUNTIME_ERRORS_DIR="${LOG_DIR}/runtime_errors_${rname}"
+            export AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT="${rcam_ep}"
             export ROBOT_MANIPULATOR_OBSERVE_ONLY=1
             export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
             export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-passive}"
@@ -627,10 +642,14 @@ import json, sys, yaml
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 raw = yaml.safe_load(open(sys.argv[2], encoding="utf-8")) or {}
 bins = {str(r.get("name", "")): str(r.get("binary", "") or "").strip() for r in (raw.get("robots") or [])}
+bind_host = str(d.get("network", {}).get("bind_host", "127.0.0.1"))
 for r in d["robots"]:
     name = str(r["name"])
     prof = str(r["profile"] or r["model"])
-    print("\t".join([name, prof, str(r["web_port"]), str(r["host"]), bins.get(name, "")]))
+    target_ip = "127.0.0.1" if str(r["host"]) == "local" else bind_host
+    cam_port = int(r["ports"]["camera_control"])
+    cam_ep = f"tcp://{target_ip}:{cam_port}"
+    print("\t".join([name, prof, str(r["web_port"]), str(r["host"]), bins.get(name, ""), cam_ep]))
 ' "$RESOLVED_JSON" "$FLEET_YAML")
 
 print_fleet_banner

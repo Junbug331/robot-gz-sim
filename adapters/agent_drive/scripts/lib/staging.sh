@@ -123,6 +123,49 @@ stage_profile_and_tools() {
         cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
         rm -rf "${RUN_DIR}/profile/tools"
     fi
+    GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:$((26590 + ${SIM_SLOT:-0} * 100))"
+    if [ -f "${RUN_DIR}/profile/staged_meta.json" ]; then
+        local _meta_ep=""
+        _meta_ep="$(python3 -B - "${RUN_DIR}/profile/staged_meta.json" <<'PY' 2>/dev/null || true
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+ep = str(data.get("camera_control_endpoint", "")).strip()
+if ep:
+    print(ep)
+PY
+)"
+        if [ -n "$_meta_ep" ]; then
+            GAZEBO_CAMERA_CONTROL_ENDPOINT="$_meta_ep"
+        fi
+    fi
+
+    if [ "$ENABLE_WORKER_TRACK" -eq 1 ] && [ "$SIM_ONLY" -eq 0 ] && [ "${ALLOW_MISSING_WORKER_TRACK_MODEL:-0}" -eq 0 ]; then
+        local staged_wt_model=""
+        staged_wt_model="$(python3 -B - "${RUN_DIR}/profile/main.yaml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
+wt = (doc.get("vision") or {}).get("worker_track") or {}
+print(str(wt.get("model", "")).strip())
+PY
+)"
+        local wt_model_ok=0
+        if [ -n "$staged_wt_model" ]; then
+            if [[ "$staged_wt_model" != /* ]] && [ -f "${RUN_DIR}/profile/${staged_wt_model}" ]; then
+                wt_model_ok=1
+            elif [[ "$staged_wt_model" == /* ]] && [ "${WEB_LAUNCH_MODE:-}" = "container" ] && [ -n "${AGENT_CONTAINER:-}" ] && [ "$DRY_RUN" -eq 0 ]; then
+                if docker exec "$AGENT_CONTAINER" test -f "$staged_wt_model" 2>/dev/null; then
+                    wt_model_ok=1
+                fi
+            fi
+        fi
+        if [ "$wt_model_ok" -eq 0 ]; then
+            local missing_label="${staged_wt_model:-yolov8n.onnx}"
+            echo "[run_gazebo_robot] REFUSED: --enable-worker-track requires an existing ONNX model file, but '${missing_label}' was not found at '${RUN_DIR}/profile/${missing_label}'." >&2
+            echo "[run_gazebo_robot]   Pass a readable host ONNX file via: --worker-track-model /path/to/yolov8n.onnx" >&2
+            echo "[run_gazebo_robot]   (stage_robot_profile.py copies it into the run profile so host, container, and ephemeral Docker modes all resolve it.)" >&2
+            exit 2
+        fi
+    fi
 }
 
 check_web_binary_sim_plugins() {

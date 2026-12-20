@@ -54,6 +54,7 @@ init_robot_defaults() {
     ENABLE_WORKER_TRACK=0
     WORKER_TRACK_MODEL=""
     WORKER_TRACK_CAMERA=""
+    ALLOW_MISSING_WORKER_TRACK_MODEL=0
     CAMERA_CALIB_DIR=""
     ENABLE_IO_BOARD=0
     ENABLE_BLOB_TRACKER=0
@@ -134,6 +135,8 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --enable-worker-track       Enable Gazebo cameras + stage vision.worker_track and motor.yaml follow
   --worker-track-model <path> Detector model path for vision.worker_track.model
   --worker-track-camera <id>  Camera device_id for vision.worker_track.camera
+  --allow-missing-worker-track-model
+                              Allow offline YAML-only staging when the worker_track ONNX file is absent
   --camera-calib-dir <dir>    Host directory with camera calibration JSON files to copy into staged profile
   --enable-io-board           Set tool_capabilities.io_board: true in staged main.yaml
   --enable-imu                Ensure Gazebo WT901 IMU and fuse odometry in staged main.yaml
@@ -205,6 +208,7 @@ parse_robot_args() {
             --enable-worker-track) ENABLE_WORKER_TRACK=1; ENABLE_CAMERAS=1; shift ;;
             --worker-track-model) require_val "$@"; WORKER_TRACK_MODEL="$2"; shift 2 ;;
             --worker-track-camera) require_val "$@"; WORKER_TRACK_CAMERA="$2"; shift 2 ;;
+            --allow-missing-worker-track-model) ALLOW_MISSING_WORKER_TRACK_MODEL=1; shift ;;
             --camera-calib-dir) require_val "$@"; CAMERA_CALIB_DIR="$2"; shift 2 ;;
             --enable-io-board) ENABLE_IO_BOARD=1; shift ;;
             --enable-imu) ENABLE_IMU=1; shift ;;

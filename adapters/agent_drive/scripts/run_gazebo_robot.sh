@@ -136,7 +136,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     elif [ "$MANUAL_MODE" -eq 1 ]; then
         _container_label="manual:${MANUAL_DEV_CONTAINER:-host}"
     fi
-    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} manual=${MANUAL_MODE} save_config_back=${SAVE_CONFIG_BACK} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} slot=${SIM_SLOT} cpuset=${WEB_CPUSET_CPUS:-none} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY} enable_blob_tracker=${ENABLE_BLOB_TRACKER} fusion_mode=${FUSION_MODE} build_blob_map=${BUILD_BLOB_MAP}"
+    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} manual=${MANUAL_MODE} save_config_back=${SAVE_CONFIG_BACK} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} slot=${SIM_SLOT} camera_endpoint=${GAZEBO_CAMERA_CONTROL_ENDPOINT} cpuset=${WEB_CPUSET_CPUS:-none} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY} enable_blob_tracker=${ENABLE_BLOB_TRACKER} fusion_mode=${FUSION_MODE} build_blob_map=${BUILD_BLOB_MAP}"
     if [ "$NEED_WEB" -eq 1 ]; then
         if [ "$CAN_LIFT_DECK" -eq 1 ]; then
             echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (loopback relay into isolated simulator container)"
@@ -196,6 +196,7 @@ fi
 
 LOG_ENV_ARGS=(
     -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=${CONT_LOG_DIR}/runtime_errors"
+    -e "AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT=${GAZEBO_CAMERA_CONTROL_ENDPOINT}"
     -e "${ARM_INTERLOCK_KEY}=1"
     -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}"
     -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}"
@@ -280,6 +281,7 @@ else
     (
         cd "$RUN_DIR"
         export AGENT_DRIVE_RUNTIME_ERRORS_DIR="${LOG_DIR}/runtime_errors"
+        export AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT="${GAZEBO_CAMERA_CONTROL_ENDPOINT}"
         export "${ARM_INTERLOCK_KEY}=1"
         export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
         export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-passive}"
