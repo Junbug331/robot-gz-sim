@@ -161,8 +161,8 @@ def resolve_sensor_options(
         depth_source = "realsense"
         is_rendered_depth = True
     if is_rendered_depth:
-        if not (use_gzs1 and enable_depth and kinematics["has_depth"]):
-            raise RuntimeError(f"depth_source:={depth_source} requires a depth-capable robot model and GZS1 depth relay")
+        if not (enable_depth and kinematics["has_depth"]):
+            raise RuntimeError(f"depth_source:={depth_source} requires enable_depth:=true and a depth-capable robot model")
         f_depth = f_depth or front_depth_cfg["present"]
         b_depth = b_depth or back_depth_cfg["present"]
     if f_aligned:

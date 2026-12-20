@@ -63,7 +63,7 @@ From any copy or renamed folder of `robot-gz-sim` (zero hardcoded paths):
 # Or with realistic 50 Hz wheel telemetry, battery discharge, dock hold, and dark-surface LiDAR drop:
 ./sim.sh --ros2 --robot lifter --world rolltainer_cluttered_aisle --realism standard --headless
 
-# Terminal 2 (host with ROS 2 Lyrical): verify topics on the matching domain (default 77, or --ros-domain-id <N>)
+# Terminal 2 (host with ROS 2 Lyrical): verify topics on domain 77 (--ros-domain-id is pinned to 77 by localhost confinement policy)
 export ROS_DOMAIN_ID=77
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 ros2 topic list

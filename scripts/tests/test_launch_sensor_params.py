@@ -807,6 +807,51 @@ class LaunchSensorParamsTests(unittest.TestCase):
                         _base_launch_context("single_cam_dev4", world, enable_depth="true", depth_source="analytic")
                     )
 
+    def test_ros2_transport_supports_rendered_depth_cameras_and_gripper(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="launch_ros2_sensors_") as tmp:
+            world = pathlib.Path(tmp) / "world.sdf"
+            world.write_text(
+                '<sdf version="1.9"><world name="default">'
+                '<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"/>'
+                "</world></sdf>\n",
+                encoding="utf-8",
+            )
+            with _load_launch_module(MODELS_DIR) as mod:
+                # lifter_amr with transport_mode=ros2 + enable_depth=true + depth_source=d455 wires D455 processors.
+                lifter_ros2 = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "lifter_amr",
+                        world,
+                        transport_mode="ros2",
+                        enable_depth="true",
+                        depth_source="d455",
+                    )
+                )
+                self.assertEqual(_nodes_by_exec(lifter_ros2, "gazebo_sim_link_bridge_node"), [])
+                self.assertEqual(len(_nodes_by_exec(lifter_ros2, "d455_depth_processor_node")), 2)
+                _node_by_name(lifter_ros2, "d455_sensor_bridge")
+
+                # tb3_pi_omx with transport_mode=ros2 + gripper + cameras + depth (auto realsense) succeeds.
+                tb3_ros2 = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "tb3_pi_omx",
+                        world,
+                        transport_mode="ros2",
+                        enable_arm="true",
+                        enable_gripper="true",
+                        enable_cameras="true",
+                        enable_depth="true",
+                        depth_source="realsense",
+                    )
+                )
+                self.assertEqual(_nodes_by_exec(tb3_ros2, "gazebo_sim_link_bridge_node"), [])
+                self.assertEqual(len(_nodes_by_exec(tb3_ros2, "d455_depth_processor_node")), 1)
+                _node_by_name(tb3_ros2, "robot_camera_bridge")
+                rsp = _nodes_by_exec(tb3_ros2, "robot_state_publisher")[0]
+                xacro_cmd = rsp.parameters[0]["robot_description"].args[0].args[0]
+                self.assertIn("enable_gripper:=true", xacro_cmd)
+                self.assertIn("enable_cameras:=true", xacro_cmd)
+
     def test_source_guards_for_parameterized_depth_relay_and_launch(self) -> None:
         relay_src = DEPTH_RELAY_CPP.read_text(encoding="utf-8")
         for param in ("depth0_ros_ns", "depth1_ros_ns", "depth0_gz_topic", "depth1_gz_topic", "depth_height"):

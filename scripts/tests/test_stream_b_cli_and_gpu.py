@@ -95,6 +95,11 @@ class StreamBCliAndGpuTests(unittest.TestCase):
         self.assertIn("Gazebo OGRE2:", plain)
         self.assertIn("vcan Module:", plain)
         self.assertIn("GZS1 Ports:", plain)
+        self.assertNotIn("run './sim.sh down'", plain)
+        self.assertFalse(
+            any(re.search(r"\./sim\.sh down\s*$", line) for line in plain.splitlines()),
+            f"doctor must not recommend bare './sim.sh down':\n{plain}",
+        )
 
     def test_sim_sh_down_dry_run_targets_only_sim_containers(self) -> None:
         with tempfile.TemporaryDirectory(prefix="sim_down_test_") as td:
@@ -105,17 +110,141 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 mock_docker,
                 "#!/usr/bin/env bash\n"
                 'if [ "${1:-}" = "ps" ]; then\n'
-                '  printf "111111111111\\tgazebo_sim_123_456\\trovifylab/gazebo_sim:latest\\tgazebo_sim_run_id=abc123\\n"\n'
+                '  printf "111111111111\\tgazebo_sim_123_456\\trovifylab/gazebo_sim:latest\\tgazebo_sim_run_id=abc123,gazebo_sim_slot=0\\n"\n'
                 '  printf "222222222222\\tuser_dev_box\\tubuntu:24.04\\tapp=dev\\n"\n'
                 "  exit 0\n"
                 "fi\n"
                 "exit 0\n",
             )
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}", TMPDIR=td)
-            p = subprocess.run([str(SIM_SH), "down", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
+            # Bare `sim.sh down` (and `--dry-run` without selector) must refuse and list targeted commands.
+            p_bare = subprocess.run([str(SIM_SH), "down", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
+            self.assertNotEqual(p_bare.returncode, 0, p_bare.stdout + p_bare.stderr)
+            combined_bare = p_bare.stdout + p_bare.stderr
+            self.assertIn("gazebo_sim_123_456", combined_bare)
+            self.assertIn("abc123", combined_bare)
+            self.assertIn("--run-id abc123", combined_bare)
+            self.assertIn("--all-slots --force", combined_bare)
+            self.assertNotIn("user_dev_box", combined_bare)
+
+            # `--all-slots` without `--force` must refuse.
+            p_noforce = subprocess.run([str(SIM_SH), "down", "--all-slots", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
+            self.assertNotEqual(p_noforce.returncode, 0, p_noforce.stdout + p_noforce.stderr)
+            self.assertIn("--force", p_noforce.stdout + p_noforce.stderr)
+
+            # `--all-slots --force --dry-run` succeeds and targets only sim containers.
+            p = subprocess.run([str(SIM_SH), "down", "--all-slots", "--force", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("gazebo_sim_123_456", p.stdout)
             self.assertNotIn("user_dev_box", p.stdout)
+
+            # Scoped `--run-id` and `--slot` selectors target only matching containers.
+            p_rid = subprocess.run([str(SIM_SH), "down", "--run-id", "abc123", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
+            self.assertEqual(p_rid.returncode, 0, p_rid.stdout + p_rid.stderr)
+            self.assertIn("gazebo_sim_123_456", p_rid.stdout)
+            self.assertNotIn("user_dev_box", p_rid.stdout)
+
+            p_slot = subprocess.run([str(SIM_SH), "down", "--slot", "0", "--dry-run"], env=env, capture_output=True, text=True, timeout=15, check=False)
+            self.assertEqual(p_slot.returncode, 0, p_slot.stdout + p_slot.stderr)
+            self.assertIn("gazebo_sim_123_456", p_slot.stdout)
+
+    def test_sim_sh_down_strict_multislot_isolation_and_dead_orphan_relays(self) -> None:
+        lib_dir = str(SIM_ROOT / "scripts" / "lib")
+        if lib_dir not in sys.path:
+            sys.path.insert(0, lib_dir)
+        import sim_cli_ops  # noqa: E402
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory(prefix="sim_down_iso_") as td:
+            root = Path(td)
+            tmp_dir = root / "tmp"
+            proc_dir = root / "proc"
+            tmp_dir.mkdir()
+            proc_dir.mkdir()
+
+            uds0 = tmp_dir / "gazebo_sim_uds.slot0a"
+            xauth0 = tmp_dir / "gazebo_sim_xauth.slot0a"
+            uds1 = tmp_dir / "gazebo_sim_uds.slot1b"
+            xauth1 = tmp_dir / "gazebo_sim_xauth.slot1b"
+            ctrl1 = tmp_dir / "gazebo_sim_control.slot1b"
+            uds_dead = tmp_dir / "gazebo_sim_uds.dead99"
+            for d in (uds0, xauth0, uds1, xauth1, ctrl1, uds_dead):
+                d.mkdir()
+            (xauth0 / "xauth.000").write_text("x", encoding="utf-8")
+            (xauth1 / "xauth.111").write_text("x", encoding="utf-8")
+
+            def _mk_proc(pid: int, argv: list[str], state: str = "S (sleeping)") -> None:
+                pdir = proc_dir / str(pid)
+                pdir.mkdir(exist_ok=True)
+                (pdir / "cmdline").write_bytes(b"\x00".join(a.encode("utf-8") for a in argv) + b"\x00")
+                (pdir / "status").write_text(f"Name:\tproc\nState:\t{state}\n", encoding="utf-8")
+
+            # Live launchers for slot 0 (PID 4001) and slot 1 (PID 4002); PID 99999 is dead (not in proc_dir).
+            _mk_proc(4001, ["bash", "run_gazebo_sim.sh", "--slot", "0"])
+            _mk_proc(4002, ["bash", "run_gazebo_sim.sh", "--slot", "1"])
+            # Relays: 5001 -> slot 0 (live parent), 5002 -> slot 1 (live parent), 5003 -> dead orphan, 5004 -> live unrelated parent
+            _mk_proc(5001, ["python3", "-B", "tcp_uds_relay.py", "--mode", "tcp-to-uds", "--parent-pid", "4001", "--ready-file", f"{uds0}/host_relay.ready"])
+            _mk_proc(5002, ["python3", "-B", "tcp_uds_relay.py", "--mode", "tcp-to-uds", "--parent-pid", "4002", "--ready-file", f"{uds1}/host_relay.ready"])
+            _mk_proc(5003, ["python3", "-B", "tcp_uds_relay.py", "--mode", "tcp-to-uds", "--parent-pid", "99999", "--ready-file", f"{uds_dead}/host_relay.ready"])
+            _mk_proc(4009, ["bash", "external_launcher.sh"])
+            uds_ext = tmp_dir / "gazebo_sim_uds.extlive"
+            uds_ext.mkdir()
+            _mk_proc(5004, ["python3", "-B", "tcp_uds_relay.py", "--mode", "tcp-to-uds", "--parent-pid", "4009", "--ready-file", f"{uds_ext}/host_relay.ready"])
+
+            removed_containers: list[str] = []
+            killed_pids: list[int] = []
+
+            def fake_run(cmd, *args, **kwargs):
+                if cmd[:2] == ["docker", "ps"]:
+                    out = (
+                        "aaaa00000000\tgazebo_sim_4001_100\trovifylab/gazebo_sim:latest\tgazebo_sim_run_id=slot0a_4001,gazebo_sim_slot=0\n"
+                        "bbbb11111111\tgazebo_sim_4002_100_s1\trovifylab/gazebo_sim:latest\tgazebo_sim_run_id=slot1b_4002,gazebo_sim_slot=1\n"
+                    )
+                    return subprocess.CompletedProcess(cmd, 0, out, "")
+                if cmd[:2] == ["docker", "inspect"]:
+                    lines = []
+                    for cid in cmd:
+                        if cid == "aaaa00000000":
+                            lines.append(f"aaaa00000000\t{uds0}|/run/gazebo_sim_bridge;{xauth0}/xauth.000|/run/gazebo_sim_xauth;")
+                        elif cid == "bbbb11111111":
+                            lines.append(f"bbbb11111111\t{uds1}|/run/gazebo_sim_bridge;{xauth1}/xauth.111|/run/gazebo_sim_xauth;")
+                    return subprocess.CompletedProcess(cmd, 0, "\n".join(lines) + "\n", "")
+                if cmd[:3] == ["docker", "rm", "-f"]:
+                    removed_containers.append(cmd[3])
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            with (
+                mock.patch.object(sim_cli_ops.shutil, "which", return_value="/usr/bin/docker"),
+                mock.patch.object(sim_cli_ops.subprocess, "run", side_effect=fake_run),
+                mock.patch.object(sim_cli_ops.os, "kill", side_effect=lambda pid, sig: killed_pids.append(pid)),
+                mock.patch.dict(os.environ, {"TMPDIR": str(tmp_dir)}),
+            ):
+                # Targeted teardown of --slot 0 must leave slot 1 and unrelated live relay 5004 completely untouched.
+                rc = sim_cli_ops.run_down(slot=0, proc_root=proc_dir)
+                self.assertEqual(rc, 0)
+                self.assertEqual(removed_containers, ["aaaa00000000"])
+                self.assertIn(5001, killed_pids)
+                self.assertIn(5003, killed_pids)
+                self.assertNotIn(5002, killed_pids)
+                self.assertNotIn(5004, killed_pids)
+                self.assertFalse(uds0.exists())
+                self.assertFalse(xauth0.exists())
+                self.assertFalse(uds_dead.exists())
+                self.assertTrue(uds1.exists())
+                self.assertTrue(xauth1.exists())
+                self.assertTrue(ctrl1.exists())
+                self.assertTrue(uds_ext.exists())
+
+                # Even --all-slots --force must not kill relay 5004 whose live parent owns no stopped container.
+                removed_containers.clear()
+                killed_pids.clear()
+                rc_all = sim_cli_ops.run_down(all_slots=True, force=True, proc_root=proc_dir)
+                self.assertEqual(rc_all, 0)
+                self.assertEqual(sorted(removed_containers), ["aaaa00000000", "bbbb11111111"])
+                self.assertIn(5002, killed_pids)
+                self.assertNotIn(5004, killed_pids)
+                self.assertTrue(uds_ext.exists())
 
     def test_sim_sh_sensor_wrapper_and_post_subcommand_flags(self) -> None:
         p_help = subprocess.run([str(SIM_SH), "sensor", "--help"], capture_output=True, text=True, timeout=10, check=False)

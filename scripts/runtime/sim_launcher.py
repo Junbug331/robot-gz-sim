@@ -353,7 +353,7 @@ def _build_launch_parser(free_port: int | None, prog: str = "sim.sh") -> argpars
             "  ./sim.sh manual --robot <name> --world <name> [--adapter <name>] [--realism ...] [--save-config-back]\n"
             "  ./sim.sh doctor                      Check Docker, GPU, OGRE2, vcan, image, ports, and maps\n"
             "  ./sim.sh sensor <status|unplug|replug> ...  Toggle live IMU, LiDAR, depth, camera, or wheels\n"
-            "  ./sim.sh down [--all]                Stop and remove simulator containers and orphan relays\n"
+            "  ./sim.sh down --slot <N> | --run-id <id> | --container <name>  Stop a targeted simulator slot\n"
             "  ./sim.sh list [robots|worlds|fleets|presets]  List available models, worlds, fleets, presets\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -445,14 +445,29 @@ def _handle_subcommand_dispatch(subcmd: str, rest: list[str], free_port: int | N
         return 0
     ops = _load_cli_ops()
     if subcmd == "down":
-        p = argparse.ArgumentParser(prog="sim.sh down", description="Stop and remove running simulator containers and orphan relays.")
-        p.add_argument("--all", action="store_true", help="Also remove stopped/exited simulator containers")
-        p.add_argument("--container", default=None, help="Remove only a specific simulator container name/ID")
+        p = argparse.ArgumentParser(
+            prog="sim.sh down",
+            description="Stop and remove targeted simulator containers, owned/dead relays, and their temp dirs.",
+        )
+        p.add_argument("--all", action="store_true", help="Also include stopped/exited simulator containers")
+        p.add_argument("--container", default=None, help="Remove only a specific simulator container name or ID prefix")
+        p.add_argument("--run-id", default=None, help="Remove only simulator container(s) matching gazebo_sim_run_id=<id>")
+        p.add_argument("--slot", type=int, default=None, help="Remove only simulator container(s) matching gazebo_sim_slot=<N>")
+        p.add_argument("--all-slots", action="store_true", help="Target all simulator slots on this host (requires --force)")
+        p.add_argument("--force", action="store_true", help="Confirm host-wide teardown when paired with --all-slots")
         p.add_argument("--dry-run", action="store_true", help="Show what would be removed without stopping anything")
         dargs = p.parse_args(rest)
         if ops is None:
             raise SystemExit("[sim_launcher] ERROR: scripts/lib/sim_cli_ops.py not found")
-        return ops.run_down(include_all=dargs.all, container_name=dargs.container, dry_run=dargs.dry_run)
+        return ops.run_down(
+            include_all=dargs.all,
+            container_name=dargs.container,
+            run_id=dargs.run_id,
+            slot=dargs.slot,
+            all_slots=dargs.all_slots,
+            force=dargs.force,
+            dry_run=dargs.dry_run,
+        )
     if subcmd == "doctor":
         p = argparse.ArgumentParser(prog="sim.sh doctor", description="Preflight check for Docker, GPU, OGRE2, vcan, image, ports, and maps.")
         p.add_argument("--image", default=None, help="Simulator Docker image tag to inspect")

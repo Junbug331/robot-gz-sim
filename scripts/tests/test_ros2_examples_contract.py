@@ -220,6 +220,8 @@ class TestRos2ExamplesContract(unittest.TestCase):
             "ROS_DOMAIN_ID=77",
         ):
             self.assertIn(token, text, f"ROS2_QUICKSTART.md missing {token}")
+        self.assertNotIn("--ros-domain-id <N>", text)
+        self.assertIn("pinned to 77", text)
 
         # Module isolation: no relative parent escapes in ROS 2 examples or quickstart.
         for path in [QUICKSTART, *EXAMPLES_DIR.iterdir()]:

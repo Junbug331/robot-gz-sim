@@ -182,6 +182,60 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
         self.assertRegex(out, r"127\.0\.0\.1:26749=[^ ]+/26549\.sock")
         self.assertRegex(out, r"127\.0\.0\.1:26795=[^ ]+/26595\.sock")
 
+    def test_gz_sim_cpuset_takes_precedence_over_buildpool_sim_cpuset(self) -> None:
+        # GZ_SIM_CPUSET (disjoint half exported by run_pool_sim_cell.sh) wins over BUILDPOOL_SIM_CPUSET.
+        p_split = _dry_run(
+            [],
+            env_extra={
+                "BUILDPOOL_SIM_CPUSET": "0-7",
+                "GZ_SIM_CPUSET": "0-3",
+                "GZ_WEB_CPUSET": "4-7",
+            },
+        )
+        self.assertEqual(p_split.returncode, 0, msg=p_split.stderr)
+        self.assertIn("cpuset=0-3", p_split.stdout)
+        docker_split = next(ln for ln in p_split.stdout.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+        self.assertIn("--cpuset-cpus 0-3", docker_split)
+        self.assertNotIn("--cpuset-cpus 0-7", docker_split)
+
+        # Explicit GAZEBO_SIM_CPUSET_CPUS still takes precedence over GZ_SIM_CPUSET.
+        p_explicit_env = _dry_run(
+            [],
+            env_extra={
+                "GAZEBO_SIM_CPUSET_CPUS": "2-3",
+                "GZ_SIM_CPUSET": "0-3",
+                "BUILDPOOL_SIM_CPUSET": "0-7",
+            },
+        )
+        self.assertEqual(p_explicit_env.returncode, 0, msg=p_explicit_env.stderr)
+        self.assertIn("cpuset=2-3", p_explicit_env.stdout)
+
+        # End-to-end through run_pool_sim_cell.sh: Gazebo gets the disjoint GZ_SIM_CPUSET half, not full BUILDPOOL_SIM_CPUSET.
+        env_cell = _clean_sim_env({"BUILDPOOL_SIM_CPUSET": "0-7"})
+        proc_cell = subprocess.run(
+            [
+                "bash",
+                str(CELL_WRAPPER_SH),
+                "--",
+                "bash",
+                "-c",
+                'echo "WRAPPER_GZ_SIM_CPUSET=${GZ_SIM_CPUSET:-}"; '
+                'echo "WRAPPER_GZ_WEB_CPUSET=${GZ_WEB_CPUSET:-}"; '
+                f'exec bash "{RUN_SIM_SH}" --dry-run --headless --gpu cpu --robot lifter_amr --world basic/calibration_room.sdf',
+            ],
+            env=env_cell,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(proc_cell.returncode, 0, msg=proc_cell.stdout + proc_cell.stderr)
+        kv = dict(ln.split("=", 1) for ln in proc_cell.stdout.splitlines() if ln.startswith("WRAPPER_GZ_"))
+        self.assertTrue(kv.get("WRAPPER_GZ_SIM_CPUSET"))
+        self.assertIn(f"cpuset={kv['WRAPPER_GZ_SIM_CPUSET']}", proc_cell.stdout)
+        docker_cell = next(ln for ln in proc_cell.stdout.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
+        self.assertIn(f"--cpuset-cpus {kv['WRAPPER_GZ_SIM_CPUSET']}", docker_cell)
+
     def test_explicit_cli_flags_override_buildpool_env_and_repeatable_labels(self) -> None:
         p = _dry_run(
             [

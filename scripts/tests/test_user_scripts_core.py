@@ -514,6 +514,12 @@ class UserScriptsCoreContractTests(unittest.TestCase):
     def test_docker_compose_config_and_dockerfile_defaults(self) -> None:
         dockerfile_txt = (DOCKER_DIR / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("ARG ROS_APT_BASE_URL=http://packages.ros.org/ros2/ubuntu", dockerfile_txt)
+        self.assertIn("/opt/gazebo_sim/worlds/narrow_passage", dockerfile_txt)
+        self.assertIn("/opt/gazebo_sim/worlds/vision_lidar", dockerfile_txt)
+
+        readme_txt = (SIM_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("auto-pulled on first run", readme_txt)
+        self.assertIn("--pull=never", readme_txt)
 
         compose_data = yaml.safe_load((DOCKER_DIR / "docker-compose.yml").read_text(encoding="utf-8"))
         self.assertEqual(
@@ -523,9 +529,14 @@ class UserScriptsCoreContractTests(unittest.TestCase):
         env_block = compose_data["x-gazebo-sim-env"]
         for key in (
             "GAZEBO_SIM_ENABLE_DEPTH",
+            "GAZEBO_SIM_DEPTH_MODE",
             "GAZEBO_SIM_ENABLE_SIM_CLOCK",
             "GAZEBO_SIM_ENABLE_ARM",
+            "GAZEBO_SIM_ENABLE_GRIPPER",
             "GAZEBO_SIM_ENABLE_CAMERAS",
+            "GAZEBO_SIM_LIDAR_BACKEND",
+            "GAZEBO_SIM_REALISM",
+            "GAZEBO_SIM_ENABLE_BUMPER_CONTACT",
             "GAZEBO_SIM_RMW",
             "GAZEBO_SIM_SEED",
         ):

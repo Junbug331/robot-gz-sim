@@ -7,7 +7,7 @@
 ## Quick Start
 
 ```bash
-# Pull the pre-built image (optional; auto-pulled on first run)
+# Pull the pre-built image first (launchers enforce --pull=never; or build locally with ./scripts/build_simulator.sh)
 docker pull rovifylab/gazebo_sim:latest
 
 # Launch the interactive menu
