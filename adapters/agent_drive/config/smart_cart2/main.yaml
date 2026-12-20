@@ -137,7 +137,23 @@ nav_params:
     max_v: 1.5
     max_w: 1.0
     accel: 1.0
-    base_speed: 0.1
+    w_accel: 0.4
+    k_drive: 2.0
+    decel_offset: 0.4
+    k_rotate: 1.5
+    k_heading: 2.0
+    deadband: 0.05
+    pos_thresh: 0.08
+  docking:
+    pos_thresh: 0.08
+    arrival_heading_deg: 3.0
+    base_speed: 0.05
+    ramp_dist: 0.15
+    line_threshold: 0.08
+    heading_k: 2.0
+    cross_k: 8.0
+    heading_deadband: 0.03
+    cross_deadband: 0.02
 
 tool_capabilities:
   arm: false

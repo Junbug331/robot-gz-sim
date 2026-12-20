@@ -126,6 +126,29 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertIn("1.309x", text)
 
     def test_smart_cart_all_slots_pin_surge_r2r_obstacles(self) -> None:
+        expected_rgr = {
+            "max_v": 1.5,
+            "max_w": 1.0,
+            "accel": 1.0,
+            "w_accel": 0.4,
+            "k_drive": 2.0,
+            "decel_offset": 0.4,
+            "k_rotate": 1.5,
+            "k_heading": 2.0,
+            "deadband": 0.05,
+            "pos_thresh": 0.08,
+        }
+        expected_dock = {
+            "pos_thresh": 0.08,
+            "arrival_heading_deg": 3.0,
+            "base_speed": 0.05,
+            "ramp_dist": 0.15,
+            "line_threshold": 0.08,
+            "heading_k": 2.0,
+            "cross_k": 8.0,
+            "heading_deadband": 0.03,
+            "cross_deadband": 0.02,
+        }
         for profile in ("smart_cart", "smart_cart2", "smart_cart3"):
             with self.subTest(profile=profile):
                 main_doc = yaml.safe_load((ADAPTER_ROOT / "config" / profile / "main.yaml").read_text(encoding="utf-8"))
@@ -133,6 +156,12 @@ class TestSmartCartParity(unittest.TestCase):
                 self.assertIsInstance(r2r, dict, f"{profile}/main.yaml missing surge_r2r_obstacles block")
                 self.assertIs(r2r.get("enabled"), True)
                 self.assertEqual(r2r.get("lidar_fields_deg"), [[-82.0, 83.0]])
+                rgr = (main_doc.get("nav_params") or {}).get("rgr") or {}
+                dock = (main_doc.get("nav_params") or {}).get("docking") or {}
+                for k, v in expected_rgr.items():
+                    self.assertAlmostEqual(float(rgr[k]), v, places=6, msg=f"{profile} rgr.{k}")
+                for k, v in expected_dock.items():
+                    self.assertAlmostEqual(float(dock[k]), v, places=6, msg=f"{profile} docking.{k}")
 
 
 if __name__ == "__main__":
