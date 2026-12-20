@@ -43,7 +43,29 @@ class StageSlotEnvParityTests(unittest.TestCase):
             self.assertIn("26650", motor_txt)
             self.assertIn("26651", motor_txt)
 
-            # Explicit --slot 0 overrides BUILDPOOL_SIM_SLOT=1
+            # Explicit --slot 0 conflicts with leased BUILDPOOL_SIM_SLOT=1 -> REFUSED (exit 2)
+            out_conflict = Path(tmp) / "conflict_s0"
+            res_conflict = subprocess.run(
+                [
+                    sys.executable, "-IB", str(STAGE_SINGLE),
+                    "--gazebo-dir", str(ADAPTER_DIR),
+                    "--sim-dir", str(SIM_ROOT),
+                    "--profile", "smart_cart",
+                    "--robot", "smart_cart",
+                    "--slot", "0",
+                    "--out-dir", str(out_conflict),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_conflict.returncode, 2, res_conflict.stdout + res_conflict.stderr)
+            self.assertIn("BUILDPOOL_SIM_SLOT", res_conflict.stderr)
+
+            # Without a pool lease, explicit --slot 0 overrides GAZEBO_SIM_SLOT=1
+            env_gz = {k: v for k, v in os.environ.items() if k not in ("GAZEBO_SIM_SLOT", "BUILDPOOL_SIM_SLOT")}
+            env_gz["GAZEBO_SIM_SLOT"] = "1"
             out_exp = Path(tmp) / "exp_s0"
             res2 = subprocess.run(
                 [
@@ -55,7 +77,7 @@ class StageSlotEnvParityTests(unittest.TestCase):
                     "--slot", "0",
                     "--out-dir", str(out_exp),
                 ],
-                env=env,
+                env=env_gz,
                 capture_output=True,
                 text=True,
                 check=False,

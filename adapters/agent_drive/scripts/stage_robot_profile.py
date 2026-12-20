@@ -973,6 +973,13 @@ def main(argv: list[str] | None = None) -> int:
     imu_grp.add_argument("--disable-imu", action="store_true", help="Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml")
     args = parser.parse_args(argv)
     effective_slot = _default_slot_from_env() if args.slot is None else args.slot
+    leased_raw = os.environ.get("BUILDPOOL_SIM_SLOT", "").strip()
+    if leased_raw and str(effective_slot) != leased_raw:
+        print(
+            f"[stage_robot_profile] REFUSED: slot={effective_slot} conflicts with leased BUILDPOOL_SIM_SLOT={leased_raw!r}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     stage_profile(
         Path(args.gazebo_dir).resolve(),
         Path(args.sim_dir).resolve(),
