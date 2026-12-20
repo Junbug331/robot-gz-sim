@@ -413,12 +413,18 @@ class AttributionAndCliTests(unittest.TestCase):
         self.assertEqual([s[0] for s in cart.stream_specs], ["sim_clock", "wheel_state", "lidar_0", "imu", "ground_truth"])
         self.assertEqual(cart.target_ports, (26549, 26550, 26551, 26560, 26570, 26595))
 
-        for dual_stem in ("arm_amr", "dual_lidar_amr", "compact_amr_wb474", "compact_amr_wb461"):
-            prof = gate.resolve_robot_gate_profile(dual_stem)
+        arm_prof = gate.resolve_robot_gate_profile("arm_amr")
+        self.assertFalse(arm_prof.can_lift_deck)
+        self.assertFalse(arm_prof.has_depth)
+        self.assertTrue(arm_prof.has_lidar_1)
+        self.assertEqual(len(arm_prof.stream_specs), 6)
+
+        for dual_depth_stem in ("dual_lidar_amr", "compact_amr_wb474", "compact_amr_wb461"):
+            prof = gate.resolve_robot_gate_profile(dual_depth_stem)
             self.assertFalse(prof.can_lift_deck)
-            self.assertFalse(prof.has_depth)
+            self.assertTrue(prof.has_depth)
             self.assertTrue(prof.has_lidar_1)
-            self.assertEqual(len(prof.stream_specs), 6)
+            self.assertEqual(len(prof.stream_specs), 8)
 
         generic = gate.resolve_robot_gate_profile("generic_diff_drive")
         self.assertFalse(generic.can_lift_deck)

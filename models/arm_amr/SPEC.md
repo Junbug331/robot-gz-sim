@@ -1,6 +1,6 @@
 # Model Sheet: `arm_amr`
 
-Self-contained dual-LiDAR differential-drive AMR model with optional rear electronics pedestal cabinet and 6-DOF manipulator arm (`enable_arm:=true`). Visual geometry uses 30 module-owned procedural watertight binary STL sub-meshes under `meshes/` plus combined base preview `model.stl` (generated deterministically by `generate_arm_amr_meshes.py` / `scripts/generators/generate_arm_amr_meshes.py`, zero external CAD files).
+Self-contained dual-LiDAR differential-drive AMR model with optional rear electronics pedestal cabinet and 6-DOF manipulator arm (`enable_arm:=true`). Visual geometry uses 30 module-owned procedural watertight binary STL sub-meshes under `meshes/` plus combined base preview `model.stl` (generated deterministically by `models/arm_amr/generate_arm_amr_meshes.py`, zero external CAD files).
 
 | Parameter | Value | Basis / Provenance |
 |---|---|---|
