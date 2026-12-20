@@ -269,7 +269,9 @@ def _build_robot_nodes(context, *args, **kwargs):
             get_package_share_directory=get_package_share_directory,
         )
     )
-    actions.extend(build_depth_and_camera_actions(kinematics, derived_seeds, sensor_opts, Node=Node))
+    actions.extend(
+        build_depth_and_camera_actions(kinematics, derived_seeds, sensor_opts, use_ros2=use_ros2, Node=Node)
+    )
     actions.extend(
         build_world_control_actions(
             start_paused, sensor_opts["initial_lift_h"], orgo_deck_on, world_name, spawn_entity,

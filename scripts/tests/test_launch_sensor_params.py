@@ -339,7 +339,19 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 cp_auto = _nodes_by_exec(cart_auto, "gazebo_sim_link_bridge_node")[0].parameters[0]
                 self.assertEqual(cp_auto["camera_width_px"], 1920)
                 self.assertEqual(cp_auto["camera_height_px"], 1080)
-                cam_bridge = _node_by_name(cart_actions, "robot_camera_bridge")
+                # In gzs1-only mode GazeboSimLinkBridge subscribes directly to gz-transport;
+                # robot_camera_bridge is skipped to avoid ~370 MB/s wasted ROS 2 image copies.
+                self.assertFalse(any(getattr(a, "name", None) == "robot_camera_bridge" for a in cart_actions))
+                cart_both = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "trolley_cart",
+                        world,
+                        transport_mode="both",
+                        enable_cameras="true",
+                        body_visual_xacro=str(body_vis),
+                    )
+                )
+                cam_bridge = _node_by_name(cart_both, "robot_camera_bridge")
                 self.assertEqual(
                     cam_bridge.arguments,
                     [

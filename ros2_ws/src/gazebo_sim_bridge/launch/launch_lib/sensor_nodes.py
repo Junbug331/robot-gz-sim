@@ -578,7 +578,9 @@ def build_gpu_lidar_actions(
     return actions
 
 
-def build_depth_and_camera_actions(kinematics: dict, derived_seeds: dict[str, int], sensor_opts: dict, *, Node) -> list:
+def build_depth_and_camera_actions(
+    kinematics: dict, derived_seeds: dict[str, int], sensor_opts: dict, *, use_ros2: bool = True, Node
+) -> list:
     """Wire OGRE2 depth camera processors/bridges and robot RGB/fisheye camera bridges."""
     actions = []
     if kinematics["has_depth"]:
@@ -669,7 +671,7 @@ def build_depth_and_camera_actions(kinematics: dict, derived_seeds: dict[str, in
                 )
             )
 
-    if sensor_opts["any_robot_camera_stream"]:
+    if use_ros2 and sensor_opts["any_robot_camera_stream"]:
         cam_bridge_args = []
         for cam in kinematics["cameras"]:
             info_topic = camera_info_topic_for(cam.topic)
