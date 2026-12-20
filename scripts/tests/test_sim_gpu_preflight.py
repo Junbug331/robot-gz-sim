@@ -391,7 +391,7 @@ class SimGpuPreflightTests(unittest.TestCase):
             )
             _write_executable(os.path.join(bin_dir, "docker"), mock_docker_run_fail)
             proc_sim_refused = subprocess.run(
-                [run_sim_sh, "--headless", "--gpu", "nvidia", "--image", "dummy:local"],
+                [run_sim_sh, "--headless", "--gpu", "nvidia", "--image", "dummy:local", "--allow-image-mismatch"],
                 env=env,
                 capture_output=True,
                 text=True,

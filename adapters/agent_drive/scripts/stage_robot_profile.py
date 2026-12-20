@@ -19,6 +19,7 @@ import argparse
 import json
 import re
 import shutil
+import os
 import sys
 from pathlib import Path
 
@@ -919,6 +920,22 @@ def stage_profile(
         shutil.copy2(stl_src, out_dir / "model.stl")
 
 
+def _default_slot_from_env() -> int:
+    raw = os.environ.get("GAZEBO_SIM_SLOT") or os.environ.get("BUILDPOOL_SIM_SLOT") or "0"
+    try:
+        val = int(raw)
+    except ValueError:
+        print(
+            f"[stage_robot_profile] REFUSED: invalid GAZEBO_SIM_SLOT/BUILDPOOL_SIM_SLOT={raw!r} (expected integer 0..9)",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    if not (0 <= val <= 9):
+        print(f"[stage_robot_profile] REFUSED: slot={val} out of range 0..9", file=sys.stderr)
+        sys.exit(2)
+    return val
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--gazebo-dir", required=True)
@@ -939,7 +956,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-drive-root", default=None, help="Optional agent_drive checkout root for resolving source_profile (with transition fallbacks)")
     parser.add_argument("--enable-io-board", action="store_true", help="Set tool_capabilities.io_board: true in staged main.yaml")
     parser.add_argument("--enable-blob-tracker", action="store_true", help="Stage vision.camera, vision.blob_tracker, vision.fusion, and map_generation settings")
-    parser.add_argument("--slot", type=int, default=0, help="Parallel simulation slot 0..9 (shifts staged GZS1 endpoints by slot*100)")
+    parser.add_argument(
+        "--slot",
+        type=int,
+        default=None,
+        help="Parallel simulation slot 0..9 (default: $GAZEBO_SIM_SLOT / $BUILDPOOL_SIM_SLOT / 0; shifts staged GZS1 endpoints by slot*100)",
+    )
     parser.add_argument(
         "--fusion-mode",
         choices=_VALID_FUSION_MODES,
@@ -950,6 +972,7 @@ def main(argv: list[str] | None = None) -> int:
     imu_grp.add_argument("--enable-imu", action="store_true", help="Ensure Gazebo IMU source and fuse odometry in staged main.yaml")
     imu_grp.add_argument("--disable-imu", action="store_true", help="Disable IMU (imu.vendor: none, odom_mode: wheel) in staged main.yaml")
     args = parser.parse_args(argv)
+    effective_slot = _default_slot_from_env() if args.slot is None else args.slot
     stage_profile(
         Path(args.gazebo_dir).resolve(),
         Path(args.sim_dir).resolve(),
@@ -972,7 +995,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_blob_tracker=args.enable_blob_tracker,
         fusion_mode=args.fusion_mode,
         agent_drive_root=Path(args.agent_drive_root).resolve() if args.agent_drive_root else None,
-        slot=args.slot,
+        slot=effective_slot,
     )
     return 0
 

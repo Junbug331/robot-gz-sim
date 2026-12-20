@@ -15,6 +15,7 @@ import argparse
 import json
 import re
 import shutil
+import os
 import sys
 from pathlib import Path
 
@@ -227,6 +228,17 @@ def stage_pair(
     return slam_out, mock_out
 
 
+def _default_slot_from_env() -> int:
+    raw = os.environ.get("GAZEBO_SIM_SLOT") or os.environ.get("BUILDPOOL_SIM_SLOT") or "0"
+    try:
+        val = int(raw)
+    except ValueError:
+        _refuse(f"invalid GAZEBO_SIM_SLOT/BUILDPOOL_SIM_SLOT={raw!r} (expected integer 0..9)")
+    if not (0 <= val <= 9):
+        _refuse(f"slot={val} out of range 0..9")
+    return val
+
+
 def main(argv: list[str] | None = None) -> int:
     default_gazebo = Path(__file__).resolve().parents[1]
     default_sim = default_gazebo.parents[1]
@@ -237,11 +249,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--slam-only-profile", default="", help="Override checked-in slam_only profile name")
     parser.add_argument("--mock-profile", default="", help="Override checked-in client_dev_mock profile name")
     parser.add_argument("--out-dir", required=True, help="Output run directory receiving profile_slam_only/ & profile_client_dev_mock/")
-    parser.add_argument("--slot", type=int, default=0, help="Parallel simulation slot 0..9 (shifts GZS1 & ZMQ ports by slot*100)")
+    parser.add_argument("--slot", type=int, default=None, help="Parallel simulation slot 0..9 (default: $GAZEBO_SIM_SLOT / $BUILDPOOL_SIM_SLOT / 0; shifts GZS1 & ZMQ ports by slot*100)")
     parser.add_argument("--joystick", action="store_true", help="Enable joystick_type: usb ONLY on client_dev_mock")
     parser.add_argument("--enable-depth", action="store_true", help="Enable Gazebo D455 depth ONLY on slam_only")
     parser.add_argument("--cp", choices=("on", "off"), default="on", help="Collision prevention toggle in both staged profiles")
     args = parser.parse_args(argv)
+    effective_slot = _default_slot_from_env() if args.slot is None else args.slot
 
     slam_out, mock_out = stage_pair(
         Path(args.gazebo_dir).resolve(),
@@ -250,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.out_dir).resolve(),
         slam_only_profile=args.slam_only_profile,
         mock_profile=args.mock_profile,
-        slot=args.slot,
+        slot=effective_slot,
         joystick=args.joystick,
         enable_depth=args.enable_depth,
         cp_mode=args.cp,
