@@ -44,10 +44,13 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
         self.assertEqual(pcds, [], f"User rule forbids pre-built .pcd maps in worlds/docking/: {pcds}")
 
     def test_both_worlds_nodes_geometry_and_clearances(self) -> None:
-        for slug, expected_model in (
-            ("precision_docking_lifter", "lifter_amr"),
-            ("precision_docking_smart_cart", "trolley_cart"),
-        ):
+        cases = (
+            ("precision_docking_lifter", "lifter_amr", 0.020, 0.020, True, None),
+            ("precision_docking_smart_cart", "trolley_cart", 0.020, 0.020, True, None),
+            ("precision_docking_lifter_realgap", "lifter_amr", 0.150, 0.150, True, "precision_docking_lifter"),
+            ("precision_docking_smart_cart_realgap", "trolley_cart", 0.917, 0.358, False, "precision_docking_smart_cart"),
+        )
+        for slug, expected_model, exp_gap_a, exp_gap_b, has_side_walls, base_slug in cases:
             with self.subTest(slug=slug):
                 sdf_path = DOCK_DIR / f"{slug}.sdf"
                 nodes_path = DOCK_DIR / f"{slug}_nodes.json"
@@ -60,6 +63,10 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                 nodes_text = nodes_path.read_text(encoding="utf-8")
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
                 nav = json.loads(nodes_text)
+
+                if base_slug is not None:
+                    base_nodes_text = (DOCK_DIR / f"{base_slug}_nodes.json").read_text(encoding="utf-8")
+                    self.assertEqual(nodes_text, base_nodes_text, f"{slug} nodes must stay identical to {base_slug}")
 
                 self.assertEqual(meta["robot_model"], expected_model)
                 self.assertTrue(meta["no_prebuilt_pcd_map"])
@@ -105,7 +112,7 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                     self.assertTrue(3.0 <= da <= 6.0, f"{slug} node {gid} dist to dock_a={da:.3f}m")
                     self.assertTrue(3.0 <= db <= 6.0, f"{slug} node {gid} dist to dock_b={db:.3f}m")
 
-                # Extract obstacle AABBs from meta and check exact 0.020 m dock gap & 0.300 m side clearance
+                # Extract obstacle AABBs from meta and check exact dock gaps & side-wall layout
                 rb = meta["robot_b_bounds_m"]
                 box_map = {}
                 for b in meta["boxes"]:
@@ -113,21 +120,28 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                     sx, sy, sz = b["size_m"]
                     box_map[b["name"]] = (cx - 0.5 * sx, cx + 0.5 * sx, cy - 0.5 * sy, cy + 0.5 * sy, cz + 0.5 * sz)
 
-                # Chargers must rise above LiDAR height
+                # Chargers must rise above LiDAR height and sit flush against East / North outer walls
                 self.assertGreater(box_map["dock_a_charger"][4], rb["lidar_z"] + 0.15)
                 self.assertGreater(box_map["dock_b_charger"][4], rb["lidar_z"] + 0.15)
+                self.assertAlmostEqual(box_map["dock_a_charger"][1], box_map["wall_east"][0], places=4)
+                self.assertAlmostEqual(box_map["dock_b_charger"][3], box_map["wall_north"][2], places=4)
 
-                # Dock A (forward, East wall): nose 0.020 m from charger face, 0.300 m clear on both sides
+                # Dock A (forward, East wall)
                 ra = _robot_world_aabb(dock_a["x"], dock_a["y"], dock_a["theta"], rb["x_min"], rb["x_max"], rb["y_min"], rb["y_max"])
-                self.assertAlmostEqual(box_map["dock_a_charger"][0] - ra[1], 0.020, places=4)
-                self.assertAlmostEqual(box_map["dock_a_side_north"][2] - ra[3], 0.300, places=4)
-                self.assertAlmostEqual(ra[2] - box_map["dock_a_side_south"][3], 0.300, places=4)
+                self.assertAlmostEqual(box_map["dock_a_charger"][0] - ra[1], exp_gap_a, places=4)
 
-                # Dock B (backward, North wall): tail 0.020 m from charger face, 0.300 m clear on both sides
+                # Dock B (backward, North wall)
                 rb_box = _robot_world_aabb(dock_b["x"], dock_b["y"], dock_b["theta"], rb["x_min"], rb["x_max"], rb["y_min"], rb["y_max"])
-                self.assertAlmostEqual(box_map["dock_b_charger"][2] - rb_box[3], 0.020, places=4)
-                self.assertAlmostEqual(box_map["dock_b_side_east"][0] - rb_box[1], 0.300, places=4)
-                self.assertAlmostEqual(rb_box[0] - box_map["dock_b_side_west"][1], 0.300, places=4)
+                self.assertAlmostEqual(box_map["dock_b_charger"][2] - rb_box[3], exp_gap_b, places=4)
+
+                if has_side_walls:
+                    self.assertAlmostEqual(box_map["dock_a_side_north"][2] - ra[3], 0.300, places=4)
+                    self.assertAlmostEqual(ra[2] - box_map["dock_a_side_south"][3], 0.300, places=4)
+                    self.assertAlmostEqual(box_map["dock_b_side_east"][0] - rb_box[1], 0.300, places=4)
+                    self.assertAlmostEqual(rb_box[0] - box_map["dock_b_side_west"][1], 0.300, places=4)
+                else:
+                    for side_name in ("dock_a_side_north", "dock_a_side_south", "dock_b_side_east", "dock_b_side_west"):
+                        self.assertNotIn(side_name, box_map, f"{slug} must omit {side_name}")
 
                 # Zero collision at dock A, dock B, spawn, all general nodes, and 0.5 m + 1.5 m pre-dock clear zones
                 all_boxes = [(v[0], v[1], v[2], v[3]) for v in box_map.values()]
@@ -146,7 +160,7 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                             _aabb_overlap_2d(r_aabb, (bval[0], bval[1], bval[2], bval[3]), margin=extra_m),
                             f"{slug} {pose_name} collides with {bname} (margin={extra_m} m)",
                         )
-                self.assertGreater(len(all_boxes), 15)
+                self.assertGreaterEqual(len(all_boxes), 17)
 
 
 if __name__ == "__main__":

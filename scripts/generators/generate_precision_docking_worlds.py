@@ -40,6 +40,9 @@ class RobotDockSpec:
     b_y_half_m: float
     lidar_z_m: float
     bay_side_depth_m: float
+    dock_a_gap_m: float = DOCK_CONTACT_GAP_M
+    dock_b_gap_m: float = DOCK_CONTACT_GAP_M
+    include_bay_side_walls: bool = True
 
 
 SPECS: tuple[RobotDockSpec, ...] = (
@@ -60,6 +63,30 @@ SPECS: tuple[RobotDockSpec, ...] = (
         b_y_half_m=0.243,
         lidar_z_m=0.135,
         bay_side_depth_m=0.60,
+    ),
+    RobotDockSpec(
+        slug="precision_docking_lifter_realgap",
+        robot_model="lifter_amr",
+        b_x_min_m=-0.680,
+        b_x_max_m=0.680,
+        b_y_half_m=0.360,
+        lidar_z_m=0.120,
+        bay_side_depth_m=0.80,
+        dock_a_gap_m=0.150,
+        dock_b_gap_m=0.150,
+        include_bay_side_walls=True,
+    ),
+    RobotDockSpec(
+        slug="precision_docking_smart_cart_realgap",
+        robot_model="trolley_cart",
+        b_x_min_m=-0.375,
+        b_x_max_m=0.440,
+        b_y_half_m=0.243,
+        lidar_z_m=0.135,
+        bay_side_depth_m=0.60,
+        dock_a_gap_m=0.917,
+        dock_b_gap_m=0.358,
+        include_bay_side_walls=False,
     ),
 )
 
@@ -112,62 +139,82 @@ def _box_model_xml(prop: BoxProp) -> str:
 
 def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
     """Build all static collision/visual boxes and exact docking bay / nav-graph geometry."""
+    # Keep dock node coordinates anchored to the baseline 10 m x 8 m room; shift charger faces and
+    # outer East/North walls outward when real-robot dock gaps exceed the 0.020 m baseline.
+    bay_a_w_x_b_m = (ROOM_HALF_X_M - CHARGER_DEPTH_M) - DOCK_CONTACT_GAP_M - spec.b_x_max_m
+    bay_b_w_y_b_m = (ROOM_HALF_Y_M - CHARGER_DEPTH_M) - DOCK_CONTACT_GAP_M - abs(spec.b_x_min_m)
+
+    bay_a_charger_face_x_m = round(bay_a_w_x_b_m + spec.b_x_max_m + spec.dock_a_gap_m, 6)
+    bay_b_charger_face_y_m = round(bay_b_w_y_b_m + abs(spec.b_x_min_m) + spec.dock_b_gap_m, 6)
+
+    wall_west_x_m = -ROOM_HALF_X_M
+    wall_east_x_m = max(ROOM_HALF_X_M, round(bay_a_charger_face_x_m + CHARGER_DEPTH_M, 6))
+    wall_south_y_m = -ROOM_HALF_Y_M
+    wall_north_y_m = max(ROOM_HALF_Y_M, round(bay_b_charger_face_y_m + CHARGER_DEPTH_M, 6))
+
+    room_span_x_m = wall_east_x_m - wall_west_x_m
+    room_mid_x_m = 0.5 * (wall_west_x_m + wall_east_x_m)
+    room_span_y_m = wall_north_y_m - wall_south_y_m
+    room_mid_y_m = 0.5 * (wall_south_y_m + wall_north_y_m)
+
     boxes: list[BoxProp] = [
-        # Outer 10 m x 8 m room walls (interior x in [-5, +5], y in [-4, +4])
-        BoxProp("wall_north", 0.0, ROOM_HALF_Y_M + 0.5 * WALL_THICKNESS_M, 0.5 * WALL_HEIGHT_M,
-                2.0 * ROOM_HALF_X_M + 2.0 * WALL_THICKNESS_M, WALL_THICKNESS_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
-        BoxProp("wall_south", 0.0, -(ROOM_HALF_Y_M + 0.5 * WALL_THICKNESS_M), 0.5 * WALL_HEIGHT_M,
-                2.0 * ROOM_HALF_X_M + 2.0 * WALL_THICKNESS_M, WALL_THICKNESS_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
-        BoxProp("wall_east", ROOM_HALF_X_M + 0.5 * WALL_THICKNESS_M, 0.0, 0.5 * WALL_HEIGHT_M,
-                WALL_THICKNESS_M, 2.0 * ROOM_HALF_Y_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
-        BoxProp("wall_west", -(ROOM_HALF_X_M + 0.5 * WALL_THICKNESS_M), 0.0, 0.5 * WALL_HEIGHT_M,
-                WALL_THICKNESS_M, 2.0 * ROOM_HALF_Y_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        # Outer room walls (baseline interior x in [-5, +5], y in [-4, +4]; extended East/North when needed)
+        BoxProp("wall_north", room_mid_x_m, wall_north_y_m + 0.5 * WALL_THICKNESS_M, 0.5 * WALL_HEIGHT_M,
+                room_span_x_m + 2.0 * WALL_THICKNESS_M, WALL_THICKNESS_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        BoxProp("wall_south", room_mid_x_m, wall_south_y_m - 0.5 * WALL_THICKNESS_M, 0.5 * WALL_HEIGHT_M,
+                room_span_x_m + 2.0 * WALL_THICKNESS_M, WALL_THICKNESS_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        BoxProp("wall_east", wall_east_x_m + 0.5 * WALL_THICKNESS_M, room_mid_y_m, 0.5 * WALL_HEIGHT_M,
+                WALL_THICKNESS_M, room_span_y_m, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        BoxProp("wall_west", wall_west_x_m - 0.5 * WALL_THICKNESS_M, room_mid_y_m, 0.5 * WALL_HEIGHT_M,
+                WALL_THICKNESS_M, room_span_y_m, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
     ]
 
     bay_inner_half_m = spec.b_y_half_m + BAY_SIDE_WALL_CLEARANCE_M
     bay_wall_center_offset_m = bay_inner_half_m + 0.5 * BAY_SIDE_WALL_THICK_M
 
-    # Bay A (forward dock on East wall x = +5.0): charger face at x = 4.700 m
-    bay_a_charger_face_x_m = ROOM_HALF_X_M - CHARGER_DEPTH_M
-    bay_a_w_x_b_m = bay_a_charger_face_x_m - DOCK_CONTACT_GAP_M - spec.b_x_max_m
-    boxes.extend([
+    # Bay A (forward dock on East wall)
+    boxes.append(
         BoxProp(
             "dock_a_charger",
-            ROOM_HALF_X_M - 0.5 * CHARGER_DEPTH_M, 0.0, 0.5 * CHARGER_HEIGHT_M,
+            round(bay_a_charger_face_x_m + 0.5 * CHARGER_DEPTH_M, 6), 0.0, 0.5 * CHARGER_HEIGHT_M,
             CHARGER_DEPTH_M, CHARGER_WIDTH_M, CHARGER_HEIGHT_M, "0.14 0.58 0.24 1",
-        ),
-        BoxProp(
-            "dock_a_side_north",
-            ROOM_HALF_X_M - 0.5 * spec.bay_side_depth_m, bay_wall_center_offset_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
-            spec.bay_side_depth_m, BAY_SIDE_WALL_THICK_M, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
-        ),
-        BoxProp(
-            "dock_a_side_south",
-            ROOM_HALF_X_M - 0.5 * spec.bay_side_depth_m, -bay_wall_center_offset_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
-            spec.bay_side_depth_m, BAY_SIDE_WALL_THICK_M, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
-        ),
-    ])
+        )
+    )
+    if spec.include_bay_side_walls:
+        boxes.extend([
+            BoxProp(
+                "dock_a_side_north",
+                round(wall_east_x_m - 0.5 * spec.bay_side_depth_m, 6), bay_wall_center_offset_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+                spec.bay_side_depth_m, BAY_SIDE_WALL_THICK_M, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+            ),
+            BoxProp(
+                "dock_a_side_south",
+                round(wall_east_x_m - 0.5 * spec.bay_side_depth_m, 6), -bay_wall_center_offset_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+                spec.bay_side_depth_m, BAY_SIDE_WALL_THICK_M, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+            ),
+        ])
 
-    # Bay B (backward dock on North wall y = +4.0, robot faces South yaw=-pi/2): charger face at y = 3.700 m
-    bay_b_charger_face_y_m = ROOM_HALF_Y_M - CHARGER_DEPTH_M
-    bay_b_w_y_b_m = bay_b_charger_face_y_m - DOCK_CONTACT_GAP_M - abs(spec.b_x_min_m)
-    boxes.extend([
+    # Bay B (backward dock on North wall, robot faces South yaw=-pi/2)
+    boxes.append(
         BoxProp(
             "dock_b_charger",
-            0.0, ROOM_HALF_Y_M - 0.5 * CHARGER_DEPTH_M, 0.5 * CHARGER_HEIGHT_M,
+            0.0, round(bay_b_charger_face_y_m + 0.5 * CHARGER_DEPTH_M, 6), 0.5 * CHARGER_HEIGHT_M,
             CHARGER_WIDTH_M, CHARGER_DEPTH_M, CHARGER_HEIGHT_M, "0.14 0.42 0.72 1",
-        ),
-        BoxProp(
-            "dock_b_side_east",
-            bay_wall_center_offset_m, ROOM_HALF_Y_M - 0.5 * spec.bay_side_depth_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
-            BAY_SIDE_WALL_THICK_M, spec.bay_side_depth_m, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
-        ),
-        BoxProp(
-            "dock_b_side_west",
-            -bay_wall_center_offset_m, ROOM_HALF_Y_M - 0.5 * spec.bay_side_depth_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
-            BAY_SIDE_WALL_THICK_M, spec.bay_side_depth_m, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
-        ),
-    ])
+        )
+    )
+    if spec.include_bay_side_walls:
+        boxes.extend([
+            BoxProp(
+                "dock_b_side_east",
+                bay_wall_center_offset_m, round(wall_north_y_m - 0.5 * spec.bay_side_depth_m, 6), 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+                BAY_SIDE_WALL_THICK_M, spec.bay_side_depth_m, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+            ),
+            BoxProp(
+                "dock_b_side_west",
+                -bay_wall_center_offset_m, round(wall_north_y_m - 0.5 * spec.bay_side_depth_m, 6), 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+                BAY_SIDE_WALL_THICK_M, spec.bay_side_depth_m, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+            ),
+        ])
 
     boxes.extend(STATIC_PROPS)
 
@@ -251,7 +298,7 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
         "nodes_filename": f"{spec.slug}_nodes.json",
         "no_prebuilt_pcd_map": True,
         "robot_model": spec.robot_model,
-        "room_interior_m": {"x": [-ROOM_HALF_X_M, ROOM_HALF_X_M], "y": [-ROOM_HALF_Y_M, ROOM_HALF_Y_M]},
+        "room_interior_m": {"x": [wall_west_x_m, wall_east_x_m], "y": [wall_south_y_m, wall_north_y_m]},
         "robot_b_bounds_m": {
             "x_min": spec.b_x_min_m,
             "x_max": spec.b_x_max_m,
@@ -265,18 +312,18 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
                 "node_id": 1,
                 "dock_direction": "forward",
                 "charger_face_x_m": bay_a_charger_face_x_m,
-                "contact_face_gap_m": DOCK_CONTACT_GAP_M,
-                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M,
-                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4),
+                "contact_face_gap_m": spec.dock_a_gap_m,
+                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M if spec.include_bay_side_walls else None,
+                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4) if spec.include_bay_side_walls else None,
                 "w_pose_b": {"x": round(bay_a_w_x_b_m, 6), "y": 0.0, "yaw_rad": 0.0},
             },
             "dock_backward_north": {
                 "node_id": 2,
                 "dock_direction": "backward",
                 "charger_face_y_m": bay_b_charger_face_y_m,
-                "contact_face_gap_m": DOCK_CONTACT_GAP_M,
-                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M,
-                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4),
+                "contact_face_gap_m": spec.dock_b_gap_m,
+                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M if spec.include_bay_side_walls else None,
+                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4) if spec.include_bay_side_walls else None,
                 "w_pose_b": {"x": 0.0, "y": round(bay_b_w_y_b_m, 6), "yaw_rad": round(-0.5 * math.pi, 7)},
             },
         },
