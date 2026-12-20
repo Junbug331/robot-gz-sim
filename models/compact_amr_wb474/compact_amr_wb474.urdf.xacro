@@ -1,9 +1,10 @@
 <?xml version="1.0"?>
-<!-- compact dual-LiDAR AMR 3D Gazebo model: procedural 0.820 x 0.520 x 0.233 m compact hull with opposite-diagonal TiM571s. -->
+<!-- compact dual-LiDAR AMR 3D Gazebo model: multi-material procedural 0.820 x 0.520 x 0.233 m compact hull with opposite-diagonal TiM571s + optional front/rear D455 mounts. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="compact_amr_wb474">
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
+  <xacro:include filename="../common/realsense_d455.urdf.xacro"/>
   <xacro:include filename="../common/gpu_lidar.urdf.xacro"/>
   <xacro:include filename="../common/bumper_contact.urdf.xacro"/>
 
@@ -32,6 +33,30 @@
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
   <xacro:arg name="enable_lidar_1" default="true"/>
+  <xacro:arg name="enable_depth_cameras" default="false"/>
+  <xacro:arg name="depth_noise_std_m" default="0.005"/>
+  <xacro:arg name="depth_realism_preset" default="none"/>
+  <xacro:arg name="depth_quad_noise_coeff" default="0.0"/>
+  <xacro:arg name="depth_edge_dropout_prob" default="0.0"/>
+  <xacro:arg name="depth_edge_jump_m" default="0.15"/>
+  <xacro:arg name="depth_edge_noise_std_m" default="0.0"/>
+  <xacro:arg name="depth_glare_dropout_prob" default="0.0"/>
+  <xacro:arg name="enable_d455_full_streams" default="false"/>
+  <xacro:arg name="enable_front_d455_color" default="false"/>
+  <xacro:arg name="enable_front_d455_depth" default="false"/>
+  <xacro:arg name="enable_front_d455_infra" default="false"/>
+  <xacro:arg name="enable_front_d455_imu" default="false"/>
+  <xacro:arg name="enable_back_d455_color" default="false"/>
+  <xacro:arg name="enable_back_d455_depth" default="false"/>
+  <xacro:arg name="enable_back_d455_infra" default="false"/>
+  <xacro:arg name="enable_back_d455_imu" default="false"/>
+  <xacro:arg name="d455_depth_width" default="848"/>
+  <xacro:arg name="d455_depth_height" default="480"/>
+  <xacro:arg name="d455_depth_fps" default="30"/>
+  <xacro:arg name="d455_color_width" default="848"/>
+  <xacro:arg name="d455_color_height" default="480"/>
+  <xacro:arg name="d455_color_fps" default="30"/>
+  <xacro:arg name="enable_wt901_imu" default="false"/>
   <xacro:arg name="delta_r_left" default="0.003"/>
   <xacro:arg name="delta_r_right" default="-0.002"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.015"/>
@@ -72,6 +97,23 @@
   <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
   <xacro:property name="w_drag_l" value="${0.0 if zs else float('$(arg wheel_drag_bias_left_nm)')}"/>
   <xacro:property name="w_drag_r" value="${0.0 if zs else float('$(arg wheel_drag_bias_right_nm)')}"/>
+  <xacro:property name="mesh_root" value="file:///opt/gazebo_sim/models/compact_amr_wb474/meshes"/>
+  <xacro:property name="_depth_preset" value="${str('$(arg depth_realism_preset)').strip().lower()}"/>
+  <xacro:property name="_eff_depth_quad_coeff" value="${float('$(arg depth_quad_noise_coeff)') if float('$(arg depth_quad_noise_coeff)') &gt; 0.0 else (0.005 if _depth_preset == 'd435i_typical' else (0.010 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="_eff_depth_edge_drop" value="${float('$(arg depth_edge_dropout_prob)') if float('$(arg depth_edge_dropout_prob)') &gt; 0.0 else (0.25 if _depth_preset == 'd435i_typical' else (0.50 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="_eff_depth_edge_jump" value="${0.10 if (_depth_preset == 'd435i_harsh' and float('$(arg depth_edge_jump_m)') == 0.15) else float('$(arg depth_edge_jump_m)')}"/>
+  <xacro:property name="_eff_depth_edge_noise" value="${float('$(arg depth_edge_noise_std_m)') if float('$(arg depth_edge_noise_std_m)') &gt; 0.0 else (0.015 if _depth_preset == 'd435i_typical' else (0.035 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="_eff_depth_glare_drop" value="${float('$(arg depth_glare_dropout_prob)') if float('$(arg depth_glare_dropout_prob)') &gt; 0.0 else (0.015 if _depth_preset == 'd435i_typical' else (0.05 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
+  <xacro:property name="d455_all" value="${str('$(arg enable_d455_full_streams)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_color" value="${d455_all or str('$(arg enable_front_d455_color)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_depth" value="${d455_all or str('$(arg enable_front_d455_depth)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_infra" value="${d455_all or str('$(arg enable_front_d455_infra)').lower() == 'true'}"/>
+  <xacro:property name="f_d455_imu" value="${str('$(arg enable_front_d455_imu)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_color" value="${d455_all or str('$(arg enable_back_d455_color)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_depth" value="${d455_all or str('$(arg enable_back_d455_depth)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_infra" value="${d455_all or str('$(arg enable_back_d455_infra)').lower() == 'true'}"/>
+  <xacro:property name="b_d455_imu" value="${str('$(arg enable_back_d455_imu)').lower() == 'true'}"/>
+  <xacro:property name="depth_cams_on" value="${(str('$(arg enable_depth_cameras)').lower() == 'true') or f_d455_color or f_d455_depth or f_d455_infra or f_d455_imu or b_d455_color or b_d455_depth or b_d455_infra or b_d455_imu}"/>
 
   <link name="base_link">
     <inertial>
@@ -79,12 +121,36 @@
       <mass value="140.0"/>
       <inertia ixx="3.80" ixy="0.0" ixz="0.0" iyy="8.48" iyz="0.0" izz="10.99"/>
     </inertial>
-    <visual name="compact_amr_wb474_body_mesh">
+    <!-- Two-tier silver-grey sheet-metal hull, mirrored dark mid-channel for opposite-diagonal LiDARs, matte black top deck, wrap bumpers, and end-panel hardware. -->
+    <visual name="compact_amr_wb474_hull_lower">
       <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry>
-        <mesh filename="file:///opt/gazebo_sim/models/compact_amr_wb474/meshes/compact_hull.stl" scale="1 1 1"/>
-      </geometry>
-      <material name="compact_amr_wb474_chassis_teal"><color rgba="0.26 0.42 0.48 1.0"/></material>
+      <geometry><mesh filename="${mesh_root}/compact_amr_wb474_hull_lower.stl" scale="1 1 1"/></geometry>
+      <material name="compact_amr_wb474_shell_silver"><color rgba="0.80 0.82 0.84 1.0"/></material>
+    </visual>
+    <visual name="compact_amr_wb474_mid_channel">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/compact_amr_wb474_mid_channel.stl" scale="1 1 1"/></geometry>
+      <material name="compact_amr_wb474_channel_dark"><color rgba="0.13 0.14 0.16 1.0"/></material>
+    </visual>
+    <visual name="compact_amr_wb474_top_deck">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/compact_amr_wb474_top_deck.stl" scale="1 1 1"/></geometry>
+      <material name="compact_amr_wb474_deck_black"><color rgba="0.12 0.13 0.15 1.0"/></material>
+    </visual>
+    <visual name="compact_amr_wb474_bumpers">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/compact_amr_wb474_bumpers.stl" scale="1 1 1"/></geometry>
+      <material name="compact_amr_wb474_bumper_charcoal"><color rgba="0.16 0.17 0.19 1.0"/></material>
+    </visual>
+    <visual name="compact_amr_wb474_base_metal_details">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/compact_amr_wb474_base_metal_details.stl" scale="1 1 1"/></geometry>
+      <material name="compact_amr_wb474_steel_brushed"><color rgba="0.72 0.75 0.78 1.0"/></material>
+    </visual>
+    <visual name="compact_amr_wb474_base_red_details">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="${mesh_root}/compact_amr_wb474_base_red_details.stl" scale="1 1 1"/></geometry>
+      <material name="compact_amr_wb474_safety_red"><color rgba="0.82 0.12 0.10 1.0"/></material>
     </visual>
     <!-- Outer chassis collision envelope enclosing model.stl hull: x in [-0.4253, +0.4287], y in [-0.2737, +0.2683], z in [0.0415, 0.2745] m. -->
     <collision name="compact_amr_wb474_body_col">
@@ -189,6 +255,53 @@
   <xacro:if value="$(arg enable_lidar_1)">
     <xacro:sick_tim_upright_link link_name="lidar_1_link" joint_name="lidar_1_joint"
                                  x="0.385541" y="-0.230343" z="0.211" yaw="-2.351115"/>
+  </xacro:if>
+
+  <!-- Optional front & rear Intel RealSense D455 mounts above charging pad and rear I/O bay (default OFF). -->
+  <xacro:if value="${depth_cams_on}">
+    <xacro:realsense_d455
+        name="front_d455"
+        parent="base_link"
+        root_link="front_depth_link"
+        root_joint="front_depth_joint"
+        xyz="0.400 0.0475 0.289"
+        rpy="0 0 0"
+        topic_ns="${fleet_front_d455_ns}"
+        enable_color="${f_d455_color}"
+        enable_depth="${f_d455_depth}"
+        enable_infra1="${f_d455_infra}"
+        enable_infra2="${f_d455_infra}"
+        enable_imu="${f_d455_imu}"
+        depth_hfov_deg="${75.0 if '$(arg d455_depth_width)' == '640' and '$(arg d455_depth_height)' == '480' else 87.0}"
+        depth_min_m="${0.32 if '$(arg d455_depth_width)' == '640' and '$(arg d455_depth_height)' == '480' else 0.35}"
+        depth_width="$(arg d455_depth_width)"
+        depth_height="$(arg d455_depth_height)"
+        depth_fps="$(arg d455_depth_fps)"
+        color_width="$(arg d455_color_width)"
+        color_height="$(arg d455_color_height)"
+        color_fps="$(arg d455_color_fps)"/>
+
+    <xacro:realsense_d455
+        name="back_d455"
+        parent="base_link"
+        root_link="back_depth_link"
+        root_joint="back_depth_joint"
+        xyz="-0.400 -0.0475 0.289"
+        rpy="0 0 3.141593"
+        topic_ns="${fleet_back_d455_ns}"
+        enable_color="${b_d455_color}"
+        enable_depth="${b_d455_depth}"
+        enable_infra1="${b_d455_infra}"
+        enable_infra2="${b_d455_infra}"
+        enable_imu="${b_d455_imu}"
+        depth_hfov_deg="${75.0 if '$(arg d455_depth_width)' == '640' and '$(arg d455_depth_height)' == '480' else 87.0}"
+        depth_min_m="${0.32 if '$(arg d455_depth_width)' == '640' and '$(arg d455_depth_height)' == '480' else 0.35}"
+        depth_width="$(arg d455_depth_width)"
+        depth_height="$(arg d455_depth_height)"
+        depth_fps="$(arg d455_depth_fps)"
+        color_width="$(arg d455_color_width)"
+        color_height="$(arg d455_color_height)"
+        color_fps="$(arg d455_color_fps)"/>
   </xacro:if>
 
   <!-- Yost 3-Space IMU at chosen sim-owned mount (0, 0, 0.15) right-handed (native det -1 gap in FIDELITY.md). -->
@@ -366,6 +479,47 @@
           <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
         </plugin>
       </xacro:if>
+    </xacro:if>
+
+    <xacro:if value="${depth_cams_on}">
+      <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
+        <link_name>front_depth_link</link_name>
+        <topic>${fleet_depth0_topic}</topic>
+        <cols>64</cols>
+        <rows>48</rows>
+        <fov_h_deg>75.0</fov_h_deg>
+        <fov_v_deg>62.0</fov_v_deg>
+        <min_depth_m>0.32</min_depth_m>
+        <max_depth_m>6.0</max_depth_m>
+        <rate_hz>30.0</rate_hz>
+        <noise_std_m>$(arg depth_noise_std_m)</noise_std_m>
+        <depth_realism_preset>$(arg depth_realism_preset)</depth_realism_preset>
+        <depth_quad_noise_coeff>${_eff_depth_quad_coeff}</depth_quad_noise_coeff>
+        <depth_edge_dropout_prob>${_eff_depth_edge_drop}</depth_edge_dropout_prob>
+        <depth_edge_jump_m>${_eff_depth_edge_jump}</depth_edge_jump_m>
+        <depth_edge_noise_std_m>${_eff_depth_edge_noise}</depth_edge_noise_std_m>
+        <depth_glare_dropout_prob>${_eff_depth_glare_drop}</depth_glare_dropout_prob>
+        <rng_seed>$(arg depth_0_noise_seed)</rng_seed>
+      </plugin>
+      <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
+        <link_name>back_depth_link</link_name>
+        <topic>${fleet_depth1_topic}</topic>
+        <cols>64</cols>
+        <rows>48</rows>
+        <fov_h_deg>75.0</fov_h_deg>
+        <fov_v_deg>62.0</fov_v_deg>
+        <min_depth_m>0.32</min_depth_m>
+        <max_depth_m>6.0</max_depth_m>
+        <rate_hz>30.0</rate_hz>
+        <noise_std_m>$(arg depth_noise_std_m)</noise_std_m>
+        <depth_realism_preset>$(arg depth_realism_preset)</depth_realism_preset>
+        <depth_quad_noise_coeff>${_eff_depth_quad_coeff}</depth_quad_noise_coeff>
+        <depth_edge_dropout_prob>${_eff_depth_edge_drop}</depth_edge_dropout_prob>
+        <depth_edge_jump_m>${_eff_depth_edge_jump}</depth_edge_jump_m>
+        <depth_edge_noise_std_m>${_eff_depth_edge_noise}</depth_edge_noise_std_m>
+        <depth_glare_dropout_prob>${_eff_depth_glare_drop}</depth_glare_dropout_prob>
+        <rng_seed>$(arg depth_1_noise_seed)</rng_seed>
+      </plugin>
     </xacro:if>
   </gazebo>
 

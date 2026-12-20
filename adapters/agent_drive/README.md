@@ -71,6 +71,11 @@ adapters/agent_drive/scripts/run_gazebo_robot.sh --robot ulamr_a600_vesc \
 
 # Multi-robot fleet with isolated per-robot agent_drive_web_live instances (pass --sim-only to skip web_live)
 adapters/agent_drive/scripts/run_gazebo_fleet.sh --fleet fleets/trolley_cart_convoy_2.fleet.yaml --headless
+
+# Paired hardware-mode agent_drive_slam_only (LiDAR + IMU, :9090) + client_dev_mock (Gazebo wheels, :9091)
+adapters/agent_drive/scripts/run_gazebo_slam_only_pair.sh --robot leadshine1 --gui
+# Leadshine 2/3, optional front/rear D455 depth, slot shift, HTTP peer forwarding, or --manual 3-terminal mode:
+adapters/agent_drive/scripts/run_gazebo_slam_only_pair.sh --robot leadshine2 --slot 1 --enable-depth --peer-http auto --manual
 ```
 
 ## Rolltainer Room Map for Localization and SURGE

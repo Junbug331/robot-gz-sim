@@ -235,9 +235,15 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         # Every checked-in adapter config profile must carry model.stl beside main.yaml
         # matching its canonical models/<sim_model>/model.stl byte-for-byte.
         expected_profile_models = {
+            "client_dev_mock_leadshine1": "dual_lidar_amr",
+            "client_dev_mock_leadshine2": "compact_amr_wb474",
+            "client_dev_mock_leadshine3": "compact_amr_wb461",
             "gazebo_generic": "generic_diff_drive",
             "leadshine1": "dual_lidar_amr",
             "moons": "arm_amr",
+            "slam_only_leadshine1": "dual_lidar_amr",
+            "slam_only_leadshine2": "compact_amr_wb474",
+            "slam_only_leadshine3": "compact_amr_wb461",
             "smart_cart": "trolley_cart",
             "smart_cart2": "trolley_cart",
             "smart_cart3": "trolley_cart",

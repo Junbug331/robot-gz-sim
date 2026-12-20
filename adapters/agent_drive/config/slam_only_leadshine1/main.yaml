@@ -1,0 +1,107 @@
+# LoadRunner 1 (leadshine1) Gazebo profile for agent_drive_slam_only (hardware mode, simulation_enabled: false).
+# Owns dual Gazebo TiM571 LiDARs (26560/26561) and Gazebo IMU (26570); NO motor_config or joystick.
+# Publishes pose/status/events/health on ZMQ 5556 and subscribes to measured wheel-odom vel on ZMQ 5560.
+
+simulation_enabled: false
+
+robot:
+  name: slam_only_leadshine1
+  description: slam_only_leadshine1
+
+wheel_base: 0.552
+wheel_radius: 0.080
+gear_ratio: 18.8569
+encoder_counts_per_rev: 131072
+
+robot_footprint: [[0.40, 0.30], [-0.40, 0.30], [-0.40, -0.30], [0.40, -0.30]]
+surge_robot_radius_m: 0.50
+
+odom_mode: fuse
+imu_yaw_source: onboard
+deskew_mode: piecewise
+deskew_imu_time_offset_s: 0.011
+auto_start_slam: false
+joystick_type: none
+camera_devices: []
+slam_only_drift_reloc: false
+
+# RoviSlam2D 2D scan-matching parameters (resolutions in mm).
+resolutions: [150, 300, 500, 1500]
+data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
+minimum_number_of_points: 3
+alpha: 0.333
+weight_prev_p2p: 0.01
+weight_odom_theta: 0.1
+weight_odom_translation: 0.01
+apply_filter: true
+filter_window_size: 10
+filter_mode: eskf
+fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
+iir_alpha: 0.2
+ceres_num_threads: 3
+
+lidar:
+  num_lidars: 2
+  lidar_0:
+    type: gazebo
+    simulated_model: tim571
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26560
+    min_range_m: 0.15
+    max_range_m: 25.0
+    cut_left_deg: 30.0
+    cut_right_deg: 30.0
+    upside_down: false
+    reconnect: true
+  lidar_1:
+    type: gazebo
+    simulated_model: tim571
+    lidar_ip: "127.0.0.1"
+    lidar_port: 26561
+    min_range_m: 0.15
+    max_range_m: 25.0
+    cut_left_deg: 30.0
+    cut_right_deg: 30.0
+    upside_down: false
+    reconnect: true
+
+sensor_extrinsics:
+  b_T_l0: [-0.71192155, -0.702259, 0.0, -0.375396, 0.702259, -0.71192155, 0.0, -0.277527, 0.0, 0.0, 1.0, 0.211, 0.0, 0.0, 0.0, 1.0]
+  l0_T_l1: [-0.99999753, -0.00222234, 0.0, -0.1431247, 0.00222234, -0.99999753, 0.0, -0.91292307, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+imu:
+  vendor: gazebo
+  gazebo:
+    endpoint: "tcp://127.0.0.1:26570"
+    stamp_path: "sample_clock"
+    b_T_imu: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.15, 0.0, 0.0, 0.0, 1.0]
+
+zmq:
+  pub_endpoint: "tcp://127.0.0.1:5556"
+  sub_endpoint: "tcp://127.0.0.1:5560"
+  pub_rate_hz: 20
+  pub_sndhwm: 10
+  vel_max_dt_s: 1
+  vel_rate_hz: 100.0
+  publish_events: true
+  publish_health: true
+  empty_endpoint: refused
+
+lift:
+  enabled: false
+
+battery:
+  enabled: false
+
+plc:
+  enabled: false
+
+fms:
+  enabled: false
+
+tool_capabilities:
+  arm: false
+  camera: false
+  io_board: false
+  st_tof: false
+  gripper: false

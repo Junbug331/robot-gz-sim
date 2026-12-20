@@ -195,7 +195,7 @@ class LaunchSensorParamsTests(unittest.TestCase):
                     self.assertGreater(kin["wheel_radius_m"], 0.0)
                     self.assertGreater(kin["wheel_separation_m"], 0.0)
                     self.assertGreater(kin["max_wheel_speed_rad_s"], 0.0)
-                    if robot == "lifter_amr":
+                    if robot in ("lifter_amr", "dual_lidar_amr", "compact_amr_wb474", "compact_amr_wb461"):
                         self.assertTrue(kin["has_depth"])
                         self.assertFalse(kin["has_cameras"])
                         self.assertEqual(kin["cameras"], [])
