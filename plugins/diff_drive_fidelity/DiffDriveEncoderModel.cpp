@@ -27,6 +27,10 @@ void DiffDriveEncoderModel::reset(uint32_t seed)
     prev_phys_left_     = 0.0;
     prev_phys_right_    = 0.0;
     prev_diff_rate_rad_ = 0.0;
+    accum_d_enc_left_   = 0.0;
+    accum_d_enc_right_  = 0.0;
+    accum_dt_s_         = 0.0;
+    accum_steps_        = 0u;
     out_                = WheelEncoderOutput{};
     noise_model_.reset(seed);
 }
@@ -34,6 +38,7 @@ void DiffDriveEncoderModel::reset(uint32_t seed)
 void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
                                  double dt_s, double slip_multiplier, bool encoder_dropout)
 {
+    const bool had_joint_pos = have_joint_pos_;
     if (!have_joint_pos_)
     {
         prev_phys_left_  = phys_left_rad;
@@ -48,6 +53,11 @@ void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys
 
     if (encoder_dropout)
     {
+        if (had_joint_pos && dt_s > 0.0)
+        {
+            accum_dt_s_ += dt_s;
+            ++accum_steps_;
+        }
         out_.enc_left_vel  = 0.0;
         out_.enc_right_vel = 0.0;
         return;
@@ -79,8 +89,34 @@ void DiffDriveEncoderModel::step(const DiffDriveFidelityConfig &cfg, double phys
         noise_model_.step(ncfg, d_phys_l, d_phys_r, slip_multiplier, spin_stop_event, abs_body_yaw_rate_rad_s);
     out_.enc_left_rad += res.d_enc_left_rad;
     out_.enc_right_rad += res.d_enc_right_rad;
-    out_.enc_left_vel  = res.d_enc_left_rad / dt_s;
-    out_.enc_right_vel = res.d_enc_right_rad / dt_s;
+    out_.enc_left_vel  = (dt_s > 0.0) ? (res.d_enc_left_rad / dt_s) : 0.0;
+    out_.enc_right_vel = (dt_s > 0.0) ? (res.d_enc_right_rad / dt_s) : 0.0;
+    if (had_joint_pos && dt_s > 0.0)
+    {
+        accum_d_enc_left_ += res.d_enc_left_rad;
+        accum_d_enc_right_ += res.d_enc_right_rad;
+        accum_dt_s_ += dt_s;
+        ++accum_steps_;
+    }
+}
+
+void DiffDriveEncoderModel::consumePublishWindow(double pub_dt_s, double &left_vel_rad_s, double &right_vel_rad_s)
+{
+    const double window_dt_s = (pub_dt_s > 0.0) ? pub_dt_s : accum_dt_s_;
+    if (window_dt_s > 0.0 && accum_steps_ > 0u)
+    {
+        left_vel_rad_s  = accum_d_enc_left_ / window_dt_s;
+        right_vel_rad_s = accum_d_enc_right_ / window_dt_s;
+    }
+    else
+    {
+        left_vel_rad_s  = out_.enc_left_vel;
+        right_vel_rad_s = out_.enc_right_vel;
+    }
+    accum_d_enc_left_  = 0.0;
+    accum_d_enc_right_ = 0.0;
+    accum_dt_s_        = 0.0;
+    accum_steps_       = 0u;
 }
 
 double DiffDriveEncoderModel::quantize(uint32_t ticks_per_rev, double pos_rad) const

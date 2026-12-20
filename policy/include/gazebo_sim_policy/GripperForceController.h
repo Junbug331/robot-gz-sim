@@ -115,6 +115,12 @@ public:
             why = "joint_open must differ from joint_closed";
             return false;
         }
+        if (cfg.has_mimic_joint &&
+            (!std::isfinite(cfg.mimic_multiplier) || std::abs(cfg.mimic_multiplier) <= 1e-6))
+        {
+            why = "mimic_multiplier must be finite with |mimic_multiplier| > 1e-6 when has_mimic_joint is true";
+            return false;
+        }
         if (!std::isfinite(cfg.min_phys) || !std::isfinite(cfg.max_phys) || cfg.max_phys <= cfg.min_phys)
         {
             why = "max_phys must be finite and > min_phys";

@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -316,6 +317,119 @@ TEST(GazeboSimLinkMessages, ArmStateAndCmdRoundTripAndRefusals)
     bad_stop.target_rad = {0.0};
     const auto bad_stop_wire = encodeFrame({0, 3, 1000}, bad_stop);
     EXPECT_FALSE(decodeArmCmd(bad_stop_wire.data(), bad_stop_wire.size(), refusal));
+}
+
+TEST(GazeboSimLinkMessages, RefusesNonFiniteScalarFieldsInWheelImuAndLidarHeaders)
+{
+    const double non_finite_d[] = {std::numeric_limits<double>::quiet_NaN(),
+                                   std::numeric_limits<double>::infinity(),
+                                   -std::numeric_limits<double>::infinity()};
+    const float  non_finite_f[] = {std::numeric_limits<float>::quiet_NaN(),
+                                   std::numeric_limits<float>::infinity(),
+                                   -std::numeric_limits<float>::infinity()};
+
+    for (double bad_val : non_finite_d)
+    {
+        auto expectWheelStateRefused = [&](auto mutate, const char *field) {
+            WheelStateMsg msg;
+            mutate(msg, bad_val);
+            const auto  wire = encodeFrame({0, 1, 1000}, msg);
+            std::string refusal;
+            EXPECT_FALSE(decodeWheelState(wire.data(), wire.size(), refusal)) << field;
+            EXPECT_NE(refusal.find(field), std::string::npos) << refusal;
+        };
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.left_pos_rad = v; }, "left_pos_rad");
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.right_pos_rad = v; }, "right_pos_rad");
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.left_vel_rad_s = v; }, "left_vel_rad_s");
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.right_vel_rad_s = v; }, "right_vel_rad_s");
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.left_effort_nm = v; }, "left_effort_nm");
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.right_effort_nm = v; }, "right_effort_nm");
+        expectWheelStateRefused([](WheelStateMsg &m, double v) { m.bus_voltage_v = v; }, "bus_voltage_v");
+
+        auto expectWheelCmdRefused = [&](auto mutate, const char *field) {
+            WheelCmdMsg msg;
+            mutate(msg, bad_val);
+            const auto  wire = encodeFrame({0, 2, 1000}, msg);
+            std::string refusal;
+            EXPECT_FALSE(decodeWheelCmd(wire.data(), wire.size(), refusal)) << field;
+            EXPECT_NE(refusal.find(field), std::string::npos) << refusal;
+        };
+        expectWheelCmdRefused([](WheelCmdMsg &m, double v) { m.left_vel_rad_s = v; }, "left_vel_rad_s");
+        expectWheelCmdRefused([](WheelCmdMsg &m, double v) { m.right_vel_rad_s = v; }, "right_vel_rad_s");
+        expectWheelCmdRefused([](WheelCmdMsg &m, double v) { m.accel_limit_rad_s2 = v; }, "accel_limit_rad_s2");
+        expectWheelCmdRefused([](WheelCmdMsg &m, double v) { m.decel_limit_rad_s2 = v; }, "decel_limit_rad_s2");
+
+        for (std::size_t i = 0; i < 3u; ++i)
+        {
+            ImuSampleMsg imu;
+            imu.accel_mps2[i] = bad_val;
+            const auto  wire  = encodeFrame({0, 3, 1000}, imu);
+            std::string refusal;
+            EXPECT_FALSE(decodeImuSample(wire.data(), wire.size(), refusal)) << "accel_mps2[" << i << "]";
+            EXPECT_NE(refusal.find("accel_mps2"), std::string::npos) << refusal;
+        }
+        for (std::size_t i = 0; i < 3u; ++i)
+        {
+            ImuSampleMsg imu;
+            imu.gyro_rad_s[i] = bad_val;
+            const auto  wire  = encodeFrame({0, 4, 1000}, imu);
+            std::string refusal;
+            EXPECT_FALSE(decodeImuSample(wire.data(), wire.size(), refusal)) << "gyro_rad_s[" << i << "]";
+            EXPECT_NE(refusal.find("gyro_rad_s"), std::string::npos) << refusal;
+        }
+        for (std::size_t i = 0; i < 4u; ++i)
+        {
+            ImuSampleMsg imu;
+            imu.quat_xyzw[i] = bad_val;
+            const auto  wire = encodeFrame({0, 5, 1000}, imu);
+            std::string refusal;
+            EXPECT_FALSE(decodeImuSample(wire.data(), wire.size(), refusal)) << "quat_xyzw[" << i << "]";
+            EXPECT_NE(refusal.find("quat_xyzw"), std::string::npos) << refusal;
+        }
+    }
+
+    for (float bad_f : non_finite_f)
+    {
+        auto expectLidarRefused = [&](auto mutate, const char *field) {
+            LidarScanMsg scan;
+            scan.scan_start_ns       = 1000;
+            scan.scan_end_ns         = 2000;
+            scan.angle_min_rad       = 0.0f;
+            scan.angle_increment_rad = 0.01f;
+            scan.range_min_m         = 0.05f;
+            scan.range_max_m         = 25.0f;
+            scan.sweep_direction     = -1;
+            scan.ranges_m            = {1.0f};
+            mutate(scan, bad_f);
+            const auto  wire = encodeFrame({0, 6, 2000}, scan);
+            std::string refusal;
+            EXPECT_FALSE(decodeLidarScan(wire.data(), wire.size(), refusal)) << field;
+            EXPECT_NE(refusal.find(field), std::string::npos) << refusal;
+        };
+        expectLidarRefused([](LidarScanMsg &s, float v) { s.angle_min_rad = v; }, "angle_min_rad");
+        expectLidarRefused([](LidarScanMsg &s, float v) { s.angle_increment_rad = v; }, "angle_increment_rad");
+        expectLidarRefused([](LidarScanMsg &s, float v) { s.range_min_m = v; }, "range_min_m");
+        expectLidarRefused([](LidarScanMsg &s, float v) { s.range_max_m = v; }, "range_max_m");
+    }
+
+    // Per-beam Inf/NaN in ranges_m remains valid for no-return beams.
+    LidarScanMsg no_return_scan;
+    no_return_scan.scan_start_ns       = 1000;
+    no_return_scan.scan_end_ns         = 2000;
+    no_return_scan.angle_min_rad       = -1.5f;
+    no_return_scan.angle_increment_rad = 0.25f;
+    no_return_scan.range_min_m         = 0.05f;
+    no_return_scan.range_max_m         = 25.0f;
+    no_return_scan.sweep_direction     = -1;
+    no_return_scan.ranges_m            = {1.25f, std::numeric_limits<float>::infinity(),
+                                          std::numeric_limits<float>::quiet_NaN()};
+    const auto  no_ret_wire = encodeFrame({0, 7, 2000}, no_return_scan);
+    std::string refusal;
+    const auto  no_ret_dec = decodeLidarScan(no_ret_wire.data(), no_ret_wire.size(), refusal);
+    ASSERT_TRUE(no_ret_dec) << refusal;
+    ASSERT_EQ(no_ret_dec->payload.ranges_m.size(), 3u);
+    EXPECT_TRUE(std::isinf(no_ret_dec->payload.ranges_m[1]));
+    EXPECT_TRUE(std::isnan(no_ret_dec->payload.ranges_m[2]));
 }
 
 }  // namespace

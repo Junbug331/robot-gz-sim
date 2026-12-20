@@ -1573,6 +1573,181 @@ TEST(DiffDrivePluginPolicy, TorqueModeSeparatesDisabledCoastFromWatchdogActiveBr
     EXPECT_LT(rig.jointForceCmd(rig.right_joint), -5.0);
 }
 
+TEST(DiffDriveFidelityPolicy, PublishWindowVelocityAveragesBrownianNoiseAndLurchWithout1msSpike)
+{
+    using namespace std::chrono_literals;
+
+    // 1. Brownian slip noise at both 100 Hz (10 ms) and 50 Hz (20 ms): published velocity must
+    //    equal (pos(t2) - pos(t1)) / (t2 - t1), eliminating 1 ms sqrt(N) noise amplification.
+    for (double rate_hz : {100.0, 50.0})
+    {
+        RigFixture              rig;
+        DiffDriveFidelityPlugin plugin;
+        const std::string       tag         = (rate_hz > 75.0) ? "pub_avg_100hz" : "pub_avg_50hz";
+        const std::string       state_topic = "/test/" + tag + "/state";
+        plugin.Configure(
+            rig.model_ent,
+            parsePluginElement(
+                "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+                "<cmd_topic>/test/" + tag + "/cmd</cmd_topic>"
+                "<state_topic>" + state_topic + "</state_topic>"
+                "<ground_truth_topic>/test/" + tag + "/gt</ground_truth_topic>"
+                "<fault_topic>/test/" + tag + "/fault</fault_topic>"
+                "<delta_r_left>0.0</delta_r_left>"
+                "<delta_r_right>0.0</delta_r_right>"
+                "<effective_wheelbase_scale>1.0</effective_wheelbase_scale>"
+                "<slip_noise_lon_std>0.05</slip_noise_lon_std>"
+                "<slip_noise_yaw_std>0.04</slip_noise_yaw_std>"
+                "<encoder_ticks_per_rev>0</encoder_ticks_per_rev>"
+                "<noise_seed>424242</noise_seed>"
+                "<state_rate_hz>" + std::to_string(rate_hz) + "</state_rate_hz>"
+                "</plugin>"),
+            rig.ecm, rig.event_mgr);
+
+        std::mutex                          mutex;
+        std::condition_variable             cv;
+        std::vector<PluginWheelStatePacket> states;
+        gz::transport::Node                 sub_node;
+        sub_node.Subscribe(
+            state_topic,
+            std::function<void(const gz::msgs::Bytes &)>([&](const gz::msgs::Bytes &msg) {
+                PluginWheelStatePacket pkt;
+                if (decodePluginWheelState(msg.data(), pkt))
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    states.push_back(pkt);
+                    cv.notify_all();
+                }
+            }));
+
+        const int64_t total_ms = 200;
+        for (int64_t ms = 1; ms <= total_ms; ++ms)
+        {
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {0.01 * ms});
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {0.01 * ms});
+            plugin.PostUpdate(makeStep(ms, 1), rig.ecm);
+        }
+
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] {
+            return !states.empty() && states.back().sim_ns == total_ms * 1000000LL;
+        }));
+        const std::size_t expected_packets = (rate_hz > 75.0) ? 20u : 10u;
+        ASSERT_EQ(states.size(), expected_packets);
+
+        // Verify cumulative position is bit-identical to standalone DiffDriveEncoderModel with same seed.
+        DiffDriveFidelityConfig ref_cfg{};
+        ref_cfg.delta_r_left              = 0.0;
+        ref_cfg.delta_r_right             = 0.0;
+        ref_cfg.effective_wheelbase_scale = 1.0;
+        ref_cfg.slip_noise_lon_std        = 0.05;
+        ref_cfg.slip_noise_yaw_std        = 0.04;
+        ref_cfg.encoder_ticks_per_rev     = 0u;
+        ref_cfg.noise_seed                = 424242u;
+        DiffDriveEncoderModel ref_enc;
+        ref_enc.reset(ref_cfg.noise_seed);
+        for (int64_t ms = 1; ms <= total_ms; ++ms)
+        {
+            ref_enc.step(ref_cfg, 0.01 * ms, 0.01 * ms, 0.001, 1.0, false);
+        }
+        EXPECT_DOUBLE_EQ(states.back().left_pos_rad, ref_enc.output().enc_left_rad);
+        EXPECT_DOUBLE_EQ(states.back().right_pos_rad, ref_enc.output().enc_right_rad);
+
+        for (std::size_t k = 1u; k < states.size(); ++k)
+        {
+            const double dt_s      = static_cast<double>(states[k].sim_ns - states[k - 1u].sim_ns) * 1e-9;
+            const double exp_vel_l = (states[k].left_pos_rad - states[k - 1u].left_pos_rad) / dt_s;
+            const double exp_vel_r = (states[k].right_pos_rad - states[k - 1u].right_pos_rad) / dt_s;
+            EXPECT_NEAR(states[k].left_vel_rad_s, exp_vel_l, 1e-9) << "rate_hz=" << rate_hz << " k=" << k;
+            EXPECT_NEAR(states[k].right_vel_rad_s, exp_vel_r, 1e-9) << "rate_hz=" << rate_hz << " k=" << k;
+        }
+    }
+
+    // 2. Spin-stop lurch on a 1 ms tick inside a 10 ms publish window must average across pub_dt_s
+    //    rather than producing a 10x velocity spike (0.48 / 0.001 = 480 rad/s).
+    {
+        RigFixture              rig;
+        DiffDriveFidelityPlugin plugin;
+        const std::string       state_topic = "/test/pub_avg_lurch/state";
+        plugin.Configure(
+            rig.model_ent,
+            parsePluginElement(
+                "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+                "<cmd_topic>/test/pub_avg_lurch/cmd</cmd_topic>"
+                "<state_topic>" + state_topic + "</state_topic>"
+                "<ground_truth_topic>/test/pub_avg_lurch/gt</ground_truth_topic>"
+                "<fault_topic>/test/pub_avg_lurch/fault</fault_topic>"
+                "<delta_r_left>0.0</delta_r_left>"
+                "<delta_r_right>0.0</delta_r_right>"
+                "<effective_wheelbase_scale>1.0</effective_wheelbase_scale>"
+                "<slip_noise_lon_std>0.0</slip_noise_lon_std>"
+                "<slip_noise_yaw_std>0.0</slip_noise_yaw_std>"
+                "<start_stop_lurch_bias_rad>0.48</start_stop_lurch_bias_rad>"
+                "<encoder_ticks_per_rev>0</encoder_ticks_per_rev>"
+                "<noise_seed>93</noise_seed>"
+                "<state_rate_hz>100.0</state_rate_hz>"
+                "</plugin>"),
+            rig.ecm, rig.event_mgr);
+
+        std::mutex                          mutex;
+        std::condition_variable             cv;
+        std::vector<PluginWheelStatePacket> states;
+        gz::transport::Node                 sub_node;
+        sub_node.Subscribe(
+            state_topic,
+            std::function<void(const gz::msgs::Bytes &)>([&](const gz::msgs::Bytes &msg) {
+                PluginWheelStatePacket pkt;
+                if (decodePluginWheelState(msg.data(), pkt))
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    states.push_back(pkt);
+                    cv.notify_all();
+                }
+            }));
+
+        // Spin for ticks 1..19 (diff_rate = 2.0 rad/s >= 0.5), then stop abruptly on publish tick 20.
+        double pos_l = 0.0;
+        double pos_r = 0.0;
+        for (int64_t ms = 1; ms <= 20; ++ms)
+        {
+            if (ms <= 19)
+            {
+                pos_l -= 0.002;
+                pos_r += 0.002;
+            }
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {pos_l});
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {pos_r});
+            plugin.PostUpdate(makeStep(ms, 1), rig.ecm);
+        }
+
+        std::unique_lock<std::mutex> lock(mutex);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.size() >= 2u; }));
+        const double pub_dt_s  = static_cast<double>(states[1].sim_ns - states[0].sim_ns) * 1e-9;
+        const double exp_vel_l = (states[1].left_pos_rad - states[0].left_pos_rad) / pub_dt_s;
+        const double exp_vel_r = (states[1].right_pos_rad - states[0].right_pos_rad) / pub_dt_s;
+        EXPECT_NEAR(states[1].left_vel_rad_s, exp_vel_l, 1e-9);
+        EXPECT_NEAR(states[1].right_vel_rad_s, exp_vel_r, 1e-9);
+        EXPECT_LT(std::abs(states[1].left_vel_rad_s), 60.0);
+        EXPECT_LT(std::abs(states[1].right_vel_rad_s), 60.0);
+
+        // 3. Zero-slip steady velocity after Reset() reports exact commanded wheel velocity.
+        plugin.Reset(makeStep(0, 0), rig.ecm);
+        states.clear();
+        lock.unlock();
+        for (int64_t ms = 1; ms <= 20; ++ms)
+        {
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {0.005 * ms});
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {0.005 * ms});
+            plugin.PostUpdate(makeStep(ms, 1), rig.ecm);
+        }
+        lock.lock();
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.size() >= 2u; }));
+        EXPECT_NEAR(states[0].left_vel_rad_s, 5.0, 1e-9);
+        EXPECT_NEAR(states[1].left_vel_rad_s, 5.0, 1e-9);
+        EXPECT_NEAR(states[1].right_vel_rad_s, 5.0, 1e-9);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv)

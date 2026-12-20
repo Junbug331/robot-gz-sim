@@ -214,6 +214,12 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
 
     state_period_ns_   = static_cast<int64_t>(std::llround(1e9 / state_rate_hz_));
     next_state_sim_ns_ = 0;
+    last_sim_ns_       = 0;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        sim_paused_ = false;
+        pending_cmds_.clear();
+    }
     state_pub_         = node_.Advertise<gz::msgs::Bytes>(state_topic_);
     node_.Subscribe(cmd_topic_, &Gzs1ArmPlugin::onArmCmd, this);
     configured_ = true;
@@ -229,6 +235,7 @@ void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentM
     if (!configured_) return;
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
+        sim_paused_ = false;
         pending_cmds_.clear();
     }
     controller_.resetToInit();
@@ -238,6 +245,7 @@ void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentM
     self_collision_protective_stop_ = false;
     sensor_model_.reset(rng_seed_);
     next_state_sim_ns_ = 0;
+    last_sim_ns_       = 0;
     for (std::size_t i = 0; i < joints_.size(); ++i)
     {
         ecm.SetComponentData<gz::sim::components::JointPositionReset>(joints_[i], {cfg_.init_pos_rad[i]});
@@ -268,14 +276,35 @@ void Gzs1ArmPlugin::onArmCmd(const gz::msgs::Bytes &msg)
         gzwarn << "[Gzs1ArmPlugin] dropped arm_cmd: " << why << std::endl;
         return;
     }
-    std::lock_guard<std::mutex> lock(cmd_mutex_);
-    if (pending_cmds_.size() >= 64u) pending_cmds_.pop_front();
-    pending_cmds_.push_back(std::move(pkt));
+    bool dropped_paused = false;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        if (sim_paused_)
+        {
+            dropped_paused = true;
+        }
+        else
+        {
+            if (pending_cmds_.size() >= 64u) pending_cmds_.pop_front();
+            pending_cmds_.push_back(std::move(pkt));
+        }
+    }
+    if (dropped_paused)
+    {
+        gzwarn << "[Gzs1ArmPlugin] dropped arm_cmd while simulation is paused" << std::endl;
+    }
 }
 
 void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityComponentManager &ecm)
 {
-    if (!configured_ || info.paused) return;
+    if (!configured_) return;
+    if (info.paused)
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        sim_paused_ = true;
+        pending_cmds_.clear();
+        return;
+    }
     const std::size_t   n = joints_.size();
     std::vector<double> q_meas(n, 0.0);
     std::vector<double> q_vel(n, 0.0);
@@ -292,7 +321,15 @@ void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityCo
     std::deque<PluginArmCmdPacket> cmds;
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
-        cmds.swap(pending_cmds_);
+        if (sim_paused_)
+        {
+            sim_paused_ = false;
+            pending_cmds_.clear();
+        }
+        else
+        {
+            cmds.swap(pending_cmds_);
+        }
     }
     for (const auto &pkt : cmds)
     {
@@ -366,6 +403,13 @@ void Gzs1ArmPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::E
 {
     if (!configured_ || info.paused) return;
     const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    if (sim_ns < last_sim_ns_)
+    {
+        next_state_sim_ns_ = sim_ns;
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        pending_cmds_.clear();
+    }
+    last_sim_ns_ = sim_ns;
     if (sim_ns < next_state_sim_ns_) return;
     next_state_sim_ns_ = sim_ns + state_period_ns_;
 

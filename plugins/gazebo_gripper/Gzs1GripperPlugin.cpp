@@ -114,6 +114,12 @@ void Gzs1GripperPlugin::Configure(const gz::sim::Entity &entity, const std::shar
     last_out_ = controller_.step(0.0, cfg_.init_joint, 0.0, cfg_.init_joint * cfg_.mimic_multiplier, 0.0);
     state_period_ns_   = static_cast<int64_t>(std::llround(1e9 / state_rate_hz_));
     next_state_sim_ns_ = 0;
+    last_sim_ns_       = 0;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        sim_paused_ = false;
+        pending_cmds_.clear();
+    }
     state_pub_         = node_.Advertise<gz::msgs::Bytes>(state_topic_);
     node_.Subscribe(cmd_topic_, &Gzs1GripperPlugin::onGripperCmd, this);
     configured_ = true;
@@ -130,10 +136,12 @@ void Gzs1GripperPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityCompon
     if (!configured_) return;
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
+        sim_paused_ = false;
         pending_cmds_.clear();
     }
     controller_.resetToInit();
     next_state_sim_ns_ = 0;
+    last_sim_ns_       = 0;
     ecm.SetComponentData<gz::sim::components::JointPositionReset>(primary_joint_, {cfg_.init_joint});
     ecm.SetComponentData<gz::sim::components::JointForceCmd>(primary_joint_, {0.0});
     if (cfg_.has_mimic_joint)
@@ -159,14 +167,35 @@ void Gzs1GripperPlugin::onGripperCmd(const gz::msgs::Bytes &msg)
         gzwarn << "[Gzs1GripperPlugin] dropped gripper_cmd: " << why << std::endl;
         return;
     }
-    std::lock_guard<std::mutex> lock(cmd_mutex_);
-    if (pending_cmds_.size() >= 64u) pending_cmds_.pop_front();
-    pending_cmds_.push_back(pkt);
+    bool dropped_paused = false;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        if (sim_paused_)
+        {
+            dropped_paused = true;
+        }
+        else
+        {
+            if (pending_cmds_.size() >= 64u) pending_cmds_.pop_front();
+            pending_cmds_.push_back(pkt);
+        }
+    }
+    if (dropped_paused)
+    {
+        gzwarn << "[Gzs1GripperPlugin] dropped gripper_cmd while simulation is paused" << std::endl;
+    }
 }
 
 void Gzs1GripperPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityComponentManager &ecm)
 {
-    if (!configured_ || info.paused) return;
+    if (!configured_) return;
+    if (info.paused)
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        sim_paused_ = true;
+        pending_cmds_.clear();
+        return;
+    }
 
     double q_p = cfg_.init_joint;
     double v_p = 0.0;
@@ -192,7 +221,15 @@ void Gzs1GripperPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::Enti
     std::deque<PluginGripperCmdPacket> cmds;
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
-        cmds.swap(pending_cmds_);
+        if (sim_paused_)
+        {
+            sim_paused_ = false;
+            pending_cmds_.clear();
+        }
+        else
+        {
+            cmds.swap(pending_cmds_);
+        }
     }
 
     const double q_eff = cfg_.has_mimic_joint ? 0.5 * (q_p + q_m / cfg_.mimic_multiplier) : q_p;
@@ -220,6 +257,13 @@ void Gzs1GripperPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::si
 {
     if (!configured_ || info.paused) return;
     const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    if (sim_ns < last_sim_ns_)
+    {
+        next_state_sim_ns_ = sim_ns;
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        pending_cmds_.clear();
+    }
+    last_sim_ns_ = sim_ns;
     if (sim_ns < next_state_sim_ns_) return;
     next_state_sim_ns_ = sim_ns + state_period_ns_;
 

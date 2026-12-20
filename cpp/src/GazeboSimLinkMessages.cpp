@@ -353,6 +353,24 @@ std::optional<Decoded<WheelStateMsg>> decodeWheelState(const uint8_t *frame, std
     out.payload.left_effort_nm  = getF64(p + 32);
     out.payload.right_effort_nm = getF64(p + 40);
     out.payload.bus_voltage_v   = getF64(p + 48);
+    const auto checkFinite = [&](double val, const char *name) -> bool {
+        if (!std::isfinite(val))
+        {
+            refusal = std::string("GZ_WHEEL_STATE ") + name + " is non-finite";
+            return false;
+        }
+        return true;
+    };
+    if (!checkFinite(out.payload.left_pos_rad, "left_pos_rad") ||
+        !checkFinite(out.payload.right_pos_rad, "right_pos_rad") ||
+        !checkFinite(out.payload.left_vel_rad_s, "left_vel_rad_s") ||
+        !checkFinite(out.payload.right_vel_rad_s, "right_vel_rad_s") ||
+        !checkFinite(out.payload.left_effort_nm, "left_effort_nm") ||
+        !checkFinite(out.payload.right_effort_nm, "right_effort_nm") ||
+        !checkFinite(out.payload.bus_voltage_v, "bus_voltage_v"))
+    {
+        return std::nullopt;
+    }
     out.payload.enabled         = (enabled_byte == 1u);
     out.payload.fault_mask      = getU32(p + 60);
     return out;
@@ -381,6 +399,21 @@ std::optional<Decoded<WheelCmdMsg>> decodeWheelCmd(const uint8_t *frame, std::si
     out.payload.right_vel_rad_s    = getF64(p + 16);
     out.payload.accel_limit_rad_s2 = getF64(p + 24);
     out.payload.decel_limit_rad_s2 = getF64(p + 32);
+    const auto checkFinite = [&](double val, const char *name) -> bool {
+        if (!std::isfinite(val))
+        {
+            refusal = std::string("GZ_WHEEL_CMD ") + name + " is non-finite";
+            return false;
+        }
+        return true;
+    };
+    if (!checkFinite(out.payload.left_vel_rad_s, "left_vel_rad_s") ||
+        !checkFinite(out.payload.right_vel_rad_s, "right_vel_rad_s") ||
+        !checkFinite(out.payload.accel_limit_rad_s2, "accel_limit_rad_s2") ||
+        !checkFinite(out.payload.decel_limit_rad_s2, "decel_limit_rad_s2"))
+    {
+        return std::nullopt;
+    }
     return out;
 }
 
@@ -411,10 +444,25 @@ std::optional<Decoded<LidarScanMsg>> decodeLidarScan(const uint8_t *frame, std::
         refusal = "GZ_LIDAR_SCAN sweep_direction=" + std::to_string(out.payload.sweep_direction) + " is not +1 or -1";
         return std::nullopt;
     }
+    if (!std::isfinite(out.payload.angle_min_rad))
+    {
+        refusal = "GZ_LIDAR_SCAN angle_min_rad is non-finite";
+        return std::nullopt;
+    }
     if (!std::isfinite(out.payload.angle_increment_rad) || out.payload.angle_increment_rad < 0.0f)
     {
         refusal = "GZ_LIDAR_SCAN angle_increment_rad=" + std::to_string(out.payload.angle_increment_rad) +
                   " must be finite and >= 0";
+        return std::nullopt;
+    }
+    if (!std::isfinite(out.payload.range_min_m))
+    {
+        refusal = "GZ_LIDAR_SCAN range_min_m is non-finite";
+        return std::nullopt;
+    }
+    if (!std::isfinite(out.payload.range_max_m))
+    {
+        refusal = "GZ_LIDAR_SCAN range_max_m is non-finite";
         return std::nullopt;
     }
     if (out.payload.scan_end_ns < out.payload.scan_start_ns)
@@ -471,9 +519,33 @@ std::optional<Decoded<ImuSampleMsg>> decodeImuSample(const uint8_t *frame, std::
         return std::nullopt;
     }
     const uint8_t *p = frame + kHeaderBytes;
-    for (std::size_t i = 0; i < 3; ++i) out.payload.accel_mps2[i] = getF64(p + i * 8);
-    for (std::size_t i = 0; i < 3; ++i) out.payload.gyro_rad_s[i] = getF64(p + 24 + i * 8);
-    for (std::size_t i = 0; i < 4; ++i) out.payload.quat_xyzw[i] = getF64(p + 48 + i * 8);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        out.payload.accel_mps2[i] = getF64(p + i * 8);
+        if (!std::isfinite(out.payload.accel_mps2[i]))
+        {
+            refusal = "GZ_IMU_SAMPLE accel_mps2[" + std::to_string(i) + "] is non-finite";
+            return std::nullopt;
+        }
+    }
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        out.payload.gyro_rad_s[i] = getF64(p + 24 + i * 8);
+        if (!std::isfinite(out.payload.gyro_rad_s[i]))
+        {
+            refusal = "GZ_IMU_SAMPLE gyro_rad_s[" + std::to_string(i) + "] is non-finite";
+            return std::nullopt;
+        }
+    }
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        out.payload.quat_xyzw[i] = getF64(p + 48 + i * 8);
+        if (!std::isfinite(out.payload.quat_xyzw[i]))
+        {
+            refusal = "GZ_IMU_SAMPLE quat_xyzw[" + std::to_string(i) + "] is non-finite";
+            return std::nullopt;
+        }
+    }
     out.payload.flags = getU32(p + 80);
     return out;
 }

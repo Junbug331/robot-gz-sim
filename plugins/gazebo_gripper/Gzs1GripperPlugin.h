@@ -43,6 +43,7 @@ private:
     double          state_rate_hz_   = 50.0;
     int64_t         state_period_ns_ = 20000000LL;
     int64_t         next_state_sim_ns_ = 0;
+    int64_t         last_sim_ns_       = 0;
     bool            configured_      = false;
 
     gz::sim::Entity primary_joint_{gz::sim::kNullEntity};
@@ -53,6 +54,7 @@ private:
     GripperStepOutput       last_out_;
 
     std::mutex                         cmd_mutex_;
+    bool                               sim_paused_ = false;
     std::deque<PluginGripperCmdPacket> pending_cmds_;
 
     gz::transport::Node            node_;

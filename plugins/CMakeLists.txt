@@ -468,6 +468,29 @@ if(BUILD_TESTING)
     target_compile_options(test_depth_camera_cache PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_depth_camera_cache COMMAND test_depth_camera_cache)
 
+    add_executable(test_plugin_edge_fixes
+        tests/test_plugin_edge_fixes.cpp
+    )
+    target_include_directories(test_plugin_edge_fixes PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/fisheye_camera
+        ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_arm
+        ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_gripper
+        ${CMAKE_CURRENT_SOURCE_DIR}/orgo_lift
+    )
+    target_link_libraries(test_plugin_edge_fixes PRIVATE
+        Gzs1ArmPlugin
+        Gzs1GripperPlugin
+        FisheyeCameraPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest
+    )
+    target_compile_options(test_plugin_edge_fixes PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_plugin_edge_fixes COMMAND test_plugin_edge_fixes)
+
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp
     )
