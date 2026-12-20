@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Generate frozen precision-docking Gazebo worlds, nav graphs, and metadata.
+
+Ships ONLY frozen primitive SDF worlds, nav-graph nodes.json, and spawn/bay
+metadata JSON (NEVER a pre-built .pcd map; SLAM builds its own noisy map in-sim).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+OUT_DIR = REPO_ROOT / "worlds" / "docking"
+
+ROOM_HALF_X_M = 5.0
+ROOM_HALF_Y_M = 4.0
+WALL_THICKNESS_M = 0.20
+WALL_HEIGHT_M = 2.50
+
+CHARGER_WIDTH_M = 0.50
+CHARGER_DEPTH_M = 0.30
+CHARGER_HEIGHT_M = 0.40
+BAY_SIDE_WALL_CLEARANCE_M = 0.30
+BAY_SIDE_WALL_THICK_M = 0.15
+BAY_SIDE_WALL_HEIGHT_M = 0.60
+DOCK_CONTACT_GAP_M = 0.020
+
+
+@dataclass(frozen=True)
+class RobotDockSpec:
+    slug: str
+    robot_model: str
+    b_x_min_m: float
+    b_x_max_m: float
+    b_y_half_m: float
+    lidar_z_m: float
+    bay_side_depth_m: float
+
+
+SPECS: tuple[RobotDockSpec, ...] = (
+    RobotDockSpec(
+        slug="precision_docking_lifter",
+        robot_model="lifter_amr",
+        b_x_min_m=-0.680,
+        b_x_max_m=0.680,
+        b_y_half_m=0.360,
+        lidar_z_m=0.120,
+        bay_side_depth_m=0.80,
+    ),
+    RobotDockSpec(
+        slug="precision_docking_smart_cart",
+        robot_model="trolley_cart",
+        b_x_min_m=-0.375,
+        b_x_max_m=0.440,
+        b_y_half_m=0.243,
+        lidar_z_m=0.135,
+        bay_side_depth_m=0.60,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class BoxProp:
+    name: str
+    w_cx_m: float
+    w_cy_m: float
+    w_cz_m: float
+    sx_m: float
+    sy_m: float
+    sz_m: float
+    rgba: str
+
+
+STATIC_PROPS: tuple[BoxProp, ...] = (
+    # Asymmetric warehouse perimeter racks, crates, and structural columns for all-direction LiDAR localization.
+    BoxProp("rack_west_north", -4.40, 2.40, 1.00, 1.10, 2.20, 2.00, "0.28 0.36 0.46 1"),
+    BoxProp("pallet_west_mid", -4.35, -0.35, 0.45, 1.20, 1.00, 0.90, "0.58 0.44 0.28 1"),
+    BoxProp("rack_west_south", -4.40, -2.75, 1.00, 1.10, 1.80, 2.00, "0.28 0.36 0.46 1"),
+    BoxProp("crate_south_west", -2.30, -3.55, 0.50, 1.20, 0.75, 1.00, "0.54 0.42 0.27 1"),
+    BoxProp("rack_south_mid", 0.40, -3.55, 0.90, 1.60, 0.75, 1.80, "0.30 0.38 0.48 1"),
+    BoxProp("pillar_south_east", 3.50, -3.40, 1.20, 0.60, 0.60, 2.40, "0.48 0.50 0.52 1"),
+    BoxProp("column_ne", 3.80, 3.20, 1.20, 0.45, 0.45, 2.40, "0.48 0.50 0.52 1"),
+    BoxProp("crate_ne", 2.60, 3.55, 0.475, 0.90, 0.70, 0.95, "0.56 0.43 0.28 1"),
+    BoxProp("rack_nw", -2.50, 3.45, 0.90, 1.40, 0.90, 1.80, "0.28 0.36 0.46 1"),
+    BoxProp("crate_se", 4.45, -2.20, 0.70, 0.90, 0.70, 1.40, "0.52 0.40 0.26 1"),
+    BoxProp("column_sw", -3.20, -1.30, 1.20, 0.35, 0.35, 2.40, "0.48 0.50 0.52 1"),
+)
+
+
+def _box_model_xml(prop: BoxProp) -> str:
+    return (
+        f'    <model name="{prop.name}">\n'
+        f"      <static>true</static>\n"
+        f"      <pose>{prop.w_cx_m:.4f} {prop.w_cy_m:.4f} {prop.w_cz_m:.4f} 0 0 0</pose>\n"
+        f'      <link name="link">\n'
+        f'        <collision name="col">\n'
+        f"          <geometry><box><size>{prop.sx_m:.4f} {prop.sy_m:.4f} {prop.sz_m:.4f}</size></box></geometry>\n"
+        f"        </collision>\n"
+        f'        <visual name="vis">\n'
+        f"          <geometry><box><size>{prop.sx_m:.4f} {prop.sy_m:.4f} {prop.sz_m:.4f}</size></box></geometry>\n"
+        f"          <material><ambient>{prop.rgba}</ambient><diffuse>{prop.rgba}</diffuse></material>\n"
+        f"        </visual>\n"
+        f"      </link>\n"
+        f"    </model>"
+    )
+
+
+def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
+    """Build all static collision/visual boxes and exact docking bay / nav-graph geometry."""
+    boxes: list[BoxProp] = [
+        # Outer 10 m x 8 m room walls (interior x in [-5, +5], y in [-4, +4])
+        BoxProp("wall_north", 0.0, ROOM_HALF_Y_M + 0.5 * WALL_THICKNESS_M, 0.5 * WALL_HEIGHT_M,
+                2.0 * ROOM_HALF_X_M + 2.0 * WALL_THICKNESS_M, WALL_THICKNESS_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        BoxProp("wall_south", 0.0, -(ROOM_HALF_Y_M + 0.5 * WALL_THICKNESS_M), 0.5 * WALL_HEIGHT_M,
+                2.0 * ROOM_HALF_X_M + 2.0 * WALL_THICKNESS_M, WALL_THICKNESS_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        BoxProp("wall_east", ROOM_HALF_X_M + 0.5 * WALL_THICKNESS_M, 0.0, 0.5 * WALL_HEIGHT_M,
+                WALL_THICKNESS_M, 2.0 * ROOM_HALF_Y_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+        BoxProp("wall_west", -(ROOM_HALF_X_M + 0.5 * WALL_THICKNESS_M), 0.0, 0.5 * WALL_HEIGHT_M,
+                WALL_THICKNESS_M, 2.0 * ROOM_HALF_Y_M, WALL_HEIGHT_M, "0.78 0.80 0.82 1"),
+    ]
+
+    bay_inner_half_m = spec.b_y_half_m + BAY_SIDE_WALL_CLEARANCE_M
+    bay_wall_center_offset_m = bay_inner_half_m + 0.5 * BAY_SIDE_WALL_THICK_M
+
+    # Bay A (forward dock on East wall x = +5.0): charger face at x = 4.700 m
+    bay_a_charger_face_x_m = ROOM_HALF_X_M - CHARGER_DEPTH_M
+    bay_a_w_x_b_m = bay_a_charger_face_x_m - DOCK_CONTACT_GAP_M - spec.b_x_max_m
+    boxes.extend([
+        BoxProp(
+            "dock_a_charger",
+            ROOM_HALF_X_M - 0.5 * CHARGER_DEPTH_M, 0.0, 0.5 * CHARGER_HEIGHT_M,
+            CHARGER_DEPTH_M, CHARGER_WIDTH_M, CHARGER_HEIGHT_M, "0.14 0.58 0.24 1",
+        ),
+        BoxProp(
+            "dock_a_side_north",
+            ROOM_HALF_X_M - 0.5 * spec.bay_side_depth_m, bay_wall_center_offset_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+            spec.bay_side_depth_m, BAY_SIDE_WALL_THICK_M, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+        ),
+        BoxProp(
+            "dock_a_side_south",
+            ROOM_HALF_X_M - 0.5 * spec.bay_side_depth_m, -bay_wall_center_offset_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+            spec.bay_side_depth_m, BAY_SIDE_WALL_THICK_M, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+        ),
+    ])
+
+    # Bay B (backward dock on North wall y = +4.0, robot faces South yaw=-pi/2): charger face at y = 3.700 m
+    bay_b_charger_face_y_m = ROOM_HALF_Y_M - CHARGER_DEPTH_M
+    bay_b_w_y_b_m = bay_b_charger_face_y_m - DOCK_CONTACT_GAP_M - abs(spec.b_x_min_m)
+    boxes.extend([
+        BoxProp(
+            "dock_b_charger",
+            0.0, ROOM_HALF_Y_M - 0.5 * CHARGER_DEPTH_M, 0.5 * CHARGER_HEIGHT_M,
+            CHARGER_WIDTH_M, CHARGER_DEPTH_M, CHARGER_HEIGHT_M, "0.14 0.42 0.72 1",
+        ),
+        BoxProp(
+            "dock_b_side_east",
+            bay_wall_center_offset_m, ROOM_HALF_Y_M - 0.5 * spec.bay_side_depth_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+            BAY_SIDE_WALL_THICK_M, spec.bay_side_depth_m, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+        ),
+        BoxProp(
+            "dock_b_side_west",
+            -bay_wall_center_offset_m, ROOM_HALF_Y_M - 0.5 * spec.bay_side_depth_m, 0.5 * BAY_SIDE_WALL_HEIGHT_M,
+            BAY_SIDE_WALL_THICK_M, spec.bay_side_depth_m, BAY_SIDE_WALL_HEIGHT_M, "0.86 0.66 0.10 1",
+        ),
+    ])
+
+    boxes.extend(STATIC_PROPS)
+
+    nav_graph = {
+        "nodes": [
+            {
+                "id": 1,
+                "name": "dock_forward_east",
+                "x": round(bay_a_w_x_b_m, 6),
+                "y": 0.0,
+                "theta": 0.0,
+                "type": "charging",
+                "dock_direction": "forward",
+                "bypass": False,
+            },
+            {
+                "id": 2,
+                "name": "dock_backward_north",
+                "x": 0.0,
+                "y": round(bay_b_w_y_b_m, 6),
+                "theta": round(-0.5 * math.pi, 7),
+                "type": "charging",
+                "dock_direction": "backward",
+                "bypass": False,
+            },
+            {
+                "id": 3,
+                "name": "gen_hub",
+                "x": 0.0,
+                "y": 0.0,
+                "theta": None,
+                "type": "general",
+                "dock_direction": "none",
+                "bypass": False,
+            },
+            {
+                "id": 4,
+                "name": "gen_south_east",
+                "x": 1.5,
+                "y": -2.0,
+                "theta": None,
+                "type": "general",
+                "dock_direction": "none",
+                "bypass": False,
+            },
+            {
+                "id": 5,
+                "name": "gen_south_west",
+                "x": -1.3,
+                "y": -2.0,
+                "theta": None,
+                "type": "general",
+                "dock_direction": "none",
+                "bypass": False,
+            },
+            {
+                "id": 6,
+                "name": "gen_west",
+                "x": -1.7,
+                "y": 0.3,
+                "theta": None,
+                "type": "general",
+                "dock_direction": "none",
+                "bypass": False,
+            },
+        ],
+        "edges": [
+            {"id": 1, "from_id": 3, "to_id": 1, "type": "straight"},
+            {"id": 2, "from_id": 3, "to_id": 2, "type": "straight"},
+            {"id": 3, "from_id": 3, "to_id": 4, "type": "straight"},
+            {"id": 4, "from_id": 4, "to_id": 5, "type": "straight"},
+            {"id": 5, "from_id": 5, "to_id": 6, "type": "straight"},
+            {"id": 6, "from_id": 6, "to_id": 3, "type": "straight"},
+        ],
+    }
+
+    meta = {
+        "schema_version": 1,
+        "world_name": spec.slug,
+        "sdf_filename": f"{spec.slug}.sdf",
+        "nodes_filename": f"{spec.slug}_nodes.json",
+        "no_prebuilt_pcd_map": True,
+        "robot_model": spec.robot_model,
+        "room_interior_m": {"x": [-ROOM_HALF_X_M, ROOM_HALF_X_M], "y": [-ROOM_HALF_Y_M, ROOM_HALF_Y_M]},
+        "robot_b_bounds_m": {
+            "x_min": spec.b_x_min_m,
+            "x_max": spec.b_x_max_m,
+            "y_min": -spec.b_y_half_m,
+            "y_max": spec.b_y_half_m,
+            "lidar_z": spec.lidar_z_m,
+        },
+        "spawn_w_pose_b": {"x": 0.0, "y": 0.0, "yaw_rad": 0.0},
+        "bays": {
+            "dock_forward_east": {
+                "node_id": 1,
+                "dock_direction": "forward",
+                "charger_face_x_m": bay_a_charger_face_x_m,
+                "contact_face_gap_m": DOCK_CONTACT_GAP_M,
+                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M,
+                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4),
+                "w_pose_b": {"x": round(bay_a_w_x_b_m, 6), "y": 0.0, "yaw_rad": 0.0},
+            },
+            "dock_backward_north": {
+                "node_id": 2,
+                "dock_direction": "backward",
+                "charger_face_y_m": bay_b_charger_face_y_m,
+                "contact_face_gap_m": DOCK_CONTACT_GAP_M,
+                "side_wall_clear_per_side_m": BAY_SIDE_WALL_CLEARANCE_M,
+                "bay_clear_width_m": round(2.0 * bay_inner_half_m, 4),
+                "w_pose_b": {"x": 0.0, "y": round(bay_b_w_y_b_m, 6), "yaw_rad": round(-0.5 * math.pi, 7)},
+            },
+        },
+        "boxes": [
+            {
+                "name": b.name,
+                "w_center_m": [b.w_cx_m, b.w_cy_m, b.w_cz_m],
+                "size_m": [b.sx_m, b.sy_m, b.sz_m],
+            }
+            for b in boxes
+        ],
+    }
+    return boxes, {"nav_graph": nav_graph, "meta": meta}
+
+
+def render_sdf(spec: RobotDockSpec, boxes: list[BoxProp]) -> str:
+    models_xml = "\n\n".join(_box_model_xml(b) for b in boxes)
+    return f"""<?xml version="1.0"?>
+<sdf version="1.9">
+  <world name="{spec.slug}">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>0 0 8 0 0 0</pose>
+      <diffuse>0.85 0.85 0.85 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.4 0.2 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>40 40</size></plane></geometry>
+          <material><ambient>0.62 0.64 0.66 1</ambient><diffuse>0.62 0.64 0.66 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+{models_xml}
+  </world>
+</sdf>
+"""
+
+
+def write_all(out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for spec in SPECS:
+        boxes, payload = build_world_boxes(spec)
+        sdf_text = render_sdf(spec, boxes)
+        sdf_path = out_dir / f"{spec.slug}.sdf"
+        nodes_path = out_dir / f"{spec.slug}_nodes.json"
+        meta_path = out_dir / f"{spec.slug}_meta.json"
+
+        sdf_path.write_text(sdf_text, encoding="utf-8")
+        nodes_text = json.dumps(payload["nav_graph"], indent=2) + "\n"
+        nodes_path.write_text(nodes_text, encoding="utf-8")
+
+        meta = payload["meta"]
+        meta["sdf_sha256"] = hashlib.sha256(sdf_text.encode("utf-8")).hexdigest()
+        meta["nodes_sha256"] = hashlib.sha256(nodes_text.encode("utf-8")).hexdigest()
+        meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Generate frozen precision-docking SDF worlds and nav graphs.")
+    ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    args = ap.parse_args()
+    write_all(args.out_dir)
+    print(f"Wrote precision docking worlds into {args.out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

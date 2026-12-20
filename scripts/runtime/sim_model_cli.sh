@@ -83,8 +83,8 @@ handle_sim_query_cli() {
         exit 0
     fi
     if [ "$PRINT_RESOURCE_PATH" -eq 1 ]; then
-        printf '%s/models:%s/worlds:%s/worlds/basic:%s/worlds/warehouse:%s/worlds/factory:%s/worlds/human_interaction:%s/worlds/rolltainer:%s/worlds/cp_on_cells:%s/worlds/narrow_passage:%s/worlds/vision_lidar\n' \
-            "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR"
+        printf '%s/models:%s/worlds:%s/worlds/basic:%s/worlds/warehouse:%s/worlds/factory:%s/worlds/docking:%s/worlds/human_interaction:%s/worlds/rolltainer:%s/worlds/cp_on_cells:%s/worlds/narrow_passage:%s/worlds/vision_lidar\n' \
+            "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR"
         exit 0
     fi
     if [ -n "$RESOLVE_WORLD" ]; then
