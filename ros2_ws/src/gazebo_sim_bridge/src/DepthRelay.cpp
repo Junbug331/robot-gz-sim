@@ -291,19 +291,7 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
                 }
                 const int64_t frame_sim_ns =
                     static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL + msg->header.stamp.nanosec;
-                int64_t capture_ns = now;
-                if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
-                {
-                    const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
-                    if (now - updated_ns <= 2000000000LL)
-                    {
-                        const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
-                        if (mapped > 0 && mapped <= now && (now - mapped) <= 5000000000LL)
-                        {
-                            capture_ns = mapped;
-                        }
-                    }
-                }
+                int64_t capture_ns = mapSimStampToMonoNs(frame_sim_ns, now);
                 if (frame_sim_ns > 0 && stamp_tracker->last_sim_ns > 0 && frame_sim_ns < stamp_tracker->last_sim_ns)
                 {
                     stamp_tracker->last_sim_ns = 0;

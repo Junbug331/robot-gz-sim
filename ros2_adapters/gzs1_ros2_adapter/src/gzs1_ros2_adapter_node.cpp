@@ -5,9 +5,11 @@
 #include "gazebo_sim_policy/Ros2DiffDriveAdapterPolicy.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -46,14 +48,18 @@ public:
         const int imu_port         = declare_parameter<int>("imu_port", 26570);
         const int depth0_port      = declare_parameter<int>("depth0_port", 26575);
         const int depth1_port      = declare_parameter<int>("depth1_port", 26576);
-        const int arm_state_port   = declare_parameter<int>("arm_state_port", 26582);
-        const int arm_cmd_port     = declare_parameter<int>("arm_cmd_port", 26583);
+        const int arm_state_port     = declare_parameter<int>("arm_state_port", 26582);
+        const int arm_cmd_port       = declare_parameter<int>("arm_cmd_port", 26583);
+        const int gripper_state_port = declare_parameter<int>("gripper_state_port", 26584);
 
-        enable_sim_clock_ = declare_parameter<bool>("enable_sim_clock", true);
-        enable_lidar_1_   = declare_parameter<bool>("enable_lidar_1", false);
-        enable_depth_     = declare_parameter<bool>("enable_depth", false);
-        enable_arm_       = declare_parameter<bool>("enable_arm", false);
-        publish_tf_       = declare_parameter<bool>("publish_tf", true);
+        enable_sim_clock_   = declare_parameter<bool>("enable_sim_clock", true);
+        enable_lidar_1_     = declare_parameter<bool>("enable_lidar_1", false);
+        lidar0_upside_down_ = declare_parameter<bool>("lidar0_upside_down", false);
+        lidar1_upside_down_ = declare_parameter<bool>("lidar1_upside_down", false);
+        enable_depth_       = declare_parameter<bool>("enable_depth", false);
+        enable_arm_         = declare_parameter<bool>("enable_arm", false);
+        enable_gripper_     = declare_parameter<bool>("enable_gripper", false);
+        publish_tf_         = declare_parameter<bool>("publish_tf", true);
 
         kin_.wheel_radius_m        = declare_parameter<double>("wheel_radius_m", 0.08);
         kin_.wheel_separation_m    = declare_parameter<double>("wheel_separation_m", 0.50);
@@ -71,6 +77,29 @@ public:
         left_joint_   = declare_parameter<std::string>("left_joint", "left_wheel_joint");
         right_joint_  = declare_parameter<std::string>("right_joint", "right_wheel_joint");
 
+        const auto declared_arm_joints = declare_parameter<std::vector<std::string>>(
+            "arm_joint_names", {"arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"});
+        if (!declared_arm_joints.empty()) arm_traj_cfg_.expected_joint_names = declared_arm_joints;
+        arm_traj_cfg_.max_joint_vel_rad_s = declare_parameter<double>("arm_max_joint_vel_rad_s", 1.5);
+        arm_traj_cfg_.check_arm_clearance = declare_parameter<bool>("check_arm_clearance", true);
+
+        rcl_interfaces::msg::ParameterDescriptor gripper_joints_desc;
+        gripper_joints_desc.dynamic_typing = true;
+        const auto gripper_joints_val = declare_parameter(
+            "gripper_joint_names", rclcpp::ParameterValue(std::vector<std::string>{}), gripper_joints_desc);
+        if (gripper_joints_val.get_type() == rclcpp::ParameterType::PARAMETER_STRING_ARRAY)
+        {
+            gripper_joint_names_ = gripper_joints_val.get<std::vector<std::string>>();
+        }
+        gripper_joint_closed_ = declare_parameter<double>("gripper_joint_closed", -0.010);
+        gripper_joint_open_   = declare_parameter<double>("gripper_joint_open", 0.019);
+        last_gripper_pos_     = gripper_joint_closed_;
+
+        lift_joint_      = declare_parameter<std::string>("lift_joint", "");
+        last_lift_pos_m_ = declare_parameter<double>("initial_lift_height_m", 0.0);
+
+        const std::string depth0_frame = declare_parameter<std::string>("depth0_frame", "front_d455_depth_optical_frame");
+        const std::string depth1_frame = declare_parameter<std::string>("depth1_frame", "back_d455_depth_optical_frame");
         const int    depth_w     = declare_parameter<int>("depth_width", 64);
         const int    depth_h     = declare_parameter<int>("depth_height", 48);
         const double depth_fov_h = declare_parameter<double>("depth_fov_h_deg", 75.0);
@@ -93,14 +122,14 @@ public:
 
         if (enable_depth_)
         {
-            const auto lens = gazebo_sim::CameraLensConfig::fromPinholeFov(
+            const auto lens = gazebo_sim::makeAnalyticDepthPinholeLens(
                 static_cast<uint32_t>(depth_w > 0 ? depth_w : 64),
                 static_cast<uint32_t>(depth_h > 0 ? depth_h : 48),
                 depth_fov_h * kDegToRad,
                 depth_fov_v * kDegToRad);
-            const char *frames[2]      = {"front_depth_link", "back_depth_link"};
-            const char *img_topics[2]  = {"/depth_0/image", "/depth_1/image"};
-            const char *info_topics[2] = {"/depth_0/camera_info", "/depth_1/camera_info"};
+            const std::string frames[2]      = {depth0_frame, depth1_frame};
+            const char       *img_topics[2]  = {"/depth_0/image", "/depth_1/image"};
+            const char       *info_topics[2] = {"/depth_0/camera_info", "/depth_1/camera_info"};
             for (std::size_t i = 0; i < 2u; ++i)
             {
                 if (!gazebo_sim::buildRos2CameraInfoFromLens(lens, frames[i], depth_info_tmpl_[i], why))
@@ -135,6 +164,10 @@ public:
                 "/arm_controller/joint_trajectory", rclcpp::QoS(10),
                 [this](const trajectory_msgs::msg::JointTrajectory::SharedPtr m) { onArmTrajectory(m); });
         }
+        if (enable_gripper_)
+        {
+            gripper_sub_ = gzs1_ros2_adapter::connectSubSocket(zmq_ctx_, ep(gripper_state_port), 4096);
+        }
 
         cmd_vel_sub_ = create_subscription<geometry_msgs::msg::Twist>(
             "/cmd_vel", rclcpp::QoS(10),
@@ -161,6 +194,7 @@ public:
         gzs1_ros2_adapter::closeSocket(depth1_sub_);
         gzs1_ros2_adapter::closeSocket(arm_sub_);
         gzs1_ros2_adapter::closeSocket(arm_push_);
+        gzs1_ros2_adapter::closeSocket(gripper_sub_);
         if (zmq_ctx_)
         {
             zmq_ctx_term(zmq_ctx_);
@@ -181,6 +215,7 @@ private:
         std::vector<uint8_t> raw;
         if (clock_sub_ && gzs1_ros2_adapter::recvNonBlocking(clock_sub_, raw)) handleSimClock(raw);
         if (arm_sub_ && gzs1_ros2_adapter::recvNonBlocking(arm_sub_, raw)) handleArmState(raw);
+        if (gripper_sub_ && gzs1_ros2_adapter::recvNonBlocking(gripper_sub_, raw)) handleGripperState(raw);
         if (wheel_sub_ && gzs1_ros2_adapter::recvNonBlocking(wheel_sub_, raw)) handleWheelState(raw);
         if (lidar0_sub_ && gzs1_ros2_adapter::recvNonBlocking(lidar0_sub_, raw)) handleLidarScan(0u, raw);
         if (lidar1_sub_ && gzs1_ros2_adapter::recvNonBlocking(lidar1_sub_, raw)) handleLidarScan(1u, raw);
@@ -214,6 +249,26 @@ private:
         last_arm_eff_ = dec->payload.effort_nm;
     }
 
+    void handleGripperState(const std::vector<uint8_t> &raw)
+    {
+        std::string why;
+        const auto  dec = gazebo_sim_link::decodeGripperState(raw.data(), raw.size(), why);
+        if (!dec) return;
+        const auto  &p    = dec->payload;
+        const double norm = std::isfinite(p.position_norm) ? std::clamp(p.position_norm, 0.0, 1.0) : 0.0;
+        const double q    = gripper_joint_closed_ + norm * (gripper_joint_open_ - gripper_joint_closed_);
+        const double span = p.max_phys - p.min_phys;
+        const double qv =
+            (std::isfinite(p.velocity_phys) && std::isfinite(span) && std::abs(span) > 1e-9)
+                ? (p.velocity_phys * (gripper_joint_open_ - gripper_joint_closed_) / span)
+                : 0.0;
+        const double qe = std::isfinite(p.effort_phys) ? p.effort_phys : 0.0;
+        std::lock_guard<std::mutex> lock(state_mtx_);
+        last_gripper_pos_ = q;
+        last_gripper_vel_ = qv;
+        last_gripper_eff_ = qe;
+    }
+
     void handleWheelState(const std::vector<uint8_t> &raw)
     {
         std::string why;
@@ -225,13 +280,19 @@ private:
 
         gazebo_sim::Ros2OdomEstimate est{};
         std::vector<double>          arm_pos, arm_vel, arm_eff;
+        double                       grp_pos = 0.0, grp_vel = 0.0, grp_eff = 0.0;
+        double                       lift_pos = 0.0;
         {
             std::lock_guard<std::mutex> lock(state_mtx_);
-            est     = odom_integrator_.update(odom_ns, dec->payload.left_pos_rad, dec->payload.right_pos_rad,
-                                              dec->payload.left_vel_rad_s, dec->payload.right_vel_rad_s);
-            arm_pos = last_arm_pos_;
-            arm_vel = last_arm_vel_;
-            arm_eff = last_arm_eff_;
+            est      = odom_integrator_.update(odom_ns, dec->payload.left_pos_rad, dec->payload.right_pos_rad,
+                                               dec->payload.left_vel_rad_s, dec->payload.right_vel_rad_s);
+            arm_pos  = last_arm_pos_;
+            arm_vel  = last_arm_vel_;
+            arm_eff  = last_arm_eff_;
+            grp_pos  = last_gripper_pos_;
+            grp_vel  = last_gripper_vel_;
+            grp_eff  = last_gripper_eff_;
+            lift_pos = last_lift_pos_m_;
         }
 
         const auto stamp = activeStamp();
@@ -277,6 +338,23 @@ private:
             js.velocity.push_back(i < arm_vel.size() ? arm_vel[i] : 0.0);
             js.effort.push_back(i < arm_eff.size() ? arm_eff[i] : 0.0);
         }
+        if (enable_gripper_ && !gripper_joint_names_.empty())
+        {
+            for (const auto &gname : gripper_joint_names_)
+            {
+                js.name.push_back(gname);
+                js.position.push_back(grp_pos);
+                js.velocity.push_back(grp_vel);
+                js.effort.push_back(grp_eff);
+            }
+        }
+        if (!lift_joint_.empty())
+        {
+            js.name.push_back(lift_joint_);
+            js.position.push_back(lift_pos);
+            js.velocity.push_back(0.0);
+            js.effort.push_back(0.0);
+        }
         joint_state_pub_->publish(js);
     }
 
@@ -288,7 +366,8 @@ private:
         const auto  dec = gazebo_sim_link::decodeLidarScan(raw.data(), raw.size(), why);
         if (!dec) return;
         pub->publish(gzs1_ros2_adapter::toRosLaserScan(
-            dec->payload, activeStamp(), (sensor_id == 0u) ? lidar0_frame_ : lidar1_frame_));
+            dec->payload, activeStamp(), (sensor_id == 0u) ? lidar0_frame_ : lidar1_frame_,
+            (sensor_id == 0u) ? lidar0_upside_down_ : lidar1_upside_down_));
     }
 
     void handleImuSample(const std::vector<uint8_t> &raw)
@@ -371,12 +450,15 @@ private:
         zmq_send(arm_push_, mv_frm.data(), mv_frm.size(), ZMQ_DONTWAIT);
     }
 
-    bool enable_sim_clock_ = true;
-    bool enable_lidar_1_   = false;
-    bool enable_depth_     = false;
-    bool enable_arm_       = false;
-    bool publish_tf_       = true;
-    bool arm_enabled_sent_ = false;
+    bool enable_sim_clock_   = true;
+    bool enable_lidar_1_     = false;
+    bool lidar0_upside_down_ = false;
+    bool lidar1_upside_down_ = false;
+    bool enable_depth_       = false;
+    bool enable_arm_         = false;
+    bool enable_gripper_     = false;
+    bool publish_tf_         = true;
+    bool arm_enabled_sent_   = false;
 
     gazebo_sim::Ros2DiffDriveKinematics           kin_{};
     gazebo_sim::Ros2WheelOdomIntegrator           odom_integrator_{};
@@ -384,22 +466,31 @@ private:
     uint32_t                                      default_watchdog_ms_ = 400u;
     std::string                                   odom_frame_, base_frame_, lidar0_frame_, lidar1_frame_, imu_frame_;
     std::string                                   left_joint_, right_joint_;
+    std::vector<std::string>                      gripper_joint_names_;
+    double                                        gripper_joint_closed_ = -0.010;
+    double                                        gripper_joint_open_   = 0.019;
+    std::string                                   lift_joint_;
     std::array<gazebo_sim::Ros2CameraInfoData, 2> depth_info_tmpl_{};
 
-    void *zmq_ctx_    = nullptr;
-    void *clock_sub_  = nullptr;
-    void *wheel_sub_  = nullptr;
-    void *wheel_push_ = nullptr;
-    void *lidar0_sub_ = nullptr;
-    void *lidar1_sub_ = nullptr;
-    void *imu_sub_    = nullptr;
-    void *depth0_sub_ = nullptr;
-    void *depth1_sub_ = nullptr;
-    void *arm_sub_    = nullptr;
-    void *arm_push_   = nullptr;
+    void *zmq_ctx_     = nullptr;
+    void *clock_sub_   = nullptr;
+    void *wheel_sub_   = nullptr;
+    void *wheel_push_  = nullptr;
+    void *lidar0_sub_  = nullptr;
+    void *lidar1_sub_  = nullptr;
+    void *imu_sub_     = nullptr;
+    void *depth0_sub_  = nullptr;
+    void *depth1_sub_  = nullptr;
+    void *arm_sub_     = nullptr;
+    void *arm_push_    = nullptr;
+    void *gripper_sub_ = nullptr;
 
     std::mutex            state_mtx_, push_mtx_;
     std::vector<double>   last_arm_pos_, last_arm_vel_, last_arm_eff_;
+    double                last_gripper_pos_ = -0.010;
+    double                last_gripper_vel_ = 0.0;
+    double                last_gripper_eff_ = 0.0;
+    double                last_lift_pos_m_  = 0.0;
     std::atomic<int64_t>  latest_sim_time_ns_{0};
     std::atomic<uint32_t> wheel_cmd_seq_{0};
     std::atomic<uint32_t> arm_cmd_seq_{0};
@@ -424,6 +515,7 @@ int main(int argc, char **argv)
     rclcpp::init(argc, argv);
     auto node = std::make_shared<Gzs1Ros2AdapterNode>();
     rclcpp::spin(node);
+    node.reset();
     rclcpp::shutdown();
     return 0;
 }

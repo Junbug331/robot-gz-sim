@@ -301,6 +301,36 @@ def _parse_camera_default_resolution(sensors: dict, model_path: str) -> tuple[in
     return (candidates[0][1], candidates[0][2])
 
 
+def _arm_profile_from_model(arm_cfg: dict, has_gripper: bool) -> dict:
+    arm_model = str((arm_cfg or {}).get("model", "") or "").strip()
+    if arm_model == "open_manipulator_x":
+        return {
+            "arm_joint_names": ["joint1", "joint2", "joint3", "joint4"],
+            "arm_max_joint_vel_rad_s": 4.7997,
+            "check_arm_clearance": False,
+            "gripper_joint_names": ["gripper_left_joint", "gripper_right_joint"] if has_gripper else [],
+            "gripper_joint_closed": -0.010,
+            "gripper_joint_open": 0.019,
+        }
+    if arm_model == "so_arm101":
+        return {
+            "arm_joint_names": ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"],
+            "arm_max_joint_vel_rad_s": 4.7124,
+            "check_arm_clearance": False,
+            "gripper_joint_names": ["gripper"] if has_gripper else [],
+            "gripper_joint_closed": float((arm_cfg or {}).get("gripper_min_phys_rad", -0.174533)),
+            "gripper_joint_open": float((arm_cfg or {}).get("gripper_max_phys_rad", 1.74533)),
+        }
+    return {
+        "arm_joint_names": ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"],
+        "arm_max_joint_vel_rad_s": 1.5,
+        "check_arm_clearance": True,
+        "gripper_joint_names": [],
+        "gripper_joint_closed": -0.010,
+        "gripper_joint_open": 0.019,
+    }
+
+
 def load_robot_kinematics(robot: str, models_root: str) -> dict:
     model_path = os.path.join(models_root, robot, "model.yaml")
     if not os.path.isfile(model_path):
@@ -386,8 +416,14 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
             "dropout_prob": float(lcfg.get("dropout_prob", 0.0)),
             "heavy_tail_prob": float(lcfg.get("heavy_tail_prob", 0.0 if full_circle else 0.005)),
             "burst_dropout_prob": float(lcfg.get("burst_dropout_prob", 0.0 if full_circle else 0.001)),
+            "low_remission_max_range_m": float(lcfg.get("low_remission_max_range_m", 0.0)),
             "normal_intensity": float(lcfg.get("normal_intensity", 200.0)),
         }
+
+    has_arm = bool(capabilities.get("has_arm", False))
+    has_gripper = bool(capabilities.get("has_gripper", False))
+    can_lift_deck = bool(capabilities.get("can_lift_deck", False))
+    arm_profile = _arm_profile_from_model(data.get("arm", {}) or {}, has_gripper)
 
     return {
         "wheel_radius_m": float(geom.get("wheel_radius_m", 0.08)),
@@ -395,7 +431,15 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
         "max_wheel_speed_rad_s": float(limits.get("max_wheel_speed_rad_s", 25.0)),
         "has_depth": front_depth["present"] or back_depth["present"],
         "has_cameras": bool(cameras),
+        "has_arm": has_arm,
+        "has_gripper": has_gripper,
+        "can_lift_deck": can_lift_deck,
+        "lift_joint": "lift_deck_joint" if can_lift_deck else "",
+        "gz_lift_state_topic": f"/model/{robot}/lift_joint_state" if can_lift_deck else "",
+        "depth0_frame": f"{front_depth['ros_ns']}_depth_optical_frame",
+        "depth1_frame": f"{back_depth['ros_ns']}_depth_optical_frame",
         "supports_calibrated_lidar_mounts": bool(capabilities.get("calibrated_lidar_mounts", False)),
+        **arm_profile,
         "cameras": cameras,
         "camera_nominal_exposure_absolute": camera_nominal_exposures,
         "default_camera_width": default_cam_w,

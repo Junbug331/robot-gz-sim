@@ -50,6 +50,7 @@ from launch_lib.sensor_nodes import (
 )
 from launch_lib.transport_nodes import (
     build_gzs1_link_bridge_node,
+    build_ros2_adapter_params,
     build_seed_env_actions,
     declare_extra_launch_arguments,
 )
@@ -136,16 +137,14 @@ def _build_ros2_transport_nodes(kinematics: dict, sensor_opts: dict) -> list:
         package="gazebo_sim_bridge",
         executable="ros2_standard_adapter_node",
         parameters=[
-            {
-                "use_sim_time": True,
-                "wheel_radius_m": kinematics["wheel_radius_m"],
-                "wheel_separation_m": kinematics["wheel_separation_m"],
-                "max_wheel_speed_rad_s": kinematics["max_wheel_speed_rad_s"],
-                "default_watchdog_ms": int(sensor_opts["watchdog_ms"]),
-                "publish_tf": sensor_opts["publish_odom_tf"],
-                "enable_arm": sensor_opts["enable_arm"].lower() == "true",
-                "has_depth": kinematics["has_depth"],
-            }
+            build_ros2_adapter_params(
+                kinematics,
+                watchdog_ms=int(sensor_opts["watchdog_ms"]),
+                publish_tf=sensor_opts["publish_odom_tf"],
+                enable_arm=sensor_opts["enable_arm"].lower() == "true",
+                enable_gripper=sensor_opts["enable_gripper"].lower() == "true",
+                initial_lift_height_m=sensor_opts["initial_lift_h"],
+            )
         ],
         output="screen",
     )
@@ -238,6 +237,7 @@ def _build_robot_nodes(context, *args, **kwargs):
         get_package_share_directory=get_package_share_directory,
     )
     imu_remappings = [("/gazebo_sim/imu", "/imu")] if (use_ros2 and not use_gzs1) else []
+    imu_secondary_topic = "/imu" if (use_ros2 and use_gzs1) else ""
     imu_node = build_imu_node(
         defaults,
         derived_seeds,
@@ -245,6 +245,7 @@ def _build_robot_nodes(context, *args, **kwargs):
         imu_remappings,
         Node=Node,
         use_sim_time_stamp=use_ros2,
+        secondary_output_topic=imu_secondary_topic,
         robot=robot,
         kinematics=kinematics,
         sensor_opts=sensor_opts,

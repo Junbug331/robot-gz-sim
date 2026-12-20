@@ -127,21 +127,35 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
     sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());
 }
 
+int64_t GazeboSimLinkBridge::mapSimStampToMonoNs(int64_t frame_sim_ns, int64_t now_mono_ns)
+{
+    if (frame_sim_ns <= 0 || !has_sim_clock_offset_.load(std::memory_order_acquire)) return now_mono_ns;
+    int64_t clock_sim_ns  = 0;
+    int64_t clock_mono_ns = 0;
+    {
+        std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
+        clock_sim_ns  = anchor_clock_sim_ns_;
+        clock_mono_ns = anchor_clock_mono_ns_;
+    }
+    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+    return mapSimTimeToHostMonoNs(frame_sim_ns, clock_sim_ns, clock_mono_ns, now_mono_ns, sim_rate);
+}
+
 void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
 {
     if (shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
                            static_cast<int64_t>(msg.sim().nsec());
     const int64_t now_mono_ns = steadyNowNs();
-    if (sim_ns > 0)
-    {
-        sim_to_mono_offset_ns_.store(now_mono_ns - sim_ns, std::memory_order_relaxed);
-        sim_clock_mono_updated_ns_.store(now_mono_ns, std::memory_order_relaxed);
-        has_sim_clock_offset_.store(true, std::memory_order_release);
-    }
     gazebo_sim::SimRateUpdate rate_u;
     {
         std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
+        if (sim_ns > 0)
+        {
+            anchor_clock_sim_ns_  = sim_ns;
+            anchor_clock_mono_ns_ = now_mono_ns;
+            has_sim_clock_offset_.store(true, std::memory_order_release);
+        }
         rate_u = sim_rate_estimator_.update(sim_ns, now_mono_ns);
     }
     current_sim_rate_.store(rate_u.rate, std::memory_order_release);
@@ -175,32 +189,13 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
                       p.quat_xyzw[2] * p.quat_xyzw[2] + p.quat_xyzw[3] * p.quat_xyzw[3];
     p.flags = (std::isfinite(qn) && qn > 0.5) ? kImuFlagOrientationValid : 0u;
 
-    if (!imu_rate_scaled_upstream_)
-    {
-        const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
-        const bool   ori_ok   = (p.flags & kImuFlagOrientationValid) != 0u;
-        p.gyro_rad_s          = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
-        p.accel_mps2          = gazebo_sim::scaleAccelForHostClock(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate);
-    }
-
-    const int64_t stamped_ns  = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
-                                static_cast<int64_t>(msg->header.stamp.nanosec);
-    const int64_t now_mono_ns = steadyNowNs();
+    const int64_t stamped_ns    = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+                                  static_cast<int64_t>(msg->header.stamp.nanosec);
+    const int64_t now_mono_ns   = steadyNowNs();
     int64_t       stamp_mono_ns = now_mono_ns;
     if (imu_uses_sim_time_stamp_)
     {
-        if (stamped_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
-        {
-            const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
-            if (now_mono_ns - updated_ns <= 2000000000LL)
-            {
-                const int64_t mapped = stamped_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
-                if (mapped > 0 && mapped <= now_mono_ns && (now_mono_ns - mapped) <= 5000000000LL)
-                {
-                    stamp_mono_ns = mapped;
-                }
-            }
-        }
+        stamp_mono_ns = mapSimStampToMonoNs(stamped_ns, now_mono_ns);
     }
     else
     {
@@ -213,9 +208,27 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
 
     std::lock_guard<std::mutex> lock(imu_pub_mtx_);
     if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+    if (stamped_ns > 0 && last_imu_sim_ns_ > 0 && stamped_ns < last_imu_sim_ns_)
+    {
+        last_imu_sim_ns_      = 0;
+        imu_has_ref_gravity_  = false;
+        imu_ref_gravity_mps2_ = {0.0, 0.0, 9.80665};
+    }
+    if (!imu_rate_scaled_upstream_)
+    {
+        const bool                  ori_ok    = (p.flags & kImuFlagOrientationValid) != 0u;
+        const std::array<double, 3> ref_g_vec = gazebo_sim::resolveRefGravityForRateScale(
+            p.accel_mps2, p.gyro_rad_s, p.quat_xyzw, ori_ok, imu_has_ref_gravity_, imu_ref_gravity_mps2_);
+        const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+        if (sim_rate != 1.0)
+        {
+            p.gyro_rad_s = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
+            p.accel_mps2 =
+                gazebo_sim::scaleAccelForHostClockWithRefGravity(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate, ref_g_vec);
+        }
+    }
     if (imu_uses_sim_time_stamp_)
     {
-        if (stamped_ns > 0 && last_imu_sim_ns_ > 0 && stamped_ns < last_imu_sim_ns_) last_imu_sim_ns_ = 0;
         const bool sim_advanced = (stamped_ns <= 0) || (stamped_ns > last_imu_sim_ns_);
         if (sim_advanced && last_imu_mono_ns_ > 0 && stamp_mono_ns <= last_imu_mono_ns_)
         {
@@ -223,6 +236,10 @@ void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
         }
         if (stamped_ns > last_imu_sim_ns_) last_imu_sim_ns_ = stamped_ns;
         if (stamp_mono_ns > last_imu_mono_ns_) last_imu_mono_ns_ = stamp_mono_ns;
+    }
+    else if (stamped_ns > last_imu_sim_ns_)
+    {
+        last_imu_sim_ns_ = stamped_ns;
     }
     origin.stamp_mono_ns = stamp_mono_ns;
     encodeImuSampleInto(origin, p, imu_send_buf_);

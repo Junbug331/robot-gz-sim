@@ -519,6 +519,206 @@ class FleetSuiteTests(unittest.TestCase):
             self.assertEqual(ctl.returncode, 2)
             self.assertIn("REFUSED: unknown robot 'missing_bot'", ctl.stderr)
 
+    def test_fleet_sim_launch_frame_prefix_depth_gpu_lidar_gripper_and_gyro_bias(self) -> None:
+        import importlib.util
+        import json
+        import types
+
+        class _FakeNode:
+            def __init__(self, **kwargs):
+                self.package = kwargs.get("package")
+                self.executable = kwargs.get("executable")
+                self.name = kwargs.get("name")
+                self.parameters = kwargs.get("parameters", [])
+                self.arguments = kwargs.get("arguments", [])
+                self.remappings = kwargs.get("remappings", [])
+
+        class _FakeGroup:
+            def __init__(self, actions):
+                self.actions = actions
+
+        class _FakeAction:
+            def __init__(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+
+        class _FakeLC:
+            def __init__(self, name: str):
+                self.name = name
+
+            def perform(self, context: dict[str, str]) -> str:
+                return str(context.get(self.name, ""))
+
+        stub_names = (
+            "ament_index_python",
+            "ament_index_python.packages",
+            "launch",
+            "launch.actions",
+            "launch.event_handlers",
+            "launch.events",
+            "launch.substitutions",
+            "launch_ros",
+            "launch_ros.actions",
+            "launch_ros.parameter_descriptions",
+        )
+        saved = {name: sys.modules.get(name) for name in stub_names}
+        bridge_dir = os.path.join(SIM_DIR, "ros2_ws", "src", "gazebo_sim_bridge")
+        try:
+            for name in stub_names:
+                mod = types.ModuleType(name)
+                if name == "launch_ros.actions":
+                    mod.Node = _FakeNode  # type: ignore[attr-defined]
+                    mod.PushRosNamespace = _FakeAction  # type: ignore[attr-defined]
+                elif name == "launch.actions":
+                    mod.GroupAction = _FakeGroup  # type: ignore[attr-defined]
+                    mod.ExecuteProcess = _FakeAction  # type: ignore[attr-defined]
+                    mod.__getattr__ = lambda _attr: _FakeAction  # type: ignore[method-assign]
+                elif name == "launch.substitutions":
+                    mod.LaunchConfiguration = _FakeLC  # type: ignore[attr-defined]
+                    mod.Command = _FakeAction  # type: ignore[attr-defined]
+                elif name == "ament_index_python.packages":
+                    mod.get_package_share_directory = lambda _pkg: bridge_dir  # type: ignore[attr-defined]
+                else:
+                    mod.__getattr__ = lambda _attr: _FakeAction  # type: ignore[method-assign]
+                sys.modules[name] = mod
+
+            fleet_launch = os.path.join(bridge_dir, "launch", "fleet_sim.launch.py")
+            spec = importlib.util.spec_from_file_location("fleet_sim_launch_w2b_test", fleet_launch)
+            assert spec and spec.loader
+            fmod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(fmod)
+            fmod.MODELS_ROOT = os.path.join(SIM_DIR, "models")
+
+            with tempfile.TemporaryDirectory(prefix="fleet_w2b_") as td:
+                world = os.path.join(td, "w.sdf")
+                with open(world, "w", encoding="utf-8") as fh:
+                    fh.write('<sdf version="1.9"><world name="w"></world></sdf>\n')
+                raw_fleet = {
+                    "fleet_schema_version": 1,
+                    "world": "basic/calibration_room.sdf",
+                    "fleet_seed": 77,
+                    "transport_mode": "both",
+                    "robots": [
+                        {
+                            "name": "lifter_a",
+                            "model": "lifter_amr",
+                            "spawn": {"x": 0.0, "y": 0.0, "z": 0.02, "yaw": 0.0},
+                            "enable_depth": True,
+                        },
+                        {
+                            "name": "tb3_b",
+                            "model": "tb3_pi_omx",
+                            "spawn": {"x": 3.0, "y": 0.0, "z": 0.02, "yaw": 0.0},
+                            "enable_arm": True,
+                        },
+                    ],
+                }
+                resolved = validate_and_resolve_fleet(raw_fleet, sim_dir=SIM_DIR)
+                resolved["robots"][1]["enable_gripper"] = True
+                resolved["lidar_backend"] = "gpu_lidar"
+                fjson = os.path.join(td, "fleet.json")
+                with open(fjson, "w", encoding="utf-8") as fh:
+                    json.dump(resolved, fh)
+
+                actions = fmod._build_fleet_actions(
+                    {"fleet_json": fjson, "world": world, "headless": "true", "lidar_backend": "gpu_lidar", "gpu_lidar_sub_sweeps": "10"}
+                )
+                groups = [a for a in actions if isinstance(a, _FakeGroup)]
+                self.assertEqual(len(groups), 2)
+
+                # World patched with gz-sim-sensors-system for gpu_lidar.
+                gz_proc = [a for a in actions if isinstance(a, _FakeAction) and isinstance(a.kwargs.get("cmd"), list) and "gz" in a.kwargs["cmd"]][0]
+                patched_w = gz_proc.kwargs["cmd"][-1]
+                with open(patched_w, encoding="utf-8") as fh:
+                    self.assertIn("gz-sim-sensors-system", fh.read())
+
+                # Robot 0 (lifter_a): frame_prefix, depth bridges, gpu_lidar composer with prefixed frame_id.
+                g0_nodes = [n for n in groups[0].actions if isinstance(n, _FakeNode)]
+                imu0 = [n for n in g0_nodes if n.executable == "imu_noise_delay_node"][0]
+                self.assertEqual(imu0.parameters[0]["frame_prefix"], "lifter_a/")
+                br0 = [n for n in g0_nodes if n.name == "sensor_bridge"][0]
+                self.assertIn("/lifter_a/depth_0/image@sensor_msgs/msg/Image[gz.msgs.Image", br0.arguments)
+                self.assertIn("/lifter_a/depth_1/image@sensor_msgs/msg/Image[gz.msgs.Image", br0.arguments)
+                self.assertIn("/lifter_a/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan", br0.arguments)
+                comp0 = [a for a in groups[0].actions if isinstance(a, _FakeAction) and isinstance(a.kwargs.get("cmd"), list) and any("gpu_lidar_swept_composer.py" in str(x) for x in a.kwargs["cmd"])]
+                self.assertGreaterEqual(len(comp0), 1)
+                self.assertEqual(comp0[0].kwargs["cmd"][comp0[0].kwargs["cmd"].index("--frame-id") + 1], "lifter_a/lidar_0_link")
+                link0 = [n for n in g0_nodes if n.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertFalse(link0.parameters[0]["enable_lidar_0"])
+
+                # Robot 1 (tb3_b): imu_gyro_bias_rad_s, enable_gripper, 4-DOF arm params.
+                g1_nodes = [n for n in groups[1].actions if isinstance(n, _FakeNode)]
+                imu1 = [n for n in g1_nodes if n.executable == "imu_noise_delay_node"][0]
+                self.assertEqual(imu1.parameters[0]["frame_prefix"], "tb3_b/")
+                self.assertAlmostEqual(imu1.parameters[0]["gyro_bias_rad_s"][1], -0.00612, places=5)
+                rsp1 = [n for n in g1_nodes if n.executable == "robot_state_publisher"][0]
+                xacro1 = rsp1.parameters[0]["robot_description"].args[0].args[0]
+                self.assertIn("enable_gripper:=true", xacro1)
+                self.assertIn("lidar_backend:=gpu_lidar", xacro1)
+                link1 = [n for n in g1_nodes if n.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertTrue(link1.parameters[0]["enable_gripper"])
+                std1 = [n for n in g1_nodes if n.executable == "ros2_standard_adapter_node"][0]
+                self.assertTrue(std1.parameters[0]["enable_gripper"])
+                self.assertEqual(std1.parameters[0]["arm_joint_names"], ["joint1", "joint2", "joint3", "joint4"])
+
+            # container_launch.sh forwards lidar_backend in fleet launch branch too.
+            with open(os.path.join(SIM_DIR, "docker", "container_launch.sh"), encoding="utf-8") as fh:
+                claunch = fh.read()
+            fleet_blk = claunch.split('if [ -n "$FLEET_JSON" ]; then')[-1].split("\nelse\n")[0]
+            self.assertIn("lidar_backend:=", fleet_blk)
+        finally:
+            for name, orig in saved.items():
+                if orig is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = orig
+
+    def test_fleet_ctl_respawn_flags_and_container_world_resolution(self) -> None:
+        from unittest import mock
+
+        robot = {
+            "name": "bot_0",
+            "model": "tb3_pi_omx",
+            "spawn": {"x": 1.0, "y": 2.0, "z": 0.02, "yaw": 0.5},
+            "sensor_seeds": {
+                "wheel": 11, "lidar_0": 12, "lidar_1": 13, "depth_0": 14, "depth_1": 15,
+                "arm": 16, "camera_0": 17, "camera_1": 18,
+            },
+            "enable_lidar_1": False,
+            "enable_arm": True,
+            "enable_gripper": True,
+            "enable_depth": True,
+            "enable_cameras": True,
+            "camera_width": 1280,
+            "camera_height": 720,
+            "camera_fps": 15,
+            "slices_per_rev": 20,
+            "lidar_phase_offset_ns": 0,
+            "lidar_backend": "gpu_lidar",
+        }
+        script = fleet_ctl._build_spawn_script("warehouse", robot, (1.0, 2.0, 0.02, 0.5))
+        for tok in (
+            "enable_cameras:=true",
+            "camera_0_noise_seed:=17",
+            "camera_1_noise_seed:=18",
+            "camera_width:=1280",
+            "camera_height:=720",
+            "camera_fps:=15",
+            "enable_depth:=true",
+            "enable_gripper:=true",
+            "lidar_backend:=gpu_lidar",
+        ):
+            self.assertIn(tok, script)
+
+        # Container-side world resolution queries container instead of silently falling back to calibration_room.
+        with mock.patch.object(fleet_ctl, "_run_cmd", return_value="/world/jetty_demo/set_pose\n/world/jetty_demo/create\n"):
+            wname = fleet_ctl._resolve_world_name("", "/opt/gazebo_sim/worlds/warehouse/jetty_demo.sdf", container="fake_cid")
+            self.assertEqual(wname, "jetty_demo")
+
+        # When neither host file nor container resolves world name, fail closed instead of silently returning calibration_room.
+        with self.assertRaises(RuntimeError):
+            fleet_ctl._resolve_world_name("", "/nonexistent/world.sdf", container="")
+
 
 if __name__ == "__main__":
     unittest.main()

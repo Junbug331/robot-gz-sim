@@ -101,7 +101,8 @@ gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::s
                                            float angle_min_rad, float angle_increment_rad, int32_t sweep_direction,
                                            uint32_t num_beams, double min_range_m, double max_range_m,
                                            const std::vector<float> &ranges_buf,
-                                           const std::vector<float> &intensities_buf);
+                                           const std::vector<float> &intensities_buf,
+                                           bool upside_down = false);
 
 std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, int64_t end_sim_ns,
                                       float angle_min_rad, float angle_increment_rad, double min_range_m,

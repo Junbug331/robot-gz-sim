@@ -101,6 +101,9 @@ class ComposerConfig:
     physical_intensity_scaling: bool = False
     intensity_cos_floor: float = 0.15
     intensity_range_atten_k: float = 0.04
+    low_remission_dropout_prob: float = 0.0
+    low_remission_max_range_m: float = 0.0
+    low_remission_intensity: float = 40.0
     scan_phase_offset_ns: int = 0
     lone_ghost_rate_per_scan: float = 0.0
     lone_ghost_min_range_m: float = 0.25
@@ -132,6 +135,50 @@ class ComposedScan:
     intensities: np.ndarray     # float32[N]
     offsets_us: np.ndarray      # int32[N], monotonic us from sim_start_ns
     active_range_bias_m: float  # current OU thermal bias [m]
+
+
+def build_ros_laserscan_fields(composed: ComposedScan, upside_down: bool) -> dict:
+    """Build REP-117 ROS 2 sensor_msgs/LaserScan fields with ascending physical bearings when upside_down."""
+    dur_ns = max(0, composed.sim_end_ns - composed.sim_start_ns)
+    n = int(composed.ranges_m.size)
+    time_inc_s = (dur_ns * 1e-9 / float(n - 1)) if n > 1 else 0.0
+    signed_step = float(composed.sweep_direction) * float(composed.angle_increment_rad)
+    reverse_beams = False
+    if upside_down:
+        phys_step = -signed_step
+        abs_inc = abs(float(composed.angle_increment_rad))
+        if phys_step < 0.0:
+            dev_end = float(composed.angle_min_rad) + float(max(0, n - 1)) * signed_step
+            angle_min = -dev_end
+            angle_inc = abs_inc
+            angle_max = -float(composed.angle_min_rad)
+            reverse_beams = True
+        else:
+            angle_min = -float(composed.angle_min_rad)
+            angle_inc = abs_inc
+            angle_max = angle_min + float(max(0, n - 1)) * abs_inc
+    else:
+        angle_min = float(composed.angle_min_rad)
+        angle_inc = signed_step
+        angle_max = angle_min + float(max(0, n - 1)) * signed_step
+
+    ros_ranges = np.where(composed.ranges_m > 0.0, composed.ranges_m, np.inf).astype(np.float32)
+    ros_intensities = composed.intensities
+    if reverse_beams:
+        ros_ranges = ros_ranges[::-1]
+        ros_intensities = ros_intensities[::-1]
+
+    return {
+        "angle_min": float(angle_min),
+        "angle_max": float(angle_max),
+        "angle_increment": float(angle_inc),
+        "time_increment": float(time_inc_s),
+        "scan_time": float(composed.scan_period_s),
+        "range_min": float(composed.range_min_m),
+        "range_max": float(composed.range_max_m),
+        "ranges": ros_ranges.tolist(),
+        "intensities": ros_intensities.tolist(),
+    }
 
 
 def sanitize_sim_rate(rate: float, min_rate: float = 0.3, max_rate: float = 1.2) -> float:
@@ -383,6 +430,7 @@ class RollingShutterLidarComposer:
         self.fault_dropout_override = -1.0
         self.fault_silence = False
         self.fault_expire_sim_ns = 0
+        self._pending_fault_dur_ns = 0
 
     def _compute_span_ns(self, rev_period_ns: int) -> int:
         n = self.cfg.num_beams
@@ -415,6 +463,10 @@ class RollingShutterLidarComposer:
         self._last_published_end_ns = -1
         self._used_continuous_reproj = False
         self.active_range_bias_m = 0.0
+        self.fault_dropout_override = -1.0
+        self.fault_silence = False
+        self.fault_expire_sim_ns = 0
+        self._pending_fault_dur_ns = 0
         self._current_period_ns = self._nominal_period_ns
         self._current_span_ns = self._compute_span_ns(self._current_period_ns)
         self.pose_history.reset()
@@ -470,7 +522,17 @@ class RollingShutterLidarComposer:
             return True
         self.fault_dropout_override = dropout
         self.fault_silence = silence
-        self.fault_expire_sim_ns = (sim_ns + int(round(dur_s * 1e9))) if dur_s > 0.0 else 0
+        if dur_s > 0.0:
+            dur_ns = int(round(dur_s * 1e9))
+            if sim_ns > 0:
+                self.fault_expire_sim_ns = sim_ns + dur_ns
+                self._pending_fault_dur_ns = 0
+            else:
+                self.fault_expire_sim_ns = 0
+                self._pending_fault_dur_ns = dur_ns
+        else:
+            self.fault_expire_sim_ns = 0
+            self._pending_fault_dur_ns = 0
         return True
 
     def _ensure_lookup(self, raw_len: int, raw_angle_min: float, raw_angle_inc: float) -> np.ndarray:
@@ -493,9 +555,12 @@ class RollingShutterLidarComposer:
         self._phys_lookup = lookup
         return lookup
 
-    def _post_process_scan(self, ranges: np.ndarray, active_dropout: float) -> tuple[np.ndarray, np.ndarray]:
+    def _post_process_scan(
+        self, ranges: np.ndarray, active_dropout: float, record_edge_veiling: bool = False
+    ) -> tuple[np.ndarray, np.ndarray, list[tuple[int, float, float]]]:
         cfg = self.cfg
         out = ranges.astype(np.float64, copy=True)
+        edge_veiling_hits: list[tuple[int, float, float]] = []
 
         # Advance slow thermal range-bias drift once per revolution.
         if cfg.range_bias_rw_std > 0.0:
@@ -549,6 +614,8 @@ class RollingShutterLidarComposer:
                     mixed = r + frac * (far - r)
                     if cfg.min_range_m <= mixed <= cfg.max_range_m:
                         out[i] = mixed
+                        if record_edge_veiling:
+                            edge_veiling_hits.append((i, float(r), float(mixed)))
 
         # Near-edge stray perturbations (caster / thin-post speckles, matching applyEdgeStrayPass).
         if cfg.edge_stray_prob > 0.0 and out.size >= 2:
@@ -649,7 +716,7 @@ class RollingShutterLidarComposer:
                 cfg.normal_intensity,
                 self.rng,
             )
-        return out_f32, intens
+        return out_f32, intens, edge_veiling_hits
 
     def _fill_sector(
         self,
@@ -666,7 +733,7 @@ class RollingShutterLidarComposer:
         n = self.cfg.num_beams
         used_cont = False
         if self.active_captures > 1 and len(self.pose_history) > 0 and self._current_span_ns > 0 and n > 1:
-            denom = float(n if self.full_circle else (n - 1))
+            denom = float(max(1, n - 1))
             beam_idx = np.arange(i0, i1, dtype=np.float64)
             beam_off_ns = np.rint(beam_idx * float(self._current_span_ns) / denom).astype(np.int64)
             beam_t_ns = self._scan_start_ns + beam_off_ns
@@ -722,6 +789,10 @@ class RollingShutterLidarComposer:
         if self._last_sim_ns >= 0 and sim_ns < self._last_sim_ns:
             self.reset()
         self._last_sim_ns = sim_ns
+
+        if self._pending_fault_dur_ns > 0:
+            self.fault_expire_sim_ns = sim_ns + self._pending_fault_dur_ns
+            self._pending_fault_dur_ns = 0
 
         if self.fault_expire_sim_ns > 0 and sim_ns >= self.fault_expire_sim_ns:
             self.fault_dropout_override = -1.0
@@ -781,12 +852,51 @@ class RollingShutterLidarComposer:
             return None
 
         active_dropout = self.fault_dropout_override if self.fault_dropout_override >= 0.0 else self.cfg.dropout_prob
-        ranges_out, intensities_out = self._post_process_scan(raw_completed, active_dropout)
+        record_events = self._ghost_writer is not None
+        ranges_out, intensities_out, edge_veiling_hits = self._post_process_scan(
+            raw_completed, active_dropout, record_edge_veiling=record_events
+        )
 
         self._scan_seq += 1
         cmds_now = self._pending_ghost_cmds
         self._pending_ghost_cmds = []
         world_T_end = self.pose_history.sample_world_T_lidar(scan_end_ns) or self.pose_history.latest_world_T_lidar()
+        event_lines: list[str] = []
+        if record_events and edge_veiling_hits:
+            pose_ref = world_T_end if world_T_end is not None else Pose2D(0.0, 0.0, 0.0)
+            for beam_idx, orig_r, mixed_r in edge_veiling_hits:
+                dev_ang = self.angle_min_rad + float(beam_idx) * float(self.sweep_dir) * self.angle_inc_rad
+                phys_ang = -dev_ang if self.cfg.upside_down else dev_ang
+                w_ang = pose_ref.yaw_rad + phys_ang
+                wx = pose_ref.x_m + mixed_r * math.cos(w_ang)
+                wy = pose_ref.y_m + mixed_r * math.sin(w_ang)
+                event_lines.append(
+                    json.dumps(
+                        {
+                            "sim_ns": int(scan_end_ns),
+                            "scan_seq": int(self._scan_seq),
+                            "sensor_id": int(self.cfg.sensor_id),
+                            "link_name": self.cfg.frame_id,
+                            "kind": "edge_veiling",
+                            "tag": "edge_veiling",
+                            "ghost_id": 0,
+                            "sweep_k": 1,
+                            "lifetime_sweeps": 1,
+                            "beam_idx": int(beam_idx),
+                            "bearing_sensor_rad": round(dev_ang, 6),
+                            "range_m": round(mixed_r, 4),
+                            "true_range_m": round(orig_r, 4),
+                            "intensity": round(float(intensities_out[beam_idx]), 1),
+                            "world_x_m": round(wx, 4),
+                            "world_y_m": round(wy, 4),
+                            "lidar_world_x_m": round(pose_ref.x_m, 4),
+                            "lidar_world_y_m": round(pose_ref.y_m, 4),
+                            "lidar_world_yaw_rad": round(pose_ref.yaw_rad, 6),
+                        },
+                        separators=(",", ":"),
+                    )
+                    + "\n"
+                )
         ghost_lines = self.ghost_tracker.step_scan(
             rate_per_scan=self.cfg.lone_ghost_rate_per_scan,
             min_range_m=self.cfg.lone_ghost_min_range_m,
@@ -806,10 +916,12 @@ class RollingShutterLidarComposer:
             pending_cmds=cmds_now,
             ranges_f32=ranges_out,
             intensities_f32=intensities_out,
-            record_events=self._ghost_writer is not None,
+            record_events=record_events,
         )
-        if self._ghost_writer is not None and ghost_lines:
-            self._ghost_writer.write_lines(ghost_lines)
+        if ghost_lines:
+            event_lines.extend(ghost_lines)
+        if self._ghost_writer is not None and event_lines:
+            self._ghost_writer.write_lines(event_lines)
 
         # Enforce strict range > 0 <=> intensity > 0 invariant.
         intensities_out = np.where(ranges_out > 0.0, np.maximum(intensities_out, 1.0), 0.0).astype(np.float32)
@@ -950,6 +1062,7 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         heavy_tail_prob=args.heavy_tail_prob,
         heavy_tail_std_m=args.heavy_tail_std_m,
         edge_veiling_prob=args.edge_veiling_prob,
+        edge_jump_m=args.edge_jump_m,
         edge_stray_prob=args.edge_stray_prob,
         edge_stray_jump_m=args.edge_stray_jump_m,
         edge_stray_offset_min_m=args.edge_stray_offset_min_m,
@@ -971,7 +1084,11 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         beam_angle_jitter_rad=args.beam_angle_jitter_rad,
         period_jitter_std_s=args.period_jitter_std_s,
         normal_intensity=args.normal_intensity,
+        intensity_cos_floor=args.intensity_cos_floor,
         intensity_range_atten_k=args.intensity_range_atten_k,
+        low_remission_dropout_prob=args.low_remission_dropout_prob,
+        low_remission_max_range_m=args.low_remission_max_range_m,
+        low_remission_intensity=args.low_remission_intensity,
         scan_phase_offset_ns=args.scan_phase_offset_ns,
         physical_intensity_scaling=args.physical_intensity_scaling,
         lone_ghost_rate_per_scan=args.lone_ghost_rate_per_scan,
@@ -1083,26 +1200,23 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
                 return
             self._seq += 1
 
-            # 1. Publish ROS 2 LaserScan (REP-117: stamp = beam 0 sim time, time_increment > 0).
+            # 1. Publish ROS 2 LaserScan (REP-117: stamp = beam 0 sim time, ascending physical bearings when upside_down).
             dur_ns = max(0, composed.sim_end_ns - composed.sim_start_ns)
-            n = composed.ranges_m.size
-            time_inc_s = (dur_ns * 1e-9 / float(n - 1)) if n > 1 else 0.0
-            signed_step = float(composed.sweep_direction) * composed.angle_increment_rad
+            fields = build_ros_laserscan_fields(composed, cfg.upside_down)
 
             out_msg = LaserScan()
             out_msg.header.stamp.sec = int(composed.sim_start_ns // 1_000_000_000)
             out_msg.header.stamp.nanosec = int(composed.sim_start_ns % 1_000_000_000)
             out_msg.header.frame_id = composed.frame_id
-            out_msg.angle_min = float(composed.angle_min_rad)
-            out_msg.angle_increment = float(signed_step)
-            out_msg.angle_max = float(composed.angle_min_rad + (n - 1) * signed_step)
-            out_msg.time_increment = float(time_inc_s)
-            out_msg.scan_time = float(composed.scan_period_s)
-            out_msg.range_min = float(composed.range_min_m)
-            out_msg.range_max = float(composed.range_max_m)
-            ros_ranges = np.where(composed.ranges_m > 0.0, composed.ranges_m, np.inf).astype(np.float32)
-            out_msg.ranges = ros_ranges.tolist()
-            out_msg.intensities = composed.intensities.tolist()
+            out_msg.angle_min = fields["angle_min"]
+            out_msg.angle_increment = fields["angle_increment"]
+            out_msg.angle_max = fields["angle_max"]
+            out_msg.time_increment = fields["time_increment"]
+            out_msg.scan_time = fields["scan_time"]
+            out_msg.range_min = fields["range_min"]
+            out_msg.range_max = fields["range_max"]
+            out_msg.ranges = fields["ranges"]
+            out_msg.intensities = fields["intensities"]
             for pub in self._scan_pubs:
                 pub.publish(out_msg)
 
@@ -1155,7 +1269,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--out-topic", default="/lidar_0/scan")
     parser.add_argument("--ros2-alias-topic", default="")
     parser.add_argument("--fault-topic", default="/gazebo_sim/fault/lidar")
-    parser.add_argument("--ghost-topic", default="/gazebo_sim/ghost/lidar")
+    parser.add_argument("--ghost-topic", default="/gazebo_sim/fault/lidar_ghost")
     parser.add_argument("--reset-topic", default="/gazebo_sim/reset")
     parser.add_argument("--ground-truth-topic", default="/gazebo_sim/ground_truth")
     parser.add_argument("--bind-host", default="127.0.0.1")
@@ -1181,6 +1295,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--heavy-tail-prob", type=float, default=0.005)
     parser.add_argument("--heavy-tail-std-m", type=float, default=0.012)
     parser.add_argument("--edge-veiling-prob", type=float, default=0.0)
+    parser.add_argument("--edge-jump-m", type=float, default=0.25)
     parser.add_argument("--edge-stray-prob", type=float, default=0.0)
     parser.add_argument("--edge-stray-jump-m", type=float, default=0.25)
     parser.add_argument("--edge-stray-offset-min-m", type=float, default=0.13)
@@ -1202,7 +1317,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--beam-angle-jitter-rad", type=float, default=0.0)
     parser.add_argument("--period-jitter-std-s", type=float, default=0.0)
     parser.add_argument("--normal-intensity", type=float, default=200.0)
+    parser.add_argument("--intensity-cos-floor", type=float, default=0.15)
     parser.add_argument("--intensity-range-atten-k", type=float, default=0.04)
+    parser.add_argument("--low-remission-dropout-prob", type=float, default=0.0)
+    parser.add_argument("--low-remission-max-range-m", type=float, default=0.0)
+    parser.add_argument("--low-remission-intensity", type=float, default=40.0)
     parser.add_argument("--scan-phase-offset-ns", type=int, default=0)
     parser.add_argument("--physical-intensity-scaling", action="store_true")
     parser.add_argument("--lone-ghost-rate-per-scan", type=float, default=0.0)

@@ -110,17 +110,43 @@ inline bool recvNonBlocking(void *sock, std::vector<uint8_t> &out)
 
 inline sensor_msgs::msg::LaserScan toRosLaserScan(const gazebo_sim_link::LidarScanMsg &p,
                                                   const builtin_interfaces::msg::Time &stamp,
-                                                  const std::string &frame_id)
+                                                  const std::string &frame_id,
+                                                  bool upside_down = false)
 {
     sensor_msgs::msg::LaserScan scan;
     scan.header.stamp    = stamp;
     scan.header.frame_id = frame_id;
-    const float step     = p.angle_increment_rad * static_cast<float>(p.sweep_direction);
-    scan.angle_min       = p.angle_min_rad;
-    scan.angle_increment = step;
-    scan.angle_max       = p.ranges_m.empty()
-                               ? p.angle_min_rad
-                               : p.angle_min_rad + step * static_cast<float>(p.ranges_m.size() - 1u);
+    const std::size_t n  = p.ranges_m.size();
+    const float dev_step = p.angle_increment_rad * static_cast<float>(p.sweep_direction);
+    bool        reverse_beams = false;
+    if (upside_down)
+    {
+        const float phys_step = -dev_step;
+        const float abs_inc   = std::abs(p.angle_increment_rad);
+        if (phys_step < 0.0f)
+        {
+            const float dev_end  = (n > 0u) ? (p.angle_min_rad + dev_step * static_cast<float>(n - 1u))
+                                            : p.angle_min_rad;
+            scan.angle_min       = -dev_end;
+            scan.angle_increment = abs_inc;
+            scan.angle_max       = -p.angle_min_rad;
+            reverse_beams        = true;
+        }
+        else
+        {
+            const float out_min  = -p.angle_min_rad;
+            scan.angle_min       = out_min;
+            scan.angle_increment = abs_inc;
+            scan.angle_max       = (n > 0u) ? (out_min + abs_inc * static_cast<float>(n - 1u)) : out_min;
+        }
+    }
+    else
+    {
+        scan.angle_min       = p.angle_min_rad;
+        scan.angle_increment = dev_step;
+        scan.angle_max       = (n > 0u) ? (p.angle_min_rad + dev_step * static_cast<float>(n - 1u))
+                                        : p.angle_min_rad;
+    }
     scan.range_min       = p.range_min_m;
     scan.range_max       = p.range_max_m;
     scan.scan_time       = p.scan_end_ns >= p.scan_start_ns
@@ -132,14 +158,18 @@ inline sensor_msgs::msg::LaserScan toRosLaserScan(const gazebo_sim_link::LidarSc
             static_cast<double>(p.beam_time_offset_us.back() - p.beam_time_offset_us.front()) * 1e-6;
         scan.time_increment = static_cast<float>(span_s / static_cast<double>(p.beam_time_offset_us.size() - 1u));
     }
-    scan.ranges.resize(p.ranges_m.size());
-    const float inf = std::numeric_limits<float>::infinity();
-    for (std::size_t i = 0; i < p.ranges_m.size(); ++i)
+    scan.ranges.resize(n);
+    const float inf             = std::numeric_limits<float>::infinity();
+    const bool  has_intensities = (p.intensities.size() == n);
+    if (has_intensities) scan.intensities.resize(n);
+    for (std::size_t i = 0; i < n; ++i)
     {
-        const float r  = p.ranges_m[i];
-        scan.ranges[i] = (r <= 0.0f || !std::isfinite(r)) ? inf : r;
+        const std::size_t src = reverse_beams ? (n - 1u - i) : i;
+        const float       r   = p.ranges_m[src];
+        scan.ranges[i]        = (r <= 0.0f || !std::isfinite(r)) ? inf : r;
+        if (has_intensities) scan.intensities[i] = p.intensities[src];
     }
-    scan.intensities = p.intensities;
+    if (!has_intensities) scan.intensities = p.intensities;
     return scan;
 }
 

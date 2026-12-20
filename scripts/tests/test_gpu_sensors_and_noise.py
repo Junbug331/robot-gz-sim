@@ -801,7 +801,7 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                     self.assertGreater(float(cmd[cmd.index("--period-jitter-std-s") + 1]), 0.0)
 
                     raw_bridge = [a for a in actions if isinstance(a, _FakeNode) and a.name == "gpu_lidar_raw_bridge"][0]
-                    self.assertIn("/gazebo_sim/ghost/lidar@std_msgs/msg/String[gz.msgs.StringMsg", raw_bridge.arguments)
+                    self.assertIn("/gazebo_sim/fault/lidar_ghost@std_msgs/msg/String[gz.msgs.StringMsg", raw_bridge.arguments)
                     self.assertIn("/gazebo_sim/ground_truth@std_msgs/msg/String[gz.msgs.StringMsg", raw_bridge.arguments)
 
                     d455_nodes = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "d455_depth_processor_node"]
@@ -915,6 +915,179 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
         self.assertLess(med_i, 11800.0)
         c0.close()
         c1.close()
+
+    def test_gpu_lidar_upside_down_ros_laserscan_physical_bearings(self) -> None:
+        """ROS 2 LaserScan emitted for upside_down LiDARs uses ascending physical bearings while SWPT/GZS1 stays raw."""
+        # 1. CCW upside_down (arm_amr: fov=[-45, +225], 271 beams, 1 deg step, sweep=+1)
+        ranges_ccw = np.full(271, 5.0, dtype=np.float32)
+        intens_ccw = np.full(271, 200.0, dtype=np.float32)
+        # dev_bearing = -30 deg (index 15) -> phys_bearing = +30 deg!
+        ranges_ccw[15] = 1.25
+        intens_ccw[15] = 900.0
+        scan_ccw = glc.ComposedScan(
+            sensor_id=0, frame_id="lidar_0_link", sim_start_ns=1_000_000_000, sim_end_ns=1_050_000_000,
+            angle_min_rad=math.radians(-45.0), angle_increment_rad=math.radians(1.0), sweep_direction=1,
+            range_min_m=0.05, range_max_m=25.0, scan_period_s=1.0 / 15.0,
+            ranges_m=ranges_ccw, intensities=intens_ccw, offsets_us=np.zeros(271, dtype=np.int32),
+            active_range_bias_m=0.0,
+        )
+        ros_ccw = glc.build_ros_laserscan_fields(scan_ccw, upside_down=True)
+        self.assertAlmostEqual(ros_ccw["angle_min"], math.radians(-225.0), places=5)
+        self.assertAlmostEqual(ros_ccw["angle_max"], math.radians(45.0), places=5)
+        self.assertGreater(ros_ccw["angle_increment"], 0.0)
+        # Physical +30 deg is index 255 in [-225, +45]; physical -30 deg is index 195.
+        self.assertAlmostEqual(ros_ccw["ranges"][255], 1.25, places=3)
+        self.assertAlmostEqual(ros_ccw["intensities"][255], 900.0, places=1)
+        self.assertAlmostEqual(ros_ccw["ranges"][195], 5.0, places=3)
+
+        # 2. CW upside_down (trolley_cart: fov=[-180, +180], 360 beams, 1 deg step, sweep=-1)
+        ranges_cw = np.full(360, 6.0, dtype=np.float32)
+        intens_cw = np.full(360, 200.0, dtype=np.float32)
+        # dev(270) = +180 - 270 = -90 deg -> phys(270) = +90 deg!
+        ranges_cw[270] = 1.10
+        intens_cw[270] = 750.0
+        scan_cw = glc.ComposedScan(
+            sensor_id=0, frame_id="lidar_0_link", sim_start_ns=1_000_000_000, sim_end_ns=1_099_722_000,
+            angle_min_rad=math.radians(180.0), angle_increment_rad=math.radians(1.0), sweep_direction=-1,
+            range_min_m=0.03, range_max_m=25.0, scan_period_s=0.1,
+            ranges_m=ranges_cw, intensities=intens_cw, offsets_us=np.zeros(360, dtype=np.int32),
+            active_range_bias_m=0.0,
+        )
+        ros_cw = glc.build_ros_laserscan_fields(scan_cw, upside_down=True)
+        self.assertAlmostEqual(ros_cw["angle_min"], math.radians(-180.0), places=5)
+        self.assertAlmostEqual(ros_cw["angle_max"], math.radians(179.0), places=5)
+        self.assertGreater(ros_cw["angle_increment"], 0.0)
+        self.assertAlmostEqual(ros_cw["ranges"][270], 1.10, places=3)
+        self.assertAlmostEqual(ros_cw["intensities"][270], 750.0, places=1)
+        self.assertAlmostEqual(ros_cw["ranges"][90], 6.0, places=3)
+
+    def test_gpu_lidar_full_circle_beam_offset_no_double_scaling(self) -> None:
+        """Full-circle continuous beam_off_ns matches SweptLidarPoseHistory without (n-1)/n double-scaling."""
+        cfg = glc.ComposerConfig(
+            sensor_id=0, num_beams=360, fov_min_deg=-180.0, fov_max_deg=180.0,
+            scan_rate_hz=10.0, sweep_direction=1, upside_down=False, sub_sweeps_per_rev=10,
+            range_noise_std_m=0.0, range_noise_per_m=0.0, range_bias_rw_std=0.0,
+            heavy_tail_prob=0.0, burst_dropout_prob=0.0, seed=11,
+        )
+        composer = glc.RollingShutterLidarComposer(cfg)
+        raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 360.0), 360)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        raw = np.full(360, 4.0, dtype=np.float32)
+        t0 = 1_000_000_000
+        for k in range(15):
+            composer.ingest_pose(t0 + k * 10_000_000, 0.0, 0.0, 0.0)
+        composed = None
+        for step in range(composer.active_captures):
+            composed = composer.ingest_subscan(t0 + step * 10_000_000, raw, float(raw_angles[0]), raw_inc)
+        assert composed is not None
+        # Exact beam 359 offset = 359 / 360 * 100_000 us = 99722 us (double-scaled bug gave 99445 us).
+        expected_last_us = int(round(359.0 * 100_000_000.0 / 360.0)) // 1000
+        self.assertAlmostEqual(int(composed.offsets_us[-1]), expected_last_us, delta=2)
+
+    def test_gpu_lidar_pre_scan_and_post_reset_timed_fault_anchoring(self) -> None:
+        """Timed fault arriving before scan 1 or after reset anchors on the first active scan tick."""
+        cfg = glc.ComposerConfig(
+            sensor_id=0, num_beams=360, fov_min_deg=-180.0, fov_max_deg=180.0,
+            scan_rate_hz=10.0, sub_sweeps_per_rev=1, range_noise_std_m=0.0,
+            range_noise_per_m=0.0, range_bias_rw_std=0.0, heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0, seed=17,
+        )
+        composer = glc.RollingShutterLidarComposer(cfg)
+        raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 360.0), 360)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        raw = np.full(360, 3.0, dtype=np.float32)
+
+        # Inject 0.5 s silence BEFORE any scan arrives (sim_ns=0).
+        self.assertTrue(composer.apply_fault_command("0 -1.0 1 0.5", sim_ns=0))
+        # First scan at t=10.0 s anchors expiry to 10.5 s -> silenced!
+        self.assertIsNone(composer.ingest_subscan(10_000_000_000, raw, float(raw_angles[0]), raw_inc))
+        self.assertIsNone(composer.ingest_subscan(10_300_000_000, raw, float(raw_angles[0]), raw_inc))
+        # At t=10.6 s -> expired, scan resumes!
+        self.assertIsNotNone(composer.ingest_subscan(10_600_000_000, raw, float(raw_angles[0]), raw_inc))
+
+        # After reset, repeat anchoring on first post-reset tick.
+        composer.reset()
+        self.assertTrue(composer.apply_fault_command("0 -1.0 1 0.4", sim_ns=0))
+        self.assertIsNone(composer.ingest_subscan(20_000_000_000, raw, float(raw_angles[0]), raw_inc))
+        self.assertIsNotNone(composer.ingest_subscan(20_500_000_000, raw, float(raw_angles[0]), raw_inc))
+
+    def test_gpu_lidar_edge_veiling_logged_to_ghost_jsonl(self) -> None:
+        """edge_veiling hits write JSONL events matching SweptLidarPlugin when ghost_log_path is set."""
+        with tempfile.TemporaryDirectory(prefix="gpu_edge_veil_log_") as td:
+            log_path = pathlib.Path(td) / "veil.jsonl"
+            cfg = glc.ComposerConfig(
+                sensor_id=0, num_beams=360, fov_min_deg=-180.0, fov_max_deg=180.0,
+                scan_rate_hz=10.0, sub_sweeps_per_rev=1, range_noise_std_m=0.0,
+                range_noise_per_m=0.0, range_bias_rw_std=0.0, heavy_tail_prob=0.0,
+                burst_dropout_prob=0.0, edge_veiling_prob=1.0, edge_jump_m=0.25,
+                ghost_log_path=str(log_path), seed=23,
+            )
+            composer = glc.RollingShutterLidarComposer(cfg)
+            raw_angles = np.linspace(-math.pi, math.pi * (1.0 - 2.0 / 360.0), 360)
+            raw_inc = float(raw_angles[1] - raw_angles[0])
+            raw = np.full(360, 5.0, dtype=np.float32)
+            raw[100:120] = 1.5
+            composer.ingest_pose(1_000_000_000, 0.0, 0.0, 0.0)
+            scan = composer.ingest_subscan(1_000_000_000, raw, float(raw_angles[0]), raw_inc)
+            assert scan is not None
+            composer.close()
+            lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertGreaterEqual(len(lines), 2)
+            self.assertTrue(any('"kind":"edge_veiling"' in ln for ln in lines), lines)
+
+    def test_gpu_lidar_ghost_topic_and_cli_flags_wired_from_sensor_nodes(self) -> None:
+        """sensor_nodes.py wires /gazebo_sim/fault/lidar_ghost and all missing realism CLI flags."""
+        src = (SCRIPTS_DIR / "gpu_lidar_swept_composer.py").read_text(encoding="utf-8")
+        self.assertIn('default="/gazebo_sim/fault/lidar_ghost"', src)
+        for flag in (
+            "--edge-jump-m",
+            "--intensity-cos-floor",
+            "--low-remission-dropout-prob",
+            "--low-remission-max-range-m",
+            "--low-remission-intensity",
+        ):
+            self.assertIn(flag, src)
+
+        with tempfile.TemporaryDirectory(prefix="launch_gpu_cli_flags_") as tmp:
+            world = pathlib.Path(tmp) / "plain_world.sdf"
+            world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
+            with _load_launch_module() as mod:
+                ctx = {
+                    "world": str(world), "headless": "true", "robot": "lifter_amr", "sim_seed": "42",
+                    "transport_mode": "gzs1", "sim_backend": "cli", "enable_sim_clock": "false",
+                    "enable_depth": "false", "enable_cameras": "false", "camera_width": "640",
+                    "camera_height": "360", "camera_fps": "30", "publish_odom_tf": "true",
+                    "enable_wt901_imu": "true", "d455_depth_width": "848", "d455_depth_height": "480",
+                    "d455_depth_fps": "30", "d455_color_width": "848", "d455_color_height": "480",
+                    "d455_color_fps": "30", "depth_source": "analytic", "enable_lidar_1": "false",
+                    "lidar_backend": "gpu_lidar", "gpu_lidar_sub_sweeps": "10", "realism": "high",
+                    "lidar_edge_jump_m": "0.33", "lidar_intensity_cos_floor": "0.22",
+                    "lidar_stray_clutter_prob": "0.01", "lidar_stray_clutter_min_range_m": "0.30",
+                    "lidar_stray_clutter_max_range_m": "3.5",
+                    "enable_bumper_contact": "false", "enable_arm": "false", "imu_latency_s": "auto",
+                    "watchdog_ms": "auto", "lidar_noise_std_m": "auto", "lidar_scan_z_m": "auto",
+                    "slices_per_rev": "20", "zero_slip": "false", "use_slip_map": "false",
+                    "slip_map_uri": "", "unsafe_disable_watchdog_for_red_test": "false",
+                    "bind_host": "127.0.0.1", "spawn_x": "auto", "spawn_y": "auto", "spawn_z": "auto",
+                    "spawn_yaw": "auto", "initial_lift_height_m": "auto", "body_visual_xacro": "",
+                    "rig93_calibrated_lidar_mounts": "false",
+                }
+                actions = mod._build_robot_nodes(ctx)
+                composers = [
+                    a for a in actions
+                    if isinstance(a, _FakeAction)
+                    and isinstance(a.kwargs.get("cmd"), list)
+                    and any("gpu_lidar_swept_composer.py" in str(x) for x in a.kwargs["cmd"])
+                ]
+                self.assertEqual(len(composers), 1)
+                cmd = composers[0].kwargs["cmd"]
+                self.assertEqual(cmd[cmd.index("--edge-jump-m") + 1], "0.33")
+                self.assertEqual(cmd[cmd.index("--intensity-cos-floor") + 1], "0.22")
+                self.assertGreater(float(cmd[cmd.index("--low-remission-dropout-prob") + 1]), 0.0)
+                self.assertGreater(float(cmd[cmd.index("--low-remission-max-range-m") + 1]), 0.0)
+                self.assertEqual(cmd[cmd.index("--stray-clutter-prob") + 1], "0.01")
+                self.assertEqual(cmd[cmd.index("--stray-clutter-min-range-m") + 1], "0.30")
+                self.assertEqual(cmd[cmd.index("--stray-clutter-max-range-m") + 1], "3.5")
 
 
 if __name__ == "__main__":

@@ -56,4 +56,18 @@ install(DIRECTORY launch
     DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+    find_package(ament_cmake_gtest REQUIRED)
+    ament_add_gtest(test_gzs1_ros2_adapter_helpers
+        test/test_gzs1_ros2_adapter_helpers.cpp
+    )
+    target_include_directories(test_gzs1_ros2_adapter_helpers PRIVATE src)
+    target_link_libraries(test_gzs1_ros2_adapter_helpers
+        gzs1_wire_codec
+        PkgConfig::ZMQ
+        ${sensor_msgs_TARGETS}
+    )
+    target_compile_options(test_gzs1_ros2_adapter_helpers PRIVATE -Wall -Wextra -Werror=switch)
+endif()
+
 ament_package()

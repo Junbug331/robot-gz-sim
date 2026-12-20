@@ -149,6 +149,7 @@ if(BUILD_TESTING)
         test/test_transport_and_timing.cpp
         src/ImuNoiseDelayNode.cpp
         src/D455DepthProcessorNode.cpp
+        src/Ros2StandardAdapterNode.cpp
         src/GazeboSimLinkBridge.cpp
         src/SensorRelay.cpp
         src/ActuatorRelay.cpp
@@ -169,9 +170,12 @@ if(BUILD_TESTING)
         gz-transport::gz-transport
         gz-msgs::gz-msgs
         rclcpp::rclcpp
+        ${geometry_msgs_TARGETS}
         ${nav_msgs_TARGETS}
         ${sensor_msgs_TARGETS}
         ${std_msgs_TARGETS}
+        ${tf2_msgs_TARGETS}
+        ${trajectory_msgs_TARGETS}
         "${cpp_typesupport_target}"
     )
     target_compile_options(test_transport_and_timing PRIVATE -Wall -Wextra -Werror=switch)

@@ -32,6 +32,17 @@ struct Ros2CameraInfoData
     std::array<double, 12> p{};
 };
 
+// Build an analytic pinhole CameraLensConfig whose integer-indexed principal point
+// (cx = 0.5 * cols - 0.5, cy = 0.5 * rows - 0.5) matches DepthCameraRaycaster pixel centers
+// (c + 0.5, r + 0.5) and DepthCameraPlugin's emitted pinhole_cx/pinhole_cy metadata.
+inline CameraLensConfig makeAnalyticDepthPinholeLens(uint32_t cols, uint32_t rows, double fov_h_rad, double fov_v_rad)
+{
+    CameraLensConfig cfg = CameraLensConfig::fromPinholeFov(cols, rows, fov_h_rad, fov_v_rad);
+    cfg.cx               = 0.5 * static_cast<double>(cols) - 0.5;
+    cfg.cy               = 0.5 * static_cast<double>(rows) - 0.5;
+    return cfg;
+}
+
 // Build REP-104 sensor_msgs/CameraInfo arrays from a validated CameraLensConfig.
 //   - Standard lens with k4=k5=k6=0 -> "plumb_bob" (5 coeffs: k1, k2, p1, p2, k3)
 //   - Standard lens with non-zero k4..k6 -> "rational_polynomial" (8 coeffs)

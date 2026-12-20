@@ -16,9 +16,11 @@ namespace gazebo_sim_bridge
 ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     : rclcpp::Node("imu_noise_delay_node", options)
 {
-    const std::string raw_topic   = declare_parameter<std::string>("raw_topic", "/gazebo_sim/imu_raw");
-    const std::string out_topic   = declare_parameter<std::string>("out_topic", "/gazebo_sim/imu");
-    const std::string fault_topic = declare_parameter<std::string>("fault_topic", "/gazebo_sim/fault/imu");
+    const std::string raw_topic              = declare_parameter<std::string>("raw_topic", "/gazebo_sim/imu_raw");
+    const std::string out_topic              = declare_parameter<std::string>("out_topic", "/gazebo_sim/imu");
+    const std::string secondary_output_topic = declare_parameter<std::string>("secondary_output_topic", "");
+    frame_prefix_                            = declare_parameter<std::string>("frame_prefix", "");
+    const std::string fault_topic            = declare_parameter<std::string>("fault_topic", "/gazebo_sim/fault/imu");
     const std::string reset_topic = declare_parameter<std::string>("reset_topic", "");
     const std::string odom_topic  = declare_parameter<std::string>("odom_topic", "");
     const std::string wheel_state_gz_topic = declare_parameter<std::string>("wheel_state_gz_topic", "");
@@ -152,12 +154,17 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options)
     // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
     // and RELIABLE (default ros2 topic echo / Nav2 consumers) match under DDS/Zenoh RxO rules.
     out_pub_ = create_publisher<sensor_msgs::msg::Imu>(out_topic, rclcpp::QoS(20));
+    if (!secondary_output_topic.empty() && secondary_output_topic != out_topic)
+    {
+        secondary_out_pub_ = create_publisher<sensor_msgs::msg::Imu>(secondary_output_topic, rclcpp::QoS(20));
+    }
     release_queue_ = std::make_unique<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>>(
         [this](sensor_msgs::msg::Imu &&sample) {
             if (!rclcpp::ok()) return;
             try
             {
                 out_pub_->publish(sample);
+                if (secondary_out_pub_) secondary_out_pub_->publish(sample);
             }
             catch (const rclcpp::exceptions::RCLError &)
             {
@@ -561,6 +568,11 @@ void ImuNoiseDelayNode::onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg)
     if (silenced) return;
 
     sensor_msgs::msg::Imu out = *msg;
+    if (!frame_prefix_.empty() && !out.header.frame_id.empty() &&
+        out.header.frame_id.rfind(frame_prefix_, 0) != 0)
+    {
+        out.header.frame_id = frame_prefix_ + out.header.frame_id;
+    }
     // Stamp with monotonic CLOCK_MONOTONIC capture instant; release after stamp_latency_s_ + jitter.
     out.header.stamp.sec     = static_cast<int32_t>(stamp_ns / 1000000000LL);
     out.header.stamp.nanosec = static_cast<uint32_t>(stamp_ns % 1000000000LL);

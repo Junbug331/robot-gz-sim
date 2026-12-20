@@ -175,6 +175,139 @@ class Ros2PortabilityContractTests(unittest.TestCase):
                 else:
                     sys.modules[name] = orig
 
+    def test_transport_mode_both_imu_and_model_parameterized_ros2_adapter(self) -> None:
+        import tempfile
+
+        class _FakeNode:
+            def __init__(self, **kwargs):
+                self.package = kwargs.get("package")
+                self.executable = kwargs.get("executable")
+                self.name = kwargs.get("name")
+                self.parameters = kwargs.get("parameters", [])
+                self.arguments = kwargs.get("arguments", [])
+                self.remappings = kwargs.get("remappings", [])
+
+        class _FakeAction:
+            def __init__(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+
+        class _FakeLC:
+            def __init__(self, name: str):
+                self.name = name
+
+            def perform(self, context: dict[str, str]) -> str:
+                return str(context.get(self.name, ""))
+
+        stub_names = (
+            "ament_index_python",
+            "ament_index_python.packages",
+            "launch",
+            "launch.actions",
+            "launch.event_handlers",
+            "launch.events",
+            "launch.launch_description_sources",
+            "launch.substitutions",
+            "launch_ros",
+            "launch_ros.actions",
+            "launch_ros.parameter_descriptions",
+        )
+        saved = {name: sys.modules.get(name) for name in stub_names}
+        try:
+            for name in stub_names:
+                mod = types.ModuleType(name)
+                if name == "launch_ros.actions":
+                    mod.Node = _FakeNode  # type: ignore[attr-defined]
+                elif name == "launch.substitutions":
+                    mod.LaunchConfiguration = _FakeLC  # type: ignore[attr-defined]
+                    mod.Command = _FakeAction  # type: ignore[attr-defined]
+                elif name == "ament_index_python.packages":
+                    mod.get_package_share_directory = lambda _pkg: str(BRIDGE_DIR)  # type: ignore[attr-defined]
+                else:
+                    mod.__getattr__ = lambda _attr: _FakeAction  # type: ignore[method-assign]
+                sys.modules[name] = mod
+
+            base_path = BRIDGE_DIR / "launch" / "generic_diff_drive_sim.launch.py"
+            spec = importlib.util.spec_from_file_location("generic_diff_drive_sim_w2b_test", base_path)
+            assert spec and spec.loader
+            launch_mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(launch_mod)
+            launch_mod.MODELS_ROOT = str(MODELS_DIR)
+
+            with tempfile.TemporaryDirectory(prefix="ros2_w2b_") as tmp:
+                world = pathlib.Path(tmp) / "w.sdf"
+                world.write_text('<sdf version="1.9"><world name="w"/></sdf>\n', encoding="utf-8")
+
+                def _ctx(robot: str, transport_mode: str = "both", **ov: str) -> dict[str, str]:
+                    c = {
+                        "world": str(world), "headless": "true", "robot": robot, "sim_seed": "42",
+                        "transport_mode": transport_mode, "sim_backend": "cli",
+                        "enable_sim_clock": "false", "enable_depth": "false", "enable_cameras": "false",
+                        "camera_width": "auto", "camera_height": "auto", "camera_fps": "30",
+                        "publish_odom_tf": "true", "enable_wt901_imu": "true",
+                        "d455_depth_width": "848", "d455_depth_height": "480", "d455_depth_fps": "30",
+                        "d455_color_width": "848", "d455_color_height": "480", "d455_color_fps": "30",
+                        "depth_source": "analytic", "enable_lidar_1": "auto", "enable_arm": "true",
+                        "enable_gripper": "true", "imu_latency_s": "auto", "watchdog_ms": "auto",
+                        "lidar_noise_std_m": "auto", "lidar_scan_z_m": "auto", "slices_per_rev": "20",
+                        "zero_slip": "false", "use_slip_map": "false", "slip_map_uri": "",
+                        "unsafe_disable_watchdog_for_red_test": "false", "bind_host": "127.0.0.1",
+                        "spawn_x": "auto", "spawn_y": "auto", "spawn_z": "auto", "spawn_yaw": "auto",
+                        "initial_lift_height_m": "auto", "body_visual_xacro": "",
+                        "rig93_calibrated_lidar_mounts": "false",
+                    }
+                    c.update(ov)
+                    return c
+
+                # 1. transport_mode:=both publishes /imu via secondary_output_topic without remapping /gazebo_sim/imu.
+                actions_both = launch_mod._build_robot_nodes(_ctx("lifter_amr", transport_mode="both", enable_arm="false", enable_gripper="false"))
+                imu_both = [a for a in actions_both if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
+                self.assertEqual(imu_both.remappings, [])
+                self.assertEqual(imu_both.parameters[0].get("secondary_output_topic"), "/imu")
+                std_lifter = [a for a in actions_both if isinstance(a, _FakeNode) and a.executable == "ros2_standard_adapter_node"][0]
+                self.assertEqual(std_lifter.parameters[0]["depth0_frame"], "front_d455_depth_optical_frame")
+                self.assertEqual(std_lifter.parameters[0]["depth1_frame"], "back_d455_depth_optical_frame")
+                self.assertEqual(std_lifter.parameters[0]["lift_joint"], "lift_deck_joint")
+
+                # 2. 4-DOF tb3_burger_omx + 5-DOF tb3_pi_so101 + 6-DOF arm_amr parameterization.
+                for robot, exp_joints, exp_clr, exp_grp, exp_d0 in (
+                    ("tb3_burger_omx", ["joint1", "joint2", "joint3", "joint4"], False, ["gripper_left_joint", "gripper_right_joint"], "wrist_d435_depth_optical_frame"),
+                    ("tb3_pi_so101", ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"], False, ["gripper"], "wrist_d435_depth_optical_frame"),
+                    ("arm_amr", ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"], True, [], "front_d455_depth_optical_frame"),
+                ):
+                    with self.subTest(robot=robot):
+                        acts = launch_mod._build_robot_nodes(_ctx(robot, transport_mode="ros2"))
+                        std = [a for a in acts if isinstance(a, _FakeNode) and a.executable == "ros2_standard_adapter_node"][0]
+                        sp = std.parameters[0]
+                        self.assertEqual(sp["arm_joint_names"], exp_joints)
+                        self.assertEqual(sp["check_arm_clearance"], exp_clr)
+                        self.assertEqual(sp["gripper_joint_names"], exp_grp)
+                        self.assertEqual(sp["depth0_frame"], exp_d0)
+
+            # 3. gzs1_ros2_adapter.launch.py loads upside_down, arm_joint_names, depth frames, gripper, lift from model.yaml.
+            gzs1_launch = SIM_ROOT / "ros2_adapters" / "gzs1_ros2_adapter" / "launch" / "gzs1_ros2_adapter.launch.py"
+            gspec = importlib.util.spec_from_file_location("gzs1_ros2_adapter_launch_test", gzs1_launch)
+            assert gspec and gspec.loader
+            gmod = importlib.util.module_from_spec(gspec)
+            gspec.loader.exec_module(gmod)
+            meta_cart = gmod._load_model_params(str(MODELS_DIR), "trolley_cart")
+            self.assertTrue(meta_cart["lidar0_upside_down"])
+            meta_omx = gmod._load_model_params(str(MODELS_DIR), "tb3_burger_omx")
+            self.assertEqual(meta_omx["arm_joint_names"], ["joint1", "joint2", "joint3", "joint4"])
+            self.assertFalse(meta_omx["check_arm_clearance"])
+            self.assertEqual(meta_omx["depth0_frame"], "wrist_d435_depth_optical_frame")
+            self.assertEqual(meta_omx["gripper_joint_names"], ["gripper_left_joint", "gripper_right_joint"])
+            meta_lifter = gmod._load_model_params(str(MODELS_DIR), "lifter_amr")
+            self.assertEqual(meta_lifter["depth0_frame"], "front_d455_depth_optical_frame")
+            self.assertEqual(meta_lifter["depth1_frame"], "back_d455_depth_optical_frame")
+            self.assertEqual(meta_lifter["lift_joint"], "lift_deck_joint")
+        finally:
+            for name, orig in saved.items():
+                if orig is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = orig
+
 
 if __name__ == "__main__":
     unittest.main()
