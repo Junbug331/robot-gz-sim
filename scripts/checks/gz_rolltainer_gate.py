@@ -111,8 +111,11 @@ def _parse_model_yaml_sections(path: Path) -> tuple[dict[str, str], set[str]]:
     return capabilities, sensors
 
 
-def resolve_robot_gate_profile(robot: str, sim_root: Path = SIM_ROOT) -> RobotGateProfile:
+def resolve_robot_gate_profile(robot: str, sim_root: Path = SIM_ROOT, slot: int = 0) -> RobotGateProfile:
     """Derive active GZS1 streams, depth, and lift capabilities from models/<robot>/model.yaml."""
+    if not (0 <= slot <= 9):
+        raise ValueError(f"--slot must be in 0..9 (got {slot!r})")
+    port_offset = slot * 100
     model_yaml = sim_root / "models" / robot / "model.yaml"
     if not model_yaml.is_file():
         raise ValueError(f"model.yaml not found for --robot {robot!r}: {model_yaml}")
@@ -123,20 +126,20 @@ def resolve_robot_gate_profile(robot: str, sim_root: Path = SIM_ROOT) -> RobotGa
     has_back_depth = "back_depth" in sensors
 
     specs: list[tuple[str, int, int | None, int, float]] = [
-        ("sim_clock", 26549, 9, 0, 5.0),
-        ("wheel_state", 26550, 1, 0, 45.0),
-        ("lidar_0", 26560, 2, 0, 8.0),
+        ("sim_clock", 26549 + port_offset, 9, 0, 5.0),
+        ("wheel_state", 26550 + port_offset, 1, 0, 45.0),
+        ("lidar_0", 26560 + port_offset, 2, 0, 8.0),
     ]
     if has_lidar_1:
-        specs.append(("lidar_1", 26561, 2, 1, 8.0))
-    specs.append(("imu", 26570, 3, 0, 50.0))
+        specs.append(("lidar_1", 26561 + port_offset, 2, 1, 8.0))
+    specs.append(("imu", 26570 + port_offset, 3, 0, 50.0))
     if has_front_depth:
-        specs.append(("depth_0", 26575, 8, 0, 5.0))
+        specs.append(("depth_0", 26575 + port_offset, 8, 0, 5.0))
     if has_back_depth:
-        specs.append(("depth_1", 26576, 8, 1, 5.0))
-    specs.append(("ground_truth", 26595, None, 0, 5.0))
+        specs.append(("depth_1", 26576 + port_offset, 8, 1, 5.0))
+    specs.append(("ground_truth", 26595 + port_offset, None, 0, 5.0))
 
-    ports = sorted({s[1] for s in specs} | {26551})
+    ports = sorted({s[1] for s in specs} | {26551 + port_offset})
     return RobotGateProfile(
         robot=robot,
         can_lift_deck=can_lift_deck,
@@ -975,6 +978,7 @@ def build_launcher_cmd(
     run_meta_file: Path,
     run_id: str,
     seed: int | None,
+    slot: int = 0,
     dry_run: bool = False,
 ) -> list[str]:
     cmd = [
@@ -991,6 +995,8 @@ def build_launcher_cmd(
         "--enable-sim-clock",
         "--expose-ground-truth",
     ]
+    if slot > 0:
+        cmd.extend(["--slot", str(slot)])
     if enable_depth:
         cmd.append("--enable-depth")
     if enable_lift:
@@ -1108,7 +1114,8 @@ def run_single_iteration(
     work_dir: Path,
     profile: RobotGateProfile | None = None,
 ) -> dict[str, Any]:
-    prof = profile or resolve_robot_gate_profile(args.robot)
+    slot = int(getattr(args, "slot", 0))
+    prof = profile or resolve_robot_gate_profile(args.robot, slot=slot)
     enable_lift = prof.can_lift_deck and not args.no_lift
     run_id = f"gz_g6_{os.getpid()}_{int(time.time())}_r{repeat}"
     iter_dir = work_dir / f"repeat_{repeat}"
@@ -1130,6 +1137,7 @@ def run_single_iteration(
         run_meta_file=run_meta_file,
         run_id=run_id,
         seed=args.seed,
+        slot=slot,
     )
     env = os.environ.copy()
     if args.seed is not None:
@@ -1328,6 +1336,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="stroke",
         help="OrgoLift can2 verification mode (default: stroke)",
     )
+    parser.add_argument(
+        "--slot",
+        type=int,
+        default=int(os.environ.get("BUILDPOOL_SIM_SLOT", os.environ.get("GAZEBO_SIM_SLOT", "0")) or "0"),
+        help="Parallel simulation slot 0..9 (default: $BUILDPOOL_SIM_SLOT / $GAZEBO_SIM_SLOT / 0)",
+    )
     parser.add_argument("--no-lift", action="store_true", help="Skip OrgoLift virtual CAN verification")
     parser.add_argument(
         "--seed",
@@ -1359,6 +1373,12 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError(f"invalid --robot stem: {args.robot!r}")
     if args.seed is not None and not (1 <= args.seed <= 0xFFFFFFFF):
         raise ValueError(f"--seed must be in 1..4294967295 (got {args.seed!r})")
+    slot = int(getattr(args, "slot", 0))
+    if not (0 <= slot <= 9):
+        raise ValueError(f"--slot must be in 0..9 (got {slot!r})")
+    leased_slot = os.environ.get("BUILDPOOL_SIM_SLOT", "").strip()
+    if leased_slot and str(slot) != leased_slot:
+        raise ValueError(f"--slot {slot} conflicts with leased BUILDPOOL_SIM_SLOT={leased_slot!r}")
 
 
 def _require(condition: bool, message: str) -> None:
@@ -1412,7 +1432,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_self_test()
 
     try:
-        profile = resolve_robot_gate_profile(args.robot)
+        profile = resolve_robot_gate_profile(args.robot, slot=args.slot)
     except ValueError as exc:
         print(f"[gz_rolltainer_gate] REFUSED: {exc}", file=sys.stderr)
         return 2
@@ -1431,6 +1451,7 @@ def main(argv: list[str] | None = None) -> int:
             run_meta_file=Path("/tmp/unused.meta"),
             run_id="gz_g6_dry_run",
             seed=args.seed,
+            slot=args.slot,
             dry_run=True,
         )
         proc = subprocess.run(cmd, text=True, capture_output=True, timeout=30.0)

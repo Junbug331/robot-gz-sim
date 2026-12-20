@@ -88,11 +88,23 @@ start_sim_container_and_relays() {
     checked_mktemp -d -p "$control_base" gazebo_sim_control.XXXXXX || exit 1
     CONTROL_DIR="$CHECKED_MKTEMP_PATH"
     local docker_err_file="${CONTROL_DIR}/docker_run.err"
+    local docker_timeout_s="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-30}"
+    if ! [[ "$docker_timeout_s" =~ ^[1-9][0-9]*$ ]]; then
+        docker_timeout_s=30
+    fi
     local docker_rc=0
     set +e
-    CONTAINER_ID="$("${DOCKER_ARGS[@]}" 2>"$docker_err_file")"
+    CONTAINER_ID="$(timeout --kill-after=5s "${docker_timeout_s}s" "${DOCKER_ARGS[@]}" 2>"$docker_err_file")"
     docker_rc=$?
     set -e
+    if [ "$docker_rc" -eq 124 ] || [ "$docker_rc" -eq 137 ]; then
+        timeout 5 docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+        local host_tag
+        host_tag="$(hostname 2>/dev/null || echo unknown)"
+        echo "[run_gazebo_sim] FATAL: docker run -d timed out after ${docker_timeout_s}s on ${host_tag} (image=${IMAGE}, gpu=${RESOLVED_GPU}, container=${CONTAINER_NAME}); dockerd/containerd may be stalled (check 'docker ps -a' for Created containers)." >&2
+        emit_sim_fail DOCKER_RUN_TIMEOUT "docker run -d timed out after ${docker_timeout_s}s on ${host_tag} (image=${IMAGE}, gpu=${RESOLVED_GPU})"
+        exit 124
+    fi
     if [ "$docker_rc" -ne 0 ]; then
         local docker_err gpu_cause
         docker_err="$(tr '\r\n' '  ' <"$docker_err_file" | sed 's/  */ /g; s/^ //; s/ $//')"

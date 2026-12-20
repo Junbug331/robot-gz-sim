@@ -327,13 +327,33 @@ if [ "$GPU_DRIVER_VERSION" = "$FIRST_GPU_LINE" ]; then GPU_DRIVER_VERSION="unkno
 OGRE2_READY=0
 OGRE2_DETAIL=""
 
+DOCKER_PROBE_TIMEOUT_S="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-20}"
+if ! [[ "$DOCKER_PROBE_TIMEOUT_S" =~ ^[1-9][0-9]*$ ]]; then
+    DOCKER_PROBE_TIMEOUT_S=20
+fi
+
+cleanup_probe_container_by_id() {
+    local pid_label="$1"
+    [ -n "$pid_label" ] || return 0
+    local cids cid
+    cids="$(timeout 5 docker ps -aq --filter "label=gazebo_sim_probe_id=${pid_label}" 2>/dev/null || true)"
+    for cid in $cids; do
+        timeout 5 docker rm -f "$cid" >/dev/null 2>&1 || true
+    done
+}
+
 run_egl_probe_mode() {
     local mode="$1"
+    local probe_id="$2"
     local -a gpu_flags=()
     if [ "$mode" = "gpus" ]; then
         gpu_flags=(--gpus all)
     else
         gpu_flags=(--runtime=nvidia)
+    fi
+    local -a extra_labels=()
+    if [ -n "${BUILDPOOL_SIM_RUN_ID:-}" ]; then
+        extra_labels+=(--label "buildpool_run=${BUILDPOOL_SIM_RUN_ID}")
     fi
     local probe_script='eglinfo -B -p surfaceless 2>&1 || eglinfo -B 2>&1'
     if [ "$CHECK_OGRE2" = "1" ]; then
@@ -344,9 +364,10 @@ run_egl_probe_mode() {
         probe_script+='gz_ver=$(gz sim --versions 2>/dev/null | head -n1 || true); '
         probe_script+='if [ -n "$ogre_so" ] && [ -n "$sens_so" ]; then echo "OGRE2_PROBE: READY gz=${gz_ver:-unknown} ogre2=$(basename "$ogre_so")"; else echo "OGRE2_PROBE: MISSING"; fi'
     fi
-    PROBE_ID="${$}_$(date +%s%N)"
-    docker run --rm --pull=never --network=none "${gpu_flags[@]}" \
-        --label "gazebo_sim_probe_id=${PROBE_ID}" \
+    timeout --kill-after=5s "${DOCKER_PROBE_TIMEOUT_S}s" \
+        docker run --rm --pull=never --network=none "${gpu_flags[@]}" \
+        --label "gazebo_sim_probe_id=${probe_id}" \
+        "${extra_labels[@]}" \
         --security-opt no-new-privileges:true --cap-drop ALL \
         -e DISPLAY= \
         -e NVIDIA_VISIBLE_DEVICES=all \
@@ -365,17 +386,35 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
         echo "[sim_gpu_preflight] REFUSED: --check-container-egl requires --image <tag>" >&2
         exit 2
     fi
+    PROBE_ID="${$}_$(date +%s%N)"
     set +e
-    EGL_OUT="$(run_egl_probe_mode "$GPU_DOCKER_MODE")"
+    EGL_OUT="$(run_egl_probe_mode "$GPU_DOCKER_MODE" "$PROBE_ID")"
     EGL_RC=$?
     set -e
+    if [ "$EGL_RC" -eq 124 ] || [ "$EGL_RC" -eq 137 ]; then
+        cleanup_probe_container_by_id "$PROBE_ID"
+        PROBE_ID=""
+        _host_tag="$(hostname 2>/dev/null || echo unknown)"
+        echo "[sim_gpu_preflight] FATAL: docker run EGL probe timed out after ${DOCKER_PROBE_TIMEOUT_S}s on ${_host_tag} (image=${IMAGE}, mode=${GPU_DOCKER_MODE}); dockerd/containerd may be stalled (check 'docker ps -a' for Created containers)." >&2
+        echo "SIM_FAIL[DOCKER_RUN_TIMEOUT]: sim_gpu_preflight EGL probe timed out after ${DOCKER_PROBE_TIMEOUT_S}s on ${_host_tag} (image=${IMAGE}, mode=${GPU_DOCKER_MODE})" >&2
+        exit 124
+    fi
     PROBE_ID=""
     if [ "$EGL_RC" -ne 0 ] && [ -n "$FALLBACK_GPU_DOCKER_MODE" ]; then
         if grep -qiE 'unknown or invalid runtime name|could not select device driver|invalid argument.*gpus' <<<"$EGL_OUT"; then
+            PROBE_ID="${$}_$(date +%s%N)"
             set +e
-            FB_OUT="$(run_egl_probe_mode "$FALLBACK_GPU_DOCKER_MODE")"
+            FB_OUT="$(run_egl_probe_mode "$FALLBACK_GPU_DOCKER_MODE" "$PROBE_ID")"
             FB_RC=$?
             set -e
+            if [ "$FB_RC" -eq 124 ] || [ "$FB_RC" -eq 137 ]; then
+                cleanup_probe_container_by_id "$PROBE_ID"
+                PROBE_ID=""
+                _host_tag="$(hostname 2>/dev/null || echo unknown)"
+                echo "[sim_gpu_preflight] FATAL: docker run EGL fallback probe timed out after ${DOCKER_PROBE_TIMEOUT_S}s on ${_host_tag} (image=${IMAGE}, mode=${FALLBACK_GPU_DOCKER_MODE})." >&2
+                echo "SIM_FAIL[DOCKER_RUN_TIMEOUT]: sim_gpu_preflight EGL fallback probe timed out after ${DOCKER_PROBE_TIMEOUT_S}s on ${_host_tag} (image=${IMAGE}, mode=${FALLBACK_GPU_DOCKER_MODE})" >&2
+                exit 124
+            fi
             PROBE_ID=""
             if [ "$FB_RC" -eq 0 ]; then
                 GPU_DOCKER_MODE="$FALLBACK_GPU_DOCKER_MODE"

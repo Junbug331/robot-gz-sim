@@ -112,6 +112,42 @@ check_docker_and_image() {
     check_image_model_extrinsics_guard
 }
 
+run_bounded_docker_probe() {
+    local phase="$1"
+    shift
+    local timeout_s="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-20}"
+    if ! [[ "$timeout_s" =~ ^[1-9][0-9]*$ ]]; then
+        timeout_s=20
+    fi
+    local probe_id="preflight_${$}_$(date +%s%N)"
+    local -a extra_labels=(--label "gazebo_sim_probe_id=${probe_id}")
+    if [ -n "${BUILDPOOL_SIM_RUN_ID:-}" ]; then
+        extra_labels+=(--label "buildpool_run=${BUILDPOOL_SIM_RUN_ID}")
+    fi
+    local out="" rc=0
+    set +e
+    out="$(timeout --kill-after=5s "${timeout_s}s" \
+        docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
+        --security-opt no-new-privileges:true --cap-drop ALL \
+        "${extra_labels[@]}" \
+        "$@" 2>&1)"
+    rc=$?
+    set -e
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        local cids cid host_tag
+        cids="$(timeout 5 docker ps -aq --filter "label=gazebo_sim_probe_id=${probe_id}" 2>/dev/null || true)"
+        for cid in $cids; do
+            timeout 5 docker rm -f "$cid" >/dev/null 2>&1 || true
+        done
+        host_tag="$(hostname 2>/dev/null || echo unknown)"
+        emit_sim_fail DOCKER_RUN_TIMEOUT "${phase} timed out after ${timeout_s}s on ${host_tag} (image=${IMAGE}); dockerd/containerd may be stalled"
+        echo "[run_gazebo_sim] FATAL: ${phase} timed out after ${timeout_s}s on ${host_tag} (image=${IMAGE}); check 'docker ps -a' for Created containers." >&2
+        return 124
+    fi
+    printf '%s' "$out"
+    return "$rc"
+}
+
 check_image_model_extrinsics_guard() {
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ "$LOCAL_ASSETS" -eq 0 ] || return 0
@@ -144,11 +180,12 @@ check_image_model_extrinsics_guard() {
 
     local img_hashes="" img_rc=0
     set +e
-    img_hashes="$(docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
-        --security-opt no-new-privileges:true --cap-drop ALL \
-        --entrypoint sha256sum "$IMAGE" "${cont_files[@]}" 2>&1)"
+    img_hashes="$(run_bounded_docker_probe "image_model_mismatch_sha256" --entrypoint sha256sum "$IMAGE" "${cont_files[@]}")"
     img_rc=$?
     set -e
+    if [ "$img_rc" -eq 124 ]; then
+        exit 124
+    fi
     if [ "$img_rc" -ne 0 ]; then
         local _err_one
         _err_one="$(printf '%s' "$img_hashes" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
@@ -214,8 +251,9 @@ check_world_primitives_guard() {
         if [ -f "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py" ]; then
             probe_args+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/run/simplify_jetty_collisions.py:ro")
         fi
-        docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
-            --security-opt no-new-privileges:true --cap-drop ALL \
+        local wp_out="" wp_rc=0
+        set +e
+        wp_out="$(run_bounded_docker_probe "world_primitives_probe" \
             "${probe_args[@]}" \
             "$IMAGE" bash -lc '
                 set -e
@@ -225,7 +263,11 @@ check_world_primitives_guard() {
                     EXTRA_PATH="/tmp/jdart_chk:"
                 fi
                 GZ_SIM_RESOURCE_PATH="${EXTRA_PATH}${GZ_SIM_RESOURCE_PATH}" python3 -B /opt/gazebo_sim/scripts/check_world_primitives.py "$1"
-            ' _ "$probe_path"
+            ' _ "$probe_path")"
+        wp_rc=$?
+        set -e
+        if [ -n "$wp_out" ]; then printf '%s\n' "$wp_out"; fi
+        [ "$wp_rc" -eq 0 ] || exit "$wp_rc"
     fi
 }
 
@@ -269,8 +311,7 @@ resolve_gpu_sensor_modes() {
             probe_args+=(-v "${SIM_DIR}/scripts/generators/simplify_jetty_collisions.py:/run/simplify_jetty_collisions.py:ro")
         fi
         set +e
-        camera_sensors="$(docker run --rm --pull=never --network=none --user "$(id -u):$(id -g)" \
-            --security-opt no-new-privileges:true --cap-drop ALL \
+        camera_sensors="$(run_bounded_docker_probe "camera_sensors_probe" \
             "${probe_args[@]}" \
             "$IMAGE" bash -lc '
                 set -e
@@ -284,6 +325,9 @@ resolve_gpu_sensor_modes() {
             ' _ "$probe_path")"
         cam_check_rc=$?
         set -e
+        if [ "$cam_check_rc" -eq 124 ]; then
+            exit 124
+        fi
     fi
     if [ "$cam_check_rc" -ne 0 ]; then
         emit_sim_fail GPU_GATE "camera-sensor guard failed closed on '${WORLD_HOST_PATH:-$WORLD_CONT_PATH}'"
