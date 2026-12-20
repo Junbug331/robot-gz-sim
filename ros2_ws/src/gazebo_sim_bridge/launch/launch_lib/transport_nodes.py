@@ -33,6 +33,8 @@ def build_ros2_adapter_params(
     gz_lift_topic = str(kinematics.get("gz_lift_state_topic", "") or "")
     if lift_joint and entity_name:
         gz_lift_topic = f"/model/{entity_name}/lift_joint_state"
+    arm_joints = list(kinematics.get("arm_joint_names", ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"]))
+    gripper_joints = list(kinematics.get("gripper_joint_names", []))
     params = {
         "use_sim_time": True,
         "wheel_radius_m": kinematics["wheel_radius_m"],
@@ -41,11 +43,9 @@ def build_ros2_adapter_params(
         "default_watchdog_ms": int(watchdog_ms),
         "publish_tf": bool(publish_tf),
         "enable_arm": bool(enable_arm),
-        "arm_joint_names": list(kinematics.get("arm_joint_names", ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"])),
         "arm_max_joint_vel_rad_s": float(kinematics.get("arm_max_joint_vel_rad_s", 1.5)),
         "check_arm_clearance": bool(kinematics.get("check_arm_clearance", True)),
         "enable_gripper": bool(enable_gripper),
-        "gripper_joint_names": list(kinematics.get("gripper_joint_names", [])),
         "gripper_joint_closed": float(kinematics.get("gripper_joint_closed", -0.010)),
         "gripper_joint_open": float(kinematics.get("gripper_joint_open", 0.019)),
         "lift_joint": lift_joint,
@@ -55,6 +55,12 @@ def build_ros2_adapter_params(
         "depth0_frame": str(kinematics.get("depth0_frame", "front_d455_depth_optical_frame")),
         "depth1_frame": str(kinematics.get("depth1_frame", "back_d455_depth_optical_frame")),
     }
+    # Omit empty sequence params: launch_ros rejects untyped empty lists/tuples;
+    # Ros2StandardAdapterNode declares empty std::vector<std::string>{} defaults.
+    if arm_joints:
+        params["arm_joint_names"] = arm_joints
+    if gripper_joints:
+        params["gripper_joint_names"] = gripper_joints
     if topic_prefix:
         params["topic_prefix"] = topic_prefix
     if frame_prefix:

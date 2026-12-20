@@ -36,16 +36,18 @@ import xml.etree.ElementTree as ET
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SIM_ROOT = SCRIPT_DIR.parents[1]
+LIB_DIR = SIM_ROOT / "scripts" / "lib"
 GEN_DIR = SIM_ROOT / "scripts" / "generators"
 RUNTIME_DIR = SIM_ROOT / "scripts" / "runtime"
 BRIDGE_SCRIPTS = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts"
 RUN_SIM = SIM_ROOT / "scripts" / "run_gazebo_sim.sh"
 DEFAULT_WORLDS_DIR = SIM_ROOT / "worlds" / "passable_shapes"
 
-for _p in (SCRIPT_DIR, GEN_DIR, RUNTIME_DIR, BRIDGE_SCRIPTS):
+for _p in (SCRIPT_DIR, LIB_DIR, GEN_DIR, RUNTIME_DIR, BRIDGE_SCRIPTS):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import geom2d_clearance as _g2d  # noqa: E402
 from generate_passable_shape_worlds import (  # noqa: E402
     RobotBox2D,
     RobotDisk2D,
@@ -85,8 +87,12 @@ class ClearanceSummary:
     sample_count: int
 
 
-def wrap_pi(angle_rad: float) -> float:
-    return math.atan2(math.sin(angle_rad), math.cos(angle_rad))
+wrap_pi = _g2d.wrap_angle_rad
+_compose_2d = _g2d.compose_pose_2d
+_obb_corners_world = _g2d.obb_corners_2d
+_point_to_segment_dist_sq = _g2d.point_to_segment_dist_sq
+_convex_polys_overlap = _g2d.convex_polys_overlap
+_box_box_distance_m = _g2d.convex_poly_unsigned_distance_m
 
 
 def _local_tag(tag: str) -> str:
@@ -100,19 +106,6 @@ def _parse_pose_xy_yaw(elem: ET.Element) -> tuple[float, float, float]:
             if len(vals) >= 6:
                 return vals[0], vals[1], vals[5]
     return 0.0, 0.0, 0.0
-
-
-def _compose_2d(
-    a_t_b: tuple[float, float],
-    a_yaw_b: float,
-    b_t_c: tuple[float, float],
-    b_yaw_c: float,
-) -> tuple[tuple[float, float], float]:
-    c = math.cos(a_yaw_b)
-    s = math.sin(a_yaw_b)
-    ax = a_t_b[0] + c * b_t_c[0] - s * b_t_c[1]
-    ay = a_t_b[1] + s * b_t_c[0] + c * b_t_c[1]
-    return (ax, ay), wrap_pi(a_yaw_b + b_yaw_c)
 
 
 def parse_world_obstacle_boxes(sdf_path: Path) -> list[WorldBox2D]:
@@ -157,87 +150,6 @@ def parse_world_obstacle_boxes(sdf_path: Path) -> list[WorldBox2D]:
                     )
                 )
     return boxes
-
-
-def _obb_corners_world(
-    world_cx_m: float,
-    world_cy_m: float,
-    half_x_m: float,
-    half_y_m: float,
-    world_yaw_rad: float,
-) -> tuple[tuple[float, float], ...]:
-    c = math.cos(world_yaw_rad)
-    s = math.sin(world_yaw_rad)
-    return (
-        (world_cx_m + c * half_x_m - s * half_y_m, world_cy_m + s * half_x_m + c * half_y_m),
-        (world_cx_m - c * half_x_m - s * half_y_m, world_cy_m - s * half_x_m + c * half_y_m),
-        (world_cx_m - c * half_x_m + s * half_y_m, world_cy_m - s * half_x_m - c * half_y_m),
-        (world_cx_m + c * half_x_m + s * half_y_m, world_cy_m + s * half_x_m - c * half_y_m),
-    )
-
-
-def _point_to_segment_dist_sq(
-    world_pt: tuple[float, float],
-    world_seg_a: tuple[float, float],
-    world_seg_b: tuple[float, float],
-) -> float:
-    vx = world_seg_b[0] - world_seg_a[0]
-    vy = world_seg_b[1] - world_seg_a[1]
-    seg_len_sq = vx * vx + vy * vy
-    if seg_len_sq <= 1e-24:
-        dx = world_pt[0] - world_seg_a[0]
-        dy = world_pt[1] - world_seg_a[1]
-        return dx * dx + dy * dy
-    t = ((world_pt[0] - world_seg_a[0]) * vx + (world_pt[1] - world_seg_a[1]) * vy) / seg_len_sq
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    px = world_seg_a[0] + t * vx
-    py = world_seg_a[1] + t * vy
-    dx = world_pt[0] - px
-    dy = world_pt[1] - py
-    return dx * dx + dy * dy
-
-
-def _convex_polys_overlap(
-    world_poly_a: Sequence[tuple[float, float]],
-    world_poly_b: Sequence[tuple[float, float]],
-) -> bool:
-    """Separating Axis Theorem (SAT) overlap test for two 2D convex polygons."""
-    for poly in (world_poly_a, world_poly_b):
-        n = len(poly)
-        for i in range(n):
-            p0 = poly[i]
-            p1 = poly[(i + 1) % n]
-            ax = -(p1[1] - p0[1])
-            ay = p1[0] - p0[0]
-            if ax * ax + ay * ay <= 1e-24:
-                continue
-            projs_a = [ax * p[0] + ay * p[1] for p in world_poly_a]
-            projs_b = [ax * p[0] + ay * p[1] for p in world_poly_b]
-            if max(projs_a) < min(projs_b) - 1e-12 or max(projs_b) < min(projs_a) - 1e-12:
-                return False
-    return True
-
-
-def _box_box_distance_m(
-    world_corners_a: Sequence[tuple[float, float]],
-    world_corners_b: Sequence[tuple[float, float]],
-) -> float:
-    if _convex_polys_overlap(world_corners_a, world_corners_b):
-        return 0.0
-    min_d2 = math.inf
-    na = len(world_corners_a)
-    nb = len(world_corners_b)
-    for pt_a in world_corners_a:
-        for j in range(nb):
-            d2 = _point_to_segment_dist_sq(pt_a, world_corners_b[j], world_corners_b[(j + 1) % nb])
-            if d2 < min_d2:
-                min_d2 = d2
-    for pt_b in world_corners_b:
-        for i in range(na):
-            d2 = _point_to_segment_dist_sq(pt_b, world_corners_a[i], world_corners_a[(i + 1) % na])
-            if d2 < min_d2:
-                min_d2 = d2
-    return math.sqrt(max(0.0, min_d2))
 
 
 def _disk_box_distance_m(
@@ -425,31 +337,7 @@ def verify_complete_body_exit_clearance(
 
 def compute_min_1s_rtf(samples: Sequence[TrajectorySample]) -> tuple[float, float]:
     """Compute (min_1s_window_rtf, overall_rtf) from GT (sim_time_ns, wall_mono_ns) pairs."""
-    if len(samples) < 2:
-        return 0.0, 0.0
-    total_wall_ns = samples[-1].wall_mono_ns - samples[0].wall_mono_ns
-    total_sim_ns = samples[-1].sim_time_ns - samples[0].sim_time_ns
-    if total_wall_ns <= 0 or total_sim_ns <= 0:
-        return 0.0, 0.0
-    overall_rtf = total_sim_ns / float(total_wall_ns)
-
-    min_1s = math.inf
-    j = 0
-    n = len(samples)
-    for i in range(n):
-        target_wall = samples[i].wall_mono_ns + 1_000_000_000
-        while j < n and samples[j].wall_mono_ns < target_wall:
-            j += 1
-        if j >= n:
-            break
-        dw = samples[j].wall_mono_ns - samples[i].wall_mono_ns
-        ds = samples[j].sim_time_ns - samples[i].sim_time_ns
-        if dw > 0:
-            min_1s = min(min_1s, ds / float(dw))
-
-    if not math.isfinite(min_1s):
-        min_1s = overall_rtf
-    return min_1s, overall_rtf
+    return _g2d.compute_rolling_1s_rtf_ns([(s.sim_time_ns, s.wall_mono_ns) for s in samples])
 
 
 def summarize_gt_contacts(gt_frames: Sequence[dict[str, Any]], robot_prefix: str) -> dict[str, Any]:

@@ -271,6 +271,7 @@ class Ros2PortabilityContractTests(unittest.TestCase):
 
                 # 2. 4-DOF tb3_burger_omx + 5-DOF tb3_pi_so101 + 6-DOF arm_amr parameterization.
                 for robot, exp_joints, exp_clr, exp_grp, exp_d0 in (
+                    ("generic_diff_drive", ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"], True, [], "front_d455_depth_optical_frame"),
                     ("tb3_burger_omx", ["joint1", "joint2", "joint3", "joint4"], False, ["gripper_left_joint", "gripper_right_joint"], "wrist_d435_depth_optical_frame"),
                     ("tb3_pi_so101", ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"], False, ["gripper"], "wrist_d435_depth_optical_frame"),
                     ("arm_amr", ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"], True, [], "front_d455_depth_optical_frame"),
@@ -279,9 +280,12 @@ class Ros2PortabilityContractTests(unittest.TestCase):
                         acts = launch_mod._build_robot_nodes(_ctx(robot, transport_mode="ros2"))
                         std = [a for a in acts if isinstance(a, _FakeNode) and a.executable == "ros2_standard_adapter_node"][0]
                         sp = std.parameters[0]
+                        for k, v in sp.items():
+                            if isinstance(v, (list, tuple)):
+                                self.assertTrue(len(v) > 0, msg=f"launch_ros rejects empty sequence param '{k}' on {robot}")
                         self.assertEqual(sp["arm_joint_names"], exp_joints)
                         self.assertEqual(sp["check_arm_clearance"], exp_clr)
-                        self.assertEqual(sp["gripper_joint_names"], exp_grp)
+                        self.assertEqual(sp.get("gripper_joint_names", []), exp_grp)
                         self.assertEqual(sp["depth0_frame"], exp_d0)
 
             # 3. gzs1_ros2_adapter.launch.py loads upside_down, arm_joint_names, depth frames, gripper, lift from model.yaml.

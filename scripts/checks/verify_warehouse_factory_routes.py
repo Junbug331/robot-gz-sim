@@ -33,77 +33,37 @@ except ImportError:
 CHECKS_DIR = Path(__file__).resolve().parent
 SCRIPTS_DIR = CHECKS_DIR.parent
 REPO_ROOT = SCRIPTS_DIR.parent
+LIB_DIR = SCRIPTS_DIR / "lib"
 RUNTIME_DIR = SCRIPTS_DIR / "runtime"
 BRIDGE_SCRIPTS_DIR = REPO_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts"
 RUN_SIM_SH = SCRIPTS_DIR / "run_gazebo_sim.sh"
 
-for _p in (str(RUNTIME_DIR), str(BRIDGE_SCRIPTS_DIR)):
+for _p in (str(LIB_DIR), str(RUNTIME_DIR), str(BRIDGE_SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import geom2d_clearance as _g2d  # noqa: E402
 import gzs1_wire  # noqa: E402
 import record_contacts  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
-# Coordinate-explicit 2D/3D frame helpers (frames: w=world, b=base_link, m=model, g=geom, l=link)
+# Coordinate-explicit 2D/3D frame helpers (shared via scripts/lib/geom2d_clearance.py)
 # ---------------------------------------------------------------------------
 
-def _rot_z_3x3(angle_rad: float) -> tuple[tuple[float, float, float], ...]:
-    ca, sa = math.cos(angle_rad), math.sin(angle_rad)
-    return ((ca, -sa, 0.0), (sa, ca, 0.0), (0.0, 0.0, 1.0))
-
-
-def _rot_y_3x3(angle_rad: float) -> tuple[tuple[float, float, float], ...]:
-    ca, sa = math.cos(angle_rad), math.sin(angle_rad)
-    return ((ca, 0.0, sa), (0.0, 1.0, 0.0), (-sa, 0.0, ca))
-
-
-def _rpy_to_rot_3x3(roll_rad: float, pitch_rad: float, yaw_rad: float) -> tuple[tuple[float, float, float], ...]:
-    cr, sr = math.cos(roll_rad), math.sin(roll_rad)
-    cp, sp = math.cos(pitch_rad), math.sin(pitch_rad)
-    cy, sy = math.cos(yaw_rad), math.sin(yaw_rad)
-    return (
-        (cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr),
-        (sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr),
-        (-sp, cp * sr, cp * cr),
-    )
-
-
-def _mul_3x3(
-    a_R_b: tuple[tuple[float, float, float], ...],
-    b_R_c: tuple[tuple[float, float, float], ...],
-) -> tuple[tuple[float, float, float], ...]:
-    return tuple(
-        tuple(sum(a_R_b[i][k] * b_R_c[k][j] for k in range(3)) for j in range(3))
-        for i in range(3)
-    )
-
-
-def _mul_rot_vec(
-    a_R_b: tuple[tuple[float, float, float], ...],
-    b_vec: tuple[float, float, float],
-) -> tuple[float, float, float]:
-    return (
-        a_R_b[0][0] * b_vec[0] + a_R_b[0][1] * b_vec[1] + a_R_b[0][2] * b_vec[2],
-        a_R_b[1][0] * b_vec[0] + a_R_b[1][1] * b_vec[1] + a_R_b[1][2] * b_vec[2],
-        a_R_b[2][0] * b_vec[0] + a_R_b[2][1] * b_vec[1] + a_R_b[2][2] * b_vec[2],
-    )
-
-
-def _compose_tf(
-    a_T_b: tuple[tuple[tuple[float, float, float], ...], tuple[float, float, float]],
-    b_T_c: tuple[tuple[tuple[float, float, float], ...], tuple[float, float, float]],
-) -> tuple[tuple[tuple[float, float, float], ...], tuple[float, float, float]]:
-    a_R_b, a_t_b = a_T_b
-    b_R_c, b_t_c = b_T_c
-    a_R_c = _mul_3x3(a_R_b, b_R_c)
-    a_off = _mul_rot_vec(a_R_b, b_t_c)
-    return (a_R_c, (a_t_b[0] + a_off[0], a_t_b[1] + a_off[1], a_t_b[2] + a_off[2]))
-
-
-def _wrap_angle_rad(delta_rad: float) -> float:
-    return math.atan2(math.sin(delta_rad), math.cos(delta_rad))
+_rot_z_3x3 = _g2d.rot_z_3x3
+_rot_y_3x3 = _g2d.rot_y_3x3
+_rpy_to_rot_3x3 = _g2d.rpy_to_rot_3x3
+_mul_3x3 = _g2d.mul_3x3
+_mul_rot_vec = _g2d.mul_rot_vec
+_compose_tf = _g2d.compose_tf_3d
+_wrap_angle_rad = _g2d.wrap_angle_rad
+_convex_hull_2d = _g2d.convex_hull_2d
+_transform_b_poly_to_w = _g2d.transform_poly_2d
+_point_to_segment_dist_sq = _g2d.point_to_segment_dist_sq
+_convex_poly_min_distance = _g2d.convex_poly_signed_distance_m
+_point_in_convex_poly = _g2d.point_in_convex_poly
+_poly_to_circle_distance = _g2d.poly_to_circle_signed_distance_m
 
 
 # ---------------------------------------------------------------------------
@@ -442,27 +402,6 @@ def _geom_world_aabb_and_2d(
     return None
 
 
-def _convex_hull_2d(pts: list[tuple[float, float]]) -> tuple[tuple[float, float], ...]:
-    uniq = sorted(set((round(p[0], 7), round(p[1], 7)) for p in pts))
-    if len(uniq) <= 2:
-        return tuple(uniq)
-
-    def _cross(o: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
-        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-
-    lower: list[tuple[float, float]] = []
-    for p in uniq:
-        while len(lower) >= 2 and _cross(lower[-2], lower[-1], p) <= 1e-12:
-            lower.pop()
-        lower.append(p)
-    upper: list[tuple[float, float]] = []
-    for p in reversed(uniq):
-        while len(upper) >= 2 and _cross(upper[-2], upper[-1], p) <= 1e-12:
-            upper.pop()
-        upper.append(p)
-    return tuple(lower[:-1] + upper[:-1])
-
-
 def parse_world_static_colliders_2d(sdf_path: Path) -> list[StaticCollider2D]:
     """Parse all static non-ground/non-ceiling colliders from an SDF into world-frame 2D shapes."""
     root = ET.parse(sdf_path).getroot()
@@ -638,113 +577,8 @@ def audit_world_visual_collision_and_lidar(
 
 
 # ---------------------------------------------------------------------------
-# Exact 2D Convex Polygon-to-Obstacle Surface Clearance
+# Exact 2D Convex Polygon-to-Obstacle Surface Clearance (math in geom2d_clearance)
 # ---------------------------------------------------------------------------
-
-def _transform_b_poly_to_w(
-    w_pose_b: tuple[float, float, float],
-    b_poly_verts_m: tuple[tuple[float, float], ...],
-) -> tuple[tuple[float, float], ...]:
-    w_x_b, w_y_b, w_yaw_b = w_pose_b
-    cy, sy = math.cos(w_yaw_b), math.sin(w_yaw_b)
-    return tuple(
-        (w_x_b + cy * b_vx - sy * b_vy, w_y_b + sy * b_vx + cy * b_vy)
-        for b_vx, b_vy in b_poly_verts_m
-    )
-
-
-def _point_to_segment_dist_sq(
-    p: tuple[float, float],
-    a: tuple[float, float],
-    b: tuple[float, float],
-) -> float:
-    abx, aby = b[0] - a[0], b[1] - a[1]
-    denom = abx * abx + aby * aby
-    if denom <= 1e-18:
-        return (p[0] - a[0]) ** 2 + (p[1] - a[1]) ** 2
-    t = max(0.0, min(1.0, ((p[0] - a[0]) * abx + (p[1] - a[1]) * aby) / denom))
-    qx, qy = a[0] + t * abx, a[1] + t * aby
-    return (p[0] - qx) ** 2 + (p[1] - qy) ** 2
-
-
-def _convex_poly_min_distance(
-    poly_a: tuple[tuple[float, float], ...],
-    poly_b: tuple[tuple[float, float], ...],
-) -> float:
-    """Exact signed minimum distance between two 2D convex polygons (negative when overlapping)."""
-    # Separating Axis Theorem test for overlap (with penetration depth when overlapping).
-    min_pen = math.inf
-    separated = False
-    for poly in (poly_a, poly_b):
-        n = len(poly)
-        for i in range(n):
-            p0 = poly[i]
-            p1 = poly[(i + 1) % n]
-            ex, ey = p1[0] - p0[0], p1[1] - p0[1]
-            elen = math.hypot(ex, ey)
-            if elen <= 1e-12:
-                continue
-            nx, ny = -ey / elen, ex / elen
-            proj_a = [v[0] * nx + v[1] * ny for v in poly_a]
-            proj_b = [v[0] * nx + v[1] * ny for v in poly_b]
-            overlap = min(max(proj_a), max(proj_b)) - max(min(proj_a), min(proj_b))
-            if overlap <= 0.0:
-                separated = True
-                break
-            if overlap < min_pen:
-                min_pen = overlap
-        if separated:
-            break
-    if not separated:
-        return -min_pen
-
-    best_sq = math.inf
-    na, nb = len(poly_a), len(poly_b)
-    for v in poly_a:
-        for j in range(nb):
-            d2 = _point_to_segment_dist_sq(v, poly_b[j], poly_b[(j + 1) % nb])
-            if d2 < best_sq:
-                best_sq = d2
-    for v in poly_b:
-        for i in range(na):
-            d2 = _point_to_segment_dist_sq(v, poly_a[i], poly_a[(i + 1) % na])
-            if d2 < best_sq:
-                best_sq = d2
-    return math.sqrt(best_sq)
-
-
-def _point_in_convex_poly(pt: tuple[float, float], poly: tuple[tuple[float, float], ...]) -> bool:
-    sign = 0
-    n = len(poly)
-    for i in range(n):
-        a, b = poly[i], poly[(i + 1) % n]
-        cross = (b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0])
-        if abs(cross) <= 1e-12:
-            continue
-        s = 1 if cross > 0 else -1
-        if sign == 0:
-            sign = s
-        elif sign != s:
-            return False
-    return True
-
-
-def _poly_to_circle_distance(
-    poly: tuple[tuple[float, float], ...],
-    w_center: tuple[float, float],
-    radius_m: float,
-) -> float:
-    best_sq = math.inf
-    n = len(poly)
-    for i in range(n):
-        d2 = _point_to_segment_dist_sq(w_center, poly[i], poly[(i + 1) % n])
-        if d2 < best_sq:
-            best_sq = d2
-    dist_edge = math.sqrt(best_sq)
-    if _point_in_convex_poly(w_center, poly):
-        return -(dist_edge + radius_m)
-    return dist_edge - radius_m
-
 
 def robot_surface_clearance_m(
     w_pose_b: tuple[float, float, float],
