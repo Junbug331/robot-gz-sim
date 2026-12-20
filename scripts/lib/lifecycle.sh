@@ -67,9 +67,21 @@ wait_host_relay_ready() {
 
 write_run_meta() {
     [ -z "$RUN_META_FILE" ] && return 0
-    printf 'run_id=%s\ncontainer=%s\ncontainer_id=%s\nuds_dir=%s\nxauth_file=%s\nxauth_dir=%s\nhost_relay_pid=%s\nx11_relay_pid=%s\n' \
-        "$RUN_ID" "$CONTAINER_NAME" "$CONTAINER_ID" "$UDS_DIR" "$XAUTH_FILE" "$XAUTH_DIR" \
-        "$HOST_RELAY_PID" "$X11_RELAY_PID" > "${RUN_META_FILE}.tmp.$$"
+    {
+        printf 'run_id=%s\ncontainer=%s\ncontainer_id=%s\nuds_dir=%s\nxauth_file=%s\nxauth_dir=%s\nhost_relay_pid=%s\nx11_relay_pid=%s\n' \
+            "$RUN_ID" "$CONTAINER_NAME" "$CONTAINER_ID" "$UDS_DIR" "$XAUTH_FILE" "$XAUTH_DIR" \
+            "$HOST_RELAY_PID" "$X11_RELAY_PID"
+        if [ -n "${NATIVE_LIDAR0_IPC:-}" ]; then
+            printf 'native_lidar0_ipc=%s\n' "$NATIVE_LIDAR0_IPC"
+        fi
+        if [ -n "${NATIVE_LIDAR1_IPC:-}" ]; then
+            printf 'native_lidar1_ipc=%s\n' "$NATIVE_LIDAR1_IPC"
+        fi
+        if [ -n "${CLOCK_PROVENANCE_JSON:-}" ]; then
+            printf 'clock_provenance_json=%s\nclock_proof=%s\nclock_boot_id=%s\nclock_sim_time_ns=%s\nclock_receiver_time_ns=%s\n' \
+                "$CLOCK_PROVENANCE_JSON" "${CLOCK_PROOF:-}" "${CLOCK_BOOT_ID:-}" "${CLOCK_SIM_TIME_NS:-}" "${CLOCK_RECEIVER_TIME_NS:-}"
+        fi
+    } > "${RUN_META_FILE}.tmp.$$"
     mv "${RUN_META_FILE}.tmp.$$" "$RUN_META_FILE"
 }
 
@@ -228,9 +240,72 @@ print(max(100, int(math.ceil(t * 10.0))))
     write_run_meta
     wait_host_relay_ready "${UDS_DIR}/host_relay.ready" "$HOST_RELAY_PID" "host TCP->UDS relay"
 
+    NATIVE_LIDAR0_IPC=""
+    NATIVE_LIDAR1_IPC=""
+    CLOCK_PROVENANCE_JSON=""
+    CLOCK_PROOF=""
+    CLOCK_BOOT_ID=""
+    CLOCK_SIM_TIME_NS=""
+    CLOCK_RECEIVER_TIME_NS=""
+    if [ "$NATIVE_LIDAR_IPC" -eq 1 ]; then
+        local ipc_ready=0
+        for _ in $(seq 1 "$relay_wait_ticks"); do
+            if [ -S "${UDS_DIR}/lidar0_native.ipc" ]; then
+                ipc_ready=1
+                break
+            fi
+            status="$(docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
+            if [ "$status" != "true" ]; then
+                emit_sim_fail CLOCK_PROVENANCE "simulator container exited before native ipc:// LiDAR socket bound"
+                echo "[run_gazebo_sim] FATAL: simulator container exited before native ipc:// LiDAR socket bound:" >&2
+                docker logs "$CONTAINER_ID" >&2 || true
+                exit 1
+            fi
+            sleep 0.1
+        done
+        if [ "$ipc_ready" -ne 1 ]; then
+            emit_sim_fail CLOCK_PROVENANCE "native ipc:// LiDAR socket ${UDS_DIR}/lidar0_native.ipc did not bind within $((relay_wait_ticks / 10)) s"
+            echo "[run_gazebo_sim] FATAL: native ipc:// LiDAR socket did not bind in time:" >&2
+            docker logs "$CONTAINER_ID" >&2 || true
+            exit 1
+        fi
+        NATIVE_LIDAR0_IPC="ipc://${UDS_DIR}/lidar0_native.ipc"
+        local -a clock_verify_cmd=(
+            python3 -B "${RUNTIME_DIR}/verify_same_clock_ipc.py"
+            --sim-container "$CONTAINER_ID"
+            --ipc-endpoint "$NATIVE_LIDAR0_IPC"
+            --proof-out "${UDS_DIR}/clock_provenance.json"
+        )
+        if [ -S "${UDS_DIR}/lidar1_native.ipc" ]; then
+            NATIVE_LIDAR1_IPC="ipc://${UDS_DIR}/lidar1_native.ipc"
+            clock_verify_cmd+=(--ipc-endpoint "$NATIVE_LIDAR1_IPC")
+        fi
+        if [ -n "$CLOCK_PEER_CONTAINER" ]; then
+            clock_verify_cmd+=(--receiver-container "$CLOCK_PEER_CONTAINER")
+        fi
+        if ! "${clock_verify_cmd[@]}"; then
+            echo "[run_gazebo_sim] FATAL: same-clock / native ipc:// qualification check failed" >&2
+            exit 1
+        fi
+        CLOCK_PROVENANCE_JSON="${UDS_DIR}/clock_provenance.json"
+        read -r CLOCK_PROOF CLOCK_BOOT_ID CLOCK_SIM_TIME_NS CLOCK_RECEIVER_TIME_NS < <(
+            python3 -B -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["clock_proof"], d["boot_id"], d["sim_time_ns"], d["receiver_time_ns"])' \
+                "$CLOCK_PROVENANCE_JSON"
+        )
+        write_run_meta
+    fi
+
     if [ -n "$READY_FILE" ]; then
-        printf 'READY version=%s protocol_version=%s slot=%s container=%s container_id=%s run_id=%s uds_dir=%s host_relay_pid=%s host_ports=%s\n' \
-            "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$SIM_SLOT" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" "$UDS_DIR" "$HOST_RELAY_PID" "$HOST_PORTS_CSV" > "${READY_FILE}.tmp.$$"
+        local ready_extra=""
+        if [ -n "$NATIVE_LIDAR0_IPC" ]; then
+            ready_extra=" native_lidar0_ipc=${NATIVE_LIDAR0_IPC}"
+            if [ -n "$NATIVE_LIDAR1_IPC" ]; then
+                ready_extra="${ready_extra} native_lidar1_ipc=${NATIVE_LIDAR1_IPC}"
+            fi
+            ready_extra="${ready_extra} clock_provenance_json=${CLOCK_PROVENANCE_JSON} clock_proof=${CLOCK_PROOF} clock_boot_id=${CLOCK_BOOT_ID} clock_sim_time_ns=${CLOCK_SIM_TIME_NS} clock_receiver_time_ns=${CLOCK_RECEIVER_TIME_NS}"
+        fi
+        printf 'READY version=%s protocol_version=%s slot=%s container=%s container_id=%s run_id=%s uds_dir=%s host_relay_pid=%s host_ports=%s%s\n' \
+            "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$SIM_SLOT" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" "$UDS_DIR" "$HOST_RELAY_PID" "$HOST_PORTS_CSV" "$ready_extra" > "${READY_FILE}.tmp.$$"
         mv "${READY_FILE}.tmp.$$" "$READY_FILE"
     fi
 

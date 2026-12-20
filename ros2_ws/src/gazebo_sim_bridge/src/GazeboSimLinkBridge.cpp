@@ -4,6 +4,7 @@
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 #include <zmq.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -56,6 +57,22 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     camera_jpeg_quality_ = std::clamp(static_cast<int>(declare_parameter<int>("camera_jpeg_quality", 80)), 10, 95);
     const bool enable_lidar0    = declare_parameter<bool>("enable_lidar_0", true);
     const bool enable_lidar1    = declare_parameter<bool>("enable_lidar_1", false);
+    const std::string lidar0_ipc_ep = declare_parameter<std::string>("lidar0_ipc_endpoint", "");
+    const std::string lidar1_ipc_ep = declare_parameter<std::string>("lidar1_ipc_endpoint", "");
+    std::string lidar0_ipc_path;
+    std::string lidar1_ipc_path;
+    if (!lidar0_ipc_ep.empty())
+    {
+        std::string why;
+        if (!isAllowedNativeIpcEndpoint(lidar0_ipc_ep, lidar0_ipc_path, why))
+            throw std::invalid_argument("GazeboSimLinkBridge lidar0_ipc_endpoint: " + why);
+    }
+    if (!lidar1_ipc_ep.empty())
+    {
+        std::string why;
+        if (!isAllowedNativeIpcEndpoint(lidar1_ipc_ep, lidar1_ipc_path, why))
+            throw std::invalid_argument("GazeboSimLinkBridge lidar1_ipc_endpoint: " + why);
+    }
     imu_uses_sim_time_stamp_    = declare_parameter<bool>("imu_uses_sim_time_stamp", false);
     imu_rate_scaled_upstream_   = declare_parameter<bool>("imu_rate_scaled_upstream", false);
     const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
@@ -100,8 +117,28 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         const auto ep = [&](int port) { return "tcp://" + host + ":" + std::to_string(port); };
         wheel_pub_     = bindSocket(ZMQ_PUB, ep(wheel_state_port));
         wheel_cmd_sub_ = bindSocket(ZMQ_PULL, ep(wheel_cmd_port));
-        if (enable_lidar0) lidar0_pub_ = bindSocket(ZMQ_PUB, ep(lidar0_port));
-        if (enable_lidar1) lidar1_pub_ = bindSocket(ZMQ_PUB, ep(lidar1_port));
+        // Bind lidar1 native IPC before lidar0 so lidar0_native.ipc serves as an atomic readiness
+        // barrier for both sockets on dual-LiDAR robots.
+        if (enable_lidar1)
+        {
+            lidar1_pub_ = bindSocket(ZMQ_PUB, ep(lidar1_port));
+            if (!lidar1_ipc_ep.empty())
+            {
+                ::unlink(lidar1_ipc_path.c_str());
+                lidar1_ipc_pub_  = bindSocket(ZMQ_PUB, lidar1_ipc_ep);
+                lidar1_ipc_path_ = lidar1_ipc_path;
+            }
+        }
+        if (enable_lidar0)
+        {
+            lidar0_pub_ = bindSocket(ZMQ_PUB, ep(lidar0_port));
+            if (!lidar0_ipc_ep.empty())
+            {
+                ::unlink(lidar0_ipc_path.c_str());
+                lidar0_ipc_pub_  = bindSocket(ZMQ_PUB, lidar0_ipc_ep);
+                lidar0_ipc_path_ = lidar0_ipc_path;
+            }
+        }
         imu_pub_ = bindSocket(ZMQ_PUB, ep(imu_port));
         if (enable_arm)
         {
@@ -334,7 +371,19 @@ void GazeboSimLinkBridge::closeZmqSockets()
     close_locked(wheel_pub_, wheel_pub_mtx_);
     close_sock(wheel_cmd_sub_);
     close_locked(lidar0_pub_, lidar0_pub_mtx_);
+    close_locked(lidar0_ipc_pub_, lidar0_pub_mtx_);
     close_locked(lidar1_pub_, lidar1_pub_mtx_);
+    close_locked(lidar1_ipc_pub_, lidar1_pub_mtx_);
+    if (!lidar0_ipc_path_.empty())
+    {
+        ::unlink(lidar0_ipc_path_.c_str());
+        lidar0_ipc_path_.clear();
+    }
+    if (!lidar1_ipc_path_.empty())
+    {
+        ::unlink(lidar1_ipc_path_.c_str());
+        lidar1_ipc_path_.clear();
+    }
     close_locked(imu_pub_, imu_pub_mtx_);
     close_locked(arm_pub_, arm_pub_mtx_);
     close_sock(arm_cmd_sub_);
@@ -374,6 +423,50 @@ void *GazeboSimLinkBridge::bindSocket(int zmq_type, const std::string &endpoint)
         throw std::runtime_error("zmq_bind(" + endpoint + ") failed: " + err);
     }
     return s;
+}
+
+bool GazeboSimLinkBridge::isAllowedNativeIpcEndpoint(const std::string &endpoint, std::string &path_out, std::string &why)
+{
+    constexpr const char *kPrefix = "ipc://";
+    constexpr std::size_t kPrefixLen = 6u;
+    if (endpoint.rfind(kPrefix, 0u) != 0u)
+    {
+        why = "native LiDAR IPC endpoint must start with 'ipc://'";
+        return false;
+    }
+    const std::string path = endpoint.substr(kPrefixLen);
+    if (path.empty() || path.front() != '/' || path.back() == '/')
+    {
+        why = "native LiDAR IPC endpoint must use a non-empty absolute file path";
+        return false;
+    }
+    if (path.size() >= 104u)
+    {
+        why = "native LiDAR IPC socket path exceeds AF_UNIX sun_path safety limit (103 chars)";
+        return false;
+    }
+    for (unsigned char ch : path)
+    {
+        if (ch <= 0x20u || ch == 0x7fu)
+        {
+            why = "native LiDAR IPC socket path contains whitespace or control character";
+            return false;
+        }
+    }
+    std::size_t pos = 0u;
+    while (pos < path.size())
+    {
+        const std::size_t slash = path.find('/', pos);
+        const std::size_t end   = (slash == std::string::npos) ? path.size() : slash;
+        if (end - pos == 2u && path[pos] == '.' && path[pos + 1u] == '.')
+        {
+            why = "native LiDAR IPC socket path must not contain '..' segments";
+            return false;
+        }
+        pos = (slash == std::string::npos) ? path.size() : (slash + 1u);
+    }
+    path_out = path;
+    return true;
 }
 
 int64_t GazeboSimLinkBridge::steadyNowNs()

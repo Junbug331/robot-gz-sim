@@ -37,6 +37,7 @@ ENABLE_CAMERAS="${GAZEBO_SIM_ENABLE_CAMERAS:-0}"
 ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
 ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
 LIDAR_BACKEND="${GAZEBO_SIM_LIDAR_BACKEND:-swept}"
+NATIVE_LIDAR_IPC="${GAZEBO_SIM_NATIVE_LIDAR_IPC:-0}"
 ENABLE_BUMPER_CONTACT="${GAZEBO_SIM_ENABLE_BUMPER_CONTACT:-0}"
 FLEET_JSON="${GAZEBO_SIM_FLEET_JSON:-}"
 RAW_RMW="${GAZEBO_SIM_RMW:-auto}"
@@ -432,6 +433,17 @@ else
     fi
     if [ "$ENABLE_BUMPER_CONTACT" = "1" ] && [ "$HAS_BUMPER_ARG" -eq 0 ]; then
         LAUNCH_EXTRA+=("enable_bumper_contact:=true")
+    fi
+    if [ "$NATIVE_LIDAR_IPC" = "1" ]; then
+        if [ "$LIDAR_BACKEND" != "swept" ]; then
+            emit_sim_fail CLOCK_PROVENANCE "GAZEBO_SIM_NATIVE_LIDAR_IPC=1 requires swept LiDAR backend (got '${LIDAR_BACKEND}')"
+            echo "[gazebo_sim_container_launch] REFUSED: GAZEBO_SIM_NATIVE_LIDAR_IPC=1 requires swept LiDAR backend" >&2
+            exit 2
+        fi
+        LAUNCH_EXTRA+=(
+            "lidar0_ipc_endpoint:=ipc://${BRIDGE_DIR}/lidar0_native.ipc"
+            "lidar1_ipc_endpoint:=ipc://${BRIDGE_DIR}/lidar1_native.ipc"
+        )
     fi
     DEFAULTS_FILE="/opt/gazebo_sim/models/${ROBOT}/launch_defaults.yaml"
     if [ -f "$DEFAULTS_FILE" ]; then

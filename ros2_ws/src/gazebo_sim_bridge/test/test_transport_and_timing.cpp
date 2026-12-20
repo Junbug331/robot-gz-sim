@@ -21,6 +21,7 @@
 #include <std_msgs/msg/string.hpp>
 #include <trajectory_msgs/msg/joint_trajectory.hpp>
 #include <zmq.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
@@ -2483,6 +2484,132 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgePreservesSweptLidarAcquisitionTime)
     spin_thread.join();
     zmq_close(sub);
     zmq_ctx_term(zctx);
+}
+
+TEST_F(Ros2Fixture, GazeboSimLinkBridgeNativeIpcLidarEndpoint)
+{
+    const int base_port = 29450;
+    // Reject non-ipc and path-traversal endpoints fail-closed.
+    for (const std::string &bad_ep :
+         {std::string("tcp://127.0.0.1:26560"), std::string("ipc://relative.ipc"),
+          std::string("ipc:///tmp/../escape.ipc"), std::string("ipc:///tmp/dir/")})
+    {
+        rclcpp::NodeOptions bad_opts;
+        bad_opts.parameter_overrides({
+            rclcpp::Parameter("bind_host", "127.0.0.1"),
+            rclcpp::Parameter("topic_prefix", "/test_bad_ipc"),
+            rclcpp::Parameter("enable_lidar_0", true),
+            rclcpp::Parameter("lidar0_ipc_endpoint", bad_ep),
+            rclcpp::Parameter("wheel_state_port", base_port),
+            rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+            rclcpp::Parameter("lidar0_port", base_port + 2),
+            rclcpp::Parameter("lidar1_port", base_port + 3),
+            rclcpp::Parameter("imu_port", base_port + 4),
+            rclcpp::Parameter("ground_truth_port", base_port + 5),
+        });
+        EXPECT_THROW((void)std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(bad_opts), std::invalid_argument)
+            << "bad_ep=" << bad_ep;
+    }
+
+    const std::string ipc_path = "/tmp/gzs1_test_lidar0_native_" + std::to_string(::getpid()) + ".ipc";
+    const std::string ipc_ep   = "ipc://" + ipc_path;
+    ::unlink(ipc_path.c_str());
+
+    rclcpp::NodeOptions br_opts;
+    br_opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_native_ipc"),
+        rclcpp::Parameter("enable_lidar_0", true),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", false),
+        rclcpp::Parameter("lidar0_ipc_endpoint", ipc_ep),
+        rclcpp::Parameter("wheel_state_port", base_port),
+        rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("ground_truth_port", base_port + 5),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(br_opts);
+
+    void     *zctx    = zmq_ctx_new();
+    void     *sub_tcp = zmq_socket(zctx, ZMQ_SUB);
+    void     *sub_ipc = zmq_socket(zctx, ZMQ_SUB);
+    const int linger  = 0;
+    const int rcvto   = 1500;
+    for (void *s : {sub_tcp, sub_ipc})
+    {
+        zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(s, ZMQ_RCVTIMEO, &rcvto, sizeof(rcvto));
+        zmq_setsockopt(s, ZMQ_SUBSCRIBE, "", 0);
+    }
+    ASSERT_EQ(zmq_connect(sub_tcp, ("tcp://127.0.0.1:" + std::to_string(base_port + 2)).c_str()), 0);
+    ASSERT_EQ(zmq_connect(sub_ipc, ipc_ep.c_str()), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    gz::transport::Node gz_pub_node;
+    auto                swept_pub = gz_pub_node.Advertise<gz::msgs::Bytes>("/test_native_ipc/lidar_0/swept");
+    std::this_thread::sleep_for(std::chrono::milliseconds(180));
+
+    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+    const int64_t acq_end_ns   = now_ns - 15'000'000LL;
+    const int64_t acq_start_ns = acq_end_ns - 50'000'000LL;
+    std::string   pkt;
+    auto          put = [&](auto v) {
+        const char *p = reinterpret_cast<const char *>(&v);
+        pkt.append(p, sizeof(v));
+    };
+    put(uint32_t{0x54505753u});
+    put(uint16_t{0u});
+    put(uint16_t{gazebo_sim::kSweptPktFlagHasAcqMonoNs});
+    put(int64_t{1'000'000LL});
+    put(int64_t{51'000'000LL});
+    put(float{-1.0f});
+    put(float{0.5f});
+    put(float{0.05f});
+    put(float{25.0f});
+    put(int32_t{1});
+    put(uint32_t{2u});
+    put(float{2.5f});
+    put(float{3.5f});
+    put(float{100.0f});
+    put(float{100.0f});
+    put(int32_t{0});
+    put(int32_t{50000});
+    put(acq_start_ns);
+    put(acq_end_ns);
+    gz::msgs::Bytes msg;
+    msg.set_data(pkt);
+    swept_pub.Publish(msg);
+
+    std::vector<uint8_t> buf_tcp(4096u), buf_ipc(4096u);
+    const int            n_tcp = zmq_recv(sub_tcp, buf_tcp.data(), buf_tcp.size(), 0);
+    const int            n_ipc = zmq_recv(sub_ipc, buf_ipc.data(), buf_ipc.size(), 0);
+    ASSERT_GT(n_tcp, 0);
+    ASSERT_EQ(n_ipc, n_tcp);
+    buf_tcp.resize(static_cast<std::size_t>(n_tcp));
+    buf_ipc.resize(static_cast<std::size_t>(n_ipc));
+    EXPECT_EQ(buf_tcp, buf_ipc);
+
+    std::string why;
+    auto        dec = gazebo_sim_bridge::decodeLidarScan(buf_ipc.data(), buf_ipc.size(), why);
+    ASSERT_TRUE(dec.has_value()) << why;
+    EXPECT_EQ(dec->header.flags, gazebo_sim_bridge::kGzs1HeaderFlagAcquisitionTimeValid);
+    EXPECT_EQ(dec->payload.scan_start_ns, acq_start_ns);
+    EXPECT_EQ(dec->payload.scan_end_ns, acq_end_ns);
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(sub_tcp);
+    zmq_close(sub_ipc);
+    zmq_ctx_term(zctx);
+    bridge.reset();
+    EXPECT_NE(::access(ipc_path.c_str(), F_OK), 0);
 }
 
 }  // namespace

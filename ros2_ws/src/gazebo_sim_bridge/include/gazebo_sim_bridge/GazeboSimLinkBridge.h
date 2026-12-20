@@ -109,13 +109,18 @@ private:
 
     static bool    isValidRosNs(const std::string &ns);
     static bool    isValidGzTopic(const std::string &topic);
+    static bool    isAllowedNativeIpcEndpoint(const std::string &endpoint, std::string &path_out, std::string &why);
     static int64_t steadyNowNs();
 
-    void *zmq_ctx_       = nullptr;
-    void *wheel_pub_     = nullptr;
-    void *wheel_cmd_sub_ = nullptr;
-    void *lidar0_pub_    = nullptr;
-    void *lidar1_pub_    = nullptr;
+    void *zmq_ctx_        = nullptr;
+    void *wheel_pub_      = nullptr;
+    void *wheel_cmd_sub_  = nullptr;
+    void *lidar0_pub_     = nullptr;
+    void *lidar1_pub_     = nullptr;
+    void *lidar0_ipc_pub_ = nullptr;
+    void *lidar1_ipc_pub_ = nullptr;
+    std::string lidar0_ipc_path_;
+    std::string lidar1_ipc_path_;
     void *imu_pub_       = nullptr;
     void *arm_pub_         = nullptr;
     void *arm_cmd_sub_     = nullptr;

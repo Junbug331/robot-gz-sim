@@ -22,6 +22,8 @@ init_sim_defaults() {
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
     LIDAR_BACKEND="swept"
+    NATIVE_LIDAR_IPC=0
+    CLOCK_PEER_CONTAINER=""
     ENABLE_BUMPER_CONTACT=0
     LOCAL_ASSETS=0
     ALLOW_IMAGE_MISMATCH=0
@@ -109,6 +111,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
+  --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
+  --clock-peer-container <c> Optional receiver container name/ID to verify same boot_id & time namespace against at launch (requires --native-lidar-ipc)
   --enable-bumper-contact    Enable opt-in front bumper contact sensor (<sensor type="contact"> + gz-sim-contact-system)
   --can-lift-deck            Enable simulated CAN lift deck on private can2 (requires capabilities.can_lift_deck=true and vcan)
   --joystick                 Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug
@@ -184,6 +188,8 @@ parse_sim_args() {
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
+            --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;
+            --clock-peer-container) require_arg "$1" "${2:-}"; CLOCK_PEER_CONTAINER="$2"; shift 2 ;;
             --enable-bumper-contact) ENABLE_BUMPER_CONTACT=1; shift ;;
             --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
             --joystick) ENABLE_JOYSTICK=1; shift ;;
@@ -366,6 +372,32 @@ validate_sim_args() {
     fi
     if [ -n "$FLEET_YAML" ] && (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )); then
         echo "[run_gazebo_sim] REFUSED: depth/clock relays require single-robot mode" >&2; exit 2
+    fi
+    if [ -n "$CLOCK_PEER_CONTAINER" ]; then
+        if [ "$NATIVE_LIDAR_IPC" -ne 1 ]; then
+            echo "[run_gazebo_sim] REFUSED: --clock-peer-container requires --native-lidar-ipc" >&2; exit 2
+        fi
+        if ! [[ "$CLOCK_PEER_CONTAINER" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "[run_gazebo_sim] REFUSED: invalid --clock-peer-container '${CLOCK_PEER_CONTAINER}'" >&2; exit 2
+        fi
+    fi
+    if [ "$NATIVE_LIDAR_IPC" -eq 1 ]; then
+        if [ -n "$FLEET_YAML" ]; then
+            echo "[run_gazebo_sim] REFUSED: --native-lidar-ipc requires single-robot mode (not --fleet)" >&2; exit 2
+        fi
+        if [ "$TRANSPORT_MODE" = "ros2" ] || [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
+            echo "[run_gazebo_sim] REFUSED: --native-lidar-ipc requires GZS1 transport (got '${transport_mode}')" >&2; exit 2
+        fi
+        if [ "$LIDAR_BACKEND" != "swept" ]; then
+            echo "[run_gazebo_sim] REFUSED: --native-lidar-ipc requires --lidar-backend swept (got '${LIDAR_BACKEND}')" >&2; exit 2
+        fi
+        if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
+            for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
+                if [[ "$arg" == lidar_backend:=* ]] && [ "${arg#lidar_backend:=}" != "swept" ]; then
+                    echo "[run_gazebo_sim] REFUSED: --native-lidar-ipc requires lidar_backend:=swept (got '${arg}')" >&2; exit 2
+                fi
+            done
+        fi
     fi
     if [ -n "$WEB_RELAY_PORT" ] && { [ "$CAN_LIFT_DECK" != 1 ] || ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
         echo "[Gazebo/OrgoDeck] invalid web relay port" >&2; exit 2

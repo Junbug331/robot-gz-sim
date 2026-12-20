@@ -311,6 +311,8 @@ def resolve_sensor_options(
         "slip_map_uri": LaunchConfiguration("slip_map_uri").perform(context).strip(),
         "unsafe_wd": LaunchConfiguration("unsafe_disable_watchdog_for_red_test").perform(context),
         "bind_host": LaunchConfiguration("bind_host").perform(context),
+        "lidar0_ipc_endpoint": LaunchConfiguration("lidar0_ipc_endpoint").perform(context).strip(),
+        "lidar1_ipc_endpoint": LaunchConfiguration("lidar1_ipc_endpoint").perform(context).strip(),
         "initial_lift_h": initial_lift_h,
         "body_visual_xacro": LaunchConfiguration("body_visual_xacro").perform(context).strip(),
     }

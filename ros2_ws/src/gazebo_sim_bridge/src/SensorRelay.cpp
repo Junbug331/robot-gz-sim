@@ -74,12 +74,13 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     const gazebo_sim::RelayLidarTiming timing = gazebo_sim::resolveRelayLidarAcquisitionTiming(
         has_acq_trailer, acq_start_mono_ns, acq_end_mono_ns, recv_mono_ns, sim_start_ns, sim_end_ns, sim_rate);
 
-    const std::size_t slot     = sensor_id == 0u ? 0u : 1u;
-    void            *&pub_sock = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
-    std::mutex       &pub_mtx  = sensor_id == 0u ? lidar0_pub_mtx_ : lidar1_pub_mtx_;
+    const std::size_t slot         = sensor_id == 0u ? 0u : 1u;
+    void            *&pub_sock     = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
+    void            *&ipc_pub_sock = sensor_id == 0u ? lidar0_ipc_pub_ : lidar1_ipc_pub_;
+    std::mutex       &pub_mtx      = sensor_id == 0u ? lidar0_pub_mtx_ : lidar1_pub_mtx_;
 
     std::lock_guard<std::mutex> lock(pub_mtx);
-    if (!pub_sock || shutting_down_.load(std::memory_order_acquire)) return;
+    if ((!pub_sock && !ipc_pub_sock) || shutting_down_.load(std::memory_order_acquire)) return;
 
     LidarScanPayload &p = lidar_payload_scratch_[slot];
     p.angle_min_rad       = angle_min;
@@ -116,7 +117,11 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
 
     auto &send_buf = lidar_send_buf_[slot];
     encodeLidarScanInto(origin, p, send_buf);
-    if (!send_buf.empty()) zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+    if (!send_buf.empty())
+    {
+        if (pub_sock) zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+        if (ipc_pub_sock) zmq_send(ipc_pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+    }
 }
 
 void GazeboSimLinkBridge::onGzContacts(const gz::msgs::StringMsg &msg)
