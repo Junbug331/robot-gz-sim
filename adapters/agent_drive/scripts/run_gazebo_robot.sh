@@ -125,7 +125,7 @@ fi
 assemble_sim_cmd
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    "${SIM_CMD[@]}" --dry-run
+    "${SIM_CMD[@]}"
     ROBOT_JOYSTICK_SUMMARY="joystick=off"
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         ROBOT_JOYSTICK_SUMMARY="joystick=on joystick_device=${JOYSTICK_DEVICE}"
@@ -149,8 +149,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-SIM_CMD+=(--container-log "${LOG_DIR}/gazebo_sim_container.log")
-SIM_CMD+=(--ready-file "${RUN_DIR}/gazebo.ready" --run-meta-file "${RUN_DIR}/gazebo.meta")
 GAZEBO_LOG="${LOG_DIR}/gazebo.log"
 WEB_LOG="${LOG_DIR}/web_live.log"
 
