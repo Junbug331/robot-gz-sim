@@ -93,6 +93,7 @@ private:
     std::string     ghost_log_path_;
     std::string     reset_topic_;
     std::string     marker_ns_prefix_;
+    std::string     frame_prefix_;
     std::string     self_occlude_collision_pattern_;
     std::string     occlude_own_link_patterns_;
     std::string     low_remission_pattern_{"dark|black|rubber|tire|mat"};

@@ -9,8 +9,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
+#include <functional>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gz/math/Pose3.hh>
@@ -561,6 +565,195 @@ TEST(SweptLidarSharedCache, ScheduledTwoSweepGhostEmitsAndWritesGroundTruthJsonl
     EXPECT_NE(lines[0].find("\"sweep_k\":1"), std::string::npos);
     EXPECT_NE(lines[1].find("\"sweep_k\":2"), std::string::npos);
     std::remove(log_path.c_str());
+}
+
+TEST(SweptLidarSharedCache, UpsideDownLidarEmitsPhysicalBearingsInRosLaserScanAndUnchangedSwpt)
+{
+    CacheRig rig;
+    // Place an asymmetric obstacle strictly on +Y (left side of +X, physical bearing +90 deg)
+    // and open far walls everywhere else so mirroring +90 deg <-> -90 deg is immediately visible.
+    rig.addBoxModel("left_pillar", 0.0, 1.15, 0.30, 0.30, /*is_static=*/true);  // near face y = +1.0 m
+    rig.addBoxModel("far_n", 0.0, 6.1, 14.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("far_s", 0.0, -6.1, 14.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("far_e", 6.1, 0.0, 0.2, 14.0, /*is_static=*/true);
+    rig.addBoxModel("far_w", -6.1, 0.0, 0.2, 14.0, /*is_static=*/true);
+    rig.finishStep();
+
+    gz::transport::Node sub_node;
+    std::mutex          mtx;
+    gz::msgs::LaserScan ccw_scan{};
+    gz::msgs::LaserScan cw_scan{};
+    bool                got_ccw = false;
+    bool                got_cw  = false;
+    std::string         ccw_swpt;
+    std::function<void(const gz::msgs::LaserScan &)> on_ccw = [&](const gz::msgs::LaserScan &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        ccw_scan = m;
+        got_ccw  = true;
+    };
+    std::function<void(const gz::msgs::LaserScan &)> on_cw = [&](const gz::msgs::LaserScan &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        cw_scan = m;
+        got_cw  = true;
+    };
+    std::function<void(const gz::msgs::Bytes &)> on_swpt = [&](const gz::msgs::Bytes &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        ccw_swpt = m.data();
+    };
+    ASSERT_TRUE(sub_node.Subscribe("/test/ud_ccw/scan", on_ccw));
+    ASSERT_TRUE(sub_node.Subscribe("/test/ud_cw/scan", on_cw));
+    ASSERT_TRUE(sub_node.Subscribe("/test/ud_ccw/swept", on_swpt));
+
+    // 1. arm_amr style: sweep_direction=+1, upside_down=true, fov=[-45, +225], 271 beams (1 deg step).
+    //    Obstacle at physical +90 deg (NOT in [-225, +45]? Wait: physical +30 deg IS in [-225, +45]!).
+    //    Put an obstacle at physical +30 deg (x = 1.732, y = 1.0, range = 2.0 m) as well.
+    rig.addBoxModel("left_30_pillar", 1.732, 1.0, 0.24, 0.24, /*is_static=*/true);
+    rig.finishStep();
+
+    SweptLidarPlugin ccw_lidar;
+    ccw_lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+            "<topic>/test/ud_ccw/scan</topic><swept_topic>/test/ud_ccw/swept</swept_topic>"
+            "<fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
+            "<num_beams>271</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+            "<sweep_direction>1</sweep_direction><upside_down>true</upside_down>"
+            "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // 2. trolley_cart style: sweep_direction=-1, upside_down=true, fov=[-180, +180], 360 beams (1 deg step).
+    SweptLidarPlugin cw_lidar;
+    cw_lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>1</sensor_id><link_name>lidar_1_link</link_name>"
+            "<topic>/test/ud_cw/scan</topic><swept_topic>/test/ud_cw/swept</swept_topic>"
+            "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+            "<num_beams>360</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+            "<sweep_direction>-1</sweep_direction><upside_down>true</upside_down>"
+            "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    // Allow gz-transport subscription discovery so HasConnections() is true.
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    ccw_lidar.PostUpdate(makeStep(10), rig.ecm);
+    cw_lidar.PostUpdate(makeStep(10), rig.ecm);
+    ccw_lidar.PostUpdate(makeStep(110), rig.ecm);
+    cw_lidar.PostUpdate(makeStep(110), rig.ecm);
+    ASSERT_EQ(ccw_lidar.publishedScanCount(), 1u);
+    ASSERT_EQ(cw_lidar.publishedScanCount(), 1u);
+
+    for (int wait_i = 0; wait_i < 50; ++wait_i)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            if (got_ccw && got_cw && !ccw_swpt.empty()) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    std::lock_guard<std::mutex> lock(mtx);
+    ASSERT_TRUE(got_ccw);
+    ASSERT_TRUE(got_cw);
+    ASSERT_FALSE(ccw_swpt.empty());
+
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    // CCW upside-down: ascending physical bearings [-225 deg, +45 deg], positive angle_step.
+    EXPECT_NEAR(ccw_scan.angle_min(), -225.0 * kDeg, 1e-4);
+    EXPECT_NEAR(ccw_scan.angle_max(), 45.0 * kDeg, 1e-4);
+    EXPECT_GT(ccw_scan.angle_step(), 0.0);
+    // Physical +30 deg is beam index 255 in [-225, +45] at 1 deg step; physical -30 deg is index 195 (open ~6.9 m).
+    EXPECT_LT(ccw_scan.ranges(255), 2.1);
+    EXPECT_GT(ccw_scan.ranges(195), 5.0);
+
+    // CW upside-down: ascending physical bearings [-180 deg, +179 deg], positive angle_step.
+    EXPECT_NEAR(cw_scan.angle_min(), -180.0 * kDeg, 1e-4);
+    EXPECT_NEAR(cw_scan.angle_max(), 179.0 * kDeg, 1e-4);
+    EXPECT_GT(cw_scan.angle_step(), 0.0);
+    // Physical +90 deg is beam index 270 (hits left_pillar at ~1.0 m); physical -90 deg is index 90 (hits far_s ~6.0 m).
+    EXPECT_NEAR(cw_scan.ranges(270), 1.0, 0.05);
+    EXPECT_NEAR(cw_scan.ranges(90), 6.0, 0.1);
+
+    // SWPT wire packet MUST keep raw device angle_min (-45 deg) and sweep_direction (+1) unchanged.
+    float   swpt_angle_min = 0.0f;
+    int32_t swpt_sweep_dir = 0;
+    std::memcpy(&swpt_angle_min, &ccw_swpt[24], sizeof(swpt_angle_min));
+    std::memcpy(&swpt_sweep_dir, &ccw_swpt[40], sizeof(swpt_sweep_dir));
+    EXPECT_NEAR(swpt_angle_min, static_cast<float>(-45.0 * kDeg), 1e-4f);
+    EXPECT_EQ(swpt_sweep_dir, 1);
+}
+
+TEST(SweptLidarSharedCache, FramePrefixAndMarkerNsPrefixScopeLaserScanFrameIdOnly)
+{
+    CacheRig rig;
+    rig.addBoxModel("far_wall", 5.0, 0.0, 0.2, 8.0, /*is_static=*/true);
+    rig.finishStep();
+
+    gz::transport::Node sub_node;
+    std::mutex          mtx;
+    std::string         f_single, f_marker, f_explicit;
+    std::function<void(const gz::msgs::LaserScan &)> on_s = [&](const gz::msgs::LaserScan &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        f_single = m.frame();
+    };
+    std::function<void(const gz::msgs::LaserScan &)> on_m = [&](const gz::msgs::LaserScan &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        f_marker = m.frame();
+    };
+    std::function<void(const gz::msgs::LaserScan &)> on_e = [&](const gz::msgs::LaserScan &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        f_explicit = m.frame();
+    };
+    ASSERT_TRUE(sub_node.Subscribe("/test/fp_single/scan", on_s));
+    ASSERT_TRUE(sub_node.Subscribe("/test/fp_marker/scan", on_m));
+    ASSERT_TRUE(sub_node.Subscribe("/test/fp_explicit/scan", on_e));
+
+    const std::string common =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+        "<scan_rate_hz>10.0</scan_rate_hz><num_beams>33</num_beams><slices_per_rev>1</slices_per_rev>"
+        "<fov_min_deg>-90</fov_min_deg><fov_max_deg>90</fov_max_deg><range_noise_std_m>0.0</range_noise_std_m>";
+
+    SweptLidarPlugin l_single, l_marker, l_explicit;
+    l_single.Configure(
+        rig.robot_ent,
+        parsePluginElement(common + "<topic>/test/fp_single/scan</topic><swept_topic>/test/fp_single/sw</swept_topic></plugin>"),
+        rig.ecm, rig.event_mgr);
+    l_marker.Configure(
+        rig.robot_ent,
+        parsePluginElement(common + "<topic>/test/fp_marker/scan</topic><swept_topic>/test/fp_marker/sw</swept_topic>"
+                                    "<marker_ns_prefix>cart_0</marker_ns_prefix></plugin>"),
+        rig.ecm, rig.event_mgr);
+    l_explicit.Configure(
+        rig.robot_ent,
+        parsePluginElement(common + "<topic>/test/fp_explicit/scan</topic><swept_topic>/test/fp_explicit/sw</swept_topic>"
+                                    "<frame_prefix>bot_1/</frame_prefix></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    for (int t : {10, 110})
+    {
+        l_single.PostUpdate(makeStep(t), rig.ecm);
+        l_marker.PostUpdate(makeStep(t), rig.ecm);
+        l_explicit.PostUpdate(makeStep(t), rig.ecm);
+    }
+    for (int wait_i = 0; wait_i < 50; ++wait_i)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            if (!f_single.empty() && !f_marker.empty() && !f_explicit.empty()) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    std::lock_guard<std::mutex> lock(mtx);
+    EXPECT_EQ(f_single, "lidar_0_link");
+    EXPECT_EQ(f_marker, "cart_0/lidar_0_link");
+    EXPECT_EQ(f_explicit, "bot_1/lidar_0_link");
 }
 
 }  // namespace

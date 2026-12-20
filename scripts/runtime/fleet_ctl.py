@@ -39,15 +39,40 @@ def _yaw_to_quat(yaw: float) -> tuple[float, float, float, float]:
     return (0.0, 0.0, math.sin(yaw * 0.5), math.cos(yaw * 0.5))
 
 
-def _resolve_world_name(world_path: str) -> str:
+def _resolve_world_name(world_host_path: str, world_container_path: str = "", container: str = "") -> str:
     import re
 
-    if world_path and os.path.isfile(world_path):
-        with open(world_path, encoding="utf-8") as fh:
-            m = re.search(r'<world\s+name="([^"]+)"', fh.read())
-            if m:
-                return m.group(1)
-    return "calibration_room"
+    local_candidates = (world_host_path,) if container else (world_host_path, world_container_path)
+    for candidate in local_candidates:
+        if candidate and os.path.isfile(candidate):
+            with open(candidate, encoding="utf-8") as fh:
+                m = re.search(r'<world\s+name="([^"]+)"', fh.read())
+                if m:
+                    return m.group(1)
+
+    if container:
+        if world_container_path:
+            try:
+                sdf_text = _run_cmd(["cat", world_container_path], container)
+                m = re.search(r'<world\s+name="([^"]+)"', sdf_text)
+                if m:
+                    return m.group(1)
+            except RuntimeError:
+                pass
+        try:
+            svc_out = _run_cmd(["gz", "service", "-l"], container)
+            worlds = sorted(set(re.findall(r"/world/([^/\s]+)/(?:set_pose|create|remove)\b", svc_out)))
+            if len(worlds) == 1:
+                return worlds[0]
+            if len(worlds) > 1:
+                raise RuntimeError(f"multiple active Gazebo worlds found in container '{container}': {worlds}")
+        except RuntimeError:
+            raise
+
+    raise RuntimeError(
+        f"unable to resolve Gazebo world name (world_host_path={world_host_path!r}, "
+        f"world_container_path={world_container_path!r}, container={container!r}); pass --world-name explicitly"
+    )
 
 
 def cmd_reset(world_name: str, robot: dict, pose_override: list[float] | None, container: str) -> None:
@@ -150,9 +175,29 @@ def _build_spawn_script(
         f"depth_0_noise_seed:={seeds['depth_0']}",
         f"depth_1_noise_seed:={seeds['depth_1']}",
         f"arm_noise_seed:={seeds['arm']}",
+        f"camera_0_noise_seed:={seeds.get('camera_0', 0)}",
+        f"camera_1_noise_seed:={seeds.get('camera_1', 0)}",
     ]
-    if robot["enable_arm"]:
+    if robot.get("enable_arm", False):
         xacro_args.append("enable_arm:=true")
+    if robot.get("enable_gripper", False):
+        xacro_args.append("enable_gripper:=true")
+    if robot.get("enable_depth", False):
+        xacro_args.append("enable_depth:=true")
+    if robot.get("enable_cameras", False):
+        xacro_args.extend(
+            [
+                "enable_cameras:=true",
+                f"camera_width:={int(robot.get('camera_width', 1920))}",
+                f"camera_height:={int(robot.get('camera_height', 1080))}",
+                f"camera_fps:={int(robot.get('camera_fps', 30))}",
+            ]
+        )
+    lidar_backend = str(robot.get("lidar_backend", "") or "").strip().lower()
+    if lidar_backend and lidar_backend != "swept":
+        xacro_args.append(f"lidar_backend:={lidar_backend}")
+        if "gpu_lidar_sub_sweeps" in robot:
+            xacro_args.append(f"gpu_lidar_sub_sweeps:={int(robot['gpu_lidar_sub_sweeps'])}")
     return "\n".join([
         "import math, os, re, shutil, subprocess, sys, tempfile, time, yaml",
         f"model = {model!r}",
@@ -229,19 +274,28 @@ def _load_target_fleet(fleet_path: str | None, manifest_path: str | None, sim_di
         with open(manifest_path, encoding="utf-8") as fh:
             manifest = json.load(fh)
         robots = []
+        fleet_lidar_backend = str(manifest.get("lidar_backend", "") or "").strip().lower()
         for entry in manifest.get("robots", []):
-            robots.append(
-                {
-                    "name": entry["name"],
-                    "model": entry["model"],
-                    "spawn": entry["spawn"],
-                    "sensor_seeds": entry["sensor_seeds"],
-                    "enable_lidar_1": bool(entry.get("enable_lidar_1", False)),
-                    "enable_arm": bool(entry.get("enable_arm", False)),
-                    "slices_per_rev": int(entry.get("slices_per_rev", 20)),
-                    "lidar_phase_offset_ns": int(entry.get("lidar_phase_offset_ns", 0)),
-                }
-            )
+            rec = {
+                "name": entry["name"],
+                "model": entry["model"],
+                "spawn": entry["spawn"],
+                "sensor_seeds": entry["sensor_seeds"],
+                "enable_lidar_1": bool(entry.get("enable_lidar_1", False)),
+                "enable_arm": bool(entry.get("enable_arm", False)),
+                "enable_gripper": bool(entry.get("enable_gripper", False)),
+                "enable_depth": bool(entry.get("enable_depth", False)),
+                "enable_cameras": bool(entry.get("enable_cameras", False)),
+                "camera_width": int(entry.get("camera_width", 1920)),
+                "camera_height": int(entry.get("camera_height", 1080)),
+                "camera_fps": int(entry.get("camera_fps", 30)),
+                "slices_per_rev": int(entry.get("slices_per_rev", 20)),
+                "lidar_phase_offset_ns": int(entry.get("lidar_phase_offset_ns", 0)),
+                "lidar_backend": str(entry.get("lidar_backend", "") or fleet_lidar_backend),
+            }
+            if "gpu_lidar_sub_sweeps" in entry:
+                rec["gpu_lidar_sub_sweeps"] = int(entry["gpu_lidar_sub_sweeps"])
+            robots.append(rec)
         return {
             "world_host_path": manifest.get("world_host_path", ""),
             "world_container_path": manifest.get("world_container_path", ""),
@@ -272,7 +326,11 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     resolved = _load_target_fleet(args.fleet, args.manifest, args.sim_dir)
-    world_name = args.world_name or _resolve_world_name(resolved["world_host_path"] or resolved["world_container_path"])
+    world_name = args.world_name or _resolve_world_name(
+        resolved.get("world_host_path", ""),
+        resolved.get("world_container_path", ""),
+        container=args.container,
+    )
 
     if args.action == "status":
         out = _run_cmd(["gz", "model", "--list"], args.container)

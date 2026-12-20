@@ -2,6 +2,7 @@
 #include "gazebo_sim_policy/PluginWireCodec.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -15,7 +16,13 @@ namespace gazebo_sim_bridge
 namespace
 {
 constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+
+std::string prefixFrame(const std::string &prefix, const std::string &frame)
+{
+    if (prefix.empty() || frame.empty() || frame.rfind(prefix, 0) == 0) return frame;
+    return prefix + frame;
 }
+}  // namespace
 
 Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &options)
     : rclcpp::Node("ros2_standard_adapter_node", options)
@@ -29,20 +36,48 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
     left_joint_                = declare_parameter<std::string>("left_joint", "left_wheel_joint");
     right_joint_               = declare_parameter<std::string>("right_joint", "right_wheel_joint");
     enable_arm_                = declare_parameter<bool>("enable_arm", false);
+    enable_gripper_            = declare_parameter<bool>("enable_gripper", false);
     has_depth_                 = declare_parameter<bool>("has_depth", false);
     const int    raw_wd        = declare_parameter<int>("default_watchdog_ms", 400);
     const int    depth_w       = declare_parameter<int>("depth_width", 64);
     const int    depth_h       = declare_parameter<int>("depth_height", 48);
     const double depth_fov_h   = declare_parameter<double>("depth_fov_h_deg", 75.0);
     const double depth_fov_v   = declare_parameter<double>("depth_fov_v_deg", 62.0);
-    std::string  topic_prefix  = declare_parameter<std::string>("topic_prefix", "");
+    const std::string depth0_frame =
+        declare_parameter<std::string>("depth0_frame", "front_d455_depth_optical_frame");
+    const std::string depth1_frame =
+        declare_parameter<std::string>("depth1_frame", "back_d455_depth_optical_frame");
+
+    const auto arm_names = declare_parameter<std::vector<std::string>>(
+        "arm_joint_names", {"arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"});
+    if (!arm_names.empty()) arm_traj_cfg_.expected_joint_names = arm_names;
+    arm_traj_cfg_.max_joint_vel_rad_s = declare_parameter<double>("arm_max_joint_vel_rad_s", 1.5);
+    arm_traj_cfg_.check_arm_clearance = declare_parameter<bool>("check_arm_clearance", true);
+
+    rcl_interfaces::msg::ParameterDescriptor gripper_joints_desc;
+    gripper_joints_desc.dynamic_typing = true;
+    const auto gripper_joints_val = declare_parameter(
+        "gripper_joint_names", rclcpp::ParameterValue(std::vector<std::string>{}), gripper_joints_desc);
+    if (gripper_joints_val.get_type() == rclcpp::ParameterType::PARAMETER_STRING_ARRAY)
+    {
+        gripper_joint_names_ = gripper_joints_val.get<std::vector<std::string>>();
+    }
+    gripper_joint_closed_ = declare_parameter<double>("gripper_joint_closed", -0.010);
+    gripper_joint_open_   = declare_parameter<double>("gripper_joint_open", 0.019);
+    last_gripper_pos_     = gripper_joint_open_;
+
+    lift_joint_          = declare_parameter<std::string>("lift_joint", "");
+    gz_lift_state_topic_ = declare_parameter<std::string>("gz_lift_state_topic", "");
+    last_lift_pos_m_     = declare_parameter<double>("initial_lift_height_m", 0.0);
+
+    std::string topic_prefix = declare_parameter<std::string>("topic_prefix", "");
     while (!topic_prefix.empty() && topic_prefix.back() == '/') topic_prefix.pop_back();
     if (!topic_prefix.empty() && topic_prefix.front() != '/') topic_prefix.insert(topic_prefix.begin(), '/');
     const auto scoped = [&](const std::string &legacy_root, const std::string &suffix) -> std::string {
         return topic_prefix.empty() ? (legacy_root + suffix) : (topic_prefix + suffix);
     };
     const std::string frame_prefix = declare_parameter<std::string>("frame_prefix", "");
-    default_watchdog_ms_       = gazebo_sim::clampWatchdogMs(
+    default_watchdog_ms_           = gazebo_sim::clampWatchdogMs(
                                0u, raw_wd > 0 ? static_cast<uint32_t>(raw_wd) : 400u)
                                .effective_ms;
 
@@ -54,21 +89,22 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
     }
 
     // Create all publishers before any Gazebo or ROS 2 subscription callback can fire.
-    odom_pub_        = create_publisher<nav_msgs::msg::Odometry>(scoped("", "/odom"), rclcpp::QoS(20));
-    tf_pub_          = create_publisher<tf2_msgs::msg::TFMessage>("/tf", rclcpp::QoS(20));
-    joint_state_pub_ = create_publisher<sensor_msgs::msg::JointState>(scoped("", "/joint_states"), rclcpp::QoS(20));
-    gz_wheel_cmd_pub_ = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
-    gz_wheel_state_topic_ = scoped("/gazebo_sim", "/wheel_state");
-    gz_arm_state_topic_   = scoped("/gazebo_sim", "/arm_state");
+    odom_pub_               = create_publisher<nav_msgs::msg::Odometry>(scoped("", "/odom"), rclcpp::QoS(20));
+    tf_pub_                 = create_publisher<tf2_msgs::msg::TFMessage>("/tf", rclcpp::QoS(20));
+    joint_state_pub_        = create_publisher<sensor_msgs::msg::JointState>(scoped("", "/joint_states"), rclcpp::QoS(20));
+    gz_wheel_cmd_pub_       = gz_node_.Advertise<gz::msgs::Bytes>(scoped("/gazebo_sim", "/wheel_cmd"));
+    gz_wheel_state_topic_   = scoped("/gazebo_sim", "/wheel_state");
+    gz_arm_state_topic_     = scoped("/gazebo_sim", "/arm_state");
+    gz_gripper_state_topic_ = scoped("/gazebo_sim", "/gripper_state");
 
     if (has_depth_)
     {
-        const auto lens = gazebo_sim::CameraLensConfig::fromPinholeFov(
+        const auto lens = gazebo_sim::makeAnalyticDepthPinholeLens(
             static_cast<uint32_t>(depth_w > 0 ? depth_w : 64),
             static_cast<uint32_t>(depth_h > 0 ? depth_h : 48),
             depth_fov_h * kDegToRad,
             depth_fov_v * kDegToRad);
-        const std::string frames[2]      = {frame_prefix + "front_depth_link", frame_prefix + "back_depth_link"};
+        const std::string frames[2]      = {prefixFrame(frame_prefix, depth0_frame), prefixFrame(frame_prefix, depth1_frame)};
         const std::string info_topics[2] = {scoped("", "/depth_0/camera_info"), scoped("", "/depth_1/camera_info")};
         const std::string img_topics[2]  = {scoped("", "/depth_0/image"), scoped("", "/depth_1/image")};
         for (std::size_t i = 0; i < 2u; ++i)
@@ -96,6 +132,14 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
             scoped("", "/arm_controller/joint_trajectory"), rclcpp::QoS(10),
             [this](const trajectory_msgs::msg::JointTrajectory::SharedPtr msg) { onArmTrajectory(msg); });
     }
+    if (enable_gripper_)
+    {
+        gz_node_.Subscribe(gz_gripper_state_topic_, &Ros2StandardAdapterNode::onGzGripperState, this);
+    }
+    if (!lift_joint_.empty() && !gz_lift_state_topic_.empty())
+    {
+        gz_node_.Subscribe(gz_lift_state_topic_, &Ros2StandardAdapterNode::onGzLiftState, this);
+    }
 
     gz_node_.Subscribe(gz_wheel_state_topic_, &Ros2StandardAdapterNode::onGzWheelState, this);
     cmd_vel_sub_ = create_subscription<geometry_msgs::msg::Twist>(
@@ -103,15 +147,21 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
         [this](const geometry_msgs::msg::Twist::SharedPtr msg) { onCmdVel(msg); });
 
     RCLCPP_INFO(get_logger(),
-                "[Ros2StandardAdapter] r=%.4f sep=%.4f max_w=%.2f wd_ms=%u publish_tf=%d arm=%d depth=%d odom=%s base=%s",
+                "[Ros2StandardAdapter] r=%.4f sep=%.4f max_w=%.2f wd_ms=%u publish_tf=%d arm=%d(dof=%zu) "
+                "gripper=%d(joints=%zu) lift='%s' depth=%d odom=%s base=%s",
                 kin_.wheel_radius_m, kin_.wheel_separation_m, kin_.max_wheel_speed_rad_s, default_watchdog_ms_,
-                publish_tf_ ? 1 : 0, enable_arm_ ? 1 : 0, has_depth_ ? 1 : 0, odom_frame_.c_str(), base_frame_.c_str());
+                publish_tf_ ? 1 : 0, enable_arm_ ? 1 : 0, arm_traj_cfg_.expected_joint_names.size(),
+                enable_gripper_ ? 1 : 0, gripper_joint_names_.size(), lift_joint_.c_str(),
+                has_depth_ ? 1 : 0, odom_frame_.c_str(), base_frame_.c_str());
 }
 
 Ros2StandardAdapterNode::~Ros2StandardAdapterNode()
 {
+    shutting_down_.store(true, std::memory_order_release);
     gz_node_.Unsubscribe(gz_wheel_state_topic_);
     gz_node_.Unsubscribe(gz_arm_state_topic_);
+    gz_node_.Unsubscribe(gz_gripper_state_topic_);
+    if (!gz_lift_state_topic_.empty()) gz_node_.Unsubscribe(gz_lift_state_topic_);
 }
 
 int64_t Ros2StandardAdapterNode::steadyNowNs()
@@ -123,6 +173,7 @@ int64_t Ros2StandardAdapterNode::steadyNowNs()
 
 void Ros2StandardAdapterNode::onCmdVel(const geometry_msgs::msg::Twist::SharedPtr msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok() || !msg) return;
     gazebo_sim::Ros2WheelSpeedCmd wheel_cmd{};
     std::string                   why;
     if (!gazebo_sim::twistToWheelSpeeds(kin_, msg->linear.x, msg->angular.z, wheel_cmd, why))
@@ -148,6 +199,7 @@ void Ros2StandardAdapterNode::onCmdVel(const geometry_msgs::msg::Twist::SharedPt
 
 void Ros2StandardAdapterNode::onDepthImage(std::size_t idx, const sensor_msgs::msg::Image::SharedPtr msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok() || !msg) return;
     if (idx >= 2u || !depth_info_pubs_[idx]) return;
     const auto &tmpl = depth_info_templates_[idx];
 
@@ -161,11 +213,18 @@ void Ros2StandardAdapterNode::onDepthImage(std::size_t idx, const sensor_msgs::m
     info.k                = tmpl.k;
     info.r                = tmpl.r;
     info.p                = tmpl.p;
-    depth_info_pubs_[idx]->publish(info);
+    try
+    {
+        depth_info_pubs_[idx]->publish(info);
+    }
+    catch (const rclcpp::exceptions::RCLError &)
+    {
+    }
 }
 
 void Ros2StandardAdapterNode::onArmTrajectory(const trajectory_msgs::msg::JointTrajectory::SharedPtr msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
     if (!enable_arm_ || !msg || msg->points.empty()) return;
 
     const auto  &last_pt = msg->points.back();
@@ -207,6 +266,7 @@ void Ros2StandardAdapterNode::onArmTrajectory(const trajectory_msgs::msg::JointT
 
 void Ros2StandardAdapterNode::onGzArmState(const gz::msgs::Bytes &msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
     gazebo_sim::PluginArmStatePacket pkt;
     if (!gazebo_sim::decodePluginArmState(msg.data(), pkt)) return;
     std::lock_guard<std::mutex> lock(state_mtx_);
@@ -215,20 +275,64 @@ void Ros2StandardAdapterNode::onGzArmState(const gz::msgs::Bytes &msg)
     last_arm_eff_ = std::move(pkt.effort_nm);
 }
 
+void Ros2StandardAdapterNode::onGzGripperState(const gz::msgs::Bytes &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
+    gazebo_sim::PluginGripperStatePacket pkt;
+    if (!gazebo_sim::decodePluginGripperState(msg.data(), pkt)) return;
+    const double norm = std::isfinite(pkt.position_norm) ? std::clamp(pkt.position_norm, 0.0, 1.0) : 0.0;
+    const double q    = gripper_joint_closed_ + norm * (gripper_joint_open_ - gripper_joint_closed_);
+    const double phys_span = pkt.max_phys - pkt.min_phys;
+    const double q_vel =
+        (std::isfinite(pkt.velocity_phys) && std::isfinite(phys_span) && std::abs(phys_span) > 1e-9)
+            ? (pkt.velocity_phys * (gripper_joint_open_ - gripper_joint_closed_) / phys_span)
+            : 0.0;
+    const double q_eff = std::isfinite(pkt.effort_phys) ? pkt.effort_phys : 0.0;
+    std::lock_guard<std::mutex> lock(state_mtx_);
+    last_gripper_pos_ = q;
+    last_gripper_vel_ = q_vel;
+    last_gripper_eff_ = q_eff;
+}
+
+void Ros2StandardAdapterNode::onGzLiftState(const gz::msgs::Model &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
+    for (int i = 0; i < msg.joint_size(); ++i)
+    {
+        const auto &j = msg.joint(i);
+        if (!j.has_axis1()) continue;
+        if (!j.name().empty() && j.name() != lift_joint_) continue;
+        const double p = j.axis1().position();
+        const double v = j.axis1().velocity();
+        std::lock_guard<std::mutex> lock(state_mtx_);
+        if (std::isfinite(p)) last_lift_pos_m_ = p;
+        if (std::isfinite(v)) last_lift_vel_mps_ = v;
+        break;
+    }
+}
+
 void Ros2StandardAdapterNode::onGzWheelState(const gz::msgs::Bytes &msg)
 {
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
     gazebo_sim::PluginWheelStatePacket pkt;
     if (!gazebo_sim::decodePluginWheelState(msg.data(), pkt)) return;
 
     gazebo_sim::Ros2OdomEstimate est{};
     std::vector<double>          arm_pos, arm_vel, arm_eff;
+    double                       grp_pos = 0.0, grp_vel = 0.0, grp_eff = 0.0;
+    double                       lift_pos = 0.0, lift_vel = 0.0;
     {
         std::lock_guard<std::mutex> lock(state_mtx_);
-        est     = odom_integrator_.update(pkt.sim_ns, pkt.left_pos_rad, pkt.right_pos_rad,
-                                          pkt.left_vel_rad_s, pkt.right_vel_rad_s);
-        arm_pos = last_arm_pos_;
-        arm_vel = last_arm_vel_;
-        arm_eff = last_arm_eff_;
+        est      = odom_integrator_.update(pkt.sim_ns, pkt.left_pos_rad, pkt.right_pos_rad,
+                                           pkt.left_vel_rad_s, pkt.right_vel_rad_s);
+        arm_pos  = last_arm_pos_;
+        arm_vel  = last_arm_vel_;
+        arm_eff  = last_arm_eff_;
+        grp_pos  = last_gripper_pos_;
+        grp_vel  = last_gripper_vel_;
+        grp_eff  = last_gripper_eff_;
+        lift_pos = last_lift_pos_m_;
+        lift_vel = last_lift_vel_mps_;
     }
 
     const int64_t safe_sim_ns = est.sim_ns > 0 ? est.sim_ns : 0;
@@ -249,24 +353,6 @@ void Ros2StandardAdapterNode::onGzWheelState(const gz::msgs::Bytes &msg)
     odom.twist.twist.linear.x    = est.vx_mps;
     odom.twist.twist.angular.z   = est.wz_rps;
     odom.twist.covariance        = est.twist_cov;
-    odom_pub_->publish(odom);
-
-    if (publish_tf_)
-    {
-        geometry_msgs::msg::TransformStamped tf;
-        tf.header.stamp            = stamp;
-        tf.header.frame_id         = odom_frame_;
-        tf.child_frame_id          = base_frame_;
-        tf.transform.translation.x = est.x_m;
-        tf.transform.translation.y = est.y_m;
-        tf.transform.translation.z = 0.0;
-        tf.transform.rotation.z    = est.qz;
-        tf.transform.rotation.w    = est.qw;
-
-        tf2_msgs::msg::TFMessage tf_msg;
-        tf_msg.transforms.push_back(std::move(tf));
-        tf_pub_->publish(tf_msg);
-    }
 
     sensor_msgs::msg::JointState js;
     js.header.stamp = stamp;
@@ -281,7 +367,49 @@ void Ros2StandardAdapterNode::onGzWheelState(const gz::msgs::Bytes &msg)
         js.velocity.push_back(i < arm_vel.size() ? arm_vel[i] : 0.0);
         js.effort.push_back(i < arm_eff.size() ? arm_eff[i] : 0.0);
     }
-    joint_state_pub_->publish(js);
+    if (enable_gripper_)
+    {
+        for (const std::string &gname : gripper_joint_names_)
+        {
+            js.name.push_back(gname);
+            js.position.push_back(grp_pos);
+            js.velocity.push_back(grp_vel);
+            js.effort.push_back(grp_eff);
+        }
+    }
+    if (!lift_joint_.empty())
+    {
+        js.name.push_back(lift_joint_);
+        js.position.push_back(lift_pos);
+        js.velocity.push_back(lift_vel);
+        js.effort.push_back(0.0);
+    }
+
+    if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
+    try
+    {
+        odom_pub_->publish(odom);
+        if (publish_tf_)
+        {
+            geometry_msgs::msg::TransformStamped tf;
+            tf.header.stamp            = stamp;
+            tf.header.frame_id         = odom_frame_;
+            tf.child_frame_id          = base_frame_;
+            tf.transform.translation.x = est.x_m;
+            tf.transform.translation.y = est.y_m;
+            tf.transform.translation.z = 0.0;
+            tf.transform.rotation.z    = est.qz;
+            tf.transform.rotation.w    = est.qw;
+
+            tf2_msgs::msg::TFMessage tf_msg;
+            tf_msg.transforms.push_back(std::move(tf));
+            tf_pub_->publish(tf_msg);
+        }
+        joint_state_pub_->publish(js);
+    }
+    catch (const rclcpp::exceptions::RCLError &)
+    {
+    }
 }
 
 }  // namespace gazebo_sim_bridge

@@ -384,10 +384,21 @@ fi
 echo "[gazebo_sim_container_launch] RMW=${SIM_RMW} (${RMW_IMPLEMENTATION}) seed=${SIM_SEED}"
 
 if [ -n "$FLEET_JSON" ]; then
+    FLEET_LAUNCH_EXTRA=()
+    HAS_FLEET_LIDAR_BACKEND_ARG=0
+    for _a in "$@"; do
+        case "$_a" in
+            lidar_backend:=*) HAS_FLEET_LIDAR_BACKEND_ARG=1 ;;
+        esac
+    done
+    if [ "$LIDAR_BACKEND" != "swept" ] && [ "$HAS_FLEET_LIDAR_BACKEND_ARG" -eq 0 ]; then
+        FLEET_LAUNCH_EXTRA+=("lidar_backend:=${LIDAR_BACKEND}")
+    fi
     ros2 launch gazebo_sim_bridge fleet_sim.launch.py \
         "fleet_json:=${FLEET_JSON}" \
         "world:=${WORLD}" \
         "headless:=${HEADLESS_BOOL}" \
+        "${FLEET_LAUNCH_EXTRA[@]}" \
         "$@" &
     LAUNCH_PID=$!
     record_child "$LAUNCH_PID" "ros2" "fleet_sim.launch.py"

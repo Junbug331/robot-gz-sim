@@ -558,7 +558,8 @@ gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::s
                                            float angle_min_rad, float angle_increment_rad, int32_t sweep_direction,
                                            uint32_t num_beams, double min_range_m, double max_range_m,
                                            const std::vector<float> &ranges_buf,
-                                           const std::vector<float> &intensities_buf)
+                                           const std::vector<float> &intensities_buf,
+                                           bool upside_down)
 {
     gz::msgs::LaserScan vis;
     vis.mutable_header()->mutable_stamp()->set_sec(scan_end_sim_ns / 1000000000LL);
@@ -567,17 +568,46 @@ gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::s
     frame_data->set_key("frame_id");
     frame_data->add_value(link_name);
     vis.set_frame(link_name);
-    vis.set_angle_min(angle_min_rad);
-    vis.set_angle_step(static_cast<double>(sweep_direction) * static_cast<double>(angle_increment_rad));
-    vis.set_angle_max(angle_min_rad + static_cast<double>(num_beams - 1u) * vis.angle_step());
+
+    const double signed_step   = static_cast<double>(sweep_direction) * static_cast<double>(angle_increment_rad);
+    const double last_idx      = static_cast<double>(num_beams > 0u ? (num_beams - 1u) : 0u);
+    bool         reverse_beams = false;
+    if (upside_down)
+    {
+        const double phys_step = -signed_step;
+        const double abs_inc   = std::abs(static_cast<double>(angle_increment_rad));
+        if (phys_step < 0.0)
+        {
+            const double dev_end = static_cast<double>(angle_min_rad) + last_idx * signed_step;
+            vis.set_angle_min(-dev_end);
+            vis.set_angle_step(abs_inc);
+            vis.set_angle_max(-static_cast<double>(angle_min_rad));
+            reverse_beams = true;
+        }
+        else
+        {
+            const double out_min = -static_cast<double>(angle_min_rad);
+            vis.set_angle_min(out_min);
+            vis.set_angle_step(abs_inc);
+            vis.set_angle_max(out_min + last_idx * abs_inc);
+        }
+    }
+    else
+    {
+        vis.set_angle_min(angle_min_rad);
+        vis.set_angle_step(signed_step);
+        vis.set_angle_max(angle_min_rad + last_idx * signed_step);
+    }
+
     vis.set_count(num_beams);
     vis.set_range_min(min_range_m);
     vis.set_range_max(max_range_m);
     vis.set_vertical_count(1);
     for (uint32_t i = 0u; i < num_beams; ++i)
     {
-        vis.add_ranges(ranges_buf[i] > 0.0f ? ranges_buf[i] : std::numeric_limits<double>::infinity());
-        vis.add_intensities(intensities_buf[i]);
+        const uint32_t src = reverse_beams ? (num_beams - 1u - i) : i;
+        vis.add_ranges(ranges_buf[src] > 0.0f ? ranges_buf[src] : std::numeric_limits<double>::infinity());
+        vis.add_intensities(intensities_buf[src]);
     }
     return vis;
 }

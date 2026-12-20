@@ -330,6 +330,14 @@ std::optional<DecodedFrame<WheelStatePayload>> decodeWheelState(const uint8_t *d
         why = "enabled byte > 1";
         return std::nullopt;
     }
+    if (!std::isfinite(out.payload.left_pos_rad) || !std::isfinite(out.payload.right_pos_rad) ||
+        !std::isfinite(out.payload.left_vel_rad_s) || !std::isfinite(out.payload.right_vel_rad_s) ||
+        !std::isfinite(out.payload.left_effort_nm) || !std::isfinite(out.payload.right_effort_nm) ||
+        !std::isfinite(out.payload.bus_voltage_v))
+    {
+        why = "wheel_state non-finite scalar field";
+        return std::nullopt;
+    }
     out.payload.enabled = enable_byte == 1u;
     return out;
 }
@@ -359,6 +367,12 @@ std::optional<DecodedFrame<LidarScanPayload>> decodeLidarScan(const uint8_t *dat
     if (out.payload.scan_end_ns < out.payload.scan_start_ns)
     {
         why = "scan_end_ns < scan_start_ns";
+        return std::nullopt;
+    }
+    if (!std::isfinite(out.payload.angle_min_rad) || !std::isfinite(out.payload.angle_increment_rad) ||
+        !std::isfinite(out.payload.range_min_m) || !std::isfinite(out.payload.range_max_m))
+    {
+        why = "lidar_scan non-finite scalar metadata";
         return std::nullopt;
     }
     if (out.payload.sweep_direction != 1 && out.payload.sweep_direction != -1)
@@ -409,6 +423,18 @@ std::optional<DecodedFrame<ImuSamplePayload>> decodeImuSample(const uint8_t *dat
     {
         why = "truncated imu_sample payload";
         return std::nullopt;
+    }
+    for (double v : out.payload.accel_mps2)
+    {
+        if (!std::isfinite(v)) { why = "imu_sample non-finite accel_mps2"; return std::nullopt; }
+    }
+    for (double v : out.payload.gyro_rad_s)
+    {
+        if (!std::isfinite(v)) { why = "imu_sample non-finite gyro_rad_s"; return std::nullopt; }
+    }
+    for (double v : out.payload.quat_xyzw)
+    {
+        if (!std::isfinite(v)) { why = "imu_sample non-finite quat_xyzw"; return std::nullopt; }
     }
     return out;
 }

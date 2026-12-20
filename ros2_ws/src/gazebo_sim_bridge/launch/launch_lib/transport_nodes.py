@@ -14,6 +14,58 @@ def build_seed_env_actions(derived_seeds: dict[str, int], *, SetEnvironmentVaria
     ]
 
 
+def build_ros2_adapter_params(
+    kinematics: dict,
+    *,
+    watchdog_ms: int,
+    publish_tf: bool,
+    enable_arm: bool,
+    enable_gripper: bool,
+    initial_lift_height_m: float = 0.0,
+    topic_prefix: str = "",
+    frame_prefix: str = "",
+    odom_frame: str = "odom",
+    base_frame: str = "base_link",
+    entity_name: str = "",
+) -> dict:
+    """Build Ros2StandardAdapterNode parameter dictionary derived from model.yaml."""
+    lift_joint = str(kinematics.get("lift_joint", "") or "")
+    gz_lift_topic = str(kinematics.get("gz_lift_state_topic", "") or "")
+    if lift_joint and entity_name:
+        gz_lift_topic = f"/model/{entity_name}/lift_joint_state"
+    params = {
+        "use_sim_time": True,
+        "wheel_radius_m": kinematics["wheel_radius_m"],
+        "wheel_separation_m": kinematics["wheel_separation_m"],
+        "max_wheel_speed_rad_s": kinematics["max_wheel_speed_rad_s"],
+        "default_watchdog_ms": int(watchdog_ms),
+        "publish_tf": bool(publish_tf),
+        "enable_arm": bool(enable_arm),
+        "arm_joint_names": list(kinematics.get("arm_joint_names", ["arm_j1", "arm_j2", "arm_j3", "arm_j4", "arm_j5", "arm_j6"])),
+        "arm_max_joint_vel_rad_s": float(kinematics.get("arm_max_joint_vel_rad_s", 1.5)),
+        "check_arm_clearance": bool(kinematics.get("check_arm_clearance", True)),
+        "enable_gripper": bool(enable_gripper),
+        "gripper_joint_names": list(kinematics.get("gripper_joint_names", [])),
+        "gripper_joint_closed": float(kinematics.get("gripper_joint_closed", -0.010)),
+        "gripper_joint_open": float(kinematics.get("gripper_joint_open", 0.019)),
+        "lift_joint": lift_joint,
+        "gz_lift_state_topic": gz_lift_topic,
+        "initial_lift_height_m": float(initial_lift_height_m),
+        "has_depth": bool(kinematics["has_depth"]),
+        "depth0_frame": str(kinematics.get("depth0_frame", "front_d455_depth_optical_frame")),
+        "depth1_frame": str(kinematics.get("depth1_frame", "back_d455_depth_optical_frame")),
+    }
+    if topic_prefix:
+        params["topic_prefix"] = topic_prefix
+    if frame_prefix:
+        params["frame_prefix"] = frame_prefix
+    if odom_frame != "odom" or frame_prefix:
+        params["odom_frame"] = odom_frame
+    if base_frame != "base_link" or frame_prefix:
+        params["base_frame"] = base_frame
+    return params
+
+
 def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict, *, Node):
     """Build GazeboSimLinkBridge ZeroMQ transport node for GZS1 wire protocol."""
     any_cam = sensor_opts["any_robot_camera_stream"]
@@ -201,6 +253,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_heavy_tail_prob", default_value=""),
         DeclareLaunchArgument("lidar_burst_dropout_prob", default_value=""),
         DeclareLaunchArgument("lidar_edge_veiling_prob", default_value=""),
+        DeclareLaunchArgument("lidar_edge_jump_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_stray_prob", default_value=""),
         DeclareLaunchArgument("lidar_edge_stray_jump_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_stray_offset_min_m", default_value=""),
@@ -213,8 +266,12 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_beam_angle_jitter_rad", default_value=""),
         DeclareLaunchArgument("lidar_grazing_noise_scale_m", default_value=""),
         DeclareLaunchArgument("lidar_grazing_dropout_prob", default_value=""),
+        DeclareLaunchArgument("lidar_stray_clutter_prob", default_value=""),
+        DeclareLaunchArgument("lidar_stray_clutter_min_range_m", default_value=""),
+        DeclareLaunchArgument("lidar_stray_clutter_max_range_m", default_value=""),
         DeclareLaunchArgument("lidar_physical_intensity_scaling", default_value=""),
         DeclareLaunchArgument("lidar_normal_intensity", default_value=""),
+        DeclareLaunchArgument("lidar_intensity_cos_floor", default_value=""),
         DeclareLaunchArgument("lidar_intensity_range_atten_k", default_value=""),
         DeclareLaunchArgument("lidar_1_extra_phase_offset_ns", default_value=""),
         DeclareLaunchArgument("wheel_yaw_rate_slip_quad", default_value=""),

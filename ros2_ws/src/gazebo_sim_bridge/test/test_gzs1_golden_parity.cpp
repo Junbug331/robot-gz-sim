@@ -364,4 +364,60 @@ TEST(Gzs1BridgeCodec, ForwardsWheelVelocityWhenSimAdvancesNineMsPerTenWallMs)
     }
 }
 
+TEST(Gzs1GoldenParity, DecodersRejectNonFiniteScalarsWhileAllowingNonFiniteLidarRanges)
+{
+    const double qnan_d = std::numeric_limits<double>::quiet_NaN();
+    const double pinf_d = std::numeric_limits<double>::infinity();
+    const float  qnan_f = std::numeric_limits<float>::quiet_NaN();
+    const float  pinf_f = std::numeric_limits<float>::infinity();
+    std::string  why;
+
+    // 1. decodeWheelState rejects NaN/Inf in any double field.
+    const auto ws_nan = encodeWheelState({0u, 1u, 1000LL}, {qnan_d, 0.0, 0.0, 0.0, 0.0, 0.0, 48.0, true, 0u});
+    EXPECT_FALSE(decodeWheelState(ws_nan.data(), ws_nan.size(), why).has_value());
+    const auto ws_inf = encodeWheelState({0u, 2u, 1000LL}, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, pinf_d, true, 0u});
+    EXPECT_FALSE(decodeWheelState(ws_inf.data(), ws_inf.size(), why).has_value());
+
+    // 2. decodeImuSample rejects NaN/Inf in accel, gyro, or quat.
+    ImuSamplePayload imu_bad{};
+    imu_bad.accel_mps2 = {0.0, 0.0, qnan_d};
+    imu_bad.gyro_rad_s = {0.0, 0.0, 0.0};
+    imu_bad.quat_xyzw  = {0.0, 0.0, 0.0, 1.0};
+    const auto enc_imu_nan = encodeImuSample({0u, 3u, 1000LL}, imu_bad);
+    EXPECT_FALSE(decodeImuSample(enc_imu_nan.data(), enc_imu_nan.size(), why).has_value());
+
+    imu_bad.accel_mps2 = {0.0, 0.0, 9.81};
+    imu_bad.gyro_rad_s = {0.0, pinf_d, 0.0};
+    const auto enc_imu_inf = encodeImuSample({0u, 4u, 1000LL}, imu_bad);
+    EXPECT_FALSE(decodeImuSample(enc_imu_inf.data(), enc_imu_inf.size(), why).has_value());
+
+    imu_bad.gyro_rad_s = {0.0, 0.0, 0.0};
+    imu_bad.quat_xyzw  = {0.0, 0.0, 0.0, qnan_d};
+    const auto enc_imu_q = encodeImuSample({0u, 5u, 1000LL}, imu_bad);
+    EXPECT_FALSE(decodeImuSample(enc_imu_q.data(), enc_imu_q.size(), why).has_value());
+
+    // 3. decodeLidarScan rejects NaN/Inf in scalar metadata, while keeping Inf/NaN per-beam ranges valid.
+    LidarScanPayload scan_ok{};
+    scan_ok.scan_start_ns       = 1000;
+    scan_ok.scan_end_ns         = 2000;
+    scan_ok.angle_min_rad       = -1.5f;
+    scan_ok.angle_increment_rad = 0.01f;
+    scan_ok.range_min_m         = 0.05f;
+    scan_ok.range_max_m         = 25.0f;
+    scan_ok.sweep_direction     = 1;
+    scan_ok.ranges_m            = {1.0f, pinf_f, qnan_f};
+    const auto enc_scan_ok      = encodeLidarScan({0u, 6u, 2000LL}, scan_ok);
+    EXPECT_TRUE(decodeLidarScan(enc_scan_ok.data(), enc_scan_ok.size(), why).has_value()) << why;
+
+    LidarScanPayload scan_bad_min = scan_ok;
+    scan_bad_min.angle_min_rad    = qnan_f;
+    const auto enc_bad_min        = encodeLidarScan({0u, 7u, 2000LL}, scan_bad_min);
+    EXPECT_FALSE(decodeLidarScan(enc_bad_min.data(), enc_bad_min.size(), why).has_value());
+
+    LidarScanPayload scan_bad_max = scan_ok;
+    scan_bad_max.range_max_m      = pinf_f;
+    const auto enc_bad_max        = encodeLidarScan({0u, 8u, 2000LL}, scan_bad_max);
+    EXPECT_FALSE(decodeLidarScan(enc_bad_max.data(), enc_bad_max.size(), why).has_value());
+}
+
 }  // namespace

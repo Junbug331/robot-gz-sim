@@ -65,8 +65,9 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     noise_cfg_                   = SweptLidarNoiseConfig{};
     noise_cfg_.range_noise_std_m = 0.01;
     ghost_cfg_                   = SweptLidarGhostConfig{};
-    uint32_t requested_seed      = 0u;
-    bool     sdf_had_seed        = false;
+    uint32_t requested_seed           = 0u;
+    bool     sdf_had_seed             = false;
+    bool     has_explicit_frame_prefix = false;
     if (sdf)
     {
         if (sdf->HasElement("link_name")) link_name_ = sdf->Get<std::string>("link_name");
@@ -77,6 +78,11 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         if (sdf->HasElement("ghost_log_path")) ghost_log_path_ = sdf->Get<std::string>("ghost_log_path");
         if (sdf->HasElement("reset_topic")) reset_topic_ = sdf->Get<std::string>("reset_topic");
         if (sdf->HasElement("marker_ns_prefix")) marker_ns_prefix_ = sdf->Get<std::string>("marker_ns_prefix");
+        if (sdf->HasElement("frame_prefix"))
+        {
+            frame_prefix_             = sdf->Get<std::string>("frame_prefix");
+            has_explicit_frame_prefix = true;
+        }
         if (sdf->HasElement("self_occlude_collision_pattern"))
             self_occlude_collision_pattern_ = sdf->Get<std::string>("self_occlude_collision_pattern");
         if (sdf->HasElement("occlude_own_link_patterns"))
@@ -120,6 +126,11 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
                 sim_view_max_deg_ = v1;
             }
         }
+    }
+
+    if (!has_explicit_frame_prefix && !marker_ns_prefix_.empty())
+    {
+        frame_prefix_ = marker_ns_prefix_ + "/";
     }
 
     sensor_link_ = model_.LinkByName(ecm, link_name_);
@@ -612,9 +623,13 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, bool silenc
 
     if (laser_pub_.HasConnections())
     {
+        const std::string scan_frame_id =
+            (!frame_prefix_.empty() && link_name_.rfind(frame_prefix_, 0) != 0)
+                ? (frame_prefix_ + link_name_)
+                : link_name_;
         laser_pub_.Publish(buildSweptLaserScanMsg(
-            scan_end_sim_ns, link_name_, angle_min_rad_, angle_increment_rad_, sweep_direction_,
-            num_beams_, min_range_m_, max_range_m_, ranges_buf_, intensities_buf_));
+            scan_end_sim_ns, scan_frame_id, angle_min_rad_, angle_increment_rad_, sweep_direction_,
+            num_beams_, min_range_m_, max_range_m_, ranges_buf_, intensities_buf_, upside_down_));
     }
 
     {

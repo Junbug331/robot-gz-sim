@@ -60,6 +60,7 @@ private:
     bool                                use_sim_time_stamp_    = false;
     bool                                host_clock_rate_scale_ = true;
     std::string                         clock_gz_topic_        = "/clock";
+    std::string                         frame_prefix_;
     std::mutex                          clock_mtx_;
     gazebo_sim::SimRateEstimator        sim_rate_estimator_;
     std::atomic<double>                 current_sim_rate_{1.0};
@@ -91,6 +92,7 @@ private:
     std::array<double, 3>                 ref_gravity_mps2_{0.0, 0.0, 9.80665};
 
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                out_pub_;
+    rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                secondary_out_pub_;
     std::unique_ptr<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>> release_queue_;
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr             raw_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr           odom_sub_;

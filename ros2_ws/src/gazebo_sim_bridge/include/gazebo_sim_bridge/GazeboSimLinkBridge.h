@@ -3,8 +3,10 @@
 // ROS 2 Jazzy + Gazebo Transport <-> ZeroMQ GZS1 bridge node and /gazebo_sim/inject_fault service.
 // All ZeroMQ sockets bind strictly to 127.0.0.1 by default on ports 26550..26570 and 26595.
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -30,6 +32,35 @@
 
 namespace gazebo_sim_bridge
 {
+
+inline int64_t mapSimTimeToHostMonoNs(int64_t frame_sim_ns,
+                                      int64_t clock_sim_ns,
+                                      int64_t clock_mono_ns,
+                                      int64_t now_mono_ns,
+                                      double sim_rate,
+                                      int64_t max_age_ns         = 5000000000LL,
+                                      int64_t max_clock_stale_ns = 2000000000LL)
+{
+    if (frame_sim_ns <= 0 || clock_sim_ns <= 0 || clock_mono_ns <= 0) return now_mono_ns;
+    if (now_mono_ns - clock_mono_ns > max_clock_stale_ns) return now_mono_ns;
+    const double rate   = std::clamp(std::isfinite(sim_rate) ? sim_rate : 1.0, 0.1, 10.0);
+    int64_t      mapped = now_mono_ns;
+    if (frame_sim_ns <= clock_sim_ns)
+    {
+        const double raw_age_ns = static_cast<double>(clock_sim_ns - frame_sim_ns) / rate;
+        if (!std::isfinite(raw_age_ns) || raw_age_ns > static_cast<double>(max_age_ns)) return now_mono_ns;
+        const int64_t age_mono_ns = std::clamp<int64_t>(std::llround(raw_age_ns), 0LL, max_age_ns);
+        mapped                    = clock_mono_ns - age_mono_ns;
+    }
+    else
+    {
+        const double raw_lead_ns = static_cast<double>(frame_sim_ns - clock_sim_ns) / rate;
+        if (!std::isfinite(raw_lead_ns)) return now_mono_ns;
+        mapped = std::min(clock_mono_ns + static_cast<int64_t>(std::llround(raw_lead_ns)), now_mono_ns);
+    }
+    if (mapped > 0 && mapped <= now_mono_ns && (now_mono_ns - mapped) <= max_age_ns) return mapped;
+    return now_mono_ns;
+}
 
 class GazeboSimLinkBridge final : public rclcpp::Node
 {
@@ -74,6 +105,7 @@ private:
     rcl_interfaces::msg::SetParametersResult onParametersSet(const std::vector<rclcpp::Parameter> &params);
     void publishRosLidarUnplug(uint16_t sensor_id, bool unplugged);
     std::atomic<bool> *unplugFlagForParam(const std::string &name);
+    int64_t            mapSimStampToMonoNs(int64_t frame_sim_ns, int64_t now_mono_ns);
 
     static bool    isValidRosNs(const std::string &ns);
     static bool    isValidGzTopic(const std::string &topic);
@@ -185,11 +217,11 @@ private:
 
     uint32_t             default_watchdog_ms_          = 400u;
     int64_t              last_forwarded_stamp_mono_ns_ = 0;
-    int64_t              sim_clock_period_ns_          = 10000000LL;
-    int64_t              last_sim_clock_sim_ns_        = -1;
-    std::atomic<int64_t> sim_to_mono_offset_ns_{0};
-    std::atomic<int64_t> sim_clock_mono_updated_ns_{0};
-    std::atomic<bool>    has_sim_clock_offset_{false};
+    int64_t                       sim_clock_period_ns_          = 10000000LL;
+    int64_t                       last_sim_clock_sim_ns_        = -1;
+    int64_t                       anchor_clock_sim_ns_          = 0;
+    int64_t                       anchor_clock_mono_ns_         = 0;
+    std::atomic<bool>             has_sim_clock_offset_{false};
     std::mutex                    sim_rate_mtx_;
     gazebo_sim::SimRateEstimator  sim_rate_estimator_;
     std::atomic<double>           current_sim_rate_{1.0};
@@ -197,8 +229,10 @@ private:
     std::string                   cached_contacts_gt_suffix_;
     bool                          imu_uses_sim_time_stamp_  = false;
     bool                          imu_rate_scaled_upstream_ = false;
-    int64_t                       last_imu_sim_ns_         = 0;
-    int64_t                       last_imu_mono_ns_        = 0;
+    int64_t                       last_imu_sim_ns_          = 0;
+    int64_t                       last_imu_mono_ns_         = 0;
+    bool                          imu_has_ref_gravity_      = false;
+    std::array<double, 3>         imu_ref_gravity_mps2_{0.0, 0.0, 9.80665};
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;

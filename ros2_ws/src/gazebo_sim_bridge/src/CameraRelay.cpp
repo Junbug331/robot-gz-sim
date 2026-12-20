@@ -108,19 +108,7 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
         const int64_t frame_sim_ns =
             static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
             static_cast<int64_t>(msg.header().stamp().nsec());
-        int64_t stamp_mono_ns = recv_mono_ns;
-        if (frame_sim_ns > 0 && has_sim_clock_offset_.load(std::memory_order_acquire))
-        {
-            const int64_t updated_ns = sim_clock_mono_updated_ns_.load(std::memory_order_relaxed);
-            if (recv_mono_ns - updated_ns <= 2000000000LL)
-            {
-                const int64_t mapped = frame_sim_ns + sim_to_mono_offset_ns_.load(std::memory_order_relaxed);
-                if (mapped > 0 && mapped <= recv_mono_ns && (recv_mono_ns - mapped) <= 5000000000LL)
-                {
-                    stamp_mono_ns = mapped;
-                }
-            }
-        }
+        const int64_t stamp_mono_ns = mapSimStampToMonoNs(frame_sim_ns, recv_mono_ns);
 
         const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, stamp_mono_ns};
         void           *&pub_sock = sensor_id == 0u ? camera0_pub_ : camera1_pub_;

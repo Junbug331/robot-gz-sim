@@ -7,15 +7,19 @@
 #include "gazebo_sim_bridge/Gzs1CameraCodec.h"
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
+#include "gazebo_sim_bridge/Ros2StandardAdapterNode.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
 
 #include <gtest/gtest.h>
+#include <gz/msgs/model.pb.h>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <trajectory_msgs/msg/joint_trajectory.hpp>
 #include <zmq.h>
 
 #include <algorithm>
@@ -1856,6 +1860,381 @@ TEST_F(Ros2Fixture, InvertedSixAxisImuScalesPreNoisePreservesGravityAndAdcLsbWit
     // 3. Exact 16-bit ADC quantization LSBs survive end-to-end even when r = 0.50!
     EXPECT_NEAR(az / kAccelQuant, std::round(az / kAccelQuant), 1e-6);
     EXPECT_NEAR(gz_out / kGyroQuant, std::round(gz_out / kGyroQuant), 1e-6);
+}
+
+TEST_F(Ros2Fixture, ImuNoiseDelayNodeSecondaryOutputTopicAndFramePrefix)
+{
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_imu_sec/raw"),
+        rclcpp::Parameter("out_topic", "/test_imu_sec/primary"),
+        rclcpp::Parameter("secondary_output_topic", "/test_imu_sec/imu"),
+        rclcpp::Parameter("frame_prefix", "bot_a/"),
+        rclcpp::Parameter("fault_topic", "/test_imu_sec/fault"),
+        rclcpp::Parameter("noise_seed", int64_t{1234}),
+        rclcpp::Parameter("stamp_latency_s", 0.0),
+        rclcpp::Parameter("latency_jitter_s", 0.0),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt);
+    auto driver   = std::make_shared<rclcpp::Node>("test_imu_sec_driver");
+    auto raw_pub  = driver->create_publisher<sensor_msgs::msg::Imu>("/test_imu_sec/raw", rclcpp::SensorDataQoS());
+
+    std::mutex              mtx;
+    std::condition_variable cv;
+    std::string             primary_frame;
+    std::string             secondary_frame;
+    auto sub_p = driver->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_imu_sec/primary", rclcpp::QoS(10).reliable(),
+        [&](const sensor_msgs::msg::Imu::SharedPtr m) {
+            std::lock_guard<std::mutex> lock(mtx);
+            primary_frame = m->header.frame_id;
+            cv.notify_all();
+        });
+    auto sub_s = driver->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_imu_sec/imu", rclcpp::QoS(10).reliable(),
+        [&](const sensor_msgs::msg::Imu::SharedPtr m) {
+            std::lock_guard<std::mutex> lock(mtx);
+            secondary_frame = m->header.frame_id;
+            cv.notify_all();
+        });
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(imu_node);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    sensor_msgs::msg::Imu sample;
+    sample.header.frame_id       = "imu_link";
+    sample.linear_acceleration.z = 9.80665;
+    sample.orientation.w         = 1.0;
+    for (int i = 0; i < 10; ++i)
+    {
+        raw_pub->publish(sample);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::lock_guard<std::mutex> lock(mtx);
+        if (!primary_frame.empty() && !secondary_frame.empty()) break;
+    }
+
+    exec.cancel();
+    spin_thread.join();
+
+    EXPECT_EQ(primary_frame, "bot_a/imu_link");
+    EXPECT_EQ(secondary_frame, "bot_a/imu_link");
+}
+
+TEST_F(Ros2Fixture, BridgeInvertedImuGravityAndCaptureLatencyScaleUnderHalfRealTime)
+{
+    const int base_port = 41550;
+    rclcpp::NodeOptions br_opts;
+    br_opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_w2b_rtf"),
+        rclcpp::Parameter("contacts_topic", "/test_w2b_rtf/contacts"),
+        rclcpp::Parameter("enable_lidar_0", false),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", false),
+        rclcpp::Parameter("imu_uses_sim_time_stamp", true),
+        rclcpp::Parameter("imu_rate_scaled_upstream", false),
+        rclcpp::Parameter("wheel_state_port", base_port),
+        rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("ground_truth_port", base_port + 5),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(br_opts);
+    auto driver = std::make_shared<rclcpp::Node>("test_w2b_rtf_driver");
+    auto imu_pub = driver->create_publisher<sensor_msgs::msg::Imu>(
+        "/test_w2b_rtf/imu", rclcpp::QoS(10).reliable());
+
+    void *zctx    = zmq_ctx_new();
+    void *imu_sub = zmq_socket(zctx, ZMQ_SUB);
+    const int linger = 0;
+    zmq_setsockopt(imu_sub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(imu_sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(imu_sub, ("tcp://127.0.0.1:" + std::to_string(base_port + 4)).c_str()), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    gz::transport::Node gz_pub_node;
+    auto clk_pub = gz_pub_node.Advertise<gz::msgs::Clock>("/clock");
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    // Drive /clock at 0.5x RTF (+10 ms sim per 20 ms wall).
+    int64_t last_clk_sim_ns = 10000000000LL;
+    for (int i = 0; i < 10; ++i)
+    {
+        last_clk_sim_ns = 10000000000LL + static_cast<int64_t>(i) * 10000000LL;
+        gz::msgs::Clock cmsg;
+        cmsg.mutable_sim()->set_sec(last_clk_sim_ns / 1000000000LL);
+        cmsg.mutable_sim()->set_nsec(static_cast<int32_t>(last_clk_sim_ns % 1000000000LL));
+        clk_pub.Publish(cmsg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
+    // Publish one more fresh clock tick right before IMU so clock_mono_ns is known.
+    last_clk_sim_ns += 10000000LL;
+    const int64_t clk_mono_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                    std::chrono::steady_clock::now().time_since_epoch())
+                                    .count();
+    {
+        gz::msgs::Clock cmsg;
+        cmsg.mutable_sim()->set_sec(last_clk_sim_ns / 1000000000LL);
+        cmsg.mutable_sim()->set_nsec(static_cast<int32_t>(last_clk_sim_ns % 1000000000LL));
+        clk_pub.Publish(cmsg);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+
+    // Inverted stationary IMU (spawn-relative identity quat, az = -9.80665), captured 50 ms sim-time ago.
+    // At RTF = 0.5, 50 ms sim-time corresponds to ~100 ms host monotonic latency.
+    const int64_t         frame_sim_ns = last_clk_sim_ns - 50000000LL;
+    sensor_msgs::msg::Imu imu_msg;
+    imu_msg.header.stamp.sec     = static_cast<int32_t>(frame_sim_ns / 1000000000LL);
+    imu_msg.header.stamp.nanosec = static_cast<uint32_t>(frame_sim_ns % 1000000000LL);
+    imu_msg.linear_acceleration.z = -9.80665;
+    imu_msg.orientation.w         = 1.0;
+
+    std::vector<uint8_t> imu_frame;
+    zmq_pollitem_t       imu_item{imu_sub, 0, ZMQ_POLLIN, 0};
+    for (int i = 0; i < 10 && imu_frame.empty(); ++i)
+    {
+        imu_pub->publish(imu_msg);
+        if (zmq_poll(&imu_item, 1, 60) > 0 && (imu_item.revents & ZMQ_POLLIN))
+        {
+            zmq_msg_t zm;
+            zmq_msg_init(&zm);
+            if (zmq_msg_recv(&zm, imu_sub, ZMQ_DONTWAIT) > 0)
+            {
+                const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&zm));
+                imu_frame.assign(ptr, ptr + zmq_msg_size(&zm));
+            }
+            zmq_msg_close(&zm);
+        }
+    }
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(imu_sub);
+    zmq_ctx_term(zctx);
+
+    ASSERT_GE(imu_frame.size(), 32u + 88u);
+    int64_t gzs1_stamp_ns = 0;
+    double  az_out        = 0.0;
+    std::memcpy(&gzs1_stamp_ns, imu_frame.data() + 16u, sizeof(gzs1_stamp_ns));
+    std::memcpy(&az_out, imu_frame.data() + 32u + 16u, sizeof(az_out));
+
+    // 1. Inverted static gravity must remain -9.80665 (NOT corrupted toward +4.90 by hardcoded +Z gravity).
+    EXPECT_NEAR(az_out, -9.80665, 0.05);
+
+    // 2. Capture age relative to clk_mono_ns must scale by 1/RTF (~100 ms, strictly > 75 ms, < 135 ms).
+    const double age_ms = static_cast<double>(clk_mono_ns - gzs1_stamp_ns) * 1e-6;
+    EXPECT_GT(age_ms, 75.0) << "expected ~100 ms scaled age at RTF=0.5, got " << age_ms << " ms";
+    EXPECT_LT(age_ms, 135.0) << "expected ~100 ms scaled age at RTF=0.5, got " << age_ms << " ms";
+}
+
+TEST_F(Ros2Fixture, Ros2StandardAdapterParameterizesArmOpticalDepthHalfPxGripperLiftAndShutsDownCleanly)
+{
+    rclcpp::NodeOptions opts;
+    opts.parameter_overrides({
+        rclcpp::Parameter("topic_prefix", "/test_std_w2b"),
+        rclcpp::Parameter("has_depth", true),
+        rclcpp::Parameter("depth_width", 64),
+        rclcpp::Parameter("depth_height", 48),
+        rclcpp::Parameter("depth0_frame", "wrist_d435_depth_optical_frame"),
+        rclcpp::Parameter("enable_arm", true),
+        rclcpp::Parameter("arm_joint_names", std::vector<std::string>{"joint1", "joint2", "joint3", "joint4"}),
+        rclcpp::Parameter("arm_max_joint_vel_rad_s", 4.8),
+        rclcpp::Parameter("check_arm_clearance", false),
+        rclcpp::Parameter("enable_gripper", true),
+        rclcpp::Parameter("gripper_joint_names",
+                          std::vector<std::string>{"gripper_left_joint", "gripper_right_joint"}),
+        rclcpp::Parameter("gripper_joint_closed", -0.010),
+        rclcpp::Parameter("gripper_joint_open", 0.019),
+        rclcpp::Parameter("lift_joint", "lift_deck_joint"),
+        rclcpp::Parameter("gz_lift_state_topic", "/test_std_w2b/lift_joint_state"),
+        rclcpp::Parameter("initial_lift_height_m", 0.02),
+    });
+    auto adapter = std::make_shared<gazebo_sim_bridge::Ros2StandardAdapterNode>(opts);
+    auto driver  = std::make_shared<rclcpp::Node>("test_std_w2b_driver");
+
+    std::mutex                   mtx;
+    std::condition_variable      cv;
+    sensor_msgs::msg::CameraInfo got_cam_info{};
+    bool                         has_cam_info = false;
+    sensor_msgs::msg::JointState got_js{};
+    bool                         has_full_js = false;
+    bool                         got_arm_cmd = false;
+
+    auto info_sub = driver->create_subscription<sensor_msgs::msg::CameraInfo>(
+        "/test_std_w2b/depth_0/camera_info", rclcpp::QoS(10),
+        [&](const sensor_msgs::msg::CameraInfo::SharedPtr m) {
+            std::lock_guard<std::mutex> lock(mtx);
+            got_cam_info = *m;
+            has_cam_info = true;
+            cv.notify_all();
+        });
+    auto js_sub = driver->create_subscription<sensor_msgs::msg::JointState>(
+        "/test_std_w2b/joint_states", rclcpp::QoS(10),
+        [&](const sensor_msgs::msg::JointState::SharedPtr m) {
+            std::lock_guard<std::mutex> lock(mtx);
+            got_js = *m;
+            if (m->name.size() >= 9u) has_full_js = true;
+            cv.notify_all();
+        });
+    auto depth_pub = driver->create_publisher<sensor_msgs::msg::Image>("/test_std_w2b/depth_0/image", rclcpp::QoS(10));
+    auto traj_pub  = driver->create_publisher<trajectory_msgs::msg::JointTrajectory>(
+        "/test_std_w2b/arm_controller/joint_trajectory", rclcpp::QoS(10));
+
+    gz::transport::Node gz_node;
+    auto wheel_pub   = gz_node.Advertise<gz::msgs::Bytes>("/test_std_w2b/wheel_state");
+    auto arm_pub     = gz_node.Advertise<gz::msgs::Bytes>("/test_std_w2b/arm_state");
+    auto gripper_pub = gz_node.Advertise<gz::msgs::Bytes>("/test_std_w2b/gripper_state");
+    auto lift_pub    = gz_node.Advertise<gz::msgs::Model>("/test_std_w2b/lift_joint_state");
+    std::function<void(const gz::msgs::Bytes &)> on_arm_cmd = [&](const gz::msgs::Bytes &m) {
+        gazebo_sim::PluginArmCmdPacket pkt{};
+        std::string                    why;
+        if (gazebo_sim::decodePluginArmCmd(m.data(), pkt, why) && pkt.target_rad.size() == 4u)
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            got_arm_cmd = true;
+            cv.notify_all();
+        }
+    };
+    ASSERT_TRUE(gz_node.Subscribe("/test_std_w2b/arm_cmd", on_arm_cmd));
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(adapter);
+    exec.add_node(driver);
+    std::thread spin_thread([&]() { exec.spin(); });
+    struct SpinGuard
+    {
+        rclcpp::executors::MultiThreadedExecutor &ex;
+        std::thread                              &th;
+        ~SpinGuard()
+        {
+            ex.cancel();
+            if (th.joinable()) th.join();
+        }
+    } spin_guard{exec, spin_thread};
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    // 1. Depth CameraInfo uses configured optical frame and 0.5 px principal point (31.5, 23.5).
+    sensor_msgs::msg::Image dimg;
+    dimg.width  = 64u;
+    dimg.height = 48u;
+    for (int i = 0; i < 8; ++i)
+    {
+        depth_pub->publish(dimg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::lock_guard<std::mutex> lock(mtx);
+        if (has_cam_info) break;
+    }
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        ASSERT_TRUE(has_cam_info);
+        EXPECT_EQ(got_cam_info.header.frame_id, "wrist_d435_depth_optical_frame");
+        EXPECT_NEAR(got_cam_info.k[2], 31.5, 1e-9);
+        EXPECT_NEAR(got_cam_info.k[5], 23.5, 1e-9);
+        EXPECT_NEAR(got_cam_info.p[2], 31.5, 1e-9);
+        EXPECT_NEAR(got_cam_info.p[6], 23.5, 1e-9);
+    }
+
+    // 2. Publish 4-DOF arm state, gripper state, lift state, and wheel state -> check /joint_states.
+    gazebo_sim::PluginArmStatePacket arm_pkt{};
+    arm_pkt.sim_ns    = 1000000000LL;
+    arm_pkt.pos_rad   = {0.1, 0.2, 0.3, 0.4};
+    arm_pkt.vel_rad_s = {0.0, 0.0, 0.0, 0.0};
+    arm_pkt.effort_nm = {0.0, 0.0, 0.0, 0.0};
+    gz::msgs::Bytes arm_msg;
+    arm_msg.set_data(gazebo_sim::encodePluginArmState(arm_pkt));
+
+    gazebo_sim::PluginGripperStatePacket grp_pkt{};
+    grp_pkt.sim_ns        = 1000000000LL;
+    grp_pkt.position_norm = 0.5;
+    grp_pkt.min_phys      = 0.020;
+    grp_pkt.max_phys      = 0.078;
+    gz::msgs::Bytes grp_msg;
+    grp_msg.set_data(gazebo_sim::encodePluginGripperState(grp_pkt));
+
+    gz::msgs::Model lift_msg;
+    auto           *lj = lift_msg.add_joint();
+    lj->set_name("lift_deck_joint");
+    lj->mutable_axis1()->set_position(0.075);
+    lj->mutable_axis1()->set_velocity(0.01);
+
+    gazebo_sim::PluginWheelStatePacket whl_pkt{};
+    whl_pkt.sim_ns = 1000000000LL;
+    gz::msgs::Bytes whl_msg;
+    whl_msg.set_data(gazebo_sim::encodePluginWheelState(whl_pkt));
+
+    for (int i = 0; i < 12; ++i)
+    {
+        arm_pub.Publish(arm_msg);
+        gripper_pub.Publish(grp_msg);
+        lift_pub.Publish(lift_msg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        wheel_pub.Publish(whl_msg);
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::lock_guard<std::mutex> lock(mtx);
+        if (has_full_js) break;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        ASSERT_TRUE(has_full_js) << "received joint count=" << got_js.name.size();
+        const auto find_joint = [&](const std::string &jname) -> int {
+            for (std::size_t i = 0; i < got_js.name.size(); ++i)
+                if (got_js.name[i] == jname) return static_cast<int>(i);
+            return -1;
+        };
+        EXPECT_GE(find_joint("joint1"), 0);
+        EXPECT_GE(find_joint("joint4"), 0);
+        const int gl_idx = find_joint("gripper_left_joint");
+        const int gr_idx = find_joint("gripper_right_joint");
+        const int lf_idx = find_joint("lift_deck_joint");
+        ASSERT_GE(gl_idx, 0);
+        ASSERT_GE(gr_idx, 0);
+        ASSERT_GE(lf_idx, 0);
+        EXPECT_NEAR(got_js.position[gl_idx], 0.0045, 1e-4);
+        EXPECT_NEAR(got_js.position[gr_idx], 0.0045, 1e-4);
+        EXPECT_NEAR(got_js.position[lf_idx], 0.075, 1e-4);
+    }
+
+    // 3. 4-DOF JointTrajectory is accepted and forwarded over gz-transport arm_cmd.
+    trajectory_msgs::msg::JointTrajectory traj;
+    traj.joint_names = {"joint1", "joint2", "joint3", "joint4"};
+    trajectory_msgs::msg::JointTrajectoryPoint pt;
+    pt.positions           = {0.2, -0.3, 0.4, 0.1};
+    pt.time_from_start.sec = 1;
+    traj.points.push_back(pt);
+    for (int i = 0; i < 8; ++i)
+    {
+        traj_pub->publish(traj);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::lock_guard<std::mutex> lock(mtx);
+        if (got_arm_cmd) break;
+    }
+    EXPECT_TRUE(got_arm_cmd);
+
+    // 4. Clean teardown while gz wheel traffic is still arriving (no SIGABRT).
+    std::atomic<bool> stop_spam{false};
+    std::thread spam_thread([&]() {
+        while (!stop_spam.load(std::memory_order_acquire))
+        {
+            wheel_pub.Publish(whl_msg);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    exec.cancel();
+    spin_thread.join();
+    adapter.reset();
+    stop_spam.store(true, std::memory_order_release);
+    spam_thread.join();
 }
 
 }  // namespace

@@ -324,6 +324,8 @@ def build_imu_node(
     *,
     Node,
     use_sim_time_stamp: bool = False,
+    secondary_output_topic: str = "",
+    frame_prefix: str = "",
     robot: str = "",
     kinematics: dict | None = None,
     sensor_opts: dict | None = None,
@@ -349,46 +351,49 @@ def build_imu_node(
     wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
     wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
     lift_topic = "/model/lifter_amr/lift_joint_state" if robot == "lifter_amr" else ""
+    imu_params = {
+        "noise_seed": int(derived_seeds["imu_model"]),
+        "jitter_seed": int(derived_seeds["imu_jitter"]),
+        "stamp_latency_s": float(imu_latency_s),
+        "latency_jitter_s": defaults["imu_latency_jitter_s"],
+        "delivery_jitter_std_s": delivery_jitter,
+        "use_sim_time_stamp": bool(use_sim_time_stamp),
+        "host_clock_rate_scale": not bool(use_sim_time_stamp),
+        "accel_noise_std_mps2": _opt_float("imu_accel_noise_std_mps2", defaults["imu_accel_noise_std_mps2"]),
+        "gyro_noise_std_rad_s": _opt_float("imu_gyro_noise_std_rad_s", defaults["imu_gyro_noise_std_rad_s"]),
+        "accel_bias_rw_std": accel_rw,
+        "gyro_bias_rw_std": gyro_rw,
+        "accel_bias_rw_bound_mps2": accel_rw_bound,
+        "gyro_bias_rw_bound_rad_s": gyro_rw_bound,
+        "accel_bias_init_std_mps2": accel_bias_init_std,
+        "gyro_bias_init_std_rad_s": gyro_bias_init_std,
+        "accel_bias_m_s2": list(defaults.get("imu_accel_bias_m_s2", [0.0, 0.0, 0.0])),
+        "gyro_bias_rad_s": list(defaults.get("imu_gyro_bias_rad_s", [0.0, 0.0, 0.0])),
+        "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
+        "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
+        "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
+        "accel_quant_mps2": accel_quant,
+        "gyro_quant_rad_s": gyro_quant,
+        "reports_orientation": defaults["imu_reports_orientation"],
+        "accel_scale": defaults["imu_accel_scale"],
+        "gyro_scale": defaults["imu_gyro_scale"],
+        "mount_rpy_rad": list(defaults.get("imu_mount_rpy_rad", [0.0, 0.0, 0.0])),
+        "vib_accel_per_mps": vib_accel,
+        "vib_gyro_per_mps": vib_gyro,
+        "vib_lift_accel_mps2": vib_lift,
+        "wheel_state_gz_topic": "/gazebo_sim/wheel_state",
+        "lift_state_gz_topic": lift_topic,
+        "wheel_radius_m": wheel_radius_m,
+        "wheel_separation_m": wheel_separation_m,
+    }
+    if secondary_output_topic:
+        imu_params["secondary_output_topic"] = secondary_output_topic
+    if frame_prefix:
+        imu_params["frame_prefix"] = frame_prefix
     return Node(
         package="gazebo_sim_bridge",
         executable="imu_noise_delay_node",
-        parameters=[
-            {
-                "noise_seed": int(derived_seeds["imu_model"]),
-                "jitter_seed": int(derived_seeds["imu_jitter"]),
-                "stamp_latency_s": float(imu_latency_s),
-                "latency_jitter_s": defaults["imu_latency_jitter_s"],
-                "delivery_jitter_std_s": delivery_jitter,
-                "use_sim_time_stamp": bool(use_sim_time_stamp),
-                "host_clock_rate_scale": not bool(use_sim_time_stamp),
-                "accel_noise_std_mps2": _opt_float("imu_accel_noise_std_mps2", defaults["imu_accel_noise_std_mps2"]),
-                "gyro_noise_std_rad_s": _opt_float("imu_gyro_noise_std_rad_s", defaults["imu_gyro_noise_std_rad_s"]),
-                "accel_bias_rw_std": accel_rw,
-                "gyro_bias_rw_std": gyro_rw,
-                "accel_bias_rw_bound_mps2": accel_rw_bound,
-                "gyro_bias_rw_bound_rad_s": gyro_rw_bound,
-                "accel_bias_init_std_mps2": accel_bias_init_std,
-                "gyro_bias_init_std_rad_s": gyro_bias_init_std,
-                "accel_bias_m_s2": list(defaults.get("imu_accel_bias_m_s2", [0.0, 0.0, 0.0])),
-                "gyro_bias_rad_s": list(defaults.get("imu_gyro_bias_rad_s", [0.0, 0.0, 0.0])),
-                "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
-                "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
-                "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
-                "accel_quant_mps2": accel_quant,
-                "gyro_quant_rad_s": gyro_quant,
-                "reports_orientation": defaults["imu_reports_orientation"],
-                "accel_scale": defaults["imu_accel_scale"],
-                "gyro_scale": defaults["imu_gyro_scale"],
-                "mount_rpy_rad": list(defaults.get("imu_mount_rpy_rad", [0.0, 0.0, 0.0])),
-                "vib_accel_per_mps": vib_accel,
-                "vib_gyro_per_mps": vib_gyro,
-                "vib_lift_accel_mps2": vib_lift,
-                "wheel_state_gz_topic": "/gazebo_sim/wheel_state",
-                "lift_state_gz_topic": lift_topic,
-                "wheel_radius_m": wheel_radius_m,
-                "wheel_separation_m": wheel_separation_m,
-            }
-        ],
+        parameters=[imu_params],
         remappings=imu_remappings,
         output="screen",
     )
@@ -416,7 +421,7 @@ def build_gpu_lidar_actions(
     gpu_lidar_bridge_args = [
         "/lidar_0/gpu_raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
         "/gazebo_sim/fault/lidar@std_msgs/msg/String[gz.msgs.StringMsg",
-        "/gazebo_sim/ghost/lidar@std_msgs/msg/String[gz.msgs.StringMsg",
+        "/gazebo_sim/fault/lidar_ghost@std_msgs/msg/String[gz.msgs.StringMsg",
         "/gazebo_sim/reset@std_msgs/msg/Empty[gz.msgs.Empty",
         "/gazebo_sim/ground_truth@std_msgs/msg/String[gz.msgs.StringMsg",
     ]
@@ -455,6 +460,7 @@ def build_gpu_lidar_actions(
         eff_heavy_tail = "0.0" if zero_lidar_noise else _lval("lidar_heavy_tail_prob", str(lspec["heavy_tail_prob"]))
         eff_burst_drop = "0.0" if zero_lidar_noise else _lval("lidar_burst_dropout_prob", str(lspec["burst_dropout_prob"]))
         eff_edge_veiling = "0.0" if zero_lidar_noise else _lval("lidar_edge_veiling_prob", "0.0")
+        eff_edge_jump = _lval("lidar_edge_jump_m", "0.25")
         eff_edge_stray = "0.0" if zero_lidar_noise else _lval("lidar_edge_stray_prob", "0.0")
         eff_edge_stray_jump = _lval("lidar_edge_stray_jump_m", "0.25")
         eff_edge_stray_min = _lval("lidar_edge_stray_offset_min_m", "0.13")
@@ -465,11 +471,18 @@ def build_gpu_lidar_actions(
         eff_mp_int_scale = _lval("lidar_multipath_intensity_scale", "0.72")
         eff_grazing_noise = "0.0" if zero_lidar_noise else _lval("lidar_grazing_noise_scale_m", "0.0")
         eff_grazing_drop = "0.0" if zero_lidar_noise else _lval("lidar_grazing_dropout_prob", "0.0")
+        eff_stray_clutter_prob = "0.0" if zero_lidar_noise else _lval("lidar_stray_clutter_prob", "0.0")
+        eff_stray_clutter_min = _lval("lidar_stray_clutter_min_range_m", "0.25")
+        eff_stray_clutter_max = _lval("lidar_stray_clutter_max_range_m", "4.0")
         eff_beam_jitter = "0.0" if zero_lidar_noise else _lval("lidar_beam_angle_jitter_rad", "0.0")
         eff_period_jitter = "0.0" if zero_lidar_noise else _lval("lidar_period_jitter_std_s", "0.0")
         eff_phys_int = _lval("lidar_physical_intensity_scaling", "false").strip().lower() == "true"
         eff_normal_int = _lval("lidar_normal_intensity", str(lspec.get("normal_intensity", 200.0)))
+        eff_cos_floor = _lval("lidar_intensity_cos_floor", "0.15")
         eff_atten_k = _lval("lidar_intensity_range_atten_k", "0.04")
+        eff_low_rem_drop = "0.0" if zero_lidar_noise else _lval("lidar_low_remission_dropout_prob", "0.0")
+        eff_low_rem_max_r = _lval("lidar_low_remission_max_range_m", str(lspec.get("low_remission_max_range_m", 0.0)))
+        eff_low_rem_int = _lval("lidar_low_remission_intensity", "40.0")
         eff_phase_offset_ns = _lval("lidar_1_extra_phase_offset_ns", "0") if sid == 1 else "0"
         eff_ghost_rate = _lval("lidar_lone_ghost_rate_per_scan", "0.0")
         eff_ghost_min_r = _lval("lidar_lone_ghost_min_range_m", "0.25")
@@ -511,6 +524,7 @@ def build_gpu_lidar_actions(
             "--heavy-tail-prob", str(eff_heavy_tail),
             "--burst-dropout-prob", str(eff_burst_drop),
             "--edge-veiling-prob", str(eff_edge_veiling),
+            "--edge-jump-m", str(eff_edge_jump),
             "--edge-stray-prob", str(eff_edge_stray),
             "--edge-stray-jump-m", str(eff_edge_stray_jump),
             "--edge-stray-offset-min-m", str(eff_edge_stray_min),
@@ -521,10 +535,17 @@ def build_gpu_lidar_actions(
             "--multipath-intensity-scale", str(eff_mp_int_scale),
             "--grazing-noise-scale-m", str(eff_grazing_noise),
             "--grazing-dropout-prob", str(eff_grazing_drop),
+            "--stray-clutter-prob", str(eff_stray_clutter_prob),
+            "--stray-clutter-min-range-m", str(eff_stray_clutter_min),
+            "--stray-clutter-max-range-m", str(eff_stray_clutter_max),
             "--beam-angle-jitter-rad", str(eff_beam_jitter),
             "--period-jitter-std-s", str(eff_period_jitter),
             "--normal-intensity", str(eff_normal_int),
+            "--intensity-cos-floor", str(eff_cos_floor),
             "--intensity-range-atten-k", str(eff_atten_k),
+            "--low-remission-dropout-prob", str(eff_low_rem_drop),
+            "--low-remission-max-range-m", str(eff_low_rem_max_r),
+            "--low-remission-intensity", str(eff_low_rem_int),
             "--scan-phase-offset-ns", str(eff_phase_offset_ns),
             "--lone-ghost-rate-per-scan", str(eff_ghost_rate),
             "--lone-ghost-min-range-m", str(eff_ghost_min_r),
