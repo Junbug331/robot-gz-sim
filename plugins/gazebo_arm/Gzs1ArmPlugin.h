@@ -47,6 +47,7 @@ private:
     double                       state_rate_hz_ = 50.0;
     int64_t                      state_period_ns_ = 20000000LL;
     int64_t                      next_state_sim_ns_ = 0;
+    int64_t                      last_sim_ns_       = 0;
     bool                         configured_   = false;
     std::vector<gz::sim::Entity> joints_;
     ArmControllerConfig          cfg_;
@@ -64,6 +65,7 @@ private:
     ArmSelfCollisionGuard        self_collision_guard_{};
 
     std::mutex                      cmd_mutex_;
+    bool                            sim_paused_ = false;
     std::deque<PluginArmCmdPacket>  pending_cmds_;
 
     gz::transport::Node            node_;

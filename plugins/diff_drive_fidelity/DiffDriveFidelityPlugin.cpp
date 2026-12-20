@@ -955,8 +955,13 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     }
 
     if (sim_ns - last_state_ns_ < state_period_ns_) return;
-    const double pub_dt_s = last_state_ns_ > 0 ? static_cast<double>(sim_ns - last_state_ns_) * 1e-9 : dt_s;
-    last_state_ns_        = sim_ns;
+    const bool   has_prev_state = last_state_ns_ > 0;
+    const double pub_dt_s       = has_prev_state ? static_cast<double>(sim_ns - last_state_ns_) * 1e-9 : dt_s;
+    last_state_ns_              = sim_ns;
+
+    double pub_left_vel_rad_s  = 0.0;
+    double pub_right_vel_rad_s = 0.0;
+    encoder_model_.consumePublishWindow(has_prev_state ? pub_dt_s : 0.0, pub_left_vel_rad_s, pub_right_vel_rad_s);
 
     uint32_t fault_mask = 0u;
     if (f_snap.slip_multiplier > 1.01) fault_mask |= kSimDiagFaultSlipBit;
@@ -965,19 +970,21 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     if (battery_undervoltage_) fault_mask |= kNativeFaultUndervoltBit;
     if (overtemp_stop) fault_mask |= kNativeFaultOvertempBit;
 
-    if (!f_snap.stream_silence) publishWheelState(sim_ns, last_applied_enabled_, fault_mask);
+    if (!f_snap.stream_silence)
+        publishWheelState(sim_ns, last_applied_enabled_, fault_mask, pub_left_vel_rad_s, pub_right_vel_rad_s);
     publishGroundTruth(sim_ns, gz::sim::worldPose(base_link_, ecm), pub_dt_s);
 }
 
-void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask)
+void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask,
+                                                double left_vel_rad_s, double right_vel_rad_s)
 {
     const WheelEncoderOutput &enc = encoder_model_.output();
     PluginWheelStatePacket    pkt;
     pkt.sim_ns          = sim_ns;
     pkt.left_pos_rad    = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_left_rad);
     pkt.right_pos_rad   = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, enc.enc_right_rad);
-    double left_vel     = enc.enc_left_vel;
-    double right_vel    = enc.enc_right_vel;
+    double left_vel     = left_vel_rad_s;
+    double right_vel    = right_vel_rad_s;
     if (cfg_.encoder_ticks_per_rev > 0u)
     {
         const double standstill_zero_rad_s = std::max(kDefaultStopZeroThresh, 0.5 * cfg_.deadband_rad_s);

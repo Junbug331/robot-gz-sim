@@ -143,6 +143,29 @@ TEST(GripperForceControllerTest, ConfigValidationAndFreshnessGuards)
     bad.max_phys = bad.min_phys;
     EXPECT_FALSE(ctrl.configure(bad, why));
 
+    // When has_mimic_joint is true, zero, near-zero, NaN, and Inf mimic_multiplier must be refused.
+    for (double bad_mult : {0.0, 1e-7, -1e-7, 1e-6, -1e-6, std::numeric_limits<double>::quiet_NaN(),
+                            std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()})
+    {
+        bad                   = makeOmxGripperCfg();
+        bad.has_mimic_joint   = true;
+        bad.mimic_multiplier  = bad_mult;
+        why.clear();
+        EXPECT_FALSE(ctrl.configure(bad, why)) << "expected refusal for mimic_multiplier=" << bad_mult;
+        EXPECT_FALSE(why.empty());
+    }
+
+    // Valid negative mimic_multiplier (opposed jaw axes) is accepted; unused multiplier ignored when !has_mimic_joint.
+    GripperControllerConfig opposed = makeOmxGripperCfg();
+    opposed.has_mimic_joint         = true;
+    opposed.mimic_multiplier        = -1.0;
+    EXPECT_TRUE(ctrl.configure(opposed, why)) << why;
+
+    GripperControllerConfig single = makeSo101GripperCfg();
+    single.has_mimic_joint         = false;
+    single.mimic_multiplier        = 0.0;
+    EXPECT_TRUE(ctrl.configure(single, why)) << why;
+
     EXPECT_FALSE(checkGripperCmdFreshness(0, 1000000000LL, why));
     EXPECT_FALSE(checkGripperCmdFreshness(-5, 1000000000LL, why));
     EXPECT_FALSE(checkGripperCmdFreshness(1000000000LL + 60000000LL, 1000000000LL, why));   // > 50 ms ahead

@@ -138,9 +138,10 @@ bool encodeStl27lPackets(const LidarScanMsg &scan, int64_t last_beam_mono_ns,
         return false;
     }
 
-    const std::size_t rem          = beams % kStl27lPointsPerPacket;
-    const std::size_t pad_points   = (rem == 0u) ? 0u : (kStl27lPointsPerPacket - rem);
-    const std::size_t total_points = beams + pad_points;
+    const std::size_t rem                = beams % kStl27lPointsPerPacket;
+    const std::size_t pad_points         = (rem == 0u) ? 0u : (kStl27lPointsPerPacket - rem);
+    const std::size_t total_points       = beams + pad_points;
+    const int64_t     scan_start_mono_ns = last_beam_mono_ns - span_ns;
 
     std::vector<EncodedPoint> points;
     points.reserve(total_points);
@@ -167,25 +168,24 @@ bool encodeStl27lPackets(const LidarScanMsg &scan, int64_t last_beam_mono_ns,
         if (!scan.beam_time_offset_us.empty())
         {
             sample.offset_ns = std::max<int64_t>(0LL, static_cast<int64_t>(scan.beam_time_offset_us[i]) * 1000LL);
-            sample.mono_ns   = scan.scan_start_ns + sample.offset_ns;
         }
         else
         {
             sample.offset_ns = std::llround(static_cast<double>(i) * increment_ns);
-            sample.mono_ns   = last_beam_mono_ns -
-                             std::llround((static_cast<double>(beams - 1u) - static_cast<double>(i)) * increment_ns);
         }
+        sample.mono_ns = scan_start_mono_ns + sample.offset_ns;
         points.push_back(sample);
     }
 
+    const int64_t pad_base_offset_ns = std::max(span_ns, points.back().offset_ns);
     for (std::size_t j = 0; j < pad_points; ++j)
     {
         EncodedPoint sample{};
         const double bearing_rad =
             static_cast<double>(scan.angle_min_rad) + static_cast<double>(beams + j) * signed_step_rad;
         sample.device_deg = deviceDegOfBearing(bearing_rad);
-        sample.offset_ns  = span_ns + std::llround(static_cast<double>(j + 1u) * increment_ns);
-        sample.mono_ns    = last_beam_mono_ns + std::llround(static_cast<double>(j + 1u) * increment_ns);
+        sample.offset_ns  = pad_base_offset_ns + std::llround(static_cast<double>(j + 1u) * increment_ns);
+        sample.mono_ns    = scan_start_mono_ns + sample.offset_ns;
         points.push_back(sample);
     }
 

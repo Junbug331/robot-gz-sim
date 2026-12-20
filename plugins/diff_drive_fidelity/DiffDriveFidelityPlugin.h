@@ -113,7 +113,8 @@ private:
     void   onResetMsg(const gz::msgs::Empty &msg);
     void   warnWheelCmdRefused(const std::string &detail);
     double stepAxisVelocity(double current, double target, double accel_lim, double decel_lim, double dt_s) const;
-    void   publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask);
+    void   publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask,
+                             double left_vel_rad_s, double right_vel_rad_s);
     void   publishGroundTruth(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s);
 
     DiffDriveFidelityConfig cfg_;

@@ -1,5 +1,6 @@
 #include "OrgoDeckController.h"
 #include "OrgoDeckLoadEstimator.h"
+#include "OrgoDeckMassLookup.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -370,14 +371,7 @@ private:
     {
         const auto it = model_mass_cache_.find(model_ent);
         if (it != model_mass_cache_.end()) return it->second;
-        double total_kg = 0.0;
-        for (const gz::sim::Entity link_ent : ecm.ChildrenByComponents(model_ent, comp::Link()))
-        {
-            const auto *inertial = ecm.Component<comp::Inertial>(link_ent);
-            if (!inertial) continue;
-            const double m = inertial->Data().MassMatrix().Mass();
-            if (std::isfinite(m) && m > 0.0) total_kg += m;
-        }
+        const double total_kg = computeModelMassKg(model_ent, ecm);
         model_mass_cache_.emplace(model_ent, total_kg);
         return total_kg;
     }

@@ -251,5 +251,53 @@ TEST(Stl27lPacketPacerTest, BoundedQueueDropsOldestScanOnOverflow)
     pacer.stop();
 }
 
+TEST(Stl27lPacketPacerTest, PaddedScanWithShiftedLastBeamMonoNsKeepsMonotonicNonJumpingTimestamps)
+{
+    auto readPacketTimestampMs = [](const Stl27lPacket &pkt) -> uint16_t {
+        return static_cast<uint16_t>(static_cast<uint16_t>(pkt.bytes[44]) |
+                                     (static_cast<uint16_t>(pkt.bytes[45]) << 8));
+    };
+    auto wrappedForwardDeltaMs = [](uint16_t prev_ms, uint16_t curr_ms) -> int {
+        return (static_cast<int>(curr_ms) - static_cast<int>(prev_ms) + static_cast<int>(kStl27lTimestampWrapMs)) %
+               static_cast<int>(kStl27lTimestampWrapMs);
+    };
+
+    // 2183 beams -> 182 packets with 1 padded point in final packet; shift last_beam_mono_ns by +490 s from scan_end_ns.
+    const int64_t scan_start_ns     = 10000000000LL;
+    const int64_t period_ns         = 101090000LL;
+    const int64_t last_beam_mono_ns = 500000000000LL;
+
+    for (bool with_offsets : {true, false})
+    {
+        auto scan = makeStl27lScan(2183u, scan_start_ns, period_ns);
+        if (!with_offsets) scan.beam_time_offset_us.clear();
+
+        std::vector<Stl27lPacket> packets;
+        Stl27lEncodeReport        report{};
+        std::string               refusal;
+        ASSERT_TRUE(encodeStl27lPackets(scan, last_beam_mono_ns, packets, report, refusal)) << refusal;
+        ASSERT_EQ(packets.size(), 182u);
+        ASSERT_EQ(report.padded_points, 1u);
+
+        int total_advance_ms = 0;
+        for (std::size_t i = 1u; i < packets.size(); ++i)
+        {
+            const uint16_t prev_ts = readPacketTimestampMs(packets[i - 1u]);
+            const uint16_t curr_ts = readPacketTimestampMs(packets[i]);
+            const int      dt_ms   = wrappedForwardDeltaMs(prev_ts, curr_ts);
+            EXPECT_GE(dt_ms, 0) << "with_offsets=" << with_offsets << " pkt=" << i;
+            EXPECT_LE(dt_ms, 3) << "timestamp domain jump at pkt=" << i << " (prev=" << prev_ts
+                                << " curr=" << curr_ts << " with_offsets=" << with_offsets << ")";
+            total_advance_ms += dt_ms;
+        }
+        EXPECT_NEAR(total_advance_ms, 101, 2) << "with_offsets=" << with_offsets;
+
+        const uint16_t expected_end_ts =
+            static_cast<uint16_t>((last_beam_mono_ns / 1000000LL) % kStl27lTimestampWrapMs);
+        const int end_err = wrappedForwardDeltaMs(expected_end_ts, readPacketTimestampMs(packets.back()));
+        EXPECT_LE(end_err, 2) << "final padded packet not anchored to last_beam_mono_ns";
+    }
+}
+
 }  // namespace
 }  // namespace gazebo_sim_link

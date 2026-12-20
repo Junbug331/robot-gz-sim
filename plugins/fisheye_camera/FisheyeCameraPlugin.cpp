@@ -1,51 +1,39 @@
-#include <gazebo_sim_policy/FisheyeCameraRemap.h>
+#include "FisheyeCameraPlugin.h"
+
 #include <gazebo_sim_policy/RngSeedPolicy.h>
 
 #include <array>
-#include <condition_variable>
 #include <cstdint>
-#include <mutex>
-#include <string>
-#include <thread>
 #include <utility>
 
-#include <gz/msgs/camera_info.pb.h>
-#include <gz/msgs/image.pb.h>
 #include <gz/plugin/Register.hh>
-#include <gz/sim/System.hh>
-#include <gz/transport/Node.hh>
-#include <sdf/Element.hh>
 #include <spdlog/spdlog.h>
 
 namespace gazebo_sim
 {
 
-class FisheyeCameraPlugin final : public gz::sim::System,
-                                  public gz::sim::ISystemConfigure
+FisheyeCameraPlugin::~FisheyeCameraPlugin()
 {
-public:
-    ~FisheyeCameraPlugin() override
+    if (!input_topic_.empty())
     {
-        if (!input_topic_.empty())
-        {
-            node_.Unsubscribe(input_topic_);
-        }
-        {
-            std::lock_guard<std::mutex> lock(work_mtx_);
-            shutting_down_ = true;
-        }
-        work_cv_.notify_all();
-        if (worker_.joinable())
-        {
-            worker_.join();
-        }
+        node_.Unsubscribe(input_topic_);
     }
-
-    void Configure(const gz::sim::Entity &,
-                   const std::shared_ptr<const sdf::Element> &sdf,
-                   gz::sim::EntityComponentManager &,
-                   gz::sim::EventManager &) override
     {
+        std::lock_guard<std::mutex> lock(work_mtx_);
+        shutting_down_ = true;
+    }
+    work_cv_.notify_all();
+    if (worker_.joinable())
+    {
+        worker_.join();
+    }
+}
+
+void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
+                                    const std::shared_ptr<const sdf::Element> &sdf,
+                                    gz::sim::EntityComponentManager &,
+                                    gz::sim::EventManager &)
+{
         if (!sdf)
         {
             spdlog::error("[Gazebo/FisheyeCamera] missing SDF element");
@@ -148,8 +136,18 @@ public:
         auto *dist = out_info_.mutable_distortion();
         if (sc.lens_kind == CameraLensKind::Standard)
         {
-            dist->set_model(gz::msgs::CameraInfo::Distortion::PLUMB_BOB);
-            for (std::size_t i = 0u; i < 5u; ++i) dist->add_k(sc.standard_dist[i]);
+            const bool has_rational =
+                (sc.standard_dist[5] != 0.0) || (sc.standard_dist[6] != 0.0) || (sc.standard_dist[7] != 0.0);
+            if (has_rational)
+            {
+                dist->set_model(gz::msgs::CameraInfo::Distortion::RATIONAL_POLYNOMIAL);
+                for (double k : sc.standard_dist) dist->add_k(k);
+            }
+            else
+            {
+                dist->set_model(gz::msgs::CameraInfo::Distortion::PLUMB_BOB);
+                for (std::size_t i = 0u; i < 5u; ++i) dist->add_k(sc.standard_dist[i]);
+            }
         }
         else
         {
@@ -206,85 +204,65 @@ public:
             sensor_id, lens_model, cfg.ir_bandpass_enabled ? "on" : "off",
             input_topic_, output_topic_, info_topic_, sc.width, sc.height,
             sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount(), cfg.noise_seed, seed_src);
-    }
+}
 
-private:
-    void onRawImage(const gz::msgs::Image &msg)
+void FisheyeCameraPlugin::onRawImage(const gz::msgs::Image &msg)
+{
+    if (msg.pixel_format_type() != gz::msgs::PixelFormatType::RGB_INT8) return;
+    const std::size_t need =
+        static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * 3u;
+    if (msg.width() < 2u || msg.height() < 2u || msg.data().size() < need) return;
+
     {
-        if (msg.pixel_format_type() != gz::msgs::PixelFormatType::RGB_INT8) return;
-        const std::size_t need =
-            static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * 3u;
-        if (msg.width() < 2u || msg.height() < 2u || msg.data().size() < need) return;
+        std::lock_guard<std::mutex> lock(work_mtx_);
+        if (shutting_down_) return;
+        // Latest-frame overwrite keeps gz-transport's receive thread non-blocking for wheel_cmd.
+        pending_img_ = msg;
+        has_pending_ = true;
+    }
+    work_cv_.notify_one();
+}
 
+void FisheyeCameraPlugin::runWorkerLoop()
+{
+    while (true)
+    {
+        gz::msgs::Image msg;
         {
-            std::lock_guard<std::mutex> lock(work_mtx_);
-            if (shutting_down_) return;
-            // Latest-frame overwrite keeps gz-transport's receive thread non-blocking for wheel_cmd.
-            pending_img_ = msg;
-            has_pending_ = true;
+            std::unique_lock<std::mutex> lock(work_mtx_);
+            work_cv_.wait(lock, [this]() { return shutting_down_ || has_pending_; });
+            if (shutting_down_) break;
+            msg = std::move(pending_img_);
+            has_pending_ = false;
         }
-        work_cv_.notify_one();
-    }
+        if (!remap_.configured()) continue;
 
-    void runWorkerLoop()
-    {
-        while (true)
+        auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
+        if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
+                              msg.width(), msg.height(), dst_bytes))
         {
-            gz::msgs::Image msg;
-            {
-                std::unique_lock<std::mutex> lock(work_mtx_);
-                work_cv_.wait(lock, [this]() { return shutting_down_ || has_pending_; });
-                if (shutting_down_) break;
-                msg = std::move(pending_img_);
-                has_pending_ = false;
-            }
-            if (!remap_.configured()) continue;
+            continue;
+        }
 
-            auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
-            if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
-                                  msg.width(), msg.height(), dst_bytes))
-            {
-                continue;
-            }
+        // Preserve exact simulation timestamp and stamp frame_id on both Image and CameraInfo.
+        out_img_.clear_header();
+        out_img_.mutable_header()->mutable_stamp()->CopyFrom(msg.header().stamp());
+        if (!frame_id_.empty())
+        {
+            auto *kv = out_img_.mutable_header()->add_data();
+            kv->set_key("frame_id");
+            kv->add_value(frame_id_);
+        }
+        img_pub_.Publish(out_img_);
 
-            // Preserve exact simulation timestamp and stamp frame_id on both Image and CameraInfo.
-            out_img_.clear_header();
-            out_img_.mutable_header()->mutable_stamp()->CopyFrom(msg.header().stamp());
-            if (!frame_id_.empty())
-            {
-                auto *kv = out_img_.mutable_header()->add_data();
-                kv->set_key("frame_id");
-                kv->add_value(frame_id_);
-            }
-            img_pub_.Publish(out_img_);
-
-            if (info_pub_.Valid())
-            {
-                out_info_.clear_header();
-                out_info_.mutable_header()->CopyFrom(out_img_.header());
-                info_pub_.Publish(out_info_);
-            }
+        if (info_pub_.Valid())
+        {
+            out_info_.clear_header();
+            out_info_.mutable_header()->CopyFrom(out_img_.header());
+            info_pub_.Publish(out_info_);
         }
     }
-
-    gz::transport::Node            node_;
-    gz::transport::Node::Publisher img_pub_;
-    gz::transport::Node::Publisher info_pub_;
-    std::string                    input_topic_;
-    std::string                    output_topic_;
-    std::string                    info_topic_;
-    std::string                    frame_id_;
-
-    std::mutex                     work_mtx_;
-    std::condition_variable        work_cv_;
-    bool                           shutting_down_ = false;
-    bool                           has_pending_   = false;
-    gz::msgs::Image                pending_img_;
-    std::thread                    worker_;
-    FisheyeCameraRemap             remap_;
-    gz::msgs::Image                out_img_;
-    gz::msgs::CameraInfo           out_info_;
-};
+}
 
 }  // namespace gazebo_sim
 
