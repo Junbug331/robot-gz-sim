@@ -237,9 +237,18 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
         self.assertIn(f"--cpuset-cpus {kv['WRAPPER_GZ_SIM_CPUSET']}", docker_cell)
 
     def test_explicit_cli_flags_override_buildpool_env_and_repeatable_labels(self) -> None:
+        # Conflicting --slot 3 against leased BUILDPOOL_SIM_SLOT=1 must be refused (GZ-SLOT-ISOLATION).
+        p_bad = _dry_run(
+            ["--slot", "3"],
+            env_extra={"BUILDPOOL_SIM_SLOT": "1"},
+        )
+        self.assertEqual(p_bad.returncode, 2, msg=p_bad.stdout + p_bad.stderr)
+        self.assertIn("conflicts with leased BUILDPOOL_SIM_SLOT", p_bad.stderr)
+
+        # Matching --slot 1 keeps lease isolation while explicit cpuset/image/labels override env defaults.
         p = _dry_run(
             [
-                "--slot", "3",
+                "--slot", "1",
                 "--cpuset-cpus", "16-23",
                 "--image", "custom/sim:override",
                 "--docker-label", "owner.team=sim",
@@ -254,7 +263,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
         )
         self.assertEqual(p.returncode, 0, msg=p.stderr)
         out = p.stdout
-        self.assertIn("slot=3", out)
+        self.assertIn("slot=1", out)
         self.assertIn("cpuset=16-23", out)
         docker_line = next(ln for ln in out.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
         self.assertIn("--cpuset-cpus 16-23", docker_line)
@@ -263,6 +272,11 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
         self.assertIn("--label owner.team=sim", docker_line)
         self.assertIn("--label cell=std", docker_line)
         self.assertIn("--label buildpool_run=run-xyz-99", docker_line)
+
+        # Without a pool lease, explicit --slot 3 overrides GAZEBO_SIM_SLOT=1.
+        p_unleased = _dry_run(["--slot", "3"], env_extra={"GAZEBO_SIM_SLOT": "1"})
+        self.assertEqual(p_unleased.returncode, 0, msg=p_unleased.stderr)
+        self.assertIn("slot=3", p_unleased.stdout)
 
         # Explicit --docker-label buildpool_run=... is not duplicated by BUILDPOOL_SIM_RUN_ID.
         p_dup = _dry_run(
