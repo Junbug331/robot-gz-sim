@@ -117,6 +117,7 @@ stage_profile_and_tools() {
     if [ "$ENABLE_BLOB_TRACKER" -eq 1 ]; then stage_cmd+=(--enable-blob-tracker); fi
     if [ "$FUSION_MODE_EXPLICIT" -eq 1 ]; then stage_cmd+=(--fusion-mode "$FUSION_MODE"); fi
     if [ -n "${AGENT_DRIVE_ROOT:-}" ]; then stage_cmd+=(--agent-drive-root "$AGENT_DRIVE_ROOT"); fi
+    if [ "${SIM_SLOT:-0}" -gt 0 ]; then stage_cmd+=(--slot "$SIM_SLOT"); fi
     "${stage_cmd[@]}"
     if [ -d "${RUN_DIR}/profile/tools" ]; then
         cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
@@ -172,12 +173,16 @@ PY
         [ "$magic" = "7f454c46" ] || exit 0
         real_bin="$(realpath -e -- "$bin" 2>/dev/null || echo "$bin")"
         bin_dir="$(dirname "$real_bin")"
-        for cand in \
-            "${AGENT_DRIVE_DEVICE_PLUGINS_DIR:-}/sim_devices_lidar_plugin.so" \
-            "${bin_dir}/device_plugins/sim_devices_lidar_plugin.so" \
-            "${bin_dir}/../device_plugins/sim_devices_lidar_plugin.so"; do
-            [ -f "$cand" ] && exit 0
+        for cand_dir in "${bin_dir}/device_plugins" "${bin_dir}/../device_plugins"; do
+            if [ -f "${cand_dir}/sim_devices_lidar_plugin.so" ] \
+                && [ -f "${cand_dir}/sim_devices_lidar_plugin.driver" ] \
+                && [ ! -L "${cand_dir}/sim_devices_lidar_plugin.driver" ]; then
+                exit 0
+            fi
         done
+        if grep -qaF "[LiDAR-Gazebo]" "$real_bin" 2>/dev/null; then
+            exit 0
+        fi
         exit 42
     '
     local rc=0
@@ -187,7 +192,7 @@ PY
         bash -c "$probe_script" _ "$target_bin" || rc=$?
     fi
     if [ "$rc" -eq 42 ]; then
-        echo "[run_gazebo_robot] REFUSED: binary '${target_bin}' is missing Gazebo device plugin 'device_plugins/sim_devices_lidar_plugin.so' required by profile '${profile_name}'." >&2
+        echo "[run_gazebo_robot] REFUSED: binary '${target_bin}' is missing Gazebo device plugin 'device_plugins/sim_devices_lidar_plugin.so' + 'sim_devices_lidar_plugin.driver' required by profile '${profile_name}'." >&2
         echo "[run_gazebo_robot]   Rebuild agent_drive with Gazebo simulator devices enabled:" >&2
         echo "[run_gazebo_robot]     cmake -S . -B build -G Ninja -DBUILD_SIM_DEVICES=ON && cmake --build build --target agent_drive_web_live" >&2
         exit 2
@@ -385,6 +390,7 @@ assemble_sim_cmd() {
         --world "$EFFECTIVE_WORLD"
         --parent-pid "$$"
         --timeout-s "$TIMEOUT_S"
+        --slot "${SIM_SLOT:-0}"
     )
     if [ "$GPU_RUNTIME_ARG" != "auto" ]; then SIM_CMD+=(--gpu-runtime "$GPU_RUNTIME_ARG"); fi
     if [ -n "$LIDAR_BACKEND_ARG" ]; then SIM_CMD+=(--lidar-backend "$LIDAR_BACKEND_ARG"); fi

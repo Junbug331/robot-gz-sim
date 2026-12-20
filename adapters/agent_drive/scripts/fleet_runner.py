@@ -18,7 +18,8 @@ import fleet_allocator as fa  # noqa: E402
 import stage_robot_profile as srp  # noqa: E402
 
 DEFAULT_WEB_IMAGE = "rovifylab/agent_drive_dev:latest"
-_GAZEBO_MARKERS = (b"Gazebo Sim wheels", b"[LiDAR-Gazebo]")
+_GZ_WHEEL_MARKER = b"Gazebo Sim wheels"
+_GZ_LIDAR_MARKER = b"[LiDAR-Gazebo]"
 
 
 def _refuse(msg: str) -> None:
@@ -26,12 +27,39 @@ def _refuse(msg: str) -> None:
     raise SystemExit(2)
 
 
+def _find_device_plugins_dir(bin_path: Path) -> Path | None:
+    resolved = bin_path.expanduser().resolve()
+    for cand in (resolved.parent / "device_plugins", resolved.parent.parent / "device_plugins"):
+        if cand.is_dir():
+            return cand.resolve()
+    return None
+
+
+def _has_modular_lidar_plugin(bin_path: Path) -> bool:
+    for cand_dir in (bin_path.parent / "device_plugins", bin_path.parent.parent / "device_plugins"):
+        so_path = cand_dir / "sim_devices_lidar_plugin.so"
+        drv_path = cand_dir / "sim_devices_lidar_plugin.driver"
+        if so_path.is_file() and drv_path.is_file() and not drv_path.is_symlink():
+            try:
+                if _GZ_LIDAR_MARKER in so_path.read_bytes():
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def verify_gazebo_binary(path: Path) -> Path:
     resolved = path.expanduser().resolve()
     if not resolved.is_file() or not os.access(resolved, os.X_OK):
         raise ValueError(f"binary not found or not executable: {path}")
     data = resolved.read_bytes()
-    missing = [m.decode("ascii") for m in _GAZEBO_MARKERS if m not in data]
+    has_wheel = _GZ_WHEEL_MARKER in data
+    has_lidar = (_GZ_LIDAR_MARKER in data) or _has_modular_lidar_plugin(resolved)
+    missing: list[str] = []
+    if not has_wheel:
+        missing.append(_GZ_WHEEL_MARKER.decode("ascii"))
+    if not has_lidar:
+        missing.append(f"{_GZ_LIDAR_MARKER.decode('ascii')} (binary or device_plugins/sim_devices_lidar_plugin.{{so,driver}})")
     if missing:
         raise ValueError(f"binary '{resolved}' missing Gazebo sim support ({', '.join(missing)})")
     return resolved
@@ -158,7 +186,9 @@ def stage_fleet_configs(
             f"export ROBOT_NAME={shlex.quote(rname)} HOME={shlex.quote(str(home_dir))} AGENT_DRIVE_TOOLS_DIR={shlex.quote(str(tools_dir))}\n"
             f"export AGENT_DRIVE_RUNTIME_ERRORS_DIR={shlex.quote(str(rdir / 'logs' / 'runtime_errors'))} AGENT_DRIVE_MAIN_YAML={shlex.quote(str(main_yaml))}\n"
             f"export AGENT_DRIVE_WEB_PORT={int(r['web_port'])} AGENT_DRIVE_BIN={shlex.quote(str(bin_path))} GZS1_PORT_BASE={int(r['port_base'])}\n"
-            f"export FMS_TCP_PORT={int(r['fms_tcp_port'])} VCAN_IFACE={shlex.quote(str(r['vcan_iface']))} ROBOT_MANIPULATOR_OBSERVE_ONLY=1\n",
+            f"export FMS_TCP_PORT={int(r['fms_tcp_port'])} VCAN_IFACE={shlex.quote(str(r['vcan_iface']))} ROBOT_MANIPULATOR_OBSERVE_ONLY=1\n"
+            'export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"\n'
+            'export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-passive}"\n',
             encoding="utf-8",
         )
         env_sh.chmod(0o755)
@@ -257,10 +287,16 @@ def _launch_robot_process(r: dict[str, Any], *, agent_container: str, web_image:
     omp_threads = os.environ.get("OMP_NUM_THREADS") or "4"
     omp_wait = os.environ.get("OMP_WAIT_POLICY") or "passive"
     if agent_container == "ephemeral":
-        lib_mount = ["--mount", f"type=bind,src={Path(bin_path).parent / 'lib'},dst=/run/lib,readonly"] if (Path(bin_path).parent / "lib").is_dir() else []
+        bin_p = Path(bin_path)
+        extra_mounts: list[str] = []
+        dp_dir = _find_device_plugins_dir(bin_p)
+        if dp_dir is not None:
+            extra_mounts.extend(["--mount", f"type=bind,src={dp_dir},dst=/run/device_plugins,readonly"])
+        if (bin_p.parent / "lib").is_dir():
+            extra_mounts.extend(["--mount", f"type=bind,src={bin_p.parent / 'lib'},dst=/run/lib,readonly"])
         cmd = ["docker", "run", "--rm", "--pull=never", "--cidfile", str(cid_file), "--network", "host", "--cap-drop", "ALL",
                "--security-opt", "no-new-privileges:true", "--user", f"{os.getuid()}:{os.getgid()}",
-               "--mount", f"type=bind,src={bin_path},dst=/run/agent_drive_web_live,readonly", *lib_mount, "--mount", f"type=bind,src={rdir},dst=/run/gazebo_robot",
+               "--mount", f"type=bind,src={bin_path},dst=/run/agent_drive_web_live,readonly", *extra_mounts, "--mount", f"type=bind,src={rdir},dst=/run/gazebo_robot",
                "--mount", f"type=bind,src={log_dir},dst=/run/gazebo_logs", "-e", f"AGENT_DRIVE_RUNTIME_ERRORS_DIR=/run/gazebo_logs/runtime_errors_{rname}",
                "-e", "ROBOT_MANIPULATOR_OBSERVE_ONLY=1", "-e", f"OMP_NUM_THREADS={omp_threads}", "-e", f"OMP_WAIT_POLICY={omp_wait}",
                "-e", "HOME=/run/gazebo_robot/home", "-e", "AGENT_DRIVE_TOOLS_DIR=/run/gazebo_robot/tools",

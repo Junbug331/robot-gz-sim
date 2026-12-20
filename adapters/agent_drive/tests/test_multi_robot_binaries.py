@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -212,6 +213,80 @@ class MultiRobotBinariesTests(unittest.TestCase):
         out = buf.getvalue()
         for tok in ("ROBOT_ID", "PROFILE", "BINARY", "WEB_URL", "FMS_PORT", "PID", "HEALTH", "bot_0", "bot_1", "/opt/bin_a", "/opt/bin_b", "READY"):
             self.assertIn(tok, out)
+
+    def test_verify_gazebo_binary_accepts_modular_plugin_and_requires_driver(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="fleet_mod_bin_") as td:
+            root = Path(td)
+            app_dir = root / "app"
+            app_dir.mkdir()
+            b = app_dir / "agent_drive_web_live"
+            b.write_bytes(b"#!/bin/sh\n# Gazebo Sim wheels\n")
+            b.chmod(0o755)
+
+            # Missing [LiDAR-Gazebo] everywhere -> refused
+            with self.assertRaises(ValueError):
+                fleet_runner.verify_gazebo_binary(b)
+
+            # Parent device_plugins with .so only (missing .driver) -> refused
+            pdir = root / "device_plugins"
+            pdir.mkdir()
+            (pdir / "sim_devices_lidar_plugin.so").write_bytes(b"ELF...[LiDAR-Gazebo]...")
+            with self.assertRaises(ValueError):
+                fleet_runner.verify_gazebo_binary(b)
+
+            # Symlinked .driver -> refused
+            ext_drv = root / "ext.driver"
+            ext_drv.write_text("lidar 1 gazebo\n", encoding="utf-8")
+            (pdir / "sim_devices_lidar_plugin.driver").symlink_to(ext_drv)
+            with self.assertRaises(ValueError):
+                fleet_runner.verify_gazebo_binary(b)
+            (pdir / "sim_devices_lidar_plugin.driver").unlink()
+
+            # Regular .driver + .so in parent ../device_plugins -> accepted
+            (pdir / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
+            self.assertEqual(fleet_runner.verify_gazebo_binary(b), b.resolve())
+
+    def test_fleet_runner_ephemeral_mounts_device_plugins_when_present(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="fleet_dp_mount_") as td:
+            root = Path(td)
+            rdir = root / "r0"
+            log_dir = root / "logs"
+            (root / "build" / "app").mkdir(parents=True)
+            dp_dir = root / "build" / "device_plugins"
+            dp_dir.mkdir(parents=True)
+            (dp_dir / "sim_devices_lidar_plugin.so").write_bytes(b"ELF...[LiDAR-Gazebo]...")
+            (dp_dir / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
+            rdir.mkdir()
+            log_dir.mkdir()
+            mod_bin = root / "build" / "app" / "agent_drive_web_live"
+            mod_bin.write_bytes(b"#!/bin/sh\n# Gazebo Sim wheels\n")
+            mod_bin.chmod(0o755)
+            r = {
+                "name": "r0",
+                "runtime_root": str(rdir),
+                "binary": str(mod_bin),
+                "host_main_yaml": str(rdir / "profile" / "main.yaml"),
+                "web_port": 19120,
+            }
+            with mock.patch("fleet_runner.subprocess.Popen") as mp:
+                fleet_runner._launch_robot_process(r, agent_container="ephemeral", web_image="img:test", log_dir=log_dir)
+                args, kwargs = mp.call_args
+                if kwargs.get("stdout"):
+                    kwargs["stdout"].close()
+                cmd = args[0]
+                self.assertIn(f"type=bind,src={dp_dir.resolve()},dst=/run/device_plugins,readonly", cmd)
+
+            # Without device_plugins (legacy monolithic), no /run/device_plugins mount is added
+            mono_bin = root / "mono" / "agent_drive_web_live"
+            _make_fake_binary(mono_bin, with_gazebo=True)
+            r["binary"] = str(mono_bin)
+            with mock.patch("fleet_runner.subprocess.Popen") as mp:
+                fleet_runner._launch_robot_process(r, agent_container="ephemeral", web_image="img:test", log_dir=log_dir)
+                args, kwargs = mp.call_args
+                if kwargs.get("stdout"):
+                    kwargs["stdout"].close()
+                cmd = args[0]
+                self.assertFalse(any("/run/device_plugins" in str(a) for a in cmd))
 
 
 if __name__ == "__main__":

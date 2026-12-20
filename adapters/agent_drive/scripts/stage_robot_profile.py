@@ -662,6 +662,72 @@ def _apply_capability_toggles(
         )
 
 
+def _shift_endpoint_port(endpoint: str, offset: int) -> str:
+    """Shift the numeric TCP port in 'tcp://host:port' or 'host:port' by offset."""
+    s = str(endpoint).strip()
+    if not s or offset == 0:
+        return s
+    m = re.fullmatch(r"(tcp://)?(\[[^\]]+\]|[^:\s]+):([0-9]+)", s)
+    if not m:
+        return s
+    scheme, host, port_s = m.group(1) or "", m.group(2), m.group(3)
+    new_port = int(port_s) + offset
+    if not (1 <= new_port <= 65535):
+        raise SystemExit(
+            f"[stage_robot_profile] REFUSED: slot-shifted port {new_port} out of range 1..65535 for '{endpoint}'"
+        )
+    return f"{scheme}{host}:{new_port}"
+
+
+def _apply_slot_port_shift(out_dir: Path, slot: int) -> None:
+    if isinstance(slot, bool) or not isinstance(slot, int) or not (0 <= slot <= 9):
+        print(f"[stage_robot_profile] REFUSED: --slot must be an integer in 0..9 (got {slot!r})", file=sys.stderr)
+        raise SystemExit(2)
+    if slot == 0:
+        return
+    offset = slot * 100
+
+    main_path = out_dir / "main.yaml"
+    if main_path.is_file():
+        main_cfg = yaml.safe_load(main_path.read_text(encoding="utf-8")) or {}
+        lidar_blk = main_cfg.get("lidar")
+        if isinstance(lidar_blk, dict):
+            for lkey in ("lidar_0", "lidar_1"):
+                lcfg = lidar_blk.get(lkey)
+                if isinstance(lcfg, dict) and isinstance(lcfg.get("lidar_port"), int):
+                    new_port = int(lcfg["lidar_port"]) + offset
+                    if not (1 <= new_port <= 65535):
+                        raise SystemExit(
+                            f"[stage_robot_profile] REFUSED: slot-shifted {lkey}.lidar_port {new_port} out of range"
+                        )
+                    lcfg["lidar_port"] = new_port
+        imu_blk = main_cfg.get("imu")
+        if isinstance(imu_blk, dict) and isinstance(imu_blk.get("gazebo"), dict):
+            gz_imu = imu_blk["gazebo"]
+            if isinstance(gz_imu.get("endpoint"), str):
+                gz_imu["endpoint"] = _shift_endpoint_port(gz_imu["endpoint"], offset)
+        main_path.write_text(yaml.safe_dump(main_cfg, sort_keys=False), encoding="utf-8")
+
+    motor_path = out_dir / "motor.yaml"
+    if motor_path.is_file():
+        motor_cfg = yaml.safe_load(motor_path.read_text(encoding="utf-8")) or {}
+        gz_mot = motor_cfg.get("gazebo")
+        if isinstance(gz_mot, dict):
+            for key in ("state_endpoint", "command_endpoint"):
+                if isinstance(gz_mot.get(key), str):
+                    gz_mot[key] = _shift_endpoint_port(gz_mot[key], offset)
+        motor_path.write_text(yaml.safe_dump(motor_cfg, sort_keys=False), encoding="utf-8")
+
+    arm_path = out_dir / "tools" / "robot_manipulator" / "config.yaml"
+    if arm_path.is_file():
+        arm_cfg = yaml.safe_load(arm_path.read_text(encoding="utf-8")) or {}
+        if isinstance(arm_cfg, dict):
+            for key in ("address", "gripper_state_endpoint", "gripper_command_endpoint"):
+                if isinstance(arm_cfg.get(key), str):
+                    arm_cfg[key] = _shift_endpoint_port(arm_cfg[key], offset)
+            arm_path.write_text(yaml.safe_dump(arm_cfg, sort_keys=False), encoding="utf-8")
+
+
 def stage_profile(
     gazebo_dir: Path,
     sim_dir: Path,
@@ -685,6 +751,7 @@ def stage_profile(
     enable_blob_tracker: bool = False,
     fusion_mode: str = "lidar",
     agent_drive_root: Path | None = None,
+    slot: int = 0,
 ) -> None:
     if profile_name == robot_stem:
         profile_name, robot_stem, note = resolve_profile_and_robot(gazebo_dir, profile_name)
@@ -760,6 +827,8 @@ def stage_profile(
         agent_drive_root=agent_drive_root,
     )
 
+    _apply_slot_port_shift(out_dir, slot)
+
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
     stl_src = sim_dir / stl_rel
     if stl_src.is_file():
@@ -786,6 +855,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent-drive-root", default=None, help="Optional agent_drive checkout root for resolving source_profile (with transition fallbacks)")
     parser.add_argument("--enable-io-board", action="store_true", help="Set tool_capabilities.io_board: true in staged main.yaml")
     parser.add_argument("--enable-blob-tracker", action="store_true", help="Stage vision.camera, vision.blob_tracker, vision.fusion, and map_generation settings")
+    parser.add_argument("--slot", type=int, default=0, help="Parallel simulation slot 0..9 (shifts staged GZS1 endpoints by slot*100)")
     parser.add_argument(
         "--fusion-mode",
         choices=_VALID_FUSION_MODES,
@@ -818,6 +888,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_blob_tracker=args.enable_blob_tracker,
         fusion_mode=args.fusion_mode,
         agent_drive_root=Path(args.agent_drive_root).resolve() if args.agent_drive_root else None,
+        slot=args.slot,
     )
     return 0
 

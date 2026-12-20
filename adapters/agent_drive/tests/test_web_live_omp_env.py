@@ -118,16 +118,73 @@ write_manual_env_sh
                         self.assertIn("OMP_WAIT_POLICY=active", cmd)
 
     def test_shell_and_python_launchers_pass_release_omp_env(self) -> None:
-        for name in ("run_gazebo_robot.sh", "run_orgo_deck.sh"):
+        for name in ("run_gazebo_robot.sh", "run_orgo_deck.sh", "run_gazebo_fleet.sh"):
             src = (SCRIPTS_DIR / name).read_text(encoding="utf-8")
             self.assertIn("OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}", src, name)
             self.assertIn("OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}", src, name)
             self.assertNotIn("GOMP_SPINCOUNT", src, name)
 
+        # Verify run_gazebo_fleet.sh passes OMP env in all 3 launch branches (ephemeral, container, host).
+        fleet_src = (SCRIPTS_DIR / "run_gazebo_fleet.sh").read_text(encoding="utf-8")
+        self.assertGreaterEqual(
+            len(re.findall(r'OMP_NUM_THREADS="?(\$\{OMP_NUM_THREADS:-4\})"?', fleet_src)), 3
+        )
+        self.assertGreaterEqual(
+            len(re.findall(r'OMP_WAIT_POLICY="?(\$\{OMP_WAIT_POLICY:-passive\})"?', fleet_src)), 3
+        )
+
         mls = (SCRIPTS_DIR / "measure_lift_sync.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.get("OMP_NUM_THREADS") or "4"', mls)
         self.assertIn('os.environ.get("OMP_WAIT_POLICY") or "passive"', mls)
         self.assertNotIn("GOMP_SPINCOUNT", mls)
+
+    def test_fleet_runner_env_script_defaults_and_overrides_omp(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="test_omp_fleet_env_") as td:
+            work_dir = Path(td)
+            manifest = {
+                "bind_host": "127.0.0.1",
+                "world_host_path": "",
+                "robots": [
+                    {
+                        "name": "cart_0",
+                        "profile": "smart_cart",
+                        "base_profile": "smart_cart",
+                        "robot_stem": "smart_cart",
+                        "host": "local",
+                        "web_port": 19110,
+                        "port_base": 26550,
+                        "d2d_pub_port": 27000,
+                        "d2d_sub_port": 27001,
+                        "node_link_port": 5610,
+                        "fms_tcp_port": 5611,
+                        "gripper_remote_port": 7710,
+                        "vcan_iface": "vcan10",
+                        "gzs1_ports": {
+                            "wheel_state": 26550,
+                            "wheel_cmd": 26551,
+                            "lidar_0": 26560,
+                            "imu": 26570,
+                        },
+                    }
+                ],
+            }
+            fleet_runner.stage_fleet_configs(manifest, work_dir, mirror_for_runtime=False)
+            env_sh = Path(manifest["robots"][0]["env_script"])
+            self.assertTrue(env_sh.is_file())
+
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("OMP_NUM_THREADS", "OMP_WAIT_POLICY")}
+            out = subprocess.check_output(
+                ["bash", "-c", f'source "{env_sh}"; printf "%s|%s" "${{OMP_NUM_THREADS:-}}" "${{OMP_WAIT_POLICY:-}}"'],
+                env=clean_env, text=True,
+            )
+            self.assertEqual(out, "4|passive")
+
+            ov_env = dict(clean_env, OMP_NUM_THREADS="2", OMP_WAIT_POLICY="active")
+            out_ov = subprocess.check_output(
+                ["bash", "-c", f'source "{env_sh}"; printf "%s|%s" "${{OMP_NUM_THREADS:-}}" "${{OMP_WAIT_POLICY:-}}"'],
+                env=ov_env, text=True,
+            )
+            self.assertEqual(out_ov, "2|active")
 
     def test_is_gazebo_on_binary_accepts_modular_lidar_plugin(self) -> None:
         with tempfile.TemporaryDirectory(prefix="test_gz_bin_probe_") as td:
@@ -141,10 +198,38 @@ write_manual_env_sh
             cmd = f'source "{helper}"; is_gazebo_on_binary "" "{b}"'
             # Without plugin or embedded [LiDAR-Gazebo], refused
             self.assertNotEqual(subprocess.run(["bash", "-c", cmd]).returncode, 0)
-            # With sibling device_plugins/sim_devices_lidar_plugin.so, accepted
+
+            # Dead AGENT_DRIVE_DEVICE_PLUGINS_DIR must NOT satisfy loader.cpp check
+            ext_pdir = root / "external_plugins"
+            ext_pdir.mkdir()
+            (ext_pdir / "sim_devices_lidar_plugin.so").write_bytes(b"ELF...[LiDAR-Gazebo]...")
+            (ext_pdir / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
+            env_with_dead = dict(os.environ, AGENT_DRIVE_DEVICE_PLUGINS_DIR=str(ext_pdir))
+            self.assertNotEqual(subprocess.run(["bash", "-c", cmd], env=env_with_dead).returncode, 0)
+
+            # With sibling .so ONLY (missing .driver), refused (matching loader.cpp:49-57)
             pdir = app_dir / "device_plugins"
             pdir.mkdir()
             (pdir / "sim_devices_lidar_plugin.so").write_bytes(b"ELF...[LiDAR-Gazebo]...")
+            self.assertNotEqual(subprocess.run(["bash", "-c", cmd]).returncode, 0)
+
+            # Symlinked .driver must also be refused (loader.cpp:49 !file.is_symlink())
+            (pdir / "sim_devices_lidar_plugin.driver").symlink_to(ext_pdir / "sim_devices_lidar_plugin.driver")
+            self.assertNotEqual(subprocess.run(["bash", "-c", cmd]).returncode, 0)
+            (pdir / "sim_devices_lidar_plugin.driver").unlink()
+
+            # With sibling .so AND regular .driver, accepted
+            (pdir / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
+            self.assertEqual(subprocess.run(["bash", "-c", cmd]).returncode, 0)
+
+            # With parent ../device_plugins/{.so,.driver} (build_gazebo/app layout), accepted
+            (pdir / "sim_devices_lidar_plugin.so").unlink()
+            (pdir / "sim_devices_lidar_plugin.driver").unlink()
+            pdir.rmdir()
+            parent_pdir = root / "device_plugins"
+            parent_pdir.mkdir()
+            (parent_pdir / "sim_devices_lidar_plugin.so").write_bytes(b"ELF...[LiDAR-Gazebo]...")
+            (parent_pdir / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
             self.assertEqual(subprocess.run(["bash", "-c", cmd]).returncode, 0)
 
 

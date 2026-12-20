@@ -603,6 +603,8 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
         self.assertNotIn("/opt/ros/jazzy/setup.bash", gate_text)
         self.assertIn("test_gazebo_arm_driver", gate_text)
         self.assertIn("test_gazebo_depth_sdk_camera", gate_text)
+        self.assertNotIn("test_imu_vendor_answers", gate_text)
+        self.assertNotIn("ImuVendorAnswers", gate_text)
 
         for flag in ("--build-dir", "--jobs", "--agent-drive-root"):
             proc = subprocess.run(
@@ -611,6 +613,178 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 2, f"{flag} missing arg should exit 2: {proc.stderr}")
             self.assertIn("REFUSED:", proc.stderr)
+
+    def test_d01_d02_ephemeral_device_plugins_mounts_and_measure_lift_sync_binary_check(self) -> None:
+        import measure_lift_sync  # noqa: E402
+
+        with tempfile.TemporaryDirectory(prefix="d01_d02_") as td:
+            root = Path(td)
+            ad_root = _make_fake_agent_drive(root / "agent_drive")
+            app_dir = ad_root / "build_gazebo" / "app"
+            dp_dir = ad_root / "build_gazebo" / "device_plugins"
+            app_dir.mkdir(parents=True)
+            dp_dir.mkdir(parents=True)
+            mod_bin = app_dir / "agent_drive_web_live"
+            mod_bin.write_bytes(b"#!/bin/sh\n# Gazebo Sim wheels\n")
+            mod_bin.chmod(0o755)
+
+            # D-02: measure_lift_sync.is_gazebo_on_binary requires .so + regular .driver (or embedded)
+            self.assertFalse(measure_lift_sync.is_gazebo_on_binary(mod_bin))
+            (dp_dir / "sim_devices_lidar_plugin.so").write_bytes(b"ELF...[LiDAR-Gazebo]...")
+            self.assertFalse(measure_lift_sync.is_gazebo_on_binary(mod_bin))
+            ext_drv = root / "ext.driver"
+            ext_drv.write_text("lidar 1 gazebo\n", encoding="utf-8")
+            (dp_dir / "sim_devices_lidar_plugin.driver").symlink_to(ext_drv)
+            self.assertFalse(measure_lift_sync.is_gazebo_on_binary(mod_bin))
+            (dp_dir / "sim_devices_lidar_plugin.driver").unlink()
+            (dp_dir / "sim_devices_lidar_plugin.driver").write_text("lidar 1 gazebo\n", encoding="utf-8")
+            self.assertTrue(measure_lift_sync.is_gazebo_on_binary(mod_bin))
+
+            # D-01: shared shell helper mounts binary at /run/agent_drive_web_live + device_plugins at /run/device_plugins
+            helper_cmd = (
+                f'set -euo pipefail; source "{SCRIPTS_DIR}/gazebo_robot_helpers.sh"; '
+                f'M=(); append_ephemeral_web_binary_mounts M "{mod_bin}" "{ad_root}"; '
+                f'printf "%s\\n" "${{M[@]}}"'
+            )
+            p_mod = subprocess.run(["bash", "-c", helper_cmd], capture_output=True, text=True, check=False)
+            self.assertEqual(p_mod.returncode, 0, p_mod.stderr)
+            self.assertIn(f"type=bind,src={mod_bin.resolve()},dst=/run/agent_drive_web_live,readonly", p_mod.stdout)
+            self.assertIn(f"type=bind,src={dp_dir.resolve()},dst=/run/device_plugins,readonly", p_mod.stdout)
+
+            # Legacy monolithic binary without device_plugins/ omits /run/device_plugins mount cleanly
+            mono_bin = root / "mono" / "agent_drive_web_live"
+            _write_fake_gazebo_on_binary(mono_bin)
+            self.assertTrue(measure_lift_sync.is_gazebo_on_binary(mono_bin))
+            helper_mono_cmd = (
+                f'set -euo pipefail; source "{SCRIPTS_DIR}/gazebo_robot_helpers.sh"; '
+                f'M=(); append_ephemeral_web_binary_mounts M "{mono_bin}" "{ad_root}"; '
+                f'printf "%s\\n" "${{M[@]}}"'
+            )
+            p_mono = subprocess.run(["bash", "-c", helper_mono_cmd], capture_output=True, text=True, check=False)
+            self.assertEqual(p_mono.returncode, 0, p_mono.stderr)
+            self.assertIn(f"type=bind,src={mono_bin.resolve()},dst=/run/agent_drive_web_live,readonly", p_mono.stdout)
+            self.assertNotIn("/run/device_plugins", p_mono.stdout)
+
+            # All 3 shell ephemeral launchers invoke append_ephemeral_web_binary_mounts
+            for sh_name in ("run_gazebo_robot.sh", "run_orgo_deck.sh", "run_gazebo_fleet.sh"):
+                txt = (SCRIPTS_DIR / sh_name).read_text(encoding="utf-8")
+                self.assertIn("append_ephemeral_web_binary_mounts", txt, sh_name)
+
+            # measure_lift_sync.py mounts /run/agent_drive_web_live + /run/device_plugins
+            mls_src = (SCRIPTS_DIR / "measure_lift_sync.py").read_text(encoding="utf-8")
+            self.assertIn("dst=/run/agent_drive_web_live,readonly", mls_src)
+            self.assertIn("dst=/run/device_plugins,readonly", mls_src)
+
+    def test_d04_slot_cpuset_labels_and_gripper_port_check(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="d04_slot_") as td:
+            root = Path(td)
+            # 1) stage_robot_profile.py --slot 2 shifts all staged GZS1 endpoints by +200
+            out_s2 = root / "tb3_s2"
+            p_stage = subprocess.run(
+                [
+                    sys.executable, "-IB", str(SCRIPTS_DIR / "stage_robot_profile.py"),
+                    "--gazebo-dir", str(ADAPTER_DIR),
+                    "--sim-dir", str(SIM_DIR),
+                    "--profile", "tb3_pi_omx",
+                    "--robot", "tb3_pi_omx",
+                    "--out-dir", str(out_s2),
+                    "--enable-arm", "--enable-gripper",
+                    "--slot", "2",
+                ],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(p_stage.returncode, 0, p_stage.stderr)
+            mcfg = yaml.safe_load((out_s2 / "main.yaml").read_text(encoding="utf-8"))
+            mot = yaml.safe_load((out_s2 / "motor.yaml").read_text(encoding="utf-8"))
+            arm = yaml.safe_load((out_s2 / "tools" / "robot_manipulator" / "config.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(int(mcfg["lidar"]["lidar_0"]["lidar_port"]), 26760)
+            self.assertEqual(mcfg["imu"]["gazebo"]["endpoint"], "tcp://127.0.0.1:26770")
+            self.assertEqual(mot["gazebo"]["state_endpoint"], "tcp://127.0.0.1:26750")
+            self.assertEqual(mot["gazebo"]["command_endpoint"], "tcp://127.0.0.1:26751")
+            self.assertEqual(arm["address"], "127.0.0.1:26782")
+            self.assertEqual(arm["gripper_state_endpoint"], "tcp://127.0.0.1:26784")
+            self.assertEqual(arm["gripper_command_endpoint"], "tcp://127.0.0.1:26785")
+
+            # Invalid slot refused
+            p_bad_slot = subprocess.run(
+                [
+                    sys.executable, "-IB", str(SCRIPTS_DIR / "stage_robot_profile.py"),
+                    "--gazebo-dir", str(ADAPTER_DIR), "--sim-dir", str(SIM_DIR),
+                    "--profile", "tb3_pi_omx", "--robot", "tb3_pi_omx",
+                    "--out-dir", str(root / "bad_s"), "--slot", "12",
+                ],
+                capture_output=True, text=True, timeout=15, check=False,
+            )
+            self.assertEqual(p_bad_slot.returncode, 2)
+
+            # 2) run_gazebo_robot.sh --slot 2 --cpuset-cpus 4-7 --enable-gripper + GZ_WEB_DOCKER_LABELS
+            env = dict(os.environ, GZ_WEB_DOCKER_LABELS="buildpool_run=run_42,team=gz")
+            p_dry = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--robot", "tb3_pi_omx",
+                    "--slot", "2",
+                    "--cpuset-cpus", "4-7",
+                    "--enable-arm", "--enable-gripper",
+                    "--headless", "--gpu", "cpu", "--sim-only", "--dry-run",
+                ],
+                cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertEqual(p_dry.returncode, 0, p_dry.stdout + p_dry.stderr)
+            self.assertIn("slot=2", p_dry.stdout)
+            self.assertIn("cpuset=4-7", p_dry.stdout)
+            self.assertIn("127.0.0.1:26784=", p_dry.stdout)
+            self.assertIn("127.0.0.1:26785=", p_dry.stdout)
+
+            # 3) GZ_WEB_CPUSET env default + invalid GZ_WEB_DOCKER_LABELS refusal
+            env_cpuset = dict(os.environ, GZ_WEB_CPUSET="8-11", GAZEBO_SIM_SLOT="3")
+            p_env = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--robot", "gazebo_generic",
+                    "--headless", "--gpu", "cpu", "--sim-only", "--dry-run",
+                ],
+                cwd=str(SIM_DIR), env=env_cpuset, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertEqual(p_env.returncode, 0, p_env.stdout + p_env.stderr)
+            self.assertIn("slot=3", p_env.stdout)
+            self.assertIn("cpuset=8-11", p_env.stdout)
+
+            env_bad_lbl = dict(os.environ, GZ_WEB_DOCKER_LABELS="not_a_kv_pair")
+            p_bad_lbl = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--robot", "gazebo_generic",
+                    "--headless", "--gpu", "cpu", "--sim-only", "--dry-run",
+                ],
+                cwd=str(SIM_DIR), env=env_bad_lbl, capture_output=True, text=True, timeout=25, check=False,
+            )
+            self.assertEqual(p_bad_lbl.returncode, 2)
+            self.assertIn("REFUSED:", p_bad_lbl.stderr)
+
+            # 4) Verify gripper ports (26584, 26585 + slot*100) are included in args.sh check_ports
+            import socket
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind(("127.0.0.1", 26884))
+                sock.listen(1)
+                p_busy = subprocess.run(
+                    [
+                        "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                        "--robot", "tb3_pi_omx",
+                        "--slot", "3",
+                        "--enable-gripper",
+                        "--headless", "--gpu", "cpu", "--sim-only", "--dry-run",
+                    ],
+                    cwd=str(SIM_DIR), capture_output=True, text=True, timeout=25, check=False,
+                )
+                self.assertNotEqual(p_busy.returncode, 0)
+                self.assertIn("26884", p_busy.stderr + p_busy.stdout)
+
+            # 5) Verify run_gazebo_robot.sh forwards --cpuset-cpus and --label into ephemeral docker run
+            rgr_src = (SCRIPTS_DIR / "run_gazebo_robot.sh").read_text(encoding="utf-8")
+            self.assertIn("--cpuset-cpus", rgr_src)
+            self.assertIn("--label", rgr_src)
 
     def test_measure_lift_sync_decoupled_and_managed_stack_cleanup(self) -> None:
         src = (SCRIPTS_DIR / "measure_lift_sync.py").read_text(encoding="utf-8")

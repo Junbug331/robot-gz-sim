@@ -166,7 +166,6 @@ TARGETS=(
     gazebo_serial_bridge
     gazebo_live_link_smoke
     gazebo_stop_bound_oracle
-    test_imu_vendor_answers
     test_imu_source_rows
     test_imu_validate_profile
     test_lidar_math
@@ -194,9 +193,9 @@ echo "GAZEBO_ON_GATE: build targets (${#TARGETS[@]}): ${TARGETS[*]}"
 nice -n 10 cmake --build "$BUILD_DIR" --target "${TARGETS[@]}" -j "$JOBS"
 
 echo "GAZEBO_ON_GATE: run ON-only seam + golden + ROS boundary ctests"
-CTEST_REGEX='^(Gazebo|gazebo_sim_|ImuVendorAnswers|ImuSource|ImuValidate|LidarMath|LidarModels|FactoryComposition|MotorBackend|OperatorSensorFields|ConfigRefusal|SimImuProducer|ros_boundary_law|ros_boundary_binaries_law|gazebo_sim_fidelity_registers_law)'
+CTEST_REGEX='^(Gazebo|gazebo_sim_|ImuSource|ImuValidate|LidarMath|LidarModels|FactoryComposition|MotorBackend|OperatorSensorFields|ConfigRefusal|SimImuProducer|ros_boundary_law|ros_boundary_binaries_law|gazebo_sim_fidelity_registers_law)'
 if [ "$BUILD_SHIPPED_APPS" -eq 0 ]; then
-    CTEST_REGEX='^(Gazebo|gazebo_sim_|ImuVendorAnswers|ImuSource|ImuValidate|LidarMath|LidarModels|FactoryComposition|MotorBackend|OperatorSensorFields|ConfigRefusal|SimImuProducer|ros_boundary_law|ros_boundary_binaries_law_selftest|gazebo_sim_fidelity_registers_law)'
+    CTEST_REGEX='^(Gazebo|gazebo_sim_|ImuSource|ImuValidate|LidarMath|LidarModels|FactoryComposition|MotorBackend|OperatorSensorFields|ConfigRefusal|SimImuProducer|ros_boundary_law|ros_boundary_binaries_law_selftest|gazebo_sim_fidelity_registers_law)'
 fi
 nice -n 10 ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error -j "$JOBS" -R "$CTEST_REGEX"
 

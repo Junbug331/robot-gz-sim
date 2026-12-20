@@ -516,15 +516,8 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
         ROBOT_CONT_DIRS["$rname"]="/run/gazebo_robot"
         WEB_REAL_BIN="$(realpath -e -- "$robot_bin")"
         WEB_EXTRA_MOUNTS=()
-        if [ -n "$AGENT_DRIVE_ROOT" ] && [[ "$WEB_REAL_BIN" == "${AGENT_DRIVE_ROOT}/"* ]]; then
-            CONT_WEB_BIN="/opt/agent_drive/${WEB_REAL_BIN#"$AGENT_DRIVE_ROOT/"}"
-        else
-            WEB_EXTRA_MOUNTS+=(--mount "type=bind,src=${WEB_REAL_BIN},dst=/run/agent_drive_web_live,readonly")
-            if [ -d "$(dirname "$WEB_REAL_BIN")/lib" ]; then
-                WEB_EXTRA_MOUNTS+=(--mount "type=bind,src=$(dirname "$WEB_REAL_BIN")/lib,dst=/run/lib,readonly")
-            fi
-            CONT_WEB_BIN="/run/agent_drive_web_live"
-        fi
+        append_ephemeral_web_binary_mounts WEB_EXTRA_MOUNTS "$WEB_REAL_BIN" "${AGENT_DRIVE_ROOT:-}"
+        CONT_WEB_BIN="/run/agent_drive_web_live"
         WEB_FRONTEND_ARGS=()
         WEB_AD_MOUNT=()
         if [ -n "$AGENT_DRIVE_ROOT" ] && [ -d "$AGENT_DRIVE_ROOT" ]; then
@@ -548,6 +541,8 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
             "${WEB_EXTRA_MOUNTS[@]}" \
             -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=/run/gazebo_logs/runtime_errors_${rname}" \
             -e "ROBOT_MANIPULATOR_OBSERVE_ONLY=1" \
+            -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}" \
+            -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}" \
             -e "HOME=/run/gazebo_robot/home" \
             -e "AGENT_DRIVE_TOOLS_DIR=/run/gazebo_robot/tools" \
             --workdir /run/gazebo_robot \
@@ -561,6 +556,8 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
         docker exec -i -u "$(id -u):$(id -g)" \
             -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=${CONT_LOG_DIR}/runtime_errors_${rname}" \
             -e "ROBOT_MANIPULATOR_OBSERVE_ONLY=1" \
+            -e "OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}" \
+            -e "OMP_WAIT_POLICY=${OMP_WAIT_POLICY:-passive}" \
             "$AGENT_CONTAINER" bash -c '
             set -euo pipefail
             cd "$1"
@@ -577,6 +574,8 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin; do
             export AGENT_DRIVE_TOOLS_DIR="${rdir}/tools"
             export AGENT_DRIVE_RUNTIME_ERRORS_DIR="${LOG_DIR}/runtime_errors_${rname}"
             export ROBOT_MANIPULATOR_OBSERVE_ONLY=1
+            export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
+            export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-passive}"
             exec "$robot_bin" "${rdir}/profile/main.yaml" --port="$rweb"
         ) >"$rlog" 2>&1 &
     fi

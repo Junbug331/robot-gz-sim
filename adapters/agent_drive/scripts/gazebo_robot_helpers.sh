@@ -295,6 +295,39 @@ resolve_web_execution_mode() {
     return 0
 }
 
+resolve_host_device_plugins_dir() {
+    local real_bin="$1"
+    local bin_dir
+    bin_dir="$(dirname "$real_bin")"
+    if [ -d "${bin_dir}/device_plugins" ]; then
+        realpath -e -- "${bin_dir}/device_plugins"
+        return 0
+    fi
+    if [ -d "${bin_dir}/../device_plugins" ]; then
+        realpath -e -- "${bin_dir}/../device_plugins"
+        return 0
+    fi
+    return 1
+}
+
+append_ephemeral_web_binary_mounts() {
+    local _arr_name="$1"
+    local _real_bin="$2"
+    local _ad_root="${3:-}"
+    local -n _mounts_ref="$_arr_name"
+    local _bin_dir _dp_dir=""
+    _bin_dir="$(dirname "$_real_bin")"
+    _mounts_ref+=(--mount "type=bind,src=${_real_bin},dst=/run/agent_drive_web_live,readonly")
+    if _dp_dir="$(resolve_host_device_plugins_dir "$_real_bin" 2>/dev/null)" && [ -n "$_dp_dir" ]; then
+        _mounts_ref+=(--mount "type=bind,src=${_dp_dir},dst=/run/device_plugins,readonly")
+    fi
+    if [ -d "${_bin_dir}/lib" ]; then
+        _mounts_ref+=(--mount "type=bind,src=$(realpath -e -- "${_bin_dir}/lib"),dst=/run/lib,readonly")
+    elif [ -n "$_ad_root" ] && [ -d "${_ad_root}/config/lib" ]; then
+        _mounts_ref+=(--mount "type=bind,src=$(realpath -e -- "${_ad_root}/config/lib"),dst=/run/lib,readonly")
+    fi
+}
+
 is_gazebo_on_binary() {
     local container="$1" bin_path="$2"
     local probe='import os, sys
@@ -305,15 +338,15 @@ has_wheel = b"Gazebo Sim wheels (the motor file\x27s gazebo: block)" in data
 has_lidar = b"[LiDAR-Gazebo]" in data
 if has_wheel and not has_lidar:
     bdir = os.path.dirname(p)
-    env_dir = os.environ.get("AGENT_DRIVE_DEVICE_PLUGINS_DIR", "")
-    cands = [
-        os.path.join(env_dir, "sim_devices_lidar_plugin.so") if env_dir else "",
-        os.path.join(bdir, "device_plugins", "sim_devices_lidar_plugin.so"),
-        os.path.join(bdir, "..", "device_plugins", "sim_devices_lidar_plugin.so"),
+    cand_dirs = [
+        os.path.join(bdir, "device_plugins"),
+        os.path.join(bdir, "..", "device_plugins"),
     ]
-    for c in cands:
-        if c and os.path.isfile(c):
-            with open(c, "rb") as pfh:
+    for d in cand_dirs:
+        so_p = os.path.join(d, "sim_devices_lidar_plugin.so")
+        drv_p = os.path.join(d, "sim_devices_lidar_plugin.driver")
+        if os.path.isfile(so_p) and os.path.isfile(drv_p) and not os.path.islink(drv_p):
+            with open(so_p, "rb") as pfh:
                 if b"[LiDAR-Gazebo]" in pfh.read():
                     has_lidar = True
                     break

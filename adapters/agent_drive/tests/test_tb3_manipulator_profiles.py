@@ -116,8 +116,7 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
                 self.assertAlmostEqual(float(mdata["wheel_base"]), wb, places=6)
                 self.assertAlmostEqual(float(motdata["wheel_base_m"]), wb, places=6)
                 self.assertAlmostEqual(float(motdata["gazebo"]["max_wheel_speed_rad_s"]), max_w, places=4)
-                # Phase 1 rule: simulated_model must NOT be an unregistered name like lds02.
-                self.assertEqual(mdata["lidar"]["lidar_0"]["simulated_model"], "stl27l")
+                self.assertEqual(mdata["lidar"]["lidar_0"]["simulated_model"], "lds_02")
                 self.assertEqual(adata["driver"], "gazebo")
                 self.assertEqual(adata["model"], arm_model)
                 self.assertEqual(adata["wire_model_id"], wire_id)
@@ -125,19 +124,31 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
                 self.assertEqual(adata["gripper_command_endpoint"], "tcp://127.0.0.1:26585")
                 self.assertEqual(rdata["arm"]["wire_model_id"], wire_id)
 
-                # Verify FIDELITY.md rows follow strict vocabulary.
+                # Verify FIDELITY.md rows follow strict vocabulary and B-L1 reflects lds_02.
+                fm_text = fm.read_text(encoding="utf-8")
                 rows = 0
-                for line in fm.read_text(encoding="utf-8").splitlines():
+                b_l1_line = ""
+                for line in fm_text.splitlines():
                     if not re.match(r"^\|\s*[A-Z]-[A-Z0-9]+(?:-[0-9]+)?\s*\|", line):
                         continue
                     cols = [c.strip() for c in line.strip().strip("|").split("|")]
                     self.assertEqual(len(cols), 8, f"bad row in {fm}: {line}")
+                    if cols[0] == "B-L1":
+                        b_l1_line = line
                     st_word = cols[6].split()[0].rstrip(":,;.")
                     sc_word = cols[7].split()[0].rstrip(":,;.")
                     self.assertIn(st_word, valid_status)
                     self.assertIn(sc_word, valid_scope)
                     rows += 1
                 self.assertGreaterEqual(rows, 10)
+                self.assertTrue(b_l1_line, f"missing B-L1 row in {fm}")
+                self.assertIn("lds_02", b_l1_line)
+                self.assertNotIn("stl27l", b_l1_line)
+
+        index_text = (ADAPTER_DIR / "FIDELITY.md").read_text(encoding="utf-8")
+        for stem in self.ROBOTS:
+            self.assertIn(f"robots/{stem}.robot.yaml", index_text)
+            self.assertIn(f"robots/{stem}/FIDELITY.md", index_text)
 
     def test_stage_robot_profile_stages_all_three_tb3_robots(self) -> None:
         for stem in self.ROBOTS:

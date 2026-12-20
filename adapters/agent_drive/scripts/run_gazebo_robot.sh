@@ -136,7 +136,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     elif [ "$MANUAL_MODE" -eq 1 ]; then
         _container_label="manual:${MANUAL_DEV_CONTAINER:-host}"
     fi
-    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} manual=${MANUAL_MODE} save_config_back=${SAVE_CONFIG_BACK} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY} enable_blob_tracker=${ENABLE_BLOB_TRACKER} fusion_mode=${FUSION_MODE} build_blob_map=${BUILD_BLOB_MAP}"
+    echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} manual=${MANUAL_MODE} save_config_back=${SAVE_CONFIG_BACK} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} slot=${SIM_SLOT} cpuset=${WEB_CPUSET_CPUS:-none} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY} enable_blob_tracker=${ENABLE_BLOB_TRACKER} fusion_mode=${FUSION_MODE} build_blob_map=${BUILD_BLOB_MAP}"
     if [ "$NEED_WEB" -eq 1 ]; then
         if [ "$CAN_LIFT_DECK" -eq 1 ]; then
             echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (loopback relay into isolated simulator container)"
@@ -220,12 +220,8 @@ if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
     WEB_CID_FILE="${RUN_DIR}/web.cid"
     WEB_REAL_BIN="$(realpath -e -- "$WEB_BIN")"
     WEB_EXTRA_MOUNTS=()
-    if [[ "$WEB_REAL_BIN" == "${AGENT_DRIVE_ROOT}/"* ]]; then
-        CONT_WEB_BIN="/opt/agent_drive/${WEB_REAL_BIN#"$AGENT_DRIVE_ROOT/"}"
-    else
-        WEB_EXTRA_MOUNTS+=(--mount "type=bind,src=${WEB_REAL_BIN},dst=/run/agent_drive_web_live,readonly")
-        CONT_WEB_BIN="/run/agent_drive_web_live"
-    fi
+    append_ephemeral_web_binary_mounts WEB_EXTRA_MOUNTS "$WEB_REAL_BIN" "$AGENT_DRIVE_ROOT"
+    CONT_WEB_BIN="/run/agent_drive_web_live"
     WEB_FRONTEND_ARGS=()
     if [ -d "${AGENT_DRIVE_ROOT}/web/frontend" ]; then
         WEB_FRONTEND_ARGS=(--frontend-dir=/opt/agent_drive/web/frontend)
@@ -234,10 +230,20 @@ if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         append_joystick_docker_args WEB_JOYSTICK_ARGS "$JOYSTICK_DEVICE"
     fi
+    WEB_DOCKER_EXTRA_ARGS=()
+    if [ -n "$WEB_CPUSET_CPUS" ]; then
+        WEB_DOCKER_EXTRA_ARGS+=(--cpuset-cpus "$WEB_CPUSET_CPUS")
+    fi
+    if [ "${#WEB_DOCKER_LABELS[@]}" -gt 0 ]; then
+        for _web_lbl in "${WEB_DOCKER_LABELS[@]}"; do
+            WEB_DOCKER_EXTRA_ARGS+=(--label "$_web_lbl")
+        done
+    fi
     WEB_WATCHDOG_PID="$(start_ephemeral_web_watchdog "$$" "$WEB_CID_FILE")"
     docker run --rm --pull=never --cidfile "$WEB_CID_FILE" \
         "${WEB_NET_ARG[@]}" \
         --cap-drop ALL --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
+        "${WEB_DOCKER_EXTRA_ARGS[@]}" \
         "${WEB_JOYSTICK_ARGS[@]}" \
         --mount "type=bind,src=${AGENT_DRIVE_ROOT},dst=/opt/agent_drive,readonly" \
         --mount "type=bind,src=${RUN_DIR},dst=${CONT_RUN_DIR}" \

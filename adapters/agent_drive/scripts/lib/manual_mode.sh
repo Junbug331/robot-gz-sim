@@ -87,7 +87,7 @@ wait_for_sim_streams_healthy() {
     local expect_imu=1
     if [ "$DISABLE_IMU" -eq 1 ]; then expect_imu=0; fi
     local out=""
-    out="$(python3 -B - "$SIM_SCRIPTS" "$TIMEOUT_S" "$SIM_PID" "$expect_imu" "$ENABLE_DEPTH" "$ENABLE_CAMERAS" "$ENABLE_ARM" "$ENABLE_GRIPPER" "$CAN_LIFT_DECK" "${META_CONTAINER_ID:-}" <<'PY'
+    out="$(python3 -B - "$SIM_SCRIPTS" "$TIMEOUT_S" "$SIM_PID" "$expect_imu" "$ENABLE_DEPTH" "$ENABLE_CAMERAS" "$ENABLE_ARM" "$ENABLE_GRIPPER" "$CAN_LIFT_DECK" "${META_CONTAINER_ID:-}" "${SIM_SLOT:-0}" <<'PY'
 import os, socket, subprocess, sys, time
 
 sim_scripts = sys.argv[1]
@@ -100,21 +100,22 @@ expect_arm = sys.argv[7] == "1"
 expect_gripper = sys.argv[8] == "1"
 expect_lift = sys.argv[9] == "1"
 sim_cid = sys.argv[10]
+slot_offset = int(sys.argv[11]) * 100
 
 sys.path.insert(0, os.path.join(sim_scripts, "checks"))
 from zmtp_parity_check import ZmtpClient
 
-sub_streams = [("wheels", 26550), ("LiDAR", 26560)]
+sub_streams = [("wheels", 26550 + slot_offset), ("LiDAR", 26560 + slot_offset)]
 if expect_imu:
-    sub_streams.append(("IMU", 26570))
+    sub_streams.append(("IMU", 26570 + slot_offset))
 if expect_depth:
-    sub_streams.append(("depth", 26575))
+    sub_streams.append(("depth", 26575 + slot_offset))
 if expect_cameras:
-    sub_streams.append(("camera", 26586))
+    sub_streams.append(("camera", 26586 + slot_offset))
 if expect_arm:
-    sub_streams.append(("arm", 26582))
+    sub_streams.append(("arm", 26582 + slot_offset))
 if expect_gripper:
-    sub_streams.append(("gripper", 26584))
+    sub_streams.append(("gripper", 26584 + slot_offset))
 
 deadline = time.monotonic() + max(5.0, timeout_s)
 live = {}
@@ -148,8 +149,8 @@ for name, port in sub_streams:
         sys.exit(1)
     live[name] = f"LIVE(:{port})"
 
-# Verify wheel command PUSH endpoint (26551) is reachable too.
-with socket.create_connection(("127.0.0.1", 26551), timeout=2.0):
+# Verify wheel command PUSH endpoint (26551 + slot*100) is reachable too.
+with socket.create_connection(("127.0.0.1", 26551 + slot_offset), timeout=2.0):
     pass
 
 if expect_lift and sim_cid:
@@ -192,6 +193,7 @@ export AGENT_DRIVE_SIM_MAP="${MAP_FILE}"
 export AGENT_DRIVE_SIM_PORT="${WEB_PORT}"
 export AGENT_DRIVE_SIM_ROBOT="${ROBOT_STEM}"
 export AGENT_DRIVE_SIM_WORLD="${MAP_STEM}"
+export AGENT_DRIVE_SIM_SLOT="${SIM_SLOT:-0}"
 export AGENT_DRIVE_SIM_CONTAINER="${META_CONTAINER_NAME:-$META_CONTAINER_ID}"
 export OMP_NUM_THREADS="\${OMP_NUM_THREADS:-4}"
 export OMP_WAIT_POLICY="\${OMP_WAIT_POLICY:-passive}"
@@ -207,14 +209,19 @@ run_agent_drive_web_live() {
     local _magic=""
     _magic="\$(LC_ALL=C head -c 4 "\$bin" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
     if [ "\$_magic" = "7f454c46" ] && grep -Eq '^[[:space:]]*type:[[:space:]]*gazebo([[:space:]]|$)' "\$AGENT_DRIVE_SIM_CONFIG" 2>/dev/null; then
-        local _real_bin _bin_dir _found=0 _cand
+        local _real_bin _bin_dir _found=0 _cand_dir
         _real_bin="\$(realpath -e -- "\$bin" 2>/dev/null || echo "\$bin")"
         _bin_dir="\$(dirname "\$_real_bin")"
-        for _cand in "\${AGENT_DRIVE_DEVICE_PLUGINS_DIR:-}/sim_devices_lidar_plugin.so" "\${_bin_dir}/device_plugins/sim_devices_lidar_plugin.so" "\${_bin_dir}/../device_plugins/sim_devices_lidar_plugin.so"; do
-            if [ -f "\$_cand" ]; then _found=1; break; fi
+        for _cand_dir in "\${_bin_dir}/device_plugins" "\${_bin_dir}/../device_plugins"; do
+            if [ -f "\${_cand_dir}/sim_devices_lidar_plugin.so" ] && [ -f "\${_cand_dir}/sim_devices_lidar_plugin.driver" ] && [ ! -L "\${_cand_dir}/sim_devices_lidar_plugin.driver" ]; then
+                _found=1; break
+            fi
         done
+        if [ "\$_found" -eq 0 ] && grep -qaF '[LiDAR-Gazebo]' "\$_real_bin" 2>/dev/null; then
+            _found=1
+        fi
         if [ "\$_found" -eq 0 ]; then
-            echo "[sim env] ERROR: binary '\$bin' is missing 'device_plugins/sim_devices_lidar_plugin.so'." >&2
+            echo "[sim env] ERROR: binary '\$bin' is missing 'device_plugins/sim_devices_lidar_plugin.so' + 'sim_devices_lidar_plugin.driver'." >&2
             echo "[sim env]   Rebuild agent_drive with: cmake -S . -B build -G Ninja -DBUILD_SIM_DEVICES=ON && cmake --build build --target agent_drive_web_live" >&2
             return 2
         fi
