@@ -1,6 +1,9 @@
 """Robot xacro expansion, robot_state_publisher, and ros_gz_sim entity spawn actions."""
 
 import os
+import subprocess
+import sys
+import tempfile
 
 from launch_lib.model_loader import xacro_declares_arg
 
@@ -76,6 +79,40 @@ OPTIONAL_XACRO_ARGS = (
     "camera_0_ir_chromatic_key",
     "camera_0_ir_coaxial_led_falloff_power",
 )
+
+
+def _ensure_body_visual_xacro(models_root: str, robot: str, defaults: dict, explicit_path: str) -> str:
+    if explicit_path:
+        if not os.path.isfile(explicit_path):
+            raise RuntimeError(
+                f"robot '{robot}' requires generated body_visual_xacro file (got '{explicit_path}')"
+            )
+        return explicit_path
+    gen = str(defaults.get("body_visual_generator", "")).strip()
+    out_name = str(defaults.get("body_visual_output", "")).strip()
+    if (
+        not gen
+        or not out_name
+        or "/" in gen
+        or "\\" in gen
+        or "/" in out_name
+        or "\\" in out_name
+        or gen in (".", "..")
+        or out_name in (".", "..")
+    ):
+        raise RuntimeError(
+            f"robot '{robot}' requires generated body_visual_xacro file (invalid generator/output '{gen}'/'{out_name}')"
+        )
+    gen_script = os.path.join(models_root, robot, gen)
+    if not os.path.isfile(gen_script):
+        raise RuntimeError(f"robot '{robot}' body_visual_generator not found: '{gen_script}'")
+    out_dir = tempfile.mkdtemp(prefix=f"gazebo_body_vis_{robot}_", dir="/tmp")
+    os.chmod(out_dir, 0o700)
+    subprocess.run([sys.executable, "-B", gen_script, "--out-dir", out_dir], check=True)
+    generated = os.path.join(out_dir, out_name)
+    if not os.path.isfile(generated):
+        raise RuntimeError(f"robot '{robot}' generator '{gen_script}' did not create '{generated}'")
+    return generated
 
 
 def build_xacro_and_spawn_actions(
@@ -171,10 +208,7 @@ def build_xacro_and_spawn_actions(
         ])
     body_visual_xacro = sensor_opts["body_visual_xacro"]
     if defaults["requires_body_visual_xacro"]:
-        if not body_visual_xacro or not os.path.isfile(body_visual_xacro):
-            raise RuntimeError(
-                f"robot '{robot}' requires generated body_visual_xacro file (got '{body_visual_xacro}')"
-            )
+        body_visual_xacro = _ensure_body_visual_xacro(models_root, robot, defaults, body_visual_xacro)
         xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
 
     realism_ov = sensor_opts.get("realism_overrides") or {}

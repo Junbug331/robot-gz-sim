@@ -236,7 +236,11 @@ class DiffDrivePluginContractTests(unittest.TestCase):
         cfg_h = (PLUGIN_DIR / "DiffDriveFidelityConfig.h").read_text(encoding="utf-8")
         cfg_cpp = (PLUGIN_DIR / "DiffDriveFidelityConfig.cpp").read_text(encoding="utf-8")
         plg_h = (PLUGIN_DIR / "DiffDriveFidelityPlugin.h").read_text(encoding="utf-8")
-        plg_cpp = (PLUGIN_DIR / "DiffDriveFidelityPlugin.cpp").read_text(encoding="utf-8")
+        plg_cpp = (
+            (PLUGIN_DIR / "DiffDriveFidelityPlugin.cpp").read_text(encoding="utf-8")
+            + "\n"
+            + (PLUGIN_DIR / "DiffDriveFidelityFaults.cpp").read_text(encoding="utf-8")
+        )
 
         # 1. Config defaults OFF / disabled for other robots.
         self.assertRegex(cfg_h, r"double\s+max_wheel_radps\s*=\s*0\.0;")

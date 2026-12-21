@@ -70,6 +70,25 @@ class TestDropinExtensibility(unittest.TestCase):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("docs/EXTENDING.md", readme)
 
+    def test_xacro_spawn_auto_generates_body_visual_xacro_for_ros2_direct_launch(self) -> None:
+        import shutil
+        import sys
+        launch_dir = str(REPO_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch")
+        if launch_dir not in sys.path:
+            sys.path.insert(0, launch_dir)
+        from launch_lib import model_loader, xacro_spawn
+
+        defaults = model_loader.load_robot_defaults("trolley_cart", str(REPO_ROOT / "models"))
+        self.assertTrue(defaults["requires_body_visual_xacro"])
+        generated = xacro_spawn._ensure_body_visual_xacro(str(REPO_ROOT / "models"), "trolley_cart", defaults, "")
+        try:
+            self.assertTrue(Path(generated).is_file())
+            self.assertIn("trolley_cart", Path(generated).read_text(encoding="utf-8"))
+        finally:
+            shutil.rmtree(Path(generated).parent, ignore_errors=True)
+        with self.assertRaises(RuntimeError):
+            xacro_spawn._ensure_body_visual_xacro(str(REPO_ROOT / "models"), "trolley_cart", defaults, "/nonexistent/body.xacro")
+
 
 if __name__ == "__main__":
     unittest.main()
