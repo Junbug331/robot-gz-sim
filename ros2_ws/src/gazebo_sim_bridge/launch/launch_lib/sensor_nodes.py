@@ -181,12 +181,12 @@ def resolve_sensor_options(
     if enable_depth and not kinematics["has_depth"]:
         raise RuntimeError(f"enable_depth:=true requires a depth-capable robot model (robot '{robot}' has no depth sensors)")
     eff_front_model = wrist_camera_model or front_depth_cfg.get("model")
-    is_realsense_only_depth = (
+    is_gpu_only_depth = bool(kinematics.get("gpu_only_depth", False)) or (
         front_depth_cfg["present"]
         and not back_depth_cfg["present"]
         and eff_front_model in ("realsense_d435", "orbbec_gemini_336")
     )
-    if enable_depth and is_realsense_only_depth and not is_rendered_depth:
+    if enable_depth and is_gpu_only_depth and not is_rendered_depth:
         if depth_mode == "cpu":
             cam_label = "Orbbec Gemini 336" if eff_front_model == "orbbec_gemini_336" else "RealSense D435"
             raise RuntimeError(
@@ -393,7 +393,7 @@ def build_imu_node(
     delivery_jitter = _opt_float("imu_delivery_jitter_std_s", 0.0)
     wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
     wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
-    lift_topic = "/model/lifter_amr/lift_joint_state" if robot == "lifter_amr" else ""
+    lift_topic = str(kinematics.get("gz_lift_state_topic", "")) if kinematics else ""
     imu_params = {
         "noise_seed": int(derived_seeds["imu_model"]),
         "jitter_seed": int(derived_seeds["imu_jitter"]),

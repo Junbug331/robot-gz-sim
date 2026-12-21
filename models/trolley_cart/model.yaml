@@ -23,6 +23,7 @@ sensors:
     physical_clear_window_deg: [7.1, 175.8]
     rate_hz: 9.895
     beams: 2160
+    sweep_direction: -1
     min_range_m: 0.03
     max_range_m: 25.0
     range_noise_std_m: 0.0016

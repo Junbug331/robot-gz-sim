@@ -18,6 +18,7 @@ validate_model_or_fleet() {
             exit 2
         fi
         validate_model_spec "$model_yaml" "$CAN_LIFT_DECK" "$ENABLE_DEPTH"
+        read_model_launch_caps "$model_yaml"
         local robot_xacro="${SIM_DIR}/models/${ROBOT_STEM}/${ROBOT_STEM}.urdf.xacro"
         if [ ! -f "$robot_xacro" ]; then
             emit_sim_fail WORLD_MISSING "robot xacro '${robot_xacro}' not found"

@@ -5,6 +5,7 @@ capabilities:
   can_lift_deck: false
   has_arm: true
   has_gripper: true
+  gpu_only_depth: true
 arm:
   model: so_arm101
   wire_model_id: so_arm101

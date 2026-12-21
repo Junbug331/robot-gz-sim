@@ -5,6 +5,7 @@ capabilities:
   can_lift_deck: false
   has_arm: true
   has_gripper: true
+  gpu_only_depth: true
 arm:
   model: open_manipulator_x
   wire_model_id: openmanip_x

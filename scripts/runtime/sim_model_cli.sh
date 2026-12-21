@@ -50,6 +50,26 @@ if need_lift:
 PY
 }
 
+read_model_launch_caps() {
+    local model_yaml="$1"
+    local parsed
+    parsed="$(python3 -B - "$model_yaml" <<'PY'
+import sys, yaml
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = yaml.safe_load(fh) or {}
+caps = data.get("capabilities") if isinstance(data.get("capabilities"), dict) else {}
+sensors = data.get("sensors") if isinstance(data.get("sensors"), dict) else {}
+front_depth = sensors.get("front_depth") if isinstance(sensors.get("front_depth"), dict) else {}
+gpu_only = 1 if caps.get("gpu_only_depth") is True else 0
+front_model = str(front_depth.get("model") or "").strip().lower()
+print(f"{gpu_only}\t{front_model}")
+PY
+)"
+    IFS=$'\t' read -r MODEL_GPU_ONLY_DEPTH MODEL_FRONT_DEPTH_MODEL <<<"$parsed"
+    MODEL_GPU_ONLY_DEPTH="${MODEL_GPU_ONLY_DEPTH:-0}"
+    MODEL_FRONT_DEPTH_MODEL="${MODEL_FRONT_DEPTH_MODEL:-}"
+}
+
 resolve_builtin_world() {
     local arg="$1"
     if [ -z "$arg" ] || [ "$arg" = "." ] || [ "$arg" = ".." ] || [[ "$arg" == /* ]] || [[ "$arg" == *..* ]] || [[ "$arg" == *\\* ]]; then

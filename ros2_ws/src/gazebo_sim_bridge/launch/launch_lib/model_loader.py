@@ -382,15 +382,14 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
     def _lidar_spec(key: str) -> dict:
         raw_l = sensors.get(key)
         lcfg = raw_l if isinstance(raw_l, dict) else {}
-        fov_deg = float(lcfg.get("fov_deg", 360.0 if robot in ("trolley_cart", "generic_diff_drive") else 270.0))
+        fov_deg = float(lcfg.get("fov_deg", 270.0))
         full_circle = abs(fov_deg) >= 359.5
         fov_min_deg = -180.0 if full_circle else -45.0
         fov_max_deg = 180.0 if full_circle else (fov_min_deg + fov_deg)
-        default_beams = 720 if robot == "generic_diff_drive" else (2160 if robot == "trolley_cart" else 811)
-        beams = default_beams if robot == "generic_diff_drive" else int(lcfg.get("beams", default_beams))
+        beams = int(lcfg.get("sim_beams", lcfg.get("beams", 811)))
         rate_hz = float(lcfg.get("rate_hz", 10.0 if full_circle else 15.0))
-        sweep_dir = -1 if robot == "trolley_cart" else int(lcfg.get("sweep_direction", 1))
-        min_range_m = 0.03 if robot == "trolley_cart" else float(lcfg.get("min_range_m", 0.05))
+        sweep_dir = int(lcfg.get("sweep_direction", 1))
+        min_range_m = float(lcfg.get("min_range_m", 0.05))
         max_range_m = float(lcfg.get("max_range_m", 25.0))
         upside_down = bool(lcfg.get("upside_down", False))
         raw_sv = lcfg.get("sim_view_deg")
@@ -427,6 +426,7 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
     has_arm = bool(capabilities.get("has_arm", False))
     has_gripper = bool(capabilities.get("has_gripper", False))
     can_lift_deck = bool(capabilities.get("can_lift_deck", False))
+    gpu_only_depth = bool(capabilities.get("gpu_only_depth", False))
     arm_profile = _arm_profile_from_model(data.get("arm", {}) or {}, has_gripper)
 
     return {
@@ -438,6 +438,7 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
         "has_arm": has_arm,
         "has_gripper": has_gripper,
         "can_lift_deck": can_lift_deck,
+        "gpu_only_depth": gpu_only_depth,
         "lift_joint": "lift_deck_joint" if can_lift_deck else "",
         "gz_lift_state_topic": f"/model/{robot}/lift_joint_state" if can_lift_deck else "",
         "depth0_frame": f"{front_depth['ros_ns']}_depth_optical_frame",
