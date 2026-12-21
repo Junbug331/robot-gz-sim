@@ -218,28 +218,28 @@
                        swivel_damping="${0.020 if caster_asym_on else 0.015}"
                        swivel_friction="${0.007 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
-                       hub_rgba="0.34 0.36 0.39 1.0"/>
+                       hub_rgba="0.34 0.36 0.39 1.0" mu="0.10" torsional_coeff="0.02"/>
   <xacro:swivel_caster prefix="front_right" x_pos="0.302" y_pos="-0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
                        init_swivel_rad="${-0.05 if caster_asym_on else 0.0}"
                        swivel_damping="${0.028 if caster_asym_on else 0.015}"
                        swivel_friction="${0.013 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
-                       hub_rgba="0.34 0.36 0.39 1.0"/>
+                       hub_rgba="0.34 0.36 0.39 1.0" mu="0.10" torsional_coeff="0.02"/>
   <xacro:swivel_caster prefix="rear_left" x_pos="-0.302" y_pos="0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
                        init_swivel_rad="${-0.07 if caster_asym_on else 0.0}"
                        swivel_damping="${0.018 if caster_asym_on else 0.015}"
                        swivel_friction="${0.006 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
-                       hub_rgba="0.34 0.36 0.39 1.0"/>
+                       hub_rgba="0.34 0.36 0.39 1.0" mu="0.10" torsional_coeff="0.02"/>
   <xacro:swivel_caster prefix="rear_right" x_pos="-0.302" y_pos="-0.170" mount_z="0.116"
                        wheel_radius="0.045" wheel_width="0.026" trail_offset="0.028"
                        init_swivel_rad="${0.04 if caster_asym_on else 0.0}"
                        swivel_damping="${0.025 if caster_asym_on else 0.015}"
                        swivel_friction="${0.011 if caster_asym_on else 0.005}"
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
-                       hub_rgba="0.34 0.36 0.39 1.0"/>
+                       hub_rgba="0.34 0.36 0.39 1.0" mu="0.10" torsional_coeff="0.02"/>
 
   <!-- Upside-down STL-27L at calibrated b_T_l0 (0.416663, -0.003633, 0.135), yaw = -91.235 deg (release-364). -->
   <link name="lidar_0_link">
