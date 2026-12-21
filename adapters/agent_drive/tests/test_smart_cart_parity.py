@@ -139,15 +139,15 @@ class TestSmartCartParity(unittest.TestCase):
             "pos_thresh": 0.08,
         }
         expected_dock = {
-            "pos_thresh": 0.08,
-            "arrival_heading_deg": 3.0,
+            "pos_thresh": 0.02,
+            "arrival_heading_deg": 1.0,
             "base_speed": 0.05,
             "ramp_dist": 0.15,
-            "line_threshold": 0.08,
+            "line_threshold": 0.05,
             "heading_k": 2.0,
             "cross_k": 8.0,
-            "heading_deadband": 0.03,
-            "cross_deadband": 0.02,
+            "heading_deadband": 0.0087,
+            "cross_deadband": 0.005,
         }
         for profile in ("smart_cart", "smart_cart2", "smart_cart3"):
             with self.subTest(profile=profile):
