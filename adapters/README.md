@@ -34,6 +34,9 @@ Pick one robot example:
 
 # TB3 Waffle Pi + SO-ARM101 arm + gripper + wrist D435
 ./sim.sh manual --robot tb3_pi_so101 --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras --realism realistic
+
+# Paired slam_only (LiDAR + IMU) + client_dev_mock (motor) on Leadshine rigs (leadshine1|2|3)
+./adapters/agent_drive/scripts/run_gazebo_slam_only_pair.sh --robot leadshine1 --world calib --manual
 ```
 
 When ready, Shell 1 prints `GAZEBO_MANUAL_READY` and a 1-line command for Shell 2.

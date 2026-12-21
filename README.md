@@ -4,11 +4,20 @@
 
 ---
 
-## Quick Start
+## 1. Quick Start
+
+Launchers enforce `--pull=never`, so pull a pre-built image or build one locally first:
 
 ```bash
-# Pull the pre-built image first (launchers enforce --pull=never; or build locally with ./scripts/build_simulator.sh)
+# Option A: pull a pre-built image and point the launcher at it
 docker pull rovifylab/gazebo_sim:latest
+export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
+
+# Option B: build locally (creates gazebo_sim:local, the default image)
+./scripts/build_simulator.sh
+
+# Check host readiness (Docker, GPU, vcan, image, ports)
+./sim.sh doctor
 
 # Launch the interactive menu
 ./sim.sh
@@ -16,31 +25,55 @@ docker pull rovifylab/gazebo_sim:latest
 
 ---
 
-## Common Commands
+## 2. Common Workflows
+
+### Single Robot (GUI / Headless)
 
 ```bash
-# 3D GUI launch
-./sim.sh --robot trolley --world cluttered_indoor_room
-./sim.sh --robot lifter --world pick
+# Smart-Cart (360° LiDAR + IMU)
+./sim.sh --robot trolley --world cluttered_indoor_room --realism realistic
 
-# TB3 Waffle Pi + arm + gripper + mounted D435 camera
+# Smart-Cart with dual ceiling IR + fisheye cameras (vision + LiDAR SLAM / worker tracking; needs GPU)
+./sim.sh --robot trolley --world vision_lidar/vision_lidar_benchmark.sdf --enable-cameras --realism realistic
+
+# Lifter AMR (2× LiDAR + 2× D455 depth + IMU + CAN lift)
+./sim.sh --robot lifter --world pick --can-lift-deck --enable-depth --realism realistic
+
+# Lifter headless on GPU (GPU LiDAR + GPU stereo depth)
+./sim.sh --sim-only --headless --gpu nvidia --robot lifter --world warehouse \
+  --lidar-backend gpu_lidar --enable-gpu-depth --realism realistic
+
+# TB3 Waffle Pi + arm + gripper + wrist D435 camera
 ./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
 ./sim.sh --sim-only --gui --robot tb3_pi_so101 --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
+```
 
-# Headless with realistic sensor noise (GPU LiDAR + GPU depth)
-./sim.sh --sim-only --headless --gpu nvidia --robot lifter --world warehouse --lidar-backend gpu_lidar --enable-gpu-depth --realism realistic
+### Two-Shell Manual Mode (Host Gazebo + Separate Client Container)
 
-# Two-shell manual mode (Host Gazebo + Separate client container)
+```bash
+# Shell 1 (host): starts Gazebo and prints the exact Shell 2 command
 ./sim.sh manual --robot trolley --world cluttered_indoor_room --realism realistic
+```
 
+### Standard ROS 2, Fleets & Live Controls
+
+```bash
 # Standard ROS 2 topics (Nav2 / slam_toolbox / RViz2)
 ./sim.sh --sim-only --ros2 --robot generic --world calib
 
-# Multi-robot fleet
+# Multi-robot fleet (2-cart convoy, 3-cart convoy, or mixed warehouse fleet)
 ./sim.sh --fleet fleets/trolley_cart_convoy_2.fleet.yaml
+
+# Live sensor fault testing (in another terminal while running)
+./sim.sh sensor status
+./sim.sh sensor unplug imu
+./sim.sh sensor replug imu
+
+# Stop running simulator containers cleanly
+./sim.sh down --all
 ```
 
-List models, worlds, and fleets:
+### Discover Built-in Assets
 
 ```bash
 ./sim.sh --list-robots
@@ -50,7 +83,29 @@ List models, worlds, and fleets:
 
 ---
 
-## Robots
+## 3. Parallel Slots, Ground Truth & Verification
+
+```bash
+# Run 2 isolated simulations side by side (ports shift by slot * 100)
+./scripts/run_gazebo_sim.sh --headless --slot 0 --cpuset-cpus 0-7 --robot dual_lidar_amr --world warehouse
+./scripts/run_gazebo_sim.sh --headless --slot 1 --cpuset-cpus 8-15 --robot dual_lidar_amr --world warehouse
+
+# Expose ground-truth pose + contacts + per-sensor lidar_range_bias_m (port 26595 + slot*100)
+# Add --native-lidar-ipc for opt-in same-clock local ipc:// LiDAR transport
+./scripts/run_gazebo_sim.sh --headless --robot trolley_cart --world docking/precision_docking_smart_cart_realgap.sdf \
+  --realism realistic --seed 42 --expose-ground-truth
+
+# Build a tagged release image without moving :latest (optional: --push, --rollout "host1,host2")
+./scripts/release_image.sh --no-latest --jobs 8
+
+# Run host checks (shell syntax, Python tests, adapter parity) + optional container sanity check
+./scripts/checks/run_full_verification.sh
+./scripts/checks/run_full_verification.sh --image "${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
+```
+
+---
+
+## 4. Robots
 
 | `tb3_pi_omx` | `tb3_pi_so101` | `lifter_amr` |
 | :---: | :---: | :---: |
@@ -71,7 +126,7 @@ Also included: `tb3_burger_omx`, `generic_diff_drive`.
 
 ---
 
-## Worlds
+## 5. Worlds
 
 | Cluttered Indoor Room (`basic/cluttered_indoor_room.sdf`) | Jetty Warehouse (`warehouse/jetty_demo_warehouse.sdf`) |
 | :---: | :---: |
@@ -85,51 +140,36 @@ Also included: `tb3_burger_omx`, `generic_diff_drive`.
 | :---: | :---: |
 | <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow" /> |
 
-Also included: `basic/calibration_room.sdf`, `basic/corridor_corner.sdf`, `warehouse/warehouse.sdf`, `warehouse/jetty_warehouse_dynamic.sdf`, `warehouse/warehouse_challenging_dynamic.sdf`, `rolltainer/rolltainer_pick.sdf`.
+More world folders (run `./sim.sh --list-worlds` for all 55): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/`, `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
 
 ---
 
-## Build & Multi-Slot
-
-```bash
-# Build local Docker image
-./scripts/build_simulator.sh
-
-# Fast release build (optional: --push, --rollout "host1,host2")
-./scripts/release_image.sh --jobs 8
-
-# Run 2 simulations in parallel
-./scripts/run_gazebo_sim.sh --headless --slot 0 --cpuset-cpus 0-7 --robot dual --world warehouse
-./scripts/run_gazebo_sim.sh --headless --slot 1 --cpuset-cpus 8-15 --robot dual --world warehouse
-```
-
----
-
-## Project Layout
+## 6. Project Layout
 
 ```text
 robot-gz-sim/
-├── sim.sh              # Main CLI launcher
+├── sim.sh              # Main CLI launcher (up, manual, doctor, sensor, down, list)
 ├── models/             # Robot & payload URDF/xacro + model.yaml
-├── worlds/             # SDF worlds (basic, warehouse, rolltainer, human_interaction)
-├── fleets/             # Multi-robot fleet configs
-├── plugins/            # Gazebo C++ plugins (drive, LiDAR, IMU, depth, arm, gripper, lift)
-├── policy/             # Header-only C++ physics & noise models
+├── worlds/             # SDF worlds by scenario family
+├── fleets/             # Multi-robot fleet YAML configs
+├── plugins/            # Gazebo C++ plugins (drive, LiDAR, IMU, depth, camera, arm, gripper, lift, contacts)
+├── policy/             # Header-only C++ physics, timing & noise models
 ├── ros2_ws/            # ROS 2 bridge, GPU LiDAR composer, launch files, realism YAML
-├── adapters/           # Client adapters & two-shell manual tutorial
-├── scripts/            # Core CLI (run_gazebo_sim.sh, build_simulator.sh, release_image.sh) + lib/runtime/generators/checks/tests
+├── adapters/           # Client adapters, profiles & two-shell manual tutorial
+├── scripts/            # Core CLI (run_gazebo_sim.sh, build_simulator.sh, release_image.sh) + lib/runtime/checks/tests
 ├── tools/              # 3D mesh export & studio renderer
 ├── docker/             # Dockerfile & Compose files
-└── docs/               # Sensor/protocol docs & preview images
+└── docs/               # Sensor/camera/clock/protocol docs & preview images
 ```
 
 ---
 
-## Docs
+## 7. Docs
 
 - [adapters/README.md](adapters/README.md) — Two-shell manual tutorial (Host Gazebo + separate client container)
 - [CONTRACT.md](CONTRACT.md) — Module boundaries & stability rules
 - [PROTOCOL.md](PROTOCOL.md) — GZS1 binary protocol & port map
 - [ROS2_QUICKSTART.md](ROS2_QUICKSTART.md) — Nav2, `slam_toolbox`, and RViz2 guide
 - [docs/GPU_SENSORS_AND_NOISE.md](docs/GPU_SENSORS_AND_NOISE.md) — GPU LiDAR, GPU depth & noise presets
+- [docs/FISHEYE_CAMERA_MODEL.md](docs/FISHEYE_CAMERA_MODEL.md) · [docs/SINGLE_CLOCK_DESIGN.md](docs/SINGLE_CLOCK_DESIGN.md) — Camera optics & clock design
 - [models/IMU_FIDELITY.md](models/IMU_FIDELITY.md) · [models/MANIPULATOR_FIDELITY.md](models/MANIPULATOR_FIDELITY.md) — Calibrated IMU & arm tables
