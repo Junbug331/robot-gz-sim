@@ -303,5 +303,103 @@ TEST(WalkingPersonTrajectoryTest, FiveFieldPerSegmentSpeedProfileMatchesSpeedCha
     EXPECT_NEAR(s_base2.x_m, 15.4, 1e-6);
 }
 
+TEST(WalkingPersonTrajectoryTest, StationaryPivotEventTriggerLatchesOnlyAfterSustainedInPlaceTurn)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 1.05;
+    cfg.loop = false;
+    cfg.trigger_robot_within_m = 2.60;
+    cfg.trigger_robot_min_x_m = 6.20;
+    cfg.trigger_robot_max_x_m = 7.80;
+    cfg.trigger_robot_min_abs_yaw_rate_rad_s = 0.15;
+    cfg.trigger_robot_max_speed_mps = 0.20;
+    cfg.trigger_hold_s = 0.25;
+    cfg.waypoints = {
+        WalkingWaypoint2D{7.0, -5.80, 0.0, true, 1.5708, 1.05},
+        WalkingWaypoint2D{7.0, -4.65, 6.0, true, 1.5708, 1.05},
+        WalkingWaypoint2D{8.3, -4.65, 0.0, true, 0.0, 1.05},
+    };
+
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid()) << ctrl.error();
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Robot still approaching at x=4.5: must not trigger.
+    RobotObstacle2D far_robot{4.5, -4.0, 0.0, 0.365, 0.23, 0.0, 0.0, 0.40};
+    auto s = ctrl.step(0.50, {far_robot});
+    EXPECT_FALSE(ctrl.triggered());
+    EXPECT_TRUE(s.paused);
+    EXPECT_NEAR(s.y_m, -5.80, 1e-9);
+
+    // Robot at crossing x=7.0 but not rotating (yaw_rate=0): must not trigger.
+    RobotObstacle2D still_robot{7.0, -4.0, 0.0, 0.365, 0.23, 0.0, 0.0, 0.01};
+    s = ctrl.step(0.50, {still_robot});
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Robot at crossing rotating while cruising fast (speed=0.80 > 0.20): must not trigger.
+    RobotObstacle2D cruising_robot{7.0, -4.0, 0.0, 0.365, 0.23, 0.80, 0.0, 0.40};
+    s = ctrl.step(0.50, {cruising_robot});
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Brief 0.10 s rotation glitch followed by stop resets hold timer.
+    RobotObstacle2D pivot_robot{7.0, -4.0, -0.3, 0.365, 0.23, 0.02, 0.0, -0.35};
+    ctrl.step(0.10, {pivot_robot});
+    EXPECT_FALSE(ctrl.triggered());
+    ctrl.step(0.05, {still_robot});
+    EXPECT_FALSE(ctrl.triggered());
+
+    // NaN yaw rate safely ignored.
+    RobotObstacle2D nan_robot{7.0, -4.0, 0.0, 0.365, 0.23, 0.0, 0.0, std::numeric_limits<double>::quiet_NaN()};
+    ctrl.step(0.50, {nan_robot});
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Sustained in-place rotation >= 0.25 s latches trigger and starts walking north.
+    ctrl.step(0.20, {pivot_robot});
+    EXPECT_FALSE(ctrl.triggered());
+    s = ctrl.step(0.10, {pivot_robot});
+    EXPECT_TRUE(ctrl.triggered());
+    s = ctrl.step(0.50, {still_robot});  // stays latched even if robot brakes to zero
+    EXPECT_TRUE(ctrl.triggered());
+    EXPECT_GT(s.y_m, -5.40);
+
+    // Reset re-arms trigger cleanly.
+    ctrl.reset();
+    EXPECT_FALSE(ctrl.triggered());
+    EXPECT_NEAR(ctrl.currentSample().y_m, -5.80, 1e-9);
+}
+
+TEST(WalkingPersonTrajectoryTest, XGateEventTriggerHoldsUntilRobotReachesSceneCEntry)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 1.05;
+    cfg.loop = false;
+    cfg.trigger_robot_within_m = 2.60;
+    cfg.trigger_robot_min_x_m = 6.20;
+    cfg.trigger_robot_max_x_m = 8.20;
+    cfg.trigger_hold_s = 0.10;
+    cfg.waypoints = {
+        WalkingWaypoint2D{8.0, -3.05, 0.0, true, 3.1416, 1.05},
+        WalkingWaypoint2D{5.4, -3.05, 0.0, true, 3.1416, 1.05},
+        WalkingWaypoint2D{5.0, -4.00, 8.0, true, -2.0, 1.05},
+    };
+
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid()) << ctrl.error();
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Robot still back at x=2.9 or x=5.8: must hold at (8.0, -3.05).
+    RobotObstacle2D early{5.8, -4.0, 0.0, 0.365, 0.23, 0.8, 0.0, 0.0};
+    auto s = ctrl.step(1.0, {early});
+    EXPECT_FALSE(ctrl.triggered());
+    EXPECT_NEAR(s.x_m, 8.0, 1e-9);
+
+    // Robot reaches x=6.4 within 2.6 m: latches after 0.10 s hold and walks west.
+    RobotObstacle2D arrived{6.4, -4.0, 0.0, 0.365, 0.23, 0.5, 0.0, 0.0};
+    s = ctrl.step(0.15, {arrived});
+    EXPECT_TRUE(ctrl.triggered());
+    s = ctrl.step(1.0, {arrived});
+    EXPECT_LT(s.x_m, 7.1);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

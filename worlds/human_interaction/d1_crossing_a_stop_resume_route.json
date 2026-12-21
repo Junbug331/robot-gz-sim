@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scene_id": "d1_crossing_a_stop_resume",
   "scene_label": "A",
   "summary": "Walker crosses at x=7 walking north at 1.05 m/s, stops at y=-4 for 8 s, then resumes north to y=-2.",
@@ -22,6 +22,22 @@
     "z_m": 0.02,
     "yaw_rad": 0.0
   },
+  "recipe": {
+    "goal_sequence": [
+      {
+        "step": "corridor_drive",
+        "from_xy_m": [
+          0.0,
+          -4.0
+        ],
+        "to_xy_m": [
+          14.0,
+          -4.0
+        ]
+      }
+    ],
+    "feasible_avoidance_trajectory": "Stop before x=7 while walking_worker pauses 8 s at (7.0,-4.0) or pass through the open north/south corridor margins (y in [-6.8,-1.2]), then continue east to (14.0,-4.0)."
+  },
   "scoring_only_truth": {
     "gz_topic": "/gazebo_sim/person_truth",
     "ground_truth_field": "people",
@@ -34,6 +50,39 @@
     "role": "crossing_pedestrian",
     "speed_mps": 1.05,
     "loop": false,
+    "event_trigger": null,
+    "schedule_after_trigger": [
+      {
+        "index": 0,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 0.0,
+        "pause_s": 16.0,
+        "depart_sim_s": 16.0,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 1,
+        "x_m": 7.0,
+        "y_m": -4.0,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 17.7143,
+        "pause_s": 8.0,
+        "depart_sim_s": 25.7143,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 2,
+        "x_m": 7.0,
+        "y_m": -2.0,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 27.619,
+        "pause_s": 120.0,
+        "depart_sim_s": 147.619,
+        "depart_speed_mps": 1.05
+      }
+    ],
     "schedule": [
       {
         "index": 0,

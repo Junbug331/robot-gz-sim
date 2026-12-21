@@ -81,24 +81,49 @@ class D1CrossingScenesTests(unittest.TestCase):
         self.assertEqual((sch_a[1]["x_m"], sch_a[1]["y_m"], sch_a[1]["pause_s"]), (7.0, -4.0, 8.0))
         self.assertEqual((sch_a[2]["x_m"], sch_a[2]["y_m"]), (7.0, -2.0))
 
-        # Scene B: starts outside 0.50 m turn sweep (1.8 m away), walks >1.2 s into sweep (0.45 m from y=-4)
+        # Scene B: event-triggered stationary pivot at x=7; starts 1.8 m outside sweep, walks >1.0 s into
+        # swept outline (front edge at y=-4.475 < 0.488 m corner sweep / 0.51 m CP disk) with >=45 mm static
+        # clearance to a braked south-facing nose (y=-4.43), then exits east without crossing (7,-4).
         meta_b = gen.build_d1_scene_metadata("d1_crossing_b_enter_turn_sweep")
-        sch_b = meta_b["walking_worker"]["schedule"]
+        sch_b = meta_b["walking_worker"]["schedule_after_trigger"]
+        trig_b = meta_b["walking_worker"]["event_trigger"]
+        self.assertIsNotNone(trig_b)
+        self.assertGreater(trig_b["trigger_robot_min_abs_yaw_rate_rad_s"], 0.0)
+        self.assertGreater(trig_b["trigger_robot_max_speed_mps"], 0.0)
+        self.assertGreater(trig_b["trigger_hold_s"], 0.0)
         self.assertGreater(abs(sch_b[0]["y_m"] - (-4.0)), 1.5)
         approach_s = sch_b[1]["arrive_sim_s"] - sch_b[0]["depart_sim_s"]
         self.assertGreater(approach_s, 1.0)
-        self.assertLess(abs(sch_b[1]["y_m"] - (-4.0)), 0.50)
+        front_edge_dist = abs((sch_b[1]["y_m"] + 0.175) - (-4.0))
+        self.assertLess(front_edge_dist, 0.488)
+        self.assertGreater(front_edge_dist, 0.45)  # >=20 mm clearance beyond 0.43 m south-facing nose
+        self.assertGreater(sch_b[2]["x_m"], 8.0)   # exits east rather than walking through (7,-4)
+        sdf_b_txt = (WORLDS_DIR / "d1_crossing_b_enter_turn_sweep.sdf").read_text(encoding="utf-8")
+        self.assertIn("<trigger_robot_min_abs_yaw_rate_rad_s>", sdf_b_txt)
+        self.assertNotIn("<actor name=\"walking_worker_actor\"", sdf_b_txt)
+        self.assertIn("torso_vis", sdf_b_txt)
 
-        # Scene C: starts visible front-left of cart, moves into rear blind zone behind cart, pauses 8 s, emerges
+        # Scene C: event-triggered at robot_x >= 6.2; starts visible front-left at (8.0,-3.05),
+        # moves into rear blind pause at (5.0,-4.0) (>=1.6 m behind front LiDAR), pauses 8 s, emerges.
         meta_c = gen.build_d1_scene_metadata("d1_crossing_c_rear_blind_pause")
-        sch_c = meta_c["walking_worker"]["schedule"]
-        self.assertGreater(sch_c[0]["x_m"], 6.5)
-        self.assertLess(sch_c[2]["x_m"], 5.5)
+        sch_c = meta_c["walking_worker"]["schedule_after_trigger"]
+        trig_c = meta_c["walking_worker"]["event_trigger"]
+        self.assertIsNotNone(trig_c)
+        self.assertGreaterEqual(trig_c["trigger_robot_min_x_m"], 6.0)
+        self.assertGreater(sch_c[0]["x_m"], 7.5)
+        self.assertLessEqual(sch_c[2]["x_m"], 5.0)
         self.assertAlmostEqual(sch_c[2]["y_m"], -4.0, places=2)
         self.assertEqual(sch_c[2]["pause_s"], 8.0)
-        # Bearing from a cart at (6.3, -4.0, yaw=0) with LiDAR at x=+0.417 -> (6.717, -4.0) to pause (5.2, -4.0) is +-180 deg (blind)
-        ang_deg = math.degrees(math.atan2(sch_c[2]["y_m"] - (-4.0), sch_c[2]["x_m"] - 6.717))
+        # Bearing from robot at trigger min_x (6.2, -4.0, yaw=0) with LiDAR at +0.417 -> (6.617, -4.0) to pause (5.0, -4.0) is 180 deg (blind)
+        ang_deg = math.degrees(math.atan2(sch_c[2]["y_m"] - (-4.0), sch_c[2]["x_m"] - 6.617))
         self.assertGreater(abs(ang_deg), 150.0)
+        # And walker start (8.0, -3.05) is well inside the front 168.8 deg scanner when robot is at x=6.2
+        start_ang_deg = math.degrees(math.atan2(sch_c[0]["y_m"] - (-4.0), sch_c[0]["x_m"] - 6.617))
+        self.assertLess(abs(start_ang_deg), 60.0)
+        sdf_c_txt = (WORLDS_DIR / "d1_crossing_c_rear_blind_pause.sdf").read_text(encoding="utf-8")
+        self.assertIn("<trigger_robot_min_x_m>", sdf_c_txt)
+        self.assertNotIn("<actor name=\"walking_worker_actor\"", sdf_c_txt)
+        self.assertIn("torso_vis", sdf_c_txt)
 
 
 if __name__ == "__main__":

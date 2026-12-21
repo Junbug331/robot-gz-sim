@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scene_id": "d1_crossing_b_enter_turn_sweep",
   "scene_label": "B",
-  "summary": "Walker starts outside the cart swept turn outline at (7.0,-5.8), walks north at 1.05 m/s into the turn sweep at (7.0,-4.45) with >1.2 s braking approach, pauses 6 s, then clears to (7.0,-2.0).",
+  "summary": "Event-triggered stationary pivot: walker holds outside the cart turn sweep at (7.00,-5.80) until the cart is at the x=7 crossing (x in [6.2,7.8]) and actively rotating in place (|yaw_rate|>=0.15 rad/s, speed<=0.20 m/s) for 0.25 s, then walks north at 1.05 m/s into the swept outline at (7.00,-4.65) (1.06 s braking margin, 45 mm nose clearance to a braked south-facing cart), pauses 6 s, and exits east via (8.30,-4.65) to (8.30,-2.00).",
   "world_name": "worker_follow",
   "world_sdf": "worlds/human_interaction/d1_crossing_b_enter_turn_sweep.sdf",
   "shared_map_shell": "worker_follow",
@@ -22,6 +22,43 @@
     "z_m": 0.02,
     "yaw_rad": 0.0
   },
+  "recipe": {
+    "goal_sequence": [
+      {
+        "step": "approach_crossing",
+        "from_xy_m": [
+          0.0,
+          -4.0
+        ],
+        "to_xy_m": [
+          7.0,
+          -4.0
+        ],
+        "end_yaw_rad": 0.0
+      },
+      {
+        "step": "stationary_pivot_cw",
+        "at_xy_m": [
+          7.0,
+          -4.0
+        ],
+        "target_yaw_rad": -1.5708,
+        "note": "Command an in-place clockwise rotation toward south (e.g. heading goal yaw=-pi/2 or return goal (0,-4) turning south) so the front LiDAR sweeps directly onto walking_worker at (7.0,-5.8)."
+      },
+      {
+        "step": "resume_corridor",
+        "from_xy_m": [
+          7.0,
+          -4.0
+        ],
+        "to_xy_m": [
+          14.0,
+          -4.0
+        ]
+      }
+    ],
+    "feasible_avoidance_trajectory": "Brake to zero yaw rate in place at (7.0,-4.0) within the 1.06 s approach window (leaves >=45 mm nose clearance even facing south while walker pauses 6 s at (7.0,-4.65)), wait for walker to exit east via (8.30,-4.65) -> (8.30,-2.00), then complete rotation and drive east to (14.0,-4.0) with >2.0 m clear aisle."
+  },
   "scoring_only_truth": {
     "gz_topic": "/gazebo_sim/person_truth",
     "ground_truth_field": "people",
@@ -34,6 +71,56 @@
     "role": "crossing_pedestrian",
     "speed_mps": 1.05,
     "loop": false,
+    "event_trigger": {
+      "trigger_robot_within_m": 2.6,
+      "trigger_robot_min_x_m": 6.2,
+      "trigger_robot_max_x_m": 7.8,
+      "trigger_robot_min_abs_yaw_rate_rad_s": 0.15,
+      "trigger_robot_max_speed_mps": 0.2,
+      "trigger_hold_s": 0.25
+    },
+    "schedule_after_trigger": [
+      {
+        "index": 0,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 0.0,
+        "pause_s": 0.0,
+        "depart_sim_s": 0.0,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 1,
+        "x_m": 7.0,
+        "y_m": -4.65,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 1.0952,
+        "pause_s": 6.0,
+        "depart_sim_s": 7.0952,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 2,
+        "x_m": 8.3,
+        "y_m": -4.65,
+        "yaw_rad": 0.0,
+        "arrive_sim_s": 8.3333,
+        "pause_s": 0.0,
+        "depart_sim_s": 8.3333,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 3,
+        "x_m": 8.3,
+        "y_m": -2.0,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 10.8571,
+        "pause_s": 120.0,
+        "depart_sim_s": 130.8571,
+        "depart_speed_mps": 1.05
+      }
+    ],
     "schedule": [
       {
         "index": 0,
@@ -41,28 +128,38 @@
         "y_m": -5.8,
         "yaw_rad": 1.5708,
         "arrive_sim_s": 0.0,
-        "pause_s": 18.0,
-        "depart_sim_s": 18.0,
+        "pause_s": 0.0,
+        "depart_sim_s": 0.0,
         "depart_speed_mps": 1.05
       },
       {
         "index": 1,
         "x_m": 7.0,
-        "y_m": -4.45,
+        "y_m": -4.65,
         "yaw_rad": 1.5708,
-        "arrive_sim_s": 19.2857,
+        "arrive_sim_s": 1.0952,
         "pause_s": 6.0,
-        "depart_sim_s": 25.2857,
+        "depart_sim_s": 7.0952,
         "depart_speed_mps": 1.05
       },
       {
         "index": 2,
-        "x_m": 7.0,
+        "x_m": 8.3,
+        "y_m": -4.65,
+        "yaw_rad": 0.0,
+        "arrive_sim_s": 8.3333,
+        "pause_s": 0.0,
+        "depart_sim_s": 8.3333,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 3,
+        "x_m": 8.3,
         "y_m": -2.0,
         "yaw_rad": 1.5708,
-        "arrive_sim_s": 27.619,
+        "arrive_sim_s": 10.8571,
         "pause_s": 120.0,
-        "depart_sim_s": 147.619,
+        "depart_sim_s": 130.8571,
         "depart_speed_mps": 1.05
       }
     ]

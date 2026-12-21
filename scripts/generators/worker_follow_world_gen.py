@@ -335,6 +335,7 @@ def _render_person_model_xml(
     publish_truth: bool = False,
     truth_id: str | None = None,
     truth_role: str = "person",
+    trigger_config: dict[str, float] | None = None,
 ) -> str:
     x, y, z, yaw = pose_xyz_yaw
     if static_model:
@@ -402,10 +403,15 @@ def _render_person_model_xml(
             f"\n        <truth_id>{tid}</truth_id>"
             f"\n        <truth_role>{truth_role}</truth_role>"
         )
-    left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=False)
-    right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=False)
-    left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=False)
-    right_arm = _limb_link_xml("right_arm", -SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=False)
+    trigger_block = ""
+    if trigger_config:
+        for k, v in trigger_config.items():
+            trigger_block += f"\n        <{k}>{float(v):.4f}</{k}>"
+    use_kinematic_visuals = bool(trigger_config)
+    left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=use_kinematic_visuals)
+    right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=use_kinematic_visuals)
+    left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=use_kinematic_visuals)
+    right_arm = _limb_link_xml("right_arm", -SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=use_kinematic_visuals)
     joints = "\n".join(
         [
             _revolute_joint_xml("left_hip_joint", "left_leg", 0.70),
@@ -414,14 +420,40 @@ def _render_person_model_xml(
             _revolute_joint_xml("right_shoulder_joint", "right_arm", 0.70),
         ]
     )
-    actor_xml = render_human_actor_xml(
-        f"{model_name}_actor",
-        pose_xyz_yaw,
-        speed_mps=speed_mps,
-        waypoints=tuple(actor_wps),
-        loop=loop,
-        actor_model_dir=actor_model_dir,
-    )
+    torso_vis_block = ""
+    if use_kinematic_visuals:
+        torso_vis_block = f"""
+        <visual name="torso_vis">
+          <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
+          <geometry><cylinder><radius>{TORSO_RADIUS_M:.3f}</radius><length>{TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
+          <material><ambient>{look.vest_rgba}</ambient><diffuse>{look.vest_rgba}</diffuse></material>
+        </visual>
+        <visual name="vest_band_vis">
+          <pose>0 0 {TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
+          <geometry><cylinder><radius>{TORSO_RADIUS_M + 0.005:.3f}</radius><length>0.120</length></cylinder></geometry>
+          <material><ambient>{look.band_rgba}</ambient><diffuse>{look.band_rgba}</diffuse></material>
+        </visual>
+        <visual name="head_vis">
+          <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
+          <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
+          <material><ambient>{look.skin_rgba}</ambient><diffuse>{look.skin_rgba}</diffuse></material>
+        </visual>
+        <visual name="helmet_vis">
+          <pose>0 0 {HEAD_CENTER_Z_M + 0.045:.3f} 0 0 0</pose>
+          <geometry><sphere><radius>{HEAD_RADIUS_M + 0.012:.3f}</radius></sphere></geometry>
+          <material><ambient>{look.helmet_rgba}</ambient><diffuse>{look.helmet_rgba}</diffuse></material>
+        </visual>"""
+    actor_section = ""
+    if not use_kinematic_visuals:
+        actor_xml = render_human_actor_xml(
+            f"{model_name}_actor",
+            pose_xyz_yaw,
+            speed_mps=speed_mps,
+            waypoints=tuple(actor_wps),
+            loop=loop,
+            actor_model_dir=actor_model_dir,
+        )
+        actor_section = f"\n\n{actor_xml}"
     loop_str = "true" if loop else "false"
     return f"""    <model name="{model_name}">
       <static>false</static>
@@ -442,7 +474,7 @@ def _render_person_model_xml(
         <collision name="head_col">
           <pose>0 0 {HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
           <geometry><sphere><radius>{HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
-        </collision>
+        </collision>{torso_vis_block}
       </link>
 {left_leg}
 {right_leg}
@@ -455,12 +487,10 @@ def _render_person_model_xml(
         <max_leg_swing_rad>{MAX_LEG_SWING_RAD:.2f}</max_leg_swing_rad>
         <max_arm_swing_rad>{MAX_ARM_SWING_RAD:.2f}</max_arm_swing_rad>
         <z_m>0.00</z_m>
-        <loop>{loop_str}</loop>{truth_block}
+        <loop>{loop_str}</loop>{truth_block}{trigger_block}
 {wp_lines}
       </plugin>
-    </model>
-
-{actor_xml}"""
+    </model>{actor_section}"""
 
 
 def _mat_xml(rgba: str, spec: str = "0.14 0.14 0.14 1", emissive: str | None = None) -> str:

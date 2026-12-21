@@ -41,21 +41,46 @@ def _waypoints_for_scene(scene_id: str, start_delay_s: float | None = None) -> t
             (7.0, -2.0, math.pi / 2.0, 120.0, v),
         )
     if scene_id == "d1_crossing_b_enter_turn_sweep":
-        d0 = 18.0 if start_delay_s is None else float(start_delay_s)
+        d0 = 0.0 if start_delay_s is None else float(start_delay_s)
         return (
-            (7.0, -5.8, math.pi / 2.0, d0, v),
-            (7.0, -4.45, math.pi / 2.0, 6.0, v),
-            (7.0, -2.0, math.pi / 2.0, 120.0, v),
+            (7.00, -5.80, math.pi / 2.0, d0, v),
+            (7.00, -4.65, math.pi / 2.0, 6.0, v),
+            (8.30, -4.65, 0.0, 0.0, v),
+            (8.30, -2.00, math.pi / 2.0, 120.0, v),
         )
     if scene_id == "d1_crossing_c_rear_blind_pause":
-        d0 = 15.0 if start_delay_s is None else float(start_delay_s)
-        yaw_sw = math.atan2(-4.00 - (-3.05), 5.20 - 5.80)
+        d0 = 0.0 if start_delay_s is None else float(start_delay_s)
+        yaw_sw = math.atan2(-4.00 - (-3.05), 5.00 - 5.40)
         return (
-            (7.0, -3.05, math.pi, d0, v),
-            (5.8, -3.05, math.pi, 0.0, v),
-            (5.2, -4.00, yaw_sw, 8.0, v),
-            (5.2, -2.00, math.pi / 2.0, 120.0, v),
+            (8.00, -3.05, math.pi, d0, v),
+            (5.40, -3.05, math.pi, 0.0, v),
+            (5.00, -4.00, yaw_sw, 8.0, v),
+            (5.00, -2.50, math.pi / 2.0, 0.0, v),
+            (8.50, -2.50, 0.0, 120.0, v),
         )
+    raise ValueError(f"Unknown D1 scene_id: {scene_id}")
+
+
+def _trigger_for_scene(scene_id: str) -> dict[str, float] | None:
+    """Return WalkingPersonPlugin robot-state event trigger parameters for B and C (None for A)."""
+    if scene_id == "d1_crossing_a_stop_resume":
+        return None
+    if scene_id == "d1_crossing_b_enter_turn_sweep":
+        return {
+            "trigger_robot_within_m": 2.60,
+            "trigger_robot_min_x_m": 6.20,
+            "trigger_robot_max_x_m": 7.80,
+            "trigger_robot_min_abs_yaw_rate_rad_s": 0.15,
+            "trigger_robot_max_speed_mps": 0.20,
+            "trigger_hold_s": 0.25,
+        }
+    if scene_id == "d1_crossing_c_rear_blind_pause":
+        return {
+            "trigger_robot_within_m": 2.60,
+            "trigger_robot_min_x_m": 6.20,
+            "trigger_robot_max_x_m": 8.20,
+            "trigger_hold_s": 0.10,
+        }
     raise ValueError(f"Unknown D1 scene_id: {scene_id}")
 
 
@@ -67,13 +92,23 @@ SCENE_SPECS: dict[str, dict[str, str]] = {
     },
     "d1_crossing_b_enter_turn_sweep": {
         "label": "B",
-        "summary": "Walker starts outside the cart swept turn outline at (7.0,-5.8), walks north at 1.05 m/s into the turn sweep at (7.0,-4.45) with >1.2 s braking approach, pauses 6 s, then clears to (7.0,-2.0).",
-        "default_start_delay_s": "18.0",
+        "summary": (
+            "Event-triggered stationary pivot: walker holds outside the cart turn sweep at (7.00,-5.80) until the cart "
+            "is at the x=7 crossing (x in [6.2,7.8]) and actively rotating in place (|yaw_rate|>=0.15 rad/s, speed<=0.20 m/s) "
+            "for 0.25 s, then walks north at 1.05 m/s into the swept outline at (7.00,-4.65) (1.06 s braking margin, 45 mm "
+            "nose clearance to a braked south-facing cart), pauses 6 s, and exits east via (8.30,-4.65) to (8.30,-2.00)."
+        ),
+        "default_start_delay_s": "0.0",
     },
     "d1_crossing_c_rear_blind_pause": {
         "label": "C",
-        "summary": "Walker starts visible beside the front scanner at (7.0,-3.05), walks west past the scanner into the rear blind sector at (5.2,-4.00), pauses 8 s unseen, then emerges clear to (5.2,-2.00).",
-        "default_start_delay_s": "15.0",
+        "summary": (
+            "Event-triggered rear blind pause: walker holds visibly ahead-left at (8.00,-3.05) until the cart reaches "
+            "x in [6.2,8.2] within 2.60 m for 0.10 s, walks west beside the front scanner along y=-3.05 into the rear blind "
+            "sector at (5.00,-4.00) (>=1.62 m strictly behind the front LiDAR), pauses 8 s unseen, then emerges north-east "
+            "via (5.00,-2.50) to (8.50,-2.50)."
+        ),
+        "default_start_delay_s": "0.0",
     },
 }
 
@@ -126,6 +161,7 @@ def render_d1_scene_sdf(scene_id: str, *, start_delay_s: float | None = None) ->
         publish_truth=True,
         truth_id="walking_worker",
         truth_role="crossing_pedestrian",
+        trigger_config=_trigger_for_scene(scene_id),
     )
     bystander_xml = wf._render_person_model_xml(
         model_name="bystander_worker",
@@ -239,11 +275,57 @@ def render_d1_scene_sdf(scene_id: str, *, start_delay_s: float | None = None) ->
 """
 
 
+def _recipe_for_scene(scene_id: str) -> dict:
+    if scene_id == "d1_crossing_a_stop_resume":
+        return {
+            "goal_sequence": [
+                {"step": "corridor_drive", "from_xy_m": [0.0, -4.0], "to_xy_m": [14.0, -4.0]},
+            ],
+            "feasible_avoidance_trajectory": (
+                "Stop before x=7 while walking_worker pauses 8 s at (7.0,-4.0) or pass through the open north/south "
+                "corridor margins (y in [-6.8,-1.2]), then continue east to (14.0,-4.0)."
+            ),
+        }
+    if scene_id == "d1_crossing_b_enter_turn_sweep":
+        return {
+            "goal_sequence": [
+                {"step": "approach_crossing", "from_xy_m": [0.0, -4.0], "to_xy_m": [7.0, -4.0], "end_yaw_rad": 0.0},
+                {
+                    "step": "stationary_pivot_cw",
+                    "at_xy_m": [7.0, -4.0],
+                    "target_yaw_rad": -1.5708,
+                    "note": "Command an in-place clockwise rotation toward south (e.g. heading goal yaw=-pi/2 or return goal (0,-4) turning south) so the front LiDAR sweeps directly onto walking_worker at (7.0,-5.8).",
+                },
+                {"step": "resume_corridor", "from_xy_m": [7.0, -4.0], "to_xy_m": [14.0, -4.0]},
+            ],
+            "feasible_avoidance_trajectory": (
+                "Brake to zero yaw rate in place at (7.0,-4.0) within the 1.06 s approach window (leaves >=45 mm nose "
+                "clearance even facing south while walker pauses 6 s at (7.0,-4.65)), wait for walker to exit east via "
+                "(8.30,-4.65) -> (8.30,-2.00), then complete rotation and drive east to (14.0,-4.0) with >2.0 m clear aisle."
+            ),
+        }
+    if scene_id == "d1_crossing_c_rear_blind_pause":
+        return {
+            "goal_sequence": [
+                {"step": "approach_and_hold", "from_xy_m": [0.0, -4.0], "to_xy_m": [7.0, -4.0], "end_yaw_rad": 0.0, "hold_s": 14.0},
+                {"step": "resume_corridor", "from_xy_m": [7.0, -4.0], "to_xy_m": [14.0, -4.0]},
+            ],
+            "feasible_avoidance_trajectory": (
+                "While holding or creeping east at (7.0,-4.0), walking_worker passes 0.95 m left (clear of cart body) "
+                "into the rear blind pause at (5.00,-4.00) (>=1.62 m strictly behind the front LiDAR for any robot_x>=6.2), "
+                "then emerges north-east to (8.50,-2.50); forward corridor (7.0,-4.0) -> (14.0,-4.0) and lateral margins "
+                "y in [-5.6,-4.6] / [-2.4,-1.4] remain clear for zero-contact completion."
+            ),
+        }
+    raise ValueError(f"Unknown D1 scene_id: {scene_id}")
+
+
 def build_d1_scene_metadata(scene_id: str, *, start_delay_s: float | None = None) -> dict:
     waypoints = _waypoints_for_scene(scene_id, start_delay_s=start_delay_s)
     spec = SCENE_SPECS[scene_id]
+    trigger_cfg = _trigger_for_scene(scene_id)
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "scene_id": scene_id,
         "scene_label": spec["label"],
         "summary": spec["summary"],
@@ -260,6 +342,7 @@ def build_d1_scene_metadata(scene_id: str, *, start_delay_s: float | None = None
             "z_m": wf.ROBOT_START_POSE[2],
             "yaw_rad": wf.ROBOT_START_POSE[3],
         },
+        "recipe": _recipe_for_scene(scene_id),
         "scoring_only_truth": {
             "gz_topic": "/gazebo_sim/person_truth",
             "ground_truth_field": "people",
@@ -272,6 +355,8 @@ def build_d1_scene_metadata(scene_id: str, *, start_delay_s: float | None = None
             "role": "crossing_pedestrian",
             "speed_mps": D1_WALK_SPEED_MPS,
             "loop": False,
+            "event_trigger": trigger_cfg,
+            "schedule_after_trigger": compute_schedule(waypoints),
             "schedule": compute_schedule(waypoints),
         },
     }

@@ -5,10 +5,12 @@
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
+#include <limits>
 #include <locale>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <gz/math/Pose3.hh>
@@ -96,6 +98,19 @@ public:
         cfg.yield_lateral_speed_mps =
             sdf->Get<double>("yield_lateral_speed_mps", cfg.yield_lateral_speed_mps).first;
         cfg.trigger_robot_within_m = sdf->Get<double>("trigger_robot_within_m", cfg.trigger_robot_within_m).first;
+        cfg.trigger_robot_min_abs_yaw_rate_rad_s =
+            sdf->Get<double>("trigger_robot_min_abs_yaw_rate_rad_s", cfg.trigger_robot_min_abs_yaw_rate_rad_s).first;
+        cfg.trigger_robot_max_speed_mps =
+            sdf->Get<double>("trigger_robot_max_speed_mps", cfg.trigger_robot_max_speed_mps).first;
+        if (sdf->HasElement("trigger_robot_min_x_m"))
+        {
+            cfg.trigger_robot_min_x_m = sdf->Get<double>("trigger_robot_min_x_m", cfg.trigger_robot_min_x_m).first;
+        }
+        if (sdf->HasElement("trigger_robot_max_x_m"))
+        {
+            cfg.trigger_robot_max_x_m = sdf->Get<double>("trigger_robot_max_x_m", cfg.trigger_robot_max_x_m).first;
+        }
+        cfg.trigger_hold_s = sdf->Get<double>("trigger_hold_s", cfg.trigger_hold_s).first;
         const std::string yield_models_csv = sdf->Get<std::string>("yield_robot_models", "").first;
         cfg.yield_robot_models = parseYieldRobotModelNames(yield_models_csv);
         update_rate_hz_ = sdf->Get<double>("update_rate_hz", update_rate_hz_).first;
@@ -132,7 +147,7 @@ public:
             return;
         }
         cfg_ = cfg;
-        reactive_mode_ = cfg.yield_enabled || (cfg.trigger_robot_within_m > 0.0);
+        reactive_mode_ = cfg.yield_enabled || hasWalkingPersonEventTrigger(cfg);
         if (reactive_mode_)
         {
             tracked_robot_entities_.reserve(8);
@@ -178,6 +193,8 @@ public:
         has_last_sample_ = false;
         initial_robot_scan_done_ = false;
         tracked_robot_entities_.clear();
+        prev_robot_poses_.clear();
+        trigger_logged_ = false;
         configured_ = true;
         const WalkingPersonSample init_sample =
             reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
@@ -208,6 +225,8 @@ public:
         has_last_sample_ = false;
         initial_robot_scan_done_ = false;
         tracked_robot_entities_.clear();
+        prev_robot_poses_.clear();
+        trigger_logged_ = false;
         yield_controller_.reset();
         {
             std::lock_guard<std::mutex> lock(toggle_mutex_);
@@ -253,7 +272,15 @@ public:
             collectRobotObstacles(ecm);
             const double step_dt_s = sim_time_s_ - last_step_sim_s_;
             last_step_sim_s_ = sim_time_s_;
+            const bool was_triggered = yield_controller_.triggered();
             sample = yield_controller_.step(step_dt_s, robot_scratch_);
+            if (!was_triggered && yield_controller_.triggered() && !trigger_logged_)
+            {
+                trigger_logged_ = true;
+                spdlog::info(
+                    "[Gazebo/WalkingPerson] model={} event trigger latched at sim_time_s={:.3f} robots={}",
+                    model_name_, sim_time_s_, robot_scratch_.size());
+            }
         }
         else
         {
@@ -316,12 +343,14 @@ private:
                 tracked_robot_entities_.erase(
                     std::remove(tracked_robot_entities_.begin(), tracked_robot_entities_.end(), ent),
                     tracked_robot_entities_.end());
+                prev_robot_poses_.erase(ent);
                 return true;
             });
     }
 
     void collectRobotObstacles(const gz::sim::EntityComponentManager &ecm)
     {
+        constexpr double kTwoPi = 6.28318530717958647692;
         robot_scratch_.clear();
         for (const auto robot_ent : tracked_robot_entities_)
         {
@@ -334,6 +363,21 @@ private:
             obs.half_width_m = cfg_.yield_robot_half_width_m;
             if (isRobotObstacleValid(obs))
             {
+                const auto prev_it = prev_robot_poses_.find(robot_ent);
+                if (prev_it != prev_robot_poses_.end())
+                {
+                    const double dt_s = sim_time_s_ - prev_it->second.sim_time_s;
+                    if (dt_s > 1e-4)
+                    {
+                        obs.world_vx_mps = (obs.world_t_robot_x_m - prev_it->second.world_t_robot_x_m) / dt_s;
+                        obs.world_vy_mps = (obs.world_t_robot_y_m - prev_it->second.world_t_robot_y_m) / dt_s;
+                        obs.world_yaw_rate_rad_s =
+                            std::remainder(obs.world_yaw_robot_rad - prev_it->second.world_yaw_robot_rad, kTwoPi) /
+                            dt_s;
+                    }
+                }
+                prev_robot_poses_[robot_ent] = PrevRobotPose{
+                    obs.world_t_robot_x_m, obs.world_t_robot_y_m, obs.world_yaw_robot_rad, sim_time_s_};
                 robot_scratch_.push_back(obs);
             }
         }
@@ -459,9 +503,19 @@ private:
     WalkingPersonConfig cfg_{};
     WalkingPersonTrajectory trajectory_{};
     WalkingPersonYieldController yield_controller_{};
+    struct PrevRobotPose
+    {
+        double world_t_robot_x_m = 0.0;
+        double world_t_robot_y_m = 0.0;
+        double world_yaw_robot_rad = 0.0;
+        double sim_time_s = 0.0;
+    };
+
     bool reactive_mode_ = false;
     bool initial_robot_scan_done_ = false;
+    bool trigger_logged_ = false;
     std::vector<gz::sim::Entity> tracked_robot_entities_;
+    std::unordered_map<gz::sim::Entity, PrevRobotPose> prev_robot_poses_;
     std::vector<RobotObstacle2D> robot_scratch_;
     double sim_time_s_ = 0.0;
     double last_step_sim_s_ = 0.0;

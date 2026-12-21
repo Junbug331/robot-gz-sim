@@ -59,7 +59,8 @@ public:
         wait_elapsed_s_ = 0.0;
         gait_dist_m_ = 0.0;
         yield_state_ = WalkingYieldState::Nominal;
-        triggered_ = !(cfg_.trigger_robot_within_m > 0.0);
+        triggered_ = !hasWalkingPersonEventTrigger(cfg_);
+        trigger_hold_elapsed_s_ = 0.0;
         last_sample_ = trajectory_.sample(0.0);
         world_pt_person_x_m_ = last_sample_.x_m;
         world_pt_person_y_m_ = last_sample_.y_m;
@@ -90,7 +91,7 @@ public:
         }
 
         // Non-reactive fast path preserves exact bit-for-bit trajectory timing.
-        if (!cfg_.yield_enabled && cfg_.trigger_robot_within_m <= 0.0)
+        if (!cfg_.yield_enabled && !hasWalkingPersonEventTrigger(cfg_))
         {
             sim_time_s_ += dt_s;
             last_sample_ = trajectory_.sample(sim_time_s_);
@@ -199,16 +200,28 @@ private:
     {
         if (!triggered_)
         {
+            bool matched = false;
             for (const auto &obs : robots)
             {
-                if (!isRobotObstacleValid(obs)) continue;
-                const double dist_m = std::hypot(obs.world_t_robot_x_m - world_pt_person_x_m_,
-                                                 obs.world_t_robot_y_m - world_pt_person_y_m_);
-                if (dist_m <= cfg_.trigger_robot_within_m)
+                if (robotMatchesWalkingTrigger(world_pt_person_x_m_, world_pt_person_y_m_, obs, cfg_))
                 {
-                    triggered_ = true;
+                    matched = true;
                     break;
                 }
+            }
+            if (matched)
+            {
+                const double required_hold_s =
+                    (std::isfinite(cfg_.trigger_hold_s) && cfg_.trigger_hold_s > 0.0) ? cfg_.trigger_hold_s : 0.0;
+                trigger_hold_elapsed_s_ += dt_s;
+                if (trigger_hold_elapsed_s_ + 1e-9 >= required_hold_s)
+                {
+                    triggered_ = true;
+                }
+            }
+            else
+            {
+                trigger_hold_elapsed_s_ = 0.0;
             }
             if (!triggered_)
             {
@@ -571,6 +584,7 @@ private:
     double world_yaw_person_rad_ = 0.0;
     WalkingYieldState yield_state_ = WalkingYieldState::Nominal;
     bool triggered_ = true;
+    double trigger_hold_elapsed_s_ = 0.0;
     WalkingPersonSample last_sample_{};
 };
 

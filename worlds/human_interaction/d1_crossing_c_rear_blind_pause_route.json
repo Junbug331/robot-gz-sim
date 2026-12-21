@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scene_id": "d1_crossing_c_rear_blind_pause",
   "scene_label": "C",
-  "summary": "Walker starts visible beside the front scanner at (7.0,-3.05), walks west past the scanner into the rear blind sector at (5.2,-4.00), pauses 8 s unseen, then emerges clear to (5.2,-2.00).",
+  "summary": "Event-triggered rear blind pause: walker holds visibly ahead-left at (8.00,-3.05) until the cart reaches x in [6.2,8.2] within 2.60 m for 0.10 s, walks west beside the front scanner along y=-3.05 into the rear blind sector at (5.00,-4.00) (>=1.62 m strictly behind the front LiDAR), pauses 8 s unseen, then emerges north-east via (5.00,-2.50) to (8.50,-2.50).",
   "world_name": "worker_follow",
   "world_sdf": "worlds/human_interaction/d1_crossing_c_rear_blind_pause.sdf",
   "shared_map_shell": "worker_follow",
@@ -22,6 +22,35 @@
     "z_m": 0.02,
     "yaw_rad": 0.0
   },
+  "recipe": {
+    "goal_sequence": [
+      {
+        "step": "approach_and_hold",
+        "from_xy_m": [
+          0.0,
+          -4.0
+        ],
+        "to_xy_m": [
+          7.0,
+          -4.0
+        ],
+        "end_yaw_rad": 0.0,
+        "hold_s": 14.0
+      },
+      {
+        "step": "resume_corridor",
+        "from_xy_m": [
+          7.0,
+          -4.0
+        ],
+        "to_xy_m": [
+          14.0,
+          -4.0
+        ]
+      }
+    ],
+    "feasible_avoidance_trajectory": "While holding or creeping east at (7.0,-4.0), walking_worker passes 0.95 m left (clear of cart body) into the rear blind pause at (5.00,-4.00) (>=1.62 m strictly behind the front LiDAR for any robot_x>=6.2), then emerges north-east to (8.50,-2.50); forward corridor (7.0,-4.0) -> (14.0,-4.0) and lateral margins y in [-5.6,-4.6] / [-2.4,-1.4] remain clear for zero-contact completion."
+  },
   "scoring_only_truth": {
     "gz_topic": "/gazebo_sim/person_truth",
     "ground_truth_field": "people",
@@ -34,45 +63,113 @@
     "role": "crossing_pedestrian",
     "speed_mps": 1.05,
     "loop": false,
-    "schedule": [
+    "event_trigger": {
+      "trigger_robot_within_m": 2.6,
+      "trigger_robot_min_x_m": 6.2,
+      "trigger_robot_max_x_m": 8.2,
+      "trigger_hold_s": 0.1
+    },
+    "schedule_after_trigger": [
       {
         "index": 0,
-        "x_m": 7.0,
+        "x_m": 8.0,
         "y_m": -3.05,
         "yaw_rad": 3.1416,
         "arrive_sim_s": 0.0,
-        "pause_s": 15.0,
-        "depart_sim_s": 15.0,
+        "pause_s": 0.0,
+        "depart_sim_s": 0.0,
         "depart_speed_mps": 1.05
       },
       {
         "index": 1,
-        "x_m": 5.8,
+        "x_m": 5.4,
         "y_m": -3.05,
         "yaw_rad": 3.1416,
-        "arrive_sim_s": 16.1429,
+        "arrive_sim_s": 2.4762,
         "pause_s": 0.0,
-        "depart_sim_s": 16.1429,
+        "depart_sim_s": 2.4762,
         "depart_speed_mps": 1.05
       },
       {
         "index": 2,
-        "x_m": 5.2,
+        "x_m": 5.0,
         "y_m": -4.0,
-        "yaw_rad": -2.1341,
-        "arrive_sim_s": 17.213,
+        "yaw_rad": -1.9693,
+        "arrive_sim_s": 3.4579,
         "pause_s": 8.0,
-        "depart_sim_s": 25.213,
+        "depart_sim_s": 11.4579,
         "depart_speed_mps": 1.05
       },
       {
         "index": 3,
-        "x_m": 5.2,
-        "y_m": -2.0,
+        "x_m": 5.0,
+        "y_m": -2.5,
         "yaw_rad": 1.5708,
-        "arrive_sim_s": 27.1177,
+        "arrive_sim_s": 12.8865,
+        "pause_s": 0.0,
+        "depart_sim_s": 12.8865,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 4,
+        "x_m": 8.5,
+        "y_m": -2.5,
+        "yaw_rad": 0.0,
+        "arrive_sim_s": 16.2198,
         "pause_s": 120.0,
-        "depart_sim_s": 147.1177,
+        "depart_sim_s": 136.2198,
+        "depart_speed_mps": 1.05
+      }
+    ],
+    "schedule": [
+      {
+        "index": 0,
+        "x_m": 8.0,
+        "y_m": -3.05,
+        "yaw_rad": 3.1416,
+        "arrive_sim_s": 0.0,
+        "pause_s": 0.0,
+        "depart_sim_s": 0.0,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 1,
+        "x_m": 5.4,
+        "y_m": -3.05,
+        "yaw_rad": 3.1416,
+        "arrive_sim_s": 2.4762,
+        "pause_s": 0.0,
+        "depart_sim_s": 2.4762,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 2,
+        "x_m": 5.0,
+        "y_m": -4.0,
+        "yaw_rad": -1.9693,
+        "arrive_sim_s": 3.4579,
+        "pause_s": 8.0,
+        "depart_sim_s": 11.4579,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 3,
+        "x_m": 5.0,
+        "y_m": -2.5,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 12.8865,
+        "pause_s": 0.0,
+        "depart_sim_s": 12.8865,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 4,
+        "x_m": 8.5,
+        "y_m": -2.5,
+        "yaw_rad": 0.0,
+        "arrive_sim_s": 16.2198,
+        "pause_s": 120.0,
+        "depart_sim_s": 136.2198,
         "depart_speed_mps": 1.05
       }
     ]

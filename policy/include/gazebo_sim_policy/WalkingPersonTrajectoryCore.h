@@ -93,6 +93,11 @@ struct WalkingPersonConfig
     double yield_accel_mps2 = 1.8;
     double yield_lateral_speed_mps = 0.75;
     double trigger_robot_within_m = 0.0;
+    double trigger_robot_min_abs_yaw_rate_rad_s = 0.0;
+    double trigger_robot_max_speed_mps = 0.0;
+    double trigger_robot_min_x_m = -std::numeric_limits<double>::infinity();
+    double trigger_robot_max_x_m = std::numeric_limits<double>::infinity();
+    double trigger_hold_s = 0.0;
     std::vector<std::string> yield_robot_models;
 };
 
@@ -103,7 +108,19 @@ struct RobotObstacle2D
     double world_yaw_robot_rad = 0.0;
     double half_length_m = 0.68;
     double half_width_m = 0.36;
+    double world_vx_mps = 0.0;
+    double world_vy_mps = 0.0;
+    double world_yaw_rate_rad_s = 0.0;
 };
+
+inline bool hasWalkingPersonEventTrigger(const WalkingPersonConfig &cfg)
+{
+    return (cfg.trigger_robot_within_m > 0.0) ||
+           (cfg.trigger_robot_min_abs_yaw_rate_rad_s > 0.0) ||
+           (cfg.trigger_robot_max_speed_mps > 0.0) ||
+           std::isfinite(cfg.trigger_robot_min_x_m) ||
+           std::isfinite(cfg.trigger_robot_max_x_m);
+}
 
 inline std::vector<std::string> defaultYieldRobotModelNames()
 {
@@ -180,6 +197,45 @@ inline bool isRobotObstacleValid(const RobotObstacle2D &obs)
            std::isfinite(obs.world_yaw_robot_rad) &&
            std::isfinite(obs.half_length_m) && obs.half_length_m > 0.0 &&
            std::isfinite(obs.half_width_m) && obs.half_width_m > 0.0;
+}
+
+inline bool robotMatchesWalkingTrigger(double world_pt_person_x_m,
+                                       double world_pt_person_y_m,
+                                       const RobotObstacle2D &obs,
+                                       const WalkingPersonConfig &cfg)
+{
+    if (!isRobotObstacleValid(obs)) return false;
+    if (cfg.trigger_robot_within_m > 0.0)
+    {
+        const double dist_m = std::hypot(obs.world_t_robot_x_m - world_pt_person_x_m,
+                                         obs.world_t_robot_y_m - world_pt_person_y_m);
+        if (!std::isfinite(dist_m) || dist_m > cfg.trigger_robot_within_m) return false;
+    }
+    if (std::isfinite(cfg.trigger_robot_min_x_m) && obs.world_t_robot_x_m < cfg.trigger_robot_min_x_m)
+    {
+        return false;
+    }
+    if (std::isfinite(cfg.trigger_robot_max_x_m) && obs.world_t_robot_x_m > cfg.trigger_robot_max_x_m)
+    {
+        return false;
+    }
+    if (cfg.trigger_robot_min_abs_yaw_rate_rad_s > 0.0)
+    {
+        if (!std::isfinite(obs.world_yaw_rate_rad_s) ||
+            std::abs(obs.world_yaw_rate_rad_s) < cfg.trigger_robot_min_abs_yaw_rate_rad_s)
+        {
+            return false;
+        }
+    }
+    if (cfg.trigger_robot_max_speed_mps > 0.0)
+    {
+        if (!std::isfinite(obs.world_vx_mps) || !std::isfinite(obs.world_vy_mps) ||
+            std::hypot(obs.world_vx_mps, obs.world_vy_mps) > cfg.trigger_robot_max_speed_mps)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Signed Euclidean distance from world_pt_query to rotated robot OBB (<= 0 inside footprint).
