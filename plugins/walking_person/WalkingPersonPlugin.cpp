@@ -168,8 +168,8 @@ public:
         model_name_ = model_.Name(ecm);
         sync_paired_actor_ = sdf->Get<bool>("sync_paired_actor", true).first;
         actor_name_ = sdf->Get<std::string>("actor_name", model_name_ + "_actor").first;
-        actor_z_offset_m_ = sdf->Get<double>("actor_z_offset_m", 0.900).first;
-        if (!std::isfinite(actor_z_offset_m_)) actor_z_offset_m_ = 0.900;
+        actor_z_offset_m_ = sdf->Get<double>("actor_z_offset_m", 0.0).first;
+        if (!std::isfinite(actor_z_offset_m_)) actor_z_offset_m_ = 0.0;
         actor_walk_anim_ = sdf->Get<std::string>("actor_walk_anim", "walk").first;
         actor_stand_anim_ = sdf->Get<std::string>("actor_stand_anim", "stand").first;
         actor_walk_period_s_ = sdf->Get<double>("actor_walk_period_s", 1.083333).first;
@@ -620,7 +620,7 @@ private:
     std::string model_name_;
     bool sync_paired_actor_ = true;
     std::string actor_name_;
-    double actor_z_offset_m_ = 0.900;
+    double actor_z_offset_m_ = 0.0;
     std::string actor_walk_anim_{"walk"};
     std::string actor_stand_anim_{"stand"};
     double actor_walk_period_s_ = 1.083333;
