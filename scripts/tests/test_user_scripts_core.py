@@ -970,6 +970,48 @@ class UserScriptsCoreContractTests(unittest.TestCase):
             self.assertEqual(checked_port_sets[0], sim_cli_ops.CORE_GZS1_PORTS)
             self.assertEqual(checked_port_sets[1], tuple(p + 100 for p in sim_cli_ops.CORE_GZS1_PORTS))
 
+    def test_wheel_cmd_trace_cli_dry_run_and_validation(self) -> None:
+        repo_dir = Path(__file__).resolve().parents[2]
+        run_sim = str(repo_dir / "scripts" / "run_gazebo_sim.sh")
+        with tempfile.TemporaryDirectory() as td:
+            trace_file = str(Path(td) / "wheel_trace.jsonl")
+            ok = _run(
+                [
+                    "bash", run_sim, "--dry-run", "--headless", "--robot", "trolley_cart",
+                    "--world", "basic/calibration_room.sdf", "--slot", "2",
+                    "--wheel-cmd-trace", trace_file, "--allow-image-mismatch",
+                ],
+                cwd=str(repo_dir),
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertIn(f"{trace_file}:/run/wheel_cmd_trace.jsonl:rw", ok.stdout)
+            self.assertIn("wheel_cmd_trace_path:=/run/wheel_cmd_trace.jsonl", ok.stdout)
+            self.assertIn("sim_slot:=2", ok.stdout)
+
+            # Directory path must be refused.
+            bad_dir = _run(
+                [
+                    "bash", run_sim, "--dry-run", "--headless", "--robot", "trolley_cart",
+                    "--world", "basic/calibration_room.sdf", "--wheel-cmd-trace", td,
+                    "--allow-image-mismatch",
+                ],
+                cwd=str(repo_dir),
+            )
+            self.assertEqual(bad_dir.returncode, 2)
+            self.assertIn("must be a file, not a directory", bad_dir.stderr)
+
+            # ROS 2 transport must refuse --wheel-cmd-trace.
+            bad_ros2 = _run(
+                [
+                    "bash", run_sim, "--dry-run", "--headless", "--transport", "ros2",
+                    "--robot", "trolley_cart", "--world", "basic/calibration_room.sdf",
+                    "--wheel-cmd-trace", trace_file, "--allow-image-mismatch",
+                ],
+                cwd=str(repo_dir),
+            )
+            self.assertEqual(bad_ros2.returncode, 2)
+            self.assertIn("single-robot GZS1 mode", bad_ros2.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

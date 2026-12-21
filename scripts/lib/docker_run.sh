@@ -196,6 +196,27 @@ assemble_docker_run_args() {
     if [ -n "$WORLD_MOUNT_ARG" ]; then
         DOCKER_ARGS+=(-v "$WORLD_MOUNT_ARG")
     fi
+    if [ -n "${WHEEL_CMD_TRACE_HOST_PATH:-}" ]; then
+        if [ -n "$FLEET_YAML" ] || [ "$TRANSPORT_MODE" = "ros2" ]; then
+            echo "[run_gazebo_sim] REFUSED: --wheel-cmd-trace requires single-robot GZS1 mode" >&2
+            exit 2
+        fi
+        if [ -d "$WHEEL_CMD_TRACE_HOST_PATH" ]; then
+            echo "[run_gazebo_sim] REFUSED: --wheel-cmd-trace path must be a file, not a directory: ${WHEEL_CMD_TRACE_HOST_PATH}" >&2
+            exit 2
+        fi
+        local _wct_dir _wct_abs
+        _wct_dir="$(dirname "$WHEEL_CMD_TRACE_HOST_PATH")"
+        if [ "$DRY_RUN" -eq 0 ]; then
+            mkdir -p "$_wct_dir"
+            : > "$WHEEL_CMD_TRACE_HOST_PATH"
+            chmod 0666 "$WHEEL_CMD_TRACE_HOST_PATH"
+            _wct_abs="$(cd "$_wct_dir" && pwd)/$(basename "$WHEEL_CMD_TRACE_HOST_PATH")"
+        else
+            _wct_abs="$WHEEL_CMD_TRACE_HOST_PATH"
+        fi
+        DOCKER_ARGS+=(-v "${_wct_abs}:/run/wheel_cmd_trace.jsonl:rw")
+    fi
     if [ -n "$FLEET_YAML" ]; then
         printf '%s\n' "$FLEET_RESOLVED_JSON_TEXT" > "${UDS_DIR}/fleet_resolved.json"
         chmod 0644 "${UDS_DIR}/fleet_resolved.json"
@@ -258,6 +279,12 @@ assemble_docker_run_args() {
         if [ -n "$WRIST_CAMERA_MODEL" ] && ! _has_extra_launch_arg wrist_camera_model; then
             DOCKER_ARGS+=("wrist_camera_model:=${WRIST_CAMERA_MODEL}")
         fi
+        if [ -z "$FLEET_YAML" ] && ! _has_extra_launch_arg sim_slot; then
+            DOCKER_ARGS+=("sim_slot:=${SIM_SLOT}")
+        fi
+        if [ -n "${WHEEL_CMD_TRACE_HOST_PATH:-}" ] && ! _has_extra_launch_arg wheel_cmd_trace_path; then
+            DOCKER_ARGS+=("wheel_cmd_trace_path:=/run/wheel_cmd_trace.jsonl")
+        fi
         if [ "$ENABLE_DEPTH" -eq 1 ]; then
             if ! _has_extra_launch_arg enable_depth; then
                 DOCKER_ARGS+=("enable_depth:=true")
@@ -275,6 +302,12 @@ assemble_docker_run_args() {
         fi
         if [ -n "$WRIST_CAMERA_MODEL" ] && ! _has_extra_launch_arg wrist_camera_model; then
             DOCKER_ARGS+=("wrist_camera_model:=${WRIST_CAMERA_MODEL}")
+        fi
+        if [ -z "$FLEET_YAML" ] && ! _has_extra_launch_arg sim_slot; then
+            DOCKER_ARGS+=("sim_slot:=${SIM_SLOT}")
+        fi
+        if [ -n "${WHEEL_CMD_TRACE_HOST_PATH:-}" ] && ! _has_extra_launch_arg wheel_cmd_trace_path; then
+            DOCKER_ARGS+=("wheel_cmd_trace_path:=/run/wheel_cmd_trace.jsonl")
         fi
         if [ "${#realism_launch_args[@]}" -gt 0 ]; then DOCKER_ARGS+=("${realism_launch_args[@]}"); fi
         if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}"); fi

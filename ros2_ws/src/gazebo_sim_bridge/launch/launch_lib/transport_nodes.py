@@ -107,6 +107,8 @@ def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict,
         "camera_height_px": int(sensor_opts["camera_height"]),
         "camera_rate_hz": float(sensor_opts["camera_fps"]),
         "default_watchdog_ms": int(sensor_opts["watchdog_ms"]),
+        "sim_slot": int(sensor_opts.get("sim_slot", 0)),
+        "wheel_cmd_trace_path": str(sensor_opts.get("wheel_cmd_trace_path", "") or ""),
     }
     if front_depth_cfg["present"]:
         link_bridge_params["depth0_ros_ns"] = front_depth_cfg["ros_ns"]
@@ -189,6 +191,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("bind_host", default_value="127.0.0.1"),
         DeclareLaunchArgument("lidar0_ipc_endpoint", default_value=""),
         DeclareLaunchArgument("lidar1_ipc_endpoint", default_value=""),
+        DeclareLaunchArgument("sim_slot", default_value="0"),
+        DeclareLaunchArgument("wheel_cmd_trace_path", default_value=""),
         DeclareLaunchArgument("spawn_x", default_value="auto"),
         DeclareLaunchArgument("spawn_y", default_value="auto"),
         DeclareLaunchArgument("spawn_z", default_value="auto"),

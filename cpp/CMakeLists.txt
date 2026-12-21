@@ -302,6 +302,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_contact_monitor PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_contact_monitor_test COMMAND test_contact_monitor)
 
+    add_executable(test_wheel_cmd_trace
+        tests/test_wheel_cmd_trace.cpp
+    )
+    target_compile_features(test_wheel_cmd_trace PRIVATE cxx_std_17)
+    target_include_directories(test_wheel_cmd_trace PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../policy/include
+    )
+    target_link_libraries(test_wheel_cmd_trace PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_wheel_cmd_trace_test COMMAND test_wheel_cmd_trace)
+
     add_executable(test_stl27l_packet_pacer
         tests/test_stl27l_packet_pacer.cpp
     )

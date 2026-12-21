@@ -29,6 +29,7 @@
 #include <std_msgs/msg/string.hpp>
 
 #include <gazebo_sim_policy/ContactMonitorPolicy.h>
+#include <gazebo_sim_policy/WheelCmdTracePolicy.h>
 
 #include "gazebo_sim_bridge/Gzs1Codec.h"
 #include "gazebo_sim_bridge/srv/inject_fault.hpp"
@@ -99,6 +100,7 @@ private:
     void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
     void runCommandPollLoop();
+    void runWheelCmdTraceWriterLoop();
     void pollWheelCommands();
     void pollArmCommands();
     void pollGripperCommands();
@@ -212,6 +214,16 @@ private:
     std::atomic<bool> unplug_gripper_{false};
     std::atomic<bool> cmd_poll_stop_{false};
     std::thread       cmd_poll_thread_;
+    int32_t           sim_slot_{0};
+    bool              wheel_cmd_trace_enabled_{false};
+    std::string       wheel_cmd_trace_path_;
+    uint64_t          wheel_cmd_recv_seq_{0u};
+    std::mutex        wheel_cmd_trace_mtx_;
+    std::condition_variable wheel_cmd_trace_cv_;
+    gazebo_sim::WheelCmdTraceRing wheel_cmd_trace_ring_;
+    std::atomic<bool> wheel_cmd_trace_stop_{false};
+    std::thread       wheel_cmd_trace_thread_;
+    std::vector<gazebo_sim::WheelCmdTraceRecord> wheel_cmd_trace_batch_;
     std::atomic<bool> clock_sync_stop_{false};
     std::thread       clock_sync_thread_;
     std::atomic<bool> camera_ctrl_stop_{false};

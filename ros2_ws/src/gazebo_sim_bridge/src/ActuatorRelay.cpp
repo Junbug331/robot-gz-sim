@@ -6,6 +6,7 @@
 #include <zmq.h>
 
 #include <cerrno>
+#include <fstream>
 #include <string>
 
 namespace gazebo_sim_bridge
@@ -129,12 +130,45 @@ void GazeboSimLinkBridge::runCommandPollLoop()
     }
 }
 
+void GazeboSimLinkBridge::runWheelCmdTraceWriterLoop()
+{
+    std::ofstream out(wheel_cmd_trace_path_, std::ios::out | std::ios::trunc);
+    std::vector<gazebo_sim::WheelCmdTraceRecord> batch;
+    while (true)
+    {
+        {
+            std::unique_lock<std::mutex> lock(wheel_cmd_trace_mtx_);
+            wheel_cmd_trace_cv_.wait(lock, [this]() {
+                return !wheel_cmd_trace_ring_.empty() || wheel_cmd_trace_stop_.load(std::memory_order_acquire);
+            });
+            wheel_cmd_trace_ring_.drainTo(batch);
+            if (batch.empty() && wheel_cmd_trace_stop_.load(std::memory_order_acquire)) break;
+        }
+        if (batch.empty()) continue;
+        if (!out.is_open() || !out.good())
+        {
+            std::lock_guard<std::mutex> lock(wheel_cmd_trace_mtx_);
+            wheel_cmd_trace_ring_.noteSinkDrop(static_cast<uint64_t>(batch.size()));
+            continue;
+        }
+        for (const auto &rec : batch)
+        {
+            const std::string line = gazebo_sim::formatWheelCmdTraceJsonLine(rec);
+            out.write(line.data(), static_cast<std::streamsize>(line.size()));
+        }
+        out.flush();
+    }
+}
+
 void GazeboSimLinkBridge::pollWheelCommands()
 {
     if (!wheel_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t         now_mono_ns = steadyNowNs();
     WheelCmdDrainSelector selector(now_mono_ns, default_watchdog_ms_, last_forwarded_stamp_mono_ns_);
-    int                   drained = 0;
+    const bool            trace_on = wheel_cmd_trace_enabled_;
+    if (trace_on) wheel_cmd_trace_batch_.clear();
+    int selected_trace_idx = -1;
+    int drained            = 0;
     for (; drained < kMaxWheelCmdDrainBatch; ++drained)
     {
         zmq_msg_t zmsg;
@@ -145,21 +179,62 @@ void GazeboSimLinkBridge::pollWheelCommands()
             zmq_msg_close(&zmsg);
             break;
         }
-        std::string why;
-        const auto  decoded = decodeWheelCmd(
-            static_cast<const uint8_t *>(zmq_msg_data(&zmsg)), zmq_msg_size(&zmsg), why);
+        const int64_t     pkt_recv_mono_ns = trace_on ? steadyNowNs() : now_mono_ns;
+        const std::size_t raw_size         = zmq_msg_size(&zmsg);
+        std::string       why;
+        const auto        decoded = decodeWheelCmd(
+            static_cast<const uint8_t *>(zmq_msg_data(&zmsg)), raw_size, why);
         zmq_msg_close(&zmsg);
+
+        gazebo_sim::WheelCmdTraceRecord trec{};
+        if (trace_on)
+        {
+            trec.recv_seq     = ++wheel_cmd_recv_seq_;
+            trec.recv_mono_ns = pkt_recv_mono_ns;
+            trec.slot         = sim_slot_;
+            trec.raw_bytes    = static_cast<uint32_t>(raw_size);
+        }
         if (!decoded)
         {
+            if (trace_on)
+            {
+                trec.decoded = false;
+                trec.outcome = "rejected_decode";
+                trec.reason  = why;
+                wheel_cmd_trace_batch_.push_back(std::move(trec));
+            }
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "[GazeboSimLinkBridge] refused GZ_WHEEL_CMD frame: %s", why.c_str());
             continue;
         }
+        if (trace_on)
+        {
+            trec.decoded            = true;
+            trec.wire_seq           = decoded->header.seq;
+            trec.wire_sensor_id     = decoded->header.sensor_id;
+            trec.wire_stamp_mono_ns = decoded->header.stamp_mono_ns;
+            trec.left_vel_rad_s     = decoded->payload.left_vel_rad_s;
+            trec.right_vel_rad_s    = decoded->payload.right_vel_rad_s;
+            trec.enable             = decoded->payload.enable;
+            trec.watchdog_ms        = decoded->payload.watchdog_ms;
+        }
         if (!selector.consider(*decoded, why))
         {
+            if (trace_on)
+            {
+                trec.outcome = "rejected_stale";
+                trec.reason  = why;
+                wheel_cmd_trace_batch_.push_back(std::move(trec));
+            }
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                                  "[GazeboSimLinkBridge] refused stale GZ_WHEEL_CMD frame: %s", why.c_str());
             continue;
+        }
+        if (trace_on)
+        {
+            trec.outcome       = "coalesced";
+            selected_trace_idx = static_cast<int>(wheel_cmd_trace_batch_.size());
+            wheel_cmd_trace_batch_.push_back(std::move(trec));
         }
     }
     if (drained >= kMaxWheelCmdDrainBatch)
@@ -167,8 +242,27 @@ void GazeboSimLinkBridge::pollWheelCommands()
         RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
                              "[GazeboSimLinkBridge] wheel_cmd backlog hit drain cap (%d frames)", drained);
     }
-    if (!selector.newest()) return;
-    if (unplug_wheels_.load(std::memory_order_acquire)) return;
+
+    const bool has_newest = static_cast<bool>(selector.newest());
+    const bool unplugged  = unplug_wheels_.load(std::memory_order_acquire);
+    if (trace_on && !wheel_cmd_trace_batch_.empty())
+    {
+        if (selected_trace_idx >= 0 && selected_trace_idx < static_cast<int>(wheel_cmd_trace_batch_.size()))
+        {
+            wheel_cmd_trace_batch_[static_cast<std::size_t>(selected_trace_idx)].outcome =
+                (has_newest && !unplugged) ? "forwarded" : "dropped_unplugged";
+        }
+        {
+            std::lock_guard<std::mutex> lock(wheel_cmd_trace_mtx_);
+            for (auto &rec : wheel_cmd_trace_batch_)
+            {
+                wheel_cmd_trace_ring_.push(std::move(rec));
+            }
+        }
+        wheel_cmd_trace_cv_.notify_one();
+    }
+    if (!has_newest) return;
+    if (unplugged) return;
 
     const auto &newest            = *selector.newest();
     last_forwarded_stamp_mono_ns_ = newest.header.stamp_mono_ns;

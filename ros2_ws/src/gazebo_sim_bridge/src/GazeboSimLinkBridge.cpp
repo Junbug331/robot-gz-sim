@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <functional>
 #include <stdexcept>
 #include <vector>
@@ -97,6 +98,18 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int raw_default_wd = declare_parameter<int>("default_watchdog_ms", 400);
     default_watchdog_ms_ =
         gazebo_sim::clampWatchdogMs(0u, raw_default_wd > 0 ? static_cast<uint32_t>(raw_default_wd) : 400u).effective_ms;
+    sim_slot_             = static_cast<int32_t>(declare_parameter<int>("sim_slot", 0));
+    wheel_cmd_trace_path_ = declare_parameter<std::string>("wheel_cmd_trace_path", "");
+    if (!wheel_cmd_trace_path_.empty())
+    {
+        std::ofstream probe(wheel_cmd_trace_path_, std::ios::out | std::ios::trunc);
+        if (!probe.is_open())
+        {
+            throw std::runtime_error("GazeboSimLinkBridge: cannot open wheel_cmd_trace_path '" +
+                                     wheel_cmd_trace_path_ + "'");
+        }
+        wheel_cmd_trace_enabled_ = true;
+    }
 
     unplug_imu_.store(declare_parameter<bool>("unplug_imu", false), std::memory_order_release);
     unplug_lidar0_.store(declare_parameter<bool>("unplug_lidar_0", false), std::memory_order_release);
@@ -274,6 +287,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
                    std::shared_ptr<srv::InjectFault::Response> res) { handleInjectFault(req, res); },
             rclcpp::ServicesQoS(), service_cb_group_);
 
+        if (wheel_cmd_trace_enabled_)
+        {
+            wheel_cmd_trace_thread_ = std::thread([this]() { runWheelCmdTraceWriterLoop(); });
+        }
         cmd_poll_thread_ = std::thread([this]() { runCommandPollLoop(); });
         if (enable_sim_clock) clock_sync_thread_ = std::thread([this]() { runClockSyncLoop(); });
         if (enable_cameras)
@@ -288,6 +305,12 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         shutting_down_.store(true, std::memory_order_release);
         cmd_poll_stop_.store(true, std::memory_order_release);
         if (cmd_poll_thread_.joinable()) cmd_poll_thread_.join();
+        if (wheel_cmd_trace_thread_.joinable())
+        {
+            wheel_cmd_trace_stop_.store(true, std::memory_order_release);
+            wheel_cmd_trace_cv_.notify_all();
+            wheel_cmd_trace_thread_.join();
+        }
         param_cb_handle_.reset();
         gz_node_.reset();
         depth_sub_[0].reset();
@@ -331,6 +354,12 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     shutting_down_.store(true, std::memory_order_release);
     cmd_poll_stop_.store(true, std::memory_order_release);
     if (cmd_poll_thread_.joinable()) cmd_poll_thread_.join();
+    if (wheel_cmd_trace_thread_.joinable())
+    {
+        wheel_cmd_trace_stop_.store(true, std::memory_order_release);
+        wheel_cmd_trace_cv_.notify_all();
+        wheel_cmd_trace_thread_.join();
+    }
     param_cb_handle_.reset();
     gz_node_.reset();
     depth_sub_[0].reset();

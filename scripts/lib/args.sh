@@ -25,6 +25,7 @@ init_sim_defaults() {
     LIDAR_BACKEND="swept"
     NATIVE_LIDAR_IPC=0
     CLOCK_PEER_CONTAINER=""
+    WHEEL_CMD_TRACE_HOST_PATH=""
     ENABLE_BUMPER_CONTACT=0
     LOCAL_ASSETS=0
     ALLOW_IMAGE_MISMATCH=0
@@ -130,6 +131,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --cpuset-cpus <spec>       Optional Docker --cpuset-cpus pin (e.g. 0-7) for multi-slot CPU isolation
   --docker-label <k=v>       Optional extra Docker --label (repeatable; BUILDPOOL_SIM_RUN_ID also adds buildpool_run=<id>)
   --expose-ground-truth      Expose loopback TCP 127.0.0.1:26595 for verification harnesses
+  --wheel-cmd-trace <path>   Opt-in loss-accounted pre-filter GZ_WHEEL_CMD receive trace JSONL path (GZS1 single-robot only)
   --dry-run                  Validate world/preflight/ports and print exact container + relay arguments
   --min-rtf <float>          Minimum real-time factor before VOID exit 3
   --screenshot-out <path>    Save Gazebo GUI screenshot PNG (with --gui-virtual or --gui)
@@ -200,6 +202,7 @@ parse_sim_args() {
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
             --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;
             --clock-peer-container) require_arg "$1" "${2:-}"; CLOCK_PEER_CONTAINER="$2"; shift 2 ;;
+            --wheel-cmd-trace) require_arg "$1" "${2:-}"; WHEEL_CMD_TRACE_HOST_PATH="$2"; shift 2 ;;
             --enable-bumper-contact) ENABLE_BUMPER_CONTACT=1; shift ;;
             --can-lift-deck) CAN_LIFT_DECK=1; shift ;;
             --joystick) ENABLE_JOYSTICK=1; shift ;;
