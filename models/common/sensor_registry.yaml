@@ -38,6 +38,18 @@ depth_cameras:
     gpu_only_depth: true
     baseline_m: 0.050
     min_depth_m: 0.10
+    # Orbbec Gemini 330 Series Datasheet V1.4, Section 4.7 Table 4-6-1 (disparity search range 128).
+    min_depth_by_resolution_m:
+      "1280x800": 0.26
+      "640x400": 0.26
+      "424x266": 0.26
+      "1280x720": 0.26
+      "848x480": 0.18
+      "640x360": 0.14
+      "480x270": 0.11
+      "424x240": 0.10
+      "640x480": 0.17
+      "848x100": 0.18
     max_depth_m: 20.0
     t_color_from_depth_opt_m: [-0.014005, 0.000005, -0.001663]
     default_subpixel_rms_px: 0.06

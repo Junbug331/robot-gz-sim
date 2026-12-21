@@ -62,7 +62,7 @@ class OrbbecGemini336Tests(unittest.TestCase):
             "depth_hfov_deg:=90.0",
             "cpu_depth_vfov_deg:=65.0",
             "color_hfov_deg:=86.0",
-            "depth_min_m:=0.10",
+            "depth_min_m:=auto",
             "depth_clip_far_m:=20.0",
             "depth_width:=1280",
             "depth_height:=800",
@@ -109,12 +109,50 @@ class OrbbecGemini336Tests(unittest.TestCase):
             model_loader._parse_depth_t_color_from_depth_opt_m({}, "front_depth", "orbbec_gemini_336", "test"),
             [-0.014005, 0.000005, -0.001663],
         )
-        # resolve_d455_min_depth_m preserves 0.10 m for Gemini 336 across resolutions.
+        # Table 4-6-1 resolution-dependent Minimum-Z Depth (Orbbec Gemini 330 Datasheet V1.4, disparity 128).
+        expected_min_z = {
+            ("1280", "800"): 0.26,
+            ("640", "400"): 0.26,
+            ("424", "266"): 0.26,
+            ("1280", "720"): 0.26,
+            ("848", "480"): 0.18,
+            ("640", "360"): 0.14,
+            ("480", "270"): 0.11,
+            ("424", "240"): 0.10,
+            ("640", "480"): 0.17,
+            ("848", "100"): 0.18,
+        }
+        for (w, h), want_m in expected_min_z.items():
+            with self.subTest(resolution=f"{w}x{h}"):
+                self.assertAlmostEqual(
+                    model_loader.resolve_d455_min_depth_m(0.10, w, h, "orbbec_gemini_336", "wrist_d435"),
+                    want_m,
+                    places=6,
+                )
+        # Verify xacro auto Min-Z expression matches sensor_registry.yaml for all 10 Table 4-6-1 resolutions.
+        xacro_txt = (COMMON_DIR / "orbbec_gemini_336.urdf.xacro").read_text(encoding="utf-8")
+        m_expr = __import__("re").search(r'name="_g336_auto_min_m"\s+value="\$\{([^}]+)\}"', xacro_txt)
+        self.assertIsNotNone(m_expr, "missing _g336_auto_min_m property in orbbec_gemini_336.urdf.xacro")
+        expr_src = m_expr.group(1)
+        for (w, h), want_m in expected_min_z.items():
+            got_xacro = eval(expr_src, {"__builtins__": {}}, {"_g336_res": f"{w}x{h}"})
+            self.assertAlmostEqual(got_xacro, want_m, places=6, msg=f"xacro mismatch at {w}x{h}")
+        self.assertAlmostEqual(eval(expr_src, {"__builtins__": {}}, {"_g336_res": "320x240"}), 0.10, places=6)
+        # Unlisted resolution falls back to model floor; higher explicit floor is preserved.
         self.assertAlmostEqual(
-            model_loader.resolve_d455_min_depth_m(0.10, "1280", "800", "orbbec_gemini_336", "wrist_d435"),
+            model_loader.resolve_d455_min_depth_m(0.10, "320", "240", "orbbec_gemini_336", "wrist_d435"),
             0.10,
             places=6,
         )
+        self.assertAlmostEqual(
+            model_loader.resolve_d455_min_depth_m(0.30, "848", "480", "orbbec_gemini_336", "wrist_d435"),
+            0.30,
+            places=6,
+        )
+        # D455 and D435 behavior stays unchanged.
+        self.assertAlmostEqual(model_loader.resolve_d455_min_depth_m(0.32, "640", "480", "realsense_d455"), 0.32, places=6)
+        self.assertAlmostEqual(model_loader.resolve_d455_min_depth_m(0.32, "848", "480", "realsense_d455"), 0.35, places=6)
+        self.assertAlmostEqual(model_loader.resolve_d455_min_depth_m(0.195, "640", "480", "realsense_d435"), 0.195, places=6)
 
         # build_depth_and_camera_actions applies Gemini 336 preset to front_depth without mutating kinematics.
         kin = model_loader.load_robot_kinematics("tb3_pi_omx", str(MODELS_DIR))
@@ -150,8 +188,14 @@ class OrbbecGemini336Tests(unittest.TestCase):
         self.assertEqual(len(proc_nodes), 1)
         params = proc_nodes[0].kwargs["parameters"][0]
         self.assertAlmostEqual(params["baseline_m"], 0.050, places=6)
-        self.assertAlmostEqual(params["min_depth_m"], 0.10, places=6)
+        self.assertAlmostEqual(params["min_depth_m"], 0.26, places=6)
         self.assertAlmostEqual(params["max_depth_m"], 20.0, places=6)
+        # Verify 848x480 resolves to 0.18 m and 640x480 resolves to 0.17 m in build_depth_and_camera_actions.
+        for (dw, dh), want_min in ((("848", "480"), 0.18), (("640", "480"), 0.17), (("424", "240"), 0.10)):
+            opts_res = dict(base_opts, d455_depth_w=dw, d455_depth_h=dh)
+            act_res = sensor_nodes.build_depth_and_camera_actions(kin, derived, opts_res, use_ros2=False, Node=_FakeNode)
+            p_res = [a for a in act_res if a.kwargs.get("executable") == "d455_depth_processor_node"][0].kwargs["parameters"][0]
+            self.assertAlmostEqual(p_res["min_depth_m"], want_min, places=6)
         self.assertEqual(params["t_color_from_depth_opt_m"], [-0.014005, 0.000005, -0.001663])
         self.assertAlmostEqual(params["subpixel_rms_px"], 0.06, places=6)
         # IMU bridge must be wired when f_imu=True.

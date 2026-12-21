@@ -33,7 +33,7 @@
       depth_height:=800
       depth_fps:=30
       depth_hfov_deg:=90.0
-      depth_min_m:=0.10
+      depth_min_m:=auto
       depth_clip_far_m:=20.0
       color_width:=1920
       color_height:=1080
@@ -67,6 +67,10 @@
     <xacro:property name="_en_imu" value="${str(enable_imu).lower() == 'true'}"/>
     <xacro:property name="_depth_hfov_rad" value="${float(depth_hfov_deg) * g336_deg_to_rad}"/>
     <xacro:property name="_color_hfov_rad" value="${float(color_hfov_deg) * g336_deg_to_rad}"/>
+    <!-- Resolution-dependent Minimum-Z Depth (Orbbec Gemini 330 Datasheet V1.4, Table 4-6-1, disparity 128). -->
+    <xacro:property name="_g336_res" value="${str(int(depth_width)) + 'x' + str(int(depth_height))}"/>
+    <xacro:property name="_g336_auto_min_m" value="${0.26 if _g336_res in ('1280x800', '640x400', '424x266', '1280x720') else (0.18 if _g336_res in ('848x480', '848x100') else (0.17 if _g336_res == '640x480' else (0.14 if _g336_res == '640x360' else (0.11 if _g336_res == '480x270' else 0.10))))}"/>
+    <xacro:property name="_depth_min_m" value="${_g336_auto_min_m if str(depth_min_m).strip().lower() == 'auto' else float(depth_min_m)}"/>
     <xacro:property name="_g336_preset" value="${str(depth_realism_preset).strip().lower()}"/>
     <!-- Gemini 336 spatial precision <= 1.5% @ 2 m (tighter than D435i <= 2.0% @ 2 m):
          typical -> quad=0.00375 (0.75% RMS @ 2 m), harsh -> quad=0.0075 (1.50% RMS @ 2 m). -->
@@ -252,7 +256,7 @@
               <format>R_FLOAT32</format>
             </image>
             <clip>
-              <near>${depth_min_m}</near>
+              <near>${_depth_min_m}</near>
               <far>${depth_clip_far_m}</far>
             </clip>
             <xacro:if value="${_en_gz_depth_noise and _g336_quad_coeff &gt; 0.0}">
@@ -277,7 +281,7 @@
           <rows>${cpu_depth_rows}</rows>
           <fov_h_deg>${depth_hfov_deg}</fov_h_deg>
           <fov_v_deg>${cpu_depth_vfov_deg}</fov_v_deg>
-          <min_depth_m>${depth_min_m}</min_depth_m>
+          <min_depth_m>${_depth_min_m}</min_depth_m>
           <max_depth_m>${depth_clip_far_m}</max_depth_m>
           <rate_hz>${depth_fps}</rate_hz>
           <noise_std_m>${cpu_depth_noise_std_m}</noise_std_m>

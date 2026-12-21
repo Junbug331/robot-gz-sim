@@ -28,6 +28,13 @@ class TestSensorRegistry(unittest.TestCase):
             self.assertGreater(float(spec["baseline_m"]), 0.0, canon)
             self.assertGreater(float(spec["min_depth_m"]), 0.0, canon)
             self.assertGreater(float(spec["max_depth_m"]), float(spec["min_depth_m"]), canon)
+            min_by_res = spec.get("min_depth_by_resolution_m")
+            if min_by_res is not None:
+                self.assertIsInstance(min_by_res, dict, canon)
+                for res_key, val_m in min_by_res.items():
+                    self.assertRegex(str(res_key), r"^[0-9]+x[0-9]+$", f"{canon}:{res_key}")
+                    self.assertGreaterEqual(float(val_m), float(spec["min_depth_m"]), f"{canon}:{res_key}")
+                    self.assertLess(float(val_m), float(spec["max_depth_m"]), f"{canon}:{res_key}")
             self.assertEqual(len(spec["t_color_from_depth_opt_m"]), 3, canon)
             self.assertTrue((COMMON_DIR / spec["xacro_file"]).is_file(), f"missing xacro {spec['xacro_file']}")
             for tok in [canon, *(spec.get("aliases") or [])]:

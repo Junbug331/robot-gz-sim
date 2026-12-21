@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import yaml
 
-from launch_lib.sensor_registry import resolve_depth_camera
+from launch_lib.sensor_registry import resolve_depth_camera, resolve_depth_camera_min_depth_m
 
 REQUIRED_DEFAULT_KEYS = ("enable_lidar_1", "imu_latency_s", "watchdog_ms", "lidar_noise_std_m")
 EXPECTED_MODEL_SCHEMA_VERSION = 1
@@ -485,11 +485,15 @@ def resolve_d455_min_depth_m(
     ros_ns: str | None = None,
 ) -> float:
     min_m = float(model_min_depth_m)
-    if (width, height) == ("640", "480"):
+    if sensor_model:
+        spec = resolve_depth_camera(sensor_model)
+        if spec and isinstance(spec.get("min_depth_by_resolution_m"), dict):
+            return resolve_depth_camera_min_depth_m(sensor_model, width, height, min_m)
+    if (str(width), str(height)) == ("640", "480"):
         return min_m
     if sensor_model == "realsense_d455":
         return max(min_m, 0.35)
-    if sensor_model is None and (width, height) == ("848", "480") and ros_ns in (None, "front_d455", "back_d455"):
+    if sensor_model is None and (str(width), str(height)) == ("848", "480") and ros_ns in (None, "front_d455", "back_d455"):
         return max(min_m, 0.35)
     return min_m
 

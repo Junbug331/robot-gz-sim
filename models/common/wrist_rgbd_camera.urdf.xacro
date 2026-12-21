@@ -45,7 +45,7 @@
           depth_width="${depth_width}"
           depth_height="${depth_height}"
           depth_fps="${depth_fps}"
-          depth_min_m="0.10"
+          depth_min_m="auto"
           depth_clip_far_m="20.0"
           color_width="${color_width}"
           color_height="${color_height}"

@@ -134,6 +134,30 @@ def is_gpu_only_depth_camera(name: str | None, models_dir: str | None = None) ->
     return bool(spec and spec.get("gpu_only_depth", False))
 
 
+def resolve_depth_camera_min_depth_m(
+    name: str | None,
+    width: str | int,
+    height: str | int,
+    fallback_min_m: float,
+    models_dir: str | None = None,
+) -> float:
+    """Resolve resolution-dependent Min-Z from sensor_registry.yaml, keeping fallback_min_m as floor."""
+    floor_m = float(fallback_min_m)
+    spec = resolve_depth_camera(name, models_dir)
+    if not spec:
+        return floor_m
+    table = spec.get("min_depth_by_resolution_m")
+    if not isinstance(table, dict):
+        return floor_m
+    try:
+        key = f"{int(str(width).strip())}x{int(str(height).strip())}"
+    except (TypeError, ValueError):
+        return floor_m
+    if key in table:
+        return max(floor_m, float(table[key]))
+    return floor_m
+
+
 def resolve_lidar_2d(name: str | None, models_dir: str | None = None) -> dict[str, Any] | None:
     tok = (name or "").strip().lower()
     if not tok:
