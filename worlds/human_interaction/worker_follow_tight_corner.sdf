@@ -156,53 +156,53 @@
       <static>true</static>
       <link name="blobs">
         <visual name="ceiling_blob_000"><pose>-0.8364 -1.1485 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_000_bloom"><pose>-0.8364 -1.1485 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_000_glow"><pose>-0.8364 -1.1485 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_000_bloom"><pose>-0.8364 -1.1485 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_000_glow"><pose>-0.8364 -1.1485 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_001"><pose>-0.7379 -4.4006 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_001_bloom"><pose>-0.7379 -4.4006 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_001_glow"><pose>-0.7379 -4.4006 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_001_bloom"><pose>-0.7379 -4.4006 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_001_glow"><pose>-0.7379 -4.4006 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_002"><pose>-0.6263 0.5736 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_002_bloom"><pose>-0.6263 0.5736 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_002_glow"><pose>-0.6263 0.5736 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_002_bloom"><pose>-0.6263 0.5736 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_002_glow"><pose>-0.6263 0.5736 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_003"><pose>-0.4865 -2.4980 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_003_bloom"><pose>-0.4865 -2.4980 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_003_glow"><pose>-0.4865 -2.4980 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_003_bloom"><pose>-0.4865 -2.4980 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_003_glow"><pose>-0.4865 -2.4980 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_004"><pose>0.1741 -6.5884 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_004_bloom"><pose>0.1741 -6.5884 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_004_glow"><pose>0.1741 -6.5884 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_004_bloom"><pose>0.1741 -6.5884 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_004_glow"><pose>0.1741 -6.5884 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_005"><pose>0.3985 -1.2246 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_005_bloom"><pose>0.3985 -1.2246 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_005_glow"><pose>0.3985 -1.2246 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_005_bloom"><pose>0.3985 -1.2246 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_005_glow"><pose>0.3985 -1.2246 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_006"><pose>0.8736 0.2240 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_006_bloom"><pose>0.8736 0.2240 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_006_glow"><pose>0.8736 0.2240 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_006_bloom"><pose>0.8736 0.2240 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_006_glow"><pose>0.8736 0.2240 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_007"><pose>1.5366 -1.2341 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_007_bloom"><pose>1.5366 -1.2341 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_007_glow"><pose>1.5366 -1.2341 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_007_bloom"><pose>1.5366 -1.2341 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_007_glow"><pose>1.5366 -1.2341 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_008"><pose>1.9651 0.0772 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_008_bloom"><pose>1.9651 0.0772 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_008_glow"><pose>1.9651 0.0772 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_008_bloom"><pose>1.9651 0.0772 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_008_glow"><pose>1.9651 0.0772 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_009"><pose>2.0645 -5.0432 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_009_bloom"><pose>2.0645 -5.0432 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_009_glow"><pose>2.0645 -5.0432 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_009_bloom"><pose>2.0645 -5.0432 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_009_glow"><pose>2.0645 -5.0432 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_010"><pose>3.6278 -2.1068 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_010_bloom"><pose>3.6278 -2.1068 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_010_glow"><pose>3.6278 -2.1068 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_010_bloom"><pose>3.6278 -2.1068 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_010_glow"><pose>3.6278 -2.1068 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_011"><pose>4.5640 -1.9250 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_011_bloom"><pose>4.5640 -1.9250 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_011_glow"><pose>4.5640 -1.9250 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_011_bloom"><pose>4.5640 -1.9250 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_011_glow"><pose>4.5640 -1.9250 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_012"><pose>4.8141 -4.1604 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_012_bloom"><pose>4.8141 -4.1604 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_012_glow"><pose>4.8141 -4.1604 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_012_bloom"><pose>4.8141 -4.1604 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_012_glow"><pose>4.8141 -4.1604 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_013"><pose>5.4466 -2.2938 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_013_bloom"><pose>5.4466 -2.2938 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_013_glow"><pose>5.4466 -2.2938 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_013_bloom"><pose>5.4466 -2.2938 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_013_glow"><pose>5.4466 -2.2938 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_014"><pose>5.7587 -1.0685 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_014_bloom"><pose>5.7587 -1.0685 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_014_glow"><pose>5.7587 -1.0685 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_014_bloom"><pose>5.7587 -1.0685 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_014_glow"><pose>5.7587 -1.0685 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
         <visual name="ceiling_blob_015"><pose>6.0077 -6.1454 3.8480 0 0 0</pose><geometry><cylinder><radius>0.0100</radius><length>0.0040</length></cylinder></geometry><material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>
-        <visual name="ceiling_blob_015_bloom"><pose>6.0077 -6.1454 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.62 0.62 0.62 1</ambient><diffuse>0.62 0.62 0.62 1</diffuse><emissive>0.62 0.62 0.62 1</emissive></material></visual>
-        <visual name="ceiling_blob_015_glow"><pose>6.0077 -6.1454 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.25 0.25 0.25 1</ambient><diffuse>0.25 0.25 0.25 1</diffuse><emissive>0.25 0.25 0.25 1</emissive></material></visual>
+        <visual name="ceiling_blob_015_bloom"><pose>6.0077 -6.1454 3.8485 0 0 0</pose><geometry><cylinder><radius>0.0240</radius><length>0.0020</length></cylinder></geometry><material><ambient>0.90 0.90 0.90 1</ambient><diffuse>0.90 0.90 0.90 1</diffuse><emissive>0.90 0.90 0.90 1</emissive></material></visual>
+        <visual name="ceiling_blob_015_glow"><pose>6.0077 -6.1454 3.8495 0 0 0</pose><geometry><cylinder><radius>0.0340</radius><length>0.0010</length></cylinder></geometry><material><ambient>0.45 0.45 0.45 1</ambient><diffuse>0.45 0.45 0.45 1</diffuse><emissive>0.45 0.45 0.45 1</emissive></material></visual>
       </link>
     </model>
 
@@ -363,6 +363,62 @@
             <pose>3.500 0.000 0.900 0 0 0.0000</pose>
           </waypoint>
           <waypoint>
+            <time>0.200</time>
+            <pose>3.700 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.400</time>
+            <pose>3.900 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.600</time>
+            <pose>4.100 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.800</time>
+            <pose>4.300 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.000</time>
+            <pose>4.500 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.200</time>
+            <pose>4.700 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.400</time>
+            <pose>4.900 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.600</time>
+            <pose>5.100 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.800</time>
+            <pose>5.300 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.000</time>
+            <pose>5.500 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.200</time>
+            <pose>5.700 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.400</time>
+            <pose>5.900 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.600</time>
+            <pose>6.100 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.800</time>
+            <pose>6.300 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
             <time>3.000</time>
             <pose>6.500 0.000 0.900 0 0 0.0000</pose>
           </waypoint>
@@ -371,6 +427,14 @@
           <waypoint>
             <time>0.000</time>
             <pose>6.500 0.000 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.167</time>
+            <pose>6.500 -0.167 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.333</time>
+            <pose>6.500 -0.333 0.900 0 0 -1.5708</pose>
           </waypoint>
           <waypoint>
             <time>0.500</time>

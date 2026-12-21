@@ -333,6 +333,118 @@
             <pose>2.000 0.000 0.900 0 0 0.0000</pose>
           </waypoint>
           <waypoint>
+            <time>0.194</time>
+            <pose>2.155 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.388</time>
+            <pose>2.310 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.582</time>
+            <pose>2.466 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.776</time>
+            <pose>2.621 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.970</time>
+            <pose>2.776 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.164</time>
+            <pose>2.931 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.358</time>
+            <pose>3.086 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.552</time>
+            <pose>3.241 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.746</time>
+            <pose>3.397 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.940</time>
+            <pose>3.552 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.134</time>
+            <pose>3.707 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.328</time>
+            <pose>3.862 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.522</time>
+            <pose>4.017 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.716</time>
+            <pose>4.172 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.909</time>
+            <pose>4.328 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.103</time>
+            <pose>4.483 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.297</time>
+            <pose>4.638 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.491</time>
+            <pose>4.793 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.685</time>
+            <pose>4.948 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.879</time>
+            <pose>5.103 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.073</time>
+            <pose>5.259 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.267</time>
+            <pose>5.414 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.461</time>
+            <pose>5.569 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.655</time>
+            <pose>5.724 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.849</time>
+            <pose>5.879 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.043</time>
+            <pose>6.034 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.237</time>
+            <pose>6.190 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.431</time>
+            <pose>6.345 0.000 0.900 0 0 0.0000</pose>
+          </waypoint>
+          <waypoint>
             <time>5.625</time>
             <pose>6.500 0.000 0.900 0 0 0.0000</pose>
           </waypoint>
@@ -341,6 +453,50 @@
           <waypoint>
             <time>0.000</time>
             <pose>6.500 0.000 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.189</time>
+            <pose>6.650 0.021 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.379</time>
+            <pose>6.800 0.042 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.568</time>
+            <pose>6.950 0.062 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.757</time>
+            <pose>7.100 0.083 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.946</time>
+            <pose>7.250 0.104 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.136</time>
+            <pose>7.400 0.125 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.325</time>
+            <pose>7.550 0.146 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.514</time>
+            <pose>7.700 0.167 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.704</time>
+            <pose>7.850 0.188 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.893</time>
+            <pose>8.000 0.208 0.900 0 0 0.1380</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.082</time>
+            <pose>8.150 0.229 0.900 0 0 0.1380</pose>
           </waypoint>
           <waypoint>
             <time>2.272</time>
@@ -353,6 +509,46 @@
             <pose>8.300 0.250 0.900 0 0 -1.5708</pose>
           </waypoint>
           <waypoint>
+            <time>0.199</time>
+            <pose>8.300 0.091 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.398</time>
+            <pose>8.300 -0.068 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.597</time>
+            <pose>8.300 -0.227 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.795</time>
+            <pose>8.300 -0.386 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.994</time>
+            <pose>8.300 -0.545 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.193</time>
+            <pose>8.300 -0.705 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.392</time>
+            <pose>8.300 -0.864 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.591</time>
+            <pose>8.300 -1.023 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.790</time>
+            <pose>8.300 -1.182 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.989</time>
+            <pose>8.300 -1.341 0.900 0 0 -1.5708</pose>
+          </waypoint>
+          <waypoint>
             <time>2.188</time>
             <pose>8.300 -1.500 0.900 0 0 -1.5708</pose>
           </waypoint>
@@ -361,6 +557,118 @@
           <waypoint>
             <time>0.000</time>
             <pose>8.300 -1.500 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.194</time>
+            <pose>8.290 -1.655 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.389</time>
+            <pose>8.279 -1.810 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.583</time>
+            <pose>8.269 -1.966 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.778</time>
+            <pose>8.259 -2.121 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.972</time>
+            <pose>8.248 -2.276 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.166</time>
+            <pose>8.238 -2.431 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.361</time>
+            <pose>8.228 -2.586 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.555</time>
+            <pose>8.217 -2.741 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.750</time>
+            <pose>8.207 -2.897 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.944</time>
+            <pose>8.197 -3.052 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.138</time>
+            <pose>8.186 -3.207 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.333</time>
+            <pose>8.176 -3.362 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.527</time>
+            <pose>8.166 -3.517 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.722</time>
+            <pose>8.155 -3.672 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>2.916</time>
+            <pose>8.145 -3.828 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.110</time>
+            <pose>8.134 -3.983 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.305</time>
+            <pose>8.124 -4.138 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.499</time>
+            <pose>8.114 -4.293 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.694</time>
+            <pose>8.103 -4.448 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>3.888</time>
+            <pose>8.093 -4.603 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.082</time>
+            <pose>8.083 -4.759 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.277</time>
+            <pose>8.072 -4.914 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.471</time>
+            <pose>8.062 -5.069 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.666</time>
+            <pose>8.052 -5.224 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>4.860</time>
+            <pose>8.041 -5.379 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.054</time>
+            <pose>8.031 -5.534 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.249</time>
+            <pose>8.021 -5.690 0.900 0 0 -1.6374</pose>
+          </waypoint>
+          <waypoint>
+            <time>5.443</time>
+            <pose>8.010 -5.845 0.900 0 0 -1.6374</pose>
           </waypoint>
           <waypoint>
             <time>5.637</time>

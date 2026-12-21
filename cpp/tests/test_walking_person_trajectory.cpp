@@ -401,5 +401,22 @@ TEST(WalkingPersonTrajectoryTest, XGateEventTriggerHoldsUntilRobotReachesSceneCE
     EXPECT_LT(s.x_m, 7.1);
 }
 
+TEST(WalkingPersonTrajectoryTest, ActorAnimStateWrapsAndSwitchesCleanly)
+{
+    EXPECT_NEAR(wrapAnimTimeSec(0.0, 1.083333), 0.0, 1e-9);
+    EXPECT_NEAR(wrapAnimTimeSec(-0.5, 1.083333), 0.0, 1e-9);
+    EXPECT_NEAR(wrapAnimTimeSec(std::numeric_limits<double>::quiet_NaN(), 1.083333), 0.0, 1e-9);
+    EXPECT_NEAR(wrapAnimTimeSec(1.25, 1.0), 0.25, 1e-9);
+    EXPECT_NEAR(wrapAnimTimeSec(2.5, 0.0), 2.5, 1e-9);
+
+    const auto paused_state = computeActorAnimState(true, 1.5, 2.3, 1.083333, 2.0);
+    EXPECT_FALSE(paused_state.use_walk_anim);
+    EXPECT_NEAR(paused_state.anim_time_s, 0.3, 1e-9);
+
+    const auto walk_state = computeActorAnimState(false, 2.166666 + 0.2, 0.5, 1.083333, 2.0);
+    EXPECT_TRUE(walk_state.use_walk_anim);
+    EXPECT_NEAR(walk_state.anim_time_s, 0.2, 1e-6);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

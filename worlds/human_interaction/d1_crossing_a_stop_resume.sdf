@@ -1914,6 +1914,38 @@
             <pose>7.000 -5.800 0.900 0 0 1.5708</pose>
           </waypoint>
           <waypoint>
+            <time>0.190</time>
+            <pose>7.000 -5.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.381</time>
+            <pose>7.000 -5.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.571</time>
+            <pose>7.000 -5.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.762</time>
+            <pose>7.000 -5.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.952</time>
+            <pose>7.000 -4.800 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.143</time>
+            <pose>7.000 -4.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.333</time>
+            <pose>7.000 -4.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.524</time>
+            <pose>7.000 -4.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
             <time>1.714</time>
             <pose>7.000 -4.000 0.900 0 0 1.5708</pose>
           </waypoint>
@@ -1932,6 +1964,42 @@
           <waypoint>
             <time>0.000</time>
             <pose>7.000 -4.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.190</time>
+            <pose>7.000 -3.800 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.381</time>
+            <pose>7.000 -3.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.571</time>
+            <pose>7.000 -3.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.762</time>
+            <pose>7.000 -3.200 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>0.952</time>
+            <pose>7.000 -3.000 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.143</time>
+            <pose>7.000 -2.800 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.333</time>
+            <pose>7.000 -2.600 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.524</time>
+            <pose>7.000 -2.400 0.900 0 0 1.5708</pose>
+          </waypoint>
+          <waypoint>
+            <time>1.714</time>
+            <pose>7.000 -2.200 0.900 0 0 1.5708</pose>
           </waypoint>
           <waypoint>
             <time>1.905</time>

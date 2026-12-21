@@ -65,12 +65,28 @@ class WorkerFollowWorldTests(unittest.TestCase):
                 aname,
             )
 
-        # Verify walking_worker_actor total scripted loop duration matches worker_follow_route.json.
+        # Verify walking_worker_actor total scripted loop duration matches worker_follow_route.json,
+        # and walk trajectories emit dense uniform linear waypoints (avoiding 2-point cubic spline drift).
         walk_actor = actors["walking_worker_actor"]
         total_s = 0.0
         for traj in walk_actor.findall("./script/trajectory"):
-            times = [float(wp.findtext("./time") or "0") for wp in traj.findall("./waypoint")]
-            self.assertEqual(len(times), 2)
+            wps = traj.findall("./waypoint")
+            times = [float(wp.findtext("./time") or "0") for wp in wps]
+            if traj.attrib.get("type") == "stand":
+                self.assertEqual(len(times), 2)
+            else:
+                dur = times[-1] - times[0]
+                if dur > gen.ACTOR_WALK_MAX_SUBSEGMENT_S:
+                    self.assertGreaterEqual(len(times), 3)
+                dts = [times[i + 1] - times[i] for i in range(len(times) - 1)]
+                for dt in dts:
+                    self.assertLessEqual(dt, gen.ACTOR_WALK_MAX_SUBSEGMENT_S + 1e-3)
+                    self.assertAlmostEqual(dt, dts[0], places=2)
+                xs = [float((wp.findtext("./pose") or "0").split()[0]) for wp in wps]
+                ys = [float((wp.findtext("./pose") or "0").split()[1]) for wp in wps]
+                step_dists = [math.hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]) for i in range(len(xs) - 1)]
+                for d in step_dists:
+                    self.assertAlmostEqual(d, step_dists[0], places=2)
             total_s += times[-1] - times[0]
         route_period = gen.build_route_metadata()["walking_worker"]["total_period_s"]
         self.assertAlmostEqual(total_s, route_period, places=2)

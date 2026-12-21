@@ -18,14 +18,17 @@
 #include <gz/msgs/boolean.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/plugin/Register.hh>
+#include <gz/sim/Actor.hh>
 #include <gz/sim/Link.hh>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
 #include <gz/sim/Util.hh>
+#include <gz/sim/components/Actor.hh>
 #include <gz/sim/components/JointPositionReset.hh>
 #include <gz/sim/components/Kinematic.hh>
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/sim/components/Pose.hh>
 #include <gz/sim/components/Static.hh>
 #include <gz/transport/Node.hh>
 #include <sdf/Element.hh>
@@ -163,6 +166,27 @@ public:
 
         model_links_ = model_.Links(ecm);
         model_name_ = model_.Name(ecm);
+        sync_paired_actor_ = sdf->Get<bool>("sync_paired_actor", true).first;
+        actor_name_ = sdf->Get<std::string>("actor_name", model_name_ + "_actor").first;
+        actor_z_offset_m_ = sdf->Get<double>("actor_z_offset_m", 0.900).first;
+        if (!std::isfinite(actor_z_offset_m_)) actor_z_offset_m_ = 0.900;
+        actor_walk_anim_ = sdf->Get<std::string>("actor_walk_anim", "walk").first;
+        actor_stand_anim_ = sdf->Get<std::string>("actor_stand_anim", "stand").first;
+        actor_walk_period_s_ = sdf->Get<double>("actor_walk_period_s", 1.083333).first;
+        if (!std::isfinite(actor_walk_period_s_) || actor_walk_period_s_ <= 0.0) actor_walk_period_s_ = 1.083333;
+        actor_stand_period_s_ = sdf->Get<double>("actor_stand_period_s", 2.0).first;
+        if (!std::isfinite(actor_stand_period_s_) || actor_stand_period_s_ <= 0.0) actor_stand_period_s_ = 2.0;
+        actor_initial_scan_done_ = false;
+        actor_resolved_ = false;
+        actor_force_next_sync_ = false;
+        actor_.ResetEntity(gz::sim::kNullEntity);
+        world_T_actor_origin_ = gz::math::Pose3d::Zero;
+        actor_walk_time_s_ = 0.0;
+        actor_stand_time_s_ = 0.0;
+        last_actor_anim_time_s_ = 0.0;
+        last_actor_sync_sim_s_ = 0.0;
+        has_last_actor_anim_ = false;
+        last_actor_anim_.clear();
         publish_truth_ = sdf->Get<bool>("publish_truth", false).first;
         truth_id_ = sdf->Get<std::string>("truth_id", model_name_).first;
         if (truth_id_.empty()) truth_id_ = model_name_;
@@ -198,8 +222,9 @@ public:
         configured_ = true;
         const WalkingPersonSample init_sample =
             reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
+        syncPairedActorLookup(ecm);
         applySample(init_sample, ecm, /*force=*/true);
-        publishPersonTruth(init_sample, /*force=*/true);
+        publishPersonTruth(init_sample, ecm, /*force=*/true);
         last_apply_sim_s_ = -phase_offset_s_;
 
         spdlog::info(
@@ -227,6 +252,13 @@ public:
         tracked_robot_entities_.clear();
         prev_robot_poses_.clear();
         trigger_logged_ = false;
+        actor_walk_time_s_ = 0.0;
+        actor_stand_time_s_ = 0.0;
+        last_actor_anim_time_s_ = 0.0;
+        last_actor_sync_sim_s_ = 0.0;
+        has_last_actor_anim_ = false;
+        last_actor_anim_.clear();
+        actor_force_next_sync_ = actor_resolved_;
         yield_controller_.reset();
         {
             std::lock_guard<std::mutex> lock(toggle_mutex_);
@@ -242,8 +274,9 @@ public:
         }
         const WalkingPersonSample init_sample =
             reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
+        syncPairedActorLookup(ecm);
         applySample(init_sample, ecm, /*force=*/true);
-        publishPersonTruth(init_sample, /*force=*/true);
+        publishPersonTruth(init_sample, ecm, /*force=*/true);
         last_apply_sim_s_ = -phase_offset_s_;
     }
 
@@ -251,6 +284,7 @@ public:
     {
         if (!configured_) return;
         applyPendingKinematicToggle(ecm);
+        syncPairedActorLookup(ecm);
         if (reactive_mode_)
         {
             syncTrackedRobots(ecm);
@@ -261,7 +295,7 @@ public:
         {
             sim_time_s_ += dt_s;
         }
-        if (min_update_dt_s_ > 0.0 && has_last_sample_ &&
+        if (min_update_dt_s_ > 0.0 && has_last_sample_ && !actor_force_next_sync_ &&
             (sim_time_s_ - last_apply_sim_s_) < (min_update_dt_s_ - 1e-9))
         {
             return;
@@ -287,7 +321,7 @@ public:
             sample = trajectory_.sample(sim_time_s_);
         }
         applySample(sample, ecm, /*force=*/false);
-        publishPersonTruth(sample, /*force=*/false);
+        publishPersonTruth(sample, ecm, /*force=*/false);
     }
 
 private:
@@ -406,6 +440,74 @@ private:
         spdlog::info("[Gazebo/WalkingPerson] model={} SetKinematic({}) on {} links",
                      model_.Name(ecm), desired, model_links_.size());
     }
+    void syncPairedActorLookup(const gz::sim::EntityComponentManager &ecm)
+    {
+        if (!sync_paired_actor_ || actor_name_.empty() || actor_resolved_) return;
+        auto tryBind = [this, &ecm](const gz::sim::Entity &ent,
+                                    const gz::sim::components::Actor *,
+                                    const gz::sim::components::Name *name_comp) {
+            if (!name_comp || name_comp->Data() != actor_name_) return true;
+            gz::sim::Actor candidate(ent);
+            if (!candidate.Valid(ecm)) return true;
+            actor_ = candidate;
+            world_T_actor_origin_ = actor_.Pose(ecm).value_or(gz::math::Pose3d::Zero);
+            actor_resolved_ = true;
+            actor_force_next_sync_ = true;
+            spdlog::info("[Gazebo/WalkingPerson] model={} paired actor='{}' bound for exact TrajectoryPose sync "
+                         "(z_offset_m={:.3f})",
+                         model_name_, actor_name_, actor_z_offset_m_);
+            return false;
+        };
+        if (!actor_initial_scan_done_)
+        {
+            actor_initial_scan_done_ = true;
+            ecm.Each<gz::sim::components::Actor, gz::sim::components::Name>(tryBind);
+        }
+        else
+        {
+            ecm.EachNew<gz::sim::components::Actor, gz::sim::components::Name>(tryBind);
+        }
+    }
+
+    void applyActorSync(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm, bool force)
+    {
+        if (!actor_resolved_ || !actor_.Valid(ecm)) return;
+        if (!std::isfinite(s.x_m) || !std::isfinite(s.y_m) ||
+            !std::isfinite(s.z_m) || !std::isfinite(s.yaw_rad))
+        {
+            return;
+        }
+        const bool do_force = force || actor_force_next_sync_;
+        actor_force_next_sync_ = false;
+        const double anim_dt_s = std::max(0.0, sim_time_s_ - last_actor_sync_sim_s_);
+        last_actor_sync_sim_s_ = sim_time_s_;
+        if (!s.paused)
+        {
+            actor_walk_time_s_ += anim_dt_s;
+        }
+        const auto anim_state = computeActorAnimState(
+            s.paused, actor_walk_time_s_, actor_stand_time_s_, actor_walk_period_s_, actor_stand_period_s_);
+        const std::string &desired_anim = anim_state.use_walk_anim ? actor_walk_anim_ : actor_stand_anim_;
+        const gz::math::Pose3d world_T_actor(s.x_m, s.y_m, s.z_m + actor_z_offset_m_, 0.0, 0.0, s.yaw_rad);
+        const gz::math::Pose3d actor_origin_T_actor = world_T_actor_origin_.Inverse() * world_T_actor;
+        actor_.SetTrajectoryPose(ecm, actor_origin_T_actor);
+        const bool anim_changed = !has_last_actor_anim_ || desired_anim != last_actor_anim_;
+        if (do_force || anim_changed)
+        {
+            actor_.SetAnimationName(ecm, desired_anim);
+            last_actor_anim_ = desired_anim;
+            has_last_actor_anim_ = true;
+        }
+        if (do_force || anim_changed || !s.paused)
+        {
+            actor_.SetAnimationTime(
+                ecm,
+                std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(anim_state.anim_time_s)));
+            last_actor_anim_time_s_ = anim_state.anim_time_s;
+        }
+    }
+
     void applySample(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm, bool force)
     {
         last_apply_sim_s_ = sim_time_s_;
@@ -421,6 +523,10 @@ private:
                 world_T_person.Rot().Yaw());
             if (!drifted)
             {
+                if (actor_force_next_sync_)
+                {
+                    applyActorSync(s, ecm, /*force=*/true);
+                }
                 return;
             }
         }
@@ -453,9 +559,12 @@ private:
         {
             ecm.SetComponentData<gz::sim::components::JointPositionReset>(right_shoulder_, {s.right_shoulder_rad});
         }
+        applyActorSync(s, ecm, force);
     }
 
-    void publishPersonTruth(const WalkingPersonSample &s, bool force)
+    void publishPersonTruth(const WalkingPersonSample &s,
+                            const gz::sim::EntityComponentManager &ecm,
+                            bool force)
     {
         if (!publish_truth_ || !truth_pub_) return;
         if (!force && last_truth_pub_sim_s_ >= 0.0 &&
@@ -481,7 +590,27 @@ private:
             << ",\"vx\":" << world_vx_mps
             << ",\"vy\":" << world_vy_mps
             << ",\"speed_mps\":" << (s.paused ? 0.0 : s.speed_mps)
-            << ",\"paused\":" << (s.paused ? "true" : "false") << '}';
+            << ",\"paused\":" << (s.paused ? "true" : "false")
+            << ",\"actor_synced\":" << (actor_resolved_ ? "true" : "false");
+        if (actor_resolved_ && actor_.Valid(ecm))
+        {
+            const gz::math::Pose3d world_T_actor_cmd(
+                s.x_m, s.y_m, s.z_m + actor_z_offset_m_, 0.0, 0.0, s.yaw_rad);
+            oss << ",\"actor_x\":" << world_T_actor_cmd.Pos().X()
+                << ",\"actor_y\":" << world_T_actor_cmd.Pos().Y()
+                << ",\"actor_z\":" << world_T_actor_cmd.Pos().Z()
+                << ",\"actor_yaw\":" << world_T_actor_cmd.Rot().Yaw()
+                << ",\"actor_anim\":\"" << last_actor_anim_
+                << "\",\"actor_anim_time_s\":" << last_actor_anim_time_s_;
+            if (const auto actor_world = actor_.WorldPose(ecm); actor_world.has_value())
+            {
+                oss << ",\"actor_world_x\":" << actor_world->Pos().X()
+                    << ",\"actor_world_y\":" << actor_world->Pos().Y()
+                    << ",\"actor_world_z\":" << actor_world->Pos().Z()
+                    << ",\"actor_world_yaw\":" << actor_world->Rot().Yaw();
+            }
+        }
+        oss << '}';
         gz::msgs::StringMsg msg;
         msg.set_data(oss.str());
         truth_pub_.Publish(msg);
@@ -489,6 +618,24 @@ private:
 
     gz::sim::Model model_{gz::sim::kNullEntity};
     std::string model_name_;
+    bool sync_paired_actor_ = true;
+    std::string actor_name_;
+    double actor_z_offset_m_ = 0.900;
+    std::string actor_walk_anim_{"walk"};
+    std::string actor_stand_anim_{"stand"};
+    double actor_walk_period_s_ = 1.083333;
+    double actor_stand_period_s_ = 2.0;
+    bool actor_initial_scan_done_ = false;
+    bool actor_resolved_ = false;
+    bool actor_force_next_sync_ = false;
+    gz::sim::Actor actor_{gz::sim::kNullEntity};
+    gz::math::Pose3d world_T_actor_origin_{gz::math::Pose3d::Zero};
+    double actor_walk_time_s_ = 0.0;
+    double actor_stand_time_s_ = 0.0;
+    double last_actor_anim_time_s_ = 0.0;
+    double last_actor_sync_sim_s_ = 0.0;
+    bool has_last_actor_anim_ = false;
+    std::string last_actor_anim_;
     bool publish_truth_ = false;
     std::string truth_id_;
     std::string truth_role_{"person"};

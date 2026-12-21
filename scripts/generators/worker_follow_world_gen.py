@@ -184,6 +184,37 @@ def _limb_link_xml(
       </link>"""
 
 
+# Subdivide walk trajectories so even standalone SDF playback without WalkingPersonPlugin
+# keeps interior velocity exact under Gazebo's Catmull-Rom spline interpolation.
+ACTOR_WALK_MAX_SUBSEGMENT_S = 0.20
+
+
+def _render_linear_walk_waypoints_xml(
+    ax: float,
+    ay: float,
+    bx: float,
+    by: float,
+    actor_z: float,
+    seg_yaw: float,
+    dur_s: float,
+    max_subsegment_s: float = ACTOR_WALK_MAX_SUBSEGMENT_S,
+) -> str:
+    steps = max(1, int(math.ceil(dur_s / max_subsegment_s)))
+    lines: list[str] = []
+    for k in range(steps + 1):
+        frac = k / steps
+        t = dur_s * frac
+        wx = ax + (bx - ax) * frac
+        wy = ay + (by - ay) * frac
+        lines.append(
+            f"""          <waypoint>
+            <time>{t:.3f}</time>
+            <pose>{wx:.3f} {wy:.3f} {actor_z:.3f} 0 0 {seg_yaw:.4f}</pose>
+          </waypoint>"""
+        )
+    return "\n".join(lines)
+
+
 def render_human_actor_xml(
     actor_name: str,
     pose_xyz_yaw: tuple[float, float, float, float],
@@ -252,16 +283,12 @@ def render_human_actor_xml(
                 traj_id += 1
             if dist > 1e-9:
                 dur = dist / seg_speed
+                wp_block = _render_linear_walk_waypoints_xml(
+                    ax, ay, bx, by, actor_z, seg_yaw, dur
+                )
                 trajectories.append(
                     f"""        <trajectory id="{traj_id}" type="walk">
-          <waypoint>
-            <time>0.000</time>
-            <pose>{ax:.3f} {ay:.3f} {actor_z:.3f} 0 0 {seg_yaw:.4f}</pose>
-          </waypoint>
-          <waypoint>
-            <time>{dur:.3f}</time>
-            <pose>{bx:.3f} {by:.3f} {actor_z:.3f} 0 0 {seg_yaw:.4f}</pose>
-          </waypoint>
+{wp_block}
         </trajectory>"""
                 )
                 traj_id += 1

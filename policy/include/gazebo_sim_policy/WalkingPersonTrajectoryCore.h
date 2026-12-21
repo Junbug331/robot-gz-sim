@@ -259,6 +259,33 @@ inline double signedDistanceToRobotObb2D(double world_pt_query_x_m,
     return std::max(excess_x_m, excess_y_m);
 }
 
+struct WalkingPersonActorAnimState
+{
+    bool use_walk_anim = false;
+    double anim_time_s = 0.0;
+};
+
+inline double wrapAnimTimeSec(double time_s, double period_s)
+{
+    if (!std::isfinite(time_s) || time_s <= 0.0) return 0.0;
+    if (!std::isfinite(period_s) || period_s <= 0.0) return time_s;
+    const double wrapped = std::fmod(time_s, period_s);
+    return (wrapped < 0.0) ? (wrapped + period_s) : wrapped;
+}
+
+inline WalkingPersonActorAnimState computeActorAnimState(bool paused,
+                                                         double walk_time_s,
+                                                         double stand_time_s,
+                                                         double walk_period_s,
+                                                         double stand_period_s)
+{
+    if (paused)
+    {
+        return WalkingPersonActorAnimState{false, wrapAnimTimeSec(stand_time_s, stand_period_s)};
+    }
+    return WalkingPersonActorAnimState{true, wrapAnimTimeSec(walk_time_s, walk_period_s)};
+}
+
 struct WalkingPersonSample
 {
     double x_m = 0.0;
