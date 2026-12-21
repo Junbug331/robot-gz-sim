@@ -166,7 +166,11 @@ class GazeboModelConformanceTests(unittest.TestCase):
                     self.assertAlmostEqual(float(cfg["max_range_m"]), 25.0, places=6)
                     self.assertAlmostEqual(float(cfg["range_noise_std_m"]), 0.003, places=6)
                     self.assertAlmostEqual(float(cfg["range_noise_per_m"]), 0.0004, places=6)
-                    self.assertAlmostEqual(float(cfg["range_bias_rw_std"]), 0.0005, places=6)
+                    if stem == "lifter_amr":
+                        self.assertAlmostEqual(float(cfg["range_bias_rw_std"]), 0.000018, places=7)
+                        self.assertAlmostEqual(float(cfg["range_bias_corr_time_s"]), 1200.0, places=3)
+                    else:
+                        self.assertAlmostEqual(float(cfg["range_bias_rw_std"]), 0.0005, places=6)
 
     @staticmethod
     def _binary_stl_xy_bbox(stl_path: Path) -> tuple[float, float, float, float]:

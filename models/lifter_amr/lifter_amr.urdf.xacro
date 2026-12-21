@@ -125,7 +125,7 @@
   <xacro:property name="gpu_sub_rate_hz" value="${15.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
   <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0004}"/>
-  <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0005}"/>
+  <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.000018}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="rig93_cal" value="${str('$(arg rig93_calibrated_lidar_mounts)').lower() == 'true'}"/>
   <xacro:property name="l0_x" value="-0.592210"/>
@@ -637,7 +637,7 @@
         <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
         <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
         <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
-        <range_bias_corr_time_s>120.0</range_bias_corr_time_s>
+        <range_bias_corr_time_s>1200.0</range_bias_corr_time_s>
         <heavy_tail_prob>$(arg lidar_heavy_tail_prob)</heavy_tail_prob>
         <heavy_tail_std_m>0.012</heavy_tail_std_m>
         <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>
@@ -714,7 +714,7 @@
           <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
           <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
           <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
-          <range_bias_corr_time_s>120.0</range_bias_corr_time_s>
+          <range_bias_corr_time_s>1200.0</range_bias_corr_time_s>
           <heavy_tail_prob>$(arg lidar_heavy_tail_prob)</heavy_tail_prob>
           <heavy_tail_std_m>0.012</heavy_tail_std_m>
           <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>

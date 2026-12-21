@@ -230,6 +230,37 @@ class LifterXacroContractTests(unittest.TestCase):
             self.assertAlmostEqual(float(lp.findtext("edge_stray_prob", "0")), 0.04, places=6)
             self.assertAlmostEqual(float(lp.findtext("lone_ghost_rate_per_scan", "0")), 0.08, places=6)
 
+    def test_lifter_tim571_range_bias_drift_calibrated(self) -> None:
+        import yaml
+
+        root = ET.parse(LIFTER_XACRO).getroot()
+        args_def = {el.attrib["name"]: el.attrib.get("default", "") for el in root.findall(f"{{{XACRO_NS}}}arg")}
+        props = {el.attrib["name"]: el.attrib.get("value", "") for el in root.findall(f"{{{XACRO_NS}}}property")}
+
+        std0_def = _eval_xacro_expr(props["lidar_std0"], {}, args_def)
+        bias_def = _eval_xacro_expr(props["lidar_bias_rw"], {"lidar_std0": std0_def}, args_def)
+        self.assertAlmostEqual(float(bias_def), 0.000018, places=7)
+
+        args_zero = dict(args_def)
+        args_zero["lidar_noise_std_m"] = "0.0"
+        std0_zero = _eval_xacro_expr(props["lidar_std0"], {}, args_zero)
+        bias_zero = _eval_xacro_expr(props["lidar_bias_rw"], {"lidar_std0": std0_zero}, args_zero)
+        self.assertEqual(float(bias_zero), 0.0)
+
+        lidar_plugins = [
+            p for p in root.findall(".//plugin") if p.attrib.get("filename") == "libSweptLidarPlugin.so"
+        ]
+        self.assertEqual(len(lidar_plugins), 2)
+        for lp in lidar_plugins:
+            self.assertEqual(lp.findtext("range_bias_rw_std"), "${lidar_bias_rw}")
+            self.assertAlmostEqual(float(lp.findtext("range_bias_corr_time_s", "0")), 1200.0, places=3)
+
+        mdata = yaml.safe_load((MODULE_ROOT / "models" / "lifter_amr" / "model.yaml").read_text(encoding="utf-8"))
+        for sensor in ("lidar_0", "lidar_1"):
+            scfg = mdata["sensors"][sensor]
+            self.assertAlmostEqual(float(scfg["range_bias_rw_std"]), 0.000018, places=7)
+            self.assertAlmostEqual(float(scfg["range_bias_corr_time_s"]), 1200.0, places=3)
+
 
 class DiffDrivePluginContractTests(unittest.TestCase):
     def test_config_and_plugin_support_electrical_ceiling_dock_hold_and_lockfree_faults(self) -> None:
