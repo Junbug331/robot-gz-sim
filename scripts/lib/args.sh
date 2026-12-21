@@ -274,12 +274,11 @@ validate_sim_args() {
         swept|gpu_lidar|auto) ;;
         *) echo "[run_gazebo_sim] REFUSED: unsupported --lidar-backend '${LIDAR_BACKEND}' (expected swept|gpu_lidar|auto)" >&2; exit 2 ;;
     esac
-    case "$WRIST_CAMERA_MODEL" in
-        "") ;;
-        d435|realsense_d435) WRIST_CAMERA_MODEL="realsense_d435" ;;
-        gemini_336|gemini336|orbbec_gemini_336) WRIST_CAMERA_MODEL="orbbec_gemini_336" ;;
-        *) echo "[run_gazebo_sim] REFUSED: unsupported --wrist-camera '${WRIST_CAMERA_MODEL}' (expected realsense_d435|orbbec_gemini_336|d435|gemini_336)" >&2; exit 2 ;;
-    esac
+    if [ -n "$WRIST_CAMERA_MODEL" ]; then
+        local _wcam_resolved
+        _wcam_resolved="$(resolve_wrist_camera_from_registry "$WRIST_CAMERA_MODEL")" || exit $?
+        IFS=$'\t' read -r WRIST_CAMERA_MODEL _ <<<"$_wcam_resolved"
+    fi
     case "$DEPTH_MODE" in
         auto|cpu|gpu) ;;
         *) echo "[run_gazebo_sim] REFUSED: unsupported --depth-mode '${DEPTH_MODE}' (expected cpu|gpu|auto)" >&2; exit 2 ;;

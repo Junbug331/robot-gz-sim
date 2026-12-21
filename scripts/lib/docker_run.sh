@@ -86,10 +86,8 @@ _append_depth_source_arg() {
     if [ "${MODEL_GPU_ONLY_DEPTH:-0}" -eq 1 ]; then
         if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
             local eff_model="${WRIST_CAMERA_MODEL:-${MODEL_FRONT_DEPTH_MODEL:-}}"
-            local cam_label="RealSense D435"
-            if [ "$eff_model" = "orbbec_gemini_336" ]; then
-                cam_label="Orbbec Gemini 336"
-            fi
+            local cam_label
+            cam_label="$(depth_camera_display_name_from_registry "$eff_model")"
             echo "[run_gazebo_sim] REFUSED: robot '${ROBOT_STEM}' uses ${cam_label} GPU depth only (no analytic CPU depth)" >&2
             exit 2
         fi

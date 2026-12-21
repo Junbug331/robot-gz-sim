@@ -7,6 +7,8 @@ from typing import NamedTuple
 
 import yaml
 
+from launch_lib.sensor_registry import resolve_depth_camera
+
 REQUIRED_DEFAULT_KEYS = ("enable_lidar_1", "imu_latency_s", "watchdog_ms", "lidar_noise_std_m")
 EXPECTED_MODEL_SCHEMA_VERSION = 1
 _ROS_NS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -200,10 +202,9 @@ def _parse_depth_t_color_from_depth_opt_m(
     cfg = raw if isinstance(raw, dict) else {}
     val = cfg.get("t_color_from_depth_opt_m")
     if val is None:
-        if sensor_model == "realsense_d435":
-            return [0.015, 0.0, 0.0]
-        if sensor_model == "orbbec_gemini_336":
-            return [-0.014005, 0.000005, -0.001663]
+        spec = resolve_depth_camera(sensor_model)
+        if spec and "t_color_from_depth_opt_m" in spec:
+            return [float(v) for v in spec["t_color_from_depth_opt_m"]]
         return [-0.059, 0.0, 0.0]
     if not isinstance(val, (list, tuple)) or len(val) != 3:
         raise RuntimeError(f"invalid sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}': expected 3 floats")

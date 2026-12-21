@@ -341,6 +341,28 @@ def interactive_menu(robots: list[dict], worlds: list[dict], fleets: list[dict],
     return ops.interactive_menu(robots, worlds, fleets, gpu_name, free_port, pick_index)
 
 
+def _discover_wrist_camera_choices() -> list[str]:
+    reg_path = MODELS_DIR / "common" / "sensor_registry.yaml"
+    if yaml is not None and reg_path.is_file():
+        try:
+            doc = yaml.safe_load(reg_path.read_text(encoding="utf-8")) or {}
+            cams = doc.get("depth_cameras") if isinstance(doc.get("depth_cameras"), dict) else {}
+            out: list[str] = []
+            for canon, spec in cams.items():
+                if not isinstance(spec, dict) or not spec.get("swappable_wrist"):
+                    continue
+                out.append(str(canon))
+                for alias in spec.get("aliases") or []:
+                    tok = str(alias).strip().lower()
+                    if tok and tok not in out:
+                        out.append(tok)
+            if out:
+                return out
+        except Exception:
+            pass
+    return ["realsense_d435", "d435", "orbbec_gemini_336", "gemini_336", "gemini336"]
+
+
 def _build_launch_parser(free_port: int | None, prog: str = "sim.sh") -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
@@ -375,7 +397,7 @@ def _build_launch_parser(free_port: int | None, prog: str = "sim.sh") -> argpars
     parser.add_argument("--gpu", choices=["auto", "nvidia", "cpu"], default="auto", help="GPU acceleration mode (default: auto)")
     parser.add_argument("--gpu-runtime", choices=["auto", "gpus", "runtime"], default=None, help="Docker GPU mode: auto, gpus (--gpus all), runtime (--runtime=nvidia)")
     parser.add_argument("--lidar-backend", choices=["auto", "gpu_lidar", "swept"], default=None, help="2D LiDAR backend: auto (gpu_lidar on GPU), gpu_lidar, or swept")
-    parser.add_argument("--wrist-camera", choices=["realsense_d435", "d435", "orbbec_gemini_336", "gemini_336", "gemini336"], default=None, help="Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336")
+    parser.add_argument("--wrist-camera", choices=_discover_wrist_camera_choices(), default=None, help="Swappable TB3 wrist camera from models/common/sensor_registry.yaml")
     parser.add_argument("--list-robots", "--list-models", action="store_true", help="List detected 3D robot models")
     parser.add_argument("--list-worlds", action="store_true", help="List detected simulation worlds")
     parser.add_argument("--list-fleets", action="store_true", help="List detected fleet configs")

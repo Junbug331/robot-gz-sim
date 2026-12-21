@@ -70,6 +70,54 @@ PY
     MODEL_FRONT_DEPTH_MODEL="${MODEL_FRONT_DEPTH_MODEL:-}"
 }
 
+resolve_wrist_camera_from_registry() {
+    local raw_model="$1"
+    local registry_yaml="${SIM_DIR}/models/common/sensor_registry.yaml"
+    python3 -B - "$registry_yaml" "$raw_model" <<'PY'
+import sys, yaml
+reg_path, raw = sys.argv[1], sys.argv[2].strip().lower()
+with open(reg_path, encoding="utf-8") as fh:
+    doc = yaml.safe_load(fh) or {}
+cams = doc.get("depth_cameras") if isinstance(doc.get("depth_cameras"), dict) else {}
+alias_map = {}
+for canon, spec in cams.items():
+    if not isinstance(spec, dict) or not spec.get("swappable_wrist"):
+        continue
+    alias_map[str(canon).lower()] = (str(canon), str(spec.get("display_name") or canon))
+    for alias in spec.get("aliases") or []:
+        alias_map[str(alias).strip().lower()] = (str(canon), str(spec.get("display_name") or canon))
+if raw not in alias_map:
+    expected = "|".join(sorted(alias_map.keys()))
+    print(f"[run_gazebo_sim] REFUSED: unsupported --wrist-camera '{sys.argv[2]}' (expected {expected})", file=sys.stderr)
+    sys.exit(2)
+canon, disp = alias_map[raw]
+print(f"{canon}\t{disp}")
+PY
+}
+
+depth_camera_display_name_from_registry() {
+    local raw_model="$1"
+    local registry_yaml="${SIM_DIR}/models/common/sensor_registry.yaml"
+    python3 -B - "$registry_yaml" "$raw_model" <<'PY'
+import sys, yaml
+reg_path, raw = sys.argv[1], sys.argv[2].strip().lower()
+try:
+    with open(reg_path, encoding="utf-8") as fh:
+        doc = yaml.safe_load(fh) or {}
+    cams = doc.get("depth_cameras") if isinstance(doc.get("depth_cameras"), dict) else {}
+    for canon, spec in cams.items():
+        if not isinstance(spec, dict):
+            continue
+        names = [str(canon).lower()] + [str(a).strip().lower() for a in (spec.get("aliases") or [])]
+        if raw in names and spec.get("display_name"):
+            print(str(spec["display_name"]))
+            sys.exit(0)
+except Exception:
+    pass
+print("RealSense D435")
+PY
+}
+
 resolve_builtin_world() {
     local arg="$1"
     if [ -z "$arg" ] || [ "$arg" = "." ] || [ "$arg" = ".." ] || [[ "$arg" == /* ]] || [[ "$arg" == *..* ]] || [[ "$arg" == *\\* ]]; then

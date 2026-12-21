@@ -1,0 +1,171 @@
+# Canonical sensor catalog for robot-gz-sim.
+# Single source of truth for swappable depth cameras and 2D LiDAR presets across
+# launch_lib, host CLI scripts, and xacro/model parity tests.
+schema_version: 1
+
+depth_cameras:
+  realsense_d455:
+    display_name: "Intel RealSense D455"
+    aliases: ["d455"]
+    swappable_wrist: false
+    gpu_only_depth: false
+    baseline_m: 0.095
+    min_depth_m: 0.35
+    max_depth_m: 6.0
+    t_color_from_depth_opt_m: [-0.059, 0.0, 0.0]
+    default_subpixel_rms_px: 0.08
+    xacro_file: "realsense_d455.urdf.xacro"
+    xacro_macro: "realsense_d455"
+
+  realsense_d435:
+    display_name: "RealSense D435"
+    aliases: ["d435"]
+    swappable_wrist: true
+    gpu_only_depth: true
+    baseline_m: 0.050
+    min_depth_m: 0.195
+    max_depth_m: 10.0
+    t_color_from_depth_opt_m: [0.015, 0.0, 0.0]
+    default_subpixel_rms_px: 0.08
+    wrist_mass_kg: 0.097
+    xacro_file: "realsense_d435.urdf.xacro"
+    xacro_macro: "realsense_d435"
+
+  orbbec_gemini_336:
+    display_name: "Orbbec Gemini 336"
+    aliases: ["gemini_336", "gemini336"]
+    swappable_wrist: true
+    gpu_only_depth: true
+    baseline_m: 0.050
+    min_depth_m: 0.10
+    max_depth_m: 20.0
+    t_color_from_depth_opt_m: [-0.014005, 0.000005, -0.001663]
+    default_subpixel_rms_px: 0.06
+    wrist_mass_kg: 0.124
+    xacro_file: "orbbec_gemini_336.urdf.xacro"
+    xacro_macro: "orbbec_gemini_336"
+
+lidars_2d:
+  lds_01:
+    display_name: "ROBOTIS HLS-LFCD-LDS (LDS-01)"
+    aliases: []
+    swappable_tb3: true
+    fov_deg: 360.0
+    beams: 360
+    rate_hz: 5.0
+    sweep_direction: 1
+    min_range_m: 0.12
+    max_range_m: 3.5
+    range_noise_std_m: 0.005
+    range_noise_per_m: 0.015
+    low_remission_max_range_m: 0.0
+    mass_kg: 0.125
+    housing_mesh: "turtlebot3/lds.stl"
+
+  lds_02:
+    display_name: "ROBOTIS LDS-02"
+    aliases: []
+    swappable_tb3: true
+    fov_deg: 360.0
+    beams: 360
+    rate_hz: 5.0
+    sweep_direction: 1
+    min_range_m: 0.16
+    max_range_m: 8.0
+    range_noise_std_m: 0.005
+    range_noise_per_m: 0.010
+    low_remission_max_range_m: 0.0
+    mass_kg: 0.131
+    housing_mesh: "turtlebot3/lds.stl"
+
+  lds_03:
+    display_name: "ROBOTIS LDS-03"
+    aliases: []
+    swappable_tb3: true
+    fov_deg: 360.0
+    beams: 400
+    rate_hz: 10.0
+    sweep_direction: 1
+    min_range_m: 0.05
+    max_range_m: 12.0
+    range_noise_std_m: 0.010
+    range_noise_per_m: 0.003
+    low_remission_max_range_m: 0.0
+    mass_kg: 0.125
+    housing_mesh: "turtlebot3/lds.stl"
+
+  ydlidar_tg50:
+    display_name: "YDLIDAR TG50"
+    aliases: []
+    swappable_tb3: true
+    fov_deg: 360.0
+    beams: 2857
+    rate_hz: 7.0
+    sweep_direction: 1
+    min_range_m: 0.05
+    max_range_m: 50.0
+    range_noise_std_m: 0.015
+    range_noise_per_m: 0.005
+    low_remission_max_range_m: 0.0
+    mass_kg: 0.140
+    housing_mesh: "lidar_ydlidar_tg_housing.stl"
+
+  ydlidar_tg15:
+    display_name: "YDLIDAR TG15"
+    aliases: []
+    swappable_tb3: true
+    fov_deg: 360.0
+    beams: 2857
+    rate_hz: 7.0
+    sweep_direction: 1
+    min_range_m: 0.05
+    max_range_m: 15.0
+    range_noise_std_m: 0.010
+    range_noise_per_m: 0.004
+    low_remission_max_range_m: 0.0
+    mass_kg: 0.140
+    housing_mesh: "lidar_ydlidar_tg_housing.stl"
+
+  rplidar_s3:
+    display_name: "SLAMTEC RPLIDAR S3"
+    aliases: []
+    swappable_tb3: true
+    fov_deg: 360.0
+    beams: 3200
+    rate_hz: 10.0
+    sweep_direction: 1
+    min_range_m: 0.05
+    max_range_m: 40.0
+    range_noise_std_m: 0.008
+    range_noise_per_m: 0.001
+    low_remission_max_range_m: 15.0
+    mass_kg: 0.115
+    housing_mesh: "lidar_rplidar_s3_housing.stl"
+
+  sick_tim571:
+    display_name: "SICK TiM571"
+    aliases: ["tim571"]
+    swappable_tb3: false
+    fov_deg: 270.0
+    beams: 811
+    rate_hz: 15.0
+    sweep_direction: 1
+    min_range_m: 0.05
+    max_range_m: 25.0
+    range_noise_std_m: 0.006
+    range_noise_per_m: 0.0004
+    low_remission_max_range_m: 0.0
+
+  ldrobot_stl27l:
+    display_name: "LDROBOT STL-27L"
+    aliases: ["stl27l"]
+    swappable_tb3: false
+    fov_deg: 360.0
+    beams: 2160
+    rate_hz: 9.895
+    sweep_direction: -1
+    min_range_m: 0.03
+    max_range_m: 25.0
+    range_noise_std_m: 0.0016
+    range_noise_per_m: 0.0012
+    low_remission_max_range_m: 10.0

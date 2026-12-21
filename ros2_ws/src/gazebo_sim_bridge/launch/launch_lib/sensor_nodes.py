@@ -7,48 +7,20 @@ import re
 import yaml
 
 from launch_lib.model_loader import camera_info_topic_for, resolve_d455_min_depth_m, xacro_declares_arg
+from launch_lib.sensor_registry import (
+    get_depth_camera_display_name,
+    get_swappable_lidar_presets,
+    get_swappable_wrist_camera_presets,
+    is_gpu_only_depth_camera,
+    normalize_wrist_camera_model,
+    resolve_depth_camera,
+)
 from launch_lib.world_setup import resolve_bridge_script
 
 _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 _MAX_DEPTH_WIDTH = 4096
 _MAX_DEPTH_HEIGHT = 2048
 _MAX_DEPTH_PIXELS = 4194304
-
-_SWAPPABLE_LIDAR_PRESETS = {
-    "lds_02": {"beams": 360, "rate_hz": 5.0, "min_range_m": 0.16, "max_range_m": 8.0, "range_noise_per_m": 0.010},
-    "ydlidar_tg50": {"beams": 2857, "rate_hz": 7.0, "min_range_m": 0.05, "max_range_m": 50.0, "range_noise_per_m": 0.005},
-    "ydlidar_tg15": {"beams": 2857, "rate_hz": 7.0, "min_range_m": 0.05, "max_range_m": 15.0, "range_noise_per_m": 0.004},
-    "rplidar_s3": {"beams": 3200, "rate_hz": 10.0, "min_range_m": 0.05, "max_range_m": 40.0, "range_noise_per_m": 0.001},
-}
-
-_WRIST_CAMERA_ALIASES = {
-    "d435": "realsense_d435",
-    "realsense_d435": "realsense_d435",
-    "gemini_336": "orbbec_gemini_336",
-    "gemini336": "orbbec_gemini_336",
-    "orbbec_gemini_336": "orbbec_gemini_336",
-}
-
-_SWAPPABLE_WRIST_CAMERA_PRESETS = {
-    "orbbec_gemini_336": {
-        "model": "orbbec_gemini_336",
-        "baseline_m": 0.050,
-        "min_depth_m": 0.10,
-        "max_depth_m": 20.0,
-        "t_color_from_depth_opt_m": [-0.014005, 0.000005, -0.001663],
-        "default_subpixel_rms_px": 0.06,
-    },
-}
-
-
-def normalize_wrist_camera_model(raw: str) -> str:
-    tok = (raw or "").strip().lower()
-    if not tok:
-        return ""
-    if tok not in _WRIST_CAMERA_ALIASES:
-        valid = ", ".join(sorted(_WRIST_CAMERA_ALIASES.keys()))
-        raise RuntimeError(f"invalid wrist_camera_model '{raw}' (expected: {valid})")
-    return _WRIST_CAMERA_ALIASES[tok]
 
 
 def resolve_arg(context, name: str, fallback: str, LaunchConfiguration) -> str:
@@ -184,11 +156,11 @@ def resolve_sensor_options(
     is_gpu_only_depth = bool(kinematics.get("gpu_only_depth", False)) or (
         front_depth_cfg["present"]
         and not back_depth_cfg["present"]
-        and eff_front_model in ("realsense_d435", "orbbec_gemini_336")
+        and is_gpu_only_depth_camera(eff_front_model)
     )
     if enable_depth and is_gpu_only_depth and not is_rendered_depth:
         if depth_mode == "cpu":
-            cam_label = "Orbbec Gemini 336" if eff_front_model == "orbbec_gemini_336" else "RealSense D435"
+            cam_label = get_depth_camera_display_name(eff_front_model)
             raise RuntimeError(
                 f"robot '{robot}' uses {cam_label} GPU depth only (no analytic CPU depth); omit depth_mode:=cpu"
             )
@@ -267,7 +239,7 @@ def resolve_sensor_options(
             _resolve_with_realism(
                 context,
                 "d455_subpixel_rms_px",
-                "0.06" if wrist_camera_model == "orbbec_gemini_336" else "0.08",
+                str((resolve_depth_camera(eff_front_model) or {}).get("default_subpixel_rms_px", 0.08)),
                 realism_ov,
                 LaunchConfiguration,
             )
@@ -491,10 +463,11 @@ def build_gpu_lidar_actions(
     def _lval(name: str, fallback: str) -> str:
         return _resolve_with_realism(context, name, fallback, realism_ov, LaunchConfiguration)
 
+    swappable_lidars = get_swappable_lidar_presets()
     for sid, lkey, gzs1_port, ros2_alias, lseed in lidar_slots:
         lspec = dict(kinematics[lkey])
-        if sid == 0 and lidar_model_val in _SWAPPABLE_LIDAR_PRESETS and xacro_declares_arg(xacro_path, "lidar_model"):
-            lspec.update(_SWAPPABLE_LIDAR_PRESETS[lidar_model_val])
+        if sid == 0 and lidar_model_val in swappable_lidars and xacro_declares_arg(xacro_path, "lidar_model"):
+            lspec.update(swappable_lidars[lidar_model_val])
         eff_rate_hz = _lval("lidar_scan_rate_hz", str(lspec["rate_hz"]))
         eff_noise_per_m = "0.0" if zero_lidar_noise else _lval("lidar_noise_per_m", str(lspec["range_noise_per_m"]))
         eff_bias_rw = "0.0" if zero_lidar_noise else str(lspec["range_bias_rw_std"])
@@ -631,7 +604,7 @@ def build_depth_and_camera_actions(
         back_cfg = kinematics["back_depth"]
         front_t_opt = list(kinematics["front_depth_t_color_from_depth_opt_m"])
         wrist_cam_model = sensor_opts.get("wrist_camera_model", "")
-        wrist_preset = _SWAPPABLE_WRIST_CAMERA_PRESETS.get(wrist_cam_model)
+        wrist_preset = get_swappable_wrist_camera_presets().get(wrist_cam_model)
         if front_cfg["present"] and wrist_preset:
             front_cfg["model"] = wrist_preset["model"]
             front_cfg["baseline_m"] = wrist_preset["baseline_m"]
