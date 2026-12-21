@@ -56,7 +56,14 @@ emit_sim_fail() {
 export HOME="/tmp/gazebo_home_$$"
 export XDG_RUNTIME_DIR="/tmp/gazebo_xdg_$$"
 export ROS_HOME="/tmp/gazebo_ros_$$"
-export GZ_SIM_RESOURCE_PATH="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage:/opt/gazebo_sim/worlds/vision_lidar${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
+_GZ_RES="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds"
+if [ -d /opt/gazebo_sim/worlds ]; then
+    for _wdir in /opt/gazebo_sim/worlds/*; do
+        [ -d "$_wdir" ] || continue
+        _GZ_RES="${_GZ_RES}:${_wdir}"
+    done
+fi
+export GZ_SIM_RESOURCE_PATH="${_GZ_RES}${GZ_SIM_RESOURCE_PATH:+:${GZ_SIM_RESOURCE_PATH}}"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 chmod 0700 "$HOME" "$XDG_RUNTIME_DIR" "$ROS_HOME"
 

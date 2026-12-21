@@ -135,7 +135,7 @@ assemble_docker_run_args() {
         -e "GAZEBO_SIM_RMW=${RMW_ARG}"
         -e "GAZEBO_SIM_SEED=${SIM_SEED}"
         -e "GAZEBO_SIM_BRIDGE_DIR=/run/gazebo_sim_bridge"
-        -e "GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage:/opt/gazebo_sim/worlds/vision_lidar"
+        -e "GZ_SIM_RESOURCE_PATH=$(build_gz_resource_path "$SIM_DIR" /opt/gazebo_sim 1)"
     )
     if [ "$TRANSPORT_MODE" = "ros2" ] || [ "$TRANSPORT_MODE" = "both" ]; then
         DOCKER_ARGS+=(

@@ -118,6 +118,26 @@ print("RealSense D435")
 PY
 }
 
+build_gz_resource_path() {
+    local host_root="$1"
+    local emit_root="${2:-$host_root}"
+    local include_jetty="${3:-1}"
+    local res="${emit_root}/models"
+    if [ "$include_jetty" -eq 1 ]; then
+        res="${res}:${emit_root}/models/jetty_demo"
+    fi
+    res="${res}:${emit_root}/worlds"
+    if [ -d "${host_root}/worlds" ]; then
+        local _wdir _wbase
+        while IFS= read -r _wdir; do
+            [ -n "$_wdir" ] || continue
+            _wbase="$(basename "$_wdir")"
+            res="${res}:${emit_root}/worlds/${_wbase}"
+        done < <(find "${host_root}/worlds" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | LC_ALL=C sort)
+    fi
+    printf '%s\n' "$res"
+}
+
 resolve_builtin_world() {
     local arg="$1"
     if [ -z "$arg" ] || [ "$arg" = "." ] || [ "$arg" = ".." ] || [[ "$arg" == /* ]] || [[ "$arg" == *..* ]] || [[ "$arg" == *\\* ]]; then
@@ -151,8 +171,7 @@ handle_sim_query_cli() {
         exit 0
     fi
     if [ "$PRINT_RESOURCE_PATH" -eq 1 ]; then
-        printf '%s/models:%s/worlds:%s/worlds/basic:%s/worlds/warehouse:%s/worlds/factory:%s/worlds/docking:%s/worlds/human_interaction:%s/worlds/rolltainer:%s/worlds/cp_on_cells:%s/worlds/narrow_passage:%s/worlds/vision_lidar\n' \
-            "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR" "$SIM_DIR"
+        build_gz_resource_path "$SIM_DIR" "$SIM_DIR" 0
         exit 0
     fi
     if [ -n "$RESOLVE_WORLD" ]; then

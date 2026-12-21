@@ -168,6 +168,7 @@ robot-gz-sim/
 ## 7. Docs
 
 - [adapters/README.md](adapters/README.md) — Two-shell manual tutorial (Host Gazebo + separate client container)
+- [docs/EXTENDING.md](docs/EXTENDING.md) — How to add a world, robot model, sensor, plugin, or client adapter
 - [CONTRACT.md](CONTRACT.md) — Module boundaries & stability rules
 - [PROTOCOL.md](PROTOCOL.md) — GZS1 binary protocol & port map
 - [ROS2_QUICKSTART.md](ROS2_QUICKSTART.md) — Nav2, `slam_toolbox`, and RViz2 guide

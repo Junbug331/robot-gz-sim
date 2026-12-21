@@ -22,136 +22,106 @@ find_package(gz-math REQUIRED)
 find_package(gz-common REQUIRED)
 find_package(sdformat REQUIRED)
 
-add_library(SweptLidarPlugin SHARED
-    swept_lidar/SweptLidarWorldCache.cpp
-    swept_lidar/SweptLidarRaycaster.cpp
-    swept_lidar/SweptLidarPlugin.cpp
-)
-target_include_directories(SweptLidarPlugin PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
-)
-target_link_libraries(SweptLidarPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-math::gz-math
-    gz-common::gz-common
-    sdformat::sdformat
-)
-target_compile_options(SweptLidarPlugin PRIVATE -Wall -Wextra -Werror=switch)
-
-add_library(DiffDriveFidelityPlugin SHARED
-    diff_drive_fidelity/DiffDriveEncoderModel.cpp
-    diff_drive_fidelity/DiffDriveFidelityConfig.cpp
-    diff_drive_fidelity/DiffDriveFidelityPlugin.cpp
-)
-target_include_directories(DiffDriveFidelityPlugin PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/diff_drive_fidelity
-)
-target_link_libraries(DiffDriveFidelityPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-math::gz-math
-    gz-common::gz-common
-    sdformat::sdformat
-)
-target_compile_options(DiffDriveFidelityPlugin PRIVATE -Wall -Wextra -Werror=switch)
-
 find_package(spdlog REQUIRED)
-add_library(OrgoDeckPlugin SHARED orgo_lift/OrgoDeckPlugin.cpp ../cpp/orgo_lift/OrgoDeckController.cpp)
-target_include_directories(OrgoDeckPlugin PRIVATE ../cpp/orgo_lift)
-target_link_libraries(OrgoDeckPlugin PRIVATE gz-sim::gz-sim gz-plugin::register spdlog::spdlog)
-target_compile_options(OrgoDeckPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-add_library(Gzs1ArmPlugin SHARED gazebo_arm/Gzs1ArmPlugin.cpp)
-target_include_directories(Gzs1ArmPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_arm)
-target_link_libraries(Gzs1ArmPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-common::gz-common
-    sdformat::sdformat
-)
-target_compile_options(Gzs1ArmPlugin PRIVATE -Wall -Wextra -Werror=switch)
+# Plain helper to register a Gazebo Sim system plugin with standard flags and install rule.
+function(gazebo_sim_add_plugin target)
+    cmake_parse_arguments(ARG "" "" "SOURCES;INCLUDES;LIBS" ${ARGN})
+    add_library(${target} SHARED ${ARG_SOURCES})
+    if(ARG_INCLUDES)
+        target_include_directories(${target} PRIVATE ${ARG_INCLUDES})
+    endif()
+    target_link_libraries(${target} PRIVATE ${ARG_LIBS})
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Werror=switch)
+    install(TARGETS ${target} LIBRARY DESTINATION lib)
+endfunction()
 
-add_library(Gzs1GripperPlugin SHARED gazebo_gripper/Gzs1GripperPlugin.cpp)
-target_include_directories(Gzs1GripperPlugin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_gripper)
-target_link_libraries(Gzs1GripperPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-common::gz-common
-    sdformat::sdformat
+gazebo_sim_add_plugin(SweptLidarPlugin
+    SOURCES
+        swept_lidar/SweptLidarWorldCache.cpp
+        swept_lidar/SweptLidarRaycaster.cpp
+        swept_lidar/SweptLidarPlugin.cpp
+    INCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-math::gz-math gz-common::gz-common sdformat::sdformat
 )
-target_compile_options(Gzs1GripperPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-add_library(WalkingPersonPlugin SHARED walking_person/WalkingPersonPlugin.cpp)
-target_link_libraries(WalkingPersonPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-math::gz-math
-    sdformat::sdformat
-    spdlog::spdlog
+gazebo_sim_add_plugin(DiffDriveFidelityPlugin
+    SOURCES
+        diff_drive_fidelity/DiffDriveEncoderModel.cpp
+        diff_drive_fidelity/DiffDriveFidelityConfig.cpp
+        diff_drive_fidelity/DiffDriveFidelityPlugin.cpp
+    INCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/diff_drive_fidelity
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-math::gz-math gz-common::gz-common sdformat::sdformat
 )
-target_compile_options(WalkingPersonPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-add_library(DepthCameraPlugin SHARED depth_camera/DepthCameraPlugin.cpp)
-target_include_directories(DepthCameraPlugin PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/depth_camera
+gazebo_sim_add_plugin(OrgoDeckPlugin
+    SOURCES
+        orgo_lift/OrgoDeckPlugin.cpp
+        ../cpp/orgo_lift/OrgoDeckController.cpp
+    INCLUDES
+        ../cpp/orgo_lift
+    LIBS
+        gz-sim::gz-sim gz-plugin::register spdlog::spdlog
 )
-target_link_libraries(DepthCameraPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-math::gz-math
-    sdformat::sdformat
-    spdlog::spdlog
-)
-target_compile_options(DepthCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-add_library(FisheyeCameraPlugin SHARED fisheye_camera/FisheyeCameraPlugin.cpp)
-target_link_libraries(FisheyeCameraPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    sdformat::sdformat
-    spdlog::spdlog
+gazebo_sim_add_plugin(Gzs1ArmPlugin
+    SOURCES gazebo_arm/Gzs1ArmPlugin.cpp
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_arm
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-common::gz-common sdformat::sdformat
 )
-target_compile_options(FisheyeCameraPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-add_library(ContactMonitorPlugin SHARED contact_monitor/ContactMonitorPlugin.cpp)
-target_include_directories(ContactMonitorPlugin PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/contact_monitor
+gazebo_sim_add_plugin(Gzs1GripperPlugin
+    SOURCES gazebo_gripper/Gzs1GripperPlugin.cpp
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/gazebo_gripper
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-common::gz-common sdformat::sdformat
 )
-target_link_libraries(ContactMonitorPlugin PRIVATE
-    gazebo_sim_policy::gazebo_sim_policy
-    gz-sim::gz-sim
-    gz-plugin::register
-    gz-transport::gz-transport
-    gz-msgs::gz-msgs
-    gz-common::gz-common
-    sdformat::sdformat
-)
-target_compile_options(ContactMonitorPlugin PRIVATE -Wall -Wextra -Werror=switch)
 
-install(TARGETS SweptLidarPlugin DiffDriveFidelityPlugin OrgoDeckPlugin Gzs1ArmPlugin Gzs1GripperPlugin WalkingPersonPlugin DepthCameraPlugin FisheyeCameraPlugin ContactMonitorPlugin
-    LIBRARY DESTINATION lib
+gazebo_sim_add_plugin(WalkingPersonPlugin
+    SOURCES walking_person/WalkingPersonPlugin.cpp
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-math::gz-math sdformat::sdformat spdlog::spdlog
+)
+
+gazebo_sim_add_plugin(DepthCameraPlugin
+    SOURCES depth_camera/DepthCameraPlugin.cpp
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/depth_camera
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-math::gz-math sdformat::sdformat spdlog::spdlog
+)
+
+gazebo_sim_add_plugin(FisheyeCameraPlugin
+    SOURCES fisheye_camera/FisheyeCameraPlugin.cpp
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs sdformat::sdformat spdlog::spdlog
+)
+
+gazebo_sim_add_plugin(ContactMonitorPlugin
+    SOURCES contact_monitor/ContactMonitorPlugin.cpp
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/contact_monitor
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-common::gz-common sdformat::sdformat
 )
 
 include(CTest)
