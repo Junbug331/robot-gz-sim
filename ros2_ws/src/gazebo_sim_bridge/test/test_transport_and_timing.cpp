@@ -2612,4 +2612,158 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeNativeIpcLidarEndpoint)
     EXPECT_NE(::access(ipc_path.c_str(), F_OK), 0);
 }
 
+TEST_F(Ros2Fixture, GazeboSimLinkBridgeGroundTruthLogsLidarRangeBiasPerSensor)
+{
+    const int           base_port = 40350;
+    rclcpp::NodeOptions br_opts;
+    br_opts.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("topic_prefix", "/test_gt_bias"),
+        rclcpp::Parameter("enable_lidar_0", true),
+        rclcpp::Parameter("enable_lidar_1", true),
+        rclcpp::Parameter("enable_sim_clock", false),
+        rclcpp::Parameter("wheel_state_port", base_port),
+        rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("ground_truth_port", base_port + 5),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(br_opts);
+
+    void     *zctx   = zmq_ctx_new();
+    void     *sub_gt = zmq_socket(zctx, ZMQ_SUB);
+    void     *sub_l0 = zmq_socket(zctx, ZMQ_SUB);
+    const int linger = 0;
+    const int rcvto  = 1500;
+    for (void *s : {sub_gt, sub_l0})
+    {
+        zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(s, ZMQ_RCVTIMEO, &rcvto, sizeof(rcvto));
+        zmq_setsockopt(s, ZMQ_SUBSCRIBE, "", 0);
+    }
+    ASSERT_EQ(zmq_connect(sub_gt, ("tcp://127.0.0.1:" + std::to_string(base_port + 5)).c_str()), 0);
+    ASSERT_EQ(zmq_connect(sub_l0, ("tcp://127.0.0.1:" + std::to_string(base_port + 2)).c_str()), 0);
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 2u);
+    exec.add_node(bridge);
+    std::thread spin_thread([&]() { exec.spin(); });
+
+    gz::transport::Node gz_pub_node;
+    auto gt_pub = gz_pub_node.Advertise<gz::msgs::StringMsg>("/test_gt_bias/ground_truth");
+    auto l0_pub = gz_pub_node.Advertise<gz::msgs::Bytes>("/test_gt_bias/lidar_0/swept");
+    auto l1_pub = gz_pub_node.Advertise<gz::msgs::Bytes>("/test_gt_bias/lidar_1/swept");
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    auto make_swpt = [](uint16_t sid, uint16_t flags, int64_t sim_end_ns, int64_t acq_start_ns,
+                        int64_t acq_end_ns, double bias_m) {
+        std::string pkt;
+        auto        put = [&](auto v) {
+            const char *p = reinterpret_cast<const char *>(&v);
+            pkt.append(p, sizeof(v));
+        };
+        put(uint32_t{0x54505753u});
+        put(sid);
+        put(flags);
+        put(int64_t{sim_end_ns - 50'000'000LL});
+        put(sim_end_ns);
+        put(float{-1.0f});
+        put(float{0.5f});
+        put(float{0.05f});
+        put(float{25.0f});
+        put(int32_t{1});
+        put(uint32_t{2u});
+        put(float{2.5f});
+        put(float{3.5f});
+        put(float{100.0f});
+        put(float{100.0f});
+        put(int32_t{0});
+        put(int32_t{50000});
+        if ((flags & gazebo_sim::kSweptPktFlagHasAcqMonoNs) != 0u)
+        {
+            put(acq_start_ns);
+            put(acq_end_ns);
+        }
+        if ((flags & gazebo_sim::kSweptPktFlagHasRangeBiasM) != 0u)
+        {
+            put(bias_m);
+        }
+        gz::msgs::Bytes m;
+        m.set_data(pkt);
+        return m;
+    };
+
+    auto send_gt_and_recv = [&](int64_t sim_ns, std::string &out_json) {
+        gz::msgs::StringMsg g;
+        g.set_data("{\"sim_time_ns\":" + std::to_string(sim_ns) + ",\"x\":1.000000,\"y\":2.000000}");
+        gt_pub.Publish(g);
+        std::vector<char> buf(4096u);
+        const int         got = zmq_recv(sub_gt, buf.data(), buf.size(), 0);
+        if (got <= 0) return false;
+        out_json.assign(buf.data(), static_cast<std::size_t>(got));
+        return true;
+    };
+
+    // 1. Before any LiDAR scan: backward-compatible empty lidar_range_bias_m object.
+    std::string gt1;
+    ASSERT_TRUE(send_gt_and_recv(100'000'000LL, gt1));
+    EXPECT_NE(gt1.find("\"lidar_range_bias_m\":{}"), std::string::npos) << gt1;
+    EXPECT_NE(gt1.find("\"contacts\":[]"), std::string::npos) << gt1;
+
+    // 2. Sensor 0 SWPT with acq + bias trailers -> updates GT {"0":0.001234} and keeps GZ_LIDAR_SCAN exact.
+    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+    const int64_t acq_end_ns   = now_ns - 20'000'000LL;
+    const int64_t acq_start_ns = acq_end_ns - 50'000'000LL;
+    const uint16_t both_flags  = static_cast<uint16_t>(
+        gazebo_sim::kSweptPktFlagHasAcqMonoNs | gazebo_sim::kSweptPktFlagHasRangeBiasM);
+    l0_pub.Publish(make_swpt(0u, both_flags, 200'000'000LL, acq_start_ns, acq_end_ns, 0.001234));
+    {
+        std::vector<uint8_t> buf(4096u);
+        const int            got = zmq_recv(sub_l0, buf.data(), buf.size(), 0);
+        ASSERT_GT(got, 0);
+        std::string why;
+        auto        dec = gazebo_sim_bridge::decodeLidarScan(buf.data(), static_cast<std::size_t>(got), why);
+        ASSERT_TRUE(dec.has_value()) << why;
+        EXPECT_EQ(dec->header.flags, gazebo_sim_bridge::kGzs1HeaderFlagAcquisitionTimeValid);
+        EXPECT_EQ(dec->payload.scan_start_ns, acq_start_ns);
+        EXPECT_EQ(dec->payload.scan_end_ns, acq_end_ns);
+        ASSERT_EQ(dec->payload.ranges_m.size(), 2u);
+        EXPECT_FLOAT_EQ(dec->payload.ranges_m[0], 2.5f);
+        EXPECT_FLOAT_EQ(dec->payload.ranges_m[1], 3.5f);
+    }
+    std::string gt2;
+    ASSERT_TRUE(send_gt_and_recv(210'000'000LL, gt2));
+    EXPECT_NE(gt2.find("\"lidar_range_bias_m\":{\"0\":0.001234}"), std::string::npos) << gt2;
+
+    // 3. Sensor 1 SWPT with bias trailer ONLY (no acq trailer, e.g. post-pause) -> {"0":0.001234,"1":-0.002500}.
+    l1_pub.Publish(make_swpt(1u, gazebo_sim::kSweptPktFlagHasRangeBiasM, 250'000'000LL, 0, 0, -0.0025));
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    std::string gt3;
+    ASSERT_TRUE(send_gt_and_recv(260'000'000LL, gt3));
+    EXPECT_NE(gt3.find("\"lidar_range_bias_m\":{\"0\":0.001234,\"1\":-0.002500}"), std::string::npos) << gt3;
+
+    // 4. Legacy sensor 0 SWPT without bias flag (flags == 0) -> no crash, keeps previous valid cache.
+    l0_pub.Publish(make_swpt(0u, 0u, 300'000'000LL, 0, 0, 0.0));
+    {
+        std::vector<uint8_t> buf(4096u);
+        ASSERT_GT(zmq_recv(sub_l0, buf.data(), buf.size(), 0), 0);
+    }
+    std::string gt4;
+    ASSERT_TRUE(send_gt_and_recv(310'000'000LL, gt4));
+    EXPECT_NE(gt4.find("\"lidar_range_bias_m\":{\"0\":0.001234,\"1\":-0.002500}"), std::string::npos) << gt4;
+
+    // 5. Sim-time rewind (world reset) clears stale cached biases back to {}.
+    std::string gt5;
+    ASSERT_TRUE(send_gt_and_recv(50'000'000LL, gt5));
+    EXPECT_NE(gt5.find("\"lidar_range_bias_m\":{}"), std::string::npos) << gt5;
+
+    exec.cancel();
+    spin_thread.join();
+    zmq_close(sub_gt);
+    zmq_close(sub_l0);
+    zmq_ctx_term(zctx);
+}
+
 }  // namespace

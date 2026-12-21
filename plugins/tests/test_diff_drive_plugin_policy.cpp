@@ -4,6 +4,8 @@
 
 #include "DiffDriveFidelityPlugin.h"
 #include "SweptLidarPlugin.h"
+#include "gazebo_sim_policy/ContactMonitorPolicy.h"
+#include "gazebo_sim_policy/LidarAcquisitionTiming.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
@@ -592,20 +594,23 @@ TEST(SweptLidarPolicy, ActiveFanTimingAndRevolutionCadence)
         {
             const auto &packet = packets[frame];
             const size_t base_bytes = 48u + 12u * beams;
-            ASSERT_EQ(packet.size(), base_bytes + 16u);
+            ASSERT_EQ(packet.size(), base_bytes + 24u);
             size_t cursor = 6;  // SWPT magic + sensor_id -> pad/flags uint16
             uint16_t pad_flags = 0;
             ASSERT_TRUE(detail::readLittleEndian(packet, cursor, pad_flags));
-            EXPECT_EQ(pad_flags, 0x0001u);
+            EXPECT_EQ(pad_flags, static_cast<uint16_t>(kSweptPktFlagHasAcqMonoNs | kSweptPktFlagHasRangeBiasM));
             int64_t start_ns, end_ns;
             ASSERT_TRUE(detail::readLittleEndian(packet, cursor, start_ns));
             ASSERT_TRUE(detail::readLittleEndian(packet, cursor, end_ns));
             size_t trailer_cursor = base_bytes;
             int64_t acq_start_mono_ns = 0, acq_end_mono_ns = 0;
+            double applied_range_bias_m = -1.0;
             ASSERT_TRUE(detail::readLittleEndian(packet, trailer_cursor, acq_start_mono_ns));
             ASSERT_TRUE(detail::readLittleEndian(packet, trailer_cursor, acq_end_mono_ns));
+            ASSERT_TRUE(detail::readLittleEndian(packet, trailer_cursor, applied_range_bias_m));
             EXPECT_GT(acq_start_mono_ns, 0);
             EXPECT_LE(acq_start_mono_ns, acq_end_mono_ns);
+            EXPECT_DOUBLE_EQ(applied_range_bias_m, 0.0);
             EXPECT_EQ(start_ns, expected_start_ns);
             EXPECT_EQ(end_ns - start_ns, span_ns);
             EXPECT_EQ(published_ms[frame], (expected_start_ns + span_ns + 999999) / 1000000);
@@ -633,6 +638,110 @@ TEST(SweptLidarPolicy, ActiveFanTimingAndRevolutionCadence)
     check(-180, 180, 720, 10, 20, 99861111, 100000000);
     check(0, 359, 811, 15, 20, 66481482, 66666667);
     check(-45, 225, 811, 15, 1, 0, 66666667);
+}
+
+TEST(SweptLidarPolicy, RangeBiasTrailerSnapshotsAppliedBiasBeforeDriftStep)
+{
+    RigFixture rig;
+    // Static wall at x = 4.0 m (thickness 0.2 m -> near face at x = 3.9 m).
+    const auto wall_model = rig.ecm.CreateEntity();
+    rig.ecm.CreateComponent(wall_model, gz::sim::components::Model());
+    rig.ecm.CreateComponent(wall_model, gz::sim::components::Name("bias_test_wall"));
+    rig.ecm.CreateComponent(wall_model, gz::sim::components::Pose(gz::math::Pose3d(4.0, 0.0, 0.2, 0.0, 0.0, 0.0)));
+    const auto wall_link = rig.ecm.CreateEntity();
+    rig.ecm.CreateComponent(wall_link, gz::sim::components::Link());
+    rig.ecm.CreateComponent(wall_link, gz::sim::components::Name("link"));
+    rig.ecm.CreateComponent(wall_link, gz::sim::components::ParentEntity(wall_model));
+    rig.ecm.CreateComponent(wall_link, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+    const auto wall_col = rig.ecm.CreateEntity();
+    rig.ecm.CreateComponent(wall_col, gz::sim::components::Collision());
+    rig.ecm.CreateComponent(wall_col, gz::sim::components::Name("col"));
+    rig.ecm.CreateComponent(wall_col, gz::sim::components::ParentEntity(wall_link));
+    rig.ecm.CreateComponent(wall_col, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+    sdf::Geometry geom;
+    geom.SetType(sdf::GeometryType::BOX);
+    sdf::Box box;
+    box.SetSize(gz::math::Vector3d(0.2, 6.0, 1.0));
+    geom.SetBoxShape(box);
+    rig.ecm.CreateComponent(wall_col, gz::sim::components::Geometry(geom));
+
+    std::mutex               mutex;
+    std::condition_variable  received;
+    std::vector<std::string> packets;
+    gz::transport::Node      observer;
+    const std::string        topic = "/test/range_bias_trailer_order";
+    std::function<void(const gz::msgs::Bytes &)> on_scan = [&](const auto &msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        packets.push_back(msg.data());
+        received.notify_one();
+    };
+    ASSERT_TRUE(observer.Subscribe(topic, on_scan));
+
+    constexpr uint32_t kBeams = 9u;
+    SweptLidarPlugin   lidar;
+    lidar.Configure(
+        rig.model_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<swept_topic>" + topic + "</swept_topic>"
+            "<fov_min_deg>-40</fov_min_deg><fov_max_deg>40</fov_max_deg>"
+            "<num_beams>9</num_beams><scan_rate_hz>10</scan_rate_hz><slices_per_rev>3</slices_per_rev>"
+            "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m>"
+            "<range_bias_m>0.010</range_bias_m><range_bias_rw_std>0.008</range_bias_rw_std>"
+            "<range_bias_corr_time_s>120.0</range_bias_corr_time_s><noise_seed>42</noise_seed>"
+            "</plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    for (int ms = 1; ms <= 400 && lidar.publishedScanCount() < 3u; ++ms)
+    {
+        lidar.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    ASSERT_EQ(lidar.publishedScanCount(), 3u);
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return packets.size() == 3u; }));
+
+    constexpr double kTrueCenterDistM = 3.9;
+    std::vector<double> reported_biases;
+    for (size_t f = 0; f < packets.size(); ++f)
+    {
+        const auto &pkt        = packets[f];
+        const size_t base_bytes = 48u + 12u * kBeams;
+        ASSERT_EQ(pkt.size(), base_bytes + 24u);
+        size_t   c_flags = 6u;
+        uint16_t flags   = 0u;
+        ASSERT_TRUE(detail::readLittleEndian(pkt, c_flags, flags));
+        EXPECT_EQ(flags, static_cast<uint16_t>(kSweptPktFlagHasAcqMonoNs | kSweptPktFlagHasRangeBiasM));
+        size_t c_mid_range = 48u + 4u * sizeof(float);  // beam 4 = 0 deg forward
+        float  mid_range_m = 0.0f;
+        ASSERT_TRUE(detail::readLittleEndian(pkt, c_mid_range, mid_range_m));
+        size_t c_bias         = base_bytes + 16u;
+        double reported_bias  = 0.0;
+        ASSERT_TRUE(detail::readLittleEndian(pkt, c_bias, reported_bias));
+        reported_biases.push_back(reported_bias);
+        // The trailer must match the EXACT bias added to this scan's beams, not the next scan's step.
+        EXPECT_NEAR(static_cast<double>(mid_range_m) - kTrueCenterDistM, reported_bias, 1e-4) << "frame=" << f;
+    }
+    EXPECT_DOUBLE_EQ(reported_biases[0], 0.010);
+    EXPECT_NE(reported_biases[1], reported_biases[0]);
+    EXPECT_NE(reported_biases[2], reported_biases[1]);
+}
+
+TEST(SweptLidarPolicy, GroundTruthLidarRangeBiasSuffixFormattingAndMerge)
+{
+    EXPECT_EQ(formatLidarRangeBiasGtSuffix({false, false}, {0.0, 0.0}), ",\"lidar_range_bias_m\":{}");
+    EXPECT_EQ(formatLidarRangeBiasGtSuffix({true, false}, {-1e-9, 0.0}),
+              ",\"lidar_range_bias_m\":{\"0\":0.000000}");
+    EXPECT_EQ(formatLidarRangeBiasGtSuffix({true, true}, {0.001234, -0.0025}),
+              ",\"lidar_range_bias_m\":{\"0\":0.001234,\"1\":-0.002500}");
+    EXPECT_EQ(formatLidarRangeBiasGtSuffix({true, true}, {std::numeric_limits<double>::quiet_NaN(), 0.003}),
+              ",\"lidar_range_bias_m\":{\"1\":0.003000}");
+    const std::string merged = mergeGroundTruthJsonSuffixes(
+        "{\"sim_time_ns\":1000,\"x\":1.0}",
+        emptyContactsGtSuffix(),
+        formatLidarRangeBiasGtSuffix({true, false}, {0.0015, 0.0}));
+    EXPECT_EQ(merged,
+              "{\"sim_time_ns\":1000,\"x\":1.0,\"contact_count\":0,\"contact_seq\":0,\"contacts\":[],"
+              "\"lidar_range_bias_m\":{\"0\":0.001500}}");
 }
 
 TEST(SweptLidarPolicy, ContinuousBeamInterpMatchesFullCircleLds02AndLds03WithoutFinalSliceClamp)
@@ -729,7 +838,7 @@ TEST(SweptLidarPolicy, MovingRigCastsEachSliceAtItsOwnTick)
     ASSERT_EQ(lidar.publishedScanCount(), 1u);
     std::unique_lock<std::mutex> lock(mutex);
     ASSERT_TRUE(received.wait_for(lock, std::chrono::seconds(2), [&] { return !packet.empty(); }));
-    ASSERT_EQ(packet.size(), 48u + 12u * 811u + 16u);
+    ASSERT_EQ(packet.size(), 48u + 12u * 811u + 24u);
 
     std::vector<float> ranges(811);
     size_t cursor = 48;
@@ -925,8 +1034,8 @@ TEST(SweptLidarPolicy, MarkerServicePreservesSweptPacket)
     }
     const std::string with_marker = scan();
     constexpr size_t kBasePacketBytes = 48u + 12u * 32u;
-    ASSERT_EQ(without_marker.size(), kBasePacketBytes + 16u);
-    ASSERT_EQ(with_marker.size(), kBasePacketBytes + 16u);
+    ASSERT_EQ(without_marker.size(), kBasePacketBytes + 24u);
+    ASSERT_EQ(with_marker.size(), kBasePacketBytes + 24u);
     EXPECT_EQ(with_marker.substr(0, kBasePacketBytes), without_marker.substr(0, kBasePacketBytes));
 }
 

@@ -5,11 +5,13 @@
 // GazeboSimLinkBridge.
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -352,8 +354,31 @@ inline bool parseContactsJsonEnvelope(std::string_view json, ParsedContactsEnvel
     return true;
 }
 
-// Splice preformatted contacts JSON suffix before the closing '}' of a Ground Truth JSON object.
-inline std::string mergeContactsIntoGroundTruthJson(std::string_view gt_json, std::string_view gt_suffix)
+// Format per-sensor LiDAR range bias suffix: ,"lidar_range_bias_m":{"0":0.001234,"1":-0.000567}
+// Emits ,"lidar_range_bias_m":{} before any finite bias has been reported.
+inline std::string formatLidarRangeBiasGtSuffix(const std::array<bool, 2> &has_bias,
+                                                const std::array<double, 2> &bias_m)
+{
+    std::ostringstream oss;
+    oss.imbue(std::locale::classic());
+    oss << ",\"lidar_range_bias_m\":{" << std::fixed << std::setprecision(6);
+    bool first = true;
+    for (std::size_t i = 0u; i < has_bias.size(); ++i)
+    {
+        if (!has_bias[i] || !std::isfinite(bias_m[i])) continue;
+        if (!first) oss << ',';
+        first = false;
+        const double rounded = std::abs(bias_m[i]) < 0.5e-6 ? 0.0 : bias_m[i];
+        oss << '"' << i << "\":" << rounded;
+    }
+    oss << '}';
+    return oss.str();
+}
+
+// Splice preformatted JSON suffixes before the closing '}' of a Ground Truth JSON object.
+inline std::string mergeGroundTruthJsonSuffixes(std::string_view gt_json,
+                                                std::string_view contacts_suffix,
+                                                std::string_view extra_suffix)
 {
     std::size_t end = gt_json.size();
     while (end > 0u && (gt_json[end - 1u] == ' ' || gt_json[end - 1u] == '\n' ||
@@ -365,13 +390,22 @@ inline std::string mergeContactsIntoGroundTruthJson(std::string_view gt_json, st
     {
         return std::string(gt_json);
     }
-    const std::string_view suffix = gt_suffix.empty() ? std::string_view(",\"contact_count\":0,\"contact_seq\":0,\"contacts\":[]") : gt_suffix;
+    const std::string_view suffix =
+        contacts_suffix.empty() ? std::string_view(",\"contact_count\":0,\"contact_seq\":0,\"contacts\":[]")
+                                : contacts_suffix;
     std::string merged;
-    merged.reserve(end + suffix.size());
+    merged.reserve(end + suffix.size() + extra_suffix.size());
     merged.append(gt_json.data(), end - 1u);
     merged.append(suffix);
+    if (!extra_suffix.empty()) merged.append(extra_suffix);
     merged.push_back('}');
     return merged;
+}
+
+// Splice preformatted contacts JSON suffix before the closing '}' of a Ground Truth JSON object.
+inline std::string mergeContactsIntoGroundTruthJson(std::string_view gt_json, std::string_view gt_suffix)
+{
+    return mergeGroundTruthJsonSuffixes(gt_json, gt_suffix, {});
 }
 
 }  // namespace gazebo_sim

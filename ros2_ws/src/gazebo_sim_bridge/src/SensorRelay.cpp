@@ -58,23 +58,43 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     const std::size_t need = static_cast<std::size_t>(n) * (2u * sizeof(float) + sizeof(int32_t));
     if (off + need > d.size()) return;
 
-    bool    has_acq_trailer   = false;
-    int64_t acq_start_mono_ns = 0;
-    int64_t acq_end_mono_ns   = 0;
+    bool        has_acq_trailer      = false;
+    int64_t     acq_start_mono_ns    = 0;
+    int64_t     acq_end_mono_ns      = 0;
+    bool        has_range_bias       = false;
+    double      applied_range_bias_m = 0.0;
+    std::size_t trailer_off          = off + need;
     if ((pkt_flags & gazebo_sim::kSweptPktFlagHasAcqMonoNs) != 0u)
     {
-        std::size_t trailer_off = off + need;
         if (readLe(d, trailer_off, acq_start_mono_ns) && readLe(d, trailer_off, acq_end_mono_ns))
         {
             has_acq_trailer = true;
         }
+    }
+    if ((pkt_flags & gazebo_sim::kSweptPktFlagHasRangeBiasM) != 0u &&
+        ((pkt_flags & gazebo_sim::kSweptPktFlagHasAcqMonoNs) == 0u || has_acq_trailer))
+    {
+        double bias_val = 0.0;
+        if (readLe(d, trailer_off, bias_val) && std::isfinite(bias_val))
+        {
+            has_range_bias       = true;
+            applied_range_bias_m = bias_val;
+        }
+    }
+
+    const std::size_t slot = sensor_id == 0u ? 0u : 1u;
+    if (has_range_bias)
+    {
+        std::lock_guard<std::mutex> bias_lock(lidar_bias_mtx_);
+        has_lidar_range_bias_[slot]      = true;
+        cached_lidar_range_bias_m_[slot] = applied_range_bias_m;
+        cached_lidar_bias_sim_ns_[slot]  = sim_end_ns;
     }
 
     const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
     const gazebo_sim::RelayLidarTiming timing = gazebo_sim::resolveRelayLidarAcquisitionTiming(
         has_acq_trailer, acq_start_mono_ns, acq_end_mono_ns, recv_mono_ns, sim_start_ns, sim_end_ns, sim_rate);
 
-    const std::size_t slot         = sensor_id == 0u ? 0u : 1u;
     void            *&pub_sock     = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
     void            *&ipc_pub_sock = sensor_id == 0u ? lidar0_ipc_pub_ : lidar1_ipc_pub_;
     std::mutex       &pub_mtx      = sensor_id == 0u ? lidar0_pub_mtx_ : lidar1_pub_mtx_;
@@ -150,7 +170,24 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
         }
         suffix_copy = cached_contacts_gt_suffix_;
     }
-    const std::string merged = gazebo_sim::mergeContactsIntoGroundTruthJson(js, suffix_copy);
+    std::array<bool, 2>   has_bias_copy{false, false};
+    std::array<double, 2> bias_copy{0.0, 0.0};
+    {
+        std::lock_guard<std::mutex> lock(lidar_bias_mtx_);
+        for (std::size_t i = 0u; i < has_lidar_range_bias_.size(); ++i)
+        {
+            if (has_gt_sim && cached_lidar_bias_sim_ns_[i] > 0 && gt_sim_ns < cached_lidar_bias_sim_ns_[i])
+            {
+                has_lidar_range_bias_[i]      = false;
+                cached_lidar_range_bias_m_[i] = 0.0;
+                cached_lidar_bias_sim_ns_[i]  = 0;
+            }
+        }
+        has_bias_copy = has_lidar_range_bias_;
+        bias_copy     = cached_lidar_range_bias_m_;
+    }
+    const std::string bias_suffix = gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy);
+    const std::string merged      = gazebo_sim::mergeGroundTruthJsonSuffixes(js, suffix_copy, bias_suffix);
     sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());
 }
 

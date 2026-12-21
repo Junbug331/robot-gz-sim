@@ -80,7 +80,7 @@ private:
     void    onResetMessage(const gz::msgs::Empty &msg);
     bool    beamInsideSimView(double bearing_rad) const;
     void    publishCompletedScan(int64_t scan_end_sim_ns, int64_t tick_mono_ns, bool silenced,
-                                 const gz::math::Pose3d &world_T_lidar);
+                                 const gz::math::Pose3d &world_T_lidar, double applied_range_bias_m);
     void    runMarkerWorker();
     void    runGhostLogWorker();
 

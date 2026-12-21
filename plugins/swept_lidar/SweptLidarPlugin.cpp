@@ -521,6 +521,8 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                              ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
+            const double applied_range_bias_m =
+                noise_cfg_.range_bias_m + (std::isfinite(active_range_bias_m_) ? active_range_bias_m_ : 0.0);
             if (noise_cfg_.range_bias_rw_std > 0.0 && current_scan_period_ns_ > 0)
             {
                 active_range_bias_m_ = stepRangeBiasDrift(
@@ -618,7 +620,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 }
                 ghost_log_wake_.notify_one();
             }
-            publishCompletedScan(sample_ns, tick_mono_ns, silenced, world_T_scan_end);
+            publishCompletedScan(sample_ns, tick_mono_ns, silenced, world_T_scan_end, applied_range_bias_m);
             scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, current_scan_period_ns_, sim_ns);
             next_slice_idx_     = 0u;
             armNextRevolutionTiming();
@@ -631,7 +633,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 }
 
 void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, int64_t tick_mono_ns, bool silenced,
-                                            const gz::math::Pose3d &world_T_lidar)
+                                            const gz::math::Pose3d &world_T_lidar, double applied_range_bias_m)
 {
     const int64_t                start_ns = slices_per_rev_ == 1u ? scan_end_sim_ns : scan_start_sim_ns_;
     const LidarAcquisitionBounds acq      = acq_tracker_.completeSweep(start_ns, scan_end_sim_ns, tick_mono_ns);
@@ -663,7 +665,7 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, int64_t tic
     raw.set_data(buildSweptLidarWirePacket(
         sensor_id_, start_ns, scan_end_sim_ns, angle_min_rad_, angle_increment_rad_,
         min_range_m_, max_range_m_, sweep_direction_, num_beams_, ranges_buf_, intensities_buf_, offsets_us_buf_,
-        acq.valid, acq.acq_start_mono_ns, acq.acq_end_mono_ns));
+        acq.valid, acq.acq_start_mono_ns, acq.acq_end_mono_ns, true, applied_range_bias_m));
     swept_pub_.Publish(raw);
     ++published_scan_count_;
 }

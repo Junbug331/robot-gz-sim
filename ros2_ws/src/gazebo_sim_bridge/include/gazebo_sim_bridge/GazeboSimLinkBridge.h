@@ -143,6 +143,7 @@ private:
     std::mutex gripper_pub_mtx_;
     std::mutex gt_pub_mtx_;
     std::mutex contacts_mtx_;
+    std::mutex lidar_bias_mtx_;
     std::mutex clock_pub_mtx_;
     std::mutex depth0_pub_mtx_;
     std::mutex depth1_pub_mtx_;
@@ -232,6 +233,9 @@ private:
     std::atomic<double>           current_sim_rate_{1.0};
     int64_t                       cached_contacts_sim_ns_{0};
     std::string                   cached_contacts_gt_suffix_;
+    std::array<bool, 2>           has_lidar_range_bias_{false, false};
+    std::array<double, 2>         cached_lidar_range_bias_m_{0.0, 0.0};
+    std::array<int64_t, 2>        cached_lidar_bias_sim_ns_{0, 0};
     bool                          imu_uses_sim_time_stamp_  = false;
     bool                          imu_rate_scaled_upstream_ = false;
     int64_t                       last_imu_sim_ns_          = 0;

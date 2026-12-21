@@ -19,10 +19,12 @@
 namespace gazebo_sim
 {
 
-// Internal "SWPT" packet header flag (uint16_t pad at byte offset 6):
-// when set, a 16-byte little-endian trailer (int64_t acq_start_mono_ns, int64_t acq_end_mono_ns)
-// immediately follows the beam_time_offset_us array.
-inline constexpr uint16_t kSweptPktFlagHasAcqMonoNs = 1u << 0;
+// Internal "SWPT" packet header flags (uint16_t pad at byte offset 6).
+// Optional trailers immediately follow beam_time_offset_us[n] in bit order:
+//   bit 0 (kSweptPktFlagHasAcqMonoNs):  16 bytes (int64_t acq_start_mono_ns, int64_t acq_end_mono_ns)
+//   bit 1 (kSweptPktFlagHasRangeBiasM):  8 bytes (double applied_range_bias_m, meters, IEEE-754 LE)
+inline constexpr uint16_t kSweptPktFlagHasAcqMonoNs  = 1u << 0;
+inline constexpr uint16_t kSweptPktFlagHasRangeBiasM = 1u << 1;
 
 // External GZS1 32-byte header flag (uint16_t flags at byte offset 10) for GZ_LIDAR_SCAN:
 // set ONLY when scan_start_ns is a verified conservative lower bound on earliest physical beam

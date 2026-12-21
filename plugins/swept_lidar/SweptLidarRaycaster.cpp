@@ -633,12 +633,16 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
                                       const std::vector<int32_t> &offsets_us_buf,
                                       bool acq_mono_valid,
                                       int64_t acq_start_mono_ns,
-                                      int64_t acq_end_mono_ns)
+                                      int64_t acq_end_mono_ns,
+                                      bool has_range_bias_m,
+                                      double applied_range_bias_m)
 {
-    const bool     has_acq = acq_mono_valid && acq_start_mono_ns > 0 && acq_end_mono_ns >= acq_start_mono_ns;
-    const uint16_t flags   = has_acq ? kSweptPktFlagHasAcqMonoNs : 0u;
+    const bool     has_acq  = acq_mono_valid && acq_start_mono_ns > 0 && acq_end_mono_ns >= acq_start_mono_ns;
+    const bool     has_bias = has_range_bias_m && std::isfinite(applied_range_bias_m);
+    const uint16_t flags    = static_cast<uint16_t>(
+        (has_acq ? kSweptPktFlagHasAcqMonoNs : 0u) | (has_bias ? kSweptPktFlagHasRangeBiasM : 0u));
     std::string    pkt;
-    pkt.reserve(80 + num_beams * 12);
+    pkt.reserve(88 + num_beams * 12);
     appendLe(pkt, kSweptMagic);
     appendLe(pkt, sensor_id);
     appendLe(pkt, flags);
@@ -663,6 +667,10 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
     {
         appendLe(pkt, acq_start_mono_ns);
         appendLe(pkt, acq_end_mono_ns);
+    }
+    if (has_bias)
+    {
+        appendLe(pkt, applied_range_bias_m);
     }
     return pkt;
 }

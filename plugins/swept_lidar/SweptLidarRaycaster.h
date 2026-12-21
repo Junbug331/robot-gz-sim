@@ -113,6 +113,8 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
                                       const std::vector<int32_t> &offsets_us_buf,
                                       bool acq_mono_valid = false,
                                       int64_t acq_start_mono_ns = 0,
-                                      int64_t acq_end_mono_ns = 0);
+                                      int64_t acq_end_mono_ns = 0,
+                                      bool has_range_bias_m = false,
+                                      double applied_range_bias_m = 0.0);
 
 }  // namespace gazebo_sim
