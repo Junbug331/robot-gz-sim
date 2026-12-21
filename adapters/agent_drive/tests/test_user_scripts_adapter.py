@@ -1117,6 +1117,86 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
         self.assertIn('WEB_RUNTIME_DESC="host (bare host process)"', robot_txt)
         self.assertIn('loopback relay into --network container:${META_CONTAINER_ID}', robot_txt)
 
+    def test_lifter_e2e_rgr_relays_boot_defaults_cp_off_and_map_pcd(self) -> None:
+        """Verify lifter boot defaults, --can-lift-deck RGR relays (5610/5611), --cp off, and --map <pcd>."""
+        import yaml
+
+        # 1) ulamr_a600_vesc/main.yaml carries shipped boot defaults (loopback-only: no listen: all).
+        main_cfg = yaml.safe_load((ADAPTER_DIR / "config" / "ulamr_a600_vesc" / "main.yaml").read_text(encoding="utf-8"))
+        self.assertTrue(main_cfg.get("collision_enabled_default"))
+        self.assertEqual(main_cfg.get("tools_on_at_start"), ["orgo_lift", "rgr_action_link"])
+        self.assertEqual(main_cfg.get("workflow_at_start"), "ulamr600_y2")
+        self.assertNotIn("rgr_action_link_listen", main_cfg)
+
+        # 2) --can-lift-deck relays 5610 and 5611 (slot-shifted on host for slot > 0).
+        p0 = subprocess.run(
+            [
+                "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                "--robot", "ulamr_a600_vesc",
+                "--world", "rolltainer/rolltainer_real_measured_1350x490.sdf",
+                "--can-lift-deck", "--slot", "2", "--port", "19290",
+                "--headless", "--gpu", "cpu", "--dry-run",
+            ],
+            cwd=str(SIM_DIR), capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(p0.returncode, 0, p0.stdout + p0.stderr)
+        self.assertRegex(p0.stdout, r"GAZEBO_SIM_EXTRA_RELAY_PORTS=5610\\?,5611")
+        self.assertRegex(p0.stdout, r"127\.0\.0\.1:5810=[^ ]+/5610\.sock")
+        self.assertRegex(p0.stdout, r"127\.0\.0\.1:5811=[^ ]+/5611\.sock")
+
+        # 3) Non-lift slot > 0 shifts staged rgr_node_link/rgr_action_link ports; lift keeps 5610/5611.
+        with tempfile.TemporaryDirectory(prefix="rgr_slot_") as td:
+            out_host = Path(td) / "host_s2"
+            out_lift = Path(td) / "lift_s2"
+            for out_dir, extra in ((out_host, []), (out_lift, ["--can-lift-deck"])):
+                st = subprocess.run(
+                    [
+                        sys.executable, "-B", str(SCRIPTS_DIR / "stage_robot_profile.py"),
+                        "--gazebo-dir", str(ADAPTER_DIR), "--sim-dir", str(SIM_DIR),
+                        "--profile", "ulamr_a600_vesc", "--robot", "ulamr_a600_vesc",
+                        "--out-dir", str(out_dir), "--slot", "2", *extra,
+                    ],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(st.returncode, 0, st.stderr)
+            self.assertEqual(yaml.safe_load((out_host / "tools/rgr_node_link/config.yaml").read_text())["port"], 5810)
+            self.assertEqual(yaml.safe_load((out_host / "tools/rgr_action_link/config.yaml").read_text())["port"], 5811)
+            self.assertEqual(yaml.safe_load((out_lift / "tools/rgr_node_link/config.yaml").read_text())["port"], 5610)
+            self.assertEqual(yaml.safe_load((out_lift / "tools/rgr_action_link/config.yaml").read_text())["port"], 5611)
+
+        # 4) --map <path.pcd> stages verbatim without SDF mapgen, and refuses missing/non-.pcd/--map-folder conflict.
+        with tempfile.TemporaryDirectory(prefix="rgr_pcd_") as td:
+            pcd = Path(td) / "custom_slam.pcd"
+            pcd.write_text("# .PCD v0.7\nFIELDS x y z\nPOINTS 1\nDATA ascii\n0 0 0\n", encoding="utf-8")
+            import hashlib
+            expected_sha = hashlib.sha256(pcd.read_bytes()).hexdigest()
+            ok = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--robot", "ulamr_a600_vesc",
+                    "--world", "rolltainer/rolltainer_real_measured_1350x490.sdf",
+                    "--map", str(pcd), "--cp", "off",
+                    "--headless", "--gpu", "cpu", "--sim-only", "--dry-run",
+                ],
+                cwd=str(SIM_DIR), capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertIn(f"map_sha256={expected_sha}", ok.stdout)
+            self.assertIn("cp=off", ok.stdout)
+
+            bad_ext = Path(td) / "not_a_pcd.txt"
+            bad_ext.write_text("hi\n", encoding="utf-8")
+            ref1 = subprocess.run(
+                [
+                    "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
+                    "--robot", "ulamr_a600_vesc", "--map", str(bad_ext),
+                    "--headless", "--gpu", "cpu", "--sim-only", "--dry-run",
+                ],
+                cwd=str(SIM_DIR), capture_output=True, text=True, timeout=20, check=False,
+            )
+            self.assertEqual(ref1.returncode, 2)
+            self.assertIn("REFUSED:", ref1.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

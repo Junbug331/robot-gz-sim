@@ -181,6 +181,14 @@ if [ "${GAZEBO_SIM_ORGO_DECK:-false}" = true ]; then
     if [ -n "${GAZEBO_SIM_WEB_PORT:-}" ]; then
         RELAY_ARGS+=(--map "${BRIDGE_DIR}/${GAZEBO_SIM_WEB_PORT}.sock=127.0.0.1:${GAZEBO_SIM_WEB_PORT}")
     fi
+    if [ -n "${GAZEBO_SIM_EXTRA_RELAY_PORTS:-}" ]; then
+        IFS=',' read -r -a _extra_relays <<< "${GAZEBO_SIM_EXTRA_RELAY_PORTS}"
+        for _ep in "${_extra_relays[@]}"; do
+            if [[ "$_ep" =~ ^[1-9][0-9]{0,4}$ ]] && (( _ep <= 65535 )); then
+                RELAY_ARGS+=(--map "${BRIDGE_DIR}/${_ep}.sock=127.0.0.1:${_ep}")
+            fi
+        done
+    fi
 fi
 if [ -z "$FLEET_JSON" ]; then
     if [ "$EXPOSE_GT" = "1" ]; then

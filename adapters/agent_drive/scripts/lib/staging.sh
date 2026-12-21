@@ -332,7 +332,14 @@ resolve_and_stage_world_and_map() {
     rm -f -- "$NODES_DST"
     local map_out=""
     MAP_FILE="maps/${MAP_STEM}.pcd"
-    if [ -n "$MAP_FOLDER" ]; then
+    if [ -n "$MAP_PCD_ARG" ]; then
+        local map_base
+        map_base="$(basename "$MAP_PCD_ARG")"
+        MAP_STEM="${map_base%.pcd}"
+        MAP_FILE="maps/${map_base}"
+        cp "$MAP_PCD_ARG" "${RUN_DIR}/${MAP_FILE}"
+        cp "$MAP_PCD_ARG" "${RUN_DIR}/map.pcd"
+    elif [ -n "$MAP_FOLDER" ]; then
         local stage_map_err="${RUN_DIR}/stage_rolltainer_map.err" stage_map_rc=0 staged=""
         set +e
         staged="$(python3 -B "$SCRIPT_DIR/stage_rolltainer_map.py" "$MAP_FOLDER" "$EFFECTIVE_WORLD" "$RUN_DIR/maps" 2>"$stage_map_err")"
@@ -370,7 +377,7 @@ resolve_and_stage_world_and_map() {
             fi
         fi
     fi
-    if [ -z "$MAP_FOLDER" ]; then
+    if [ -z "$MAP_FOLDER" ] && [ -z "$MAP_PCD_ARG" ]; then
         if [ "$BUILD_BLOB_MAP" -eq 1 ]; then
             local map_dir="${RUN_DIR}/maps/${MAP_STEM}"
             mkdir -p "${map_dir}/blobs" "${map_dir}/nav"
@@ -420,6 +427,18 @@ with open(path, "w", encoding="utf-8") as fh:
 PY
         CP_STATE="$CP_MODE"
     fi
+    if [ "$CP_MODE" = "off" ] && [ -f "${RUN_DIR}/profile/main.yaml" ]; then
+        python3 -B - "${RUN_DIR}/profile/main.yaml" <<'PY'
+import sys, yaml
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    doc = yaml.safe_load(fh) or {}
+if isinstance(doc, dict) and doc.get("collision_enabled_default") is True:
+    doc["collision_enabled_default"] = False
+    with open(path, "w", encoding="utf-8") as fh:
+        yaml.safe_dump(doc, fh, sort_keys=False)
+PY
+    fi
     mkdir -p "${RUN_DIR}/config/${profile_name}"
     cp -R "${RUN_DIR}/profile/." "${RUN_DIR}/config/${profile_name}/"
 }
@@ -457,7 +476,9 @@ assemble_sim_cmd() {
     if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then SIM_CMD+=(--enable-sim-clock); fi
     if [ "$CAN_LIFT_DECK" -eq 1 ]; then
         SIM_CMD+=(--can-lift-deck)
-        if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then SIM_CMD+=(--web-relay-port "$WEB_PORT"); fi
+        if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then
+            SIM_CMD+=(--web-relay-port "$WEB_PORT" --extra-relay-port 5610 --extra-relay-port 5611)
+        fi
     fi
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE"); fi
     if [ "$DRY_RUN" -eq 1 ]; then

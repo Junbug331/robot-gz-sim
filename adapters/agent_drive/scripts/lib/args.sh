@@ -6,6 +6,7 @@ init_robot_defaults() {
     WORLD_ARG=""
     WORLD_EXPLICIT=0
     MAP_FOLDER=""
+    MAP_PCD_ARG=""
     CART_PRESET="reference"
     CART_SET=0
     CASTER_Z_OFFSET="0.0"
@@ -90,6 +91,7 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --save-config-back          In --manual mode, copy modified staged UI config files back on clean exit
   --save-config-dir <path>    Destination directory for --save-config-back (default: source profile dir)
   --map-folder <path>         Stage paired rolltainer map and SURGE tiles for this exact SDF
+  --map <path.pcd>            Stage an existing SLAM-built .pcd map directly (no synthetic map or nodes)
   --world <sdf>               World SDF basename, category/name, or host path
   --cart reference|narrow_long|t_rax_83
                               Rolltainer preset for rolltainer_pick.sdf only (default: reference)
@@ -165,6 +167,7 @@ parse_robot_args() {
             --save-config-back) SAVE_CONFIG_BACK=1; shift ;;
             --save-config-dir) require_val "$@"; SAVE_CONFIG_BACK=1; SAVE_CONFIG_DIR="$2"; shift 2 ;;
             --map-folder) require_val "$@"; MAP_FOLDER="$2"; shift 2 ;;
+            --map) require_val "$@"; MAP_PCD_ARG="$2"; shift 2 ;;
             --world) require_val "$@"; WORLD_ARG="$2"; WORLD_EXPLICIT=1; shift 2 ;;
             --cart) require_val "$@"; CART_PRESET="$2"; CART_SET=1; shift 2 ;;
             --caster-z-offset) require_val "$@"; CASTER_Z_OFFSET="$2"; CASTER_Z_SET=1; shift 2 ;;
@@ -339,6 +342,18 @@ validate_robot_args() {
         echo "[run_gazebo_robot] REFUSED: simulator module does not provide model '${SIM_MODEL}' (from '${ROBOT_YAML}')" >&2; exit 2
     fi
 
+    if [ -n "$MAP_PCD_ARG" ]; then
+        if [ -n "$MAP_FOLDER" ]; then
+            echo "[run_gazebo_robot] REFUSED: --map and --map-folder are mutually exclusive" >&2; exit 2
+        fi
+        if [ ! -f "$MAP_PCD_ARG" ] || [ ! -s "$MAP_PCD_ARG" ]; then
+            echo "[run_gazebo_robot] REFUSED: --map '${MAP_PCD_ARG}' does not exist or is empty" >&2; exit 2
+        fi
+        if [[ "$MAP_PCD_ARG" != *.pcd ]]; then
+            echo "[run_gazebo_robot] REFUSED: --map '${MAP_PCD_ARG}' must be a .pcd file" >&2; exit 2
+        fi
+        MAP_PCD_ARG="$(cd "$(dirname "$MAP_PCD_ARG")" && pwd)/$(basename "$MAP_PCD_ARG")"
+    fi
     EXPECTED_MAP_WORLD=""
     if [ -n "$MAP_FOLDER" ]; then
         if [ ! -d "$MAP_FOLDER" ]; then
@@ -433,6 +448,9 @@ PY
     if [ "$ENABLE_DEPTH" -eq 1 ]; then check_port_list+=($((26575 + slot_offset)) $((26576 + slot_offset))); fi
     if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then check_port_list+=($((26549 + slot_offset))); fi
     if [ "$NEED_WEB" -eq 1 ]; then check_port_list+=("$WEB_PORT"); fi
+    if [ "$CAN_LIFT_DECK" -eq 1 ] && { [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; }; then
+        check_port_list+=($((5610 + slot_offset)) $((5611 + slot_offset)))
+    fi
     local check_ports
     check_ports="$(IFS=,; printf '%s' "${check_port_list[*]}")"
     python3 -B "${SIM_SCRIPTS}/checks/check_loopback_ports.py" --ports "$check_ports"

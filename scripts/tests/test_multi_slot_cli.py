@@ -111,6 +111,42 @@ class MultiSlotCliTests(unittest.TestCase):
         p_cpuset = _dry_run(["--cpuset-cpus", "0;rm -rf /"])
         self.assertEqual(p_cpuset.returncode, 2)
 
+    def test_extra_relay_ports_slot_shifted_and_validated(self) -> None:
+        p0 = _dry_run([
+            "--can-lift-deck",
+            "--web-relay-port", "19096",
+            "--extra-relay-port", "5610",
+            "--extra-relay-port", "5611",
+        ])
+        self.assertEqual(p0.returncode, 0, msg=p0.stderr)
+        self.assertRegex(p0.stdout, r"GAZEBO_SIM_EXTRA_RELAY_PORTS=5610\\?,5611")
+        self.assertRegex(p0.stdout, r"127\.0\.0\.1:5610=[^ ]+/5610\.sock")
+        self.assertRegex(p0.stdout, r"127\.0\.0\.1:5611=[^ ]+/5611\.sock")
+
+        p2 = _dry_run([
+            "--slot", "2",
+            "--can-lift-deck",
+            "--web-relay-port", "19296",
+            "--extra-relay-port", "5610",
+            "--extra-relay-port", "5611",
+        ])
+        self.assertEqual(p2.returncode, 0, msg=p2.stderr)
+        self.assertRegex(p2.stdout, r"GAZEBO_SIM_EXTRA_RELAY_PORTS=5610\\?,5611")
+        self.assertRegex(p2.stdout, r"127\.0\.0\.1:5810=[^ ]+/5610\.sock")
+        self.assertRegex(p2.stdout, r"127\.0\.0\.1:5811=[^ ]+/5611\.sock")
+        self.assertNotIn("127.0.0.1:5610=", p2.stdout)
+
+        # Requires --can-lift-deck, rejects invalid/duplicate/web-colliding ports
+        for bad_args in (
+            ["--extra-relay-port", "5610"],
+            ["--can-lift-deck", "--extra-relay-port", "0"],
+            ["--can-lift-deck", "--extra-relay-port", "70000"],
+            ["--can-lift-deck", "--extra-relay-port", "5610", "--extra-relay-port", "5610"],
+            ["--can-lift-deck", "--web-relay-port", "19096", "--extra-relay-port", "19096"],
+        ):
+            bad = _dry_run(bad_args)
+            self.assertEqual(bad.returncode, 2, msg=f"expected exit 2 for {bad_args}: {bad.stdout} {bad.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

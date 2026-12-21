@@ -44,6 +44,7 @@ init_sim_defaults() {
     ENABLE_JOYSTICK=0
     JOYSTICK_DEVICE="$JOYSTICK_DEFAULT_DEVICE"
     WEB_RELAY_PORT=""
+    EXTRA_RELAY_PORTS=()
     DRY_RUN=0
     MIN_RTF=""
     SCREENSHOT_OUT=""
@@ -124,6 +125,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --joystick                 Opt-in least-privilege host /dev/input/js* passthrough + USB hotplug
   --joystick-device <p>      Host input device under /dev/input/(js*|event*|by-id/*|by-path/*) (implies --joystick)
   --web-relay-port <N>       Relay an external HTTP port to loopback when --can-lift-deck is active
+  --extra-relay-port <N>     Relay an extra loopback TCP port when --can-lift-deck is active (repeatable)
   --slot <0..9>              Parallel simulation slot (default: 0; shifts single-robot host relay ports by slot*100)
   --cpuset-cpus <spec>       Optional Docker --cpuset-cpus pin (e.g. 0-7) for multi-slot CPU isolation
   --docker-label <k=v>       Optional extra Docker --label (repeatable; BUILDPOOL_SIM_RUN_ID also adds buildpool_run=<id>)
@@ -211,6 +213,7 @@ parse_sim_args() {
                 shift 2
                 ;;
             --web-relay-port) require_arg "$1" "${2:-}"; WEB_RELAY_PORT="$2"; shift 2 ;;
+            --extra-relay-port) require_arg "$1" "${2:-}"; EXTRA_RELAY_PORTS+=("$2"); shift 2 ;;
             --slot) require_arg "$1" "${2:-}"; SIM_SLOT="$2"; shift 2 ;;
             --cpuset-cpus) require_arg "$1" "${2:-}"; CPUSET_CPUS="$2"; shift 2 ;;
             --docker-label) require_arg "$1" "${2:-}"; DOCKER_LABELS+=("$2"); shift 2 ;;
@@ -414,6 +417,24 @@ validate_sim_args() {
     fi
     if [ -n "$WEB_RELAY_PORT" ] && { [ "$CAN_LIFT_DECK" != 1 ] || ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
         echo "[Gazebo/OrgoDeck] invalid web relay port" >&2; exit 2
+    fi
+    if [ "${#EXTRA_RELAY_PORTS[@]}" -gt 0 ]; then
+        if [ "$CAN_LIFT_DECK" != 1 ]; then
+            echo "[run_gazebo_sim] REFUSED: --extra-relay-port requires --can-lift-deck" >&2; exit 2
+        fi
+        local _ep _seen_ep=","
+        for _ep in "${EXTRA_RELAY_PORTS[@]}"; do
+            if ! [[ "$_ep" =~ ^[1-9][0-9]{0,4}$ ]] || (( _ep > 65535 )); then
+                echo "[run_gazebo_sim] REFUSED: invalid --extra-relay-port '${_ep}' (expected integer 1..65535)" >&2; exit 2
+            fi
+            if [ -n "$WEB_RELAY_PORT" ] && [ "$_ep" = "$WEB_RELAY_PORT" ]; then
+                echo "[run_gazebo_sim] REFUSED: --extra-relay-port '${_ep}' duplicates --web-relay-port" >&2; exit 2
+            fi
+            if [[ "$_seen_ep" == *",${_ep},"* ]]; then
+                echo "[run_gazebo_sim] REFUSED: duplicate --extra-relay-port '${_ep}'" >&2; exit 2
+            fi
+            _seen_ep="${_seen_ep}${_ep},"
+        done
     fi
     if [ -n "$RUN_ID_ARG" ] && ! [[ "$RUN_ID_ARG" =~ ^[A-Za-z0-9_.-]{6,64}$ ]]; then
         echo "[run_gazebo_sim] REFUSED: invalid --run-id '${RUN_ID_ARG}' (expected 6..64 chars [A-Za-z0-9_.-])" >&2; exit 2

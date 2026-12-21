@@ -145,6 +145,11 @@ assemble_docker_run_args() {
     fi
     if [ "$CAN_LIFT_DECK" = 1 ]; then
         DOCKER_ARGS+=(--cap-add NET_ADMIN -e GAZEBO_SIM_ORGO_DECK=true -e "GAZEBO_SIM_WEB_PORT=$WEB_RELAY_PORT")
+        if [ "${#EXTRA_RELAY_PORTS[@]}" -gt 0 ]; then
+            local _extra_relay_csv
+            _extra_relay_csv="$(IFS=,; printf '%s' "${EXTRA_RELAY_PORTS[*]}")"
+            DOCKER_ARGS+=(-e "GAZEBO_SIM_EXTRA_RELAY_PORTS=${_extra_relay_csv}")
+        fi
     fi
     local _has_buildpool_run_label=0 _dl
     if [ "${#DOCKER_LABELS[@]}" -gt 0 ]; then

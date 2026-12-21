@@ -756,7 +756,7 @@ def _shift_endpoint_port(endpoint: str, offset: int) -> str:
     return f"{scheme}{host}:{new_port}"
 
 
-def _apply_slot_port_shift(out_dir: Path, slot: int) -> None:
+def _apply_slot_port_shift(out_dir: Path, slot: int, *, can_lift_deck: bool = False) -> None:
     if isinstance(slot, bool) or not isinstance(slot, int) or not (0 <= slot <= 9):
         print(f"[stage_robot_profile] REFUSED: --slot must be an integer in 0..9 (got {slot!r})", file=sys.stderr)
         raise SystemExit(2)
@@ -803,6 +803,24 @@ def _apply_slot_port_shift(out_dir: Path, slot: int) -> None:
                 if isinstance(arm_cfg.get(key), str):
                     arm_cfg[key] = _shift_endpoint_port(arm_cfg[key], offset)
             arm_path.write_text(yaml.safe_dump(arm_cfg, sort_keys=False), encoding="utf-8")
+
+    # When web_live runs on the host network (can_lift_deck=False), shift loopback RGR link ports
+    # so parallel slots do not collide on 5610/5611. Under --can-lift-deck, web_live runs inside
+    # the isolated simulator network namespace and keeps container 5610/5611 while the host relay shifts.
+    if not can_lift_deck:
+        for tool_name in ("rgr_node_link", "rgr_action_link"):
+            tpath = out_dir / "tools" / tool_name / "config.yaml"
+            if not tpath.is_file():
+                continue
+            tcfg = yaml.safe_load(tpath.read_text(encoding="utf-8")) or {}
+            if isinstance(tcfg, dict) and isinstance(tcfg.get("port"), int) and not isinstance(tcfg.get("port"), bool):
+                new_port = int(tcfg["port"]) + offset
+                if not (1 <= new_port <= 65535):
+                    raise SystemExit(
+                        f"[stage_robot_profile] REFUSED: slot-shifted {tool_name}.port {new_port} out of range"
+                    )
+                tcfg["port"] = new_port
+                tpath.write_text(yaml.safe_dump(tcfg, sort_keys=False), encoding="utf-8")
 
 
 def stage_profile(
@@ -904,7 +922,7 @@ def stage_profile(
         agent_drive_root=agent_drive_root,
     )
 
-    _apply_slot_port_shift(out_dir, slot)
+    _apply_slot_port_shift(out_dir, slot, can_lift_deck=can_lift_deck)
 
     staged_meta = {
         "profile": profile_name,

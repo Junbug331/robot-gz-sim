@@ -464,6 +464,7 @@ check_target_ports() {
         if [ "$ENABLE_CAMERAS" -eq 1 ]; then TARGET_PORTS+=(26586 26587 26590); fi
         if [ "$EXPOSE_GT" -eq 1 ]; then TARGET_PORTS+=(26595); fi
         if [ -n "$WEB_RELAY_PORT" ]; then TARGET_PORTS+=("$WEB_RELAY_PORT"); fi
+        if [ "${#EXTRA_RELAY_PORTS[@]}" -gt 0 ]; then TARGET_PORTS+=("${EXTRA_RELAY_PORTS[@]}"); fi
     fi
     refresh_host_target_ports
     if [ "$TRANSPORT_MODE" != "ros2" ]; then

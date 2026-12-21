@@ -335,8 +335,10 @@ elif [ "$WEB_LAUNCH_MODE" = "host" ]; then
 fi
 if [ "$CAN_LIFT_DECK" -eq 1 ]; then
     WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (loopback relay into --network container:${META_CONTAINER_ID})"
+    RGR_LINKS_LINE="  RGR Fleet Links:     node=127.0.0.1:$((5610 + SIM_SLOT * 100))  action=127.0.0.1:$((5611 + SIM_SLOT * 100)) (loopback relay)"
 else
     WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (WARNING: web_live listens on 0.0.0.0:${WEB_PORT} on all host interfaces)"
+    RGR_LINKS_LINE="  RGR Fleet Links:     node=127.0.0.1:$((5610 + SIM_SLOT * 100))  action=127.0.0.1:$((5611 + SIM_SLOT * 100))"
 fi
 cat <<EOF
 ========================================================================
@@ -348,6 +350,7 @@ GAZEBO_ROBOT_RUNNING
   Simulator Speed:     ${LOG_DIR}/sim_speed.log
   Deterministic Map:   ${MAP_FILE} (sha256=${MAP_SHA256})
   Web UI:              ${WEB_UI_LINE}
+${RGR_LINKS_LINE}
   SSH forward hint:    ssh -X -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} ${USER:-rovi}@${HOST_NAME}
   Surviving Logs:      ${LOG_DIR}/ (gazebo.log, web_live.log, agent_drive_logs/${LOG_LIMIT_NOTE})
   Stop cleanly:        Press Ctrl+C
