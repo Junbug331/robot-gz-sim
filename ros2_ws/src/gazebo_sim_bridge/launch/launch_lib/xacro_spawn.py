@@ -66,6 +66,7 @@ OPTIONAL_XACRO_ARGS = (
     "stock_unballasted",
     "enable_front_anti_tip_caster",
     "rear_ballast_mass_kg",
+    "wrist_camera_model",
     "wrist_d435_pitch_rad",
     "arm_init_pose",
     "arm_realism_preset",
@@ -178,7 +179,10 @@ def build_xacro_and_spawn_actions(
 
     realism_ov = sensor_opts.get("realism_overrides") or {}
     for opt_arg in OPTIONAL_XACRO_ARGS:
-        opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
+        if opt_arg == "wrist_camera_model":
+            opt_val = str(sensor_opts.get("wrist_camera_model", "")).strip()
+        else:
+            opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
         if not opt_val:
             opt_val = str(realism_ov.get(opt_arg, "")).strip()
         if opt_val and xacro_declares_arg(xacro_path, opt_arg):

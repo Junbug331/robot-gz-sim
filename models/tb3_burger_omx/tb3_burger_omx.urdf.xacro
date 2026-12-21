@@ -11,6 +11,7 @@
   <xacro:include filename="../common/bumper_contact.urdf.xacro"/>
   <xacro:include filename="../common/tb3_lidar_2d.urdf.xacro"/>
   <xacro:include filename="../common/realsense_d435.urdf.xacro"/>
+  <xacro:include filename="../common/orbbec_gemini_336.urdf.xacro"/>
   <xacro:include filename="../common/open_manipulator_x.urdf.xacro"/>
 
   <xacro:arg name="lidar_model" default="lds_02"/>
@@ -62,6 +63,7 @@
   <xacro:arg name="stock_unballasted" default="false"/>
   <xacro:arg name="enable_front_anti_tip_caster" default="true"/>
   <xacro:arg name="rear_ballast_mass_kg" default="0.35"/>
+  <xacro:arg name="wrist_camera_model" default="realsense_d435"/>
   <xacro:arg name="wrist_d435_pitch_rad" default="0.0"/>
   <xacro:arg name="enable_cameras" default="false"/>
   <xacro:arg name="camera_width" default="640"/>
@@ -325,11 +327,13 @@
       gripper_state_topic="${fleet_gripper_state_topic}"
       arm_noise_seed="$(arg arm_noise_seed)"
       fleet_has_ns="${fleet_has_ns}"
+      wrist_camera_model="$(arg wrist_camera_model)"
       wrist_d435_pitch_rad="$(arg wrist_d435_pitch_rad)"
       wrist_d435_ns="${fleet_wrist_d435_ns}"
       enable_d435_color="${en_d435_col}"
       enable_d435_depth="$(arg enable_front_d455_depth)"
       enable_d435_infra="$(arg enable_front_d455_infra)"
+      enable_d435_imu="$(arg enable_front_d455_imu)"
       d435_depth_width="$(arg d455_depth_width)"
       d435_depth_height="$(arg d455_depth_height)"
       d435_depth_fps="$(arg d455_depth_fps)"

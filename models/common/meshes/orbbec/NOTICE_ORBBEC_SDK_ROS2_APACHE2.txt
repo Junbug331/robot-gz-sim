@@ -1,0 +1,8 @@
+Official Orbbec Gemini 335 / Gemini 336 (Model G40155-180) 3D CAD housing mesh sourced from
+orbbec/OrbbecSDK_ROS2 (branch: v2-main, commit: ffba347cadc96d0457a91af59fc06cdf86052728,
+orbbec_description/meshes/gemini335_336/camera_link.STL):
+  - gemini_336_housing.stl
+
+Copyright (c) Orbbec Inc.
+Licensed under the Apache License, Version 2.0:
+  https://github.com/orbbec/OrbbecSDK_ROS2/blob/v2-main/LICENSE

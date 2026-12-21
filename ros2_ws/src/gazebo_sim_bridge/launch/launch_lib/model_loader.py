@@ -202,6 +202,8 @@ def _parse_depth_t_color_from_depth_opt_m(
     if val is None:
         if sensor_model == "realsense_d435":
             return [0.015, 0.0, 0.0]
+        if sensor_model == "orbbec_gemini_336":
+            return [-0.014005, 0.000005, -0.001663]
         return [-0.059, 0.0, 0.0]
     if not isinstance(val, (list, tuple)) or len(val) != 3:
         raise RuntimeError(f"invalid sensors.{key}.t_color_from_depth_opt_m={val!r} in '{model_path}': expected 3 floats")

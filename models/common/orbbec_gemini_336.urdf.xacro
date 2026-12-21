@@ -1,0 +1,372 @@
+<?xml version="1.0"?>
+<!-- Reusable Orbbec Gemini 336 (Model G40155-180) stereo RGB-D + 6-DoF IMU macro for Gazebo Jetty / ROS 2.
+     Mechanical, optical, and IMU parameters sourced from:
+       - Orbbec Gemini 336 (G40155-180) official datasheet (active/passive stereo, 850 nm IR-Pass, MX6800 ASIC)
+       - orbbec/OrbbecSDK_ROS2 (v2-main @ ffba347c, Apache-2.0) orbbec_description/urdf/gemini_335_336.urdf.xacro
+     Dimensions: 90.0 (W) x 25.0 (H) x 30.7 (D) mm, mass 0.099 kg bare (+0.025 kg wrist bracket optional = 0.124 kg),
+     stereo baseline 50.0 mm (right_ir at y = -0.050 m), depth-to-color body offset (+0.001663, -0.014005, +0.000005) m
+     (color_opt_t_depth_opt_m = [-0.014005, +0.000005, -0.001663] m),
+     depth FOV 90 x 65 deg (up to 1280x800 @ 30 fps, range 0.10..20.0 m, optimal 0.26..3.0 m, spatial precision <= 1.5% @ 2 m),
+     RGB FOV 86 x 55 deg (up to 1920x1080 @ 30 fps), integrated 6-DoF IMU (50..1000 Hz, default 200 Hz).
+     Fixes upstream SolidWorks URDF export defects (-25 m left_ir visual offset, shell-only mass, redundant mesh collisions).
+     All Gazebo sensors (color, depth, infra1, infra2, imu, cpu_depth) are opt-in (default false). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="g336_common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+  <xacro:property name="g336_deg_to_rad" value="0.017453292519943295"/>
+
+  <xacro:macro name="orbbec_gemini_336" params="
+      name:=gemini_336
+      parent:=link5
+      root_link:=__default__
+      root_joint:=__default__
+      xyz:='0 0 0'
+      rpy:='0 0 0'
+      topic_ns:=__default__
+      mass_kg:=0.099
+      enable_color:=false
+      enable_depth:=false
+      enable_infra1:=false
+      enable_infra2:=false
+      enable_imu:=false
+      depth_width:=1280
+      depth_height:=800
+      depth_fps:=30
+      depth_hfov_deg:=90.0
+      depth_min_m:=0.10
+      depth_clip_far_m:=20.0
+      color_width:=1920
+      color_height:=1080
+      color_fps:=30
+      color_hfov_deg:=86.0
+      color_noise_stddev:=0.005
+      infra_noise_stddev:=0.006
+      imu_fps:=200
+      depth_realism_preset:=${_arg_depth_realism_preset}
+      depth_quad_noise_coeff:=${_arg_depth_quad_noise_coeff}
+      depth_edge_dropout_prob:=${_arg_depth_edge_dropout_prob}
+      depth_edge_jump_m:=${_arg_depth_edge_jump_m}
+      depth_edge_noise_std_m:=${_arg_depth_edge_noise_std_m}
+      depth_glare_dropout_prob:=${_arg_depth_glare_dropout_prob}
+      enable_gz_depth_noise:=false
+      enable_cpu_depth_plugin:=false
+      cpu_depth_topic:=__default__
+      cpu_depth_cols:=64
+      cpu_depth_rows:=48
+      cpu_depth_vfov_deg:=65.0
+      cpu_depth_noise_std_m:=0.0
+      cpu_depth_rng_seed:=101">
+
+    <xacro:property name="_rlink" value="${name + '_link' if root_link == '__default__' else root_link}"/>
+    <xacro:property name="_rjoint" value="${name + '_joint' if root_joint == '__default__' else root_joint}"/>
+    <xacro:property name="_ns" value="${'/' + name if topic_ns == '__default__' else topic_ns}"/>
+    <xacro:property name="_en_color" value="${str(enable_color).lower() == 'true'}"/>
+    <xacro:property name="_en_depth" value="${str(enable_depth).lower() == 'true'}"/>
+    <xacro:property name="_en_ir1" value="${str(enable_infra1).lower() == 'true'}"/>
+    <xacro:property name="_en_ir2" value="${str(enable_infra2).lower() == 'true'}"/>
+    <xacro:property name="_en_imu" value="${str(enable_imu).lower() == 'true'}"/>
+    <xacro:property name="_depth_hfov_rad" value="${float(depth_hfov_deg) * g336_deg_to_rad}"/>
+    <xacro:property name="_color_hfov_rad" value="${float(color_hfov_deg) * g336_deg_to_rad}"/>
+    <xacro:property name="_g336_preset" value="${str(depth_realism_preset).strip().lower()}"/>
+    <!-- Gemini 336 spatial precision <= 1.5% @ 2 m (tighter than D435i <= 2.0% @ 2 m):
+         typical -> quad=0.00375 (0.75% RMS @ 2 m), harsh -> quad=0.0075 (1.50% RMS @ 2 m). -->
+    <xacro:property name="_g336_is_typical" value="${_g336_preset in ('gemini336_typical', 'd435i_typical')}"/>
+    <xacro:property name="_g336_is_harsh" value="${_g336_preset in ('gemini336_harsh', 'd435i_harsh')}"/>
+    <xacro:property name="_g336_quad_coeff" value="${float(depth_quad_noise_coeff) if float(depth_quad_noise_coeff) &gt; 0.0 else (0.00375 if _g336_is_typical else (0.0075 if _g336_is_harsh else 0.0))}"/>
+    <xacro:property name="_g336_edge_drop" value="${float(depth_edge_dropout_prob) if float(depth_edge_dropout_prob) &gt; 0.0 else (0.20 if _g336_is_typical else (0.45 if _g336_is_harsh else 0.0))}"/>
+    <xacro:property name="_g336_edge_jump" value="${0.10 if (_g336_is_harsh and float(depth_edge_jump_m) == 0.15) else float(depth_edge_jump_m)}"/>
+    <xacro:property name="_g336_edge_noise" value="${float(depth_edge_noise_std_m) if float(depth_edge_noise_std_m) &gt; 0.0 else (0.012 if _g336_is_typical else (0.028 if _g336_is_harsh else 0.0))}"/>
+    <xacro:property name="_g336_glare_drop" value="${float(depth_glare_dropout_prob) if float(depth_glare_dropout_prob) &gt; 0.0 else (0.010 if _g336_is_typical else (0.035 if _g336_is_harsh else 0.0))}"/>
+    <xacro:property name="_en_gz_depth_noise" value="${str(enable_gz_depth_noise).lower() == 'true'}"/>
+    <xacro:property name="_en_cpu_depth_plugin" value="${str(enable_cpu_depth_plugin).lower() == 'true'}"/>
+    <xacro:property name="_cpu_depth_topic" value="${_ns + '/depth/image' if cpu_depth_topic == '__default__' else cpu_depth_topic}"/>
+
+    <link name="${_rlink}">
+      <inertial>
+        <origin xyz="-0.0108 -0.0250 0.0" rpy="0 0 0"/>
+        <mass value="${mass_kg}"/>
+        <inertia ixx="0.000090" ixy="0.0" ixz="0.0" iyy="0.000016" iyz="0.0" izz="0.000090"/>
+      </inertial>
+      <visual name="${name}_body">
+        <origin xyz="-0.01587 -0.025 -0.0125" rpy="0 0 0"/>
+        <geometry><mesh filename="${g336_common_mesh_root}/orbbec/gemini_336_housing.stl"/></geometry>
+        <material name="g336_aluminum"><color rgba="0.82 0.84 0.87 1.0"/></material>
+      </visual>
+      <visual name="${name}_glass">
+        <origin xyz="0.0043 -0.025 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0012 0.084 0.019"/></geometry>
+        <material name="g336_front_glass"><color rgba="0.06 0.07 0.09 1.0"/></material>
+      </visual>
+      <collision name="${name}_col">
+        <origin xyz="-0.0108 -0.0250 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0307 0.090 0.025"/></geometry>
+      </collision>
+    </link>
+    <joint name="${_rjoint}" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${_rlink}"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <gazebo reference="${_rjoint}"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+    <xacro:if value="${_rlink != name + '_link'}">
+      <link name="${name}_link"/>
+      <joint name="${name}_link_joint" type="fixed">
+        <parent link="${_rlink}"/>
+        <child link="${name}_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+    </xacro:if>
+
+    <!-- Bottom 1/4-20 UNC tripod mount reference frame (official Orbbec SolidWorks URDF offset). -->
+    <link name="${name}_bottom_screw_frame"/>
+    <joint name="${name}_bottom_screw_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_bottom_screw_frame"/>
+      <origin xyz="-0.01587 -0.025 -0.0125" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Official Orbbec Gemini 335/336 optical frame tree:
+         depth/left_ir at (0, 0, 0), right_ir at (0, -0.050, 0) [50 mm baseline],
+         color at (+0.001663, -0.014005, +0.000005), integrated 6-DoF IMU inside body center. -->
+    <link name="${name}_depth_frame"/>
+    <joint name="${name}_depth_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_depth_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_depth_optical_frame"/>
+    <joint name="${name}_depth_optical_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_depth_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_left_ir_frame"/>
+    <joint name="${name}_left_ir_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_left_ir_frame"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_left_ir_optical_frame"/>
+    <joint name="${name}_left_ir_optical_joint" type="fixed">
+      <parent link="${name}_left_ir_frame"/>
+      <child link="${name}_left_ir_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_right_ir_frame"/>
+    <joint name="${name}_right_ir_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_right_ir_frame"/>
+      <origin xyz="0 -0.050 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_right_ir_optical_frame"/>
+    <joint name="${name}_right_ir_optical_joint" type="fixed">
+      <parent link="${name}_right_ir_frame"/>
+      <child link="${name}_right_ir_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <link name="${name}_color_frame"/>
+    <joint name="${name}_color_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_color_frame"/>
+      <origin xyz="0.001663 -0.014005 0.000005" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_color_optical_frame"/>
+    <joint name="${name}_color_optical_joint" type="fixed">
+      <parent link="${name}_color_frame"/>
+      <child link="${name}_color_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <!-- Integrated 6-DoF IMU (50..1000 Hz): Orbbec datasheet origin (-0.246, -0.065, -16.948) mm
+         in depth optical frame -> (-0.016948, +0.000246, +0.000065) m in depth ROS body frame. -->
+    <link name="${name}_imu_frame"/>
+    <joint name="${name}_imu_joint" type="fixed">
+      <parent link="${name}_depth_frame"/>
+      <child link="${name}_imu_frame"/>
+      <origin xyz="-0.016948 0.000246 0.000065" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${name}_imu_optical_frame"/>
+    <joint name="${name}_imu_optical_joint" type="fixed">
+      <parent link="${name}_imu_frame"/>
+      <child link="${name}_imu_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <!-- Opt-in RGB color camera (H 86 deg x V 55 deg, up to 1920x1080 @ 30 fps). -->
+    <xacro:if value="${_en_color}">
+      <gazebo reference="${name}_color_frame">
+        <sensor name="${name}_color" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${color_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/color/image_raw</topic>
+          <frame_id>${name}_color_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_color_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/color/camera_info</camera_info_topic>
+            <horizontal_fov>${_color_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${color_width}</width>
+              <height>${color_height}</height>
+              <format>RGB_INT8</format>
+            </image>
+            <clip>
+              <near>0.03</near>
+              <far>25.0</far>
+            </clip>
+            <noise>
+              <type>gaussian</type>
+              <mean>0.0</mean>
+              <stddev>${color_noise_stddev}</stddev>
+            </noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in active/passive stereo depth camera (H 90 deg x V 65 deg, 0.10..20.0 m, up to 1280x800 @ 30 fps). -->
+    <xacro:if value="${_en_depth}">
+      <gazebo reference="${name}_depth_frame">
+        <sensor name="${name}_depth" type="depth_camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/gz_depth_raw</topic>
+          <frame_id>${name}_depth_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_depth_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/gz_depth_raw/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>R_FLOAT32</format>
+            </image>
+            <clip>
+              <near>${depth_min_m}</near>
+              <far>${depth_clip_far_m}</far>
+            </clip>
+            <xacro:if value="${_en_gz_depth_noise and _g336_quad_coeff &gt; 0.0}">
+              <noise>
+                <type>gaussian</type>
+                <mean>0.0</mean>
+                <stddev>${_g336_quad_coeff}</stddev>
+              </noise>
+            </xacro:if>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in analytic CPU depth plugin for headless CPU-only runs. -->
+    <xacro:if value="${_en_cpu_depth_plugin}">
+      <gazebo>
+        <plugin filename="libDepthCameraPlugin.so" name="gazebo_sim::DepthCameraPlugin">
+          <link_name>${_rlink}</link_name>
+          <topic>${_cpu_depth_topic}</topic>
+          <cols>${cpu_depth_cols}</cols>
+          <rows>${cpu_depth_rows}</rows>
+          <fov_h_deg>${depth_hfov_deg}</fov_h_deg>
+          <fov_v_deg>${cpu_depth_vfov_deg}</fov_v_deg>
+          <min_depth_m>${depth_min_m}</min_depth_m>
+          <max_depth_m>${depth_clip_far_m}</max_depth_m>
+          <rate_hz>${depth_fps}</rate_hz>
+          <noise_std_m>${cpu_depth_noise_std_m}</noise_std_m>
+          <depth_realism_preset>${_g336_preset}</depth_realism_preset>
+          <depth_quad_noise_coeff>${_g336_quad_coeff}</depth_quad_noise_coeff>
+          <depth_edge_dropout_prob>${_g336_edge_drop}</depth_edge_dropout_prob>
+          <depth_edge_jump_m>${_g336_edge_jump}</depth_edge_jump_m>
+          <depth_edge_noise_std_m>${_g336_edge_noise}</depth_edge_noise_std_m>
+          <depth_glare_dropout_prob>${_g336_glare_drop}</depth_glare_dropout_prob>
+          <rng_seed>${cpu_depth_rng_seed}</rng_seed>
+        </plugin>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in Left IR (850 nm IR-Pass, aligned with depth frame). -->
+    <xacro:if value="${_en_ir1}">
+      <gazebo reference="${name}_left_ir_frame">
+        <sensor name="${name}_infra1" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/infra1/image_rect_raw</topic>
+          <frame_id>${name}_left_ir_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_left_ir_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/infra1/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>L_INT8</format>
+            </image>
+            <clip><near>0.03</near><far>25.0</far></clip>
+            <noise><type>gaussian</type><mean>0.0</mean><stddev>${infra_noise_stddev}</stddev></noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in Right IR (850 nm IR-Pass, 50.0 mm stereo baseline). -->
+    <xacro:if value="${_en_ir2}">
+      <gazebo reference="${name}_right_ir_frame">
+        <sensor name="${name}_infra2" type="camera">
+          <always_on>1</always_on>
+          <update_rate>${depth_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/infra2/image_rect_raw</topic>
+          <frame_id>${name}_right_ir_optical_frame</frame_id>
+          <camera>
+            <optical_frame_id>${name}_right_ir_optical_frame</optical_frame_id>
+            <camera_info_topic>${_ns}/infra2/camera_info</camera_info_topic>
+            <horizontal_fov>${_depth_hfov_rad}</horizontal_fov>
+            <image>
+              <width>${depth_width}</width>
+              <height>${depth_height}</height>
+              <format>L_INT8</format>
+            </image>
+            <clip><near>0.03</near><far>25.0</far></clip>
+            <noise><type>gaussian</type><mean>0.0</mean><stddev>${infra_noise_stddev}</stddev></noise>
+          </camera>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+    <!-- Opt-in integrated 6-DoF IMU (50..1000 Hz supported by Gemini 336, default 200 Hz). -->
+    <xacro:if value="${_en_imu}">
+      <gazebo reference="${name}_imu_frame">
+        <sensor name="${name}_imu" type="imu">
+          <always_on>1</always_on>
+          <update_rate>${imu_fps}</update_rate>
+          <visualize>false</visualize>
+          <topic>${_ns}/imu</topic>
+          <frame_id>${name}_imu_optical_frame</frame_id>
+          <imu>
+            <angular_velocity>
+              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0030</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.0004</bias_stddev><dynamic_bias_stddev>0.00004</dynamic_bias_stddev><dynamic_bias_correlation_time>180.0</dynamic_bias_correlation_time></noise></x>
+              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0030</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.0004</bias_stddev><dynamic_bias_stddev>0.00004</dynamic_bias_stddev><dynamic_bias_correlation_time>180.0</dynamic_bias_correlation_time></noise></y>
+              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0030</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.0004</bias_stddev><dynamic_bias_stddev>0.00004</dynamic_bias_stddev><dynamic_bias_correlation_time>180.0</dynamic_bias_correlation_time></noise></z>
+            </angular_velocity>
+            <linear_acceleration>
+              <x><noise type="gaussian"><mean>0.0</mean><stddev>0.020</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.025</bias_stddev><dynamic_bias_stddev>0.002</dynamic_bias_stddev><dynamic_bias_correlation_time>180.0</dynamic_bias_correlation_time></noise></x>
+              <y><noise type="gaussian"><mean>0.0</mean><stddev>0.020</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.025</bias_stddev><dynamic_bias_stddev>0.002</dynamic_bias_stddev><dynamic_bias_correlation_time>180.0</dynamic_bias_correlation_time></noise></y>
+              <z><noise type="gaussian"><mean>0.0</mean><stddev>0.020</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.025</bias_stddev><dynamic_bias_stddev>0.002</dynamic_bias_stddev><dynamic_bias_correlation_time>180.0</dynamic_bias_correlation_time></noise></z>
+            </linear_acceleration>
+          </imu>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:macro>
+
+</robot>

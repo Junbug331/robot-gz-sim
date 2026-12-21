@@ -21,6 +21,35 @@ _SWAPPABLE_LIDAR_PRESETS = {
     "rplidar_s3": {"beams": 3200, "rate_hz": 10.0, "min_range_m": 0.05, "max_range_m": 40.0, "range_noise_per_m": 0.001},
 }
 
+_WRIST_CAMERA_ALIASES = {
+    "d435": "realsense_d435",
+    "realsense_d435": "realsense_d435",
+    "gemini_336": "orbbec_gemini_336",
+    "gemini336": "orbbec_gemini_336",
+    "orbbec_gemini_336": "orbbec_gemini_336",
+}
+
+_SWAPPABLE_WRIST_CAMERA_PRESETS = {
+    "orbbec_gemini_336": {
+        "model": "orbbec_gemini_336",
+        "baseline_m": 0.050,
+        "min_depth_m": 0.10,
+        "max_depth_m": 20.0,
+        "t_color_from_depth_opt_m": [-0.014005, 0.000005, -0.001663],
+        "default_subpixel_rms_px": 0.06,
+    },
+}
+
+
+def normalize_wrist_camera_model(raw: str) -> str:
+    tok = (raw or "").strip().lower()
+    if not tok:
+        return ""
+    if tok not in _WRIST_CAMERA_ALIASES:
+        valid = ", ".join(sorted(_WRIST_CAMERA_ALIASES.keys()))
+        raise RuntimeError(f"invalid wrist_camera_model '{raw}' (expected: {valid})")
+    return _WRIST_CAMERA_ALIASES[tok]
+
 
 def resolve_arg(context, name: str, fallback: str, LaunchConfiguration) -> str:
     val = LaunchConfiguration(name).perform(context).strip()
@@ -144,19 +173,24 @@ def resolve_sensor_options(
         depth_source = "d455"
         is_rendered_depth = True
 
+    wrist_camera_model = normalize_wrist_camera_model(
+        LaunchConfiguration("wrist_camera_model").perform(context)
+    )
     front_depth_cfg = kinematics["front_depth"]
     back_depth_cfg = kinematics["back_depth"]
     if enable_depth and not kinematics["has_depth"]:
         raise RuntimeError(f"enable_depth:=true requires a depth-capable robot model (robot '{robot}' has no depth sensors)")
+    eff_front_model = wrist_camera_model or front_depth_cfg.get("model")
     is_realsense_only_depth = (
         front_depth_cfg["present"]
         and not back_depth_cfg["present"]
-        and front_depth_cfg.get("model") == "realsense_d435"
+        and eff_front_model in ("realsense_d435", "orbbec_gemini_336")
     )
     if enable_depth and is_realsense_only_depth and not is_rendered_depth:
         if depth_mode == "cpu":
+            cam_label = "Orbbec Gemini 336" if eff_front_model == "orbbec_gemini_336" else "RealSense D435"
             raise RuntimeError(
-                f"robot '{robot}' uses RealSense D435 GPU depth only (no analytic CPU depth); omit depth_mode:=cpu"
+                f"robot '{robot}' uses {cam_label} GPU depth only (no analytic CPU depth); omit depth_mode:=cpu"
             )
         depth_source = "realsense"
         is_rendered_depth = True
@@ -198,6 +232,7 @@ def resolve_sensor_options(
     return {
         "realism": realism,
         "realism_overrides": realism_ov,
+        "wrist_camera_model": wrist_camera_model,
         "enable_sim_clock": enable_sim_clock,
         "enable_depth": enable_depth,
         "depth_source": depth_source,
@@ -229,7 +264,13 @@ def resolve_sensor_options(
         "d455_color_h": LaunchConfiguration("d455_color_height").perform(context).strip() or "480",
         "d455_color_fps": LaunchConfiguration("d455_color_fps").perform(context).strip() or "30",
         "d455_subpixel_rms_px": float(
-            _resolve_with_realism(context, "d455_subpixel_rms_px", "0.08", realism_ov, LaunchConfiguration)
+            _resolve_with_realism(
+                context,
+                "d455_subpixel_rms_px",
+                "0.06" if wrist_camera_model == "orbbec_gemini_336" else "0.08",
+                realism_ov,
+                LaunchConfiguration,
+            )
         ),
         "d455_edge_dropout_prob": float(
             _resolve_with_realism(context, "d455_edge_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
@@ -586,8 +627,17 @@ def build_depth_and_camera_actions(
     """Wire OGRE2 depth camera processors/bridges and robot RGB/fisheye camera bridges."""
     actions = []
     if kinematics["has_depth"]:
-        front_cfg = kinematics["front_depth"]
+        front_cfg = dict(kinematics["front_depth"])
         back_cfg = kinematics["back_depth"]
+        front_t_opt = list(kinematics["front_depth_t_color_from_depth_opt_m"])
+        wrist_cam_model = sensor_opts.get("wrist_camera_model", "")
+        wrist_preset = _SWAPPABLE_WRIST_CAMERA_PRESETS.get(wrist_cam_model)
+        if front_cfg["present"] and wrist_preset:
+            front_cfg["model"] = wrist_preset["model"]
+            front_cfg["baseline_m"] = wrist_preset["baseline_m"]
+            front_cfg["min_depth_m"] = wrist_preset["min_depth_m"]
+            front_cfg["max_depth_m"] = wrist_preset["max_depth_m"]
+            front_t_opt = list(wrist_preset["t_color_from_depth_opt_m"])
         d455_bridge_args = []
         cam_specs = (
             (front_cfg["present"], front_cfg["model"], front_cfg["ros_ns"],
@@ -595,7 +645,7 @@ def build_depth_and_camera_actions(
              sensor_opts["f_pc"], sensor_opts["f_infra"], sensor_opts["f_imu"],
              int(derived_seeds["d455_front"]), front_cfg["baseline_m"],
              front_cfg["min_depth_m"], front_cfg["max_depth_m"],
-             kinematics["front_depth_t_color_from_depth_opt_m"]),
+             front_t_opt),
             (back_cfg["present"], back_cfg["model"], back_cfg["ros_ns"],
              sensor_opts["b_color"], sensor_opts["b_depth"], sensor_opts["b_aligned"],
              sensor_opts["b_pc"], sensor_opts["b_infra"], sensor_opts["b_imu"],

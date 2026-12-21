@@ -21,6 +21,7 @@ init_sim_defaults() {
     ENABLE_ARM=0
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
+    WRIST_CAMERA_MODEL=""
     LIDAR_BACKEND="swept"
     NATIVE_LIDAR_IPC=0
     CLOCK_PEER_CONTAINER=""
@@ -112,6 +113,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-arm               Enable optional physics manipulator arm and relay ports 26582/26583
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
+  --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
   --clock-peer-container <c> Optional receiver container name/ID to verify same boot_id & time namespace against at launch (requires --native-lidar-ipc)
@@ -190,6 +192,7 @@ parse_sim_args() {
             --enable-arm) ENABLE_ARM=1; shift ;;
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+            --wrist-camera) require_arg "$1" "${2:-}"; WRIST_CAMERA_MODEL="${2,,}"; shift 2 ;;
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
             --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;
             --clock-peer-container) require_arg "$1" "${2:-}"; CLOCK_PEER_CONTAINER="$2"; shift 2 ;;
@@ -268,6 +271,12 @@ validate_sim_args() {
     case "$LIDAR_BACKEND" in
         swept|gpu_lidar|auto) ;;
         *) echo "[run_gazebo_sim] REFUSED: unsupported --lidar-backend '${LIDAR_BACKEND}' (expected swept|gpu_lidar|auto)" >&2; exit 2 ;;
+    esac
+    case "$WRIST_CAMERA_MODEL" in
+        "") ;;
+        d435|realsense_d435) WRIST_CAMERA_MODEL="realsense_d435" ;;
+        gemini_336|gemini336|orbbec_gemini_336) WRIST_CAMERA_MODEL="orbbec_gemini_336" ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --wrist-camera '${WRIST_CAMERA_MODEL}' (expected realsense_d435|orbbec_gemini_336|d435|gemini_336)" >&2; exit 2 ;;
     esac
     case "$DEPTH_MODE" in
         auto|cpu|gpu) ;;

@@ -48,6 +48,7 @@ sensors:
     mount_rpy_rad: [0.0, 0.0, 0.0]
   front_depth:
     model: realsense_d435
+    swappable_models: [realsense_d435, orbbec_gemini_336]
     ros_ns: wrist_d435
     topic: /depth_0/image
     baseline_m: 0.050
@@ -79,3 +80,4 @@ meshes:
   - ../common/meshes/open_manipulator_x/gripper_right_palm.stl
   - ../common/meshes/realsense/d435_housing.stl
   - ../common/meshes/realsense/d435_optics.stl
+  - ../common/meshes/orbbec/gemini_336_housing.stl

@@ -316,6 +316,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("stock_unballasted", default_value=""),
         DeclareLaunchArgument("enable_front_anti_tip_caster", default_value=""),
         DeclareLaunchArgument("rear_ballast_mass_kg", default_value=""),
+        DeclareLaunchArgument("wrist_camera_model", default_value=""),
         DeclareLaunchArgument("wrist_d435_pitch_rad", default_value=""),
         DeclareLaunchArgument("arm_init_pose", default_value=""),
         DeclareLaunchArgument("arm_realism_preset", default_value=""),

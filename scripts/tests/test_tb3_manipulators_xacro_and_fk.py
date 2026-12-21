@@ -100,6 +100,7 @@ class Tb3ManipulatorsTests(unittest.TestCase):
             COMMON_DIR / "opencr_imu.urdf.xacro",
             COMMON_DIR / "tb3_lidar_2d.urdf.xacro",
             COMMON_DIR / "realsense_d435.urdf.xacro",
+            COMMON_DIR / "orbbec_gemini_336.urdf.xacro",
             COMMON_DIR / "open_manipulator_x.urdf.xacro",
             COMMON_DIR / "so_arm101.urdf.xacro",
             MODELS_DIR / "tb3_pi_omx" / "tb3_pi_omx.urdf.xacro",
@@ -122,6 +123,7 @@ class Tb3ManipulatorsTests(unittest.TestCase):
             self.assertIn('<xacro:arg name="enable_arm" default="false"/>', txt)
             self.assertIn('<xacro:arg name="enable_gripper" default="false"/>', txt)
             self.assertIn('<xacro:arg name="lidar_model" default="lds_02"/>', txt)
+            self.assertIn('<xacro:arg name="wrist_camera_model" default="realsense_d435"/>', txt)
 
         # Burger supports toggling anti-tip stabilization off to demonstrate unballasted tipping.
         burger = (MODELS_DIR / "tb3_burger_omx" / "tb3_burger_omx.urdf.xacro").read_text(encoding="utf-8")

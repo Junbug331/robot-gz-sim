@@ -43,8 +43,9 @@ export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
 ./sim.sh --sim-only --headless --gpu nvidia --robot lifter --world warehouse \
   --lidar-backend gpu_lidar --enable-gpu-depth --realism realistic
 
-# TB3 Waffle Pi + arm + gripper + wrist D435 camera
+# TB3 Waffle Pi + arm + gripper + wrist camera (default D435, or --wrist-camera orbbec_gemini_336)
 ./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
+./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --wrist-camera orbbec_gemini_336 --enable-arm --enable-gripper --enable-depth --enable-cameras
 ./sim.sh --sim-only --gui --robot tb3_pi_so101 --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
 ```
 

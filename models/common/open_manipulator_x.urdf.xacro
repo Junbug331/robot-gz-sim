@@ -21,11 +21,13 @@
       gripper_state_topic:=/gazebo_sim/gripper_state
       arm_noise_seed:=1179792688
       fleet_has_ns:=false
+      wrist_camera_model:=realsense_d435
       wrist_d435_pitch_rad:=0.0
       wrist_d435_ns:=/wrist_d435
       enable_d435_color:=false
       enable_d435_depth:=false
       enable_d435_infra:=false
+      enable_d435_imu:=false
       d435_depth_width:=640
       d435_depth_height:=480
       d435_depth_fps:=30
@@ -35,6 +37,8 @@
 
     <xacro:property name="_omx_en_arm" value="${str(enable_arm).lower() == 'true'}"/>
     <xacro:property name="_omx_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
+    <xacro:property name="_omx_wcam" value="${str(wrist_camera_model).strip().lower()}"/>
+    <xacro:property name="_omx_use_g336" value="${_omx_wcam in ('orbbec_gemini_336', 'gemini_336', 'gemini336')}"/>
 
     <link name="link1">
       <inertial>
@@ -232,25 +236,49 @@
       <kd>10.0</kd>
     </gazebo>
 
-    <!-- Zero-occlusion gripper-mounted Intel RealSense D435 on link5: clears XM430 + fingers by > 11 deg. -->
-    <xacro:realsense_d435
-        name="wrist_d435"
-        parent="link5"
-        xyz="0.065 0.0 0.052"
-        rpy="0.0 ${wrist_d435_pitch_rad} 0.0"
-        topic_ns="${wrist_d435_ns}"
-        mass_kg="0.097"
-        enable_color="${enable_d435_color}"
-        enable_depth="${enable_d435_depth}"
-        enable_infra1="${enable_d435_infra}"
-        enable_infra2="${enable_d435_infra}"
-        depth_width="${d435_depth_width}"
-        depth_height="${d435_depth_height}"
-        depth_fps="${d435_depth_fps}"
-        depth_min_m="0.195"
-        color_width="${d435_color_width}"
-        color_height="${d435_color_height}"
-        color_fps="${d435_color_fps}"/>
+    <!-- Zero-occlusion gripper-mounted RGB-D camera on link5 (RealSense D435 default or Orbbec Gemini 336). -->
+    <xacro:if value="${_omx_use_g336}">
+      <xacro:orbbec_gemini_336
+          name="wrist_d435"
+          parent="link5"
+          xyz="0.065 0.0 0.052"
+          rpy="0.0 ${wrist_d435_pitch_rad} 0.0"
+          topic_ns="${wrist_d435_ns}"
+          mass_kg="0.124"
+          enable_color="${enable_d435_color}"
+          enable_depth="${enable_d435_depth}"
+          enable_infra1="${enable_d435_infra}"
+          enable_infra2="${enable_d435_infra}"
+          enable_imu="${enable_d435_imu}"
+          depth_width="${d435_depth_width}"
+          depth_height="${d435_depth_height}"
+          depth_fps="${d435_depth_fps}"
+          depth_min_m="0.10"
+          depth_clip_far_m="20.0"
+          color_width="${d435_color_width}"
+          color_height="${d435_color_height}"
+          color_fps="${d435_color_fps}"/>
+    </xacro:if>
+    <xacro:unless value="${_omx_use_g336}">
+      <xacro:realsense_d435
+          name="wrist_d435"
+          parent="link5"
+          xyz="0.065 0.0 0.052"
+          rpy="0.0 ${wrist_d435_pitch_rad} 0.0"
+          topic_ns="${wrist_d435_ns}"
+          mass_kg="0.097"
+          enable_color="${enable_d435_color}"
+          enable_depth="${enable_d435_depth}"
+          enable_infra1="${enable_d435_infra}"
+          enable_infra2="${enable_d435_infra}"
+          depth_width="${d435_depth_width}"
+          depth_height="${d435_depth_height}"
+          depth_fps="${d435_depth_fps}"
+          depth_min_m="0.195"
+          color_width="${d435_color_width}"
+          color_height="${d435_color_height}"
+          color_fps="${d435_color_fps}"/>
+    </xacro:unless>
 
     <xacro:if value="${_omx_en_arm}">
       <gazebo>

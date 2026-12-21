@@ -375,6 +375,7 @@ def _build_launch_parser(free_port: int | None, prog: str = "sim.sh") -> argpars
     parser.add_argument("--gpu", choices=["auto", "nvidia", "cpu"], default="auto", help="GPU acceleration mode (default: auto)")
     parser.add_argument("--gpu-runtime", choices=["auto", "gpus", "runtime"], default=None, help="Docker GPU mode: auto, gpus (--gpus all), runtime (--runtime=nvidia)")
     parser.add_argument("--lidar-backend", choices=["auto", "gpu_lidar", "swept"], default=None, help="2D LiDAR backend: auto (gpu_lidar on GPU), gpu_lidar, or swept")
+    parser.add_argument("--wrist-camera", choices=["realsense_d435", "d435", "orbbec_gemini_336", "gemini_336", "gemini336"], default=None, help="Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336")
     parser.add_argument("--list-robots", "--list-models", action="store_true", help="List detected 3D robot models")
     parser.add_argument("--list-worlds", action="store_true", help="List detected simulation worlds")
     parser.add_argument("--list-fleets", action="store_true", help="List detected fleet configs")
@@ -665,6 +666,8 @@ def main(argv: list[str] | None = None) -> int:
         cmd.extend(["--gpu-runtime", args.gpu_runtime])
     if args.lidar_backend:
         cmd.extend(["--lidar-backend", args.lidar_backend])
+    if args.wrist_camera:
+        cmd.extend(["--wrist-camera", args.wrist_camera])
     if args.image:
         cmd.extend(["--image", args.image])
     if args.dry_run:

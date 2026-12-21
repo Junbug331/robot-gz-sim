@@ -232,6 +232,9 @@ assemble_docker_run_args() {
         if [ "$ENABLE_CAMERAS" -eq 1 ] && ! _has_extra_launch_arg enable_cameras; then
             DOCKER_ARGS+=("enable_cameras:=true")
         fi
+        if [ -n "$WRIST_CAMERA_MODEL" ] && ! _has_extra_launch_arg wrist_camera_model; then
+            DOCKER_ARGS+=("wrist_camera_model:=${WRIST_CAMERA_MODEL}")
+        fi
         if [ "$ENABLE_DEPTH" -eq 1 ]; then
             if ! _has_extra_launch_arg enable_depth; then
                 DOCKER_ARGS+=("enable_depth:=true")
@@ -264,6 +267,9 @@ assemble_docker_run_args() {
             elif [ "$RESOLVED_DEPTH_MODE" = "gpu" ]; then
                 DOCKER_ARGS+=("depth_source:=d455")
             fi
+        fi
+        if [ -n "$WRIST_CAMERA_MODEL" ] && ! _has_extra_launch_arg wrist_camera_model; then
+            DOCKER_ARGS+=("wrist_camera_model:=${WRIST_CAMERA_MODEL}")
         fi
         if [ "${#realism_launch_args[@]}" -gt 0 ]; then DOCKER_ARGS+=("${realism_launch_args[@]}"); fi
         if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then DOCKER_ARGS+=("${EXTRA_LAUNCH_ARGS[@]}"); fi
