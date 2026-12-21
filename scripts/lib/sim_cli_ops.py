@@ -175,15 +175,20 @@ def run_doctor(
     image: str,
     free_port: int | None,
     gpu_runtime: str = "auto",
+    slot: int = 0,
 ) -> int:
     """Print an actionable, plain-English preflight report including Docker, GPU/OGRE2, vcan, ports, and maps."""
+    if slot < 0:
+        print(f"ERROR: --slot must be >= 0 (got {slot})", file=sys.stderr)
+        return 2
+    slot_gzs1_ports = tuple(p + slot * 100 for p in CORE_GZS1_PORTS)
     docker_ok = (
         shutil.which("docker") is not None
         and subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     )
     resolved_image, image_ok = _resolve_doctor_image(image, docker_ok)
     vcan_ok, vcan_desc = _check_vcan_status()
-    busy_gzs1 = _check_ports_free(CORE_GZS1_PORTS)
+    busy_gzs1 = _check_ports_free(slot_gzs1_ports)
     gpu_info = _probe_gpu_and_ogre2(sim_dir, resolved_image, image_ok, gpu_runtime) if docker_ok else {}
 
     worlds_dir = sim_dir / "worlds"
@@ -216,9 +221,9 @@ def run_doctor(
         ogre2_line = "CPU fallback (llvmpipe)"
 
     gzs1_port_line = (
-        f"FREE ({','.join(str(p) for p in CORE_GZS1_PORTS)})"
+        f"FREE (slot {slot}: {','.join(str(p) for p in slot_gzs1_ports)})"
         if not busy_gzs1
-        else f"BUSY ({','.join(str(p) for p in busy_gzs1)}) — run './sim.sh down --slot 0' (or '--container <name>') to clean up"
+        else f"BUSY (slot {slot}: {','.join(str(p) for p in busy_gzs1)}) — run './sim.sh down --slot {slot}' (or '--container <name>') to clean up"
     )
     adapter_names = sorted(adapters.keys())
 

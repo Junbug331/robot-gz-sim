@@ -497,6 +497,8 @@ def _handle_subcommand_dispatch(subcmd: str, rest: list[str], free_port: int | N
         p.add_argument("--image", default=None, help="Simulator Docker image tag to inspect")
         p.add_argument("--gpu-runtime", choices=["auto", "gpus", "runtime"], default="auto", help="Docker GPU runtime mode to probe")
         p.add_argument("--adapter", default=os.environ.get("GAZEBO_SIM_ADAPTER"))
+        p.add_argument("--slot", type=int, default=int(os.environ.get("BUILDPOOL_SIM_SLOT", "0") or "0"),
+                       help="Simulator slot index whose GZS1 ports to inspect (default: BUILDPOOL_SIM_SLOT or 0)")
         dargs = p.parse_args(rest)
         _require_yaml()
         adapters = discover_adapters(SIM_DIR)
@@ -504,7 +506,7 @@ def _handle_subcommand_dispatch(subcmd: str, rest: list[str], free_port: int | N
         return ops.run_doctor(
             SIM_DIR, discover_robots(SIM_DIR, adapter_if_unambiguous(adapters, dargs.adapter)),
             discover_worlds(SIM_DIR), discover_fleets(SIM_DIR), adapters, probe_nvidia_gpu(), img, free_port,
-            gpu_runtime=dargs.gpu_runtime,
+            gpu_runtime=dargs.gpu_runtime, slot=dargs.slot,
         )
     if subcmd == "list":
         p = argparse.ArgumentParser(prog="sim.sh list", description="List available robots, worlds, fleets, presets, and adapters.")
@@ -545,9 +547,10 @@ def main(argv: list[str] | None = None) -> int:
     listing_adapter = adapter_if_unambiguous(adapters, args.adapter)
     if args.doctor:
         img = args.image or os.environ.get("GAZEBO_SIM_IMAGE") or "gazebo_sim:local"
+        doc_slot = args.slot if getattr(args, "slot", None) is not None else int(os.environ.get("BUILDPOOL_SIM_SLOT", "0") or "0")
         return ops.run_doctor(
             SIM_DIR, discover_robots(SIM_DIR, listing_adapter), worlds, fleets, adapters, gpu_name, img, free_port,
-            gpu_runtime=args.gpu_runtime or "auto",
+            gpu_runtime=args.gpu_runtime or "auto", slot=doc_slot,
         )
     if args.list_robots:
         robots_list = discover_robots(SIM_DIR, listing_adapter)

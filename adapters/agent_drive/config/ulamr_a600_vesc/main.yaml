@@ -23,6 +23,10 @@ surge_robot_radius_m: 0.77
 odom_mode: fuse
 imu_yaw_source: preintegrated
 fuse_guard_mode: dead_imu
+fuse_imu_wheel_max_disagree_deg: 0.40
+fuse_reset_imu_on_disagree: true
+fuse_dead_imu_ratio: 0.5
+fuse_dead_imu_min_wheel_deg: 0.3
 deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011
 auto_start_slam: false

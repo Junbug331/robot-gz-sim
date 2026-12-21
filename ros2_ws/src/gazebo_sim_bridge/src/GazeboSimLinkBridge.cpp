@@ -224,6 +224,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         gz_node_->Subscribe("/gazebo_sim/person_truth", &GazeboSimLinkBridge::onGzPersonTruth, this);
         if (!contacts_topic.empty())
             gz_node_->Subscribe(contacts_topic, &GazeboSimLinkBridge::onGzContacts, this);
+        gz_node_->Subscribe("/gazebo_sim/wheel_caster_contacts", &GazeboSimLinkBridge::onGzWheelCasterContacts, this);
         gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
         if (enable_depth) subscribeDepth(topic_prefix, enable_depth_0, enable_depth_1);
         if (enable_cameras)

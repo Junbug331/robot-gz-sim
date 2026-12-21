@@ -90,6 +90,7 @@ private:
     void onGzGripperState(const gz::msgs::Bytes &msg);
     void onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg);
     void onGzContacts(const gz::msgs::StringMsg &msg);
+    void onGzWheelCasterContacts(const gz::msgs::StringMsg &msg);
     void onGzPersonTruth(const gz::msgs::StringMsg &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
@@ -147,6 +148,7 @@ private:
     std::mutex gripper_pub_mtx_;
     std::mutex gt_pub_mtx_;
     std::mutex contacts_mtx_;
+    std::mutex wc_contacts_mtx_;
     std::mutex lidar_bias_mtx_;
     std::mutex people_truth_mtx_;
     std::mutex clock_pub_mtx_;
@@ -238,6 +240,8 @@ private:
     std::atomic<double>           current_sim_rate_{1.0};
     int64_t                       cached_contacts_sim_ns_{0};
     std::string                   cached_contacts_gt_suffix_;
+    int64_t                       cached_wc_contacts_sim_ns_{0};
+    std::string                   cached_wc_contacts_gt_suffix_{gazebo_sim::emptyWheelCasterContactsGtSuffix()};
     std::array<bool, 2>           has_lidar_range_bias_{false, false};
     std::array<double, 2>         cached_lidar_range_bias_m_{0.0, 0.0};
     std::array<int64_t, 2>        cached_lidar_bias_sim_ns_{0, 0};

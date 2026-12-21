@@ -125,5 +125,72 @@ TEST(ContactMonitorPolicyTest, FormatsEscapedJsonAndMergesIntoGroundTruthBackwar
     EXPECT_FALSE(parseContactsJsonEnvelope("{\"sim_ns\":1,\"contact_seq\":1,\"contact_count\":1,\"contacts\":[", bad));
 }
 
+TEST(ContactMonitorPolicyTest, WheelAndCasterNonFloorContactsAreIndependentFromBodyContacts)
+{
+    // Floor classification matches rolling ground surfaces without excluding walls, crates, barriers, or pedestrians.
+    EXPECT_TRUE(isFloorCollisionName("ground_plane::link::collision"));
+    EXPECT_TRUE(isFloorCollisionName("world::ground::col"));
+    EXPECT_TRUE(isFloorCollisionName("warehouse::floor::collision"));
+    EXPECT_TRUE(isFloorCollisionName("warehouse::floor_plane::col"));
+    EXPECT_TRUE(isFloorCollisionName("jetty::floor002_collider_box::col"));
+    EXPECT_FALSE(isFloorCollisionName("warehouse::north_wall::col"));
+    EXPECT_FALSE(isFloorCollisionName("crate_0::body::crate_col"));
+    EXPECT_FALSE(isFloorCollisionName("temp_barrier::body::barrier_col"));
+    EXPECT_FALSE(isFloorCollisionName("walking_worker::body::left_leg_col"));
+
+    // Wheel and caster colliders are classified for the independent channel while excluded from body contacts.
+    EXPECT_TRUE(isWheelOrCasterCollisionName("trolley_cart::left_wheel_link::left_wheel_col"));
+    EXPECT_TRUE(isWheelOrCasterCollisionName("trolley_cart::front_left_caster_wheel_link::collision"));
+    EXPECT_TRUE(isWheelOrCasterCollisionName("rolltainer_0::rear_castor_tire::collision"));
+    EXPECT_FALSE(isWheelOrCasterCollisionName("trolley_cart::base_link::deck_col"));
+    EXPECT_FALSE(isWheelOrCasterCollisionName("ground_plane::link::collision"));
+    EXPECT_FALSE(isWheelOrCasterCollisionName("trolley_cart::base_link::lidar_0_shroud_left"));
+    EXPECT_FALSE(shouldMonitorCollisionName("trolley_cart::left_wheel_link::left_wheel_col"));
+    EXPECT_FALSE(shouldMonitorCollisionName("trolley_cart::front_left_caster_wheel_link::collision"));
+
+    // Wheel-only and caster-only obstacle touches format with both scoped names and sim_time_ns.
+    std::vector<ContactEventRecord> wc_recs;
+    wc_recs.push_back(ContactEventRecord{
+        101u, 201u, "trolley_cart::left_wheel_link::left_wheel_col", "crate_0::body::crate_col",
+        2.10, -0.35, 0.08, 0.0, 1.0, 0.0, 0.0021});
+    wc_recs.push_back(ContactEventRecord{
+        102u, 202u, "trolley_cart::front_left_caster_wheel_link::collision", "walking_worker::body::left_leg_col",
+        2.45, -0.22, 0.04, -1.0, 0.0, 0.0, 0.0014});
+    deduplicateContacts(wc_recs);
+
+    const std::string wc_js = formatWheelCasterContactsJson(5550000000LL, 3u, wc_recs);
+    EXPECT_NE(wc_js.find("\"sim_ns\":5550000000"), std::string::npos);
+    EXPECT_NE(wc_js.find("\"wheel_caster_contact_seq\":3"), std::string::npos);
+    EXPECT_NE(wc_js.find("\"wheel_caster_contact_count\":2"), std::string::npos);
+    EXPECT_NE(wc_js.find("\"sim_time_ns\":5550000000"), std::string::npos);
+    EXPECT_NE(wc_js.find("\"self\":\"trolley_cart::left_wheel_link::left_wheel_col\""), std::string::npos);
+    EXPECT_NE(wc_js.find("\"other\":\"crate_0::body::crate_col\""), std::string::npos);
+    EXPECT_NE(wc_js.find("\"self\":\"trolley_cart::front_left_caster_wheel_link::collision\""), std::string::npos);
+    EXPECT_NE(wc_js.find("\"other\":\"walking_worker::body::left_leg_col\""), std::string::npos);
+
+    ParsedContactsEnvelope parsed{};
+    ASSERT_TRUE(parseWheelCasterContactsJsonEnvelope(wc_js, parsed));
+    EXPECT_EQ(parsed.sim_ns, 5550000000LL);
+    EXPECT_EQ(parsed.contact_seq, 3u);
+    EXPECT_EQ(parsed.contact_count, 2u);
+
+    // Splicing into Ground Truth preserves body contact_count=0 independently.
+    const std::string gt = "{\"sim_time_ns\":5550000000,\"x\":0.0,\"y\":0.0,\"z\":0.0,\"yaw\":0.0,\"wz\":0.0}";
+    const std::string merged = mergeGroundTruthJsonSuffixes(gt, emptyContactsGtSuffix(), parsed.gt_suffix);
+    EXPECT_NE(merged.find("\"contact_count\":0,\"contact_seq\":0,\"contacts\":[]"), std::string::npos);
+    EXPECT_NE(merged.find("\"wheel_caster_contact_count\":2,\"wheel_caster_contact_seq\":3,\"wheel_caster_contacts\":["),
+              std::string::npos);
+
+    // Free travel default suffix emits zero wheel/caster contacts.
+    const std::string merged_free =
+        mergeGroundTruthJsonSuffixes(gt, emptyContactsGtSuffix(), emptyWheelCasterContactsGtSuffix());
+    EXPECT_NE(merged_free.find("\"wheel_caster_contact_count\":0,\"wheel_caster_contact_seq\":0,\"wheel_caster_contacts\":[]}"),
+              std::string::npos);
+
+    // Malformed payloads fail closed.
+    ParsedContactsEnvelope bad{};
+    EXPECT_FALSE(parseWheelCasterContactsJsonEnvelope("{\"sim_ns\":1}", bad));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

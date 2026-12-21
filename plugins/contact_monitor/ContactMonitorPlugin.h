@@ -73,12 +73,14 @@ private:
     std::string world_name_{"default"};
     std::string world_contacts_topic_;
     std::string json_contacts_topic_{"/gazebo_sim/contacts"};
+    std::string wheel_caster_json_topic_{"/gazebo_sim/wheel_caster_contacts"};
     double      publish_rate_hz_{50.0};
     int64_t     publish_period_ns_{20000000LL};
     std::size_t max_json_contacts_{kDefaultMaxContactsPerJson};
 
     bool                                                       initial_scan_done_{false};
     std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_collisions_;
+    std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_wheel_caster_collisions_;
     std::unordered_map<gz::sim::Entity, std::string>           name_cache_;
     std::unordered_map<gz::sim::Entity, gz::sim::Entity>       top_model_cache_;
 
@@ -90,9 +92,17 @@ private:
     std::vector<ContactPairKey> cur_active_pairs_;
     std::vector<ContactEventRecord> records_scratch_;
 
+    uint64_t                    wc_contact_seq_{0u};
+    int64_t                     wc_last_pub_sim_ns_{-1};
+    bool                        wc_had_contacts_{false};
+    std::vector<ContactPairKey> wc_prev_active_pairs_;
+    std::vector<ContactPairKey> wc_cur_active_pairs_;
+    std::vector<ContactEventRecord> wc_records_scratch_;
+
     gz::transport::Node            node_;
     gz::transport::Node::Publisher world_contacts_pub_;
     gz::transport::Node::Publisher json_contacts_pub_;
+    gz::transport::Node::Publisher wheel_caster_json_pub_;
 };
 
 }  // namespace gazebo_sim

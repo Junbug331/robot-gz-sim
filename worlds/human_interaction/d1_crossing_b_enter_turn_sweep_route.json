@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "scene_id": "d1_crossing_b_enter_turn_sweep",
+  "scene_label": "B",
+  "summary": "Walker starts outside the cart swept turn outline at (7.0,-5.8), walks north at 1.05 m/s into the turn sweep at (7.0,-4.45) with >1.2 s braking approach, pauses 6 s, then clears to (7.0,-2.0).",
+  "world_name": "worker_follow",
+  "world_sdf": "worlds/human_interaction/d1_crossing_b_enter_turn_sweep.sdf",
+  "shared_map_shell": "worker_follow",
+  "corridor": {
+    "start_xy_m": [
+      0.0,
+      -4.0
+    ],
+    "goal_xy_m": [
+      14.0,
+      -4.0
+    ]
+  },
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": -4.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "scoring_only_truth": {
+    "gz_topic": "/gazebo_sim/person_truth",
+    "ground_truth_field": "people",
+    "wheel_caster_contacts_field": "wheel_caster_contacts",
+    "robot_controller_input": false
+  },
+  "walking_worker": {
+    "id": "walking_worker",
+    "model_name": "walking_worker",
+    "role": "crossing_pedestrian",
+    "speed_mps": 1.05,
+    "loop": false,
+    "schedule": [
+      {
+        "index": 0,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 0.0,
+        "pause_s": 18.0,
+        "depart_sim_s": 18.0,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 1,
+        "x_m": 7.0,
+        "y_m": -4.45,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 19.2857,
+        "pause_s": 6.0,
+        "depart_sim_s": 25.2857,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 2,
+        "x_m": 7.0,
+        "y_m": -2.0,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 27.619,
+        "pause_s": 120.0,
+        "depart_sim_s": 147.619,
+        "depart_speed_mps": 1.05
+      }
+    ]
+  }
+}

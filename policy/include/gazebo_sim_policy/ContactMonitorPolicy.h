@@ -66,6 +66,52 @@ inline std::string toLowerAscii(std::string_view input)
     return out;
 }
 
+inline bool isFloorCollisionName(std::string_view scoped_name)
+{
+    if (scoped_name.empty()) return false;
+    const std::string lower = toLowerAscii(scoped_name);
+    if (lower.find("ground_plane") != std::string::npos) return true;
+
+    std::size_t pos = 0u;
+    while (pos < lower.size())
+    {
+        std::size_t end   = lower.find("::", pos);
+        std::size_t slash = lower.find('/', pos);
+        if (slash != std::string::npos && (end == std::string::npos || slash < end)) end = slash;
+        const std::size_t      len = (end == std::string::npos) ? (lower.size() - pos) : (end - pos);
+        const std::string_view seg(lower.data() + pos, len);
+        if (seg == "ground" || seg == "floor" || seg == "floor_plane") return true;
+        if (seg.size() > 5u && seg.compare(0u, 5u, "floor") == 0 &&
+            (seg[5u] == '_' || (seg[5u] >= '0' && seg[5u] <= '9')))
+        {
+            return true;
+        }
+        if (end == std::string::npos) break;
+        pos = (lower[end] == '/') ? (end + 1u) : (end + 2u);
+    }
+    return false;
+}
+
+inline bool isWheelOrCasterCollisionName(std::string_view scoped_name)
+{
+    if (scoped_name.empty()) return false;
+    if (isFloorCollisionName(scoped_name)) return false;
+    const std::string lower = toLowerAscii(scoped_name);
+    if (lower.find("_pocket_") != std::string::npos || lower.find("_shroud_") != std::string::npos) return false;
+    static constexpr std::string_view kWheelCasterTokens[] = {
+        "wheel",
+        "caster",
+        "castor",
+        "tire",
+        "tread",
+    };
+    for (std::string_view tok : kWheelCasterTokens)
+    {
+        if (lower.find(tok) != std::string::npos) return true;
+    }
+    return false;
+}
+
 // Returns true iff a collision's scoped name represents a non-ground-rolling body that should
 // carry gz::sim::components::ContactSensorData (e.g. chassis, rear_box, deck, front_module,
 // handle, arm, bumper, rolltainer frames). Excludes ground planes, wheel/caster rolling treads,
@@ -351,6 +397,122 @@ inline bool parseContactsJsonEnvelope(std::string_view json, ParsedContactsEnvel
     out.gt_suffix.append(",\"contact_seq\":");
     out.gt_suffix.append(std::to_string(contact_seq));
     out.gt_suffix.append(",\"contacts\":");
+    out.gt_suffix.append(json.data() + start, end - start + 1u);
+    return true;
+}
+
+inline std::string formatWheelCasterContactsJson(int64_t sim_ns, uint64_t contact_seq,
+                                                 const std::vector<ContactEventRecord> &contacts,
+                                                 std::size_t max_entries = kDefaultMaxContactsPerJson)
+{
+    const std::size_t emit_n = std::min(contacts.size(), max_entries);
+    std::ostringstream js;
+    js.imbue(std::locale::classic());
+    js << std::fixed << std::setprecision(6)
+       << "{\"sim_ns\":" << sim_ns
+       << ",\"wheel_caster_contact_seq\":" << contact_seq
+       << ",\"wheel_caster_contact_count\":" << contacts.size()
+       << ",\"wheel_caster_contacts\":[";
+    std::string esc_self;
+    std::string esc_other;
+    for (std::size_t i = 0u; i < emit_n; ++i)
+    {
+        if (i > 0u) js << ',';
+        const ContactEventRecord &c = contacts[i];
+        esc_self.clear();
+        esc_other.clear();
+        appendJsonEscapedString(esc_self, c.self_name);
+        appendJsonEscapedString(esc_other, c.other_name);
+        js << "{\"sim_time_ns\":" << sim_ns
+           << ",\"self\":" << esc_self
+           << ",\"other\":" << esc_other
+           << ",\"px\":" << c.world_pt_x_m
+           << ",\"py\":" << c.world_pt_y_m
+           << ",\"pz\":" << c.world_pt_z_m
+           << ",\"nx\":" << c.world_normal_x
+           << ",\"ny\":" << c.world_normal_y
+           << ",\"nz\":" << c.world_normal_z
+           << ",\"depth_m\":" << c.depth_m << '}';
+    }
+    js << "]}";
+    return js.str();
+}
+
+inline std::string emptyWheelCasterContactsGtSuffix()
+{
+    return ",\"wheel_caster_contact_count\":0,\"wheel_caster_contact_seq\":0,\"wheel_caster_contacts\":[]";
+}
+
+// Parse a /gazebo_sim/wheel_caster_contacts JSON message into a validated Ground Truth suffix.
+inline bool parseWheelCasterContactsJsonEnvelope(std::string_view json, ParsedContactsEnvelope &out)
+{
+    if (json.size() < 2u || json.front() != '{') return false;
+    int64_t  sim_ns        = 0;
+    uint64_t contact_seq   = 0u;
+    uint64_t contact_count = 0u;
+    if (!extractJsonInt64Field(json, "sim_ns", sim_ns) ||
+        !extractJsonUint64Field(json, "wheel_caster_contact_seq", contact_seq) ||
+        !extractJsonUint64Field(json, "wheel_caster_contact_count", contact_count))
+    {
+        return false;
+    }
+
+    const std::string_view arr_key = "\"wheel_caster_contacts\":";
+    const std::size_t      kpos    = json.find(arr_key);
+    if (kpos == std::string_view::npos) return false;
+    std::size_t start = kpos + arr_key.size();
+    while (start < json.size() && (json[start] == ' ' || json[start] == '\t')) ++start;
+    if (start >= json.size() || json[start] != '[') return false;
+
+    int         depth     = 0;
+    bool        in_string = false;
+    bool        escaped   = false;
+    std::size_t end       = std::string_view::npos;
+    for (std::size_t i = start; i < json.size(); ++i)
+    {
+        const char ch = json[i];
+        if (in_string)
+        {
+            if (escaped)
+            {
+                escaped = false;
+            }
+            else if (ch == '\\')
+            {
+                escaped = true;
+            }
+            else if (ch == '"')
+            {
+                in_string = false;
+            }
+            continue;
+        }
+        if (ch == '"')
+            in_string = true;
+        else if (ch == '[')
+            ++depth;
+        else if (ch == ']')
+        {
+            --depth;
+            if (depth == 0)
+            {
+                end = i;
+                break;
+            }
+        }
+    }
+    if (end == std::string_view::npos || in_string || depth != 0) return false;
+
+    out.sim_ns        = sim_ns;
+    out.contact_seq   = contact_seq;
+    out.contact_count = contact_count;
+    out.gt_suffix.clear();
+    out.gt_suffix.reserve(96u + (end - start + 1u));
+    out.gt_suffix.append(",\"wheel_caster_contact_count\":");
+    out.gt_suffix.append(std::to_string(contact_count));
+    out.gt_suffix.append(",\"wheel_caster_contact_seq\":");
+    out.gt_suffix.append(std::to_string(contact_seq));
+    out.gt_suffix.append(",\"wheel_caster_contacts\":");
     out.gt_suffix.append(json.data() + start, end - start + 1u);
     return true;
 }

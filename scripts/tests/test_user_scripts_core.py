@@ -923,6 +923,53 @@ class UserScriptsCoreContractTests(unittest.TestCase):
                         p.wait(timeout=2.0)
         _ = sock_mod
 
+    def test_doctor_respects_slot_ports_when_slot0_busy(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        repo_dir = Path(__file__).resolve().parents[2]
+        sys.path.insert(0, str(repo_dir / "scripts" / "lib"))
+        try:
+            import sim_cli_ops  # type: ignore
+        finally:
+            sys.path.pop(0)
+
+        checked_port_sets: list[tuple[int, ...]] = []
+
+        def fake_check_ports_free(ports):
+            t = tuple(ports)
+            checked_port_sets.append(t)
+            return [26550] if 26550 in t else []
+
+        with (
+            mock.patch.object(sim_cli_ops.shutil, "which", return_value="/usr/bin/docker"),
+            mock.patch.object(sim_cli_ops.subprocess, "run", return_value=mock.Mock(returncode=0)),
+            mock.patch.object(sim_cli_ops, "_resolve_doctor_image", return_value=("rovifylab/gazebo_sim:test", True)),
+            mock.patch.object(sim_cli_ops, "_check_vcan_status", return_value=(True, "loaded")),
+            mock.patch.object(sim_cli_ops, "_check_ports_free", side_effect=fake_check_ports_free),
+            mock.patch.object(sim_cli_ops, "_probe_gpu_and_ogre2", return_value={"RESOLVED_GPU": "cpu"}),
+        ):
+            buf0 = io.StringIO()
+            with redirect_stdout(buf0):
+                rc0 = sim_cli_ops.run_doctor(
+                    repo_dir, [{"stem": "trolley_cart"}], [{"stem": "worker_follow"}], [], {}, None,
+                    "rovifylab/gazebo_sim:test", 9090, slot=0,
+                )
+            self.assertEqual(rc0, 1)
+            self.assertIn("BUSY (slot 0: 26550)", buf0.getvalue())
+
+            buf1 = io.StringIO()
+            with redirect_stdout(buf1):
+                rc1 = sim_cli_ops.run_doctor(
+                    repo_dir, [{"stem": "trolley_cart"}], [{"stem": "worker_follow"}], [], {}, None,
+                    "rovifylab/gazebo_sim:test", 9190, slot=1,
+                )
+            self.assertEqual(rc1, 0, buf1.getvalue())
+            self.assertIn("FREE (slot 1: 26650,26651,26660,26661,26670)", buf1.getvalue())
+            self.assertEqual(checked_port_sets[0], sim_cli_ops.CORE_GZS1_PORTS)
+            self.assertEqual(checked_port_sets[1], tuple(p + 100 for p in sim_cli_ops.CORE_GZS1_PORTS))
+
 
 if __name__ == "__main__":
     unittest.main()

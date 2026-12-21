@@ -37,6 +37,11 @@ void ContactMonitorPlugin::Configure(const gz::sim::Entity &entity,
             const std::string t = sdf->Get<std::string>("topic");
             if (!t.empty()) json_contacts_topic_ = t;
         }
+        if (sdf->HasElement("wheel_caster_json_topic"))
+        {
+            const std::string t = sdf->Get<std::string>("wheel_caster_json_topic");
+            if (!t.empty()) wheel_caster_json_topic_ = t;
+        }
         if (sdf->HasElement("world_contacts_topic"))
         {
             const std::string t = sdf->Get<std::string>("world_contacts_topic");
@@ -62,12 +67,14 @@ void ContactMonitorPlugin::Configure(const gz::sim::Entity &entity,
         publish_period_ns_ = 0LL;
     }
 
-    world_contacts_pub_ = node_.Advertise<gz::msgs::Contacts>(world_contacts_topic_);
-    json_contacts_pub_  = node_.Advertise<gz::msgs::StringMsg>(json_contacts_topic_);
+    world_contacts_pub_    = node_.Advertise<gz::msgs::Contacts>(world_contacts_topic_);
+    json_contacts_pub_     = node_.Advertise<gz::msgs::StringMsg>(json_contacts_topic_);
+    wheel_caster_json_pub_ = node_.Advertise<gz::msgs::StringMsg>(wheel_caster_json_topic_);
 
     gzmsg << "[ContactMonitorPlugin] configured world=" << world_name_
           << " contacts_topic=" << world_contacts_topic_
           << " json_topic=" << json_contacts_topic_
+          << " wheel_caster_json_topic=" << wheel_caster_json_topic_
           << " publish_rate_hz=" << publish_rate_hz_ << std::endl;
 }
 
@@ -100,19 +107,28 @@ bool ContactMonitorPlugin::isStaticModel(gz::sim::Entity model_entity,
 void ContactMonitorPlugin::tryTrackCollision(gz::sim::Entity col_entity,
                                              gz::sim::EntityComponentManager &ecm)
 {
-    if (tracked_collisions_.find(col_entity) != tracked_collisions_.end()) return;
+    if (tracked_collisions_.find(col_entity) != tracked_collisions_.end() ||
+        tracked_wheel_caster_collisions_.find(col_entity) != tracked_wheel_caster_collisions_.end())
+    {
+        return;
+    }
 
     const gz::sim::Entity top_model = findTopLevelModel(col_entity, ecm);
     if (isStaticModel(top_model, ecm)) return;
 
     const std::string scoped = gz::sim::scopedName(col_entity, ecm, "::", false);
-    if (!shouldMonitorCollisionName(scoped)) return;
+    const bool        is_body = shouldMonitorCollisionName(scoped);
+    const bool        is_wc   = !is_body && isWheelOrCasterCollisionName(scoped);
+    if (!is_body && !is_wc) return;
 
     if (!ecm.EntityHasComponentType(col_entity, gz::sim::components::ContactSensorData::typeId))
     {
         ecm.CreateComponent(col_entity, gz::sim::components::ContactSensorData());
     }
-    tracked_collisions_.emplace(col_entity, TrackedCollision{scoped, top_model});
+    if (is_body)
+        tracked_collisions_.emplace(col_entity, TrackedCollision{scoped, top_model});
+    else
+        tracked_wheel_caster_collisions_.emplace(col_entity, TrackedCollision{scoped, top_model});
     name_cache_[col_entity]      = scoped;
     top_model_cache_[col_entity] = top_model;
 }
@@ -139,6 +155,12 @@ void ContactMonitorPlugin::resetTelemetryState()
     prev_active_pairs_.clear();
     cur_active_pairs_.clear();
     records_scratch_.clear();
+    wc_contact_seq_     = 0u;
+    wc_last_pub_sim_ns_ = -1;
+    wc_had_contacts_    = false;
+    wc_prev_active_pairs_.clear();
+    wc_cur_active_pairs_.clear();
+    wc_records_scratch_.clear();
 }
 
 void ContactMonitorPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &)
@@ -170,6 +192,7 @@ void ContactMonitorPlugin::PreUpdate(const gz::sim::UpdateInfo &,
     ecm.EachRemoved<gz::sim::components::Collision>(
         [this](const gz::sim::Entity &entity, const gz::sim::components::Collision *) {
             tracked_collisions_.erase(entity);
+            tracked_wheel_caster_collisions_.erase(entity);
             name_cache_.erase(entity);
             top_model_cache_.erase(entity);
             return true;
@@ -179,7 +202,7 @@ void ContactMonitorPlugin::PreUpdate(const gz::sim::UpdateInfo &,
 void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                                       const gz::sim::EntityComponentManager &ecm)
 {
-    if (info.paused || tracked_collisions_.empty()) return;
+    if (info.paused || (tracked_collisions_.empty() && tracked_wheel_caster_collisions_.empty())) return;
     const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
     if (sim_ns <= 0) return;
 
@@ -282,45 +305,155 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         has_contacts && (publish_period_ns_ <= 0LL || last_pub_sim_ns_ < 0 ||
                          (sim_ns - last_pub_sim_ns_) >= publish_period_ns_);
 
-    if (!set_changed && !cleared_now && !rate_due) return;
-
-    ++contact_seq_;
-    last_pub_sim_ns_ = sim_ns;
-    had_contacts_    = has_contacts;
-    prev_active_pairs_.swap(cur_active_pairs_);
-
-    if (world_contacts_pub_.HasConnections())
+    if (set_changed || cleared_now || rate_due)
     {
-        gz::msgs::Contacts out_pb;
-        out_pb.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
-        out_pb.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
-        for (const ContactEventRecord &rec : records_scratch_)
+        ++contact_seq_;
+        last_pub_sim_ns_ = sim_ns;
+        had_contacts_    = has_contacts;
+        prev_active_pairs_.swap(cur_active_pairs_);
+
+        if (world_contacts_pub_.HasConnections())
         {
-            auto *mc = out_pb.add_contact();
-            mc->mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
-            mc->mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
-            mc->mutable_collision1()->set_id(rec.self_entity_id);
-            mc->mutable_collision1()->set_name(rec.self_name);
-            mc->mutable_collision2()->set_id(rec.other_entity_id);
-            mc->mutable_collision2()->set_name(rec.other_name);
-            auto *p = mc->add_position();
-            p->set_x(rec.world_pt_x_m);
-            p->set_y(rec.world_pt_y_m);
-            p->set_z(rec.world_pt_z_m);
-            auto *n = mc->add_normal();
-            n->set_x(rec.world_normal_x);
-            n->set_y(rec.world_normal_y);
-            n->set_z(rec.world_normal_z);
-            mc->add_depth(rec.depth_m);
+            gz::msgs::Contacts out_pb;
+            out_pb.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
+            out_pb.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+            for (const ContactEventRecord &rec : records_scratch_)
+            {
+                auto *mc = out_pb.add_contact();
+                mc->mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
+                mc->mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+                mc->mutable_collision1()->set_id(rec.self_entity_id);
+                mc->mutable_collision1()->set_name(rec.self_name);
+                mc->mutable_collision2()->set_id(rec.other_entity_id);
+                mc->mutable_collision2()->set_name(rec.other_name);
+                auto *p = mc->add_position();
+                p->set_x(rec.world_pt_x_m);
+                p->set_y(rec.world_pt_y_m);
+                p->set_z(rec.world_pt_z_m);
+                auto *n = mc->add_normal();
+                n->set_x(rec.world_normal_x);
+                n->set_y(rec.world_normal_y);
+                n->set_z(rec.world_normal_z);
+                mc->add_depth(rec.depth_m);
+            }
+            world_contacts_pub_.Publish(out_pb);
         }
-        world_contacts_pub_.Publish(out_pb);
+
+        if (json_contacts_pub_.HasConnections())
+        {
+            gz::msgs::StringMsg out_js;
+            out_js.set_data(formatContactsJson(sim_ns, contact_seq_, records_scratch_, max_json_contacts_));
+            json_contacts_pub_.Publish(out_js);
+        }
     }
 
-    if (json_contacts_pub_.HasConnections())
+    if (tracked_wheel_caster_collisions_.empty()) return;
+
+    wc_records_scratch_.clear();
+    for (const auto &[col_entity, tracked] : tracked_wheel_caster_collisions_)
+    {
+        const auto *data = ecm.Component<gz::sim::components::ContactSensorData>(col_entity);
+        if (!data) continue;
+        const gz::msgs::Contacts &raw        = data->Data();
+        const int                 n_contacts = raw.contact_size();
+        if (n_contacts <= 0) continue;
+
+        for (int i = 0; i < n_contacts; ++i)
+        {
+            const gz::msgs::Contact &c            = raw.contact(i);
+            const gz::sim::Entity    e1           = static_cast<gz::sim::Entity>(c.collision1().id());
+            const gz::sim::Entity    e2           = static_cast<gz::sim::Entity>(c.collision2().id());
+            const gz::sim::Entity    other_entity = (e1 == col_entity) ? e2 : e1;
+            const std::string       &other_fallback =
+                (e1 == col_entity) ? c.collision2().name() : c.collision1().name();
+
+            gz::sim::Entity other_model = gz::sim::kNullEntity;
+            if (other_entity != gz::sim::kNullEntity)
+            {
+                const auto mit = top_model_cache_.find(other_entity);
+                if (mit != top_model_cache_.end())
+                {
+                    other_model = mit->second;
+                }
+                else
+                {
+                    other_model = findTopLevelModel(other_entity, ecm);
+                    top_model_cache_.emplace(other_entity, other_model);
+                }
+            }
+            if (tracked.top_model_entity != gz::sim::kNullEntity && other_model == tracked.top_model_entity)
+            {
+                continue;
+            }
+
+            const std::string other_name = resolveCollisionName(other_entity, other_fallback, ecm);
+            if (isFloorCollisionName(other_name)) continue;
+
+            const int n_pos   = c.position_size();
+            const int n_norm  = c.normal_size();
+            const int n_depth = c.depth_size();
+            const int n_pts   = std::max({n_pos, n_norm, n_depth});
+            int       best_idx   = 0;
+            double    best_depth = -1.0;
+            for (int k = 0; k < n_pts; ++k)
+            {
+                const double d = (k < n_depth && std::isfinite(c.depth(k))) ? c.depth(k) : 0.0;
+                if (k == 0 || d > best_depth)
+                {
+                    best_depth = d;
+                    best_idx   = k;
+                }
+            }
+
+            ContactEventRecord rec{};
+            rec.self_entity_id  = static_cast<uint64_t>(col_entity);
+            rec.other_entity_id = static_cast<uint64_t>(other_entity);
+            rec.self_name       = tracked.scoped_name;
+            rec.other_name      = other_name;
+            if (best_idx < n_pos)
+            {
+                rec.world_pt_x_m = c.position(best_idx).x();
+                rec.world_pt_y_m = c.position(best_idx).y();
+                rec.world_pt_z_m = c.position(best_idx).z();
+            }
+            if (best_idx < n_norm)
+            {
+                rec.world_normal_x = c.normal(best_idx).x();
+                rec.world_normal_y = c.normal(best_idx).y();
+                rec.world_normal_z = c.normal(best_idx).z();
+            }
+            rec.depth_m = (best_idx < n_depth) ? c.depth(best_idx) : 0.0;
+            wc_records_scratch_.push_back(std::move(rec));
+        }
+    }
+
+    deduplicateContacts(wc_records_scratch_);
+
+    wc_cur_active_pairs_.clear();
+    wc_cur_active_pairs_.reserve(wc_records_scratch_.size());
+    for (const ContactEventRecord &rec : wc_records_scratch_)
+    {
+        wc_cur_active_pairs_.push_back(makeContactPairKey(rec.self_entity_id, rec.other_entity_id));
+    }
+
+    const bool wc_has_contacts = !wc_records_scratch_.empty();
+    const bool wc_set_changed  = (wc_cur_active_pairs_ != wc_prev_active_pairs_);
+    const bool wc_cleared_now  = wc_had_contacts_ && !wc_has_contacts;
+    const bool wc_rate_due =
+        wc_has_contacts && (publish_period_ns_ <= 0LL || wc_last_pub_sim_ns_ < 0 ||
+                            (sim_ns - wc_last_pub_sim_ns_) >= publish_period_ns_);
+    if (!wc_set_changed && !wc_cleared_now && !wc_rate_due) return;
+
+    ++wc_contact_seq_;
+    wc_last_pub_sim_ns_ = sim_ns;
+    wc_had_contacts_    = wc_has_contacts;
+    wc_prev_active_pairs_.swap(wc_cur_active_pairs_);
+
+    if (wheel_caster_json_pub_.HasConnections())
     {
         gz::msgs::StringMsg out_js;
-        out_js.set_data(formatContactsJson(sim_ns, contact_seq_, records_scratch_, max_json_contacts_));
-        json_contacts_pub_.Publish(out_js);
+        out_js.set_data(formatWheelCasterContactsJson(sim_ns, wc_contact_seq_, wc_records_scratch_, max_json_contacts_));
+        wheel_caster_json_pub_.Publish(out_js);
     }
 }
 
