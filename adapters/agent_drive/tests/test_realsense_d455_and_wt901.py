@@ -8,8 +8,8 @@ Verifies:
      95 mm stereo baseline, -59 mm depth-to-color offset, (-0.01602, -0.03022, +0.0074) m IMU offset,
      full realsense2_camera optical TF tree, and opt-in streams (all default false).
   3. Default lifter_amr has 0 GPU sensors (check_camera_sensors.py clean when xacro is present),
-     keeps front_depth_joint (0.562, 0.059, 0.060, pitch=-1.9 deg) and back_depth_joint
-     (-0.562, -0.059, 0.215, pitch=+0.5 deg, yaw=180 deg) exact, keeps D455 IMU off by default,
+     keeps front_depth_joint (0.562, 0.059, 0.045, pitch=-1.9 deg) and back_depth_joint
+     (-0.562, -0.059, 0.207, pitch=+0.5 deg, yaw=180 deg) exact, keeps D455 IMU off by default,
      and mounts dedicated wt901_imu_link (106.26 Hz, 0.014 kg) at (-0.460, 0.000, 0.2725).
   4. Visual-only front and rear camera bays have 0 mesh triangles intruding into the open bay interior.
   5. models/lifter_amr/model.stl passes binary STL + stl_upload_check rules in base_link metres,
@@ -149,11 +149,11 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
         self.assertNotIn("rig_camera_bezel.stl", text)
         self.assertIn('root_link="front_depth_link"', text)
         self.assertIn('root_joint="front_depth_joint"', text)
-        self.assertIn('xyz="0.562 0.059 0.060"', text)
+        self.assertIn('xyz="0.562 0.059 0.045"', text)
         self.assertIn('rpy="0 -0.033161 0"', text)
         self.assertIn('root_link="back_depth_link"', text)
         self.assertIn('root_joint="back_depth_joint"', text)
-        self.assertIn('xyz="-0.562 -0.059 0.215"', text)
+        self.assertIn('xyz="-0.562 -0.059 0.207"', text)
         self.assertIn('rpy="0 0.008727 3.141593"', text)
         self.assertIn('name="enable_front_d455_imu" default="false"', text)
         self.assertIn('name="enable_back_d455_imu" default="false"', text)

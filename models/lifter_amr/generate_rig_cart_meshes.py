@@ -37,9 +37,9 @@ from stl_primitives import (  # noqa: E402
     write_binary_stl as _write_binary_stl,
 )
 
-FRONT_D455_XYZ: Vec3 = (0.562, 0.059, 0.060)
+FRONT_D455_XYZ: Vec3 = (0.562, 0.059, 0.045)
 FRONT_D455_RPY: Vec3 = (0.0, -0.033161, 0.0)
-BACK_D455_XYZ: Vec3 = (-0.562, -0.059, 0.215)
+BACK_D455_XYZ: Vec3 = (-0.562, -0.059, 0.207)
 BACK_D455_RPY: Vec3 = (0.0, 0.008727, 3.141593)
 WT901_IMU_XYZ: Vec3 = (-0.460, 0.000, 0.2725)
 WT901_IMU_RPY: Vec3 = (0.0, 0.0, 0.0)
