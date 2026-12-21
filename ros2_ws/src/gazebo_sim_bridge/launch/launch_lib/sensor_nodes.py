@@ -28,6 +28,36 @@ def resolve_arg(context, name: str, fallback: str, LaunchConfiguration) -> str:
     return fallback if (not val or val == "auto") else val
 
 
+def _read_optional_arg(context, name: str, LaunchConfiguration) -> str:
+    try:
+        return LaunchConfiguration(name).perform(context).strip()
+    except KeyError:
+        return ""
+
+
+def _resolve_bool_alias(context, neutral: str, legacy: str, LaunchConfiguration) -> bool:
+    n_val = _read_optional_arg(context, neutral, LaunchConfiguration).lower()
+    if n_val in ("true", "false"):
+        return n_val == "true"
+    return LaunchConfiguration(legacy).perform(context).strip().lower() == "true"
+
+
+def _resolve_str_alias(context, neutral: str, legacy: str, fallback: str, LaunchConfiguration) -> str:
+    n_val = _read_optional_arg(context, neutral, LaunchConfiguration)
+    if n_val:
+        return n_val
+    return LaunchConfiguration(legacy).perform(context).strip() or fallback
+
+
+def _resolve_realism_alias(
+    context, neutral: str, legacy: str, fallback: str, realism_overrides: dict[str, str], LaunchConfiguration
+) -> str:
+    n_val = _read_optional_arg(context, neutral, LaunchConfiguration)
+    if n_val and n_val != "auto":
+        return n_val
+    return _resolve_with_realism(context, legacy, fallback, realism_overrides, LaunchConfiguration)
+
+
 def _load_realism_overrides(level: str, robot: str) -> dict[str, str]:
     token = (level or "").strip().lower()
     if not token:
@@ -96,24 +126,24 @@ def resolve_sensor_options(
     camera_fps = LaunchConfiguration("camera_fps").perform(context).strip() or "30"
     publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() != "false"
 
-    enable_d455_full = LaunchConfiguration("enable_d455_full_streams").perform(context).strip().lower() == "true"
-    f_color = enable_d455_full or (LaunchConfiguration("enable_front_d455_color").perform(context).strip().lower() == "true")
-    f_depth = enable_d455_full or (LaunchConfiguration("enable_front_d455_depth").perform(context).strip().lower() == "true")
-    f_aligned = enable_d455_full or (LaunchConfiguration("enable_front_d455_aligned_depth").perform(context).strip().lower() == "true")
-    f_pc = enable_d455_full or (LaunchConfiguration("enable_front_d455_pointcloud").perform(context).strip().lower() == "true")
-    f_infra = enable_d455_full or (LaunchConfiguration("enable_front_d455_infra").perform(context).strip().lower() == "true")
-    f_imu = LaunchConfiguration("enable_front_d455_imu").perform(context).strip().lower() == "true"
+    enable_d455_full = _resolve_bool_alias(context, "enable_rgbd_full_streams", "enable_d455_full_streams", LaunchConfiguration)
+    f_color = enable_d455_full or _resolve_bool_alias(context, "enable_front_rgbd_color", "enable_front_d455_color", LaunchConfiguration)
+    f_depth = enable_d455_full or _resolve_bool_alias(context, "enable_front_rgbd_depth", "enable_front_d455_depth", LaunchConfiguration)
+    f_aligned = enable_d455_full or _resolve_bool_alias(context, "enable_front_rgbd_aligned_depth", "enable_front_d455_aligned_depth", LaunchConfiguration)
+    f_pc = enable_d455_full or _resolve_bool_alias(context, "enable_front_rgbd_pointcloud", "enable_front_d455_pointcloud", LaunchConfiguration)
+    f_infra = enable_d455_full or _resolve_bool_alias(context, "enable_front_rgbd_infra", "enable_front_d455_infra", LaunchConfiguration)
+    f_imu = _resolve_bool_alias(context, "enable_front_rgbd_imu", "enable_front_d455_imu", LaunchConfiguration)
 
-    b_color = enable_d455_full or (LaunchConfiguration("enable_back_d455_color").perform(context).strip().lower() == "true")
-    b_depth = enable_d455_full or (LaunchConfiguration("enable_back_d455_depth").perform(context).strip().lower() == "true")
-    b_aligned = enable_d455_full or (LaunchConfiguration("enable_back_d455_aligned_depth").perform(context).strip().lower() == "true")
-    b_pc = enable_d455_full or (LaunchConfiguration("enable_back_d455_pointcloud").perform(context).strip().lower() == "true")
-    b_infra = enable_d455_full or (LaunchConfiguration("enable_back_d455_infra").perform(context).strip().lower() == "true")
-    b_imu = LaunchConfiguration("enable_back_d455_imu").perform(context).strip().lower() == "true"
+    b_color = enable_d455_full or _resolve_bool_alias(context, "enable_back_rgbd_color", "enable_back_d455_color", LaunchConfiguration)
+    b_depth = enable_d455_full or _resolve_bool_alias(context, "enable_back_rgbd_depth", "enable_back_d455_depth", LaunchConfiguration)
+    b_aligned = enable_d455_full or _resolve_bool_alias(context, "enable_back_rgbd_aligned_depth", "enable_back_d455_aligned_depth", LaunchConfiguration)
+    b_pc = enable_d455_full or _resolve_bool_alias(context, "enable_back_rgbd_pointcloud", "enable_back_d455_pointcloud", LaunchConfiguration)
+    b_infra = enable_d455_full or _resolve_bool_alias(context, "enable_back_rgbd_infra", "enable_back_d455_infra", LaunchConfiguration)
+    b_imu = _resolve_bool_alias(context, "enable_back_rgbd_imu", "enable_back_d455_imu", LaunchConfiguration)
     enable_wt901_imu = LaunchConfiguration("enable_wt901_imu").perform(context).strip().lower() != "false"
 
-    d455_depth_w_raw = LaunchConfiguration("d455_depth_width").perform(context).strip() or "848"
-    d455_depth_h_raw = LaunchConfiguration("d455_depth_height").perform(context).strip() or "480"
+    d455_depth_w_raw = _resolve_str_alias(context, "rgbd_depth_width", "d455_depth_width", "848", LaunchConfiguration)
+    d455_depth_h_raw = _resolve_str_alias(context, "rgbd_depth_height", "d455_depth_height", "480", LaunchConfiguration)
     if not _ASCII_DIGITS_RE.fullmatch(d455_depth_w_raw) or not _ASCII_DIGITS_RE.fullmatch(d455_depth_h_raw):
         raise RuntimeError(f"invalid depth dimensions {d455_depth_w_raw!r}x{d455_depth_h_raw!r}")
     d455_depth_w_int = int(d455_depth_w_raw, 10)
@@ -131,9 +161,9 @@ def resolve_sensor_options(
         )
 
     depth_source = LaunchConfiguration("depth_source").perform(context).strip().lower() or "analytic"
-    if depth_source not in ("analytic", "d455", "realsense"):
-        raise RuntimeError("depth_source must be analytic, d455, or realsense")
-    is_rendered_depth = depth_source in ("d455", "realsense")
+    if depth_source not in ("analytic", "rgbd", "stereo_depth", "d455", "realsense"):
+        raise RuntimeError("depth_source must be analytic, rgbd, stereo_depth, d455, or realsense")
+    is_rendered_depth = depth_source in ("rgbd", "stereo_depth", "d455", "realsense")
     if depth_mode == "cpu" and is_rendered_depth:
         raise RuntimeError(f"depth_mode:=cpu conflicts with depth_source:={depth_source}")
     if enable_gpu_depth:
@@ -231,13 +261,14 @@ def resolve_sensor_options(
         "d455_depth_h_int": d455_depth_h_int,
         "d455_depth_w": str(d455_depth_w_int),
         "d455_depth_h": str(d455_depth_h_int),
-        "d455_depth_fps": LaunchConfiguration("d455_depth_fps").perform(context).strip() or "30",
-        "d455_color_w": LaunchConfiguration("d455_color_width").perform(context).strip() or "848",
-        "d455_color_h": LaunchConfiguration("d455_color_height").perform(context).strip() or "480",
-        "d455_color_fps": LaunchConfiguration("d455_color_fps").perform(context).strip() or "30",
+        "d455_depth_fps": _resolve_str_alias(context, "rgbd_depth_fps", "d455_depth_fps", "30", LaunchConfiguration),
+        "d455_color_w": _resolve_str_alias(context, "rgbd_color_width", "d455_color_width", "848", LaunchConfiguration),
+        "d455_color_h": _resolve_str_alias(context, "rgbd_color_height", "d455_color_height", "480", LaunchConfiguration),
+        "d455_color_fps": _resolve_str_alias(context, "rgbd_color_fps", "d455_color_fps", "30", LaunchConfiguration),
         "d455_subpixel_rms_px": float(
-            _resolve_with_realism(
+            _resolve_realism_alias(
                 context,
+                "rgbd_subpixel_rms_px",
                 "d455_subpixel_rms_px",
                 str((resolve_depth_camera(eff_front_model) or {}).get("default_subpixel_rms_px", 0.08)),
                 realism_ov,
@@ -245,22 +276,22 @@ def resolve_sensor_options(
             )
         ),
         "d455_edge_dropout_prob": float(
-            _resolve_with_realism(context, "d455_edge_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
+            _resolve_realism_alias(context, "rgbd_edge_dropout_prob", "d455_edge_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
         ),
         "d455_edge_flying_pixel_prob": float(
-            _resolve_with_realism(context, "d455_edge_flying_pixel_prob", "0.0", realism_ov, LaunchConfiguration)
+            _resolve_realism_alias(context, "rgbd_edge_flying_pixel_prob", "d455_edge_flying_pixel_prob", "0.0", realism_ov, LaunchConfiguration)
         ),
         "d455_edge_jump_m": float(
-            _resolve_with_realism(context, "d455_edge_jump_m", "0.15", realism_ov, LaunchConfiguration)
+            _resolve_realism_alias(context, "rgbd_edge_jump_m", "d455_edge_jump_m", "0.15", realism_ov, LaunchConfiguration)
         ),
         "d455_edge_noise_std_m": float(
-            _resolve_with_realism(context, "d455_edge_noise_std_m", "0.0", realism_ov, LaunchConfiguration)
+            _resolve_realism_alias(context, "rgbd_edge_noise_std_m", "d455_edge_noise_std_m", "0.0", realism_ov, LaunchConfiguration)
         ),
         "d455_glare_dropout_prob": float(
-            _resolve_with_realism(context, "d455_glare_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
+            _resolve_realism_alias(context, "rgbd_glare_dropout_prob", "d455_glare_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
         ),
         "d455_far_dropout_prob": float(
-            _resolve_with_realism(context, "d455_far_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
+            _resolve_realism_alias(context, "rgbd_far_dropout_prob", "d455_far_dropout_prob", "0.0", realism_ov, LaunchConfiguration)
         ),
         "any_d455_gpu_stream": any_d455_gpu_stream,
         "any_robot_camera_stream": any_robot_camera_stream,

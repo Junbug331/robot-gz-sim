@@ -345,8 +345,8 @@ validate_sim_args() {
                     esac ;;
                 depth_source)
                     case "${value,,}" in
-                        analytic|d455|realsense) EXPLICIT_DEPTH_SOURCE="${value,,}" ;;
-                        *) echo "[run_gazebo_sim] REFUSED: unsupported depth_source '${value}' (expected analytic|d455|realsense)" >&2; exit 2 ;;
+                        analytic|rgbd|stereo_depth|d455|realsense) EXPLICIT_DEPTH_SOURCE="${value,,}" ;;
+                        *) echo "[run_gazebo_sim] REFUSED: unsupported depth_source '${value}' (expected analytic|rgbd|stereo_depth|d455|realsense)" >&2; exit 2 ;;
                     esac ;;
                 enable_arm)
                     case "${value,,}" in
@@ -372,7 +372,7 @@ validate_sim_args() {
     if [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ] && { [ "$ENABLE_GPU_DEPTH" -eq 1 ] || [ "$DEPTH_MODE" = "gpu" ]; }; then
         echo "[run_gazebo_sim] REFUSED: depth_source:=analytic conflicts with GPU depth mode" >&2; exit 2
     fi
-    if [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
+    if [ "$EXPLICIT_DEPTH_SOURCE" = "rgbd" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "stereo_depth" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
         if [ "$DEPTH_MODE_EXPLICIT" -eq 1 ] && [ "$DEPTH_MODE" = "cpu" ]; then
             echo "[run_gazebo_sim] REFUSED: depth_source:=${EXPLICIT_DEPTH_SOURCE} conflicts with --depth-mode cpu" >&2; exit 2
         fi

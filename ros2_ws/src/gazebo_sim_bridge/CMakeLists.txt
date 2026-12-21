@@ -126,6 +126,11 @@ install(TARGETS
     d455_depth_processor_node
     DESTINATION lib/${PROJECT_NAME}
 )
+install(CODE "
+    execute_process(COMMAND \${CMAKE_COMMAND} -E create_symlink
+        d455_depth_processor_node
+        \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}/stereo_depth_processor_node\")
+")
 install(DIRECTORY config launch scripts
     DESTINATION share/${PROJECT_NAME}
 )

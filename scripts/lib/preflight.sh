@@ -390,7 +390,7 @@ resolve_gpu_sensor_modes() {
     fi
     RESOLVED_DEPTH_MODE="off"
     if [ "$ENABLE_DEPTH" -eq 1 ]; then
-        if [ "$DEPTH_MODE" = "gpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
+        if [ "$DEPTH_MODE" = "gpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "rgbd" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "stereo_depth" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "d455" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "realsense" ]; then
             RESOLVED_DEPTH_MODE="gpu"
         elif [ "$DEPTH_MODE" = "cpu" ] || [ "$EXPLICIT_DEPTH_SOURCE" = "analytic" ]; then
             RESOLVED_DEPTH_MODE="cpu"

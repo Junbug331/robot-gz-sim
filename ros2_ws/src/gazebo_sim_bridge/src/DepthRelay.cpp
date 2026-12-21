@@ -176,8 +176,10 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
         }
         return;
     }
-    if ((source != "d455" && source != "realsense") || require_depth_stamp_)
-        throw std::invalid_argument("Rendered RealSense/D455 relay requires ROS receipt timing");
+    const bool is_rendered =
+        (source == "rgbd" || source == "stereo_depth" || source == "d455" || source == "realsense");
+    if (!is_rendered || require_depth_stamp_)
+        throw std::invalid_argument("Rendered RGB-D/stereo depth relay requires ROS receipt timing");
     const std::array<std::string, 2> ros_ns = {
         declare_parameter<std::string>("depth0_ros_ns", "front_d455"),
         declare_parameter<std::string>("depth1_ros_ns", "back_d455"),
