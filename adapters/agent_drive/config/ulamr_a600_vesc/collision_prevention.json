@@ -80,7 +80,7 @@
             {
               "circle": {
                 "radius_m": 1.02,
-                "width_m": 1.34
+                "width_m": 1.0
               },
               "height_m": null,
               "id": "protective",
@@ -118,11 +118,11 @@
               "name": "Protective",
               "polygon": [
                 [
-                  1.149,
+                  1.17,
                   -0.41
                 ],
                 [
-                  1.149,
+                  1.17,
                   0.41
                 ],
                 [
@@ -141,16 +141,16 @@
               "id": "warning",
               "limit": {
                 "v_mps": 0.15,
-                "w_radps": 0.5
+                "w_radps": 0.6
               },
               "name": "Warning",
               "polygon": [
                 [
-                  2.149,
+                  1.47,
                   -0.56
                 ],
                 [
-                  2.149,
+                  1.47,
                   0.56
                 ],
                 [
@@ -179,11 +179,11 @@
               "name": "Protective",
               "polygon": [
                 [
-                  1.372,
+                  1.4,
                   -0.41
                 ],
                 [
-                  1.372,
+                  1.4,
                   0.41
                 ],
                 [
@@ -202,16 +202,16 @@
               "id": "warning",
               "limit": {
                 "v_mps": 0.3,
-                "w_radps": 0.5
+                "w_radps": 0.6
               },
               "name": "Warning",
               "polygon": [
                 [
-                  2.372,
+                  1.72,
                   -0.56
                 ],
                 [
-                  2.372,
+                  1.72,
                   0.56
                 ],
                 [
@@ -270,7 +270,7 @@
             {
               "circle": {
                 "radius_m": 1.02,
-                "width_m": 1.76
+                "width_m": 1.44
               },
               "height_m": null,
               "id": "protective",
@@ -280,13 +280,13 @@
             {
               "circle": {
                 "radius_m": 1.17,
-                "width_m": 2.06
+                "width_m": 1.74
               },
               "height_m": null,
               "id": "warning",
               "limit": {
                 "v_mps": 0.0,
-                "w_radps": 0.2
+                "w_radps": 0.15
               },
               "name": "Warning",
               "type": "warning"
@@ -294,7 +294,40 @@
           ],
           "id": "rotate_1",
           "motion": "rotate",
-          "name": "Turn in place",
+          "name": "Turn up to 0.3 rad/s",
+          "v_max_mps": 0.0,
+          "w_max_radps": 0.3
+        },
+        {
+          "fields": [
+            {
+              "circle": {
+                "radius_m": 1.02,
+                "width_m": 1.78
+              },
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "type": "protective"
+            },
+            {
+              "circle": {
+                "radius_m": 1.17,
+                "width_m": 2.08
+              },
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.0,
+                "w_radps": 0.3
+              },
+              "name": "Warning",
+              "type": "warning"
+            }
+          ],
+          "id": "rotate_2",
+          "motion": "rotate",
+          "name": "Turn up to 0.6 rad/s",
           "v_max_mps": 0.0,
           "w_max_radps": 0.6
         }
@@ -311,7 +344,112 @@
     }
   ],
   "format": "agent_drive.collision_prevention",
-  "ignore_zones": [],
+  "ignore_zones": [
+    {
+      "applies_to": "all",
+      "id": "cart_ghost_right",
+      "name": "Rolltainer: mixed pixels beside the right side (lidar_1)",
+      "polygon": [
+        [
+          0.4,
+          -0.6
+        ],
+        [
+          0.75,
+          -0.6
+        ],
+        [
+          0.75,
+          -0.36
+        ],
+        [
+          0.4,
+          -0.36
+        ]
+      ],
+      "sensors": [
+        "lidar_1"
+      ],
+      "speed_cap_mps": 0.15,
+      "when": {
+        "all": [],
+        "any": [
+          "under_cart",
+          "docking",
+          "lift_up"
+        ],
+        "none": []
+      }
+    },
+    {
+      "applies_to": "all",
+      "id": "cart_casters_left",
+      "name": "Rolltainer casters, left",
+      "polygon": [
+        [
+          -0.15,
+          0.5
+        ],
+        [
+          1.0,
+          0.5
+        ],
+        [
+          1.0,
+          0.8
+        ],
+        [
+          -0.15,
+          0.8
+        ]
+      ],
+      "sensors": [],
+      "speed_cap_mps": 0.15,
+      "when": {
+        "all": [],
+        "any": [
+          "under_cart",
+          "docking",
+          "lift_up"
+        ],
+        "none": []
+      }
+    },
+    {
+      "applies_to": "all",
+      "id": "cart_casters_right",
+      "name": "Rolltainer casters, right",
+      "polygon": [
+        [
+          -0.15,
+          -0.8
+        ],
+        [
+          1.0,
+          -0.8
+        ],
+        [
+          1.0,
+          -0.5
+        ],
+        [
+          -0.15,
+          -0.5
+        ]
+      ],
+      "sensors": [],
+      "speed_cap_mps": 0.15,
+      "when": {
+        "all": [],
+        "any": [
+          "under_cart",
+          "docking",
+          "lift_up"
+        ],
+        "none": []
+      }
+    }
+  ],
   "sensors": [
     {
       "enabled": true,
@@ -445,6 +583,15 @@
       "name": "lift_up",
       "sources": [
         "lift",
+        "workflow",
+        "api"
+      ]
+    },
+    {
+      "label": "Under a rolltainer",
+      "max_lease_s": 120.0,
+      "name": "under_cart",
+      "sources": [
         "workflow",
         "api"
       ]

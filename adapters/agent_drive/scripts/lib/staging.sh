@@ -123,7 +123,11 @@ stage_profile_and_tools() {
         cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
         rm -rf "${RUN_DIR}/profile/tools"
     fi
-    GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:$((26590 + ${SIM_SLOT:-0} * 100))"
+    if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+        GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:26590"
+    else
+        GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:$((26590 + ${SIM_SLOT:-0} * 100))"
+    fi
     if [ -f "${RUN_DIR}/profile/staged_meta.json" ]; then
         local _meta_ep=""
         _meta_ep="$(python3 -B - "${RUN_DIR}/profile/staged_meta.json" <<'PY' 2>/dev/null || true

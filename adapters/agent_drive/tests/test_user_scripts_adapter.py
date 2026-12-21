@@ -1144,11 +1144,12 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
         self.assertRegex(p0.stdout, r"127\.0\.0\.1:5810=[^ ]+/5610\.sock")
         self.assertRegex(p0.stdout, r"127\.0\.0\.1:5811=[^ ]+/5611\.sock")
 
-        # 3) Non-lift slot > 0 shifts staged rgr_node_link/rgr_action_link ports; lift keeps 5610/5611.
+        # 3) Non-lift slot > 0 shifts staged GZS1 + RGR ports; --can-lift-deck keeps container-internal ports unshifted
+        #    and --enable-depth appends front_depth/back_depth to staged collision_prevention.json.
         with tempfile.TemporaryDirectory(prefix="rgr_slot_") as td:
             out_host = Path(td) / "host_s2"
             out_lift = Path(td) / "lift_s2"
-            for out_dir, extra in ((out_host, []), (out_lift, ["--can-lift-deck"])):
+            for out_dir, extra in ((out_host, []), (out_lift, ["--can-lift-deck", "--enable-depth"])):
                 st = subprocess.run(
                     [
                         sys.executable, "-B", str(SCRIPTS_DIR / "stage_robot_profile.py"),
@@ -1161,8 +1162,17 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
                 self.assertEqual(st.returncode, 0, st.stderr)
             self.assertEqual(yaml.safe_load((out_host / "tools/rgr_node_link/config.yaml").read_text())["port"], 5810)
             self.assertEqual(yaml.safe_load((out_host / "tools/rgr_action_link/config.yaml").read_text())["port"], 5811)
+            self.assertEqual(yaml.safe_load((out_host / "main.yaml").read_text())["lidar"]["lidar_0"]["lidar_port"], 26760)
+            self.assertEqual(yaml.safe_load((out_host / "motor.yaml").read_text())["gazebo"]["state_endpoint"], "tcp://127.0.0.1:26750")
             self.assertEqual(yaml.safe_load((out_lift / "tools/rgr_node_link/config.yaml").read_text())["port"], 5610)
             self.assertEqual(yaml.safe_load((out_lift / "tools/rgr_action_link/config.yaml").read_text())["port"], 5611)
+            self.assertEqual(yaml.safe_load((out_lift / "main.yaml").read_text())["lidar"]["lidar_0"]["lidar_port"], 26560)
+            self.assertEqual(yaml.safe_load((out_lift / "motor.yaml").read_text())["gazebo"]["state_endpoint"], "tcp://127.0.0.1:26550")
+            import json
+            cp_host_ids = [s["id"] for s in json.loads((out_host / "collision_prevention.json").read_text())["sensors"]]
+            cp_lift_ids = [s["id"] for s in json.loads((out_lift / "collision_prevention.json").read_text())["sensors"]]
+            self.assertEqual(cp_host_ids, ["lidar_0", "lidar_1"])
+            self.assertEqual(cp_lift_ids, ["lidar_0", "lidar_1", "front_depth", "back_depth"])
 
         # 4) --map <path.pcd> stages verbatim without SDF mapgen, and refuses missing/non-.pcd/--map-folder conflict.
         with tempfile.TemporaryDirectory(prefix="rgr_pcd_") as td:

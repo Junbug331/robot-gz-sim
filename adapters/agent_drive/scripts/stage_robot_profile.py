@@ -738,6 +738,53 @@ def _apply_capability_toggles(
             encoding="utf-8",
         )
 
+    if enable_depth:
+        cp_path = out_dir / "collision_prevention.json"
+        if cp_path.is_file():
+            cp_cfg = json.loads(cp_path.read_text(encoding="utf-8"))
+            sensors_list = cp_cfg.get("sensors")
+            if isinstance(sensors_list, list) and not any(
+                isinstance(s, dict) and s.get("kind") == "depth" for s in sensors_list
+            ):
+                depth_ids, _ = _depth_ids_and_serials(robot_cfg)
+                if -5 in depth_ids:
+                    sensors_list.append({
+                        "enabled": True,
+                        "frame_rate_hz": 30.0,
+                        "id": "front_depth",
+                        "kind": "depth",
+                        "mount": {"pitch_deg": -1.9, "roll_deg": 0.0, "x": 0.562, "y": 0.059, "yaw_deg": 0.0, "z": 0.045},
+                        "name": "Front D455 depth (realsense, lens 4.5 cm)",
+                        "rules": {
+                            "angle_deg": [-180.0, 180.0], "feeds": "all", "height_m": [0.04, 2.0],
+                            "ignore_self": True, "isolated_neighbours": 1, "isolated_radius_m": 0.05,
+                            "min_points": 8, "multiple_sampling": 2, "range_m": [0.35, 3.0],
+                            "required": True,
+                            "self_returns": {"bin_deg": 0.25, "bins": [], "taught_at": "", "tolerance_m": 0.03},
+                            "stride": 4, "timeout_s": 0.3, "valid_status": [5, 9], "veiling_jump_m": 0.1,
+                        },
+                        "source": {"camera_id": -5, "cols": 64, "fov_h_deg": 75.0, "fov_v_deg": 62.0, "model": "realsense_d455", "rows": 48},
+                    })
+                if -6 in depth_ids:
+                    sensors_list.append({
+                        "enabled": True,
+                        "frame_rate_hz": 30.0,
+                        "id": "back_depth",
+                        "kind": "depth",
+                        "mount": {"pitch_deg": 0.5, "roll_deg": 0.0, "x": -0.562, "y": -0.059, "yaw_deg": 180.0, "z": 0.207},
+                        "name": "Back D455 depth (realsense_back, lens 20.7 cm)",
+                        "rules": {
+                            "angle_deg": [-180.0, 180.0], "feeds": "all", "height_m": [0.05, 2.0],
+                            "ignore_self": True, "isolated_neighbours": 1, "isolated_radius_m": 0.05,
+                            "min_points": 8, "multiple_sampling": 2, "range_m": [0.35, 2.0],
+                            "required": True,
+                            "self_returns": {"bin_deg": 0.25, "bins": [], "taught_at": "", "tolerance_m": 0.03},
+                            "stride": 4, "timeout_s": 0.3, "valid_status": [5, 9], "veiling_jump_m": 0.1,
+                        },
+                        "source": {"camera_id": -6, "cols": 64, "fov_h_deg": 75.0, "fov_v_deg": 62.0, "model": "realsense_d455", "rows": 48},
+                    })
+                cp_path.write_text(json.dumps(cp_cfg, indent=2) + "\n", encoding="utf-8")
+
 
 def _shift_endpoint_port(endpoint: str, offset: int) -> str:
     """Shift the numeric TCP port in 'tcp://host:port' or 'host:port' by offset."""
@@ -922,13 +969,17 @@ def stage_profile(
         agent_drive_root=agent_drive_root,
     )
 
-    _apply_slot_port_shift(out_dir, slot, can_lift_deck=can_lift_deck)
+    # Under --can-lift-deck, agent_drive_web_live joins --network container:<sim_cid> (--network=none),
+    # where Gazebo and web_live share container-internal unshifted ports (26550..26590, 5610, 5611),
+    # while run_gazebo_sim.sh shifts only the host-side loopback relay by +slot*100.
+    effective_client_slot = 0 if can_lift_deck else slot
+    _apply_slot_port_shift(out_dir, effective_client_slot, can_lift_deck=can_lift_deck)
 
     staged_meta = {
         "profile": profile_name,
         "robot": robot_stem,
         "slot": int(slot),
-        "camera_control_endpoint": camera_control_endpoint_for_slot(robot_cfg, slot),
+        "camera_control_endpoint": camera_control_endpoint_for_slot(robot_cfg, effective_client_slot),
     }
     (out_dir / "staged_meta.json").write_text(json.dumps(staged_meta, indent=2) + "\n", encoding="utf-8")
 
