@@ -1,6 +1,6 @@
-# Default reference rolltainer geometry (1.10 x 1.43 m, short-side entry; not a measured site cart).
-width: 1.1000
-length_nom: 1.4300
+# Unknown-size ("any size") rolltainer detection seed: omit legacy width/length_nom so picks
+# measure the rolltainer from LiDAR and accept any cart the lifter fits under.
+detect_mode: unknown_size
 block_len: 0.1150
 block_wid: 0.0850
 swivel_offset: 0.0450

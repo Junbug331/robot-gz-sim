@@ -1127,6 +1127,10 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
         self.assertEqual(main_cfg.get("tools_on_at_start"), ["orgo_lift", "rgr_action_link"])
         self.assertEqual(main_cfg.get("workflow_at_start"), "ulamr600_y2")
         self.assertNotIn("rgr_action_link_listen", main_cfg)
+        rt_cfg = yaml.safe_load((ADAPTER_DIR / "config" / "ulamr_a600_vesc" / "tools" / "rolltainer_pose" / "config.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(rt_cfg.get("detect_mode"), "unknown_size")
+        self.assertNotIn("width", rt_cfg)
+        self.assertNotIn("length_nom", rt_cfg)
 
         # 2) --can-lift-deck relays 5610 and 5611 (slot-shifted on host for slot > 0).
         p0 = subprocess.run(
