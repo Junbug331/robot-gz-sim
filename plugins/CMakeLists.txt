@@ -53,6 +53,7 @@ gazebo_sim_add_plugin(DiffDriveFidelityPlugin
     SOURCES
         diff_drive_fidelity/DiffDriveEncoderModel.cpp
         diff_drive_fidelity/DiffDriveFidelityConfig.cpp
+        diff_drive_fidelity/DiffDriveFidelityFaults.cpp
         diff_drive_fidelity/DiffDriveFidelityPlugin.cpp
     INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/diff_drive_fidelity
