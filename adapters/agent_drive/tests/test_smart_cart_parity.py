@@ -143,7 +143,7 @@ class TestSmartCartParity(unittest.TestCase):
             "arrival_heading_deg": 1.0,
             "base_speed": 0.05,
             "ramp_dist": 0.15,
-            "line_threshold": 0.05,
+            "line_threshold": 0.08,
             "heading_k": 2.0,
             "cross_k": 8.0,
             "heading_deadband": 0.0087,
