@@ -155,6 +155,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     noise_cfg_.min_range_m = min_range_m_;
     noise_cfg_.max_range_m = max_range_m_;
     active_range_bias_m_   = 0.0;
+    active_sweep_jitter_m_ = 0.0;
     pose_history_.reset();
 
     constexpr uint32_t kLegacySingleRobotLidar1Seed = 1398228305u;
@@ -381,6 +382,7 @@ void SweptLidarPlugin::resetState()
     acq_tracker_.resetAll();
     pose_history_.reset();
     active_range_bias_m_     = 0.0;
+    active_sweep_jitter_m_   = 0.0;
     current_scan_period_ns_  = scan_period_ns_;
     current_active_sweep_ns_ = active_sweep_ns_;
     rng_.seed(noise_seed_);
@@ -515,20 +517,25 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         const int64_t sample_ns = target_ns;
         const int32_t offset_us =
             slices_per_rev_ == 1u ? 0 : static_cast<int32_t>((sample_ns - scan_start_sim_ns_) / 1000LL);
+        const double scan_shared_bias_m =
+            (std::isfinite(active_range_bias_m_) ? active_range_bias_m_ : 0.0) +
+            (std::isfinite(active_sweep_jitter_m_) ? active_sweep_jitter_m_ : 0.0);
         raycaster_.castSlice(next_slice_idx_, offset_us, scan_start_sim_ns_, world_T_lidar,
-                             use_causal_se3 ? &pose_history_ : nullptr, active_dropout, active_range_bias_m_,
+                             use_causal_se3 ? &pose_history_ : nullptr, active_dropout, scan_shared_bias_m,
                              *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
                              ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
-            const double applied_range_bias_m =
-                noise_cfg_.range_bias_m + (std::isfinite(active_range_bias_m_) ? active_range_bias_m_ : 0.0);
+            const double applied_range_bias_m = noise_cfg_.range_bias_m + scan_shared_bias_m;
             if (noise_cfg_.range_bias_rw_std > 0.0 && current_scan_period_ns_ > 0)
             {
                 active_range_bias_m_ = stepRangeBiasDrift(
                     active_range_bias_m_, noise_cfg_, static_cast<double>(current_scan_period_ns_) * 1e-9,
                     noise_dist_(rng_));
             }
+            active_sweep_jitter_m_ = (noise_cfg_.range_sweep_jitter_std_m > 0.0)
+                                         ? (noise_dist_(rng_) * noise_cfg_.range_sweep_jitter_std_m)
+                                         : 0.0;
             applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
             std::vector<EdgeVeilingHit> edge_hits;
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,

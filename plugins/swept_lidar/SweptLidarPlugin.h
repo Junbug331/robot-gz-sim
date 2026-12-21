@@ -111,6 +111,7 @@ private:
     double                min_range_m_            = 0.05;
     double                max_range_m_            = 25.0;
     double                active_range_bias_m_    = 0.0;
+    double                active_sweep_jitter_m_  = 0.0;
     bool                  continuous_beam_interp_ = false;
     SweptLidarNoiseConfig noise_cfg_{};
     SweptLidarGhostConfig ghost_cfg_{};

@@ -11,7 +11,7 @@
   <xacro:arg name="zero_slip" default="false"/>
   <xacro:arg name="watchdog_ms" default="300"/>
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
-  <xacro:arg name="lidar_noise_std_m" default="0.0016"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.0012"/>
   <xacro:arg name="lidar_noise_per_m" default=""/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
   <xacro:arg name="lidar_bearing_scale_error" default="0.0"/>
@@ -83,8 +83,9 @@
   <xacro:property name="gpu_sub_rate_hz" value="${float('$(arg lidar_scan_rate_hz)') * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
   <xacro:property name="_ov_lidar_noise_per_m" value="${str('$(arg lidar_noise_per_m)').strip()}"/>
-  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else (float(_ov_lidar_noise_per_m) if _ov_lidar_noise_per_m else 0.0012)}"/>
-  <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0005}"/>
+  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else (float(_ov_lidar_noise_per_m) if _ov_lidar_noise_per_m else 0.0002)}"/>
+  <xacro:property name="lidar_sweep_jitter" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0003}"/>
+  <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.000018}"/>
   <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0040}"/>
   <xacro:property name="lidar_heavy_tail" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_heavy_tail_prob)')}"/>
   <xacro:property name="lidar_burst_drop" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_burst_dropout_prob)')}"/>
@@ -432,8 +433,9 @@
         <max_range_m>25.0</max_range_m>
         <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
         <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
+        <range_sweep_jitter_std_m>${lidar_sweep_jitter}</range_sweep_jitter_std_m>
         <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
-        <range_bias_corr_time_s>120.0</range_bias_corr_time_s>
+        <range_bias_corr_time_s>1200.0</range_bias_corr_time_s>
         <heavy_tail_prob>${lidar_heavy_tail}</heavy_tail_prob>
         <heavy_tail_std_m>0.012</heavy_tail_std_m>
         <burst_dropout_prob>${lidar_burst_drop}</burst_dropout_prob>

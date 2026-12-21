@@ -501,7 +501,9 @@ def build_gpu_lidar_actions(
             lspec.update(swappable_lidars[lidar_model_val])
         eff_rate_hz = _lval("lidar_scan_rate_hz", str(lspec["rate_hz"]))
         eff_noise_per_m = "0.0" if zero_lidar_noise else _lval("lidar_noise_per_m", str(lspec["range_noise_per_m"]))
+        eff_sweep_jitter = "0.0" if zero_lidar_noise else str(lspec.get("range_sweep_jitter_std_m", 0.0))
         eff_bias_rw = "0.0" if zero_lidar_noise else str(lspec["range_bias_rw_std"])
+        eff_bias_corr_time = str(lspec.get("range_bias_corr_time_s", 120.0))
         eff_dropout = "0.0" if zero_lidar_noise else str(lspec["dropout_prob"])
         eff_baseline_drop = "0.0" if zero_lidar_noise else _lval("lidar_baseline_dropout_prob", "0.0")
         eff_heavy_tail = "0.0" if zero_lidar_noise else _lval("lidar_heavy_tail_prob", str(lspec["heavy_tail_prob"]))
@@ -567,7 +569,9 @@ def build_gpu_lidar_actions(
             "--mount-yaw-rad", str(mount_yaw),
             "--range-noise-std-m", str(sensor_opts["lidar_noise_std_m"]),
             "--range-noise-per-m", str(eff_noise_per_m),
+            "--range-sweep-jitter-std-m", str(eff_sweep_jitter),
             "--range-bias-rw-std", str(eff_bias_rw),
+            "--range-bias-corr-time-s", str(eff_bias_corr_time),
             "--dropout-prob", str(eff_dropout),
             "--baseline-dropout-prob", str(eff_baseline_drop),
             "--heavy-tail-prob", str(eff_heavy_tail),

@@ -72,6 +72,7 @@ class ComposerConfig:
     mount_yaw_rad: float = 0.0
     range_noise_std_m: float = 0.003
     range_bias_m: float = 0.0
+    range_sweep_jitter_std_m: float = 0.0
     range_bias_rw_std: float = 0.0005
     range_bias_corr_time_s: float = 120.0
     range_noise_per_m: float = 0.0004
@@ -649,8 +650,13 @@ class RollingShutterLidarComposer:
         valid = np.isfinite(out) & (out >= cfg.min_range_m) & (out <= cfg.max_range_m) & self.in_view_mask
         out[~valid] = 0.0
 
-        # Apply static + dynamic thermal range bias and distance-proportional extra noise.
-        total_bias = cfg.range_bias_m + self.active_range_bias_m
+        # Apply static + dynamic thermal range bias + shared per-sweep jitter and distance-proportional extra noise.
+        sweep_jitter = (
+            float(self.rng.standard_normal()) * cfg.range_sweep_jitter_std_m
+            if cfg.range_sweep_jitter_std_m > 0.0
+            else 0.0
+        )
+        total_bias = cfg.range_bias_m + self.active_range_bias_m + sweep_jitter
         if valid.any():
             if total_bias != 0.0:
                 out[valid] += total_bias
@@ -1150,6 +1156,7 @@ def _run_ros2_node(args: argparse.Namespace) -> int:
         mount_yaw_rad=args.mount_yaw_rad,
         range_noise_std_m=args.range_noise_std_m,
         range_bias_m=args.range_bias_m,
+        range_sweep_jitter_std_m=args.range_sweep_jitter_std_m,
         range_bias_rw_std=args.range_bias_rw_std,
         range_bias_corr_time_s=args.range_bias_corr_time_s,
         range_noise_per_m=args.range_noise_per_m,
@@ -1385,6 +1392,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--mount-yaw-rad", type=float, default=0.0)
     parser.add_argument("--range-noise-std-m", type=float, default=0.003)
     parser.add_argument("--range-bias-m", type=float, default=0.0)
+    parser.add_argument("--range-sweep-jitter-std-m", type=float, default=0.0)
     parser.add_argument("--range-bias-rw-std", type=float, default=0.0005)
     parser.add_argument("--range-bias-corr-time-s", type=float, default=120.0)
     parser.add_argument("--range-noise-per-m", type=float, default=0.0004)

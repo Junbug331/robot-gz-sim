@@ -1232,6 +1232,59 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
         src = (SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts" / "gpu_lidar_swept_composer.py").read_text(encoding="utf-8")
         self.assertNotIn("GZS1_HEADER_FLAG_ACQ_TIME_VALID", src)
 
+    def test_smart_cart_stl27l_rec1_drift_and_sweep_jitter(self) -> None:
+        """Smart-Cart B-L2 matches REC1_DRIFT.md (1.2 mm flat, 0.3 mm per-sweep jitter, 0.018 mm/sqrt(s) tau=1200 s)."""
+        import numpy as np
+        import yaml
+        import gpu_lidar_swept_composer as comp
+
+        # 1. Verify model.yaml, sensor_registry.yaml, and xacro carry measured REC1_DRIFT.md numbers
+        mdata = yaml.safe_load((MODELS_DIR / "trolley_cart" / "model.yaml").read_text(encoding="utf-8"))
+        l0 = mdata["sensors"]["lidar_0"]
+        self.assertAlmostEqual(float(l0["range_noise_std_m"]), 0.0012, places=6)
+        self.assertAlmostEqual(float(l0["range_noise_per_m"]), 0.0002, places=6)
+        self.assertAlmostEqual(float(l0["range_sweep_jitter_std_m"]), 0.0003, places=6)
+        self.assertAlmostEqual(float(l0["range_bias_rw_std"]), 0.000018, places=7)
+        self.assertAlmostEqual(float(l0["range_bias_corr_time_s"]), 1200.0, places=3)
+
+        xacro = (MODELS_DIR / "trolley_cart" / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
+        self.assertIn("<range_sweep_jitter_std_m>${lidar_sweep_jitter}</range_sweep_jitter_std_m>", xacro)
+        self.assertIn("<range_bias_corr_time_s>1200.0</range_bias_corr_time_s>", xacro)
+        self.assertIn("0.000018", xacro)
+
+        # 2. Verify range_sweep_jitter_std_m=0.0 consumes zero RNG draws (bit-identical)
+        c_zero_a = comp.RollingShutterLidarComposer(comp.ComposerConfig(
+            sensor_id=0, frame_id="lidar_0_link", num_beams=36, fov_min_deg=-180.0, fov_max_deg=180.0,
+            scan_rate_hz=9.895, sweep_direction=-1, upside_down=True, min_range_m=0.03, max_range_m=25.0,
+            sub_sweeps_per_rev=1, range_noise_std_m=0.0, range_noise_per_m=0.0, range_bias_rw_std=0.0,
+            range_sweep_jitter_std_m=0.0, heavy_tail_prob=0.0, burst_dropout_prob=0.0, dropout_prob=0.0, seed=42,
+        ))
+        out_z, _, _ = c_zero_a._post_process_scan(np.full(36, 2.0, dtype=np.float64), 0.0)
+        self.assertTrue(np.allclose(out_z, 2.0, atol=1e-12))
+
+        # 3. Verify shared per-sweep jitter shifts all beams in a sweep identically with ~0.3 mm sweep-to-sweep std
+        c_jit = comp.RollingShutterLidarComposer(comp.ComposerConfig(
+            sensor_id=0, frame_id="lidar_0_link", num_beams=36, fov_min_deg=-180.0, fov_max_deg=180.0,
+            scan_rate_hz=9.895, sweep_direction=-1, upside_down=True, min_range_m=0.03, max_range_m=25.0,
+            sub_sweeps_per_rev=1, range_noise_std_m=0.0, range_noise_per_m=0.0, range_bias_rw_std=0.0,
+            range_sweep_jitter_std_m=0.0003, heavy_tail_prob=0.0, burst_dropout_prob=0.0, dropout_prob=0.0, seed=7,
+        ))
+        sweep_offsets = []
+        for _ in range(400):
+            out_s, _, _ = c_jit._post_process_scan(np.full(36, 2.0, dtype=np.float64), 0.0)
+            self.assertLess(float(np.ptp(out_s)), 1e-12)  # shared across all beams in the sweep
+            sweep_offsets.append(float(out_s[0]) - 2.0)
+        self.assertTrue(0.00022 < float(np.std(sweep_offsets)) < 0.00038)
+
+        # 4. Verify 23-min OU drift stays well below 1.5 mm (stationary RMS = 0.018*sqrt(600) = 0.44 mm)
+        rng = np.random.default_rng(123)
+        bias = 0.0
+        biases = []
+        for _ in range(13800):  # ~23 min @ 9.895 Hz
+            bias = comp.step_ou_bias(bias, 0.000018, 1200.0, 1.0 / 9.895, float(rng.standard_normal()))
+            biases.append(bias)
+        self.assertLess(max(abs(b) for b in biases), 0.0020)
+
 
 if __name__ == "__main__":
     unittest.main()

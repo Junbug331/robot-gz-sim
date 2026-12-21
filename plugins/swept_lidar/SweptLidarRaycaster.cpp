@@ -451,6 +451,8 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("range_noise_per_m"))
         noise_cfg.range_noise_per_m = std::max(0.0, sdf.Get<double>("range_noise_per_m"));
     if (sdf.HasElement("range_bias_m")) noise_cfg.range_bias_m = sdf.Get<double>("range_bias_m");
+    if (sdf.HasElement("range_sweep_jitter_std_m"))
+        noise_cfg.range_sweep_jitter_std_m = std::max(0.0, sdf.Get<double>("range_sweep_jitter_std_m"));
     if (sdf.HasElement("range_bias_rw_std"))
         noise_cfg.range_bias_rw_std = std::max(0.0, sdf.Get<double>("range_bias_rw_std"));
     if (sdf.HasElement("range_bias_corr_time_s"))

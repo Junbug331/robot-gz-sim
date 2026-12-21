@@ -29,6 +29,7 @@ struct SweptLidarNoiseConfig
     double range_noise_std_m = 0.003;     // Base white noise sigma_0 [m] (e.g., SICK TiM571 0.003 m)
     double range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
     double range_bias_m = 0.0;            // Constant systematic range offset [m] (0.0 = unbiased)
+    double range_sweep_jitter_std_m = 0.0; // Shared per-sweep white range offset std [m] (0.0 = disabled)
     double range_bias_rw_std = 0.0;       // Thermal range-bias random walk [m/sqrt(s)] (0.0 = disabled)
     double range_bias_corr_time_s = 120.0;// Ornstein-Uhlenbeck correlation time [s] (0.0 = pure RW)
     double edge_veiling_prob = 0.0;       // Mixed-pixel probability at sharp depth jumps (0.0 = disabled)
@@ -75,7 +76,8 @@ struct SweptLidarNoiseConfig
             return false;
         }
         if (!std::isfinite(range_noise_std_m) || range_noise_std_m < 0.0 ||
-            !std::isfinite(range_noise_per_m) || range_noise_per_m < 0.0)
+            !std::isfinite(range_noise_per_m) || range_noise_per_m < 0.0 ||
+            !std::isfinite(range_sweep_jitter_std_m) || range_sweep_jitter_std_m < 0.0)
         {
             error = "range noise sigmas must be finite and >= 0";
             return false;

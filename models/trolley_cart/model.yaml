@@ -26,9 +26,11 @@ sensors:
     sweep_direction: -1
     min_range_m: 0.03
     max_range_m: 25.0
-    range_noise_std_m: 0.0016
-    range_noise_per_m: 0.0012
-    range_bias_rw_std: 0.0005
+    range_noise_std_m: 0.0012
+    range_noise_per_m: 0.0002
+    range_sweep_jitter_std_m: 0.0003
+    range_bias_rw_std: 0.000018
+    range_bias_corr_time_s: 1200.0
     dropout_prob: 0.0040
     heavy_tail_prob: 0.015
     burst_dropout_prob: 0.0025
