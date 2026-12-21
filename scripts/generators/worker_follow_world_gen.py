@@ -189,8 +189,9 @@ def render_human_actor_xml(
     pose_xyz_yaw: tuple[float, float, float, float],
     *,
     speed_mps: float = WALKING_SPEED_MPS,
-    waypoints: tuple[tuple[float, float, float | None, float], ...] | None = None,
+    waypoints: tuple[tuple, ...] | None = None,
     loop: bool = True,
+    actor_model_dir: str = "human_actor",
 ) -> str:
     """Render an offline animated 3D human <actor> synchronized to WalkingPersonTrajectory.
 
@@ -198,6 +199,8 @@ def render_human_actor_xml(
     skeleton animation registry maps animation indices consistently across all actors
     in a world. `interpolate_x` is false because `walk.dae` is an in-place walk cycle.
     """
+    walk_uri = f"file:///opt/gazebo_sim/models/{actor_model_dir}/walk.dae"
+    stand_uri = f"file:///opt/gazebo_sim/models/{actor_model_dir}/stand.dae"
     x0, y0, z0, yaw0 = pose_xyz_yaw
     actor_z = z0 + HUMAN_ACTOR_Z_OFFSET_M
     trajectories: list[str] = []
@@ -219,15 +222,17 @@ def render_human_actor_xml(
         seg_count = n if loop else (n - 1)
         current_yaw = yaw0
         for i in range(seg_count):
-            ax, ay, _, _ = waypoints[i]
-            bx, by, _, _ = waypoints[(i + 1) % n]
+            ax, ay = waypoints[i][0], waypoints[i][1]
+            bx, by = waypoints[(i + 1) % n][0], waypoints[(i + 1) % n][1]
             if math.hypot(bx - ax, by - ay) > 1e-9:
                 current_yaw = math.atan2(by - ay, bx - ax)
                 break
         traj_id = 0
         for i in range(seg_count):
-            ax, ay, dwell_yaw, pause_s = waypoints[i]
-            bx, by, _, _ = waypoints[(i + 1) % n]
+            wp_i = waypoints[i]
+            ax, ay, dwell_yaw, pause_s = wp_i[0], wp_i[1], wp_i[2], wp_i[3]
+            seg_speed = wp_i[4] if (len(wp_i) >= 5 and wp_i[4] is not None and wp_i[4] > 0.0) else speed_mps
+            bx, by = waypoints[(i + 1) % n][0], waypoints[(i + 1) % n][1]
             dist = math.hypot(bx - ax, by - ay)
             seg_yaw = math.atan2(by - ay, bx - ax) if dist > 1e-9 else current_yaw
             if pause_s > 0.0:
@@ -246,7 +251,7 @@ def render_human_actor_xml(
                 )
                 traj_id += 1
             if dist > 1e-9:
-                dur = dist / speed_mps
+                dur = dist / seg_speed
                 trajectories.append(
                     f"""        <trajectory id="{traj_id}" type="walk">
           <waypoint>
@@ -262,7 +267,8 @@ def render_human_actor_xml(
                 traj_id += 1
                 current_yaw = seg_yaw
         if not loop and waypoints[-1][3] > 0.0:
-            lx, ly, ldwell, lpause = waypoints[-1]
+            last_wp = waypoints[-1]
+            lx, ly, ldwell, lpause = last_wp[0], last_wp[1], last_wp[2], last_wp[3]
             lyaw = ldwell if ldwell is not None else current_yaw
             trajectories.append(
                 f"""        <trajectory id="{traj_id}" type="stand">
@@ -283,16 +289,16 @@ def render_human_actor_xml(
     loop_str = "true"
     return f"""    <actor name="{actor_name}">
       <skin>
-        <filename>{HUMAN_ACTOR_WALK_URI}</filename>
+        <filename>{walk_uri}</filename>
         <scale>1.0</scale>
       </skin>
       <animation name="walk">
-        <filename>{HUMAN_ACTOR_WALK_URI}</filename>
+        <filename>{walk_uri}</filename>
         <scale>1.0</scale>
         <interpolate_x>false</interpolate_x>
       </animation>
       <animation name="stand">
-        <filename>{HUMAN_ACTOR_STAND_URI}</filename>
+        <filename>{stand_uri}</filename>
         <scale>1.0</scale>
         <interpolate_x>false</interpolate_x>
       </animation>
@@ -321,16 +327,22 @@ def _render_person_model_xml(
     pose_xyz_yaw: tuple[float, float, float, float],
     look: WorkerAppearance,
     static_model: bool,
-    waypoints: tuple[tuple[float, float, float], ...] | None = None,
+    waypoints: tuple[tuple, ...] | None = None,
     *,
     loop: bool = True,
     speed_mps: float = WALKING_SPEED_MPS,
+    actor_model_dir: str = "human_actor",
+    publish_truth: bool = False,
+    truth_id: str | None = None,
+    truth_role: str = "person",
 ) -> str:
     x, y, z, yaw = pose_xyz_yaw
     if static_model:
         leg_cz = HIP_Z_M - LEG_LENGTH_M * 0.5
         arm_cz = SHOULDER_Z_M - ARM_LENGTH_M * 0.5
-        actor_xml = render_human_actor_xml(f"{model_name}_actor", pose_xyz_yaw)
+        actor_xml = render_human_actor_xml(
+            f"{model_name}_actor", pose_xyz_yaw, actor_model_dir=actor_model_dir
+        )
         return f"""    <model name="{model_name}">
       <static>true</static>
       <pose>{x:.3f} {y:.3f} {z:.3f} 0 0 {yaw:.4f}</pose>
@@ -364,7 +376,32 @@ def _render_person_model_xml(
 
 {actor_xml}"""
 
-    wp_lines = "\n".join(f"        <waypoint>{wx:.3f} {wy:.3f} {wp:.2f}</waypoint>" for wx, wy, wp in (waypoints or ()))
+    wp_xml_list: list[str] = []
+    actor_wps: list[tuple] = []
+    for wp in (waypoints or ()):
+        if len(wp) == 3:
+            wx, wy, wp_s = wp
+            wp_xml_list.append(f"        <waypoint>{wx:.3f} {wy:.3f} {wp_s:.2f}</waypoint>")
+            actor_wps.append((wx, wy, None, wp_s))
+        elif len(wp) == 4:
+            wx, wy, dyaw, wp_s = wp
+            wp_xml_list.append(f"        <waypoint>{wx:.3f} {wy:.3f} {dyaw:.4f} {wp_s:.2f}</waypoint>")
+            actor_wps.append((wx, wy, dyaw, wp_s))
+        elif len(wp) == 5:
+            wx, wy, dyaw, wp_s, seg_v = wp
+            wp_xml_list.append(f"        <waypoint>{wx:.3f} {wy:.3f} {dyaw:.4f} {wp_s:.2f} {seg_v:.3f}</waypoint>")
+            actor_wps.append((wx, wy, dyaw, wp_s, seg_v))
+        else:
+            raise ValueError(f"Unsupported waypoint tuple length {len(wp)}")
+    wp_lines = "\n".join(wp_xml_list)
+    truth_block = ""
+    if publish_truth:
+        tid = truth_id or model_name
+        truth_block = (
+            f"\n        <publish_truth>true</publish_truth>"
+            f"\n        <truth_id>{tid}</truth_id>"
+            f"\n        <truth_role>{truth_role}</truth_role>"
+        )
     left_leg = _limb_link_xml("left_leg", HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=False)
     right_leg = _limb_link_xml("right_leg", -HIP_HALF_SEP_Y_M, HIP_Z_M, LEG_RADIUS_M, LEG_LENGTH_M, look.pants_rgba, 11.0, include_visual=False)
     left_arm = _limb_link_xml("left_arm", SHOULDER_HALF_SEP_Y_M, SHOULDER_Z_M, ARM_RADIUS_M, ARM_LENGTH_M, look.shirt_rgba, 4.0, include_visual=False)
@@ -377,13 +414,13 @@ def _render_person_model_xml(
             _revolute_joint_xml("right_shoulder_joint", "right_arm", 0.70),
         ]
     )
-    waypoints_4 = tuple((wx, wy, None, wp) for wx, wy, wp in (waypoints or ()))
     actor_xml = render_human_actor_xml(
         f"{model_name}_actor",
         pose_xyz_yaw,
         speed_mps=speed_mps,
-        waypoints=waypoints_4,
+        waypoints=tuple(actor_wps),
         loop=loop,
+        actor_model_dir=actor_model_dir,
     )
     loop_str = "true" if loop else "false"
     return f"""    <model name="{model_name}">
@@ -418,7 +455,7 @@ def _render_person_model_xml(
         <max_leg_swing_rad>{MAX_LEG_SWING_RAD:.2f}</max_leg_swing_rad>
         <max_arm_swing_rad>{MAX_ARM_SWING_RAD:.2f}</max_arm_swing_rad>
         <z_m>0.00</z_m>
-        <loop>{loop_str}</loop>
+        <loop>{loop_str}</loop>{truth_block}
 {wp_lines}
       </plugin>
     </model>

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -26,6 +27,8 @@
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
+
+#include <gazebo_sim_policy/ContactMonitorPolicy.h>
 
 #include "gazebo_sim_bridge/Gzs1Codec.h"
 #include "gazebo_sim_bridge/srv/inject_fault.hpp"
@@ -87,6 +90,7 @@ private:
     void onGzGripperState(const gz::msgs::Bytes &msg);
     void onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Bytes &msg);
     void onGzContacts(const gz::msgs::StringMsg &msg);
+    void onGzPersonTruth(const gz::msgs::StringMsg &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
     void subscribeDepth(const std::string &prefix, bool enable_depth_0, bool enable_depth_1);
@@ -144,6 +148,7 @@ private:
     std::mutex gt_pub_mtx_;
     std::mutex contacts_mtx_;
     std::mutex lidar_bias_mtx_;
+    std::mutex people_truth_mtx_;
     std::mutex clock_pub_mtx_;
     std::mutex depth0_pub_mtx_;
     std::mutex depth1_pub_mtx_;
@@ -236,6 +241,7 @@ private:
     std::array<bool, 2>           has_lidar_range_bias_{false, false};
     std::array<double, 2>         cached_lidar_range_bias_m_{0.0, 0.0};
     std::array<int64_t, 2>        cached_lidar_bias_sim_ns_{0, 0};
+    std::map<std::string, gazebo_sim::ParsedPersonTruth> cached_people_truth_;
     bool                          imu_uses_sim_time_stamp_  = false;
     bool                          imu_rate_scaled_upstream_ = false;
     int64_t                       last_imu_sim_ns_          = 0;

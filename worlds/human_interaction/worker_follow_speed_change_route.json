@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "scene": "speed_change",
+  "world": "worker_follow_speed_change.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 3.0,
+  "speed_profile": [
+    {
+      "phase": "lock_dwell",
+      "t_sim_s": [
+        0.0,
+        15.0
+      ],
+      "speed_mps": 0.0
+    },
+    {
+      "phase": "base_walk_1",
+      "t_sim_s": [
+        15.0,
+        20.0
+      ],
+      "speed_mps": 0.8
+    },
+    {
+      "phase": "fast_burst",
+      "t_sim_s": [
+        20.0,
+        24.0
+      ],
+      "speed_mps": 1.55
+    },
+    {
+      "phase": "base_walk_2",
+      "t_sim_s": [
+        24.0,
+        32.0
+      ],
+      "speed_mps": 0.8
+    }
+  ],
+  "people": [
+    {
+      "id": "target_worker",
+      "model_name": "walking_worker",
+      "role": "target",
+      "actor": "human_actor",
+      "lock_dwell_s": 15.0,
+      "waypoints": [
+        {
+          "x_m": 2.0,
+          "y_m": 0.0,
+          "dwell_yaw_rad": 0.0,
+          "pause_s": 15.0,
+          "speed_mps": 0.8
+        },
+        {
+          "x_m": 6.0,
+          "y_m": 0.0,
+          "dwell_yaw_rad": 0.0,
+          "pause_s": 0.0,
+          "speed_mps": 1.55
+        },
+        {
+          "x_m": 12.2,
+          "y_m": 0.0,
+          "dwell_yaw_rad": 0.0,
+          "pause_s": 0.0,
+          "speed_mps": 0.8
+        },
+        {
+          "x_m": 18.6,
+          "y_m": 0.0,
+          "dwell_yaw_rad": 0.0,
+          "pause_s": 600.0,
+          "speed_mps": 0.8
+        }
+      ]
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] field; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 10,
+    "blob_diameter_m": 0.02
+  }
+}

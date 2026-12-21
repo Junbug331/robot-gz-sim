@@ -154,6 +154,14 @@ void GazeboSimLinkBridge::onGzContacts(const gz::msgs::StringMsg &msg)
     cached_contacts_gt_suffix_.swap(parsed.gt_suffix);
 }
 
+void GazeboSimLinkBridge::onGzPersonTruth(const gz::msgs::StringMsg &msg)
+{
+    gazebo_sim::ParsedPersonTruth parsed{};
+    if (!gazebo_sim::parsePersonTruthJson(msg.data(), parsed)) return;
+    std::lock_guard<std::mutex> lock(people_truth_mtx_);
+    cached_people_truth_[parsed.id] = std::move(parsed);
+}
+
 void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
 {
     const std::string &js = msg.data();
@@ -186,8 +194,25 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
         has_bias_copy = has_lidar_range_bias_;
         bias_copy     = cached_lidar_range_bias_m_;
     }
-    const std::string bias_suffix = gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy);
-    const std::string merged      = gazebo_sim::mergeGroundTruthJsonSuffixes(js, suffix_copy, bias_suffix);
+    std::vector<gazebo_sim::ParsedPersonTruth> people_copy;
+    {
+        std::lock_guard<std::mutex> lock(people_truth_mtx_);
+        if (has_gt_sim)
+        {
+            for (auto it = cached_people_truth_.begin(); it != cached_people_truth_.end();)
+            {
+                if (it->second.sim_ns > gt_sim_ns + 500000000LL)
+                    it = cached_people_truth_.erase(it);
+                else
+                    ++it;
+            }
+        }
+        people_copy.reserve(cached_people_truth_.size());
+        for (const auto &kv : cached_people_truth_) people_copy.push_back(kv.second);
+    }
+    std::string extra_suffix = gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy);
+    if (!people_copy.empty()) extra_suffix.append(gazebo_sim::formatPeopleTruthGtSuffix(people_copy));
+    const std::string merged = gazebo_sim::mergeGroundTruthJsonSuffixes(js, suffix_copy, extra_suffix);
     sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());
 }
 

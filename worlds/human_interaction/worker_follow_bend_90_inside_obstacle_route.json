@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "scene": "bend_90_inside_obstacle",
+  "world": "worker_follow_bend_90_inside_obstacle.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 1.8,
+  "bend_angle_deg": 90.0,
+  "onward_travel_m": 6.0,
+  "inner_bend_obstacle": {
+    "model_name": "inner_bend_obstacle",
+    "center_xy_m": [
+      7.4,
+      -0.6
+    ],
+    "size_xyz_m": [
+      0.6,
+      0.6,
+      1.2
+    ],
+    "flush_inner_corner_xy_m": [
+      7.1,
+      -0.9
+    ],
+    "outer_clear_width_m": 1.2
+  },
+  "people": [
+    {
+      "id": "target_worker",
+      "model_name": "walking_worker",
+      "role": "target",
+      "actor": "human_actor",
+      "lock_dwell_s": 15.0,
+      "waypoints": [
+        {
+          "x_m": 2.0,
+          "y_m": 0.0,
+          "pause_s": 15.0,
+          "speed_mps": 0.8
+        },
+        {
+          "x_m": 6.5,
+          "y_m": 0.0,
+          "pause_s": 0.0,
+          "speed_mps": 0.8
+        },
+        {
+          "x_m": 8.3,
+          "y_m": 0.25,
+          "pause_s": 0.0,
+          "speed_mps": 0.8
+        },
+        {
+          "x_m": 8.3,
+          "y_m": -1.5,
+          "pause_s": 0.0,
+          "speed_mps": 0.8
+        },
+        {
+          "x_m": 8.0,
+          "y_m": -6.0,
+          "pause_s": 600.0,
+          "speed_mps": 0.8
+        }
+      ]
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] field; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 5,
+    "blob_diameter_m": 0.02
+  }
+}

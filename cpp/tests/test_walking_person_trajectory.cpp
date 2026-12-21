@@ -174,8 +174,16 @@ TEST(WalkingPersonTrajectoryTest, ParsesTwoThreeAndFourFieldWaypointsAndAppliesD
     EXPECT_FALSE(parseWalkingWaypointLine("1.0", wp));
     EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 -0.1", wp));
     EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 -0.5", wp));
-    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 1.0 9.0", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 1.0 0.0", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 1.0 -1.5", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 0.0 1.0 1.5 9.0", wp));
     EXPECT_FALSE(parseWalkingWaypointLine("1.0 2.0 abc", wp));
+
+    ASSERT_TRUE(parseWalkingWaypointLine("6.0 0.0 0.0 0.0 1.55", wp));
+    EXPECT_NEAR(wp.x_m, 6.0, 1e-9);
+    EXPECT_TRUE(wp.has_dwell_yaw);
+    EXPECT_NEAR(wp.pause_s, 0.0, 1e-9);
+    EXPECT_NEAR(wp.segment_speed_mps, 1.55, 1e-9);
 
     // Four-field multi-waypoint trajectory: explicit dwell yaw during pause, travel heading while walking,
     // and exact reset back to waypoint 0 (pos_err == 0).
@@ -256,6 +264,43 @@ TEST(WalkingPersonTrajectoryTest, DwellPoseDriftDetectionCatchesContactDisplacem
     EXPECT_TRUE(walkingPersonSampleMatches(cmd, same));
     same.left_hip_rad = 1e-3;
     EXPECT_FALSE(walkingPersonSampleMatches(cmd, same));
+}
+
+TEST(WalkingPersonTrajectoryTest, FiveFieldPerSegmentSpeedProfileMatchesSpeedChangeScenario)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 0.80;
+    cfg.loop = false;
+    WalkingWaypoint2D w0{}, w1{}, w2{}, w3{};
+    ASSERT_TRUE(parseWalkingWaypointLine("2.0 0.0 0.0 15.0 0.80", w0));
+    ASSERT_TRUE(parseWalkingWaypointLine("6.0 0.0 0.0 0.0 1.55", w1));
+    ASSERT_TRUE(parseWalkingWaypointLine("12.2 0.0 0.0 0.0 0.80", w2));
+    ASSERT_TRUE(parseWalkingWaypointLine("18.6 0.0 0.0 600.0 0.80", w3));
+    cfg.waypoints = {w0, w1, w2, w3};
+
+    WalkingPersonTrajectory traj(cfg);
+    ASSERT_TRUE(traj.valid()) << traj.error();
+    // 15 s dwell + 5 s @ 0.80 + 4 s @ 1.55 + 8 s @ 0.80 + 600 s final dwell = 632.0 s.
+    EXPECT_NEAR(traj.totalPeriodSec(), 632.0, 1e-6);
+
+    const auto s_dwell = traj.sample(10.0);
+    EXPECT_TRUE(s_dwell.paused);
+    EXPECT_NEAR(s_dwell.x_m, 2.0, 1e-9);
+
+    const auto s_base1 = traj.sample(17.5);
+    EXPECT_FALSE(s_base1.paused);
+    EXPECT_NEAR(s_base1.speed_mps, 0.80, 1e-9);
+    EXPECT_NEAR(s_base1.x_m, 4.0, 1e-6);
+
+    const auto s_fast = traj.sample(22.0);
+    EXPECT_FALSE(s_fast.paused);
+    EXPECT_NEAR(s_fast.speed_mps, 1.55, 1e-9);
+    EXPECT_NEAR(s_fast.x_m, 9.1, 1e-6);
+
+    const auto s_base2 = traj.sample(28.0);
+    EXPECT_FALSE(s_base2.paused);
+    EXPECT_NEAR(s_base2.speed_mps, 0.80, 1e-9);
+    EXPECT_NEAR(s_base2.x_m, 15.4, 1e-6);
 }
 
 }  // namespace

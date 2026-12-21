@@ -221,6 +221,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         if (enable_gripper)
             gz_node_->Subscribe(scoped("/gazebo_sim", "/gripper_state"), &GazeboSimLinkBridge::onGzGripperState, this);
         gz_node_->Subscribe(scoped("/gazebo_sim", "/ground_truth"), &GazeboSimLinkBridge::onGzGroundTruth, this);
+        gz_node_->Subscribe("/gazebo_sim/person_truth", &GazeboSimLinkBridge::onGzPersonTruth, this);
         if (!contacts_topic.empty())
             gz_node_->Subscribe(contacts_topic, &GazeboSimLinkBridge::onGzContacts, this);
         gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);

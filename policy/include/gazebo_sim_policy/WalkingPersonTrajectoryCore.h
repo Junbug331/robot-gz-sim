@@ -23,19 +23,20 @@ struct WalkingWaypoint2D
     double pause_s = 0.0;
     bool has_dwell_yaw = false;
     double dwell_yaw_rad = 0.0;
+    double segment_speed_mps = 0.0;  // 0.0 => inherit WalkingPersonConfig::speed_mps
 };
 
 // Parse `<waypoint>` text in 2-field (`x y`), 3-field (`x y pause_s`),
-// or 4-field (`x y yaw_rad dwell_s`) format.
+// 4-field (`x y yaw_rad dwell_s`), or 5-field (`x y yaw_rad dwell_s speed_mps`) format.
 inline bool parseWalkingWaypointLine(const std::string &text, WalkingWaypoint2D &out)
 {
     std::istringstream iss(text);
     std::vector<double> vals;
-    vals.reserve(4);
+    vals.reserve(5);
     double v = 0.0;
     while (iss >> v)
     {
-        if (!std::isfinite(v) || vals.size() >= 4)
+        if (!std::isfinite(v) || vals.size() >= 5)
         {
             return false;
         }
@@ -47,17 +48,23 @@ inline bool parseWalkingWaypointLine(const std::string &text, WalkingWaypoint2D 
     }
     if (vals.size() == 2)
     {
-        out = WalkingWaypoint2D{vals[0], vals[1], 0.0, false, 0.0};
+        out = WalkingWaypoint2D{vals[0], vals[1], 0.0, false, 0.0, 0.0};
         return true;
     }
     if (vals.size() == 3)
     {
         if (vals[2] < 0.0) return false;
-        out = WalkingWaypoint2D{vals[0], vals[1], vals[2], false, 0.0};
+        out = WalkingWaypoint2D{vals[0], vals[1], vals[2], false, 0.0, 0.0};
         return true;
     }
     if (vals[3] < 0.0) return false;
-    out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2]};
+    if (vals.size() == 4)
+    {
+        out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2], 0.0};
+        return true;
+    }
+    if (vals[4] <= 0.0) return false;
+    out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2], vals[4]};
     return true;
 }
 
@@ -313,9 +320,10 @@ public:
             const auto &wp = cfg.waypoints[i];
             if (!std::isfinite(wp.x_m) || !std::isfinite(wp.y_m) ||
                 !std::isfinite(wp.pause_s) || wp.pause_s < 0.0 ||
+                !std::isfinite(wp.segment_speed_mps) || wp.segment_speed_mps < 0.0 ||
                 (wp.has_dwell_yaw && !std::isfinite(wp.dwell_yaw_rad)))
             {
-                error_ = "waypoint " + std::to_string(i) + " has non-finite coordinate/yaw or negative pause_s";
+                error_ = "waypoint " + std::to_string(i) + " has non-finite coordinate/yaw, negative pause_s, or invalid speed";
                 return false;
             }
         }
@@ -374,15 +382,17 @@ public:
 
             if (len_m > 1e-9)
             {
+                const double seg_speed_mps = (a.segment_speed_mps > 0.0) ? a.segment_speed_mps : cfg.speed_mps;
                 Phase p{};
                 p.t_start_s = t_cursor;
-                p.duration_s = len_m / cfg.speed_mps;
+                p.duration_s = len_m / seg_speed_mps;
                 p.x0_m = a.x_m;
                 p.y0_m = a.y_m;
                 p.x1_m = b.x_m;
                 p.y1_m = b.y_m;
                 p.yaw_rad = seg_yaw_rad;
                 p.length_m = len_m;
+                p.speed_mps = seg_speed_mps;
                 p.walk_dist_start_m = walk_dist_m;
                 p.paused = false;
                 phases_.push_back(p);
@@ -483,7 +493,7 @@ public:
         const double alpha = local_t / active->duration_s;
         out.x_m = active->x0_m + (active->x1_m - active->x0_m) * alpha;
         out.y_m = active->y0_m + (active->y1_m - active->y0_m) * alpha;
-        out.speed_mps = cfg_.speed_mps;
+        out.speed_mps = active->speed_mps;
         out.paused = false;
         out.finished = false;
 
@@ -522,6 +532,7 @@ private:
         double y1_m = 0.0;
         double yaw_rad = 0.0;
         double length_m = 0.0;
+        double speed_mps = 0.0;
         double walk_dist_start_m = 0.0;
         bool paused = false;
     };

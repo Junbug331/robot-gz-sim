@@ -742,6 +742,26 @@ TEST(SweptLidarPolicy, GroundTruthLidarRangeBiasSuffixFormattingAndMerge)
     EXPECT_EQ(merged,
               "{\"sim_time_ns\":1000,\"x\":1.0,\"contact_count\":0,\"contact_seq\":0,\"contacts\":[],"
               "\"lidar_range_bias_m\":{\"0\":0.001500}}");
+
+    // Empty people list produces empty suffix (zero wire change when no person truth is published).
+    EXPECT_EQ(formatPeopleTruthGtSuffix({}), "");
+
+    ParsedPersonTruth p1{};
+    ASSERT_TRUE(parsePersonTruthJson(
+        "{\"sim_time_ns\":2500000000,\"id\":\"target_worker\",\"model\":\"walking_worker\","
+        "\"role\":\"target\",\"x\":4.2500,\"y\":0.0000,\"z\":0.0000,\"yaw\":0.0000,"
+        "\"vx\":0.8000,\"vy\":0.0000,\"speed_mps\":0.8000,\"paused\":false}",
+        p1));
+    EXPECT_EQ(p1.id, "target_worker");
+    EXPECT_EQ(p1.model, "walking_worker");
+    EXPECT_EQ(p1.role, "target");
+    EXPECT_NEAR(p1.world_t_person_x_m, 4.25, 1e-6);
+    EXPECT_NEAR(p1.speed_mps, 0.80, 1e-6);
+    EXPECT_FALSE(parsePersonTruthJson("{\"id\":\"missing_fields\"}", p1));
+
+    const std::string people_suffix = formatPeopleTruthGtSuffix({p1});
+    EXPECT_NE(people_suffix.find("\"people\":[{\"id\":\"target_worker\""), std::string::npos);
+    EXPECT_NE(people_suffix.find("\"speed_mps\":0.8000"), std::string::npos);
 }
 
 TEST(SweptLidarPolicy, ContinuousBeamInterpMatchesFullCircleLds02AndLds03WithoutFinalSliceClamp)

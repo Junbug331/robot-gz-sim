@@ -3,13 +3,18 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <locale>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include <gz/math/Pose3.hh>
 #include <gz/math/Vector3.hh>
 #include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/stringmsg.pb.h>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/Link.hh>
 #include <gz/sim/Model.hh>
@@ -142,6 +147,19 @@ public:
             ecm, sdf->Get<std::string>("right_shoulder_joint", "right_shoulder_joint").first);
 
         model_links_ = model_.Links(ecm);
+        model_name_ = model_.Name(ecm);
+        publish_truth_ = sdf->Get<bool>("publish_truth", false).first;
+        truth_id_ = sdf->Get<std::string>("truth_id", model_name_).first;
+        if (truth_id_.empty()) truth_id_ = model_name_;
+        truth_role_ = sdf->Get<std::string>("truth_role", "person").first;
+        if (truth_role_.empty()) truth_role_ = "person";
+        truth_topic_ = sdf->Get<std::string>("truth_topic", "/gazebo_sim/person_truth").first;
+        const double truth_rate_hz = sdf->Get<double>("truth_rate_hz", 20.0).first;
+        truth_period_s_ = (std::isfinite(truth_rate_hz) && truth_rate_hz > 0.0) ? (1.0 / truth_rate_hz) : 0.05;
+        if (publish_truth_ && !truth_topic_.empty())
+        {
+            truth_pub_ = node_.Advertise<gz::msgs::StringMsg>(truth_topic_);
+        }
         kinematic_toggle_topic_ = sdf->Get<std::string>("kinematic_toggle_topic", "").first;
         if (!kinematic_toggle_topic_.empty())
         {
@@ -156,6 +174,7 @@ public:
         sim_time_s_ = 0.0;
         last_step_sim_s_ = 0.0;
         last_apply_sim_s_ = -phase_offset_s_;
+        last_truth_pub_sim_s_ = -1.0;
         has_last_sample_ = false;
         initial_robot_scan_done_ = false;
         tracked_robot_entities_.clear();
@@ -163,6 +182,7 @@ public:
         const WalkingPersonSample init_sample =
             reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
         applySample(init_sample, ecm, /*force=*/true);
+        publishPersonTruth(init_sample, /*force=*/true);
         last_apply_sim_s_ = -phase_offset_s_;
 
         spdlog::info(
@@ -184,6 +204,7 @@ public:
         sim_time_s_ = 0.0;
         last_step_sim_s_ = 0.0;
         last_apply_sim_s_ = -phase_offset_s_;
+        last_truth_pub_sim_s_ = -1.0;
         has_last_sample_ = false;
         initial_robot_scan_done_ = false;
         tracked_robot_entities_.clear();
@@ -203,6 +224,7 @@ public:
         const WalkingPersonSample init_sample =
             reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
         applySample(init_sample, ecm, /*force=*/true);
+        publishPersonTruth(init_sample, /*force=*/true);
         last_apply_sim_s_ = -phase_offset_s_;
     }
 
@@ -225,15 +247,20 @@ public:
         {
             return;
         }
+        WalkingPersonSample sample{};
         if (reactive_mode_)
         {
             collectRobotObstacles(ecm);
             const double step_dt_s = sim_time_s_ - last_step_sim_s_;
             last_step_sim_s_ = sim_time_s_;
-            applySample(yield_controller_.step(step_dt_s, robot_scratch_), ecm, /*force=*/false);
-            return;
+            sample = yield_controller_.step(step_dt_s, robot_scratch_);
         }
-        applySample(trajectory_.sample(sim_time_s_), ecm, /*force=*/false);
+        else
+        {
+            sample = trajectory_.sample(sim_time_s_);
+        }
+        applySample(sample, ecm, /*force=*/false);
+        publishPersonTruth(sample, /*force=*/false);
     }
 
 private:
@@ -384,7 +411,47 @@ private:
         }
     }
 
+    void publishPersonTruth(const WalkingPersonSample &s, bool force)
+    {
+        if (!publish_truth_ || !truth_pub_) return;
+        if (!force && last_truth_pub_sim_s_ >= 0.0 &&
+            (sim_time_s_ - last_truth_pub_sim_s_) < (truth_period_s_ - 1e-9))
+        {
+            return;
+        }
+        last_truth_pub_sim_s_ = sim_time_s_;
+        const int64_t sim_ns = static_cast<int64_t>(std::llround(sim_time_s_ * 1e9));
+        const double world_vx_mps = s.paused ? 0.0 : (s.speed_mps * std::cos(s.yaw_rad));
+        const double world_vy_mps = s.paused ? 0.0 : (s.speed_mps * std::sin(s.yaw_rad));
+        std::ostringstream oss;
+        oss.imbue(std::locale::classic());
+        oss << std::fixed << std::setprecision(4)
+            << "{\"sim_time_ns\":" << sim_ns
+            << ",\"id\":\"" << truth_id_
+            << "\",\"model\":\"" << model_name_
+            << "\",\"role\":\"" << truth_role_
+            << "\",\"x\":" << s.x_m
+            << ",\"y\":" << s.y_m
+            << ",\"z\":" << s.z_m
+            << ",\"yaw\":" << s.yaw_rad
+            << ",\"vx\":" << world_vx_mps
+            << ",\"vy\":" << world_vy_mps
+            << ",\"speed_mps\":" << (s.paused ? 0.0 : s.speed_mps)
+            << ",\"paused\":" << (s.paused ? "true" : "false") << '}';
+        gz::msgs::StringMsg msg;
+        msg.set_data(oss.str());
+        truth_pub_.Publish(msg);
+    }
+
     gz::sim::Model model_{gz::sim::kNullEntity};
+    std::string model_name_;
+    bool publish_truth_ = false;
+    std::string truth_id_;
+    std::string truth_role_{"person"};
+    std::string truth_topic_{"/gazebo_sim/person_truth"};
+    double truth_period_s_ = 0.05;
+    double last_truth_pub_sim_s_ = -1.0;
+    gz::transport::Node::Publisher truth_pub_;
     gz::sim::Entity left_hip_{gz::sim::kNullEntity};
     gz::sim::Entity right_hip_{gz::sim::kNullEntity};
     gz::sim::Entity left_shoulder_{gz::sim::kNullEntity};
