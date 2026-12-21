@@ -154,6 +154,7 @@ nav_params:
     cross_k: 8.0
     heading_deadband: 0.0087
     cross_deadband: 0.005
+    predock_stop_rule: settle_both_directions
 
 tool_capabilities:
   arm: false

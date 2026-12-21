@@ -162,6 +162,7 @@ class TestSmartCartParity(unittest.TestCase):
                     self.assertAlmostEqual(float(rgr[k]), v, places=6, msg=f"{profile} rgr.{k}")
                 for k, v in expected_dock.items():
                     self.assertAlmostEqual(float(dock[k]), v, places=6, msg=f"{profile} docking.{k}")
+                self.assertEqual(dock.get("predock_stop_rule"), "settle_both_directions", msg=f"{profile} docking.predock_stop_rule")
 
 
 if __name__ == "__main__":
