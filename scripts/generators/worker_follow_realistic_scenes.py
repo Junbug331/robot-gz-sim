@@ -214,7 +214,7 @@ def _render_realistic_person_xml(
         <accel_mps2>{accel_mps2:.3f}</accel_mps2>
         <decel_mps2>{decel_mps2:.3f}</decel_mps2>
         <update_rate_hz>{update_rate_hz:.1f}</update_rate_hz>
-        <actor_z_offset_m>{z_off:.4f}</actor_z_offset_m>
+        <actor_z_offset_m>0.0000</actor_z_offset_m>
         <actor_nominal_walk_speed_mps>1.20</actor_nominal_walk_speed_mps>
         <z_m>0.00</z_m>
         <loop>false</loop>

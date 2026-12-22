@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+import signal
 import struct
 import subprocess
 import sys
@@ -28,14 +30,30 @@ import time
 
 import zmq
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_GZS1_MAGIC = 0x31535A47
 
 
-def _encode_wheel_cmd(seq: int, left_rad_s: float, right_rad_s: float, enable: bool = True, wd_ms: int = 500) -> bytes:
+def _encode_wheel_cmd(
+    seq: int,
+    left_rad_s: float,
+    right_rad_s: float,
+    enable: bool = True,
+    wd_ms: int = 500,
+    accel: float = 14.0,
+    decel: float = 18.0,
+) -> bytes:
+    """Encode GZS1 WheelCmd frame (type=101, 32 B header + 40 B payload, matches gzs1_wire.py)."""
     now_ns = time.monotonic_ns()
-    # GZS1 header (24 B) + WheelCmd payload (24 B): magic, ver, type=1, sensor=0, flags=0, seq, stamp_ns
-    hdr = struct.pack("<4sHHHHIq", b"GZS1", 1, 1, 0, 0, seq, now_ns)
-    body = struct.pack("<ddII", float(left_rad_s), float(right_rad_s), 1 if enable else 0, int(wd_ms))
+    hdr = struct.pack("<IHHHHIqII", _GZS1_MAGIC, 1, 101, 0, 0, seq, now_ns, 40, 0)
+    body = struct.pack(
+        "<B3xIdddd",
+        1 if enable else 0,
+        int(wd_ms),
+        float(left_rad_s),
+        float(right_rad_s),
+        float(accel),
+        float(decel),
+    )
     return hdr + body
 
 
@@ -44,29 +62,28 @@ def _build_contact_world(obstacle_kind: str, part_kind: str) -> str:
     # trolley_cart geometry:
     #   deck_col:       x in [-0.375, +0.375], y in [-0.225, +0.225], z in [0.130, 0.171]
     #   front_module:   x in [+0.375, +0.440], y in [-0.095, +0.095], z in [0.122, 0.194]
-    #   drive_wheel:    x=0, y=+-0.144, r=0.0855 (z in [0.000, 0.171], y outer edge = +-0.2295)
-    #   swivel_caster:  x=+-0.302, y=+-0.170, r=0.045 (z in [0.000, 0.090], reaches x=+0.347)
+    #   drive_wheel:    sphere r=0.0855 at (0, +-0.144, 0.0855) -> y in [0.0585, 0.2295], z in [0, 0.171]
+    #   swivel_caster:  x=+-0.302, y=+-0.170, trail=0.028, r=0.045 -> z in [0, 0.090], x in [0.229, 0.375]
     #
-    # Target geometry per (part_kind):
-    #   - "body":        obstacle starts at x = +0.58, z in [0.14, 0.90] -> front_module hits at x=+0.44
-    #   - "drive_wheel": low kerb/curb strip at y = +0.24, z in [0.01, 0.11] (below deck z=0.13!)
-    #                    placed alongside cart; cart curves left into it so left_wheel_link hits first!
-    #   - "caster":      low bar at x = +0.56, y = +0.17, z in [0.01, 0.085] (strictly below deck z=0.13
-    #                    and outside front_module y=[-0.095, 0.095]!) -> front_left_caster hits cleanly!
+    # Target geometry per (part_kind) — all start with positive clearance at t=0 and drive straight +X:
+    #   - "body":        x in [0.54, 0.74], y=0, z in [0.14, 0.90] -> front_module hits cleanly at x=+0.44
+    #   - "drive_wheel": low obstacle (z in [0.005, 0.105] < deck 0.130) at x=+0.16, y=+0.085
+    #                    (behind front_left_caster x>=0.229 and clear of left_wheel by >=40 mm at t=0!)
+    #                    -> driving +X moves front_left_caster away while left_wheel hits cleanly first!
+    #   - "caster":      low obstacle (z in [0.005, 0.095] < deck 0.130) at x=+0.52, y=+0.175
+    #                    (>=75 mm ahead of front_left_caster at t=0) -> front_left_caster hits cleanly!
     obs_xml = ""
     if part_kind == "clean":
         obs_xml = ""
     elif part_kind == "body":
-        ox, oy, oz, sx, sy, sz = 0.62, 0.0, 0.55, 0.24, 0.80, 0.84
-        obs_xml = _render_obstacle_xml(obstacle_kind, ox, oy, oz, sx, sy, sz, person_z=0.14)
+        ox, oy, oz, sx, sy, sz = 0.64, 0.0, 0.52, 0.20, 0.60, 0.76
+        obs_xml = _render_obstacle_xml(obstacle_kind, ox, oy, oz, sx, sy, sz, person_radius=0.075)
     elif part_kind == "caster":
-        # Strictly below deck (z <= 0.105 < 0.130) and outside front_module (y in [0.12, 0.34]).
-        ox, oy, oz, sx, sy, sz = 0.56, 0.21, 0.052, 0.18, 0.20, 0.095
-        obs_xml = _render_obstacle_xml(obstacle_kind, ox, oy, oz, sx, sy, sz, person_z=0.0, low_leg_only=True)
+        ox, oy, oz, sx, sy, sz = 0.52, 0.175, 0.050, 0.14, 0.14, 0.090
+        obs_xml = _render_obstacle_xml(obstacle_kind, ox, oy, oz, sx, sy, sz, person_radius=0.055)
     elif part_kind == "drive_wheel":
-        # Low obstacle strictly below deck (z <= 0.105) right at the left drive-wheel track (x=0.05, y=0.28).
-        ox, oy, oz, sx, sy, sz = 0.02, 0.27, 0.055, 0.24, 0.12, 0.098
-        obs_xml = _render_obstacle_xml(obstacle_kind, ox, oy, oz, sx, sy, sz, person_z=0.0, low_leg_only=True)
+        ox, oy, oz, sx, sy, sz = 0.16, 0.085, 0.055, 0.06, 0.06, 0.100
+        obs_xml = _render_obstacle_xml(obstacle_kind, ox, oy, oz, sx, sy, sz, person_radius=0.042)
     else:
         raise ValueError(part_kind)
 
@@ -115,8 +132,7 @@ def _render_obstacle_xml(
     sy: float,
     sz: float,
     *,
-    person_z: float = 0.0,
-    low_leg_only: bool = False,
+    person_radius: float = 0.075,
 ) -> str:
     if obstacle_kind == "wall":
         return f"""    <model name="test_wall">
@@ -139,15 +155,13 @@ def _render_obstacle_xml(
       </link>
     </model>"""
     if obstacle_kind == "person":
-        col_z = oz if low_leg_only else (person_z + 0.42)
-        col_h = sz if low_leg_only else 0.84
         return f"""    <model name="walking_worker">
       <static>true</static>
       <pose>{ox:.3f} {oy:.3f} 0 0 0 0</pose>
       <link name="body">
         <collision name="left_leg_col">
-          <pose>0 0 {col_z:.3f} 0 0 0</pose>
-          <geometry><cylinder><radius>0.075</radius><length>{col_h:.3f}</length></cylinder></geometry>
+          <pose>0 0 {oz:.3f} 0 0 0</pose>
+          <geometry><cylinder><radius>{person_radius:.3f}</radius><length>{sz:.3f}</length></cylinder></geometry>
         </collision>
       </link>
     </model>"""
@@ -172,11 +186,15 @@ def run_single_cell(
     cmd_port = 26551 + port_off
 
     launch_cmd = [
-        "ros2", "launch", "gazebo_sim_bridge", "gazebo_sim.launch.py",
+        "ros2", "launch", "gazebo_sim_bridge", "generic_diff_drive_sim.launch.py",
         "robot:=trolley_cart",
         f"world:={world_path}",
         "headless:=true",
         "enable_cameras:=false",
+        "spawn_x:=0.0",
+        "spawn_y:=0.0",
+        "spawn_z:=0.02",
+        "spawn_yaw:=0.0",
         f"wheel_state_port:={26550 + port_off}",
         f"wheel_cmd_port:={cmd_port}",
         f"lidar0_port:={26560 + port_off}",
@@ -187,7 +205,13 @@ def run_single_cell(
     ]
     log_path = tmp_dir / f"cell_{part_kind}_{obstacle_kind}.log"
     with log_path.open("w", encoding="utf-8") as log_f:
-        proc = subprocess.Popen(launch_cmd, stdout=log_f, stderr=subprocess.STDOUT, env=env)
+        proc = subprocess.Popen(
+            launch_cmd,
+            stdout=log_f,
+            stderr=subprocess.STDOUT,
+            env=env,
+            start_new_session=True,
+        )
         ctx = zmq.Context.instance()
         gt_sub = ctx.socket(zmq.SUB)
         gt_sub.setsockopt(zmq.SUBSCRIBE, b"")
@@ -205,6 +229,7 @@ def run_single_cell(
         max_body_seq = 0
         max_wc_seq = 0
         saw_sim_ready = False
+        end_x = 0.0
 
         try:
             # Wait for first ground truth frame.
@@ -223,23 +248,19 @@ def run_single_cell(
             if not got_first:
                 return {"cell": f"{part_kind}x{obstacle_kind}", "pass": False, "error": "no ground truth"}
 
-            # Drive gently for up to 3.5 s:
-            #   - clean / body / caster: drive straight +X (v = +0.25 m/s => ~2.92 rad/s)
-            #   - drive_wheel: pivot/arc left so left_wheel_link contacts lateral kerb at y=+0.27
+            # Drive straight +X gently (+3.0 rad/s => +0.256 m/s) for up to 3.5 s.
             seq = 0
             drive_end = time.monotonic() + (2.5 if part_kind == "clean" else 3.5)
             while time.monotonic() < drive_end:
                 seq += 1
-                if part_kind == "drive_wheel":
-                    # Curve left gently (left wheel slower, right wheel faster) toward y=+0.27
-                    cmd_push.send(_encode_wheel_cmd(seq, -2.5, +4.0))
-                else:
-                    cmd_push.send(_encode_wheel_cmd(seq, +3.0, +3.0))
+                cmd_push.send(_encode_wheel_cmd(seq, +3.0, +3.0))
                 try:
                     raw = gt_sub.recv()
                     d = json.loads(raw)
                 except zmq.Again:
                     continue
+                if "x" in d:
+                    end_x = float(d["x"])
                 if d.get("sim_ready"):
                     saw_sim_ready = True
                 max_body_hb = max(max_body_hb, int(d.get("contact_monitor_hb_seq", 0)))
@@ -258,12 +279,19 @@ def run_single_cell(
         finally:
             gt_sub.close(0)
             cmd_push.close(0)
-            proc.terminate()
             try:
-                proc.wait(timeout=8.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5.0)
+                os.killpg(proc.pid, signal.SIGINT)
+                proc.wait(timeout=6.0)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    proc.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    pass
+            time.sleep(0.3)
 
     if part_kind == "clean":
         ok = (
@@ -277,6 +305,7 @@ def run_single_cell(
         return {
             "cell": "clean_drive",
             "pass": ok,
+            "end_x": round(end_x, 3),
             "body_hits": len(body_hits),
             "wc_hits": len(wc_hits),
             "contact_seq": max_body_seq,
@@ -292,6 +321,7 @@ def run_single_cell(
         return {
             "cell": f"body_x_{obstacle_kind}",
             "pass": bool(matched),
+            "end_x": round(end_x, 3),
             "sample": matched[0] if matched else None,
             "body_hb_seq": max_body_hb,
         }
@@ -306,6 +336,7 @@ def run_single_cell(
         return {
             "cell": f"drive_wheel_x_{obstacle_kind}",
             "pass": bool(matched),
+            "end_x": round(end_x, 3),
             "sample": matched[0] if matched else None,
             "wc_hb_seq": max_wc_hb,
         }
@@ -318,6 +349,7 @@ def run_single_cell(
     return {
         "cell": f"caster_x_{obstacle_kind}",
         "pass": bool(matched),
+        "end_x": round(end_x, 3),
         "sample": matched[0] if matched else None,
         "wc_hb_seq": max_wc_hb,
     }

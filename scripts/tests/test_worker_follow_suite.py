@@ -115,6 +115,7 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             self.assertIn("libContactMonitorPlugin.so", raw, key)
             self.assertIn("<publish_truth>true</publish_truth>", raw, key)
             self.assertIn("<actor_nominal_walk_speed_mps>1.20</actor_nominal_walk_speed_mps>", raw, key)
+            self.assertIn("<actor_z_offset_m>0.0000</actor_z_offset_m>", raw, key)
             # Realistic lit ceiling stays light-grey for color camera_4 (< 175 IR knee for camera_0).
             self.assertIn("0.60 0.62 0.65 1", raw, key)
 

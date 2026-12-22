@@ -398,7 +398,7 @@
         <accel_mps2>2.000</accel_mps2>
         <decel_mps2>2.000</decel_mps2>
         <update_rate_hz>100.0</update_rate_hz>
-        <actor_z_offset_m>0.8731</actor_z_offset_m>
+        <actor_z_offset_m>0.0000</actor_z_offset_m>
         <actor_nominal_walk_speed_mps>1.20</actor_nominal_walk_speed_mps>
         <z_m>0.00</z_m>
         <loop>false</loop>
