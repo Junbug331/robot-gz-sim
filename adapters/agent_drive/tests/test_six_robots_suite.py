@@ -537,7 +537,8 @@ class SixRobotsSuiteTests(unittest.TestCase):
                 self.assertEqual(int(doc["filter_window_size"]), 10)
                 self.assertAlmostEqual(float(doc["weight_odom_theta"]), 0.1, places=6)
                 self.assertAlmostEqual(float(doc["weight_odom_translation"]), 0.01, places=6)
-                self.assertEqual(int(doc["ceres_num_threads"]), 3)
+                expected_threads = 1 if profile == "moons" else 3
+                self.assertEqual(int(doc["ceres_num_threads"]), expected_threads)
 
                 fm_lines = (ROBOTS_DIR / profile / "FIDELITY.md").read_text(encoding="utf-8").splitlines()
                 rows = {

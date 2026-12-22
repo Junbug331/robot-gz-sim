@@ -11,6 +11,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from typing import Any
@@ -18,9 +20,11 @@ from typing import Any
 import yaml
 
 SIM_ROOT = Path(__file__).resolve().parents[3]
-ADAPTER_CONFIG_DIR = SIM_ROOT / "adapters" / "agent_drive" / "config"
+ADAPTER_DIR = SIM_ROOT / "adapters" / "agent_drive"
+ADAPTER_CONFIG_DIR = ADAPTER_DIR / "config"
+STAGE_SCRIPT = ADAPTER_DIR / "scripts" / "stage_robot_profile.py"
 
-# Enforced simulator-profile -> real agent_drive profile pairs.
+# Enforced direct simulator-profile -> real agent_drive profile pairs.
 ENFORCED_PROFILES: dict[str, str] = {
     "smart_cart": "config/Smart-Cart",
     "smart_cart2": "config/Smart-Cart",
@@ -30,6 +34,17 @@ ENFORCED_PROFILES: dict[str, str] = {
     "tb3_pi_omx_surge": "config/TurtleBot3-OMX",
     "tb3_pi_so101": "config/TurtleBot3-SO101",
     "tb3_burger_omx": "config/TurtleBot3-Burger-OMX",
+    "leadshine1": "config/leadshine1",
+    "slam_only_leadshine1": "config/leadshine1",
+    "slam_only_leadshine2": "config/leadshine2",
+    "slam_only_leadshine3": "config/leadshine3",
+    "moons": "config/moons",
+}
+
+# Enforced base_profile-staged simulator robots -> real agent_drive profile pairs.
+ENFORCED_STAGED_PROFILES: dict[str, str] = {
+    "leadshine2": "config/leadshine2",
+    "leadshine3": "config/leadshine3",
 }
 
 # Settings that intentionally differ in the simulator, each with its reason.
@@ -55,6 +70,30 @@ SIMULATOR_EXCEPTIONS: dict[tuple[str, str], str] = {
         "tb3_burger_omx",
         "deskew_imu_time_offset_s",
     ): "Gazebo OpenCR ICM-20648 IMU stamps with stamp_latency_s=0.010 s (models/common/opencr_imu.urdf.xacro); real TurtleBot3-Burger-OMX/main.yaml omits it.",
+    (
+        "leadshine1",
+        "deskew_imu_time_offset_s",
+    ): "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s (adapters/agent_drive/robots/leadshine1.robot.yaml); real config/leadshine1/main.yaml omits it.",
+    (
+        "leadshine2",
+        "deskew_imu_time_offset_s",
+    ): "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s (adapters/agent_drive/robots/leadshine2.robot.yaml); real config/leadshine2/main.yaml omits it.",
+    (
+        "leadshine3",
+        "deskew_imu_time_offset_s",
+    ): "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s (adapters/agent_drive/robots/leadshine3.robot.yaml); real config/leadshine3/main.yaml omits it.",
+    (
+        "slam_only_leadshine1",
+        "deskew_imu_time_offset_s",
+    ): "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s (adapters/agent_drive/robots/leadshine1.robot.yaml); real config/leadshine1/main.yaml omits it.",
+    (
+        "slam_only_leadshine2",
+        "deskew_imu_time_offset_s",
+    ): "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s (adapters/agent_drive/robots/leadshine2.robot.yaml); real config/leadshine2/main.yaml omits it.",
+    (
+        "slam_only_leadshine3",
+        "deskew_imu_time_offset_s",
+    ): "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s (adapters/agent_drive/robots/leadshine3.robot.yaml); real config/leadshine3/main.yaml omits it.",
 }
 
 # Authoritative SLAM and start-up localization keys (supplemented dynamically from
@@ -342,9 +381,10 @@ class TestSlamStartupProfileParity(unittest.TestCase):
         ad_root = resolve_agent_drive_root()
         slam_keys = discover_slam_and_startup_keys(ad_root)
 
+        all_known_profiles = set(ENFORCED_PROFILES) | set(ENFORCED_STAGED_PROFILES)
         # Every declared simulator exception must carry a non-empty reason.
         for (prof, key), reason in SIMULATOR_EXCEPTIONS.items():
-            self.assertIn(prof, ENFORCED_PROFILES, f"exception references unknown profile '{prof}'")
+            self.assertIn(prof, all_known_profiles, f"exception references unknown profile '{prof}'")
             self.assertIn(key, slam_keys, f"exception references non-SLAM key '{key}'")
             self.assertTrue(reason.strip(), f"exception ({prof}, {key}) must state a reason")
 
@@ -358,11 +398,48 @@ class TestSlamStartupProfileParity(unittest.TestCase):
                 compare_profile_slam_startup(sim_profile, sim_yaml, real_yaml, slam_keys)
             )
 
+        with tempfile.TemporaryDirectory(prefix="slam_parity_stage_") as td:
+            for sim_profile, real_rel in ENFORCED_STAGED_PROFILES.items():
+                out_dir = Path(td) / sim_profile
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(STAGE_SCRIPT),
+                        "--gazebo-dir",
+                        str(ADAPTER_DIR),
+                        "--sim-dir",
+                        str(SIM_ROOT),
+                        "--profile",
+                        sim_profile,
+                        "--robot",
+                        sim_profile,
+                        "--out-dir",
+                        str(out_dir),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                staged_yaml = out_dir / "main.yaml"
+                real_yaml = ad_root / real_rel / "main.yaml"
+                self.assertTrue(staged_yaml.is_file(), f"missing staged profile: {staged_yaml}")
+                self.assertTrue(real_yaml.is_file(), f"missing real robot profile: {real_yaml}")
+                all_failures.extend(
+                    compare_profile_slam_startup(sim_profile, staged_yaml, real_yaml, slam_keys)
+                )
+
         self.assertEqual(
             all_failures,
             [],
             "SLAM/start-up profile parity failures:\n  " + "\n  ".join(all_failures),
         )
+
+    def test_client_dev_mock_profiles_remain_slam_free(self) -> None:
+        for mock_name in ("client_dev_mock_leadshine1", "client_dev_mock_leadshine2", "client_dev_mock_leadshine3"):
+            mock_yaml = ADAPTER_CONFIG_DIR / mock_name / "main.yaml"
+            self.assertTrue(mock_yaml.is_file(), f"missing mock profile: {mock_yaml}")
+            doc = yaml.safe_load(mock_yaml.read_text(encoding="utf-8")) or {}
+            self.assertNotIn("resolutions", doc, f"mock profile {mock_name} should remain without SLAM settings")
 
     def test_removing_min_pts_far_dist_fails_by_name(self) -> None:
         ad_root = resolve_agent_drive_root()

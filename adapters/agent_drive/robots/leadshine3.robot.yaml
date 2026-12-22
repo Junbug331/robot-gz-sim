@@ -5,6 +5,8 @@ sim_model: compact_amr_wb461
 kind: physical_robot
 source_profile: config/leadshine3
 base_profile: leadshine1
+slam_overrides:
+  start_from_last_pose: false
 profile_model_stl: models/compact_amr_wb461/model.stl
 link:
   wheel_state_endpoint: "tcp://127.0.0.1:26550"

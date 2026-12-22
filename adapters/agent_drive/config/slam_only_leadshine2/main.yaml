@@ -22,24 +22,69 @@ deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011
 imu_mount_hold_gyro_p99_dps_max: 2.5
 auto_start_slam: false
+place_recog: lidar_2d
+startup_search_hint_rule: look_alike
+startup_search_at_rest_seen: 0.6
+startup_search_min_score: 0.35
+startup_search_min_inliers: 0.40
+tracking_loss_lost_fit: 0.30
+beam_bearing_correction_enabled: true
 joystick_type: none
 camera_devices: []
 slam_only_drift_reloc: false
 
-# RoviSlam2D 2D scan-matching parameters (resolutions in mm).
+# RoviSlam2D 2D scan-matching, ESKF, FUSE guard, and drift parameters (copied verbatim from config/leadshine2/main.yaml).
+secondary_scan_stale_threshold_ms: 100.0
+slam_secondary_pairing: nearest
+slam_primary_range_source: lidar_0
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
+min_pts_near_dist: 3.0
+min_pts_far_dist: 10.0
+min_scan_feature_count: 9
+min_bm1_feature_count: 8
+min_reciprocal_match_count: 4
+min_bm1_reciprocal_count: 4
+min_post_filter_match_count: 6
+min_post_filter_bm1_count: 6
+planarity_threshold: 0.2
+p2p_threshold_ratio: 0.20
 alpha: 0.333
 weight_prev_p2p: 0.01
 weight_odom_theta: 0.1
 weight_odom_translation: 0.01
+weight_prior_boost: 1.0
+adaptive_prior_boost_enabled: true
+adaptive_match_ref: 15
+max_effective_prior_boost: 500.0
+ceres_num_threads: 3
 apply_filter: true
 filter_window_size: 10
+fuse_imu_wheel_max_disagree_deg: 0.4
+fuse_reset_imu_on_disagree: true
+fuse_guard_mode: imu_rotation
+catastrophic_frame_guard_enabled: true
+catastrophic_max_v_m_s: 1.0
+catastrophic_max_w_rad_s: 3.0
+drift_detect_enabled: true
+drift_statistic: lower_quartile
+drift_reloc_enabled: true
+num_icp_loop: 1
+use_cauchy_on_tight_passes: true
+cauchy_start_pass_idx: 3
 filter_mode: eskf
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
-iir_alpha: 0.2
-ceres_num_threads: 3
+iir_alpha: 0.33
+eskf_q_trans_std: 0.008
+eskf_q_rot_std: 0.008
+eskf_r_trans_std: 0.04
+eskf_r_rot_std: 0.03
+eskf_q_trans_still_std: 0.002
+eskf_gate_mode: odom_window
+eskf_q_mode: odom_prop
+eskf_icp_reject_reseed_frames: 30
+eskf_icp_covariance: true
 
 lidar:
   num_lidars: 2

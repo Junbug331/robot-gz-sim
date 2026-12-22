@@ -230,6 +230,10 @@ def _stage_overrides(out_dir: Path, robot_cfg: dict) -> None:
             main_cfg["deskew_imu_time_offset_s"] = float(imu_spec["stamp_latency_s"])
         if "hold_gyro_p99_dps_max" in imu_spec:
             main_cfg["imu_mount_hold_gyro_p99_dps_max"] = float(imu_spec["hold_gyro_p99_dps_max"])
+        slam_overrides = robot_cfg.get("slam_overrides")
+        if isinstance(slam_overrides, dict):
+            for k, v in slam_overrides.items():
+                main_cfg[k] = v
 
         lidar_blk = main_cfg.get("lidar")
         if isinstance(lidar_blk, dict):

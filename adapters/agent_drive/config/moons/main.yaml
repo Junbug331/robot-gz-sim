@@ -24,23 +24,68 @@ imu_yaw_source: preintegrated
 deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.016
 auto_start_slam: false
+place_recog: lidar_2d
 joystick_type: none
 camera_devices: []
 
-# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+# RoviSlam2D 2D scan-matching, ESKF, FUSE guard, and drift parameters (copied verbatim from config/moons/main.yaml).
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
+min_pts_near_dist: 3.0
+min_pts_far_dist: 10.0
+min_scan_feature_count: 9
+min_bm1_feature_count: 8
+min_reciprocal_match_count: 4
+min_bm1_reciprocal_count: 4
+min_post_filter_match_count: 6
+min_post_filter_bm1_count: 6
+planarity_threshold: 0.2
+p2p_threshold_ratio: 0.20
 alpha: 0.333
 weight_prev_p2p: 0.01
 weight_odom_theta: 0.1
 weight_odom_translation: 0.01
+weight_prior_boost: 1.0
+adaptive_prior_boost_enabled: true
+adaptive_match_ref: 15
+max_effective_prior_boost: 500.0
+ceres_num_threads: 1
 apply_filter: true
 filter_window_size: 10
+fuse_imu_wheel_max_disagree_deg: 0.4
+fuse_reset_imu_on_disagree: true
+fuse_guard_mode: dead_imu
+fuse_dead_imu_runaway_ratio: 1.3
+fuse_imu_max_yaw_step_deg: 20.0
+drift_detect_enabled: true
+drift_reloc_enabled: true
+catastrophic_frame_guard_enabled: true
+catastrophic_max_v_m_s: 1.0
+catastrophic_max_w_rad_s: 3.0
+num_icp_loop: 1
+use_cauchy_on_tight_passes: true
+cauchy_start_pass_idx: 3
 filter_mode: eskf
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
-iir_alpha: 0.2
-ceres_num_threads: 3
+iir_alpha: 0.33
+eskf_q_trans_std: 0.008
+eskf_q_rot_std: 0.008
+eskf_r_trans_std: 0.04
+eskf_r_rot_std: 0.03
+eskf_q_trans_still_std: 0.002
+eskf_still_anchor_slip_m_per_rad: 0.0002
+eskf_still_anchor_r0_std: 0.02
+eskf_gate_mode: odom_window
+eskf_q_mode: odom_prop
+eskf_q_trans_alpha: 0.02
+eskf_q_trans_beta: 0.004
+eskf_q_rot_alpha: 0.02
+eskf_q_rot_beta: 0.0007
+eskf_icp_reject_reseed_frames: 30
+eskf_icp_covariance: true
+eskf_icp_cov_floor_trans_std: 0.010
+eskf_icp_cov_floor_rot_std: 0.002
 
 lidar:
   num_lidars: 2
@@ -68,7 +113,6 @@ lidar:
     reconnect: true
 
 secondary_scan_stale_threshold_ms: 100.0
-slam_secondary_pairing: nearest
 
 sensor_extrinsics:
   b_T_l0: [0.70691454, 0.70729897, 0.0, -0.332722, -0.70729897, 0.70691454, 0.0, -0.249546, 0.0, 0.0, 1.0, 0.211, 0.0, 0.0, 0.0, 1.0]
