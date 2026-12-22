@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "scene": "e11_stop_ahead_offset",
+  "code": "E11",
+  "variant": "offset_040m",
+  "world": "worker_follow_e11_stop_ahead_offset.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 3.0,
+  "walk_speed_mps": 1.5,
+  "straight_length_m": 16.0,
+  "blocker_stop_xy_m": [
+    13.0,
+    0.4
+  ],
+  "blocker_near_surface_x_m": 12.825,
+  "blocker_pause_s": 4.0,
+  "blocker_trigger": {
+    "trigger_robot_min_x_m": 9.67
+  },
+  "survey_way": [
+    [
+      3.0,
+      0.0
+    ],
+    [
+      18.0,
+      0.0
+    ],
+    [
+      3.0,
+      0.0
+    ],
+    [
+      0.2,
+      0.0
+    ]
+  ],
+  "people": [
+    {
+      "id": "target_worker",
+      "role": "target",
+      "actor": "human_actor_worker_hivis",
+      "height_m": 1.76
+    },
+    {
+      "id": "blocker_1",
+      "role": "bystander",
+      "actor": "human_actor_worker_olive",
+      "height_m": 1.63
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 10,
+    "blob_diameter_m": 0.02,
+    "lit_ceiling": true
+  }
+}

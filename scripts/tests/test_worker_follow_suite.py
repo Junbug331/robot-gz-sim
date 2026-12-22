@@ -94,7 +94,7 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             self.assertLessEqual(dur, 1.5, f"{k}={dur} > 1.5 s")
 
     def test_all_realistic_f_and_e_and_s6_scenes_match_generator_and_pass_guards(self) -> None:
-        self.assertEqual(len(suite.REALISTIC_SCENES), 16)
+        self.assertEqual(len(suite.REALISTIC_SCENES), 21)
         for key in suite.REALISTIC_SCENES:
             expected_sdf, expected_meta = suite.build_scene(key)
             sdf_path = WORLDS_DIR / expected_meta["world"]
@@ -118,6 +118,33 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             self.assertIn("<actor_z_offset_m>0.0000</actor_z_offset_m>", raw, key)
             # Realistic lit ceiling stays light-grey for color camera_4 (< 175 IR knee for camera_0).
             self.assertIn("0.60 0.62 0.65 1", raw, key)
+
+    def test_e10_e11_e12_new_worker_follow_scenes_geometry(self) -> None:
+        # E10: 5 m aisle, close pass on RIGHT side at exact y = -0.55 m (msg_8f2db6a880a4), never overlapping standing cart.
+        meta = json.loads((WORLDS_DIR / "worker_follow_e10_close_pass_right_route.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["aisle_width_m"], 5.0)
+        self.assertAlmostEqual(meta["pass_centerline_offset_y_m"], -0.55, places=4)
+        self.assertEqual(meta["turnaround_pause_s"], 2.0)
+        self.assertIn("survey_way", meta)
+
+        # E11: 3 m aisle, 16 m walk at 1.5 m/s, distinct blocker triggered on true cart X, 4 s stop, 0 / 0.40 m offset.
+        for key, exp_y in (("e11_stop_ahead_center", 0.00), ("e11_stop_ahead_offset", 0.40)):
+            meta = json.loads((WORLDS_DIR / f"worker_follow_{key}_route.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["aisle_width_m"], 3.0)
+            self.assertGreaterEqual(meta["straight_length_m"], 12.0)
+            self.assertAlmostEqual(meta["blocker_stop_xy_m"][1], exp_y, places=4)
+            self.assertEqual(meta["blocker_pause_s"], 4.0)
+            self.assertIn("trigger_robot_min_x_m", meta["blocker_trigger"])
+            actors = {p["actor"] for p in meta["people"]}
+            self.assertEqual(len(actors), 2)
+
+        # E12: 3 m aisle, solid 2.4 m tall occluder bay hides worker fully for 5 s / 10 s, then re-emerges.
+        for key, exp_h in (("e12_long_loss_5s", 5.0), ("e12_long_loss_10s", 10.0)):
+            meta = json.loads((WORLDS_DIR / f"worker_follow_{key}_route.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["aisle_width_m"], 3.0)
+            self.assertEqual(meta["target_hidden_s"], exp_h)
+            self.assertGreaterEqual(meta["occluder_bay"]["height_m"], 2.4)
+            self.assertIn("survey_way", meta)
 
     def test_six_diverse_human_actors_and_e7_non_twin_pairs(self) -> None:
         all_actor_dirs = (

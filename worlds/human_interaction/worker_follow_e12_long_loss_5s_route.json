@@ -1,0 +1,75 @@
+{
+  "schema_version": 2,
+  "scene": "e12_long_loss_5s",
+  "code": "E12",
+  "variant": "5s",
+  "world": "worker_follow_e12_long_loss_5s.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 3.0,
+  "clear_aisle_past_bay_m": 1.6,
+  "walk_speed_mps": 1.2,
+  "target_hidden_s": 5.0,
+  "pocket_pause_s": 4.3,
+  "occluder_bay": {
+    "model": "occluder_rack_bay",
+    "x_range_m": [
+      7.6,
+      10.0
+    ],
+    "y_range_m": [
+      0.1,
+      1.5
+    ],
+    "height_m": 2.4
+  },
+  "hidden_pocket_xy_m": [
+    10.45,
+    1.05
+  ],
+  "survey_way": [
+    [
+      3.0,
+      -0.45
+    ],
+    [
+      14.0,
+      -0.45
+    ],
+    [
+      18.0,
+      -0.45
+    ],
+    [
+      14.0,
+      -0.45
+    ],
+    [
+      3.0,
+      -0.45
+    ],
+    [
+      0.2,
+      0.0
+    ]
+  ],
+  "people": [
+    {
+      "id": "target_worker",
+      "role": "target",
+      "actor": "human_actor_worker_hivis",
+      "height_m": 1.76
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 9,
+    "blob_diameter_m": 0.02,
+    "lit_ceiling": true
+  }
+}

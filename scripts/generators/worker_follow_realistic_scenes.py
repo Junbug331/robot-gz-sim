@@ -56,6 +56,11 @@ REALISTIC_SCENES: tuple[str, ...] = (
     "e7_uniform_overtake",
     "e9_turn_stepin",
     "s6_round_trip",
+    "e10_close_pass_right",
+    "e11_stop_ahead_offset",
+    "e11_stop_ahead_center",
+    "e12_long_loss_5s",
+    "e12_long_loss_10s",
 )
 
 TRUTH_NOTE = (
@@ -808,6 +813,136 @@ def build_realistic_scene(scene_key: str) -> tuple[str, dict]:
             "schema_version": 2, "scene": scene_key, "code": "E1turn", "world": f"{wname}.sdf",
             "robot_start_pose": start, "aisle_width_m": 2.4, "walk_speed_mps": 1.20,
             "mid_turn_stop_xy_m": [9.636, -0.264], "mid_turn_pause_s": 6.0, "stop_decel_mps2": 4.5,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "e10_close_pass_right":
+        wname = "worker_follow_e10_close_pass_right"
+        # 5.0 m open aisle (msg_8f2db6a880a4): walk +X at 1.2 m/s, stop 2 s so the cart stands ~1.30 m behind,
+        # turn 1.30 m ahead of the cart onto y = -0.55 m (right side), and walk straight back -X at 1.0 m/s
+        # with body center 0.55 m from the cart's center line (never passing through a standing cart).
+        walls = _polygon_walls_xml("e10_aisle_walls", _rect_verts(-2.5, 15.0, -2.5, 2.5))
+        y_pass = -0.55
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (10.0, 0.0, 0.0, 2.0, 1.00),
+            (10.0, y_pass, -0.5 * math.pi, 0.0, 1.00),
+            (-1.50, y_pass, math.pi, FINAL_DWELL_S, 1.00),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.0, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "6.0 -7.5 9.5 0 0.78 1.57", (-2.5, 15.0, -2.5, 2.5), 202612238,
+            ((1.5, 0.0), (7.5, 0.0), (13.0, 0.0)), [walls, worker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E10", "variant": "right", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 5.0,
+            "walk_speed_mps": 1.20, "return_speed_mps": 1.00, "turnaround_pause_s": 2.0,
+            "turnaround_x_m": 10.0, "pass_side": "right", "pass_centerline_offset_y_m": y_pass,
+            "survey_way": [[3.0, 0.0], [12.0, 0.0], [12.0, 1.2], [3.0, 1.2], [0.2, 0.0]],
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key in ("e11_stop_ahead_center", "e11_stop_ahead_offset"):
+        is_offset = scene_key.endswith("_offset")
+        y_stop = 0.40 if is_offset else 0.00
+        trig_x = 9.67 if is_offset else 9.37
+        variant = "offset_040m" if is_offset else "center_000m"
+        wname = f"worker_follow_{scene_key}"
+        # 3.0 m open aisle: worker walks 16 m straight at 1.5 m/s; second person in distinct clothes triggers
+        # on cart true X so near body surface (x=12.825) sits ~1.50 m ahead of a 1.5 m/s cart front on stop,
+        # stands still 4.0 s, then leaves back to the side.
+        walls = _polygon_walls_xml("e11_aisle_walls", _rect_verts(-2.5, 22.0, -1.5, 1.5))
+        wps_worker = ((2.0, 0.0, 0.0, LOCK_DWELL_S, 1.50), (18.0, 0.0, 0.0, FINAL_DWELL_S, 1.50))
+        wps_blocker = (
+            (13.00, 1.25, -0.5 * math.pi, 0.0, 2.00),
+            (13.00, y_stop, -0.5 * math.pi, 4.0, 1.50),
+            (13.00, 1.25, 0.5 * math.pi, FINAL_DWELL_S, 1.50),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps_worker,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.50,
+            truth_id="target_worker", accel_mps2=2.0, decel_mps2=2.0,
+        )
+        blocker = _render_realistic_person_xml(
+            "stop_ahead_person", (13.00, 1.25, 0.0, -0.5 * math.pi), wps_blocker,
+            actor_model_dir="human_actor_worker_olive", speed_mps=2.00,
+            truth_id="blocker_1", truth_role="bystander", accel_mps2=6.0, decel_mps2=6.0,
+            trigger_config={"trigger_robot_min_x_m": trig_x},
+        )
+        blob_seed = 202612240 if is_offset else 202612239
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "8.5 -6.5 9.0 0 0.78 1.57", (-2.5, 22.0, -1.5, 1.5), blob_seed,
+            ((2.0, 0.0), (10.0, 0.0), (18.0, 0.0)), [walls, worker, blocker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E11", "variant": variant, "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "walk_speed_mps": 1.50, "straight_length_m": 16.0,
+            "blocker_stop_xy_m": [13.00, y_stop], "blocker_near_surface_x_m": 12.825,
+            "blocker_pause_s": 4.0, "blocker_trigger": {"trigger_robot_min_x_m": trig_x},
+            "survey_way": [[3.0, 0.0], [18.0, 0.0], [3.0, 0.0], [0.2, 0.0]],
+            "people": [
+                {"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76},
+                {"id": "blocker_1", "role": "bystander", "actor": "human_actor_worker_olive", "height_m": 1.63},
+            ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key in ("e12_long_loss_5s", "e12_long_loss_10s"):
+        is_10s = scene_key.endswith("_10s")
+        target_hidden_s = 10.0 if is_10s else 5.0
+        pocket_pause_s = 9.30 if is_10s else 4.30
+        wname = f"worker_follow_{scene_key}"
+        # 3.0 m open aisle with a solid opaque 2.40 x 1.40 x 2.40 m warehouse rack bay flush against the
+        # north wall (x in [7.60, 10.00], y in [+0.10, +1.50], z in [0.00, 2.40]), leaving a 1.60 m clear aisle
+        # on the south side. Worker walks along y=-0.45, ducks behind the bay at (10.45, +1.05) completely
+        # hidden from both camera and LiDAR for 5 s / 10 s (for any cart at x <= 9.0 m), then steps back into view.
+        walls = _polygon_walls_xml("e12_aisle_walls", _rect_verts(-2.5, 22.0, -1.5, 1.5))
+        bay_xml = f"""    <model name="occluder_rack_bay">
+      <static>true</static>
+      <pose>8.800 0.800 0.000 0 0 0</pose>
+      <link name="body">
+        {base._col_box_xml("bay_col", 0.0, 0.0, 1.200, 2.400, 1.400, 2.400)}
+        {base._vis_box_xml("bay_vis", 0.0, 0.0, 1.200, 2.400, 1.400, 2.400, "0.42 0.45 0.49 1")}
+        {base._vis_box_xml("bay_stripe", 0.0, -0.702, 0.900, 2.400, 0.006, 0.120, "0.86 0.68 0.14 1")}
+      </link>
+    </model>"""
+        wps = (
+            (2.00, 0.00, 0.0, LOCK_DWELL_S, 1.20),
+            (6.20, -0.45, math.atan2(-0.45, 4.20), 0.0, 1.20),
+            (10.45, -0.45, 0.0, 0.0, 1.20),
+            (10.45, 1.05, 0.5 * math.pi, pocket_pause_s, 1.20),
+            (10.45, -0.45, -0.5 * math.pi, 0.0, 1.20),
+            (18.00, -0.45, 0.0, FINAL_DWELL_S, 1.20),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.0, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        blob_seed = 202612242 if is_10s else 202612241
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "8.5 -6.5 9.0 0 0.78 1.57", (-2.5, 22.0, -1.5, 1.5), blob_seed,
+            ((2.0, -0.45), (10.5, -0.45), (18.0, -0.45)), [walls, bay_xml, worker],
+            exclude_boxes=((7.4, 10.2, 0.0, 1.5),),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E12",
+            "variant": f"{int(target_hidden_s)}s", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "clear_aisle_past_bay_m": 1.60,
+            "walk_speed_mps": 1.20, "target_hidden_s": target_hidden_s, "pocket_pause_s": pocket_pause_s,
+            "occluder_bay": {"model": "occluder_rack_bay", "x_range_m": [7.60, 10.00], "y_range_m": [0.10, 1.50], "height_m": 2.40},
+            "hidden_pocket_xy_m": [10.45, 1.05],
+            "survey_way": [[3.0, -0.45], [14.0, -0.45], [18.0, -0.45], [14.0, -0.45], [3.0, -0.45], [0.2, 0.0]],
             "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
             "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
         }
