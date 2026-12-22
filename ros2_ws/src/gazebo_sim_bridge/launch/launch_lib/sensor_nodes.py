@@ -523,13 +523,27 @@ def build_gpu_lidar_actions(
             if zero_lidar_noise
             else ((per_scanner_edge_spot == "true") if per_scanner_edge_spot else (global_edge_spot == "true"))
         )
-        eff_edge_spot_half_div = _lval("lidar_edge_spot_half_div_rad", "0.0072")
-        eff_edge_spot_half_ap = _lval("lidar_edge_spot_half_aperture_m", "0.0035")
-        eff_edge_spot_jump = _lval("lidar_edge_spot_jump_m", "0.25")
-        eff_edge_spot_u_cut = _lval("lidar_edge_spot_u_cutoff", "1.25")
-        eff_edge_spot_peak = _lval("lidar_edge_spot_peak_prob", "0.70")
-        eff_edge_spot_sig_u = _lval("lidar_edge_spot_sigma_u", "0.50")
-        eff_edge_spot_short = _lval("lidar_edge_spot_short_prob_near", "0.43")
+        is_tb3_lidar = os.path.basename(os.path.dirname(str(xacro_path))).startswith("tb3_")
+
+        def _opt_lval(name: str, fallback: str) -> str:
+            val = _read_optional_arg(context, name, LaunchConfiguration)
+            if val and val != "auto":
+                return val
+            ov = str(realism_ov.get(name, "")).strip()
+            return ov if ov else fallback
+
+        eff_edge_spot_half_div = _lval("lidar_edge_spot_half_div_rad", "0.0175" if is_tb3_lidar else "0.0072")
+        eff_edge_spot_half_ap = _lval("lidar_edge_spot_half_aperture_m", "0.0040" if is_tb3_lidar else "0.0035")
+        eff_edge_spot_jump = _lval("lidar_edge_spot_jump_m", "0.30" if is_tb3_lidar else "0.25")
+        eff_edge_spot_u_cut = _lval("lidar_edge_spot_u_cutoff", "2.10" if is_tb3_lidar else "1.25")
+        eff_edge_spot_peak = _lval("lidar_edge_spot_peak_prob", "0.22" if is_tb3_lidar else "0.70")
+        eff_edge_spot_sig_u = _lval("lidar_edge_spot_sigma_u", "1.60" if is_tb3_lidar else "0.50")
+        eff_edge_spot_temp_corr = _opt_lval("lidar_edge_spot_temporal_corr", "0.15" if is_tb3_lidar else "0.88")
+        eff_edge_spot_short = _lval("lidar_edge_spot_short_prob_near", "0.20" if is_tb3_lidar else "0.43")
+        eff_edge_spot_walk_min = _opt_lval("lidar_edge_spot_short_walk_min_m", "0.10" if is_tb3_lidar else "0.05")
+        eff_edge_spot_walk_max = _opt_lval("lidar_edge_spot_short_walk_max_m", "0.28" if is_tb3_lidar else "0.40")
+        eff_edge_spot_refl_mean = _opt_lval("lidar_edge_spot_refl_log_mean", "0.75" if is_tb3_lidar else "-0.8")
+        eff_edge_spot_refl_std = _opt_lval("lidar_edge_spot_refl_log_std", "1.95" if is_tb3_lidar else "1.2")
         eff_mp_behind_prob = "0.0" if zero_lidar_noise else _lval("lidar_multipath_behind_prob", "0.0")
         eff_mp_behind_min = _lval("lidar_multipath_behind_min_m", "0.60")
         eff_mp_behind_max = _lval("lidar_multipath_behind_max_m", "2.60")
@@ -604,7 +618,12 @@ def build_gpu_lidar_actions(
             "--edge-spot-u-cutoff", str(eff_edge_spot_u_cut),
             "--edge-spot-peak-prob", str(eff_edge_spot_peak),
             "--edge-spot-sigma-u", str(eff_edge_spot_sig_u),
+            "--edge-spot-temporal-corr", str(eff_edge_spot_temp_corr),
             "--edge-spot-short-prob-near", str(eff_edge_spot_short),
+            "--edge-spot-short-walk-min-m", str(eff_edge_spot_walk_min),
+            "--edge-spot-short-walk-max-m", str(eff_edge_spot_walk_max),
+            "--edge-spot-refl-log-mean", str(eff_edge_spot_refl_mean),
+            "--edge-spot-refl-log-std", str(eff_edge_spot_refl_std),
             "--multipath-behind-prob", str(eff_mp_behind_prob),
             "--multipath-behind-min-m", str(eff_mp_behind_min),
             "--multipath-behind-max-m", str(eff_mp_behind_max),

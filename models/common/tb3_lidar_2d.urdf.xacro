@@ -33,6 +33,20 @@
       lidar_edge_stray_jump_m:=0.25
       lidar_edge_stray_offset_min_m:=0.13
       lidar_edge_stray_offset_max_m:=0.45
+      lidar_edge_spot_enabled:=false
+      lidar_0_edge_spot_enabled:=''
+      lidar_edge_spot_half_div_rad:=0.0175
+      lidar_edge_spot_half_aperture_m:=0.0040
+      lidar_edge_spot_jump_m:=0.30
+      lidar_edge_spot_u_cutoff:=2.10
+      lidar_edge_spot_peak_prob:=0.22
+      lidar_edge_spot_sigma_u:=1.60
+      lidar_edge_spot_temporal_corr:=0.15
+      lidar_edge_spot_short_prob_near:=0.20
+      lidar_edge_spot_short_walk_min_m:=0.10
+      lidar_edge_spot_short_walk_max_m:=0.28
+      lidar_edge_spot_refl_log_mean:=0.75
+      lidar_edge_spot_refl_log_std:=1.95
       lidar_multipath_behind_prob:=0.0
       lidar_multipath_behind_min_m:=0.60
       lidar_multipath_behind_max_m:=2.60
@@ -79,6 +93,7 @@
     <xacro:property name="_mass" value="${0.125 if (_is_lds01 or _is_lds03) else (0.140 if (_is_tg50 or _is_tg15) else (0.115 if _is_s3 else 0.131))}"/>
     <xacro:property name="_gpu_max_angle" value="${3.1415926535897932 - (6.2831853071795865 / float(_beams))}"/>
     <xacro:property name="_gpu_sub_rate" value="${float(_rate_hz) * max(1, int(gpu_lidar_sub_sweeps))}"/>
+    <xacro:property name="_eff_edge_spot_on" value="${(not _zero_noise) and (str(lidar_0_edge_spot_enabled).strip().lower() == 'true' or (str(lidar_0_edge_spot_enabled).strip() == '' and str(lidar_edge_spot_enabled).strip().lower() == 'true'))}"/>
 
     <link name="${link_name}">
       <inertial>
@@ -170,6 +185,20 @@
           <edge_stray_jump_m>${lidar_edge_stray_jump_m}</edge_stray_jump_m>
           <edge_stray_offset_min_m>${lidar_edge_stray_offset_min_m}</edge_stray_offset_min_m>
           <edge_stray_offset_max_m>${lidar_edge_stray_offset_max_m}</edge_stray_offset_max_m>
+          <xacro:if value="${_eff_edge_spot_on}"><edge_spot_enabled>true</edge_spot_enabled></xacro:if>
+          <xacro:unless value="${_eff_edge_spot_on}"><edge_spot_enabled>false</edge_spot_enabled></xacro:unless>
+          <edge_spot_half_div_rad>${lidar_edge_spot_half_div_rad}</edge_spot_half_div_rad>
+          <edge_spot_half_aperture_m>${lidar_edge_spot_half_aperture_m}</edge_spot_half_aperture_m>
+          <edge_spot_jump_m>${lidar_edge_spot_jump_m}</edge_spot_jump_m>
+          <edge_spot_u_cutoff>${lidar_edge_spot_u_cutoff}</edge_spot_u_cutoff>
+          <edge_spot_peak_prob>${lidar_edge_spot_peak_prob}</edge_spot_peak_prob>
+          <edge_spot_sigma_u>${lidar_edge_spot_sigma_u}</edge_spot_sigma_u>
+          <edge_spot_temporal_corr>${lidar_edge_spot_temporal_corr}</edge_spot_temporal_corr>
+          <edge_spot_short_prob_near>${lidar_edge_spot_short_prob_near}</edge_spot_short_prob_near>
+          <edge_spot_short_walk_min_m>${lidar_edge_spot_short_walk_min_m}</edge_spot_short_walk_min_m>
+          <edge_spot_short_walk_max_m>${lidar_edge_spot_short_walk_max_m}</edge_spot_short_walk_max_m>
+          <edge_spot_refl_log_mean>${lidar_edge_spot_refl_log_mean}</edge_spot_refl_log_mean>
+          <edge_spot_refl_log_std>${lidar_edge_spot_refl_log_std}</edge_spot_refl_log_std>
           <multipath_behind_prob>${lidar_multipath_behind_prob}</multipath_behind_prob>
           <multipath_behind_min_m>${lidar_multipath_behind_min_m}</multipath_behind_min_m>
           <multipath_behind_max_m>${lidar_multipath_behind_max_m}</multipath_behind_max_m>

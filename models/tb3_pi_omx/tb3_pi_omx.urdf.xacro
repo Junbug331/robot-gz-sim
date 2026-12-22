@@ -32,6 +32,15 @@
   <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
   <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
+  <xacro:arg name="lidar_edge_spot_enabled" default="false"/>
+  <xacro:arg name="lidar_0_edge_spot_enabled" default=""/>
+  <xacro:arg name="lidar_edge_spot_half_div_rad" default="0.0175"/>
+  <xacro:arg name="lidar_edge_spot_half_aperture_m" default="0.0040"/>
+  <xacro:arg name="lidar_edge_spot_jump_m" default="0.30"/>
+  <xacro:arg name="lidar_edge_spot_u_cutoff" default="2.10"/>
+  <xacro:arg name="lidar_edge_spot_peak_prob" default="0.22"/>
+  <xacro:arg name="lidar_edge_spot_sigma_u" default="1.60"/>
+  <xacro:arg name="lidar_edge_spot_short_prob_near" default="0.20"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
@@ -407,6 +416,15 @@
       lidar_edge_stray_jump_m="$(arg lidar_edge_stray_jump_m)"
       lidar_edge_stray_offset_min_m="$(arg lidar_edge_stray_offset_min_m)"
       lidar_edge_stray_offset_max_m="$(arg lidar_edge_stray_offset_max_m)"
+      lidar_edge_spot_enabled="$(arg lidar_edge_spot_enabled)"
+      lidar_0_edge_spot_enabled="$(arg lidar_0_edge_spot_enabled)"
+      lidar_edge_spot_half_div_rad="$(arg lidar_edge_spot_half_div_rad)"
+      lidar_edge_spot_half_aperture_m="$(arg lidar_edge_spot_half_aperture_m)"
+      lidar_edge_spot_jump_m="$(arg lidar_edge_spot_jump_m)"
+      lidar_edge_spot_u_cutoff="$(arg lidar_edge_spot_u_cutoff)"
+      lidar_edge_spot_peak_prob="$(arg lidar_edge_spot_peak_prob)"
+      lidar_edge_spot_sigma_u="$(arg lidar_edge_spot_sigma_u)"
+      lidar_edge_spot_short_prob_near="$(arg lidar_edge_spot_short_prob_near)"
       lidar_multipath_behind_prob="$(arg lidar_multipath_behind_prob)"
       lidar_multipath_behind_min_m="$(arg lidar_multipath_behind_min_m)"
       lidar_multipath_behind_max_m="$(arg lidar_multipath_behind_max_m)"
