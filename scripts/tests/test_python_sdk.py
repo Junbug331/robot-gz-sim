@@ -315,16 +315,23 @@ class TestEndpointsKinematicsAndLauncher(unittest.TestCase):
 
     def test_sim_process_command_assembly(self) -> None:
         sp = SimProcess(
-            robot="smart_cart",
-            world="human_interaction/worker_follow_e10_close_pass_right.sdf",
+            robot="tb3_pi_omx",
+            world="basic/calibration_room.sdf",
             slot=1,
+            enable_arm=True,
+            enable_gripper=True,
+            wrist_camera="orbbec_gemini_336",
             enable_cameras=True,
             expose_ground_truth=True,
             repo_root=REPO_ROOT,
         )
         cmd = sp.build_command(dry_run=True)
         self.assertIn("--robot", cmd)
-        self.assertIn("trolley_cart", cmd)
+        self.assertIn("tb3_pi_omx", cmd)
+        self.assertIn("--enable-arm", cmd)
+        self.assertIn("--enable-gripper", cmd)
+        self.assertIn("--wrist-camera", cmd)
+        self.assertIn("orbbec_gemini_336", cmd)
         self.assertIn("--slot", cmd)
         self.assertIn("1", cmd)
         self.assertIn("--enable-cameras", cmd)
@@ -473,6 +480,99 @@ class TestRobotSimClientLoopback(unittest.TestCase):
             stop_evt.set()
             t.join(timeout=2.0)
             for s in (w_pub, l_pub, i_pub, gt_pub, cmd_pull, cam_rep):
+                s.close(linger=0)
+            ctx.term()
+
+    def test_manipulator_arm_and_gripper_loopback(self) -> None:
+        from robot_gz_sim import ARM_CMD_MOVE_JOINTS, ARM_CMD_STOP, GRIPPER_CMD_STOP, MSG_ARM_STATE
+
+        ctx = zmq.Context()
+        arm_pub = ctx.socket(zmq.PUB)
+        grip_pub = ctx.socket(zmq.PUB)
+        arm_pull = ctx.socket(zmq.PULL)
+        grip_pull = ctx.socket(zmq.PULL)
+        for s in (arm_pub, grip_pub, arm_pull, grip_pull):
+            s.setsockopt(zmq.LINGER, 0)
+        p_as = arm_pub.bind_to_random_port("tcp://127.0.0.1")
+        p_gs = grip_pub.bind_to_random_port("tcp://127.0.0.1")
+        p_ac = arm_pull.bind_to_random_port("tcp://127.0.0.1")
+        p_gc = grip_pull.bind_to_random_port("tcp://127.0.0.1")
+
+        stop_evt = threading.Event()
+        arm_cmds: list[bytes] = []
+        grip_cmds: list[bytes] = []
+
+        def loop() -> None:
+            seq = 0
+            while not stop_evt.is_set():
+                seq += 1
+                now = mono_ns()
+                model_b = b"openmanip_x".ljust(16, b"\x00")
+                arm_payload = (
+                    struct.pack("<II16sII", 3, 4, model_b, 0, 0)
+                    + struct.pack("<4d", 0.1, -0.2, 0.3, 0.0)
+                    + struct.pack("<4d", 0.0, 0.0, 0.0, 0.0)
+                    + struct.pack("<4d", 0.0, 0.0, 0.0, 0.0)
+                )
+                grip_payload = struct.pack("<IIdddddd", 3, 0, 0.5, 0.049, 0.0, 0.0, 0.02, 0.078)
+                arm_pub.send(_pack_hdr(MSG_ARM_STATE, 0, 0, seq, now, len(arm_payload)) + arm_payload)
+                grip_pub.send(_pack_hdr(MSG_GRIPPER_STATE, 0, 0, seq, now, len(grip_payload)) + grip_payload)
+                for sock, bucket in ((arm_pull, arm_cmds), (grip_pull, grip_cmds)):
+                    while True:
+                        try:
+                            bucket.append(sock.recv(zmq.NOBLOCK))
+                        except zmq.Again:
+                            break
+                time.sleep(0.01)
+
+        th = threading.Thread(target=loop, daemon=True)
+        th.start()
+        try:
+            overrides = {
+                "arm_state": f"tcp://127.0.0.1:{p_as}",
+                "gripper_state": f"tcp://127.0.0.1:{p_gs}",
+                "arm_cmd": f"tcp://127.0.0.1:{p_ac}",
+                "gripper_cmd": f"tcp://127.0.0.1:{p_gc}",
+            }
+            with RobotSimClient(
+                robot="tb3_pi_omx",
+                endpoint_overrides=overrides,
+                enable_arm=True,
+                enable_gripper=True,
+                zmq_context=ctx,
+            ) as client:
+                snap = client.wait_ready(
+                    timeout_s=5.0,
+                    require_wheels=False,
+                    require_lidar=False,
+                    require_imu=False,
+                    require_arm=True,
+                    require_gripper=True,
+                )
+                self.assertEqual(snap.arm.model_id, "openmanip_x")
+                self.assertEqual(len(snap.arm.pos_rad), 4)
+                self.assertAlmostEqual(snap.gripper.position_norm, 0.5)
+                self.assertTrue(bool(client.wait_arm_enabled(timeout_s=2.0).status_bits & 0x02))
+                self.assertTrue(bool(client.wait_gripper_enabled(timeout_s=2.0).status_bits & 0x02))
+                self.assertTrue(client.move_arm_joints([0.2, -0.3, 0.4, 0.1], speed_fraction=0.5, nonblocking=False))
+                self.assertTrue(client.move_gripper(0.8, nonblocking=False))
+                time.sleep(0.05)
+
+            time.sleep(0.05)
+            # Verify MOVE_JOINTS was received and last arm/gripper commands are STOP sent on close
+            self.assertGreaterEqual(len(arm_cmds), 3)
+            self.assertTrue(
+                any(struct.unpack_from("<IId", c, 32)[:2] == (ARM_CMD_MOVE_JOINTS, 4) for c in arm_cmds)
+            )
+            kind_arm_stop, _, _ = struct.unpack_from("<IId", arm_cmds[-1], 32)
+            self.assertEqual(kind_arm_stop, ARM_CMD_STOP)
+            self.assertGreaterEqual(len(grip_cmds), 3)
+            kind_grip_stop, _ = struct.unpack_from("<II", grip_cmds[-1], 32)
+            self.assertEqual(kind_grip_stop, GRIPPER_CMD_STOP)
+        finally:
+            stop_evt.set()
+            th.join(timeout=2.0)
+            for s in (arm_pub, grip_pub, arm_pull, grip_pull):
                 s.close(linger=0)
             ctx.term()
 

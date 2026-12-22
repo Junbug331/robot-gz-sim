@@ -325,6 +325,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
         /opt/gazebo_sim/examples/ros2_probe/ros2_sample_probe.py \
         /opt/gazebo_sim/examples/python_prototype/smart_cart_follow_proto.py \
         /opt/gazebo_sim/examples/python_prototype/surge_nav_proto.py \
+        /opt/gazebo_sim/examples/python_prototype/manipulator_arm_proto.py \
     && if [ -d /opt/gazebo_sim/models/jetty_demo/Distribution_Warehouse ]; then \
         python3 -B /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
             --src /opt/gazebo_sim/models/jetty_demo \

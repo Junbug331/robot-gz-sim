@@ -10,9 +10,17 @@ import zmq
 
 from .endpoints import RobotKinematics, SlotEndpoints, load_robot_kinematics
 from .protocol import (
+    ARM_CMD_DISABLE,
+    ARM_CMD_ENABLE,
+    ARM_CMD_MOVE_JOINTS,
+    ARM_CMD_STOP,
     CAMERA_OP_CATALOG,
     CAMERA_OP_GET,
     CAMERA_OP_SET,
+    GRIPPER_CMD_DISABLE,
+    GRIPPER_CMD_ENABLE,
+    GRIPPER_CMD_MOVE_NORM,
+    GRIPPER_CMD_STOP,
     ArmState,
     CameraCatalogEntry,
     CameraFrame,
@@ -187,12 +195,25 @@ class RobotSimClient:
         if self._closed:
             return
         sent_stop = False
-        if self._stop_on_close and self._wheel_push is not None:
-            try:
-                sent_stop = self.stop(nonblocking=True) or sent_stop
-                sent_stop = self.disable(nonblocking=True) or sent_stop
-            except Exception:
-                pass
+        sent_arm_stop = False
+        sent_grip_stop = False
+        if self._stop_on_close:
+            if self._wheel_push is not None:
+                try:
+                    sent_stop = self.stop(nonblocking=True) or sent_stop
+                    sent_stop = self.disable(nonblocking=True) or sent_stop
+                except Exception:
+                    pass
+            if self._arm_push is not None:
+                try:
+                    sent_arm_stop = self.stop_arm(nonblocking=True) or sent_arm_stop
+                except Exception:
+                    pass
+            if self._gripper_push is not None:
+                try:
+                    sent_grip_stop = self.stop_gripper(nonblocking=True) or sent_grip_stop
+                except Exception:
+                    pass
         self._closed = True
         for sock in list(self._subs.values()):
             try:
@@ -206,12 +227,15 @@ class RobotSimClient:
             # Allow a brief flush window when stop/disable actually queued on a live peer
             self._wheel_push.close(linger=50 if sent_stop else 0)
             self._wheel_push = None
-        for push_sock in (self._arm_push, self._gripper_push, self._lift_push):
-            if push_sock is not None:
-                push_sock.close(linger=0)
-        self._arm_push = None
-        self._gripper_push = None
-        self._lift_push = None
+        if self._arm_push is not None:
+            self._arm_push.close(linger=50 if sent_arm_stop else 0)
+            self._arm_push = None
+        if self._gripper_push is not None:
+            self._gripper_push.close(linger=50 if sent_grip_stop else 0)
+            self._gripper_push = None
+        if self._lift_push is not None:
+            self._lift_push.close(linger=0)
+            self._lift_push = None
         if self._owns_ctx and self._ctx is not None:
             self._ctx.term()
             self._ctx = None
@@ -320,6 +344,10 @@ class RobotSimClient:
         require_wheels: bool = True,
         require_lidar: bool = True,
         require_imu: bool = True,
+        require_arm: bool = False,
+        require_gripper: bool = False,
+        require_camera: bool = False,
+        require_depth: bool = False,
         require_ground_truth: bool = False,
         require_sim_ready_flag: bool = False,
     ) -> SimSnapshot:
@@ -332,6 +360,16 @@ class RobotSimClient:
             required.append("lidar_0")
         if require_imu:
             required.append("imu")
+        for flag, key, hint in (
+            (require_arm, "arm", "enable_arm=True"),
+            (require_gripper, "gripper", "enable_gripper=True"),
+            (require_camera, "camera_0", "enable_cameras=True"),
+            (require_depth, "depth_0", "enable_depth=True"),
+        ):
+            if flag:
+                if key not in self._subs:
+                    raise ValueError(f"require_{key} needs {hint}")
+                required.append(key)
         if require_ground_truth or require_sim_ready_flag:
             if "ground_truth" not in self._subs:
                 raise ValueError(
@@ -490,6 +528,41 @@ class RobotSimClient:
         except zmq.Again:
             return False
 
+    def enable_arm(self, *, nonblocking: bool = True) -> bool:
+        return self.send_arm_cmd(ARM_CMD_ENABLE, nonblocking=nonblocking)
+
+    def wait_arm_enabled(self, timeout_s: float = 5.0) -> ArmState:
+        """Send ARM_CMD_ENABLE until GZ_ARM_STATE reports ENABLED (bit 1 = 0x02)."""
+        deadline = time.monotonic() + float(timeout_s)
+        while True:
+            self.enable_arm(nonblocking=True)
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                raise TimeoutError(f"arm did not report ENABLED within {timeout_s:.1f}s")
+            snap = self.poll(timeout_s=min(0.1, rem))
+            if snap.arm is not None and (snap.arm.status_bits & 0x02):
+                return snap.arm
+
+    def disable_arm(self, *, nonblocking: bool = True) -> bool:
+        return self.send_arm_cmd(ARM_CMD_DISABLE, nonblocking=nonblocking)
+
+    def stop_arm(self, *, nonblocking: bool = True) -> bool:
+        return self.send_arm_cmd(ARM_CMD_STOP, nonblocking=nonblocking)
+
+    def move_arm_joints(
+        self,
+        target_rad: Sequence[float],
+        *,
+        speed_fraction: float = 0.5,
+        nonblocking: bool = True,
+    ) -> bool:
+        return self.send_arm_cmd(
+            ARM_CMD_MOVE_JOINTS,
+            scalar=speed_fraction,
+            target_rad=target_rad,
+            nonblocking=nonblocking,
+        )
+
     def send_gripper_cmd(
         self,
         kind: int,
@@ -514,6 +587,43 @@ class RobotSimClient:
             return True
         except zmq.Again:
             return False
+
+    def enable_gripper(self, *, nonblocking: bool = True) -> bool:
+        return self.send_gripper_cmd(GRIPPER_CMD_ENABLE, nonblocking=nonblocking)
+
+    def wait_gripper_enabled(self, timeout_s: float = 5.0) -> GripperState:
+        """Send GRIPPER_CMD_ENABLE until GZ_GRIPPER_STATE reports ENABLED (bit 1 = 0x02)."""
+        deadline = time.monotonic() + float(timeout_s)
+        while True:
+            self.enable_gripper(nonblocking=True)
+            rem = deadline - time.monotonic()
+            if rem <= 0.0:
+                raise TimeoutError(f"gripper did not report ENABLED within {timeout_s:.1f}s")
+            snap = self.poll(timeout_s=min(0.1, rem))
+            if snap.gripper is not None and (snap.gripper.status_bits & 0x02):
+                return snap.gripper
+
+    def disable_gripper(self, *, nonblocking: bool = True) -> bool:
+        return self.send_gripper_cmd(GRIPPER_CMD_DISABLE, nonblocking=nonblocking)
+
+    def stop_gripper(self, *, nonblocking: bool = True) -> bool:
+        return self.send_gripper_cmd(GRIPPER_CMD_STOP, nonblocking=nonblocking)
+
+    def move_gripper(
+        self,
+        position_norm: float,
+        *,
+        speed_fraction: float = 0.8,
+        effort_fraction: float = 0.8,
+        nonblocking: bool = True,
+    ) -> bool:
+        return self.send_gripper_cmd(
+            GRIPPER_CMD_MOVE_NORM,
+            target=position_norm,
+            speed_fraction=speed_fraction,
+            effort_fraction=effort_fraction,
+            nonblocking=nonblocking,
+        )
 
     def send_lift_frame(
         self, can_id: int, data: Sequence[int], *, dlc: int | None = None, nonblocking: bool = True

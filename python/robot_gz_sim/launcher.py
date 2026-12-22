@@ -31,6 +31,7 @@ class SimProcess:
         enable_sim_clock: bool = False,
         enable_arm: bool = False,
         enable_gripper: bool = False,
+        wrist_camera: str | None = None,
         expose_ground_truth: bool = False,
         cpuset_cpus: str | None = None,
         image: str | None = None,
@@ -50,6 +51,7 @@ class SimProcess:
         self.enable_sim_clock = enable_sim_clock
         self.enable_arm = enable_arm
         self.enable_gripper = enable_gripper
+        self.wrist_camera = wrist_camera
         self.expose_ground_truth = expose_ground_truth
         self.cpuset_cpus = cpuset_cpus
         self.image = image
@@ -93,6 +95,8 @@ class SimProcess:
             cmd.append("--enable-arm")
         if self.enable_gripper:
             cmd.append("--enable-gripper")
+        if self.wrist_camera:
+            cmd.extend(["--wrist-camera", self.wrist_camera])
         if self.expose_ground_truth:
             cmd.append("--expose-ground-truth")
         if self.cpuset_cpus:
@@ -166,6 +170,7 @@ def launch_sim(
     enable_sim_clock: bool = False,
     enable_arm: bool = False,
     enable_gripper: bool = False,
+    wrist_camera: str | None = None,
     expose_ground_truth: bool = True,
     cpuset_cpus: str | None = None,
     image: str | None = None,
@@ -188,6 +193,7 @@ def launch_sim(
         enable_sim_clock=enable_sim_clock,
         enable_arm=enable_arm,
         enable_gripper=enable_gripper,
+        wrist_camera=wrist_camera,
         expose_ground_truth=expose_ground_truth,
         cpuset_cpus=cpuset_cpus,
         image=image,
@@ -209,6 +215,8 @@ def launch_sim(
         ) as client:
             client.wait_ready(
                 timeout_s=ready_timeout_s,
+                require_arm=enable_arm,
+                require_gripper=enable_gripper,
                 require_ground_truth=expose_ground_truth,
                 require_sim_ready_flag=expose_ground_truth,
             )

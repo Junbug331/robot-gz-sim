@@ -71,6 +71,11 @@ PYTHONPATH=python python3 examples/python_prototype/smart_cart_follow_proto.py -
 PYTHONPATH=python python3 examples/python_prototype/surge_nav_proto.py \
   --launch --robot trolley_cart --world basic/calibration_room.sdf \
   --image "${GAZEBO_SIM_IMAGE:-rovifylab/gazebo_sim:latest}" --goal-x 3.0
+
+# Option 3: run a mobile-manipulator (arm + gripper) Python prototype
+PYTHONPATH=python python3 examples/python_prototype/manipulator_arm_proto.py \
+  --launch --robot tb3_pi_omx --world basic/calibration_room.sdf \
+  --image "${GAZEBO_SIM_IMAGE:-rovifylab/gazebo_sim:latest}"
 ```
 
 Minimal Python snippet:
