@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <gz/msgs/contacts.pb.h>
@@ -65,6 +66,7 @@ private:
                                          const gz::sim::EntityComponentManager &ecm);
     void                   tryTrackCollision(gz::sim::Entity col_entity,
                                              gz::sim::EntityComponentManager &ecm);
+    void                   syncWheelCasterSensorData(gz::sim::EntityComponentManager &ecm);
     std::string            resolveCollisionName(gz::sim::Entity col_entity,
                                                 const std::string &fallback_name,
                                                 const gz::sim::EntityComponentManager &ecm);
@@ -79,8 +81,10 @@ private:
     std::size_t max_json_contacts_{kDefaultMaxContactsPerJson};
 
     bool                                                       initial_scan_done_{false};
+    bool                                                       wc_sensor_data_attached_{false};
     std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_collisions_;
     std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_wheel_caster_collisions_;
+    std::unordered_set<gz::sim::Entity>                        wc_owned_sensor_data_;
     std::unordered_map<gz::sim::Entity, std::string>           name_cache_;
     std::unordered_map<gz::sim::Entity, gz::sim::Entity>       top_model_cache_;
 

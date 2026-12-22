@@ -121,16 +121,60 @@ void ContactMonitorPlugin::tryTrackCollision(gz::sim::Entity col_entity,
     const bool        is_wc   = !is_body && isWheelOrCasterCollisionName(scoped);
     if (!is_body && !is_wc) return;
 
-    if (!ecm.EntityHasComponentType(col_entity, gz::sim::components::ContactSensorData::typeId))
-    {
-        ecm.CreateComponent(col_entity, gz::sim::components::ContactSensorData());
-    }
     if (is_body)
+    {
+        if (!ecm.EntityHasComponentType(col_entity, gz::sim::components::ContactSensorData::typeId))
+        {
+            ecm.CreateComponent(col_entity, gz::sim::components::ContactSensorData());
+        }
         tracked_collisions_.emplace(col_entity, TrackedCollision{scoped, top_model});
+    }
     else
+    {
         tracked_wheel_caster_collisions_.emplace(col_entity, TrackedCollision{scoped, top_model});
+        if (wc_sensor_data_attached_ &&
+            !ecm.EntityHasComponentType(col_entity, gz::sim::components::ContactSensorData::typeId))
+        {
+            ecm.CreateComponent(col_entity, gz::sim::components::ContactSensorData());
+            wc_owned_sensor_data_.insert(col_entity);
+        }
+    }
     name_cache_[col_entity]      = scoped;
     top_model_cache_[col_entity] = top_model;
+}
+
+void ContactMonitorPlugin::syncWheelCasterSensorData(gz::sim::EntityComponentManager &ecm)
+{
+    const bool want = wheel_caster_json_pub_.HasConnections();
+    if (want == wc_sensor_data_attached_) return;
+    wc_sensor_data_attached_ = want;
+    if (want)
+    {
+        for (const auto &[col_entity, _tracked] : tracked_wheel_caster_collisions_)
+        {
+            if (!ecm.EntityHasComponentType(col_entity, gz::sim::components::ContactSensorData::typeId))
+            {
+                ecm.CreateComponent(col_entity, gz::sim::components::ContactSensorData());
+                wc_owned_sensor_data_.insert(col_entity);
+            }
+        }
+    }
+    else
+    {
+        for (gz::sim::Entity col_entity : wc_owned_sensor_data_)
+        {
+            if (ecm.EntityHasComponentType(col_entity, gz::sim::components::ContactSensorData::typeId))
+            {
+                ecm.RemoveComponent<gz::sim::components::ContactSensorData>(col_entity);
+            }
+        }
+        wc_owned_sensor_data_.clear();
+        wc_had_contacts_    = false;
+        wc_last_pub_sim_ns_ = -1;
+        wc_prev_active_pairs_.clear();
+        wc_cur_active_pairs_.clear();
+        wc_records_scratch_.clear();
+    }
 }
 
 std::string ContactMonitorPlugin::resolveCollisionName(gz::sim::Entity col_entity,
@@ -193,10 +237,13 @@ void ContactMonitorPlugin::PreUpdate(const gz::sim::UpdateInfo &,
         [this](const gz::sim::Entity &entity, const gz::sim::components::Collision *) {
             tracked_collisions_.erase(entity);
             tracked_wheel_caster_collisions_.erase(entity);
+            wc_owned_sensor_data_.erase(entity);
             name_cache_.erase(entity);
             top_model_cache_.erase(entity);
             return true;
         });
+
+    syncWheelCasterSensorData(ecm);
 }
 
 void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
@@ -347,7 +394,11 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         }
     }
 
-    if (tracked_wheel_caster_collisions_.empty()) return;
+    if (!wc_sensor_data_attached_ || !wheel_caster_json_pub_.HasConnections() ||
+        tracked_wheel_caster_collisions_.empty())
+    {
+        return;
+    }
 
     wc_records_scratch_.clear();
     for (const auto &[col_entity, tracked] : tracked_wheel_caster_collisions_)
