@@ -288,6 +288,8 @@ COPY models/ /opt/gazebo_sim/models/
 COPY worlds/ /opt/gazebo_sim/worlds/
 COPY ros2_examples/ /opt/gazebo_sim/ros2_examples/
 COPY examples/ros2_probe/ /opt/gazebo_sim/examples/ros2_probe/
+COPY python/ /opt/gazebo_sim/python/
+COPY examples/python_prototype/ /opt/gazebo_sim/examples/python_prototype/
 COPY docker/zenoh/ /opt/gazebo_sim/zenoh/
 COPY fleets/ /opt/gazebo_sim/fleets/
 COPY scripts/runtime/can_lift_auto_raise.py /opt/gazebo_sim/scripts/can_lift_auto_raise.py
@@ -321,6 +323,8 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
         /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
         /opt/gazebo_sim/scripts/export_occupancy_grid.py \
         /opt/gazebo_sim/examples/ros2_probe/ros2_sample_probe.py \
+        /opt/gazebo_sim/examples/python_prototype/smart_cart_follow_proto.py \
+        /opt/gazebo_sim/examples/python_prototype/surge_nav_proto.py \
     && if [ -d /opt/gazebo_sim/models/jetty_demo/Distribution_Warehouse ]; then \
         python3 -B /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
             --src /opt/gazebo_sim/models/jetty_demo \
@@ -348,6 +352,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
 ENV GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/gazebo_sim_install/lib \
     GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/factory:/opt/gazebo_sim/worlds/docking:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage:/opt/gazebo_sim/worlds/vision_lidar \
     NVIDIA_DRIVER_CAPABILITIES=graphics,utility,compute \
+    PYTHONPATH=/opt/gazebo_sim/python \
     PYTHONUNBUFFERED=1 \
     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
     ROS_DOMAIN_ID=77 \

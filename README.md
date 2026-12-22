@@ -56,6 +56,37 @@ export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
 ./sim.sh manual --robot trolley --world cluttered_indoor_room --realism realistic
 ```
 
+### Python Prototyping SDK (Zero ROS 2 on Client)
+
+Test Python algorithms (Smart-Cart worker following, SURGE local planners, sensor probes) directly against `robot-gz-sim` over its native GZS1 ZeroMQ ports (`pyzmq` only; optional `numpy`/`Pillow`):
+
+```bash
+# Install editable on host (or simply set PYTHONPATH=python)
+pip install -e python/
+
+# Option 1: attach to a running simulator on slot 0
+PYTHONPATH=python python3 examples/python_prototype/smart_cart_follow_proto.py --slot 0 --duration 10
+
+# Option 2: launch a headless simulator and run a SURGE navigation prototype in one command
+PYTHONPATH=python python3 examples/python_prototype/surge_nav_proto.py \
+  --launch --robot trolley_cart --world basic/calibration_room.sdf \
+  --image "${GAZEBO_SIM_IMAGE:-rovifylab/gazebo_sim:latest}" --goal-x 3.0
+```
+
+Minimal Python snippet:
+
+```python
+from robot_gz_sim import RobotSimClient
+
+with RobotSimClient(robot="trolley_cart", slot=0, expose_ground_truth=True) as sim:
+    sim.wait_ready()
+    snap = sim.poll(timeout_s=0.05)
+    pts_xy = snap.lidar_0.to_xy()          # [(x, y), ...] or to_xy(as_numpy=True)
+    sim.send_twist(linear_mps=0.5, angular_rad_s=0.0, decel_mps2=2.0)
+```
+
+Inside the `rovifylab/gazebo_sim` container, `robot_gz_sim` is pre-installed on `PYTHONPATH` (`/opt/gazebo_sim/python`).
+
 ### Standard ROS 2, Fleets & Live Controls
 
 ```bash
@@ -158,6 +189,8 @@ robot-gz-sim/
 ├── fleets/             # Multi-robot fleet YAML configs
 ├── plugins/            # Modular Gazebo C++ plugins (drive, LiDAR, depth, fisheye GPU camera, walking person, contacts, arm, gripper, lift)
 ├── policy/             # Pure C++17 header-only physics, trajectory, contact/truth JSON, camera LUT, timing & noise modules
+├── python/             # Pure-Python GZS1 client SDK (`robot_gz_sim`) & container launcher (zero ROS 2 required on client)
+├── examples/           # Runnable Python prototype examples (`python_prototype/`) and ROS 2 probes (`ros2_probe/`)
 ├── ros2_ws/            # ROS 2 bridge (GazeboSimLinkBridge, triple-buffered GPU camera relay, modular GPU LiDAR composer, D455 depth), launch files, realism YAML
 ├── adapters/           # Client adapters, profiles & two-shell manual tutorial
 ├── scripts/            # Core CLI (run_gazebo_sim.sh, build_simulator.sh, release_image.sh) + lib/runtime/generators/checks/tests

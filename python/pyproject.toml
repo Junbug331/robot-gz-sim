@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robot-gz-sim"
+version = "1.0.0"
+description = "Pure-Python GZS1 client SDK and container launcher for robot-gz-sim (zero ROS 2 required on client)"
+readme = "../README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pyzmq>=24.0",
+]
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.24"]
+vision = ["numpy>=1.24", "Pillow>=10.0"]
+yaml = ["PyYAML>=6.0"]
+all = ["numpy>=1.24", "Pillow>=10.0", "PyYAML>=6.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["robot_gz_sim*"]
