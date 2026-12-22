@@ -11,6 +11,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace gazebo_sim
@@ -62,6 +63,61 @@ inline bool parseWalkingWaypointLine(const std::string &text, WalkingWaypoint2D 
     return true;
 }
 
+inline bool parsePoint2DLine(const std::string &text, double &x_m, double &y_m)
+{
+    std::istringstream iss(text);
+    double             x = 0.0;
+    double             y = 0.0;
+    if (!(iss >> x >> y)) return false;
+    std::string extra;
+    if (iss >> extra) return false;
+    if (!std::isfinite(x) || !std::isfinite(y)) return false;
+    x_m = x;
+    y_m = y;
+    return true;
+}
+
+inline bool parseLine2DLine(const std::string &text, double &x1_m, double &y1_m, double &x2_m, double &y2_m)
+{
+    std::istringstream iss(text);
+    double             x1 = 0.0;
+    double             y1 = 0.0;
+    double             x2 = 0.0;
+    double             y2 = 0.0;
+    if (!(iss >> x1 >> y1 >> x2 >> y2)) return false;
+    std::string extra;
+    if (iss >> extra) return false;
+    if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) return false;
+    if (std::hypot(x2 - x1, y2 - y1) <= 1e-9) return false;
+    x1_m = x1;
+    y1_m = y1;
+    x2_m = x2;
+    y2_m = y2;
+    return true;
+}
+
+inline double pointToLineDistance2D(double px_m,
+                                    double py_m,
+                                    double x1_m,
+                                    double y1_m,
+                                    double x2_m,
+                                    double y2_m,
+                                    bool   is_segment) noexcept
+{
+    const double vx = x2_m - x1_m;
+    const double vy = y2_m - y1_m;
+    const double len = std::hypot(vx, vy);
+    if (!std::isfinite(len) || len <= 1e-9) return std::numeric_limits<double>::quiet_NaN();
+    const double dx = px_m - x1_m;
+    const double dy = py_m - y1_m;
+    if (!is_segment)
+    {
+        return std::abs(dx * vy - dy * vx) / len;
+    }
+    const double t = std::clamp((dx * vx + dy * vy) / (len * len), 0.0, 1.0);
+    return std::hypot(px_m - (x1_m + t * vx), py_m - (y1_m + t * vy));
+}
+
 struct WalkingPersonConfig
 {
     double speed_mps         = 1.0;
@@ -101,6 +157,18 @@ struct WalkingPersonConfig
     double trigger_robot_min_y_m                = -std::numeric_limits<double>::infinity();
     double trigger_robot_max_y_m                = std::numeric_limits<double>::infinity();
     double trigger_hold_s                       = 0.0;
+    // Opt-in distance-to-point/line start trigger (default OFF: trigger_distance_m == 0.0).
+    double trigger_distance_m                   = 0.0;
+    bool   has_trigger_point                    = false;
+    double trigger_point_x_m                    = 0.0;
+    double trigger_point_y_m                    = 0.0;
+    bool   has_trigger_line                     = false;
+    double trigger_line_x1_m                    = 0.0;
+    double trigger_line_y1_m                    = 0.0;
+    double trigger_line_x2_m                    = 0.0;
+    double trigger_line_y2_m                    = 0.0;
+    bool   trigger_line_is_segment              = false;
+    std::vector<std::string> trigger_robot_models;
     std::vector<std::string> yield_robot_models;
 };
 
@@ -114,11 +182,28 @@ struct RobotObstacle2D
     double world_vx_mps        = 0.0;
     double world_vy_mps        = 0.0;
     double world_yaw_rate_rad_s = 0.0;
+    std::string_view model_name{};
 };
+
+struct WalkingPersonTriggerRecord
+{
+    bool        valid                   = false;
+    double      target_distance_m       = 0.0;
+    double      person_robot_distance_m = 0.0;
+    double      robot_x_m               = 0.0;
+    double      robot_y_m               = 0.0;
+    std::string robot_name;
+};
+
+inline bool hasDistanceTargetTrigger(const WalkingPersonConfig &cfg) noexcept
+{
+    return (cfg.trigger_distance_m > 0.0) && (cfg.has_trigger_point || cfg.has_trigger_line);
+}
 
 inline bool hasWalkingPersonEventTrigger(const WalkingPersonConfig &cfg)
 {
-    return (cfg.trigger_robot_within_m > 0.0) ||
+    return hasDistanceTargetTrigger(cfg) ||
+           (cfg.trigger_robot_within_m > 0.0) ||
            (cfg.trigger_robot_min_abs_yaw_rate_rad_s > 0.0) ||
            (cfg.trigger_robot_max_speed_mps > 0.0) ||
            std::isfinite(cfg.trigger_robot_min_x_m) ||
@@ -138,7 +223,7 @@ inline std::vector<std::string> defaultYieldRobotModelNames()
     };
 }
 
-inline std::vector<std::string> parseYieldRobotModelNames(const std::string &csv)
+inline std::vector<std::string> parseOptionalModelNameCsv(const std::string &csv)
 {
     std::vector<std::string> out;
     std::size_t              start = 0;
@@ -154,10 +239,16 @@ inline std::vector<std::string> parseYieldRobotModelNames(const std::string &csv
         if (comma == std::string::npos) break;
         start = comma + 1;
     }
+    return out;
+}
+
+inline std::vector<std::string> parseYieldRobotModelNames(const std::string &csv)
+{
+    auto out = parseOptionalModelNameCsv(csv);
     return out.empty() ? defaultYieldRobotModelNames() : out;
 }
 
-inline bool matchesYieldRobotModelName(const std::string &model_name,
+inline bool matchesYieldRobotModelName(std::string_view model_name,
                                        const std::vector<std::string> &allowed_names)
 {
     if (model_name.empty()) return false;
@@ -184,12 +275,46 @@ inline bool isRobotObstacleValid(const RobotObstacle2D &obs)
            std::isfinite(obs.half_width_m) && obs.half_width_m > 0.0;
 }
 
+inline double robotTriggerTargetDistanceM(double world_pt_person_x_m,
+                                          double world_pt_person_y_m,
+                                          const RobotObstacle2D &obs,
+                                          const WalkingPersonConfig &cfg) noexcept
+{
+    if (!isRobotObstacleValid(obs)) return std::numeric_limits<double>::quiet_NaN();
+    if (cfg.has_trigger_point)
+    {
+        return std::hypot(obs.world_t_robot_x_m - cfg.trigger_point_x_m,
+                          obs.world_t_robot_y_m - cfg.trigger_point_y_m);
+    }
+    if (cfg.has_trigger_line)
+    {
+        return pointToLineDistance2D(obs.world_t_robot_x_m,
+                                     obs.world_t_robot_y_m,
+                                     cfg.trigger_line_x1_m,
+                                     cfg.trigger_line_y1_m,
+                                     cfg.trigger_line_x2_m,
+                                     cfg.trigger_line_y2_m,
+                                     cfg.trigger_line_is_segment);
+    }
+    return std::hypot(obs.world_t_robot_x_m - world_pt_person_x_m,
+                      obs.world_t_robot_y_m - world_pt_person_y_m);
+}
+
 inline bool robotMatchesWalkingTrigger(double world_pt_person_x_m,
                                        double world_pt_person_y_m,
                                        const RobotObstacle2D &obs,
                                        const WalkingPersonConfig &cfg)
 {
     if (!isRobotObstacleValid(obs)) return false;
+    if (!cfg.trigger_robot_models.empty())
+    {
+        if (!matchesYieldRobotModelName(obs.model_name, cfg.trigger_robot_models)) return false;
+    }
+    if (hasDistanceTargetTrigger(cfg))
+    {
+        const double dist_m = robotTriggerTargetDistanceM(world_pt_person_x_m, world_pt_person_y_m, obs, cfg);
+        if (!std::isfinite(dist_m) || dist_m > cfg.trigger_distance_m) return false;
+    }
     if (cfg.trigger_robot_within_m > 0.0)
     {
         const double dist_m = std::hypot(obs.world_t_robot_x_m - world_pt_person_x_m,
@@ -353,9 +478,10 @@ inline bool shouldRunWalkingPersonPreUpdate(double sim_time_s,
                                             bool   publish_truth,
                                             bool   force_next_truth,
                                             double last_truth_pub_sim_s,
-                                            double truth_period_s) noexcept
+                                            double truth_period_s,
+                                            bool   waiting_for_trigger = false) noexcept
 {
-    if (!has_last_sample || actor_force_next_sync || min_update_dt_s <= 0.0) return true;
+    if (waiting_for_trigger || !has_last_sample || actor_force_next_sync || min_update_dt_s <= 0.0) return true;
     const bool truth_due = publish_truth &&
                            (force_next_truth || last_truth_pub_sim_s < 0.0 ||
                             (sim_time_s - last_truth_pub_sim_s) >= (truth_period_s - 1e-9));

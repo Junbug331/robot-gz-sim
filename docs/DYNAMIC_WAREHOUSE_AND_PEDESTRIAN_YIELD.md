@@ -24,6 +24,11 @@ worlds remain unchanged.
 | `<yield_corridor_half_width_m>` | double | `0.0` | Optional lateral corridor clamp (m); `0.0` disables clamp. When neither side fits, the pedestrian stays safely stopped until the robot clears |
 | `<yield_person_radius_m>` | double | `0.32` | Mover body envelope radius (m); covers humanoid torso, arms, and swinging leg reach (`0.307 m`) |
 | `<trigger_robot_within_m>` | double | `0.0` | Optional proximity trigger radius (m); holds worker at waypoint 0 until a tracked robot enters this radius |
+| `<trigger_robot_model>` | string (CSV) | empty (any tracked robot) | Optional robot model name filter (e.g. `trolley_cart`, `lifter_amr`) restricting which robot can fire the start trigger |
+| `<trigger_distance_m>` | double | `0.0` | Optional distance threshold (m) from the triggering robot's true `(x, y)` to `<trigger_point_xy>` or `<trigger_line_xy>`; `0.0` = OFF (legacy timed start unchanged). Evaluated at 1 ms physics rate while waiting so first-step spread stays `<= 0.03 m`. Logs `first_step_distance_m` into the simulator log and `person_truth` JSON |
+| `<trigger_point_xy>` | `x y` (m) | unset | World 2D point `(x, y)` used with `<trigger_distance_m>` (mutually exclusive with `<trigger_line_xy>`) |
+| `<trigger_line_xy>` | `x1 y1 x2 y2` (m) | unset | World 2D line `(x1, y1)-(x2, y2)` used with `<trigger_distance_m>` (mutually exclusive with `<trigger_point_xy>`) |
+| `<trigger_line_is_segment>` | bool | `false` | When `false`, distance is perpendicular distance to the infinite line through `(x1, y1)-(x2, y2)`; when `true`, distance is to the finite segment |
 | `<trigger_robot_min_x_m>` / `<trigger_robot_max_x_m>` | double | `-inf` / `+inf` | Optional world-X gate on the tracked robot's position before latching motion |
 | `<trigger_robot_min_y_m>` / `<trigger_robot_max_y_m>` | double | `-inf` / `+inf` | Optional world-Y gate on the tracked robot's position before latching motion |
 | `<trigger_robot_min_abs_yaw_rate_rad_s>` | double | `0.0` | Optional minimum `|wz|` (rad/s) gate so passers can trigger during an active robot turn (`E9`) |

@@ -90,8 +90,32 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
         cfg.trigger_robot_min_y_m = sdf->Get<double>("trigger_robot_min_y_m", cfg.trigger_robot_min_y_m).first;
     if (sdf->HasElement("trigger_robot_max_y_m"))
         cfg.trigger_robot_max_y_m = sdf->Get<double>("trigger_robot_max_y_m", cfg.trigger_robot_max_y_m).first;
-    cfg.trigger_hold_s     = sdf->Get<double>("trigger_hold_s", cfg.trigger_hold_s).first;
-    cfg.yield_robot_models = parseYieldRobotModelNames(sdf->Get<std::string>("yield_robot_models", "").first);
+    cfg.trigger_hold_s          = sdf->Get<double>("trigger_hold_s", cfg.trigger_hold_s).first;
+    cfg.trigger_distance_m      = sdf->Get<double>("trigger_distance_m", cfg.trigger_distance_m).first;
+    cfg.trigger_line_is_segment = sdf->Get<bool>("trigger_line_is_segment", cfg.trigger_line_is_segment).first;
+    if (sdf->HasElement("trigger_point_xy"))
+    {
+        const std::string raw = sdf->Get<std::string>("trigger_point_xy", "").first;
+        if (!parsePoint2DLine(raw, cfg.trigger_point_x_m, cfg.trigger_point_y_m))
+        {
+            spdlog::error("[Gazebo/WalkingPerson] invalid <trigger_point_xy> '{}'", raw);
+            return;
+        }
+        cfg.has_trigger_point = true;
+    }
+    if (sdf->HasElement("trigger_line_xy"))
+    {
+        const std::string raw = sdf->Get<std::string>("trigger_line_xy", "").first;
+        if (!parseLine2DLine(raw, cfg.trigger_line_x1_m, cfg.trigger_line_y1_m,
+                             cfg.trigger_line_x2_m, cfg.trigger_line_y2_m))
+        {
+            spdlog::error("[Gazebo/WalkingPerson] invalid <trigger_line_xy> '{}'", raw);
+            return;
+        }
+        cfg.has_trigger_line = true;
+    }
+    cfg.trigger_robot_models = parseOptionalModelNameCsv(sdf->Get<std::string>("trigger_robot_model", "").first);
+    cfg.yield_robot_models   = parseYieldRobotModelNames(sdf->Get<std::string>("yield_robot_models", "").first);
 
     update_rate_hz_ = sdf->Get<double>("update_rate_hz", update_rate_hz_).first;
     if (!std::isfinite(update_rate_hz_) || update_rate_hz_ < 0.0) update_rate_hz_ = 50.0;
@@ -194,8 +218,9 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     initial_robot_scan_done_ = false;
     tracked_robot_entities_.clear();
     prev_robot_poses_.clear();
-    trigger_logged_ = false;
-    configured_     = true;
+    trigger_logged_    = false;
+    first_step_logged_ = false;
+    configured_        = true;
 
     const WalkingPersonSample init_sample =
         reactive_mode_ ? yield_controller_.currentSample() : trajectory_.sample(0.0);
@@ -208,10 +233,13 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
 
     spdlog::info(
         "[Gazebo/WalkingPerson] configured model={} waypoints={} speed_mps={:.2f} period_s={:.2f} "
-        "corner_r={:.2f} accel={:.2f} decel={:.2f} loop={} yield={} trigger_r={:.2f} rate_hz={:.1f}",
+        "corner_r={:.2f} accel={:.2f} decel={:.2f} loop={} yield={} trigger_r={:.2f} "
+        "trigger_dist={:.3f} trigger_target={} rate_hz={:.1f}",
         model_name_, cfg.waypoints.size(), cfg.speed_mps, trajectory_.totalPeriodSec(),
         cfg.corner_radius_m, cfg.accel_mps2, cfg.decel_mps2, cfg.loop, cfg.yield_enabled,
-        cfg.trigger_robot_within_m, update_rate_hz_);
+        cfg.trigger_robot_within_m, cfg.trigger_distance_m,
+        cfg.has_trigger_point ? "point" : (cfg.has_trigger_line ? (cfg.trigger_line_is_segment ? "segment" : "line") : "none"),
+        update_rate_hz_);
 }
 
 void WalkingPersonPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &ecm)
@@ -228,6 +256,7 @@ void WalkingPersonPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComp
     tracked_robot_entities_.clear();
     prev_robot_poses_.clear();
     trigger_logged_         = false;
+    first_step_logged_      = false;
     actor_walk_time_s_      = 0.0;
     actor_stand_time_s_     = 0.0;
     last_actor_anim_time_s_ = 0.0;
@@ -270,9 +299,10 @@ void WalkingPersonPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::En
     const double world_sim_s = std::chrono::duration<double>(info.simTime).count();
     sim_time_s_              = resolveWalkingPersonSimTimeSec(sim_time_s_, dt_s, world_sim_s, reactive_mode_);
 
+    const bool waiting_for_trigger = reactive_mode_ && !yield_controller_.triggered();
     if (!shouldRunWalkingPersonPreUpdate(sim_time_s_, last_apply_sim_s_, min_update_dt_s_, has_last_sample_,
                                          actor_force_next_sync_, publish_truth_, force_next_truth_,
-                                         last_truth_pub_sim_s_, truth_period_s_))
+                                         last_truth_pub_sim_s_, truth_period_s_, waiting_for_trigger))
     {
         return;
     }
@@ -281,15 +311,41 @@ void WalkingPersonPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::En
     if (reactive_mode_)
     {
         collectRobotObstacles(ecm);
-        const double step_dt_s     = sim_time_s_ - last_step_sim_s_;
-        last_step_sim_s_           = sim_time_s_;
-        const bool was_triggered   = yield_controller_.triggered();
-        sample                     = yield_controller_.step(step_dt_s, robot_scratch_);
+        const double step_dt_s   = sim_time_s_ - last_step_sim_s_;
+        last_step_sim_s_         = sim_time_s_;
+        const bool was_triggered = yield_controller_.triggered();
+        sample                   = yield_controller_.step(step_dt_s, robot_scratch_);
         if (!was_triggered && yield_controller_.triggered() && !trigger_logged_)
         {
             trigger_logged_ = true;
-            spdlog::info("[Gazebo/WalkingPerson] model={} event trigger latched at sim_time_s={:.3f} robots={}",
-                         model_name_, sim_time_s_, robot_scratch_.size());
+            const auto &rec = yield_controller_.triggerRecord();
+            const char *target_kind =
+                cfg_.has_trigger_point ? "point"
+                                       : (cfg_.has_trigger_line ? (cfg_.trigger_line_is_segment ? "segment" : "line")
+                                                                : "person");
+            spdlog::info(
+                "[Gazebo/WalkingPerson] model={} event trigger latched at sim_time_s={:.3f} "
+                "robot={} robot_xy=({:.4f},{:.4f}) target={} trigger_distance_m={:.4f} "
+                "distance_m={:.4f} person_robot_distance_m={:.4f} robots={}",
+                model_name_, sim_time_s_, rec.robot_name.empty() ? "unknown" : rec.robot_name,
+                rec.robot_x_m, rec.robot_y_m, target_kind, cfg_.trigger_distance_m,
+                rec.target_distance_m, rec.person_robot_distance_m, robot_scratch_.size());
+        }
+        if (!first_step_logged_ && yield_controller_.firstStepRecord().valid && hasWalkingPersonEventTrigger(cfg_))
+        {
+            first_step_logged_ = true;
+            const auto &frec   = yield_controller_.firstStepRecord();
+            const char *target_kind =
+                cfg_.has_trigger_point ? "point"
+                                       : (cfg_.has_trigger_line ? (cfg_.trigger_line_is_segment ? "segment" : "line")
+                                                                : "person");
+            spdlog::info(
+                "[Gazebo/WalkingPerson] model={} first_step sim_time_s={:.3f} robot={} "
+                "robot_xy=({:.4f},{:.4f}) target={} first_step_distance_m={:.4f} "
+                "person_robot_distance_m={:.4f}",
+                model_name_, sim_time_s_, frec.robot_name.empty() ? "unknown" : frec.robot_name,
+                frec.robot_x_m, frec.robot_y_m, target_kind, frec.target_distance_m,
+                frec.person_robot_distance_m);
         }
     }
     else
@@ -316,11 +372,15 @@ void WalkingPersonPlugin::tryTrackRobotModel(gz::sim::Entity model_ent,
 {
     if (model_ent == model_.Entity() || model_ent == gz::sim::kNullEntity) return;
     if (const auto *st = ecm.Component<gz::sim::components::Static>(model_ent); st && st->Data()) return;
-    if (!matchesYieldRobotModelName(model_name, cfg_.yield_robot_models)) return;
-    if (std::find(tracked_robot_entities_.begin(), tracked_robot_entities_.end(), model_ent) ==
-        tracked_robot_entities_.end())
+    const bool matches_yield = matchesYieldRobotModelName(model_name, cfg_.yield_robot_models);
+    const bool matches_trig =
+        !cfg_.trigger_robot_models.empty() && matchesYieldRobotModelName(model_name, cfg_.trigger_robot_models);
+    if (!matches_yield && !matches_trig) return;
+    const bool already = std::any_of(tracked_robot_entities_.begin(), tracked_robot_entities_.end(),
+                                     [model_ent](const TrackedRobot &r) { return r.entity == model_ent; });
+    if (!already)
     {
-        tracked_robot_entities_.push_back(model_ent);
+        tracked_robot_entities_.push_back(TrackedRobot{model_ent, model_name});
     }
 }
 
@@ -349,7 +409,8 @@ void WalkingPersonPlugin::syncTrackedRobots(const gz::sim::EntityComponentManage
     ecm.EachRemoved<gz::sim::components::Model>(
         [this](const gz::sim::Entity &ent, const gz::sim::components::Model *) {
             tracked_robot_entities_.erase(
-                std::remove(tracked_robot_entities_.begin(), tracked_robot_entities_.end(), ent),
+                std::remove_if(tracked_robot_entities_.begin(), tracked_robot_entities_.end(),
+                               [ent](const TrackedRobot &r) { return r.entity == ent; }),
                 tracked_robot_entities_.end());
             prev_robot_poses_.erase(ent);
             return true;
@@ -360,8 +421,9 @@ void WalkingPersonPlugin::collectRobotObstacles(const gz::sim::EntityComponentMa
 {
     constexpr double kTwoPi = 6.28318530717958647692;
     robot_scratch_.clear();
-    for (const auto robot_ent : tracked_robot_entities_)
+    for (const auto &tracked : tracked_robot_entities_)
     {
+        const gz::sim::Entity  robot_ent     = tracked.entity;
         const gz::math::Pose3d world_T_robot = gz::sim::worldPose(robot_ent, ecm);
         RobotObstacle2D        obs{};
         obs.world_t_robot_x_m   = world_T_robot.Pos().X();
@@ -369,6 +431,7 @@ void WalkingPersonPlugin::collectRobotObstacles(const gz::sim::EntityComponentMa
         obs.world_yaw_robot_rad = world_T_robot.Rot().Yaw();
         obs.half_length_m       = cfg_.yield_robot_half_length_m;
         obs.half_width_m        = cfg_.yield_robot_half_width_m;
+        obs.model_name          = tracked.name;
         if (!isRobotObstacleValid(obs)) continue;
 
         const auto prev_it = prev_robot_poses_.find(robot_ent);
@@ -576,6 +639,27 @@ void WalkingPersonPlugin::publishPersonTruth(const WalkingPersonSample &s,
             if (k > 0 && static_cast<std::size_t>(k) < sizeof(buf))
                 truth_json_buf_.append(buf, static_cast<std::size_t>(k));
         }
+    }
+    if (reactive_mode_ && hasWalkingPersonEventTrigger(cfg_))
+    {
+        const auto &frec = yield_controller_.firstStepRecord();
+        int         tlen = 0;
+        if (frec.valid)
+        {
+            tlen = std::snprintf(
+                buf, sizeof(buf),
+                ",\"trigger_latched\":true,\"first_step_distance_m\":%.4f,\"first_step_person_robot_distance_m\":%.4f",
+                frec.target_distance_m, frec.person_robot_distance_m);
+        }
+        else
+        {
+            tlen = std::snprintf(
+                buf, sizeof(buf),
+                ",\"trigger_latched\":%s",
+                yield_controller_.triggered() ? "true" : "false");
+        }
+        if (tlen > 0 && static_cast<std::size_t>(tlen) < sizeof(buf))
+            truth_json_buf_.append(buf, static_cast<std::size_t>(tlen));
     }
     truth_json_buf_.push_back('}');
 

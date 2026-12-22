@@ -45,6 +45,8 @@ public:
     double totalPeriodSec() const { return trajectory_.totalPeriodSec(); }
     WalkingYieldState yieldState() const { return yield_state_; }
     bool triggered() const { return triggered_; }
+    const WalkingPersonTriggerRecord &triggerRecord() const { return trigger_record_; }
+    const WalkingPersonTriggerRecord &firstStepRecord() const { return first_step_record_; }
     double lateralOffsetMeters() const { return lateral_offset_m_; }
     double pathTimeSec() const { return path_time_s_; }
 
@@ -61,6 +63,8 @@ public:
         yield_state_ = WalkingYieldState::Nominal;
         triggered_ = !hasWalkingPersonEventTrigger(cfg_);
         trigger_hold_elapsed_s_ = 0.0;
+        trigger_record_ = WalkingPersonTriggerRecord{};
+        first_step_record_ = WalkingPersonTriggerRecord{};
         last_sample_ = trajectory_.sample(0.0);
         world_pt_person_x_m_ = last_sample_.x_m;
         world_pt_person_y_m_ = last_sample_.y_m;
@@ -196,20 +200,63 @@ private:
         return false;
     }
 
+    void captureFirstStepRecord_(const std::vector<RobotObstacle2D> &robots)
+    {
+        if (first_step_record_.valid || !triggered_) return;
+        if (last_sample_.paused || last_sample_.speed_mps <= 1e-9) return;
+        const RobotObstacle2D *best_obs = nullptr;
+        double                 best_dist_m = std::numeric_limits<double>::infinity();
+        for (const auto &obs : robots)
+        {
+            if (!isRobotObstacleValid(obs)) continue;
+            if (!cfg_.trigger_robot_models.empty() &&
+                !matchesYieldRobotModelName(obs.model_name, cfg_.trigger_robot_models))
+            {
+                continue;
+            }
+            const double d = robotTriggerTargetDistanceM(world_pt_person_x_m_, world_pt_person_y_m_, obs, cfg_);
+            if (std::isfinite(d) && d < best_dist_m)
+            {
+                best_dist_m = d;
+                best_obs = &obs;
+            }
+        }
+        if (best_obs != nullptr)
+        {
+            first_step_record_.valid = true;
+            first_step_record_.target_distance_m = best_dist_m;
+            first_step_record_.person_robot_distance_m =
+                std::hypot(best_obs->world_t_robot_x_m - world_pt_person_x_m_,
+                           best_obs->world_t_robot_y_m - world_pt_person_y_m_);
+            first_step_record_.robot_x_m = best_obs->world_t_robot_x_m;
+            first_step_record_.robot_y_m = best_obs->world_t_robot_y_m;
+            first_step_record_.robot_name.assign(best_obs->model_name.data(), best_obs->model_name.size());
+        }
+        else if (trigger_record_.valid)
+        {
+            first_step_record_ = trigger_record_;
+        }
+    }
+
     void stepSingle_(double dt_s, const std::vector<RobotObstacle2D> &robots)
     {
         if (!triggered_)
         {
-            bool matched = false;
+            const RobotObstacle2D *matched_obs = nullptr;
+            double                 matched_dist_m = std::numeric_limits<double>::infinity();
             for (const auto &obs : robots)
             {
                 if (robotMatchesWalkingTrigger(world_pt_person_x_m_, world_pt_person_y_m_, obs, cfg_))
                 {
-                    matched = true;
-                    break;
+                    const double d = robotTriggerTargetDistanceM(world_pt_person_x_m_, world_pt_person_y_m_, obs, cfg_);
+                    if (std::isfinite(d) && d < matched_dist_m)
+                    {
+                        matched_dist_m = d;
+                        matched_obs = &obs;
+                    }
                 }
             }
-            if (matched)
+            if (matched_obs != nullptr)
             {
                 const double required_hold_s =
                     (std::isfinite(cfg_.trigger_hold_s) && cfg_.trigger_hold_s > 0.0) ? cfg_.trigger_hold_s : 0.0;
@@ -217,6 +264,14 @@ private:
                 if (trigger_hold_elapsed_s_ + 1e-9 >= required_hold_s)
                 {
                     triggered_ = true;
+                    trigger_record_.valid = true;
+                    trigger_record_.target_distance_m = matched_dist_m;
+                    trigger_record_.person_robot_distance_m =
+                        std::hypot(matched_obs->world_t_robot_x_m - world_pt_person_x_m_,
+                                   matched_obs->world_t_robot_y_m - world_pt_person_y_m_);
+                    trigger_record_.robot_x_m = matched_obs->world_t_robot_x_m;
+                    trigger_record_.robot_y_m = matched_obs->world_t_robot_y_m;
+                    trigger_record_.robot_name.assign(matched_obs->model_name.data(), matched_obs->model_name.size());
                 }
             }
             else
@@ -247,6 +302,7 @@ private:
             world_pt_person_x_m_ = last_sample_.x_m;
             world_pt_person_y_m_ = last_sample_.y_m;
             world_yaw_person_rad_ = last_sample_.yaw_rad;
+            captureFirstStepRecord_(robots);
             return;
         }
 
@@ -566,6 +622,7 @@ private:
             out.right_shoulder_rad = cfg_.max_arm_swing_rad * s;
         }
         last_sample_ = out;
+        captureFirstStepRecord_(robots);
     }
 
     WalkingPersonConfig cfg_{};
@@ -585,6 +642,8 @@ private:
     WalkingYieldState yield_state_ = WalkingYieldState::Nominal;
     bool triggered_ = true;
     double trigger_hold_elapsed_s_ = 0.0;
+    WalkingPersonTriggerRecord trigger_record_{};
+    WalkingPersonTriggerRecord first_step_record_{};
     WalkingPersonSample last_sample_{};
 };
 

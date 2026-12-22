@@ -43,6 +43,12 @@ public:
     void PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::EntityComponentManager &ecm) override;
 
 private:
+    struct TrackedRobot
+    {
+        gz::sim::Entity entity = gz::sim::kNullEntity;
+        std::string     name;
+    };
+
     struct PrevRobotPose
     {
         double world_t_robot_x_m   = 0.0;
@@ -111,7 +117,8 @@ private:
     bool                                               reactive_mode_           = false;
     bool                                               initial_robot_scan_done_ = false;
     bool                                               trigger_logged_          = false;
-    std::vector<gz::sim::Entity>                       tracked_robot_entities_;
+    bool                                               first_step_logged_       = false;
+    std::vector<TrackedRobot>                          tracked_robot_entities_;
     std::unordered_map<gz::sim::Entity, PrevRobotPose> prev_robot_poses_;
     std::vector<RobotObstacle2D>                       robot_scratch_;
 

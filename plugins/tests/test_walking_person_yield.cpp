@@ -392,6 +392,185 @@ TEST(WalkingPersonYieldTest, ScheduledClockLocksToWorldSimTimeAndTruthTickForces
         /*has_last_sample=*/true, /*actor_force_next_sync=*/false,
         /*publish_truth=*/true, /*force_next_truth=*/false,
         /*last_truth_pub_sim_s=*/1.000, /*truth_period_s=*/0.050));
+
+    // While waiting for a distance/position trigger, PreUpdate runs at physics tick rate (1 ms)
+    // so trigger latch spread stays well within <= 0.03 m even at 1.5 m/s robot speed.
+    EXPECT_TRUE(shouldRunWalkingPersonPreUpdate(
+        /*sim_time_s=*/1.041, /*last_apply_sim_s=*/1.040, /*min_update_dt_s=*/0.020,
+        /*has_last_sample=*/true, /*actor_force_next_sync=*/false,
+        /*publish_truth=*/true, /*force_next_truth=*/false,
+        /*last_truth_pub_sim_s=*/1.040, /*truth_period_s=*/0.050,
+        /*waiting_for_trigger=*/true));
+}
+
+TEST(WalkingPersonYieldTest, DistanceToPointAndLineTriggersWithRobotFilterAndFirstStepLog)
+{
+    // Helper parsers.
+    double px = 0.0, py = 0.0;
+    EXPECT_TRUE(parsePoint2DLine(" 4.5  -1.25 ", px, py));
+    EXPECT_DOUBLE_EQ(px, 4.5);
+    EXPECT_DOUBLE_EQ(py, -1.25);
+    EXPECT_FALSE(parsePoint2DLine("4.5", px, py));
+
+    double x1 = 0.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+    EXPECT_TRUE(parseLine2DLine("5.0 -2.0 5.0 2.0", x1, y1, x2, y2));
+    EXPECT_DOUBLE_EQ(x1, 5.0);
+    EXPECT_DOUBLE_EQ(y2, 2.0);
+    EXPECT_FALSE(parseLine2DLine("5.0 -2.0 5.0", x1, y1, x2, y2));
+
+    EXPECT_TRUE(parseOptionalModelNameCsv("   ").empty());
+    const auto filter_names = parseOptionalModelNameCsv(" trolley_cart , lifter_amr ");
+    ASSERT_EQ(filter_names.size(), 2u);
+    EXPECT_EQ(filter_names[0], "trolley_cart");
+    EXPECT_EQ(filter_names[1], "lifter_amr");
+
+    // 1. Point trigger with explicit robot-model filter and zero initial pause.
+    {
+        WalkingPersonConfig cfg{};
+        cfg.speed_mps = 1.2;
+        cfg.loop = false;
+        cfg.waypoints = {{8.0, 2.0, 0.0}, {8.0, -2.0, 0.0}};
+        cfg.trigger_distance_m = 3.0;
+        cfg.has_trigger_point = true;
+        cfg.trigger_point_x_m = 6.0;
+        cfg.trigger_point_y_m = 0.0;
+        cfg.trigger_robot_models = {"trolley_cart"};
+
+        WalkingPersonYieldController ctrl(cfg);
+        ASSERT_TRUE(ctrl.valid()) << ctrl.error();
+        EXPECT_FALSE(ctrl.triggered());
+        EXPECT_FALSE(ctrl.triggerRecord().valid);
+        EXPECT_FALSE(ctrl.firstStepRecord().valid);
+
+        // Non-matching robot inside 3.0 m must NOT trigger.
+        const std::vector<RobotObstacle2D> wrong_robot = {
+            {5.5, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM, 0.0, 0.0, 0.0, "lifter_amr"},
+        };
+        for (int i = 0; i < 50; ++i)
+        {
+            const WalkingPersonSample s = ctrl.step(0.001, wrong_robot);
+            EXPECT_FALSE(ctrl.triggered());
+            EXPECT_TRUE(s.paused);
+            EXPECT_NEAR(s.y_m, 2.0, 1e-9);
+        }
+
+        // Matching robot approaches at 1.5 m/s in 1 ms steps: crosses d <= 3.0 m at x = 3.000 m.
+        double rx = 2.0;
+        for (int i = 0; i < 1000; ++i)
+        {
+            rx += 1.5 * 0.001;
+            const std::vector<RobotObstacle2D> robots = {
+                {rx, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM, 1.5, 0.0, 0.0, "trolley_cart"},
+            };
+            ctrl.step(0.001, robots);
+            if (ctrl.firstStepRecord().valid)
+            {
+                break;
+            }
+        }
+        ASSERT_TRUE(ctrl.triggered());
+        ASSERT_TRUE(ctrl.triggerRecord().valid);
+        ASSERT_TRUE(ctrl.firstStepRecord().valid);
+        EXPECT_EQ(ctrl.triggerRecord().robot_name, "trolley_cart");
+        EXPECT_LE(ctrl.triggerRecord().target_distance_m, 3.0);
+        EXPECT_GT(ctrl.triggerRecord().target_distance_m, 2.995);
+        EXPECT_LE(ctrl.firstStepRecord().target_distance_m, 3.0);
+        EXPECT_GT(ctrl.firstStepRecord().target_distance_m, 2.990);
+
+        // Reset re-arms trigger and clears records.
+        ctrl.reset();
+        EXPECT_FALSE(ctrl.triggered());
+        EXPECT_FALSE(ctrl.triggerRecord().valid);
+        EXPECT_FALSE(ctrl.firstStepRecord().valid);
+    }
+
+    // 2. Infinite line vs finite segment trigger + initial waypoint pause_s > 0.
+    {
+        // Vertical line x = 6.0 from y = -1.0 to y = +1.0.
+        // Robot drives along y = 4.0 (3.0 m above segment top, but perpendicular distance to infinite line is |6 - x|).
+        WalkingPersonConfig inf_cfg{};
+        inf_cfg.speed_mps = 1.0;
+        inf_cfg.loop = false;
+        inf_cfg.waypoints = {{6.0, 2.0, 0.10}, {6.0, -2.0, 0.0}};  // 0.10 s pause before first step
+        inf_cfg.trigger_distance_m = 2.0;
+        inf_cfg.has_trigger_line = true;
+        inf_cfg.trigger_line_x1_m = 6.0;
+        inf_cfg.trigger_line_y1_m = -1.0;
+        inf_cfg.trigger_line_x2_m = 6.0;
+        inf_cfg.trigger_line_y2_m = 1.0;
+        inf_cfg.trigger_line_is_segment = false;
+
+        WalkingPersonConfig seg_cfg = inf_cfg;
+        seg_cfg.trigger_line_is_segment = true;
+
+        WalkingPersonYieldController inf_ctrl(inf_cfg);
+        WalkingPersonYieldController seg_ctrl(seg_cfg);
+        ASSERT_TRUE(inf_ctrl.valid()) << inf_ctrl.error();
+        ASSERT_TRUE(seg_ctrl.valid()) << seg_ctrl.error();
+
+        // At (4.0, 4.0): distance to infinite line x=6 is 2.0 m (triggers!),
+        // whereas distance to finite segment [(6,-1),(6,1)] is hypot(2, 3) = 3.606 m (does NOT trigger!).
+        const std::vector<RobotObstacle2D> robots_high = {
+            {4.0, 4.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM, 0.0, 0.0, 0.0, "lifter_amr"},
+        };
+        inf_ctrl.step(0.001, robots_high);
+        seg_ctrl.step(0.001, robots_high);
+        EXPECT_TRUE(inf_ctrl.triggered());
+        EXPECT_FALSE(seg_ctrl.triggered());
+        EXPECT_NEAR(inf_ctrl.triggerRecord().target_distance_m, 2.0, 1e-6);
+        // Because waypoint 0 has pause_s=0.10 s, first step hasn't happened yet.
+        EXPECT_FALSE(inf_ctrl.firstStepRecord().valid);
+
+        // Advance 0.12 s while robot moves to x = 4.12 (d = 1.88 m): first_step captures distance at first motion.
+        for (int i = 1; i <= 120; ++i)
+        {
+            const std::vector<RobotObstacle2D> moving = {
+                {4.0 + 0.001 * static_cast<double>(i), 4.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM, 1.0, 0.0, 0.0, "lifter_amr"},
+            };
+            inf_ctrl.step(0.001, moving);
+        }
+        ASSERT_TRUE(inf_ctrl.firstStepRecord().valid);
+        EXPECT_NEAR(inf_ctrl.firstStepRecord().target_distance_m, 1.90, 0.01);
+
+        // Finite segment triggers once robot comes within 2.0 m of segment endpoint (6, 1), e.g. (6.0, 2.9).
+        const std::vector<RobotObstacle2D> robots_seg_near = {
+            {6.0, 2.9, 0.0, kLifterHalfLengthM, kLifterHalfWidthM, 0.0, 0.0, 0.0, "lifter_amr"},
+        };
+        seg_ctrl.step(0.001, robots_seg_near);
+        EXPECT_TRUE(seg_ctrl.triggered());
+        EXPECT_NEAR(seg_ctrl.triggerRecord().target_distance_m, 1.9, 1e-6);
+    }
+
+    // 3. Invalid trigger configurations are rejected cleanly.
+    {
+        WalkingPersonConfig bad_no_target = makeStraightConfig(false);
+        bad_no_target.trigger_distance_m = 2.5;
+        WalkingPersonYieldController c1(bad_no_target);
+        EXPECT_FALSE(c1.valid());
+
+        WalkingPersonConfig bad_both = makeStraightConfig(false);
+        bad_both.trigger_distance_m = 2.5;
+        bad_both.has_trigger_point = true;
+        bad_both.has_trigger_line = true;
+        bad_both.trigger_line_x2_m = 1.0;
+        WalkingPersonYieldController c2(bad_both);
+        EXPECT_FALSE(c2.valid());
+
+        WalkingPersonConfig bad_degen_line = makeStraightConfig(false);
+        bad_degen_line.trigger_distance_m = 2.5;
+        bad_degen_line.has_trigger_line = true;
+        bad_degen_line.trigger_line_x1_m = 3.0;
+        bad_degen_line.trigger_line_y1_m = 1.0;
+        bad_degen_line.trigger_line_x2_m = 3.0;
+        bad_degen_line.trigger_line_y2_m = 1.0;
+        WalkingPersonYieldController c3(bad_degen_line);
+        EXPECT_FALSE(c3.valid());
+
+        WalkingPersonConfig bad_neg = makeStraightConfig(false);
+        bad_neg.trigger_distance_m = -1.0;
+        WalkingPersonYieldController c4(bad_neg);
+        EXPECT_FALSE(c4.valid());
+    }
 }
 
 }  // namespace

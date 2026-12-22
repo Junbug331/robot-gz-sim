@@ -68,9 +68,34 @@ public:
             !std::isfinite(cfg.yield_decel_mps2) || cfg.yield_decel_mps2 <= 0.0 ||
             !std::isfinite(cfg.yield_accel_mps2) || cfg.yield_accel_mps2 <= 0.0 ||
             !std::isfinite(cfg.yield_lateral_speed_mps) || cfg.yield_lateral_speed_mps <= 0.0 ||
-            !std::isfinite(cfg.trigger_robot_within_m) || cfg.trigger_robot_within_m < 0.0)
+            !std::isfinite(cfg.trigger_robot_within_m) || cfg.trigger_robot_within_m < 0.0 ||
+            !std::isfinite(cfg.trigger_distance_m) || cfg.trigger_distance_m < 0.0)
         {
             error_ = "yield and trigger parameters must be finite and within valid bounds";
+            return false;
+        }
+        if (cfg.has_trigger_point && cfg.has_trigger_line)
+        {
+            error_ = "cannot specify both trigger_point_xy and trigger_line_xy";
+            return false;
+        }
+        if (cfg.has_trigger_point && (!std::isfinite(cfg.trigger_point_x_m) || !std::isfinite(cfg.trigger_point_y_m)))
+        {
+            error_ = "trigger_point_xy coordinates must be finite";
+            return false;
+        }
+        if (cfg.has_trigger_line &&
+            (!std::isfinite(cfg.trigger_line_x1_m) || !std::isfinite(cfg.trigger_line_y1_m) ||
+             !std::isfinite(cfg.trigger_line_x2_m) || !std::isfinite(cfg.trigger_line_y2_m) ||
+             std::hypot(cfg.trigger_line_x2_m - cfg.trigger_line_x1_m,
+                        cfg.trigger_line_y2_m - cfg.trigger_line_y1_m) <= 1e-9))
+        {
+            error_ = "trigger_line_xy endpoints must be finite and distinct";
+            return false;
+        }
+        if (cfg.trigger_distance_m > 0.0 && !cfg.has_trigger_point && !cfg.has_trigger_line)
+        {
+            error_ = "trigger_distance_m > 0 requires trigger_point_xy or trigger_line_xy";
             return false;
         }
         if (cfg.waypoints.size() < 2)
