@@ -513,8 +513,8 @@ inline SweptLidarNoiseConfig makeSweptLidarRealismConfig(const std::string &prof
         cfg.max_range_m                = 25.0;
         cfg.range_noise_std_m          = 0.003;
         cfg.range_noise_per_m          = 0.0004;
-        cfg.range_bias_rw_std          = 0.0005;
-        cfg.range_bias_corr_time_s     = 120.0;
+        cfg.range_bias_rw_std          = 0.000018;
+        cfg.range_bias_corr_time_s     = 1200.0;
         cfg.edge_veiling_prob          = 0.15;
         cfg.edge_jump_m                = 0.25;
         cfg.edge_stray_prob            = 0.015;

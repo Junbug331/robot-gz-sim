@@ -372,6 +372,22 @@ class FidelityRegisterHonestyTests(unittest.TestCase):
         self.assertEqual(rows["A-DYN-7"][6].split()[0], "UNKNOWN")
         self.assertIn("verify_lifter_smallw_creep.py", rows["A-DYN-7"][3])
 
+        # Guard against calibration doc drift between FIDELITY.md, lifter_amr.urdf.xacro, and model.yaml.
+        import yaml
+
+        mdata = yaml.safe_load((MODULE_ROOT / "models" / "lifter_amr" / "model.yaml").read_text(encoding="utf-8"))
+        wb = f"{float(mdata['geometry']['wheel_base_m']):.3f}"
+        gr = f"{float(mdata['geometry']['gear_ratio']):.4f}"
+        root = ET.parse(LIFTER_XACRO).getroot()
+        args = {el.attrib["name"]: el.attrib.get("default", "") for el in root.findall(f"{{{XACRO_NS}}}arg")}
+        max_w = f"{float(args['max_wheel_radps']):.3f}"
+        self.assertIn(wb, rows["A-GEO-2"][3])
+        self.assertIn(gr, rows["A-GEO-2"][2])
+        self.assertIn("913", rows["A-DYN-1"][3])
+        self.assertIn(max_w, rows["A-DYN-4"][3])
+        self.assertIn("0.000018", rows["B-L2"][3])
+        self.assertIn("1200.0", rows["B-L2"][3])
+
 
 class SmallWCreepAnalysisTests(unittest.TestCase):
     def test_schedule_builder_and_yaw_unwrap(self) -> None:

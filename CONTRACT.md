@@ -40,7 +40,7 @@ Confined to loopback (`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, `ROS_DOMAIN_ID=
 External consumers query models and worlds strictly through these commands rather than reading `models/` or `worlds/` directly:
 
 - `scripts/run_gazebo_sim.sh --version` — print module, wire protocol, and model schema versions.
-- `scripts/run_gazebo_sim.sh --list-models` (alias `--list-robots`) — list built-in model stems (`arm_amr`, `dual_lidar_amr`, `generic_diff_drive`, `compact_amr_wb474`, `compact_amr_wb461`, `lifter_amr`, `trolley_cart`).
+- `scripts/run_gazebo_sim.sh --list-models` (alias `--list-robots`) — list built-in model stems (`arm_amr`, `compact_amr_wb461`, `compact_amr_wb474`, `dual_lidar_amr`, `generic_diff_drive`, `lifter_amr`, `tb3_burger_omx`, `tb3_pi_omx`, `tb3_pi_so101`, `trolley_cart`).
 - `scripts/run_gazebo_sim.sh --list-worlds [--json]` — list built-in world SDF paths (pass `--json` for structured metadata).
 - `scripts/run_gazebo_sim.sh --describe-models --json` — emit machine-readable JSON specs for all built-in models.
 - `scripts/run_gazebo_sim.sh --export-urdf <model> --out <path> [-- <xacro_args...>]` — expand a built-in model's URDF via `xacro`.

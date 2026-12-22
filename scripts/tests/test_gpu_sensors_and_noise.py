@@ -1037,7 +1037,11 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
 
     def test_gpu_lidar_ghost_topic_and_cli_flags_wired_from_sensor_nodes(self) -> None:
         """sensor_nodes.py wires /gazebo_sim/fault/lidar_ghost and all missing realism CLI flags."""
-        src = (SCRIPTS_DIR / "gpu_lidar_swept_composer.py").read_text(encoding="utf-8")
+        src = (
+            (SCRIPTS_DIR / "gpu_lidar_swept_composer.py").read_text(encoding="utf-8")
+            + "\n"
+            + (SCRIPTS_DIR / "gpu_lidar_composer_util.py").read_text(encoding="utf-8")
+        )
         self.assertIn('default="/gazebo_sim/fault/lidar_ghost"', src)
         for flag in (
             "--edge-jump-m",

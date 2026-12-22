@@ -35,6 +35,19 @@ class TestCppFileSizeBudget(unittest.TestCase):
             f"Production C++ file(s) exceed {MAX_PROD_CPP_LINES} lines: {oversized}",
         )
 
+    def test_bridge_python_scripts_within_line_budget(self) -> None:
+        scripts_dir = REPO_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts"
+        oversized: list[str] = []
+        for path in sorted(scripts_dir.glob("*.py")):
+            lines = len(path.read_text(encoding="utf-8").splitlines())
+            if lines > MAX_PROD_CPP_LINES:
+                oversized.append(f"{path.relative_to(REPO_ROOT)}: {lines} lines")
+        self.assertEqual(
+            oversized,
+            [],
+            f"Bridge Python script(s) exceed {MAX_PROD_CPP_LINES} lines: {oversized}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
