@@ -51,7 +51,27 @@ class RobotImuDefaultsTests(unittest.TestCase):
         self.assertAlmostEqual(float(r93["imu_accel_scale"]), 1.0353, places=4)
         self.assertAlmostEqual(float(r93["imu_gyro_scale"]), 0.9930, places=4)
         self.assertAlmostEqual(float(r93["imu_gyro_bias_init_std_rad_s"]), 0.00004, places=5)
+        self.assertAlmostEqual(float(r93["imu_gyro_bias_rw_std"]), 0.000012, places=7)
+        self.assertAlmostEqual(float(r93["imu_gyro_bias_rw_bound_rad_s"]), 0.00020, places=6)
         self.assertAlmostEqual(float(r93["imu_latency_jitter_s"]), 0.0002, places=4)
+
+        # Regression for seed 55204 (unbounded 0.0002 rad/s/sqrt(s) drifted to 0.33 deg/s over 250 s):
+        # verify bounded RW keeps every seed far below 0.025 deg/s over 300 s.
+        import math, random
+        rw_std = float(r93["imu_gyro_bias_rw_std"])
+        rw_bound = float(r93["imu_gyro_bias_rw_bound_rad_s"])
+        init_std = float(r93["imu_gyro_bias_init_std_rad_s"])
+        dt_s = 1.0 / 106.26
+        root_dt = math.sqrt(dt_s)
+        max_abs_deg_s = 0.0
+        for seed in (55201, 55202, 55203, 55204, 55205, 2386444535, 1, 42, 999):
+            rng = random.Random(seed)
+            origin = rng.gauss(0.0, init_std)
+            b = origin
+            for _ in range(int(300.0 / dt_s)):
+                b = max(origin - rw_bound, min(origin + rw_bound, b + rw_std * root_dt * rng.gauss(0.0, 1.0)))
+                max_abs_deg_s = max(max_abs_deg_s, abs(math.degrees(b)))
+        self.assertLess(max_abs_deg_s, 0.025, f"lifter gyro bias excursion too large: {max_abs_deg_s:.4f} deg/s")
 
         r85 = yaml.safe_load((MODELS_DIR / "trolley_cart" / "launch_defaults.yaml").read_text(encoding="utf-8"))
         self.assertAlmostEqual(float(r85["imu_accel_noise_std_mps2"]), 0.0082, places=4)

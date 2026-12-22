@@ -83,6 +83,8 @@ def load_robot_defaults(robot: str, models_root: str) -> dict:
         "imu_gyro_noise_std_rad_s": float(data.get("imu_gyro_noise_std_rad_s", 0.002)),
         "imu_accel_bias_rw_std": float(data.get("imu_accel_bias_rw_std", 0.001)),
         "imu_gyro_bias_rw_std": float(data.get("imu_gyro_bias_rw_std", 0.0002)),
+        "imu_accel_bias_rw_bound_mps2": float(data.get("imu_accel_bias_rw_bound_mps2", 0.0)),
+        "imu_gyro_bias_rw_bound_rad_s": float(data.get("imu_gyro_bias_rw_bound_rad_s", 0.0)),
         "imu_accel_bias_init_std_mps2": float(data.get("imu_accel_bias_init_std_mps2", 0.0)),
         "imu_gyro_bias_init_std_rad_s": float(data.get("imu_gyro_bias_init_std_rad_s", 0.0)),
         "imu_orient_rp_noise_std_rad": float(data.get("imu_orient_rp_noise_std_rad", 0.0)),

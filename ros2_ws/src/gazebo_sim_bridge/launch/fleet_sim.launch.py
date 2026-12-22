@@ -286,6 +286,8 @@ def _build_fleet_actions(context, *args, **kwargs):
                     "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
                     "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
                     "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
+                    "accel_bias_rw_bound_mps2": defaults["imu_accel_bias_rw_bound_mps2"],
+                    "gyro_bias_rw_bound_rad_s": defaults["imu_gyro_bias_rw_bound_rad_s"],
                     "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
                     "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
                     "accel_bias_m_s2": list(defaults["imu_accel_bias_m_s2"]),
