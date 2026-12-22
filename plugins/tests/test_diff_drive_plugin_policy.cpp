@@ -1915,6 +1915,87 @@ TEST(DiffDriveFidelityPolicy, PublishWindowVelocityAveragesBrownianNoiseAndLurch
     }
 }
 
+TEST(DiffDrivePluginPolicy, CommandDelayLineDelaysLiveCommandsFlushesOnWatchdogAndQuantizesVel)
+{
+    using namespace std::chrono_literals;
+    RigFixture              rig;
+    DiffDriveFidelityPlugin plugin;
+    const std::string       tag = "cmd_delay_quant_" + gz::transport::Uuid().ToString();
+    const std::string       xml =
+        "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+        "<cmd_topic>/test/" + tag + "/cmd</cmd_topic>"
+        "<state_topic>/test/" + tag + "/state</state_topic>"
+        "<ground_truth_topic>/test/" + tag + "/gt</ground_truth_topic>"
+        "<fault_topic>/test/" + tag + "/fault</fault_topic>"
+        "<accel_limit_rad_s2>200.0</accel_limit_rad_s2>"
+        "<decel_limit_rad_s2>200.0</decel_limit_rad_s2>"
+        "<max_wheel_speed_rad_s>37.0</max_wheel_speed_rad_s>"
+        "<tau_motor_s>0.001</tau_motor_s>"
+        "<cmd_delay_s>0.025</cmd_delay_s>"
+        "<vel_quant_rad_s>0.007778</vel_quant_rad_s>"
+        "<deadband_rad_s>0.01</deadband_rad_s>"
+        "<default_watchdog_ms>100</default_watchdog_ms>"
+        "<state_rate_hz>50.0</state_rate_hz>"
+        "<encoder_ticks_per_rev>0</encoder_ticks_per_rev>"
+        "<delta_r_left>0.0</delta_r_left>"
+        "<delta_r_right>0.0</delta_r_right>"
+        "<effective_wheelbase_scale>1.0</effective_wheelbase_scale>"
+        "<slip_noise_lon_std>0.0</slip_noise_lon_std>"
+        "<slip_noise_yaw_std>0.0</slip_noise_yaw_std>"
+        "</plugin>";
+    plugin.Configure(rig.model_ent, parsePluginElement(xml), rig.ecm, rig.event_mgr);
+
+    gz::transport::Node                  node;
+    std::mutex                           mutex;
+    std::condition_variable              cv;
+    std::vector<PluginWheelStatePacket>  states;
+    std::function<void(const gz::msgs::Bytes &)> on_state = [&](const gz::msgs::Bytes &msg) {
+        PluginWheelStatePacket pkt;
+        if (decodePluginWheelState(msg.data(), pkt))
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            states.push_back(pkt);
+            cv.notify_all();
+        }
+    };
+    ASSERT_TRUE(node.Subscribe("/test/" + tag + "/state", on_state));
+
+    // Inject live command at t=10 ms: must stay 0 before t=35 ms (25 ms delay) and activate at t>=35 ms.
+    const int64_t now_ns = steadyNowNs();
+    for (int64_t ms = 1; ms <= 45; ++ms)
+    {
+        if (ms == 10 || ms == 30)
+        {
+            PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 100u, 10.0, 10.0, 200.0, 200.0, now_ns));
+        }
+        plugin.PreUpdate(makeStep(ms, 1), rig.ecm);
+        if (ms < 35)
+        {
+            EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0) << "cmd leaked early at ms=" << ms;
+        }
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {0.01 * ms});
+        rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {0.01 * ms});
+        plugin.PostUpdate(makeStep(ms, 1), rig.ecm);
+    }
+    EXPECT_GT(rig.jointCmd(rig.left_joint), 1.0);
+
+    // Watchdog expires at t=135 ms (> 100 ms after last cmd at t=30 ms): delay line MUST flush immediately
+    // and decelerate toward 0 without waiting another 25 ms.
+    const double vel_before_wd = rig.jointCmd(rig.left_joint);
+    plugin.PreUpdate(makeStep(140, 1), rig.ecm);
+    EXPECT_LT(rig.jointCmd(rig.left_joint), vel_before_wd);
+
+    // Verify published velocity is quantized to exact multiples of 0.007778 rad/s.
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.size() >= 2u; }));
+    const double q = 0.007778;
+    for (const auto &st : states)
+    {
+        const double rem = std::abs(st.left_vel_rad_s - std::round(st.left_vel_rad_s / q) * q);
+        EXPECT_LT(rem, 1e-9) << "unquantized velocity " << st.left_vel_rad_s;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv)

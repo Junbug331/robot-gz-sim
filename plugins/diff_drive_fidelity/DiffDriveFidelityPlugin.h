@@ -21,6 +21,7 @@
 #include "DiffDriveEncoderModel.h"
 #include "DiffDriveFidelityConfig.h"
 #include "gazebo_sim_policy/BatteryDischargeModel.h"
+#include "gazebo_sim_policy/MotorCommandDelayLine.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 #include "gazebo_sim_policy/WheelSpeedTorqueController.h"
 
@@ -106,7 +107,7 @@ private:
     void   onResetMsg(const gz::msgs::Empty &msg);
     void   warnWheelCmdRefused(const std::string &detail);
     double stepAxisVelocity(double current, double target, double accel_lim, double decel_lim, double dt_s) const;
-    void   publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask,
+    void   publishWheelState(int64_t sim_ns, double pub_dt_s, bool enabled, uint32_t fault_mask,
                              double left_vel_rad_s, double right_vel_rad_s);
     void   publishGroundTruth(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s);
 
@@ -148,6 +149,7 @@ private:
     BatteryDischargeModel      battery_model_;
     StandstillHoldController   standstill_hold_;
     WheelSpeedTorqueController wheel_torque_ctrl_;
+    MotorCommandDelayLine      cmd_delay_line_;
 
     std::mutex      cmd_mutex_;
     CommandState    pending_cmd_;

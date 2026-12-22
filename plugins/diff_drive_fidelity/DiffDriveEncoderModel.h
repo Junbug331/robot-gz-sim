@@ -30,6 +30,8 @@ public:
     void step(const DiffDriveFidelityConfig &cfg, double phys_left_rad, double phys_right_rad,
               double dt_s, double slip_multiplier, bool encoder_dropout, int64_t sim_ns = 0);
     void consumePublishWindow(double pub_dt_s, double &left_vel_rad_s, double &right_vel_rad_s);
+    void filterAndQuantizeVelocity(const DiffDriveFidelityConfig &cfg, double pub_dt_s,
+                                   double &left_vel_rad_s, double &right_vel_rad_s);
     void resolvePublishedSample(double &pos_left_rad, double &pos_right_rad,
                                 double &vel_left_rad_s, double &vel_right_rad_s) const;
 
@@ -45,6 +47,9 @@ private:
     double                  accum_d_enc_right_  = 0.0;
     double                  accum_dt_s_         = 0.0;
     uint32_t                accum_steps_        = 0u;
+    bool                    have_filt_vel_      = false;
+    double                  filt_left_vel_      = 0.0;
+    double                  filt_right_vel_     = 0.0;
     WheelEncoderOutput      out_;
     DiffDriveOdomNoiseModel noise_model_{0x44445256u};
     AsyncWheelClockModel    async_clock_;

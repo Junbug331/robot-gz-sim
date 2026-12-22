@@ -14,8 +14,8 @@ geometry:
   handle_top_z_m: 0.760
 limits:
   max_wheel_speed_rad_s: 37.638
-  default_stop_decel_rad_s2: 59.064
-  max_watchdog_stop_s: 0.993
+  default_stop_decel_rad_s2: 130.0
+  max_watchdog_stop_s: 0.346
 sensors:
   lidar_0:
     upside_down: true

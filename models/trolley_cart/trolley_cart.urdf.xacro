@@ -71,11 +71,21 @@
   <xacro:arg name="start_stop_lurch_bias_rad" default="0.004"/>
   <xacro:arg name="use_torque_control" default="true"/>
   <xacro:arg name="caster_asymmetry" default="true"/>
-  <xacro:arg name="wheel_kp" default="20.0"/>
-  <xacro:arg name="wheel_ki" default="45.0"/>
+  <xacro:arg name="wheel_kp" default="3.8"/>
+  <xacro:arg name="wheel_ki" default="32.0"/>
   <xacro:arg name="max_wheel_torque_nm" default="20.0"/>
+  <xacro:arg name="max_brake_torque_nm" default="24.0"/>
+  <xacro:arg name="no_load_wheel_rad_s" default="48.0"/>
+  <xacro:arg name="tau_current_s" default="0.008"/>
+  <xacro:arg name="integrator_limit_nm" default="12.0"/>
+  <xacro:arg name="standstill_integrator_tau_s" default="0.20"/>
+  <xacro:arg name="cmd_delay_s" default="0.018"/>
+  <xacro:arg name="vel_quant_rad_s" default="0.007778"/>
+  <xacro:arg name="vel_filter_tau_s" default="0.012"/>
   <xacro:arg name="wheel_drag_bias_left_nm" default="0.08"/>
   <xacro:arg name="wheel_drag_bias_right_nm" default="0.03"/>
+  <xacro:arg name="drive_wheel_mu1" default="0.64"/>
+  <xacro:arg name="drive_wheel_mu2" default="0.68"/>
 
   <xacro:property name="wb" value="0.288"/>
   <xacro:property name="wr" value="0.0855"/>
@@ -105,8 +115,18 @@
   <xacro:property name="w_kp" value="${float('$(arg wheel_kp)')}"/>
   <xacro:property name="w_ki" value="${float('$(arg wheel_ki)')}"/>
   <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
+  <xacro:property name="w_max_brk_tq" value="${float('$(arg max_brake_torque_nm)')}"/>
+  <xacro:property name="w_no_load" value="${0.0 if zs else float('$(arg no_load_wheel_rad_s)')}"/>
+  <xacro:property name="w_tau_curr" value="${0.0 if zs else float('$(arg tau_current_s)')}"/>
+  <xacro:property name="w_int_lim" value="${float('$(arg integrator_limit_nm)')}"/>
+  <xacro:property name="w_ss_int_tau" value="${float('$(arg standstill_integrator_tau_s)')}"/>
+  <xacro:property name="w_cmd_delay" value="${0.0 if zs else float('$(arg cmd_delay_s)')}"/>
+  <xacro:property name="w_vel_quant" value="${0.0 if zs else float('$(arg vel_quant_rad_s)')}"/>
+  <xacro:property name="w_vel_filt" value="${0.0 if zs else float('$(arg vel_filter_tau_s)')}"/>
   <xacro:property name="w_drag_l" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_left_nm)')}"/>
   <xacro:property name="w_drag_r" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_right_nm)')}"/>
+  <xacro:property name="dw_mu1" value="${1.4 if zs else float('$(arg drive_wheel_mu1)')}"/>
+  <xacro:property name="dw_mu2" value="${1.2 if zs else float('$(arg drive_wheel_mu2)')}"/>
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
@@ -201,8 +221,8 @@
       <dynamics damping="0.05" friction="0.02"/>
     </joint>
     <gazebo reference="${prefix}_wheel_link">
-      <mu1>1.4</mu1>
-      <mu2>1.2</mu2>
+      <mu1>${dw_mu1}</mu1>
+      <mu2>${dw_mu2}</mu2>
       <kp>500000.0</kp>
       <kd>10.0</kd>
     </gazebo>
@@ -383,14 +403,17 @@
       <delta_r_left>${dr_l}</delta_r_left>
       <delta_r_right>${dr_r}</delta_r_right>
       <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
-      <accel_limit_rad_s2>59.064</accel_limit_rad_s2>
-      <decel_limit_rad_s2>59.064</decel_limit_rad_s2>
+      <accel_limit_rad_s2>130.0</accel_limit_rad_s2>
+      <decel_limit_rad_s2>130.0</decel_limit_rad_s2>
       <max_wheel_speed_rad_s>37.638</max_wheel_speed_rad_s>
-      <tau_motor_s>0.045</tau_motor_s>
+      <tau_motor_s>0.008</tau_motor_s>
+      <cmd_delay_s>${w_cmd_delay}</cmd_delay_s>
       <deadband_rad_s>0.01</deadband_rad_s>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
       <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
       <encoder_ticks_per_rev>${enc_ticks}</encoder_ticks_per_rev>
+      <vel_quant_rad_s>${w_vel_quant}</vel_quant_rad_s>
+      <vel_filter_tau_s>${w_vel_filt}</vel_filter_tau_s>
       <slip_noise_lon_std>${slip_lon}</slip_noise_lon_std>
       <slip_noise_yaw_std>${slip_yaw}</slip_noise_yaw_std>
       <slip_bias_lon_rw_std>${bias_lon_rw}</slip_bias_lon_rw_std>
@@ -401,6 +424,11 @@
       <wheel_kp>${w_kp}</wheel_kp>
       <wheel_ki>${w_ki}</wheel_ki>
       <max_wheel_torque_nm>${w_max_tq}</max_wheel_torque_nm>
+      <max_brake_torque_nm>${w_max_brk_tq}</max_brake_torque_nm>
+      <no_load_wheel_rad_s>${w_no_load}</no_load_wheel_rad_s>
+      <tau_current_s>${w_tau_curr}</tau_current_s>
+      <integrator_limit_nm>${w_int_lim}</integrator_limit_nm>
+      <standstill_integrator_tau_s>${w_ss_int_tau}</standstill_integrator_tau_s>
       <wheel_drag_bias_left_nm>${w_drag_l}</wheel_drag_bias_left_nm>
       <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
       <bus_voltage_v>31.62</bus_voltage_v>

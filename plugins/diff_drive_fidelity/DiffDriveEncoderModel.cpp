@@ -31,6 +31,9 @@ void DiffDriveEncoderModel::reset(uint32_t seed, const AsyncWheelClockConfig &as
     accum_d_enc_right_  = 0.0;
     accum_dt_s_         = 0.0;
     accum_steps_        = 0u;
+    have_filt_vel_      = false;
+    filt_left_vel_      = 0.0;
+    filt_right_vel_     = 0.0;
     out_                = WheelEncoderOutput{};
     noise_model_.reset(seed);
     async_clock_.reset(async_cfg, seed);
@@ -122,6 +125,33 @@ void DiffDriveEncoderModel::consumePublishWindow(double pub_dt_s, double &left_v
     accum_d_enc_right_ = 0.0;
     accum_dt_s_        = 0.0;
     accum_steps_       = 0u;
+}
+
+void DiffDriveEncoderModel::filterAndQuantizeVelocity(const DiffDriveFidelityConfig &cfg, double pub_dt_s,
+                                                      double &left_vel_rad_s, double &right_vel_rad_s)
+{
+    if (cfg.vel_filter_tau_s > 1e-6 && pub_dt_s > 0.0)
+    {
+        if (!have_filt_vel_)
+        {
+            filt_left_vel_  = left_vel_rad_s;
+            filt_right_vel_ = right_vel_rad_s;
+            have_filt_vel_  = true;
+        }
+        else
+        {
+            const double alpha = 1.0 - std::exp(-pub_dt_s / cfg.vel_filter_tau_s);
+            filt_left_vel_ += alpha * (left_vel_rad_s - filt_left_vel_);
+            filt_right_vel_ += alpha * (right_vel_rad_s - filt_right_vel_);
+        }
+        left_vel_rad_s  = filt_left_vel_;
+        right_vel_rad_s = filt_right_vel_;
+    }
+    if (cfg.vel_quant_rad_s > 1e-9)
+    {
+        left_vel_rad_s  = std::round(left_vel_rad_s / cfg.vel_quant_rad_s) * cfg.vel_quant_rad_s;
+        right_vel_rad_s = std::round(right_vel_rad_s / cfg.vel_quant_rad_s) * cfg.vel_quant_rad_s;
+    }
 }
 
 void DiffDriveEncoderModel::resolvePublishedSample(double &pos_left_rad, double &pos_right_rad,

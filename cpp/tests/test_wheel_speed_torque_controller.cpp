@@ -1,3 +1,4 @@
+#include "gazebo_sim_policy/MotorCommandDelayLine.h"
 #include "gazebo_sim_policy/WheelSpeedTorqueController.h"
 
 #include <algorithm>
@@ -589,6 +590,110 @@ TEST(WheelSpeedTorqueControllerTest, CoastModeAppliesOnlyPassiveDragWhileActiveB
     }
     EXPECT_NEAR(v_tb3_l, 5.0, 0.05);
     EXPECT_NEAR(v_tb3_r, 5.0, 0.05);
+}
+
+TEST(WheelSpeedTorqueControllerTest, MotorCommandDelayLineBuffersDelaysAndFlushesOnReset)
+{
+    MotorCommandDelayLine dl;
+    dl.configure(0.0);
+    DelayedWheelCommand c0{true, false, 10.0, 10.0, 100.0, 100.0};
+    auto                out0 = dl.step(1000000LL, c0);
+    EXPECT_TRUE(out0.active);
+    EXPECT_DOUBLE_EQ(out0.left_vel_rad_s, 10.0);
+
+    // 30 ms transport delay at 1 kHz: command injected at t=10 ms emerges at t=40 ms.
+    dl.configure(0.030);
+    EXPECT_NEAR(dl.delayS(), 0.030, 1e-9);
+    for (int ms = 0; ms < 60; ++ms)
+    {
+        DelayedWheelCommand in{};
+        in.active          = (ms >= 10);
+        in.left_vel_rad_s  = (ms >= 10) ? 12.0 : 0.0;
+        in.right_vel_rad_s = (ms >= 10) ? 12.0 : 0.0;
+        const auto eff     = dl.step(static_cast<int64_t>(ms) * 1000000LL, in);
+        if (ms < 40)
+        {
+            EXPECT_DOUBLE_EQ(eff.left_vel_rad_s, 0.0) << "early release at ms=" << ms;
+        }
+        else
+        {
+            EXPECT_DOUBLE_EQ(eff.left_vel_rad_s, 12.0) << "missed release at ms=" << ms;
+        }
+    }
+
+    // Immediate reset flush clears buffered commands (safety braking path).
+    dl.reset();
+    DelayedWheelCommand zero{};
+    const auto          flushed = dl.step(61000000LL, zero);
+    EXPECT_FALSE(flushed.active);
+    EXPECT_DOUBLE_EQ(flushed.left_vel_rad_s, 0.0);
+}
+
+TEST(WheelSpeedTorqueControllerTest, BackEmfEnvelopeAsymmetricBrakeTorqueCurrentLagAndPiRebound)
+{
+    WheelTorqueControlConfig cfg{};
+    cfg.enabled              = true;
+    cfg.kp_nm_per_rad_s      = 4.8;
+    cfg.ki_nm_per_rad        = 32.0;
+    cfg.max_wheel_torque_nm  = 20.0;
+    cfg.max_brake_torque_nm  = 24.0;
+    cfg.no_load_wheel_rad_s  = 48.0;
+    cfg.tau_current_s        = 0.0;
+    cfg.integrator_limit_nm  = 12.0;
+    std::string why;
+    ASSERT_TRUE(validateWheelTorqueControlConfig(cfg, why)) << why;
+
+    // 1. Back-EMF reduces motoring ceiling at high speed (24 rad/s = 50% of 48 rad/s -> 10 N*m),
+    //    while full max_brake_torque_nm (24 N*m) stays available when braking from +24 rad/s.
+    WheelSpeedTorqueController ctrl(cfg);
+    const auto motoring = ctrl.step(WheelDriveMode::Driven, 35.0, 35.0, 24.0, 24.0, 0.001);
+    EXPECT_NEAR(motoring.left_torque_nm, 10.0, 1e-9);
+    EXPECT_TRUE(motoring.left_saturated);
+
+    ctrl.resetState();
+    const auto braking = ctrl.step(WheelDriveMode::Driven, 0.0, 0.0, 24.0, 24.0, 0.001);
+    EXPECT_NEAR(braking.left_torque_nm, -24.0, 1e-9);
+    EXPECT_TRUE(braking.left_saturated);
+
+    // 2. Current-loop lag smooths step torque rise without overshoot.
+    cfg.tau_current_s = 0.008;
+    WheelSpeedTorqueController lag_ctrl(cfg);
+    const auto                 t1 = lag_ctrl.step(WheelDriveMode::Driven, 10.0, 10.0, 0.0, 0.0, 0.001);
+    const auto                 t2 = lag_ctrl.step(WheelDriveMode::Driven, 10.0, 10.0, 0.0, 0.0, 0.001);
+    EXPECT_GT(t1.left_torque_nm, 0.0);
+    EXPECT_LT(t1.left_torque_nm, 4.0);
+    EXPECT_GT(t2.left_torque_nm, t1.left_torque_nm);
+
+    // 3. Linear 2.0 m/s^2 (23.39 rad/s^2) braking ramp to zero produces measurable physical PI reverse rebound
+    //    on trolley linear reflected inertia J_lin = 0.116 kg*m^2 and then settles cleanly back to zero.
+    WheelSpeedTorqueController ramp_ctrl(cfg);
+    constexpr double           kJLin = 0.116;
+    constexpr double           kDt   = 0.001;
+    double                     w     = 23.392;  // 2.0 m/s at r = 0.0855 m
+    double                     min_w = w;
+    for (int ms = 0; ms < 1600; ++ms)
+    {
+        const double tgt = std::max(0.0, 23.392 - 23.392 * (static_cast<double>(ms) * kDt));
+        const auto   out = ramp_ctrl.step(WheelDriveMode::Driven, tgt, tgt, w, w, kDt);
+        w += (out.left_torque_nm / kJLin) * kDt;
+        if (ms >= 980) min_w = std::min(min_w, w);
+    }
+    EXPECT_LT(min_w, -0.15) << "expected physical PI reverse rebound when 2 m/s^2 ramp hits zero";
+    EXPECT_GT(min_w, -1.50) << "reverse rebound must remain bounded";
+    EXPECT_NEAR(w, 0.0, 0.05) << "wheel must settle cleanly back to standstill";
+
+    // 4. Invalid negative / NaN new config fields are rejected.
+    auto checkBad = [](auto mutate) {
+        WheelTorqueControlConfig c{};
+        c.enabled = true;
+        mutate(c);
+        std::string r;
+        EXPECT_FALSE(validateWheelTorqueControlConfig(c, r));
+    };
+    checkBad([](auto &c) { c.max_brake_torque_nm = -1.0; });
+    checkBad([](auto &c) { c.no_load_wheel_rad_s = -5.0; });
+    checkBad([](auto &c) { c.tau_current_s = -0.01; });
+    checkBad([](auto &c) { c.integrator_limit_nm = std::numeric_limits<double>::quiet_NaN(); });
 }
 
 }  // namespace

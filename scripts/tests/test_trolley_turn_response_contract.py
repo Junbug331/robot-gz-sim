@@ -53,15 +53,19 @@ class TrolleyTurnResponseContractTests(unittest.TestCase):
         args = {el.attrib["name"]: el.attrib.get("default", "") for el in root.findall(f"{{{XACRO_NS}}}arg")}
         kp = float(args["wheel_kp"])
         ki = float(args["wheel_ki"])
-        self.assertAlmostEqual(kp, 20.0, places=4)
-        self.assertAlmostEqual(ki, 45.0, places=4)
+        self.assertAlmostEqual(kp, 3.8, places=4)
+        self.assertAlmostEqual(ki, 32.0, places=4)
         self.assertEqual(args["use_torque_control"], "true")
+        self.assertAlmostEqual(float(args["cmd_delay_s"]), 0.018, places=4)
+        self.assertAlmostEqual(float(args["vel_quant_rad_s"]), 0.007778, places=6)
+        self.assertAlmostEqual(float(args["drive_wheel_mu1"]), 0.64, places=4)
+        self.assertAlmostEqual(float(args["drive_wheel_mu2"]), 0.68, places=4)
 
-        # Forward dynamics and watchdog-stop invariants must stay untouched.
+        # Forward braking dynamics and watchdog-stop invariants calibrated from real kt-cart-85 hard-brake logs.
         plugin = next(p for p in root.findall(".//plugin") if p.attrib.get("name") == "gazebo_sim::DiffDriveFidelityPlugin")
-        self.assertAlmostEqual(float(plugin.findtext("tau_motor_s", "0")), 0.045, places=6)
-        self.assertAlmostEqual(float(plugin.findtext("accel_limit_rad_s2", "0")), 59.064, places=4)
-        self.assertAlmostEqual(float(plugin.findtext("decel_limit_rad_s2", "0")), 59.064, places=4)
+        self.assertAlmostEqual(float(plugin.findtext("tau_motor_s", "0")), 0.008, places=6)
+        self.assertAlmostEqual(float(plugin.findtext("accel_limit_rad_s2", "0")), 130.0, places=4)
+        self.assertAlmostEqual(float(plugin.findtext("decel_limit_rad_s2", "0")), 130.0, places=4)
         self.assertAlmostEqual(float(plugin.findtext("max_wheel_speed_rad_s", "0")), 37.638, places=4)
 
         # Drive-wheel inertial tensor: positive definite, triangle inequality, 1 ms explicit PI stability.

@@ -54,12 +54,17 @@ StandstillHoldConfig DiffDriveFidelityPlugin::buildHoldConfig() const
 WheelTorqueControlConfig DiffDriveFidelityPlugin::buildTorqueControlConfig() const
 {
     WheelTorqueControlConfig tc;
-    tc.enabled             = cfg_.use_torque_control;
-    tc.kp_nm_per_rad_s     = cfg_.wheel_kp;
-    tc.ki_nm_per_rad       = cfg_.wheel_ki;
-    tc.max_wheel_torque_nm = cfg_.max_wheel_torque_nm;
-    tc.drag_bias_left_nm   = cfg_.wheel_drag_bias_left_nm;
-    tc.drag_bias_right_nm  = cfg_.wheel_drag_bias_right_nm;
+    tc.enabled                     = cfg_.use_torque_control;
+    tc.kp_nm_per_rad_s             = cfg_.wheel_kp;
+    tc.ki_nm_per_rad               = cfg_.wheel_ki;
+    tc.max_wheel_torque_nm         = cfg_.max_wheel_torque_nm;
+    tc.max_brake_torque_nm         = cfg_.max_brake_torque_nm;
+    tc.no_load_wheel_rad_s         = cfg_.no_load_wheel_rad_s;
+    tc.tau_current_s               = cfg_.tau_current_s;
+    tc.integrator_limit_nm         = cfg_.integrator_limit_nm;
+    tc.standstill_integrator_tau_s = cfg_.standstill_integrator_tau_s;
+    tc.drag_bias_left_nm           = cfg_.wheel_drag_bias_left_nm;
+    tc.drag_bias_right_nm          = cfg_.wheel_drag_bias_right_nm;
     return tc;
 }
 
@@ -162,6 +167,7 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
+    cmd_delay_line_.configure(cfg_.cmd_delay_s);
     fault_voltage_sag_v_.store(cfg_.fault_voltage_sag_v, std::memory_order_release);
     fault_encoder_dropout_.store(cfg_.fault_encoder_dropout, std::memory_order_release);
     fault_overtemp_stop_.store(cfg_.fault_overtemp_stop, std::memory_order_release);
@@ -199,6 +205,9 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " hold_torque_nm=" << cfg_.hold_at_dock_torque_nm
           << " torque_ctrl=" << (cfg_.use_torque_control ? 1 : 0)
           << " max_torque_nm=" << cfg_.max_wheel_torque_nm
+          << " cmd_delay_s=" << cfg_.cmd_delay_s
+          << " tau_current_s=" << cfg_.tau_current_s
+          << " vel_quant=" << cfg_.vel_quant_rad_s
           << " async_dual_clock_hz=" << cfg_.wheel_async_dual_clock_hz
           << " fault_topics=[" << sag_topic << "," << enc_topic << "," << ot_topic << "]"
           << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
@@ -235,6 +244,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         active_cmd_           = CommandState{};
         was_active_           = false;
         last_applied_enabled_ = false;
+        cmd_delay_line_.reset();
         return;
     }
 
@@ -266,6 +276,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         applied_right_rad_s_  = 0.0;
         standstill_hold_.disengage();
         wheel_torque_ctrl_.resetState();
+        cmd_delay_line_.reset();
         last_hold_engaged_    = false;
         last_hold_left_nm_    = 0.0;
         last_hold_right_nm_   = 0.0;
@@ -359,6 +370,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         applied_right_rad_s_  = 0.0;
         standstill_hold_.disengage();
         wheel_torque_ctrl_.resetState();
+        cmd_delay_line_.reset();
         last_hold_engaged_    = false;
         last_hold_left_nm_    = 0.0;
         last_hold_right_nm_   = 0.0;
@@ -394,13 +406,50 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
     was_active_           = active;
     last_applied_enabled_ = active;
 
-    double tgt_l = active ? active_cmd_.left_vel_rad_s : 0.0;
-    double tgt_r = active ? active_cmd_.right_vel_rad_s : 0.0;
+    double raw_tgt_l = active ? active_cmd_.left_vel_rad_s : 0.0;
+    double raw_tgt_r = active ? active_cmd_.right_vel_rad_s : 0.0;
     if (cfg_.max_wheel_radps > 0.0)
     {
-        tgt_l = std::clamp(tgt_l, -cfg_.max_wheel_radps, cfg_.max_wheel_radps);
-        tgt_r = std::clamp(tgt_r, -cfg_.max_wheel_radps, cfg_.max_wheel_radps);
+        raw_tgt_l = std::clamp(raw_tgt_l, -cfg_.max_wheel_radps, cfg_.max_wheel_radps);
+        raw_tgt_r = std::clamp(raw_tgt_r, -cfg_.max_wheel_radps, cfg_.max_wheel_radps);
     }
+
+    const double raw_acc =
+        active_cmd_.accel_limit_rad_s2 > 0.0 ? active_cmd_.accel_limit_rad_s2 : cfg_.default_accel_rad_s2;
+    double raw_dec =
+        active_cmd_.decel_limit_rad_s2 > 0.0 ? active_cmd_.decel_limit_rad_s2 : cfg_.default_decel_rad_s2;
+    if (!wd_live || fault_halted) raw_dec = std::max(raw_dec, cfg_.default_decel_rad_s2);
+
+    DelayedWheelCommand eff_cmd;
+    if (!wd_live || fault_halted)
+    {
+        // Safety braking on watchdog expiry or drive fault flushes buffered commands immediately.
+        cmd_delay_line_.reset();
+        eff_cmd.active          = false;
+        eff_cmd.coast           = false;
+        eff_cmd.left_vel_rad_s  = 0.0;
+        eff_cmd.right_vel_rad_s = 0.0;
+        eff_cmd.accel_rad_s2    = raw_acc;
+        eff_cmd.decel_rad_s2    = raw_dec;
+    }
+    else
+    {
+        DelayedWheelCommand in_cmd;
+        in_cmd.active          = active;
+        in_cmd.coast           = coast;
+        in_cmd.left_vel_rad_s  = raw_tgt_l;
+        in_cmd.right_vel_rad_s = raw_tgt_r;
+        in_cmd.accel_rad_s2    = raw_acc;
+        in_cmd.decel_rad_s2    = raw_dec;
+        eff_cmd                = cmd_delay_line_.step(sim_ns, in_cmd);
+    }
+
+    const bool   eff_active = eff_cmd.active;
+    const bool   eff_coast  = eff_cmd.coast;
+    const double tgt_l      = eff_cmd.left_vel_rad_s;
+    const double tgt_r      = eff_cmd.right_vel_rad_s;
+    const double acc        = eff_cmd.accel_rad_s2 > 0.0 ? eff_cmd.accel_rad_s2 : raw_acc;
+    const double dec        = eff_cmd.decel_rad_s2 > 0.0 ? eff_cmd.decel_rad_s2 : raw_dec;
 
     if (cfg_.hold_at_dock_torque_nm > 0.0)
     {
@@ -414,7 +463,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         const double vel_r = (rv && !rv->Data().empty()) ? rv->Data()[0] : applied_right_rad_s_;
 
         const StandstillHoldOutput hold = standstill_hold_.step(
-            active, tgt_l, tgt_r, cfg_.deadband_rad_s, pos_l, pos_r, vel_l, vel_r,
+            eff_active, tgt_l, tgt_r, cfg_.deadband_rad_s, pos_l, pos_r, vel_l, vel_r,
             explicit_hold_cmd_.load(std::memory_order_acquire));
         if (hold.engaged)
         {
@@ -442,7 +491,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         }
     }
 
-    if (cfg_.use_torque_control && coast)
+    if (cfg_.use_torque_control && eff_coast)
     {
         const auto *lv = ecm.Component<gz::sim::components::JointVelocity>(left_joint_);
         const auto *rv = ecm.Component<gz::sim::components::JointVelocity>(right_joint_);
@@ -461,12 +510,6 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         ecm.SetComponentData<gz::sim::components::JointForceCmd>(right_joint_, {torque.right_torque_nm});
         return;
     }
-
-    const double acc =
-        active_cmd_.accel_limit_rad_s2 > 0.0 ? active_cmd_.accel_limit_rad_s2 : cfg_.default_accel_rad_s2;
-    double dec =
-        active_cmd_.decel_limit_rad_s2 > 0.0 ? active_cmd_.decel_limit_rad_s2 : cfg_.default_decel_rad_s2;
-    if (!wd_live || fault_halted) dec = std::max(dec, cfg_.default_decel_rad_s2);
 
     ramped_left_rad_s_  = stepAxisVelocity(ramped_left_rad_s_, tgt_l, acc, dec, dt_s);
     ramped_right_rad_s_ = stepAxisVelocity(ramped_right_rad_s_, tgt_r, acc, dec, dt_s);
@@ -493,7 +536,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         const auto *rv = ecm.Component<gz::sim::components::JointVelocity>(right_joint_);
         const double vel_l = (lv && !lv->Data().empty() && std::isfinite(lv->Data()[0])) ? lv->Data()[0] : 0.0;
         const double vel_r = (rv && !rv->Data().empty() && std::isfinite(rv->Data()[0])) ? rv->Data()[0] : 0.0;
-        const WheelDriveMode mode = active ? WheelDriveMode::Driven : WheelDriveMode::ActiveBrake;
+        const WheelDriveMode mode = eff_active ? WheelDriveMode::Driven : WheelDriveMode::ActiveBrake;
         const WheelTorqueControlOutput torque =
             wheel_torque_ctrl_.step(mode, applied_left_rad_s_, applied_right_rad_s_, vel_l, vel_r, dt_s);
         last_torque_left_nm_  = torque.left_torque_nm;
@@ -540,6 +583,7 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
+    cmd_delay_line_.configure(cfg_.cmd_delay_s);
     last_published_bus_voltage_v_ =
         (cfg_.fault_voltage_sag_v > 0.0) ? cfg_.fault_voltage_sag_v : battery_model_.state().bus_voltage_v;
     battery_undervoltage_         = battery_model_.state().undervoltage;
@@ -678,11 +722,11 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     if (overtemp_stop) fault_mask |= kNativeFaultOvertempBit;
 
     if (!f_snap.stream_silence)
-        publishWheelState(sim_ns, last_applied_enabled_, fault_mask, pub_left_vel_rad_s, pub_right_vel_rad_s);
+        publishWheelState(sim_ns, pub_dt_s, last_applied_enabled_, fault_mask, pub_left_vel_rad_s, pub_right_vel_rad_s);
     publishGroundTruth(sim_ns, gz::sim::worldPose(base_link_, ecm), pub_dt_s);
 }
 
-void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, uint32_t fault_mask,
+void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, double pub_dt_s, bool enabled, uint32_t fault_mask,
                                                 double left_vel_rad_s, double right_vel_rad_s)
 {
     double raw_left_pos_rad  = 0.0;
@@ -690,6 +734,7 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, bool enabled, ui
     double left_vel          = left_vel_rad_s;
     double right_vel         = right_vel_rad_s;
     encoder_model_.resolvePublishedSample(raw_left_pos_rad, raw_right_pos_rad, left_vel, right_vel);
+    encoder_model_.filterAndQuantizeVelocity(cfg_, pub_dt_s, left_vel, right_vel);
     PluginWheelStatePacket pkt;
     pkt.sim_ns          = sim_ns;
     pkt.left_pos_rad    = encoder_model_.quantize(cfg_.encoder_ticks_per_rev, raw_left_pos_rad);

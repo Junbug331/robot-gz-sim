@@ -38,10 +38,15 @@ struct DiffDriveFidelityConfig
     // Optional motor-drive electrical speed ceiling [rad/s] (<= 0 disables; e.g. VESC max_erpm ceiling).
     double   max_wheel_radps                  = 0.0;
     double   tau_motor_s                      = 0.04;
+    // Opt-in pure fieldbus/drive command transport delay [s] (<= 0 disables; max 0.25 s).
+    double   cmd_delay_s                      = 0.0;
     double   deadband_rad_s                   = 0.05;
     uint32_t default_watchdog_ms              = 400u;
     bool     unsafe_disable_watchdog_for_red  = false;
     uint32_t encoder_ticks_per_rev            = 4096u;
+    // Opt-in velocity telemetry quantization [rad/s] and first-order speed-estimator filter [s] (<= 0 disables).
+    double   vel_quant_rad_s                  = 0.0;
+    double   vel_filter_tau_s                 = 0.0;
     double   slip_noise_lon_std               = 0.008;
     double   slip_noise_yaw_std               = 0.015;
     double   slip_bias_lon_rw_std             = 0.0;
@@ -85,12 +90,17 @@ struct DiffDriveFidelityConfig
     bool   fault_overtemp_stop   = false;
 
     // Opt-in PI wheel-speed torque control via JointForceCmd (false preserves kinematic JointVelocityCmd).
-    bool   use_torque_control       = false;
-    double wheel_kp                 = 4.5;
-    double wheel_ki                 = 14.0;
-    double max_wheel_torque_nm      = 35.0;
-    double wheel_drag_bias_left_nm  = 0.0;
-    double wheel_drag_bias_right_nm = 0.0;
+    bool   use_torque_control          = false;
+    double wheel_kp                    = 4.5;
+    double wheel_ki                    = 14.0;
+    double max_wheel_torque_nm         = 35.0;
+    double max_brake_torque_nm         = 0.0;
+    double no_load_wheel_rad_s         = 0.0;
+    double tau_current_s               = 0.0;
+    double integrator_limit_nm         = 0.0;
+    double standstill_integrator_tau_s = 0.20;
+    double wheel_drag_bias_left_nm     = 0.0;
+    double wheel_drag_bias_right_nm    = 0.0;
 };
 
 void        loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg);

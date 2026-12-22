@@ -76,6 +76,11 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     }
 
     if (sdf->HasElement("tau_motor_s")) cfg.tau_motor_s = std::max(0.0, sdf->Get<double>("tau_motor_s"));
+    if (sdf->HasElement("cmd_delay_s"))
+    {
+        const double raw = sdf->Get<double>("cmd_delay_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.cmd_delay_s = std::clamp(raw, 0.0, 0.25);
+    }
     if (sdf->HasElement("deadband_rad_s")) cfg.deadband_rad_s = std::max(0.0, sdf->Get<double>("deadband_rad_s"));
 
     if (sdf->HasElement("default_watchdog_ms"))
@@ -102,6 +107,16 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
 
     if (sdf->HasElement("encoder_ticks_per_rev"))
         cfg.encoder_ticks_per_rev = sdf->Get<unsigned int>("encoder_ticks_per_rev");
+    if (sdf->HasElement("vel_quant_rad_s"))
+    {
+        const double raw = sdf->Get<double>("vel_quant_rad_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.vel_quant_rad_s = raw;
+    }
+    if (sdf->HasElement("vel_filter_tau_s"))
+    {
+        const double raw = sdf->Get<double>("vel_filter_tau_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.vel_filter_tau_s = std::clamp(raw, 0.0, 0.5);
+    }
     if (sdf->HasElement("slip_noise_lon_std"))
         cfg.slip_noise_lon_std = std::max(0.0, sdf->Get<double>("slip_noise_lon_std"));
     if (sdf->HasElement("slip_noise_yaw_std"))
@@ -268,6 +283,31 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     {
         const double raw = sdf->Get<double>("max_wheel_torque_nm");
         if (std::isfinite(raw) && raw > 0.0) cfg.max_wheel_torque_nm = raw;
+    }
+    if (sdf->HasElement("max_brake_torque_nm"))
+    {
+        const double raw = sdf->Get<double>("max_brake_torque_nm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.max_brake_torque_nm = raw;
+    }
+    if (sdf->HasElement("no_load_wheel_rad_s"))
+    {
+        const double raw = sdf->Get<double>("no_load_wheel_rad_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.no_load_wheel_rad_s = raw;
+    }
+    if (sdf->HasElement("tau_current_s"))
+    {
+        const double raw = sdf->Get<double>("tau_current_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.tau_current_s = std::clamp(raw, 0.0, 0.25);
+    }
+    if (sdf->HasElement("integrator_limit_nm"))
+    {
+        const double raw = sdf->Get<double>("integrator_limit_nm");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.integrator_limit_nm = raw;
+    }
+    if (sdf->HasElement("standstill_integrator_tau_s"))
+    {
+        const double raw = sdf->Get<double>("standstill_integrator_tau_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.standstill_integrator_tau_s = raw;
     }
     if (sdf->HasElement("wheel_drag_bias_left_nm"))
     {
