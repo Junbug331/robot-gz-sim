@@ -34,7 +34,6 @@ class WorldPrimitivesGuardTests(unittest.TestCase):
             "cp_on_cells/cp_on_carried_turn.sdf",
             "cp_on_cells/cp_on_person_beside_caster.sdf",
             "warehouse/warehouse_slip_patches.sdf",
-            "human_interaction/walking_person_kinematic_contacts.sdf",
             "warehouse/dynamic_logistics_warehouse.sdf",
         ):
             world_path = os.path.join(WORLDS_DIR, name)

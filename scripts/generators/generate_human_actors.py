@@ -348,6 +348,60 @@ def _apply_natural_standing_pose(stand_root: ET.Element, walk_root: ET.Element, 
             arr.text = " ".join(blended_all)
 
 
+def _rewrite_actor_material_and_texture(root: ET.Element, tag: str) -> None:
+    """Give each actor variant a unique texture filename and Collada material/effect/image IDs.
+
+    OGRE2/Assimp caches textures and materials by filename and material name across models in
+    the same world; reusing MaleVisitor.png / MaleVisitor-material causes every actor in a
+    multi-person scene to inherit the first loaded actor's clothes.
+    """
+    ns = {"c": COLLADA_NS}
+    tex_filename = f"{tag}.png"
+    img_id = f"{tag}_png"
+    surf_sid = f"{tag}_png-surface"
+    samp_sid = f"{tag}_png-sampler"
+    eff_id = f"{tag}-effect"
+    mat_id = f"{tag}-material"
+
+    for eff in root.findall(".//c:library_effects/c:effect", ns):
+        eff.set("id", eff_id)
+        for np_el in eff.findall(".//c:newparam", ns):
+            if np_el.find("./c:surface", ns) is not None:
+                np_el.set("sid", surf_sid)
+                init_el = np_el.find("./c:surface/c:init_from", ns)
+                if init_el is not None:
+                    init_el.text = img_id
+            elif np_el.find("./c:sampler2D", ns) is not None:
+                np_el.set("sid", samp_sid)
+                src_el = np_el.find("./c:sampler2D/c:source", ns)
+                if src_el is not None:
+                    src_el.text = surf_sid
+        for tex_el in eff.findall(".//c:texture", ns):
+            tex_el.set("texture", samp_sid)
+
+    for img in root.findall(".//c:library_images/c:image", ns):
+        img.set("id", img_id)
+        img.set("name", img_id)
+        init_el = img.find("./c:init_from", ns)
+        if init_el is not None:
+            init_el.text = tex_filename
+
+    for mat in root.findall(".//c:library_materials/c:material", ns):
+        mat.set("id", mat_id)
+        mat.set("name", tag)
+        ie = mat.find("./c:instance_effect", ns)
+        if ie is not None:
+            ie.set("url", f"#{eff_id}")
+
+    for poly in root.findall(".//c:polylist", ns):
+        poly.set("material", mat_id)
+    for tri in root.findall(".//c:triangles", ns):
+        tri.set("material", mat_id)
+    for im in root.findall(".//c:instance_material", ns):
+        im.set("symbol", mat_id)
+        im.set("target", f"#{mat_id}")
+
+
 def generate_all_human_actors(models_dir: Path) -> list[Path]:
     base_dir = models_dir / "human_actor"
     base_walk = base_dir / "walk.dae"
@@ -360,15 +414,21 @@ def generate_all_human_actors(models_dir: Path) -> list[Path]:
         dst_dir = models_dir / spec.model_dir
         dst_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(base_lic, dst_dir / "LICENSE.txt")
-        generate_variant_texture(base_tex, dst_dir / "MaleVisitor.png", spec)
+        tex_path = dst_dir / f"{spec.model_dir}.png"
+        generate_variant_texture(base_tex, tex_path, spec)
+        stale_tex = dst_dir / "MaleVisitor.png"
+        if stale_tex.exists():
+            stale_tex.unlink()
 
         walk_tree = ET.parse(base_walk)
         _scale_mesh_clothing_volume(walk_tree.getroot(), spec)
+        _rewrite_actor_material_and_texture(walk_tree.getroot(), spec.model_dir)
         walk_tree.write(dst_dir / "walk.dae", encoding="utf-8", xml_declaration=True)
 
         stand_tree = ET.parse(base_stand)
         _scale_mesh_clothing_volume(stand_tree.getroot(), spec)
         _apply_natural_standing_pose(stand_tree.getroot(), walk_tree.getroot())
+        _rewrite_actor_material_and_texture(stand_tree.getroot(), spec.model_dir)
         stand_tree.write(dst_dir / "stand.dae", encoding="utf-8", xml_declaration=True)
 
         cfg_xml = f"""<?xml version="1.0"?>
@@ -383,8 +443,28 @@ def generate_all_human_actors(models_dir: Path) -> list[Path]:
     return written
 
 
+def normalize_bystander_actor_material(models_dir: Path) -> None:
+    """Rename human_actor_bystander's texture and Collada material/effect/image IDs to avoid OGRE2 cache collision."""
+    bdir = models_dir / "human_actor_bystander"
+    if not bdir.is_dir():
+        return
+    old_tex = bdir / "MaleVisitor.png"
+    new_tex = bdir / "human_actor_bystander.png"
+    if old_tex.is_file():
+        shutil.copyfile(old_tex, new_tex)
+        old_tex.unlink()
+    for dae_name in ("walk.dae", "stand.dae"):
+        dae_path = bdir / dae_name
+        if not dae_path.is_file():
+            continue
+        tree = ET.parse(dae_path)
+        _rewrite_actor_material_and_texture(tree.getroot(), "human_actor_bystander")
+        tree.write(dae_path, encoding="utf-8", xml_declaration=True)
+
+
 def main() -> int:
     models_dir = Path(__file__).resolve().parents[2] / "models"
+    normalize_bystander_actor_material(models_dir)
     dirs = generate_all_human_actors(models_dir)
     for d in dirs:
         spec = ACTOR_VARIANT_BY_DIR[d.name]

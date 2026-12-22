@@ -35,7 +35,6 @@ STANDALONE_CLI_PY = [
     SCRIPTS_DIR / "runtime" / "export_occupancy_grid.py",
     SCRIPTS_DIR / "checks" / "gz_rolltainer_gate.py",
     SCRIPTS_DIR / "checks" / "check_camera_sensors.py",
-    SCRIPTS_DIR / "checks" / "check_dart_driving_invariance.py",
     SCRIPTS_DIR / "checks" / "check_fleet_config.py",
     SCRIPTS_DIR / "checks" / "check_gazebo_sim_meshes.py",
     SCRIPTS_DIR / "checks" / "check_gpu_processes.py",
@@ -46,11 +45,6 @@ STANDALONE_CLI_PY = [
     SCRIPTS_DIR / "checks" / "sim_clock_ratio.py",
     SCRIPTS_DIR / "checks" / "zmtp_parity_check.py",
     SCRIPTS_DIR / "checks" / "lifter_transforms.py",
-    SCRIPTS_DIR / "checks" / "rack_depth_replay.py",
-    SCRIPTS_DIR / "checks" / "rack_stationary.py",
-    SCRIPTS_DIR / "checks" / "rack_streams.py",
-    SCRIPTS_DIR / "checks" / "rack_timing.py",
-    SCRIPTS_DIR / "checks" / "rack_truth.py",
     SCRIPTS_DIR / "generators" / "cp_on_cell_world_gen.py",
     SCRIPTS_DIR / "generators" / "generate_dynamic_warehouse.py",
     SCRIPTS_DIR / "generators" / "generate_slip_map.py",
@@ -565,7 +559,7 @@ class UserScriptsCoreContractTests(unittest.TestCase):
         )
         self.assertEqual(joy_cfg.returncode, 0, joy_cfg.stderr)
 
-    def test_permissions_rack_timing_nonce_and_cli_hygiene(self) -> None:
+    def test_permissions_and_cli_hygiene(self) -> None:
         for cli in STANDALONE_CLI_PY + STANDALONE_CLI_SH + [DOCKER_DIR / "entrypoint.sh"]:
             mode = cli.stat().st_mode
             self.assertTrue(bool(mode & stat.S_IXUSR), f"CLI script missing +x: {cli}")
@@ -577,14 +571,6 @@ class UserScriptsCoreContractTests(unittest.TestCase):
         ):
             mode = lib.stat().st_mode
             self.assertFalse(bool(mode & stat.S_IXUSR), f"Library/sourced helper should not be +x: {lib}")
-
-        # rack_timing.py without RT_NONCE refuses via argparse cleanly (no raw KeyError).
-        env_no_nonce = dict(os.environ)
-        env_no_nonce.pop("RT_NONCE", None)
-        rt_proc = _run([sys.executable, "-IB", str(SCRIPTS_DIR / "checks" / "rack_timing.py"), "/tmp/nonexistent_rt_dir"], cwd="/tmp", env=env_no_nonce)
-        self.assertEqual(rt_proc.returncode, 2, rt_proc.stdout + rt_proc.stderr)
-        self.assertIn("RT_NONCE", rt_proc.stderr)
-        self.assertNotIn("KeyError", rt_proc.stderr)
 
         # gzs1_edge_relay.py exposes --enable-cameras and fails closed on SSH tunnel timeout.
         edge_help = _run([sys.executable, "-IB", str(SCRIPTS_DIR / "runtime" / "gzs1_edge_relay.py"), "--help"], cwd="/tmp")

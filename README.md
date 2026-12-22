@@ -144,7 +144,7 @@ Also included: `tb3_burger_omx`, `generic_diff_drive`.
 | :---: | :---: |
 | <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow" /> |
 
-More world folders (run `./sim.sh --list-worlds` for all 67): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/` (including realistic Smart-Cart worker-follow suites `F1-F4`, `E1-E9`, `S6` with rounded corners, diverse human actors, and cart-triggered passers), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
+More world folders (run `./sim.sh --list-worlds` for all 66): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/` (including realistic Smart-Cart worker-follow suites `F1-F4`, `E1-E9`, `S6` with rounded corners, diverse human actors, and cart-triggered passers), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
 
 ---
 

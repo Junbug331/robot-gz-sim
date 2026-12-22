@@ -11,16 +11,16 @@
     <up_axis>Z_UP</up_axis>
   </asset>
   <library_effects>
-    <effect id="MaleVisitor-effect">
+    <effect id="human_actor_bystander-effect">
       <profile_COMMON>
-        <newparam sid="MaleVisitor_png-surface">
+        <newparam sid="human_actor_bystander_png-surface">
           <surface type="2D">
-            <init_from>MaleVisitor_png</init_from>
+            <init_from>human_actor_bystander_png</init_from>
           </surface>
         </newparam>
-        <newparam sid="MaleVisitor_png-sampler">
+        <newparam sid="human_actor_bystander_png-sampler">
           <sampler2D>
-            <source>MaleVisitor_png-surface</source>
+            <source>human_actor_bystander_png-surface</source>
           </sampler2D>
         </newparam>
         <technique sid="common">
@@ -29,7 +29,7 @@
               <color sid="emission">0 0 0 1</color>
             </emission>
             <diffuse>
-              <texture texture="MaleVisitor_png-sampler" texcoord="UVMap" />
+              <texture texture="human_actor_bystander_png-sampler" texcoord="UVMap" />
             </diffuse>
             <index_of_refraction>
               <float sid="ior">1.45</float>
@@ -40,13 +40,13 @@
     </effect>
   </library_effects>
   <library_images>
-    <image id="MaleVisitor_png" name="MaleVisitor_png">
-      <init_from>MaleVisitor.png</init_from>
+    <image id="human_actor_bystander_png" name="human_actor_bystander_png">
+      <init_from>human_actor_bystander.png</init_from>
     </image>
   </library_images>
   <library_materials>
-    <material id="MaleVisitor-material" name="MaleVisitor">
-      <instance_effect url="#MaleVisitor-effect" />
+    <material id="human_actor_bystander-material" name="human_actor_bystander">
+      <instance_effect url="#human_actor_bystander-effect" />
     </material>
   </library_materials>
   <library_geometries>
@@ -95,7 +95,7 @@
         <vertices id="MaleVisitor-mesh-vertices">
           <input semantic="POSITION" source="#MaleVisitor-mesh-positions" />
         </vertices>
-        <polylist material="MaleVisitor-material" count="1470">
+        <polylist material="human_actor_bystander-material" count="1470">
           <input semantic="VERTEX" source="#MaleVisitor-mesh-vertices" offset="0" />
           <input semantic="NORMAL" source="#MaleVisitor-mesh-normals" offset="1" />
           <input semantic="TEXCOORD" source="#MaleVisitor-mesh-map-0" offset="2" set="0" />
@@ -997,7 +997,7 @@
             <skeleton>#Armature_Spine1</skeleton>
             <bind_material>
               <technique_common>
-                <instance_material symbol="MaleVisitor-material" target="#MaleVisitor-material">
+                <instance_material symbol="human_actor_bystander-material" target="#human_actor_bystander-material">
                   <bind_vertex_input semantic="UVMap" input_semantic="TEXCOORD" input_set="0" />
                 </instance_material>
               </technique_common>

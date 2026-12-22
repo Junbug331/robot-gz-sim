@@ -74,7 +74,7 @@ class WorkerFollowSuiteTests(unittest.TestCase):
         self.assertEqual(obs["flush_inner_corner_xy_m"], [7.10, -0.90])
 
     def test_crossing_bystander_has_distinct_clothing_asset_and_two_truth_ids(self) -> None:
-        self.assertTrue((MODELS_DIR / "human_actor_bystander" / "MaleVisitor.png").is_file())
+        self.assertTrue((MODELS_DIR / "human_actor_bystander" / "human_actor_bystander.png").is_file())
         self.assertTrue((MODELS_DIR / "human_actor_bystander" / "walk.dae").is_file())
         root = ET.parse(WORLDS_DIR / "worker_follow_crossing_bystander.sdf").getroot()
         actors = {a.attrib["name"]: (a.findtext("./skin/filename") or "").strip() for a in root.findall(".//world/actor")}
@@ -120,7 +120,9 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             self.assertIn("0.60 0.62 0.65 1", raw, key)
 
     def test_six_diverse_human_actors_and_e7_non_twin_pairs(self) -> None:
-        expected_dirs = (
+        all_actor_dirs = (
+            "human_actor",
+            "human_actor_bystander",
             "human_actor_worker_hivis",
             "human_actor_worker_blue",
             "human_actor_worker_slate",
@@ -128,17 +130,45 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             "human_actor_uniform_a",
             "human_actor_uniform_b",
         )
+        ns = {"c": "http://www.collada.org/2005/11/COLLADASchema"}
         textures = {}
         meshes = {}
-        for d in expected_dirs:
+        tex_filenames: set[str] = set()
+        mat_names: set[str] = set()
+        eff_ids: set[str] = set()
+        for d in all_actor_dirs:
             mdir = MODELS_DIR / d
+            expected_png = "MaleVisitor.png" if d == "human_actor" else f"{d}.png"
             self.assertTrue((mdir / "walk.dae").is_file(), d)
             self.assertTrue((mdir / "stand.dae").is_file(), d)
-            self.assertTrue((mdir / "MaleVisitor.png").is_file(), d)
-            textures[d] = (mdir / "MaleVisitor.png").read_bytes()
+            self.assertTrue((mdir / expected_png).is_file(), f"{d} missing {expected_png}")
+            if d != "human_actor":
+                self.assertFalse((mdir / "MaleVisitor.png").exists(), f"{d} must not keep duplicate MaleVisitor.png")
+            textures[d] = (mdir / expected_png).read_bytes()
             meshes[d] = (mdir / "stand.dae").read_bytes()
-        # All 6 actor textures are distinct and E7 pairs are not pixel-identical twins.
-        self.assertEqual(len(set(textures.values())), 6)
+            for dae_name in ("walk.dae", "stand.dae"):
+                root = ET.parse(mdir / dae_name).getroot()
+                init_from = root.find(".//c:library_images/c:image/c:init_from", ns)
+                mat_el = root.find(".//c:library_materials/c:material", ns)
+                eff_el = root.find(".//c:library_effects/c:effect", ns)
+                poly_el = root.find(".//c:polylist", ns)
+                im_el = root.find(".//c:instance_material", ns)
+                self.assertIsNotNone(init_from, f"{d}/{dae_name}")
+                self.assertEqual(init_from.text.strip(), expected_png, f"{d}/{dae_name}")
+                self.assertIsNotNone(mat_el, f"{d}/{dae_name}")
+                self.assertIsNotNone(eff_el, f"{d}/{dae_name}")
+                self.assertEqual(poly_el.attrib.get("material"), mat_el.attrib.get("id"), f"{d}/{dae_name}")
+                self.assertEqual(im_el.attrib.get("target"), f"#{mat_el.attrib.get('id')}", f"{d}/{dae_name}")
+                if dae_name == "walk.dae":
+                    tex_filenames.add(init_from.text.strip())
+                    mat_names.add(mat_el.attrib.get("name", ""))
+                    eff_ids.add(eff_el.attrib.get("id", ""))
+        # All 8 actor folders must have unique texture filenames, material names, and effect IDs
+        # so OGRE2 never reuses the first loaded actor's clothes on another actor in the same scene.
+        self.assertEqual(len(tex_filenames), 8)
+        self.assertEqual(len(mat_names), 8)
+        self.assertEqual(len(eff_ids), 8)
+        self.assertEqual(len(set(textures.values())), 8)
         self.assertNotEqual(meshes["human_actor_worker_blue"], meshes["human_actor_worker_slate"])
         self.assertNotEqual(meshes["human_actor_uniform_a"], meshes["human_actor_uniform_b"])
 
