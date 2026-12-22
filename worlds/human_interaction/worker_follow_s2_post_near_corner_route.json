@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "scene": "s2_post_near_corner",
+  "code": "S2post",
+  "world": "worker_follow_s2_post_near_corner.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 2.4,
+  "corner_radius_m": 0.9,
+  "walk_speed_mps": 1.2,
+  "corner_post": {
+    "model": "corner_support_post",
+    "xy_m": [
+      8.95,
+      -0.85
+    ],
+    "size_xy_m": [
+      0.3,
+      0.3
+    ]
+  },
+  "people": [
+    {
+      "id": "target_worker",
+      "role": "target",
+      "actor": "human_actor_worker_hivis",
+      "height_m": 1.76
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 10,
+    "blob_diameter_m": 0.02,
+    "lit_ceiling": true
+  }
+}

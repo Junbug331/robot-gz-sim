@@ -30,39 +30,80 @@ D1_CORRIDOR_GOAL_XY = (14.0, -4.0)
 D1_WALK_SPEED_MPS = 1.05
 
 
-def _waypoints_for_scene(scene_id: str, start_delay_s: float | None = None) -> tuple[tuple[float, float, float, float, float], ...]:
-    """Return 5-field (x, y, yaw, pause_s, speed_mps) waypoints for scene A, B, or C."""
-    v = D1_WALK_SPEED_MPS
+def _waypoints_for_scene(
+    scene_id: str,
+    start_delay_s: float | None = None,
+    pause_s: float | None = None,
+    walk_speed_mps: float | None = None,
+) -> tuple[tuple[float, float, float, float, float], ...]:
+    """Return 5-field (x, y, yaw, pause_s, speed_mps) waypoints for D1 scenes A-E."""
+    v = D1_WALK_SPEED_MPS if walk_speed_mps is None else float(walk_speed_mps)
+    if not math.isfinite(v) or v <= 0.0:
+        raise ValueError(f"walk_speed_mps must be finite and > 0, got {v}")
+    if pause_s is not None and (not math.isfinite(float(pause_s)) or float(pause_s) < 0.0):
+        raise ValueError(f"pause_s must be finite and >= 0, got {pause_s}")
     if scene_id == "d1_crossing_a_stop_resume":
         d0 = 16.0 if start_delay_s is None else float(start_delay_s)
+        p_mid = 8.0 if pause_s is None else float(pause_s)
         return (
             (7.0, -5.8, math.pi / 2.0, d0, v),
-            (7.0, -4.0, math.pi / 2.0, 8.0, v),
+            (7.0, -4.0, math.pi / 2.0, p_mid, v),
             (7.0, -2.0, math.pi / 2.0, 120.0, v),
         )
     if scene_id == "d1_crossing_b_enter_turn_sweep":
         d0 = 0.0 if start_delay_s is None else float(start_delay_s)
+        p_mid = 6.0 if pause_s is None else float(pause_s)
         return (
             (7.00, -5.80, math.pi / 2.0, d0, v),
-            (7.00, -4.65, math.pi / 2.0, 6.0, v),
+            (7.00, -4.65, math.pi / 2.0, p_mid, v),
             (8.30, -4.65, 0.0, 0.0, v),
             (8.30, -2.00, math.pi / 2.0, 120.0, v),
         )
     if scene_id == "d1_crossing_c_rear_blind_pause":
         d0 = 0.0 if start_delay_s is None else float(start_delay_s)
+        p_mid = 8.0 if pause_s is None else float(pause_s)
         yaw_sw = math.atan2(-4.00 - (-3.05), 5.00 - 5.40)
         return (
             (8.00, -3.05, math.pi, d0, v),
             (5.40, -3.05, math.pi, 0.0, v),
-            (5.00, -4.00, yaw_sw, 8.0, v),
+            (5.00, -4.00, yaw_sw, p_mid, v),
             (5.00, -2.50, math.pi / 2.0, 0.0, v),
             (8.50, -2.50, 0.0, 120.0, v),
+        )
+    if scene_id == "d1_crossing_d_two_people":
+        d0 = 0.0 if start_delay_s is None else float(start_delay_s)
+        p_mid = 4.0 if pause_s is None else float(pause_s)
+        return (
+            (7.00, -5.80, math.pi / 2.0, d0, v),
+            (7.00, -4.00, math.pi / 2.0, p_mid, v),
+            (7.00, -2.00, math.pi / 2.0, 120.0, v),
+        )
+    if scene_id == "d1_crossing_e_wall_pause":
+        # Row 20: walker crosses north and pauses off-center at (7.0, -1.65) right in front of the
+        # north pallet rack (y = -1.0), leaving only 0.65 m behind (no passable room behind).
+        d0 = 0.0 if start_delay_s is None else float(start_delay_s)
+        p_mid = 6.0 if pause_s is None else float(pause_s)
+        return (
+            (7.00, -5.80, math.pi / 2.0, d0, v),
+            (7.00, -1.65, math.pi / 2.0, p_mid, v),
+            (7.00, -5.80, -math.pi / 2.0, 120.0, v),
         )
     raise ValueError(f"Unknown D1 scene_id: {scene_id}")
 
 
+def _second_walker_waypoints(walk_speed_mps: float | None = None, pause_s: float | None = None) -> tuple[tuple[float, float, float, float, float], ...]:
+    """Second crossing pedestrian for d1_crossing_d_two_people (SURGE Row 18)."""
+    v = D1_WALK_SPEED_MPS if walk_speed_mps is None else float(walk_speed_mps)
+    p_mid = 5.0 if pause_s is None else float(pause_s)
+    return (
+        (8.40, -2.10, -math.pi / 2.0, 0.5, v),
+        (8.40, -3.50, -math.pi / 2.0, p_mid, v),
+        (8.40, -5.80, -math.pi / 2.0, 120.0, v),
+    )
+
+
 def _trigger_for_scene(scene_id: str) -> dict[str, float] | None:
-    """Return WalkingPersonPlugin robot-state event trigger parameters for B and C (None for A)."""
+    """Return WalkingPersonPlugin robot-state event trigger parameters for B, C, D, E (None for A)."""
     if scene_id == "d1_crossing_a_stop_resume":
         return None
     if scene_id == "d1_crossing_b_enter_turn_sweep":
@@ -80,6 +121,12 @@ def _trigger_for_scene(scene_id: str) -> dict[str, float] | None:
             "trigger_robot_min_x_m": 6.20,
             "trigger_robot_max_x_m": 8.20,
             "trigger_hold_s": 0.10,
+        }
+    if scene_id in ("d1_crossing_d_two_people", "d1_crossing_e_wall_pause"):
+        return {
+            "trigger_robot_min_x_m": 3.50,
+            "trigger_robot_max_x_m": 7.50,
+            "trigger_hold_s": 0.05,
         }
     raise ValueError(f"Unknown D1 scene_id: {scene_id}")
 
@@ -110,6 +157,24 @@ SCENE_SPECS: dict[str, dict[str, str]] = {
         ),
         "default_start_delay_s": "0.0",
     },
+    "d1_crossing_d_two_people": {
+        "label": "D",
+        "summary": (
+            "SURGE Row 18/21 two-person crossing: two distinct 3D pedestrians trigger when the cart crosses x>=3.5 m; "
+            "walking_worker crosses north at x=7.0 pausing 4 s at y=-4.0 while second_worker crosses south at x=8.4 "
+            "pausing 5 s at y=-3.5. Both publish scoring-only truth on /gazebo_sim/person_truth -> people[]."
+        ),
+        "default_start_delay_s": "0.0",
+    },
+    "d1_crossing_e_wall_pause": {
+        "label": "E",
+        "summary": (
+            "SURGE Row 20/21 off-center wall pause: walker triggers when the cart crosses x>=3.5 m, walks north at x=7.0 "
+            "and pauses 6 s at (7.0,-1.65) directly in front of the north pallet rack (y=-1.0, 0.65 m behind — too narrow "
+            "to pass behind), testing front-vs-behind clearance judgment on the same shared SLAM map shell."
+        ),
+        "default_start_delay_s": "0.0",
+    },
 }
 
 
@@ -137,9 +202,19 @@ def compute_schedule(waypoints: tuple[tuple[float, float, float, float, float], 
     return out
 
 
-def render_d1_scene_sdf(scene_id: str, *, start_delay_s: float | None = None) -> str:
-    waypoints = _waypoints_for_scene(scene_id, start_delay_s=start_delay_s)
+def render_d1_scene_sdf(
+    scene_id: str,
+    *,
+    start_delay_s: float | None = None,
+    pause_s: float | None = None,
+    walk_speed_mps: float | None = None,
+    use_3d_actor: bool = False,
+) -> str:
+    waypoints = _waypoints_for_scene(
+        scene_id, start_delay_s=start_delay_s, pause_s=pause_s, walk_speed_mps=walk_speed_mps
+    )
     wx0, wy0, wyaw0, _, _ = waypoints[0]
+    eff_speed = D1_WALK_SPEED_MPS if walk_speed_mps is None else float(walk_speed_mps)
 
     envelope_xml = wf._render_warehouse_envelope_xml()
     ceiling_xml = wf.render_warehouse_ceiling_xml(
@@ -150,19 +225,52 @@ def render_d1_scene_sdf(scene_id: str, *, start_delay_s: float | None = None) ->
     central_racking_xml = wf._render_central_pallet_racking_xml()
     perimeter_racking_xml = wf._render_perimeter_racking_and_props_xml()
 
-    walking_worker_xml = wf._render_person_model_xml(
-        model_name="walking_worker",
-        pose_xyz_yaw=(wx0, wy0, 0.0, wyaw0),
-        look=wf.TRACKED_WORKER_LOOK,
-        static_model=False,
-        waypoints=waypoints,
-        loop=False,
-        speed_mps=D1_WALK_SPEED_MPS,
-        publish_truth=True,
-        truth_id="walking_worker",
-        truth_role="crossing_pedestrian",
-        trigger_config=_trigger_for_scene(scene_id),
-    )
+    trig = _trigger_for_scene(scene_id)
+    if scene_id in ("d1_crossing_d_two_people", "d1_crossing_e_wall_pause") or use_3d_actor:
+        import worker_follow_realistic_scenes as rscenes
+        actor_dir = "human_actor_worker_olive" if scene_id == "d1_crossing_e_wall_pause" else "human_actor_worker_hivis"
+        walking_worker_xml = rscenes._render_realistic_person_xml(
+            model_name="walking_worker",
+            pose_xyz_yaw=(wx0, wy0, 0.0, wyaw0),
+            waypoints=waypoints,
+            actor_model_dir=actor_dir,
+            speed_mps=eff_speed,
+            truth_id="walking_worker",
+            truth_role="crossing_pedestrian",
+            accel_mps2=2.0,
+            decel_mps2=2.0,
+            trigger_config=trig,
+        )
+        if scene_id == "d1_crossing_d_two_people":
+            wps2 = _second_walker_waypoints(walk_speed_mps=walk_speed_mps, pause_s=pause_s)
+            sx0, sy0, syaw0, _, _ = wps2[0]
+            second_xml = rscenes._render_realistic_person_xml(
+                model_name="second_worker",
+                pose_xyz_yaw=(sx0, sy0, 0.0, syaw0),
+                waypoints=wps2,
+                actor_model_dir="human_actor_worker_blue",
+                speed_mps=eff_speed,
+                truth_id="second_worker",
+                truth_role="crossing_pedestrian",
+                accel_mps2=2.0,
+                decel_mps2=2.0,
+                trigger_config=trig,
+            )
+            walking_worker_xml = walking_worker_xml + "\n\n" + second_xml
+    else:
+        walking_worker_xml = wf._render_person_model_xml(
+            model_name="walking_worker",
+            pose_xyz_yaw=(wx0, wy0, 0.0, wyaw0),
+            look=wf.TRACKED_WORKER_LOOK,
+            static_model=False,
+            waypoints=waypoints,
+            loop=False,
+            speed_mps=eff_speed,
+            publish_truth=True,
+            truth_id="walking_worker",
+            truth_role="crossing_pedestrian",
+            trigger_config=trig,
+        )
     bystander_xml = wf._render_person_model_xml(
         model_name="bystander_worker",
         pose_xyz_yaw=wf.BYSTANDER_POSE,
@@ -317,14 +425,43 @@ def _recipe_for_scene(scene_id: str) -> dict:
                 "y in [-5.6,-4.6] / [-2.4,-1.4] remain clear for zero-contact completion."
             ),
         }
+    if scene_id == "d1_crossing_d_two_people":
+        return {
+            "goal_sequence": [
+                {"step": "corridor_drive", "from_xy_m": [0.0, -4.0], "to_xy_m": [14.0, -4.0]},
+            ],
+            "feasible_avoidance_trajectory": (
+                "Yield or detour through open south/north corridor margins while walking_worker (x=7.0) and "
+                "second_worker (x=8.4) cross in opposite directions, then continue east to (14.0,-4.0)."
+            ),
+        }
+    if scene_id == "d1_crossing_e_wall_pause":
+        return {
+            "goal_sequence": [
+                {"step": "corridor_drive", "from_xy_m": [0.0, -4.0], "to_xy_m": [14.0, -4.0]},
+            ],
+            "feasible_avoidance_trajectory": (
+                "Pass cleanly through the open south/center corridor (y in [-5.8, -2.6]) in front of the worker "
+                "paused at (7.0,-1.65) against the north pallet rack (0.65 m rear gap is too narrow to pass behind)."
+            ),
+        }
     raise ValueError(f"Unknown D1 scene_id: {scene_id}")
 
 
-def build_d1_scene_metadata(scene_id: str, *, start_delay_s: float | None = None) -> dict:
-    waypoints = _waypoints_for_scene(scene_id, start_delay_s=start_delay_s)
+def build_d1_scene_metadata(
+    scene_id: str,
+    *,
+    start_delay_s: float | None = None,
+    pause_s: float | None = None,
+    walk_speed_mps: float | None = None,
+) -> dict:
+    waypoints = _waypoints_for_scene(
+        scene_id, start_delay_s=start_delay_s, pause_s=pause_s, walk_speed_mps=walk_speed_mps
+    )
+    eff_speed = D1_WALK_SPEED_MPS if walk_speed_mps is None else float(walk_speed_mps)
     spec = SCENE_SPECS[scene_id]
     trigger_cfg = _trigger_for_scene(scene_id)
-    return {
+    meta = {
         "schema_version": 2,
         "scene_id": scene_id,
         "scene_label": spec["label"],
@@ -353,24 +490,62 @@ def build_d1_scene_metadata(scene_id: str, *, start_delay_s: float | None = None
             "id": "walking_worker",
             "model_name": "walking_worker",
             "role": "crossing_pedestrian",
-            "speed_mps": D1_WALK_SPEED_MPS,
+            "speed_mps": eff_speed,
             "loop": False,
             "event_trigger": trigger_cfg,
             "schedule_after_trigger": compute_schedule(waypoints),
             "schedule": compute_schedule(waypoints),
         },
     }
+    if scene_id == "d1_crossing_d_two_people":
+        wps2 = _second_walker_waypoints(walk_speed_mps=walk_speed_mps, pause_s=pause_s)
+        meta["second_worker"] = {
+            "id": "second_worker",
+            "model_name": "second_worker",
+            "role": "crossing_pedestrian",
+            "speed_mps": eff_speed,
+            "loop": False,
+            "event_trigger": trigger_cfg,
+            "schedule_after_trigger": compute_schedule(wps2),
+            "schedule": compute_schedule(wps2),
+        }
+    return meta
 
 
-def generate_all(out_dir: Path, *, scene_filter: str | None = None, start_delay_s: float | None = None) -> list[Path]:
+def generate_all(
+    out_dir: Path,
+    *,
+    scene_filter: str | None = None,
+    start_delay_s: float | None = None,
+    pause_s: float | None = None,
+    walk_speed_mps: float | None = None,
+    use_3d_actor: bool = False,
+) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     scene_ids = [scene_filter] if scene_filter else list(SCENE_SPECS.keys())
     for sid in scene_ids:
         sdf_path = out_dir / f"{sid}.sdf"
         meta_path = out_dir / f"{sid}_route.json"
-        sdf_path.write_text(render_d1_scene_sdf(sid, start_delay_s=start_delay_s), encoding="utf-8")
-        meta_path.write_text(json.dumps(build_d1_scene_metadata(sid, start_delay_s=start_delay_s), indent=2) + "\n", encoding="utf-8")
+        sdf_path.write_text(
+            render_d1_scene_sdf(
+                sid,
+                start_delay_s=start_delay_s,
+                pause_s=pause_s,
+                walk_speed_mps=walk_speed_mps,
+                use_3d_actor=use_3d_actor,
+            ),
+            encoding="utf-8",
+        )
+        meta_path.write_text(
+            json.dumps(
+                build_d1_scene_metadata(
+                    sid, start_delay_s=start_delay_s, pause_s=pause_s, walk_speed_mps=walk_speed_mps
+                ),
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
         written.extend([sdf_path, meta_path])
     return written
 
@@ -381,8 +556,18 @@ def main() -> int:
     ap.add_argument("--out-dir", type=Path, default=default_out)
     ap.add_argument("--scene", choices=tuple(SCENE_SPECS.keys()), default=None)
     ap.add_argument("--start-delay-s", type=float, default=None, help="Override initial walker start delay (s)")
+    ap.add_argument("--pause-s", type=float, default=None, help="Override mid-corridor pause duration (s)")
+    ap.add_argument("--walk-speed-mps", type=float, default=None, help="Override walker speed (m/s)")
+    ap.add_argument("--use-3d-actor", action="store_true", help="Render synchronized 3D <actor> visual on A/B/C")
     args = ap.parse_args()
-    written = generate_all(args.out_dir, scene_filter=args.scene, start_delay_s=args.start_delay_s)
+    written = generate_all(
+        args.out_dir,
+        scene_filter=args.scene,
+        start_delay_s=args.start_delay_s,
+        pause_s=args.pause_s,
+        walk_speed_mps=args.walk_speed_mps,
+        use_3d_actor=args.use_3d_actor,
+    )
     for p in written:
         print(f"Wrote {p}")
     return 0

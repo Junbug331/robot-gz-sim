@@ -94,7 +94,7 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             self.assertLessEqual(dur, 1.5, f"{k}={dur} > 1.5 s")
 
     def test_all_realistic_f_and_e_and_s6_scenes_match_generator_and_pass_guards(self) -> None:
-        self.assertEqual(len(suite.REALISTIC_SCENES), 12)
+        self.assertEqual(len(suite.REALISTIC_SCENES), 16)
         for key in suite.REALISTIC_SCENES:
             expected_sdf, expected_meta = suite.build_scene(key)
             sdf_path = WORLDS_DIR / expected_meta["world"]

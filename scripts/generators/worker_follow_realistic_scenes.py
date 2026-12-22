@@ -44,6 +44,10 @@ REALISTIC_SCENES: tuple[str, ...] = (
     "f2_fast_speed_change",
     "f3_open_weave",
     "f4_fast_s_corners",
+    "s2_corner_120",
+    "s2_post_near_corner",
+    "s3_oncoming_passer",
+    "e1_stop_in_turn",
     "e8_s_bend",
     "e1_abrupt_stop",
     "e2_brief_passer",
@@ -671,6 +675,140 @@ def build_realistic_scene(scene_key: str) -> tuple[str, dict]:
                 {"id": "oncoming_1", "role": "bystander", "actor": "human_actor_worker_slate", "height_m": 1.84},
                 {"id": "crossing_1", "role": "bystander", "actor": "human_actor_worker_olive", "height_m": 1.63},
             ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "s2_corner_120":
+        wname = "worker_follow_s2_corner_120"
+        # SCENARIOS.md S2: 2.4 m aisle, 7 m straight -> rounded 90-deg right turn (r=0.90 m) -> 7 m straight at 1.2 m/s.
+        verts = [(-2.5, -1.2), (8.7, -1.2), (8.7, -10.5), (11.1, -10.5), (11.1, 1.2), (-2.5, 1.2)]
+        walls = _polygon_walls_xml("s2_corner_walls", verts)
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (9.9, 0.0, 0.0, 0.0, 1.20),
+            (9.9, -7.9, -0.5 * math.pi, FINAL_DWELL_S, 1.20),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.90, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.5 -8.5 8.8 0 0.85 0.95", (-2.5, 11.1, -10.5, 1.2), 202612233,
+            ((1.5, 0.0), (9.5, 0.0), (9.9, -6.5)), [walls, worker],
+            exclude_boxes=((-2.5, 8.5, -10.5, -1.4),),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "S2", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 2.4, "corner_radius_m": 0.90,
+            "walk_speed_mps": 1.20,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "s2_post_near_corner":
+        wname = "worker_follow_s2_post_near_corner"
+        # VALIDATION_GATE.md row 3 (S2post): 2.4 m aisle rounded right corner at 1.2 m/s with a 0.30 x 0.30 m
+        # steel support post near the inner corner (8.95, -0.85) leaving >= 1.55 m outside passable room.
+        verts = [(-2.5, -1.2), (8.7, -1.2), (8.7, -10.5), (11.1, -10.5), (11.1, 1.2), (-2.5, 1.2)]
+        walls = _polygon_walls_xml("s2_post_walls", verts)
+        post_xml = f"""    <model name="corner_support_post">
+      <static>true</static>
+      <pose>8.950 -0.850 0.000 0 0 0</pose>
+      <link name="body">
+        {base._col_box_xml("post_col", 0.0, 0.0, 0.5 * WALL_H_M, 0.30, 0.30, WALL_H_M)}
+        {base._vis_box_xml("post_vis", 0.0, 0.0, 0.5 * WALL_H_M, 0.30, 0.30, WALL_H_M, "0.86 0.68 0.14 1")}
+      </link>
+    </model>"""
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (9.9, 0.0, 0.0, 0.0, 1.20),
+            (9.9, -7.9, -0.5 * math.pi, FINAL_DWELL_S, 1.20),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.90, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.5 -8.5 8.8 0 0.85 0.95", (-2.5, 11.1, -10.5, 1.2), 202612234,
+            ((1.5, 0.0), (9.5, 0.0), (9.9, -6.5)), [walls, post_xml, worker],
+            exclude_boxes=((-2.5, 8.5, -10.5, -1.4),),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "S2post", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 2.4, "corner_radius_m": 0.90,
+            "walk_speed_mps": 1.20,
+            "corner_post": {"model": "corner_support_post", "xy_m": [8.95, -0.85], "size_xy_m": [0.30, 0.30]},
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "s3_oncoming_passer":
+        wname = "worker_follow_s3_oncoming_passer"
+        # SCENARIOS.md S3: 3.0 m aisle, worker walks 16 m at 1.2 m/s; oncoming passer in distinct clothes
+        # walks opposite direction 1.0 m to the left, triggered cleanly by cart crossing x >= 2.0 m.
+        walls = _polygon_walls_xml("s3_corridor_walls", _rect_verts(-2.5, 23.0, -1.5, 1.5))
+        wps_worker = ((2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20), (18.0, 0.0, 0.0, FINAL_DWELL_S, 1.20))
+        wps_passer = ((19.5, 1.00, math.pi, 0.0, 1.20), (-0.5, 1.00, math.pi, FINAL_DWELL_S, 1.20))
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps_worker,
+            actor_model_dir="human_actor_worker_blue", speed_mps=1.20,
+            truth_id="target_worker", accel_mps2=2.0, decel_mps2=2.0,
+        )
+        passer = _render_realistic_person_xml(
+            "oncoming_passer", (19.5, 1.00, 0.0, math.pi), wps_passer,
+            actor_model_dir="human_actor_worker_olive", speed_mps=1.20,
+            truth_id="bystander_1", truth_role="bystander", accel_mps2=2.0, decel_mps2=2.0,
+            trigger_config={"trigger_robot_min_x_m": 2.0},
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "8.0 -6.5 9.0 0 0.78 1.57", (-2.5, 23.0, -1.5, 1.5), 202612235,
+            ((2.0, 0.0), (10.0, 0.0), (18.0, 0.0)), [walls, worker, passer],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "S3", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "walk_speed_mps": 1.20,
+            "passer_trigger": {"trigger_robot_min_x_m": 2.0},
+            "people": [
+                {"id": "target_worker", "role": "target", "actor": "human_actor_worker_blue", "height_m": 1.72},
+                {"id": "bystander_1", "role": "bystander", "actor": "human_actor_worker_olive", "height_m": 1.63},
+            ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "e1_stop_in_turn":
+        wname = "worker_follow_e1_stop_in_turn"
+        # VALIDATION_GATE.md row 3 ("stop in the turn"): 2.4 m aisle rounded right corner at 1.2 m/s;
+        # worker stops abruptly mid-corner for 6 s, then resumes down the south leg.
+        verts = [(-2.5, -1.2), (8.7, -1.2), (8.7, -10.5), (11.1, -10.5), (11.1, 1.2), (-2.5, 1.2)]
+        walls = _polygon_walls_xml("e1_turn_stop_walls", verts)
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (9.0, 0.0, 0.0, 0.0, 1.20),
+            (9.636, -0.264, -0.25 * math.pi, 6.0, 1.20),
+            (9.9, -0.90, -0.5 * math.pi, 0.0, 1.20),
+            (9.9, -7.9, -0.5 * math.pi, FINAL_DWELL_S, 1.20),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.0, accel_mps2=2.0, decel_mps2=4.5,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.5 -8.5 8.8 0 0.85 0.95", (-2.5, 11.1, -10.5, 1.2), 202612236,
+            ((1.5, 0.0), (9.5, 0.0), (9.9, -6.5)), [walls, worker],
+            exclude_boxes=((-2.5, 8.5, -10.5, -1.4),),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E1turn", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 2.4, "walk_speed_mps": 1.20,
+            "mid_turn_stop_xy_m": [9.636, -0.264], "mid_turn_pause_s": 6.0, "stop_decel_mps2": 4.5,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
             "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
         }
         return sdf, meta

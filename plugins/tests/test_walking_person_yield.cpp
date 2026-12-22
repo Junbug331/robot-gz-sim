@@ -370,5 +370,29 @@ TEST(WalkingPersonYieldTest, MultiRobotStaggeredCorridorKeepsPositiveClearanceFr
     EXPECT_NEAR(ctrl.currentSample().y_m, 0.0, 0.02);
 }
 
+TEST(WalkingPersonYieldTest, ScheduledClockLocksToWorldSimTimeAndTruthTickForcesFreshUpdate)
+{
+    // Scheduled walker locks directly to authoritative world simTime even if startup ticks elapsed.
+    EXPECT_DOUBLE_EQ(resolveWalkingPersonSimTimeSec(0.0, 0.001, 0.047, /*reactive_mode=*/false), 0.047);
+    // Synthetic tests with world_sim_time_s == 0 fall back cleanly to dt integration.
+    EXPECT_DOUBLE_EQ(resolveWalkingPersonSimTimeSec(0.100, 0.001, 0.0, /*reactive_mode=*/false), 0.101);
+    // Reactive/event-triggered walkers preserve dt integration so post-trigger clocks never jump.
+    EXPECT_DOUBLE_EQ(resolveWalkingPersonSimTimeSec(0.100, 0.001, 12.500, /*reactive_mode=*/true), 0.101);
+
+    // Between 50 Hz apply ticks (0.020 s), an ordinary step is skipped...
+    EXPECT_FALSE(shouldRunWalkingPersonPreUpdate(
+        /*sim_time_s=*/1.050, /*last_apply_sim_s=*/1.040, /*min_update_dt_s=*/0.020,
+        /*has_last_sample=*/true, /*actor_force_next_sync=*/false,
+        /*publish_truth=*/true, /*force_next_truth=*/false,
+        /*last_truth_pub_sim_s=*/1.020, /*truth_period_s=*/0.050));
+    // ...but when the 20 Hz truth publish is due at 1.050 (last pub 1.000), PreUpdate MUST run
+    // so PostUpdate publishes a 0-lag sample from the exact same 1 ms tick.
+    EXPECT_TRUE(shouldRunWalkingPersonPreUpdate(
+        /*sim_time_s=*/1.050, /*last_apply_sim_s=*/1.040, /*min_update_dt_s=*/0.020,
+        /*has_last_sample=*/true, /*actor_force_next_sync=*/false,
+        /*publish_truth=*/true, /*force_next_truth=*/false,
+        /*last_truth_pub_sim_s=*/1.000, /*truth_period_s=*/0.050));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

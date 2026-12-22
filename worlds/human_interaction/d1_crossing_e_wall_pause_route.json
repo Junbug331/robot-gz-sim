@@ -1,0 +1,123 @@
+{
+  "schema_version": 2,
+  "scene_id": "d1_crossing_e_wall_pause",
+  "scene_label": "E",
+  "summary": "SURGE Row 20/21 off-center wall pause: walker triggers when the cart crosses x>=3.5 m, walks north at x=7.0 and pauses 6 s at (7.0,-1.65) directly in front of the north pallet rack (y=-1.0, 0.65 m behind \u2014 too narrow to pass behind), testing front-vs-behind clearance judgment on the same shared SLAM map shell.",
+  "world_name": "worker_follow",
+  "world_sdf": "worlds/human_interaction/d1_crossing_e_wall_pause.sdf",
+  "shared_map_shell": "worker_follow",
+  "corridor": {
+    "start_xy_m": [
+      0.0,
+      -4.0
+    ],
+    "goal_xy_m": [
+      14.0,
+      -4.0
+    ]
+  },
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": -4.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "recipe": {
+    "goal_sequence": [
+      {
+        "step": "corridor_drive",
+        "from_xy_m": [
+          0.0,
+          -4.0
+        ],
+        "to_xy_m": [
+          14.0,
+          -4.0
+        ]
+      }
+    ],
+    "feasible_avoidance_trajectory": "Pass cleanly through the open south/center corridor (y in [-5.8, -2.6]) in front of the worker paused at (7.0,-1.65) against the north pallet rack (0.65 m rear gap is too narrow to pass behind)."
+  },
+  "scoring_only_truth": {
+    "gz_topic": "/gazebo_sim/person_truth",
+    "ground_truth_field": "people",
+    "wheel_caster_contacts_field": "wheel_caster_contacts",
+    "robot_controller_input": false
+  },
+  "walking_worker": {
+    "id": "walking_worker",
+    "model_name": "walking_worker",
+    "role": "crossing_pedestrian",
+    "speed_mps": 1.05,
+    "loop": false,
+    "event_trigger": {
+      "trigger_robot_min_x_m": 3.5,
+      "trigger_robot_max_x_m": 7.5,
+      "trigger_hold_s": 0.05
+    },
+    "schedule_after_trigger": [
+      {
+        "index": 0,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 0.0,
+        "pause_s": 0.0,
+        "depart_sim_s": 0.0,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 1,
+        "x_m": 7.0,
+        "y_m": -1.65,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 3.9524,
+        "pause_s": 6.0,
+        "depart_sim_s": 9.9524,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 2,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": -1.5708,
+        "arrive_sim_s": 13.9048,
+        "pause_s": 120.0,
+        "depart_sim_s": 133.9048,
+        "depart_speed_mps": 1.05
+      }
+    ],
+    "schedule": [
+      {
+        "index": 0,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 0.0,
+        "pause_s": 0.0,
+        "depart_sim_s": 0.0,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 1,
+        "x_m": 7.0,
+        "y_m": -1.65,
+        "yaw_rad": 1.5708,
+        "arrive_sim_s": 3.9524,
+        "pause_s": 6.0,
+        "depart_sim_s": 9.9524,
+        "depart_speed_mps": 1.05
+      },
+      {
+        "index": 2,
+        "x_m": 7.0,
+        "y_m": -5.8,
+        "yaw_rad": -1.5708,
+        "arrive_sim_s": 13.9048,
+        "pause_s": 120.0,
+        "depart_sim_s": 133.9048,
+        "depart_speed_mps": 1.05
+      }
+    ]
+  }
+}

@@ -45,7 +45,7 @@ class D1CrossingScenesTests(unittest.TestCase):
             cur_static = sorted(
                 m.attrib["name"]
                 for m in root.findall("./world/model")
-                if m.attrib.get("name") != "walking_worker"
+                if m.attrib.get("name") not in ("walking_worker", "second_worker")
             )
             self.assertEqual(cur_static, base_static, f"Static map shell diverged in {sid}")
 
@@ -124,6 +124,38 @@ class D1CrossingScenesTests(unittest.TestCase):
         self.assertIn("<trigger_robot_min_x_m>", sdf_c_txt)
         self.assertNotIn("<actor name=\"walking_worker_actor\"", sdf_c_txt)
         self.assertIn("torso_vis", sdf_c_txt)
+
+    def test_scene_d_e_and_parameterized_cli_overrides(self) -> None:
+        # Scene D: two distinct 3D pedestrians both publishing truth on shared worker_follow map shell.
+        meta_d = gen.build_d1_scene_metadata("d1_crossing_d_two_people")
+        self.assertIn("second_worker", meta_d)
+        sdf_d_txt = (WORLDS_DIR / "d1_crossing_d_two_people.sdf").read_text(encoding="utf-8")
+        self.assertIn("<truth_id>walking_worker</truth_id>", sdf_d_txt)
+        self.assertIn("<truth_id>second_worker</truth_id>", sdf_d_txt)
+        self.assertIn("human_actor_worker_hivis/walk.dae", sdf_d_txt)
+        self.assertIn("human_actor_worker_blue/walk.dae", sdf_d_txt)
+
+        # Scene E: pauses off-center at (7.0, -1.65) against north pallet rack (y = -1.0, 0.65 m rear gap).
+        meta_e = gen.build_d1_scene_metadata("d1_crossing_e_wall_pause")
+        sch_e = meta_e["walking_worker"]["schedule_after_trigger"]
+        self.assertAlmostEqual(sch_e[1]["x_m"], 7.0, places=2)
+        self.assertAlmostEqual(sch_e[1]["y_m"], -1.65, places=2)
+        self.assertAlmostEqual(sch_e[1]["pause_s"], 6.0, places=2)
+
+        # Parameterized pause_s, walk_speed_mps, and opt-in use_3d_actor overrides work cleanly.
+        meta_custom = gen.build_d1_scene_metadata(
+            "d1_crossing_a_stop_resume", start_delay_s=20.5, pause_s=3.2, walk_speed_mps=0.55
+        )
+        sch_custom = meta_custom["walking_worker"]["schedule"]
+        self.assertAlmostEqual(sch_custom[0]["pause_s"], 20.5, places=3)
+        self.assertAlmostEqual(sch_custom[1]["pause_s"], 3.2, places=3)
+        self.assertAlmostEqual(meta_custom["walking_worker"]["speed_mps"], 0.55, places=3)
+        sdf_b_3d = gen.render_d1_scene_sdf("d1_crossing_b_enter_turn_sweep", use_3d_actor=True)
+        self.assertIn("<actor name=\"walking_worker_actor\"", sdf_b_3d)
+        with self.assertRaises(ValueError):
+            gen.render_d1_scene_sdf("d1_crossing_a_stop_resume", walk_speed_mps=0.0)
+        with self.assertRaises(ValueError):
+            gen.render_d1_scene_sdf("d1_crossing_a_stop_resume", pause_s=-1.0)
 
 
 if __name__ == "__main__":

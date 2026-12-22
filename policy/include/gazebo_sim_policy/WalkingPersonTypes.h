@@ -323,4 +323,44 @@ inline bool walkingPersonPoseDrifted(const WalkingPersonSample &cmd,
     return std::abs(dyaw_rad) > yaw_tol_rad;
 }
 
+// Resolve walker simulation clock: lock non-reactive scheduled trajectories directly to Gazebo's
+// authoritative world simTime (when > 0) so startup or phase offsets never accumulate constant lag,
+// while preserving dt integration for reactive/event-triggered walkers and synthetic unit tests.
+inline double resolveWalkingPersonSimTimeSec(double current_sim_time_s,
+                                             double dt_s,
+                                             double world_sim_time_s,
+                                             bool   reactive_mode) noexcept
+{
+    if (!reactive_mode && std::isfinite(world_sim_time_s) && world_sim_time_s > 0.0)
+    {
+        return world_sim_time_s;
+    }
+    if (std::isfinite(dt_s) && dt_s > 0.0)
+    {
+        return current_sim_time_s + dt_s;
+    }
+    return current_sim_time_s;
+}
+
+// Return true when PreUpdate should evaluate and apply a fresh walker sample on this tick.
+// Forces a fresh sample whenever PostUpdate truth publication is due so person_truth, physical pose,
+// and paired 3D actor pose share the exact same 1 ms simulation tick (zero truth-staleness lag).
+inline bool shouldRunWalkingPersonPreUpdate(double sim_time_s,
+                                            double last_apply_sim_s,
+                                            double min_update_dt_s,
+                                            bool   has_last_sample,
+                                            bool   actor_force_next_sync,
+                                            bool   publish_truth,
+                                            bool   force_next_truth,
+                                            double last_truth_pub_sim_s,
+                                            double truth_period_s) noexcept
+{
+    if (!has_last_sample || actor_force_next_sync || min_update_dt_s <= 0.0) return true;
+    const bool truth_due = publish_truth &&
+                           (force_next_truth || last_truth_pub_sim_s < 0.0 ||
+                            (sim_time_s - last_truth_pub_sim_s) >= (truth_period_s - 1e-9));
+    if (truth_due) return true;
+    return (sim_time_s - last_apply_sim_s) >= (min_update_dt_s - 1e-9);
+}
+
 }  // namespace gazebo_sim

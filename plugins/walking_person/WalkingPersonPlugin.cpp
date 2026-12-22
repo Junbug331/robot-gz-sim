@@ -266,11 +266,13 @@ void WalkingPersonPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::En
     if (reactive_mode_) syncTrackedRobots(ecm);
     if (info.paused) return;
 
-    const double dt_s = std::chrono::duration<double>(info.dt).count();
-    if (std::isfinite(dt_s) && dt_s > 0.0) sim_time_s_ += dt_s;
+    const double dt_s        = std::chrono::duration<double>(info.dt).count();
+    const double world_sim_s = std::chrono::duration<double>(info.simTime).count();
+    sim_time_s_              = resolveWalkingPersonSimTimeSec(sim_time_s_, dt_s, world_sim_s, reactive_mode_);
 
-    if (min_update_dt_s_ > 0.0 && has_last_sample_ && !actor_force_next_sync_ &&
-        (sim_time_s_ - last_apply_sim_s_) < (min_update_dt_s_ - 1e-9))
+    if (!shouldRunWalkingPersonPreUpdate(sim_time_s_, last_apply_sim_s_, min_update_dt_s_, has_last_sample_,
+                                         actor_force_next_sync_, publish_truth_, force_next_truth_,
+                                         last_truth_pub_sim_s_, truth_period_s_))
     {
         return;
     }
