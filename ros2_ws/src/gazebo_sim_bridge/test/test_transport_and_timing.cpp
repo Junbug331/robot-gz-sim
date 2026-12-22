@@ -742,6 +742,115 @@ TEST_F(Ros2Fixture, DepthRelayHonorsCustomRosNsAndDimensionsAndRejectsInvalidPar
     check_frame(recv1, 1u, 212.0, 213.0, 160.0, 120.0, 3456u);
 }
 
+TEST_F(Ros2Fixture, CameraCatalogAdvertisesSlotShiftedStreamEndpoints)
+{
+    const auto make_opts = [](int slot, int cam0_port, int cam1_port) {
+        rclcpp::NodeOptions opts;
+        opts.parameter_overrides({
+            rclcpp::Parameter("bind_host", "127.0.0.1"),
+            rclcpp::Parameter("topic_prefix", "/test_cam_slot"),
+            rclcpp::Parameter("sim_slot", slot),
+            rclcpp::Parameter("wheel_state_port", 39850),
+            rclcpp::Parameter("wheel_cmd_port", 39851),
+            rclcpp::Parameter("lidar0_port", 39860),
+            rclcpp::Parameter("imu_port", 39870),
+            rclcpp::Parameter("ground_truth_port", 39895),
+            rclcpp::Parameter("camera_control_port", 39890),
+            rclcpp::Parameter("camera0_port", cam0_port),
+            rclcpp::Parameter("camera1_port", cam1_port),
+            rclcpp::Parameter("enable_cameras", true),
+            rclcpp::Parameter("enable_camera_0", true),
+            rclcpp::Parameter("enable_camera_1", true),
+            rclcpp::Parameter("camera0_device_id", 0),
+            rclcpp::Parameter("camera1_device_id", 4),
+        });
+        return opts;
+    };
+
+    // Fail-closed on negative slot or advertised port overflow.
+    EXPECT_THROW(std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(-1, 39886, 39887)),
+                 std::invalid_argument);
+    EXPECT_THROW(std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(300, 39886, 39887)),
+                 std::invalid_argument);
+
+    for (int slot : {1, 2})
+    {
+        auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(slot, 39886, 39887));
+        void *zctx  = zmq_ctx_new();
+        ASSERT_NE(zctx, nullptr);
+
+        // Container-side ZMQ PUB sockets MUST remain bound on unshifted ports (39886/39887) so the
+        // container UDS relay connects normally, while shifted host ports are unbound inside the container.
+        for (int bound_port : {39886, 39887})
+        {
+            void *probe = zmq_socket(zctx, ZMQ_PUB);
+            ASSERT_NE(probe, nullptr);
+            const int linger = 0;
+            zmq_setsockopt(probe, ZMQ_LINGER, &linger, sizeof(linger));
+            const std::string ep = "tcp://127.0.0.1:" + std::to_string(bound_port);
+            EXPECT_NE(zmq_bind(probe, ep.c_str()), 0) << "expected container port bound: " << ep;
+            zmq_close(probe);
+        }
+
+        // Camera catalog REP must advertise the host-relayed slot-shifted endpoints (+ slot * 100).
+        void *zreq = zmq_socket(zctx, ZMQ_REQ);
+        ASSERT_NE(zreq, nullptr);
+        const int linger = 0;
+        const int rcv_to = 2000;
+        zmq_setsockopt(zreq, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(zreq, ZMQ_RCVTIMEO, &rcv_to, sizeof(rcv_to));
+        ASSERT_EQ(zmq_connect(zreq, "tcp://127.0.0.1:39890"), 0);
+
+        std::vector<uint8_t> req_frame;
+        gazebo_sim_bridge::detail::writeExtHeader(
+            req_frame, {0u, 1u, 1}, gazebo_sim_bridge::kGzs1TypeCameraReq,
+            static_cast<uint32_t>(gazebo_sim_bridge::kGzs1CameraReqPayloadBytes));
+        req_frame.resize(req_frame.size() + gazebo_sim_bridge::kGzs1CameraReqPayloadBytes, 0u);
+        ASSERT_EQ(zmq_send(zreq, req_frame.data(), req_frame.size(), 0), static_cast<int>(req_frame.size()));
+
+        std::vector<uint8_t> rep_bytes;
+        zmq_msg_t            rep_msg;
+        zmq_msg_init(&rep_msg);
+        if (zmq_msg_recv(&rep_msg, zreq, 0) > 0)
+        {
+            const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&rep_msg));
+            rep_bytes.assign(ptr, ptr + zmq_msg_size(&rep_msg));
+        }
+        zmq_msg_close(&rep_msg);
+        zmq_close(zreq);
+        zmq_ctx_term(zctx);
+
+        ASSERT_GE(rep_bytes.size(), gazebo_sim_bridge::kGzs1HeaderBytes + 16u);
+        const std::size_t off0      = gazebo_sim_bridge::kGzs1HeaderBytes;
+        uint32_t          text_len  = 0u;
+        uint32_t          cam_count = 0u;
+        std::memcpy(&text_len, rep_bytes.data() + off0 + 8u, 4u);
+        std::memcpy(&cam_count, rep_bytes.data() + off0 + 12u, 4u);
+        ASSERT_EQ(cam_count, 2u);
+
+        std::size_t cur = off0 + 16u + text_len;
+        const int   expected_devs[2]  = {0, 4};
+        const int   expected_ports[2] = {39886 + slot * 100, 39887 + slot * 100};
+        for (int idx = 0; idx < 2; ++idx)
+        {
+            ASSERT_GE(rep_bytes.size(), cur + 32u);
+            int32_t  dev_id = -1;
+            uint16_t sid    = 99u;
+            uint32_t ep_len = 0u;
+            std::memcpy(&dev_id, rep_bytes.data() + cur + 0u, 4u);
+            std::memcpy(&sid, rep_bytes.data() + cur + 4u, 2u);
+            std::memcpy(&ep_len, rep_bytes.data() + cur + 28u, 4u);
+            ASSERT_GE(rep_bytes.size(), cur + 32u + ep_len);
+            const std::string cam_ep(reinterpret_cast<const char *>(rep_bytes.data() + cur + 32u), ep_len);
+            EXPECT_EQ(dev_id, expected_devs[idx]);
+            EXPECT_EQ(sid, static_cast<uint16_t>(idx));
+            EXPECT_EQ(cam_ep, "tcp://127.0.0.1:" + std::to_string(expected_ports[idx]));
+            cur += 32u + ep_len;
+        }
+        EXPECT_EQ(cur, rep_bytes.size());
+    }
+}
+
 TEST_F(Ros2Fixture, SingleDepthAndSingleCameraSlotsDisableAbsentSlotAndRejectDuplicates)
 {
     const auto make_opts = [](std::vector<rclcpp::Parameter> extra) {

@@ -103,6 +103,11 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     default_watchdog_ms_ =
         gazebo_sim::clampWatchdogMs(0u, raw_default_wd > 0 ? static_cast<uint32_t>(raw_default_wd) : 400u).effective_ms;
     sim_slot_             = static_cast<int32_t>(declare_parameter<int>("sim_slot", 0));
+    if (sim_slot_ < 0 || sim_slot_ > 380)
+    {
+        throw std::invalid_argument("GazeboSimLinkBridge: sim_slot must be in [0, 380]");
+    }
+    const int slot_port_shift = static_cast<int>(sim_slot_) * 100;
     wheel_cmd_trace_path_ = declare_parameter<std::string>("wheel_cmd_trace_path", "");
     if (!wheel_cmd_trace_path_.empty())
     {
@@ -206,13 +211,23 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             const double   r = camera_rate_hz > 0.0 ? camera_rate_hz : 30.0;
             if (enable_camera_0)
             {
-                camera_streams_.push_back(CameraStreamConfig{camera0_device_id, 0u, w, h, r, ep(camera0_port),
+                const int adv_camera0_port = camera0_port + slot_port_shift;
+                if (adv_camera0_port < 1 || adv_camera0_port > 65535)
+                {
+                    throw std::invalid_argument("GazeboSimLinkBridge: advertised camera0_port out of range");
+                }
+                camera_streams_.push_back(CameraStreamConfig{camera0_device_id, 0u, w, h, r, ep(adv_camera0_port),
                                                              kV4l2ExposureAperturePriority, 157, camera0_nom_exp});
                 camera0_pub_ = bindSocket(ZMQ_PUB, ep(camera0_port));
             }
             if (enable_camera_1)
             {
-                camera_streams_.push_back(CameraStreamConfig{camera1_device_id, 1u, w, h, r, ep(camera1_port),
+                const int adv_camera1_port = camera1_port + slot_port_shift;
+                if (adv_camera1_port < 1 || adv_camera1_port > 65535)
+                {
+                    throw std::invalid_argument("GazeboSimLinkBridge: advertised camera1_port out of range");
+                }
+                camera_streams_.push_back(CameraStreamConfig{camera1_device_id, 1u, w, h, r, ep(adv_camera1_port),
                                                              kV4l2ExposureAperturePriority, 157, camera1_nom_exp});
                 camera1_pub_ = bindSocket(ZMQ_PUB, ep(camera1_port));
             }
@@ -342,13 +357,14 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
 
     RCLCPP_INFO(get_logger(),
-                "[GazeboSimLinkBridge] bound host=%s prefix='%s' wheels=%d/%d lidar0=%d(en=%d) imu=%d arm=%d/%d(en=%d) gripper=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(en=%d:%d/%d) default_wd_ms=%u",
-                host.c_str(), topic_prefix.c_str(), wheel_state_port, wheel_cmd_port, lidar0_port,
+                "[GazeboSimLinkBridge] bound host=%s prefix='%s' slot=%d wheels=%d/%d lidar0=%d(en=%d) imu=%d arm=%d/%d(en=%d) gripper=%d/%d(en=%d) gt=%d clk=%d/%d(en=%d) depth=%d/%d(en=%d:%d/%d) cam=%d/%d/%d(adv=%d/%d,en=%d:%d/%d) default_wd_ms=%u",
+                host.c_str(), topic_prefix.c_str(), sim_slot_, wheel_state_port, wheel_cmd_port, lidar0_port,
                 enable_lidar0 ? 1 : 0, imu_port,
                 arm_state_port, arm_cmd_port, enable_arm ? 1 : 0, gripper_state_port, gripper_cmd_port,
                 enable_gripper ? 1 : 0, gt_port, sim_clock_port, clock_sync_port, enable_sim_clock ? 1 : 0,
                 depth0_port, depth1_port, enable_depth ? 1 : 0, (enable_depth && enable_depth_0) ? 1 : 0,
                 (enable_depth && enable_depth_1) ? 1 : 0, camera_control_port, camera0_port, camera1_port,
+                camera0_port + slot_port_shift, camera1_port + slot_port_shift,
                 enable_cameras ? 1 : 0, (enable_cameras && enable_camera_0) ? 1 : 0,
                 (enable_cameras && enable_camera_1) ? 1 : 0, default_watchdog_ms_);
 }
