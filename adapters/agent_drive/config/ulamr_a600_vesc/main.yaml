@@ -21,25 +21,44 @@ robot_footprint: [[0.68, 0.36], [-0.68, 0.36], [-0.68, -0.36], [0.68, -0.36]]
 surge_robot_radius_m: 0.77
 
 odom_mode: fuse
+odom_invert: false
 imu_yaw_source: preintegrated
+imu_yaw_gyro_axis: "z"
+imu_yaw_gyro_invert: false
 fuse_guard_mode: dead_imu
-fuse_imu_wheel_max_disagree_deg: 0.40
+fuse_imu_wheel_max_disagree_deg: 0.4
 fuse_reset_imu_on_disagree: true
-fuse_dead_imu_ratio: 0.5
-fuse_dead_imu_min_wheel_deg: 0.3
+fuse_dead_imu_wheel_skew_deg_per_mps: 1.894
 deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011
 auto_start_slam: false
+mapping_mode: "mapping"
+start_from_last_pose: false
+place_recog: "lidar_2d"
 recovery_explore: false
+startup_search_at_rest_seen: 0.6
 slam_use_secondaries: true
 secondary_scan_stale_threshold_ms: 100.0
+min_range_m: 0.15
+max_range_m: 25.0
 joystick_type: none
 camera_devices: []
 
-# RoviSlam2D 2D scan-matching parameters (synced with real ULAMR-A600-VESC release-364; resolutions in mm).
+# RoviSlam2D 2D scan-matching and start-up localization parameters (synced verbatim with real ULAMR-A600-VESC; resolutions in mm).
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
+min_pts_near_dist: 3
+min_pts_far_dist: 10
+min_scan_feature_count: 9
+min_bm1_feature_count: 8
+min_reciprocal_match_count: 4
+min_bm1_reciprocal_count: 4
+min_post_filter_match_count: 6
+min_post_filter_bm1_count: 6
+planarity_threshold: 0.2
+p2p_threshold_ratio: 0.20
+knn_max_radius: 50
 alpha: 0.333
 weight_prev_p2p: 0.01
 weight_odom_theta: 0.1
@@ -60,6 +79,11 @@ filter_mode: eskf
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
 iir_alpha: 0.2
 ceres_num_threads: 3
+eskf_q_trans_std: 0.008
+eskf_q_rot_std: 0.008
+eskf_r_trans_std: 0.04
+eskf_r_rot_std: 0.03
+eskf_identity_q_inflate: 1
 
 lidar:
   num_lidars: 2

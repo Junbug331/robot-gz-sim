@@ -22,26 +22,52 @@ robot_footprint:
   source: "user 2026-10-19: the cart is 600 x 460 mm; base_link assumed at its centre"
 
 odom_mode: fuse
+odom_invert: false
 imu_yaw_source: preintegrated
 imu_yaw_gyro_axis: z
 imu_yaw_gyro_invert: true
 deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011
 auto_start_slam: false
+mapping_mode: "localization"
+start_from_last_pose: false
+place_recog: "lidar_2d"
+slam_use_secondaries: true
+secondary_scan_stale_threshold_ms: 100.0
+min_range_m: 0.15
+max_range_m: 25.0
 joystick_type: none
 slow_speed_scale: 0.3
 mid_speed_scale: 0.6
 fast_speed_scale: 1.0
 camera_devices: []
 
-# RoviSlam2D 2D scan-matching parameters (aligned with real Smart-Cart ESKF/odom tuning; resolutions in mm).
+# RoviSlam2D 2D scan-matching and start-up localization parameters (synced verbatim with real Smart-Cart; resolutions in mm).
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
+min_pts_near_dist: 3
+min_pts_far_dist: 10
+min_scan_feature_count: 9
+min_bm1_feature_count: 8
+min_reciprocal_match_count: 4
+min_bm1_reciprocal_count: 4
+min_post_filter_match_count: 6
+min_post_filter_bm1_count: 6
+planarity_threshold: 0.2
+p2p_threshold_ratio: 0.20
+knn_max_radius: 50
 alpha: 0.333
 weight_prev_p2p: 0.01
 weight_odom_theta: 0.1
 weight_odom_translation: 0.01
+weight_prior_boost: 1.0
+adaptive_prior_boost_enabled: true
+adaptive_match_ref: 15
+max_effective_prior_boost: 500.0
+num_icp_loop: 1
+use_cauchy_on_tight_passes: true
+cauchy_start_pass_idx: 3
 apply_filter: true
 filter_window_size: 10
 filter_mode: eskf
@@ -62,11 +88,24 @@ fuse_reset_imu_on_disagree: true
 catastrophic_frame_guard_enabled: true
 catastrophic_max_v_m_s: 3.6
 catastrophic_max_w_rad_s: 5.0
+kinematic_guard_standing: true
+drift_detect_enabled: true
+drift_statistic: lower_quartile
 tracking_loss_dead_reckon_m: 4.0
 tracking_local_reanchor: false
 tracking_loss_poor_limit_seen: 0.80
 tracking_loss_fair_limit_s: 30
 tracking_loss_camera_check: false
+recovery_explore: true
+recovery_explore_blind_turn: true
+recovery_explore_speed_m_s: 0.20
+recovery_explore_sweep: true
+recovery_explore_clearance_m: 0.15
+recovery_explore_strong_turn_seen: 0.90
+recovery_explore_strong_rest_seen: 0.85
+recovery_explore_strong_rest_fit: 0.85
+startup_search_at_rest_seen: 0.6
+startup_search_blob_reflection_ratio: 10
 vision_startup:
   ir_exposure: 60
 

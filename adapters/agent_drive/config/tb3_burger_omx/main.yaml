@@ -19,28 +19,57 @@ motor_config: motor.yaml
 robot_footprint: [[0.038, 0.089], [-0.102, 0.089], [-0.102, -0.089], [0.038, -0.089]]
 surge_robot_radius_m: 0.12
 
-odom_mode: fuse
+odom_mode: wheel
+odom_invert: false
 imu_yaw_source: preintegrated
-deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.010
 auto_start_slam: false
+place_recog: "lidar_2d"
+min_range_m: 0.15
+max_range_m: 25.0
 joystick_type: none
 camera_devices: []
 
-# RoviSlam2D 2D scan-matching parameters (required by RoviSlam2D::Init; resolutions in mm).
+# RoviSlam2D 2D scan-matching parameters (synced verbatim with real TurtleBot3-Burger-OMX; resolutions in mm).
 resolutions: [150, 300, 500, 1500]
 data_std_multipliers: [5.0, 3.0, 2.0, 1.0, 0.5]
 minimum_number_of_points: 3
+min_pts_near_dist: 3
+min_pts_far_dist: 10
+min_scan_feature_count: 9
+min_bm1_feature_count: 8
+min_reciprocal_match_count: 4
+min_bm1_reciprocal_count: 4
+min_post_filter_match_count: 6
+min_post_filter_bm1_count: 6
+planarity_threshold: 0.2
+p2p_threshold_ratio: 0.20
+knn_max_radius: 50
 alpha: 0.333
 weight_prev_p2p: 0.01
-weight_odom_theta: 0.01
-weight_odom_translation: 0.1
-apply_filter: true
-filter_window_size: 5
-filter_mode: fir
+weight_odom_theta: 0.1
+weight_odom_translation: 0.01
+weight_prior_boost: 1.0
+adaptive_prior_boost_enabled: true
+adaptive_match_ref: 15
+max_effective_prior_boost: 500.0
+ceres_num_threads: 3
+apply_filter: false
+filter_window_size: 10
+catastrophic_frame_guard_enabled: true
+catastrophic_max_v_m_s: 3.6
+catastrophic_max_w_rad_s: 5.0
+num_icp_loop: 1
+use_cauchy_on_tight_passes: true
+cauchy_start_pass_idx: 3
+filter_mode: iir
 fir_coeffs: [0.2, 0.2, 0.2, 0.2, 0.2]
 iir_alpha: 0.2
-ceres_num_threads: 2
+eskf_q_trans_std: 0.008
+eskf_q_rot_std: 0.008
+eskf_r_trans_std: 0.04
+eskf_r_rot_std: 0.03
+eskf_identity_q_inflate: 1
 
 lidar:
   num_lidars: 1

@@ -305,8 +305,8 @@ class StageRobotProfileAll15AndCapabilitiesTests(unittest.TestCase):
                     self.assertIn("kt_cart", proc.stderr)
 
                 if name in ("smart_cart", "kt_cart", "trolley_cart"):
-                    self.assertNotIn("min_range_m", main_cfg)
-                    self.assertNotIn("max_range_m", main_cfg)
+                    self.assertAlmostEqual(float(main_cfg["min_range_m"]), 0.15, places=6)
+                    self.assertAlmostEqual(float(main_cfg["max_range_m"]), 25.0, places=6)
                     self.assertAlmostEqual(float(main_cfg["lidar"]["lidar_0"]["min_range_m"]), 0.15, places=6)
                     self.assertAlmostEqual(float(main_cfg["lidar"]["lidar_0"]["max_range_m"]), 25.0, places=6)
 
