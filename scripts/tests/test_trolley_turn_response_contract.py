@@ -53,8 +53,8 @@ class TrolleyTurnResponseContractTests(unittest.TestCase):
         args = {el.attrib["name"]: el.attrib.get("default", "") for el in root.findall(f"{{{XACRO_NS}}}arg")}
         kp = float(args["wheel_kp"])
         ki = float(args["wheel_ki"])
-        self.assertAlmostEqual(kp, 3.8, places=4)
-        self.assertAlmostEqual(ki, 32.0, places=4)
+        self.assertAlmostEqual(kp, 10.0, places=4)
+        self.assertAlmostEqual(ki, 45.0, places=4)
         self.assertEqual(args["use_torque_control"], "true")
         self.assertAlmostEqual(float(args["cmd_delay_s"]), 0.018, places=4)
         self.assertAlmostEqual(float(args["vel_quant_rad_s"]), 0.007778, places=6)
