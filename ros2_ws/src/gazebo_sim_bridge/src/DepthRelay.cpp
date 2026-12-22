@@ -5,7 +5,9 @@
 
 #include <array>
 #include <charconv>
+#include <cinttypes>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -329,9 +331,14 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
                     const auto &sim = msg->header.stamp;
                     const int64_t sim_ns = static_cast<int64_t>(sim.sec) * 1000000000LL + sim.nanosec;
                     gz::msgs::StringMsg record;
-                    record.set_data(std::to_string(id) + "," + std::to_string(origin.seq) + "," +
-                                    std::to_string(sim_ns) + "," + std::to_string(now));
-                    depth_timing_pub_.Publish(record);
+                    char                buf[128];
+                    const int           n = std::snprintf(buf, sizeof(buf), "%u,%" PRIu64 ",%" PRId64 ",%" PRId64,
+                                                          static_cast<unsigned int>(id), origin.seq, sim_ns, now);
+                    if (n > 0 && static_cast<std::size_t>(n) < sizeof(buf))
+                    {
+                        record.set_data(buf, static_cast<std::size_t>(n));
+                        depth_timing_pub_.Publish(record);
+                    }
                 }
             },
             sub_opts);
@@ -439,9 +446,14 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
             const auto &sim = msg.header().stamp();
             const int64_t sim_ns = static_cast<int64_t>(sim.sec()) * 1000000000LL + sim.nsec();
             gz::msgs::StringMsg record;
-            record.set_data(std::to_string(sensor_id) + "," + std::to_string(origin.seq) + "," +
-                            std::to_string(sim_ns) + "," + std::to_string(stamp) + "," + std::to_string(now));
-            depth_timing_pub_.Publish(record);
+            char                buf[128];
+            const int           n = std::snprintf(buf, sizeof(buf), "%u,%" PRIu64 ",%" PRId64 ",%" PRId64 ",%" PRId64,
+                                                  static_cast<unsigned int>(sensor_id), origin.seq, sim_ns, stamp, now);
+            if (n > 0 && static_cast<std::size_t>(n) < sizeof(buf))
+            {
+                record.set_data(buf, static_cast<std::size_t>(n));
+                depth_timing_pub_.Publish(record);
+            }
         }
     }
 }

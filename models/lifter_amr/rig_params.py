@@ -33,7 +33,7 @@ class RigParams:
     # sitting inside the 1.36 x 0.72 m footprint; zero external CAD provenance).
     hull_len_m: float = 1.300           # approximate tape measure (~130 cm overall; exact tolerance UNKNOWN)
     hull_wid_m: float = 0.700           # approximate tape measure (~70 cm overall; exact tolerance UNKNOWN)
-    hull_bottom_z_m: float = 0.022      # UNKNOWN (ground clearance unmeasured)
+    hull_bottom_z_m: float = 0.017      # User 2026-12-22 measurement (~1.7 cm, < 2 cm ground clearance)
     hull_corner_r_m: float = 0.068      # UNKNOWN (visual corner radius unmeasured)
 
     # Measured on .93 rig (tape steps C, D, E; User 2026-12-17 lowered deck = 15 cm) and ORGO-30-2-100 catalog p. 12.
@@ -48,7 +48,7 @@ class RigParams:
 
     # Rear electronics box (-X end; stays outside rolltainer during long-side pick).
     box_top_z_m: float = 0.265          # rear-part-height_265mm.jpg
-    lower_panel_height_m: float = 0.085  # lower fascia, excluding ground clearance
+    lower_panel_height_m: float = 0.090  # lower fascia (17..107 mm), keeps corner cradle at z = 0.107 m
     upper_panel_height_m: float = 0.130  # cabinet including roof
     box_wid_m: float = 0.700            # ASSUMED (photo; visually aligns with deck width, not measured by tape step D)
     box_corner_r_m: float = 0.062       # UNKNOWN (visual rear corner radius)

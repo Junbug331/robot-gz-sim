@@ -280,7 +280,7 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
         # Zero 3D OBB overlap at spawn (z=0.090) and at settled carry height (z=0.070, shift=-0.020).
         for label, z_shift in (("spawn", 0.0), ("settled_carry", -0.020)):
             rack_boxes = _world_obbs(side_rack, override_z_shift=z_shift)
-            robot_hull = ("lifter_hull", (0.0, 0.0, 0.650, 0.350, 0.0, 0.022, 0.265))
+            robot_hull = ("lifter_hull", (0.0, 0.0, 0.650, 0.350, 0.0, 0.017, 0.265))
             for oname, ob in obs_boxes:
                 for cname, cb in [*rack_boxes, robot_hull]:
                     sep = _obbs_separation_m(ob, cb)
@@ -320,11 +320,25 @@ class RolltainerRealRackScenesTests(unittest.TestCase):
         # Zero 3D OBB overlap against both the dynamic rack and robot hull centered under the rack.
         diag_boxes = _world_obbs(diag)
         rack_boxes = _world_obbs(rack)
-        robot_under_rack = ("lifter_under_rack", (1.350, 0.0, 0.650, 0.350, 0.0, 0.022, 0.265))
+        robot_under_rack = ("lifter_under_rack", (1.350, 0.0, 0.650, 0.350, 0.0, 0.017, 0.265))
         for dname, db in diag_boxes:
             for cname, cb in [*rack_boxes, robot_under_rack]:
                 sep = _obbs_separation_m(db, cb)
                 self.assertGreater(sep, 0.014, f"clearance too tight {dname} vs {cname}: sep={sep:.4f} m")
+
+        # Lifter ground clearance matches 0.017 m in both rig_params and lifter_amr URDF collider.
+        self.assertAlmostEqual(rr.DEFAULT_RIG.hull_bottom_z_m, 0.017, places=5)
+        self.assertAlmostEqual(
+            rr.DEFAULT_RIG.hull_bottom_z_m + rr.DEFAULT_RIG.lower_panel_height_m, 0.107, places=5
+        )
+        xacro_path = Path(__file__).resolve().parents[2] / "models" / "lifter_amr" / "lifter_amr.urdf.xacro"
+        xacro_root = ET.parse(xacro_path).getroot()
+        body_col = xacro_root.find(".//collision[@name='lifter_body_col']")
+        self.assertIsNotNone(body_col)
+        _, _, col_z = [float(v) for v in body_col.find("origin").attrib["xyz"].split()]
+        _, _, col_sz = [float(v) for v in body_col.find("geometry/box").attrib["size"].split()]
+        self.assertAlmostEqual(col_z - 0.5 * col_sz, 0.017, places=5)
+        self.assertAlmostEqual(col_z + 0.5 * col_sz, 0.140, places=5)
 
     def test_realistic_caster_silhouette_and_real_measured_1350x490_scene(self) -> None:
         # Preset and named pose registration in rolltainer_world_gen.

@@ -762,6 +762,30 @@ TEST(SweptLidarPolicy, GroundTruthLidarRangeBiasSuffixFormattingAndMerge)
     const std::string people_suffix = formatPeopleTruthGtSuffix({p1});
     EXPECT_NE(people_suffix.find("\"people\":[{\"id\":\"target_worker\""), std::string::npos);
     EXPECT_NE(people_suffix.find("\"speed_mps\":0.8000"), std::string::npos);
+
+    ParsedPersonTruth p2{};
+    ASSERT_TRUE(parsePersonTruthJson(
+        "{\"sim_time_ns\":3000000000,\"id\":\"actor_2\",\"model\":\"human_actor_worker_olive\","
+        "\"role\":\"passer\",\"x\":1.25,\"y\":-0.5,\"z\":0.0,\"yaw\":1.5708,"
+        "\"vx\":0.0,\"vy\":-1.2e0,\"speed_mps\":1.2,"
+        "\"actor_world_x\":1.26,\"actor_world_y\":-0.51,\"actor_world_z\":0.0,"
+        "\"actor_world_yaw\":1.5708,\"actor_render_sim_time_ns\":2990000000}",
+        p2));
+    EXPECT_TRUE(p2.has_actor_world);
+    EXPECT_EQ(p2.actor_render_sim_ns, 2990000000LL);
+    const std::string two_suffix = formatPeopleTruthGtSuffix({p1, p2});
+    EXPECT_NE(two_suffix.find("\"actor_world_x\":1.2600"), std::string::npos);
+    EXPECT_NE(two_suffix.find("\"actor_render_sim_time_ns\":2990000000"), std::string::npos);
+
+    GroundTruthJsonFormatter gt_fmt;
+    const std::string        gt0 = gt_fmt.format(1000000000LL, gz::math::Pose3d(1.0, -2.0, 0.0, 0.0, 0.0, 0.0), 0.02);
+    EXPECT_EQ(gt0,
+              "{\"sim_time_ns\":1000000000,\"x\":1.000000,\"y\":-2.000000,\"z\":0.000000,\"yaw\":0.000000,"
+              "\"qx\":0.000000,\"qy\":0.000000,\"qz\":0.000000,\"qw\":1.000000,"
+              "\"vx\":0.000000,\"vy\":0.000000,\"wz\":0.000000}");
+    const std::string gt1 = gt_fmt.format(1020000000LL, gz::math::Pose3d(1.02, -2.0, 0.0, 0.0, 0.0, 0.01), 0.02);
+    EXPECT_NE(gt1.find("\"sim_time_ns\":1020000000,\"x\":1.020000"), std::string::npos);
+    EXPECT_NE(gt1.find("\"wz\":0.500000}"), std::string::npos);
 }
 
 TEST(SweptLidarPolicy, ContinuousBeamInterpMatchesFullCircleLds02AndLds03WithoutFinalSliceClamp)

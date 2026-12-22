@@ -1,8 +1,8 @@
 #include "DiffDriveEncoderModel.h"
 
+#include <cinttypes>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
+#include <cstdio>
 
 namespace gazebo_sim
 {
@@ -161,13 +161,24 @@ std::string GroundTruthJsonFormatter::format(int64_t sim_ns, const gz::math::Pos
     prev_pose_ = pose;
     have_pose_ = true;
 
-    std::ostringstream js;
-    js << std::fixed << std::setprecision(6)
-       << "{\"sim_time_ns\":" << sim_ns << ",\"x\":" << pose.Pos().X() << ",\"y\":" << pose.Pos().Y()
-       << ",\"z\":" << pose.Pos().Z() << ",\"yaw\":" << pose.Rot().Yaw() << ",\"qx\":" << pose.Rot().X()
-       << ",\"qy\":" << pose.Rot().Y() << ",\"qz\":" << pose.Rot().Z() << ",\"qw\":" << pose.Rot().W()
-       << ",\"vx\":" << vx << ",\"vy\":" << vy << ",\"wz\":" << wz << "}";
-    return js.str();
+    char      buf[512];
+    const int n = std::snprintf(
+        buf, sizeof(buf),
+        "{\"sim_time_ns\":%" PRId64
+        ",\"x\":%.6f,\"y\":%.6f,\"z\":%.6f,\"yaw\":%.6f,\"qx\":%.6f,\"qy\":%.6f,\"qz\":%.6f,\"qw\":%.6f"
+        ",\"vx\":%.6f,\"vy\":%.6f,\"wz\":%.6f}",
+        sim_ns, pose.Pos().X(), pose.Pos().Y(), pose.Pos().Z(), pose.Rot().Yaw(), pose.Rot().X(), pose.Rot().Y(),
+        pose.Rot().Z(), pose.Rot().W(), vx, vy, wz);
+    if (n <= 0) return {};
+    if (static_cast<std::size_t>(n) < sizeof(buf)) return std::string(buf, static_cast<std::size_t>(n));
+    std::string out(static_cast<std::size_t>(n), '\0');
+    std::snprintf(out.data(), out.size() + 1u,
+                  "{\"sim_time_ns\":%" PRId64
+                  ",\"x\":%.6f,\"y\":%.6f,\"z\":%.6f,\"yaw\":%.6f,\"qx\":%.6f,\"qy\":%.6f,\"qz\":%.6f,\"qw\":%.6f"
+                  ",\"vx\":%.6f,\"vy\":%.6f,\"wz\":%.6f}",
+                  sim_ns, pose.Pos().X(), pose.Pos().Y(), pose.Pos().Z(), pose.Rot().Yaw(), pose.Rot().X(),
+                  pose.Rot().Y(), pose.Rot().Z(), pose.Rot().W(), vx, vy, wz);
+    return out;
 }
 
 }  // namespace gazebo_sim

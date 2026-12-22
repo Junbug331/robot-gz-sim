@@ -6,8 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-#include <iomanip>
-#include <locale>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -73,10 +72,10 @@ DepthPose3 toDepthPose3(const gz::math::Pose3d &p)
 
 std::string formatHeaderDouble(double val)
 {
-    std::ostringstream os;
-    os.imbue(std::locale::classic());
-    os << std::setprecision(17) << val;
-    return os.str();
+    char      buf[64];
+    const int n = std::snprintf(buf, sizeof(buf), "%.17g", val);
+    if (n <= 0 || static_cast<std::size_t>(n) >= sizeof(buf)) return {};
+    return std::string(buf, static_cast<std::size_t>(n));
 }
 
 bool extractDepthPrimitiveShape(const sdf::Geometry &g, DepthPrimitiveKind &kind, DepthVec3 &dims)

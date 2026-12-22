@@ -256,8 +256,8 @@
 
     <!-- Primitive box colliders matching the 1.360 x 0.720 m chassis footprint (real .83/.93 model.stl bounding box) and rear box. -->
     <collision name="lifter_body_col">
-      <origin xyz="0 0 0.081" rpy="0 0 0"/>
-      <geometry><box size="1.360 0.720 0.118"/></geometry>
+      <origin xyz="0 0 0.0785" rpy="0 0 0"/>
+      <geometry><box size="1.360 0.720 0.123"/></geometry>
     </collision>
     <collision name="rear_electronics_box_col">
       <origin xyz="-0.5025 0 0.2025" rpy="0 0 0"/>
@@ -520,7 +520,7 @@
   <xacro:bumper_contact
       name="front_bumper"
       parent="base_link"
-      xyz="0.686 0 0.081"
+      xyz="0.686 0 0.0785"
       size_x="0.012"
       size_y="0.700"
       size_z="0.090"
