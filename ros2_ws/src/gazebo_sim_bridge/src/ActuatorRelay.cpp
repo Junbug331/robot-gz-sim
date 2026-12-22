@@ -31,6 +31,7 @@ void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
     if (!wheel_send_buf_.empty())
     {
         zmq_send(wheel_pub_, wheel_send_buf_.data(), wheel_send_buf_.size(), ZMQ_DONTWAIT);
+        wheel_first_frame_ready_.store(true, std::memory_order_release);
     }
 }
 

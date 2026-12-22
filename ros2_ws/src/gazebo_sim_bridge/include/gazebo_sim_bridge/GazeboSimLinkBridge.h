@@ -230,15 +230,29 @@ private:
     std::thread       camera_ctrl_thread_;
     struct CameraMailbox
     {
-        std::mutex              mtx;
-        std::condition_variable cv;
-        bool                    has_frame    = false;
-        int64_t                 recv_mono_ns = 0;
-        gz::msgs::Image         msg;
+        std::mutex                      mtx;
+        std::condition_variable         cv;
+        bool                            has_frame    = false;
+        int64_t                         recv_mono_ns = 0;
+        std::array<gz::msgs::Image, 3>  slots;
+        std::size_t                     write_idx    = 0u;
+        std::size_t                     ready_idx    = 1u;
+        std::size_t                     read_idx     = 2u;
     };
     std::array<CameraMailbox, 2> camera_mailboxes_;
     std::atomic<bool>            camera_encode_stop_{false};
     std::array<std::thread, 2>   camera_encode_threads_;
+
+    bool              expect_lidar0_{true};
+    bool              expect_lidar1_{false};
+    bool              expect_camera0_{false};
+    bool              expect_camera1_{false};
+    std::atomic<bool> wheel_first_frame_ready_{false};
+    std::atomic<bool> lidar0_first_frame_ready_{false};
+    std::atomic<bool> lidar1_first_frame_ready_{false};
+    std::atomic<bool> camera0_first_frame_ready_{false};
+    std::atomic<bool> camera1_first_frame_ready_{false};
+    bool              isSimReady(int64_t gt_sim_ns) const noexcept;
 
     uint32_t             default_watchdog_ms_          = 400u;
     int64_t              last_forwarded_stamp_mono_ns_ = 0;
@@ -251,8 +265,12 @@ private:
     gazebo_sim::SimRateEstimator  sim_rate_estimator_;
     std::atomic<double>           current_sim_rate_{1.0};
     int64_t                       cached_contacts_sim_ns_{0};
+    uint64_t                      cached_contacts_hb_seq_{0u};
+    int64_t                       cached_contacts_hb_sim_ns_{0};
     std::string                   cached_contacts_gt_suffix_;
     int64_t                       cached_wc_contacts_sim_ns_{0};
+    uint64_t                      cached_wc_contacts_hb_seq_{0u};
+    int64_t                       cached_wc_contacts_hb_sim_ns_{0};
     std::string                   cached_wc_contacts_gt_suffix_{gazebo_sim::emptyWheelCasterContactsGtSuffix()};
     std::array<bool, 2>           has_lidar_range_bias_{false, false};
     std::array<double, 2>         cached_lidar_range_bias_m_{0.0, 0.0};

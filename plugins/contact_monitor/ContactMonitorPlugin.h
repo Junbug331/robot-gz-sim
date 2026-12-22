@@ -50,9 +50,6 @@ public:
     void Reset(const gz::sim::UpdateInfo &info,
                gz::sim::EntityComponentManager &ecm) override;
 
-    std::size_t trackedCollisionCount() const { return tracked_collisions_.size(); }
-    uint64_t    contactSeq() const { return contact_seq_; }
-
 private:
     struct TrackedCollision
     {
@@ -78,6 +75,8 @@ private:
     std::string wheel_caster_json_topic_{"/gazebo_sim/wheel_caster_contacts"};
     double      publish_rate_hz_{50.0};
     int64_t     publish_period_ns_{20000000LL};
+    double      heartbeat_rate_hz_{2.0};
+    int64_t     heartbeat_period_ns_{500000000LL};
     std::size_t max_json_contacts_{kDefaultMaxContactsPerJson};
 
     bool                                                       initial_scan_done_{false};
@@ -89,6 +88,8 @@ private:
     std::unordered_map<gz::sim::Entity, gz::sim::Entity>       top_model_cache_;
 
     uint64_t                    contact_seq_{0u};
+    uint64_t                    body_hb_seq_{0u};
+    int64_t                     body_last_hb_sim_ns_{-1};
     int64_t                     last_sim_ns_{0};
     int64_t                     last_pub_sim_ns_{-1};
     bool                        had_contacts_{false};
@@ -97,6 +98,8 @@ private:
     std::vector<ContactEventRecord> records_scratch_;
 
     uint64_t                    wc_contact_seq_{0u};
+    uint64_t                    wc_hb_seq_{0u};
+    int64_t                     wc_last_hb_sim_ns_{-1};
     int64_t                     wc_last_pub_sim_ns_{-1};
     bool                        wc_had_contacts_{false};
     std::vector<ContactPairKey> wc_prev_active_pairs_;

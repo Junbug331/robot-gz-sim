@@ -91,10 +91,13 @@ export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
 ./scripts/run_gazebo_sim.sh --headless --slot 0 --cpuset-cpus 0-7 --robot dual_lidar_amr --world warehouse
 ./scripts/run_gazebo_sim.sh --headless --slot 1 --cpuset-cpus 8-15 --robot dual_lidar_amr --world warehouse
 
-# Expose ground-truth pose + contacts + per-sensor lidar_range_bias_m (port 26595 + slot*100)
+# Expose ground-truth pose + contacts + monitor heartbeat + sim_ready + people[] + lidar_range_bias_m (port 26595 + slot*100)
 # Add --native-lidar-ipc for opt-in same-clock local ipc:// LiDAR transport
 ./scripts/run_gazebo_sim.sh --headless --robot trolley_cart --world docking/precision_docking_smart_cart_realgap.sdf \
   --realism realistic --seed 42 --expose-ground-truth
+
+# Verify body / drive-wheel / caster x wall / crate / person contacts + 2 Hz monitor heartbeat (inside container)
+python3 scripts/checks/verify_contact_matrix_9x9.py --slot 0
 
 # Build a tagged release image without moving :latest (optional: --push, --rollout "host1,host2")
 ./scripts/release_image.sh --no-latest --jobs 8
@@ -141,7 +144,7 @@ Also included: `tb3_burger_omx`, `generic_diff_drive`.
 | :---: | :---: |
 | <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow" /> |
 
-More world folders (run `./sim.sh --list-worlds` for all 55): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/`, `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
+More world folders (run `./sim.sh --list-worlds` for all 67): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/` (including realistic Smart-Cart worker-follow suites `F1-F4`, `E1-E9`, `S6` with rounded corners, diverse human actors, and cart-triggered passers), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
 
 ---
 
@@ -150,17 +153,17 @@ More world folders (run `./sim.sh --list-worlds` for all 55): `basic/`, `warehou
 ```text
 robot-gz-sim/
 ├── sim.sh              # Main CLI launcher (up, manual, doctor, sensor, down, list)
-├── models/             # Robot & payload URDF/xacro + model.yaml
-├── worlds/             # SDF worlds by scenario family
+├── models/             # Robot, payload, and 8 offline human actor models + model.yaml
+├── worlds/             # SDF worlds by scenario family (basic, warehouse, human_interaction, docking, ...)
 ├── fleets/             # Multi-robot fleet YAML configs
-├── plugins/            # Gazebo C++ plugins (drive, LiDAR, IMU, depth, camera, arm, gripper, lift, contacts)
-├── policy/             # Header-only C++ physics, timing & noise models
-├── ros2_ws/            # ROS 2 bridge, GPU LiDAR composer, launch files, realism YAML
+├── plugins/            # Modular Gazebo C++ plugins (drive, LiDAR, depth, fisheye GPU camera, walking person, contacts, arm, gripper, lift)
+├── policy/             # Pure C++17 header-only physics, trajectory, contact/truth JSON, camera LUT, timing & noise modules
+├── ros2_ws/            # ROS 2 bridge (GazeboSimLinkBridge, triple-buffered GPU camera relay, modular GPU LiDAR composer, D455 depth), launch files, realism YAML
 ├── adapters/           # Client adapters, profiles & two-shell manual tutorial
-├── scripts/            # Core CLI (run_gazebo_sim.sh, build_simulator.sh, release_image.sh) + lib/runtime/checks/tests
+├── scripts/            # Core CLI (run_gazebo_sim.sh, build_simulator.sh, release_image.sh) + lib/runtime/generators/checks/tests
 ├── tools/              # 3D mesh export & studio renderer
 ├── docker/             # Dockerfile & Compose files
-└── docs/               # Sensor/camera/clock/protocol docs & preview images
+└── docs/               # Sensor/camera/clock/pedestrian/protocol docs & preview images
 ```
 
 ---
@@ -174,4 +177,5 @@ robot-gz-sim/
 - [ROS2_QUICKSTART.md](ROS2_QUICKSTART.md) — Nav2, `slam_toolbox`, and RViz2 guide
 - [docs/GPU_SENSORS_AND_NOISE.md](docs/GPU_SENSORS_AND_NOISE.md) — GPU LiDAR, GPU depth & noise presets
 - [docs/FISHEYE_CAMERA_MODEL.md](docs/FISHEYE_CAMERA_MODEL.md) · [docs/SINGLE_CLOCK_DESIGN.md](docs/SINGLE_CLOCK_DESIGN.md) — Camera optics & clock design
+- [docs/DYNAMIC_WAREHOUSE_AND_PEDESTRIAN_YIELD.md](docs/DYNAMIC_WAREHOUSE_AND_PEDESTRIAN_YIELD.md) — Pedestrian motion, rounded corners, triggers & human actor catalog
 - [models/IMU_FIDELITY.md](models/IMU_FIDELITY.md) · [models/MANIPULATOR_FIDELITY.md](models/MANIPULATOR_FIDELITY.md) — Calibrated IMU & arm tables

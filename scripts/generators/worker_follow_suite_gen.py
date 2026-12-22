@@ -32,6 +32,7 @@ from ceiling_blobs_lib import (  # noqa: E402
     render_ceiling_blobs_xml,
     render_warehouse_ceiling_xml,
 )
+import worker_follow_realistic_scenes as realistic  # noqa: E402
 import worker_follow_world_gen as base  # noqa: E402
 
 LOCK_DWELL_S = 15.0
@@ -50,6 +51,8 @@ SCENES: tuple[str, ...] = (
     "crossing_bystander",
     "pillar_occlusion",
 )
+REALISTIC_SCENES: tuple[str, ...] = realistic.REALISTIC_SCENES
+ALL_SCENES: tuple[str, ...] = SCENES + REALISTIC_SCENES
 
 
 def _polygon_walls_xml(model_name: str, verts_ccw: list[tuple[float, float]]) -> str:
@@ -595,17 +598,27 @@ def build_scene(scene_key: str) -> tuple[str, dict]:
         }
         return sdf, meta
 
+    if scene_key in REALISTIC_SCENES:
+        return realistic.build_realistic_scene(scene_key)
+
     raise ValueError(f"Unknown scene_key: {scene_key}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     default_worlds = Path(__file__).resolve().parents[2] / "worlds" / "human_interaction"
-    parser.add_argument("--scene", choices=("all",) + SCENES, default="all")
+    parser.add_argument("--scene", choices=("all", "stock", "realistic") + ALL_SCENES, default="all")
     parser.add_argument("--out-dir", type=Path, default=default_worlds)
     args = parser.parse_args()
 
-    keys = SCENES if args.scene == "all" else (args.scene,)
+    if args.scene == "all":
+        keys = ALL_SCENES
+    elif args.scene == "stock":
+        keys = SCENES
+    elif args.scene == "realistic":
+        keys = REALISTIC_SCENES
+    else:
+        keys = (args.scene,)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for key in keys:
         sdf, meta = build_scene(key)

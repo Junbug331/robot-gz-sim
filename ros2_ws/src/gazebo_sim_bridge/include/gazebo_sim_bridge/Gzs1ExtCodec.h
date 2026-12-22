@@ -65,13 +65,6 @@ inline bool encodeSimClockExtInto(const Gzs1Origin &origin, int64_t sim_time_ns,
     return true;
 }
 
-inline std::vector<uint8_t> encodeSimClockExt(const Gzs1Origin &origin, int64_t sim_time_ns, bool paused)
-{
-    std::vector<uint8_t> buf;
-    encodeSimClockExtInto(origin, sim_time_ns, paused, buf);
-    return buf;
-}
-
 inline bool encodeDepthFrame16UC1MmExtInto(const Gzs1Origin &origin, uint32_t width, uint32_t height,
                                            const void *mm_bytes, std::size_t mm_byte_len, std::vector<uint8_t> &buf)
 {

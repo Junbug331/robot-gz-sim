@@ -33,9 +33,8 @@ public:
     void resolvePublishedSample(double &pos_left_rad, double &pos_right_rad,
                                 double &vel_left_rad_s, double &vel_right_rad_s) const;
 
-    double                      quantize(uint32_t ticks_per_rev, double pos_rad) const;
-    const WheelEncoderOutput   &output() const { return out_; }
-    const AsyncWheelClockModel &asyncClock() const { return async_clock_; }
+    double                    quantize(uint32_t ticks_per_rev, double pos_rad) const;
+    const WheelEncoderOutput &output() const { return out_; }
 
 private:
     bool                    have_joint_pos_     = false;

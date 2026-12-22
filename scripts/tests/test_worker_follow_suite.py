@@ -93,6 +93,65 @@ class WorkerFollowSuiteTests(unittest.TestCase):
             self.assertGreaterEqual(dur, 1.0, f"{k}={dur} < 1.0 s")
             self.assertLessEqual(dur, 1.5, f"{k}={dur} > 1.5 s")
 
+    def test_all_realistic_f_and_e_and_s6_scenes_match_generator_and_pass_guards(self) -> None:
+        self.assertEqual(len(suite.REALISTIC_SCENES), 12)
+        for key in suite.REALISTIC_SCENES:
+            expected_sdf, expected_meta = suite.build_scene(key)
+            sdf_path = WORLDS_DIR / expected_meta["world"]
+            json_path = WORLDS_DIR / expected_meta["world"].replace(".sdf", "_route.json")
+            self.assertTrue(sdf_path.is_file(), f"missing {sdf_path}")
+            self.assertTrue(json_path.is_file(), f"missing {json_path}")
+            self.assertEqual(sdf_path.read_text(encoding="utf-8"), expected_sdf, key)
+            self.assertEqual(json.loads(json_path.read_text(encoding="utf-8")), expected_meta, key)
+
+            count, violations = check_world_primitives.inspect_sdf_collisions(str(sdf_path))
+            self.assertGreaterEqual(count, 6, key)
+            self.assertEqual(violations, [], f"{key} violations: {violations}")
+            raw = sdf_path.read_text(encoding="utf-8")
+            self.assertNotIn("http://", raw, key)
+            self.assertNotIn("https://", raw, key)
+            self.assertNotIn("fuel.gazebosim.org", raw, key)
+            self.assertIn("ceiling_blobs", raw, key)
+            self.assertIn("libContactMonitorPlugin.so", raw, key)
+            self.assertIn("<publish_truth>true</publish_truth>", raw, key)
+            self.assertIn("<actor_nominal_walk_speed_mps>1.20</actor_nominal_walk_speed_mps>", raw, key)
+            # Realistic lit ceiling stays light-grey for color camera_4 (< 175 IR knee for camera_0).
+            self.assertIn("0.60 0.62 0.65 1", raw, key)
+
+    def test_six_diverse_human_actors_and_e7_non_twin_pairs(self) -> None:
+        expected_dirs = (
+            "human_actor_worker_hivis",
+            "human_actor_worker_blue",
+            "human_actor_worker_slate",
+            "human_actor_worker_olive",
+            "human_actor_uniform_a",
+            "human_actor_uniform_b",
+        )
+        textures = {}
+        meshes = {}
+        for d in expected_dirs:
+            mdir = MODELS_DIR / d
+            self.assertTrue((mdir / "walk.dae").is_file(), d)
+            self.assertTrue((mdir / "stand.dae").is_file(), d)
+            self.assertTrue((mdir / "MaleVisitor.png").is_file(), d)
+            textures[d] = (mdir / "MaleVisitor.png").read_bytes()
+            meshes[d] = (mdir / "stand.dae").read_bytes()
+        # All 6 actor textures are distinct and E7 pairs are not pixel-identical twins.
+        self.assertEqual(len(set(textures.values())), 6)
+        self.assertNotEqual(meshes["human_actor_worker_blue"], meshes["human_actor_worker_slate"])
+        self.assertNotEqual(meshes["human_actor_uniform_a"], meshes["human_actor_uniform_b"])
+
+    def test_e2_e9_s6_event_triggers_keep_3d_actors(self) -> None:
+        for fname, trig_tag in (
+            ("worker_follow_e2_brief_passer.sdf", "trigger_robot_min_x_m"),
+            ("worker_follow_e9_turn_stepin.sdf", "trigger_robot_min_abs_yaw_rate_rad_s"),
+            ("worker_follow_s6_round_trip.sdf", "trigger_robot_min_y_m"),
+        ):
+            root = ET.parse(WORLDS_DIR / fname).getroot()
+            self.assertIsNotNone(root.find(f".//plugin/{trig_tag}"), fname)
+            actors = root.findall(".//world/actor")
+            self.assertGreaterEqual(len(actors), 2, f"{fname} must keep 3D <actor> for triggered passers")
+
 
 if __name__ == "__main__":
     unittest.main()

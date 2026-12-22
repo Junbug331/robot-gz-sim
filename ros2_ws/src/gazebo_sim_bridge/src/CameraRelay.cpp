@@ -24,11 +24,20 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
     const int64_t recv_mono_ns = steadyNowNs();
 
     auto &box = camera_mailboxes_[sensor_id];
+    // Copy raw RGB frame into our dedicated producer slot OUTSIDE box.mtx so lock hold is O(1).
+    gz::msgs::Image &dst = box.slots[box.write_idx];
+    dst.set_width(msg.width());
+    dst.set_height(msg.height());
+    dst.set_step(msg.step());
+    dst.set_pixel_format_type(msg.pixel_format_type());
+    dst.mutable_header()->CopyFrom(msg.header());
+    dst.mutable_data()->assign(msg.data().data(), msg.data().size());
+
     {
         std::lock_guard<std::mutex> lock(box.mtx);
         if (camera_encode_stop_.load(std::memory_order_acquire)) return;
         box.recv_mono_ns = recv_mono_ns;
-        box.msg          = msg;
+        std::swap(box.write_idx, box.ready_idx);
         box.has_frame    = true;
     }
     box.cv.notify_one();
@@ -37,7 +46,6 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
 void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
 {
     auto                &box = camera_mailboxes_[sensor_id];
-    gz::msgs::Image      msg;
     std::vector<uint8_t> jpeg_scratch;
     while (true)
     {
@@ -48,10 +56,11 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
                 return camera_encode_stop_.load(std::memory_order_acquire) || box.has_frame;
             });
             if (camera_encode_stop_.load(std::memory_order_acquire)) break;
-            msg.Swap(&box.msg);
+            std::swap(box.read_idx, box.ready_idx);
             recv_mono_ns  = box.recv_mono_ns;
             box.has_frame = false;
         }
+        const gz::msgs::Image &msg = box.slots[box.read_idx];
         if (shutting_down_.load(std::memory_order_acquire)) break;
         const bool unplugged = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
                                                : unplug_camera1_.load(std::memory_order_acquire);
@@ -120,6 +129,10 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
         if (encodeCameraFrameInto(origin, msg.width(), msg.height(), jpeg_scratch, send_buf) && !send_buf.empty())
         {
             zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+            if (sensor_id == 0u)
+                camera0_first_frame_ready_.store(true, std::memory_order_release);
+            else
+                camera1_first_frame_ready_.store(true, std::memory_order_release);
         }
     }
 }

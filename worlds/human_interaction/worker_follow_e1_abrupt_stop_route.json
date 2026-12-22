@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "scene": "e1_abrupt_stop",
+  "code": "E1",
+  "world": "worker_follow_e1_abrupt_stop.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 3.0,
+  "abrupt_stop_x_m": 10.5,
+  "abrupt_stop_dwell_s": 5.0,
+  "speed_mps": 1.5,
+  "people": [
+    {
+      "id": "target_worker",
+      "role": "target",
+      "actor": "human_actor_worker_hivis",
+      "height_m": 1.76
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 10,
+    "blob_diameter_m": 0.02,
+    "lit_ceiling": true
+  }
+}

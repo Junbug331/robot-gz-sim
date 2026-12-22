@@ -192,5 +192,48 @@ TEST(ContactMonitorPolicyTest, WheelAndCasterNonFloorContactsAreIndependentFromB
     EXPECT_FALSE(parseWheelCasterContactsJsonEnvelope("{\"sim_ns\":1}", bad));
 }
 
+TEST(ContactMonitorPolicyTest, HeartbeatPreservesZeroContactSeqAndSimReadyMergesCleanly)
+{
+    std::vector<ContactEventRecord> empty;
+    const std::string body_hb = formatContactsJson(1000000000LL, 0u, empty, kDefaultMaxContactsPerJson, 4u);
+    const std::string wc_hb   = formatWheelCasterContactsJson(1000000000LL, 0u, empty, kDefaultMaxContactsPerJson, 7u);
+
+    ParsedContactsEnvelope parsed_body{};
+    ParsedContactsEnvelope parsed_wc{};
+    ASSERT_TRUE(parseContactsJsonEnvelope(body_hb, parsed_body));
+    ASSERT_TRUE(parseWheelCasterContactsJsonEnvelope(wc_hb, parsed_wc));
+    EXPECT_EQ(parsed_body.contact_seq, 0u);
+    EXPECT_EQ(parsed_body.contact_count, 0u);
+    EXPECT_EQ(parsed_body.monitor_hb_seq, 4u);
+    EXPECT_EQ(parsed_wc.contact_seq, 0u);
+    EXPECT_EQ(parsed_wc.contact_count, 0u);
+    EXPECT_EQ(parsed_wc.monitor_hb_seq, 7u);
+
+    const std::string hb_suffix = formatContactMonitorHeartbeatGtSuffix(4u, 1000000000LL, 7u, 1000000000LL);
+    EXPECT_NE(hb_suffix.find("\"contact_monitor_alive\":true"), std::string::npos);
+    EXPECT_NE(hb_suffix.find("\"contact_monitor_hb_seq\":4"), std::string::npos);
+    EXPECT_NE(hb_suffix.find("\"wc_monitor_alive\":true"), std::string::npos);
+    EXPECT_NE(hb_suffix.find("\"wc_monitor_hb_seq\":7"), std::string::npos);
+    EXPECT_EQ(formatContactMonitorHeartbeatGtSuffix(0u, 0LL, 0u, 0LL), "");
+    EXPECT_EQ(formatSimReadyGtSuffix(true), ",\"sim_ready\":true");
+    EXPECT_EQ(formatSimReadyGtSuffix(false), ",\"sim_ready\":false");
+
+    // Person truth parses PostUpdate actor_world_* and actor_render_sim_time_ns when present.
+    ParsedPersonTruth pt{};
+    ASSERT_TRUE(parsePersonTruthJson(
+        "{\"sim_time_ns\":2500000000,\"id\":\"target_worker\",\"model\":\"walking_worker\","
+        "\"role\":\"target\",\"x\":4.2500,\"y\":0.0000,\"z\":0.0000,\"yaw\":0.0000,"
+        "\"vx\":1.5000,\"vy\":0.0000,\"speed_mps\":1.5000,\"paused\":false,"
+        "\"actor_render_sim_time_ns\":2500000000,\"actor_world_x\":4.2500,\"actor_world_y\":0.0000,"
+        "\"actor_world_z\":0.9000,\"actor_world_yaw\":0.0000}",
+        pt));
+    ASSERT_TRUE(pt.has_actor_world);
+    EXPECT_NEAR(pt.actor_world_x_m, 4.25, 1e-6);
+    EXPECT_EQ(pt.actor_render_sim_ns, 2500000000LL);
+    const std::string ps = formatPeopleTruthGtSuffix({pt});
+    EXPECT_NE(ps.find("\"actor_world_x\":4.2500"), std::string::npos);
+    EXPECT_NE(ps.find("\"actor_render_sim_time_ns\":2500000000"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

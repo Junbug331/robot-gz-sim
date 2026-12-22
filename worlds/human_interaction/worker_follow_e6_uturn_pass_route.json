@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "scene": "e6_uturn_pass",
+  "code": "E6",
+  "world": "worker_follow_e6_uturn_pass.sdf",
+  "robot_start_pose": {
+    "x_m": 0.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "aisle_width_m": 3.0,
+  "speed_mps": 1.0,
+  "return_lateral_y_m": 0.95,
+  "people": [
+    {
+      "id": "target_worker",
+      "role": "target",
+      "actor": "human_actor_worker_blue",
+      "height_m": 1.72
+    }
+  ],
+  "truth_channel": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input.",
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 8,
+    "blob_diameter_m": 0.02,
+    "lit_ceiling": true
+  }
+}

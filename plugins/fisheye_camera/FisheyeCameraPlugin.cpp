@@ -229,11 +229,19 @@ void FisheyeCameraPlugin::onRawImage(const gz::msgs::Image &msg)
         static_cast<std::size_t>(msg.width()) * static_cast<std::size_t>(msg.height()) * 3u;
     if (msg.width() < 2u || msg.height() < 2u || msg.data().size() < need) return;
 
+    // Copy into our dedicated producer slot OUTSIDE work_mtx_ so mutex hold time is O(1).
+    gz::msgs::Image &dst = frame_slots_[write_idx_];
+    dst.set_width(msg.width());
+    dst.set_height(msg.height());
+    dst.set_step(msg.step());
+    dst.set_pixel_format_type(msg.pixel_format_type());
+    dst.mutable_header()->CopyFrom(msg.header());
+    dst.mutable_data()->assign(msg.data().data(), need);
+
     {
         std::lock_guard<std::mutex> lock(work_mtx_);
         if (shutting_down_) return;
-        // Latest-frame overwrite keeps gz-transport's receive thread non-blocking for wheel_cmd.
-        pending_img_ = msg;
+        std::swap(write_idx_, ready_idx_);
         has_pending_ = true;
     }
     work_cv_.notify_one();
@@ -241,20 +249,18 @@ void FisheyeCameraPlugin::onRawImage(const gz::msgs::Image &msg)
 
 void FisheyeCameraPlugin::runWorkerLoop()
 {
-    // Keep msg outside the loop and Swap() with pending_img_ so protobuf reuses both 4-6 MB buffers
-    // with zero per-frame heap malloc/free churn on the gz-transport receive thread.
-    gz::msgs::Image msg;
     while (true)
     {
         {
             std::unique_lock<std::mutex> lock(work_mtx_);
             work_cv_.wait(lock, [this]() { return shutting_down_ || has_pending_; });
             if (shutting_down_) break;
-            msg.Swap(&pending_img_);
+            std::swap(read_idx_, ready_idx_);
             has_pending_ = false;
         }
         if (!remap_.configured()) continue;
 
+        const gz::msgs::Image &msg = frame_slots_[read_idx_];
         auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
         if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
                               msg.width(), msg.height(), dst_bytes))

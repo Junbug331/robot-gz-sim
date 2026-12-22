@@ -1,0 +1,21 @@
+Human Actor 3D Mesh, Skeleton Animations, and Texture
+
+Source:
+  OpenRobotics "Male visitor" model on Gazebo Fuel
+  URL: https://fuel.gazebosim.org/1.0/OpenRobotics/models/Male%20visitor
+  Original author: Wan Yi Seow (Open Robotics)
+
+License:
+  Creative Commons Zero v1.0 Universal (CC0 1.0 Public Domain Dedication)
+  Full text: https://creativecommons.org/publicdomain/zero/1.0/
+
+Local offline modifications (all released under CC0 1.0):
+  - walk.dae: Derived from meshes/MaleVisitorWalk.dae with the diffuse texture
+    reference rewritten to local "MaleVisitor.png" (zero parent-path traversal
+    and zero network fetches), the Collada animation container flattened for
+    direct Gazebo Jetty skeletal loading, and animation timestamps normalized
+    to start at t = 0.0 s.
+  - stand.dae: Derived from walk.dae by extracting neutral upright stance
+    keyframes (legs vertical, feet on z = 0, arms relaxed at sides, subtle
+    idle breathing cycle) for stationary and paused actor phases.
+  - MaleVisitor.png: Original diffuse texture from materials/textures/MaleVisitor.png.

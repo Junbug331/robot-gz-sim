@@ -51,6 +51,10 @@ void ContactMonitorPlugin::Configure(const gz::sim::Entity &entity,
         {
             publish_rate_hz_ = sdf->Get<double>("publish_rate_hz");
         }
+        if (sdf->HasElement("heartbeat_rate_hz"))
+        {
+            heartbeat_rate_hz_ = sdf->Get<double>("heartbeat_rate_hz");
+        }
         if (sdf->HasElement("max_json_contacts"))
         {
             max_json_contacts_ = std::clamp<std::size_t>(
@@ -65,6 +69,14 @@ void ContactMonitorPlugin::Configure(const gz::sim::Entity &entity,
     else
     {
         publish_period_ns_ = 0LL;
+    }
+    if (std::isfinite(heartbeat_rate_hz_) && heartbeat_rate_hz_ > 0.0)
+    {
+        heartbeat_period_ns_ = static_cast<int64_t>(std::llround(1e9 / std::clamp(heartbeat_rate_hz_, 0.2, 50.0)));
+    }
+    else
+    {
+        heartbeat_period_ns_ = 0LL;
     }
 
     world_contacts_pub_    = node_.Advertise<gz::msgs::Contacts>(world_contacts_topic_);
@@ -171,6 +183,7 @@ void ContactMonitorPlugin::syncWheelCasterSensorData(gz::sim::EntityComponentMan
         wc_owned_sensor_data_.clear();
         wc_had_contacts_    = false;
         wc_last_pub_sim_ns_ = -1;
+        wc_last_hb_sim_ns_  = -1;
         wc_prev_active_pairs_.clear();
         wc_cur_active_pairs_.clear();
         wc_records_scratch_.clear();
@@ -192,14 +205,18 @@ std::string ContactMonitorPlugin::resolveCollisionName(gz::sim::Entity col_entit
 
 void ContactMonitorPlugin::resetTelemetryState()
 {
-    contact_seq_     = 0u;
-    last_sim_ns_     = 0;
-    last_pub_sim_ns_ = -1;
-    had_contacts_    = false;
+    contact_seq_        = 0u;
+    body_hb_seq_        = 0u;
+    body_last_hb_sim_ns_ = -1;
+    last_sim_ns_        = 0;
+    last_pub_sim_ns_    = -1;
+    had_contacts_       = false;
     prev_active_pairs_.clear();
     cur_active_pairs_.clear();
     records_scratch_.clear();
     wc_contact_seq_     = 0u;
+    wc_hb_seq_          = 0u;
+    wc_last_hb_sim_ns_  = -1;
     wc_last_pub_sim_ns_ = -1;
     wc_had_contacts_    = false;
     wc_prev_active_pairs_.clear();
@@ -351,15 +368,27 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     const bool rate_due =
         has_contacts && (publish_period_ns_ <= 0LL || last_pub_sim_ns_ < 0 ||
                          (sim_ns - last_pub_sim_ns_) >= publish_period_ns_);
+    const bool contact_event = set_changed || cleared_now || rate_due;
+    const bool hb_due =
+        (heartbeat_period_ns_ > 0LL) && json_contacts_pub_.HasConnections() &&
+        (body_last_hb_sim_ns_ < 0 || (sim_ns - body_last_hb_sim_ns_) >= heartbeat_period_ns_);
 
-    if (set_changed || cleared_now || rate_due)
+    if (contact_event || hb_due)
     {
-        ++contact_seq_;
-        last_pub_sim_ns_ = sim_ns;
-        had_contacts_    = has_contacts;
-        prev_active_pairs_.swap(cur_active_pairs_);
+        if (contact_event)
+        {
+            ++contact_seq_;
+            last_pub_sim_ns_ = sim_ns;
+            had_contacts_    = has_contacts;
+            prev_active_pairs_.swap(cur_active_pairs_);
+        }
+        if (hb_due)
+        {
+            ++body_hb_seq_;
+            body_last_hb_sim_ns_ = sim_ns;
+        }
 
-        if (world_contacts_pub_.HasConnections())
+        if (contact_event && world_contacts_pub_.HasConnections())
         {
             gz::msgs::Contacts out_pb;
             out_pb.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
@@ -389,7 +418,7 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         if (json_contacts_pub_.HasConnections())
         {
             gz::msgs::StringMsg out_js;
-            out_js.set_data(formatContactsJson(sim_ns, contact_seq_, records_scratch_, max_json_contacts_));
+            out_js.set_data(formatContactsJson(sim_ns, contact_seq_, records_scratch_, max_json_contacts_, body_hb_seq_));
             json_contacts_pub_.Publish(out_js);
         }
     }
@@ -493,17 +522,30 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     const bool wc_rate_due =
         wc_has_contacts && (publish_period_ns_ <= 0LL || wc_last_pub_sim_ns_ < 0 ||
                             (sim_ns - wc_last_pub_sim_ns_) >= publish_period_ns_);
-    if (!wc_set_changed && !wc_cleared_now && !wc_rate_due) return;
+    const bool wc_event  = wc_set_changed || wc_cleared_now || wc_rate_due;
+    const bool wc_hb_due =
+        (heartbeat_period_ns_ > 0LL) &&
+        (wc_last_hb_sim_ns_ < 0 || (sim_ns - wc_last_hb_sim_ns_) >= heartbeat_period_ns_);
+    if (!wc_event && !wc_hb_due) return;
 
-    ++wc_contact_seq_;
-    wc_last_pub_sim_ns_ = sim_ns;
-    wc_had_contacts_    = wc_has_contacts;
-    wc_prev_active_pairs_.swap(wc_cur_active_pairs_);
+    if (wc_event)
+    {
+        ++wc_contact_seq_;
+        wc_last_pub_sim_ns_ = sim_ns;
+        wc_had_contacts_    = wc_has_contacts;
+        wc_prev_active_pairs_.swap(wc_cur_active_pairs_);
+    }
+    if (wc_hb_due)
+    {
+        ++wc_hb_seq_;
+        wc_last_hb_sim_ns_ = sim_ns;
+    }
 
     if (wheel_caster_json_pub_.HasConnections())
     {
         gz::msgs::StringMsg out_js;
-        out_js.set_data(formatWheelCasterContactsJson(sim_ns, wc_contact_seq_, wc_records_scratch_, max_json_contacts_));
+        out_js.set_data(formatWheelCasterContactsJson(
+            sim_ns, wc_contact_seq_, wc_records_scratch_, max_json_contacts_, wc_hb_seq_));
         wheel_caster_json_pub_.Publish(out_js);
     }
 }

@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""Modular realistic Smart-Cart worker-follow scenes (F1-F4, E8, E1, E2, E6, E7, E9, S6).
+
+Separated from worker_follow_suite_gen.py so stock baseline scenes (S1, S4, S5, E3, E4,
+bend_90_inside_obstacle) remain 100% byte-identical while new realistic scenarios use:
+  - Diverse, realistically proportioned offline human actors (1.63-1.84 m, natural
+    standing pose, full-length trousers, high-vis safety vest, E7 similar-clothes and
+    same-uniform non-twin pairs).
+  - Realistic lit industrial ceiling (light-grey in color camera_4, below IR knee in camera_0).
+  - Rounded C1 circular-arc corners (r = 0.8-1.0 m), smooth start/stop accel/decel,
+    speed-matched walking animation (zero foot sliding up to 1.8+ m/s), 100 Hz plugin sync,
+    and deterministic cart-position/yaw-rate event triggers for meetings (E2, E9, S6).
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+import sys
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from ceiling_blobs_lib import (  # noqa: E402
+    DEFAULT_BLOB_DIAMETER_M,
+    REALISTIC_LIT_CEILING_AMBIENT,
+    REALISTIC_LIT_CEILING_DIFFUSE,
+    generate_sparse_ceiling_blobs,
+    render_ceiling_blobs_xml,
+    render_warehouse_ceiling_xml,
+)
+from generate_human_actors import ACTOR_VARIANT_BY_DIR  # noqa: E402
+import worker_follow_world_gen as base  # noqa: E402
+
+LOCK_DWELL_S = 15.0
+FINAL_DWELL_S = 600.0
+WALL_H_M = 3.60
+WALL_T_M = base.WALL_THICK_M
+CEILING_Z_M = base.CEILING_Z_M
+
+REALISTIC_SCENES: tuple[str, ...] = (
+    "f1_fast_straight",
+    "f2_fast_speed_change",
+    "f3_open_weave",
+    "f4_fast_s_corners",
+    "e8_s_bend",
+    "e1_abrupt_stop",
+    "e2_brief_passer",
+    "e6_uturn_pass",
+    "e7_similar_overtake",
+    "e7_uniform_overtake",
+    "e9_turn_stepin",
+    "s6_round_trip",
+)
+
+TRUTH_NOTE = (
+    "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + "
+    "sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input."
+)
+
+
+def _polygon_walls_xml(model_name: str, verts_ccw: list[tuple[float, float]]) -> str:
+    n = len(verts_ccw)
+    is_convex = [
+        ((verts_ccw[i][0] - verts_ccw[(i - 1) % n][0]) * (verts_ccw[(i + 1) % n][1] - verts_ccw[i][1])
+         - (verts_ccw[i][1] - verts_ccw[(i - 1) % n][1]) * (verts_ccw[(i + 1) % n][0] - verts_ccw[i][0])) > 0.0
+        for i in range(n)
+    ]
+    dado_h, stripe_h = 1.50, 0.10
+    upper_h = WALL_H_M - dado_h - stripe_h
+    upper_cz = dado_h + stripe_h + 0.5 * upper_h
+    dado_rgba, stripe_rgba, upper_rgba = "0.58 0.60 0.63 1", "0.18 0.36 0.58 1", "0.80 0.82 0.85 1"
+    parts: list[str] = []
+    for i in range(n):
+        x0, y0 = verts_ccw[i]
+        x1, y1 = verts_ccw[(i + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        tx, ty = dx / length, dy / length
+        nx_out, ny_out = ty, -tx
+        pad_s = WALL_T_M if is_convex[i] else 0.0
+        pad_e = WALL_T_M if is_convex[(i + 1) % n] else 0.0
+        mid_shift = 0.5 * (pad_e - pad_s)
+        wcx = 0.5 * (x0 + x1) + tx * mid_shift + nx_out * (0.5 * WALL_T_M)
+        wcy = 0.5 * (y0 + y1) + ty * mid_shift + ny_out * (0.5 * WALL_T_M)
+        yaw = math.atan2(dy, dx)
+        sx, sy = length + pad_s + pad_e, WALL_T_M
+        parts.append(base._col_box_xml(f"wall_{i:02d}_col", wcx, wcy, 0.5 * WALL_H_M, sx, sy, WALL_H_M, yaw=yaw))
+        parts.append(base._vis_box_xml(f"wall_{i:02d}_dado", wcx, wcy, 0.5 * dado_h, sx, sy, dado_h, dado_rgba, yaw=yaw))
+        parts.append(base._vis_box_xml(f"wall_{i:02d}_stripe", wcx, wcy, dado_h + 0.5 * stripe_h, sx, sy, stripe_h, stripe_rgba, yaw=yaw))
+        parts.append(base._vis_box_xml(f"wall_{i:02d}_upper", wcx, wcy, upper_cz, sx, sy, upper_h, upper_rgba, yaw=yaw))
+    return f"""    <model name="{model_name}">
+      <static>true</static>
+      <link name="walls">
+{chr(10).join(parts)}
+      </link>
+    </model>"""
+
+
+def _rect_verts(x0: float, x1: float, y0: float, y1: float) -> list[tuple[float, float]]:
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _render_realistic_person_xml(
+    model_name: str,
+    pose_xyz_yaw: tuple[float, float, float, float],
+    waypoints: tuple[tuple, ...],
+    *,
+    actor_model_dir: str,
+    speed_mps: float,
+    truth_id: str,
+    truth_role: str = "target",
+    corner_radius_m: float = 0.0,
+    accel_mps2: float = 2.0,
+    decel_mps2: float = 2.0,
+    update_rate_hz: float = 100.0,
+    trigger_config: dict[str, float] | None = None,
+) -> str:
+    """Render kinematic humanoid collider + synchronized 3D <actor> (even when event-triggered)."""
+    spec = ACTOR_VARIANT_BY_DIR.get(actor_model_dir)
+    scale = spec.sdf_scale if spec is not None else 1.0
+    z_off = spec.actor_z_offset_m if spec is not None else base.HUMAN_ACTOR_Z_OFFSET_M
+
+    x0, y0, z0, yaw0 = pose_xyz_yaw
+    wp_lines = []
+    for wp in waypoints:
+        if len(wp) == 3:
+            wp_lines.append(f"        <waypoint>{wp[0]:.3f} {wp[1]:.3f} {wp[2]:.2f}</waypoint>")
+        elif len(wp) == 4:
+            wp_lines.append(f"        <waypoint>{wp[0]:.3f} {wp[1]:.3f} {wp[2]:.4f} {wp[3]:.2f}</waypoint>")
+        elif len(wp) == 5:
+            wp_lines.append(f"        <waypoint>{wp[0]:.3f} {wp[1]:.3f} {wp[2]:.4f} {wp[3]:.2f} {wp[4]:.3f}</waypoint>")
+        else:
+            raise ValueError(f"Invalid waypoint {wp}")
+    trig_lines = "".join(f"\n        <{k}>{float(v):.4f}</{k}>" for k, v in (trigger_config or {}).items())
+
+    left_leg = base._limb_link_xml("left_leg", base.HIP_HALF_SEP_Y_M, base.HIP_Z_M, base.LEG_RADIUS_M, base.LEG_LENGTH_M, base.TRACKED_WORKER_LOOK.pants_rgba, 11.0, include_visual=False)
+    right_leg = base._limb_link_xml("right_leg", -base.HIP_HALF_SEP_Y_M, base.HIP_Z_M, base.LEG_RADIUS_M, base.LEG_LENGTH_M, base.TRACKED_WORKER_LOOK.pants_rgba, 11.0, include_visual=False)
+    left_arm = base._limb_link_xml("left_arm", base.SHOULDER_HALF_SEP_Y_M, base.SHOULDER_Z_M, base.ARM_RADIUS_M, base.ARM_LENGTH_M, base.TRACKED_WORKER_LOOK.shirt_rgba, 4.0, include_visual=False)
+    right_arm = base._limb_link_xml("right_arm", -base.SHOULDER_HALF_SEP_Y_M, base.SHOULDER_Z_M, base.ARM_RADIUS_M, base.ARM_LENGTH_M, base.TRACKED_WORKER_LOOK.shirt_rgba, 4.0, include_visual=False)
+    joints = "\n".join(
+        [
+            base._revolute_joint_xml("left_hip_joint", "left_leg", 0.70),
+            base._revolute_joint_xml("right_hip_joint", "right_leg", 0.70),
+            base._revolute_joint_xml("left_shoulder_joint", "left_arm", 0.70),
+            base._revolute_joint_xml("right_shoulder_joint", "right_arm", 0.70),
+        ]
+    )
+
+    walk_uri = f"file:///opt/gazebo_sim/models/{actor_model_dir}/walk.dae"
+    stand_uri = f"file:///opt/gazebo_sim/models/{actor_model_dir}/stand.dae"
+    actor_z = z0 + z_off
+    # Driving pose comes directly from WalkingPersonPlugin via SetTrajectoryPose; keep a minimal
+    # valid standby script trajectory so Gazebo's Actor system activates immediately at spawn.
+    actor_xml = f"""    <actor name="{model_name}_actor">
+      <skin>
+        <filename>{walk_uri}</filename>
+        <scale>{scale:.4f}</scale>
+      </skin>
+      <animation name="walk">
+        <filename>{walk_uri}</filename>
+        <scale>{scale:.4f}</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <animation name="stand">
+        <filename>{stand_uri}</filename>
+        <scale>{scale:.4f}</scale>
+        <interpolate_x>false</interpolate_x>
+      </animation>
+      <script>
+        <loop>true</loop>
+        <delay_start>0.000</delay_start>
+        <auto_start>true</auto_start>
+        <trajectory id="0" type="stand">
+          <waypoint><time>0.000</time><pose>{x0:.3f} {y0:.3f} {actor_z:.4f} 0 0 {yaw0:.4f}</pose></waypoint>
+          <waypoint><time>900.000</time><pose>{x0:.3f} {y0:.3f} {actor_z:.4f} 0 0 {yaw0:.4f}</pose></waypoint>
+        </trajectory>
+      </script>
+    </actor>"""
+
+    return f"""    <model name="{model_name}">
+      <static>false</static>
+      <self_collide>false</self_collide>
+      <pose>{x0:.3f} {y0:.3f} {z0:.3f} 0 0 {yaw0:.4f}</pose>
+      <link name="torso">
+        <gravity>false</gravity>
+        <kinematic>true</kinematic>
+        <inertial>
+          <pose>0 0 {base.TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
+          <mass>40.00</mass>
+          <inertia><ixx>1.6000</ixx><iyy>1.6000</iyy><izz>0.6500</izz></inertia>
+        </inertial>
+        <collision name="torso_col">
+          <pose>0 0 {base.TORSO_CENTER_Z_M:.3f} 0 0 0</pose>
+          <geometry><cylinder><radius>{base.TORSO_RADIUS_M:.3f}</radius><length>{base.TORSO_LENGTH_M:.3f}</length></cylinder></geometry>
+        </collision>
+        <collision name="head_col">
+          <pose>0 0 {base.HEAD_CENTER_Z_M:.3f} 0 0 0</pose>
+          <geometry><sphere><radius>{base.HEAD_RADIUS_M:.3f}</radius></sphere></geometry>
+        </collision>
+      </link>
+{left_leg}
+{right_leg}
+{left_arm}
+{right_arm}
+{joints}
+      <plugin filename="libWalkingPersonPlugin.so" name="gazebo_sim::WalkingPersonPlugin">
+        <speed_mps>{speed_mps:.3f}</speed_mps>
+        <stride_length_m>{base.STRIDE_LENGTH_M:.2f}</stride_length_m>
+        <max_leg_swing_rad>{base.MAX_LEG_SWING_RAD:.2f}</max_leg_swing_rad>
+        <max_arm_swing_rad>{base.MAX_ARM_SWING_RAD:.2f}</max_arm_swing_rad>
+        <corner_radius_m>{corner_radius_m:.3f}</corner_radius_m>
+        <accel_mps2>{accel_mps2:.3f}</accel_mps2>
+        <decel_mps2>{decel_mps2:.3f}</decel_mps2>
+        <update_rate_hz>{update_rate_hz:.1f}</update_rate_hz>
+        <actor_z_offset_m>{z_off:.4f}</actor_z_offset_m>
+        <actor_nominal_walk_speed_mps>1.20</actor_nominal_walk_speed_mps>
+        <z_m>0.00</z_m>
+        <loop>false</loop>
+        <publish_truth>true</publish_truth>
+        <truth_id>{truth_id}</truth_id>
+        <truth_role>{truth_role}</truth_role>{trig_lines}
+{chr(10).join(wp_lines)}
+      </plugin>
+    </model>
+
+{actor_xml}"""
+
+
+def _wrap_realistic_world(
+    world_name: str,
+    camera_pose: str,
+    bounds_xy: tuple[float, float, float, float],
+    blob_seed: int,
+    light_xy: tuple[tuple[float, float], ...],
+    body_blocks: list[str],
+    *,
+    exclude_boxes: tuple[tuple[float, float, float, float], ...] = (),
+) -> tuple[str, int]:
+    x0, x1, y0, y1 = bounds_xy
+    ceiling_xml = render_warehouse_ceiling_xml(
+        x0 - 0.5, x1 + 0.5, y0 - 0.5, y1 + 0.5, CEILING_Z_M,
+        ambient_rgba=REALISTIC_LIT_CEILING_AMBIENT,
+        diffuse_rgba=REALISTIC_LIT_CEILING_DIFFUSE,
+    )
+    blobs = generate_sparse_ceiling_blobs(
+        x0 + 0.2, x1 - 0.2, y0 + 0.2, y1 - 0.2, CEILING_Z_M,
+        min_dist_m=0.95, margin_m=0.50, seed=blob_seed, exclude_boxes=exclude_boxes,
+    )
+    blobs_xml = render_ceiling_blobs_xml(blobs)
+    lights_xml = "\n".join(
+        f"""    <light type="point" name="bay_light_{idx}">
+      <cast_shadows>false</cast_shadows>
+      <pose>{lx:.2f} {ly:.2f} 3.65 0 0 0</pose>
+      <diffuse>0.46 0.47 0.49 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+    </light>"""
+        for idx, (lx, ly) in enumerate(light_xy, start=1)
+    )
+    joined_body = "\n\n".join(b for b in body_blocks if b)
+    sdf = f"""<?xml version="1.0"?>
+<!-- Generated by scripts/generators/worker_follow_realistic_scenes.py ({world_name}); edit the generator, not this file. -->
+<sdf version="1.9">
+  <world name="{world_name}">
+    <physics name="1ms" type="dart">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="libContactMonitorPlugin.so" name="gazebo_sim::ContactMonitorPlugin"/>
+
+    <scene>
+      <ambient>0.55 0.56 0.58 1</ambient>
+      <background>0.42 0.45 0.48 1</background>
+      <grid>false</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>false</cast_shadows>
+      <pose>6 0 14 0 0 0</pose>
+      <diffuse>0.80 0.80 0.78 1</diffuse>
+      <specular>0.15 0.15 0.15 1</specular>
+      <direction>-0.30 0.25 -0.92</direction>
+    </light>
+{lights_xml}
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>80 80</size></plane></geometry>
+          <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>80 80</size></plane></geometry>
+          <material><ambient>0.38 0.40 0.42 1</ambient><diffuse>0.42 0.44 0.46 1</diffuse><specular>0.08 0.08 0.08 1</specular></material>
+        </visual>
+      </link>
+    </model>
+
+{ceiling_xml}
+
+{blobs_xml}
+
+{joined_body}
+  </world>
+</sdf>
+"""
+    return sdf, len(blobs)
+
+
+def _s_bend_2p4m_verts() -> list[tuple[float, float]]:
+    """2.4 m wide corridor: east leg [-2.5..9.2] x [-1.2..1.2], north leg [6.8..9.2] x [-1.2..9.6],
+    east leg [6.8..18.5] x [7.2..9.6] (left 90 deg at (8,0), right 90 deg at (8,8.4))."""
+    return [
+        (-2.5, -1.2), (9.2, -1.2), (9.2, 7.2), (18.5, 7.2),
+        (18.5, 9.6), (6.8, 9.6), (6.8, 1.2), (-2.5, 1.2),
+    ]
+
+
+def build_realistic_scene(scene_key: str) -> tuple[str, dict]:
+    start = {"x_m": 0.0, "y_m": 0.0, "z_m": 0.02, "yaw_rad": 0.0}
+
+    if scene_key == "f1_fast_straight":
+        wname = "worker_follow_f1_fast_straight"
+        walls = _polygon_walls_xml("corridor_walls", _rect_verts(-2.5, 22.0, -1.5, 1.5))
+        wps = ((2.0, 0.0, 0.0, LOCK_DWELL_S, 1.80), (17.5, 0.0, 0.0, FINAL_DWELL_S, 1.80))
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.80,
+            truth_id="target_worker", accel_mps2=2.4, decel_mps2=2.4,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.0 -6.0 7.0 0 0.72 0.80", (-2.5, 22.0, -1.5, 1.5), 202612221,
+            ((1.5, 0.0), (10.0, 0.0), (18.5, 0.0)), [walls, worker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "F1", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "speed_mps": 1.80, "travel_m": 15.5,
+            "accel_mps2": 2.4, "decel_mps2": 2.4,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "f2_fast_speed_change":
+        wname = "worker_follow_f2_fast_speed_change"
+        walls = _polygon_walls_xml("corridor_walls", _rect_verts(-2.5, 25.0, -1.5, 1.5))
+        # 0.8 -> 1.8 -> 0.8 m/s with accel/decel = 2.2 m/s^2 (1.0 / 2.2 = 0.455 s <= 0.5 s).
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 0.80),
+            (6.0, 0.0, 0.0, 0.0, 1.80),
+            (15.0, 0.0, 0.0, 0.0, 0.80),
+            (21.0, 0.0, 0.0, FINAL_DWELL_S, 0.80),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=0.80,
+            truth_id="target_worker", accel_mps2=2.2, decel_mps2=2.2,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "3.0 -6.5 7.5 0 0.72 0.80", (-2.5, 25.0, -1.5, 1.5), 202612222,
+            ((1.5, 0.0), (11.0, 0.0), (20.5, 0.0)), [walls, worker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "F2", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0,
+            "speed_profile_mps": [0.80, 1.80, 0.80], "transition_s": round(1.0 / 2.2, 3),
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "f3_open_weave":
+        wname = "worker_follow_f3_open_weave"
+        walls = _polygon_walls_xml("open_hall_walls", _rect_verts(-2.5, 28.0, -4.5, 4.5))
+        # Three full left/right ~1.0 m weaves: first half at 1.2 m/s, second half at 1.5 m/s, rounded r=0.90 m.
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (5.0, 1.0, 0.0, 0.0, 1.20),
+            (8.0, -1.0, 0.0, 0.0, 1.20),
+            (11.0, 1.0, 0.0, 0.0, 1.20),
+            (14.5, -1.0, 0.0, 0.0, 1.50),
+            (18.0, 1.0, 0.0, 0.0, 1.50),
+            (21.5, -1.0, 0.0, 0.0, 1.50),
+            (24.5, 0.0, 0.0, FINAL_DWELL_S, 1.50),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_blue", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.90, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "4.0 -8.5 9.0 0 0.72 0.85", (-2.5, 28.0, -4.5, 4.5), 202612223,
+            ((2.0, 0.0), (12.0, 0.0), (22.0, 0.0)), [walls, worker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "F3", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 9.0, "corner_radius_m": 0.90,
+            "weave_amplitude_m": 1.0, "weave_cycles": 3, "speeds_mps": [1.20, 1.50],
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_blue", "height_m": 1.72}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key in ("f4_fast_s_corners", "e8_s_bend"):
+        is_fast = scene_key == "f4_fast_s_corners"
+        speed = 1.50 if is_fast else 1.20
+        code = "F4" if is_fast else "E8"
+        wname = f"worker_follow_{scene_key}"
+        walls = _polygon_walls_xml("s_bend_walls", _s_bend_2p4m_verts())
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, speed),
+            (8.0, 0.0, 0.0, 0.0, speed),
+            (8.0, 8.4, 0.0, 0.0, speed),
+            (16.0, 8.4, 0.0, FINAL_DWELL_S, speed),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=speed,
+            truth_id="target_worker", corner_radius_m=0.90, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "4.0 -6.5 11.5 0 0.85 0.95", (-2.5, 18.5, -1.2, 9.6), 202612224 if is_fast else 202612225,
+            ((2.0, 0.0), (8.0, 4.2), (14.5, 8.4)), [walls, worker],
+            exclude_boxes=((-2.5, 6.6, 1.4, 9.6), (9.4, 18.5, -1.2, 7.0)),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": code, "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 2.4, "corner_radius_m": 0.90,
+            "corners": ["left_90_deg", "right_90_deg"], "speed_mps": speed,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "e1_abrupt_stop":
+        wname = "worker_follow_e1_abrupt_stop"
+        walls = _polygon_walls_xml("corridor_walls", _rect_verts(-2.5, 22.0, -1.5, 1.5))
+        # decel_mps2=0.0 gives an instantaneous 1.5 -> 0 single-step abrupt stop at x=10.5 for 5 s, then resumes.
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.50),
+            (10.5, 0.0, 0.0, 5.0, 1.50),
+            (18.0, 0.0, 0.0, FINAL_DWELL_S, 1.50),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.50,
+            truth_id="target_worker", accel_mps2=2.2, decel_mps2=0.0,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.0 -6.0 7.0 0 0.72 0.80", (-2.5, 22.0, -1.5, 1.5), 202612226,
+            ((1.5, 0.0), (10.0, 0.0), (18.0, 0.0)), [walls, worker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E1", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "abrupt_stop_x_m": 10.5,
+            "abrupt_stop_dwell_s": 5.0, "speed_mps": 1.50,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "e2_brief_passer":
+        wname = "worker_follow_e2_brief_passer"
+        verts = [
+            (-2.5, -1.5), (7.1, -1.5), (7.1, -3.0), (8.9, -3.0), (8.9, -1.5),
+            (21.0, -1.5), (21.0, 1.5), (8.9, 1.5), (8.9, 3.0), (7.1, 3.0), (7.1, 1.5), (-2.5, 1.5),
+        ]
+        walls = _polygon_walls_xml("corridor_walls", verts)
+        wps_worker = ((2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20), (17.5, 0.0, 0.0, FINAL_DWELL_S, 1.20))
+        # Cart-triggered passer crosses x=8.0 when cart crosses x=5.6 (passes ~1.2 m in front of cart, ~0.45 s occlusion).
+        wps_passer = ((8.0, 2.15, -0.5 * math.pi, 0.0, 1.35), (8.0, -2.15, -0.5 * math.pi, FINAL_DWELL_S, 1.35))
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps_worker,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", accel_mps2=2.0, decel_mps2=2.0,
+        )
+        passer = _render_realistic_person_xml(
+            "bystander_passer", (8.0, 2.15, 0.0, -0.5 * math.pi), wps_passer,
+            actor_model_dir="human_actor_worker_olive", speed_mps=1.35,
+            truth_id="passer_1", truth_role="bystander", accel_mps2=2.5, decel_mps2=2.5,
+            trigger_config={"trigger_robot_min_x_m": 5.6, "trigger_robot_max_x_m": 8.0},
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.0 -6.0 7.2 0 0.74 0.85", (-2.5, 21.0, -1.5, 1.5), 202612227,
+            ((1.5, 0.0), (8.0, 0.0), (16.5, 0.0)), [walls, worker, passer],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E2", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0,
+            "passer_trigger": {"trigger_robot_min_x_m": 5.6, "trigger_robot_max_x_m": 8.0, "cross_x_m": 8.0},
+            "people": [
+                {"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76},
+                {"id": "passer_1", "role": "bystander", "actor": "human_actor_worker_olive", "height_m": 1.63},
+            ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "e6_uturn_pass":
+        wname = "worker_follow_e6_uturn_pass"
+        walls = _polygon_walls_xml("corridor_walls", _rect_verts(-2.5, 19.0, -1.5, 1.5))
+        # Worker walks east to x=9.5, makes a rounded U-turn past the cart along y=+0.95 to x=4.0, then loops east to x=15.0.
+        wps = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.00),
+            (9.5, 0.0, 0.0, 0.0, 1.00),
+            (9.5, 0.95, math.pi, 0.0, 1.00),
+            (4.0, 0.95, math.pi, 0.0, 1.00),
+            (4.0, 0.0, 0.0, 0.0, 1.00),
+            (15.0, 0.0, 0.0, FINAL_DWELL_S, 1.00),
+        )
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps,
+            actor_model_dir="human_actor_worker_blue", speed_mps=1.00,
+            truth_id="target_worker", corner_radius_m=0.45, accel_mps2=1.8, decel_mps2=1.8,
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.0 -5.8 7.0 0 0.72 0.80", (-2.5, 19.0, -1.5, 1.5), 202612228,
+            ((1.5, 0.0), (8.5, 0.0), (15.5, 0.0)), [walls, worker],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E6", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "speed_mps": 1.00, "return_lateral_y_m": 0.95,
+            "people": [{"id": "target_worker", "role": "target", "actor": "human_actor_worker_blue", "height_m": 1.72}],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key in ("e7_similar_overtake", "e7_uniform_overtake"):
+        is_uniform = scene_key == "e7_uniform_overtake"
+        target_dir = "human_actor_uniform_a" if is_uniform else "human_actor_worker_blue"
+        passer_dir = "human_actor_uniform_b" if is_uniform else "human_actor_worker_slate"
+        pair_kind = "same_uniform_distinct_build" if is_uniform else "similar_clothes_distinct_build"
+        wname = f"worker_follow_{scene_key}"
+        walls = _polygon_walls_xml("corridor_walls", _rect_verts(-2.5, 25.0, -1.5, 1.5))
+        wps_worker = ((2.0, -0.35, 0.0, LOCK_DWELL_S, 1.20), (20.0, -0.35, 0.0, FINAL_DWELL_S, 1.20))
+        # Triggered once cart passes x=2.5: look-alike overtakes from behind at 1.4 m/s beside the worker (y=+0.55).
+        wps_passer = ((1.2, 0.65, 0.0, 0.0, 1.40), (21.5, 0.65, 0.0, FINAL_DWELL_S, 1.40))
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, -0.35, 0.0, 0.0), wps_worker,
+            actor_model_dir=target_dir, speed_mps=1.20,
+            truth_id="target_worker", accel_mps2=2.0, decel_mps2=2.0,
+        )
+        passer = _render_realistic_person_xml(
+            "lookalike_overtaker", (1.2, 0.65, 0.0, 0.0), wps_passer,
+            actor_model_dir=passer_dir, speed_mps=1.40,
+            truth_id="lookalike_1", truth_role="bystander", accel_mps2=2.0, decel_mps2=2.0,
+            trigger_config={"trigger_robot_min_x_m": 2.5},
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "2.5 -6.0 7.2 0 0.72 0.80", (-2.5, 25.0, -1.5, 1.5), 202612229 if is_uniform else 202612230,
+            ((1.5, 0.0), (11.0, 0.0), (20.5, 0.0)), [walls, worker, passer],
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E7", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 3.0, "lookalike_pair_kind": pair_kind,
+            "people": [
+                {"id": "target_worker", "role": "target", "actor": target_dir, "height_m": ACTOR_VARIANT_BY_DIR[target_dir].target_height_m, "speed_mps": 1.20},
+                {"id": "lookalike_1", "role": "bystander", "actor": passer_dir, "height_m": ACTOR_VARIANT_BY_DIR[passer_dir].target_height_m, "speed_mps": 1.40},
+            ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "e9_turn_stepin":
+        wname = "worker_follow_e9_turn_stepin"
+        verts = [(-2.5, -1.2), (9.2, -1.2), (9.2, 11.0), (6.8, 11.0), (6.8, 1.2), (-2.5, 1.2)]
+        walls = _polygon_walls_xml("corner_walls", verts)
+        wps_worker = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (8.0, 0.0, 0.0, 0.0, 1.20),
+            (8.0, 9.0, 0.5 * math.pi, FINAL_DWELL_S, 1.20),
+        )
+        # Triggered when the CART enters the corner zone AND is actively turning (|wz| >= 0.15 rad/s).
+        wps_stepin = ((8.95, 1.85, math.pi, 0.0, 1.00), (7.55, 1.85, math.pi, FINAL_DWELL_S, 1.00))
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps_worker,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.90, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        stepin = _render_realistic_person_xml(
+            "turn_stepin_passer", (8.95, 1.85, 0.0, math.pi), wps_stepin,
+            actor_model_dir="human_actor_worker_olive", speed_mps=1.00,
+            truth_id="stepin_1", truth_role="bystander", accel_mps2=2.2, decel_mps2=2.2,
+            trigger_config={
+                "trigger_robot_min_x_m": 6.4,
+                "trigger_robot_max_x_m": 9.1,
+                "trigger_robot_min_abs_yaw_rate_rad_s": 0.15,
+                "trigger_hold_s": 0.05,
+            },
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "3.0 -6.5 9.5 0 0.82 0.90", (-2.5, 9.2, -1.2, 11.0), 202612231,
+            ((2.0, 0.0), (8.0, 1.5), (8.0, 8.0)), [walls, worker, stepin],
+            exclude_boxes=((-2.5, 6.6, 1.4, 11.0),),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "E9", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": 2.4, "corner_radius_m": 0.90,
+            "bar": "contact_only",
+            "stepin_trigger": {
+                "trigger_robot_min_x_m": 6.4,
+                "trigger_robot_max_x_m": 9.1,
+                "trigger_robot_min_abs_yaw_rate_rad_s": 0.15,
+                "trigger_hold_s": 0.05,
+            },
+            "people": [
+                {"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76},
+                {"id": "stepin_1", "role": "bystander", "actor": "human_actor_worker_olive", "height_m": 1.63},
+            ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    if scene_key == "s6_round_trip":
+        wname = "worker_follow_s6_round_trip"
+        # 2.4-3.0 m warehouse route: 2 rounded corners, oncoming passer, crossing passer, mid stop+restart.
+        verts = [
+            (-2.5, -1.5), (10.2, -1.5), (10.2, 8.2), (20.5, 8.2),
+            (20.5, 11.2), (7.8, 11.2), (7.8, 1.5), (-2.5, 1.5),
+        ]
+        walls = _polygon_walls_xml("round_trip_walls", verts)
+        wps_worker = (
+            (2.0, 0.0, 0.0, LOCK_DWELL_S, 1.20),
+            (9.0, 0.0, 0.0, 0.0, 1.20),
+            (9.0, 9.7, 0.5 * math.pi, 0.0, 1.20),
+            (14.5, 9.7, 0.0, 3.0, 1.20),  # mid-trip stop + restart
+            (19.0, 9.7, 0.0, FINAL_DWELL_S, 1.20),
+        )
+        # Oncoming passer on first leg (1 m to the left, y=+0.95), cart-triggered.
+        wps_oncoming = ((8.2, 0.95, math.pi, 0.0, 1.20), (0.0, 0.95, math.pi, FINAL_DWELL_S, 1.20))
+        # Crossing passer on final leg (x=13.0), cart-triggered once cart rounds the 2nd corner (x >= 10.2, y >= 8.2).
+        wps_cross = ((13.0, 11.0, -0.5 * math.pi, 0.0, 1.25), (13.0, 8.4, -0.5 * math.pi, FINAL_DWELL_S, 1.25))
+
+        worker = _render_realistic_person_xml(
+            "walking_worker", (2.0, 0.0, 0.0, 0.0), wps_worker,
+            actor_model_dir="human_actor_worker_hivis", speed_mps=1.20,
+            truth_id="target_worker", corner_radius_m=0.90, accel_mps2=2.0, decel_mps2=2.0,
+        )
+        oncoming = _render_realistic_person_xml(
+            "oncoming_passer", (8.2, 0.95, 0.0, math.pi), wps_oncoming,
+            actor_model_dir="human_actor_worker_slate", speed_mps=1.20,
+            truth_id="oncoming_1", truth_role="bystander", accel_mps2=2.0, decel_mps2=2.0,
+            trigger_config={"trigger_robot_min_x_m": 2.0},
+        )
+        crossing = _render_realistic_person_xml(
+            "crossing_passer", (13.0, 11.0, 0.0, -0.5 * math.pi), wps_cross,
+            actor_model_dir="human_actor_worker_olive", speed_mps=1.25,
+            truth_id="crossing_1", truth_role="bystander", accel_mps2=2.2, decel_mps2=2.2,
+            trigger_config={"trigger_robot_min_x_m": 10.2, "trigger_robot_min_y_m": 8.2},
+        )
+        sdf, nblobs = _wrap_realistic_world(
+            wname, "4.5 -7.5 13.0 0 0.85 0.95", (-2.5, 20.5, -1.5, 11.2), 202612232,
+            ((2.0, 0.0), (9.0, 4.8), (15.5, 9.7)), [walls, worker, oncoming, crossing],
+            exclude_boxes=((-2.5, 7.6, 1.7, 11.2), (10.4, 20.5, -1.5, 8.0)),
+        )
+        meta = {
+            "schema_version": 2, "scene": scene_key, "code": "S6", "world": f"{wname}.sdf",
+            "robot_start_pose": start, "aisle_width_m": [2.4, 3.0], "corner_radius_m": 0.90,
+            "features": ["two_rounded_corners", "oncoming_passer", "crossing_passer", "mid_stop_restart"],
+            "people": [
+                {"id": "target_worker", "role": "target", "actor": "human_actor_worker_hivis", "height_m": 1.76},
+                {"id": "oncoming_1", "role": "bystander", "actor": "human_actor_worker_slate", "height_m": 1.84},
+                {"id": "crossing_1", "role": "bystander", "actor": "human_actor_worker_olive", "height_m": 1.63},
+            ],
+            "truth_channel": TRUTH_NOTE, "ceiling": {"z_m": CEILING_Z_M, "blob_count": nblobs, "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M, "lit_ceiling": True},
+        }
+        return sdf, meta
+
+    raise ValueError(f"Unknown realistic scene_key: {scene_key}")

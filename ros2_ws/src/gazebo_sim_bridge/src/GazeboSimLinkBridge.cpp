@@ -85,6 +85,10 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const bool enable_cameras   = declare_parameter<bool>("enable_cameras", false);
     const bool enable_camera_0  = declare_parameter<bool>("enable_camera_0", true);
     const bool enable_camera_1  = declare_parameter<bool>("enable_camera_1", true);
+    expect_lidar0_              = enable_lidar0;
+    expect_lidar1_              = enable_lidar1;
+    expect_camera0_             = enable_cameras && enable_camera_0;
+    expect_camera1_             = enable_cameras && enable_camera_1;
     const double sim_clock_hz   = declare_parameter<double>("sim_clock_rate_hz", 100.0);
     sim_clock_period_ns_ = sim_clock_hz > 0.0
                                ? static_cast<int64_t>(std::llround(1e9 / std::clamp(sim_clock_hz, 1.0, 1000.0)))

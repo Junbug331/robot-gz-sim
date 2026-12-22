@@ -53,22 +53,13 @@ public:
                gz::sim::EntityComponentManager &ecm) override;
 
     bool     lastAppliedEnabled() const { return last_applied_enabled_; }
-    bool     lastHoldEngaged() const { return last_hold_engaged_; }
     bool     useTorqueControl() const { return cfg_.use_torque_control; }
-    double   maxWheelRadps() const { return cfg_.max_wheel_radps; }
-    double   dockHoldTorqueNm() const { return cfg_.hold_at_dock_torque_nm; }
-    double   faultVoltageSagV() const { return fault_voltage_sag_v_.load(std::memory_order_acquire); }
-    bool     faultEncoderDropout() const { return fault_encoder_dropout_.load(std::memory_order_acquire); }
-    bool     faultOvertempStop() const { return fault_overtemp_stop_.load(std::memory_order_acquire); }
     double   lastTorqueLeftNm() const { return last_torque_left_nm_; }
     double   lastTorqueRightNm() const { return last_torque_right_nm_; }
-    double   lastBusVoltageV() const { return last_published_bus_voltage_v_; }
-    double   batterySoc() const { return battery_model_.state().soc; }
     uint64_t wheelCmdRefusalLogCount() const { return refusal_log_count_.load(); }
     uint64_t publishedWheelStateCount() const { return published_state_count_; }
     uint32_t lastPublishedFaultMask() const { return last_published_fault_mask_; }
     uint32_t resolvedNoiseSeed() const { return cfg_.noise_seed; }
-    double   asyncDualClockHz() const { return cfg_.wheel_async_dual_clock_hz; }
 
 private:
     friend struct DiffDriveFidelityPluginTestAccess;

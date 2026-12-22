@@ -1,16 +1,15 @@
 #pragma once
 
-// Pure C++17, ROS-free and Gazebo-free Kannala-Brandt fisheye camera remapper.
+// Pure C++17, ROS-free and Gazebo-free Kannala-Brandt fisheye & Brown-Conrady camera remapper.
 //
-// Transforms an oversampled equidistant raw image (e.g. from a GPU cubemap wide-angle
-// renderer) into an exact calibrated Kannala-Brandt fisheye image with:
-//   - arbitrary anisotropic focal lengths (fx, fy) and off-center principal point (cx, cy),
-//   - full 4-term OpenCV Kannala-Brandt radial polynomial (k1, k2, k3, k4),
-//   - automatic resolution scaling from calibration resolution to runtime output resolution,
-//   - configurable circular aperture mask, vignette feathering, recessed lens-barrel rim,
-//     natural peripheral illumination falloff, and deterministic Gaussian sensor noise.
+// Optimized for high-resolution (1920x1080 @ 30 Hz) GPU camera frames:
+//   - Compact 8-byte LutEntry (33% smaller LUT cache footprint than unpacked 12-byte entries,
+//     preserving exact Q8 [0, 256] weights for wx, wy, and optical gain).
+//   - Separate compact ir_led_gains_ array allocated only when IR coaxial LED falloff is enabled.
+//   - Branch-hoisted inner pixel loops specialized by (IrMode, HasNoise, HasLedGain), eliminating
+//     per-pixel mode checks across ~2M pixels/frame with zero per-frame heap allocations.
 
-#include "gazebo_sim_policy/CameraLensDistortion.h"
+#include "gazebo_sim_policy/FisheyeCameraRemapConfig.h"
 #include "gazebo_sim_policy/RngSeedPolicy.h"
 
 #include <algorithm>
@@ -19,201 +18,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
 #include <random>
 #include <string>
 #include <vector>
 
 namespace gazebo_sim
 {
-
-enum class SourceProjection
-{
-    Equidistant,
-    Rectilinear,
-};
-
-struct FisheyeRemapConfig
-{
-    CameraLensKind        lens_kind                 = CameraLensKind::Fisheye;
-    SourceProjection      src_projection            = SourceProjection::Equidistant;
-    uint32_t              output_width              = 640u;
-    uint32_t              output_height             = 360u;
-    uint32_t              calib_width               = 1920u;
-    uint32_t              calib_height              = 1080u;
-    double                fx                        = 450.0;
-    double                fy                        = 450.0;
-    double                cx                        = 960.0;
-    double                cy                        = 540.0;
-    std::array<double, 4> fisheye_k{0.0, 0.0, 0.0, 0.0};
-    // OpenCV 8-term rational Brown-Conrady [k1, k2, p1, p2, k3, k4, k5, k6] when lens_kind == Standard.
-    std::array<double, 8> standard_dist{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-
-    // Source image model:
-    //   - Equidistant: fragPos radius r = src_f * theta, where 1.0 fragPos unit = src_width / 2 px.
-    //   - Rectilinear: single-pass pinhole camera with horizontal FOV src_hfov_rad (square pixels).
-    uint32_t              src_width                 = 512u;
-    uint32_t              src_height                = 512u;
-    double                src_f                     = 1.0 / 1.56;
-    double                src_cutoff_rad            = 1.56;
-    double                src_hfov_rad              = 0.0;
-
-    // Circular aperture & optical shading (pixel radii are expressed in calib_width x calib_height coordinates).
-    // Set image_circle_radius_px <= 0.0 to disable circular aperture masking.
-    double                image_circle_radius_px    = 0.0;
-    double                vignette_feather_px       = 24.0;
-    double                barrel_rim_outer_px       = 0.0;
-    double                barrel_rim_feather_px     = 20.0;
-    double                barrel_rim_gain           = 0.0;
-    double                natural_vignette_strength = 0.0;
-
-    // Optional 850 nm IR-bandpass + LED ring response: suppresses non-emissive visible background
-    // below ir_highlight_knee to monochrome low luminance while preserving bright retro-reflective blobs
-    // and their concentric IR bloom halo via a concave highlight shoulder (ir_highlight_gamma <= 1.0).
-    // When ir_chromatic_key_enabled is true, ONLY magenta-keyed 850 nm IR emissive markers
-    // (R, B >> G) trigger the highlight shoulder so sunlit white/grey visible walls never bloom.
-    bool                  ir_bandpass_enabled          = false;
-    double                ir_background_gain           = 0.06;
-    double                ir_highlight_knee            = 175.0;
-    double                ir_highlight_gamma           = 0.75;
-    bool                  ir_chromatic_key_enabled     = false;
-    double                ir_coaxial_led_falloff_power = 0.0;
-
-    // Normalized [0, 1] per-channel Gaussian pixel noise stddev (0.0 disables noise).
-    double                noise_stddev              = 0.0;
-    uint32_t              noise_seed                = 0u;
-};
-
-struct ScaledCameraIntrinsics
-{
-    CameraLensKind        lens_kind = CameraLensKind::Fisheye;
-    uint32_t              width     = 0u;
-    uint32_t              height    = 0u;
-    double                fx        = 0.0;
-    double                fy        = 0.0;
-    double                cx        = 0.0;
-    double                cy        = 0.0;
-    std::array<double, 4> fisheye_k{0.0, 0.0, 0.0, 0.0};
-    std::array<double, 8> standard_dist{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-};
-
-inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::string &why)
-{
-    if (cfg.output_width == 0u || cfg.output_height == 0u)
-    {
-        why = "output_width and output_height must be > 0";
-        return false;
-    }
-    if (cfg.calib_width == 0u || cfg.calib_height == 0u)
-    {
-        why = "calib_width and calib_height must be > 0";
-        return false;
-    }
-    if (cfg.src_width < 2u || cfg.src_height < 2u)
-    {
-        why = "src_width and src_height must be >= 2";
-        return false;
-    }
-    if (!std::isfinite(cfg.fx) || cfg.fx <= 0.0 || !std::isfinite(cfg.fy) || cfg.fy <= 0.0)
-    {
-        why = "fx and fy must be finite and > 0";
-        return false;
-    }
-    if (!std::isfinite(cfg.cx) || !std::isfinite(cfg.cy))
-    {
-        why = "cx and cy must be finite";
-        return false;
-    }
-    for (double k : cfg.fisheye_k)
-    {
-        if (!std::isfinite(k))
-        {
-            why = "fisheye_k entries must all be finite";
-            return false;
-        }
-    }
-    for (double d : cfg.standard_dist)
-    {
-        if (!std::isfinite(d))
-        {
-            why = "standard_dist entries must all be finite";
-            return false;
-        }
-    }
-    if (!std::isfinite(cfg.ir_background_gain) || cfg.ir_background_gain < 0.0 || cfg.ir_background_gain > 1.0)
-    {
-        why = "ir_background_gain must be in [0, 1]";
-        return false;
-    }
-    if (!std::isfinite(cfg.ir_highlight_knee) || cfg.ir_highlight_knee < 1.0 || cfg.ir_highlight_knee > 254.0)
-    {
-        why = "ir_highlight_knee must be in [1, 254]";
-        return false;
-    }
-    if (!std::isfinite(cfg.ir_highlight_gamma) || cfg.ir_highlight_gamma < 0.1 || cfg.ir_highlight_gamma > 4.0)
-    {
-        why = "ir_highlight_gamma must be in [0.1, 4.0]";
-        return false;
-    }
-    if (!std::isfinite(cfg.ir_coaxial_led_falloff_power) || cfg.ir_coaxial_led_falloff_power < 0.0 ||
-        cfg.ir_coaxial_led_falloff_power > 6.0)
-    {
-        why = "ir_coaxial_led_falloff_power must be in [0, 6]";
-        return false;
-    }
-    if (cfg.src_projection == SourceProjection::Rectilinear)
-    {
-        if (!std::isfinite(cfg.src_hfov_rad) || cfg.src_hfov_rad <= 0.05 ||
-            cfg.src_hfov_rad >= 3.05)
-        {
-            why = "src_hfov_rad must be in (0.05, 3.05) rad for rectilinear source projection";
-            return false;
-        }
-    }
-    else
-    {
-        if (!std::isfinite(cfg.src_f) || cfg.src_f <= 0.0)
-        {
-            why = "src_f must be finite and > 0";
-            return false;
-        }
-        if (!std::isfinite(cfg.src_cutoff_rad) || cfg.src_cutoff_rad <= 0.0 ||
-            cfg.src_cutoff_rad >= 3.14159265358979323846)
-        {
-            why = "src_cutoff_rad must be in (0, pi)";
-            return false;
-        }
-    }
-    if (!std::isfinite(cfg.image_circle_radius_px) || cfg.image_circle_radius_px < 0.0)
-    {
-        why = "image_circle_radius_px must be finite and >= 0";
-        return false;
-    }
-    if (!std::isfinite(cfg.vignette_feather_px) || cfg.vignette_feather_px < 0.0)
-    {
-        why = "vignette_feather_px must be finite and >= 0";
-        return false;
-    }
-    if (!std::isfinite(cfg.barrel_rim_outer_px) || cfg.barrel_rim_outer_px < 0.0 ||
-        !std::isfinite(cfg.barrel_rim_feather_px) || cfg.barrel_rim_feather_px < 0.0 ||
-        !std::isfinite(cfg.barrel_rim_gain) || cfg.barrel_rim_gain < 0.0 || cfg.barrel_rim_gain > 1.0)
-    {
-        why = "barrel rim parameters must be finite with barrel_rim_gain in [0, 1]";
-        return false;
-    }
-    if (!std::isfinite(cfg.natural_vignette_strength) || cfg.natural_vignette_strength < 0.0 ||
-        cfg.natural_vignette_strength > 0.9)
-    {
-        why = "natural_vignette_strength must be in [0, 0.9]";
-        return false;
-    }
-    if (!std::isfinite(cfg.noise_stddev) || cfg.noise_stddev < 0.0 || cfg.noise_stddev > 0.5)
-    {
-        why = "noise_stddev must be in [0, 0.5]";
-        return false;
-    }
-    return true;
-}
 
 class FisheyeCameraRemap
 {
@@ -288,25 +98,97 @@ public:
         return true;
     }
 
-    // Remap an RGB8 (3 bytes/pixel) equidistant source buffer into an RGB8 Kannala-Brandt output buffer.
+    // Remap an RGB8 (3 bytes/pixel) raw GPU buffer into a calibrated RGB8 output buffer.
     bool remapRgb8(const uint8_t *src_rgb, uint32_t src_w, uint32_t src_h, uint8_t *dst_rgb)
     {
         if (!configured_ || !src_rgb || !dst_rgb) return false;
         if (!ensureSourceSize(src_w, src_h)) return false;
 
+        const bool add_noise = !noise_table_.empty();
+        if (!cfg_.ir_bandpass_enabled)
+        {
+            if (add_noise)
+                dispatchRemap<IrMode::None, true, false>(src_rgb, src_w, dst_rgb);
+            else
+                dispatchRemap<IrMode::None, false, false>(src_rgb, src_w, dst_rgb);
+        }
+        else if (cfg_.ir_chromatic_key_enabled)
+        {
+            const bool has_led = !ir_led_gains_.empty();
+            if (add_noise && has_led)
+                dispatchRemap<IrMode::ChromaticKey, true, true>(src_rgb, src_w, dst_rgb);
+            else if (add_noise)
+                dispatchRemap<IrMode::ChromaticKey, true, false>(src_rgb, src_w, dst_rgb);
+            else if (has_led)
+                dispatchRemap<IrMode::ChromaticKey, false, true>(src_rgb, src_w, dst_rgb);
+            else
+                dispatchRemap<IrMode::ChromaticKey, false, false>(src_rgb, src_w, dst_rgb);
+        }
+        else
+        {
+            const bool has_led = !ir_led_gains_.empty();
+            if (add_noise && has_led)
+                dispatchRemap<IrMode::LegacyLuma, true, true>(src_rgb, src_w, dst_rgb);
+            else if (add_noise)
+                dispatchRemap<IrMode::LegacyLuma, true, false>(src_rgb, src_w, dst_rgb);
+            else if (has_led)
+                dispatchRemap<IrMode::LegacyLuma, false, true>(src_rgb, src_w, dst_rgb);
+            else
+                dispatchRemap<IrMode::LegacyLuma, false, false>(src_rgb, src_w, dst_rgb);
+        }
+        return true;
+    }
+
+private:
+    static constexpr uint32_t kNoiseTableSize = 65536u;
+
+    enum class IrMode
+    {
+        None,
+        LegacyLuma,
+        ChromaticKey,
+    };
+
+    // Compact 8-byte LUT entry: packed holds Q8 [0, 256] weights in 9-bit fields:
+    // bits [0..8] = wx, [9..17] = wy, [18..26] = gain.
+    struct LutEntry
+    {
+        uint32_t src_byte_offset = 0u;
+        uint32_t packed          = 0u;
+
+        static uint32_t pack(uint32_t wx, uint32_t wy, uint32_t gain) noexcept
+        {
+            return (wx & 0x1FFu) | ((wy & 0x1FFu) << 9u) | ((gain & 0x1FFu) << 18u);
+        }
+        uint32_t wx() const noexcept { return packed & 0x1FFu; }
+        uint32_t wy() const noexcept { return (packed >> 9u) & 0x1FFu; }
+        uint32_t gain() const noexcept { return (packed >> 18u) & 0x1FFu; }
+    };
+    static_assert(sizeof(LutEntry) == 8u, "LutEntry must stay compact at 8 bytes");
+
+    struct RowSpan
+    {
+        uint32_t x_begin    = 0u;
+        uint32_t x_end      = 0u;
+        uint32_t lut_offset = 0u;
+    };
+
+    template <IrMode kIrMode, bool kAddNoise, bool kHasLedGain>
+    void dispatchRemap(const uint8_t *src_rgb, uint32_t src_w, uint8_t *dst_rgb)
+    {
         const uint32_t    out_w   = cfg_.output_width;
         const uint32_t    out_h   = cfg_.output_height;
         const std::size_t out_str = static_cast<std::size_t>(out_w) * 3u;
         const std::size_t src_str = static_cast<std::size_t>(src_w) * 3u;
-
-        const bool         add_noise = !noise_table_.empty();
-        uint32_t           noise_idx = nextNoiseOffset();
-        constexpr uint32_t kMask     = kNoiseTableSize - 1u;
+        uint32_t          noise_idx = kAddNoise ? nextNoiseOffset() : 0u;
+        constexpr uint32_t kMask    = kNoiseTableSize - 1u;
+        const int16_t    *noise_tbl = kAddNoise ? noise_table_.data() : nullptr;
+        const uint16_t   *led_tbl   = kHasLedGain ? ir_led_gains_.data() : nullptr;
 
         for (uint32_t y = 0u; y < out_h; ++y)
         {
-            uint8_t       *dst_row = dst_rgb + static_cast<std::size_t>(y) * out_str;
-            const RowSpan  span    = row_spans_[y];
+            uint8_t      *dst_row = dst_rgb + static_cast<std::size_t>(y) * out_str;
+            const RowSpan span    = row_spans_[y];
             if (span.x_begin >= span.x_end)
             {
                 std::memset(dst_row, 0, out_str);
@@ -323,12 +205,15 @@ public:
             }
 
             const LutEntry *lut_row = &lut_[span.lut_offset];
+            const uint16_t *led_row = kHasLedGain ? (led_tbl + span.lut_offset) : nullptr;
+            uint8_t        *dst_px  = dst_row + static_cast<std::size_t>(span.x_begin) * 3u;
+            const uint32_t  count   = span.x_end - span.x_begin;
 
-            for (uint32_t x = span.x_begin, i = 0u; x < span.x_end; ++x, ++i)
+            for (uint32_t i = 0u; i < count; ++i, dst_px += 3u)
             {
-                const LutEntry &e      = lut_row[i];
-                uint8_t        *dst_px = dst_row + static_cast<std::size_t>(x) * 3u;
-                if (e.gain == 0u)
+                const LutEntry e = lut_row[i];
+                const uint32_t g = e.gain();
+                if (g == 0u)
                 {
                     dst_px[0] = 0u;
                     dst_px[1] = 0u;
@@ -341,15 +226,14 @@ public:
                 const uint8_t *p10 = p00 + src_str;
                 const uint8_t *p11 = p10 + 3u;
 
-                const uint32_t wx1 = e.wx;
-                const uint32_t wy1 = e.wy;
+                const uint32_t wx1 = e.wx();
+                const uint32_t wy1 = e.wy();
                 const uint32_t wx0 = 256u - wx1;
                 const uint32_t wy0 = 256u - wy1;
                 const uint32_t w00 = wx0 * wy0;
                 const uint32_t w01 = wx1 * wy0;
                 const uint32_t w10 = wx0 * wy1;
                 const uint32_t w11 = wx1 * wy1;
-                const uint32_t g   = e.gain;
 
                 const uint32_t i0 = w00 * p00[0] + w01 * p01[0] + w10 * p10[0] + w11 * p11[0];
                 const uint32_t i1 = w00 * p00[1] + w01 * p01[1] + w10 * p10[1] + w11 * p11[1];
@@ -369,21 +253,17 @@ public:
                     c2 = (((i2 + 128u) >> 8) * g + 32768u) >> 16;
                 }
 
-                if (cfg_.ir_bandpass_enabled)
+                if constexpr (kIrMode != IrMode::None)
                 {
-                    // Monochrome 850 nm IR response:
-                    //   - ir_chromatic_key_enabled == true: only magenta-keyed emissive IR tags (min(R, B) - G)
-                    //     drive the highlight curve (attenuated by coaxial LED-ring cos(theta)^p gain), so sunlit
-                    //     white/grey walls (R ~= G ~= B) stay strictly at ir_bg_lut_[lum] and never bloom.
-                    //   - ir_chromatic_key_enabled == false: backward-compatible mode using max(lum, ir_key_sig)
-                    //     so both legacy white-emissive and chromatic-keyed ceiling blobs are detected cleanly.
                     const uint32_t lum        = std::min<uint32_t>(255u, (77u * c0 + 150u * c1 + 29u * c2 + 128u) >> 8);
                     const uint32_t min_rb     = std::min(c0, c2);
                     const uint32_t raw_chroma = (min_rb > c1) ? (min_rb - c1) : 0u;
                     const uint32_t ir_key_sig =
-                        std::min<uint32_t>(255u, (raw_chroma * static_cast<uint32_t>(e.ir_led_gain) + 128u) >> 8);
+                        kHasLedGain
+                            ? std::min<uint32_t>(255u, (raw_chroma * static_cast<uint32_t>(led_row[i]) + 128u) >> 8)
+                            : std::min<uint32_t>(255u, raw_chroma);
                     int32_t val = 0;
-                    if (cfg_.ir_chromatic_key_enabled)
+                    if constexpr (kIrMode == IrMode::ChromaticKey)
                     {
                         const uint8_t bg_out  = ir_bg_lut_[lum];
                         const uint8_t tag_out = (ir_key_sig > 0u) ? ir_lut_[ir_key_sig] : 0u;
@@ -391,26 +271,25 @@ public:
                     }
                     else
                     {
-                        const uint32_t eff_sig = std::max(lum, ir_key_sig);
-                        val                    = static_cast<int32_t>(ir_lut_[eff_sig]);
+                        val = static_cast<int32_t>(ir_lut_[std::max(lum, ir_key_sig)]);
                     }
-                    if (add_noise)
+                    if constexpr (kAddNoise)
                     {
-                        val += static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                        val += static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
                         noise_idx += 7u;
                     }
                     const uint8_t out_v = static_cast<uint8_t>(std::clamp(val, 0, 255));
-                    dst_px[0] = out_v;
-                    dst_px[1] = out_v;
-                    dst_px[2] = out_v;
+                    dst_px[0]           = out_v;
+                    dst_px[1]           = out_v;
+                    dst_px[2]           = out_v;
                 }
-                else if (add_noise)
+                else if constexpr (kAddNoise)
                 {
-                    int32_t v0 = static_cast<int32_t>(c0) + static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                    int32_t v0 = static_cast<int32_t>(c0) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
                     noise_idx += 7u;
-                    int32_t v1 = static_cast<int32_t>(c1) + static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                    int32_t v1 = static_cast<int32_t>(c1) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
                     noise_idx += 7u;
-                    int32_t v2 = static_cast<int32_t>(c2) + static_cast<int32_t>(noise_table_[noise_idx & kMask]);
+                    int32_t v2 = static_cast<int32_t>(c2) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
                     noise_idx += 7u;
                     dst_px[0] = static_cast<uint8_t>(std::clamp(v0, 0, 255));
                     dst_px[1] = static_cast<uint8_t>(std::clamp(v1, 0, 255));
@@ -424,27 +303,7 @@ public:
                 }
             }
         }
-        return true;
     }
-
-private:
-    static constexpr uint32_t kNoiseTableSize = 65536u;
-
-    struct LutEntry
-    {
-        uint32_t src_byte_offset = 0u;
-        uint16_t wx              = 0u;    // [0, 256]
-        uint16_t wy              = 0u;    // [0, 256]
-        uint16_t gain            = 0u;    // [0, 256]
-        uint16_t ir_led_gain     = 256u;  // [0, 256] coaxial 850 nm LED-ring angular falloff cos(theta)^p
-    };
-
-    struct RowSpan
-    {
-        uint32_t x_begin    = 0u;
-        uint32_t x_end      = 0u;
-        uint32_t lut_offset = 0u;
-    };
 
     static double smoothstep(double edge0, double edge1, double x)
     {
@@ -455,7 +314,6 @@ private:
 
     uint32_t nextNoiseOffset()
     {
-        // Fast xorshift32 per-frame offset so consecutive frames get independent noise realizations.
         uint32_t s = noise_state_;
         if (s == 0u) s = 0x9E3779B9u;
         s ^= s << 13;
@@ -467,22 +325,22 @@ private:
 
     void buildIrLut()
     {
-        const double knee = cfg_.ir_highlight_knee;
+        const double knee       = cfg_.ir_highlight_knee;
         const double bg_at_knee = knee * cfg_.ir_background_gain;
-        const double span = std::max(1.0, 255.0 - knee);
+        const double span       = std::max(1.0, 255.0 - knee);
         for (uint32_t i = 0u; i < 256u; ++i)
         {
             const double x = static_cast<double>(i);
-            double out = 0.0;
+            double       out = 0.0;
             if (x <= knee)
             {
                 out = x * cfg_.ir_background_gain;
             }
             else
             {
-                const double t = (x - knee) / span;
+                const double t      = (x - knee) / span;
                 const double curved = std::pow(std::clamp(t, 0.0, 1.0), cfg_.ir_highlight_gamma);
-                out = bg_at_knee + (255.0 - bg_at_knee) * curved;
+                out                 = bg_at_knee + (255.0 - bg_at_knee) * curved;
             }
             ir_lut_[i]    = static_cast<uint8_t>(std::clamp(std::lround(out), 0L, 255L));
             ir_bg_lut_[i] = static_cast<uint8_t>(std::clamp(std::lround(x * cfg_.ir_background_gain), 0L, 255L));
@@ -494,16 +352,16 @@ private:
         noise_table_.clear();
         if (cfg_.noise_stddev <= 0.0) return;
 
-        bool from_entropy = false;
-        const uint32_t seed = resolveSeed32(cfg_.noise_seed, &from_entropy);
-        noise_state_ = seed;
+        bool           from_entropy = false;
+        const uint32_t seed         = resolveSeed32(cfg_.noise_seed, &from_entropy);
+        noise_state_                = seed;
 
-        std::mt19937 rng(seed);
+        std::mt19937                     rng(seed);
         std::normal_distribution<double> dist(0.0, cfg_.noise_stddev * 255.0);
         noise_table_.resize(kNoiseTableSize);
         for (uint32_t i = 0u; i < kNoiseTableSize; ++i)
         {
-            const long v = std::lround(dist(rng));
+            const long v    = std::lround(dist(rng));
             noise_table_[i] = static_cast<int16_t>(std::clamp(v, -255L, 255L));
         }
     }
@@ -514,27 +372,25 @@ private:
         lut_src_h_     = src_h;
         active_pixels_ = 0u;
 
-        const uint32_t out_w = cfg_.output_width;
-        const uint32_t out_h = cfg_.output_height;
-        const double   sx    = static_cast<double>(out_w) / static_cast<double>(cfg_.calib_width);
-        const double   sy    = static_cast<double>(out_h) / static_cast<double>(cfg_.calib_height);
+        const uint32_t out_w     = cfg_.output_width;
+        const uint32_t out_h     = cfg_.output_height;
+        const double   sx        = static_cast<double>(out_w) / static_cast<double>(cfg_.calib_width);
+        const double   sy        = static_cast<double>(out_h) / static_cast<double>(cfg_.calib_height);
+        const double   src_cx    = 0.5 * static_cast<double>(src_w) - 0.5;
+        const double   src_cy    = 0.5 * static_cast<double>(src_h) - 0.5;
+        const double   src_f_px  = 0.5 * static_cast<double>(src_w) * cfg_.src_f;
+        const bool     is_rect   = (cfg_.src_projection == SourceProjection::Rectilinear);
+        const double   rect_f_px = is_rect ? ((0.5 * static_cast<double>(src_w)) / std::tan(0.5 * cfg_.src_hfov_rad)) : 0.0;
+        const double   max_u     = static_cast<double>(src_w - 1u) - 1e-4;
+        const double   max_v     = static_cast<double>(src_h - 1u) - 1e-4;
 
-        const double src_cx    = 0.5 * static_cast<double>(src_w) - 0.5;
-        const double src_cy    = 0.5 * static_cast<double>(src_h) - 0.5;
-        const double src_f_px  = 0.5 * static_cast<double>(src_w) * cfg_.src_f;
-        const bool   is_rect   = (cfg_.src_projection == SourceProjection::Rectilinear);
-        const double rect_f_px = is_rect ? ((0.5 * static_cast<double>(src_w)) / std::tan(0.5 * cfg_.src_hfov_rad)) : 0.0;
-        const double max_u     = static_cast<double>(src_w - 1u) - 1e-4;
-        const double max_v     = static_cast<double>(src_h - 1u) - 1e-4;
+        const bool   use_circle  = (cfg_.image_circle_radius_px > 0.0);
+        const double half_f      = 0.5 * cfg_.vignette_feather_px;
+        const double r_inner     = std::max(0.0, cfg_.image_circle_radius_px - half_f);
+        const double r_outer     = cfg_.image_circle_radius_px + half_f;
+        const bool   use_barrel  = use_circle && (cfg_.barrel_rim_gain > 0.0) && (cfg_.barrel_rim_outer_px > r_outer);
+        const bool   need_led    = cfg_.ir_bandpass_enabled && (cfg_.ir_coaxial_led_falloff_power > 0.0);
 
-        const bool   use_circle = (cfg_.image_circle_radius_px > 0.0);
-        const double half_f     = 0.5 * cfg_.vignette_feather_px;
-        const double r_inner    = std::max(0.0, cfg_.image_circle_radius_px - half_f);
-        const double r_outer    = cfg_.image_circle_radius_px + half_f;
-        const bool   use_barrel = use_circle && (cfg_.barrel_rim_gain > 0.0) && (cfg_.barrel_rim_outer_px > r_outer);
-
-        // Compute the optical edge angle at image_circle_radius_px so the recessed lens-barrel rim
-        // reflects ambient edge light softly without exceeding src_cutoff_rad.
         double barrel_edge_theta = cfg_.src_cutoff_rad * 0.96;
         if (use_barrel)
         {
@@ -548,8 +404,14 @@ private:
         row_spans_.assign(out_h, RowSpan{});
         lut_.clear();
         lut_.reserve(static_cast<std::size_t>(out_w) * static_cast<std::size_t>(out_h) / 2u);
+        ir_led_gains_.clear();
+        if (need_led)
+        {
+            ir_led_gains_.reserve(static_cast<std::size_t>(out_w) * static_cast<std::size_t>(out_h) / 2u);
+        }
 
         std::vector<LutEntry> row_buf(out_w);
+        std::vector<uint16_t> row_led(need_led ? out_w : 0u, 256u);
 
         for (uint32_t y = 0u; y < out_h; ++y)
         {
@@ -561,11 +423,13 @@ private:
             for (uint32_t x = 0u; x < out_w; ++x)
             {
                 row_buf[x] = LutEntry{};
+                if (need_led) row_led[x] = 256u;
+
                 const double u_out  = static_cast<double>(x);
                 const double dx_cal = (u_out - scaled_.cx) / sx;
                 const double r_cal  = std::hypot(dx_cal, dy_cal);
 
-                double ap_gain = 1.0;
+                double ap_gain        = 1.0;
                 bool   in_barrel_only = false;
                 if (use_circle)
                 {
@@ -576,7 +440,7 @@ private:
                         const double b_fade = 1.0 - smoothstep(
                             std::max(r_outer, cfg_.barrel_rim_outer_px - cfg_.barrel_rim_feather_px),
                             cfg_.barrel_rim_outer_px, r_cal);
-                        ap_gain = t_ap + (1.0 - t_ap) * cfg_.barrel_rim_gain * b_fade;
+                        ap_gain        = t_ap + (1.0 - t_ap) * cfg_.barrel_rim_gain * b_fade;
                         in_barrel_only = (t_ap < 1e-4);
                     }
                     else
@@ -608,7 +472,6 @@ private:
                 }
                 else if (use_barrel && r_cal > 1e-6)
                 {
-                    // Outer lens-barrel rim beyond the valid optical polynomial still reflects faint edge ambient light.
                     theta = barrel_edge_theta;
                     dir_x = dx_cal / r_cal;
                     dir_y = dy_cal / r_cal;
@@ -636,30 +499,30 @@ private:
                 }
                 if (u_src < 0.0 || v_src < 0.0 || u_src >= max_u || v_src >= max_v) continue;
 
-                const uint32_t x0 = static_cast<uint32_t>(std::floor(u_src));
-                const uint32_t y0 = static_cast<uint32_t>(std::floor(v_src));
+                const uint32_t x0      = static_cast<uint32_t>(std::floor(u_src));
+                const uint32_t y0      = static_cast<uint32_t>(std::floor(v_src));
                 const double   fx_frac = u_src - static_cast<double>(x0);
                 const double   fy_frac = v_src - static_cast<double>(y0);
 
-                const double cos_t    = std::clamp(rz, 0.0, 1.0);
-                const double nat_gain = std::clamp(1.0 - cfg_.natural_vignette_strength * (1.0 - cos_t * cos_t), 0.1, 1.0);
-                const double total_g  = std::clamp(ap_gain * nat_gain, 0.0, 1.0);
-                const uint16_t g_q8   = static_cast<uint16_t>(std::lround(total_g * 256.0));
+                const double   cos_t    = std::clamp(rz, 0.0, 1.0);
+                const double   nat_gain = std::clamp(1.0 - cfg_.natural_vignette_strength * (1.0 - cos_t * cos_t), 0.1, 1.0);
+                const double   total_g  = std::clamp(ap_gain * nat_gain, 0.0, 1.0);
+                const uint32_t g_q8     = static_cast<uint32_t>(std::lround(total_g * 256.0));
                 if (g_q8 == 0u) continue;
 
-                const double   led_gain =
-                    (cfg_.ir_coaxial_led_falloff_power > 0.0)
-                        ? std::clamp(std::pow(cos_t, cfg_.ir_coaxial_led_falloff_power), 0.0, 1.0)
-                        : 1.0;
+                const uint32_t wx_q8 = static_cast<uint32_t>(std::clamp(std::lround(fx_frac * 256.0), 0L, 256L));
+                const uint32_t wy_q8 = static_cast<uint32_t>(std::clamp(std::lround(fy_frac * 256.0), 0L, 256L));
 
                 LutEntry e{};
                 e.src_byte_offset = (y0 * src_w + x0) * 3u;
-                e.wx              = static_cast<uint16_t>(std::clamp(std::lround(fx_frac * 256.0), 0L, 256L));
-                e.wy              = static_cast<uint16_t>(std::clamp(std::lround(fy_frac * 256.0), 0L, 256L));
-                e.gain            = g_q8;
-                e.ir_led_gain     = static_cast<uint16_t>(std::clamp(std::lround(led_gain * 256.0), 0L, 256L));
+                e.packed          = LutEntry::pack(wx_q8, wy_q8, g_q8);
+                row_buf[x]        = e;
 
-                row_buf[x] = e;
+                if (need_led)
+                {
+                    const double led_gain = std::clamp(std::pow(cos_t, cfg_.ir_coaxial_led_falloff_power), 0.0, 1.0);
+                    row_led[x]            = static_cast<uint16_t>(std::clamp(std::lround(led_gain * 256.0), 0L, 256L));
+                }
                 if (x < x_first) x_first = x;
                 x_last = x + 1u;
                 ++active_pixels_;
@@ -668,26 +531,32 @@ private:
             if (x_first < x_last)
             {
                 const uint32_t offset = static_cast<uint32_t>(lut_.size());
-                row_spans_[y] = RowSpan{x_first, x_last, offset};
+                row_spans_[y]         = RowSpan{x_first, x_last, offset};
                 lut_.insert(lut_.end(), row_buf.begin() + static_cast<std::ptrdiff_t>(x_first),
                             row_buf.begin() + static_cast<std::ptrdiff_t>(x_last));
+                if (need_led)
+                {
+                    ir_led_gains_.insert(ir_led_gains_.end(), row_led.begin() + static_cast<std::ptrdiff_t>(x_first),
+                                         row_led.begin() + static_cast<std::ptrdiff_t>(x_last));
+                }
             }
         }
     }
 
-    FisheyeRemapConfig     cfg_{};
-    ScaledCameraIntrinsics scaled_{};
-    CameraLensModel        lens_{};
-    uint32_t               lut_src_w_     = 0u;
-    uint32_t               lut_src_h_     = 0u;
-    std::size_t            active_pixels_ = 0u;
-    std::vector<RowSpan>   row_spans_;
-    std::vector<LutEntry>  lut_;
-    std::vector<int16_t>   noise_table_;
+    FisheyeRemapConfig       cfg_{};
+    ScaledCameraIntrinsics   scaled_{};
+    CameraLensModel          lens_{};
+    uint32_t                 lut_src_w_     = 0u;
+    uint32_t                 lut_src_h_     = 0u;
+    std::size_t              active_pixels_ = 0u;
+    std::vector<RowSpan>     row_spans_;
+    std::vector<LutEntry>    lut_;
+    std::vector<uint16_t>    ir_led_gains_;
+    std::vector<int16_t>     noise_table_;
     std::array<uint8_t, 256> ir_lut_{};
     std::array<uint8_t, 256> ir_bg_lut_{};
-    uint32_t               noise_state_   = 0x9E3779B9u;
-    bool                   configured_    = false;
+    uint32_t                 noise_state_   = 0x9E3779B9u;
+    bool                     configured_    = false;
 };
 
 }  // namespace gazebo_sim

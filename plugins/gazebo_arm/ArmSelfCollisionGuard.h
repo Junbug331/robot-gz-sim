@@ -416,7 +416,6 @@ public:
     }
 
     ArmCollisionProfile profile() const { return profile_; }
-    double              marginM() const { return margin_m_; }
 
     bool checkJointPositions(const std::vector<double> &q_rad, ArmSelfCollisionResult &out) const
     {

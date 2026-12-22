@@ -416,6 +416,108 @@ TEST(WalkingPersonTrajectoryTest, ActorAnimStateWrapsAndSwitchesCleanly)
     const auto walk_state = computeActorAnimState(false, 2.166666 + 0.2, 0.5, 1.083333, 2.0);
     EXPECT_TRUE(walk_state.use_walk_anim);
     EXPECT_NEAR(walk_state.anim_time_s, 0.2, 1e-6);
+
+    // Speed-matched walk animation scaling prevents foot sliding at 0.8..1.8 m/s.
+    EXPECT_NEAR(computeActorWalkAnimScale(1.2, 1.2), 1.0, 1e-9);
+    EXPECT_NEAR(computeActorWalkAnimScale(1.8, 1.2), 1.5, 1e-9);
+    EXPECT_NEAR(computeActorWalkAnimScale(0.8, 1.2), 0.8 / 1.2, 1e-9);
+    EXPECT_NEAR(computeActorWalkAnimScale(1.8, 0.0), 1.0, 1e-9);
+}
+
+TEST(WalkingPersonTrajectoryTest, RoundedCornerFilletAndSmoothAccelDecelHoldContinuousTangentYaw)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps       = 1.5;
+    cfg.corner_radius_m = 0.90;
+    cfg.accel_mps2      = 2.0;
+    cfg.decel_mps2      = 2.0;
+    cfg.loop            = false;
+    cfg.waypoints = {
+        WalkingWaypoint2D{0.0, 0.0, 1.0, true, 0.0, 1.5},
+        WalkingWaypoint2D{6.0, 0.0, 0.0, false, 0.0, 1.5},
+        WalkingWaypoint2D{6.0, 6.0, 2.0, true, 1.5707963268, 1.5},
+    };
+
+    WalkingPersonTrajectory traj(cfg);
+    ASSERT_TRUE(traj.valid()) << traj.error();
+
+    // Verify smooth ramp from rest after 1.0 s pause (0 -> 1.5 m/s at 2.0 m/s^2 takes 0.75 s).
+    const auto s_ramp_mid = traj.sample(1.375);
+    EXPECT_FALSE(s_ramp_mid.paused);
+    EXPECT_NEAR(s_ramp_mid.speed_mps, 0.75, 0.02);
+
+    // Sample densely through the 90 deg rounded corner and verify C1 tangent continuity & radius 0.90 m.
+    bool saw_mid_arc = false;
+    double prev_x = 0.0, prev_y = 0.0, prev_yaw = 0.0;
+    bool has_prev = false;
+    for (double t = 1.05; t < traj.totalPeriodSec() - 2.05; t += 0.02)
+    {
+        const auto s = traj.sample(t);
+        if (s.yaw_rad > 0.3 && s.yaw_rad < 1.27)
+        {
+            saw_mid_arc = true;
+            // Arc center for (0,0)->(6,0)->(6,6) with r=0.90 is (5.10, 0.90).
+            const double r_dist = std::hypot(s.x_m - 5.10, s.y_m - 0.90);
+            EXPECT_NEAR(r_dist, 0.90, 1e-3);
+        }
+        if (has_prev)
+        {
+            const double step_d = std::hypot(s.x_m - prev_x, s.y_m - prev_y);
+            if (step_d > 1e-4)
+            {
+                const double chord_yaw = std::atan2(s.y_m - prev_y, s.x_m - prev_x);
+                const double dyaw = std::abs(std::remainder(s.yaw_rad - chord_yaw, 6.28318530717958647692));
+                EXPECT_LT(dyaw, 0.03);
+            }
+            const double yaw_step = std::abs(std::remainder(s.yaw_rad - prev_yaw, 6.28318530717958647692));
+            EXPECT_LT(yaw_step, 0.05);
+        }
+        prev_x = s.x_m;
+        prev_y = s.y_m;
+        prev_yaw = s.yaw_rad;
+        has_prev = true;
+    }
+    EXPECT_TRUE(saw_mid_arc);
+}
+
+TEST(WalkingPersonTrajectoryTest, FastSpeedChangeF2TransitionsWithinHalfSecondAndYTriggerMatches)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps  = 0.8;
+    cfg.accel_mps2 = 2.2;
+    cfg.decel_mps2 = 2.2;
+    cfg.loop       = false;
+    cfg.waypoints  = {
+        WalkingWaypoint2D{0.0, 0.0, 0.0, true, 0.0, 0.8},
+        WalkingWaypoint2D{4.0, 0.0, 0.0, true, 0.0, 1.8},
+        WalkingWaypoint2D{13.0, 0.0, 0.0, true, 0.0, 0.8},
+        WalkingWaypoint2D{19.0, 0.0, 2.0, true, 0.0, 0.8},
+    };
+    WalkingPersonTrajectory traj(cfg);
+    ASSERT_TRUE(traj.valid()) << traj.error();
+
+    // Check that peak 1.8 m/s is reached and transitions from 0.8 -> 1.8 take <= 0.50 s.
+    double t_leave_08 = -1.0;
+    double t_reach_18 = -1.0;
+    for (double t = 0.0; t < traj.totalPeriodSec() - 2.0; t += 0.01)
+    {
+        const auto s = traj.sample(t);
+        if (t_leave_08 < 0.0 && s.x_m > 3.9 && s.speed_mps > 0.82) t_leave_08 = t;
+        if (t_leave_08 >= 0.0 && t_reach_18 < 0.0 && s.speed_mps >= 1.79) t_reach_18 = t;
+    }
+    ASSERT_GT(t_leave_08, 0.0);
+    ASSERT_GT(t_reach_18, t_leave_08);
+    EXPECT_LE(t_reach_18 - t_leave_08, 0.50);
+
+    // Y-coordinate event trigger gate.
+    WalkingPersonConfig tcfg{};
+    tcfg.trigger_robot_min_y_m = 1.0;
+    tcfg.trigger_robot_max_y_m = 3.0;
+    EXPECT_TRUE(hasWalkingPersonEventTrigger(tcfg));
+    RobotObstacle2D r_out{5.0, 0.5, 0.0, 0.36, 0.23, 0.0, 0.0, 0.0};
+    RobotObstacle2D r_in{5.0, 2.0, 0.0, 0.36, 0.23, 0.0, 0.0, 0.0};
+    EXPECT_FALSE(robotMatchesWalkingTrigger(5.0, 2.0, r_out, tcfg));
+    EXPECT_TRUE(robotMatchesWalkingTrigger(5.0, 2.0, r_in, tcfg));
 }
 
 }  // namespace

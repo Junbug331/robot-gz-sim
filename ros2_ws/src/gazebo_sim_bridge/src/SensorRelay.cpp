@@ -141,6 +141,10 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     {
         if (pub_sock) zmq_send(pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
         if (ipc_pub_sock) zmq_send(ipc_pub_sock, send_buf.data(), send_buf.size(), ZMQ_DONTWAIT);
+        if (sensor_id == 0u)
+            lidar0_first_frame_ready_.store(true, std::memory_order_release);
+        else
+            lidar1_first_frame_ready_.store(true, std::memory_order_release);
     }
 }
 
@@ -150,7 +154,12 @@ void GazeboSimLinkBridge::onGzContacts(const gz::msgs::StringMsg &msg)
     gazebo_sim::ParsedContactsEnvelope parsed{};
     if (!gazebo_sim::parseContactsJsonEnvelope(msg.data(), parsed)) return;
     std::lock_guard<std::mutex> lock(contacts_mtx_);
-    cached_contacts_sim_ns_    = parsed.sim_ns;
+    cached_contacts_sim_ns_ = parsed.sim_ns;
+    if (parsed.monitor_hb_seq > 0u)
+    {
+        cached_contacts_hb_seq_    = parsed.monitor_hb_seq;
+        cached_contacts_hb_sim_ns_ = parsed.sim_ns;
+    }
     cached_contacts_gt_suffix_.swap(parsed.gt_suffix);
 }
 
@@ -160,8 +169,26 @@ void GazeboSimLinkBridge::onGzWheelCasterContacts(const gz::msgs::StringMsg &msg
     gazebo_sim::ParsedContactsEnvelope parsed{};
     if (!gazebo_sim::parseWheelCasterContactsJsonEnvelope(msg.data(), parsed)) return;
     std::lock_guard<std::mutex> lock(wc_contacts_mtx_);
-    cached_wc_contacts_sim_ns_    = parsed.sim_ns;
+    cached_wc_contacts_sim_ns_ = parsed.sim_ns;
+    if (parsed.monitor_hb_seq > 0u)
+    {
+        cached_wc_contacts_hb_seq_    = parsed.monitor_hb_seq;
+        cached_wc_contacts_hb_sim_ns_ = parsed.sim_ns;
+    }
     cached_wc_contacts_gt_suffix_.swap(parsed.gt_suffix);
+}
+
+bool GazeboSimLinkBridge::isSimReady(int64_t gt_sim_ns) const noexcept
+{
+    // Wait for >= 100 ms sim time so OGRE2's frame-1 shader/cubemap warmup has finished
+    // and every enabled sensor stream has emitted at least one frame.
+    if (gt_sim_ns < 100000000LL) return false;
+    if (!wheel_first_frame_ready_.load(std::memory_order_acquire)) return false;
+    if (expect_lidar0_ && !lidar0_first_frame_ready_.load(std::memory_order_acquire)) return false;
+    if (expect_lidar1_ && !lidar1_first_frame_ready_.load(std::memory_order_acquire)) return false;
+    if (expect_camera0_ && !camera0_first_frame_ready_.load(std::memory_order_acquire)) return false;
+    if (expect_camera1_ && !camera1_first_frame_ready_.load(std::memory_order_acquire)) return false;
+    return true;
 }
 
 void GazeboSimLinkBridge::onGzPersonTruth(const gz::msgs::StringMsg &msg)
@@ -179,14 +206,20 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
     int64_t gt_sim_ns = 0;
     const bool has_gt_sim = gazebo_sim::extractJsonInt64Field(js, "sim_time_ns", gt_sim_ns);
     std::string suffix_copy;
+    uint64_t    body_hb_seq    = 0u;
+    int64_t     body_hb_sim_ns = 0;
     {
         std::lock_guard<std::mutex> lock(contacts_mtx_);
         if (has_gt_sim && cached_contacts_sim_ns_ > 0 && gt_sim_ns < cached_contacts_sim_ns_)
         {
             cached_contacts_sim_ns_    = 0;
+            cached_contacts_hb_seq_    = 0u;
+            cached_contacts_hb_sim_ns_ = 0;
             cached_contacts_gt_suffix_ = gazebo_sim::emptyContactsGtSuffix();
         }
-        suffix_copy = cached_contacts_gt_suffix_;
+        suffix_copy    = cached_contacts_gt_suffix_;
+        body_hb_seq    = cached_contacts_hb_seq_;
+        body_hb_sim_ns = cached_contacts_hb_sim_ns_;
     }
     std::array<bool, 2>   has_bias_copy{false, false};
     std::array<double, 2> bias_copy{0.0, 0.0};
@@ -221,17 +254,26 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
         for (const auto &kv : cached_people_truth_) people_copy.push_back(kv.second);
     }
     std::string wc_suffix_copy;
+    uint64_t    wc_hb_seq    = 0u;
+    int64_t     wc_hb_sim_ns = 0;
     {
         std::lock_guard<std::mutex> lock(wc_contacts_mtx_);
         if (has_gt_sim && cached_wc_contacts_sim_ns_ > 0 && gt_sim_ns < cached_wc_contacts_sim_ns_)
         {
             cached_wc_contacts_sim_ns_    = 0;
+            cached_wc_contacts_hb_seq_    = 0u;
+            cached_wc_contacts_hb_sim_ns_ = 0;
             cached_wc_contacts_gt_suffix_ = gazebo_sim::emptyWheelCasterContactsGtSuffix();
         }
         wc_suffix_copy = cached_wc_contacts_gt_suffix_;
+        wc_hb_seq      = cached_wc_contacts_hb_seq_;
+        wc_hb_sim_ns   = cached_wc_contacts_hb_sim_ns_;
     }
     std::string extra_suffix = gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy);
     if (!wc_suffix_copy.empty()) extra_suffix.append(wc_suffix_copy);
+    extra_suffix.append(
+        gazebo_sim::formatContactMonitorHeartbeatGtSuffix(body_hb_seq, body_hb_sim_ns, wc_hb_seq, wc_hb_sim_ns));
+    extra_suffix.append(gazebo_sim::formatSimReadyGtSuffix(has_gt_sim && isSimReady(gt_sim_ns)));
     if (!people_copy.empty()) extra_suffix.append(gazebo_sim::formatPeopleTruthGtSuffix(people_copy));
     const std::string merged = gazebo_sim::mergeGroundTruthJsonSuffixes(js, suffix_copy, extra_suffix);
     sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());

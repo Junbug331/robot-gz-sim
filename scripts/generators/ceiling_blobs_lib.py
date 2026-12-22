@@ -35,6 +35,17 @@ DEFAULT_OUTER_GLOW_DIAMETER_M = 0.068
 DEFAULT_BLOOM_EMISSIVE = 0.90
 DEFAULT_OUTER_GLOW_EMISSIVE = 0.45
 
+# Legacy dark ceiling material (preserves byte-for-byte parity on existing worlds).
+LEGACY_DARK_CEILING_AMBIENT = "0.07 0.07 0.08 1"
+LEGACY_DARK_CEILING_DIFFUSE = "0.09 0.09 0.10 1"
+
+# Realistic lit industrial ceiling material for color worker-follow camera fidelity:
+# renders ~145-160/255 light grey in camera_4 color fisheye (matching real indoor warehouse
+# ceilings in kt_fisheye_cam_rec) while staying below camera_0's 175/255 IR highlight knee
+# so ir_background_gain=0.06 maps it to ~9/255 (real kt-cart-85 IR median 4, p95 19).
+REALISTIC_LIT_CEILING_AMBIENT = "0.52 0.54 0.57 1"
+REALISTIC_LIT_CEILING_DIFFUSE = "0.60 0.62 0.65 1"
+
 
 def generate_sparse_ceiling_blobs(
     x_min: float,
@@ -156,11 +167,15 @@ def render_warehouse_ceiling_xml(
     thickness_m: float = 0.12,
     model_name: str = "warehouse_ceiling",
     include_collision: bool = True,
+    ambient_rgba: str = LEGACY_DARK_CEILING_AMBIENT,
+    diffuse_rgba: str = LEGACY_DARK_CEILING_DIFFUSE,
 ) -> str:
     """Render a standalone static warehouse ceiling slab model with underside at `ceiling_z_m`.
 
     Emits a separate `<model>` (never merged into wall models) with primitive `<box>`
-    geometry and dark matte industrial underside material for clean upward IR contrast.
+    geometry. Defaults to legacy dark matte material for byte-identical existing worlds;
+    pass `REALISTIC_LIT_CEILING_AMBIENT` / `REALISTIC_LIT_CEILING_DIFFUSE` for realistic
+    color-camera indoor ceilings that stay below camera_0's 850 nm IR highlight knee.
     """
     lx = float(x_max) - float(x_min)
     ly = float(y_max) - float(y_min)
@@ -188,8 +203,8 @@ def render_warehouse_ceiling_xml(
         f"          <pose>{cx:.3f} {cy:.3f} {cz:.3f} 0 0 0</pose>\n"
         f"          <geometry><box><size>{lx:.3f} {ly:.3f} {lz:.3f}</size></box></geometry>\n"
         f"          <material>"
-        f"<ambient>0.07 0.07 0.08 1</ambient>"
-        f"<diffuse>0.09 0.09 0.10 1</diffuse>"
+        f"<ambient>{ambient_rgba}</ambient>"
+        f"<diffuse>{diffuse_rgba}</diffuse>"
         f"<specular>0.01 0.01 0.01 1</specular>"
         f"</material>\n"
         f"        </visual>\n"

@@ -35,8 +35,6 @@ public:
 
     uint64_t                     publishedFrameCount() const { return published_frame_count_; }
     const std::vector<uint16_t> &lastDepthMm() const { return depth_mm_; }
-    std::size_t                  lastPrimitiveCount() const { return primitives_.size(); }
-    const DepthRealismConfig    &realismConfig() const { return realism_cfg_; }
     bool                         hasConnections() const { return pub_.HasConnections(); }
     const void                  *lastDynamicSnapshotPtr() const { return last_dynamic_snapshot_ptr_; }
 

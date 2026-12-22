@@ -32,15 +32,6 @@ public:
         Gray8,
     };
 
-    static constexpr bool usesLibjpeg() noexcept
-    {
-#if defined(GAZEBO_SIM_HAVE_LIBJPEG)
-        return true;
-#else
-        return false;
-#endif
-    }
-
     static bool encodeInto(const uint8_t *pixels, uint32_t width, uint32_t height, std::vector<uint8_t> &out,
                            PixelLayout layout = PixelLayout::Rgb8, int quality = 80, double exposure_gain = 1.0)
     {
