@@ -107,10 +107,27 @@
           <material name="tb3_lidar_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
         </visual>
       </xacro:if>
-      <collision name="${link_name}_col">
-        <origin xyz="0 0 -0.006" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.036" length="0.038"/></geometry>
-      </collision>
+      <xacro:if value="${_is_lds01 or _is_lds02 or _is_lds03}">
+        <!-- Convex boxes fit to ROBOTIS lds.stl (<= 0.1 mm max inside error). -->
+        <collision name="${link_name}_base_col">
+          <origin xyz="0.0140 0.0 -0.0200" rpy="0 0 0"/>
+          <geometry><box size="0.0940 0.0690 0.0204"/></geometry>
+        </collision>
+        <collision name="${link_name}_mid_col">
+          <origin xyz="0.00775 0.0 -0.0049" rpy="0 0 0"/>
+          <geometry><box size="0.0805 0.0650 0.0098"/></geometry>
+        </collision>
+        <collision name="${link_name}_cap_col">
+          <origin xyz="0.0 0.0 0.0045" rpy="0 0 0"/>
+          <geometry><cylinder radius="0.0320" length="0.0090"/></geometry>
+        </collision>
+      </xacro:if>
+      <xacro:unless value="${_is_lds01 or _is_lds02 or _is_lds03}">
+        <collision name="${link_name}_col">
+          <origin xyz="0 0 -0.006" rpy="0 0 0"/>
+          <geometry><cylinder radius="0.036" length="0.038"/></geometry>
+        </collision>
+      </xacro:unless>
     </link>
 
     <joint name="${joint_name}" type="fixed">

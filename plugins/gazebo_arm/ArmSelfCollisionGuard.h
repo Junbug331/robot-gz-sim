@@ -517,18 +517,27 @@ private:
         if (q_rad.size() != 4u) return true;
 
         const Se3 base_T_link1 = is_burger ? Se3::fromXyzRpy(-0.060, 0.0, 0.105, 0.0, 0.0, 0.0)
-                                           : Se3::fromXyzRpy(-0.092, 0.0, 0.094, 0.0, 0.0, 0.0);
+                                           : Se3::fromXyzRpy(-0.092, 0.0, 0.101, 0.0, 0.0, 0.0);
         const Se3 base_T_link2 = base_T_link1 * Se3::fromXyzRpy(0.012, 0.0, 0.017, 0.0, 0.0, 0.0) * Se3::rotZ(q_rad[0]);
         const Se3 base_T_link3 = base_T_link2 * Se3::fromXyzRpy(0.0, 0.0, 0.0595, 0.0, 0.0, 0.0) * Se3::rotY(q_rad[1]);
         const Se3 base_T_link4 = base_T_link3 * Se3::fromXyzRpy(0.024, 0.0, 0.128, 0.0, 0.0, 0.0) * Se3::rotY(q_rad[2]);
         const Se3 base_T_link5 = base_T_link4 * Se3::fromXyzRpy(0.124, 0.0, 0.0, 0.0, 0.0, 0.0) * Se3::rotY(q_rad[3]);
 
-        const std::vector<BaseAabb> static_aabbs =
-            is_burger ? std::vector<BaseAabb>{{"base_link", {-0.102, -0.070, 0.008}, {0.038, 0.070, 0.104}}}
-                      : std::vector<BaseAabb>{{"base_link", {-0.197, -0.133, 0.008}, {0.069, 0.133, 0.094}}};
         const Vec3 base_t_lidar = is_burger ? Vec3{0.012, 0.0, 0.138} : Vec3{-0.024, 0.0, 0.132};
+        std::vector<BaseAabb> static_aabbs =
+            is_burger ? std::vector<BaseAabb>{{"base_link", {-0.1010, -0.0745, 0.0052}, {0.0370, 0.0745, 0.1050}}}
+                      : std::vector<BaseAabb>{
+                            {"base_link", {-0.1970, -0.1395, 0.0052}, {0.0775, 0.1395, 0.1020}},
+                            {"base_link", {-0.0515, -0.0355, 0.1020}, {0.0150, 0.0355, 0.1120}},
+                            {"base_link", {0.0460, -0.0135, 0.1020}, {0.0775, 0.0135, 0.1040}},
+                            {"base_link", {0.0695, -0.0135, 0.1040}, {0.0775, 0.0135, 0.1190}},
+                        };
+        static_aabbs.push_back(
+            {"lidar_0_link", base_t_lidar + Vec3{-0.0330, -0.0345, -0.0302}, base_t_lidar + Vec3{0.0610, 0.0345, -0.0098}});
+        static_aabbs.push_back(
+            {"lidar_0_link", base_t_lidar + Vec3{-0.0325, -0.0325, -0.0098}, base_t_lidar + Vec3{0.0480, 0.0325, 0.0000}});
         const std::vector<BaseVerticalCylinder> static_cyls = {
-            {"lidar_0_link", base_t_lidar.x, base_t_lidar.y, base_t_lidar.z - 0.025, base_t_lidar.z + 0.013, 0.036},
+            {"lidar_0_link", base_t_lidar.x, base_t_lidar.y, base_t_lidar.z, base_t_lidar.z + 0.0090, 0.0320},
         };
 
         const std::vector<BaseCapsule> arm_capsules = {
@@ -551,7 +560,7 @@ private:
         constexpr double kPi     = 3.141592653590;
         constexpr double kHalfPi = 1.570796326795;
 
-        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.092, 0.0, 0.094, 0.0, 0.0, 0.0);
+        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.092, 0.0, 0.101, 0.0, 0.0, 0.0);
         const Se3 base_T_shoulder = base_T_armbase *
                                     Se3::fromXyzRpy(0.0388353, -8.97657e-9, 0.0624, kPi, 0.0, -kPi) *
                                     Se3::rotZ(q_rad[0]);
@@ -566,11 +575,17 @@ private:
                                    Se3::fromXyzRpy(0.0, -0.0611, 0.0181, kHalfPi, 0.0486795, kPi) *
                                    Se3::rotZ(q_rad[4]);
 
+        const Vec3 base_t_lidar = {-0.024, 0.0, 0.132};
         const std::vector<BaseAabb> static_aabbs = {
-            {"base_link", {-0.197, -0.133, 0.008}, {0.069, 0.133, 0.094}},
+            {"base_link", {-0.1970, -0.1395, 0.0052}, {0.0775, 0.1395, 0.1020}},
+            {"base_link", {-0.0515, -0.0355, 0.1020}, {0.0150, 0.0355, 0.1120}},
+            {"base_link", {0.0460, -0.0135, 0.1020}, {0.0775, 0.0135, 0.1040}},
+            {"base_link", {0.0695, -0.0135, 0.1040}, {0.0775, 0.0135, 0.1190}},
+            {"lidar_0_link", base_t_lidar + Vec3{-0.0330, -0.0345, -0.0302}, base_t_lidar + Vec3{0.0610, 0.0345, -0.0098}},
+            {"lidar_0_link", base_t_lidar + Vec3{-0.0325, -0.0325, -0.0098}, base_t_lidar + Vec3{0.0480, 0.0325, 0.0000}},
         };
         const std::vector<BaseVerticalCylinder> static_cyls = {
-            {"lidar_0_link", -0.024, 0.0, 0.107, 0.145, 0.036},
+            {"lidar_0_link", base_t_lidar.x, base_t_lidar.y, base_t_lidar.z, base_t_lidar.z + 0.0090, 0.0320},
         };
 
         const std::vector<BaseCapsule> arm_capsules = {

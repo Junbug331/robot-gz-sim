@@ -151,9 +151,10 @@
       <geometry><mesh filename="${common_mesh_root}/turtlebot3/burger_base.stl" scale="0.001 0.001 0.001"/></geometry>
       <material name="tb3_matte_black"><color rgba="0.18 0.20 0.23 1.0"/></material>
     </visual>
+    <!-- Convex box fit to 3-tier lowered burger_base.stl envelope (z in [5.2, 105.0] mm, clears floor caster). -->
     <collision name="tb3_base_col">
-      <origin xyz="-0.032 0.0 0.056" rpy="0 0 0"/>
-      <geometry><box size="0.140 0.140 0.096"/></geometry>
+      <origin xyz="-0.0320 0.0 0.0551" rpy="0 0 0"/>
+      <geometry><box size="0.1380 0.1490 0.0998"/></geometry>
     </collision>
   </link>
 

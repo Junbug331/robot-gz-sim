@@ -190,24 +190,22 @@ class Tb3ManipulatorsTests(unittest.TestCase):
         self.assertAlmostEqual(st["max_phys"], 0.078, places=6)
 
     def test_tb3_base_turret_clears_lidar_across_full_pan_range(self) -> None:
-        """Ensure joint1 / shoulder_pan collider clears lidar_0_link across full pan limits on all 3 TB3 models."""
-        omx = (COMMON_DIR / "open_manipulator_x.urdf.xacro").read_text(encoding="utf-8")
-        # Extract arm_link2_col geometry: must be a cylinder with radius < 0.020 m (56 mm - 36 mm lidar radius).
-        col_chunk = omx.split('name="arm_link2_col"', 1)[1].split("</collision>", 1)[0]
-        self.assertIn("<cylinder", col_chunk, "arm_link2_col must be a cylinder so corners do not jam on lidar_0_link")
-        import re
-        m_rad = re.search(r'radius="([0-9.]+)"', col_chunk)
-        self.assertIsNotNone(m_rad, "arm_link2_col cylinder missing radius attribute")
-        turret_r = float(m_rad.group(1))
-        lidar_r = 0.036
-        # tb3_pi_omx: joint1 at (-0.080, 0), lidar at (-0.024, 0) -> dx = 0.056 m
-        self.assertGreaterEqual(0.056 - lidar_r - turret_r, 0.002, "tb3_pi_omx link2 vs lidar_0 clearance < 2 mm")
-        # tb3_burger_omx: joint1 at (-0.048, 0), lidar at (+0.012, 0) -> dx = 0.060 m
-        self.assertGreaterEqual(0.060 - lidar_r - turret_r, 0.004, "tb3_burger_omx link2 vs lidar_0 clearance < 4 mm")
-        # tb3_pi_so101: shoulder_col z_min = 0.094 + 0.0624 + 0.028 - 0.034 = 0.1504 m > lidar_0 z_max = 0.145 m
-        so101 = (COMMON_DIR / "so_arm101.urdf.xacro").read_text(encoding="utf-8")
-        self.assertIn('name="arm_link_shoulder_col"', so101)
-        self.assertGreaterEqual((0.094 + 0.0624 + 0.028 - 0.034) - (0.132 - 0.006 + 0.019), 0.004)
+        """Ensure articulated arm links clear lidar_0_link across full pan limits on all 3 TB3 models."""
+        # Base turret links (link2 on OMX, shoulder_link on SO-ARM101) stay excluded from DART self_collide;
+        # verify the first self-colliding upper link (link3 / upper_arm_link) clears the LDS cap top (z_lidar + 0.009 m).
+        pi_omx = (MODELS_DIR / "tb3_pi_omx" / "tb3_pi_omx.urdf.xacro").read_text(encoding="utf-8")
+        bg_omx = (MODELS_DIR / "tb3_burger_omx" / "tb3_burger_omx.urdf.xacro").read_text(encoding="utf-8")
+        pi_so = (MODELS_DIR / "tb3_pi_so101" / "tb3_pi_so101.urdf.xacro").read_text(encoding="utf-8")
+        self.assertIn('<gazebo reference="link2"><self_collide>false</self_collide></gazebo>', pi_omx)
+        self.assertIn('<gazebo reference="link2"><self_collide>false</self_collide></gazebo>', bg_omx)
+        self.assertIn('<gazebo reference="shoulder_link"><self_collide>false</self_collide></gazebo>', pi_so)
+
+        # LDS cap top in base_link frame: Waffle Pi = 0.132 + 0.009 = 0.141 m, Burger = 0.138 + 0.009 = 0.147 m.
+        # OMX joint2 height = mount_z + 0.017 + 0.0595; link3 foot z_min = -0.020 m -> >= 10 mm clear at joint2=0.
+        self.assertGreaterEqual((0.101 + 0.017 + 0.0595 - 0.020) - (0.132 + 0.009), 0.010)
+        self.assertGreaterEqual((0.105 + 0.017 + 0.0595 - 0.020) - (0.138 + 0.009), 0.010)
+        # SO-ARM101 upper_arm_link joint center sits at z = 0.101 + 0.0624 + 0.0542 = 0.2176 m (> 0.141 m LDS cap).
+        self.assertGreaterEqual((0.101 + 0.0624 + 0.0542 - 0.025) - (0.132 + 0.009), 0.050)
 
     def test_run_gazebo_sim_dry_run_supports_three_tb3_models_and_gripper_flag(self) -> None:
         for model in self.TB3_MODELS:

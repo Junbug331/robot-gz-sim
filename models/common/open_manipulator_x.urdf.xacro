@@ -11,7 +11,7 @@
 
   <xacro:macro name="open_manipulator_x" params="
       parent:=base_link
-      mount_xyz:='-0.092 0.0 0.091'
+      mount_xyz:='-0.092 0.0 0.101'
       mount_rpy:='0 0 0'
       enable_arm:=false
       enable_gripper:=false
@@ -51,8 +51,8 @@
         <material name="omx_dark_grey"><color rgba="0.22 0.24 0.27 1.0"/></material>
       </visual>
       <collision name="arm_link1_col">
-        <origin xyz="0 0 0.0085" rpy="0 0 0"/>
-        <geometry><box size="0.064 0.052 0.017"/></geometry>
+        <origin xyz="0.0 0.0 0.02025" rpy="0 0 0"/>
+        <geometry><box size="0.0470 0.0290 0.0405"/></geometry>
       </collision>
     </link>
     <joint name="arm_base_fixed" type="fixed">
@@ -73,10 +73,18 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link2.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_dark_grey"/>
       </visual>
-      <collision name="arm_link2_col">
-        <origin xyz="0 0 0.038" rpy="0 0 0"/>
-        <!-- Cylindrical turret matching XM430 rotary base so joint1 clears lidar_0_link across [-162, +162] deg. -->
-        <geometry><cylinder radius="0.0175" length="0.068"/></geometry>
+      <!-- Split at z=25 mm so the lower flange matches link2.stl (max r=23.2 mm) and clears lds.stl cap across [-162,+162] deg. -->
+      <collision name="arm_link2_flange_col">
+        <origin xyz="0.0 0.0 0.0220" rpy="0 0 0"/>
+        <geometry><box size="0.0280 0.0370 0.0060"/></geometry>
+      </collision>
+      <collision name="arm_link2_mid_col">
+        <origin xyz="-0.00075 0.0 0.0350" rpy="0 0 0"/>
+        <geometry><box size="0.0375 0.0370 0.0200"/></geometry>
+      </collision>
+      <collision name="arm_link2_upper_col">
+        <origin xyz="0.0 0.00225 0.0640" rpy="0 0 0"/>
+        <geometry><box size="0.0470 0.0425 0.0380"/></geometry>
       </collision>
     </link>
     <joint name="joint1" type="revolute">
@@ -99,9 +107,17 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link3.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_bracket_silver"><color rgba="0.30 0.33 0.37 1.0"/></material>
       </visual>
-      <collision name="arm_link3_col">
-        <origin xyz="0.008 0 0.068" rpy="0 0 0"/>
-        <geometry><box size="0.032 0.034 0.132"/></geometry>
+      <collision name="arm_link3_foot_col">
+        <origin xyz="0.0 0.0 0.0090" rpy="0 0 0"/>
+        <geometry><box size="0.0400 0.0520 0.0580"/></geometry>
+      </collision>
+      <collision name="arm_link3_strut_col">
+        <origin xyz="0.0 0.0 0.0715" rpy="0 0 0"/>
+        <geometry><box size="0.0180 0.0320 0.0670"/></geometry>
+      </collision>
+      <collision name="arm_link3_elbow_col">
+        <origin xyz="0.0180 0.00225 0.12825" rpy="0 0 0"/>
+        <geometry><box size="0.0590 0.0425 0.0465"/></geometry>
       </collision>
     </link>
     <joint name="joint2" type="revolute">
@@ -124,9 +140,17 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link4.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_bracket_silver"/>
       </visual>
-      <collision name="arm_link4_col">
-        <origin xyz="0.062 0 0" rpy="0 0 0"/>
-        <geometry><box size="0.124 0.034 0.030"/></geometry>
+      <collision name="arm_link4_rear_col">
+        <origin xyz="0.0040 0.0 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0480 0.0530 0.0400"/></geometry>
+      </collision>
+      <collision name="arm_link4_bar_col">
+        <origin xyz="0.0585 0.0 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0610 0.0360 0.0300"/></geometry>
+      </collision>
+      <collision name="arm_link4_wrist_col">
+        <origin xyz="0.11825 0.0 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0585 0.0470 0.0470"/></geometry>
       </collision>
     </link>
     <joint name="joint3" type="revolute">
@@ -149,9 +173,17 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/link5.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_dark_grey"/>
       </visual>
-      <collision name="arm_link5_col">
-        <origin xyz="0.044 0 0" rpy="0 0 0"/>
-        <geometry><box size="0.080 0.046 0.036"/></geometry>
+      <collision name="arm_link5_rear_col">
+        <origin xyz="0.0 0.0 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0400 0.0520 0.0400"/></geometry>
+      </collision>
+      <collision name="arm_link5_servo_col">
+        <origin xyz="0.0325 0.0 0.0095" rpy="0 0 0"/>
+        <geometry><box size="0.0450 0.0520 0.0610"/></geometry>
+      </collision>
+      <collision name="arm_link5_carriage_col">
+        <origin xyz="0.06175 0.0 0.0075" rpy="0 0 0"/>
+        <geometry><box size="0.0135 0.1290 0.0610"/></geometry>
       </collision>
     </link>
     <joint name="joint4" type="revolute">
@@ -182,10 +214,24 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/gripper_left_palm.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_finger_orange"><color rgba="0.88 0.36 0.10 1.0"/></material>
       </visual>
-      <!-- Inner pad face at y = -0.001 m -> total gap = 2 * (0.021 + q - 0.001) = 0.040 + 2*q. -->
+      <!-- Convex boxes fit to gripper_left_palm.stl (<= 0.95 mm max inside error):
+           Z-staggered rack boxes keep +0.4 mm L-vs-R clearance at q=-0.010 m;
+           unnamed front pad keeps inner face at y=-0.001 m -> exact [20, 78] mm span. -->
+      <collision name="gripper_left_palm_upper_col">
+        <origin xyz="-0.00635 0.00825 0.01475" rpy="0 0 0"/>
+        <geometry><box size="0.0337 0.0389 0.0285"/></geometry>
+      </collision>
+      <collision name="gripper_left_palm_lower_col">
+        <origin xyz="-0.00635 0.00865 -0.01425" rpy="0 0 0"/>
+        <geometry><box size="0.0337 0.0381 0.0295"/></geometry>
+      </collision>
+      <collision name="gripper_left_shoulder_col">
+        <origin xyz="0.0200 0.0085 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0190 0.0240 0.0350"/></geometry>
+      </collision>
       <collision>
-        <origin xyz="0.028 0.004 0.0" rpy="0 0 0"/>
-        <geometry><box size="0.056 0.010 0.022"/></geometry>
+        <origin xyz="0.0425 0.00775 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0450 0.0175 0.0330"/></geometry>
       </collision>
     </link>
     <joint name="gripper_left_joint" type="prismatic">
@@ -214,10 +260,22 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/gripper_right_palm.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_finger_orange"/>
       </visual>
-      <!-- Inner pad face at y = +0.001 m -> symmetric with left finger. -->
+      <!-- Convex boxes fit to gripper_right_palm.stl (exact mirror of left palm; inner pad face at y=+0.001 m). -->
+      <collision name="gripper_right_palm_upper_col">
+        <origin xyz="-0.00635 -0.00865 0.01425" rpy="0 0 0"/>
+        <geometry><box size="0.0337 0.0381 0.0295"/></geometry>
+      </collision>
+      <collision name="gripper_right_palm_lower_col">
+        <origin xyz="-0.00635 -0.00825 -0.01475" rpy="0 0 0"/>
+        <geometry><box size="0.0337 0.0389 0.0285"/></geometry>
+      </collision>
+      <collision name="gripper_right_shoulder_col">
+        <origin xyz="0.0200 -0.0085 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0190 0.0240 0.0350"/></geometry>
+      </collision>
       <collision>
-        <origin xyz="0.028 -0.004 0.0" rpy="0 0 0"/>
-        <geometry><box size="0.056 0.010 0.022"/></geometry>
+        <origin xyz="0.0425 -0.00775 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0450 0.0175 0.0330"/></geometry>
       </collision>
     </link>
     <joint name="gripper_right_joint" type="prismatic">

@@ -147,9 +147,22 @@
       <geometry><mesh filename="${common_mesh_root}/turtlebot3/waffle_pi_base.stl" scale="0.001 0.001 0.001"/></geometry>
       <material name="tb3_matte_black"><color rgba="0.18 0.20 0.23 1.0"/></material>
     </visual>
-    <collision name="tb3_base_col">
-      <origin xyz="-0.064 0.0 0.051" rpy="0 0 0"/>
-      <geometry><box size="0.266 0.266 0.086"/></geometry>
+    <!-- Convex boxes fit to ROBOTIS waffle_pi_base.stl (<= 0.3 mm max inside error, z >= 5.2 mm clears floor casters). -->
+    <collision name="tb3_base_chassis_col">
+      <origin xyz="-0.05975 0.0 0.0536" rpy="0 0 0"/>
+      <geometry><box size="0.2745 0.2790 0.0968"/></geometry>
+    </collision>
+    <collision name="tb3_base_lidar_standoffs_col">
+      <origin xyz="-0.01825 0.0 0.1070" rpy="0 0 0"/>
+      <geometry><box size="0.0665 0.0710 0.0100"/></geometry>
+    </collision>
+    <collision name="tb3_base_front_cam_base_col">
+      <origin xyz="0.06175 0.0 0.1030" rpy="0 0 0"/>
+      <geometry><box size="0.0315 0.0270 0.0020"/></geometry>
+    </collision>
+    <collision name="tb3_base_front_cam_col">
+      <origin xyz="0.0735 0.0 0.1115" rpy="0 0 0"/>
+      <geometry><box size="0.0080 0.0270 0.0150"/></geometry>
     </collision>
   </link>
 
@@ -266,10 +279,10 @@
       topic="${fleet_imu_raw_topic}"
       enable_sensor="true"/>
 
-  <!-- OpenMANIPULATOR-X 4-DOF arm + symmetric parallel gripper + wrist D435. -->
+  <!-- OpenMANIPULATOR-X 4-DOF arm + symmetric parallel gripper + wrist D435 (mounted on top of 101 mm deck). -->
   <xacro:open_manipulator_x
       parent="base_link"
-      mount_xyz="-0.092 0.0 0.094"
+      mount_xyz="-0.092 0.0 0.101"
       mount_rpy="0 0 0"
       enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
       enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"
@@ -370,13 +383,13 @@
   </xacro:if>
 
   <!-- Swappable 360-deg 2D LiDAR at exact base_t_lidar0 = (-0.024, 0, 0.132):
-       attached to fixed link1 (-0.092, 0, 0.094) + (0.068, 0, 0.038) so DART treats
-       link1 <-> lidar_0_link as adjacent while articulated links still self-collide with both. -->
+       attached directly to base_link so DART treats base_link stand-offs <-> lidar_0_link as adjacent
+       while all articulated arm links still self-collide with both. -->
   <xacro:tb3_lidar_2d
-      parent="link1"
+      parent="base_link"
       link_name="lidar_0_link"
       joint_name="lidar_0_joint"
-      xyz="0.068 0.0 0.038"
+      xyz="-0.024 0.0 0.132"
       rpy="0 0 0"
       lidar_model="$(arg lidar_model)"
       lidar_backend="$(arg lidar_backend)"
@@ -413,11 +426,11 @@
       fleet_has_ns="${fleet_has_ns}"
       phase_offset_ns="$(arg lidar_phase_offset_ns)"/>
 
-  <!-- Opt-in front bumper contact sensor (default OFF; sits cleanly outside tb3_base_col x in [-0.197, +0.069]). -->
+  <!-- Opt-in front bumper contact sensor (default OFF; sits cleanly outside tb3_base_chassis_col x in [-0.197, +0.0775]). -->
   <xacro:bumper_contact
       name="front_bumper"
       parent="base_link"
-      xyz="0.074 0 0.051"
+      xyz="0.083 0 0.054"
       size_x="0.008"
       size_y="0.250"
       size_z="0.060"
