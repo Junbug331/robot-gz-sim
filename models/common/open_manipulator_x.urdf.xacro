@@ -181,6 +181,10 @@
         <origin xyz="0.0325 0.0 0.0095" rpy="0 0 0"/>
         <geometry><box size="0.0450 0.0520 0.0610"/></geometry>
       </collision>
+      <collision name="arm_link5_carriage_shoulder_col">
+        <origin xyz="0.0495 0.0 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0130 0.0900 0.0280"/></geometry>
+      </collision>
       <collision name="arm_link5_carriage_col">
         <origin xyz="0.06175 0.0 0.0075" rpy="0 0 0"/>
         <geometry><box size="0.0135 0.1290 0.0610"/></geometry>
