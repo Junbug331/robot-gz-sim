@@ -93,7 +93,23 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
         val = plug.findtext("edge_spot_enabled")
         self.assertIn(val, (None, "false"))
 
-    def test_gpu_composer_uses_lds01_defaults_for_tb3_and_preserves_lifter(self) -> None:
+    def test_lifter_defaults_finite_spot_edge_on_with_off_and_zero_noise_overrides(self) -> None:
+        xacro = MODELS_DIR / "lifter_amr" / "lifter_amr.urdf.xacro"
+        root_default = _expand_xacro(xacro)
+        plugs_default = [p for p in root_default.iter("plugin") if "SweptLidarPlugin" in p.attrib.get("name", "")]
+        self.assertEqual(len(plugs_default), 2)
+        for p in plugs_default:
+            self.assertEqual(p.findtext("edge_spot_enabled"), "true")
+
+        root_off = _expand_xacro(xacro, "lidar_edge_spot_enabled:=false")
+        for p in (p for p in root_off.iter("plugin") if "SweptLidarPlugin" in p.attrib.get("name", "")):
+            self.assertEqual(p.findtext("edge_spot_enabled"), "false")
+
+        root_zero = _expand_xacro(xacro, "lidar_noise_std_m:=0.0")
+        for p in (p for p in root_zero.iter("plugin") if "SweptLidarPlugin" in p.attrib.get("name", "")):
+            self.assertEqual(p.findtext("edge_spot_enabled"), "false")
+
+    def test_gpu_composer_uses_lds01_defaults_for_tb3_and_defaults_on_for_lifter(self) -> None:
         from launch_lib import sensor_nodes
 
         class _FakeLC:
@@ -111,7 +127,7 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
             def __init__(self, cmd, output="screen"):
                 self.cmd = list(cmd)
 
-        def _run_build(robot: str, ctx_overrides: dict) -> list[str]:
+        def _run_build(robot: str, ctx_overrides: dict, *, noise_std_m: float = 0.005) -> list[str]:
             from launch_lib.model_loader import load_robot_kinematics
 
             kin = load_robot_kinematics(robot, str(MODELS_DIR))
@@ -119,7 +135,7 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
                 "use_gpu_lidar": True,
                 "enable_lidar_1": "false",
                 "gpu_lidar_sub_sweeps": 10,
-                "lidar_noise_std_m": 0.005,
+                "lidar_noise_std_m": noise_std_m,
                 "bind_host": "127.0.0.1",
                 "realism_overrides": {},
             }
@@ -150,13 +166,22 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
         tb3_on = _run_build("tb3_pi_omx", {"lidar_edge_spot_enabled": "true"})
         self.assertIn("--edge-spot-enabled", tb3_on)
 
-        lifter_off = _run_build("lifter_amr", {})
-        self.assertNotIn("--edge-spot-enabled", lifter_off)
-        self.assertEqual(_flag_val(lifter_off, "--edge-spot-half-div-rad"), "0.0072")
-        self.assertEqual(_flag_val(lifter_off, "--edge-spot-peak-prob"), "0.70")
-        self.assertEqual(_flag_val(lifter_off, "--edge-spot-temporal-corr"), "0.88")
-        self.assertEqual(_flag_val(lifter_off, "--edge-spot-refl-log-mean"), "-0.8")
-        self.assertEqual(_flag_val(lifter_off, "--edge-spot-refl-log-std"), "1.2")
+        lifter_default = _run_build("lifter_amr", {})
+        self.assertIn("--edge-spot-enabled", lifter_default)
+        self.assertEqual(_flag_val(lifter_default, "--edge-spot-half-div-rad"), "0.0072")
+        self.assertEqual(_flag_val(lifter_default, "--edge-spot-peak-prob"), "0.70")
+        self.assertEqual(_flag_val(lifter_default, "--edge-spot-temporal-corr"), "0.88")
+        self.assertEqual(_flag_val(lifter_default, "--edge-spot-refl-log-mean"), "-0.8")
+        self.assertEqual(_flag_val(lifter_default, "--edge-spot-refl-log-std"), "1.2")
+
+        lifter_explicit_off = _run_build("lifter_amr", {"lidar_edge_spot_enabled": "false"})
+        self.assertNotIn("--edge-spot-enabled", lifter_explicit_off)
+
+        lifter_zero_noise = _run_build("lifter_amr", {}, noise_std_m=0.0)
+        self.assertNotIn("--edge-spot-enabled", lifter_zero_noise)
+
+        cart_default = _run_build("trolley_cart", {})
+        self.assertNotIn("--edge-spot-enabled", cart_default)
 
     def test_lds01_physics_stats_match_real_fit_and_holdout_and_off_is_zero_draw(self) -> None:
         lds01_kw = dict(

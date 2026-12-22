@@ -43,6 +43,10 @@ export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
 ./sim.sh --sim-only --headless --gpu nvidia --robot lifter --world warehouse \
   --lidar-backend gpu_lidar --enable-gpu-depth --realism realistic
 
+# 2D LiDAR finite-spot edge returns (launch args: lidar_edge_spot_enabled, lidar_0_edge_spot_enabled, lidar_1_edge_spot_enabled)
+# Defaults: lifter_amr (TiM571) ON (auto-off when lidar_noise_std_m:=0.0), tb3_* (LDS-01) opt-in OFF, trolley_cart (STL-27L) OFF.
+# Override example: --launch-arg lidar_edge_spot_enabled:=false  (or lidar_0_edge_spot_enabled:=false)
+
 # TB3 Waffle Pi + arm + gripper + wrist camera (default D435, or --wrist-camera orbbec_gemini_336)
 ./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
 ./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --wrist-camera orbbec_gemini_336 --enable-arm --enable-gripper --enable-depth --enable-cameras

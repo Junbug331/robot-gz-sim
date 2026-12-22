@@ -516,14 +516,16 @@ def build_gpu_lidar_actions(
         eff_edge_stray_jump = _lval("lidar_edge_stray_jump_m", "0.25")
         eff_edge_stray_min = _lval("lidar_edge_stray_offset_min_m", "0.13")
         eff_edge_stray_max = _lval("lidar_edge_stray_offset_max_m", "0.45")
+        robot_dir = os.path.basename(os.path.dirname(str(xacro_path)))
+        is_tb3_lidar = robot_dir.startswith("tb3_")
+        is_lifter_lidar = robot_dir == "lifter_amr"
         per_scanner_edge_spot = _lval(f"lidar_{sid}_edge_spot_enabled", "").strip().lower()
-        global_edge_spot = _lval("lidar_edge_spot_enabled", "false").strip().lower()
+        global_edge_spot = _lval("lidar_edge_spot_enabled", "true" if is_lifter_lidar else "false").strip().lower()
         eff_edge_spot_on = (
             False
             if zero_lidar_noise
             else ((per_scanner_edge_spot == "true") if per_scanner_edge_spot else (global_edge_spot == "true"))
         )
-        is_tb3_lidar = os.path.basename(os.path.dirname(str(xacro_path))).startswith("tb3_")
 
         def _opt_lval(name: str, fallback: str) -> str:
             val = _read_optional_arg(context, name, LaunchConfiguration)
