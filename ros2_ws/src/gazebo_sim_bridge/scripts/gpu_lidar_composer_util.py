@@ -44,6 +44,22 @@ class ComposerConfig:
     edge_stray_jump_m: float = 0.25
     edge_stray_offset_min_m: float = 0.13
     edge_stray_offset_max_m: float = 0.45
+    edge_spot_enabled: bool = False
+    edge_spot_half_div_rad: float = 0.0072
+    edge_spot_half_aperture_m: float = 0.0035
+    edge_spot_jump_m: float = 0.25
+    edge_spot_u_cutoff: float = 1.25
+    edge_spot_peak_prob: float = 0.70
+    edge_spot_sigma_u: float = 0.50
+    edge_spot_temporal_corr: float = 0.88
+    edge_spot_val_temporal_corr: float = 0.96
+    edge_spot_spatial_val_corr: float = 0.94
+    edge_spot_short_prob_near: float = 0.43
+    edge_spot_short_decay_r_m: float = 2.0
+    edge_spot_short_walk_min_m: float = 0.05
+    edge_spot_short_walk_max_m: float = 0.40
+    edge_spot_refl_log_mean: float = -0.8
+    edge_spot_refl_log_std: float = 1.2
     multipath_behind_prob: float = 0.0
     multipath_behind_min_m: float = 0.60
     multipath_behind_max_m: float = 2.60
@@ -491,6 +507,22 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--edge-stray-jump-m", type=float, default=0.25)
     parser.add_argument("--edge-stray-offset-min-m", type=float, default=0.13)
     parser.add_argument("--edge-stray-offset-max-m", type=float, default=0.45)
+    parser.add_argument("--edge-spot-enabled", action="store_true")
+    parser.add_argument("--edge-spot-half-div-rad", type=float, default=0.0072)
+    parser.add_argument("--edge-spot-half-aperture-m", type=float, default=0.0035)
+    parser.add_argument("--edge-spot-jump-m", type=float, default=0.25)
+    parser.add_argument("--edge-spot-u-cutoff", type=float, default=1.25)
+    parser.add_argument("--edge-spot-peak-prob", type=float, default=0.70)
+    parser.add_argument("--edge-spot-sigma-u", type=float, default=0.50)
+    parser.add_argument("--edge-spot-temporal-corr", type=float, default=0.88)
+    parser.add_argument("--edge-spot-val-temporal-corr", type=float, default=0.96)
+    parser.add_argument("--edge-spot-spatial-val-corr", type=float, default=0.94)
+    parser.add_argument("--edge-spot-short-prob-near", type=float, default=0.43)
+    parser.add_argument("--edge-spot-short-decay-r-m", type=float, default=2.0)
+    parser.add_argument("--edge-spot-short-walk-min-m", type=float, default=0.05)
+    parser.add_argument("--edge-spot-short-walk-max-m", type=float, default=0.40)
+    parser.add_argument("--edge-spot-refl-log-mean", type=float, default=-0.8)
+    parser.add_argument("--edge-spot-refl-log-std", type=float, default=1.2)
     parser.add_argument("--multipath-behind-prob", type=float, default=0.0)
     parser.add_argument("--multipath-behind-min-m", type=float, default=0.60)
     parser.add_argument("--multipath-behind-max-m", type=float, default=2.60)

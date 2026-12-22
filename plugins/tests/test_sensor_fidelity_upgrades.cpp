@@ -595,4 +595,69 @@ TEST(SensorFidelityUpgrades, SweptLidarBearingNonUniformityShiftsHitBearingWithN
     EXPECT_NEAR(idx_kn, 175, 2);
 }
 
+TEST(SensorFidelityUpgrades, FiniteSpotEdgeSwitchIsPerScannerDefaultOffAndResetDeterministic)
+{
+    FidelityRig rig;
+    // Far wall at x = 4.5 m, near wheel-like post at x = 0.55 m (half-width 0.05 m -> ~10 deg arc).
+    rig.addStaticBoxModel("wall", gz::math::Pose3d(4.5, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 10.0, 2.0);
+    rig.addStaticBoxModel("wheel", gz::math::Pose3d(0.55, 0.0, 0.0, 0.0, 0.0, 0.0), 0.10, 0.10, 2.0);
+    rig.finishStep();
+
+    const std::string common =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name>"
+        "<fov_min_deg>-45.0</fov_min_deg><fov_max_deg>45.0</fov_max_deg>"
+        "<num_beams>271</num_beams><scan_rate_hz>15.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+        "<range_noise_std_m>0.0</range_noise_std_m><noise_seed>1398228304</noise_seed>";
+
+    SweptLidarPlugin lidar_omitted;
+    SweptLidarPlugin lidar_off;
+    SweptLidarPlugin lidar_on;
+    lidar_omitted.Configure(
+        rig.robot_ent,
+        parsePluginXml(common + "<sensor_id>0</sensor_id><topic>/test/es/om</topic><swept_topic>/test/es/oms</swept_topic></plugin>"),
+        rig.ecm, rig.event_mgr);
+    lidar_off.Configure(
+        rig.robot_ent,
+        parsePluginXml(common + "<sensor_id>1</sensor_id><topic>/test/es/off</topic><swept_topic>/test/es/offs</swept_topic>"
+                                "<edge_spot_enabled>false</edge_spot_enabled></plugin>"),
+        rig.ecm, rig.event_mgr);
+    lidar_on.Configure(
+        rig.robot_ent,
+        parsePluginXml(common + "<sensor_id>0</sensor_id><topic>/test/es/on</topic><swept_topic>/test/es/ons</swept_topic>"
+                                "<edge_spot_enabled>true</edge_spot_enabled></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    int                perturbed_scans = 0;
+    std::vector<float> first_on;
+    uint64_t           prev_cnt = 0;
+    for (int ms = 10; ms <= 2200; ms += 10)
+    {
+        const auto step = makeStep(ms, 10);
+        lidar_omitted.PostUpdate(step, rig.ecm);
+        lidar_off.PostUpdate(step, rig.ecm);
+        lidar_on.PostUpdate(step, rig.ecm);
+        if (lidar_on.publishedScanCount() > prev_cnt)
+        {
+            prev_cnt = lidar_on.publishedScanCount();
+            EXPECT_EQ(lidar_omitted.lastRangesM(), lidar_off.lastRangesM());
+            if (prev_cnt == 1u) first_on = lidar_on.lastRangesM();
+            if (lidar_on.lastRangesM() != lidar_off.lastRangesM()) ++perturbed_scans;
+        }
+    }
+    ASSERT_GE(prev_cnt, 25u);
+    EXPECT_GT(perturbed_scans, 10);
+
+    // Reset() must replay the first scan bit-for-bit identically.
+    lidar_on.Reset(makeStep(0, 0), rig.ecm);
+    const uint64_t before_reset_cnt = lidar_on.publishedScanCount();
+    for (int ms = 10; ms <= 200; ms += 10)
+    {
+        lidar_on.PostUpdate(makeStep(ms, 10), rig.ecm);
+        if (lidar_on.publishedScanCount() > before_reset_cnt) break;
+    }
+    ASSERT_GT(lidar_on.publishedScanCount(), before_reset_cnt);
+    EXPECT_EQ(lidar_on.lastRangesM(), first_on);
+}
+
 }  // namespace

@@ -1264,5 +1264,122 @@ TEST(SweptLidarNoiseModelTest, BearingNonUniformityScaleAndKnotInterpolation)
     EXPECT_FALSE(cfg.validate(err));
 }
 
+TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMatchesBeamPhysicsPersistenceAndDefaultOff)
+{
+    constexpr double kAngleIncRad = 3.14159265358979323846 / 540.0;  // 0.3333 deg (TiM571)
+    SweptLidarNoiseConfig cfg{};
+    std::string           err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_FALSE(cfg.edge_spot_enabled);
+
+    // Build a 101-beam scan: 5.0 m wall, a near wheel at 0.50 m (indices 25..34),
+    // and a far box at 2.50 m (indices 65..74).
+    std::vector<float> base(101u, 5.0f);
+    for (std::size_t i = 25u; i <= 34u; ++i) base[i] = 0.50f;
+    for (std::size_t i = 65u; i <= 74u; ++i) base[i] = 2.50f;
+
+    // 1. Default OFF: zero RNG draws and bit-identical scan.
+    {
+        auto                r_off = base;
+        FiniteSpotEdgeState st;
+        std::mt19937        rng(777u);
+        const std::mt19937  rng_before = rng;
+        applyFiniteSpotEdgePass(cfg, kAngleIncRad, r_off, st, rng);
+        EXPECT_EQ(r_off, base);
+        EXPECT_EQ(rng, rng_before);
+        EXPECT_FALSE(st.initialized);
+    }
+
+    // 2. Smooth wall (no sharp depth jump) stays untouched even when enabled.
+    cfg.edge_spot_enabled = true;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    {
+        std::vector<float>  smooth(80u, 3.0f);
+        auto                out = smooth;
+        FiniteSpotEdgeState st;
+        std::mt19937        rng(888u);
+        applyFiniteSpotEdgePass(cfg, kAngleIncRad, out, st, rng);
+        EXPECT_EQ(out, smooth);
+    }
+
+    // 3. Sharp edges over 400 scans: SHORT + BETWEEN within finite-spot cone, temporal persistence,
+    //    and additive near-field walk at far edge (never teleports below r_near - walk_max).
+    FiniteSpotEdgeState st_a;
+    std::mt19937        rng_a(1398228304u);
+    int                 n_short = 0, n_between = 0, n_far_outside = 0;
+    int                 m11 = 0, m10 = 0;
+    bool                prev_fired = false;
+    std::vector<float>  first_scan_a;
+
+    for (int sc = 0; sc < 400; ++sc)
+    {
+        auto r = base;
+        applyFiniteSpotEdgePass(cfg, kAngleIncRad, r, st_a, rng_a);
+        if (sc == 0) first_scan_a = r;
+
+        // Wheel interior (25..34) and far interior (65..74) never mutated.
+        for (std::size_t i = 25u; i <= 34u; ++i) EXPECT_FLOAT_EQ(r[i], 0.50f);
+        for (std::size_t i = 65u; i <= 74u; ++i) EXPECT_FLOAT_EQ(r[i], 2.50f);
+
+        // Far outside finite-spot cone (indices 0..19, 41..59, 81..100) must stay untouched.
+        for (std::size_t i = 0u; i <= 19u; ++i)
+            if (r[i] != 5.0f) ++n_far_outside;
+        for (std::size_t i = 41u; i <= 59u; ++i)
+            if (r[i] != 5.0f) ++n_far_outside;
+
+        // Check step +1 outside wheel edge (index 35): SHORT and BETWEEN both occur with temporal persistence.
+        const float r35 = r[35];
+        const bool  fired = (r35 != 5.0f);
+        if (fired)
+        {
+            if (r35 < 0.49f)
+                ++n_short;
+            else if (r35 > 0.51f && r35 < 4.95f)
+                ++n_between;
+            EXPECT_GE(r35, static_cast<float>(cfg.min_range_m));
+            EXPECT_LE(r35, 5.0f);
+        }
+        if (sc > 0 && prev_fired)
+        {
+            if (fired)
+                ++m11;
+            else
+                ++m10;
+        }
+        prev_fired = fired;
+
+        // Far edge at 2.50 m (indices 63..64, 75..76): additive walk never teleports below 2.50 - 0.40 - eps.
+        for (std::size_t idx : {63u, 64u, 75u, 76u})
+        {
+            EXPECT_GE(r[idx], 2.50f - static_cast<float>(cfg.edge_spot_short_walk_max_m) - 1e-4f);
+        }
+    }
+    EXPECT_EQ(n_far_outside, 0);
+    EXPECT_GT(n_short, 20);
+    EXPECT_GT(n_between, 30);
+    ASSERT_GT(m11 + m10, 50);
+    const double p11 = static_cast<double>(m11) / static_cast<double>(m11 + m10);
+    EXPECT_GT(p11, 0.70);
+
+    // 4. Reset + re-seed reproduces bit-identically.
+    st_a.reset();
+    std::mt19937 rng_b(1398228304u);
+    auto         r_replay = base;
+    applyFiniteSpotEdgePass(cfg, kAngleIncRad, r_replay, st_a, rng_b);
+    EXPECT_EQ(r_replay, first_scan_a);
+
+    // 5. Invalid edge_spot configs fail closed.
+    auto bad = cfg;
+    bad.edge_spot_peak_prob = 1.5;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_temporal_corr = 1.0;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_short_walk_max_m = 0.01;
+    bad.edge_spot_short_walk_min_m = 0.10;
+    EXPECT_FALSE(bad.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

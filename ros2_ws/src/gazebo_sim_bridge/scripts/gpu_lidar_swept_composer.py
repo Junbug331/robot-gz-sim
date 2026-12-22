@@ -33,11 +33,13 @@ if _SCRIPT_DIR not in sys.path:
 
 from gpu_lidar_realism import (
     AsyncJsonlWriter,
+    FiniteSpotEdgeState,
     GpuLidarGhostTracker,
     LidarGhostCommand,
     Pose2D,
     PoseHistory2D,
     apply_edge_stray_pass,
+    apply_finite_spot_edge_pass,
     apply_multipath_behind_pass,
     compute_jittered_period_ns,
     compute_physical_intensities,
@@ -146,6 +148,7 @@ class RollingShutterLidarComposer:
             AsyncJsonlWriter(cfg.ghost_log_path) if cfg.ghost_log_path else None
         )
         self._scan_seq = 0
+        self._edge_spot_state = FiniteSpotEdgeState()
 
         # Active accumulation state.
         self._ranges = np.zeros(cfg.num_beams, dtype=np.float32)
@@ -209,6 +212,7 @@ class RollingShutterLidarComposer:
         self._current_span_ns = self._compute_span_ns(self._current_period_ns)
         self.pose_history.reset()
         self.ghost_tracker.reset()
+        self._edge_spot_state.reset()
         self._pending_ghost_cmds.clear()
         self._ranges.fill(0.0)
         self._intensities.fill(0.0)
@@ -379,6 +383,33 @@ class RollingShutterLidarComposer:
                 cfg.edge_stray_offset_min_m,
                 cfg.edge_stray_offset_max_m,
                 self.rng,
+            )
+
+        # Finite-spot edge artifacts (matching SweptLidarNoiseModel::applyFiniteSpotEdgePass).
+        if cfg.edge_spot_enabled and out.size >= 2:
+            apply_finite_spot_edge_pass(
+                out,
+                self.angle_inc_rad,
+                self._edge_spot_state,
+                self.rng,
+                cfg.min_range_m,
+                cfg.max_range_m,
+                edge_spot_enabled=True,
+                edge_spot_half_div_rad=cfg.edge_spot_half_div_rad,
+                edge_spot_half_aperture_m=cfg.edge_spot_half_aperture_m,
+                edge_spot_jump_m=cfg.edge_spot_jump_m,
+                edge_spot_u_cutoff=cfg.edge_spot_u_cutoff,
+                edge_spot_peak_prob=cfg.edge_spot_peak_prob,
+                edge_spot_sigma_u=cfg.edge_spot_sigma_u,
+                edge_spot_temporal_corr=cfg.edge_spot_temporal_corr,
+                edge_spot_val_temporal_corr=cfg.edge_spot_val_temporal_corr,
+                edge_spot_spatial_val_corr=cfg.edge_spot_spatial_val_corr,
+                edge_spot_short_prob_near=cfg.edge_spot_short_prob_near,
+                edge_spot_short_decay_r_m=cfg.edge_spot_short_decay_r_m,
+                edge_spot_short_walk_min_m=cfg.edge_spot_short_walk_min_m,
+                edge_spot_short_walk_max_m=cfg.edge_spot_short_walk_max_m,
+                edge_spot_refl_log_mean=cfg.edge_spot_refl_log_mean,
+                edge_spot_refl_log_std=cfg.edge_spot_refl_log_std,
             )
 
         # Grazing-angle incidence scatter & dropout (matching SweptLidarNoiseModel::applyGrazingAndClutterPass).

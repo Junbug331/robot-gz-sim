@@ -81,6 +81,8 @@ def _eval_lifter_properties(overrides: dict[str, str] | None = None) -> tuple[di
         "eff_grazing_noise_scale_m",
         "eff_grazing_dropout_prob",
         "eff_lone_ghost_rate_per_scan",
+        "eff_lidar_0_edge_spot",
+        "eff_lidar_1_edge_spot",
     )
     for pname in ordered_props:
         env[pname] = _eval_xacro_expr(props[pname], env, args)
@@ -260,6 +262,41 @@ class LifterXacroContractTests(unittest.TestCase):
             scfg = mdata["sensors"][sensor]
             self.assertAlmostEqual(float(scfg["range_bias_rw_std"]), 0.000018, places=7)
             self.assertAlmostEqual(float(scfg["range_bias_corr_time_s"]), 1200.0, places=3)
+
+    def test_lifter_finite_spot_edge_per_scanner_switches_default_off(self) -> None:
+        root = ET.parse(LIFTER_XACRO).getroot()
+        args, env = _eval_lifter_properties()
+        self.assertEqual(args["lidar_edge_spot_enabled"], "false")
+        self.assertEqual(args["lidar_0_edge_spot_enabled"], "")
+        self.assertEqual(args["lidar_1_edge_spot_enabled"], "")
+        self.assertEqual(env["eff_lidar_0_edge_spot"], "false")
+        self.assertEqual(env["eff_lidar_1_edge_spot"], "false")
+        self.assertAlmostEqual(float(args["lidar_edge_spot_half_div_rad"]), 0.0072, places=6)
+        self.assertAlmostEqual(float(args["lidar_edge_spot_half_aperture_m"]), 0.0035, places=6)
+
+        lidar_plugins = [
+            p for p in root.findall(".//plugin") if p.attrib.get("filename") == "libSweptLidarPlugin.so"
+        ]
+        self.assertEqual(len(lidar_plugins), 2)
+        self.assertEqual(lidar_plugins[0].findtext("edge_spot_enabled"), "${eff_lidar_0_edge_spot}")
+        self.assertEqual(lidar_plugins[1].findtext("edge_spot_enabled"), "${eff_lidar_1_edge_spot}")
+
+        # Global switch enables both scanners.
+        _, env_both = _eval_lifter_properties({"lidar_edge_spot_enabled": "true"})
+        self.assertEqual(env_both["eff_lidar_0_edge_spot"], "true")
+        self.assertEqual(env_both["eff_lidar_1_edge_spot"], "true")
+
+        # Per-scanner override turns on only lidar_0 while keeping lidar_1 OFF.
+        _, env_l0 = _eval_lifter_properties({"lidar_0_edge_spot_enabled": "true"})
+        self.assertEqual(env_l0["eff_lidar_0_edge_spot"], "true")
+        self.assertEqual(env_l0["eff_lidar_1_edge_spot"], "false")
+
+        # Per-scanner false overrides global true for lidar_1 only.
+        _, env_l1_off = _eval_lifter_properties(
+            {"lidar_edge_spot_enabled": "true", "lidar_1_edge_spot_enabled": "false"}
+        )
+        self.assertEqual(env_l1_off["eff_lidar_0_edge_spot"], "true")
+        self.assertEqual(env_l1_off["eff_lidar_1_edge_spot"], "false")
 
 
 class DiffDrivePluginContractTests(unittest.TestCase):

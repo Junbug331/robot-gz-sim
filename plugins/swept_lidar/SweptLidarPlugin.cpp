@@ -185,6 +185,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     rotor_dist_.reset();
     ghost_tracker_.reset();
+    edge_spot_state_.reset();
     if (ghost_log_path_.empty())
     {
         if (const char *env_log = std::getenv("GAZEBO_SIM_LIDAR_GHOST_LOG"); env_log && *env_log)
@@ -389,6 +390,7 @@ void SweptLidarPlugin::resetState()
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
+    edge_spot_state_.reset();
     {
         std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
         pending_ghost_cmds_.clear();
@@ -541,6 +543,8 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
                                  &intensities_buf_);
             applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            applyFiniteSpotEdgePass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, edge_spot_state_,
+                                    rng_, &intensities_buf_);
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
                                        &intensities_buf_, &cos_incidences_buf_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);

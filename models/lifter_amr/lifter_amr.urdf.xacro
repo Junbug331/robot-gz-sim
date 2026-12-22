@@ -34,6 +34,16 @@
   <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
   <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
+  <xacro:arg name="lidar_edge_spot_enabled" default="false"/>
+  <xacro:arg name="lidar_0_edge_spot_enabled" default=""/>
+  <xacro:arg name="lidar_1_edge_spot_enabled" default=""/>
+  <xacro:arg name="lidar_edge_spot_half_div_rad" default="0.0072"/>
+  <xacro:arg name="lidar_edge_spot_half_aperture_m" default="0.0035"/>
+  <xacro:arg name="lidar_edge_spot_jump_m" default="0.25"/>
+  <xacro:arg name="lidar_edge_spot_u_cutoff" default="1.25"/>
+  <xacro:arg name="lidar_edge_spot_peak_prob" default="0.70"/>
+  <xacro:arg name="lidar_edge_spot_sigma_u" default="0.50"/>
+  <xacro:arg name="lidar_edge_spot_short_prob_near" default="0.43"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
@@ -163,6 +173,8 @@
   <xacro:property name="eff_grazing_noise_scale_m" value="${float('$(arg lidar_grazing_noise_scale_m)') if float('$(arg lidar_grazing_noise_scale_m)') > 0.0 else (0.003 if caster_speckles_on else 0.0)}"/>
   <xacro:property name="eff_grazing_dropout_prob" value="${float('$(arg lidar_grazing_dropout_prob)') if float('$(arg lidar_grazing_dropout_prob)') > 0.0 else (0.05 if caster_speckles_on else 0.0)}"/>
   <xacro:property name="eff_lone_ghost_rate_per_scan" value="${float('$(arg lidar_lone_ghost_rate_per_scan)') if float('$(arg lidar_lone_ghost_rate_per_scan)') > 0.0 else (0.08 if caster_speckles_on else 0.0)}"/>
+  <xacro:property name="eff_lidar_0_edge_spot" value="${'true' if (str('$(arg lidar_0_edge_spot_enabled)').strip().lower() == 'true' or (str('$(arg lidar_0_edge_spot_enabled)').strip() == '' and str('$(arg lidar_edge_spot_enabled)').strip().lower() == 'true')) else 'false'}"/>
+  <xacro:property name="eff_lidar_1_edge_spot" value="${'true' if (str('$(arg lidar_1_edge_spot_enabled)').strip().lower() == 'true' or (str('$(arg lidar_1_edge_spot_enabled)').strip() == '' and str('$(arg lidar_edge_spot_enabled)').strip().lower() == 'true')) else 'false'}"/>
   <xacro:property name="_depth_preset" value="${str('$(arg depth_realism_preset)').strip().lower()}"/>
   <xacro:property name="_eff_depth_quad_coeff" value="${float('$(arg depth_quad_noise_coeff)') if float('$(arg depth_quad_noise_coeff)') &gt; 0.0 else (0.005 if _depth_preset == 'd435i_typical' else (0.010 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
   <xacro:property name="_eff_depth_edge_drop" value="${float('$(arg depth_edge_dropout_prob)') if float('$(arg depth_edge_dropout_prob)') &gt; 0.0 else (0.25 if _depth_preset == 'd435i_typical' else (0.50 if _depth_preset == 'd435i_harsh' else 0.0))}"/>
@@ -649,6 +661,14 @@
         <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
         <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
+        <edge_spot_enabled>${eff_lidar_0_edge_spot}</edge_spot_enabled>
+        <edge_spot_half_div_rad>$(arg lidar_edge_spot_half_div_rad)</edge_spot_half_div_rad>
+        <edge_spot_half_aperture_m>$(arg lidar_edge_spot_half_aperture_m)</edge_spot_half_aperture_m>
+        <edge_spot_jump_m>$(arg lidar_edge_spot_jump_m)</edge_spot_jump_m>
+        <edge_spot_u_cutoff>$(arg lidar_edge_spot_u_cutoff)</edge_spot_u_cutoff>
+        <edge_spot_peak_prob>$(arg lidar_edge_spot_peak_prob)</edge_spot_peak_prob>
+        <edge_spot_sigma_u>$(arg lidar_edge_spot_sigma_u)</edge_spot_sigma_u>
+        <edge_spot_short_prob_near>$(arg lidar_edge_spot_short_prob_near)</edge_spot_short_prob_near>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
@@ -726,6 +746,14 @@
           <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
           <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
           <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
+          <edge_spot_enabled>${eff_lidar_1_edge_spot}</edge_spot_enabled>
+          <edge_spot_half_div_rad>$(arg lidar_edge_spot_half_div_rad)</edge_spot_half_div_rad>
+          <edge_spot_half_aperture_m>$(arg lidar_edge_spot_half_aperture_m)</edge_spot_half_aperture_m>
+          <edge_spot_jump_m>$(arg lidar_edge_spot_jump_m)</edge_spot_jump_m>
+          <edge_spot_u_cutoff>$(arg lidar_edge_spot_u_cutoff)</edge_spot_u_cutoff>
+          <edge_spot_peak_prob>$(arg lidar_edge_spot_peak_prob)</edge_spot_peak_prob>
+          <edge_spot_sigma_u>$(arg lidar_edge_spot_sigma_u)</edge_spot_sigma_u>
+          <edge_spot_short_prob_near>$(arg lidar_edge_spot_short_prob_near)</edge_spot_short_prob_near>
           <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
           <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>

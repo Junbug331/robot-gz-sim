@@ -57,6 +57,22 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         edge_stray_jump_m=args.edge_stray_jump_m,
         edge_stray_offset_min_m=args.edge_stray_offset_min_m,
         edge_stray_offset_max_m=args.edge_stray_offset_max_m,
+        edge_spot_enabled=bool(args.edge_spot_enabled),
+        edge_spot_half_div_rad=args.edge_spot_half_div_rad,
+        edge_spot_half_aperture_m=args.edge_spot_half_aperture_m,
+        edge_spot_jump_m=args.edge_spot_jump_m,
+        edge_spot_u_cutoff=args.edge_spot_u_cutoff,
+        edge_spot_peak_prob=args.edge_spot_peak_prob,
+        edge_spot_sigma_u=args.edge_spot_sigma_u,
+        edge_spot_temporal_corr=args.edge_spot_temporal_corr,
+        edge_spot_val_temporal_corr=args.edge_spot_val_temporal_corr,
+        edge_spot_spatial_val_corr=args.edge_spot_spatial_val_corr,
+        edge_spot_short_prob_near=args.edge_spot_short_prob_near,
+        edge_spot_short_decay_r_m=args.edge_spot_short_decay_r_m,
+        edge_spot_short_walk_min_m=args.edge_spot_short_walk_min_m,
+        edge_spot_short_walk_max_m=args.edge_spot_short_walk_max_m,
+        edge_spot_refl_log_mean=args.edge_spot_refl_log_mean,
+        edge_spot_refl_log_std=args.edge_spot_refl_log_std,
         burst_dropout_prob=args.burst_dropout_prob,
         burst_dropout_max_len=args.burst_dropout_max_len,
         dropout_prob=args.dropout_prob,
@@ -156,6 +172,7 @@ def run_ros2_node(args: argparse.Namespace, composer_cls: type) -> int:
                 f"active_captures={composer.active_captures} sweep={cfg.sweep_direction} "
                 f"upside_down={cfg.upside_down} bias_rw={cfg.range_bias_rw_std}m/sqrt(s) "
                 f"beam_jitter={cfg.beam_angle_jitter_rad:.5f}rad edge_stray={cfg.edge_stray_prob:.4f} "
+                f"edge_spot={cfg.edge_spot_enabled} "
                 f"phys_int={cfg.physical_intensity_scaling} period_jitter={cfg.period_jitter_std_s:.5f}s "
                 f"ghost_rate={cfg.lone_ghost_rate_per_scan:.4f}"
             )

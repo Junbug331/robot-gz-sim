@@ -727,6 +727,71 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
             self.assertEqual(len(lines), 2)
             self.assertIn('"tag":"test_g"', lines[0])
 
+    def test_gpu_lidar_finite_spot_edge_parity_default_off_and_persistence(self) -> None:
+        """GPU LiDAR composer parity for finite-spot edge artifacts: default OFF, SHORT+BETWEEN, persistence."""
+        base_kw = dict(
+            sensor_id=0,
+            num_beams=271,
+            fov_min_deg=-45.0,
+            fov_max_deg=45.0,
+            scan_rate_hz=15.0,
+            sweep_direction=1,
+            upside_down=False,
+            sub_sweeps_per_rev=1,
+            range_noise_std_m=0.0,
+            range_bias_rw_std=0.0,
+            range_noise_per_m=0.0,
+            heavy_tail_prob=0.0,
+            burst_dropout_prob=0.0,
+            seed=1398228304,
+        )
+        raw_angles = np.linspace(math.radians(-45.0), math.radians(45.0), 271)
+        raw_inc = float(raw_angles[1] - raw_angles[0])
+        raw = np.full(271, 5.0, dtype=np.float32)
+        raw[100:115] = 0.50  # near wheel
+        raw[200:215] = 2.50  # far box
+
+        c_def = glc.RollingShutterLidarComposer(glc.ComposerConfig(**base_kw))
+        c_off = glc.RollingShutterLidarComposer(glc.ComposerConfig(edge_spot_enabled=False, **base_kw))
+        c_on = glc.RollingShutterLidarComposer(glc.ComposerConfig(edge_spot_enabled=True, **base_kw))
+
+        n_short = 0
+        n_between = 0
+        m11 = 0
+        m10 = 0
+        prev_fired = False
+        for k in range(250):
+            ts = 1_000_000_000 + k * 66_666_667
+            s_def = c_def.ingest_subscan(ts, raw, float(raw_angles[0]), raw_inc)
+            s_off = c_off.ingest_subscan(ts, raw, float(raw_angles[0]), raw_inc)
+            s_on = c_on.ingest_subscan(ts, raw, float(raw_angles[0]), raw_inc)
+            assert s_def is not None and s_off is not None and s_on is not None
+            np.testing.assert_array_equal(s_def.ranges_m, s_off.ranges_m)
+            # Far outside edges must stay clean.
+            self.assertTrue(np.all(s_on.ranges_m[:90] == 5.0))
+            self.assertTrue(np.all(s_on.ranges_m[125:190] == 5.0))
+            # Far 2.5 m box additive walk never teleports below 2.10 m.
+            self.assertGreaterEqual(float(s_on.ranges_m[198:200].min()), 2.09)
+            self.assertGreaterEqual(float(s_on.ranges_m[215:217].min()), 2.09)
+            r115 = float(s_on.ranges_m[115])
+            fired = r115 != 5.0
+            if fired:
+                if r115 < 0.49:
+                    n_short += 1
+                elif 0.51 < r115 < 4.95:
+                    n_between += 1
+            if k > 0 and prev_fired:
+                if fired:
+                    m11 += 1
+                else:
+                    m10 += 1
+            prev_fired = fired
+
+        self.assertGreater(n_short, 10)
+        self.assertGreater(n_between, 15)
+        self.assertGreater(m11 + m10, 30)
+        self.assertGreater(m11 / float(m11 + m10), 0.70)
+
     def test_realism_presets_wire_gpu_lidar_and_gpu_depth_params(self) -> None:
         """--realism standard & high must forward ALL realism flags to gpu_lidar composer & d455 processor."""
         with tempfile.TemporaryDirectory(prefix="launch_gpu_realism_") as tmp:

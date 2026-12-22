@@ -516,6 +516,20 @@ def build_gpu_lidar_actions(
         eff_edge_stray_jump = _lval("lidar_edge_stray_jump_m", "0.25")
         eff_edge_stray_min = _lval("lidar_edge_stray_offset_min_m", "0.13")
         eff_edge_stray_max = _lval("lidar_edge_stray_offset_max_m", "0.45")
+        per_scanner_edge_spot = _lval(f"lidar_{sid}_edge_spot_enabled", "").strip().lower()
+        global_edge_spot = _lval("lidar_edge_spot_enabled", "false").strip().lower()
+        eff_edge_spot_on = (
+            False
+            if zero_lidar_noise
+            else ((per_scanner_edge_spot == "true") if per_scanner_edge_spot else (global_edge_spot == "true"))
+        )
+        eff_edge_spot_half_div = _lval("lidar_edge_spot_half_div_rad", "0.0072")
+        eff_edge_spot_half_ap = _lval("lidar_edge_spot_half_aperture_m", "0.0035")
+        eff_edge_spot_jump = _lval("lidar_edge_spot_jump_m", "0.25")
+        eff_edge_spot_u_cut = _lval("lidar_edge_spot_u_cutoff", "1.25")
+        eff_edge_spot_peak = _lval("lidar_edge_spot_peak_prob", "0.70")
+        eff_edge_spot_sig_u = _lval("lidar_edge_spot_sigma_u", "0.50")
+        eff_edge_spot_short = _lval("lidar_edge_spot_short_prob_near", "0.43")
         eff_mp_behind_prob = "0.0" if zero_lidar_noise else _lval("lidar_multipath_behind_prob", "0.0")
         eff_mp_behind_min = _lval("lidar_multipath_behind_min_m", "0.60")
         eff_mp_behind_max = _lval("lidar_multipath_behind_max_m", "2.60")
@@ -584,6 +598,13 @@ def build_gpu_lidar_actions(
             "--edge-stray-jump-m", str(eff_edge_stray_jump),
             "--edge-stray-offset-min-m", str(eff_edge_stray_min),
             "--edge-stray-offset-max-m", str(eff_edge_stray_max),
+            "--edge-spot-half-div-rad", str(eff_edge_spot_half_div),
+            "--edge-spot-half-aperture-m", str(eff_edge_spot_half_ap),
+            "--edge-spot-jump-m", str(eff_edge_spot_jump),
+            "--edge-spot-u-cutoff", str(eff_edge_spot_u_cut),
+            "--edge-spot-peak-prob", str(eff_edge_spot_peak),
+            "--edge-spot-sigma-u", str(eff_edge_spot_sig_u),
+            "--edge-spot-short-prob-near", str(eff_edge_spot_short),
             "--multipath-behind-prob", str(eff_mp_behind_prob),
             "--multipath-behind-min-m", str(eff_mp_behind_min),
             "--multipath-behind-max-m", str(eff_mp_behind_max),
@@ -617,6 +638,8 @@ def build_gpu_lidar_actions(
         ]
         if eff_phys_int:
             cmd.append("--physical-intensity-scaling")
+        if eff_edge_spot_on:
+            cmd.append("--edge-spot-enabled")
         if not eff_ghost_wa:
             cmd.append("--no-lone-ghost-world-anchored")
         if eff_ghost_log:

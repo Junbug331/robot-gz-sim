@@ -527,6 +527,41 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
             std::max(noise_cfg.edge_stray_offset_min_m, sdf.Get<double>("edge_stray_offset_max_m"));
     if (noise_cfg.edge_stray_offset_max_m < noise_cfg.edge_stray_offset_min_m)
         noise_cfg.edge_stray_offset_max_m = noise_cfg.edge_stray_offset_min_m;
+    if (sdf.HasElement("edge_spot_enabled"))
+        noise_cfg.edge_spot_enabled = sdf.Get<bool>("edge_spot_enabled");
+    if (sdf.HasElement("edge_spot_half_div_rad"))
+        noise_cfg.edge_spot_half_div_rad = std::clamp(sdf.Get<double>("edge_spot_half_div_rad"), 0.0, 0.2);
+    if (sdf.HasElement("edge_spot_half_aperture_m"))
+        noise_cfg.edge_spot_half_aperture_m = std::clamp(sdf.Get<double>("edge_spot_half_aperture_m"), 0.0, 0.1);
+    if (sdf.HasElement("edge_spot_jump_m"))
+        noise_cfg.edge_spot_jump_m = std::max(0.05, sdf.Get<double>("edge_spot_jump_m"));
+    if (sdf.HasElement("edge_spot_u_cutoff"))
+        noise_cfg.edge_spot_u_cutoff = std::clamp(sdf.Get<double>("edge_spot_u_cutoff"), 0.1, 4.0);
+    if (sdf.HasElement("edge_spot_peak_prob"))
+        noise_cfg.edge_spot_peak_prob = std::clamp(sdf.Get<double>("edge_spot_peak_prob"), 0.0, 1.0);
+    if (sdf.HasElement("edge_spot_sigma_u"))
+        noise_cfg.edge_spot_sigma_u = std::clamp(sdf.Get<double>("edge_spot_sigma_u"), 0.05, 4.0);
+    if (sdf.HasElement("edge_spot_temporal_corr"))
+        noise_cfg.edge_spot_temporal_corr = std::clamp(sdf.Get<double>("edge_spot_temporal_corr"), 0.0, 0.999);
+    if (sdf.HasElement("edge_spot_val_temporal_corr"))
+        noise_cfg.edge_spot_val_temporal_corr = std::clamp(sdf.Get<double>("edge_spot_val_temporal_corr"), 0.0, 0.999);
+    if (sdf.HasElement("edge_spot_spatial_val_corr"))
+        noise_cfg.edge_spot_spatial_val_corr = std::clamp(sdf.Get<double>("edge_spot_spatial_val_corr"), 0.0, 1.0);
+    if (sdf.HasElement("edge_spot_short_prob_near"))
+        noise_cfg.edge_spot_short_prob_near = std::clamp(sdf.Get<double>("edge_spot_short_prob_near"), 0.0, 1.0);
+    if (sdf.HasElement("edge_spot_short_decay_r_m"))
+        noise_cfg.edge_spot_short_decay_r_m = std::max(0.1, sdf.Get<double>("edge_spot_short_decay_r_m"));
+    if (sdf.HasElement("edge_spot_short_walk_min_m"))
+        noise_cfg.edge_spot_short_walk_min_m = std::max(0.0, sdf.Get<double>("edge_spot_short_walk_min_m"));
+    if (sdf.HasElement("edge_spot_short_walk_max_m"))
+        noise_cfg.edge_spot_short_walk_max_m =
+            std::max(noise_cfg.edge_spot_short_walk_min_m, sdf.Get<double>("edge_spot_short_walk_max_m"));
+    if (noise_cfg.edge_spot_short_walk_max_m < noise_cfg.edge_spot_short_walk_min_m)
+        noise_cfg.edge_spot_short_walk_max_m = noise_cfg.edge_spot_short_walk_min_m;
+    if (sdf.HasElement("edge_spot_refl_log_mean"))
+        noise_cfg.edge_spot_refl_log_mean = std::clamp(sdf.Get<double>("edge_spot_refl_log_mean"), -6.0, 6.0);
+    if (sdf.HasElement("edge_spot_refl_log_std"))
+        noise_cfg.edge_spot_refl_log_std = std::clamp(sdf.Get<double>("edge_spot_refl_log_std"), 0.0, 6.0);
     if (sdf.HasElement("multipath_behind_prob"))
         noise_cfg.multipath_behind_prob = std::clamp(sdf.Get<double>("multipath_behind_prob"), 0.0, 1.0);
     if (sdf.HasElement("multipath_behind_min_m"))

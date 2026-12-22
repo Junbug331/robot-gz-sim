@@ -61,6 +61,22 @@ struct SweptLidarNoiseConfig
     double   edge_stray_jump_m         = 0.25;   // Minimum adjacent range jump [m] to trigger edge stray
     double   edge_stray_offset_min_m   = 0.13;   // Minimum edge stray perturbation magnitude [m]
     double   edge_stray_offset_max_m   = 0.45;   // Maximum edge stray perturbation magnitude [m]
+    bool     edge_spot_enabled         = false;  // Finite-spot mixed/short edge artifact pass (OFF by default)
+    double   edge_spot_half_div_rad    = 0.0072; // Laser beam half-divergence [rad] (SICK TiM571: 7.2 mrad)
+    double   edge_spot_half_aperture_m = 0.0035; // Laser beam half-aperture [m] (SICK TiM571: 3.5 mm)
+    double   edge_spot_jump_m          = 0.25;   // Minimum foreground->background depth jump [m]
+    double   edge_spot_u_cutoff        = 1.25;   // Max normalized spot offset u = dtheta / theta_half(r_near)
+    double   edge_spot_peak_prob       = 0.70;   // Peak spot-overlap artifact probability at u -> 0
+    double   edge_spot_sigma_u         = 0.50;   // Gaussian falloff width in normalized spot units u
+    double   edge_spot_temporal_corr   = 0.88;   // Per-beam AR(1) temporal correlation for firing persistence
+    double   edge_spot_val_temporal_corr = 0.96; // Per-beam AR(1) temporal correlation for return range stability
+    double   edge_spot_spatial_val_corr = 0.94;  // Spatial correlation along adjacent beams of the same edge
+    double   edge_spot_short_prob_near = 0.43;   // Near-field leading-edge walk (SHORT) share at r_near <= 0.35 m
+    double   edge_spot_short_decay_r_m = 2.0;    // Exponential decay scale [m] of SHORT share with r_near
+    double   edge_spot_short_walk_min_m = 0.05;  // Min additive leading-edge walk undershoot [m]
+    double   edge_spot_short_walk_max_m = 0.40;  // Max additive leading-edge walk undershoot [m]
+    double   edge_spot_refl_log_mean   = -0.8;   // Mean log foreground/background reflectivity ratio in optical mix
+    double   edge_spot_refl_log_std    = 1.2;    // Spread of log reflectivity ratio in inverse-square optical mix
     double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
     double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
@@ -222,6 +238,40 @@ struct SweptLidarNoiseConfig
             edge_stray_offset_min_m <= 0.0 || edge_stray_offset_max_m < edge_stray_offset_min_m)
         {
             error = "edge stray offsets must be finite with 0 < min <= max";
+            return false;
+        }
+        if (!std::isfinite(edge_spot_half_div_rad) || edge_spot_half_div_rad < 0.0 ||
+            !std::isfinite(edge_spot_half_aperture_m) || edge_spot_half_aperture_m < 0.0 ||
+            (edge_spot_half_div_rad == 0.0 && edge_spot_half_aperture_m == 0.0))
+        {
+            error = "edge_spot beam geometry must be finite and positive";
+            return false;
+        }
+        if (!std::isfinite(edge_spot_jump_m) || edge_spot_jump_m <= 0.0 ||
+            !std::isfinite(edge_spot_u_cutoff) || edge_spot_u_cutoff <= 0.0 ||
+            !std::isfinite(edge_spot_peak_prob) || edge_spot_peak_prob < 0.0 || edge_spot_peak_prob > 1.0 ||
+            !std::isfinite(edge_spot_sigma_u) || edge_spot_sigma_u <= 0.0)
+        {
+            error = "edge_spot firing parameters must be finite and valid";
+            return false;
+        }
+        if (!std::isfinite(edge_spot_temporal_corr) || edge_spot_temporal_corr < 0.0 ||
+            edge_spot_temporal_corr >= 1.0 || !std::isfinite(edge_spot_val_temporal_corr) ||
+            edge_spot_val_temporal_corr < 0.0 || edge_spot_val_temporal_corr >= 1.0 ||
+            !std::isfinite(edge_spot_spatial_val_corr) || edge_spot_spatial_val_corr < 0.0 ||
+            edge_spot_spatial_val_corr > 1.0)
+        {
+            error = "edge_spot correlation parameters must be finite in [0, 1)";
+            return false;
+        }
+        if (!std::isfinite(edge_spot_short_prob_near) || edge_spot_short_prob_near < 0.0 ||
+            edge_spot_short_prob_near > 1.0 || !std::isfinite(edge_spot_short_decay_r_m) ||
+            edge_spot_short_decay_r_m <= 0.0 || !std::isfinite(edge_spot_short_walk_min_m) ||
+            !std::isfinite(edge_spot_short_walk_max_m) || edge_spot_short_walk_min_m < 0.0 ||
+            edge_spot_short_walk_max_m < edge_spot_short_walk_min_m || !std::isfinite(edge_spot_refl_log_mean) ||
+            !std::isfinite(edge_spot_refl_log_std) || edge_spot_refl_log_std < 0.0)
+        {
+            error = "edge_spot range-mixing parameters must be finite and valid";
             return false;
         }
         if (!std::isfinite(multipath_behind_prob) || multipath_behind_prob < 0.0 || multipath_behind_prob > 1.0)

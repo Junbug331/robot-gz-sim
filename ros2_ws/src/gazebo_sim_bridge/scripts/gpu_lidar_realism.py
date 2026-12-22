@@ -491,6 +491,134 @@ def apply_edge_stray_pass(
         out[hit_idx[ok]] = pert[ok]
 
 
+class FiniteSpotEdgeState:
+    """Persistent per-beam AR(1) state matching C++ SweptLidarNoiseModel::FiniteSpotEdgeState."""
+
+    def __init__(self) -> None:
+        self.z_fire: Optional[np.ndarray] = None
+        self.z_val: Optional[np.ndarray] = None
+
+    def reset(self) -> None:
+        self.z_fire = None
+        self.z_val = None
+
+
+def apply_finite_spot_edge_pass(
+    out: np.ndarray,
+    angle_inc_rad: float,
+    state: FiniteSpotEdgeState,
+    rng: np.random.Generator,
+    min_range_m: float,
+    max_range_m: float,
+    edge_spot_enabled: bool = False,
+    edge_spot_half_div_rad: float = 0.0072,
+    edge_spot_half_aperture_m: float = 0.0035,
+    edge_spot_jump_m: float = 0.25,
+    edge_spot_u_cutoff: float = 1.25,
+    edge_spot_peak_prob: float = 0.70,
+    edge_spot_sigma_u: float = 0.50,
+    edge_spot_temporal_corr: float = 0.88,
+    edge_spot_val_temporal_corr: float = 0.96,
+    edge_spot_spatial_val_corr: float = 0.94,
+    edge_spot_short_prob_near: float = 0.43,
+    edge_spot_short_decay_r_m: float = 2.0,
+    edge_spot_short_walk_min_m: float = 0.05,
+    edge_spot_short_walk_max_m: float = 0.40,
+    edge_spot_refl_log_mean: float = -0.8,
+    edge_spot_refl_log_std: float = 1.2,
+) -> None:
+    """In-place finite-spot edge artifact pass matching SweptLidarNoiseModel::applyFiniteSpotEdgePass.
+
+    Consumes zero RNG draws and leaves `out` bit-identical when edge_spot_enabled is False.
+    """
+    if not edge_spot_enabled or out.size < 2:
+        return
+    dtheta = abs(float(angle_inc_rad))
+    if not math.isfinite(dtheta) or dtheta <= 1e-9 or edge_spot_peak_prob <= 0.0:
+        return
+
+    n = out.size
+    if state.z_fire is None or state.z_val is None or state.z_fire.size != n or state.z_val.size != n:
+        state.z_fire = rng.standard_normal(n).astype(np.float32)
+        state.z_val = rng.standard_normal(n).astype(np.float32)
+    else:
+        rf = float(edge_spot_temporal_corr)
+        rv = float(edge_spot_val_temporal_corr)
+        sf = math.sqrt(max(0.0, 1.0 - rf * rf))
+        sv = math.sqrt(max(0.0, 1.0 - rv * rv))
+        state.z_fire = (rf * state.z_fire + sf * rng.standard_normal(n)).astype(np.float32)
+        state.z_val = (rv * state.z_val + sv * rng.standard_normal(n)).astype(np.float32)
+
+    orig = out.copy()
+    valid = np.isfinite(orig) & (orig > 0.0)
+    # Sparse scan: only evaluate indices with an adjacent foreground->background jump >= edge_spot_jump_m.
+    left_jump = np.zeros(n, dtype=bool)
+    right_jump = np.zeros(n, dtype=bool)
+    both = valid[:-1] & valid[1:]
+    left_jump[1:] = both & ((orig[:-1] - orig[1:]) >= edge_spot_jump_m)
+    right_jump[:-1] = both & ((orig[1:] - orig[:-1]) >= edge_spot_jump_m)
+    cand_indices = np.nonzero(left_jump | right_jump)[0]
+    if cand_indices.size == 0:
+        return
+
+    inv_sqrt2 = 0.70710678118654752440
+    sc = float(edge_spot_spatial_val_corr)
+    sc_comp = math.sqrt(max(0.0, 1.0 - sc * sc))
+    inv_sig_u = 1.0 / float(edge_spot_sigma_u)
+    z_fire = state.z_fire
+    z_val = state.z_val
+
+    for i_np in cand_indices:
+        i = int(i_np)
+        rn = float(orig[i])
+        half_spot = edge_spot_half_div_rad + edge_spot_half_aperture_m / max(rn, min_range_m)
+        max_steps = min(8, int(math.floor(edge_spot_u_cutoff * half_spot / dtheta)))
+        if max_steps < 1:
+            continue
+        dirs = []
+        if left_jump[i]:
+            dirs.append(-1)
+        if right_jump[i]:
+            dirs.append(1)
+        for dir_out in dirs:
+            z_edge_val = 0.0
+            for st in range(1, max_steps + 1):
+                j = i + dir_out * st
+                if j < 0 or j >= n:
+                    break
+                rf = float(orig[j])
+                if not math.isfinite(rf) or rf < rn + edge_spot_jump_m:
+                    break
+                u = (float(st) * dtheta) / half_spot
+                if u > edge_spot_u_cutoff:
+                    break
+                p_fire = edge_spot_peak_prob * math.exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u))
+                u_fire = 0.5 * math.erfc(-float(z_fire[j]) * inv_sqrt2)
+                if u_fire >= p_fire:
+                    break
+                z_raw = float(z_val[j])
+                z_eff = z_raw if st == 1 else (sc * z_edge_val + sc_comp * z_raw)
+                if st == 1:
+                    z_edge_val = z_eff
+                q = 0.5 * math.erfc(-z_eff * inv_sqrt2)
+                p_sh = edge_spot_short_prob_near * math.exp(-max(0.0, rn - 0.35) / edge_spot_short_decay_r_m)
+                if q < p_sh:
+                    v = q / max(p_sh, 1e-6)
+                    dr_walk = edge_spot_short_walk_min_m + (edge_spot_short_walk_max_m - edge_spot_short_walk_min_m) * v
+                    r_new = max(min_range_m, rn - dr_walk)
+                else:
+                    alpha = 0.5 * math.erfc(u * inv_sqrt2)
+                    v = (q - p_sh) / max(1.0 - p_sh, 1e-6)
+                    log_beta = edge_spot_refl_log_mean + edge_spot_refl_log_std * (1.0 - 2.0 * v)
+                    beta = math.exp(log_beta)
+                    w_fg = beta * alpha / (rn * rn)
+                    w_bg = (1.0 - alpha) / (rf * rf)
+                    r_new = (w_fg * rn + w_bg * rf) / (w_fg + w_bg)
+                r_new = max(min_range_m, min(max_range_m, r_new))
+                if out[j] == orig[j] or r_new < out[j]:
+                    out[j] = r_new
+
+
 def apply_multipath_behind_pass(
     out: np.ndarray,
     intensities: Optional[np.ndarray],

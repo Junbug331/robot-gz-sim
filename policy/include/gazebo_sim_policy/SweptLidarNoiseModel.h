@@ -207,6 +207,147 @@ inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
     }
 }
 
+// Persistent per-beam latent AR(1) state for finite-spot edge artifacts.
+// Preallocates scratch buffers on first enabled scan so steady-state scans allocate zero memory.
+struct FiniteSpotEdgeState
+{
+    std::vector<float> z_fire;
+    std::vector<float> z_val;
+    std::vector<float> orig_ranges;
+    bool               initialized = false;
+
+    void reset()
+    {
+        z_fire.clear();
+        z_val.clear();
+        orig_ranges.clear();
+        initialized = false;
+    }
+};
+
+// Finite-spot 2D LiDAR edge artifact pass (mixed-pixel inverse-square optical return + near-field
+// leading-edge walk). Consumes zero RNG draws and leaves buffers bit-identical when !cfg.edge_spot_enabled.
+inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
+                                    double angle_inc_rad,
+                                    std::vector<float> &ranges_m,
+                                    FiniteSpotEdgeState &state,
+                                    std::mt19937 &rng,
+                                    std::vector<float> *intensities = nullptr)
+{
+    if (!cfg.edge_spot_enabled || ranges_m.size() < 2u) return;
+    const double dtheta = std::abs(angle_inc_rad);
+    if (!std::isfinite(dtheta) || dtheta <= 1e-9 || cfg.edge_spot_peak_prob <= 0.0) return;
+
+    const std::size_t n        = ranges_m.size();
+    const bool        sync_int = intensities != nullptr && intensities->size() == n;
+    std::normal_distribution<double> norm(0.0, 1.0);
+
+    if (!state.initialized || state.z_fire.size() != n || state.z_val.size() != n)
+    {
+        state.z_fire.resize(n);
+        state.z_val.resize(n);
+        for (std::size_t j = 0; j < n; ++j)
+        {
+            state.z_fire[j] = static_cast<float>(norm(rng));
+            state.z_val[j]  = static_cast<float>(norm(rng));
+        }
+        state.initialized = true;
+    }
+    else
+    {
+        const double rf = cfg.edge_spot_temporal_corr;
+        const double rv = cfg.edge_spot_val_temporal_corr;
+        const double sf = std::sqrt(std::max(0.0, 1.0 - rf * rf));
+        const double sv = std::sqrt(std::max(0.0, 1.0 - rv * rv));
+        for (std::size_t j = 0; j < n; ++j)
+        {
+            state.z_fire[j] = static_cast<float>(rf * static_cast<double>(state.z_fire[j]) + sf * norm(rng));
+            state.z_val[j]  = static_cast<float>(rv * static_cast<double>(state.z_val[j]) + sv * norm(rng));
+        }
+    }
+
+    state.orig_ranges.assign(ranges_m.begin(), ranges_m.end());
+    const auto  &orig      = state.orig_ranges;
+    const double inv_sqrt2 = 0.70710678118654752440;
+    const double sc        = cfg.edge_spot_spatial_val_corr;
+    const double sc_comp   = std::sqrt(std::max(0.0, 1.0 - sc * sc));
+    const double inv_sig_u = 1.0 / cfg.edge_spot_sigma_u;
+
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double rn = static_cast<double>(orig[i]);
+        if (!std::isfinite(rn) || rn <= 0.0) continue;
+
+        const double half_spot =
+            cfg.edge_spot_half_div_rad + cfg.edge_spot_half_aperture_m / std::max(rn, cfg.min_range_m);
+        const int max_steps =
+            std::min(8, static_cast<int>(std::floor(cfg.edge_spot_u_cutoff * half_spot / dtheta)));
+        if (max_steps < 1) continue;
+
+        for (int dir_out : {-1, 1})
+        {
+            const std::ptrdiff_t j1 = static_cast<std::ptrdiff_t>(i) + dir_out;
+            if (j1 < 0 || j1 >= static_cast<std::ptrdiff_t>(n)) continue;
+            const double rf1 = static_cast<double>(orig[static_cast<std::size_t>(j1)]);
+            if (!std::isfinite(rf1) || rf1 < rn + cfg.edge_spot_jump_m) continue;
+
+            double z_edge_val = 0.0;
+            for (int st = 1; st <= max_steps; ++st)
+            {
+                const std::ptrdiff_t j_signed = static_cast<std::ptrdiff_t>(i) + static_cast<std::ptrdiff_t>(dir_out * st);
+                if (j_signed < 0 || j_signed >= static_cast<std::ptrdiff_t>(n)) break;
+                const std::size_t j  = static_cast<std::size_t>(j_signed);
+                const double      rf = static_cast<double>(orig[j]);
+                if (!std::isfinite(rf) || rf < rn + cfg.edge_spot_jump_m) break;
+
+                const double u = (static_cast<double>(st) * dtheta) / half_spot;
+                if (u > cfg.edge_spot_u_cutoff) break;
+
+                const double p_fire = cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
+                const double u_fire = 0.5 * std::erfc(-static_cast<double>(state.z_fire[j]) * inv_sqrt2);
+                if (u_fire >= p_fire) break;
+
+                const double z_raw = static_cast<double>(state.z_val[j]);
+                const double z_eff = (st == 1) ? z_raw : (sc * z_edge_val + sc_comp * z_raw);
+                if (st == 1) z_edge_val = z_eff;
+
+                const double q = 0.5 * std::erfc(-z_eff * inv_sqrt2);
+                const double p_sh =
+                    cfg.edge_spot_short_prob_near *
+                    std::exp(-std::max(0.0, rn - 0.35) / cfg.edge_spot_short_decay_r_m);
+
+                double r_new = rf;
+                if (q < p_sh)
+                {
+                    const double v = q / std::max(p_sh, 1e-6);
+                    const double dr_walk =
+                        cfg.edge_spot_short_walk_min_m +
+                        (cfg.edge_spot_short_walk_max_m - cfg.edge_spot_short_walk_min_m) * v;
+                    r_new = std::max(cfg.min_range_m, rn - dr_walk);
+                }
+                else
+                {
+                    const double alpha    = 0.5 * std::erfc(u * inv_sqrt2);
+                    const double v        = (q - p_sh) / std::max(1.0 - p_sh, 1e-6);
+                    const double log_beta = cfg.edge_spot_refl_log_mean + cfg.edge_spot_refl_log_std * (1.0 - 2.0 * v);
+                    const double beta     = std::exp(log_beta);
+                    const double w_fg     = beta * alpha / (rn * rn);
+                    const double w_bg     = (1.0 - alpha) / (rf * rf);
+                    r_new                 = (w_fg * rn + w_bg * rf) / (w_fg + w_bg);
+                }
+                r_new = std::clamp(r_new, cfg.min_range_m, cfg.max_range_m);
+
+                const float r_new_f = static_cast<float>(r_new);
+                if (ranges_m[j] == orig[j] || r_new_f < ranges_m[j])
+                {
+                    ranges_m[j] = r_new_f;
+                    if (sync_int && (*intensities)[j] <= 0.0f) (*intensities)[j] = cfg.normal_intensity;
+                }
+            }
+        }
+    }
+}
+
 // Applies SICK TiM571 heavy-tail range perturbations and 1..N beam contiguous burst dropouts.
 inline void applyHeavyTailAndBurstDropoutPass(const SweptLidarNoiseConfig &cfg,
                                               std::vector<float> &ranges_m,

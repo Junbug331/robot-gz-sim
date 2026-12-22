@@ -115,6 +115,7 @@ private:
     bool                  continuous_beam_interp_ = false;
     SweptLidarNoiseConfig noise_cfg_{};
     SweptLidarGhostConfig ghost_cfg_{};
+    FiniteSpotEdgeState   edge_spot_state_{};
     double                dropout_prob_           = 0.0;
     bool                  upside_down_            = false;
     bool                  has_sim_view_           = false;
