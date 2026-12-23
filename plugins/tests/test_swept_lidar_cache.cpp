@@ -784,7 +784,7 @@ TEST(SweptLidarSharedCache, DynamicRefreshReusesBufferInPlaceAndPreservesHeldSna
     double dyn_a_x_after_step2 = 0.0;
     for (const auto &c : *snap2.dynamic_colliders)
     {
-        if (c.owner_id == static_cast<uint64_t>(dyn_a)) dyn_a_x_after_step2 = c.world_pos.x;
+        if (c.owner_id == static_cast<uint64_t>(dyn_a)) dyn_a_x_after_step2 = 0.5 * (c.min_x + c.max_x);
     }
     EXPECT_NEAR(dyn_a_x_after_step2, 2.75, 1e-6);
 
@@ -798,11 +798,11 @@ TEST(SweptLidarSharedCache, DynamicRefreshReusesBufferInPlaceAndPreservesHeldSna
     double snap3_x = 0.0;
     for (const auto &c : *snap2.dynamic_colliders)
     {
-        if (c.owner_id == static_cast<uint64_t>(dyn_a)) snap2_x = c.world_pos.x;
+        if (c.owner_id == static_cast<uint64_t>(dyn_a)) snap2_x = 0.5 * (c.min_x + c.max_x);
     }
     for (const auto &c : *snap3.dynamic_colliders)
     {
-        if (c.owner_id == static_cast<uint64_t>(dyn_a)) snap3_x = c.world_pos.x;
+        if (c.owner_id == static_cast<uint64_t>(dyn_a)) snap3_x = 0.5 * (c.min_x + c.max_x);
     }
     EXPECT_NEAR(snap2_x, 2.75, 1e-6);
     EXPECT_NEAR(snap3_x, 3.50, 1e-6);
