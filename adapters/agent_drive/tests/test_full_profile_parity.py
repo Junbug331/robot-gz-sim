@@ -171,35 +171,35 @@ class TestFullProfileParity(unittest.TestCase):
             tmp_path = Path(tmp)
             for src in covered_sources:
                 for pname in source_to_profiles[src]:
-                    spec = gsp.resolve_profile_overlay(registry, pname)
-                    # 1. Generator output (covers tb3_burger_so101 and smart_cart_b601 even without checked-in config/)
-                    gen_dir = tmp_path / f"gen_{pname}"
-                    gsp.generate_profile(ADAPTER_DIR, SIM_ROOT, ad_root, pname, gen_dir)
-                    gen_viols = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, pname, gen_dir)
-                    self.assertEqual(gen_viols, [], msg=f"generated {pname}:\n  " + "\n  ".join(gen_viols))
+                    with self.subTest(profile=pname, source=src):
+                        spec = gsp.resolve_profile_overlay(registry, pname)
+                        # 1. Generator output (covers tb3_burger_so101 and smart_cart_b601 even without checked-in config/)
+                        gen_dir = tmp_path / f"gen_{pname}"
+                        gsp.generate_profile(ADAPTER_DIR, SIM_ROOT, ad_root, pname, gen_dir)
+                        gen_viols = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, pname, gen_dir)
+                        self.assertEqual(gen_viols, [], msg=f"generated {pname}:\n  " + "\n  ".join(gen_viols))
 
-                    # 2. Staged copy with --enable-arm --enable-gripper for every profile with a robot descriptor
-                    if (ADAPTER_DIR / "robots" / f"{spec['robot_stem']}.robot.yaml").is_file():
-                        out_dir = tmp_path / f"staged_{pname}"
-                        stager.stage_profile(
-                            ADAPTER_DIR,
-                            SIM_ROOT,
-                            pname,
-                            spec["robot_stem"],
-                            out_dir,
-                            enable_arm=True,
-                            enable_gripper=True,
-                            agent_drive_root=ad_root,
-                        )
-                        staged_viols = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, pname, out_dir)
-                        # Compare tools/*/config.yaml violations specifically (main.yaml toggles arm/gripper caps)
-                        tool_viols = [v for v in staged_viols if "/tools/" in v]
-                        self.assertEqual(
-                            tool_viols,
-                            [],
-                            msg=f"staged {pname} (--enable-arm --enable-gripper) drifted:\n  "
-                            + "\n  ".join(tool_viols),
-                        )
+                        # 2. Staged copy with --enable-arm --enable-gripper for every profile with a robot descriptor
+                        if (ADAPTER_DIR / "robots" / f"{spec['robot_stem']}.robot.yaml").is_file():
+                            out_dir = tmp_path / f"staged_{pname}"
+                            stager.stage_profile(
+                                ADAPTER_DIR,
+                                SIM_ROOT,
+                                pname,
+                                spec["robot_stem"],
+                                out_dir,
+                                enable_arm=True,
+                                enable_gripper=True,
+                                agent_drive_root=ad_root,
+                            )
+                            staged_viols = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, pname, out_dir)
+                            tool_viols = [v for v in staged_viols if "/tools/" in v]
+                            self.assertEqual(
+                                tool_viols,
+                                [],
+                                msg=f"staged {pname} (--enable-arm --enable-gripper) drifted:\n  "
+                                + "\n  ".join(tool_viols),
+                            )
 
 
 if __name__ == "__main__":

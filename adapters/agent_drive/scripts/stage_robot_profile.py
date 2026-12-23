@@ -743,29 +743,56 @@ def _apply_capability_toggles(
         wire_model_id = str(arm_blk.get("wire_model_id", "")).strip()
         arm_dir = out_dir / "tools" / "robot_manipulator"
         arm_dir.mkdir(parents=True, exist_ok=True)
-        arm_cfg: dict = {
-            "driver": "gazebo",
-            "address": arm_ep,
-            "model": arm_model,
-        }
-        if wire_model_id:
-            arm_cfg["wire_model_id"] = wire_model_id
-        if enable_gripper or arm_blk.get("gripper_kind"):
-            arm_cfg["gripper_state_endpoint"] = str(
-                link_blk.get("gripper_state_endpoint", "tcp://127.0.0.1:26584")
-            ).strip()
-            arm_cfg["gripper_command_endpoint"] = str(
-                link_blk.get("gripper_command_endpoint", "tcp://127.0.0.1:26585")
-            ).strip()
-        arm_cfg["poll_hz"] = 20.0
-        arm_cfg["safety"] = {
-            "allow_motion": True,
-            "max_speed_pct": 30.0,
-            "max_joint_step_deg": 30.0,
-            "state_timeout_s": 0.5,
-            "arm_timeout_s": 300.0,
-        }
-        (arm_dir / "config.yaml").write_text(
+        arm_cfg_path = arm_dir / "config.yaml"
+        if arm_cfg_path.is_file():
+            # Preserve every real robot setting (poll_hz, safety.max_speed_pct, jaw.*, etc.) from
+            # the generated/checked-in tools/robot_manipulator/config.yaml; only ensure Gazebo
+            # transport endpoints and allow_motion are wired for simulation.
+            loaded = yaml.safe_load(arm_cfg_path.read_text(encoding="utf-8"))
+            arm_cfg: dict = loaded if isinstance(loaded, dict) else {}
+            arm_cfg["driver"] = "gazebo"
+            arm_cfg["address"] = arm_ep
+            arm_cfg.setdefault("model", arm_model)
+            if wire_model_id:
+                arm_cfg["wire_model_id"] = wire_model_id
+            if enable_gripper or arm_blk.get("gripper_kind"):
+                arm_cfg["gripper_state_endpoint"] = str(
+                    link_blk.get("gripper_state_endpoint", "tcp://127.0.0.1:26584")
+                ).strip()
+                arm_cfg["gripper_command_endpoint"] = str(
+                    link_blk.get("gripper_command_endpoint", "tcp://127.0.0.1:26585")
+                ).strip()
+            safety_blk = arm_cfg.get("safety")
+            if not isinstance(safety_blk, dict):
+                safety_blk = {}
+                arm_cfg["safety"] = safety_blk
+            safety_blk["allow_motion"] = True
+        else:
+            # Fallback template only for synthetic sim-only robots (e.g. arm_amr) with no real
+            # agent_drive tools/robot_manipulator/config.yaml.
+            arm_cfg = {
+                "driver": "gazebo",
+                "address": arm_ep,
+                "model": arm_model,
+            }
+            if wire_model_id:
+                arm_cfg["wire_model_id"] = wire_model_id
+            if enable_gripper or arm_blk.get("gripper_kind"):
+                arm_cfg["gripper_state_endpoint"] = str(
+                    link_blk.get("gripper_state_endpoint", "tcp://127.0.0.1:26584")
+                ).strip()
+                arm_cfg["gripper_command_endpoint"] = str(
+                    link_blk.get("gripper_command_endpoint", "tcp://127.0.0.1:26585")
+                ).strip()
+            arm_cfg["poll_hz"] = 50
+            arm_cfg["safety"] = {
+                "allow_motion": True,
+                "max_speed_pct": 30.0,
+                "max_joint_step_deg": 30.0,
+                "state_timeout_s": 0.5,
+                "arm_timeout_s": 300.0,
+            }
+        arm_cfg_path.write_text(
             "# Gazebo physics manipulator over loopback GZS1 (state 26582, cmd 26583).\n"
             + yaml.safe_dump(arm_cfg, sort_keys=False),
             encoding="utf-8",
