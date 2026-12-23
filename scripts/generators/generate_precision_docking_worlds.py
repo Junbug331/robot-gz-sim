@@ -50,6 +50,7 @@ class RobotDockSpec:
     dock_a_gap_m: float = DOCK_CONTACT_GAP_M
     dock_b_gap_m: float = DOCK_CONTACT_GAP_M
     include_bay_side_walls: bool = True
+    free_standing_visual_details: bool = False
     side_left_feature: BodySideFeature | None = None
     side_right_feature: BodySideFeature | None = None
 
@@ -89,6 +90,19 @@ SPECS: tuple[RobotDockSpec, ...] = (
         # left (+y) open to 0.50 m (nearest cluster b_x -0.30..-0.26 m, forward exit open).
         side_left_feature=BodySideFeature(b_x_min_m=-0.680, b_x_max_m=0.120, clearance_from_body_m=0.500),
         side_right_feature=BodySideFeature(b_x_min_m=0.100, b_x_max_m=0.750, clearance_from_body_m=0.360),
+    ),
+    RobotDockSpec(
+        slug="precision_docking_lifter_nopanels",
+        robot_model="lifter_amr",
+        b_x_min_m=-0.680,
+        b_x_max_m=0.680,
+        b_y_half_m=0.360,
+        lidar_z_m=0.120,
+        bay_side_depth_m=0.80,
+        dock_a_gap_m=DOCK_CONTACT_GAP_M,
+        dock_b_gap_m=DOCK_CONTACT_GAP_M,
+        include_bay_side_walls=False,
+        free_standing_visual_details=True,
     ),
     RobotDockSpec(
         slug="precision_docking_smart_cart_realgap",
@@ -133,7 +147,50 @@ STATIC_PROPS: tuple[BoxProp, ...] = (
 )
 
 
-def _box_model_xml(prop: BoxProp) -> str:
+def _charger_visual_details_xml(name: str) -> str:
+    """Visual-only low-center charging contacts and rear warehouse shelf frame matching real lifter charger photo.
+
+    Collision geometry stays a single flat-faced box identical to SLAM's no-panels layout.
+    """
+    if name == "dock_a_charger":
+        # Front face at local x = -0.15 m (-X faces robot), rear flush against wall_east at local x = +0.15 m.
+        parts = [
+            ("vis_contact_recess", -0.146, 0.0, -0.125, 0.010, 0.220, 0.075, "0.24 0.26 0.28 1"),
+            ("vis_contact_bar_top", -0.151, 0.0, -0.105, 0.004, 0.080, 0.012, "0.78 0.52 0.30 1"),
+            ("vis_contact_bar_mid", -0.151, 0.0, -0.125, 0.004, 0.080, 0.012, "0.78 0.52 0.30 1"),
+            ("vis_contact_bar_bot", -0.151, 0.0, -0.145, 0.004, 0.080, 0.012, "0.78 0.52 0.30 1"),
+            ("vis_shelf_post_n", 0.130, 0.580, 0.700, 0.040, 0.040, 1.800, "0.80 0.82 0.84 1"),
+            ("vis_shelf_post_s", 0.130, -0.580, 0.700, 0.040, 0.040, 1.800, "0.80 0.82 0.84 1"),
+            ("vis_shelf_beam_lo", 0.130, 0.0, 0.260, 0.040, 1.200, 0.045, "0.82 0.84 0.86 1"),
+            ("vis_shelf_beam_hi", 0.130, 0.0, 0.960, 0.040, 1.200, 0.045, "0.82 0.84 0.86 1"),
+        ]
+    elif name == "dock_b_charger":
+        # Front face at local y = -0.15 m (-Y faces robot), rear flush against wall_north at local y = +0.15 m.
+        parts = [
+            ("vis_contact_recess", 0.0, -0.146, -0.125, 0.220, 0.010, 0.075, "0.24 0.26 0.28 1"),
+            ("vis_contact_bar_top", 0.0, -0.151, -0.105, 0.080, 0.004, 0.012, "0.78 0.52 0.30 1"),
+            ("vis_contact_bar_mid", 0.0, -0.151, -0.125, 0.080, 0.004, 0.012, "0.78 0.52 0.30 1"),
+            ("vis_contact_bar_bot", 0.0, -0.151, -0.145, 0.080, 0.004, 0.012, "0.78 0.52 0.30 1"),
+            ("vis_shelf_post_e", 0.580, 0.130, 0.700, 0.040, 0.040, 1.800, "0.80 0.82 0.84 1"),
+            ("vis_shelf_post_w", -0.580, 0.130, 0.700, 0.040, 0.040, 1.800, "0.80 0.82 0.84 1"),
+            ("vis_shelf_beam_lo", 0.0, 0.130, 0.260, 1.200, 0.040, 0.045, "0.82 0.84 0.86 1"),
+            ("vis_shelf_beam_hi", 0.0, 0.130, 0.960, 1.200, 0.040, 0.045, "0.82 0.84 0.86 1"),
+        ]
+    else:
+        return ""
+    lines = []
+    for vname, px, py, pz, sx, sy, sz, rgba in parts:
+        lines.append(
+            f'        <visual name="{vname}">\n'
+            f"          <pose>{px:.4f} {py:.4f} {pz:.4f} 0 0 0</pose>\n"
+            f"          <geometry><box><size>{sx:.4f} {sy:.4f} {sz:.4f}</size></box></geometry>\n"
+            f"          <material><ambient>{rgba}</ambient><diffuse>{rgba}</diffuse></material>\n"
+            f"        </visual>"
+        )
+    return "\n" + "\n".join(lines)
+
+
+def _box_model_xml(prop: BoxProp, extra_visuals_xml: str = "") -> str:
     return (
         f'    <model name="{prop.name}">\n'
         f"      <static>true</static>\n"
@@ -145,7 +202,7 @@ def _box_model_xml(prop: BoxProp) -> str:
         f'        <visual name="vis">\n'
         f"          <geometry><box><size>{prop.sx_m:.4f} {prop.sy_m:.4f} {prop.sz_m:.4f}</size></box></geometry>\n"
         f"          <material><ambient>{prop.rgba}</ambient><diffuse>{prop.rgba}</diffuse></material>\n"
-        f"        </visual>\n"
+        f"        </visual>{extra_visuals_xml}\n"
         f"      </link>\n"
         f"    </model>"
     )
@@ -219,11 +276,12 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
     has_custom_sides = spec.side_left_feature is not None or spec.side_right_feature is not None
 
     # Bay A (forward dock on East wall, w_yaw_b = 0 -> left=+y=North, right=-y=South)
+    charger_a_rgba = "0.68 0.71 0.74 1" if spec.free_standing_visual_details else "0.14 0.58 0.24 1"
     boxes.append(
         BoxProp(
             "dock_a_charger",
             round(bay_a_charger_face_x_m + 0.5 * CHARGER_DEPTH_M, 6), 0.0, 0.5 * CHARGER_HEIGHT_M,
-            CHARGER_DEPTH_M, CHARGER_WIDTH_M, CHARGER_HEIGHT_M, "0.14 0.58 0.24 1",
+            CHARGER_DEPTH_M, CHARGER_WIDTH_M, CHARGER_HEIGHT_M, charger_a_rgba,
         )
     )
     if has_custom_sides:
@@ -266,11 +324,12 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
         ])
 
     # Bay B (backward dock on North wall, w_yaw_b = -pi/2 -> left=+y=East, right=-y=West)
+    charger_b_rgba = "0.68 0.71 0.74 1" if spec.free_standing_visual_details else "0.14 0.42 0.72 1"
     boxes.append(
         BoxProp(
             "dock_b_charger",
             0.0, round(bay_b_charger_face_y_m + 0.5 * CHARGER_DEPTH_M, 6), 0.5 * CHARGER_HEIGHT_M,
-            CHARGER_WIDTH_M, CHARGER_DEPTH_M, CHARGER_HEIGHT_M, "0.14 0.42 0.72 1",
+            CHARGER_WIDTH_M, CHARGER_DEPTH_M, CHARGER_HEIGHT_M, charger_b_rgba,
         )
     )
     if has_custom_sides:
@@ -463,7 +522,13 @@ def build_world_boxes(spec: RobotDockSpec) -> tuple[list[BoxProp], dict]:
 
 
 def render_sdf(spec: RobotDockSpec, boxes: list[BoxProp]) -> str:
-    models_xml = "\n\n".join(_box_model_xml(b) for b in boxes)
+    models_xml = "\n\n".join(
+        _box_model_xml(
+            b,
+            _charger_visual_details_xml(b.name) if spec.free_standing_visual_details else "",
+        )
+        for b in boxes
+    )
     return f"""<?xml version="1.0"?>
 <sdf version="1.9">
   <world name="{spec.slug}">

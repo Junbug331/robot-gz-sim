@@ -56,6 +56,7 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                 ((-0.680, 0.120), (0.100, 0.750)),
                 "precision_docking_lifter",
             ),
+            ("precision_docking_lifter_nopanels", "lifter_amr", 0.020, 0.020, None, None, "precision_docking_lifter"),
             ("precision_docking_smart_cart_realgap", "trolley_cart", 0.917, 0.358, None, None, "precision_docking_smart_cart"),
         )
         for slug, expected_model, exp_gap_a, exp_gap_b, side_clears_lr, side_bx_lr, base_slug in cases:
@@ -165,6 +166,26 @@ class PrecisionDockingWorldsTest(unittest.TestCase):
                 else:
                     for side_name in ("dock_a_side_north", "dock_a_side_south", "dock_b_side_east", "dock_b_side_west"):
                         self.assertNotIn(side_name, box_map, f"{slug} must omit {side_name}")
+                    # Verify predock turning-field clearance (1.15 m circle at 0.80 m and 1.00 m before dock)
+                    # stays clear of all side/perimeter obstacles so the lifter's turning field is never tripped.
+                    if slug == "precision_docking_lifter_nopanels":
+                        for label, px, py in (
+                            ("dock_a_predock_0.8m", dock_a["x"] - 0.80, dock_a["y"]),
+                            ("dock_a_predock_1.0m", dock_a["x"] - 1.00, dock_a["y"]),
+                            ("dock_b_predock_0.8m", dock_b["x"], dock_b["y"] - 0.80),
+                            ("dock_b_predock_1.0m", dock_b["x"], dock_b["y"] - 1.00),
+                        ):
+                            for bname, bval in box_map.items():
+                                if bname in ("dock_a_charger", "dock_b_charger", "wall_east", "wall_north"):
+                                    continue
+                                dx = max(bval[0] - px, 0.0, px - bval[1])
+                                dy = max(bval[2] - py, 0.0, py - bval[3])
+                                dist = math.hypot(dx, dy)
+                                self.assertGreater(
+                                    dist,
+                                    1.15,
+                                    f"{slug} {label} has obstacle {bname} at {dist:.3f} m (<= 1.15 m turning field)",
+                                )
 
                 # Zero collision at dock A, dock B, spawn, all general nodes, and 0.5 m + 1.5 m pre-dock clear zones
                 all_boxes = [(v[0], v[1], v[2], v[3]) for v in box_map.values()]

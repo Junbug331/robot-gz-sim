@@ -1,0 +1,102 @@
+{
+  "nodes": [
+    {
+      "id": 1,
+      "name": "dock_forward_east",
+      "x": 4.0,
+      "y": 0.0,
+      "theta": 0.0,
+      "type": "charging",
+      "dock_direction": "forward",
+      "bypass": false
+    },
+    {
+      "id": 2,
+      "name": "dock_backward_north",
+      "x": 0.0,
+      "y": 3.0,
+      "theta": -1.5707963,
+      "type": "charging",
+      "dock_direction": "backward",
+      "bypass": false
+    },
+    {
+      "id": 3,
+      "name": "gen_hub",
+      "x": 0.0,
+      "y": 0.0,
+      "theta": null,
+      "type": "general",
+      "dock_direction": "none",
+      "bypass": false
+    },
+    {
+      "id": 4,
+      "name": "gen_south_east",
+      "x": 1.5,
+      "y": -2.0,
+      "theta": null,
+      "type": "general",
+      "dock_direction": "none",
+      "bypass": false
+    },
+    {
+      "id": 5,
+      "name": "gen_south_west",
+      "x": -1.3,
+      "y": -2.0,
+      "theta": null,
+      "type": "general",
+      "dock_direction": "none",
+      "bypass": false
+    },
+    {
+      "id": 6,
+      "name": "gen_west",
+      "x": -1.7,
+      "y": 0.3,
+      "theta": null,
+      "type": "general",
+      "dock_direction": "none",
+      "bypass": false
+    }
+  ],
+  "edges": [
+    {
+      "id": 1,
+      "from_id": 3,
+      "to_id": 1,
+      "type": "straight"
+    },
+    {
+      "id": 2,
+      "from_id": 3,
+      "to_id": 2,
+      "type": "straight"
+    },
+    {
+      "id": 3,
+      "from_id": 3,
+      "to_id": 4,
+      "type": "straight"
+    },
+    {
+      "id": 4,
+      "from_id": 4,
+      "to_id": 5,
+      "type": "straight"
+    },
+    {
+      "id": 5,
+      "from_id": 5,
+      "to_id": 6,
+      "type": "straight"
+    },
+    {
+      "id": 6,
+      "from_id": 6,
+      "to_id": 3,
+      "type": "straight"
+    }
+  ]
+}
