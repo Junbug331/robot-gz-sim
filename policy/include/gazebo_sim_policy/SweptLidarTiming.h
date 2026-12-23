@@ -241,6 +241,11 @@ struct SweptLidarNoiseConfig
             error = "edge stray offsets must be finite with 0 < min <= max";
             return false;
         }
+        if (!std::isfinite(stray_min_range_m) || stray_min_range_m < 0.0)
+        {
+            error = "stray_min_range_m must be finite and >= 0";
+            return false;
+        }
         if (!std::isfinite(edge_spot_half_div_rad) || edge_spot_half_div_rad < 0.0 ||
             !std::isfinite(edge_spot_half_aperture_m) || edge_spot_half_aperture_m < 0.0 ||
             (edge_spot_half_div_rad == 0.0 && edge_spot_half_aperture_m == 0.0))

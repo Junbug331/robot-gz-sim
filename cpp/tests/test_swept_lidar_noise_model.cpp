@@ -1427,12 +1427,18 @@ TEST(SweptLidarNoiseModelTest, StrayMinRangeFloorSuppressesNearFieldStraysOnlyWh
         applyEdgeStrayPass(cfg, s_str, rng2);
         applyMultipathBehindPass(cfg, s_mp, rng3);
 
-        // Near edge indices [1..5] stay untouched for all three passes.
-        for (std::size_t idx = 1u; idx <= 5u; ++idx)
+        // Near foreground beams (1.2 m < 3.0 m) stay untouched, and NO perturbed return falls below 3.0 m.
+        for (std::size_t idx = 2u; idx <= 4u; ++idx)
         {
             EXPECT_FLOAT_EQ(s_veil[idx], base[idx]);
             EXPECT_FLOAT_EQ(s_str[idx], base[idx]);
             EXPECT_FLOAT_EQ(s_mp[idx], base[idx]);
+        }
+        for (std::size_t idx = 0u; idx < base.size(); ++idx)
+        {
+            if (s_veil[idx] != base[idx]) EXPECT_GE(s_veil[idx], 3.0f);
+            if (s_str[idx] != base[idx]) EXPECT_GE(s_str[idx], 3.0f);
+            if (s_mp[idx] != base[idx]) EXPECT_GE(s_mp[idx], 3.0f);
         }
         // Far edge (4.5 m >= 3.0 m) still produces mixed/stray returns.
         EXPECT_NE(s_veil[9], base[9]);
