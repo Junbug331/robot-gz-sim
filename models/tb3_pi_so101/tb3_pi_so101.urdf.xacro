@@ -286,10 +286,11 @@
       topic="${fleet_imu_raw_topic}"
       enable_sensor="true"/>
 
-  <!-- SO-ARM101 5-DOF follower arm + 1-DOF revolute jaw gripper + wrist D435 (mounted on top of 101 mm deck). -->
+  <!-- SO-ARM101 5-DOF follower arm + 1-DOF revolute jaw gripper + wrist D435 (mounted on top of 101 mm deck,
+       165 mm behind the axle matching config/TurtleBot3-SO101 so shoulder_link clears the LDS housing). -->
   <xacro:so_arm101
       parent="base_link"
-      mount_xyz="-0.092 0.0 0.101"
+      mount_xyz="-0.165 0.0 0.101"
       mount_rpy="0 0 0"
       enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
       enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"

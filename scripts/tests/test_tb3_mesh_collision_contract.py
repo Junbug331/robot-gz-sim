@@ -300,10 +300,14 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
                 )
 
     def test_waffle_pi_arm_mount_height_and_lidar_parent(self) -> None:
-        for model in ("tb3_pi_omx", "tb3_pi_so101"):
+        expected_mounts = {
+            "tb3_pi_omx": "-0.092 0.0 0.101",
+            "tb3_pi_so101": "-0.165 0.0 0.101",
+        }
+        for model, mount_xyz in expected_mounts.items():
             with self.subTest(model=model):
                 txt = (MODELS_DIR / model / f"{model}.urdf.xacro").read_text(encoding="utf-8")
-                self.assertIn('mount_xyz="-0.092 0.0 0.101"', txt, f"{model} must mount arm on 101 mm deck")
+                self.assertIn(f'mount_xyz="{mount_xyz}"', txt, f"{model} must mount arm at {mount_xyz}")
                 self.assertNotIn('mount_xyz="-0.092 0.0 0.094"', txt)
                 m = re.search(
                     r'<xacro:tb3_lidar_2d\s+parent="([^"]+)"[^>]*xyz="([^"]+)"',

@@ -153,30 +153,65 @@ class Tb3LidarSelfOcclusionTests(unittest.TestCase):
             )
 
     def test_cpu_collision_arm_column_occludes_rear_sector_within_min_range(self) -> None:
-        # Check exact arm base collision box at LiDAR scan plane for all 3 TB3+arm models.
-        # (name, lidar_xyz, arm_mount_xyz, col_origin, col_size, expected_blocked_range_deg)
+        # Check exact arm base + turret collision boxes intersecting the LiDAR scan plane for all 3 TB3+arm models.
+        # Every box must strictly exclude the lidar_0 origin (preventing 360-deg self-occlusion!) while blocking
+        # only the rear arm sector inside min_range_m.
         models = [
-            ("tb3_pi_omx", (-0.024, 0.0, 0.132), (-0.092, 0.0, 0.101), (0.0, 0.0, 0.02025), (0.0470, 0.0290, 0.0405), (34.0, 38.0)),
-            ("tb3_burger_omx", (0.012, 0.0, 0.138), (-0.060, 0.0, 0.105), (0.0, 0.0, 0.02025), (0.0470, 0.0290, 0.0405), (31.0, 36.0)),
-            ("tb3_pi_so101", (-0.024, 0.0, 0.132), (-0.092, 0.0, 0.101), (0.0110, 0.0, 0.04255), (0.0840, 0.0520, 0.0541), (115.0, 125.0)),
+            (
+                "tb3_pi_omx",
+                (-0.024, 0.0, 0.132),
+                [
+                    # arm_link1_col on link1 at mount (-0.092, 0, 0.101)
+                    (-0.092 - 0.0235, -0.092 + 0.0235, -0.0145, 0.0145, 0.101, 0.1415),
+                ],
+                (34.0, 38.0),
+            ),
+            (
+                "tb3_burger_omx",
+                (0.012, 0.0, 0.138),
+                [
+                    # arm_link1_col on link1 at mount (-0.060, 0, 0.105)
+                    (-0.060 - 0.0235, -0.060 + 0.0235, -0.0145, 0.0145, 0.105, 0.1455),
+                ],
+                (31.0, 36.0),
+            ),
+            (
+                "tb3_pi_so101",
+                (-0.024, 0.0, 0.132),
+                [
+                    # arm_link_base_upper_col on arm_base_link at mount (-0.165, 0, 0.101)
+                    (-0.165 + 0.0110 - 0.0420, -0.165 + 0.0110 + 0.0420, -0.0260, 0.0260, 0.101 + 0.0155, 0.101 + 0.0696),
+                    # arm_link_shoulder_upper_col on shoulder_link (q0=0, shoulder_pan at (-0.12616, 0, 0.1634), R=diag(-1,1,-1))
+                    (-0.165 + 0.0388353 + 0.0177 - 0.0299, -0.165 + 0.0388353 + 0.0177 + 0.0299, -0.0198, 0.0198, 0.1634 - 0.0186 - 0.0276, 0.1634 - 0.0186 + 0.0276),
+                ],
+                (37.0, 44.0),
+            ),
         ]
-        for name, (ox, oy, oz), (mx, my, mz), (cx, cy, cz), (sx, sy, sz), (w_lo, w_hi) in models:
+        for name, (ox, oy, oz), boxes, (w_lo, w_hi) in models:
             with self.subTest(model=name):
-                x0, x1 = mx + cx - 0.5 * sx, mx + cx + 0.5 * sx
-                y0, y1 = my + cy - 0.5 * sy, my + cy + 0.5 * sy
-                z0, z1 = mz + cz - 0.5 * sz, mz + cz + 0.5 * sz
-                self.assertLess(z0, oz)
-                self.assertGreater(z1, oz)
+                for x0, x1, y0, y1, z0, z1 in boxes:
+                    self.assertLess(z0, oz)
+                    self.assertGreater(z1, oz)
+                    # Guard against 360-deg self-occlusion: lidar_0 origin must sit strictly outside every arm box.
+                    self.assertFalse(
+                        (x0 <= ox <= x1) and (y0 <= oy <= y1) and (z0 <= oz <= z1),
+                        f"{name}: lidar_0 origin ({ox},{oy},{oz}) lies inside arm box [{x0},{x1}]x[{y0},{y1}]x[{z0},{z1}]!",
+                    )
                 blocked_degs = []
                 blocked_dists = []
                 for deg in range(360):
                     rad = math.radians(deg)
-                    t = _ray_box_2d(ox, oy, math.cos(rad), math.sin(rad), x0, x1, y0, y1)
-                    if t is not None:
+                    best_t = None
+                    for x0, x1, y0, y1, _z0, _z1 in boxes:
+                        t = _ray_box_2d(ox, oy, math.cos(rad), math.sin(rad), x0, x1, y0, y1)
+                        if t is not None and (best_t is None or t < best_t):
+                            best_t = t
+                    if best_t is not None:
                         blocked_degs.append(deg)
-                        blocked_dists.append(t)
+                        blocked_dists.append(best_t)
                 self.assertIn(180, blocked_degs)
-                self.assertNotIn(0, blocked_degs)
+                for fwd_deg in (0, 15, 30, 330, 345):
+                    self.assertNotIn(fwd_deg, blocked_degs, f"{name}: forward ray {fwd_deg} deg must not be blocked")
                 self.assertGreaterEqual(len(blocked_degs), w_lo)
                 self.assertLessEqual(len(blocked_degs), w_hi)
                 self.assertLess(max(blocked_dists), 0.12, f"{name}: arm column must sit inside LDS-01 0.12 m min_range")

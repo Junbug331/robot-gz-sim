@@ -560,7 +560,7 @@ private:
         constexpr double kPi     = 3.141592653590;
         constexpr double kHalfPi = 1.570796326795;
 
-        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.092, 0.0, 0.101, 0.0, 0.0, 0.0);
+        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.165, 0.0, 0.101, 0.0, 0.0, 0.0);
         const Se3 base_T_shoulder = base_T_armbase *
                                     Se3::fromXyzRpy(0.0388353, -8.97657e-9, 0.0624, kPi, 0.0, -kPi) *
                                     Se3::rotZ(q_rad[0]);

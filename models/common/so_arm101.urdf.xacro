@@ -11,7 +11,7 @@
 
   <xacro:macro name="so_arm101" params="
       parent:=base_link
-      mount_xyz:='-0.092 0.0 0.101'
+      mount_xyz:='-0.165 0.0 0.101'
       mount_rpy:='0 0 0'
       enable_arm:=false
       enable_gripper:=false
