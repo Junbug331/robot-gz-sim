@@ -36,7 +36,7 @@
       xyz:='0 0 0'
       rpy:='0 0 0'
       topic_ns:=__default__
-      mass_kg:=0.097
+      mass_kg:=0.102
       enable_color:=false
       enable_depth:=false
       enable_infra1:=false

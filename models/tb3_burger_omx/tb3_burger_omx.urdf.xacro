@@ -96,7 +96,7 @@
   <xacro:arg name="enable_wt901_imu" default="true"/>
   <xacro:arg name="use_torque_control" default="true"/>
   <xacro:arg name="wheel_kp" default="0.15"/>
-  <xacro:arg name="wheel_ki" default="0.50"/>
+  <xacro:arg name="wheel_ki" default="3.7"/>
   <xacro:arg name="max_wheel_torque_nm" default="1.4"/>
   <xacro:arg name="wheel_drag_bias_left_nm" default="0.008"/>
   <xacro:arg name="wheel_drag_bias_right_nm" default="0.004"/>

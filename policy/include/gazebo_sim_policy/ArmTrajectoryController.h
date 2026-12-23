@@ -65,6 +65,7 @@ struct ArmControllerConfig
     double              settling_pos_eps_rad       = 0.005;  ///< [rad] (~0.29 deg; keeps MOVING high until settled)
     double              max_following_error_rad    = 0.20;   ///< [rad] (~11.5 deg; 0 disables protective collision stop)
     double              following_error_debounce_s = 0.05;   ///< [s] sustained tracking error before protective stop
+    double              overtravel_rad             = 0.0;    ///< [rad] allowed resting overtravel past [min_rad, max_rad] (e.g. 6 deg on SO-ARM101)
 };
 
 class ArmTrajectoryController
@@ -140,6 +141,19 @@ public:
             }
             if (!enabled_)
             {
+                const double over = std::max(0.0, cfg_.overtravel_rad);
+                if (over > 0.0)
+                {
+                    for (std::size_t i = 0; i < n; ++i)
+                    {
+                        if (!std::isfinite(q_meas[i]) || q_meas[i] < cfg_.min_rad[i] - over - 1e-6 ||
+                            q_meas[i] > cfg_.max_rad[i] + over + 1e-6)
+                        {
+                            why = "joint " + std::to_string(i) + " rests outside overtravel limits";
+                            return false;
+                        }
+                    }
+                }
                 enabled_            = true;
                 moving_to_goal_     = false;
                 braking_            = false;
@@ -236,11 +250,26 @@ public:
                 why = "speed fraction outside (0, 1]";
                 return false;
             }
-            // Closed interval [min_rad, max_rad]: exact limit accepted, limit + 1e-6 latches FAULT.
+            // Closed interval [min_rad, max_rad] when inside limits (exact limit accepted, limit + 1e-6
+            // latches FAULT). When overtravel_rad > 0 and a joint already rests within overtravel_rad
+            // past its soft limit, it may hold there or move back inward, never further outward.
+            const double over = std::max(0.0, cfg_.overtravel_rad);
             for (std::size_t i = 0; i < n; ++i)
             {
-                if (!std::isfinite(target_rad[i]) || target_rad[i] < cfg_.min_rad[i] ||
-                    target_rad[i] > cfg_.max_rad[i])
+                double low_ok  = cfg_.min_rad[i];
+                double high_ok = cfg_.max_rad[i];
+                if (over > 0.0)
+                {
+                    const double min_ext = cfg_.min_rad[i] - over;
+                    const double max_ext = cfg_.max_rad[i] + over;
+                    const double at_lo   = std::min(q_meas[i], q_ref_[i]);
+                    const double at_hi   = std::max(q_meas[i], q_ref_[i]);
+                    if (at_lo < cfg_.min_rad[i] && at_lo >= min_ext - 1e-6)
+                        low_ok = std::max(min_ext, at_lo) - 1e-6;
+                    if (at_hi > cfg_.max_rad[i] && at_hi <= max_ext + 1e-6)
+                        high_ok = std::min(max_ext, at_hi) + 1e-6;
+                }
+                if (!std::isfinite(target_rad[i]) || target_rad[i] < low_ok || target_rad[i] > high_ok)
                 {
                     fault_              = true;
                     has_pending_goal_   = false;
@@ -327,7 +356,9 @@ public:
                     q_dot_ref_[i] += (q_dot_ref_[i] > 0.0 ? -dv : dv);
                     any_moving = true;
                 }
-                q_ref_[i] = std::clamp(q_ref_[i] + q_dot_ref_[i] * dt_s, cfg_.min_rad[i], cfg_.max_rad[i]);
+                const double over = std::max(0.0, cfg_.overtravel_rad);
+                q_ref_[i] =
+                    std::clamp(q_ref_[i] + q_dot_ref_[i] * dt_s, cfg_.min_rad[i] - over, cfg_.max_rad[i] + over);
             }
             if (!any_moving)
             {
@@ -450,6 +481,7 @@ public:
     bool                       eStop() const { return e_stop_; }
     bool                       protectiveStop() const { return protective_stop_; }
     bool                       moving() const { return last_moving_; }
+    bool                       braking() const { return braking_; }
     const std::vector<double> &qRef() const { return q_ref_; }
     const std::vector<double> &qDotRef() const { return q_dot_ref_; }
 
@@ -458,10 +490,11 @@ private:
     {
         const std::size_t n = cfg_.init_pos_rad.size();
         if (q_meas.size() != n) return;
+        const double over = std::max(0.0, cfg_.overtravel_rad);
         for (std::size_t i = 0; i < n; ++i)
         {
             if (std::isfinite(q_meas[i]))
-                q_ref_[i] = std::clamp(q_meas[i], cfg_.min_rad[i], cfg_.max_rad[i]);
+                q_ref_[i] = std::clamp(q_meas[i], cfg_.min_rad[i] - over, cfg_.max_rad[i] + over);
         }
     }
 
