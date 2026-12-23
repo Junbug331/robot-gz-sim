@@ -670,6 +670,24 @@ class FleetSuiteTests(unittest.TestCase):
                 self.assertTrue(std1.parameters[0]["enable_gripper"])
                 self.assertEqual(std1.parameters[0]["arm_joint_names"], ["joint1", "joint2", "joint3", "joint4"])
 
+                # Verify gzs1 fleet omits fleet_clock_bridge, per-robot sensor_bridge, and standalone imu_noise_delay_node.
+                resolved_gzs1 = dict(resolved, transport_mode="gzs1", lidar_backend="swept")
+                fjson_gzs1 = os.path.join(td, "fleet_gzs1.json")
+                with open(fjson_gzs1, "w", encoding="utf-8") as fh:
+                    json.dump(resolved_gzs1, fh)
+                actions_gzs1 = fmod._build_fleet_actions(
+                    {"fleet_json": fjson_gzs1, "world": world, "headless": "true", "lidar_backend": "swept", "gpu_lidar_sub_sweeps": "10"}
+                )
+                self.assertEqual([n for n in actions_gzs1 if isinstance(n, _FakeNode) and n.executable == "parameter_bridge"], [])
+                g0_gzs1 = [n for n in [a for a in actions_gzs1 if isinstance(a, _FakeGroup)][0].actions if isinstance(n, _FakeNode)]
+                self.assertEqual([n for n in g0_gzs1 if n.executable == "parameter_bridge"], [])
+                self.assertEqual([n for n in g0_gzs1 if n.executable == "imu_noise_delay_node"], [])
+                link0_gzs1 = [n for n in g0_gzs1 if n.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertTrue(link0_gzs1.parameters[0]["embed_imu"])
+                self.assertEqual(link0_gzs1.parameters[0]["raw_gz_topic"], "/lifter_a/imu/raw")
+                rsp0_gzs1 = [n for n in g0_gzs1 if n.executable == "robot_state_publisher"][0]
+                self.assertFalse(rsp0_gzs1.parameters[0]["use_sim_time"])
+
             # container_launch.sh forwards lidar_backend in fleet launch branch too.
             with open(os.path.join(SIM_DIR, "docker", "container_launch.sh"), encoding="utf-8") as fh:
                 claunch = fh.read()

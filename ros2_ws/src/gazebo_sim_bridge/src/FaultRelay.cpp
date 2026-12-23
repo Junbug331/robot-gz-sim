@@ -11,6 +11,12 @@
 namespace gazebo_sim_bridge
 {
 
+void GazeboSimLinkBridge::setDirectImuFaultCallback(std::function<void(const std::string &)> cb)
+{
+    std::lock_guard<std::mutex> lock(direct_imu_fault_mtx_);
+    direct_imu_fault_cb_ = std::move(cb);
+}
+
 void GazeboSimLinkBridge::handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
                                             std::shared_ptr<srv::InjectFault::Response> res)
 {
@@ -53,8 +59,19 @@ void GazeboSimLinkBridge::handleInjectFault(const std::shared_ptr<srv::InjectFau
     const auto pub_imu = [&](double gz_step, double ax_step, int silence, double d) {
         std::ostringstream os;
         os << gz_step << " " << ax_step << " " << silence << " " << d;
+        const std::string payload = os.str();
+        std::function<void(const std::string &)> direct_cb;
+        {
+            std::lock_guard<std::mutex> lock(direct_imu_fault_mtx_);
+            direct_cb = direct_imu_fault_cb_;
+        }
+        if (direct_cb)
+        {
+            direct_cb(payload);
+            return;
+        }
         std_msgs::msg::String m;
-        m.data = os.str();
+        m.data = payload;
         imu_fault_pub_->publish(m);
     };
 

@@ -177,6 +177,7 @@ private:
 
     std::mutex              marker_mutex_;
     std::condition_variable marker_wake_;
+    bool                    marker_disabled_headless_ = false;
     bool                    marker_stop_   = false;
     bool                    marker_active_ = false;
     gz::math::Pose3d        world_T_marker_lidar_{};

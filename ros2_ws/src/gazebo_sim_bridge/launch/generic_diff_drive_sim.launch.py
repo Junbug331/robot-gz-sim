@@ -40,11 +40,12 @@ from launch_lib.model_loader import (
     resolve_d455_min_depth_m as _resolve_d455_min_depth_m,
     xacro_declares_arg as _xacro_declares_arg,
 )
-from launch_lib.xacro_spawn import build_xacro_and_spawn_actions
+from launch_lib.xacro_spawn import build_rsp_shutdown_handler, build_xacro_and_spawn_actions
 from launch_lib.sensor_nodes import (
     build_depth_and_camera_actions,
     build_gpu_lidar_actions,
     build_imu_node,
+    build_imu_params,
     resolve_arg,
     resolve_sensor_options,
 )
@@ -225,6 +226,7 @@ def _build_robot_nodes(context, *args, **kwargs):
     xacro_path, rsp_node, spawn_entity = build_xacro_and_spawn_actions(
         context, robot, MODELS_ROOT, defaults, kinematics, derived_seeds, sensor_opts, spawn_pose,
         LaunchConfiguration=LaunchConfiguration, Command=Command, ParameterValue=ParameterValue, Node=Node,
+        use_sim_time=use_ros2,
     )
 
     orgo_deck_on = os.environ.get("GAZEBO_SIM_ORGO_DECK", "false").lower() == "true"
@@ -236,30 +238,71 @@ def _build_robot_nodes(context, *args, **kwargs):
         ExecuteProcess=ExecuteProcess,
         get_package_share_directory=get_package_share_directory,
     )
+    embed_imu_in_bridge = use_gzs1 and not use_ros2
     imu_remappings = [("/gazebo_sim/imu", "/imu")] if (use_ros2 and not use_gzs1) else []
     imu_secondary_topic = "/imu" if (use_ros2 and use_gzs1) else ""
-    imu_node = build_imu_node(
-        defaults,
-        derived_seeds,
-        sensor_opts["imu_latency_s"],
-        imu_remappings,
-        Node=Node,
-        use_sim_time_stamp=use_ros2,
-        secondary_output_topic=imu_secondary_topic,
-        robot=robot,
-        kinematics=kinematics,
-        sensor_opts=sensor_opts,
-    )
 
     actions = [
         *build_seed_env_actions(derived_seeds, SetEnvironmentVariable=SetEnvironmentVariable),
-        *gz_actions,
-        rsp_node,
-        spawn_entity,
-        imu_node,
     ]
-    if use_gzs1:
-        actions.append(build_gzs1_link_bridge_node(robot, kinematics, sensor_opts, Node=Node))
+    if headless:
+        actions.append(SetEnvironmentVariable("GAZEBO_SIM_HEADLESS", "1"))
+    if use_ros2:
+        actions.append(
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                arguments=[
+                    "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
+                    "/imu/raw@sensor_msgs/msg/Imu[gz.msgs.IMU",
+                ],
+                remappings=[("/imu/raw", "/gazebo_sim/imu_raw")],
+                output="screen",
+            )
+        )
+    actions.extend([*gz_actions, rsp_node, spawn_entity])
+    if not use_ros2:
+        actions.extend(
+            build_rsp_shutdown_handler(
+                spawn_entity,
+                rsp_node,
+                RegisterEventHandler=RegisterEventHandler,
+                OnProcessExit=OnProcessExit,
+                EmitEvent=EmitEvent,
+            )
+        )
+    if embed_imu_in_bridge:
+        embedded_imu_params = build_imu_params(
+            defaults,
+            derived_seeds,
+            sensor_opts["imu_latency_s"],
+            use_sim_time_stamp=False,
+            raw_gz_topic="/imu/raw",
+            robot=robot,
+            kinematics=kinematics,
+            sensor_opts=sensor_opts,
+        )
+        actions.append(
+            build_gzs1_link_bridge_node(
+                robot, kinematics, sensor_opts, Node=Node, embedded_imu_params=embedded_imu_params
+            )
+        )
+    else:
+        imu_node = build_imu_node(
+            defaults,
+            derived_seeds,
+            sensor_opts["imu_latency_s"],
+            imu_remappings,
+            Node=Node,
+            use_sim_time_stamp=use_ros2,
+            secondary_output_topic=imu_secondary_topic,
+            robot=robot,
+            kinematics=kinematics,
+            sensor_opts=sensor_opts,
+        )
+        actions.append(imu_node)
+        if use_gzs1:
+            actions.append(build_gzs1_link_bridge_node(robot, kinematics, sensor_opts, Node=Node))
     if use_ros2:
         actions.extend(_build_ros2_transport_nodes(kinematics, sensor_opts))
     actions.extend(
@@ -288,21 +331,10 @@ def generate_launch_description():
         default_value="gzs1",
         description="External transport front-end: gzs1 (ZeroMQ GZS1 wire protocol), ros2 (standard Nav2/SLAM topics), or both.",
     )
-    gz_bridge = Node(
-        package="ros_gz_bridge",
-        executable="parameter_bridge",
-        arguments=[
-            "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
-            "/imu/raw@sensor_msgs/msg/Imu[gz.msgs.IMU",
-        ],
-        remappings=[("/imu/raw", "/gazebo_sim/imu_raw")],
-        output="screen",
-    )
     return LaunchDescription(
         [
             transport_mode_arg,
             *declare_extra_launch_arguments(WORLDS_ROOT, DeclareLaunchArgument=DeclareLaunchArgument),
-            gz_bridge,
             OpaqueFunction(function=_build_robot_nodes),
         ]
     )

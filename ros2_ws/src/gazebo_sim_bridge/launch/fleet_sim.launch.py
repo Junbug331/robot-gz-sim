@@ -26,6 +26,7 @@ from launch.actions import (
     GroupAction,
     OpaqueFunction,
     RegisterEventHandler,
+    SetEnvironmentVariable,
 )
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
@@ -40,6 +41,7 @@ from launch_lib.model_loader import (
     xacro_declares_arg as _xacro_declares_arg,
 )
 from launch_lib.transport_nodes import build_ros2_adapter_params
+from launch_lib.xacro_spawn import build_rsp_shutdown_handler
 from launch_lib.world_setup import (
     ensure_world_plugins as _ensure_world_plugins,
     ensure_world_sensors_plugin as _ensure_world_sensors_plugin,
@@ -101,28 +103,31 @@ def _build_fleet_actions(context, *args, **kwargs):
     gz_cmd.append(world_path)
     gz_proc = ExecuteProcess(cmd=gz_cmd, output="screen")
 
-    # Shared /clock bridge (single authoritative simulation clock for the entire fleet).
-    clock_bridge = Node(
-        package="ros_gz_bridge",
-        executable="parameter_bridge",
-        name="fleet_clock_bridge",
-        arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
-        output="screen",
-        respawn=True,
-        respawn_delay=1.0,
-    )
-
-    actions = [
-        gz_proc,
-        clock_bridge,
+    actions = []
+    if headless:
+        actions.append(SetEnvironmentVariable("GAZEBO_SIM_HEADLESS", "1"))
+    actions.append(gz_proc)
+    if use_ros2:
+        # Shared /clock bridge (single authoritative simulation clock for ROS 2 fleet nodes).
+        clock_bridge = Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            name="fleet_clock_bridge",
+            arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+            output="screen",
+            respawn=True,
+            respawn_delay=1.0,
+        )
+        actions.append(clock_bridge)
+    actions.append(
         # Failure isolation: ONLY gz sim server exit shuts down the fleet.
         RegisterEventHandler(
             OnProcessExit(
                 target_action=gz_proc,
                 on_exit=[EmitEvent(event=Shutdown(reason="Gazebo server exited"))],
             )
-        ),
-    ]
+        )
+    )
 
     # Cache generated body_visual_xacro per model stem (e.g. trolley_cart) once for the whole fleet.
     body_vis_cache: dict[str, str] = {}
@@ -197,12 +202,12 @@ def _build_fleet_actions(context, *args, **kwargs):
             parameters=[
                 {
                     "robot_description": robot_description,
-                    "use_sim_time": True,
+                    "use_sim_time": use_ros2,
                     "frame_prefix": f"{rname}/",
                 }
             ],
             output="screen",
-            respawn=True,
+            respawn=use_ros2,
             respawn_delay=1.0,
         )
 
@@ -221,8 +226,12 @@ def _build_fleet_actions(context, *args, **kwargs):
             output="screen",
         )
 
-        bridge_args = [f"{ns}/imu/raw@sensor_msgs/msg/Imu[gz.msgs.IMU"]
-        bridge_remaps = [(f"{ns}/imu/raw", f"{ns}/imu_raw")]
+        embed_imu_in_bridge = use_gzs1 and not use_ros2
+        bridge_args = []
+        bridge_remaps = []
+        if not embed_imu_in_bridge:
+            bridge_args.append(f"{ns}/imu/raw@sensor_msgs/msg/Imu[gz.msgs.IMU")
+            bridge_remaps.append((f"{ns}/imu/raw", f"{ns}/imu_raw"))
         if robot_use_gpu_lidar:
             bridge_args.extend(
                 [
@@ -254,67 +263,79 @@ def _build_fleet_actions(context, *args, **kwargs):
                     bridge_args.append(f"{img_t}@sensor_msgs/msg/Image[gz.msgs.Image")
                     bridge_args.append(f"{info_t}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo")
 
-        gz_sensor_bridge = Node(
-            package="ros_gz_bridge",
-            executable="parameter_bridge",
-            name="sensor_bridge",
-            arguments=bridge_args,
-            remappings=bridge_remaps,
-            output="screen",
-            respawn=True,
-            respawn_delay=1.0,
-        )
-
         imu_out_topic = f"{ns}/imu"
-        imu_node = Node(
-            package="gazebo_sim_bridge",
-            executable="imu_noise_delay_node",
-            parameters=[
-                {
-                    "raw_topic": f"{ns}/imu_raw",
-                    "out_topic": imu_out_topic,
-                    "frame_prefix": f"{rname}/",
-                    "fault_topic": f"{ns}/fault/imu",
-                    "reset_topic": f"{ns}/reset",
-                    "noise_seed": int(seeds["imu_model"]),
-                    "jitter_seed": int(seeds["imu_jitter"]),
-                    "stamp_latency_s": float(defaults["imu_latency_s"]),
-                    "latency_jitter_s": defaults["imu_latency_jitter_s"],
-                    "use_sim_time_stamp": use_ros2,
-                    "host_clock_rate_scale": not use_ros2,
-                    "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
-                    "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
-                    "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
-                    "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
-                    "accel_bias_rw_bound_mps2": defaults["imu_accel_bias_rw_bound_mps2"],
-                    "gyro_bias_rw_bound_rad_s": defaults["imu_gyro_bias_rw_bound_rad_s"],
-                    "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
-                    "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
-                    "accel_bias_m_s2": list(defaults["imu_accel_bias_m_s2"]),
-                    "gyro_bias_rad_s": list(defaults["imu_gyro_bias_rad_s"]),
-                    "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
-                    "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
-                    "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
-                    "accel_quant_mps2": defaults["imu_accel_quant_mps2"],
-                    "gyro_quant_rad_s": defaults["imu_gyro_quant_rad_s"],
-                    "reports_orientation": defaults["imu_reports_orientation"],
-                    "accel_scale": defaults["imu_accel_scale"],
-                    "gyro_scale": defaults["imu_gyro_scale"],
-                    "mount_rpy_rad": list(defaults["imu_mount_rpy_rad"]),
-                    "vib_accel_per_mps": defaults["imu_vib_accel_per_mps"],
-                    "vib_gyro_per_mps": defaults["imu_vib_gyro_per_mps"],
-                    "vib_lift_accel_mps2": defaults["imu_vib_lift_accel_mps2"],
-                    "wheel_state_gz_topic": f"{ns}/wheel_state",
-                    "wheel_radius_m": kin["wheel_radius_m"],
-                    "wheel_separation_m": kin["wheel_separation_m"],
-                }
-            ],
-            output="screen",
-            respawn=True,
-            respawn_delay=1.0,
-        )
+        imu_params = {
+            "raw_topic": f"{ns}/imu_raw",
+            "out_topic": imu_out_topic,
+            "frame_prefix": f"{rname}/",
+            "fault_topic": f"{ns}/fault/imu",
+            "reset_topic": f"{ns}/reset",
+            "noise_seed": int(seeds["imu_model"]),
+            "jitter_seed": int(seeds["imu_jitter"]),
+            "stamp_latency_s": float(defaults["imu_latency_s"]),
+            "latency_jitter_s": defaults["imu_latency_jitter_s"],
+            "use_sim_time_stamp": use_ros2,
+            "host_clock_rate_scale": not use_ros2,
+            "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
+            "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
+            "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
+            "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
+            "accel_bias_rw_bound_mps2": defaults["imu_accel_bias_rw_bound_mps2"],
+            "gyro_bias_rw_bound_rad_s": defaults["imu_gyro_bias_rw_bound_rad_s"],
+            "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
+            "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
+            "accel_bias_m_s2": list(defaults["imu_accel_bias_m_s2"]),
+            "gyro_bias_rad_s": list(defaults["imu_gyro_bias_rad_s"]),
+            "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
+            "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
+            "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
+            "accel_quant_mps2": defaults["imu_accel_quant_mps2"],
+            "gyro_quant_rad_s": defaults["imu_gyro_quant_rad_s"],
+            "reports_orientation": defaults["imu_reports_orientation"],
+            "accel_scale": defaults["imu_accel_scale"],
+            "gyro_scale": defaults["imu_gyro_scale"],
+            "mount_rpy_rad": list(defaults["imu_mount_rpy_rad"]),
+            "vib_accel_per_mps": defaults["imu_vib_accel_per_mps"],
+            "vib_gyro_per_mps": defaults["imu_vib_gyro_per_mps"],
+            "vib_lift_accel_mps2": defaults["imu_vib_lift_accel_mps2"],
+            "wheel_state_gz_topic": f"{ns}/wheel_state",
+            "wheel_radius_m": kin["wheel_radius_m"],
+            "wheel_separation_m": kin["wheel_separation_m"],
+        }
 
-        group_nodes = [PushRosNamespace(rname), rsp_node, spawn_node, gz_sensor_bridge, imu_node]
+        group_nodes = [PushRosNamespace(rname), rsp_node, spawn_node]
+        if bridge_args:
+            gz_sensor_bridge = Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                name="sensor_bridge",
+                arguments=bridge_args,
+                remappings=bridge_remaps,
+                output="screen",
+                respawn=True,
+                respawn_delay=1.0,
+            )
+            group_nodes.append(gz_sensor_bridge)
+        if not embed_imu_in_bridge:
+            imu_node = Node(
+                package="gazebo_sim_bridge",
+                executable="imu_noise_delay_node",
+                parameters=[imu_params],
+                output="screen",
+                respawn=True,
+                respawn_delay=1.0,
+            )
+            group_nodes.append(imu_node)
+        if not use_ros2:
+            actions.extend(
+                build_rsp_shutdown_handler(
+                    spawn_node,
+                    rsp_node,
+                    RegisterEventHandler=RegisterEventHandler,
+                    OnProcessExit=OnProcessExit,
+                    EmitEvent=EmitEvent,
+                )
+            )
 
         if robot_use_gpu_lidar:
             composer_script = resolve_bridge_script("gpu_lidar_swept_composer.py", __file__, get_package_share_directory)
@@ -427,6 +448,10 @@ def _build_fleet_actions(context, *args, **kwargs):
                     link_params["camera1_device_id"] = int(cam1.device_id)
                     link_params["camera1_topic"] = cam1.topic
                     link_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
+            if embed_imu_in_bridge:
+                link_params["embed_imu"] = True
+                link_params.update(imu_params)
+                link_params["raw_gz_topic"] = f"{ns}/imu/raw"
             link_bridge = Node(
                 package="gazebo_sim_bridge",
                 executable="gazebo_sim_link_bridge_node",

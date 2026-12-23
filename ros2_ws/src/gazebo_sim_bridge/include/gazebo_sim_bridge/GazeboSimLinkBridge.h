@@ -9,6 +9,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -80,6 +81,12 @@ public:
     rclcpp::CallbackGroup::SharedPtr cmdCallbackGroup() const { return cmd_cb_group_; }
     rclcpp::CallbackGroup::SharedPtr serviceCallbackGroup() const { return service_cb_group_; }
 
+    bool embedImuEnabled() const noexcept { return embed_imu_; }
+    bool enableDepthEnabled() const noexcept { return enable_depth_; }
+    const std::atomic<double> *simRatePtr() const noexcept { return &current_sim_rate_; }
+    void onDirectImu(const sensor_msgs::msg::Imu &msg);
+    void setDirectImuFaultCallback(std::function<void(const std::string &)> cb);
+
 private:
     void *bindSocket(int zmq_type, const std::string &endpoint);
     void  closeZmqSockets();
@@ -99,6 +106,7 @@ private:
     void onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg);
+    void handleImuSample(const sensor_msgs::msg::Imu &msg);
     void runCommandPollLoop();
     void runWheelCmdTraceWriterLoop();
     void pollWheelCommands();
@@ -149,11 +157,13 @@ private:
     std::mutex arm_pub_mtx_;
     std::mutex gripper_pub_mtx_;
     std::mutex gt_pub_mtx_;
+    std::mutex gt_build_mtx_;
     std::mutex contacts_mtx_;
     std::mutex wc_contacts_mtx_;
     std::mutex lidar_bias_mtx_;
     std::mutex people_truth_mtx_;
     std::mutex clock_pub_mtx_;
+    std::mutex direct_imu_fault_mtx_;
     std::mutex depth0_pub_mtx_;
     std::mutex depth1_pub_mtx_;
     std::mutex camera0_pub_mtx_;
@@ -171,6 +181,10 @@ private:
     std::array<LidarScanPayload, 2>    lidar_payload_scratch_;
     std::array<std::vector<uint8_t>, 2> depth_send_buf_;
     std::array<std::vector<uint8_t>, 2> camera_send_buf_;
+    std::string                         gt_contacts_suffix_scratch_;
+    std::string                         gt_wc_suffix_scratch_;
+    std::string                         gt_extra_suffix_scratch_;
+    std::vector<gazebo_sim::ParsedPersonTruth> gt_people_scratch_;
 
     struct CameraStreamConfig
     {
@@ -243,10 +257,15 @@ private:
     std::atomic<bool>            camera_encode_stop_{false};
     std::array<std::thread, 2>   camera_encode_threads_;
 
+    bool              embed_imu_{false};
+    bool              enable_depth_{false};
     bool              expect_lidar0_{true};
     bool              expect_lidar1_{false};
     bool              expect_camera0_{false};
     bool              expect_camera1_{false};
+    std::atomic<bool> clock_pub_enabled_{false};
+    std::atomic<bool> has_any_lidar_bias_{false};
+    std::atomic<bool> has_any_people_truth_{false};
     std::atomic<bool> wheel_first_frame_ready_{false};
     std::atomic<bool> lidar0_first_frame_ready_{false};
     std::atomic<bool> lidar1_first_frame_ready_{false};
@@ -312,6 +331,7 @@ private:
     rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr   depth_info_sub_[2];
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr        depth_sub_[2];
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr   imu_sub_;
+    std::function<void(const std::string &)>                 direct_imu_fault_cb_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      imu_fault_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr      ros_lidar_fault_pub_;
     rclcpp::Service<srv::InjectFault>::SharedPtr             fault_srv_;

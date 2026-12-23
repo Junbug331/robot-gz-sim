@@ -127,7 +127,7 @@ struct SharedWorldCache
     std::shared_ptr<const std::vector<std::string>> dynamic_link_names;
     int64_t                                         dynamic_sim_ns  = -1;
     const void                                     *dynamic_updater = nullptr;
-    std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
+    std::shared_ptr<std::vector<RayCollider>>       dynamic_colliders;
 };
 
 SharedWorldCache &sharedWorldCache()
@@ -265,10 +265,14 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
 void refreshDynamicColliders(SharedWorldCache &cache, const gz::sim::EntityComponentManager &ecm,
                              int64_t sim_ns, const void *caller_tag)
 {
-    bool any_changed = !cache.dynamic_colliders ||
-                       cache.dynamic_colliders->size() != cache.dynamic_entries.size();
-    for (auto &entry : cache.dynamic_entries)
+    const bool can_update_in_place =
+        cache.dynamic_colliders &&
+        cache.dynamic_colliders.use_count() == 1 &&
+        cache.dynamic_colliders->size() == cache.dynamic_entries.size();
+    bool any_changed = !can_update_in_place;
+    for (std::size_t idx = 0u; idx < cache.dynamic_entries.size(); ++idx)
     {
+        auto            &entry = cache.dynamic_entries[idx];
         gz::math::Pose3d world_T_col;
         if (entry.direct_link_child)
         {
@@ -287,11 +291,18 @@ void refreshDynamicColliders(SharedWorldCache &cache, const gz::sim::EntityCompo
             entry.cached_collider  = buildColliderFromWorldPose(entry.kind, world_T_col, entry.dims, entry.owner_model);
             entry.last_world_T_col = world_T_col;
             entry.has_cached       = true;
-            any_changed            = true;
+            if (can_update_in_place)
+            {
+                (*cache.dynamic_colliders)[idx] = entry.cached_collider;
+            }
+            else
+            {
+                any_changed = true;
+            }
         }
     }
 
-    if (any_changed)
+    if (!can_update_in_place && any_changed)
     {
         auto dyn = std::make_shared<std::vector<RayCollider>>();
         dyn->reserve(cache.dynamic_entries.size());

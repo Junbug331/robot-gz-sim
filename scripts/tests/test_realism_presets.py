@@ -186,19 +186,33 @@ class RealismPresetsTests(unittest.TestCase):
             world = pathlib.Path(tmp) / "world.sdf"
             world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
             with _load_launch_module() as mod:
+                def _imu_params(actions: list) -> dict:
+                    standalone = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"]
+                    if standalone:
+                        return standalone[0].parameters[0]
+                    bridge = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
+                    self.assertTrue(bridge.parameters[0].get("embed_imu"))
+                    return bridge.parameters[0]
+
                 act_empty = mod._build_robot_nodes(_base_ctx("lifter_amr", world))
                 act_ideal = mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="ideal"))
-                imu_empty = [a for a in act_empty if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
-                imu_ideal = [a for a in act_ideal if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
-                self.assertEqual(imu_empty.parameters[0], imu_ideal.parameters[0])
-                self.assertEqual(imu_ideal.parameters[0]["accel_quant_mps2"], 0.0)
-                self.assertEqual(imu_ideal.parameters[0]["gyro_quant_rad_s"], 0.0)
-                self.assertEqual(imu_ideal.parameters[0]["delivery_jitter_std_s"], 0.0)
-                self.assertEqual(imu_ideal.parameters[0]["accel_bias_rw_bound_mps2"], 0.0)
+                # Headless gzs1 embeds IMU inside gazebo_sim_link_bridge_node, skips parameter_bridge,
+                # and avoids use_sim_time on robot_state_publisher.
+                self.assertEqual([a for a in act_ideal if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"], [])
+                self.assertEqual([a for a in act_ideal if isinstance(a, _FakeNode) and a.executable == "parameter_bridge"], [])
+                rsp_ideal = [a for a in act_ideal if isinstance(a, _FakeNode) and a.executable == "robot_state_publisher"][0]
+                self.assertFalse(rsp_ideal.parameters[0]["use_sim_time"])
+                imu_empty_p = _imu_params(act_empty)
+                imu_ideal_p = _imu_params(act_ideal)
+                self.assertEqual(imu_empty_p, imu_ideal_p)
+                self.assertEqual(imu_ideal_p["raw_gz_topic"], "/imu/raw")
+                self.assertEqual(imu_ideal_p["accel_quant_mps2"], 0.0)
+                self.assertEqual(imu_ideal_p["gyro_quant_rad_s"], 0.0)
+                self.assertEqual(imu_ideal_p["delivery_jitter_std_s"], 0.0)
+                self.assertEqual(imu_ideal_p["accel_bias_rw_bound_mps2"], 0.0)
 
                 act_std = mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="standard"))
-                imu_std = [a for a in act_std if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
-                p_std = imu_std.parameters[0]
+                p_std = _imu_params(act_std)
                 self.assertAlmostEqual(p_std["accel_quant_mps2"], 0.004789, places=6)
                 self.assertAlmostEqual(p_std["gyro_quant_rad_s"], 0.0010653, places=7)
                 self.assertAlmostEqual(p_std["accel_bias_rw_bound_mps2"], 0.049, places=5)
@@ -214,8 +228,7 @@ class RealismPresetsTests(unittest.TestCase):
                 act_ov = mod._build_robot_nodes(
                     _base_ctx("lifter_amr", world, realism="standard", imu_delivery_jitter_std_s="0.0009")
                 )
-                imu_ov = [a for a in act_ov if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
-                self.assertAlmostEqual(imu_ov.parameters[0]["delivery_jitter_std_s"], 0.0009, places=6)
+                self.assertAlmostEqual(_imu_params(act_ov)["delivery_jitter_std_s"], 0.0009, places=6)
 
                 # Verify xacro command receives zero realism LiDAR overrides in ideal/nominal,
                 # and forwards edge_stray / baseline_dropout / low_remission_dropout / period_jitter
@@ -279,21 +292,25 @@ class RealismPresetsTests(unittest.TestCase):
                     _base_ctx("trolley_cart", world, realism="high", body_visual_xacro=str(body_vis))
                 )
                 self.assertIn("lidar_bearing_scale_error:=0.0077", _xacro_tokens(act_cart_high))
-                cart_imu = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
-                self.assertAlmostEqual(cart_imu.parameters[0]["accel_bias_init_std_mps2"], 0.20, places=5)
-                self.assertAlmostEqual(cart_imu.parameters[0]["vib_accel_per_mps"], 0.44, places=5)
-                self.assertTrue(cart_imu.parameters[0]["host_clock_rate_scale"])
+                cart_imu_p = _imu_params(act_cart)
+                self.assertAlmostEqual(cart_imu_p["accel_bias_init_std_mps2"], 0.20, places=5)
+                self.assertAlmostEqual(cart_imu_p["vib_accel_per_mps"], 0.44, places=5)
+                self.assertTrue(cart_imu_p["host_clock_rate_scale"])
                 cart_bridge = [a for a in act_cart if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
                 self.assertTrue(cart_bridge.parameters[0]["imu_rate_scaled_upstream"])
 
-                # In transport_mode=both, ImuNoiseDelayNode keeps sim-time unscaled for ROS2 and bridge scales GZS1.
+                # In transport_mode=both, ImuNoiseDelayNode stays standalone with parameter_bridge for ROS2.
                 act_both = mod._build_robot_nodes(
                     _base_ctx("trolley_cart", world, transport_mode="both", body_visual_xacro=str(body_vis))
                 )
                 both_imu = [a for a in act_both if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
                 both_bridge = [a for a in act_both if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0]
+                self.assertGreaterEqual(
+                    len([a for a in act_both if isinstance(a, _FakeNode) and a.executable == "parameter_bridge"]), 1
+                )
                 self.assertFalse(both_imu.parameters[0]["host_clock_rate_scale"])
                 self.assertFalse(both_bridge.parameters[0]["imu_rate_scaled_upstream"])
+                self.assertFalse(both_bridge.parameters[0].get("embed_imu", False))
 
                 # wheel_kp / wheel_ki launch args forward to xacro when non-empty and stay omitted by default.
                 self.assertFalse(any(t.startswith("wheel_kp:=") or t.startswith("wheel_ki:=") for t in cart_toks))
@@ -306,10 +323,10 @@ class RealismPresetsTests(unittest.TestCase):
 
                 # TB3 OpenCR standstill IMU defaults (48.3 Hz, pitch gyro bias, accel scale/std) reach ImuNoiseDelayNode.
                 act_tb3 = mod._build_robot_nodes(_base_ctx("tb3_pi_omx", world))
-                tb3_imu = [a for a in act_tb3 if isinstance(a, _FakeNode) and a.executable == "imu_noise_delay_node"][0]
-                self.assertAlmostEqual(tb3_imu.parameters[0]["accel_noise_std_mps2"], 0.0495, places=5)
-                self.assertAlmostEqual(tb3_imu.parameters[0]["accel_scale"], 1.0202, places=4)
-                self.assertAlmostEqual(tb3_imu.parameters[0]["gyro_bias_rad_s"][1], -0.00612, places=5)
+                tb3_imu_p = _imu_params(act_tb3)
+                self.assertAlmostEqual(tb3_imu_p["accel_noise_std_mps2"], 0.0495, places=5)
+                self.assertAlmostEqual(tb3_imu_p["accel_scale"], 1.0202, places=4)
+                self.assertAlmostEqual(tb3_imu_p["gyro_bias_rad_s"][1], -0.00612, places=5)
                 # Nominal TB3 omits arm_use_torque_control; realistic enables it; explicit false overrides preset.
                 tb3_nom_toks = _xacro_tokens(act_tb3)
                 self.assertFalse(any(t.startswith("arm_use_torque_control:=") for t in tb3_nom_toks))

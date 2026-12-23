@@ -2875,4 +2875,144 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeGroundTruthLogsLidarRangeBiasPerSensor)
     zmq_ctx_term(zctx);
 }
 
+TEST_F(BridgeTimingTest, EmbeddedDirectGzImuMatchesRosBridgedBitForBitAndSupportsFaults)
+{
+    // Verify that ImuNoiseDelayNode fed directly via gz::msgs::IMU + DirectImuCallback +
+    // external_sim_rate produces bit-for-bit identical accel/gyro/orientation/frame_id as
+    // standalone ROS sensor_msgs::msg::Imu input with the same seed.
+    std::vector<sensor_msgs::msg::Imu> ros_out;
+    std::vector<sensor_msgs::msg::Imu> gz_out;
+    std::mutex                         out_mtx;
+    std::condition_variable            out_cv;
+
+    const std::vector<rclcpp::Parameter> common_params{
+        rclcpp::Parameter("noise_seed", 4242),
+        rclcpp::Parameter("jitter_seed", 7777),
+        rclcpp::Parameter("stamp_latency_s", 0.0),
+        rclcpp::Parameter("latency_jitter_s", 0.0),
+        rclcpp::Parameter("use_sim_time_stamp", true),
+        rclcpp::Parameter("host_clock_rate_scale", false),
+        rclcpp::Parameter("accel_noise_std_mps2", 0.02),
+        rclcpp::Parameter("gyro_noise_std_rad_s", 0.002),
+        rclcpp::Parameter("accel_bias_rw_std", 0.001),
+        rclcpp::Parameter("gyro_bias_rw_std", 0.0002),
+        rclcpp::Parameter("frame_prefix", "bot_0/"),
+    };
+
+    rclcpp::NodeOptions ros_opts;
+    auto                ros_params = common_params;
+    ros_params.emplace_back("raw_topic", "/test_imu_eq/raw_ros");
+    ros_params.emplace_back("out_topic", "/test_imu_eq/out_ros");
+    ros_params.emplace_back("fault_topic", "/test_imu_eq/fault_ros");
+    ros_opts.parameter_overrides(ros_params);
+    auto ros_imu = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(ros_opts);
+
+    std::atomic<double> ext_rate{1.0};
+    rclcpp::NodeOptions gz_opts;
+    auto                gz_params = common_params;
+    gz_params.emplace_back("raw_gz_topic", "/test_imu_eq/raw_gz_unused");
+    gz_params.emplace_back("out_topic", "/test_imu_eq/out_gz");
+    gz_params.emplace_back("fault_topic", "/test_imu_eq/fault_gz");
+    gz_opts.parameter_overrides(gz_params);
+    auto gz_imu = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(
+        gz_opts,
+        [&](const sensor_msgs::msg::Imu &sample) {
+            std::lock_guard<std::mutex> lock(out_mtx);
+            gz_out.push_back(sample);
+            out_cv.notify_all();
+        },
+        &ext_rate);
+
+    auto helper = std::make_shared<rclcpp::Node>("test_imu_eq_helper");
+    auto raw_pub = helper->create_publisher<sensor_msgs::msg::Imu>("/test_imu_eq/raw_ros", rclcpp::SensorDataQoS());
+    auto ros_sub = helper->create_subscription<sensor_msgs::msg::Imu>(
+        "/test_imu_eq/out_ros", rclcpp::QoS(20),
+        [&](const sensor_msgs::msg::Imu::SharedPtr m) {
+            std::lock_guard<std::mutex> lock(out_mtx);
+            ros_out.push_back(*m);
+            out_cv.notify_all();
+        });
+
+    rclcpp::executors::SingleThreadedExecutor exec;
+    exec.add_node(ros_imu);
+    exec.add_node(gz_imu);
+    exec.add_node(helper);
+    std::thread spin_thread([&]() { exec.spin(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+
+    for (int i = 1; i <= 5; ++i)
+    {
+        const int64_t sim_ns = static_cast<int64_t>(i) * 10'000'000LL;
+        sensor_msgs::msg::Imu rmsg;
+        rmsg.header.stamp.sec       = static_cast<int32_t>(sim_ns / 1'000'000'000LL);
+        rmsg.header.stamp.nanosec   = static_cast<uint32_t>(sim_ns % 1'000'000'000LL);
+        rmsg.header.frame_id        = "imu_link";
+        rmsg.linear_acceleration.x  = 0.1 * i;
+        rmsg.linear_acceleration.y  = -0.05 * i;
+        rmsg.linear_acceleration.z  = 9.80665;
+        rmsg.angular_velocity.x     = 0.01;
+        rmsg.angular_velocity.y     = -0.02;
+        rmsg.angular_velocity.z     = 0.15 * i;
+        rmsg.orientation.w          = 1.0;
+        raw_pub->publish(rmsg);
+
+        gz::msgs::IMU gmsg;
+        gmsg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1'000'000'000LL);
+        gmsg.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1'000'000'000LL));
+        auto *kv = gmsg.mutable_header()->add_data();
+        kv->set_key("frame_id");
+        kv->add_value("imu_link");
+        gmsg.mutable_linear_acceleration()->set_x(0.1 * i);
+        gmsg.mutable_linear_acceleration()->set_y(-0.05 * i);
+        gmsg.mutable_linear_acceleration()->set_z(9.80665);
+        gmsg.mutable_angular_velocity()->set_x(0.01);
+        gmsg.mutable_angular_velocity()->set_y(-0.02);
+        gmsg.mutable_angular_velocity()->set_z(0.15 * i);
+        gmsg.mutable_orientation()->set_w(1.0);
+        gz_imu->injectRawGzImuForTest(gmsg);
+    }
+
+    {
+        std::unique_lock<std::mutex> lock(out_mtx);
+        ASSERT_TRUE(out_cv.wait_for(lock, std::chrono::seconds(3),
+                                    [&]() { return ros_out.size() >= 5u && gz_out.size() >= 5u; }));
+        for (std::size_t k = 0u; k < 5u; ++k)
+        {
+            EXPECT_EQ(gz_out[k].header.frame_id, ros_out[k].header.frame_id);
+            EXPECT_EQ(gz_out[k].header.stamp.sec, ros_out[k].header.stamp.sec);
+            EXPECT_EQ(gz_out[k].header.stamp.nanosec, ros_out[k].header.stamp.nanosec);
+            EXPECT_DOUBLE_EQ(gz_out[k].linear_acceleration.x, ros_out[k].linear_acceleration.x);
+            EXPECT_DOUBLE_EQ(gz_out[k].linear_acceleration.y, ros_out[k].linear_acceleration.y);
+            EXPECT_DOUBLE_EQ(gz_out[k].linear_acceleration.z, ros_out[k].linear_acceleration.z);
+            EXPECT_DOUBLE_EQ(gz_out[k].angular_velocity.x, ros_out[k].angular_velocity.x);
+            EXPECT_DOUBLE_EQ(gz_out[k].angular_velocity.y, ros_out[k].angular_velocity.y);
+            EXPECT_DOUBLE_EQ(gz_out[k].angular_velocity.z, ros_out[k].angular_velocity.z);
+            EXPECT_DOUBLE_EQ(gz_out[k].orientation.x, ros_out[k].orientation.x);
+            EXPECT_DOUBLE_EQ(gz_out[k].orientation.y, ros_out[k].orientation.y);
+            EXPECT_DOUBLE_EQ(gz_out[k].orientation.z, ros_out[k].orientation.z);
+            EXPECT_DOUBLE_EQ(gz_out[k].orientation.w, ros_out[k].orientation.w);
+        }
+    }
+
+    // Direct fault injection silences sample 6 cleanly.
+    gz_imu->handleFaultPayload("0.0 0.0 1 0.0");
+    {
+        gz::msgs::IMU gmsg;
+        gmsg.mutable_header()->mutable_stamp()->set_sec(0);
+        gmsg.mutable_header()->mutable_stamp()->set_nsec(60'000'000);
+        gmsg.mutable_linear_acceleration()->set_z(9.80665);
+        gmsg.mutable_orientation()->set_w(1.0);
+        gz_imu->injectRawGzImuForTest(gmsg);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    {
+        std::lock_guard<std::mutex> lock(out_mtx);
+        EXPECT_EQ(gz_out.size(), 5u);
+    }
+
+    gz_imu->clearDirectImuCallback();
+    exec.cancel();
+    spin_thread.join();
+}
+
 }  // namespace

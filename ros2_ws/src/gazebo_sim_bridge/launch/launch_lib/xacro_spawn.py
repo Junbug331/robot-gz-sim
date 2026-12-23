@@ -139,6 +139,7 @@ def build_xacro_and_spawn_actions(
     Command,
     ParameterValue,
     Node,
+    use_sim_time: bool = True,
 ) -> tuple[str, object, object]:
     """Build robot_state_publisher (xacro) and ros_gz_sim create spawn nodes."""
     xacro_path = os.path.join(models_root, robot, f"{robot}.urdf.xacro")
@@ -240,7 +241,7 @@ def build_xacro_and_spawn_actions(
     rsp_node = Node(
         package="robot_state_publisher",
         executable="robot_state_publisher",
-        parameters=[{"robot_description": robot_description, "use_sim_time": True}],
+        parameters=[{"robot_description": robot_description, "use_sim_time": bool(use_sim_time)}],
         output="screen",
     )
     spawn_entity = Node(
@@ -257,3 +258,20 @@ def build_xacro_and_spawn_actions(
         output="screen",
     )
     return xacro_path, rsp_node, spawn_entity
+
+
+def build_rsp_shutdown_handler(spawn_entity, rsp_node, *, RegisterEventHandler, OnProcessExit, EmitEvent) -> list:
+    """Stop robot_state_publisher cleanly once ros_gz_sim entity spawn finishes (GZS1 headless mode)."""
+    try:
+        from launch.events import matches_action
+        from launch.events.process import ShutdownProcess
+    except ImportError:
+        return []
+    return [
+        RegisterEventHandler(
+            OnProcessExit(
+                target_action=spawn_entity,
+                on_exit=[EmitEvent(event=ShutdownProcess(process_matcher=matches_action(rsp_node)))],
+            )
+        )
+    ]

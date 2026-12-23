@@ -76,10 +76,12 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
     imu_uses_sim_time_stamp_    = declare_parameter<bool>("imu_uses_sim_time_stamp", false);
     imu_rate_scaled_upstream_   = declare_parameter<bool>("imu_rate_scaled_upstream", false);
+    embed_imu_                  = declare_parameter<bool>("embed_imu", false);
     const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
     const bool enable_gripper   = declare_parameter<bool>("enable_gripper", false);
     const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false);
     const bool enable_depth     = declare_parameter<bool>("enable_depth", false);
+    enable_depth_               = enable_depth;
     const bool enable_depth_0   = declare_parameter<bool>("enable_depth_0", true);
     const bool enable_depth_1   = declare_parameter<bool>("enable_depth_1", true);
     const bool enable_cameras   = declare_parameter<bool>("enable_cameras", false);
@@ -177,6 +179,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         {
             clock_pub_      = bindSocket(ZMQ_PUB, ep(sim_clock_port));
             clock_sync_rep_ = bindSocket(ZMQ_REP, ep(clock_sync_port));
+            clock_pub_enabled_.store(true, std::memory_order_release);
         }
         if (enable_depth)
         {
@@ -291,11 +294,14 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             gz_node_->Subscribe(scoped("", "/lidar_1/swept"), on_lidar1);
         }
 
-        rclcpp::SubscriptionOptions imu_sub_opts;
-        imu_sub_opts.callback_group = imu_cb_group_;
-        imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
-            scoped("/gazebo_sim", "/imu"), rclcpp::SensorDataQoS(),
-            [this](const sensor_msgs::msg::Imu::SharedPtr m) { onRosImu(m); }, imu_sub_opts);
+        if (!embed_imu_)
+        {
+            rclcpp::SubscriptionOptions imu_sub_opts;
+            imu_sub_opts.callback_group = imu_cb_group_;
+            imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
+                scoped("/gazebo_sim", "/imu"), rclcpp::SensorDataQoS(),
+                [this](const sensor_msgs::msg::Imu::SharedPtr m) { onRosImu(m); }, imu_sub_opts);
+        }
         imu_fault_pub_       = create_publisher<std_msgs::msg::String>(scoped("/gazebo_sim", "/fault/imu"), rclcpp::QoS(10));
         ros_lidar_fault_pub_ = create_publisher<std_msgs::msg::String>(scoped("/gazebo_sim", "/fault/lidar"), rclcpp::QoS(10));
         param_cb_handle_     = add_on_set_parameters_callback(
@@ -441,6 +447,7 @@ void GazeboSimLinkBridge::closeZmqSockets()
     close_locked(gripper_pub_, gripper_pub_mtx_);
     close_sock(gripper_cmd_sub_);
     close_locked(gt_pub_, gt_pub_mtx_);
+    clock_pub_enabled_.store(false, std::memory_order_release);
     close_locked(clock_pub_, clock_pub_mtx_);
     close_sock(clock_sync_rep_);
     close_locked(depth0_pub_, depth0_pub_mtx_);

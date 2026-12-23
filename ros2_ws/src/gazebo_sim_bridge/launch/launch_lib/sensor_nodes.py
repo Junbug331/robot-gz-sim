@@ -364,21 +364,20 @@ def resolve_sensor_options(
     }
 
 
-def build_imu_node(
+def build_imu_params(
     defaults: dict,
     derived_seeds: dict[str, int],
     imu_latency_s: str,
-    imu_remappings: list,
     *,
-    Node,
     use_sim_time_stamp: bool = False,
     secondary_output_topic: str = "",
     frame_prefix: str = "",
+    raw_gz_topic: str = "",
     robot: str = "",
     kinematics: dict | None = None,
     sensor_opts: dict | None = None,
-):
-    """Build ImuNoiseDelayNode for simulated IMU latency, bias, vibration, mount rotation, and Gaussian noise."""
+) -> dict:
+    """Build ImuNoiseDelayNode parameter dictionary for standalone or embedded GZS1 hosting."""
     def _opt_float(key: str, default_val: float) -> float:
         if sensor_opts and key in sensor_opts:
             return float(sensor_opts[key])
@@ -434,10 +433,43 @@ def build_imu_node(
         "wheel_radius_m": wheel_radius_m,
         "wheel_separation_m": wheel_separation_m,
     }
+    if raw_gz_topic:
+        imu_params["raw_gz_topic"] = raw_gz_topic
     if secondary_output_topic:
         imu_params["secondary_output_topic"] = secondary_output_topic
     if frame_prefix:
         imu_params["frame_prefix"] = frame_prefix
+    return imu_params
+
+
+def build_imu_node(
+    defaults: dict,
+    derived_seeds: dict[str, int],
+    imu_latency_s: str,
+    imu_remappings: list,
+    *,
+    Node,
+    use_sim_time_stamp: bool = False,
+    secondary_output_topic: str = "",
+    frame_prefix: str = "",
+    raw_gz_topic: str = "",
+    robot: str = "",
+    kinematics: dict | None = None,
+    sensor_opts: dict | None = None,
+):
+    """Build standalone ImuNoiseDelayNode for simulated IMU latency, bias, vibration, mount rotation, and noise."""
+    imu_params = build_imu_params(
+        defaults,
+        derived_seeds,
+        imu_latency_s,
+        use_sim_time_stamp=use_sim_time_stamp,
+        secondary_output_topic=secondary_output_topic,
+        frame_prefix=frame_prefix,
+        raw_gz_topic=raw_gz_topic,
+        robot=robot,
+        kinematics=kinematics,
+        sensor_opts=sensor_opts,
+    )
     return Node(
         package="gazebo_sim_bridge",
         executable="imu_noise_delay_node",

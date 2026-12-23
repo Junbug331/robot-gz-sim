@@ -72,7 +72,14 @@ def build_ros2_adapter_params(
     return params
 
 
-def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict, *, Node):
+def build_gzs1_link_bridge_node(
+    robot: str,
+    kinematics: dict,
+    sensor_opts: dict,
+    *,
+    Node,
+    embedded_imu_params: dict | None = None,
+):
     """Build GazeboSimLinkBridge ZeroMQ transport node for GZS1 wire protocol."""
     any_cam = sensor_opts["any_robot_camera_stream"]
     if any_cam and len(kinematics["cameras"]) > 2:
@@ -127,6 +134,9 @@ def build_gzs1_link_bridge_node(robot: str, kinematics: dict, sensor_opts: dict,
             link_bridge_params["camera1_device_id"] = cam1.device_id
             link_bridge_params["camera1_topic"] = cam1.topic
             link_bridge_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
+    if embedded_imu_params is not None:
+        link_bridge_params["embed_imu"] = True
+        link_bridge_params.update(embedded_imu_params)
     return Node(
         package="gazebo_sim_bridge",
         executable="gazebo_sim_link_bridge_node",

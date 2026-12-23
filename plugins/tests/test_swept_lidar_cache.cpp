@@ -756,4 +756,56 @@ TEST(SweptLidarSharedCache, FramePrefixAndMarkerNsPrefixScopeLaserScanFrameIdOnl
     EXPECT_EQ(f_explicit, "bot_1/lidar_0_link");
 }
 
+TEST(SweptLidarSharedCache, DynamicRefreshReusesBufferInPlaceAndPreservesHeldSnapshotsCow)
+{
+    CacheRig rig;
+    const auto dyn_a = rig.addBoxModel("dyn_a", 2.0, 0.0, 0.4, 0.4, /*is_static=*/false);
+    const auto dyn_b = rig.addBoxModel("dyn_b", 4.0, 1.0, 0.4, 0.4, /*is_static=*/false);
+    (void)dyn_b;
+    rig.finishStep();
+
+    gazebo_sim::invalidateSweptWorldCache();
+    int caller_a = 0;
+
+    // Step 1: initial build; drop snapshot before next step so use_count() == 1.
+    const std::vector<gazebo_sim::RayCollider> *initial_ptr = nullptr;
+    {
+        auto snap1 = gazebo_sim::acquireSweptWorldSnapshot(rig.ecm, 10'000'000LL, &caller_a);
+        ASSERT_TRUE(snap1.dynamic_colliders);
+        ASSERT_EQ(snap1.dynamic_colliders->size(), 2u);
+        initial_ptr = snap1.dynamic_colliders.get();
+    }
+
+    // Step 2: move dyn_a while no external snapshot is held -> in-place update, same allocation.
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(dyn_a, gz::math::Pose3d(2.75, 0.0, 0.5, 0.0, 0.0, 0.0));
+    auto snap2 = gazebo_sim::acquireSweptWorldSnapshot(rig.ecm, 20'000'000LL, &caller_a);
+    ASSERT_TRUE(snap2.dynamic_colliders);
+    EXPECT_EQ(snap2.dynamic_colliders.get(), initial_ptr);
+    double dyn_a_x_after_step2 = 0.0;
+    for (const auto &c : *snap2.dynamic_colliders)
+    {
+        if (c.owner_id == static_cast<uint64_t>(dyn_a)) dyn_a_x_after_step2 = c.world_pos.x;
+    }
+    EXPECT_NEAR(dyn_a_x_after_step2, 2.75, 1e-6);
+
+    // Step 3: hold snap2 (use_count() == 2) and move dyn_a again -> COW allocates new vector; snap2 unchanged!
+    rig.ecm.SetComponentData<gz::sim::components::Pose>(dyn_a, gz::math::Pose3d(3.50, 0.0, 0.5, 0.0, 0.0, 0.0));
+    auto snap3 = gazebo_sim::acquireSweptWorldSnapshot(rig.ecm, 30'000'000LL, &caller_a);
+    ASSERT_TRUE(snap3.dynamic_colliders);
+    EXPECT_NE(snap3.dynamic_colliders.get(), snap2.dynamic_colliders.get());
+
+    double snap2_x = 0.0;
+    double snap3_x = 0.0;
+    for (const auto &c : *snap2.dynamic_colliders)
+    {
+        if (c.owner_id == static_cast<uint64_t>(dyn_a)) snap2_x = c.world_pos.x;
+    }
+    for (const auto &c : *snap3.dynamic_colliders)
+    {
+        if (c.owner_id == static_cast<uint64_t>(dyn_a)) snap3_x = c.world_pos.x;
+    }
+    EXPECT_NEAR(snap2_x, 2.75, 1e-6);
+    EXPECT_NEAR(snap3_x, 3.50, 1e-6);
+}
+
 }  // namespace

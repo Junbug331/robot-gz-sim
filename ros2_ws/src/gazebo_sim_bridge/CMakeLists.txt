@@ -42,14 +42,13 @@ if(JPEG_FOUND)
 endif()
 target_compile_options(gzs1_codec PRIVATE -Wall -Wextra -Werror=switch)
 
-add_executable(imu_noise_delay_node
+add_library(imu_noise_delay_lib STATIC
     src/ImuNoiseDelayNode.cpp
-    src/imu_noise_delay_main.cpp
 )
-target_include_directories(imu_noise_delay_node PRIVATE
+target_include_directories(imu_noise_delay_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-target_link_libraries(imu_noise_delay_node PRIVATE
+target_link_libraries(imu_noise_delay_lib PUBLIC
     gazebo_sim_policy::gazebo_sim_policy
     gz-transport::gz-transport
     gz-msgs::gz-msgs
@@ -57,6 +56,14 @@ target_link_libraries(imu_noise_delay_node PRIVATE
     ${nav_msgs_TARGETS}
     ${sensor_msgs_TARGETS}
     ${std_msgs_TARGETS}
+)
+target_compile_options(imu_noise_delay_lib PRIVATE -Wall -Wextra -Werror=switch)
+
+add_executable(imu_noise_delay_node
+    src/imu_noise_delay_main.cpp
+)
+target_link_libraries(imu_noise_delay_node PRIVATE
+    imu_noise_delay_lib
 )
 target_compile_options(imu_noise_delay_node PRIVATE -Wall -Wextra -Werror=switch)
 
@@ -75,6 +82,7 @@ target_include_directories(gazebo_sim_link_bridge_node PRIVATE
 rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
 target_link_libraries(gazebo_sim_link_bridge_node PRIVATE
     gzs1_codec
+    imu_noise_delay_lib
     PkgConfig::ZMQ
     gz-transport::gz-transport
     gz-msgs::gz-msgs

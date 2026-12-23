@@ -7,12 +7,15 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <random>
+#include <string>
 
 #include <gz/msgs/bytes.pb.h>
 #include <gz/msgs/clock.pb.h>
+#include <gz/msgs/imu.pb.h>
 #include <gz/msgs/model.pb.h>
 #include <gz/transport/Node.hh>
 #include <nav_msgs/msg/odometry.hpp>
@@ -31,14 +34,29 @@ namespace gazebo_sim_bridge
 class ImuNoiseDelayNode final : public rclcpp::Node
 {
 public:
-    explicit ImuNoiseDelayNode(const rclcpp::NodeOptions &options = rclcpp::NodeOptions());
+    using DirectImuCallback = std::function<void(const sensor_msgs::msg::Imu &)>;
+
+    explicit ImuNoiseDelayNode(const rclcpp::NodeOptions &options = rclcpp::NodeOptions(),
+                               DirectImuCallback direct_imu_cb = {},
+                               const std::atomic<double> *external_sim_rate = nullptr);
     ~ImuNoiseDelayNode() override;
 
     uint32_t resolvedNoiseSeed() const { return noise_seed_; }
     uint32_t resolvedJitterSeed() const { return jitter_seed_; }
 
+    void clearDirectImuCallback();
+    void handleFaultPayload(const std::string &payload);
+    void injectRawGzImuForTest(const gz::msgs::IMU &msg) { onGzRawImu(msg); }
+
 private:
     void           onRawImu(const sensor_msgs::msg::Imu::SharedPtr msg);
+    void           onGzRawImu(const gz::msgs::IMU &msg);
+    void           processRawImuSample(int64_t raw_sim_ns,
+                                       const std::string &frame_id,
+                                       const std::array<double, 3> &accel_mps2,
+                                       const std::array<double, 3> &gyro_rad_s,
+                                       const std::array<double, 4> &orient_xyzw,
+                                       const sensor_msgs::msg::Imu *ros_template);
     void           onOdom(const nav_msgs::msg::Odometry::SharedPtr msg);
     void           onGzClock(const gz::msgs::Clock &msg);
     void           onWheelStateGz(const gz::msgs::Bytes &msg);
@@ -64,6 +82,9 @@ private:
     std::mutex                          clock_mtx_;
     gazebo_sim::SimRateEstimator        sim_rate_estimator_;
     std::atomic<double>                 current_sim_rate_{1.0};
+    const std::atomic<double>          *external_sim_rate_ = nullptr;
+    std::mutex                          direct_cb_mtx_;
+    DirectImuCallback                   direct_imu_cb_;
     double                     wheel_radius_m_      = 0.08;
     double                     wheel_separation_m_  = 0.50;
     int64_t                    last_sample_mono_ns_ = 0;

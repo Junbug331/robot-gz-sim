@@ -252,15 +252,24 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
         });
     }
 
-    marker_worker_ = std::thread([this] {
-        const gazebo_sim::ThreadSignalStack signal_stack;
-        if (!signal_stack.installed())
-        {
-            gzwarn << "[SweptLidarPlugin] marker worker has no alternate signal stack: " << signal_stack.error()
-                   << std::endl;
-        }
-        runMarkerWorker();
-    });
+    const auto is_env_truthy = [](const char *val) -> bool {
+        return val != nullptr && (val[0] == '1' || val[0] == 't' || val[0] == 'T' || val[0] == 'y' || val[0] == 'Y');
+    };
+    marker_disabled_headless_ =
+        is_env_truthy(std::getenv("GAZEBO_SIM_HEADLESS")) &&
+        !is_env_truthy(std::getenv("GAZEBO_SIM_FORCE_LIDAR_MARKERS"));
+    if (!marker_disabled_headless_)
+    {
+        marker_worker_ = std::thread([this] {
+            const gazebo_sim::ThreadSignalStack signal_stack;
+            if (!signal_stack.installed())
+            {
+                gzwarn << "[SweptLidarPlugin] marker worker has no alternate signal stack: " << signal_stack.error()
+                       << std::endl;
+            }
+            runMarkerWorker();
+        });
+    }
 
     gzmsg << "[SweptLidarPlugin] id=" << sensor_id_ << " link=" << link_name_
           << " beams=" << num_beams_ << " rate=" << scan_rate_hz_ << "Hz slices=" << slices_per_rev_
@@ -661,6 +670,7 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, int64_t tic
             num_beams_, min_range_m_, max_range_m_, ranges_buf_, intensities_buf_, upside_down_));
     }
 
+    if (!marker_disabled_headless_)
     {
         std::lock_guard<std::mutex> lock(marker_mutex_);
         if (marker_active_)

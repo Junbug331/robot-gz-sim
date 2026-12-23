@@ -89,6 +89,7 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
         has_lidar_range_bias_[slot]      = true;
         cached_lidar_range_bias_m_[slot] = applied_range_bias_m;
         cached_lidar_bias_sim_ns_[slot]  = sim_end_ns;
+        has_any_lidar_bias_.store(true, std::memory_order_release);
     }
 
     const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
@@ -197,6 +198,7 @@ void GazeboSimLinkBridge::onGzPersonTruth(const gz::msgs::StringMsg &msg)
     if (!gazebo_sim::parsePersonTruthJson(msg.data(), parsed)) return;
     std::lock_guard<std::mutex> lock(people_truth_mtx_);
     cached_people_truth_[parsed.id] = std::move(parsed);
+    has_any_people_truth_.store(true, std::memory_order_release);
 }
 
 void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
@@ -205,7 +207,8 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
     if (js.empty()) return;
     int64_t gt_sim_ns = 0;
     const bool has_gt_sim = gazebo_sim::extractJsonInt64Field(js, "sim_time_ns", gt_sim_ns);
-    std::string suffix_copy;
+
+    std::lock_guard<std::mutex> build_lock(gt_build_mtx_);
     uint64_t    body_hb_seq    = 0u;
     int64_t     body_hb_sim_ns = 0;
     {
@@ -217,14 +220,16 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
             cached_contacts_hb_sim_ns_ = 0;
             cached_contacts_gt_suffix_ = gazebo_sim::emptyContactsGtSuffix();
         }
-        suffix_copy    = cached_contacts_gt_suffix_;
-        body_hb_seq    = cached_contacts_hb_seq_;
-        body_hb_sim_ns = cached_contacts_hb_sim_ns_;
+        gt_contacts_suffix_scratch_ = cached_contacts_gt_suffix_;
+        body_hb_seq                 = cached_contacts_hb_seq_;
+        body_hb_sim_ns              = cached_contacts_hb_sim_ns_;
     }
     std::array<bool, 2>   has_bias_copy{false, false};
     std::array<double, 2> bias_copy{0.0, 0.0};
+    if (has_any_lidar_bias_.load(std::memory_order_acquire))
     {
         std::lock_guard<std::mutex> lock(lidar_bias_mtx_);
+        bool any_left = false;
         for (std::size_t i = 0u; i < has_lidar_range_bias_.size(); ++i)
         {
             if (has_gt_sim && cached_lidar_bias_sim_ns_[i] > 0 && gt_sim_ns < cached_lidar_bias_sim_ns_[i])
@@ -233,11 +238,14 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
                 cached_lidar_range_bias_m_[i] = 0.0;
                 cached_lidar_bias_sim_ns_[i]  = 0;
             }
+            any_left = any_left || has_lidar_range_bias_[i];
         }
         has_bias_copy = has_lidar_range_bias_;
         bias_copy     = cached_lidar_range_bias_m_;
+        if (!any_left) has_any_lidar_bias_.store(false, std::memory_order_release);
     }
-    std::vector<gazebo_sim::ParsedPersonTruth> people_copy;
+    gt_people_scratch_.clear();
+    if (has_any_people_truth_.load(std::memory_order_acquire))
     {
         std::lock_guard<std::mutex> lock(people_truth_mtx_);
         if (has_gt_sim)
@@ -250,12 +258,12 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
                     ++it;
             }
         }
-        people_copy.reserve(cached_people_truth_.size());
-        for (const auto &kv : cached_people_truth_) people_copy.push_back(kv.second);
+        gt_people_scratch_.reserve(cached_people_truth_.size());
+        for (const auto &kv : cached_people_truth_) gt_people_scratch_.push_back(kv.second);
+        if (cached_people_truth_.empty()) has_any_people_truth_.store(false, std::memory_order_release);
     }
-    std::string wc_suffix_copy;
-    uint64_t    wc_hb_seq    = 0u;
-    int64_t     wc_hb_sim_ns = 0;
+    uint64_t wc_hb_seq    = 0u;
+    int64_t  wc_hb_sim_ns = 0;
     {
         std::lock_guard<std::mutex> lock(wc_contacts_mtx_);
         if (has_gt_sim && cached_wc_contacts_sim_ns_ > 0 && gt_sim_ns < cached_wc_contacts_sim_ns_)
@@ -265,17 +273,22 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
             cached_wc_contacts_hb_sim_ns_ = 0;
             cached_wc_contacts_gt_suffix_ = gazebo_sim::emptyWheelCasterContactsGtSuffix();
         }
-        wc_suffix_copy = cached_wc_contacts_gt_suffix_;
-        wc_hb_seq      = cached_wc_contacts_hb_seq_;
-        wc_hb_sim_ns   = cached_wc_contacts_hb_sim_ns_;
+        gt_wc_suffix_scratch_ = cached_wc_contacts_gt_suffix_;
+        wc_hb_seq             = cached_wc_contacts_hb_seq_;
+        wc_hb_sim_ns          = cached_wc_contacts_hb_sim_ns_;
     }
-    std::string extra_suffix = gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy);
-    if (!wc_suffix_copy.empty()) extra_suffix.append(wc_suffix_copy);
-    extra_suffix.append(
+    gt_extra_suffix_scratch_.clear();
+    gt_extra_suffix_scratch_.append(gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy));
+    if (!gt_wc_suffix_scratch_.empty()) gt_extra_suffix_scratch_.append(gt_wc_suffix_scratch_);
+    gt_extra_suffix_scratch_.append(
         gazebo_sim::formatContactMonitorHeartbeatGtSuffix(body_hb_seq, body_hb_sim_ns, wc_hb_seq, wc_hb_sim_ns));
-    extra_suffix.append(gazebo_sim::formatSimReadyGtSuffix(has_gt_sim && isSimReady(gt_sim_ns)));
-    if (!people_copy.empty()) extra_suffix.append(gazebo_sim::formatPeopleTruthGtSuffix(people_copy));
-    const std::string merged = gazebo_sim::mergeGroundTruthJsonSuffixes(js, suffix_copy, extra_suffix);
+    gt_extra_suffix_scratch_.append(gazebo_sim::formatSimReadyGtSuffix(has_gt_sim && isSimReady(gt_sim_ns)));
+    if (!gt_people_scratch_.empty())
+    {
+        gt_extra_suffix_scratch_.append(gazebo_sim::formatPeopleTruthGtSuffix(gt_people_scratch_));
+    }
+    const std::string merged =
+        gazebo_sim::mergeGroundTruthJsonSuffixes(js, gt_contacts_suffix_scratch_, gt_extra_suffix_scratch_);
     sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());
 }
 
@@ -315,6 +328,7 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     {
         RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] sim rate clock notice: %s", rate_u.log_message.c_str());
     }
+    if (!clock_pub_enabled_.load(std::memory_order_acquire)) return;
     std::lock_guard<std::mutex> lock(clock_pub_mtx_);
     if (!clock_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
     if (sim_clock_period_ns_ > 0 && last_sim_clock_sim_ns_ >= 0 && sim_ns >= last_sim_clock_sim_ns_ &&
@@ -332,17 +346,28 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
 
 void GazeboSimLinkBridge::onRosImu(const sensor_msgs::msg::Imu::SharedPtr msg)
 {
+    if (!msg) return;
+    handleImuSample(*msg);
+}
+
+void GazeboSimLinkBridge::onDirectImu(const sensor_msgs::msg::Imu &msg)
+{
+    handleImuSample(msg);
+}
+
+void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
+{
     if (shutting_down_.load(std::memory_order_acquire) || unplug_imu_.load(std::memory_order_acquire)) return;
     ImuSamplePayload p;
-    p.accel_mps2 = {msg->linear_acceleration.x, msg->linear_acceleration.y, msg->linear_acceleration.z};
-    p.gyro_rad_s = {msg->angular_velocity.x, msg->angular_velocity.y, msg->angular_velocity.z};
-    p.quat_xyzw  = {msg->orientation.x, msg->orientation.y, msg->orientation.z, msg->orientation.w};
+    p.accel_mps2 = {msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z};
+    p.gyro_rad_s = {msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z};
+    p.quat_xyzw  = {msg.orientation.x, msg.orientation.y, msg.orientation.z, msg.orientation.w};
     const double qn = p.quat_xyzw[0] * p.quat_xyzw[0] + p.quat_xyzw[1] * p.quat_xyzw[1] +
                       p.quat_xyzw[2] * p.quat_xyzw[2] + p.quat_xyzw[3] * p.quat_xyzw[3];
     p.flags = (std::isfinite(qn) && qn > 0.5) ? kImuFlagOrientationValid : 0u;
 
-    const int64_t stamped_ns    = static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
-                                  static_cast<int64_t>(msg->header.stamp.nanosec);
+    const int64_t stamped_ns    = static_cast<int64_t>(msg.header.stamp.sec) * 1000000000LL +
+                                  static_cast<int64_t>(msg.header.stamp.nanosec);
     const int64_t now_mono_ns   = steadyNowNs();
     int64_t       stamp_mono_ns = now_mono_ns;
     if (imu_uses_sim_time_stamp_)
