@@ -51,6 +51,13 @@ CEILING_Z_M = base.CEILING_Z_M
 CEILING_SEED = 2026122401
 
 SHELF_H = 2.20
+SHELF_GOODS_RECESS_M = 0.05
+SHELF_POST_WIDTH_M = 0.08
+SHELF_BAY_M = 2.00
+WALL_COLUMN_W_M = 0.40
+WALL_COLUMN_D_M = 0.30
+WALL_COLUMN_H_M = 3.80
+POST_COLUMN_RGBA = "0.75 0.35 0.10 1"
 DOOR_WALL_H = 2.60
 DOOR_WALL_T = 0.15
 
@@ -150,14 +157,43 @@ def _vis_box_4f(name: str, cx: float, cy: float, cz: float, sx: float, sy: float
 
 def _render_static_hall_xml() -> str:
     parts: list[str] = []
+    post_rows: list[tuple[str, float, float, float, float, float, float]] = []
     for name, x0, x1, y0, y1, h, rgba in _static_boxes():
         cx = 0.5 * (x0 + x1)
         cy = 0.5 * (y0 + y1)
         sx = x1 - x0
         sy = y1 - y0
         cz = 0.5 * h
-        parts.append(_col_box_4f(f"{name}_col", cx, cy, cz, sx, sy, h))
-        parts.append(_vis_box_4f(f"{name}_vis", cx, cy, cz, sx, sy, h, rgba))
+        is_rack = name.startswith("shelf") or name.startswith("aisle")
+        goods_sy = sy - 2.0 * SHELF_GOODS_RECESS_M if is_rack else sy
+        parts.append(_col_box_4f(f"{name}_col", cx, cy, cz, sx, goods_sy, h))
+        parts.append(_vis_box_4f(f"{name}_vis", cx, cy, cz, sx, goods_sy, h, rgba))
+        if is_rack:
+            post_rows.append((name, cx, cy, cz, sx, sy, h))
+
+    # Rack posts every 2.0 m bay spanning the full original shelf depth (keeping every free width unchanged).
+    for name, cx, cy, cz, sx, sy, h in post_rows:
+        n_bays = round(sx / SHELF_BAY_M)
+        for k in range(n_bays + 1):
+            px = cx - 0.5 * sx + 0.5 * SHELF_POST_WIDTH_M + k * (sx - SHELF_POST_WIDTH_M) / n_bays
+            pname = f"post_{name}_{k}"
+            parts.append(_col_box_4f(f"{pname}_col", px, cy, cz, SHELF_POST_WIDTH_M, sy, h))
+            parts.append(_vis_box_4f(f"{pname}_vis", px, cy, cz, SHELF_POST_WIDTH_M, sy, h, POST_COLUMN_RGBA))
+
+    # Outer perimeter wall columns (0.40 m wide, 0.30 m deep, every 8 m N/S and y=-8,0,+8 W/E)
+    # so 2D LiDAR scan matching has longitudinal geometric anchors everywhere along the hall.
+    col_cz = 0.5 * WALL_COLUMN_H_M
+    for k, x in enumerate(range(6, 60, 8)):
+        for side, cy in (("n", HALL_Y1 - 0.5 * WALL_COLUMN_D_M), ("s", HALL_Y0 + 0.5 * WALL_COLUMN_D_M)):
+            cname = f"column_{side}_{k}"
+            parts.append(_col_box_4f(f"{cname}_col", float(x), cy, col_cz, WALL_COLUMN_W_M, WALL_COLUMN_D_M, WALL_COLUMN_H_M))
+            parts.append(_vis_box_4f(f"{cname}_vis", float(x), cy, col_cz, WALL_COLUMN_W_M, WALL_COLUMN_D_M, WALL_COLUMN_H_M, POST_COLUMN_RGBA))
+    for k, y in enumerate((-8, 0, 8)):
+        for side, cx in (("w", HALL_X0 + 0.5 * WALL_COLUMN_D_M), ("e", HALL_X1 - 0.5 * WALL_COLUMN_D_M)):
+            cname = f"column_{side}_{k}"
+            parts.append(_col_box_4f(f"{cname}_col", cx, float(y), col_cz, WALL_COLUMN_D_M, WALL_COLUMN_W_M, WALL_COLUMN_H_M))
+            parts.append(_vis_box_4f(f"{cname}_vis", cx, float(y), col_cz, WALL_COLUMN_D_M, WALL_COLUMN_W_M, WALL_COLUMN_H_M, POST_COLUMN_RGBA))
+
     return f"""    <model name="surge_street_static">
       <static>true</static>
       <link name="structures">

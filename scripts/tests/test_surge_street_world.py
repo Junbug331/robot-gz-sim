@@ -52,27 +52,34 @@ class TestSurgeStreetWorld(unittest.TestCase):
         self.assertAlmostEqual(s2[0] - s1[1], 0.800, places=4)
         self.assertAlmostEqual(s3[0] - s2[1], 0.900, places=4)
 
-        # 2. Three 8 m aisles: free widths 1.40, 1.80, 2.50 m.
+        # 2. Three 8 m aisles: post faces keep exact free widths 1.40, 1.80, 2.50 m; goods recessed 0.05 m per face.
         c0, c1, c2, c3 = (boxes[f"aisle_wall_c{i}_col"] for i in range(4))
-        for w in (c0, c1, c2, c3):
+        p_c0, p_c1, p_c2, p_c3 = (boxes[f"post_aisle_wall_c{i}_0_col"] for i in range(4))
+        for w, p in zip((c0, c1, c2, c3), (p_c0, p_c1, p_c2, p_c3)):
             self.assertAlmostEqual(w[1] - w[0], 8.000, places=4)
-        self.assertAlmostEqual(c1[2] - c0[3], 1.400, places=4)
-        self.assertAlmostEqual(c2[2] - c1[3], 1.800, places=4)
-        self.assertAlmostEqual(c3[2] - c2[3], 2.500, places=4)
+            self.assertAlmostEqual((p[3] - p[2]) - (w[3] - w[2]), 0.100, places=4)
+        self.assertAlmostEqual(p_c1[2] - p_c0[3], 1.400, places=4)
+        self.assertAlmostEqual(p_c2[2] - p_c1[3], 1.800, places=4)
+        self.assertAlmostEqual(p_c3[2] - p_c2[3], 2.500, places=4)
+        self.assertAlmostEqual(c1[2] - c0[3], 1.500, places=4)
 
-        # 3. Three 8 m shelf lanes: free widths 0.86, 1.06, 1.31 m (0.20, 0.30, 0.425 m per side for 0.46 m cart).
+        # 3. Three 8 m shelf lanes: post faces keep exact free widths 0.86, 1.06, 1.31 m; goods recessed 0.05 m per face.
         d0, d1, d2, d3 = (boxes[f"shelf_lane_d{i}_col"] for i in range(4))
-        for s in (d0, d1, d2, d3):
+        p_d0, p_d1, p_d2, p_d3 = (boxes[f"post_shelf_lane_d{i}_0_col"] for i in range(4))
+        for s, p in zip((d0, d1, d2, d3), (p_d0, p_d1, p_d2, p_d3)):
             self.assertAlmostEqual(s[1] - s[0], 8.000, places=4)
-        self.assertAlmostEqual(d0[2] - d1[3], 0.860, places=4)
-        self.assertAlmostEqual(d1[2] - d2[3], 1.060, places=4)
-        self.assertAlmostEqual(d2[2] - d3[3], 1.310, places=4)
+            self.assertAlmostEqual((p[3] - p[2]) - (s[3] - s[2]), 0.100, places=4)
+        self.assertAlmostEqual(p_d0[2] - p_d1[3], 0.860, places=4)
+        self.assertAlmostEqual(p_d1[2] - p_d2[3], 1.060, places=4)
+        self.assertAlmostEqual(p_d2[2] - p_d3[3], 1.310, places=4)
 
-        # 4. One 4 m wide shelf front with >= 4 m clear floor before it (+Y).
+        # 4. One 4 m wide shelf front (post face at y=-13.000) with >= 4 m clear floor before it (+Y).
         se = boxes["shelf_front_e_col"]
+        p_se = boxes["post_shelf_front_e_0_col"]
         self.assertAlmostEqual(se[1] - se[0], 4.000, places=4)
+        self.assertAlmostEqual(p_se[3], -13.000, places=4)
         for name, b in boxes.items():
-            if name.startswith("outer_wall_") or name == "shelf_front_e_col":
+            if name.startswith("outer_wall_") or name == "shelf_front_e_col" or name.startswith("post_shelf_front_e_"):
                 continue
             # Nothing within 4.0 m north of shelf front [31..35] x [-13..-9]
             x_ov = min(b[1], 35.0) - max(b[0], 31.0)
@@ -85,7 +92,7 @@ class TestSurgeStreetWorld(unittest.TestCase):
             y_ov = min(b[3], 5.0) - max(b[2], -5.0)
             self.assertFalse(x_ov > 1e-6 and y_ov > 1e-6, f"{name} intrudes into 10x10 free floor")
 
-        # 6. Inter-station separation >= 5.0 m.
+        # 6. Inter-station separation >= 5.0 m & 3.0 m open aisle post-to-post width.
         self.assertGreaterEqual(s0[0] - 12.0, 5.0 - 1e-6)    # free floor -> doorways
         self.assertGreaterEqual(c0[0] - s3[1], 5.0 - 1e-6)   # doorways -> aisles
         self.assertGreaterEqual(se[0] - d0[1], 5.0 - 1e-6)   # shelf lanes -> shelf front
@@ -93,8 +100,21 @@ class TestSurgeStreetWorld(unittest.TestCase):
         self.assertGreaterEqual(f1[0] - se[1], 5.0 - 1e-6)   # shelf front -> shelf end
         a3s = boxes["aisle3m_wall_south_col"]
         a3n = boxes["aisle3m_wall_north_col"]
-        self.assertAlmostEqual(a3n[2] - a3s[3], 3.000, places=4)
+        p_a3s = boxes["post_aisle3m_wall_south_0_col"]
+        p_a3n = boxes["post_aisle3m_wall_north_0_col"]
+        self.assertAlmostEqual(p_a3n[2] - p_a3s[3], 3.000, places=4)
+        self.assertAlmostEqual(a3n[2] - a3s[3], 3.100, places=4)
         self.assertGreaterEqual(a3s[0] - f1[1], 5.0 - 1e-6)  # shelf end -> 3 m aisle
+
+        # 7. Exact count of shelf/aisle posts (56 = 10x5 + 2x3) and outer wall columns (20 = 7x2 + 3x2).
+        post_names = [k for k in boxes if k.startswith("post_")]
+        col_names = [k for k in boxes if k.startswith("column_")]
+        self.assertEqual(len(post_names), 56)
+        self.assertEqual(len(col_names), 20)
+        self.assertAlmostEqual(boxes["column_n_0_col"][2], 14.700, places=4)
+        self.assertAlmostEqual(boxes["column_n_0_col"][3], 15.000, places=4)
+        self.assertAlmostEqual(boxes["column_w_1_col"][0], -2.000, places=4)
+        self.assertAlmostEqual(boxes["column_w_1_col"][1], -1.700, places=4)
 
     def test_static_hall_identical_across_all_variants(self) -> None:
         base_sdf, _ = gen.build_variant("surge_street")
