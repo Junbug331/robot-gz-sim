@@ -219,7 +219,8 @@
     },
     "open_aisle_3m": {
       "tests": [
-        "N8"
+        "N8",
+        "M7"
       ],
       "x_range_m": [
         50.0,
@@ -236,7 +237,26 @@
         0.7,
         0.9,
         1.2
-      ]
+      ],
+      "single_standing_x_m": 54.0,
+      "single_standing_offsets_m": [
+        0.5,
+        0.2,
+        0.0
+      ],
+      "m7_step_in": {
+        "person_x_m": 54.0,
+        "start_y_m": -10.1,
+        "end_y_m": -11.0,
+        "cart_nose_offset_m": 0.43,
+        "trigger_nose_dist_m": {
+          "surge_street_m7_step_in.sdf": 3.0,
+          "surge_street_m7_step_in_2p5.sdf": 2.5
+        },
+        "speed_mps": 1.0,
+        "accel_mps2": 1.25,
+        "half_speed_time_s": 0.4
+      }
     }
   },
   "variants": {
@@ -246,7 +266,12 @@
     "surge_street_m2_m3_aisle250.sdf": "2 triggered people in aisle_250 (y=10.65): oncoming_1p0 (1.0 m/s) and ahead_0p8 (0.8 m/s).",
     "surge_street_m4_shelf_stepout.sdf": "1 triggered person stepping out at shelf_end_f1 corner (x=45.55) visible 2.5 m before cart nose.",
     "surge_street_m5_cross_stop.sdf": "2 triggered crossers on free floor: stop_before_line (stops 0.5 m before y=0 for 5 s) and stop_on_line (stops at y=0 for 5 s).",
+    "surge_street_m7_step_in.sdf": "1 person standing at (54.0, -10.10) (0.9 m beside y=-11.0) steps onto (54.0, -11.0) at 1.0 m/s (accel 1.25 m/s^2, half-speed at 0.40 s) when cart true nose is 3.0 m before x=54.0, then stands there.",
+    "surge_street_m7_step_in_2p5.sdf": "Same M7 step-in triggered when cart true nose is 2.5 m before x=54.0.",
     "surge_street_n7_door_cross.sdf": "1 triggered person crossing door_090 (x=32.0, y=7.50) at 1.0 m/s when cart is within 3.0 m.",
-    "surge_street_n8_standing.sdf": "4 standing people (0.6, 0.7, 0.9, 1.2 m offsets) along 3.0 m aisle_300 & north free corridor (spaced >= 5 m apart)."
+    "surge_street_n8_standing.sdf": "4 standing people (0.6, 0.7, 0.9, 1.2 m offsets) along 3.0 m aisle_300 & north free corridor (spaced >= 5 m apart).",
+    "surge_street_n8_stand_0p5.sdf": "1 standing person alone in open 3.0 m aisle at (54.0, -10.50) (+0.50 m beside centerline).",
+    "surge_street_n8_stand_0p2.sdf": "1 standing person alone in open 3.0 m aisle at (54.0, -10.80) (+0.20 m inside lane).",
+    "surge_street_n8_stand_0p0.sdf": "1 standing person alone in open 3.0 m aisle at (54.0, -11.00) (0.00 m on centerline)."
   }
 }
