@@ -711,5 +711,118 @@ TEST(WalkingPersonYieldTest, StopOnRobotAheadIgnoresRobotBesideOrBehindAndCompos
     EXPECT_NEAR(s.x_m, 12.0, 0.02);
 }
 
+TEST(WalkingPersonYieldTest, HumanTimeTurnSlowsToZeroRotatesOver21sAndStepsInPlace)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 1.2;
+    cfg.loop = false;
+    cfg.turn_180_duration_s = 2.1;
+    cfg.waypoints = {
+        {0.0, 0.0, 0.0},
+        {5.0, 0.0, 0.0},
+        {0.0, 0.0, 0.0},
+    };
+    WalkingPersonTrajectory traj(cfg);
+    ASSERT_TRUE(traj.valid()) << traj.error();
+
+    double turn_start_s = -1.0;
+    double turn_end_s = -1.0;
+    double max_turn_hip_rad = 0.0;
+    double speed_before_turn_mps = 99.0;
+    double prev_yaw = 0.0;
+    double max_step_dyaw_rad = 0.0;
+    constexpr double kDt = 0.01;
+    for (int i = 0; i < 1500; ++i)
+    {
+        const double t = i * kDt;
+        const WalkingPersonSample s = traj.sample(t);
+        if (i > 0)
+        {
+            const double dy = std::abs(std::remainder(s.yaw_rad - prev_yaw, 6.28318530717958647692));
+            max_step_dyaw_rad = std::max(max_step_dyaw_rad, dy);
+        }
+        prev_yaw = s.yaw_rad;
+        if (s.turning)
+        {
+            if (turn_start_s < 0.0) turn_start_s = t;
+            turn_end_s = t;
+            max_turn_hip_rad = std::max(max_turn_hip_rad, std::abs(s.left_hip_rad));
+            EXPECT_DOUBLE_EQ(s.speed_mps, 0.0);
+            EXPECT_NEAR(s.x_m, 5.0, 1e-6);
+        }
+        else if (turn_start_s < 0.0 && s.x_m > 4.95)
+        {
+            speed_before_turn_mps = std::min(speed_before_turn_mps, s.speed_mps);
+        }
+    }
+    ASSERT_GT(turn_start_s, 0.0);
+    EXPECT_NEAR(turn_end_s - turn_start_s, 2.10, 0.03);
+    EXPECT_LT(speed_before_turn_mps, 0.25);
+    EXPECT_GT(max_turn_hip_rad, 0.10);
+    // Smooth cosine turn over 2.1 s has peak rate pi*pi/(2*2.1) ~ 2.35 rad/s -> <= 0.03 rad per 10 ms tick.
+    EXPECT_LT(max_step_dyaw_rad, 0.03);
+}
+
+TEST(WalkingPersonYieldTest, BendAndCrouchPosturesRampHoldAndStandSynchronized)
+{
+    WalkingWaypoint2D wp{};
+    EXPECT_TRUE(parseWalkingWaypointLine("3.0 0.0 0.0 4.0 1.2 bend 0.8", wp));
+    EXPECT_EQ(wp.posture, WalkingPosture::Bend);
+    EXPECT_DOUBLE_EQ(wp.posture_transition_s, 0.8);
+    EXPECT_TRUE(parseWalkingWaypointLine("3.0 0.0 1.57 5.0 1.0 crouch", wp));
+    EXPECT_EQ(wp.posture, WalkingPosture::Crouch);
+    EXPECT_DOUBLE_EQ(wp.posture_transition_s, 0.8);
+    EXPECT_FALSE(parseWalkingWaypointLine("3.0 0.0 0.0 4.0 1.2 jump 0.8", wp));
+    EXPECT_FALSE(parseWalkingWaypointLine("3.0 0.0 0.0 4.0 1.2 bend -0.2", wp));
+
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps = 1.0;
+    cfg.loop = false;
+    WalkingWaypoint2D w0{0.0, 0.0, 0.0, true, 0.0, 1.0, WalkingPosture::Stand, 0.8};
+    WalkingWaypoint2D w1{2.0, 0.0, 4.0, true, 0.0, 1.0, WalkingPosture::Bend, 0.8};
+    WalkingWaypoint2D w2{4.0, 0.0, 4.0, true, 1.5708, 1.0, WalkingPosture::Crouch, 0.8};
+    cfg.waypoints = {w0, w1, w2};
+
+    WalkingPersonTrajectory traj(cfg);
+    ASSERT_TRUE(traj.valid()) << traj.error();
+
+    // Leg 0->2 takes 2.0 s; bend dwell is [2.0, 6.0]: full bend at t = 4.0 s, upright at t = 2.0 and 5.99 s.
+    const WalkingPersonSample s_bend_start = traj.sample(2.001);
+    const WalkingPersonSample s_bend_hold  = traj.sample(4.0);
+    const WalkingPersonSample s_bend_end   = traj.sample(5.999);
+    EXPECT_EQ(s_bend_hold.posture, WalkingPosture::Bend);
+    EXPECT_NEAR(s_bend_start.posture_progress, 0.0, 0.02);
+    EXPECT_NEAR(s_bend_hold.posture_progress, 1.0, 1e-6);
+    EXPECT_NEAR(s_bend_end.posture_progress, 0.0, 0.02);
+    EXPECT_NEAR(s_bend_hold.torso_pitch_rad, 1.18, 1e-4);
+    EXPECT_NEAR(s_bend_hold.left_hip_rad, -1.18, 1e-4);
+    EXPECT_NEAR(s_bend_hold.right_hip_rad, -1.18, 1e-4);
+
+    // Leg 2->4 takes 2.0 s ([6.0, 8.0]); crouch dwell is [8.0, 12.0]: full crouch at t = 10.0 s.
+    const WalkingPersonSample s_crouch = traj.sample(10.0);
+    EXPECT_EQ(s_crouch.posture, WalkingPosture::Crouch);
+    EXPECT_NEAR(s_crouch.posture_progress, 1.0, 1e-6);
+    EXPECT_NEAR(s_crouch.pelvis_drop_m, 0.42, 1e-4);
+    EXPECT_NEAR(s_crouch.torso_pitch_rad, 0.48, 1e-4);
+}
+
+TEST(WalkingPersonYieldTest, BodyPartSegmentToRobotObbSignedDistDetectsOverhangAndClearance)
+{
+    // Smart-Cart true body OBB at origin: x in [-0.375, +0.440], y in [-0.24, +0.24].
+    const RobotObstacle2D cart{0.0, 0.0, 0.0, 0.4075, 0.24, 0.0, 0.0, 0.0, "trolley_cart", 0.0325, 0.0};
+
+    // Vertical arm (r=0.045) centered at (0.385, 0.0): penetrates front (+0.440) by 0.055 + 0.045 = 0.100 m -> -0.100 m.
+    EXPECT_NEAR(segmentToRobotObbSignedDist2D(0.385, 0.0, 0.385, 0.0, 0.045, cart), -0.100, 1e-6);
+
+    // Vertical leg (r=0.065) centered at (0.485, 0.0): penetrates front (+0.440) by 0.065 - 0.045 = 0.020 m -> -0.020 m.
+    EXPECT_NEAR(segmentToRobotObbSignedDist2D(0.485, 0.0, 0.485, 0.0, 0.065, cart), -0.020, 1e-6);
+
+    // Trunk (r=0.170) at (1.110, 0.0): clear by 1.110 - 0.440 - 0.170 = +0.500 m.
+    EXPECT_NEAR(segmentToRobotObbSignedDist2D(1.110, 0.0, 1.110, 0.0, 0.170, cart), 0.500, 1e-6);
+
+    // Forward-tilted arm segment from (0.60, 0.0) to (0.40, 0.0) with r=0.045: tip penetrates by 0.040 + 0.045 = 0.085 m.
+    EXPECT_NEAR(segmentToRobotObbSignedDist2D(0.60, 0.0, 0.40, 0.0, 0.045, cart), -0.085, 1e-6);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

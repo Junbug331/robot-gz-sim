@@ -277,12 +277,20 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
         wc_hb_seq             = cached_wc_contacts_hb_seq_;
         wc_hb_sim_ns          = cached_wc_contacts_hb_sim_ns_;
     }
+    const bool ready_now = has_gt_sim && isSimReady(gt_sim_ns);
+    if (ready_now) sim_ready_latched_.store(true, std::memory_order_release);
+    gazebo_sim::WallClockPauseSummary pause_sum{};
+    {
+        std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
+        pause_sum = wall_pause_tracker_.summary();
+    }
     gt_extra_suffix_scratch_.clear();
     gt_extra_suffix_scratch_.append(gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy));
     if (!gt_wc_suffix_scratch_.empty()) gt_extra_suffix_scratch_.append(gt_wc_suffix_scratch_);
     gt_extra_suffix_scratch_.append(
         gazebo_sim::formatContactMonitorHeartbeatGtSuffix(body_hb_seq, body_hb_sim_ns, wc_hb_seq, wc_hb_sim_ns));
-    gt_extra_suffix_scratch_.append(gazebo_sim::formatSimReadyGtSuffix(has_gt_sim && isSimReady(gt_sim_ns)));
+    gt_extra_suffix_scratch_.append(gazebo_sim::formatSimReadyGtSuffix(ready_now));
+    gt_extra_suffix_scratch_.append(gazebo_sim::formatWallClockPauseGtSuffix(pause_sum.count, pause_sum.max_pause_s));
     if (!gt_people_scratch_.empty())
     {
         gt_extra_suffix_scratch_.append(gazebo_sim::formatPeopleTruthGtSuffix(gt_people_scratch_));
@@ -312,7 +320,10 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
                            static_cast<int64_t>(msg.sim().nsec());
     const int64_t now_mono_ns = steadyNowNs();
-    gazebo_sim::SimRateUpdate rate_u;
+    gazebo_sim::SimRateUpdate      rate_u;
+    gazebo_sim::WallClockPauseEvent pause_ev;
+    const bool ready_for_pause = sim_ready_latched_.load(std::memory_order_acquire) || isSimReady(sim_ns);
+    if (ready_for_pause) sim_ready_latched_.store(true, std::memory_order_release);
     {
         std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
         if (sim_ns > 0)
@@ -321,12 +332,19 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
             anchor_clock_mono_ns_ = now_mono_ns;
             has_sim_clock_offset_.store(true, std::memory_order_release);
         }
-        rate_u = sim_rate_estimator_.update(sim_ns, now_mono_ns);
+        rate_u   = sim_rate_estimator_.update(sim_ns, now_mono_ns);
+        pause_ev = wall_pause_tracker_.update(sim_ns, now_mono_ns, ready_for_pause);
     }
     current_sim_rate_.store(rate_u.rate, std::memory_order_release);
     if (rate_u.should_log)
     {
         RCLCPP_WARN(get_logger(), "[GazeboSimLinkBridge] sim rate clock notice: %s", rate_u.log_message.c_str());
+    }
+    if (pause_ev.detected)
+    {
+        RCLCPP_WARN(get_logger(),
+                    "[GazeboSimLinkBridge] wall clock paused %.3fs at sim %.3fs (count=%" PRIu64 ", max=%.3fs)",
+                    pause_ev.pause_s, pause_ev.at_sim_s, pause_ev.count, pause_ev.max_pause_s);
     }
     if (!clock_pub_enabled_.load(std::memory_order_acquire)) return;
     std::lock_guard<std::mutex> lock(clock_pub_mtx_);

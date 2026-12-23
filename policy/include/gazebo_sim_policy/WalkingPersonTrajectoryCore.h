@@ -52,6 +52,7 @@ public:
             !std::isfinite(cfg.corner_radius_m) || cfg.corner_radius_m < 0.0 ||
             !std::isfinite(cfg.accel_mps2) || cfg.accel_mps2 < 0.0 ||
             !std::isfinite(cfg.decel_mps2) || cfg.decel_mps2 < 0.0 ||
+            !std::isfinite(cfg.turn_180_duration_s) || cfg.turn_180_duration_s < 0.0 ||
             !std::isfinite(cfg.z_m))
         {
             error_ = "gait, corner_radius, accel/decel, and z parameters must be finite and non-negative";
@@ -226,7 +227,25 @@ public:
             }
         }
 
-        // Assemble geometric phases (Pause, Line, Arc) before computing smooth velocity profiles.
+        // Assemble geometric phases (Pause, Turn, Line, Arc) before computing smooth velocity profiles.
+        auto maybePushTurn = [&](double x_m, double y_m, double from_yaw, double to_yaw) {
+            if (cfg.turn_180_duration_s <= 1e-6) return;
+            double d_yaw = std::remainder(to_yaw - from_yaw, kTwoPi);
+            if (std::abs(std::abs(d_yaw) - kPi) < 1e-3) d_yaw = kPi;  // deterministic +CCW for exact 180 deg
+            if (std::abs(d_yaw) <= 0.05) return;
+            Phase tp{};
+            tp.kind          = PhaseKind::Turn;
+            tp.x0_m          = x_m;
+            tp.y0_m          = y_m;
+            tp.x1_m          = x_m;
+            tp.y1_m          = y_m;
+            tp.yaw_start_rad = from_yaw;
+            tp.yaw_delta_rad = d_yaw;
+            tp.yaw_rad       = std::remainder(from_yaw + d_yaw, kTwoPi);
+            tp.duration_s    = cfg.turn_180_duration_s * (std::abs(d_yaw) / kPi);
+            phases_.push_back(tp);
+        };
+
         double current_yaw = first_yaw;
         for (std::size_t i = 0; i < seg_count; ++i)
         {
@@ -240,15 +259,20 @@ public:
 
             if (a.pause_s > 0.0)
             {
+                const double dwell_yaw = a.has_dwell_yaw ? a.dwell_yaw_rad : ((i == 0) ? s_yaw : current_yaw);
+                if (!phases_.empty()) maybePushTurn(a.x_m, a.y_m, current_yaw, dwell_yaw);
                 Phase p{};
-                p.kind       = PhaseKind::Pause;
-                p.duration_s = a.pause_s;
-                p.x0_m       = a.x_m;
-                p.y0_m       = a.y_m;
-                p.x1_m       = a.x_m;
-                p.y1_m       = a.y_m;
-                p.yaw_rad    = a.has_dwell_yaw ? a.dwell_yaw_rad : ((i == 0) ? s_yaw : current_yaw);
+                p.kind                 = PhaseKind::Pause;
+                p.duration_s           = a.pause_s;
+                p.x0_m                 = a.x_m;
+                p.y0_m                 = a.y_m;
+                p.x1_m                 = a.x_m;
+                p.y1_m                 = a.y_m;
+                p.yaw_rad              = dwell_yaw;
+                p.posture              = a.posture;
+                p.posture_transition_s = a.posture_transition_s;
                 phases_.push_back(p);
+                current_yaw = dwell_yaw;
             }
 
             if (raw_l > 1e-9)
@@ -261,13 +285,15 @@ public:
                 const double v_c = (a.segment_speed_mps > 0.0) ? a.segment_speed_mps : cfg.speed_mps;
                 if (l_m > 1e-9)
                 {
+                    const double seg_yaw = std::atan2(sy1 - sy0, sx1 - sx0);
+                    if (!fillets[i].active && !phases_.empty()) maybePushTurn(sx0, sy0, current_yaw, seg_yaw);
                     Phase p{};
                     p.kind         = PhaseKind::Line;
                     p.x0_m         = sx0;
                     p.y0_m         = sy0;
                     p.x1_m         = sx1;
                     p.y1_m         = sy1;
-                    p.yaw_rad      = std::atan2(sy1 - sy0, sx1 - sx0);
+                    p.yaw_rad      = seg_yaw;
                     p.length_m     = l_m;
                     p.v_cruise_mps = v_c;
                     phases_.push_back(p);
@@ -299,25 +325,39 @@ public:
         if (!cfg.loop && cfg.waypoints.back().pause_s > 0.0)
         {
             const auto &last = cfg.waypoints.back();
-            Phase       p{};
-            p.kind       = PhaseKind::Pause;
-            p.duration_s = last.pause_s;
-            p.x0_m       = last.x_m;
-            p.y0_m       = last.y_m;
-            p.x1_m       = last.x_m;
-            p.y1_m       = last.y_m;
-            p.yaw_rad    = last_yaw;
+            if (!phases_.empty()) maybePushTurn(last.x_m, last.y_m, current_yaw, last_yaw);
+            Phase p{};
+            p.kind                 = PhaseKind::Pause;
+            p.duration_s           = last.pause_s;
+            p.x0_m                 = last.x_m;
+            p.y0_m                 = last.y_m;
+            p.x1_m                 = last.x_m;
+            p.y1_m                 = last.y_m;
+            p.yaw_rad              = last_yaw;
+            p.posture              = last.posture;
+            p.posture_transition_s = last.posture_transition_s;
             phases_.push_back(p);
+            current_yaw = last_yaw;
+        }
+        else if (cfg.loop && !fillets[0].active && !phases_.empty())
+        {
+            maybePushTurn(cfg.waypoints.front().x_m, cfg.waypoints.front().y_m, current_yaw, first_yaw);
         }
 
         // Assign boundary speeds & trapezoidal accel/decel timing across all moving phases.
-        const bool   use_ramps = (cfg.accel_mps2 > 1e-6) || (cfg.decel_mps2 > 1e-6);
-        const std::size_t np   = phases_.size();
+        const bool        use_ramps = (cfg.accel_mps2 > 1e-6) || (cfg.decel_mps2 > 1e-6);
+        const std::size_t np        = phases_.size();
+        auto isStationaryKind = [](PhaseKind k) { return k == PhaseKind::Pause || k == PhaseKind::Turn; };
         for (std::size_t i = 0; i < np; ++i)
         {
             Phase &p = phases_[i];
-            if (p.kind == PhaseKind::Pause) continue;
-            if (!use_ramps)
+            if (isStationaryKind(p.kind)) continue;
+            const PhaseKind prev_kind = (i > 0) ? phases_[i - 1].kind
+                                                : (cfg.loop ? phases_.back().kind : PhaseKind::Pause);
+            const PhaseKind next_kind = (i + 1 < np) ? phases_[i + 1].kind
+                                                     : (cfg.loop ? phases_.front().kind : PhaseKind::Pause);
+            const bool touches_turn = (prev_kind == PhaseKind::Turn) || (next_kind == PhaseKind::Turn);
+            if (!use_ramps && !touches_turn)
             {
                 p.v_start_mps = p.v_cruise_mps;
                 p.v_peak_mps  = p.v_cruise_mps;
@@ -327,20 +367,20 @@ public:
                 p.duration_s  = p.length_m / p.v_cruise_mps;
                 continue;
             }
-            const bool prev_moves = (i > 0) ? (phases_[i - 1].kind != PhaseKind::Pause)
-                                            : (cfg.loop && phases_.back().kind != PhaseKind::Pause);
-            const bool next_moves = (i + 1 < np) ? (phases_[i + 1].kind != PhaseKind::Pause)
-                                                 : (cfg.loop && phases_.front().kind != PhaseKind::Pause);
+            const bool prev_moves = !isStationaryKind(prev_kind);
+            const bool next_moves = !isStationaryKind(next_kind);
             const double prev_v =
                 prev_moves ? ((i > 0) ? phases_[i - 1].v_cruise_mps : phases_.back().v_cruise_mps) : 0.0;
             const double next_v =
                 next_moves ? ((i + 1 < np) ? phases_[i + 1].v_cruise_mps : phases_.front().v_cruise_mps) : 0.0;
 
+            const double eff_acc = (cfg.accel_mps2 > 1e-6) ? cfg.accel_mps2 : (prev_kind == PhaseKind::Turn ? 1.8 : 0.0);
+            const double eff_dec = (cfg.decel_mps2 > 1e-6) ? cfg.decel_mps2 : (next_kind == PhaseKind::Turn ? 1.8 : 0.0);
             p.v_start_mps = prev_moves ? std::min(p.v_cruise_mps, prev_v) : 0.0;
             p.v_end_mps   = next_moves ? std::min(p.v_cruise_mps, next_v) : 0.0;
-            if (cfg.accel_mps2 <= 1e-6) p.v_start_mps = p.v_cruise_mps;
-            if (cfg.decel_mps2 <= 1e-6) p.v_end_mps = p.v_cruise_mps;
-            computeTrapezoid_(p, cfg.accel_mps2, cfg.decel_mps2);
+            if (eff_acc <= 1e-6) p.v_start_mps = p.v_cruise_mps;
+            if (eff_dec <= 1e-6) p.v_end_mps = p.v_cruise_mps;
+            computeTrapezoid_(p, eff_acc, eff_dec);
         }
 
         double t_cursor    = 0.0;
@@ -350,7 +390,7 @@ public:
             p.t_start_s         = t_cursor;
             p.walk_dist_start_m = walk_dist_m;
             t_cursor += p.duration_s;
-            if (p.kind != PhaseKind::Pause) walk_dist_m += p.length_m;
+            if (!isStationaryKind(p.kind)) walk_dist_m += p.length_m;
         }
 
         total_period_s_ = t_cursor;
@@ -405,7 +445,28 @@ public:
             }
         }
 
-        const double local_t = std::clamp(t - active->t_start_s, 0.0, active->duration_s);
+        constexpr double kPi    = 3.14159265358979323846;
+        constexpr double kTwoPi = 6.28318530717958647692;
+        const double     local_t = std::clamp(t - active->t_start_s, 0.0, active->duration_s);
+        if (active->kind == PhaseKind::Turn && active->duration_s > 0.0)
+        {
+            const double u       = std::clamp(local_t / active->duration_s, 0.0, 1.0);
+            const double ease    = 0.5 * (1.0 - std::cos(kPi * u));
+            const double env     = std::sin(kPi * u);
+            const double step_s  = std::sin(kTwoPi * 1.8 * local_t) * env;
+            out.x_m              = active->x0_m;
+            out.y_m              = active->y0_m;
+            out.yaw_rad          = std::remainder(active->yaw_start_rad + active->yaw_delta_rad * ease, kTwoPi);
+            out.speed_mps        = 0.0;
+            out.paused           = false;
+            out.turning          = true;
+            out.finished         = false;
+            out.left_hip_rad     = 0.18 * step_s;
+            out.right_hip_rad    = -0.18 * step_s;
+            out.left_shoulder_rad  = -0.10 * step_s;
+            out.right_shoulder_rad = 0.10 * step_s;
+            return out;
+        }
         if (active->kind == PhaseKind::Pause || active->duration_s <= 0.0)
         {
             out.x_m       = active->x0_m;
@@ -414,6 +475,41 @@ public:
             out.speed_mps = 0.0;
             out.paused    = true;
             out.finished  = false;
+            if (active->posture != WalkingPosture::Stand && active->duration_s > 0.0)
+            {
+                const double t_tr = std::min(active->posture_transition_s, 0.45 * active->duration_s);
+                double       prog = 1.0;
+                if (t_tr > 1e-6)
+                {
+                    if (local_t < t_tr)
+                        prog = 0.5 * (1.0 - std::cos(kPi * (local_t / t_tr)));
+                    else if (local_t > active->duration_s - t_tr)
+                        prog = 0.5 * (1.0 - std::cos(kPi * ((active->duration_s - local_t) / t_tr)));
+                }
+                prog                 = std::clamp(prog, 0.0, 1.0);
+                out.posture          = active->posture;
+                out.posture_progress = prog;
+                if (active->posture == WalkingPosture::Bend)
+                {
+                    // Bend forward at waist (~68 deg) with slight knee flex; legs remain vertical, arms reach down.
+                    out.torso_pitch_rad    = 1.18 * prog;
+                    out.pelvis_drop_m      = 0.05 * prog;
+                    out.left_hip_rad       = -1.18 * prog;
+                    out.right_hip_rad      = -1.18 * prog;
+                    out.left_shoulder_rad  = -0.95 * prog;
+                    out.right_shoulder_rad = -0.95 * prog;
+                }
+                else if (active->posture == WalkingPosture::Crouch)
+                {
+                    // Squat/crouch down (~0.42 m pelvis drop, ~28 deg torso lean).
+                    out.torso_pitch_rad    = 0.48 * prog;
+                    out.pelvis_drop_m      = 0.42 * prog;
+                    out.left_hip_rad       = -0.65 * prog;
+                    out.right_hip_rad      = -0.65 * prog;
+                    out.left_shoulder_rad  = -0.35 * prog;
+                    out.right_shoulder_rad = -0.35 * prog;
+                }
+            }
             return out;
         }
 
@@ -421,9 +517,6 @@ public:
         double inst_v     = active->v_peak_mps;
         evalTrapezoid_(*active, local_t, dist_along, inst_v);
         const double alpha = (active->length_m > 1e-12) ? std::clamp(dist_along / active->length_m, 0.0, 1.0) : 0.0;
-
-        constexpr double kPi    = 3.14159265358979323846;
-        constexpr double kTwoPi = 6.28318530717958647692;
         if (active->kind == PhaseKind::Arc)
         {
             const double ang = active->ang_start + active->ang_delta * alpha;
@@ -470,26 +563,31 @@ private:
     enum class PhaseKind
     {
         Pause,
+        Turn,
         Line,
         Arc,
     };
 
     struct Phase
     {
-        PhaseKind kind              = PhaseKind::Pause;
-        double    t_start_s         = 0.0;
-        double    duration_s        = 0.0;
-        double    x0_m              = 0.0;
-        double    y0_m              = 0.0;
-        double    x1_m              = 0.0;
-        double    y1_m              = 0.0;
-        double    cx_m              = 0.0;
-        double    cy_m              = 0.0;
-        double    radius_m          = 0.0;
-        double    ang_start         = 0.0;
-        double    ang_delta         = 0.0;
-        double    yaw_rad           = 0.0;
-        double    length_m          = 0.0;
+        PhaseKind      kind                 = PhaseKind::Pause;
+        double         t_start_s            = 0.0;
+        double         duration_s           = 0.0;
+        double         x0_m                 = 0.0;
+        double         y0_m                 = 0.0;
+        double         x1_m                 = 0.0;
+        double         y1_m                 = 0.0;
+        double         cx_m                 = 0.0;
+        double         cy_m                 = 0.0;
+        double         radius_m             = 0.0;
+        double         ang_start            = 0.0;
+        double         ang_delta            = 0.0;
+        double         yaw_rad              = 0.0;
+        double         yaw_start_rad        = 0.0;
+        double         yaw_delta_rad        = 0.0;
+        WalkingPosture posture              = WalkingPosture::Stand;
+        double         posture_transition_s = 0.8;
+        double         length_m             = 0.0;
         double    v_start_mps       = 0.0;
         double    v_cruise_mps      = 0.0;
         double    v_peak_mps        = 0.0;

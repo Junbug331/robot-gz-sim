@@ -355,6 +355,12 @@ class PersonTruth:
     actor_render_sim_time_ns: int | None = None
     yield_state: str | None = None
     waiting_for_robot: bool | None = None
+    clearance_trunk_m: float | None = None
+    clearance_legs_m: float | None = None
+    clearance_arms_m: float | None = None
+    clearance_min_m: float | None = None
+    posture: str | None = None
+    posture_progress: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,6 +380,8 @@ class GroundTruth:
     vy: float
     wz: float
     sim_ready: bool = False
+    wall_pause_count: int = 0
+    max_wall_pause_s: float = 0.0
     contact_count: int = 0
     contact_seq: int = 0
     contacts: tuple[ContactEvent, ...] = ()
@@ -962,6 +970,32 @@ def _parse_people(raw_list: Any) -> tuple[PersonTruth, ...]:
                     if "waiting_for_robot" in item
                     else None
                 ),
+                clearance_trunk_m=(
+                    float(item["clearance_trunk_m"])
+                    if "clearance_trunk_m" in item
+                    else None
+                ),
+                clearance_legs_m=(
+                    float(item["clearance_legs_m"])
+                    if "clearance_legs_m" in item
+                    else None
+                ),
+                clearance_arms_m=(
+                    float(item["clearance_arms_m"])
+                    if "clearance_arms_m" in item
+                    else None
+                ),
+                clearance_min_m=(
+                    float(item["clearance_min_m"])
+                    if "clearance_min_m" in item
+                    else None
+                ),
+                posture=(str(item["posture"]) if "posture" in item else None),
+                posture_progress=(
+                    float(item["posture_progress"])
+                    if "posture_progress" in item
+                    else None
+                ),
             )
         )
     return tuple(out)
@@ -997,6 +1031,8 @@ def decode_ground_truth(payload: bytes | str) -> GroundTruth:
         vy=float(doc.get("vy", 0.0)),
         wz=float(doc.get("wz", 0.0)),
         sim_ready=bool(doc.get("sim_ready", False)),
+        wall_pause_count=int(doc.get("wall_pause_count", 0)),
+        max_wall_pause_s=float(doc.get("max_wall_pause_s", 0.0)),
         contact_count=int(doc.get("contact_count", 0)),
         contact_seq=int(doc.get("contact_seq", 0)),
         contacts=_parse_contacts(doc.get("contacts")),

@@ -410,6 +410,14 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
         if (camera_encode_threads_[i].joinable()) camera_encode_threads_[i].join();
     }
     closeZmqSockets();
+    gazebo_sim::WallClockPauseSummary pause_sum{};
+    {
+        std::lock_guard<std::mutex> rlock(sim_rate_mtx_);
+        pause_sum = wall_pause_tracker_.summary();
+    }
+    RCLCPP_INFO(get_logger(),
+                "[GazeboSimLinkBridge] wall clock pause summary (>%.2fs): count=%" PRIu64 " max=%.3fs total=%.3fs",
+                wall_pause_tracker_.thresholdSec(), pause_sum.count, pause_sum.max_pause_s, pause_sum.total_pause_s);
 }
 
 void GazeboSimLinkBridge::closeZmqSockets()

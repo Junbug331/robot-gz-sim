@@ -362,6 +362,198 @@ def _apply_natural_standing_pose(stand_root: ET.Element, walk_root: ET.Element, 
             arr.text = " ".join(blended_all)
 
 
+def _rot_x(rad: float):
+    import numpy as np
+
+    c, s = math.cos(rad), math.sin(rad)
+    m = np.eye(4, dtype=np.float64)
+    m[1, 1], m[1, 2] = c, -s
+    m[2, 1], m[2, 2] = s, c
+    return m
+
+
+def _rot_y(rad: float):
+    import numpy as np
+
+    c, s = math.cos(rad), math.sin(rad)
+    m = np.eye(4, dtype=np.float64)
+    m[0, 0], m[0, 2] = c, s
+    m[2, 0], m[2, 2] = -s, c
+    return m
+
+
+def _rot_z(rad: float):
+    import numpy as np
+
+    c, s = math.cos(rad), math.sin(rad)
+    m = np.eye(4, dtype=np.float64)
+    m[0, 0], m[0, 1] = c, -s
+    m[1, 0], m[1, 1] = s, c
+    return m
+
+
+def _apply_posture_animation(root: ET.Element, mode: str) -> dict[str, float]:
+    """Build a smooth 1.0 s foot-planted stand->bend or stand->crouch Collada clip.
+
+    Uses only the 16 OGRE2-verified bone animation channels present in stand.dae.
+    Computes exact forward kinematics of Spine1 -> UpperLeg -> LowerLeg -> Foot at every
+    keyframe so both feet remain planted at their exact standing (x, z) with zero floating.
+    Returns FK summary (head_z_0, head_z_1, pelvis_z_1, foot_dz_max, hand_z_1).
+    """
+    import numpy as np
+
+    ns = {"c": COLLADA_NS}
+    # Extract base keyframe-0 local transforms for all animated bones + static Spine2 bind matrix.
+    base_mats: dict[str, np.ndarray] = {}
+    anim_els: dict[str, ET.Element] = {}
+    for anim in root.findall(".//c:library_animations/c:animation", ns):
+        aid = anim.attrib.get("id", "")
+        for src in anim.findall("./c:source", ns):
+            if "output" not in src.attrib.get("id", "").lower():
+                continue
+            arr = src.find("./c:float_array", ns)
+            if arr is not None and arr.text:
+                vals = [float(x) for x in arr.text.split()]
+                if len(vals) >= 16:
+                    base_mats[aid] = np.array(vals[:16], dtype=np.float64).reshape(4, 4)
+                    anim_els[aid] = anim
+
+    spine2_mat = np.eye(4, dtype=np.float64)
+    for node in root.findall(".//c:visual_scene//c:node[@type='JOINT']", ns):
+        if node.attrib.get("id") == "Armature_Spine2":
+            me = node.find("./c:matrix", ns)
+            if me is not None and me.text:
+                spine2_mat = np.array([float(x) for x in me.text.split()], dtype=np.float64).reshape(4, 4)
+            break
+
+    def key(name: str) -> str:
+        return f"Armature_MaleVistorWalkBaked_{name}_pose_matrix"
+
+    # Target joint delta rotations (radians) at progress p = 1.0.
+    # Spine1 local X = world +Y (left), Y = world +Z (up), Z = world +X (forward): Rx(+) pitches forward.
+    # UpperLeg local X = world -Y (right), Y = down, Z = forward: Rx(+) swings knee forward; LowerLeg Rx(-) bends knee back.
+    if mode == "bend":
+        spine1_pitch = math.radians(36.0)
+        spine3_pitch = math.radians(34.0)  # total ~70 deg waist bend forward
+        neck_pitch = math.radians(-22.0)   # head looks down/slightly forward
+        hip_world_fwd = math.radians(18.0) # slight knee flex
+        knee_bend = math.radians(36.0)
+        arm_down_extra = math.radians(15.0)
+        elbow_bend = math.radians(12.0)
+    elif mode == "crouch":
+        spine1_pitch = math.radians(16.0)
+        spine3_pitch = math.radians(14.0)  # total ~30 deg forward lean
+        neck_pitch = math.radians(-16.0)
+        hip_world_fwd = math.radians(66.0) # deep squat thigh forward
+        knee_bend = math.radians(118.0)    # deep knee bend
+        arm_down_extra = math.radians(28.0)
+        elbow_bend = math.radians(38.0)
+    else:
+        raise ValueError(f"unsupported posture mode: {mode}")
+
+    n_kf = 11
+    times = [i / (n_kf - 1) for i in range(n_kf)]
+
+    def eval_fk(mats: dict[str, np.ndarray]):
+        m_s1 = mats[key("Spine1")]
+        m_s3 = m_s1 @ spine2_mat @ mats[key("Spine3")]
+        m_head = m_s3 @ mats[key("Neck")] @ mats[key("Head")]
+        m_foot_l = m_s1 @ mats[key("UpperLeg_L")] @ mats[key("LowerLeg_L")] @ mats[key("Foot_L")]
+        m_hand_l = m_s3 @ mats[key("UpperArm_L")] @ mats[key("LowerArm_L")]
+        return m_s1[:3, 3].copy(), m_head[:3, 3].copy(), m_foot_l[:3, 3].copy(), m_hand_l[:3, 3].copy()
+
+    pelvis0, head0, foot0, _ = eval_fk(base_mats)
+    per_bone_frames: dict[str, list[np.ndarray]] = {aid: [] for aid in anim_els}
+    head1 = head0.copy()
+    pelvis1 = pelvis0.copy()
+    hand1 = head0.copy()
+    max_foot_dz = 0.0
+
+    for t in times:
+        p = 0.5 * (1.0 - math.cos(math.pi * t))
+        cur = {aid: m.copy() for aid, m in base_mats.items()}
+
+        s1_ang = spine1_pitch * p
+        s3_ang = spine3_pitch * p
+        neck_ang = neck_pitch * p
+        # Counter-rotate UpperLeg for Spine1 forward pitch (UpperLeg local X is opposite to Spine1 local X)
+        # so world thigh pitch = hip_world_fwd * p cleanly.
+        uleg_ang = s1_ang + hip_world_fwd * p
+        lleg_ang = -knee_bend * p
+        foot_ang = (knee_bend - hip_world_fwd) * p
+
+        cur[key("Spine1")] = base_mats[key("Spine1")] @ _rot_x(s1_ang)
+        cur[key("Spine3")] = base_mats[key("Spine3")] @ _rot_x(s3_ang)
+        cur[key("Neck")] = base_mats[key("Neck")] @ _rot_x(neck_ang)
+        for side in ("L", "R"):
+            cur[key(f"UpperLeg_{side}")] = base_mats[key(f"UpperLeg_{side}")] @ _rot_x(uleg_ang)
+            cur[key(f"LowerLeg_{side}")] = base_mats[key(f"LowerLeg_{side}")] @ _rot_x(lleg_ang)
+            cur[key(f"Foot_{side}")] = base_mats[key(f"Foot_{side}")] @ _rot_x(foot_ang)
+
+        # Keep arms hanging naturally downward toward the floor/knees in world frame as torso pitches.
+        torso_pitch_total = s1_ang + s3_ang + arm_down_extra * p
+        # UpperArm_L local R0 ~ world +X (forward), R1 ~ world +Y (out), R2 ~ world +Z (up) -> rotate about Spine3 X
+        # Equivalently: rotate UpperArm in Spine3 parent frame by Rx(-torso_pitch_total) around its shoulder pivot.
+        for side in ("L", "R"):
+            m_ua = base_mats[key(f"UpperArm_{side}")].copy()
+            r_cancel = _rot_x(-torso_pitch_total)[:3, :3]
+            m_ua[:3, :3] = r_cancel @ m_ua[:3, :3]
+            cur[key(f"UpperArm_{side}")] = m_ua
+            cur[key(f"LowerArm_{side}")] = base_mats[key(f"LowerArm_{side}")] @ _rot_x(-elbow_bend * p)
+
+        # Solve exact Spine1 root translation so Foot_L stays planted at standing (x0, z0).
+        _, _, foot_cur, _ = eval_fk(cur)
+        cur[key("Spine1")][0, 3] -= float(foot_cur[0] - foot0[0])
+        cur[key("Spine1")][2, 3] -= float(foot_cur[2] - foot0[2])
+
+        pel_c, head_c, foot_chk, hand_c = eval_fk(cur)
+        max_foot_dz = max(max_foot_dz, abs(float(foot_chk[2] - foot0[2])))
+        if t == times[-1]:
+            pelvis1, head1, hand1 = pel_c, head_c, hand_c
+
+        for aid in anim_els:
+            per_bone_frames[aid].append(cur[aid])
+
+    # Write 11-keyframe time/matrix/interpolation arrays into the Collada XML.
+    time_text = " ".join(f"{t:.6g}" for t in times)
+    interp_text = " ".join(["LINEAR"] * n_kf)
+    for aid, anim in anim_els.items():
+        frames = per_bone_frames[aid]
+        mat_text = " ".join(f"{v:.6g}" for m in frames for v in m.reshape(-1))
+        for src in anim.findall("./c:source", ns):
+            sid = src.attrib.get("id", "").lower()
+            acc = src.find("./c:technique_common/c:accessor", ns)
+            if "input" in sid:
+                arr = src.find("./c:float_array", ns)
+                if arr is not None:
+                    arr.set("count", str(n_kf))
+                    arr.text = time_text
+                if acc is not None:
+                    acc.set("count", str(n_kf))
+            elif "output" in sid:
+                arr = src.find("./c:float_array", ns)
+                if arr is not None:
+                    arr.set("count", str(n_kf * 16))
+                    arr.text = mat_text
+                if acc is not None:
+                    acc.set("count", str(n_kf))
+            elif "interpolation" in sid:
+                arr = src.find("./c:Name_array", ns)
+                if arr is not None:
+                    arr.set("count", str(n_kf))
+                    arr.text = interp_text
+                if acc is not None:
+                    acc.set("count", str(n_kf))
+
+    return {
+        "head_z_0": round(float(head0[2]), 3),
+        "head_z_1": round(float(head1[2]), 3),
+        "pelvis_z_1": round(float(pelvis1[2]), 3),
+        "hand_z_1": round(float(hand1[2]), 3),
+        "foot_dz_max": round(max_foot_dz, 6),
+    }
+
+
 def _rewrite_actor_material_and_texture(root: ET.Element, tag: str) -> None:
     """Give each actor variant a unique texture filename and Collada material/effect/image IDs.
 
@@ -445,6 +637,11 @@ def generate_all_human_actors(models_dir: Path) -> list[Path]:
         _rewrite_actor_material_and_texture(stand_tree.getroot(), spec.model_dir)
         stand_tree.write(dst_dir / "stand.dae", encoding="utf-8", xml_declaration=True)
 
+        for posture_mode in ("bend", "crouch"):
+            p_tree = ET.parse(dst_dir / "stand.dae")
+            _apply_posture_animation(p_tree.getroot(), posture_mode)
+            p_tree.write(dst_dir / f"{posture_mode}.dae", encoding="utf-8", xml_declaration=True)
+
         cfg_xml = f"""<?xml version="1.0"?>
 <model>
   <name>{spec.model_dir}</name>
@@ -474,10 +671,32 @@ def normalize_bystander_actor_material(models_dir: Path) -> None:
         tree = ET.parse(dae_path)
         _rewrite_actor_material_and_texture(tree.getroot(), "human_actor_bystander")
         tree.write(dae_path, encoding="utf-8", xml_declaration=True)
+    if (bdir / "stand.dae").is_file():
+        for posture_mode in ("bend", "crouch"):
+            p_tree = ET.parse(bdir / "stand.dae")
+            _apply_posture_animation(p_tree.getroot(), posture_mode)
+            p_tree.write(bdir / f"{posture_mode}.dae", encoding="utf-8", xml_declaration=True)
+
+
+def generate_base_posture_clips(models_dir: Path) -> dict[str, dict[str, float]]:
+    """Add bend.dae and crouch.dae beside base human_actor/stand.dae without touching walk.dae or stand.dae."""
+    base_dir = models_dir / "human_actor"
+    stand_dae = base_dir / "stand.dae"
+    stats: dict[str, dict[str, float]] = {}
+    if not stand_dae.is_file():
+        return stats
+    for posture_mode in ("bend", "crouch"):
+        p_tree = ET.parse(stand_dae)
+        stats[posture_mode] = _apply_posture_animation(p_tree.getroot(), posture_mode)
+        p_tree.write(base_dir / f"{posture_mode}.dae", encoding="utf-8", xml_declaration=True)
+    return stats
 
 
 def main() -> int:
     models_dir = Path(__file__).resolve().parents[2] / "models"
+    base_stats = generate_base_posture_clips(models_dir)
+    for mode, st in base_stats.items():
+        print(f"Base human_actor/{mode}.dae FK: {st}")
     normalize_bystander_actor_material(models_dir)
     dirs = generate_all_human_actors(models_dir)
     for d in dirs:

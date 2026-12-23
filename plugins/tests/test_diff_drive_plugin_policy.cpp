@@ -5,8 +5,10 @@
 #include "DiffDriveFidelityPlugin.h"
 #include "SweptLidarPlugin.h"
 #include "gazebo_sim_policy/ContactMonitorPolicy.h"
+#include "gazebo_sim_policy/GroundTruthJsonMerge.h"
 #include "gazebo_sim_policy/LidarAcquisitionTiming.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
+#include "gazebo_sim_policy/WallClockPauseTracker.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 
 #include <algorithm>
@@ -2010,6 +2012,81 @@ TEST(DiffDrivePluginPolicy, CommandDelayLineDelaysLiveCommandsFlushesOnWatchdogA
         const double rem = std::abs(st.left_vel_rad_s - std::round(st.left_vel_rad_s / q) * q);
         EXPECT_LT(rem, 1e-9) << "unquantized velocity " << st.left_vel_rad_s;
     }
+}
+
+TEST(WallClockPauseTrackerTest, DetectsStallsAboveThresholdAndTracksMaxAndCount)
+{
+    WallClockPauseTracker tracker(0.10);
+    // First observation initializes baseline without firing.
+    auto ev0 = tracker.observe(1000.000, 1.000);
+    EXPECT_FALSE(ev0.paused);
+    EXPECT_EQ(tracker.pauseCount(), 0u);
+    EXPECT_DOUBLE_EQ(tracker.maxPauseSec(), 0.0);
+
+    // Normal 50 ms step: no stall.
+    auto ev1 = tracker.observe(1000.050, 1.050);
+    EXPECT_FALSE(ev1.paused);
+    EXPECT_EQ(tracker.pauseCount(), 0u);
+
+    // Exactly 0.10 s gap (not strictly greater than threshold): no stall.
+    auto ev2 = tracker.observe(1000.150, 1.100);
+    EXPECT_FALSE(ev2.paused);
+    EXPECT_EQ(tracker.pauseCount(), 0u);
+
+    // 0.18 s wall-clock stall while sim advances: fires.
+    auto ev3 = tracker.observe(1000.330, 1.150);
+    EXPECT_TRUE(ev3.paused);
+    EXPECT_NEAR(ev3.wall_pause_s, 0.180, 1e-6);
+    EXPECT_NEAR(ev3.sim_time_s, 1.150, 1e-6);
+    EXPECT_EQ(tracker.pauseCount(), 1u);
+    EXPECT_NEAR(tracker.maxPauseSec(), 0.180, 1e-6);
+
+    // Wall gap while simulation itself is paused (sim_time unchanged): ignored.
+    auto ev4 = tracker.observe(1001.000, 1.150);
+    EXPECT_FALSE(ev4.paused);
+    EXPECT_EQ(tracker.pauseCount(), 1u);
+
+    // Larger 0.42 s stall while sim advances: updates count and max.
+    auto ev5 = tracker.observe(1001.420, 1.200);
+    EXPECT_TRUE(ev5.paused);
+    EXPECT_NEAR(ev5.wall_pause_s, 0.420, 1e-6);
+    EXPECT_EQ(tracker.pauseCount(), 2u);
+    EXPECT_NEAR(tracker.maxPauseSec(), 0.420, 1e-6);
+
+    // Sim clock reset clears baseline without spurious pause.
+    auto ev6 = tracker.observe(1002.000, 0.010);
+    EXPECT_FALSE(ev6.paused);
+    EXPECT_EQ(tracker.pauseCount(), 2u);
+
+    // Suffix formatter matches contract.
+    EXPECT_EQ(formatWallClockPauseGtSuffix(tracker.pauseCount(), tracker.maxPauseSec()),
+              ",\"wall_pause_count\":2,\"max_wall_pause_s\":0.420");
+}
+
+TEST(GroundTruthJsonMergeTest, RoundTripsBodyClearanceAndPostureFields)
+{
+    const std::string raw =
+        "{\"id\":\"target_worker\",\"role\":\"target\",\"x_m\":2.500,\"y_m\":-0.100,"
+        "\"yaw_rad\":0.000,\"speed_mps\":0.000,\"posture\":\"bend\",\"posture_progress\":0.850,"
+        "\"clearance_trunk_m\":0.120,\"clearance_legs_m\":0.210,\"clearance_arms_m\":-0.045,"
+        "\"clearance_min_m\":-0.045}";
+    ParsedPersonTruth parsed;
+    ASSERT_TRUE(parsePersonTruthJson(raw, parsed));
+    EXPECT_EQ(parsed.id, "target_worker");
+    EXPECT_EQ(parsed.posture, "bend");
+    EXPECT_NEAR(parsed.posture_progress, 0.850, 1e-6);
+    EXPECT_TRUE(parsed.has_clearance);
+    EXPECT_NEAR(parsed.clearance_trunk_m, 0.120, 1e-6);
+    EXPECT_NEAR(parsed.clearance_legs_m, 0.210, 1e-6);
+    EXPECT_NEAR(parsed.clearance_arms_m, -0.045, 1e-6);
+    EXPECT_NEAR(parsed.clearance_min_m, -0.045, 1e-6);
+
+    std::vector<ParsedPersonTruth> people{parsed};
+    const std::string merged = formatPeopleGtSuffix(people);
+    EXPECT_NE(merged.find("\"posture\":\"bend\""), std::string::npos);
+    EXPECT_NE(merged.find("\"posture_progress\":0.850"), std::string::npos);
+    EXPECT_NE(merged.find("\"clearance_arms_m\":-0.045"), std::string::npos);
+    EXPECT_NE(merged.find("\"clearance_min_m\":-0.045"), std::string::npos);
 }
 
 }  // namespace

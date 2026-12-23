@@ -70,9 +70,10 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     cfg.gait_taper_m      = sdf->Get<double>("gait_taper_m", cfg.gait_taper_m).first;
     cfg.z_m               = sdf->Get<double>("z_m", cfg.z_m).first;
     cfg.loop              = sdf->Get<bool>("loop", cfg.loop).first;
-    cfg.corner_radius_m   = sdf->Get<double>("corner_radius_m", cfg.corner_radius_m).first;
-    cfg.accel_mps2        = sdf->Get<double>("accel_mps2", cfg.accel_mps2).first;
-    cfg.decel_mps2        = sdf->Get<double>("decel_mps2", cfg.decel_mps2).first;
+    cfg.corner_radius_m     = sdf->Get<double>("corner_radius_m", cfg.corner_radius_m).first;
+    cfg.accel_mps2          = sdf->Get<double>("accel_mps2", cfg.accel_mps2).first;
+    cfg.decel_mps2          = sdf->Get<double>("decel_mps2", cfg.decel_mps2).first;
+    cfg.turn_180_duration_s = sdf->Get<double>("turn_180_duration_s", cfg.turn_180_duration_s).first;
 
     cfg.yield_enabled                = sdf->Get<bool>("yield_enabled", cfg.yield_enabled).first;
     cfg.stop_on_robot_ahead          = sdf->Get<bool>("stop_on_robot_ahead", cfg.stop_on_robot_ahead).first;
@@ -178,10 +179,16 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     if (!std::isfinite(actor_z_offset_m_)) actor_z_offset_m_ = 0.0;
     actor_walk_anim_              = sdf->Get<std::string>("actor_walk_anim", "walk").first;
     actor_stand_anim_             = sdf->Get<std::string>("actor_stand_anim", "stand").first;
+    actor_bend_anim_              = sdf->Get<std::string>("actor_bend_anim", "").first;
+    actor_crouch_anim_            = sdf->Get<std::string>("actor_crouch_anim", "").first;
     actor_walk_period_s_          = sdf->Get<double>("actor_walk_period_s", 1.083333).first;
     if (!std::isfinite(actor_walk_period_s_) || actor_walk_period_s_ <= 0.0) actor_walk_period_s_ = 1.083333;
     actor_stand_period_s_         = sdf->Get<double>("actor_stand_period_s", 2.0).first;
     if (!std::isfinite(actor_stand_period_s_) || actor_stand_period_s_ <= 0.0) actor_stand_period_s_ = 2.0;
+    actor_bend_period_s_          = sdf->Get<double>("actor_bend_period_s", 1.0).first;
+    if (!std::isfinite(actor_bend_period_s_) || actor_bend_period_s_ <= 0.0) actor_bend_period_s_ = 1.0;
+    actor_crouch_period_s_        = sdf->Get<double>("actor_crouch_period_s", 1.0).first;
+    if (!std::isfinite(actor_crouch_period_s_) || actor_crouch_period_s_ <= 0.0) actor_crouch_period_s_ = 1.0;
     actor_nominal_walk_speed_mps_ = sdf->Get<double>("actor_nominal_walk_speed_mps", 1.20).first;
     if (!std::isfinite(actor_nominal_walk_speed_mps_) || actor_nominal_walk_speed_mps_ < 0.0)
         actor_nominal_walk_speed_mps_ = 1.20;
@@ -198,18 +205,24 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     has_last_actor_anim_     = false;
     last_actor_anim_.clear();
 
-    publish_truth_ = sdf->Get<bool>("publish_truth", cfg.stop_on_robot_ahead).first;
-    truth_id_      = sdf->Get<std::string>("truth_id", model_name_).first;
+    publish_truth_          = sdf->Get<bool>("publish_truth", cfg.stop_on_robot_ahead).first;
+    publish_body_clearance_ = sdf->Get<bool>("publish_body_clearance", true).first;
+    truth_id_               = sdf->Get<std::string>("truth_id", model_name_).first;
     if (truth_id_.empty()) truth_id_ = model_name_;
-    truth_role_    = sdf->Get<std::string>("truth_role", "person").first;
+    truth_role_             = sdf->Get<std::string>("truth_role", "person").first;
     if (truth_role_.empty()) truth_role_ = "person";
-    truth_topic_   = sdf->Get<std::string>("truth_topic", "/gazebo_sim/person_truth").first;
-    const double truth_rate_hz = sdf->Get<double>("truth_rate_hz", 20.0).first;
-    truth_period_s_            = (std::isfinite(truth_rate_hz) && truth_rate_hz > 0.0) ? (1.0 / truth_rate_hz) : 0.05;
-    truth_json_buf_.reserve(512u);
+    truth_topic_            = sdf->Get<std::string>("truth_topic", "/gazebo_sim/person_truth").first;
+    const double truth_rate_hz = sdf->Get<double>("truth_rate_hz", 50.0).first;
+    truth_period_s_            = (std::isfinite(truth_rate_hz) && truth_rate_hz > 0.0) ? (1.0 / truth_rate_hz) : 0.02;
+    truth_json_buf_.reserve(768u);
     if (publish_truth_ && !truth_topic_.empty())
     {
         truth_pub_ = node_.Advertise<gz::msgs::StringMsg>(truth_topic_);
+    }
+    if (reactive_mode_ || (publish_truth_ && publish_body_clearance_))
+    {
+        tracked_robot_entities_.reserve(8);
+        robot_scratch_.reserve(8);
     }
 
     kinematic_toggle_topic_ = sdf->Get<std::string>("kinematic_toggle_topic", "").first;
@@ -230,8 +243,10 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     has_last_sample_         = false;
     has_pending_truth_       = false;
     force_next_truth_        = true;
-    initial_robot_scan_done_ = false;
-    person_extents_scanned_  = false;
+    initial_robot_scan_done_  = false;
+    person_extents_scanned_   = false;
+    person_colliders_scanned_ = false;
+    person_colliders_.clear();
     tracked_robot_entities_.clear();
     prev_robot_poses_.clear();
     trigger_logged_    = false;
@@ -269,8 +284,10 @@ void WalkingPersonPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComp
     has_last_sample_         = false;
     has_pending_truth_       = false;
     force_next_truth_        = true;
-    initial_robot_scan_done_ = false;
-    person_extents_scanned_  = false;
+    initial_robot_scan_done_  = false;
+    person_extents_scanned_   = false;
+    person_colliders_scanned_ = false;
+    person_colliders_.clear();
     tracked_robot_entities_.clear();
     prev_robot_poses_.clear();
     trigger_logged_         = false;
@@ -310,7 +327,7 @@ void WalkingPersonPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::En
     if (!configured_) return;
     applyPendingKinematicToggle(ecm);
     syncPairedActorLookup(ecm);
-    if (reactive_mode_) syncTrackedRobots(ecm);
+    if (reactive_mode_ || (publish_truth_ && publish_body_clearance_)) syncTrackedRobots(ecm);
     if (info.paused) return;
 
     const double dt_s        = std::chrono::duration<double>(info.dt).count();
@@ -422,6 +439,16 @@ void WalkingPersonPlugin::scanModelColliders(gz::sim::Entity model_ent,
 
             BodyPrimitive prim{};
             prim.link_ent = link_ent;
+            if (const auto *lname = ecm.Component<gz::sim::components::Name>(link_ent))
+            {
+                const std::string &ln = lname->Data();
+                if (ln.find("leg") != std::string::npos)
+                    prim.part = BodyPrimitive::Part::Legs;
+                else if (ln.find("arm") != std::string::npos)
+                    prim.part = BodyPrimitive::Part::Arms;
+                else
+                    prim.part = BodyPrimitive::Part::Trunk;
+            }
             if (const auto *pose_comp = ecm.Component<gz::sim::components::Pose>(col_ent))
                 prim.link_T_col = pose_comp->Data();
 
@@ -530,19 +557,103 @@ bool WalkingPersonPlugin::computeTrueBodyObb2D(gz::sim::Entity model_ent,
 
 void WalkingPersonPlugin::refreshPersonBodyExtents(const gz::sim::EntityComponentManager &ecm)
 {
-    if (!cfg_.stop_on_robot_ahead || person_extents_scanned_) return;
-    std::vector<BodyPrimitive> person_prims;
-    scanModelColliders(model_.Entity(), ecm, person_prims);
-    if (person_prims.empty()) return;
+    if (!person_colliders_scanned_)
+    {
+        scanModelColliders(model_.Entity(), ecm, person_colliders_);
+        person_colliders_scanned_ = !person_colliders_.empty();
+    }
+    if (!cfg_.stop_on_robot_ahead || person_extents_scanned_ || person_colliders_.empty()) return;
     person_extents_scanned_ = true;
     const gz::math::Pose3d world_T_person = gz::sim::worldPose(model_.Entity(), ecm);
     double cx = 0.0, cy = 0.0, hl = 0.0, hw = 0.0;
-    if (computeTrueBodyObb2D(model_.Entity(), world_T_person, person_prims, ecm, cx, cy, hl, hw))
+    if (computeTrueBodyObb2D(model_.Entity(), world_T_person, person_colliders_, ecm, cx, cy, hl, hw))
     {
         const double front_ext = std::max(hl + cx, hl);
         const double half_w    = std::max(hw + std::abs(cy), hw);
         yield_controller_.setPersonBodyExtents(front_ext, half_w);
     }
+}
+
+WalkingPersonPlugin::BodyPartClearances WalkingPersonPlugin::computeBodyPartClearances(
+    const gz::sim::EntityComponentManager &ecm)
+{
+    BodyPartClearances out{};
+    if (!publish_body_clearance_ || tracked_robot_entities_.empty()) return out;
+    if (!person_colliders_scanned_)
+    {
+        scanModelColliders(model_.Entity(), ecm, person_colliders_);
+        person_colliders_scanned_ = !person_colliders_.empty();
+    }
+    if (person_colliders_.empty()) return out;
+
+    double min_trunk = std::numeric_limits<double>::infinity();
+    double min_legs  = std::numeric_limits<double>::infinity();
+    double min_arms  = std::numeric_limits<double>::infinity();
+
+    for (auto &tracked : tracked_robot_entities_)
+    {
+        if (!tracked.colliders_scanned)
+        {
+            scanModelColliders(tracked.entity, ecm, tracked.colliders);
+            tracked.colliders_scanned = !tracked.colliders.empty();
+        }
+        const gz::math::Pose3d world_T_robot = gz::sim::worldPose(tracked.entity, ecm);
+        RobotObstacle2D        obs{};
+        obs.world_t_robot_x_m   = world_T_robot.Pos().X();
+        obs.world_t_robot_y_m   = world_T_robot.Pos().Y();
+        obs.world_yaw_robot_rad = world_T_robot.Rot().Yaw();
+        obs.half_length_m       = cfg_.yield_robot_half_length_m;
+        obs.half_width_m        = cfg_.yield_robot_half_width_m;
+        double cx = 0.0, cy = 0.0, hl = 0.0, hw = 0.0;
+        if (computeTrueBodyObb2D(tracked.entity, world_T_robot, tracked.colliders, ecm, cx, cy, hl, hw))
+        {
+            obs.body_center_x_m = cx;
+            obs.body_center_y_m = cy;
+            obs.half_length_m   = hl;
+            obs.half_width_m    = hw;
+        }
+        if (!isRobotObstacleValid(obs)) continue;
+
+        for (const auto &prim : person_colliders_)
+        {
+            const gz::math::Pose3d world_T_link = gz::sim::worldPose(prim.link_ent, ecm);
+            const gz::math::Pose3d world_T_col  = world_T_link * prim.link_T_col;
+            double                 d_m          = std::numeric_limits<double>::infinity();
+            if (prim.kind == BodyPrimitive::Kind::Cylinder)
+            {
+                const gz::math::Vector3d axis_z = world_T_col.Rot().RotateVector(gz::math::Vector3d::UnitZ);
+                const gz::math::Vector3d p0     = world_T_col.Pos() - axis_z * prim.dim1;
+                const gz::math::Vector3d p1     = world_T_col.Pos() + axis_z * prim.dim1;
+                d_m = segmentToRobotObbSignedDist2D(p0.X(), p0.Y(), p1.X(), p1.Y(), prim.dim0, obs);
+            }
+            else if (prim.kind == BodyPrimitive::Kind::Sphere)
+            {
+                d_m = signedDistanceToRobotObb2D(world_T_col.Pos().X(), world_T_col.Pos().Y(), obs) - prim.dim0;
+            }
+            else if (prim.kind == BodyPrimitive::Kind::Box)
+            {
+                const double r_eq = std::hypot(prim.dim0, prim.dim1);
+                d_m = signedDistanceToRobotObb2D(world_T_col.Pos().X(), world_T_col.Pos().Y(), obs) - r_eq;
+            }
+            if (!std::isfinite(d_m)) continue;
+            if (prim.part == BodyPrimitive::Part::Legs)
+                min_legs = std::min(min_legs, d_m);
+            else if (prim.part == BodyPrimitive::Part::Arms)
+                min_arms = std::min(min_arms, d_m);
+            else
+                min_trunk = std::min(min_trunk, d_m);
+        }
+    }
+
+    if (std::isfinite(min_trunk) && std::isfinite(min_legs) && std::isfinite(min_arms))
+    {
+        out.valid   = true;
+        out.trunk_m = min_trunk;
+        out.legs_m  = min_legs;
+        out.arms_m  = min_arms;
+        out.min_m   = std::min(min_trunk, std::min(min_legs, min_arms));
+    }
+    return out;
 }
 
 void WalkingPersonPlugin::tryTrackRobotModel(gz::sim::Entity model_ent,
@@ -552,7 +663,8 @@ void WalkingPersonPlugin::tryTrackRobotModel(gz::sim::Entity model_ent,
     if (model_ent == model_.Entity() || model_ent == gz::sim::kNullEntity) return;
     if (const auto *st = ecm.Component<gz::sim::components::Static>(model_ent); st && st->Data()) return;
     bool matches_yield = matchesYieldRobotModelName(model_name, cfg_.yield_robot_models);
-    if (!matches_yield && cfg_.stop_on_robot_ahead && !explicit_yield_models_)
+    if (!matches_yield && (cfg_.stop_on_robot_ahead || (publish_truth_ && publish_body_clearance_)) &&
+        !explicit_yield_models_)
     {
         // General robot detection: any non-static model with drive wheel joints works without name registration.
         const gz::sim::Model cand(model_ent);
@@ -572,7 +684,7 @@ void WalkingPersonPlugin::tryTrackRobotModel(gz::sim::Entity model_ent,
         TrackedRobot tr{};
         tr.entity = model_ent;
         tr.name   = model_name;
-        if (cfg_.stop_on_robot_ahead)
+        if (cfg_.stop_on_robot_ahead || (publish_truth_ && publish_body_clearance_))
         {
             scanModelColliders(model_ent, ecm, tr.colliders);
             tr.colliders_scanned = !tr.colliders.empty();
@@ -729,14 +841,42 @@ void WalkingPersonPlugin::applyActorSync(const WalkingPersonSample &s,
     actor_force_next_sync_ = false;
     const double anim_dt_s = std::max(0.0, sim_time_s_ - last_actor_sync_sim_s_);
     last_actor_sync_sim_s_ = sim_time_s_;
-    if (!s.paused)
+
+    std::string desired_anim;
+    double      desired_anim_time_s = 0.0;
+    bool        animate_continuous  = false;
+    if (s.posture == WalkingPosture::Bend && !actor_bend_anim_.empty())
     {
-        const double anim_scale = computeActorWalkAnimScale(s.speed_mps, actor_nominal_walk_speed_mps_);
-        actor_walk_time_s_ += anim_dt_s * anim_scale;
+        desired_anim        = actor_bend_anim_;
+        desired_anim_time_s = std::clamp(s.posture_progress, 0.0, 1.0) * actor_bend_period_s_;
+        animate_continuous  = true;
     }
-    const auto anim_state = computeActorAnimState(
-        s.paused, actor_walk_time_s_, actor_stand_time_s_, actor_walk_period_s_, actor_stand_period_s_);
-    const std::string &desired_anim = anim_state.use_walk_anim ? actor_walk_anim_ : actor_stand_anim_;
+    else if (s.posture == WalkingPosture::Crouch && !actor_crouch_anim_.empty())
+    {
+        desired_anim        = actor_crouch_anim_;
+        desired_anim_time_s = std::clamp(s.posture_progress, 0.0, 1.0) * actor_crouch_period_s_;
+        animate_continuous  = true;
+    }
+    else if (s.turning)
+    {
+        actor_walk_time_s_ += anim_dt_s * 0.40;
+        desired_anim        = actor_walk_anim_;
+        desired_anim_time_s = wrapAnimTimeSec(actor_walk_time_s_, actor_walk_period_s_);
+        animate_continuous  = true;
+    }
+    else
+    {
+        if (!s.paused)
+        {
+            const double anim_scale = computeActorWalkAnimScale(s.speed_mps, actor_nominal_walk_speed_mps_);
+            actor_walk_time_s_ += anim_dt_s * anim_scale;
+        }
+        const auto anim_state = computeActorAnimState(
+            s.paused, actor_walk_time_s_, actor_stand_time_s_, actor_walk_period_s_, actor_stand_period_s_);
+        desired_anim        = anim_state.use_walk_anim ? actor_walk_anim_ : actor_stand_anim_;
+        desired_anim_time_s = anim_state.anim_time_s;
+        animate_continuous  = !s.paused;
+    }
 
     const gz::math::Pose3d world_T_actor(s.x_m, s.y_m, s.z_m + actor_z_offset_m_, 0.0, 0.0, s.yaw_rad);
     const gz::math::Pose3d actor_origin_T_actor = world_T_actor_origin_.Inverse() * world_T_actor;
@@ -749,12 +889,12 @@ void WalkingPersonPlugin::applyActorSync(const WalkingPersonSample &s,
         last_actor_anim_     = desired_anim;
         has_last_actor_anim_ = true;
     }
-    if (do_force || anim_changed || !s.paused)
+    if (do_force || anim_changed || animate_continuous)
     {
         actor_.SetAnimationTime(
             ecm, std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                     std::chrono::duration<double>(anim_state.anim_time_s)));
-        last_actor_anim_time_s_ = anim_state.anim_time_s;
+                     std::chrono::duration<double>(desired_anim_time_s)));
+        last_actor_anim_time_s_ = desired_anim_time_s;
     }
 }
 
@@ -779,7 +919,20 @@ void WalkingPersonPlugin::applySample(const WalkingPersonSample &s,
     last_sample_     = s;
     has_last_sample_ = true;
 
-    const gz::math::Pose3d world_T_cmd(s.x_m, s.y_m, s.z_m, 0.0, 0.0, s.yaw_rad);
+    // Anchor waist pitch around hip height (0.86 m) so feet stay planted on the floor during bend/crouch.
+    double cmd_x_m = s.x_m;
+    double cmd_y_m = s.y_m;
+    double cmd_z_m = s.z_m - s.pelvis_drop_m;
+    if (std::abs(s.torso_pitch_rad) > 1e-6)
+    {
+        constexpr double kHipHeightM = 0.86;
+        const double     dx_local_m  = -kHipHeightM * std::sin(s.torso_pitch_rad);
+        const double     dz_local_m  = kHipHeightM * (1.0 - std::cos(s.torso_pitch_rad));
+        cmd_x_m += dx_local_m * std::cos(s.yaw_rad);
+        cmd_y_m += dx_local_m * std::sin(s.yaw_rad);
+        cmd_z_m += dz_local_m;
+    }
+    const gz::math::Pose3d world_T_cmd(cmd_x_m, cmd_y_m, cmd_z_m, 0.0, s.torso_pitch_rad, s.yaw_rad);
     model_.SetWorldPoseCmd(ecm, world_T_cmd);
     if (drifted)
     {
@@ -885,6 +1038,28 @@ void WalkingPersonPlugin::publishPersonTruth(const WalkingPersonSample &s,
             walkingYieldStateName(yst), is_waiting ? "true" : "false");
         if (ylen > 0 && static_cast<std::size_t>(ylen) < sizeof(buf))
             truth_json_buf_.append(buf, static_cast<std::size_t>(ylen));
+    }
+    if (publish_body_clearance_)
+    {
+        const BodyPartClearances clr = computeBodyPartClearances(ecm);
+        if (clr.valid)
+        {
+            const int clen = std::snprintf(
+                buf, sizeof(buf),
+                ",\"clearance_trunk_m\":%.4f,\"clearance_legs_m\":%.4f,\"clearance_arms_m\":%.4f,\"clearance_min_m\":%.4f",
+                clr.trunk_m, clr.legs_m, clr.arms_m, clr.min_m);
+            if (clen > 0 && static_cast<std::size_t>(clen) < sizeof(buf))
+                truth_json_buf_.append(buf, static_cast<std::size_t>(clen));
+        }
+    }
+    if (s.posture != WalkingPosture::Stand)
+    {
+        const int plen = std::snprintf(
+            buf, sizeof(buf),
+            ",\"posture\":\"%s\",\"posture_progress\":%.4f",
+            walkingPostureName(s.posture), s.posture_progress);
+        if (plen > 0 && static_cast<std::size_t>(plen) < sizeof(buf))
+            truth_json_buf_.append(buf, static_cast<std::size_t>(plen));
     }
     truth_json_buf_.push_back('}');
 

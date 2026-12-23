@@ -17,49 +17,120 @@
 namespace gazebo_sim
 {
 
+enum class WalkingPosture
+{
+    Stand  = 0,
+    Bend   = 1,
+    Crouch = 2,
+};
+
+inline const char *walkingPostureName(WalkingPosture p) noexcept
+{
+    switch (p)
+    {
+        case WalkingPosture::Bend:
+            return "bend";
+        case WalkingPosture::Crouch:
+            return "crouch";
+        case WalkingPosture::Stand:
+        default:
+            return "stand";
+    }
+}
+
+inline bool parseWalkingPostureToken(std::string_view tok, WalkingPosture &out) noexcept
+{
+    if (tok == "stand")
+    {
+        out = WalkingPosture::Stand;
+        return true;
+    }
+    if (tok == "bend")
+    {
+        out = WalkingPosture::Bend;
+        return true;
+    }
+    if (tok == "crouch")
+    {
+        out = WalkingPosture::Crouch;
+        return true;
+    }
+    return false;
+}
+
 struct WalkingWaypoint2D
 {
-    double x_m               = 0.0;
-    double y_m               = 0.0;
-    double pause_s           = 0.0;
-    bool   has_dwell_yaw     = false;
-    double dwell_yaw_rad     = 0.0;
-    double segment_speed_mps = 0.0;  // 0.0 => inherit WalkingPersonConfig::speed_mps
+    double         x_m                  = 0.0;
+    double         y_m                  = 0.0;
+    double         pause_s              = 0.0;
+    bool           has_dwell_yaw        = false;
+    double         dwell_yaw_rad        = 0.0;
+    double         segment_speed_mps    = 0.0;  // 0.0 => inherit WalkingPersonConfig::speed_mps
+    WalkingPosture posture              = WalkingPosture::Stand;
+    double         posture_transition_s = 0.8;
 };
 
 // Parse `<waypoint>` text in 2-field (`x y`), 3-field (`x y pause_s`),
-// 4-field (`x y yaw_rad dwell_s`), or 5-field (`x y yaw_rad dwell_s speed_mps`) format.
+// 4-field (`x y yaw_rad dwell_s`), 5-field (`x y yaw_rad dwell_s speed_mps`),
+// or 6/7-field (`x y yaw_rad dwell_s speed_mps bend|crouch|stand [transition_s]`) format.
 inline bool parseWalkingWaypointLine(const std::string &text, WalkingWaypoint2D &out)
 {
-    std::istringstream  iss(text);
-    std::vector<double> vals;
-    vals.reserve(5);
-    double v = 0.0;
-    while (iss >> v)
+    std::istringstream       iss(text);
+    std::vector<std::string> toks;
+    toks.reserve(7);
+    std::string tok;
+    while (iss >> tok)
     {
-        if (!std::isfinite(v) || vals.size() >= 5) return false;
-        vals.push_back(v);
+        if (toks.size() >= 7) return false;
+        toks.push_back(tok);
     }
-    if (!iss.eof() || vals.size() < 2) return false;
-    if (vals.size() == 2)
+    if (toks.size() < 2) return false;
+
+    auto parseFinite = [](const std::string &s, double &dst) -> bool {
+        std::istringstream s_in(s);
+        double             v = 0.0;
+        std::string        rem;
+        if (!(s_in >> v) || (s_in >> rem) || !std::isfinite(v)) return false;
+        dst = v;
+        return true;
+    };
+
+    const std::size_t n_num = std::min<std::size_t>(toks.size(), 5u);
+    double            vals[5]{};
+    for (std::size_t i = 0; i < n_num; ++i)
     {
-        out = WalkingWaypoint2D{vals[0], vals[1], 0.0, false, 0.0, 0.0};
+        if (!parseFinite(toks[i], vals[i])) return false;
+    }
+
+    if (toks.size() == 2)
+    {
+        out = WalkingWaypoint2D{vals[0], vals[1], 0.0, false, 0.0, 0.0, WalkingPosture::Stand, 0.8};
         return true;
     }
-    if (vals.size() == 3)
+    if (toks.size() == 3)
     {
         if (vals[2] < 0.0) return false;
-        out = WalkingWaypoint2D{vals[0], vals[1], vals[2], false, 0.0, 0.0};
+        out = WalkingWaypoint2D{vals[0], vals[1], vals[2], false, 0.0, 0.0, WalkingPosture::Stand, 0.8};
         return true;
     }
     if (vals[3] < 0.0) return false;
-    if (vals.size() == 4)
+    if (toks.size() == 4)
     {
-        out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2], 0.0};
+        out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2], 0.0, WalkingPosture::Stand, 0.8};
         return true;
     }
     if (vals[4] <= 0.0) return false;
-    out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2], vals[4]};
+    WalkingPosture posture = WalkingPosture::Stand;
+    double         trans_s = 0.8;
+    if (toks.size() >= 6)
+    {
+        if (!parseWalkingPostureToken(toks[5], posture)) return false;
+    }
+    if (toks.size() == 7)
+    {
+        if (!parseFinite(toks[6], trans_s) || trans_s <= 0.0) return false;
+    }
+    out = WalkingWaypoint2D{vals[0], vals[1], vals[3], true, vals[2], vals[4], posture, trans_s};
     return true;
 }
 
@@ -128,11 +199,12 @@ struct WalkingPersonConfig
     double z_m               = 0.0;
     bool   loop              = true;
 
-    // Opt-in realistic human corner rounding and smooth acceleration/deceleration.
+    // Opt-in realistic human corner rounding, smooth accel/decel, and human-time turns.
     // All default to 0.0 so legacy worlds preserve bit-exact piecewise-linear timing.
-    double corner_radius_m   = 0.0;
-    double accel_mps2        = 0.0;
-    double decel_mps2        = 0.0;
+    double corner_radius_m      = 0.0;
+    double accel_mps2           = 0.0;
+    double decel_mps2           = 0.0;
+    double turn_180_duration_s  = 0.0;  // e.g. 2.1 s (PMC5088107 / PMC5820648); 0.0 = legacy instant turn
 
     std::vector<WalkingWaypoint2D> waypoints;
 
@@ -377,6 +449,74 @@ inline double signedDistanceToRobotObb2D(double world_pt_query_x_m,
     return std::max(excess_x_m, excess_y_m);
 }
 
+// Exact 2D signed distance from a horizontal capsule (segment p0-p1 inflated by radius_m)
+// to a rotated robot 2D OBB (negative = horizontal overlap in meters).
+inline double segmentToRobotObbSignedDist2D(double world_x0_m,
+                                            double world_y0_m,
+                                            double world_x1_m,
+                                            double world_y1_m,
+                                            double radius_m,
+                                            const RobotObstacle2D &obs) noexcept
+{
+    const double cos_y = std::cos(obs.world_yaw_robot_rad);
+    const double sin_y = std::sin(obs.world_yaw_robot_rad);
+    auto toBox = [&](double wx, double wy, double &bx, double &by) {
+        const double dx = wx - obs.world_t_robot_x_m;
+        const double dy = wy - obs.world_t_robot_y_m;
+        bx              = cos_y * dx + sin_y * dy - obs.body_center_x_m;
+        by              = -sin_y * dx + cos_y * dy - obs.body_center_y_m;
+    };
+    double ax = 0.0, ay = 0.0, bx = 0.0, by = 0.0;
+    toBox(world_x0_m, world_y0_m, ax, ay);
+    toBox(world_x1_m, world_y1_m, bx, by);
+
+    const double hl = obs.half_length_m;
+    const double hw = obs.half_width_m;
+    auto ptSignedDist = [&](double px, double py) -> double {
+        const double ex = std::abs(px) - hl;
+        const double ey = std::abs(py) - hw;
+        if (ex > 0.0 || ey > 0.0) return std::hypot(std::max(ex, 0.0), std::max(ey, 0.0));
+        return std::max(ex, ey);
+    };
+
+    const double vx = bx - ax;
+    const double vy = by - ay;
+    const double vv = vx * vx + vy * vy;
+    if (vv <= 1e-12) return ptSignedDist(ax, ay) - radius_m;
+
+    // Candidate parameter t in [0, 1] where minimum signed distance to the AABB can occur:
+    // endpoints, center axes (x=0, y=0), box boundary crossings (x=+-hl, y=+-hw), and corner projections.
+    double best = std::min(ptSignedDist(ax, ay), ptSignedDist(bx, by));
+    auto evalT = [&](double t) {
+        if (!std::isfinite(t)) return;
+        const double tc = std::clamp(t, 0.0, 1.0);
+        best            = std::min(best, ptSignedDist(ax + tc * vx, ay + tc * vy));
+    };
+    if (std::abs(vx) > 1e-12)
+    {
+        evalT(-ax / vx);
+        evalT((hl - ax) / vx);
+        evalT((-hl - ax) / vx);
+    }
+    if (std::abs(vy) > 1e-12)
+    {
+        evalT(-ay / vy);
+        evalT((hw - ay) / vy);
+        evalT((-hw - ay) / vy);
+    }
+    constexpr double kSigns[2] = {-1.0, 1.0};
+    for (double sx : kSigns)
+    {
+        for (double sy : kSigns)
+        {
+            const double cx = sx * hl;
+            const double cy = sy * hw;
+            evalT(((cx - ax) * vx + (cy - ay) * vy) / vv);
+        }
+    }
+    return best - radius_m;
+}
+
 struct WalkingPersonActorAnimState
 {
     bool   use_walk_anim = false;
@@ -412,17 +552,22 @@ inline double computeActorWalkAnimScale(double speed_mps, double nominal_walk_sp
 
 struct WalkingPersonSample
 {
-    double x_m                = 0.0;
-    double y_m                = 0.0;
-    double z_m                = 0.0;
-    double yaw_rad            = 0.0;
-    double speed_mps          = 0.0;
-    double left_hip_rad       = 0.0;
-    double right_hip_rad      = 0.0;
-    double left_shoulder_rad  = 0.0;
-    double right_shoulder_rad = 0.0;
-    bool   paused             = false;
-    bool   finished           = false;
+    double         x_m                = 0.0;
+    double         y_m                = 0.0;
+    double         z_m                = 0.0;
+    double         yaw_rad            = 0.0;
+    double         speed_mps          = 0.0;
+    double         left_hip_rad       = 0.0;
+    double         right_hip_rad      = 0.0;
+    double         left_shoulder_rad  = 0.0;
+    double         right_shoulder_rad = 0.0;
+    bool           paused             = false;
+    bool           finished           = false;
+    bool           turning            = false;
+    WalkingPosture posture            = WalkingPosture::Stand;
+    double         posture_progress   = 0.0;
+    double         torso_pitch_rad    = 0.0;
+    double         pelvis_drop_m      = 0.0;
 };
 
 inline bool walkingPersonSampleMatches(const WalkingPersonSample &a,
@@ -436,7 +581,12 @@ inline bool walkingPersonSampleMatches(const WalkingPersonSample &a,
            std::abs(a.left_hip_rad - b.left_hip_rad) < eps &&
            std::abs(a.right_hip_rad - b.right_hip_rad) < eps &&
            std::abs(a.left_shoulder_rad - b.left_shoulder_rad) < eps &&
-           std::abs(a.right_shoulder_rad - b.right_shoulder_rad) < eps;
+           std::abs(a.right_shoulder_rad - b.right_shoulder_rad) < eps &&
+           a.turning == b.turning &&
+           a.posture == b.posture &&
+           std::abs(a.posture_progress - b.posture_progress) < eps &&
+           std::abs(a.torso_pitch_rad - b.torso_pitch_rad) < eps &&
+           std::abs(a.pelvis_drop_m - b.pelvis_drop_m) < eps;
 }
 
 inline bool walkingPersonPoseDrifted(const WalkingPersonSample &cmd,
