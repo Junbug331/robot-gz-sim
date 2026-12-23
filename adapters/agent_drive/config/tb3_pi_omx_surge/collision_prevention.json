@@ -1,0 +1,309 @@
+{
+  "applies_to": "all",
+  "auto_signals": {
+    "charging": "",
+    "dock_final_approach": "",
+    "lift_up": ""
+  },
+  "enabled": true,
+  "field_sets": [
+    {
+      "cases": [
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  0.39,
+                  -0.203
+                ],
+                [
+                  0.39,
+                  0.203
+                ],
+                [
+                  0.056,
+                  0.203
+                ],
+                [
+                  0.056,
+                  -0.203
+                ]
+              ],
+              "type": "protective"
+            },
+            {
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.07,
+                "w_radps": 0.2
+              },
+              "name": "Warning",
+              "polygon": [
+                [
+                  0.69,
+                  -0.353
+                ],
+                [
+                  0.69,
+                  0.353
+                ],
+                [
+                  0.056,
+                  0.353
+                ],
+                [
+                  0.056,
+                  -0.353
+                ]
+              ],
+              "type": "warning"
+            }
+          ],
+          "id": "forward_1",
+          "motion": "forward",
+          "name": "Forward up to 0.14 m/s",
+          "v_max_mps": 0.14,
+          "w_max_radps": 0.2
+        },
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  -0.185,
+                  -0.203
+                ],
+                [
+                  -0.185,
+                  0.203
+                ],
+                [
+                  -0.525,
+                  0.203
+                ],
+                [
+                  -0.525,
+                  -0.203
+                ]
+              ],
+              "type": "protective"
+            },
+            {
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.05,
+                "w_radps": 0.2
+              },
+              "name": "Warning",
+              "polygon": [
+                [
+                  -0.185,
+                  -0.353
+                ],
+                [
+                  -0.185,
+                  0.353
+                ],
+                [
+                  -0.825,
+                  0.353
+                ],
+                [
+                  -0.825,
+                  -0.353
+                ]
+              ],
+              "type": "warning"
+            },
+            {
+              "height_m": null,
+              "id": "hidden_by_arm",
+              "name": "Hidden by the arm",
+              "polygon": [
+                [
+                  -0.525,
+                  -0.166
+                ],
+                [
+                  -0.2845,
+                  -0.043
+                ],
+                [
+                  -0.2845,
+                  0.043
+                ],
+                [
+                  -0.525,
+                  0.166
+                ]
+              ],
+              "type": "protective",
+              "unwatched": {
+                "policy": "refuse"
+              }
+            }
+          ],
+          "id": "backward_1",
+          "motion": "backward",
+          "name": "Backward up to 0.1 m/s",
+          "v_max_mps": 0.1,
+          "w_max_radps": 0.2
+        },
+        {
+          "fields": [
+            {
+              "circle": {
+                "radius_m": 0.46,
+                "width_m": 0.78
+              },
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "type": "protective"
+            },
+            {
+              "circle": {
+                "radius_m": 0.61,
+                "width_m": 1.08
+              },
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.0,
+                "w_radps": 0.1
+              },
+              "name": "Warning",
+              "type": "warning"
+            },
+            {
+              "height_m": null,
+              "id": "hidden_by_arm",
+              "name": "Hidden by the arm",
+              "polygon": [
+                [
+                  -0.46,
+                  -0.133
+                ],
+                [
+                  -0.2845,
+                  -0.043
+                ],
+                [
+                  -0.2845,
+                  0.043
+                ],
+                [
+                  -0.46,
+                  0.133
+                ]
+              ],
+              "type": "protective",
+              "unwatched": {
+                "limit": {
+                  "v_mps": 0.0,
+                  "w_radps": 0.2
+                },
+                "policy": "crawl"
+              }
+            }
+          ],
+          "id": "rotate_1",
+          "motion": "rotate",
+          "name": "Turn up to 0.2 rad/s",
+          "v_max_mps": 0.0,
+          "w_max_radps": 0.2
+        }
+      ],
+      "id": "normal",
+      "multiple_sampling": 2,
+      "name": "Normal",
+      "warning_multiple_sampling": 2,
+      "when": {
+        "all": [],
+        "any": [],
+        "none": []
+      }
+    }
+  ],
+  "format": "agent_drive.collision_prevention",
+  "ignore_zones": [],
+  "sensors": [
+    {
+      "enabled": true,
+      "frame_rate_hz": 5.0,
+      "id": "lidar_0",
+      "kind": "lidar2d",
+      "mount": {
+        "pitch_deg": 0.0,
+        "roll_deg": 0.0,
+        "x": 0.0,
+        "y": 0.0,
+        "yaw_deg": 0.0,
+        "z": 0.0
+      },
+      "name": "LiDAR 0",
+      "rules": {
+        "angle_deg": [
+          -153.0,
+          153.0
+        ],
+        "feeds": "all",
+        "height_m": [
+          0.03,
+          2.0
+        ],
+        "ignore_self": true,
+        "isolated_neighbours": 1,
+        "isolated_radius_m": 0.05,
+        "min_points": 2,
+        "multiple_sampling": 2,
+        "range_m": [
+          0.12,
+          3.5
+        ],
+        "required": true,
+        "self_returns": {
+          "bin_deg": 0.25,
+          "bins": [],
+          "taught_at": "",
+          "tolerance_m": 0.03
+        },
+        "stride": 4,
+        "timeout_s": 0.5,
+        "valid_status": [
+          5,
+          9
+        ],
+        "veiling_jump_m": 0.1
+      },
+      "source": {
+        "lidar_index": 0
+      }
+    }
+  ],
+  "signals": [],
+  "stopping": {
+    "brake_wear_fraction": 0.1,
+    "decel_mps2": 0.5,
+    "ground_clearance_m": 0.01,
+    "measurement_supplement_m": 0.05,
+    "system_response_s": 0.1
+  },
+  "timing": {
+    "decision_timeout_s": 0.3,
+    "protective_release_s": 1.0,
+    "standstill_v_mps": 0.01,
+    "standstill_w_radps": 0.02,
+    "warning_release_s": 0.5
+  },
+  "version": 1
+}

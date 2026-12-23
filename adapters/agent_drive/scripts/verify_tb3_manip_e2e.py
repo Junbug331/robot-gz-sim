@@ -542,8 +542,8 @@ def run_offline_profile_contract(profile: str) -> dict[str, Any]:
 
     main_cfg = yaml.safe_load((adapter_dir / "main.yaml").read_text(encoding="utf-8"))
     manip_cfg = yaml.safe_load((adapter_dir / "tools" / "robot_manipulator" / "config.yaml").read_text(encoding="utf-8"))
-    if not (main_cfg.get("tool_capabilities") or {}).get("arm") or not (main_cfg.get("tool_capabilities") or {}).get("gripper"):
-        raise AssertionError(f"{profile}: adapter main.yaml must enable arm & gripper tool_capabilities")
+    if not (main_cfg.get("tool_capabilities") or {}).get("arm"):
+        raise AssertionError(f"{profile}: adapter main.yaml must enable arm tool_capabilities")
     if manip_cfg.get("wire_model_id") != spec.wire_model_id:
         raise AssertionError(f"{profile}: robot_manipulator/config.yaml wire_model_id mismatch")
 

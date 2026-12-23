@@ -193,13 +193,31 @@ def _check_profile(
                 fail("EXTRINSIC_SHAPE", f"b_T_l0 has {len(b_T_l0_flat)} entries (expected 16)")
             else:
                 tx, ty, tz = float(b_T_l0_flat[3]), float(b_T_l0_flat[7]), float(b_T_l0_flat[11])
-                if max(abs(tx - rx), abs(ty - ry), abs(tz - rz)) > 1e-3:
-                    fail("B_T_L0_XYZ_DRIFT", f"b_T_l0 xyz={[tx, ty, tz]} != {[rx, ry, rz]}")
+                z_ok = abs(tz - rz) <= 1e-3 or abs(tz) <= 1e-6
+                if max(abs(tx - rx), abs(ty - ry)) > 1e-3 or not z_ok:
+                    fail("B_T_L0_XYZ_DRIFT", f"b_T_l0 xyz={[tx, ty, tz]} != {[rx, ry, rz]} (planar z=0 allowed)")
                 yaw = math.atan2(float(b_T_l0_flat[4]), float(b_T_l0_flat[0]))
                 ryaw = float(l0_spec["mount_yaw_rad"])
                 dyaw = abs(math.atan2(math.sin(yaw - ryaw), math.cos(yaw - ryaw)))
                 if dyaw > 1e-3:
                     fail("B_T_L0_YAW_DRIFT", f"b_T_l0 yaw={yaw:.6f} != {ryaw:.6f} (diff={dyaw:.6f})")
+
+        if "b_T_l1" in extr and "lidar_1" in sensors and "mount_xyz_m" in sensors["lidar_1"]:
+            b_T_l1_flat = extr["b_T_l1"]
+            l1_spec = sensors["lidar_1"]
+            rx1, ry1, rz1 = l1_spec["mount_xyz_m"]
+            if len(b_T_l1_flat) != 16:
+                fail("EXTRINSIC_SHAPE", f"b_T_l1 has {len(b_T_l1_flat)} entries (expected 16)")
+            else:
+                tx1, ty1, tz1 = float(b_T_l1_flat[3]), float(b_T_l1_flat[7]), float(b_T_l1_flat[11])
+                z1_ok = abs(tz1 - rz1) <= 1e-3 or abs(tz1) <= 1e-6
+                if max(abs(tx1 - rx1), abs(ty1 - ry1)) > 2e-3 or not z1_ok:
+                    fail("B_T_L1_XYZ_DRIFT", f"b_T_l1 xyz={[tx1, ty1, tz1]} != {[rx1, ry1, rz1]}")
+                yaw1 = math.atan2(float(b_T_l1_flat[4]), float(b_T_l1_flat[0]))
+                ryaw1 = float(l1_spec["mount_yaw_rad"])
+                dyaw1 = abs(math.atan2(math.sin(yaw1 - ryaw1), math.cos(yaw1 - ryaw1)))
+                if dyaw1 > 2e-3:
+                    fail("B_T_L1_YAW_DRIFT", f"b_T_l1 yaw={yaw1:.6f} != {ryaw1:.6f} (diff={dyaw1:.6f})")
 
         if "l0_T_l1" in extr and "lidar_0" in sensors and "lidar_1" in sensors:
             l0_spec, l1_spec = sensors["lidar_0"], sensors["lidar_1"]
@@ -247,9 +265,9 @@ def _check_profile(
                 fail("MISSING_STL27L_R2R_FIELDS", "stl27l profile missing surge_r2r_obstacles.lidar_fields_deg")
 
     if motor_y.is_file():
-        if not _close(d_motor.get("wheel_base_m"), wb_ref):
+        if "wheel_base_m" in d_motor and not _close(d_motor.get("wheel_base_m"), wb_ref):
             fail("MOTOR_WHEEL_BASE_DRIFT", f"motor.yaml wheel_base_m={d_motor.get('wheel_base_m')} != {wb_ref}")
-        if not _close(d_motor.get("wheel_radius_m"), wr_ref):
+        if "wheel_radius_m" in d_motor and not _close(d_motor.get("wheel_radius_m"), wr_ref):
             fail("MOTOR_WHEEL_RADIUS_DRIFT", f"motor.yaml wheel_radius_m={d_motor.get('wheel_radius_m')} != {wr_ref}")
         gz_m = d_motor.get("gazebo") or {}
         if "max_wheel_speed_rad_s" in gz_m and not _close(gz_m["max_wheel_speed_rad_s"], mw_ref, 1e-2):

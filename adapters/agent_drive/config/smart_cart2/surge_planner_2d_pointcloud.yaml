@@ -456,7 +456,8 @@ surge_map:
   #   step=5 (0.5m > robot_r=0.38m) provides 0.12m CIRI margin. Discretization-edge cases
   #   are handled by corridor retry with virtual obstacles + failure penalties.
   # - Minimum passable corridor width = 2 × robot_r = 0.76m
-  inflation_step: 4  # 0.4 m: inflation_step x inflation_resolution; must stay >= surge_planner/robot_r
+  inflation_step: 3  # 0.3 m: inflation_step x inflation_resolution
+  inflation_distance: 0.3
   inflation_step_z: 1         # SURGE: Z-axis inflation (0.2m) — cylindrical kernel for ground robots
   unk_inflation_en: false     # SUPER Parity: false
   unk_inflation_step: 1       # SUPER Parity: 1
@@ -567,6 +568,7 @@ navigator:
     y_min: -0.23
     y_max: 0.23
     margin: 0.05         # the hard minimum
+    expansion_distance: 0.3
     field_margin: -2     # the forward fields do not widen the planner's outline; they still stop the robot
     max_vel: 0.2         # m/s in a passage
     guide_budget_ms: 6000  # a guide search's time budget (ms)

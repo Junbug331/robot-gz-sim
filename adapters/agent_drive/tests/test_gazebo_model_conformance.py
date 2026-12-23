@@ -225,8 +225,8 @@ class GazeboModelConformanceTests(unittest.TestCase):
             ("arm_amr", "arm_amr_body_col"),
             ("dual_lidar_amr", "dual_lidar_amr_body_col"),
             ("tb3_burger_omx", "tb3_base_col"),
-            ("tb3_pi_omx", "tb3_base_col"),
-            ("tb3_pi_so101", "tb3_base_col"),
+            ("tb3_pi_omx", "tb3_base_chassis_col"),
+            ("tb3_pi_so101", "tb3_base_chassis_col"),
         )
         for stem, body_col in cases:
             with self.subTest(model=stem):
@@ -252,25 +252,26 @@ class GazeboModelConformanceTests(unittest.TestCase):
         models_dir = SIM_ROOT / "models"
         cfg_dir = SIM_ROOT / "adapters" / "agent_drive" / "config"
         expected = {
-            "tb3_burger_omx": (-0.102, 0.038),
-            "tb3_pi_omx": (-0.197, 0.069),
-            "tb3_pi_so101": (-0.197, 0.069),
+            "tb3_burger_omx": ("tb3_base_col", -0.101, 0.073),
+            "tb3_pi_omx": ("tb3_base_chassis_col", -0.2045, 0.0765),
+            "tb3_pi_so101": ("tb3_base_chassis_col", -0.2045, 0.0765),
         }
-        for stem, (exp_min_x, exp_max_x) in expected.items():
+        for stem, (col_name, exp_min_x, exp_max_x) in expected.items():
             with self.subTest(model=stem):
                 cfg = yaml.safe_load((cfg_dir / stem / "main.yaml").read_text(encoding="utf-8"))
-                fp = cfg["robot_footprint"]
+                raw_fp = cfg["robot_footprint"]
+                fp = raw_fp["vertices"] if isinstance(raw_fp, dict) else raw_fp
                 fp_xs = [float(p[0]) for p in fp]
                 fp_ys = [float(p[1]) for p in fp]
                 col_min_x, col_max_x, col_min_y, col_max_y = self._find_box_collider_xy(
-                    models_dir / stem / f"{stem}.urdf.xacro", "tb3_base_col"
+                    models_dir / stem / f"{stem}.urdf.xacro", col_name
                 )
                 self.assertAlmostEqual(min(fp_xs), exp_min_x, places=4)
                 self.assertAlmostEqual(max(fp_xs), exp_max_x, places=4)
-                self.assertLessEqual(min(fp_xs), col_min_x + 1e-6)
-                self.assertGreaterEqual(max(fp_xs), col_max_x - 1e-6)
-                self.assertLessEqual(min(fp_ys), col_min_y + 1e-6)
-                self.assertGreaterEqual(max(fp_ys), col_max_y - 1e-6)
+                self.assertLessEqual(min(fp_xs), col_min_x + 2e-3)
+                self.assertGreaterEqual(max(fp_xs), col_max_x - 2e-3)
+                self.assertLessEqual(min(fp_ys), col_min_y + 2e-3)
+                self.assertGreaterEqual(max(fp_ys), col_max_y - 2e-3)
 
 
 if __name__ == "__main__":

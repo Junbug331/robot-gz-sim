@@ -63,12 +63,12 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             wt = main_cfg["vision"]["worker_track"]
             self.assertTrue(wt["enabled"])
             self.assertEqual(wt["camera"], 4)
-            self.assertEqual(wt["model"], "yolov8n.onnx")
+            self.assertEqual(wt["model"], "config/models/yolo26n_512.onnx")
             self.assertEqual(wt["backend"], "auto")
-            self.assertEqual(wt["imgsz"], 416)
+            self.assertEqual(wt["imgsz"], 512)
 
             follow = motor_cfg["follow"]
-            self.assertAlmostEqual(follow["distance_m"], 1.15, places=6)
+            self.assertAlmostEqual(follow["distance_m"], 1.30, places=6)
             self.assertAlmostEqual(follow["max_v"], 3.0, places=6)
             self.assertAlmostEqual(follow["max_w"], 1.7, places=6)
             self.assertAlmostEqual(follow["braking_mps2"], 1.5, places=6)
@@ -108,7 +108,7 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             self.assertEqual(main_cfg["vision"]["worker_track"]["camera"], 0)
             self.assertEqual(main_cfg["vision"]["worker_track"]["model"], "/opt/models/yolo26n_416.onnx")
             self.assertEqual(main_cfg["vision"]["worker_track"]["backend"], "auto")
-            self.assertEqual(main_cfg["vision"]["worker_track"]["imgsz"], 416)
+            self.assertEqual(main_cfg["vision"]["worker_track"]["imgsz"], 512)
 
             self.assertEqual((out_dir / "camera0_calibration.json").read_text(encoding="utf-8"), c0_payload)
             self.assertEqual((out_dir / "camera4_calibration.json").read_text(encoding="utf-8"), c4_payload)
@@ -135,7 +135,7 @@ class StageWorkerTrackProfileTests(unittest.TestCase):
             self.assertEqual(main_cfg["vision"]["worker_track"]["camera"], 4)
             self.assertEqual(main_cfg["vision"]["worker_track"]["model"], "yolo26n.onnx")
             self.assertTrue(main_cfg["tool_capabilities"]["io_board"])
-            self.assertEqual(motor_cfg["follow"], {"distance_m": 1.15, "max_v": 3.0, "max_w": 1.7, "braking_mps2": 1.5})
+            self.assertEqual(motor_cfg["follow"], {"distance_m": 1.3, "max_v": 3.0, "max_w": 1.7, "braking_mps2": 1.5})
 
     def test_stage_refuses_invalid_worker_track_and_calib_inputs(self) -> None:
         with tempfile.TemporaryDirectory(prefix="stage_wt_bad_") as tmp:
@@ -359,17 +359,16 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
             self.assertEqual(staged_main["camera_source"], "gazebo")
             self.assertEqual(staged_main["camera_devices"], [0, 4])
             self.assertTrue(staged_main["tool_capabilities"]["io_board"])
-            self.assertEqual(
-                staged_main["vision"]["worker_track"],
-                {
-                    "enabled": True,
-                    "camera": 4,
-                    "model": "/models/yolo26n.onnx",
-                    "backend": "auto",
-                    "imgsz": 416,
-                },
-            )
-            self.assertEqual(staged_motor["follow"], {"distance_m": 1.15, "max_v": 3.0, "max_w": 1.7, "braking_mps2": 1.5})
+            wt = staged_main["vision"]["worker_track"]
+            self.assertIs(wt["enabled"], True)
+            self.assertEqual(wt["camera"], 4)
+            self.assertEqual(wt["model"], "/models/yolo26n.onnx")
+            self.assertEqual(wt["backend"], "auto")
+            self.assertEqual(wt["imgsz"], 512)
+            self.assertEqual(wt["kp_v"], 2)
+            self.assertEqual(wt["kp_w"], 4)
+            self.assertEqual(wt["speed_pct"], 100)
+            self.assertEqual(staged_motor["follow"], {"distance_m": 1.3, "max_v": 3.0, "max_w": 1.7, "braking_mps2": 1.5})
             self.assertTrue((snap_dir / "camera0_calibration.json").is_file())
             self.assertTrue((snap_dir / "camera4_calibration.json").is_file())
 

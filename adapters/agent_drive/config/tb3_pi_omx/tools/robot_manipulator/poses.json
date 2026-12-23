@@ -1,0 +1,8 @@
+{
+  "format": "robot_manipulator.poses/1",
+  "poses": [
+    {"name": "carry", "joints_deg": [0.0, -60.0, -25.0, 85.0], "tcp": null, "tool_frame": null, "driver": "open_manipulator_x", "model": "open_manipulator_x", "saved_at": "2026-12-20T00:00:00Z"},
+    {"name": "ready", "joints_deg": [0.0, -90.0, 40.0, 85.0], "tcp": null, "tool_frame": null, "driver": "open_manipulator_x", "model": "open_manipulator_x", "saved_at": "2026-12-20T00:00:00Z"},
+    {"name": "carry_loaded", "joints_deg": [45.0, -60.0, -40.0, 85.0], "tcp": null, "tool_frame": null, "driver": "open_manipulator_x", "model": "open_manipulator_x", "saved_at": "2026-12-21T00:00:00Z"}
+  ]
+}

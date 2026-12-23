@@ -41,7 +41,9 @@ class TestSmartCartParity(unittest.TestCase):
         main_doc = yaml.safe_load(main_yaml)
         self.assertIn("nav_planner: surge", main_yaml)
         self.assertIn("surge_drive: true", main_yaml)
-        self.assertIn("[[0.30, 0.23], [-0.30, 0.23], [-0.30, -0.23], [0.30, -0.23]]", main_yaml)
+        fp = main_doc.get("robot_footprint")
+        verts = fp.get("vertices") if isinstance(fp, dict) else fp
+        self.assertEqual(verts, [[0.3, 0.23], [-0.3, 0.23], [-0.3, -0.23], [0.3, -0.23]])
         self.assertNotIn("surge_robot_radius_m", main_yaml)
         self.assertIs(main_doc.get("drift_reloc_enabled"), False)
         gates = main_doc.get("surge_nodes_gates")
@@ -142,7 +144,8 @@ class TestSmartCartParity(unittest.TestCase):
             "pos_thresh": 0.02,
             "arrival_heading_deg": 1.0,
             "base_speed": 0.05,
-            "ramp_dist": 0.15,
+            "settle_rgr_pos_thresh": 0.005,
+            "departure_sideways_m": 0.05,
             "line_threshold": 0.08,
             "heading_k": 2.0,
             "cross_k": 8.0,

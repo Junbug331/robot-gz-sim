@@ -1,0 +1,935 @@
+# Single declarative simulator overlay registry for all real-backed Gazebo profiles.
+#
+# Every simulated robot profile is GENERATED directly from its real robot profile in
+# agent_drive/config/<Robot>/ plus ONLY the simulator-required differences listed here.
+# Every `set` and `remove` entry MUST carry a concrete, non-empty `reason`.
+#
+# Generator & parity checker: adapters/agent_drive/scripts/generate_sim_profile.py
+# Full-key parity test:       adapters/agent_drive/tests/test_full_profile_parity.py
+
+schema_version: 1
+
+mixins:
+  common_sim_main:
+    set:
+      simulation_enabled:
+        value: false
+        reason: "Gazebo runs hardware-mode agent_drive against simulated devices, not agent_drive's built-in 2D sim."
+      fms.enabled:
+        value: false
+        reason: "No fleet management server runs in local single-robot Gazebo simulation unless a fleet harness enables it."
+      joystick_type:
+        value: "none"
+        reason: "No physical USB/SBUS joystick device is attached inside simulator containers."
+      camera_devices:
+        value: []
+        reason: "Cameras are opt-in via --enable-cameras / --enable-depth so default Gazebo runs never probe host /dev/video nodes."
+      camera_enabled:
+        value: false
+        reason: "Cameras stay off by default in headless Gazebo until enabled by staging flags."
+      tool_capabilities.camera:
+        value: false
+        reason: "Camera capability is toggled on only when --enable-cameras or --enable-depth is staged."
+      tool_capabilities.io_board:
+        value: false
+        reason: "No physical USB/CAN I/O board is attached in Gazebo unless --enable-io-board is staged."
+      worker_track.shutter.enabled:
+        value: false
+        reason: "No Bluetooth AB Shutter3 HID device is attached inside simulator containers."
+    remove:
+      sbus: "No physical SBUS RC receiver serial device exists in Gazebo."
+      net: "Host NIC names (eth1/wlan0) are hardware-specific and unused in Gazebo."
+      joystick_device: "No physical /dev/input/js* joystick device exists in Gazebo."
+      realsense_serials: "Physical RealSense USB serial numbers do not exist in Gazebo; staging injects gz-d455-* when --enable-depth is set."
+      camera_names: "Host camera labels are unused while camera_devices is empty."
+      camera_device: "Legacy host V4L2 camera index is unused while camera_devices is empty."
+      vision.camera.device: "Host V4L2 camera index is unused while camera_devices is empty; staging sets it when --enable-blob-tracker is passed."
+
+  common_no_plc_battery_lift_main:
+    set:
+      plc.enabled:
+        value: false
+        reason: "No physical Modbus TCP PLC exists at a LAN IP in Gazebo."
+      battery.enabled:
+        value: false
+        reason: "No physical CAN BMS exists in Gazebo."
+      lift.enabled:
+        value: false
+        reason: "Physical CAN lift telemetry is off by default; Gazebo Orgo lift is wired through tools/orgo_lift when --can-lift-deck is staged."
+    remove:
+      plc.ip: "Real robot LAN PLC IP must never appear in a simulator profile."
+      plc.port: "Real robot Modbus PLC port is unused while plc.enabled is false."
+      plc.backoff_s: "Real robot Modbus PLC backoff is unused while plc.enabled is false."
+      plc.connect_timeout_ms: "Real robot Modbus PLC timeout is unused while plc.enabled is false."
+      plc.down_count: "Real robot Modbus PLC counter is unused while plc.enabled is false."
+      plc.down_min_s: "Real robot Modbus PLC timer is unused while plc.enabled is false."
+      plc.min_event_gap_s: "Real robot Modbus PLC timer is unused while plc.enabled is false."
+      plc.network_reset_pulse_ms: "Real robot Modbus PLC pulse is unused while plc.enabled is false."
+      plc.poll_ms: "Real robot Modbus PLC poll is unused while plc.enabled is false."
+      plc.txn_timeout_ms: "Real robot Modbus PLC timeout is unused while plc.enabled is false."
+      plc.up_count: "Real robot Modbus PLC counter is unused while plc.enabled is false."
+      battery.can_address: "Real robot CAN BMS address is unused while battery.enabled is false."
+      battery.can_interface: "Real robot CAN interface is unused while battery.enabled is false."
+      battery.stale_s: "Real robot CAN BMS timeout is unused while battery.enabled is false."
+      lift.can_interface: "Real robot CAN lift interface is unused while lift.enabled is false."
+      lift.current_poll_every_n: "Real robot CAN lift poll setting is unused while lift.enabled is false."
+      lift.poll_ms: "Real robot CAN lift poll setting is unused while lift.enabled is false."
+      lift.response_timeout_ms: "Real robot CAN lift timeout is unused while lift.enabled is false."
+      lift.stale_s: "Real robot CAN lift stale timeout is unused while lift.enabled is false."
+      lift.telemetry_only: "Real robot CAN lift mode is unused while lift.enabled is false."
+
+  common_no_hardware_imu_blocks:
+    remove:
+      imu.wt901: "Physical WT901 serial IMU block (/dev/serial/...) is replaced by imu.gazebo."
+      imu.yost: "Physical Yost serial IMU block is replaced by imu.gazebo."
+      imu.opencr: "Physical OpenCR serial IMU block (/dev/serial/...) is replaced by imu.gazebo."
+      imu.realsense: "Physical RealSense IMU serial block is unused in Gazebo."
+
+  common_sim_motor:
+    set:
+      calibration.invert_left:
+        value: false
+        reason: "GazeboActuator::sign() executes calibration.invert_*; Gazebo DiffDriveFidelityPlugin uses +rad/s = forward on both wheels."
+      calibration.invert_right:
+        value: false
+        reason: "GazeboActuator::sign() executes calibration.invert_*; Gazebo DiffDriveFidelityPlugin uses +rad/s = forward on both wheels."
+    remove:
+      can.interface: "GazeboMotorStack skips SocketCAN hardware keys when gazebo: block is present."
+      can.bitrate: "GazeboMotorStack skips SocketCAN hardware keys when gazebo: block is present."
+      can.sdo_timeout_ms: "GazeboMotorStack skips SocketCAN hardware keys when gazebo: block is present."
+      can.node_id: "GazeboMotorStack skips SocketCAN hardware keys when gazebo: block is present."
+      can.keepalive_ms: "GazeboMotorStack skips SocketCAN hardware keys when gazebo: block is present."
+      can.command_deadman_ms: "GazeboMotorStack skips SocketCAN hardware keys when gazebo: block is present."
+      motors: "GazeboMotorStack skips physical CAN node/channel IDs when gazebo: block is present."
+      joystick.device: "No physical /dev/input/js* device path exists in Gazebo."
+
+  smart_cart_common:
+    main_yaml:
+      set:
+        robot.description:
+          value: "smart_cart"
+          reason: "Links the simulated profile to adapters/agent_drive/robots/smart_cart.robot.yaml and FIDELITY.md."
+        page_body:
+          value: "smart_cart"
+          reason: "Selects the Smart-Cart UI body graphic for simulated cart profiles."
+        lidar.lidar_0.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 0 to GazeboLidarDriver over loopback GZS1 instead of a physical STL-27L serial port."
+        lidar.lidar_0.simulated_model:
+          value: "stl27l"
+          reason: "Required by agent_drive when lidar_0.type is gazebo so scanner fan/noise lookups answer as STL-27L."
+        lidar.lidar_0.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR stream binds on loopback only."
+        lidar.lidar_0.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across container startup timing."
+        imu.vendor:
+          value: "gazebo"
+          reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical WT901 serial port."
+        imu.gazebo.stamp_path:
+          value: "sample_clock"
+          reason: "Uses Gazebo simulation sample timestamps matching real WT901 stamp semantics."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+          reason: "Matches Smart-Cart real imu.wt901.b_T_imu mounting in Gazebo."
+        vision.worker_track.enabled:
+          value: false
+          reason: "Worker tracking stays off while cameras are disabled by default; --enable-worker-track turns it on with real Smart-Cart gains/model."
+        tool_capabilities.gripper:
+          value: false
+          reason: "Smart-Cart has no gripper hardware."
+        tool_capabilities.st_tof:
+          value: false
+          reason: "Smart-Cart has no ST ToF sensor in Gazebo."
+      remove:
+        lidar.lidar_0.serial_port: "No physical /dev/serial/* STL-27L port exists in Gazebo."
+        lidar.lidar_0.baudrate: "Serial baudrate is unused by Gazebo GZS1 LiDAR driver."
+        vision.worker_track.camera: "Physical /dev/v4l/* path does not exist in Gazebo; --enable-worker-track assigns Gazebo camera ID."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 1.3462
+          reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates ZLAC wheel scaling identically to main.yaml."
+        gazebo.drive_bus_voltage_v:
+          value: 31.62
+          reason: "Simulated Smart-Cart drive rail voltage reported over GZS1."
+        gazebo.max_wheel_speed_rad_s:
+          value: 37.638
+          reason: "Matches Smart-Cart Gazebo URDF/wheel speed ceiling (3.218 m/s at r=0.0855 m)."
+        gazebo.watchdog_ms:
+          value: 300
+          reason: "Gazebo GZS1 wheel command watchdog timeout matching Smart-Cart control cadence."
+
+  tb3_common:
+    main_yaml:
+      set:
+        lidar.lidar_0.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 0 to GazeboLidarDriver over loopback GZS1 instead of a physical serial LDS."
+        lidar.lidar_0.simulated_model:
+          value: "lds_02"
+          reason: "Required by agent_drive when lidar_0.type is gazebo; matches Gazebo TB3 URDF default lds_02 sensor."
+        lidar.lidar_0.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR stream binds on loopback only."
+        lidar.lidar_0.lidar_port:
+          value: 26560
+          reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+        lidar.lidar_0.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+        imu.vendor:
+          value: "gazebo"
+          reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical OpenCR serial port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26570"
+          reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+        imu.gazebo.stamp_path:
+          value: "sample_clock"
+          reason: "Uses Gazebo simulation sample timestamps."
+        deskew_imu_time_offset_s:
+          value: 0.01
+          reason: "Gazebo OpenCR ICM-20648 IMU stamps with stamp_latency_s=0.010 s (models/common/opencr_imu.urdf.xacro); real profile omits it."
+        lift.enabled:
+          value: false
+          reason: "TurtleBot3 has no lift hardware."
+        battery.enabled:
+          value: false
+          reason: "No physical BMS exists in Gazebo."
+        plc.enabled:
+          value: false
+          reason: "TurtleBot3 has no PLC hardware."
+      remove:
+        lidar.lidar_0.serial_port: "No physical /dev/serial/* LDS port exists in Gazebo."
+        lidar.lidar_0.baudrate: "Serial baudrate is unused by Gazebo GZS1 LiDAR driver."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 1.0
+          reason: "Direct-drive TurtleBot3 wheel gear ratio for gazeboMotorConfigRefusal validation."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 11.1
+          reason: "TurtleBot3 3S LiPo nominal bus voltage reported over GZS1."
+        gazebo.watchdog_ms:
+          value: 400
+          reason: "Gazebo GZS1 wheel command watchdog timeout for TB3."
+      remove:
+        opencr.serial_port: "No physical /dev/serial/* OpenCR port exists in Gazebo."
+        opencr.command_deadman_ms: "Physical OpenCR serial deadman is replaced by gazebo.watchdog_ms."
+        opencr.base_model: "Physical OpenCR serial model selector is unused by GazeboMotorStack."
+
+  leadshine_common_main:
+    set:
+      lidar.lidar_0.type:
+        value: "gazebo"
+        reason: "Routes LiDAR 0 to GazeboLidarDriver over loopback GZS1 instead of physical SICK TiM571 IP."
+      lidar.lidar_0.simulated_model:
+        value: "tim571"
+        reason: "Required by agent_drive when lidar_0.type is gazebo so scanner model lookups answer as TiM571."
+      lidar.lidar_0.lidar_ip:
+        value: "127.0.0.1"
+        reason: "Gazebo GZS1 LiDAR 0 stream binds on loopback only."
+      lidar.lidar_0.lidar_port:
+        value: 26560
+        reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+      lidar.lidar_0.reconnect:
+        value: true
+        reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+      lidar.lidar_1.type:
+        value: "gazebo"
+        reason: "Routes LiDAR 1 to GazeboLidarDriver over loopback GZS1 instead of physical SICK TiM571 IP."
+      lidar.lidar_1.simulated_model:
+        value: "tim571"
+        reason: "Required by agent_drive when lidar_1.type is gazebo so scanner model lookups answer as TiM571."
+      lidar.lidar_1.lidar_ip:
+        value: "127.0.0.1"
+        reason: "Gazebo GZS1 LiDAR 1 stream binds on loopback only."
+      lidar.lidar_1.lidar_port:
+        value: 26561
+        reason: "Gazebo slot-0 GZS1 LiDAR 1 TCP port."
+      lidar.lidar_1.reconnect:
+        value: true
+        reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+      imu.vendor:
+        value: "gazebo"
+        reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical Yost serial IMU."
+      imu.gazebo.endpoint:
+        value: "tcp://127.0.0.1:26570"
+        reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+      imu.gazebo.stamp_path:
+        value: "sample_clock"
+        reason: "Uses Gazebo simulation sample timestamps."
+      imu.gazebo.b_T_imu:
+        value: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.15, 0.0, 0.0, 0.0, 1.0]
+        reason: "Gazebo Leadshine AMR IMU mount in base_link (axis-aligned in URDF vs real Yost board orientation)."
+      deskew_imu_time_offset_s:
+        value: 0.011
+        reason: "Gazebo Yost IMU stamps with stamp_latency_s=0.011 s; real leadshine main.yaml omits it."
+      tool_capabilities.arm:
+        value: false
+        reason: "Simulated Leadshine AMR model carries no arm."
+      tool_capabilities.st_tof:
+        value: false
+        reason: "Simulated Leadshine AMR model carries no ST ToF sensor."
+    remove:
+      lidar.lidar_0.beam_bearing_correction_deg: "Gazebo SweptLidarPlugin emits nominal undistorted beams; applying a physical unit's bearing warp table would distort simulated walls."
+      lidar.lidar_1.beam_bearing_correction_deg: "Gazebo SweptLidarPlugin emits nominal undistorted beams; applying a physical unit's bearing warp table would distort simulated walls."
+
+  slam_only_common_main:
+    set:
+      slam_only_drift_reloc:
+        value: false
+        reason: "SLAM-only pair contract disables autonomous drift reloc in slam_only_leadshine*."
+      zmq.empty_endpoint:
+        value: "refused"
+        reason: "SLAM-only pair contract requires explicit loopback ZMQ endpoints."
+      zmq.pub_endpoint:
+        value: "tcp://127.0.0.1:5556"
+        reason: "SLAM-only pair loopback pose publisher endpoint."
+      zmq.pub_rate_hz:
+        value: 20
+        reason: "SLAM-only pair ZMQ publish cadence."
+      zmq.pub_sndhwm:
+        value: 10
+        reason: "SLAM-only pair ZMQ high-water mark."
+      zmq.publish_events:
+        value: true
+        reason: "SLAM-only pair publishes SLAM events to client_dev_mock."
+      zmq.publish_health:
+        value: true
+        reason: "SLAM-only pair publishes health to client_dev_mock."
+      zmq.sub_endpoint:
+        value: "tcp://127.0.0.1:5560"
+        reason: "SLAM-only pair loopback wheel-velocity subscriber endpoint."
+      zmq.vel_max_dt_s:
+        value: 1
+        reason: "SLAM-only pair velocity message max age."
+      zmq.vel_rate_hz:
+        value: 100.0
+        reason: "SLAM-only pair wheel-velocity integration cadence."
+    remove:
+      motor_config: "SLAM-only process owns no motor stack (client_dev_mock drives the wheels)."
+      motor_type: "SLAM-only process owns no motor stack."
+      surge_config: "SLAM-only process does not run SURGE navigation."
+      surge_drive: "SLAM-only process does not drive."
+      nav_planner: "SLAM-only process does not run a navigation planner."
+
+profiles:
+  smart_cart:
+    source_profile: "config/Smart-Cart"
+    robot_stem: "smart_cart"
+    checked_in: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, smart_cart_common]
+    preserve_sim_dirs: [tools]
+    main_yaml:
+      set:
+        robot.name:
+          value: "smart_cart"
+          reason: "Simulator profile instance name (slot 0)."
+        lidar.lidar_0.lidar_port:
+          value: 26560
+          reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26570"
+          reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+    motor_yaml:
+      set:
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+
+  smart_cart2:
+    source_profile: "config/Smart-Cart"
+    robot_stem: "smart_cart"
+    checked_in: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, smart_cart_common]
+    preserve_sim_dirs: [tools]
+    main_yaml:
+      set:
+        robot.name:
+          value: "smart_cart2"
+          reason: "Multi-cart simulator instance 2 name (port base +100)."
+        lidar.lidar_0.lidar_port:
+          value: 26660
+          reason: "Gazebo multi-cart instance 2 GZS1 LiDAR 0 TCP port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26670"
+          reason: "Gazebo multi-cart instance 2 GZS1 IMU ZMQ endpoint."
+    motor_yaml:
+      set:
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26650"
+          reason: "Gazebo multi-cart instance 2 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26651"
+          reason: "Gazebo multi-cart instance 2 GZS1 wheel command ZMQ endpoint."
+
+  smart_cart3:
+    source_profile: "config/Smart-Cart"
+    robot_stem: "smart_cart"
+    checked_in: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, smart_cart_common]
+    preserve_sim_dirs: [tools]
+    main_yaml:
+      set:
+        robot.name:
+          value: "smart_cart3"
+          reason: "Multi-cart simulator instance 3 name (port base +200)."
+        lidar.lidar_0.lidar_port:
+          value: 26760
+          reason: "Gazebo multi-cart instance 3 GZS1 LiDAR 0 TCP port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26770"
+          reason: "Gazebo multi-cart instance 3 GZS1 IMU ZMQ endpoint."
+    motor_yaml:
+      set:
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26750"
+          reason: "Gazebo multi-cart instance 3 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26751"
+          reason: "Gazebo multi-cart instance 3 GZS1 wheel command ZMQ endpoint."
+
+  ulamr_a600_vesc:
+    source_profile: "config/ULAMR-A600-VESC"
+    robot_stem: "ulamr_a600_vesc"
+    checked_in: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor]
+    preserve_sim_dirs: [tools]
+    main_yaml:
+      set:
+        robot.name:
+          value: "ulamr_a600_vesc"
+          reason: "Simulator profile instance name."
+        robot.description:
+          value: "ulamr_a600_vesc"
+          reason: "Links simulated lifter profile to adapters/agent_drive/robots/ulamr_a600_vesc.robot.yaml and FIDELITY.md."
+        page_body:
+          value: "ulamr_a600_vesc"
+          reason: "Selects the ULAMR lifter UI body graphic."
+        rgr_action_link_listen:
+          value: "local"
+          reason: "A simulator on a shared machine must not open a port to the network; tests needing network bind set it explicitly."
+        surge_config:
+          value: "surge_planner_2d_pointcloud.yaml"
+          reason: "Bare filename resolves via ProfileFilePath.h to the verbatim-copied file inside the staged profile directory independent of cwd."
+        lidar.lidar_0.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 0 to GazeboLidarDriver over loopback GZS1 instead of physical SICK TiM571 IP."
+        lidar.lidar_0.simulated_model:
+          value: "tim571"
+          reason: "Required by agent_drive when lidar_0.type is gazebo so scanner model lookups answer as TiM571."
+        lidar.lidar_0.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR 0 stream binds on loopback only."
+        lidar.lidar_0.lidar_port:
+          value: 26560
+          reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+        lidar.lidar_0.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+        lidar.lidar_1.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 1 to GazeboLidarDriver over loopback GZS1 instead of physical SICK TiM571 IP."
+        lidar.lidar_1.simulated_model:
+          value: "tim571"
+          reason: "Required by agent_drive when lidar_1.type is gazebo so scanner model lookups answer as TiM571."
+        lidar.lidar_1.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR 1 stream binds on loopback only."
+        lidar.lidar_1.lidar_port:
+          value: 26561
+          reason: "Gazebo slot-0 GZS1 LiDAR 1 TCP port."
+        lidar.lidar_1.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+        imu.vendor:
+          value: "gazebo"
+          reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical WT901 serial port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26570"
+          reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+        imu.gazebo.stamp_path:
+          value: "sample_clock"
+          reason: "Uses Gazebo simulation sample timestamps."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, -0.46, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.2725, 0.0, 0.0, 0.0, 1.0]
+          reason: "Gazebo lifter_amr WT901 IMU mount pose in base_link."
+        deskew_imu_time_offset_s:
+          value: 0.011
+          reason: "Gazebo WT901 IMU stamps with stamp_latency_s=0.011 s (models/common/wt901_imu.urdf.xacro); real ULAMR-A600-VESC omits it."
+        tool_capabilities.gripper:
+          value: false
+          reason: "ULAMR lifter has no gripper hardware."
+      remove:
+        lidar.lidar_0.serial_port: "No physical /dev/ttyUSB* port exists in Gazebo."
+        lidar.lidar_0.baudrate: "Serial baudrate is unused by Gazebo GZS1 LiDAR driver."
+        lidar.lidar_0.interface: "Physical host NIC eth1 is unused on loopback in Gazebo."
+        lidar.lidar_1.serial_port: "No physical /dev/ttyUSB* port exists in Gazebo."
+        lidar.lidar_1.baudrate: "Serial baudrate is unused by Gazebo GZS1 LiDAR driver."
+        lidar.lidar_1.interface: "Physical host NIC eth0 is unused on loopback in Gazebo."
+        joystick_layout: "No physical gamepad is attached in Gazebo."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 15.2187
+          reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates VESC ERPM scaling identically to main.yaml."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 56.9
+          reason: "Simulated ULAMR-A600-VESC drive bus voltage reported over GZS1."
+        gazebo.max_wheel_speed_rad_s:
+          value: 40.0
+          reason: "Matches ULAMR-A600-VESC Gazebo URDF wheel speed ceiling."
+        gazebo.watchdog_ms:
+          value: 300
+          reason: "Gazebo GZS1 wheel command watchdog timeout matching VESC app_timeout_ms."
+
+  tb3_pi_omx:
+    source_profile: "config/TurtleBot3-OMX"
+    robot_stem: "tb3_pi_omx"
+    checked_in: true
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
+    preserve_sim_files: [tools/robot_manipulator/config.yaml]
+    main_yaml:
+      set:
+        robot.name:
+          value: "tb3_pi_omx"
+          reason: "Simulator profile instance name."
+        robot.description:
+          value: "tb3_pi_omx"
+          reason: "Links profile to adapters/agent_drive/robots/tb3_pi_omx.robot.yaml and FIDELITY.md."
+        wheel_base:
+          value: 0.288
+          reason: "Gazebo tb3_pi_omx URDF wheel joints stand at +-0.144 m (0.288 m track) matching ROBOTIS Waffle Pi URDF vs real profile nominal 0.287 m."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+          reason: "Matches real imu.opencr.b_T_imu mount in Gazebo."
+    motor_yaml:
+      set:
+        gazebo.max_wheel_speed_rad_s:
+          value: 7.88
+          reason: "Matches TurtleBot3 Waffle Pi Gazebo URDF wheel speed ceiling (0.26 m/s at r=0.033 m)."
+
+  tb3_pi_omx_surge:
+    source_profile: "config/TurtleBot3-OMX"
+    robot_stem: "tb3_pi_omx"
+    checked_in: true
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
+    preserve_sim_files: [tools/robot_manipulator/config.yaml, surge.yaml]
+    main_yaml:
+      set:
+        robot.name:
+          value: "tb3_pi_omx_surge"
+          reason: "Simulation-only SURGE variant profile name for tb3_pi_omx."
+        robot.description:
+          value: "tb3_pi_omx"
+          reason: "Links SURGE variant to adapters/agent_drive/robots/tb3_pi_omx.robot.yaml."
+        wheel_base:
+          value: 0.288
+          reason: "Gazebo tb3_pi_omx URDF wheel joints stand at +-0.144 m (0.288 m track) vs real profile nominal 0.287 m."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+          reason: "Matches real imu.opencr.b_T_imu mount in Gazebo."
+        nav_planner:
+          value: "surge"
+          reason: "Simulation-only SURGE navigation variant of tb3_pi_omx."
+        surge_config:
+          value: "surge.yaml"
+          reason: "Selects simulator SURGE config file beside tb3_pi_omx_surge/main.yaml."
+        surge_drive:
+          value: true
+          reason: "Enables SURGE driving in the tb3_pi_omx_surge variant."
+        surge_trace:
+          value: false
+          reason: "Disables verbose SURGE trace dumps by default in the tb3_pi_omx_surge variant."
+        planner_speed_scale:
+          value: 1.0
+          reason: "Runs SURGE benchmark variant at 100% of its configured speed limits."
+        robot_footprint:
+          value: [[0.079, 0.177], [-0.201, 0.177], [-0.201, -0.177], [0.079, -0.177]]
+          reason: "Encloses all 14 stowed-arm DART collision bodies for SURGE corridor planning."
+        surge_robot_radius_m:
+          value: 0.268
+          reason: "Circumradius of the stowed-arm tb3_pi_omx_surge bounding box for SURGE."
+    motor_yaml:
+      set:
+        gazebo.max_wheel_speed_rad_s:
+          value: 7.88
+          reason: "Matches TurtleBot3 Waffle Pi Gazebo URDF wheel speed ceiling (0.26 m/s at r=0.033 m)."
+
+  tb3_pi_so101:
+    source_profile: "config/TurtleBot3-SO101"
+    robot_stem: "tb3_pi_so101"
+    checked_in: true
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
+    preserve_sim_files: [tools/robot_manipulator/config.yaml]
+    main_yaml:
+      set:
+        robot.name:
+          value: "tb3_pi_so101"
+          reason: "Simulator profile instance name."
+        robot.description:
+          value: "tb3_pi_so101"
+          reason: "Links profile to adapters/agent_drive/robots/tb3_pi_so101.robot.yaml and FIDELITY.md."
+        wheel_base:
+          value: 0.288
+          reason: "Gazebo tb3_pi_so101 URDF wheel joints stand at +-0.144 m (0.288 m track) vs real profile nominal 0.287 m."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+          reason: "Matches real imu.opencr.b_T_imu mount in Gazebo."
+    motor_yaml:
+      set:
+        gazebo.max_wheel_speed_rad_s:
+          value: 7.88
+          reason: "Matches TurtleBot3 Waffle Pi Gazebo URDF wheel speed ceiling (0.26 m/s at r=0.033 m)."
+
+  tb3_burger_omx:
+    source_profile: "config/TurtleBot3-Burger-OMX"
+    robot_stem: "tb3_burger_omx"
+    checked_in: true
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
+    preserve_sim_files: [tools/robot_manipulator/config.yaml]
+    main_yaml:
+      set:
+        robot.name:
+          value: "tb3_burger_omx"
+          reason: "Simulator profile instance name."
+        robot.description:
+          value: "tb3_burger_omx"
+          reason: "Links profile to adapters/agent_drive/robots/tb3_burger_omx.robot.yaml and FIDELITY.md."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, -0.032, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+          reason: "Matches real imu.opencr.b_T_imu mount in Gazebo."
+    motor_yaml:
+      set:
+        gazebo.max_wheel_speed_rad_s:
+          value: 6.67
+          reason: "Matches TurtleBot3 Burger Gazebo URDF wheel speed ceiling (0.22 m/s at r=0.033 m)."
+
+  leadshine1:
+    source_profile: "config/leadshine1"
+    robot_stem: "leadshine1"
+    checked_in: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, leadshine_common_main]
+    preserve_sim_dirs: [tools]
+    main_yaml:
+      set:
+        robot.name:
+          value: "leadshine1"
+          reason: "Simulator profile instance name."
+        robot.description:
+          value: "leadshine1"
+          reason: "Links profile to adapters/agent_drive/robots/leadshine1.robot.yaml and FIDELITY.md."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 18.8569
+          reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates Leadshine wheel scaling identically to main.yaml."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 48.0
+          reason: "Leadshine AMR 48 V drive bus reported over GZS1."
+        gazebo.max_wheel_speed_rad_s:
+          value: 16.66
+          reason: "Matches leadshine1 Gazebo URDF wheel speed ceiling."
+        gazebo.watchdog_ms:
+          value: 400
+          reason: "Gazebo GZS1 wheel command watchdog timeout."
+
+  leadshine2:
+    source_profile: "config/leadshine2"
+    robot_stem: "leadshine2"
+    checked_in: false
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, leadshine_common_main]
+    main_yaml:
+      set:
+        robot.name:
+          value: "leadshine2"
+          reason: "Staged simulator profile instance name."
+        robot.description:
+          value: "leadshine2"
+          reason: "Links profile to adapters/agent_drive/robots/leadshine2.robot.yaml and FIDELITY.md."
+      remove:
+        joystick_layout: "No physical gamepad is attached in Gazebo."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 20.0
+          reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates leadshine2 wheel scaling identically to main.yaml."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 48.0
+          reason: "Leadshine AMR 48 V drive bus reported over GZS1."
+        gazebo.max_wheel_speed_rad_s:
+          value: 16.66
+          reason: "Matches leadshine2 Gazebo URDF wheel speed ceiling."
+        gazebo.watchdog_ms:
+          value: 400
+          reason: "Gazebo GZS1 wheel command watchdog timeout."
+
+  leadshine3:
+    source_profile: "config/leadshine3"
+    robot_stem: "leadshine3"
+    checked_in: false
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, leadshine_common_main]
+    main_yaml:
+      set:
+        robot.name:
+          value: "leadshine3"
+          reason: "Staged simulator profile instance name."
+        robot.description:
+          value: "leadshine3"
+          reason: "Links profile to adapters/agent_drive/robots/leadshine3.robot.yaml and FIDELITY.md."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 20.0
+          reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates leadshine3 wheel scaling identically to main.yaml."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 48.0
+          reason: "Leadshine AMR 48 V drive bus reported over GZS1."
+        gazebo.max_wheel_speed_rad_s:
+          value: 16.66
+          reason: "Matches leadshine3 Gazebo URDF wheel speed ceiling."
+        gazebo.watchdog_ms:
+          value: 400
+          reason: "Gazebo GZS1 wheel command watchdog timeout."
+
+  slam_only_leadshine1:
+    source_profile: "config/leadshine1"
+    robot_stem: "leadshine1"
+    checked_in: true
+    omit_motor_yaml: true
+    omit_surge_yaml: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, leadshine_common_main, slam_only_common_main]
+    preserve_sim_files: [collision_prevention.json]
+    main_yaml:
+      set:
+        robot.name:
+          value: "slam_only_leadshine1"
+          reason: "SLAM-only pair instance name."
+        robot.description:
+          value: "leadshine1"
+          reason: "Links slam_only_leadshine1 to adapters/agent_drive/robots/leadshine1.robot.yaml and FIDELITY.md."
+
+  slam_only_leadshine2:
+    source_profile: "config/leadshine2"
+    robot_stem: "leadshine2"
+    checked_in: true
+    omit_motor_yaml: true
+    omit_surge_yaml: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, leadshine_common_main, slam_only_common_main]
+    preserve_sim_files: [collision_prevention.json]
+    main_yaml:
+      set:
+        robot.name:
+          value: "slam_only_leadshine2"
+          reason: "SLAM-only pair instance name."
+        robot.description:
+          value: "leadshine2"
+          reason: "Links slam_only_leadshine2 to adapters/agent_drive/robots/leadshine2.robot.yaml and FIDELITY.md."
+      remove:
+        joystick_layout: "No physical gamepad is attached in Gazebo."
+
+  slam_only_leadshine3:
+    source_profile: "config/leadshine3"
+    robot_stem: "leadshine3"
+    checked_in: true
+    omit_motor_yaml: true
+    omit_surge_yaml: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, leadshine_common_main, slam_only_common_main]
+    preserve_sim_files: [collision_prevention.json]
+    main_yaml:
+      set:
+        robot.name:
+          value: "slam_only_leadshine3"
+          reason: "SLAM-only pair instance name."
+        robot.description:
+          value: "leadshine3"
+          reason: "Links slam_only_leadshine3 to adapters/agent_drive/robots/leadshine3.robot.yaml and FIDELITY.md."
+
+  moons:
+    source_profile: "config/moons"
+    robot_stem: "moons"
+    checked_in: true
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor]
+    preserve_sim_dirs: [tools]
+    main_yaml:
+      set:
+        robot.name:
+          value: "moons"
+          reason: "Simulator profile instance name."
+        robot.description:
+          value: "moons"
+          reason: "Links profile to adapters/agent_drive/robots/moons.robot.yaml and FIDELITY.md."
+        lidar.lidar_0.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 0 to GazeboLidarDriver over loopback GZS1 instead of physical SICK TiM571 IP."
+        lidar.lidar_0.simulated_model:
+          value: "tim571"
+          reason: "Required by agent_drive when lidar_0.type is gazebo so scanner model lookups answer as TiM571."
+        lidar.lidar_0.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR 0 stream binds on loopback only."
+        lidar.lidar_0.lidar_port:
+          value: 26560
+          reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+        lidar.lidar_0.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+        lidar.lidar_1.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 1 to GazeboLidarDriver over loopback GZS1 instead of physical SICK TiM571 IP."
+        lidar.lidar_1.simulated_model:
+          value: "tim571"
+          reason: "Required by agent_drive when lidar_1.type is gazebo so scanner model lookups answer as TiM571."
+        lidar.lidar_1.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR 1 stream binds on loopback only."
+        lidar.lidar_1.lidar_port:
+          value: 26561
+          reason: "Gazebo slot-0 GZS1 LiDAR 1 TCP port."
+        lidar.lidar_1.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+        imu.vendor:
+          value: "gazebo"
+          reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical WT901 serial port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26570"
+          reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+        imu.gazebo.stamp_path:
+          value: "sample_clock"
+          reason: "Uses Gazebo simulation sample timestamps."
+        imu.gazebo.b_T_imu:
+          value: [0.99999761, 1.278e-05, 0.00218799, 0.0, -1.2e-05, -0.99993587, 0.01132539, 0.0, 0.002188, -0.01132538, -0.99993347, 0.15, 0.0, 0.0, 0.0, 1.0]
+          reason: "Gazebo dual_lidar_amr WT901 IMU mount pose matching real moons inverted IMU orientation."
+        tool_capabilities.arm:
+          value: false
+          reason: "The Gazebo dual_lidar_amr model has no arm (Lead GO msg_089b4ddcf33d)."
+        tool_capabilities.gripper:
+          value: false
+          reason: "Simulated moons model has no gripper."
+        tool_capabilities.st_tof:
+          value: false
+          reason: "Simulated moons model has no ST ToF sensor."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 9.9609
+          reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates Moons wheel scaling identically to main.yaml."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 48.0
+          reason: "Moons AMR 48 V drive bus reported over GZS1."
+        gazebo.max_wheel_speed_rad_s:
+          value: 24.0855
+          reason: "Matches moons Gazebo URDF wheel speed ceiling."
+        gazebo.watchdog_ms:
+          value: 400
+          reason: "Gazebo GZS1 wheel command watchdog timeout."
+
+  kt_cart:
+    source_profile: "config/KT-Cart"
+    robot_stem: "kt_cart"
+    checked_in: false
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor]
+    main_yaml:
+      set:
+        robot.name:
+          value: "kt_cart"
+          reason: "Staged simulator profile instance name."
+        robot.description:
+          value: "kt_cart"
+          reason: "Links staged profile to adapters/agent_drive/robots/kt_cart.robot.yaml."
+        lidar.lidar_0.type:
+          value: "gazebo"
+          reason: "Routes LiDAR 0 to GazeboLidarDriver over loopback GZS1."
+        lidar.lidar_0.simulated_model:
+          value: "stl27l"
+          reason: "Required by agent_drive when lidar_0.type is gazebo."
+        lidar.lidar_0.lidar_ip:
+          value: "127.0.0.1"
+          reason: "Gazebo GZS1 LiDAR stream binds on loopback only."
+        lidar.lidar_0.lidar_port:
+          value: 26560
+          reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+        lidar.lidar_0.reconnect:
+          value: true
+          reason: "Allows agent_drive to reconnect across startup timing."
+        imu.vendor:
+          value: "gazebo"
+          reason: "Routes IMU to GazeboImuDriver over loopback GZS1."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26570"
+          reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+        imu.gazebo.stamp_path:
+          value: "sample_clock"
+          reason: "Uses Gazebo simulation sample timestamps."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+          reason: "Gazebo trolley_cart WT901 mount in base_link."
+        vision.worker_track.enabled:
+          value: false
+          reason: "Worker tracking stays off while cameras are disabled by default; --enable-worker-track enables it."
+      remove:
+        lidar.lidar_0.serial_port: "No physical /dev/serial/* port exists in Gazebo."
+        lidar.lidar_0.baudrate: "Serial baudrate is unused by Gazebo GZS1 LiDAR driver."
+        vision.worker_track.camera: "Physical /dev/v4l/* path does not exist in Gazebo."
+    motor_yaml:
+      set:
+        gear_ratio:
+          value: 1.0
+          reason: "KT-Cart direct-drive hub motors (gear_ratio 1.0) for gazeboMotorConfigRefusal validation."
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
+        gazebo.drive_bus_voltage_v:
+          value: 31.62
+          reason: "Simulated KT-Cart bus voltage."
+        gazebo.max_wheel_speed_rad_s:
+          value: 37.638
+          reason: "Matches trolley_cart Gazebo URDF wheel speed ceiling."
+        gazebo.watchdog_ms:
+          value: 300
+          reason: "Gazebo GZS1 wheel command watchdog timeout."

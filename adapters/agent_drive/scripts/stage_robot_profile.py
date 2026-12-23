@@ -742,9 +742,30 @@ def _apply_capability_toggles(
             encoding="utf-8",
         )
 
+    cp_path = out_dir / "collision_prevention.json"
+    if not enable_depth and cp_path.is_file():
+        cp_cfg = json.loads(cp_path.read_text(encoding="utf-8"))
+        sensors_list = cp_cfg.get("sensors")
+        if isinstance(sensors_list, list) and any(
+            isinstance(s, dict) and s.get("kind") == "depth" for s in sensors_list
+        ):
+            cp_cfg["sensors"] = [
+                s for s in sensors_list if not (isinstance(s, dict) and s.get("kind") == "depth")
+            ]
+            cp_path.write_text(json.dumps(cp_cfg, indent=2) + "\n", encoding="utf-8")
+
     if enable_depth:
-        cp_path = out_dir / "collision_prevention.json"
-        if cp_path.is_file():
+        sensors_cfg = robot_cfg.get("sensors") if isinstance(robot_cfg, dict) else {}
+        front_depth_cfg = sensors_cfg.get("front_depth") if isinstance(sensors_cfg, dict) else {}
+        front_mount_parent = (
+            str(front_depth_cfg.get("mount_parent_link", "")).strip()
+            if isinstance(front_depth_cfg, dict)
+            else ""
+        )
+        # Wrist/arm-mounted depth cameras (e.g. TB3 D435/Gemini on link5/gripper_link) move with the arm
+        # and are NOT fixed base collision-prevention sensors; only base-mounted depth cameras belong in CP.
+        front_is_arm_mounted = bool(front_mount_parent) and front_mount_parent != "base_link"
+        if cp_path.is_file() and not front_is_arm_mounted:
             cp_cfg = json.loads(cp_path.read_text(encoding="utf-8"))
             sensors_list = cp_cfg.get("sensors")
             if isinstance(sensors_list, list) and not any(
@@ -927,27 +948,54 @@ def stage_profile(
 
     direct_src = gazebo_dir / "config" / profile_name
     base_profile = str(robot_cfg.get("base_profile", "")).strip()
-    if direct_src.is_dir():
-        src_dir = direct_src
-        apply_overrides = False
-    elif base_profile and (gazebo_dir / "config" / base_profile).is_dir():
-        src_dir = gazebo_dir / "config" / base_profile
-        apply_overrides = True
-    else:
-        raise SystemExit(
-            f"[stage_robot_profile] REFUSED: neither config/{profile_name} nor base_profile '{base_profile}' exists under {gazebo_dir}/config/"
-        )
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for item in src_dir.iterdir():
-        dst = out_dir / item.name
-        if item.is_dir():
-            shutil.copytree(item, dst, dirs_exist_ok=True)
+    generated_from_agent_drive = False
+    generated_source_profile = str(robot_cfg.get("source_profile", "")).strip()
+    overlay_path = gazebo_dir / "profile_overlays.yaml"
+    if agent_drive_root is not None and overlay_path.is_file():
+        script_dir_str = str(Path(__file__).resolve().parent)
+        if script_dir_str not in sys.path:
+            sys.path.insert(0, script_dir_str)
+        import generate_sim_profile as _gsp
+
+        registry = _gsp.load_overlay_registry(gazebo_dir)
+        if profile_name in (registry.get("profiles") or {}):
+            pspec = registry["profiles"][profile_name]
+            src_rel = str(pspec.get("source_profile", "")).strip()
+            if src_rel and (agent_drive_root / src_rel / "main.yaml").is_file():
+                _gsp.generate_profile(
+                    gazebo_dir,
+                    sim_dir,
+                    agent_drive_root,
+                    profile_name,
+                    out_dir,
+                    existing_sim_dir=direct_src if direct_src.is_dir() else None,
+                )
+                generated_from_agent_drive = True
+                generated_source_profile = src_rel
+
+    if not generated_from_agent_drive:
+        if direct_src.is_dir():
+            src_dir = direct_src
+            apply_overrides = False
+        elif base_profile and (gazebo_dir / "config" / base_profile).is_dir():
+            src_dir = gazebo_dir / "config" / base_profile
+            apply_overrides = True
         else:
-            shutil.copy2(item, dst)
+            raise SystemExit(
+                f"[stage_robot_profile] REFUSED: neither config/{profile_name} nor base_profile '{base_profile}' exists under {gazebo_dir}/config/"
+            )
 
-    if apply_overrides:
-        _stage_overrides(out_dir, robot_cfg)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for item in src_dir.iterdir():
+            dst = out_dir / item.name
+            if item.is_dir():
+                shutil.copytree(item, dst, dirs_exist_ok=True)
+            else:
+                shutil.copy2(item, dst)
+
+        if apply_overrides:
+            _stage_overrides(out_dir, robot_cfg)
 
     _apply_capability_toggles(
         out_dir,
@@ -984,6 +1032,8 @@ def stage_profile(
         "robot": robot_stem,
         "slot": int(slot),
         "camera_control_endpoint": camera_control_endpoint_for_slot(robot_cfg, effective_client_slot),
+        "generated_from_agent_drive": generated_from_agent_drive,
+        "source_profile": generated_source_profile,
     }
     (out_dir / "staged_meta.json").write_text(json.dumps(staged_meta, indent=2) + "\n", encoding="utf-8")
 

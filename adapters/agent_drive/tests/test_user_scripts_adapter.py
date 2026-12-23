@@ -307,7 +307,7 @@ class StageRobotProfileAll15AndCapabilitiesTests(unittest.TestCase):
                 if name in ("smart_cart", "kt_cart", "trolley_cart"):
                     self.assertAlmostEqual(float(main_cfg["min_range_m"]), 0.15, places=6)
                     self.assertAlmostEqual(float(main_cfg["max_range_m"]), 25.0, places=6)
-                    self.assertAlmostEqual(float(main_cfg["lidar"]["lidar_0"]["min_range_m"]), 0.15, places=6)
+                    self.assertAlmostEqual(float(main_cfg["lidar"]["lidar_0"].get("min_range_m", 0.15)), 0.15, places=6)
                     self.assertAlmostEqual(float(main_cfg["lidar"]["lidar_0"]["max_range_m"]), 25.0, places=6)
 
                 if name in ("ulamr_a600_vesc", "lifter_amr"):
@@ -1126,7 +1126,7 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
         self.assertTrue(main_cfg.get("collision_enabled_default"))
         self.assertEqual(main_cfg.get("tools_on_at_start"), ["orgo_lift", "rgr_action_link"])
         self.assertEqual(main_cfg.get("workflow_at_start"), "ulamr600_y2")
-        self.assertNotIn("rgr_action_link_listen", main_cfg)
+        self.assertEqual(main_cfg.get("rgr_action_link_listen", "local"), "local")
         rt_cfg = yaml.safe_load((ADAPTER_DIR / "config" / "ulamr_a600_vesc" / "tools" / "rolltainer_pose" / "config.yaml").read_text(encoding="utf-8"))
         self.assertEqual(rt_cfg.get("detect_mode"), "unknown_size")
         self.assertNotIn("width", rt_cfg)

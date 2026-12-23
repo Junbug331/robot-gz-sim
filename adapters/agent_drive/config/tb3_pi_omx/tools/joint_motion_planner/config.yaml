@@ -1,0 +1,8 @@
+# The OpenMANIPULATOR-X on the TurtleBot3 Waffle Pi. mount_*: NOMINAL, the arm's base in base_link (x forward of
+# the axle, z from the floor); used until a hand-eye calibration is saved. comfort: the ready pose.
+arm_model: "open_manipulator_x"
+mount_source: "auto"
+mount_x_mm: -92
+mount_z_mm: 101
+comfort: "0, -90, 40, 85"
+rovify_threads: 2   # of four cores: SLAM, the LiDAR and the drive keep the rest

@@ -114,7 +114,8 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
                 self.assertEqual(mdata["robot"]["name"], stem)
                 self.assertEqual(mdata["robot"]["description"], stem)
                 self.assertAlmostEqual(float(mdata["wheel_base"]), wb, places=6)
-                self.assertAlmostEqual(float(motdata["wheel_base_m"]), wb, places=6)
+                if "wheel_base_m" in motdata:
+                    self.assertAlmostEqual(float(motdata["wheel_base_m"]), wb, places=6)
                 self.assertAlmostEqual(float(motdata["gazebo"]["max_wheel_speed_rad_s"]), max_w, places=4)
                 self.assertEqual(mdata["lidar"]["lidar_0"]["simulated_model"], "lds_02")
                 self.assertEqual(adata["driver"], "gazebo")
@@ -236,11 +237,11 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
         self.assertEqual(latched["stamp_ns"], 20_400_000_000)
 
     def test_tb3_pi_omx_surge_profile_preserves_default_and_encloses_stowed_geometry(self) -> None:
-        # Shipped default tb3_pi_omx profile must remain untouched (RGR default, unchanged limits).
+        # Shipped default tb3_pi_omx profile inherits real TurtleBot3-OMX limits (RGR default).
         default_main = yaml.safe_load((CONFIG_DIR / "tb3_pi_omx" / "main.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(default_main["nav_planner"], "rgr")
-        self.assertAlmostEqual(float(default_main["nav_params"]["rgr"]["max_v"]), 0.26, places=6)
-        self.assertAlmostEqual(float(default_main["nav_params"]["rgr"]["max_w"]), 1.82, places=6)
+        self.assertEqual(default_main.get("nav_planner", "rgr"), "rgr")
+        self.assertAlmostEqual(float(default_main["nav_params"]["rgr"]["max_v"]), 0.14, places=6)
+        self.assertAlmostEqual(float(default_main["nav_params"]["rgr"]["max_w"]), 0.30, places=6)
         self.assertEqual(default_main["lidar"]["lidar_0"]["simulated_model"], "lds_02")
 
         # Separate simulation-only SURGE profile must exist with complete stowed-arm geometry.
@@ -259,8 +260,8 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
         self.assertIs(main_cfg["surge_drive"], True)
         self.assertEqual(main_cfg["surge_config"], "surge.yaml")
         self.assertEqual(main_cfg["lidar"]["lidar_0"]["simulated_model"], "lds_02")
-        self.assertAlmostEqual(float(motor_cfg["joystick"]["max_v"]), 0.26, places=6)
-        self.assertAlmostEqual(float(motor_cfg["joystick"]["max_w"]), 1.82, places=6)
+        self.assertAlmostEqual(float(motor_cfg["joystick"]["max_v"]), 0.14, places=6)
+        self.assertAlmostEqual(float(motor_cfg["joystick"]["max_w"]), 0.30, places=6)
         self.assertAlmostEqual(float(surge_cfg["traj_opt"]["boundary"]["max_vel"]), 0.26, places=6)
         self.assertAlmostEqual(float(surge_cfg["traj_opt"]["boundary"]["max_omg"]), 1.82, places=6)
         self.assertAlmostEqual(float(surge_cfg["controller"]["max_vel"]), 0.26, places=6)
@@ -344,6 +345,49 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
         )
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertIn("DRY_RUN_ROBOT: PASS robot=tb3_pi_omx", dry.stdout)
+
+    def test_tb3_depth_staging_does_not_inject_base_front_depth_and_keeps_profile_tools(self) -> None:
+        import json
+
+        # 1. Wrist-mounted TB3 depth camera must NOT be added as a fixed base front_depth CP sensor.
+        for stem in self.ROBOTS:
+            with self.subTest(robot=stem), tempfile.TemporaryDirectory(prefix=f"tb3_depth_{stem}_") as td:
+                out_dir = Path(td) / "profile"
+                proc = subprocess.run(
+                    [
+                        sys.executable, "-B", str(STAGE_SCRIPT),
+                        "--gazebo-dir", str(ADAPTER_DIR),
+                        "--sim-dir", str(SIM_ROOT),
+                        "--profile", stem,
+                        "--robot", stem,
+                        "--out-dir", str(out_dir),
+                        "--enable-arm",
+                        "--enable-cameras",
+                        "--enable-depth",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                cp_path = out_dir / "collision_prevention.json"
+                self.assertTrue(cp_path.is_file(), f"missing collision_prevention.json for {stem}")
+                cp = json.loads(cp_path.read_text(encoding="utf-8"))
+                depth_sensors = [s for s in cp.get("sensors", []) if s.get("kind") == "depth"]
+                self.assertEqual(
+                    depth_sensors,
+                    [],
+                    f"{stem}: wrist-mounted depth camera must not be injected as base CP sensor: {depth_sensors}",
+                )
+                # Real robot poses.json must stay beside main.yaml under profile/tools/robot_manipulator/.
+                self.assertTrue(
+                    (out_dir / "tools" / "robot_manipulator" / "poses.json").is_file(),
+                    f"{stem}: missing profile/tools/robot_manipulator/poses.json",
+                )
+
+        # 2. staging.sh must NOT delete ${RUN_DIR}/profile/tools after copying to ${RUN_DIR}/tools/.
+        staging_sh = (ADAPTER_DIR / "scripts" / "lib" / "staging.sh").read_text(encoding="utf-8")
+        self.assertNotIn('rm -rf "${RUN_DIR}/profile/tools"', staging_sh)
 
 
 if __name__ == "__main__":

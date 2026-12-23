@@ -121,7 +121,6 @@ stage_profile_and_tools() {
     "${stage_cmd[@]}"
     if [ -d "${RUN_DIR}/profile/tools" ]; then
         cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
-        rm -rf "${RUN_DIR}/profile/tools"
     fi
     if [ "$CAN_LIFT_DECK" -eq 1 ]; then
         GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:26590"
@@ -155,6 +154,8 @@ PY
         local wt_model_ok=0
         if [ -n "$staged_wt_model" ]; then
             if [[ "$staged_wt_model" != /* ]] && [ -f "${RUN_DIR}/profile/${staged_wt_model}" ]; then
+                wt_model_ok=1
+            elif [[ "$staged_wt_model" != /* ]] && [ -n "${AGENT_DRIVE_ROOT:-}" ] && [ -f "${AGENT_DRIVE_ROOT}/${staged_wt_model}" ]; then
                 wt_model_ok=1
             elif [[ "$staged_wt_model" == /* ]] && [ "${WEB_LAUNCH_MODE:-}" = "container" ] && [ -n "${AGENT_CONTAINER:-}" ] && [ "$DRY_RUN" -eq 0 ]; then
                 if docker exec "$AGENT_CONTAINER" test -f "$staged_wt_model" 2>/dev/null; then

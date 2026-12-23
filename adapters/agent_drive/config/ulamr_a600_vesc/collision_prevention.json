@@ -3,10 +3,284 @@
   "auto_signals": {
     "charging": "charging",
     "dock_final_approach": "docking",
+    "lift_loaded": {
+      "above_mm": 30.0,
+      "signal": "carrying"
+    },
     "lift_up": "lift_up"
+  },
+  "carry_outline": [
+    [
+      -0.68,
+      -1.2322946839928772
+    ],
+    [
+      0.68,
+      -1.2322946839928772
+    ],
+    [
+      0.68,
+      1.2322946839928772
+    ],
+    [
+      -0.68,
+      1.2322946839928772
+    ]
+  ],
+  "carry_signals": [
+    "carrying"
+  ],
+  "cart_dock": {
+    "enabled": true,
+    "foot_term_off_reason": "",
+    "lease_s": 2.0,
+    "max_decel_mps2": 0.5,
+    "max_detection_age_s": 0.4,
+    "min_area_clearance_m": 0.04,
+    "not_judged_while_held": [
+      "front_depth",
+      "back_depth"
+    ],
+    "radius_m": 1.75,
+    "speed_cap_mps": 0.1,
+    "turn_cap_radps": 0.1
   },
   "enabled": true,
   "field_sets": [
+    {
+      "cases": [
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  0.66,
+                  -1.2822946839928773
+                ],
+                [
+                  1.17,
+                  -1.2822946839928773
+                ],
+                [
+                  1.17,
+                  1.2822946839928773
+                ],
+                [
+                  0.66,
+                  1.2822946839928773
+                ]
+              ],
+              "type": "protective"
+            },
+            {
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.15,
+                "w_radps": 0.6
+              },
+              "name": "Warning",
+              "polygon": [
+                [
+                  1.47,
+                  -0.56
+                ],
+                [
+                  1.47,
+                  0.56
+                ],
+                [
+                  0.66,
+                  0.56
+                ],
+                [
+                  0.66,
+                  -0.56
+                ]
+              ],
+              "type": "warning"
+            }
+          ],
+          "id": "forward_1",
+          "motion": "forward",
+          "name": "Forward up to 0.3 m/s",
+          "v_max_mps": 0.3,
+          "w_max_radps": 0.6
+        },
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  0.66,
+                  -1.2822946839928773
+                ],
+                [
+                  1.4,
+                  -1.2822946839928773
+                ],
+                [
+                  1.4,
+                  1.2822946839928773
+                ],
+                [
+                  0.66,
+                  1.2822946839928773
+                ]
+              ],
+              "type": "protective"
+            },
+            {
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.3,
+                "w_radps": 0.6
+              },
+              "name": "Warning",
+              "polygon": [
+                [
+                  1.72,
+                  -0.56
+                ],
+                [
+                  1.72,
+                  0.56
+                ],
+                [
+                  0.66,
+                  0.56
+                ],
+                [
+                  0.66,
+                  -0.56
+                ]
+              ],
+              "type": "warning"
+            }
+          ],
+          "id": "forward_2",
+          "motion": "forward",
+          "name": "Forward up to 0.5 m/s",
+          "v_max_mps": 0.5,
+          "w_max_radps": 0.6
+        },
+        {
+          "fields": [
+            {
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "polygon": [
+                [
+                  -1.071,
+                  -1.2822946839928773
+                ],
+                [
+                  -0.66,
+                  -1.2822946839928773
+                ],
+                [
+                  -0.66,
+                  1.2822946839928773
+                ],
+                [
+                  -1.071,
+                  1.2822946839928773
+                ]
+              ],
+              "type": "protective"
+            }
+          ],
+          "id": "backward_1",
+          "motion": "backward",
+          "name": "Backward up to 0.2 m/s",
+          "v_max_mps": 0.2,
+          "w_max_radps": 0.5
+        },
+        {
+          "fields": [
+            {
+              "circle": {
+                "radius_m": 1.6574623221234397
+              },
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "type": "protective"
+            },
+            {
+              "circle": {
+                "radius_m": 1.17,
+                "width_m": 1.74
+              },
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.0,
+                "w_radps": 0.15
+              },
+              "name": "Warning",
+              "type": "warning"
+            }
+          ],
+          "id": "rotate_1",
+          "motion": "rotate",
+          "name": "Turn up to 0.3 rad/s",
+          "v_max_mps": 0.0,
+          "w_max_radps": 0.3
+        },
+        {
+          "fields": [
+            {
+              "circle": {
+                "radius_m": 1.6574623221234397
+              },
+              "height_m": null,
+              "id": "protective",
+              "name": "Protective",
+              "type": "protective"
+            },
+            {
+              "circle": {
+                "radius_m": 1.17,
+                "width_m": 2.08
+              },
+              "height_m": null,
+              "id": "warning",
+              "limit": {
+                "v_mps": 0.0,
+                "w_radps": 0.3
+              },
+              "name": "Warning",
+              "type": "warning"
+            }
+          ],
+          "id": "rotate_2",
+          "motion": "rotate",
+          "name": "Turn up to 0.6 rad/s",
+          "v_max_mps": 0.0,
+          "w_max_radps": 0.6
+        }
+      ],
+      "id": "carrying",
+      "multiple_sampling": 2,
+      "name": "Carrying cart",
+      "warning_multiple_sampling": 2,
+      "when": {
+        "all": [
+          "carrying"
+        ],
+        "any": [],
+        "none": []
+      }
+    },
     {
       "cases": [
         {
@@ -554,6 +828,120 @@
       "source": {
         "lidar_index": 1
       }
+    },
+    {
+      "enabled": true,
+      "frame_rate_hz": 30.0,
+      "id": "front_depth",
+      "kind": "depth",
+      "mount": {
+        "pitch_deg": -1.9,
+        "roll_deg": 0.0,
+        "x": 0.562,
+        "y": 0.059,
+        "yaw_deg": 0.0,
+        "z": 0.045
+      },
+      "name": "Front D455 depth (realsense, lens 4.5 cm)",
+      "rules": {
+        "angle_deg": [
+          -180.0,
+          180.0
+        ],
+        "feeds": "all",
+        "height_m": [
+          0.04,
+          2.0
+        ],
+        "ignore_self": true,
+        "isolated_neighbours": 1,
+        "isolated_radius_m": 0.05,
+        "min_points": 8,
+        "multiple_sampling": 2,
+        "range_m": [
+          0.35,
+          3.0
+        ],
+        "required": true,
+        "self_returns": {
+          "bin_deg": 0.25,
+          "bins": [],
+          "taught_at": "",
+          "tolerance_m": 0.03
+        },
+        "stride": 4,
+        "timeout_s": 0.3,
+        "valid_status": [
+          5,
+          9
+        ],
+        "veiling_jump_m": 0.1
+      },
+      "source": {
+        "camera_id": -5,
+        "cols": 64,
+        "fov_h_deg": 75.0,
+        "fov_v_deg": 62.0,
+        "model": "realsense_d455",
+        "rows": 48
+      }
+    },
+    {
+      "enabled": true,
+      "frame_rate_hz": 30.0,
+      "id": "back_depth",
+      "kind": "depth",
+      "mount": {
+        "pitch_deg": 0.5,
+        "roll_deg": 0.0,
+        "x": -0.562,
+        "y": -0.059,
+        "yaw_deg": 180.0,
+        "z": 0.207
+      },
+      "name": "Back D455 depth (realsense_back, lens 20.7 cm)",
+      "rules": {
+        "angle_deg": [
+          -180.0,
+          180.0
+        ],
+        "feeds": "all",
+        "height_m": [
+          0.05,
+          2.0
+        ],
+        "ignore_self": true,
+        "isolated_neighbours": 1,
+        "isolated_radius_m": 0.05,
+        "min_points": 8,
+        "multiple_sampling": 2,
+        "range_m": [
+          0.35,
+          2.0
+        ],
+        "required": true,
+        "self_returns": {
+          "bin_deg": 0.25,
+          "bins": [],
+          "taught_at": "",
+          "tolerance_m": 0.03
+        },
+        "stride": 4,
+        "timeout_s": 0.3,
+        "valid_status": [
+          5,
+          9
+        ],
+        "veiling_jump_m": 0.1
+      },
+      "source": {
+        "camera_id": -6,
+        "cols": 64,
+        "fov_h_deg": 75.0,
+        "fov_v_deg": 62.0,
+        "model": "realsense_d455",
+        "rows": 48
+      }
     }
   ],
   "signals": [
@@ -594,6 +982,23 @@
       "sources": [
         "workflow",
         "api"
+      ]
+    },
+    {
+      "label": "Cart dock",
+      "max_lease_s": 2.0,
+      "name": "cart_dock",
+      "sources": [
+        "workflow"
+      ]
+    },
+    {
+      "label": "Carrying",
+      "max_lease_s": 60.0,
+      "name": "carrying",
+      "sources": [
+        "workflow",
+        "lift"
       ]
     }
   ],
