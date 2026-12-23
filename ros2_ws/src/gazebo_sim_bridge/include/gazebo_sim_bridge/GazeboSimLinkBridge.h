@@ -29,6 +29,7 @@
 #include <std_msgs/msg/string.hpp>
 
 #include <gazebo_sim_policy/ContactMonitorPolicy.h>
+#include <gazebo_sim_policy/WallClockPauseTracker.h>
 #include <gazebo_sim_policy/WheelCmdTracePolicy.h>
 
 #include "gazebo_sim_bridge/Gzs1Codec.h"
@@ -252,6 +253,8 @@ private:
     std::atomic<bool> lidar1_first_frame_ready_{false};
     std::atomic<bool> camera0_first_frame_ready_{false};
     std::atomic<bool> camera1_first_frame_ready_{false};
+    std::atomic<bool> sim_ready_latched_{false};
+    gazebo_sim::WallClockPauseTracker wall_pause_tracker_{0.10};
     bool              isSimReady(int64_t gt_sim_ns) const noexcept;
 
     uint32_t             default_watchdog_ms_          = 400u;

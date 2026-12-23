@@ -356,8 +356,8 @@ private:
         const double d_cur_m = (world_pt_person_x_m_ - nom.x_m) * world_vec_left_x +
                                (world_pt_person_y_m_ - nom.y_m) * world_vec_left_y;
 
-        // Nominal dwell pause: advance dwell timer without snapping back into an occupying robot.
-        if (nom.paused && !nom.finished)
+        // Nominal dwell pause or in-place turn: advance timer without snapping back into an occupying robot.
+        if ((nom.paused || nom.turning) && !nom.finished)
         {
             bool robot_occupies_nom = false;
             for (const auto &obs : robots)
@@ -373,7 +373,8 @@ private:
             current_speed_mps_ = 0.0;
             if (!robot_occupies_nom && std::abs(lateral_offset_m_) < 1e-3 && dist_to_nom_m < 1e-3)
             {
-                world_yaw_person_rad_ = slewYawRad_(world_yaw_person_rad_, nom.yaw_rad, 4.5 * dt_s);
+                world_yaw_person_rad_ =
+                    nom.turning ? nom.yaw_rad : slewYawRad_(world_yaw_person_rad_, nom.yaw_rad, 4.5 * dt_s);
                 last_sample_ = nom;
                 last_sample_.yaw_rad = world_yaw_person_rad_;
                 return;
@@ -666,7 +667,7 @@ private:
             world_yaw_person_rad_ = nom.yaw_rad;
             return;
         }
-        if (nom.paused)
+        if (nom.paused || nom.turning)
         {
             path_time_s_ += dt_s;
             current_speed_mps_ = 0.0;

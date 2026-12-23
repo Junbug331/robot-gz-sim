@@ -74,6 +74,16 @@ inline std::string formatSimReadyGtSuffix(bool sim_ready)
     return sim_ready ? ",\"sim_ready\":true" : ",\"sim_ready\":false";
 }
 
+inline std::string formatWallClockPauseGtSuffix(uint64_t pause_count, double max_pause_s)
+{
+    char buf[96];
+    const double clean_max = (std::isfinite(max_pause_s) && max_pause_s > 0.0) ? max_pause_s : 0.0;
+    const int n = std::snprintf(buf, sizeof(buf), ",\"wall_pause_count\":%" PRIu64 ",\"max_wall_pause_s\":%.3f",
+                                pause_count, clean_max);
+    if (n <= 0 || static_cast<std::size_t>(n) >= sizeof(buf)) return {};
+    return std::string(buf, static_cast<std::size_t>(n));
+}
+
 inline bool extractJsonDoubleField(std::string_view json, std::string_view key, double &out_val) noexcept
 {
     std::size_t pos = std::string_view::npos;
@@ -242,6 +252,14 @@ struct ParsedPersonTruth
     bool        has_yield_state      = false;
     std::string yield_state;
     bool        waiting_for_robot    = false;
+    bool        has_body_clearance   = false;
+    double      clearance_trunk_m    = 0.0;
+    double      clearance_legs_m     = 0.0;
+    double      clearance_arms_m     = 0.0;
+    double      clearance_min_m      = 0.0;
+    bool        has_posture          = false;
+    std::string posture;
+    double      posture_progress     = 0.0;
 };
 
 // Parse a /gazebo_sim/person_truth JSON message (scoring-only, never tracker input).
@@ -281,6 +299,21 @@ inline bool parsePersonTruthJson(std::string_view json, ParsedPersonTruth &out)
         p.waiting_for_robot = extractJsonBoolField(json, "waiting_for_robot", waiting_val)
                                   ? waiting_val
                                   : (p.yield_state == "waiting");
+    }
+    if (extractJsonDoubleField(json, "clearance_trunk_m", p.clearance_trunk_m) &&
+        extractJsonDoubleField(json, "clearance_legs_m", p.clearance_legs_m) &&
+        extractJsonDoubleField(json, "clearance_arms_m", p.clearance_arms_m))
+    {
+        p.has_body_clearance = true;
+        if (!extractJsonDoubleField(json, "clearance_min_m", p.clearance_min_m))
+        {
+            p.clearance_min_m = std::min(p.clearance_trunk_m, std::min(p.clearance_legs_m, p.clearance_arms_m));
+        }
+    }
+    if (extractJsonStringField(json, "posture", p.posture) && !p.posture.empty())
+    {
+        p.has_posture = true;
+        if (!extractJsonDoubleField(json, "posture_progress", p.posture_progress)) p.posture_progress = 0.0;
     }
     out = std::move(p);
     return true;
@@ -332,6 +365,27 @@ inline std::string formatPeopleTruthGtSuffix(const std::vector<ParsedPersonTruth
             out.append(",\"yield_state\":");
             appendJsonEscapedString(out, p.yield_state);
             out.append(p.waiting_for_robot ? ",\"waiting_for_robot\":true" : ",\"waiting_for_robot\":false");
+        }
+        if (p.has_body_clearance)
+        {
+            n = std::snprintf(
+                num_buf, sizeof(num_buf),
+                ",\"clearance_trunk_m\":%.4f,\"clearance_legs_m\":%.4f,\"clearance_arms_m\":%.4f,\"clearance_min_m\":%.4f",
+                p.clearance_trunk_m, p.clearance_legs_m, p.clearance_arms_m, p.clearance_min_m);
+            if (n > 0 && static_cast<std::size_t>(n) < sizeof(num_buf))
+            {
+                out.append(num_buf, static_cast<std::size_t>(n));
+            }
+        }
+        if (p.has_posture)
+        {
+            out.append(",\"posture\":");
+            appendJsonEscapedString(out, p.posture);
+            n = std::snprintf(num_buf, sizeof(num_buf), ",\"posture_progress\":%.4f", p.posture_progress);
+            if (n > 0 && static_cast<std::size_t>(n) < sizeof(num_buf))
+            {
+                out.append(num_buf, static_cast<std::size_t>(n));
+            }
         }
         out.push_back('}');
     }
