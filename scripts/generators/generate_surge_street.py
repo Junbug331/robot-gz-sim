@@ -189,9 +189,11 @@ def _render_surge_person_xml(
     speed_mps: float,
     truth_id: str,
     truth_role: str = "bystander",
-    trigger_config: dict[str, float] | None = None,
+    trigger_config: dict[str, object] | None = None,
     stop_on_robot_ahead: bool = True,
     stop_ahead_distance_m: float = 0.40,
+    accel_mps2: float = 2.0,
+    decel_mps2: float = 2.0,
 ) -> str:
     """Render a SURGE benchmark person (0.50 m body width, 0.30 m leg spacing at LiDAR height)."""
     spec = ACTOR_VARIANT_BY_DIR.get(actor_model_dir)
@@ -217,8 +219,14 @@ def _render_surge_person_xml(
             tx = float(trigger_config["trigger_target_x_m"])
             ty = float(trigger_config["trigger_target_y_m"])
             trig_parts.append(f"\n        <trigger_point_xy>{tx:.4f} {ty:.4f}</trigger_point_xy>")
+        if "trigger_line_xy" in trigger_config:
+            x1, y1, x2, y2 = trigger_config["trigger_line_xy"]  # type: ignore[misc]
+            trig_parts.append(f"\n        <trigger_line_xy>{float(x1):.4f} {float(y1):.4f} {float(x2):.4f} {float(y2):.4f}</trigger_line_xy>")
+        if "trigger_line_is_segment" in trigger_config:
+            val = "true" if bool(trigger_config["trigger_line_is_segment"]) else "false"
+            trig_parts.append(f"\n        <trigger_line_is_segment>{val}</trigger_line_is_segment>")
         for k, v in trigger_config.items():
-            if k in ("trigger_distance_m", "trigger_target_x_m", "trigger_target_y_m"):
+            if k in ("trigger_distance_m", "trigger_target_x_m", "trigger_target_y_m", "trigger_line_xy", "trigger_line_is_segment"):
                 continue
             trig_parts.append(f"\n        <{k}>{float(v):.4f}</{k}>")
     trig_lines = "".join(trig_parts)
@@ -300,8 +308,8 @@ def _render_surge_person_xml(
         <stride_length_m>{base.STRIDE_LENGTH_M:.2f}</stride_length_m>
         <max_leg_swing_rad>{base.MAX_LEG_SWING_RAD:.2f}</max_leg_swing_rad>
         <max_arm_swing_rad>{base.MAX_ARM_SWING_RAD:.2f}</max_arm_swing_rad>
-        <accel_mps2>2.000</accel_mps2>
-        <decel_mps2>2.000</decel_mps2>
+        <accel_mps2>{accel_mps2:.3f}</accel_mps2>
+        <decel_mps2>{decel_mps2:.3f}</decel_mps2>
         <update_rate_hz>50.0</update_rate_hz>
         <truth_rate_hz>50.0</truth_rate_hz>
         <actor_z_offset_m>0.0000</actor_z_offset_m>
@@ -492,12 +500,24 @@ def build_stations_manifest(nblobs: int) -> dict:
                 "first_visible_ahead_of_nose_m": 2.50,
             },
             "open_aisle_3m": {
-                "tests": ["N8"],
+                "tests": ["N8", "M7"],
                 "x_range_m": [50.0, 58.0],
                 "y_range_m": [-12.50, -9.50],
                 "y_center_m": -11.00,
                 "free_width_m": 3.00,
                 "standing_offsets_m": [0.60, 0.70, 0.90, 1.20],
+                "single_standing_x_m": 54.00,
+                "single_standing_offsets_m": [0.50, 0.20, 0.00],
+                "m7_step_in": {
+                    "person_x_m": 54.00,
+                    "start_y_m": -10.10,
+                    "end_y_m": -11.00,
+                    "cart_nose_offset_m": 0.43,
+                    "trigger_nose_dist_m": {"surge_street_m7_step_in.sdf": 3.00, "surge_street_m7_step_in_2p5.sdf": 2.50},
+                    "speed_mps": 1.00,
+                    "accel_mps2": 1.25,
+                    "half_speed_time_s": 0.40,
+                },
             },
         },
         "variants": {
@@ -507,8 +527,13 @@ def build_stations_manifest(nblobs: int) -> dict:
             "surge_street_m2_m3_aisle250.sdf": "2 triggered people in aisle_250 (y=10.65): oncoming_1p0 (1.0 m/s) and ahead_0p8 (0.8 m/s).",
             "surge_street_m4_shelf_stepout.sdf": "1 triggered person stepping out at shelf_end_f1 corner (x=45.55) visible 2.5 m before cart nose.",
             "surge_street_m5_cross_stop.sdf": "2 triggered crossers on free floor: stop_before_line (stops 0.5 m before y=0 for 5 s) and stop_on_line (stops at y=0 for 5 s).",
+            "surge_street_m7_step_in.sdf": "1 person standing at (54.0, -10.10) (0.9 m beside y=-11.0) steps onto (54.0, -11.0) at 1.0 m/s (accel 1.25 m/s^2, half-speed at 0.40 s) when cart true nose is 3.0 m before x=54.0, then stands there.",
+            "surge_street_m7_step_in_2p5.sdf": "Same M7 step-in triggered when cart true nose is 2.5 m before x=54.0.",
             "surge_street_n7_door_cross.sdf": "1 triggered person crossing door_090 (x=32.0, y=7.50) at 1.0 m/s when cart is within 3.0 m.",
             "surge_street_n8_standing.sdf": "4 standing people (0.6, 0.7, 0.9, 1.2 m offsets) along 3.0 m aisle_300 & north free corridor (spaced >= 5 m apart).",
+            "surge_street_n8_stand_0p5.sdf": "1 standing person alone in open 3.0 m aisle at (54.0, -10.50) (+0.50 m beside centerline).",
+            "surge_street_n8_stand_0p2.sdf": "1 standing person alone in open 3.0 m aisle at (54.0, -10.80) (+0.20 m inside lane).",
+            "surge_street_n8_stand_0p0.sdf": "1 standing person alone in open 3.0 m aisle at (54.0, -11.00) (0.00 m on centerline).",
         },
     }
 
@@ -622,6 +647,46 @@ def build_variant(variant: str) -> tuple[str, int]:
         ]
         return _wrap_surge_world("surge_street_n8_standing", people)
 
+    if variant in ("surge_street_m7_step_in", "surge_street_m7_step_in_2p5"):
+        # Open 3.0 m aisle: x in [50..58], y in [-12.50, -9.50], center line y = -11.00.
+        # Person stands at (54.0, -10.10) (0.90 m beside line) facing across aisle (-Y).
+        # Triggered when cart's true nose (base_link + 0.43 m) is 3.0 m (or 2.5 m) before x=54.0,
+        # using vertical segment across the aisle at x=54.0 so lateral cart offset does not shift trigger x.
+        # accel_mps2=1.25 reaches half speed (0.5 m/s) at 0.40 s (within real 0.3..0.5 s ramp).
+        nose_dist_m = 3.00 if variant == "surge_street_m7_step_in" else 2.50
+        trig_dist_m = nose_dist_m + 0.43
+        p_m7 = _render_surge_person_xml(
+            "m7_step_in_person",
+            (54.00, -10.10, 0.0, -0.5 * math.pi),
+            (
+                (54.00, -10.10, -0.5 * math.pi, 0.0, 1.00),
+                (54.00, -11.00, -0.5 * math.pi, FINAL_DWELL_S, 1.00),
+            ),
+            actor_model_dir="human_actor_worker_blue",
+            speed_mps=1.00,
+            accel_mps2=1.25,
+            decel_mps2=2.00,
+            truth_id="m7_step_in",
+            trigger_config={
+                "trigger_distance_m": trig_dist_m,
+                "trigger_line_xy": (54.00, -12.50, 54.00, -9.50),
+                "trigger_line_is_segment": True,
+            },
+        )
+        return _wrap_surge_world(variant, [p_m7])
+
+    if variant in ("surge_street_n8_stand_0p5", "surge_street_n8_stand_0p2", "surge_street_n8_stand_0p0"):
+        offset_map = {
+            "surge_street_n8_stand_0p5": (0.50, "n8_stand_0p5", "human_actor_worker_hivis"),
+            "surge_street_n8_stand_0p2": (0.20, "n8_stand_0p2", "human_actor_worker_blue"),
+            "surge_street_n8_stand_0p0": (0.00, "n8_stand_0p0", "human_actor_worker_olive"),
+        }
+        off_y, tid, look = offset_map[variant]
+        p_stand = _render_static_standing_person_xml(
+            tid, (54.00, -11.00 + off_y, 0.0, math.pi), actor_model_dir=look, truth_id=tid,
+        )
+        return _wrap_surge_world(variant, [p_stand])
+
     raise ValueError(f"Unknown surge_street variant: {variant}")
 
 
@@ -632,8 +697,13 @@ ALL_VARIANTS: tuple[str, ...] = (
     "surge_street_m2_m3_aisle250",
     "surge_street_m4_shelf_stepout",
     "surge_street_m5_cross_stop",
+    "surge_street_m7_step_in",
+    "surge_street_m7_step_in_2p5",
     "surge_street_n7_door_cross",
     "surge_street_n8_standing",
+    "surge_street_n8_stand_0p5",
+    "surge_street_n8_stand_0p2",
+    "surge_street_n8_stand_0p0",
 )
 
 

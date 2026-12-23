@@ -147,6 +147,34 @@ class TestSurgeStreetWorld(unittest.TestCase):
                 r_arm = float(model.findtext("link[@name='left_arm']/collision/geometry/cylinder/radius"))
                 self.assertAlmostEqual((float(la[1]) - float(ra[1])) + 2.0 * r_arm, 0.500, places=4)
 
+        # M7 step-in variants (3.0 m and 2.5 m before cart true nose = base + 0.43 m)
+        for v, expected_trig_d in (("surge_street_m7_step_in", 3.43), ("surge_street_m7_step_in_2p5", 2.93)):
+            sdf, _ = gen.build_variant(v)
+            r = ET.fromstring(sdf)
+            plugins = r.findall(".//plugin[@name='gazebo_sim::WalkingPersonPlugin']")
+            self.assertEqual(len(plugins), 1)
+            pl = plugins[0]
+            self.assertEqual(pl.findtext("stop_on_robot_ahead"), "true")
+            self.assertAlmostEqual(float(pl.findtext("trigger_distance_m")), expected_trig_d, places=4)
+            self.assertEqual(pl.findtext("trigger_line_is_segment"), "true")
+            self.assertEqual(pl.findtext("trigger_line_xy"), "54.0000 -12.5000 54.0000 -9.5000")
+            self.assertAlmostEqual(float(pl.findtext("accel_mps2")), 1.25, places=3)
+            self.assertAlmostEqual(float(pl.findtext("speed_mps")), 1.00, places=3)
+
+        # N8 single-person standing variants in open 3.0 m aisle (y_center = -11.00)
+        for v, expected_y in (
+            ("surge_street_n8_stand_0p5", -10.50),
+            ("surge_street_n8_stand_0p2", -10.80),
+            ("surge_street_n8_stand_0p0", -11.00),
+        ):
+            sdf, _ = gen.build_variant(v)
+            r = ET.fromstring(sdf)
+            people = [m for m in r.findall(".//model") if m.find("plugin[@name='gazebo_sim::WalkingPersonPlugin']") is not None]
+            self.assertEqual(len(people), 1)
+            pose = [float(x) for x in people[0].findtext("pose", "").split()]
+            self.assertAlmostEqual(pose[0], 54.00, places=3)
+            self.assertAlmostEqual(pose[1], expected_y, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()
