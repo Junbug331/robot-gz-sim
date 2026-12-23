@@ -143,6 +143,20 @@ ACTOR_VARIANTS: tuple[ActorVariantSpec, ...] = (
         uniform_stripe_rgb=(220, 226, 234),
         group_note="e7_same_uniform_b",
     ),
+    ActorVariantSpec(
+        model_dir="human_actor_worker_dark_gray",
+        display_name="Warehouse Worker (Dark Sweater + Dark Jeans, 1.76 m)",
+        target_height_m=1.76,
+        torso_depth_scale=1.28,
+        torso_width_scale=1.06,
+        leg_depth_scale=1.24,
+        shirt_rgb=(56, 40, 56),
+        trouser_rgb=(106, 92, 108),
+        hair_rgb=(32, 28, 26),
+        shoe_rgb=(38, 38, 42),
+        hivis_vest=False,
+        group_note="real_094225z_dark_gray",
+    ),
 )
 
 ACTOR_VARIANT_BY_DIR: dict[str, ActorVariantSpec] = {v.model_dir: v for v in ACTOR_VARIANTS}

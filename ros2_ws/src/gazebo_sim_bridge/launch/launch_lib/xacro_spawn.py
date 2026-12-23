@@ -38,6 +38,7 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_edge_stray_jump_m",
     "lidar_edge_stray_offset_min_m",
     "lidar_edge_stray_offset_max_m",
+    "lidar_stray_min_range_m",
     "lidar_edge_spot_enabled",
     "lidar_0_edge_spot_enabled",
     "lidar_1_edge_spot_enabled",
@@ -88,6 +89,11 @@ OPTIONAL_XACRO_ARGS = (
     "camera_env_texture_size",
     "camera_0_ir_chromatic_key",
     "camera_0_ir_coaxial_led_falloff_power",
+    "camera_4_ae_awb_config",
+    "camera_4_image_circle_radius_px",
+    "camera_4_barrel_rim_outer_px",
+    "camera_4_barrel_rim_gain",
+    "camera_4_natural_vignette_strength",
 )
 
 

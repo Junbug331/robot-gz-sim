@@ -188,6 +188,7 @@ COPY cpp/tests/test_sim_rate_scaler.cpp /opt/gazebo_sim_build/cpp/tests/test_sim
 COPY cpp/tests/test_imu_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_imu_noise_model.cpp
 COPY cpp/tests/test_camera_lens_distortion.cpp /opt/gazebo_sim_build/cpp/tests/test_camera_lens_distortion.cpp
 COPY cpp/tests/test_fisheye_camera_remap.cpp /opt/gazebo_sim_build/cpp/tests/test_fisheye_camera_remap.cpp
+COPY cpp/tests/test_camera_ae_awb.cpp /opt/gazebo_sim_build/cpp/tests/test_camera_ae_awb.cpp
 COPY cpp/tests/test_arm_kinematics_and_encoder.cpp /opt/gazebo_sim_build/cpp/tests/test_arm_kinematics_and_encoder.cpp
 COPY cpp/tests/test_arm_torque_controller.cpp /opt/gazebo_sim_build/cpp/tests/test_arm_torque_controller.cpp
 COPY cpp/tests/test_tb3_arm_and_gripper.cpp /opt/gazebo_sim_build/cpp/tests/test_tb3_arm_and_gripper.cpp
@@ -216,7 +217,7 @@ RUN . /opt/ros/lyrical/setup.bash \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/opt/gazebo_sim_install \
     && nice -n 10 cmake --build /opt/gazebo_sim_build/plugins_build -j "${BUILD_JOBS}" \
-    && ctest --test-dir /opt/gazebo_sim_build/plugins_build --output-on-failure --no-tests=error \
+    && ctest --test-dir /opt/gazebo_sim_build/plugins_build -j "${BUILD_JOBS}" --output-on-failure --no-tests=error \
     && python3 -B /opt/gazebo_sim_build/scripts/checks/check_gazebo_sim_meshes.py \
         --module-root /opt/gazebo_sim_build \
     && python3 -B /opt/gazebo_sim_build/scripts/tests/test_stop_bound.py \

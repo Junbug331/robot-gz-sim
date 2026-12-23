@@ -26,6 +26,7 @@
   <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
   <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
+  <xacro:arg name="lidar_stray_min_range_m" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
@@ -60,6 +61,11 @@
   <xacro:arg name="camera_env_texture_size" default="0"/>
   <xacro:arg name="camera_0_ir_chromatic_key" default="false"/>
   <xacro:arg name="camera_0_ir_coaxial_led_falloff_power" default="0.0"/>
+  <xacro:arg name="camera_4_ae_awb_config" default=""/>
+  <xacro:arg name="camera_4_image_circle_radius_px" default="558.0"/>
+  <xacro:arg name="camera_4_barrel_rim_outer_px" default="644.0"/>
+  <xacro:arg name="camera_4_barrel_rim_gain" default="0.28"/>
+  <xacro:arg name="camera_4_natural_vignette_strength" default="0.20"/>
   <xacro:arg name="delta_r_left" default="0.0005"/>
   <xacro:arg name="delta_r_right" default="-0.0005"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.025"/>
@@ -374,13 +380,14 @@
         k4="0.00750827"
         raw_cutoff_rad="1.56"
         env_texture_size="$(arg camera_env_texture_size)"
-        image_circle_radius_px="558.0"
+        image_circle_radius_px="$(arg camera_4_image_circle_radius_px)"
         vignette_feather_px="26.0"
-        barrel_rim_outer_px="644.0"
+        barrel_rim_outer_px="$(arg camera_4_barrel_rim_outer_px)"
         barrel_rim_feather_px="22.0"
-        barrel_rim_gain="0.28"
-        natural_vignette_strength="0.20"
+        barrel_rim_gain="$(arg camera_4_barrel_rim_gain)"
+        natural_vignette_strength="$(arg camera_4_natural_vignette_strength)"
         noise_stddev="0.005"
+        ae_awb_config_file="$(arg camera_4_ae_awb_config)"
         sensor_id="1"
         noise_seed="$(arg camera_1_noise_seed)"/>
   </xacro:if>
@@ -475,6 +482,7 @@
         <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
         <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
+        <stray_min_range_m>$(arg lidar_stray_min_range_m)</stray_min_range_m>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>

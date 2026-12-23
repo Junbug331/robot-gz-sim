@@ -1381,5 +1381,68 @@ TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMatchesBeamPhysicsPersistenceAn
     EXPECT_FALSE(bad.validate(err));
 }
 
+TEST(SweptLidarNoiseModelTest, StrayMinRangeFloorSuppressesNearFieldStraysOnlyWhenSet)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m               = 0.03;
+    cfg.max_range_m               = 25.0;
+    cfg.edge_veiling_prob         = 1.0;
+    cfg.edge_jump_m               = 0.25;
+    cfg.edge_stray_prob           = 1.0;
+    cfg.edge_stray_jump_m         = 0.25;
+    cfg.edge_stray_offset_min_m   = 0.15;
+    cfg.edge_stray_offset_max_m   = 0.35;
+    cfg.multipath_behind_prob     = 0.5;
+    cfg.multipath_behind_min_m    = 0.6;
+    cfg.multipath_behind_max_m    = 2.0;
+
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(cfg.stray_min_range_m, 0.0);
+
+    // Near obstacle at 1.2 m in front of 6.0 m wall, plus far obstacle at 4.5 m in front of 9.0 m wall.
+    const std::vector<float> base = {
+        6.0f, 6.0f, 1.2f, 1.2f, 1.2f, 6.0f, 6.0f,
+        9.0f, 9.0f, 4.5f, 4.5f, 4.5f, 9.0f, 9.0f,
+    };
+
+    // 1. Default stray_min_range_m == 0.0: near edge at 1.2 m DOES get perturbed.
+    {
+        auto         scan = base;
+        std::mt19937 rng(42u);
+        applyEdgeStrayPass(cfg, scan, rng);
+        EXPECT_NE(scan[2], base[2]);
+    }
+
+    // 2. Opt-in stray_min_range_m == 3.0 m: near edge (< 3.0 m) produces ZERO strays across all three passes,
+    //    while far edge (>= 3.0 m) still produces realistic far-field strays.
+    cfg.stray_min_range_m = 3.0;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    {
+        auto         s_veil = base;
+        auto         s_str  = base;
+        auto         s_mp   = base;
+        std::mt19937 rng1(42u), rng2(42u), rng3(42u);
+        applyEdgeVeilingPass(cfg, s_veil, rng1);
+        applyEdgeStrayPass(cfg, s_str, rng2);
+        applyMultipathBehindPass(cfg, s_mp, rng3);
+
+        // Near edge indices [1..5] stay untouched for all three passes.
+        for (std::size_t idx = 1u; idx <= 5u; ++idx)
+        {
+            EXPECT_FLOAT_EQ(s_veil[idx], base[idx]);
+            EXPECT_FLOAT_EQ(s_str[idx], base[idx]);
+            EXPECT_FLOAT_EQ(s_mp[idx], base[idx]);
+        }
+        // Far edge (4.5 m >= 3.0 m) still produces mixed/stray returns.
+        EXPECT_NE(s_veil[9], base[9]);
+        EXPECT_NE(s_str[9], base[9]);
+    }
+
+    // 3. Negative stray_min_range_m fails closed.
+    cfg.stray_min_range_m = -0.1;
+    EXPECT_FALSE(cfg.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

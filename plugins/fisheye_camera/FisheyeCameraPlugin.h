@@ -5,6 +5,7 @@
 // Uses a 3-slot preallocated frame ring so the gz-transport receive callback never
 // performs a multi-megabyte buffer copy while holding work_mtx_.
 
+#include <gazebo_sim_policy/CameraAutoExposureAwb.h>
 #include <gazebo_sim_policy/FisheyeCameraRemap.h>
 
 #include <array>
@@ -58,6 +59,7 @@ private:
     bool                           has_pending_   = false;
     std::thread                    worker_;
     FisheyeCameraRemap             remap_;
+    CameraAutoExposureAwb          ae_awb_;
     gz::msgs::Image                out_img_;
     gz::msgs::CameraInfo           out_info_;
 };

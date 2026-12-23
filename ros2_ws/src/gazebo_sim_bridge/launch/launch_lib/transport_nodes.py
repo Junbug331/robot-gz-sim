@@ -316,6 +316,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_edge_stray_jump_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_stray_offset_min_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_stray_offset_max_m", default_value=""),
+        DeclareLaunchArgument("lidar_stray_min_range_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_enabled", default_value=""),
         DeclareLaunchArgument("lidar_0_edge_spot_enabled", default_value=""),
         DeclareLaunchArgument("lidar_1_edge_spot_enabled", default_value=""),
@@ -375,4 +376,9 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("camera_env_texture_size", default_value=""),
         DeclareLaunchArgument("camera_0_ir_chromatic_key", default_value=""),
         DeclareLaunchArgument("camera_0_ir_coaxial_led_falloff_power", default_value=""),
+        DeclareLaunchArgument("camera_4_ae_awb_config", default_value=""),
+        DeclareLaunchArgument("camera_4_image_circle_radius_px", default_value=""),
+        DeclareLaunchArgument("camera_4_barrel_rim_outer_px", default_value=""),
+        DeclareLaunchArgument("camera_4_barrel_rim_gain", default_value=""),
+        DeclareLaunchArgument("camera_4_natural_vignette_strength", default_value=""),
     ]

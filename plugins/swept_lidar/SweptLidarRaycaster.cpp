@@ -529,6 +529,8 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("edge_stray_offset_max_m"))
         noise_cfg.edge_stray_offset_max_m =
             std::max(noise_cfg.edge_stray_offset_min_m, sdf.Get<double>("edge_stray_offset_max_m"));
+    if (sdf.HasElement("stray_min_range_m"))
+        noise_cfg.stray_min_range_m = std::max(0.0, sdf.Get<double>("stray_min_range_m"));
     if (noise_cfg.edge_stray_offset_max_m < noise_cfg.edge_stray_offset_min_m)
         noise_cfg.edge_stray_offset_max_m = noise_cfg.edge_stray_offset_min_m;
     if (sdf.HasElement("edge_spot_enabled"))

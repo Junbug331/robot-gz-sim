@@ -138,6 +138,19 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
             return;
         }
 
+        const std::string ae_awb_cfg_path = sdf->Get<std::string>("ae_awb_config_file", "").first;
+        if (!ae_awb_cfg_path.empty())
+        {
+            CameraAutoExposureAwbConfig ae_cfg{};
+            if (!loadCameraAutoExposureAwbConfigFile(ae_awb_cfg_path, ae_cfg, why) ||
+                !ae_awb_.configure(ae_cfg, why))
+            {
+                spdlog::error("[Gazebo/FisheyeCamera] invalid ae_awb_config_file '{}' for '{}': {}",
+                              ae_awb_cfg_path, output_topic_, why);
+                return;
+            }
+        }
+
         // Pre-populate reusable output Image and CameraInfo envelopes.
         out_img_.set_width(cfg.output_width);
         out_img_.set_height(cfg.output_height);
@@ -215,9 +228,10 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         }
 
         spdlog::info(
-            "[Gazebo/FisheyeCamera] active id={} model={} src_proj={} ir={} in='{}' -> out='{}' info='{}' {}x{} "
+            "[Gazebo/FisheyeCamera] active id={} model={} src_proj={} ir={} ae_awb={} in='{}' -> out='{}' info='{}' {}x{} "
             "(fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={}, noise_seed={}({}))",
             sensor_id, lens_model, src_proj, cfg.ir_bandpass_enabled ? "on" : "off",
+            ae_awb_.enabled() ? "on" : "off",
             input_topic_, output_topic_, info_topic_, sc.width, sc.height,
             sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount(), cfg.noise_seed, seed_src);
 }
@@ -266,6 +280,13 @@ void FisheyeCameraPlugin::runWorkerLoop()
                               msg.width(), msg.height(), dst_bytes))
         {
             continue;
+        }
+        if (ae_awb_.enabled())
+        {
+            const auto  &st = msg.header().stamp();
+            const double sim_t =
+                static_cast<double>(st.sec()) + static_cast<double>(st.nsec()) * 1e-9;
+            ae_awb_.processRgb8(dst_bytes, out_img_.width(), out_img_.height(), sim_t);
         }
 
         // Preserve exact simulation timestamp and stamp frame_id on both Image and CameraInfo.

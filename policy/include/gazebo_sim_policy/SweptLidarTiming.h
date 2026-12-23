@@ -61,6 +61,7 @@ struct SweptLidarNoiseConfig
     double   edge_stray_jump_m         = 0.25;   // Minimum adjacent range jump [m] to trigger edge stray
     double   edge_stray_offset_min_m   = 0.13;   // Minimum edge stray perturbation magnitude [m]
     double   edge_stray_offset_max_m   = 0.45;   // Maximum edge stray perturbation magnitude [m]
+    double   stray_min_range_m         = 0.0;    // Suppress edge_veiling/edge_stray/multipath below this range [m] (0.0 = legacy)
     bool     edge_spot_enabled         = false;  // Finite-spot mixed/short edge artifact pass (OFF by default)
     double   edge_spot_half_div_rad    = 0.0072; // Laser beam half-divergence [rad] (SICK TiM571: 7.2 mrad)
     double   edge_spot_half_aperture_m = 0.0035; // Laser beam half-aperture [m] (SICK TiM571: 3.5 mm)

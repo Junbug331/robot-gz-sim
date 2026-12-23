@@ -136,6 +136,7 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(orig[i]);
         if (r <= 0.0) continue;
+        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
 
         double best_far = 0.0;
         if (i > 0 && orig[i - 1] > 0.0 && static_cast<double>(orig[i - 1]) - r >= cfg.edge_jump_m)
@@ -150,7 +151,8 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
         if (u01(rng) >= cfg.edge_veiling_prob) continue;
 
         const double mixed = r + ufrac(rng) * (best_far - r);
-        if (mixed >= cfg.min_range_m && mixed <= cfg.max_range_m)
+        if (mixed >= cfg.min_range_m && mixed <= cfg.max_range_m &&
+            (cfg.stray_min_range_m <= 0.0 || mixed >= cfg.stray_min_range_m))
         {
             ranges_m[i] = static_cast<float>(mixed);
             if (sync_int && (*intensities)[i] <= 0.0f) (*intensities)[i] = cfg.normal_intensity;
@@ -179,6 +181,7 @@ inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(orig[i]);
         if (r <= 0.0) continue;
+        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
 
         bool has_far_jump  = false;
         bool has_near_jump = false;
@@ -199,7 +202,8 @@ inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
 
         const double delta     = uoff(rng);
         const double perturbed = has_far_jump ? (r + delta) : (r - delta);
-        if (perturbed >= cfg.min_range_m && perturbed <= cfg.max_range_m)
+        if (perturbed >= cfg.min_range_m && perturbed <= cfg.max_range_m &&
+            (cfg.stray_min_range_m <= 0.0 || perturbed >= cfg.stray_min_range_m))
         {
             ranges_m[i] = static_cast<float>(perturbed);
             if (sync_int && (*intensities)[i] <= 0.0f) (*intensities)[i] = cfg.normal_intensity;
@@ -527,9 +531,11 @@ inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(ranges_m[i]);
         if (!std::isfinite(r) || r <= 0.0) continue;
+        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
         if (u01(rng) >= cfg.multipath_behind_prob) continue;
         const double r_mp = r + udelta(rng);
-        if (std::isfinite(r_mp) && r_mp >= cfg.min_range_m && r_mp <= cfg.max_range_m)
+        if (std::isfinite(r_mp) && r_mp >= cfg.min_range_m && r_mp <= cfg.max_range_m &&
+            (cfg.stray_min_range_m <= 0.0 || r_mp >= cfg.stray_min_range_m))
         {
             ranges_m[i] = static_cast<float>(r_mp);
             if (sync_int)

@@ -1,0 +1,24 @@
+# Smart-Cart camera4 (1920x1080 MJPG USB fisheye) pixel-driven AE / AWB / veiling-glare settings.
+# Provenance: fitted to real recording sensor_recording_20261223T094225Z_follow_camera_back_and_forth
+# (9 ceiling-lamp AWB jumps in 113 s; Event 1/2 fixed-patch R/B shift -7.0% to -17.8% in t10->t90 = 0.10-0.16 s,
+# tau63 = 0.07-0.10 s; floor luma -4.4% to -11.6%; whole-frame sat>=250 = 0.51%, lamp_zone clip 0.6% -> 19.9%).
+# Opt-in only (camera_4_ae_awb_config:=/opt/gazebo_sim/models/trolley_cart/camera4_ae_awb.yaml).
+
+enabled: true
+target_luma: 168.0
+ae_tau_s: 0.25
+ae_min_gain: 0.72
+ae_max_gain: 1.45
+ae_highlight_weight: 0.45
+highlight_threshold: 235
+highlight_baseline_frac: 0.0010
+highlight_full_frac: 0.0065
+awb_tau_s: 0.085
+base_r_gain: 1.085
+base_g_gain: 1.000
+base_b_gain: 0.905
+cool_r_gain: 0.960
+cool_g_gain: 1.010
+cool_b_gain: 1.015
+veiling_glare_max_lift: 10.0
+sample_stride_px: 8

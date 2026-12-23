@@ -305,6 +305,19 @@ if(BUILD_TESTING)
     target_compile_options(test_fisheye_camera_remap PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_fisheye_camera_remap COMMAND test_fisheye_camera_remap)
 
+    add_executable(test_camera_ae_awb
+        ../cpp/tests/test_camera_ae_awb.cpp
+    )
+    target_compile_definitions(test_camera_ae_awb PRIVATE
+        CAMERA4_AE_AWB_YAML_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../models/trolley_cart/camera4_ae_awb.yaml"
+    )
+    target_link_libraries(test_camera_ae_awb PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_camera_ae_awb PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_camera_ae_awb COMMAND test_camera_ae_awb)
+
     add_executable(test_arm_kinematics_and_encoder
         ../cpp/tests/test_arm_kinematics_and_encoder.cpp
     )
