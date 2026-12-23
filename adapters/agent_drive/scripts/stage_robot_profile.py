@@ -449,6 +449,51 @@ def _stage_camera_calibrations(camera_calib_dir: Path, out_dir: Path) -> list[st
     return copied
 
 
+def _prune_removed_sensor_ids(obj: object, removed_ids: set[str]) -> bool:
+    """Remove any string matching removed_ids from every list in a collision_prevention document."""
+    changed = False
+    if isinstance(obj, dict):
+        for val in obj.values():
+            if _prune_removed_sensor_ids(val, removed_ids):
+                changed = True
+    elif isinstance(obj, list):
+        filtered = [item for item in obj if not (isinstance(item, str) and item in removed_ids)]
+        if len(filtered) != len(obj):
+            obj[:] = filtered
+            changed = True
+        for item in obj:
+            if isinstance(item, (dict, list)) and _prune_removed_sensor_ids(item, removed_ids):
+                changed = True
+    return changed
+
+
+def remove_collision_sensors_by_kind(cp_cfg: dict, kind: str) -> set[str]:
+    """Remove all sensors of `kind` from cp_cfg['sensors'] and drop their IDs from every list in cp_cfg."""
+    sensors_list = cp_cfg.get("sensors")
+    if not isinstance(sensors_list, list):
+        return set()
+    removed_ids: set[str] = set()
+    kept: list = []
+    removed_any = False
+    for sensor in sensors_list:
+        if isinstance(sensor, dict) and sensor.get("kind") == kind:
+            removed_any = True
+            sid = sensor.get("id")
+            if isinstance(sid, str) and sid:
+                removed_ids.add(sid)
+        else:
+            kept.append(sensor)
+    if not removed_any:
+        return set()
+    cp_cfg["sensors"] = kept
+    if removed_ids:
+        for key, val in cp_cfg.items():
+            if key == "sensors":
+                continue
+            _prune_removed_sensor_ids(val, removed_ids)
+    return removed_ids
+
+
 def _depth_ids_and_serials(robot_cfg: dict) -> tuple[list[int], list[str]]:
     sensors = robot_cfg.get("sensors")
     if isinstance(sensors, dict) and "front_depth" in sensors and not (
@@ -745,13 +790,12 @@ def _apply_capability_toggles(
     cp_path = out_dir / "collision_prevention.json"
     if not enable_depth and cp_path.is_file():
         cp_cfg = json.loads(cp_path.read_text(encoding="utf-8"))
-        sensors_list = cp_cfg.get("sensors")
-        if isinstance(sensors_list, list) and any(
-            isinstance(s, dict) and s.get("kind") == "depth" for s in sensors_list
-        ):
-            cp_cfg["sensors"] = [
-                s for s in sensors_list if not (isinstance(s, dict) and s.get("kind") == "depth")
-            ]
+        orig_sensors = cp_cfg.get("sensors")
+        orig_len = len(orig_sensors) if isinstance(orig_sensors, list) else 0
+        removed_ids = remove_collision_sensors_by_kind(cp_cfg, "depth")
+        cur_sensors = cp_cfg.get("sensors")
+        cur_len = len(cur_sensors) if isinstance(cur_sensors, list) else 0
+        if removed_ids or cur_len != orig_len:
             cp_path.write_text(json.dumps(cp_cfg, indent=2) + "\n", encoding="utf-8")
 
     if enable_depth:
