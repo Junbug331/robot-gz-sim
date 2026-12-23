@@ -265,7 +265,7 @@ def build_rsp_shutdown_handler(spawn_entity, rsp_node, *, RegisterEventHandler, 
     try:
         from launch.events import matches_action
         from launch.events.process import ShutdownProcess
-    except ImportError:
+    except (ImportError, TypeError, AttributeError):
         return []
     return [
         RegisterEventHandler(
