@@ -2017,76 +2017,78 @@ TEST(DiffDrivePluginPolicy, CommandDelayLineDelaysLiveCommandsFlushesOnWatchdogA
 TEST(WallClockPauseTrackerTest, DetectsStallsAboveThresholdAndTracksMaxAndCount)
 {
     WallClockPauseTracker tracker(0.10);
+    const auto ns = [](double sec) -> int64_t { return static_cast<int64_t>(std::llround(sec * 1e9)); };
     // First observation initializes baseline without firing.
-    auto ev0 = tracker.observe(1000.000, 1.000);
-    EXPECT_FALSE(ev0.paused);
-    EXPECT_EQ(tracker.pauseCount(), 0u);
-    EXPECT_DOUBLE_EQ(tracker.maxPauseSec(), 0.0);
+    auto ev0 = tracker.update(ns(1.000), ns(1000.000), true);
+    EXPECT_FALSE(ev0.detected);
+    EXPECT_EQ(tracker.summary().count, 0u);
+    EXPECT_DOUBLE_EQ(tracker.summary().max_pause_s, 0.0);
 
     // Normal 50 ms step: no stall.
-    auto ev1 = tracker.observe(1000.050, 1.050);
-    EXPECT_FALSE(ev1.paused);
-    EXPECT_EQ(tracker.pauseCount(), 0u);
+    auto ev1 = tracker.update(ns(1.050), ns(1000.050), true);
+    EXPECT_FALSE(ev1.detected);
+    EXPECT_EQ(tracker.summary().count, 0u);
 
     // Exactly 0.10 s gap (not strictly greater than threshold): no stall.
-    auto ev2 = tracker.observe(1000.150, 1.100);
-    EXPECT_FALSE(ev2.paused);
-    EXPECT_EQ(tracker.pauseCount(), 0u);
+    auto ev2 = tracker.update(ns(1.100), ns(1000.150), true);
+    EXPECT_FALSE(ev2.detected);
+    EXPECT_EQ(tracker.summary().count, 0u);
 
     // 0.18 s wall-clock stall while sim advances: fires.
-    auto ev3 = tracker.observe(1000.330, 1.150);
-    EXPECT_TRUE(ev3.paused);
-    EXPECT_NEAR(ev3.wall_pause_s, 0.180, 1e-6);
-    EXPECT_NEAR(ev3.sim_time_s, 1.150, 1e-6);
-    EXPECT_EQ(tracker.pauseCount(), 1u);
-    EXPECT_NEAR(tracker.maxPauseSec(), 0.180, 1e-6);
+    auto ev3 = tracker.update(ns(1.150), ns(1000.330), true);
+    EXPECT_TRUE(ev3.detected);
+    EXPECT_NEAR(ev3.pause_s, 0.180, 1e-6);
+    EXPECT_NEAR(ev3.at_sim_s, 1.150, 1e-6);
+    EXPECT_EQ(tracker.summary().count, 1u);
+    EXPECT_NEAR(tracker.summary().max_pause_s, 0.180, 1e-6);
 
     // Wall gap while simulation itself is paused (sim_time unchanged): ignored.
-    auto ev4 = tracker.observe(1001.000, 1.150);
-    EXPECT_FALSE(ev4.paused);
-    EXPECT_EQ(tracker.pauseCount(), 1u);
+    auto ev4 = tracker.update(ns(1.150), ns(1001.000), true);
+    EXPECT_FALSE(ev4.detected);
+    EXPECT_EQ(tracker.summary().count, 1u);
 
     // Larger 0.42 s stall while sim advances: updates count and max.
-    auto ev5 = tracker.observe(1001.420, 1.200);
-    EXPECT_TRUE(ev5.paused);
-    EXPECT_NEAR(ev5.wall_pause_s, 0.420, 1e-6);
-    EXPECT_EQ(tracker.pauseCount(), 2u);
-    EXPECT_NEAR(tracker.maxPauseSec(), 0.420, 1e-6);
+    auto ev5 = tracker.update(ns(1.200), ns(1001.420), true);
+    EXPECT_TRUE(ev5.detected);
+    EXPECT_NEAR(ev5.pause_s, 0.420, 1e-6);
+    EXPECT_EQ(tracker.summary().count, 2u);
+    EXPECT_NEAR(tracker.summary().max_pause_s, 0.420, 1e-6);
 
     // Sim clock reset clears baseline without spurious pause.
-    auto ev6 = tracker.observe(1002.000, 0.010);
-    EXPECT_FALSE(ev6.paused);
-    EXPECT_EQ(tracker.pauseCount(), 2u);
+    auto ev6 = tracker.update(ns(0.010), ns(1002.000), true);
+    EXPECT_FALSE(ev6.detected);
+    EXPECT_EQ(tracker.summary().count, 2u);
 
     // Suffix formatter matches contract.
-    EXPECT_EQ(formatWallClockPauseGtSuffix(tracker.pauseCount(), tracker.maxPauseSec()),
+    EXPECT_EQ(formatWallClockPauseGtSuffix(tracker.summary().count, tracker.summary().max_pause_s),
               ",\"wall_pause_count\":2,\"max_wall_pause_s\":0.420");
 }
 
 TEST(GroundTruthJsonMergeTest, RoundTripsBodyClearanceAndPostureFields)
 {
     const std::string raw =
-        "{\"id\":\"target_worker\",\"role\":\"target\",\"x_m\":2.500,\"y_m\":-0.100,"
-        "\"yaw_rad\":0.000,\"speed_mps\":0.000,\"posture\":\"bend\",\"posture_progress\":0.850,"
+        "{\"sim_time_ns\":1234000000,\"id\":\"target_worker\",\"role\":\"target\",\"x\":2.500,\"y\":-0.100,\"z\":0.000,"
+        "\"yaw\":0.000,\"vx\":0.000,\"vy\":0.000,\"speed_mps\":0.000,\"posture\":\"bend\",\"posture_progress\":0.850,"
         "\"clearance_trunk_m\":0.120,\"clearance_legs_m\":0.210,\"clearance_arms_m\":-0.045,"
         "\"clearance_min_m\":-0.045}";
     ParsedPersonTruth parsed;
     ASSERT_TRUE(parsePersonTruthJson(raw, parsed));
     EXPECT_EQ(parsed.id, "target_worker");
+    EXPECT_TRUE(parsed.has_posture);
     EXPECT_EQ(parsed.posture, "bend");
     EXPECT_NEAR(parsed.posture_progress, 0.850, 1e-6);
-    EXPECT_TRUE(parsed.has_clearance);
+    EXPECT_TRUE(parsed.has_body_clearance);
     EXPECT_NEAR(parsed.clearance_trunk_m, 0.120, 1e-6);
     EXPECT_NEAR(parsed.clearance_legs_m, 0.210, 1e-6);
     EXPECT_NEAR(parsed.clearance_arms_m, -0.045, 1e-6);
     EXPECT_NEAR(parsed.clearance_min_m, -0.045, 1e-6);
 
     std::vector<ParsedPersonTruth> people{parsed};
-    const std::string merged = formatPeopleGtSuffix(people);
+    const std::string merged = formatPeopleTruthGtSuffix(people);
     EXPECT_NE(merged.find("\"posture\":\"bend\""), std::string::npos);
-    EXPECT_NE(merged.find("\"posture_progress\":0.850"), std::string::npos);
-    EXPECT_NE(merged.find("\"clearance_arms_m\":-0.045"), std::string::npos);
-    EXPECT_NE(merged.find("\"clearance_min_m\":-0.045"), std::string::npos);
+    EXPECT_NE(merged.find("\"posture_progress\":0.8500"), std::string::npos);
+    EXPECT_NE(merged.find("\"clearance_arms_m\":-0.0450"), std::string::npos);
+    EXPECT_NE(merged.find("\"clearance_min_m\":-0.0450"), std::string::npos);
 }
 
 }  // namespace
