@@ -146,6 +146,61 @@ class TestFullProfileParity(unittest.TestCase):
             self.assertIn("network-opening listen key 'rgr_action_link_listen='all''", joined)
             self.assertIn("smart_cart/motor.yaml::follow.distance_m: DIFFERS", joined)
 
+    def test_every_shipped_real_tool_config_covered_and_matches_staged_arm_copy(self) -> None:
+        ad_root = _find_agent_drive_root()
+        if ad_root is None:
+            self.skipTest("agent_drive checkout not present (set AGENT_DRIVE_ROOT)")
+        registry = gsp.load_overlay_registry(ADAPTER_DIR)
+        source_to_profiles: dict[str, list[str]] = {}
+        for pname, pspec in registry["profiles"].items():
+            source_to_profiles.setdefault(str(pspec["source_profile"]), []).append(pname)
+
+        # Every real agent_drive/config/<Robot>/tools/*/config.yaml must be covered by at least one overlay profile.
+        real_tool_cfgs = sorted((ad_root / "config").glob("*/tools/*/config.yaml"))
+        self.assertGreaterEqual(len(real_tool_cfgs), 10)
+        covered_sources = sorted({f"config/{p.parents[2].name}" for p in real_tool_cfgs})
+        for src in covered_sources:
+            self.assertIn(
+                src,
+                source_to_profiles,
+                msg=f"Real arm/tool profile '{src}' has tools/*/config.yaml but no entry in profile_overlays.yaml",
+            )
+
+        # Verify generated + staged (--enable-arm --enable-gripper) copies match real tools/*/config.yaml + overlay.
+        with tempfile.TemporaryDirectory(prefix="tools_parity_") as tmp:
+            tmp_path = Path(tmp)
+            for src in covered_sources:
+                for pname in source_to_profiles[src]:
+                    spec = gsp.resolve_profile_overlay(registry, pname)
+                    # 1. Generator output (covers tb3_burger_so101 and smart_cart_b601 even without checked-in config/)
+                    gen_dir = tmp_path / f"gen_{pname}"
+                    gsp.generate_profile(ADAPTER_DIR, SIM_ROOT, ad_root, pname, gen_dir)
+                    gen_viols = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, pname, gen_dir)
+                    self.assertEqual(gen_viols, [], msg=f"generated {pname}:\n  " + "\n  ".join(gen_viols))
+
+                    # 2. Staged copy with --enable-arm --enable-gripper for every profile with a robot descriptor
+                    if (ADAPTER_DIR / "robots" / f"{spec['robot_stem']}.robot.yaml").is_file():
+                        out_dir = tmp_path / f"staged_{pname}"
+                        stager.stage_profile(
+                            ADAPTER_DIR,
+                            SIM_ROOT,
+                            pname,
+                            spec["robot_stem"],
+                            out_dir,
+                            enable_arm=True,
+                            enable_gripper=True,
+                            agent_drive_root=ad_root,
+                        )
+                        staged_viols = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, pname, out_dir)
+                        # Compare tools/*/config.yaml violations specifically (main.yaml toggles arm/gripper caps)
+                        tool_viols = [v for v in staged_viols if "/tools/" in v]
+                        self.assertEqual(
+                            tool_viols,
+                            [],
+                            msg=f"staged {pname} (--enable-arm --enable-gripper) drifted:\n  "
+                            + "\n  ".join(tool_viols),
+                        )
+
 
 if __name__ == "__main__":
     unittest.main()

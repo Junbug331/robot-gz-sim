@@ -81,14 +81,24 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
     main_remove: dict[str, str] = {}
     motor_set: dict[str, dict[str, Any]] = {}
     motor_remove: dict[str, str] = {}
+    tools_overlays: dict[str, dict[str, Any]] = {}
+
+    def _merge_tools(tools_blk: dict[str, Any] | None, origin: str) -> None:
+        if not isinstance(tools_blk, dict):
+            return
+        for rel_tool, section in tools_blk.items():
+            rel_key = str(rel_tool).strip().lstrip("/")
+            bucket = tools_overlays.setdefault(rel_key, {"set": {}, "remove": {}})
+            _merge_section(bucket["set"], bucket["remove"], section, f"{origin}.tools_yaml[{rel_key}]")
 
     for mname in p.get("mixins") or []:
         if mname not in mixins:
             raise KeyError(f"profile '{profile_name}' references unknown mixin '{mname}'")
         m = mixins[mname]
-        if "main_yaml" in m or "motor_yaml" in m:
+        if "main_yaml" in m or "motor_yaml" in m or "tools_yaml" in m:
             _merge_section(main_set, main_remove, m.get("main_yaml"), f"mixin:{mname}.main_yaml")
             _merge_section(motor_set, motor_remove, m.get("motor_yaml"), f"mixin:{mname}.motor_yaml")
+            _merge_tools(m.get("tools_yaml"), f"mixin:{mname}")
         elif mname.endswith("_motor"):
             _merge_section(motor_set, motor_remove, m, f"mixin:{mname}")
         else:
@@ -96,6 +106,7 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
 
     _merge_section(main_set, main_remove, p.get("main_yaml"), f"profile:{profile_name}.main_yaml")
     _merge_section(motor_set, motor_remove, p.get("motor_yaml"), f"profile:{profile_name}.motor_yaml")
+    _merge_tools(p.get("tools_yaml"), f"profile:{profile_name}")
 
     return {
         "profile_name": profile_name,
@@ -108,6 +119,7 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
         "preserve_sim_files": list(p.get("preserve_sim_files") or []),
         "main_yaml": {"set": main_set, "remove": main_remove},
         "motor_yaml": {"set": motor_set, "remove": motor_remove},
+        "tools_yaml": tools_overlays,
     }
 
 
@@ -270,6 +282,23 @@ def generate_profile(
     if gen_motor is not None:
         motor_text = _dump_generated_yaml(gen_motor, spec["source_profile"], profile_name)
         hygiene_errs.extend(check_hygiene_text(motor_text, f"{profile_name}/motor.yaml", gen_motor))
+
+    # Generate every tools/*/config.yaml from real profile + declarative tools_yaml overlay.
+    generated_tools: dict[str, str] = {}
+    real_tools_dir = src_dir / "tools"
+    tool_rel_paths: set[str] = set(spec["tools_yaml"].keys())
+    if real_tools_dir.is_dir():
+        for real_tool_cfg in sorted(real_tools_dir.glob("*/config.yaml")):
+            tool_rel_paths.add(str(real_tool_cfg.relative_to(real_tools_dir)))
+    for rel_tool in sorted(tool_rel_paths):
+        real_tool_path = real_tools_dir / rel_tool
+        real_tool_doc = _load_yaml_map(real_tool_path) if real_tool_path.is_file() else {}
+        tool_overlay = spec["tools_yaml"].get(rel_tool, {"set": {}, "remove": {}})
+        gen_tool_doc = apply_yaml_overlay(real_tool_doc, tool_overlay)
+        tool_text = _dump_generated_yaml(gen_tool_doc, spec["source_profile"], profile_name)
+        hygiene_errs.extend(check_hygiene_text(tool_text, f"{profile_name}/tools/{rel_tool}", gen_tool_doc))
+        generated_tools[rel_tool] = tool_text
+
     if hygiene_errs:
         raise ValueError("Generated profile failed hygiene checks:\n  " + "\n  ".join(hygiene_errs))
 
@@ -295,10 +324,14 @@ def generate_profile(
         if entry.is_file() and _CALIB_JSON_RE.fullmatch(entry.name):
             shutil.copy2(entry, out_dir / entry.name)
 
-    # 3. Write generated main.yaml and motor.yaml.
+    # 3. Write generated main.yaml, motor.yaml, and tools/*/config.yaml.
     (out_dir / "main.yaml").write_text(main_text, encoding="utf-8")
     if motor_text is not None:
         (out_dir / "motor.yaml").write_text(motor_text, encoding="utf-8")
+    for rel_tool, tool_text in sorted(generated_tools.items()):
+        dst_tool = out_dir / "tools" / rel_tool
+        dst_tool.parent.mkdir(parents=True, exist_ok=True)
+        dst_tool.write_text(tool_text, encoding="utf-8")
 
     # 4. Restore simulator-only preserved files/dirs (e.g. Gazebo tools/robot_manipulator/config.yaml, tools/orgo_lift).
     for rel, content in sorted(preserved_files.items()):
@@ -430,6 +463,29 @@ def compare_profile_against_real(
                 violations.append(f"{profile_name}/collision_prevention.json: DIFFERS from {spec['source_profile']}")
     elif sim_cp.is_file() and not cp_preserved:
         violations.append(f"{profile_name}/collision_prevention.json: EXTRA in sim (real profile has none)")
+
+    # 5. tools/*/config.yaml — EVERY key for every shipped real tool config and declared tools_yaml overlay.
+    real_tools_dir = real_dir / "tools"
+    tool_rel_paths: set[str] = set(spec["tools_yaml"].keys())
+    if real_tools_dir.is_dir():
+        for real_tool_cfg in sorted(real_tools_dir.glob("*/config.yaml")):
+            tool_rel_paths.add(str(real_tool_cfg.relative_to(real_tools_dir)))
+    for rel_tool in sorted(tool_rel_paths):
+        real_tool_path = real_tools_dir / rel_tool
+        sim_tool_path = sim_profile_dir / "tools" / rel_tool
+        if not sim_tool_path.is_file():
+            violations.append(f"{profile_name}/tools/{rel_tool}: MISSING in sim")
+            continue
+        real_tool_doc = _load_yaml_map(real_tool_path) if real_tool_path.is_file() else {}
+        sim_tool_text = sim_tool_path.read_text(encoding="utf-8")
+        sim_tool_doc = _load_yaml_map(sim_tool_path)
+        tool_overlay = spec["tools_yaml"].get(rel_tool, {"set": {}, "remove": {}})
+        violations.extend(
+            compare_yaml_with_overlay(
+                real_tool_doc, sim_tool_doc, tool_overlay, f"{profile_name}/tools/{rel_tool}"
+            )
+        )
+        violations.extend(check_hygiene_text(sim_tool_text, f"{profile_name}/tools/{rel_tool}", sim_tool_doc))
 
     return violations
 

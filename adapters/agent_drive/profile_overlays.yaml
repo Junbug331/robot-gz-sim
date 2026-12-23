@@ -228,6 +228,69 @@ mixins:
         opencr.command_deadman_ms: "Physical OpenCR serial deadman is replaced by gazebo.watchdog_ms."
         opencr.base_model: "Physical OpenCR serial model selector is unused by GazeboMotorStack."
 
+  tb3_omx_arm_tool:
+    tools_yaml:
+      robot_manipulator/config.yaml:
+        set:
+          driver:
+            value: "gazebo"
+            reason: "Routes OpenMANIPULATOR-X arm to GazeboArmDriver over loopback GZS1 instead of a physical serial adapter."
+          address:
+            value: "127.0.0.1:26582"
+            reason: "Gazebo slot-0 GZS1 arm endpoint (shifted by slot*100 at staging)."
+          wire_model_id:
+            value: "openmanip_x"
+            reason: "GZS1 wire protocol model tag expected by GazeboArmPlugin."
+          gripper_state_endpoint:
+            value: "tcp://127.0.0.1:26584"
+            reason: "Gazebo slot-0 GZS1 gripper state ZMQ endpoint (shifted by slot*100 at staging)."
+          gripper_command_endpoint:
+            value: "tcp://127.0.0.1:26585"
+            reason: "Gazebo slot-0 GZS1 gripper command ZMQ endpoint (shifted by slot*100 at staging)."
+          safety.allow_motion:
+            value: true
+            reason: "Real robot defaults to observe-only (false) until measured; Gazebo has no physical arm risk so simulation runs can move the arm."
+
+  tb3_so101_arm_tool:
+    tools_yaml:
+      robot_manipulator/config.yaml:
+        set:
+          driver:
+            value: "gazebo"
+            reason: "Routes SO-ARM101 arm to GazeboArmDriver over loopback GZS1 instead of a physical serial adapter."
+          address:
+            value: "127.0.0.1:26582"
+            reason: "Gazebo slot-0 GZS1 arm endpoint (shifted by slot*100 at staging)."
+          wire_model_id:
+            value: "so_arm101"
+            reason: "GZS1 wire protocol model tag expected by GazeboArmPlugin."
+          gripper_state_endpoint:
+            value: "tcp://127.0.0.1:26584"
+            reason: "Gazebo slot-0 GZS1 gripper state ZMQ endpoint (shifted by slot*100 at staging)."
+          gripper_command_endpoint:
+            value: "tcp://127.0.0.1:26585"
+            reason: "Gazebo slot-0 GZS1 gripper command ZMQ endpoint (shifted by slot*100 at staging)."
+          safety.allow_motion:
+            value: true
+            reason: "Real robot defaults to observe-only (false) until measured; Gazebo has no physical arm risk so simulation runs can move the arm."
+
+  smart_cart_b601_arm_tool:
+    tools_yaml:
+      robot_manipulator/config.yaml:
+        set:
+          driver:
+            value: "gazebo"
+            reason: "Routes reBot Arm B601-DM to GazeboArmDriver over loopback GZS1 instead of a physical USB-CAN adapter."
+          address:
+            value: "127.0.0.1:26582"
+            reason: "Gazebo slot-0 GZS1 arm endpoint (shifted by slot*100 at staging)."
+          wire_model_id:
+            value: "rebot_b601_dm"
+            reason: "GZS1 wire protocol model tag for reBot Arm B601-DM."
+          safety.allow_motion:
+            value: true
+            reason: "Real robot defaults to observe-only (false) until mounted and measured; Gazebo has no physical arm risk."
+
   leadshine_common_main:
     set:
       lidar.lidar_0.type:
@@ -507,8 +570,7 @@ profiles:
     source_profile: "config/TurtleBot3-OMX"
     robot_stem: "tb3_pi_omx"
     checked_in: true
-    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
-    preserve_sim_files: [tools/robot_manipulator/config.yaml]
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common, tb3_omx_arm_tool]
     main_yaml:
       set:
         robot.name:
@@ -533,8 +595,8 @@ profiles:
     source_profile: "config/TurtleBot3-OMX"
     robot_stem: "tb3_pi_omx"
     checked_in: true
-    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
-    preserve_sim_files: [tools/robot_manipulator/config.yaml, surge.yaml]
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common, tb3_omx_arm_tool]
+    preserve_sim_files: [surge.yaml]
     main_yaml:
       set:
         robot.name:
@@ -580,8 +642,7 @@ profiles:
     source_profile: "config/TurtleBot3-SO101"
     robot_stem: "tb3_pi_so101"
     checked_in: true
-    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
-    preserve_sim_files: [tools/robot_manipulator/config.yaml]
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common, tb3_so101_arm_tool]
     main_yaml:
       set:
         robot.name:
@@ -606,8 +667,7 @@ profiles:
     source_profile: "config/TurtleBot3-Burger-OMX"
     robot_stem: "tb3_burger_omx"
     checked_in: true
-    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common]
-    preserve_sim_files: [tools/robot_manipulator/config.yaml]
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common, tb3_omx_arm_tool]
     main_yaml:
       set:
         robot.name:
@@ -624,6 +684,56 @@ profiles:
         gazebo.max_wheel_speed_rad_s:
           value: 6.67
           reason: "Matches TurtleBot3 Burger Gazebo URDF wheel speed ceiling (0.22 m/s at r=0.033 m)."
+
+  tb3_burger_so101:
+    source_profile: "config/TurtleBot3-Burger-SO101"
+    robot_stem: "tb3_burger_so101"
+    checked_in: false
+    mixins: [common_sim_main, common_no_hardware_imu_blocks, common_sim_motor, tb3_common, tb3_so101_arm_tool]
+    main_yaml:
+      set:
+        robot.name:
+          value: "tb3_burger_so101"
+          reason: "Staged simulator profile instance name."
+        robot.description:
+          value: "tb3_burger_so101"
+          reason: "Identifies TurtleBot3 Burger + SO-ARM101 generated simulator profile."
+        imu.gazebo.b_T_imu:
+          value: [1.0, 0.0, 0.0, -0.032, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+          reason: "Matches real imu.opencr.b_T_imu mount in Gazebo."
+    motor_yaml:
+      set:
+        gazebo.max_wheel_speed_rad_s:
+          value: 6.67
+          reason: "Matches TurtleBot3 Burger Gazebo URDF wheel speed ceiling (0.22 m/s at r=0.033 m)."
+
+  smart_cart_b601:
+    source_profile: "config/Smart-Cart-B601"
+    robot_stem: "smart_cart_b601"
+    checked_in: false
+    mixins: [common_sim_main, common_no_plc_battery_lift_main, common_no_hardware_imu_blocks, common_sim_motor, smart_cart_common, smart_cart_b601_arm_tool]
+    main_yaml:
+      set:
+        robot.name:
+          value: "smart_cart_b601"
+          reason: "Staged simulator profile instance name."
+        robot.description:
+          value: "smart_cart_b601"
+          reason: "Identifies Smart-Cart + reBot Arm B601-DM generated simulator profile."
+        lidar.lidar_0.lidar_port:
+          value: 26560
+          reason: "Gazebo slot-0 GZS1 LiDAR 0 TCP port."
+        imu.gazebo.endpoint:
+          value: "tcp://127.0.0.1:26570"
+          reason: "Gazebo slot-0 GZS1 IMU ZMQ endpoint."
+    motor_yaml:
+      set:
+        gazebo.state_endpoint:
+          value: "tcp://127.0.0.1:26550"
+          reason: "Gazebo slot-0 GZS1 wheel state ZMQ endpoint."
+        gazebo.command_endpoint:
+          value: "tcp://127.0.0.1:26551"
+          reason: "Gazebo slot-0 GZS1 wheel command ZMQ endpoint."
 
   leadshine1:
     source_profile: "config/leadshine1"
