@@ -1045,8 +1045,7 @@
         <stop_on_robot_ahead>true</stop_on_robot_ahead>
         <stop_ahead_distance_m>0.400</stop_ahead_distance_m>
         <trigger_distance_m>3.3000</trigger_distance_m>
-        <trigger_target_x_m>45.5500</trigger_target_x_m>
-        <trigger_target_y_m>-5.5000</trigger_target_y_m>
+        <trigger_point_xy>45.5500 -5.5000</trigger_point_xy>
         <waypoint>45.550 -8.350 1.5708 0.00 1.200</waypoint>
         <waypoint>45.550 -4.000 1.5708 600.00 1.200</waypoint>
       </plugin>

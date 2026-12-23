@@ -1045,8 +1045,7 @@
         <stop_on_robot_ahead>true</stop_on_robot_ahead>
         <stop_ahead_distance_m>0.400</stop_ahead_distance_m>
         <trigger_distance_m>3.5000</trigger_distance_m>
-        <trigger_target_x_m>6.0000</trigger_target_x_m>
-        <trigger_target_y_m>0.0000</trigger_target_y_m>
+        <trigger_point_xy>6.0000 0.0000</trigger_point_xy>
         <waypoint>6.000 2.500 -1.5708 0.00 1.000</waypoint>
         <waypoint>6.000 -2.500 -1.5708 600.00 1.000</waypoint>
       </plugin>
@@ -1206,8 +1205,7 @@
         <stop_on_robot_ahead>true</stop_on_robot_ahead>
         <stop_ahead_distance_m>0.400</stop_ahead_distance_m>
         <trigger_distance_m>3.5000</trigger_distance_m>
-        <trigger_target_x_m>10.0000</trigger_target_x_m>
-        <trigger_target_y_m>0.0000</trigger_target_y_m>
+        <trigger_point_xy>10.0000 0.0000</trigger_point_xy>
         <waypoint>10.000 -3.200 1.5708 0.00 1.400</waypoint>
         <waypoint>10.000 3.200 1.5708 600.00 1.400</waypoint>
       </plugin>

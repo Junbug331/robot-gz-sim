@@ -209,7 +209,19 @@ def _render_surge_person_xml(
             wp_lines.append(f"        <waypoint>{wp[0]:.3f} {wp[1]:.3f} {wp[2]:.4f} {wp[3]:.2f} {wp[4]:.3f}</waypoint>")
         else:
             raise ValueError(f"Invalid waypoint {wp}")
-    trig_lines = "".join(f"\n        <{k}>{float(v):.4f}</{k}>" for k, v in (trigger_config or {}).items())
+    trig_parts: list[str] = []
+    if trigger_config:
+        if "trigger_distance_m" in trigger_config:
+            trig_parts.append(f"\n        <trigger_distance_m>{float(trigger_config['trigger_distance_m']):.4f}</trigger_distance_m>")
+        if "trigger_target_x_m" in trigger_config and "trigger_target_y_m" in trigger_config:
+            tx = float(trigger_config["trigger_target_x_m"])
+            ty = float(trigger_config["trigger_target_y_m"])
+            trig_parts.append(f"\n        <trigger_point_xy>{tx:.4f} {ty:.4f}</trigger_point_xy>")
+        for k, v in trigger_config.items():
+            if k in ("trigger_distance_m", "trigger_target_x_m", "trigger_target_y_m"):
+                continue
+            trig_parts.append(f"\n        <{k}>{float(v):.4f}</{k}>")
+    trig_lines = "".join(trig_parts)
     stop_lines = ""
     if stop_on_robot_ahead:
         stop_lines = (

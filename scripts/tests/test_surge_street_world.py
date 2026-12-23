@@ -132,6 +132,9 @@ class TestSurgeStreetWorld(unittest.TestCase):
             for pl in plugins:
                 self.assertEqual(pl.findtext("stop_on_robot_ahead"), "true")
                 self.assertIsNotNone(pl.find("trigger_distance_m"))
+                self.assertIsNotNone(pl.find("trigger_point_xy"))
+                self.assertIsNone(pl.find("trigger_target_x_m"))
+                self.assertIsNone(pl.find("trigger_target_y_m"))
             # Check 0.30 m leg center spacing and 0.50 m body width
             for model in r.findall(".//model"):
                 if model.find("plugin[@name='gazebo_sim::WalkingPersonPlugin']") is None:
