@@ -341,12 +341,13 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
         sim_s = 0.0
         wall_s = 100.0
 
-        # First 0.9 s: window not yet 1.0 s -> lowest_1s_rtf is None (idle).
+        # First 0.9 s: window not yet 1.0 s -> lowest_1s_rtf and mean_horizon_rtf are None (idle).
         for step in range(9):
             w = wall_s + step * 0.1
             s = sim_s + step * 0.1
             self.assertIsNone(tracker.add_sample(w, s))
         self.assertIsNone(tracker.lowest_1s_rtf(wall_s + 0.8))
+        self.assertIsNone(tracker.mean_horizon_rtf(wall_s + 0.8))
 
         # Steady 1.0x from t=0.9..3.0 s.
         w_cur = wall_s + 0.8
@@ -356,6 +357,7 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
             s_cur += 0.1
             tracker.add_sample(w_cur, s_cur)
         self.assertAlmostEqual(tracker.lowest_1s_rtf(w_cur), 1.0, places=3)
+        self.assertAlmostEqual(tracker.mean_horizon_rtf(w_cur), 1.0, places=3)
 
         # Transient dip: 0.80x for 1.0 s (10 steps of +0.08 s sim per +0.1 s wall).
         for _ in range(10):
@@ -364,6 +366,7 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
             tracker.add_sample(w_cur, s_cur)
         dip_end_wall = w_cur
         self.assertAlmostEqual(tracker.lowest_1s_rtf(dip_end_wall), 0.80, places=2)
+        self.assertAlmostEqual(tracker.mean_horizon_rtf(dip_end_wall), 3.80 / 4.0, places=2)
 
         # Recover to 1.0x for 5.0 s: dip is still inside last 10 s horizon.
         for _ in range(50):
@@ -371,6 +374,7 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
             s_cur += 0.1
             tracker.add_sample(w_cur, s_cur)
         self.assertAlmostEqual(tracker.lowest_1s_rtf(w_cur), 0.80, places=2)
+        self.assertAlmostEqual(tracker.mean_horizon_rtf(w_cur), 8.80 / 9.0, places=2)
 
         # Advance another 6.5 s at 1.0x: dip is now > 10 s old and expires.
         for _ in range(65):
@@ -378,6 +382,28 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
             s_cur += 0.1
             tracker.add_sample(w_cur, s_cur)
         self.assertAlmostEqual(tracker.lowest_1s_rtf(w_cur), 1.0, places=3)
+        self.assertAlmostEqual(tracker.mean_horizon_rtf(w_cur), 1.0, places=3)
+
+    def test_late_clock_message_spike_keeps_10s_mean_accurate(self) -> None:
+        """One late clock message drops worst_1s to ~0.007 while 10 s mean stays ~0.996."""
+        tracker = hb.RollingRtfTracker(window_s=1.0, horizon_s=10.0)
+        # 10 s of steady 0.996x at 20 Hz.
+        for step in range(201):
+            w = 100.0 + step * 0.05
+            s = step * 0.05 * 0.996
+            tracker.add_sample(w, s)
+        # Late clock packet arrives 1.0 s later carrying only +0.007 s of sim time,
+        # followed 0.05 s later by the caught-up packet at true 0.996x progress.
+        tracker.add_sample(111.00, 10.0 * 0.996 + 0.007)
+        tracker.add_sample(111.05, 11.05 * 0.996)
+
+        worst_1s = tracker.lowest_1s_rtf(111.05)
+        mean_10s = tracker.mean_horizon_rtf(111.05)
+        self.assertIsNotNone(worst_1s)
+        self.assertIsNotNone(mean_10s)
+        assert worst_1s is not None and mean_10s is not None
+        self.assertAlmostEqual(worst_1s, 0.007, places=3)
+        self.assertAlmostEqual(mean_10s, 0.996, places=3)
 
     def test_stalled_clock_and_cell_restart_reset(self) -> None:
         tracker = hb.RollingRtfTracker(window_s=1.0, horizon_s=10.0)
@@ -385,13 +411,16 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
         for step in range(13):
             tracker.add_sample(10.0 + step * 0.1, 5.0)
         self.assertAlmostEqual(tracker.lowest_1s_rtf(11.2), 0.0, places=4)
+        self.assertAlmostEqual(tracker.mean_horizon_rtf(11.2), 0.0, places=4)
 
         # New cell starts with sim_s = 0.0 (< 5.0) -> history resets to None until 1.0 s elapses.
         self.assertIsNone(tracker.add_sample(11.3, 0.0))
         self.assertIsNone(tracker.lowest_1s_rtf(11.3))
+        self.assertIsNone(tracker.mean_horizon_rtf(11.3))
         for step in range(1, 12):
             tracker.add_sample(11.3 + step * 0.1, step * 0.1)
         self.assertAlmostEqual(tracker.lowest_1s_rtf(12.4), 1.0, places=3)
+        self.assertAlmostEqual(tracker.mean_horizon_rtf(12.4), 1.0, places=3)
 
     def test_atomic_write_and_idle_format(self) -> None:
         with tempfile.TemporaryDirectory(prefix="rtf_hb_") as td:
@@ -400,12 +429,16 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
             self.assertEqual(idle_line, "1797512400 idle\n")
             self.assertEqual(rtf_path.read_text(encoding="utf-8"), "1797512400 idle\n")
 
-            nan_line = hb.atomic_write_heartbeat(rtf_path, 1797512402, float("nan"))
+            nan_line = hb.atomic_write_heartbeat(rtf_path, 1797512402, float("nan"), 0.996)
             self.assertEqual(nan_line, "1797512402 idle\n")
 
             rtf_line = hb.atomic_write_heartbeat(rtf_path, 1797512404, 0.99423)
             self.assertEqual(rtf_line, "1797512404 0.9942\n")
             self.assertEqual(rtf_path.read_text(encoding="utf-8"), "1797512404 0.9942\n")
+
+            rtf_3field = hb.atomic_write_heartbeat(rtf_path, 1797512406, 0.00704, 0.99602)
+            self.assertEqual(rtf_3field, "1797512406 0.0070 0.9960\n")
+            self.assertEqual(rtf_path.read_text(encoding="utf-8"), "1797512406 0.0070 0.9960\n")
 
             # No leftover temp files in directory.
             entries = sorted(p.name for p in rtf_path.parent.iterdir())
@@ -437,16 +470,20 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
                 try:
                     deadline = time.monotonic() + 5.0
                     seen_rtf = None
+                    seen_mean = None
                     while time.monotonic() < deadline:
                         if rtf_path.is_file():
                             parts = rtf_path.read_text(encoding="utf-8").strip().split()
-                            if len(parts) == 2 and parts[1] != "idle":
+                            if len(parts) == 3 and parts[1] != "idle":
                                 seen_rtf = float(parts[1])
+                                seen_mean = float(parts[2])
                                 break
                         time.sleep(0.05)
-                    self.assertIsNotNone(seen_rtf, "did not observe numeric RTF from SimClock stream")
-                    assert seen_rtf is not None
-                    self.assertTrue(0.7 <= seen_rtf <= 1.3, msg=f"unexpected SimClock RTF={seen_rtf}")
+                    self.assertIsNotNone(seen_rtf, "did not observe 3-field numeric RTF from SimClock stream")
+                    self.assertIsNotNone(seen_mean, "did not observe 10 s mean RTF from SimClock stream")
+                    assert seen_rtf is not None and seen_mean is not None
+                    self.assertTrue(0.7 <= seen_rtf <= 1.3, msg=f"unexpected SimClock worst RTF={seen_rtf}")
+                    self.assertTrue(0.7 <= seen_mean <= 1.3, msg=f"unexpected SimClock mean RTF={seen_mean}")
 
                     srv_clock.stop()
                     deadline = time.monotonic() + 3.0
@@ -495,16 +532,20 @@ class PoolSimRtfHeartbeatTests(unittest.TestCase):
                 try:
                     deadline = time.monotonic() + 5.0
                     seen_rtf = None
+                    seen_mean = None
                     while time.monotonic() < deadline:
                         if rtf_path.is_file():
                             parts = rtf_path.read_text(encoding="utf-8").strip().split()
-                            if len(parts) == 2 and parts[1] != "idle":
+                            if len(parts) == 3 and parts[1] != "idle":
                                 seen_rtf = float(parts[1])
+                                seen_mean = float(parts[2])
                                 break
                         time.sleep(0.05)
-                    self.assertIsNotNone(seen_rtf, "did not observe numeric RTF from ground-truth stream")
-                    assert seen_rtf is not None
-                    self.assertTrue(0.7 <= seen_rtf <= 1.3, msg=f"unexpected GT RTF={seen_rtf}")
+                    self.assertIsNotNone(seen_rtf, "did not observe 3-field numeric RTF from ground-truth stream")
+                    self.assertIsNotNone(seen_mean, "did not observe 10 s mean RTF from ground-truth stream")
+                    assert seen_rtf is not None and seen_mean is not None
+                    self.assertTrue(0.7 <= seen_rtf <= 1.3, msg=f"unexpected GT worst RTF={seen_rtf}")
+                    self.assertTrue(0.7 <= seen_mean <= 1.3, msg=f"unexpected GT mean RTF={seen_mean}")
                 finally:
                     stop_ev.set()
                     worker.join(timeout=3.0)

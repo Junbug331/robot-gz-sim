@@ -5,9 +5,9 @@ Passively subscribes over loopback TCP (ZMTP 3.0 NULL SUB) to either GZS1
 SimClock (127.0.0.1:<26549 + slot*100>) or GZS1 ground-truth
 (127.0.0.1:<26595 + slot*100>), computes rolling 1.0 s real-time factor
 (delta_sim / delta_wall on CLOCK_MONOTONIC), and atomically writes
-"<unix_s> <lowest_1s_rtf_of_last_10s>" (or "<unix_s> idle" when no active
-simulator stream is connected or between cells) to $BUILDPOOL_SIM_RTF_FILE
-every <= 5 s (default 2.0 s).
+"<unix_s> <lowest_1s_rtf_of_last_10s> <mean_rtf_of_last_10s>" (or
+"<unix_s> idle" when no active simulator stream is connected or between cells)
+to $BUILDPOOL_SIM_RTF_FILE every <= 5 s (default 2.0 s).
 """
 
 from __future__ import annotations
@@ -169,7 +169,7 @@ def decode_ground_truth_frame(buf: bytes) -> int:
 
 
 class RollingRtfTracker:
-    """Computes rolling 1 s RTF and tracks the lowest 1 s RTF over the last 10 s."""
+    """Computes rolling 1 s RTF and tracks lowest 1 s and mean RTF over the last 10 s."""
 
     def __init__(self, window_s: float = 1.0, horizon_s: float = 10.0) -> None:
         if not math.isfinite(window_s) or window_s <= 0.0:
@@ -179,12 +179,14 @@ class RollingRtfTracker:
         self.window_s = float(window_s)
         self.horizon_s = float(horizon_s)
         self._samples: deque[tuple[float, float]] = deque()
+        self._horizon_samples: deque[tuple[float, float]] = deque()
         self._rtf_history: deque[tuple[float, float]] = deque()
         self._last_wall_s: Optional[float] = None
         self._last_sim_s: Optional[float] = None
 
     def reset(self) -> None:
         self._samples.clear()
+        self._horizon_samples.clear()
         self._rtf_history.clear()
         self._last_wall_s = None
         self._last_sim_s = None
@@ -193,6 +195,11 @@ class RollingRtfTracker:
         cutoff = now_wall_s - self.horizon_s
         while self._rtf_history and self._rtf_history[0][0] < cutoff:
             self._rtf_history.popleft()
+
+    def _prune_horizon_samples(self, now_wall_s: float) -> None:
+        horizon_min = self.horizon_s - 1e-9
+        while len(self._horizon_samples) >= 2 and (now_wall_s - self._horizon_samples[1][0]) >= horizon_min:
+            self._horizon_samples.popleft()
 
     def add_sample(self, wall_s: float, sim_s: float) -> Optional[float]:
         """Record (wall_s, sim_s) in seconds; returns latest 1 s RTF once a window completes."""
@@ -218,6 +225,8 @@ class RollingRtfTracker:
                 self._prune_history(wall_s)
 
         self._samples.append((wall_s, sim_s))
+        self._horizon_samples.append((wall_s, sim_s))
+        self._prune_horizon_samples(wall_s)
         self._last_wall_s = wall_s
         self._last_sim_s = sim_s
         return rtf_1s
@@ -231,18 +240,40 @@ class RollingRtfTracker:
             return None
         return min(val for _, val in self._rtf_history)
 
+    def mean_horizon_rtf(self, now_wall_s: float) -> Optional[float]:
+        """Return mean RTF over [now_wall_s - horizon_s, now_wall_s], or None if no 1 s window completed."""
+        if not math.isfinite(now_wall_s):
+            return None
+        self._prune_history(now_wall_s)
+        if not self._rtf_history:
+            return None
+        self._prune_horizon_samples(now_wall_s)
+        if len(self._horizon_samples) >= 2:
+            wall_dt = self._horizon_samples[-1][0] - self._horizon_samples[0][0]
+            sim_dt = self._horizon_samples[-1][1] - self._horizon_samples[0][1]
+            if wall_dt > 0.0 and sim_dt >= 0.0:
+                return sim_dt / wall_dt
+        return sum(val for _, val in self._rtf_history) / len(self._rtf_history)
 
-def format_heartbeat_line(unix_s: int, rtf: Optional[float]) -> str:
+
+def format_heartbeat_line(unix_s: int, rtf: Optional[float], mean_rtf: Optional[float] = None) -> str:
     """Format one buildpool_simwatch-compatible heartbeat line."""
     epoch = int(unix_s)
     if rtf is None or not math.isfinite(rtf):
         return f"{epoch} idle\n"
+    if mean_rtf is not None and math.isfinite(mean_rtf):
+        return f"{epoch} {rtf:.4f} {mean_rtf:.4f}\n"
     return f"{epoch} {rtf:.4f}\n"
 
 
-def atomic_write_heartbeat(path: Path, unix_s: int, rtf: Optional[float]) -> str:
+def atomic_write_heartbeat(
+    path: Path,
+    unix_s: int,
+    rtf: Optional[float],
+    mean_rtf: Optional[float] = None,
+) -> str:
     """Atomically write the single-line RTF heartbeat file via sibling temp file + os.replace."""
-    line = format_heartbeat_line(unix_s, rtf)
+    line = format_heartbeat_line(unix_s, rtf, mean_rtf)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.parent / f".{path.name}.tmp.{os.getpid()}"
     try:
@@ -372,8 +403,9 @@ def run_heartbeat_loop(
             now_mono = time.monotonic()
             if (now_mono - last_write_mono) >= interval_s:
                 lowest = tracker.lowest_1s_rtf(now_mono)
+                mean_10s = tracker.mean_horizon_rtf(now_mono)
                 had_active_rtf = lowest is not None
-                atomic_write_heartbeat(rtf_file, int(time.time()), lowest)
+                atomic_write_heartbeat(rtf_file, int(time.time()), lowest, mean_10s)
                 last_write_mono = now_mono
     finally:
         if stream is not None:
