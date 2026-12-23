@@ -433,13 +433,13 @@ def _apply_posture_animation(root: ET.Element, mode: str) -> dict[str, float]:
     # Spine1 local X = world +Y (left), Y = world +Z (up), Z = world +X (forward): Rx(+) pitches forward.
     # UpperLeg local X = world -Y (right), Y = down, Z = forward: Rx(+) swings knee forward; LowerLeg Rx(-) bends knee back.
     if mode == "bend":
-        spine1_pitch = math.radians(36.0)
-        spine3_pitch = math.radians(34.0)  # total ~70 deg waist bend forward
-        neck_pitch = math.radians(-22.0)   # head looks down/slightly forward
-        hip_world_fwd = math.radians(18.0) # slight knee flex
-        knee_bend = math.radians(36.0)
-        arm_down_extra = math.radians(15.0)
-        elbow_bend = math.radians(12.0)
+        spine1_pitch = math.radians(48.0)
+        spine3_pitch = math.radians(42.0)  # total ~90 deg deep waist bend toward floor
+        neck_pitch = math.radians(-26.0)   # head looks down/slightly forward
+        hip_world_fwd = math.radians(26.0) # natural knee flex while bending to floor
+        knee_bend = math.radians(52.0)
+        arm_down_extra = math.radians(12.0)
+        elbow_bend = math.radians(10.0)
     elif mode == "crouch":
         spine1_pitch = math.radians(16.0)
         spine3_pitch = math.radians(14.0)  # total ~30 deg forward lean
