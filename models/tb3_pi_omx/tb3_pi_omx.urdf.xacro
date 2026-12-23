@@ -50,6 +50,7 @@
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
+  <xacro:arg name="lidar_occlude_own_link_patterns" default=""/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_arm" default="false"/>
   <xacro:arg name="enable_gripper" default="false"/>
@@ -442,7 +443,8 @@
       marker_ns_prefix="${fleet_marker_ns_prefix}"
       noise_seed="$(arg lidar_0_noise_seed)"
       fleet_has_ns="${fleet_has_ns}"
-      phase_offset_ns="$(arg lidar_phase_offset_ns)"/>
+      phase_offset_ns="$(arg lidar_phase_offset_ns)"
+      occlude_own_link_patterns="$(arg lidar_occlude_own_link_patterns)"/>
 
   <!-- Opt-in front bumper contact sensor (default OFF; sits cleanly outside tb3_base_chassis_col x in [-0.197, +0.0775]). -->
   <xacro:bumper_contact

@@ -73,6 +73,7 @@ public:
 
 private:
     SweptRaycasterConfig     cfg_{};
+    std::vector<std::string> self_occlude_collision_tokens_;
     std::vector<double>      beam_cos_;
     std::vector<double>      beam_sin_;
     std::vector<uint8_t>     beam_inside_view_;

@@ -18,10 +18,11 @@ void SweptLidarRaycaster::configure(const SweptRaycasterConfig &cfg, const std::
                                     const std::vector<double> &beam_sin,
                                     const std::vector<uint8_t> &beam_inside_view)
 {
-    cfg_              = cfg;
-    beam_cos_         = beam_cos;
-    beam_sin_         = beam_sin;
-    beam_inside_view_ = beam_inside_view;
+    cfg_                           = cfg;
+    self_occlude_collision_tokens_ = parseDelimitedPatterns(cfg_.self_occlude_collision_pattern);
+    beam_cos_                      = beam_cos;
+    beam_sin_                      = beam_sin;
+    beam_inside_view_              = beam_inside_view;
     reset();
 }
 
@@ -139,9 +140,12 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
                 (snapshot.dynamic_link_names && idx < snapshot.dynamic_link_names->size())
                     ? (*snapshot.dynamic_link_names)[idx]
                     : empty_str;
+            const bool is_lumped = col_name.find("_fixed_joint_lump__") != std::string::npos;
+            const bool is_sensor_link =
+                !is_lumped && !cfg_.sensor_link_name.empty() && link_name == cfg_.sensor_link_name;
             const bool match_pocket =
-                !cfg_.self_occlude_collision_pattern.empty() &&
-                col_name.find(cfg_.self_occlude_collision_pattern) != std::string::npos;
+                !is_sensor_link && !self_occlude_collision_tokens_.empty() &&
+                matchesAnyPatternCaseInsensitive(col_name, self_occlude_collision_tokens_);
             const bool match_own_link =
                 !cfg_.occlude_own_link_tokens.empty() &&
                 shouldOccludeOwnLink(link_name, col_name, cfg_.sensor_link_name, cfg_.occlude_own_link_tokens);

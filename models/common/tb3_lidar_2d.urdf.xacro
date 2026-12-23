@@ -65,7 +65,8 @@
       noise_seed:=1398228304
       fleet_has_ns:=false
       phase_offset_ns:=0
-      self_occlude_pattern:='arm_link|link2|link3'">
+      self_occlude_pattern:=''
+      occlude_own_link_patterns:=''">
 
     <xacro:property name="_lm" value="${str(lidar_model).strip().lower()}"/>
     <xacro:property name="_be" value="${str(lidar_backend).strip().lower()}"/>
@@ -92,8 +93,15 @@
     <xacro:property name="_low_rem" value="${float(lidar_low_remission_max_range_m) if str(lidar_low_remission_max_range_m).strip() != '' else _preset_low_rem}"/>
     <xacro:property name="_mass" value="${0.125 if (_is_lds01 or _is_lds03) else (0.140 if (_is_tg50 or _is_tg15) else (0.115 if _is_s3 else 0.131))}"/>
     <xacro:property name="_gpu_max_angle" value="${3.1415926535897932 - (6.2831853071795865 / float(_beams))}"/>
+    <!-- OGRE2 near clip strictly outside each LiDAR housing (lds 32.2 mm, s3 26.5 mm, tg 36.5 mm)
+         and strictly inside the arm column (OMX link1 45.2/50.0 mm) so gpu_lidar physically occludes
+         the arm while gpu_lidar_swept_composer drops < _min_range hits to 0.0. -->
+    <xacro:property name="_gpu_range_min" value="${0.040 if (_is_tg50 or _is_tg15) else (0.032 if _is_s3 else 0.036)}"/>
     <xacro:property name="_gpu_sub_rate" value="${float(_rate_hz) * max(1, int(gpu_lidar_sub_sweeps))}"/>
     <xacro:property name="_eff_edge_spot_on" value="${(not _zero_noise) and (str(lidar_0_edge_spot_enabled).strip().lower() == 'true' or (str(lidar_0_edge_spot_enabled).strip() == '' and str(lidar_edge_spot_enabled).strip().lower() == 'true'))}"/>
+    <xacro:property name="_req_own_links" value="${str(occlude_own_link_patterns).strip()}"/>
+    <xacro:property name="_eff_occlude_own_links" value="${'' if _req_own_links.lower() in ('none', 'off', 'false') else (_req_own_links if _req_own_links != '' else 'link1|link2|link3|link4|link5|gripper|moving_jaw|arm_base|shoulder_link|upper_arm|lower_arm|wrist|arm_link')}"/>
+    <xacro:property name="_req_self_col" value="${str(self_occlude_pattern).strip()}"/>
 
     <link name="${link_name}">
       <inertial>
@@ -210,7 +218,10 @@
           <physical_intensity_scaling>${lidar_physical_intensity_scaling}</physical_intensity_scaling>
           <low_remission_max_range_m>${_low_rem}</low_remission_max_range_m>
           <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
-          <self_occlude_collision_pattern>${self_occlude_pattern}</self_occlude_collision_pattern>
+          <xacro:if value="${_req_self_col != ''}">
+            <self_occlude_collision_pattern>${_req_self_col}</self_occlude_collision_pattern>
+          </xacro:if>
+          <occlude_own_link_patterns>${_eff_occlude_own_links}</occlude_own_link_patterns>
           <continuous_beam_interp>true</continuous_beam_interp>
           <dropout_prob>0.0</dropout_prob>
           <upside_down>false</upside_down>
@@ -227,7 +238,7 @@
           samples="${_beams}"
           min_angle="-3.1415926536"
           max_angle="${_gpu_max_angle}"
-          range_min="${_min_range}"
+          range_min="${_gpu_range_min}"
           range_max="${_max_range}"
           update_rate="${_gpu_sub_rate}"
           range_noise_stddev="${_std0}"/>

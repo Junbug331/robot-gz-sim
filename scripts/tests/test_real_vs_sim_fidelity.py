@@ -215,7 +215,9 @@ class RealVsSimFidelityTests(unittest.TestCase):
                 gpu = root.find(".//sensor[@type='gpu_lidar']")
                 assert gpu is not None
                 self.assertEqual(gpu.findtext(".//horizontal/samples"), "400")
-                self.assertAlmostEqual(float(gpu.findtext(".//range/min") or "0"), 0.05)
+                # Raw OGRE2 near clip (0.036 m) clears lds.stl (32.2 mm) while catching the arm column
+                # (45.2 mm); gpu_lidar_swept_composer enforces the 0.05 m LDS-03 min_range_m.
+                self.assertAlmostEqual(float(gpu.findtext(".//range/min") or "0"), 0.036)
                 self.assertAlmostEqual(float(gpu.findtext(".//range/max") or "0"), 12.0)
 
 

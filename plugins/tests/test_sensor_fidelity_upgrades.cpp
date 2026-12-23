@@ -267,6 +267,68 @@ TEST(SensorFidelityUpgrades, OwnArmLinkOcclusionBlocksArmLinksButIgnoresBaseChas
     EXPECT_NEAR(lidar_on.lastRangesM()[16], 3.9f, 0.02f);
 }
 
+TEST(SensorFidelityUpgrades, NearRangeOwnArmColumnDropsRayAndHidesWallBehindIt)
+{
+    // Reproduces TB3+OMX arm column behind LiDAR:
+    //  - Rear wall at x = -2.0 m (near face x = -1.9 m) and front wall at x = +2.0 m (near face x = +1.9 m)
+    //  - Arm column "link1" ("arm_link1_col") centered at x = -0.068 m, size 0.047 x 0.029 x 0.0405 m
+    //    (front face 0.0445 m behind LiDAR, strictly < min_range_m = 0.12 m)
+    //  - Sensor's own lidar_0_link housing collider (must NEVER self-occlude even if matched by pattern)
+    FidelityRig rig;
+    rig.addStaticBoxModel("rear_wall", gz::math::Pose3d(-2.0, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 8.0, 2.0);
+    rig.addStaticBoxModel("front_wall", gz::math::Pose3d(2.0, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 8.0, 2.0);
+    rig.addBoxCollider(rig.lidar0_link, "lidar_0_link_arm_guard_col", gz::math::Pose3d::Zero, 0.064, 0.064, 0.02);
+    const auto link1 = rig.addRobotLink("link1", gz::math::Pose3d(-0.068, 0.0, 0.0, 0.0, 0.0, 0.0));
+    rig.addBoxCollider(link1, "arm_link1_col", gz::math::Pose3d::Zero, 0.047, 0.029, 0.0405);
+    rig.finishStep();
+
+    const std::string base_xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+        "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+        "<num_beams>360</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+        "<min_range_m>0.12</min_range_m><max_range_m>3.5</max_range_m>"
+        "<range_noise_std_m>0.0</range_noise_std_m><noise_seed>42</noise_seed>";
+
+    SweptLidarPlugin lidar_link_pat;
+    SweptLidarPlugin lidar_pipe_col_pat;
+    lidar_link_pat.Configure(
+        rig.robot_ent,
+        parsePluginXml(base_xml +
+                       "<topic>/test/near_arm/link</topic><swept_topic>/test/near_arm/links</swept_topic>"
+                       "<occlude_own_link_patterns>link1|link2|link3|gripper</occlude_own_link_patterns></plugin>"),
+        rig.ecm, rig.event_mgr);
+    lidar_pipe_col_pat.Configure(
+        rig.robot_ent,
+        parsePluginXml(base_xml +
+                       "<topic>/test/near_arm/col</topic><swept_topic>/test/near_arm/cols</swept_topic>"
+                       "<self_occlude_collision_pattern>other_col|arm_link1_col|lidar_0_link_arm_guard_col"
+                       "</self_occlude_collision_pattern></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    lidar_link_pat.PostUpdate(makeStep(10, 10), rig.ecm);
+    lidar_pipe_col_pat.PostUpdate(makeStep(10, 10), rig.ecm);
+    lidar_link_pat.PostUpdate(makeStep(110, 100), rig.ecm);
+    lidar_pipe_col_pat.PostUpdate(makeStep(110, 100), rig.ecm);
+    ASSERT_EQ(lidar_link_pat.publishedScanCount(), 1u);
+    ASSERT_EQ(lidar_pipe_col_pat.publishedScanCount(), 1u);
+
+    for (const auto *plug : {&lidar_link_pat, &lidar_pipe_col_pat})
+    {
+        const auto &r = plug->lastRangesM();
+        ASSERT_EQ(r.size(), 360u);
+        // Beam 0 = -180 deg (straight back through link1): must return 0.0 (no return, rear wall hidden).
+        EXPECT_FLOAT_EQ(r[0], 0.0f);
+        EXPECT_FLOAT_EQ(r[10], 0.0f);
+        EXPECT_FLOAT_EQ(r[350], 0.0f);
+        // Outside the +-18 deg arm shadow (e.g. -155 deg = beam 25, +155 deg = beam 335), rear wall is visible.
+        EXPECT_NEAR(r[25], 1.9f / std::cos(25.0 * M_PI / 180.0), 0.03f);
+        EXPECT_NEAR(r[335], 1.9f / std::cos(25.0 * M_PI / 180.0), 0.03f);
+        // Beam 180 = 0 deg (straight forward): front wall is visible (own lidar_0_link housing never blocks).
+        EXPECT_NEAR(r[180], 1.9f, 0.02f);
+    }
+}
+
 TEST(SensorFidelityUpgrades, EdgeStrayFiresOnlyAtDiscontinuitiesWithinBoundsAndIsDeterministic)
 {
     // Smooth wall at 4.50 m with a 3-beam foreground caster at 1.10 m (indices 10, 11, 12).
