@@ -2875,7 +2875,7 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeGroundTruthLogsLidarRangeBiasPerSensor)
     zmq_ctx_term(zctx);
 }
 
-TEST_F(BridgeTimingTest, EmbeddedDirectGzImuMatchesRosBridgedBitForBitAndSupportsFaults)
+TEST_F(Ros2Fixture, EmbeddedDirectGzImuMatchesRosBridgedBitForBitAndSupportsFaults)
 {
     // Verify that ImuNoiseDelayNode fed directly via gz::msgs::IMU + DirectImuCallback +
     // external_sim_rate produces bit-for-bit identical accel/gyro/orientation/frame_id as
