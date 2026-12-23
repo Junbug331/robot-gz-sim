@@ -1,0 +1,252 @@
+{
+  "schema_version": 1,
+  "world": "surge_street.sdf",
+  "hall_interior_xy_m": {
+    "x": [
+      -2.0,
+      62.0
+    ],
+    "y": [
+      -15.0,
+      15.0
+    ]
+  },
+  "robot_default_start_pose": {
+    "x_m": 2.0,
+    "y_m": 0.0,
+    "z_m": 0.02,
+    "yaw_rad": 0.0
+  },
+  "ground_truth_channel": "tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth), 50 Hz, cart pose/vel + people[] + contacts[] with self_collider & other_collider",
+  "person_geometry": {
+    "body_width_m": 0.5,
+    "leg_center_spacing_m": 0.3,
+    "leg_radius_m": 0.065,
+    "stop_on_robot_ahead": true
+  },
+  "ceiling": {
+    "z_m": 3.85,
+    "blob_count": 204,
+    "blob_diameter_m": 0.02
+  },
+  "stations": {
+    "free_floor_10x10": {
+      "tests": [
+        "N1",
+        "N2",
+        "N6",
+        "N9",
+        "R1",
+        "M1",
+        "M5"
+      ],
+      "x_range_m": [
+        0.0,
+        12.0
+      ],
+      "y_range_m": [
+        -6.0,
+        6.0
+      ],
+      "center_xy_m": [
+        6.0,
+        0.0
+      ]
+    },
+    "doorways": {
+      "tests": [
+        "R3",
+        "N7"
+      ],
+      "wall_y_m": 7.5,
+      "wall_thickness_m": 0.15,
+      "free_south_m": 3.925,
+      "free_north_m": 7.425,
+      "openings": [
+        {
+          "name": "door_075",
+          "x_center_m": 20.0,
+          "free_width_m": 0.75,
+          "x_range_m": [
+            19.625,
+            20.375
+          ]
+        },
+        {
+          "name": "door_080",
+          "x_center_m": 26.0,
+          "free_width_m": 0.8,
+          "x_range_m": [
+            25.6,
+            26.4
+          ]
+        },
+        {
+          "name": "door_090",
+          "x_center_m": 32.0,
+          "free_width_m": 0.9,
+          "x_range_m": [
+            31.55,
+            32.45
+          ]
+        }
+      ]
+    },
+    "aisles_8m": {
+      "tests": [
+        "R5",
+        "N5",
+        "M2",
+        "M3"
+      ],
+      "x_range_m": [
+        40.0,
+        48.0
+      ],
+      "length_m": 8.0,
+      "lanes": [
+        {
+          "name": "aisle_140",
+          "y_center_m": 6.1,
+          "free_width_m": 1.4,
+          "y_range_m": [
+            5.4,
+            6.8
+          ],
+          "pallet_center_xy_m": [
+            44.0,
+            6.1
+          ]
+        },
+        {
+          "name": "aisle_180",
+          "y_center_m": 8.1,
+          "free_width_m": 1.8,
+          "y_range_m": [
+            7.2,
+            9.0
+          ]
+        },
+        {
+          "name": "aisle_250",
+          "y_center_m": 10.65,
+          "free_width_m": 2.5,
+          "y_range_m": [
+            9.4,
+            11.9
+          ]
+        }
+      ]
+    },
+    "shelf_lanes_8m": {
+      "tests": [
+        "N3",
+        "R7"
+      ],
+      "x_range_m": [
+        17.0,
+        25.0
+      ],
+      "length_m": 8.0,
+      "cart_width_ref_m": 0.46,
+      "lanes": [
+        {
+          "name": "lane_086",
+          "y_center_m": -6.03,
+          "free_width_m": 0.86,
+          "side_clearance_m": 0.2,
+          "y_range_m": [
+            -6.46,
+            -5.6
+          ]
+        },
+        {
+          "name": "lane_106",
+          "y_center_m": -7.59,
+          "free_width_m": 1.06,
+          "side_clearance_m": 0.3,
+          "y_range_m": [
+            -8.12,
+            -7.06
+          ]
+        },
+        {
+          "name": "lane_131",
+          "y_center_m": -9.375,
+          "free_width_m": 1.31,
+          "side_clearance_m": 0.425,
+          "y_range_m": [
+            -10.03,
+            -8.72
+          ]
+        }
+      ]
+    },
+    "shelf_front_4m": {
+      "tests": [
+        "R2"
+      ],
+      "x_range_m": [
+        31.0,
+        35.0
+      ],
+      "width_m": 4.0,
+      "front_face_y_m": -13.0,
+      "approach_heading_rad": -1.5708,
+      "free_floor_before_m": 18.0,
+      "nose_starts_y_m": {
+        "0.10m": -12.9,
+        "0.20m": -12.8,
+        "0.30m": -12.7
+      }
+    },
+    "shelf_end_stepout": {
+      "tests": [
+        "M4"
+      ],
+      "shelf_x_range_m": [
+        41.0,
+        45.0
+      ],
+      "shelf_y_range_m": [
+        -7.8,
+        -7.0
+      ],
+      "cart_drive_y_m": -5.5,
+      "cart_heading_rad": 0.0,
+      "person_stepout_x_m": 45.55,
+      "first_visible_ahead_of_nose_m": 2.5
+    },
+    "open_aisle_3m": {
+      "tests": [
+        "N8"
+      ],
+      "x_range_m": [
+        50.0,
+        58.0
+      ],
+      "y_range_m": [
+        -12.5,
+        -9.5
+      ],
+      "y_center_m": -11.0,
+      "free_width_m": 3.0,
+      "standing_offsets_m": [
+        0.6,
+        0.7,
+        0.9,
+        1.2
+      ]
+    }
+  },
+  "variants": {
+    "surge_street.sdf": "Static hall only (build ONE map here; serves all static N/R tests and localizes all variants).",
+    "surge_street_pallet.sdf": "Identical static hall + 1.20x0.80x0.50 m pallet at (44.0, 6.10) blocking aisle_140 (N5).",
+    "surge_street_m1_cross.sdf": "2 triggered crossers on free floor: cross_1p0_left (1.0 m/s, x=6.0) and cross_1p4_right (1.4 m/s, x=10.0).",
+    "surge_street_m2_m3_aisle250.sdf": "2 triggered people in aisle_250 (y=10.65): oncoming_1p0 (1.0 m/s) and ahead_0p8 (0.8 m/s).",
+    "surge_street_m4_shelf_stepout.sdf": "1 triggered person stepping out at shelf_end_f1 corner (x=45.55) visible 2.5 m before cart nose.",
+    "surge_street_m5_cross_stop.sdf": "2 triggered crossers on free floor: stop_before_line (stops 0.5 m before y=0 for 5 s) and stop_on_line (stops at y=0 for 5 s).",
+    "surge_street_n7_door_cross.sdf": "1 triggered person crossing door_090 (x=32.0, y=7.50) at 1.0 m/s when cart is within 3.0 m.",
+    "surge_street_n8_standing.sdf": "4 standing people (0.6, 0.7, 0.9, 1.2 m offsets) along 3.0 m aisle_300 & north free corridor (spaced >= 5 m apart)."
+  }
+}
