@@ -43,10 +43,28 @@ public:
     void PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::EntityComponentManager &ecm) override;
 
 private:
+    struct BodyPrimitive
+    {
+        enum class Kind : uint8_t
+        {
+            Box = 0,
+            Cylinder = 1,
+            Sphere = 2,
+        };
+        gz::sim::Entity  link_ent = gz::sim::kNullEntity;
+        gz::math::Pose3d link_T_col{gz::math::Pose3d::Zero};
+        Kind             kind     = Kind::Box;
+        double           dim0     = 0.0;  // Box hx | Cylinder r | Sphere r
+        double           dim1     = 0.0;  // Box hy | Cylinder hl | 0
+        double           dim2     = 0.0;  // Box hz | 0 | 0
+    };
+
     struct TrackedRobot
     {
-        gz::sim::Entity entity = gz::sim::kNullEntity;
-        std::string     name;
+        gz::sim::Entity            entity = gz::sim::kNullEntity;
+        std::string                name;
+        std::vector<BodyPrimitive> colliders;
+        bool                       colliders_scanned = false;
     };
 
     struct PrevRobotPose
@@ -60,6 +78,18 @@ private:
     void tryTrackRobotModel(gz::sim::Entity model_ent,
                             const std::string &model_name,
                             const gz::sim::EntityComponentManager &ecm);
+    void scanModelColliders(gz::sim::Entity model_ent,
+                            const gz::sim::EntityComponentManager &ecm,
+                            std::vector<BodyPrimitive> &out) const;
+    bool computeTrueBodyObb2D(gz::sim::Entity model_ent,
+                              const gz::math::Pose3d &world_T_model,
+                              const std::vector<BodyPrimitive> &prims,
+                              const gz::sim::EntityComponentManager &ecm,
+                              double &center_x_m,
+                              double &center_y_m,
+                              double &half_length_m,
+                              double &half_width_m) const;
+    void refreshPersonBodyExtents(const gz::sim::EntityComponentManager &ecm);
     void syncTrackedRobots(const gz::sim::EntityComponentManager &ecm);
     void collectRobotObstacles(const gz::sim::EntityComponentManager &ecm);
     void onKinematicToggle(const gz::msgs::Boolean &msg);
@@ -115,6 +145,8 @@ private:
     WalkingPersonTrajectory                            trajectory_{};
     WalkingPersonYieldController                       yield_controller_{};
     bool                                               reactive_mode_           = false;
+    bool                                               explicit_yield_models_   = false;
+    bool                                               person_extents_scanned_  = false;
     bool                                               initial_robot_scan_done_ = false;
     bool                                               trigger_logged_          = false;
     bool                                               first_step_logged_       = false;

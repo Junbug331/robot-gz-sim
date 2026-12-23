@@ -58,6 +58,10 @@ public:
             return false;
         }
         if (!std::isfinite(cfg.yield_stop_radius_m) || cfg.yield_stop_radius_m < 0.0 ||
+            !std::isfinite(cfg.stop_ahead_distance_m) || cfg.stop_ahead_distance_m < 0.0 ||
+            !std::isfinite(cfg.stop_release_hysteresis_m) || cfg.stop_release_hysteresis_m < 0.0 ||
+            !std::isfinite(cfg.person_front_extent_m) || cfg.person_front_extent_m < 0.0 ||
+            !std::isfinite(cfg.person_half_width_m) || cfg.person_half_width_m < 0.0 ||
             !std::isfinite(cfg.yield_detour_offset_m) || cfg.yield_detour_offset_m < 0.0 ||
             !std::isfinite(cfg.yield_robot_half_length_m) || cfg.yield_robot_half_length_m <= 0.0 ||
             !std::isfinite(cfg.yield_robot_half_width_m) || cfg.yield_robot_half_width_m <= 0.0 ||

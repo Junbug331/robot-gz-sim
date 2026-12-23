@@ -573,5 +573,143 @@ TEST(WalkingPersonYieldTest, DistanceToPointAndLineTriggersWithRobotFilterAndFir
     }
 }
 
+TEST(WalkingPersonYieldTest, StopOnRobotAheadOffByDefaultIsBitIdenticalToLegacy)
+{
+    const WalkingPersonConfig cfg = makeStraightConfig(/*yield_enabled=*/false);
+    ASSERT_FALSE(cfg.stop_on_robot_ahead);
+
+    WalkingPersonTrajectory legacy(cfg);
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(legacy.valid());
+    ASSERT_TRUE(ctrl.valid());
+
+    const std::vector<RobotObstacle2D> robots = {
+        {5.0, 0.0, 0.0, kLifterHalfLengthM, kLifterHalfWidthM, 0.0, 0.0, 0.0, "lifter_amr", 0.0, 0.0},
+    };
+    double t_s = 0.0;
+    for (int i = 0; i < 600; ++i)
+    {
+        t_s += 0.02;
+        const WalkingPersonSample exp = legacy.sample(t_s);
+        const WalkingPersonSample act = ctrl.step(0.02, robots);
+        EXPECT_DOUBLE_EQ(act.x_m, exp.x_m);
+        EXPECT_DOUBLE_EQ(act.y_m, exp.y_m);
+        EXPECT_DOUBLE_EQ(act.yaw_rad, exp.yaw_rad);
+        EXPECT_DOUBLE_EQ(act.speed_mps, exp.speed_mps);
+        EXPECT_EQ(ctrl.yieldState(), WalkingYieldState::Nominal);
+    }
+}
+
+TEST(WalkingPersonYieldTest, StopOnRobotAheadStopsAt040mWaitsWithoutDetourAndResumesForAnyTrueBody)
+{
+    // Test both symmetric lifter and asymmetric Smart-Cart (body_center_x_m=+0.0325, front=+0.440 m).
+    struct Case
+    {
+        const char *name;
+        RobotObstacle2D obs;
+        double front_x_m;
+    };
+    const std::vector<Case> cases = {
+        {"lifter_amr", {5.0, 0.0, 0.0, 0.68, 0.36, 0.0, 0.0, 0.0, "lifter_amr", 0.0, 0.0}, 5.0 - 0.68},
+        {"trolley_cart_asymmetric",
+         {5.0, 0.0, 0.0, 0.4075, 0.24, 0.0, 0.0, 0.0, "trolley_cart", 0.0325, 0.0},
+         5.0 + 0.0325 - 0.4075},
+    };
+
+    for (const auto &tc : cases)
+    {
+        SCOPED_TRACE(tc.name);
+        WalkingPersonConfig cfg = makeStraightConfig(/*yield_enabled=*/false);
+        cfg.speed_mps = 1.2;
+        cfg.stop_on_robot_ahead = true;
+        cfg.stop_ahead_distance_m = 0.40;
+        cfg.stop_release_hysteresis_m = 0.05;
+        cfg.person_front_extent_m = 0.17;
+        cfg.person_half_width_m = 0.28;
+
+        WalkingPersonYieldController ctrl(cfg);
+        ASSERT_TRUE(ctrl.valid()) << ctrl.error();
+        EXPECT_STREQ(walkingYieldStateName(ctrl.yieldState()), "nominal");
+
+        const std::vector<RobotObstacle2D> blocking = {tc.obs};
+        bool saw_waiting = false;
+        double stopped_time_s = 0.0;
+        double max_abs_y_m = 0.0;
+        double min_surface_gap_m = std::numeric_limits<double>::infinity();
+        WalkingPersonSample s{};
+        for (int i = 0; i < 450; ++i)
+        {
+            s = ctrl.step(0.02, blocking);
+            max_abs_y_m = std::max(max_abs_y_m, std::abs(s.y_m));
+            const double surface_gap_m = tc.front_x_m - (s.x_m + cfg.person_front_extent_m);
+            min_surface_gap_m = std::min(min_surface_gap_m, surface_gap_m);
+            if (ctrl.yieldState() == WalkingYieldState::Yielding && s.paused)
+            {
+                saw_waiting = true;
+                stopped_time_s += 0.02;
+            }
+        }
+        EXPECT_TRUE(saw_waiting);
+        EXPECT_GE(stopped_time_s, 3.0);
+        EXPECT_STREQ(walkingYieldStateName(ctrl.yieldState()), "waiting");
+        EXPECT_TRUE(s.paused);
+        EXPECT_DOUBLE_EQ(s.speed_mps, 0.0);
+        EXPECT_NEAR(max_abs_y_m, 0.0, 1e-9);
+        EXPECT_GE(min_surface_gap_m, 0.37);
+        EXPECT_LE(min_surface_gap_m, 0.45);
+
+        // Move robot sideways off the walking line: person must immediately resume walking along y=0.
+        RobotObstacle2D moved = tc.obs;
+        moved.world_t_robot_y_m = 1.5;
+        const std::vector<RobotObstacle2D> cleared = {moved};
+        for (int i = 0; i < 500; ++i)
+        {
+            s = ctrl.step(0.02, cleared);
+            max_abs_y_m = std::max(max_abs_y_m, std::abs(s.y_m));
+        }
+        EXPECT_EQ(ctrl.yieldState(), WalkingYieldState::Nominal);
+        EXPECT_STREQ(walkingYieldStateName(ctrl.yieldState()), "nominal");
+        EXPECT_TRUE(s.finished);
+        EXPECT_NEAR(s.x_m, 12.0, 0.02);
+        EXPECT_NEAR(max_abs_y_m, 0.0, 1e-9);
+    }
+}
+
+TEST(WalkingPersonYieldTest, StopOnRobotAheadIgnoresRobotBesideOrBehindAndComposesWithTrigger)
+{
+    WalkingPersonConfig cfg = makeStraightConfig(/*yield_enabled=*/false);
+    cfg.speed_mps = 1.1;
+    cfg.accel_mps2 = 1.5;
+    cfg.decel_mps2 = 1.5;
+    cfg.stop_on_robot_ahead = true;
+    cfg.stop_ahead_distance_m = 0.40;
+    cfg.person_front_extent_m = 0.17;
+    cfg.person_half_width_m = 0.28;
+    cfg.trigger_distance_m = 4.0;
+    cfg.has_trigger_point = true;
+    cfg.trigger_point_x_m = 2.0;
+    cfg.trigger_point_y_m = 0.0;
+
+    WalkingPersonYieldController ctrl(cfg);
+    ASSERT_TRUE(ctrl.valid()) << ctrl.error();
+
+    // Robot standing beside the walking line (y = 0.28 + 0.36 + 0.15 = 0.79 m) and another behind (x = -2.0).
+    // Robot at (2.0, 0.85) is within 4.0 m of trigger point (2,0) so it triggers walking, but stays off the line.
+    const std::vector<RobotObstacle2D> off_line_robots = {
+        {2.0, 0.85, 0.0, 0.68, 0.36, 0.0, 0.0, 0.0, "lifter_amr", 0.0, 0.0},
+        {-2.0, 0.0, 0.0, 0.68, 0.36, 0.0, 0.0, 0.0, "trolley_cart", 0.0, 0.0},
+    };
+    WalkingPersonSample s{};
+    for (int i = 0; i < 800; ++i)
+    {
+        s = ctrl.step(0.02, off_line_robots);
+        EXPECT_NE(ctrl.yieldState(), WalkingYieldState::Yielding);
+    }
+    EXPECT_TRUE(ctrl.triggered());
+    EXPECT_TRUE(ctrl.firstStepRecord().valid);
+    EXPECT_TRUE(s.finished);
+    EXPECT_NEAR(s.x_m, 12.0, 0.02);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

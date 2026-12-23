@@ -776,6 +776,22 @@ TEST(SweptLidarPolicy, GroundTruthLidarRangeBiasSuffixFormattingAndMerge)
     const std::string two_suffix = formatPeopleTruthGtSuffix({p1, p2});
     EXPECT_NE(two_suffix.find("\"actor_world_x\":1.2600"), std::string::npos);
     EXPECT_NE(two_suffix.find("\"actor_render_sim_time_ns\":2990000000"), std::string::npos);
+    // Legacy person truth without yield_state must omit both yield_state and waiting_for_robot.
+    EXPECT_EQ(two_suffix.find("\"yield_state\""), std::string::npos);
+    EXPECT_EQ(two_suffix.find("\"waiting_for_robot\""), std::string::npos);
+
+    ParsedPersonTruth p3{};
+    ASSERT_TRUE(parsePersonTruthJson(
+        "{\"sim_time_ns\":3100000000,\"id\":\"worker_stop\",\"model\":\"walking_person\","
+        "\"role\":\"person\",\"x\":4.0,\"y\":0.0,\"z\":0.0,\"yaw\":0.0,"
+        "\"vx\":0.0,\"vy\":0.0,\"speed_mps\":0.0,\"paused\":true,"
+        "\"yield_state\":\"waiting\",\"waiting_for_robot\":true}",
+        p3));
+    EXPECT_TRUE(p3.has_yield_state);
+    EXPECT_EQ(p3.yield_state, "waiting");
+    EXPECT_TRUE(p3.waiting_for_robot);
+    const std::string stop_suffix = formatPeopleTruthGtSuffix({p3});
+    EXPECT_NE(stop_suffix.find("\"yield_state\":\"waiting\",\"waiting_for_robot\":true"), std::string::npos);
 
     GroundTruthJsonFormatter gt_fmt;
     const std::string        gt0 = gt_fmt.format(1000000000LL, gz::math::Pose3d(1.0, -2.0, 0.0, 0.0, 0.0, 0.0), 0.02);

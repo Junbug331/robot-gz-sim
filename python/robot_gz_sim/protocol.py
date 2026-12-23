@@ -353,6 +353,8 @@ class PersonTruth:
     actor_world_z: float | None = None
     actor_world_yaw: float | None = None
     actor_render_sim_time_ns: int | None = None
+    yield_state: str | None = None
+    waiting_for_robot: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -950,6 +952,14 @@ def _parse_people(raw_list: Any) -> tuple[PersonTruth, ...]:
                 actor_render_sim_time_ns=(
                     int(item["actor_render_sim_time_ns"])
                     if "actor_render_sim_time_ns" in item
+                    else None
+                ),
+                yield_state=(
+                    str(item["yield_state"]) if "yield_state" in item else None
+                ),
+                waiting_for_robot=(
+                    bool(item["waiting_for_robot"])
+                    if "waiting_for_robot" in item
                     else None
                 ),
             )

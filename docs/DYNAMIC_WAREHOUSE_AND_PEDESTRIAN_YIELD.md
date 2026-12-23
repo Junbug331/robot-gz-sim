@@ -15,6 +15,9 @@ worlds remain unchanged.
 | Tag | Type | Default | Meaning |
 |---|---|---|---|
 | `<yield_enabled>` | bool | `false` | Enables reactive yield, stop, detour, and path rejoin around tracked robots |
+| `<stop_on_robot_ahead>` | bool | `false` | Pure stop-and-wait rule: stops on the person's walking line when any robot's true Gazebo collision body stands within `<stop_ahead_distance_m>` ahead (no detouring), waits, and resumes when clear. Uses live ECM collision primitives (not robot config) for any robot model; defaults `<publish_truth>` to `true` and writes `yield_state` (`"waiting"` / `"nominal"`) and `waiting_for_robot` into `person_truth` and `ground_truth.people[]` |
+| `<stop_ahead_distance_m>` | double | `0.40` | Surface-to-surface stop clearance (m) ahead along the person's walking line when `<stop_on_robot_ahead>` is `true` |
+| `<stop_release_hysteresis_m>` | double | `0.05` | Extra clearance margin (m) beyond `<stop_ahead_distance_m>` before resuming after stopping |
 | `<yield_robot_models>` | string (CSV) | auto-detect common robot models | Comma-separated robot model names (or `<name>_<suffix>` fleet instances); defaults include `lifter_amr`, `trolley_cart`, `moons`, `leadshine1`, `generic_diff_drive`, and sibling profiles |
 | `<yield_stop_radius_m>` | double | `1.15` | Forward lookahead distance (m) ahead of robot OBB where deceleration begins |
 | `<yield_detour_offset_m>` | double | `0.95` | Minimum lateral offset (m) from nominal path when stepping around a stationary robot |

@@ -138,6 +138,13 @@ struct WalkingPersonConfig
 
     // Opt-in reactive pedestrian yield, detour, and event-trigger parameters.
     bool   yield_enabled                        = false;
+    // Opt-in pure stop-and-wait rule: stop when a robot's true body stands within
+    // stop_ahead_distance_m ahead on the person's walking line, wait, and walk on when free.
+    bool   stop_on_robot_ahead                  = false;
+    double stop_ahead_distance_m                = 0.40;
+    double stop_release_hysteresis_m            = 0.05;
+    double person_front_extent_m                = 0.0;  // 0.0 => auto from model colliders / yield_person_radius_m
+    double person_half_width_m                  = 0.0;  // 0.0 => auto from model colliders / yield_person_radius_m
     double yield_stop_radius_m                  = 1.15;
     double yield_detour_offset_m                = 0.95;
     double yield_robot_half_length_m            = 0.68;
@@ -183,6 +190,10 @@ struct RobotObstacle2D
     double world_vy_mps        = 0.0;
     double world_yaw_rate_rad_s = 0.0;
     std::string_view model_name{};
+    // Center offset of the robot's true collision 2D OBB in the robot frame [m].
+    // Default (0, 0) preserves symmetric legacy boxes; ECM true-body extraction sets exact offset.
+    double body_center_x_m     = 0.0;
+    double body_center_y_m     = 0.0;
 };
 
 struct WalkingPersonTriggerRecord
@@ -271,6 +282,8 @@ inline bool isRobotObstacleValid(const RobotObstacle2D &obs)
     return std::isfinite(obs.world_t_robot_x_m) &&
            std::isfinite(obs.world_t_robot_y_m) &&
            std::isfinite(obs.world_yaw_robot_rad) &&
+           std::isfinite(obs.body_center_x_m) &&
+           std::isfinite(obs.body_center_y_m) &&
            std::isfinite(obs.half_length_m) && obs.half_length_m > 0.0 &&
            std::isfinite(obs.half_width_m) && obs.half_width_m > 0.0;
 }
@@ -355,8 +368,8 @@ inline double signedDistanceToRobotObb2D(double world_pt_query_x_m,
     const double sin_yaw          = std::sin(obs.world_yaw_robot_rad);
     const double robot_pt_q_x_m   = cos_yaw * world_dx_m + sin_yaw * world_dy_m;
     const double robot_pt_q_y_m   = -sin_yaw * world_dx_m + cos_yaw * world_dy_m;
-    const double excess_x_m       = std::abs(robot_pt_q_x_m) - obs.half_length_m;
-    const double excess_y_m       = std::abs(robot_pt_q_y_m) - obs.half_width_m;
+    const double excess_x_m       = std::abs(robot_pt_q_x_m - obs.body_center_x_m) - obs.half_length_m;
+    const double excess_y_m       = std::abs(robot_pt_q_y_m - obs.body_center_y_m) - obs.half_width_m;
     if (excess_x_m > 0.0 || excess_y_m > 0.0)
     {
         return std::hypot(std::max(excess_x_m, 0.0), std::max(excess_y_m, 0.0));
