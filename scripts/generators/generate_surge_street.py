@@ -128,6 +128,26 @@ def _static_boxes() -> list[tuple[str, float, float, float, float, float, str]]:
     return boxes
 
 
+def _col_box_4f(name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float) -> str:
+    return (
+        f'        <collision name="{name}">\n'
+        f'          <pose>{cx:.4f} {cy:.4f} {cz:.4f} 0 0 0</pose>\n'
+        f'          <geometry><box><size>{sx:.4f} {sy:.4f} {sz:.4f}</size></box></geometry>\n'
+        f'        </collision>'
+    )
+
+
+def _vis_box_4f(name: str, cx: float, cy: float, cz: float, sx: float, sy: float, sz: float, rgba: str) -> str:
+    return (
+        f'        <visual name="{name}">\n'
+        f'          <pose>{cx:.4f} {cy:.4f} {cz:.4f} 0 0 0</pose>\n'
+        f'          <geometry><box><size>{sx:.4f} {sy:.4f} {sz:.4f}</size></box></geometry>\n'
+        f'          <material><ambient>{rgba}</ambient><diffuse>{rgba}</diffuse>'
+        f'<specular>0.06 0.06 0.06 1</specular></material>\n'
+        f'        </visual>'
+    )
+
+
 def _render_static_hall_xml() -> str:
     parts: list[str] = []
     for name, x0, x1, y0, y1, h, rgba in _static_boxes():
@@ -136,8 +156,8 @@ def _render_static_hall_xml() -> str:
         sx = x1 - x0
         sy = y1 - y0
         cz = 0.5 * h
-        parts.append(base._col_box_xml(f"{name}_col", cx, cy, cz, sx, sy, h))
-        parts.append(base._vis_box_xml(f"{name}_vis", cx, cy, cz, sx, sy, h, rgba))
+        parts.append(_col_box_4f(f"{name}_col", cx, cy, cz, sx, sy, h))
+        parts.append(_vis_box_4f(f"{name}_vis", cx, cy, cz, sx, sy, h, rgba))
     return f"""    <model name="surge_street_static">
       <static>true</static>
       <link name="structures">

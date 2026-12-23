@@ -101,13 +101,13 @@ class TestSurgeStreetWorld(unittest.TestCase):
         base_static = ET.tostring(
             next(m for m in ET.fromstring(base_sdf).findall(".//model") if m.attrib["name"] == "surge_street_static"),
             encoding="unicode",
-        )
+        ).strip()
         for v in gen.ALL_VARIANTS:
             sdf, _ = gen.build_variant(v)
             v_static = ET.tostring(
                 next(m for m in ET.fromstring(sdf).findall(".//model") if m.attrib["name"] == "surge_street_static"),
                 encoding="unicode",
-            )
+            ).strip()
             self.assertEqual(base_static, v_static, f"static hall drifted in {v}")
 
     def test_pallet_blocks_aisle_140_and_people_have_requested_body_and_triggers(self) -> None:
