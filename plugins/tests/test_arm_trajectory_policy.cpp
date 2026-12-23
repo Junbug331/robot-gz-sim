@@ -324,4 +324,77 @@ TEST(ArmTrajectoryPolicy, PostStopHasZeroCreepAndDisabledVelocityNoiseNeverSetsM
     EXPECT_FALSE(ctrl.moving());
 }
 
+TEST(ArmTrajectoryPolicy, OvertravelAllowsEnableHoldAndInwardRecoveryWhileFaultingOutward)
+{
+    ArmControllerConfig cfg;
+    cfg.init_pos_rad     = {0.0, -35.0 * kDeg, 35.0 * kDeg, 0.0, 0.0};
+    cfg.min_rad          = {-110.0 * kDeg, -100.0 * kDeg, -96.8 * kDeg, -95.0 * kDeg, -157.2 * kDeg};
+    cfg.max_rad          = {+110.0 * kDeg, +100.0 * kDeg, +96.8 * kDeg, +95.0 * kDeg, +162.8 * kDeg};
+    cfg.max_vel_rad_s    = std::vector<double>(5, 270.0 * kDeg);
+    cfg.max_accel_rad_s2 = std::vector<double>(5, 360.0 * kDeg);
+    cfg.kp               = 25.0;
+    cfg.overtravel_rad   = 6.0 * kDeg;
+
+    ArmTrajectoryController ctrl;
+    ctrl.configure(cfg);
+
+    // Real SO-ARM101 sagged rest pose: lift = -102.8 deg (past -100), elbow = +97.1 deg (past +96.8).
+    std::vector<double> q = {0.0, -102.8 * kDeg, 97.1 * kDeg, 0.0, 0.0};
+    std::vector<double> v(5, 0.0);
+    std::vector<double> v_cmd;
+    std::string         why;
+
+    // Beyond 6 deg overtravel (-106.5 deg) must be refused on Enable.
+    auto too_far = q;
+    too_far[1]   = -106.5 * kDeg;
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, too_far, why));
+    EXPECT_FALSE(ctrl.enabled());
+
+    // Within 6 deg overtravel: Enable succeeds and holds exact sagged pose without snapping back.
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdEnable, 0.0, {}, q, why)) << why;
+    EXPECT_TRUE(ctrl.enabled());
+    EXPECT_NEAR(ctrl.qRef()[1], -102.8 * kDeg, 1e-9);
+    EXPECT_NEAR(ctrl.qRef()[2], +97.1 * kDeg, 1e-9);
+    ctrl.step(0.001, q, v, v_cmd);
+    EXPECT_NEAR(v_cmd[1], 0.0, 1e-9);
+    EXPECT_NEAR(v_cmd[2], 0.0, 1e-9);
+
+    // Moving another joint (pan) while holding sagged lift/elbow in place succeeds.
+    auto hold_and_pan = q;
+    hold_and_pan[0]   = 15.0 * kDeg;
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.3, hold_and_pan, q, why)) << why;
+    EXPECT_FALSE(ctrl.fault());
+
+    // Moving further outward on a sagged joint (-103.5 deg < -102.8 deg) latches FAULT.
+    auto outward = q;
+    outward[1]   = -103.5 * kDeg;
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.3, outward, q, why));
+    EXPECT_TRUE(ctrl.fault());
+
+    // Clear fault while still resting at sagged pose, then bring both joints inward into soft limits.
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdClearFault, 0.0, {}, q, why)) << why;
+    EXPECT_FALSE(ctrl.fault());
+    EXPECT_NEAR(ctrl.qRef()[1], -102.8 * kDeg, 1e-9);
+
+    std::vector<double> inward = {0.0, -90.0 * kDeg, 85.0 * kDeg, 0.0, 0.0};
+    ASSERT_TRUE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.3, inward, q, why)) << why;
+    for (int step = 0; step < 2000; ++step)
+    {
+        ctrl.step(0.001, q, v, v_cmd);
+        for (std::size_t i = 0; i < 5; ++i)
+        {
+            q[i] += v_cmd[i] * 0.001;
+            v[i] = v_cmd[i];
+        }
+    }
+    EXPECT_NEAR(q[1], -90.0 * kDeg, 1e-3);
+    EXPECT_NEAR(q[2], +85.0 * kDeg, 1e-3);
+
+    // Once back inside soft limits, commanding outside (-100.5 deg) must still latch FAULT.
+    auto back_out = q;
+    back_out[1]   = -100.5 * kDeg;
+    EXPECT_FALSE(ctrl.applyCommand(kPluginArmCmdMoveJoints, 0.3, back_out, q, why));
+    EXPECT_TRUE(ctrl.fault());
+}
+
 }  // namespace

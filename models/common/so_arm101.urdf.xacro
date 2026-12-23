@@ -42,7 +42,7 @@
     <link name="arm_base_link">
       <inertial>
         <origin xyz="0.0137179 -5.19711e-05 0.0334843" rpy="0 0 0"/>
-        <mass value="0.147"/>
+        <mass value="0.160"/>
         <inertia ixx="0.000114686" ixy="-4.59787e-07" ixz="4.97151e-06" iyy="0.000136117" iyz="9.75275e-08" izz="0.000130364"/>
       </inertial>
       <visual name="so101_base_motor_holder">
@@ -84,7 +84,7 @@
     <link name="shoulder_link">
       <inertial>
         <origin xyz="-0.0307604 -1.66727e-05 -0.0252713" rpy="0 0 0"/>
-        <mass value="0.100006"/>
+        <mass value="0.109"/>
         <inertia ixx="8.3759e-05" ixy="7.55525e-08" ixz="-1.16342e-06" iyy="8.10403e-05" iyz="1.54663e-07" izz="2.39783e-05"/>
       </inertial>
       <visual name="so101_shoulder_servo">
@@ -116,14 +116,14 @@
       <child link="shoulder_link"/>
       <origin xyz="0.0388353 -8.97657e-09 0.0624" rpy="3.14159265359 0 -3.14159265359"/>
       <axis xyz="0 0 1"/>
-      <limit lower="-1.91986" upper="1.91986" effort="2.94" velocity="4.71"/>
+      <limit lower="-2.02458" upper="2.02458" effort="2.94" velocity="4.71"/>
       <dynamics damping="0.15" friction="0.02"/>
     </joint>
 
     <link name="upper_arm_link">
       <inertial>
         <origin xyz="-0.0898471 -0.00838224 0.0184089" rpy="0 0 0"/>
-        <mass value="0.103"/>
+        <mass value="0.112"/>
         <inertia ixx="4.08002e-05" ixy="-1.97819e-05" ixz="-4.03016e-08" iyy="0.000147318" iyz="8.97326e-09" izz="0.000142487"/>
       </inertial>
       <visual name="so101_upper_servo">
@@ -150,14 +150,14 @@
       <child link="upper_arm_link"/>
       <origin xyz="-0.0303992 -0.0182778 -0.0542" rpy="-1.57079632679 -1.57079632679 0"/>
       <axis xyz="0 0 1"/>
-      <limit lower="-1.74533" upper="1.74533" effort="2.94" velocity="4.71"/>
+      <limit lower="-1.85005" upper="1.85005" effort="2.94" velocity="4.71"/>
       <dynamics damping="0.18" friction="0.02"/>
     </joint>
 
     <link name="lower_arm_link">
       <inertial>
         <origin xyz="-0.0980701 0.00324376 0.0182831" rpy="0 0 0"/>
-        <mass value="0.104"/>
+        <mass value="0.114"/>
         <inertia ixx="2.87438e-05" ixy="7.41152e-06" ixz="1.26409e-06" iyy="0.000159844" iyz="-4.90188e-08" izz="0.00014529"/>
       </inertial>
       <visual name="so101_under_arm">
@@ -189,14 +189,14 @@
       <child link="lower_arm_link"/>
       <origin xyz="-0.11257 -0.028 0.0" rpy="0 0 1.57079632679"/>
       <axis xyz="0 0 1"/>
-      <limit lower="-1.69" upper="1.69" effort="2.94" velocity="4.71"/>
+      <limit lower="-1.79420" upper="1.79420" effort="2.94" velocity="4.71"/>
       <dynamics damping="0.15" friction="0.02"/>
     </joint>
 
     <link name="wrist_link">
       <inertial>
         <origin xyz="-0.000103312 -0.0386143 0.0281156" rpy="0 0 0"/>
-        <mass value="0.079"/>
+        <mass value="0.086"/>
         <inertia ixx="3.68263e-05" ixy="1.7893e-08" ixz="-5.28128e-08" iyy="2.5391e-05" iyz="3.6412e-06" izz="2.1e-05"/>
       </inertial>
       <visual name="so101_wrist_servo">
@@ -223,14 +223,14 @@
       <child link="wrist_link"/>
       <origin xyz="-0.1349 0.0052 0.0" rpy="0 0 -1.57079632679"/>
       <axis xyz="0 0 1"/>
-      <limit lower="-1.65806" upper="1.65806" effort="2.94" velocity="4.71"/>
+      <limit lower="-1.76278" upper="1.76278" effort="2.94" velocity="4.71"/>
       <dynamics damping="0.12" friction="0.02"/>
     </joint>
 
     <link name="gripper_link">
       <inertial>
         <origin xyz="0.000213627 0.000245138 -0.025187" rpy="0 0 0"/>
-        <mass value="0.087"/>
+        <mass value="0.097"/>
         <inertia ixx="2.75087e-05" ixy="-3.35241e-07" ixz="-5.7352e-06" iyy="4.33657e-05" iyz="-5.17847e-08" izz="3.45059e-05"/>
       </inertial>
       <visual name="so101_gripper_servo">
@@ -268,7 +268,7 @@
       <child link="gripper_link"/>
       <origin xyz="0.0 -0.0611 0.0181" rpy="1.57079632679 0.0486795 3.14159265359"/>
       <axis xyz="0 0 1"/>
-      <limit lower="-2.74385" upper="2.84121" effort="2.94" velocity="4.71"/>
+      <limit lower="-2.84857" upper="2.94593" effort="2.94" velocity="4.71"/>
       <dynamics damping="0.10" friction="0.02"/>
     </joint>
 
@@ -350,6 +350,7 @@
           <init_pos_deg>${arm_init_pos_deg}</init_pos_deg>
           <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
           <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
+          <overtravel_deg>6.0</overtravel_deg>
           <max_vel_deg_s>270.0 270.0 270.0 270.0 270.0</max_vel_deg_s>
           <max_accel_deg_s2>360.0 360.0 360.0 360.0 360.0</max_accel_deg_s2>
           <kp>25.0</kp>

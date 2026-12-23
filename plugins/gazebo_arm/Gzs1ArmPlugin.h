@@ -52,8 +52,10 @@ private:
     std::vector<gz::sim::Entity> joints_;
     ArmControllerConfig          cfg_;
     ArmTrajectoryController      controller_;
-    bool                         use_torque_control_ = false;
-    bool                         prev_safety_stop_   = false;
+    bool                         use_torque_control_      = false;
+    bool                         freewheel_when_disabled_ = false;
+    bool                         prev_freewheel_          = false;
+    bool                         prev_safety_stop_        = false;
     ArmJointTorqueConfig         torque_cfg_{};
     ArmJointTorqueController     torque_ctrl_{};
     std::vector<double>          last_effort_nm_;

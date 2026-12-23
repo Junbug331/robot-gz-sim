@@ -98,7 +98,11 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
         if (sdf->HasElement("max_vel_deg_s")) vel_deg_str = sdf->Get<std::string>("max_vel_deg_s");
         if (sdf->HasElement("max_accel_deg_s2")) acc_deg_str = sdf->Get<std::string>("max_accel_deg_s2");
         if (sdf->HasElement("kp")) cfg_.kp = std::max(1.0, sdf->Get<double>("kp"));
+        if (sdf->HasElement("overtravel_deg"))
+            cfg_.overtravel_rad = std::max(0.0, sdf->Get<double>("overtravel_deg")) * kDegToRad;
         if (sdf->HasElement("use_torque_control")) use_torque_control_ = sdf->Get<bool>("use_torque_control");
+        if (sdf->HasElement("freewheel_when_disabled"))
+            freewheel_when_disabled_ = sdf->Get<bool>("freewheel_when_disabled");
         if (sdf->HasElement("torque_kp")) torque_kp_str = sdf->Get<std::string>("torque_kp");
         if (sdf->HasElement("torque_kd")) torque_kd_str = sdf->Get<std::string>("torque_kd");
         if (sdf->HasElement("torque_ki")) torque_ki_str = sdf->Get<std::string>("torque_ki");
@@ -148,6 +152,7 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     cfg_.max_vel_rad_s    = parseDegList(vel_deg_str, n, 180.0);
     cfg_.max_accel_rad_s2 = parseDegList(acc_deg_str, n, 180.0);
     controller_.configure(cfg_);
+    prev_freewheel_   = false;
     prev_safety_stop_ = false;
     last_effort_nm_.assign(n, 0.0);
     if (use_torque_control_)
@@ -239,6 +244,7 @@ void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentM
         pending_cmds_.clear();
     }
     controller_.resetToInit();
+    prev_freewheel_   = false;
     prev_safety_stop_ = false;
     if (use_torque_control_) torque_ctrl_.reset();
     last_effort_nm_.assign(joints_.size(), 0.0);
@@ -379,15 +385,32 @@ void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityCo
     controller_.step(dt_s, q_meas, q_vel, v_cmd);
     if (use_torque_control_)
     {
-        const bool safety_stop = controller_.protectiveStop() || controller_.eStop() || controller_.fault() ||
-                                 self_collision_protective_stop_;
-        if (safety_stop && !prev_safety_stop_) torque_ctrl_.reset();
-        prev_safety_stop_ = safety_stop;
-
-        torque_ctrl_.step(dt_s, controller_.qRef(), controller_.qDotRef(), q_meas, q_vel, last_effort_nm_);
-        for (std::size_t i = 0; i < n; ++i)
+        const bool freewheel = freewheel_when_disabled_ && !controller_.enabled() && !controller_.braking();
+        if (freewheel)
         {
-            ecm.SetComponentData<gz::sim::components::JointForceCmd>(joints_[i], {last_effort_nm_[i]});
+            if (!prev_freewheel_) torque_ctrl_.reset();
+            prev_freewheel_   = true;
+            prev_safety_stop_ = false;
+            last_effort_nm_.assign(n, 0.0);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                ecm.SetComponentData<gz::sim::components::JointForceCmd>(joints_[i], {0.0});
+            }
+        }
+        else
+        {
+            if (prev_freewheel_) torque_ctrl_.reset();
+            prev_freewheel_        = false;
+            const bool safety_stop = controller_.protectiveStop() || controller_.eStop() || controller_.fault() ||
+                                     self_collision_protective_stop_;
+            if (safety_stop && !prev_safety_stop_) torque_ctrl_.reset();
+            prev_safety_stop_ = safety_stop;
+
+            torque_ctrl_.step(dt_s, controller_.qRef(), controller_.qDotRef(), q_meas, q_vel, last_effort_nm_);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                ecm.SetComponentData<gz::sim::components::JointForceCmd>(joints_[i], {last_effort_nm_[i]});
+            }
         }
     }
     else
