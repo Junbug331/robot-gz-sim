@@ -319,9 +319,9 @@ def _corridor_walls_xml() -> str:
     dado_h, stripe_h = 1.35, 0.08
     upper_h = WALL_H_M - dado_h - stripe_h
     upper_cz = dado_h + stripe_h + 0.5 * upper_h
-    dado_rgba = "0.56 0.58 0.60 1"
-    stripe_rgba = "0.24 0.36 0.52 1"
-    upper_rgba = "0.78 0.80 0.82 1"
+    dado_rgba = "0.46 0.48 0.50 1"
+    stripe_rgba = "0.22 0.34 0.48 1"
+    upper_rgba = "0.62 0.64 0.66 1"
     parts: list[str] = []
     wt = base.WALL_THICK_M
     for i in range(4):
@@ -365,34 +365,35 @@ def build_world(preset: SpeedPreset) -> tuple[str, dict]:
     walls_xml = _corridor_walls_xml()
     person_xml = _render_094225z_person_xml(preset, waypoints)
 
-    # Soft diffused corridor lighting + brighter point lights beneath the east LED panels.
+    # Matte indoor corridor lighting: walls/ceiling/floor stay around RGB 110..175 in raw render
+    # (never clipping >= 235), so ONLY the emissive ceiling LED panels drive pixel-based AE/AWB jumps.
     lights_xml = """    <light type="directional" name="sun">
       <cast_shadows>false</cast_shadows>
       <pose>4 0 12 0 0 0</pose>
-      <diffuse>0.72 0.72 0.70 1</diffuse>
-      <specular>0.10 0.10 0.10 1</specular>
+      <diffuse>0.34 0.34 0.32 1</diffuse>
+      <specular>0.04 0.04 0.04 1</specular>
       <direction>-0.20 0.18 -0.96</direction>
     </light>
     <light type="point" name="west_corridor_light">
       <cast_shadows>false</cast_shadows>
       <pose>1.00 0.00 3.05 0 0 0</pose>
-      <diffuse>0.42 0.41 0.39 1</diffuse>
-      <specular>0.06 0.06 0.06 1</specular>
-      <attenuation><range>18</range><constant>0.55</constant><linear>0.05</linear><quadratic>0.003</quadratic></attenuation>
+      <diffuse>0.30 0.29 0.27 1</diffuse>
+      <specular>0.03 0.03 0.03 1</specular>
+      <attenuation><range>18</range><constant>0.60</constant><linear>0.05</linear><quadratic>0.003</quadratic></attenuation>
     </light>
     <light type="point" name="east_led_panel_1_light">
       <cast_shadows>false</cast_shadows>
       <pose>8.40 -0.10 3.05 0 0 0</pose>
-      <diffuse>0.68 0.72 0.76 1</diffuse>
-      <specular>0.12 0.12 0.12 1</specular>
-      <attenuation><range>16</range><constant>0.35</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <diffuse>0.42 0.45 0.48 1</diffuse>
+      <specular>0.06 0.06 0.06 1</specular>
+      <attenuation><range>16</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>
     <light type="point" name="east_led_panel_2_light">
       <cast_shadows>false</cast_shadows>
       <pose>11.60 -0.10 3.05 0 0 0</pose>
-      <diffuse>0.64 0.68 0.72 1</diffuse>
-      <specular>0.12 0.12 0.12 1</specular>
-      <attenuation><range>16</range><constant>0.38</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <diffuse>0.40 0.43 0.46 1</diffuse>
+      <specular>0.06 0.06 0.06 1</specular>
+      <attenuation><range>16</range><constant>0.48</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>"""
 
     sdf = f"""<?xml version="1.0"?>
@@ -412,8 +413,8 @@ def build_world(preset: SpeedPreset) -> tuple[str, dict]:
     <plugin filename="libContactMonitorPlugin.so" name="gazebo_sim::ContactMonitorPlugin"/>
 
     <scene>
-      <ambient>0.54 0.54 0.54 1</ambient>
-      <background>0.42 0.44 0.46 1</background>
+      <ambient>0.40 0.40 0.40 1</ambient>
+      <background>0.38 0.40 0.42 1</background>
       <grid>false</grid>
     </scene>
 
