@@ -219,23 +219,52 @@
         <material name="omx_finger_orange"><color rgba="0.88 0.36 0.10 1.0"/></material>
       </visual>
       <!-- Convex boxes fit to gripper_left_palm.stl (<= 0.95 mm max inside error):
-           Z-staggered rack boxes keep +0.4 mm L-vs-R clearance at q=-0.010 m;
-           unnamed front pad keeps inner face at y=-0.001 m -> exact [20, 78] mm span. -->
-      <collision name="gripper_left_palm_upper_col">
-        <origin xyz="-0.00635 0.00825 0.01475" rpy="0 0 0"/>
-        <geometry><box size="0.0337 0.0389 0.0285"/></geometry>
+           Z-staggered racks end at x=4.0 mm (+0.4 mm L-vs-R clearance at q=-0.010 m), outer ear
+           flange stays at y>=5.1 mm, 6 stepped ribs follow the sloped inner shoulder (x=4..22 mm),
+           and flat gripping pads run x=22..65 mm at y=-1.0 mm -> exact [20, 78] mm span. -->
+      <collision name="gripper_left_rack_upper_col">
+        <origin xyz="-0.00960 0.00825 0.01475" rpy="0 0 0"/>
+        <geometry><box size="0.0272 0.0389 0.0285"/></geometry>
       </collision>
-      <collision name="gripper_left_palm_lower_col">
-        <origin xyz="-0.00635 0.00865 -0.01425" rpy="0 0 0"/>
-        <geometry><box size="0.0337 0.0381 0.0295"/></geometry>
+      <collision name="gripper_left_rack_lower_col">
+        <origin xyz="-0.00960 0.00865 -0.01425" rpy="0 0 0"/>
+        <geometry><box size="0.0272 0.0381 0.0295"/></geometry>
       </collision>
-      <collision name="gripper_left_shoulder_col">
-        <origin xyz="0.0200 0.0085 0.0" rpy="0 0 0"/>
-        <geometry><box size="0.0190 0.0240 0.0350"/></geometry>
+      <collision name="gripper_left_outer_ear_col">
+        <origin xyz="0.00460 0.01065 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0012 0.0111 0.0532"/></geometry>
       </collision>
-      <collision>
-        <origin xyz="0.0425 0.00775 0.0" rpy="0 0 0"/>
-        <geometry><box size="0.0450 0.0175 0.0330"/></geometry>
+      <collision name="gripper_left_rib_0_col">
+        <origin xyz="0.00550 0.00940 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0364 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_left_rib_1_col">
+        <origin xyz="0.00850 0.00845 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0315 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_left_rib_2_col">
+        <origin xyz="0.01150 0.00860 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0292 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_left_rib_3_col">
+        <origin xyz="0.01450 0.00880 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0268 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_left_rib_4_col">
+        <origin xyz="0.01750 0.00895 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0243 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_left_rib_5_col">
+        <origin xyz="0.02050 0.00915 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0219 0.0344"/></geometry>
+      </collision>
+      <collision name="gripper_left_pad_rear_col">
+        <origin xyz="0.03025 0.00905 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0165 0.0201 0.0338"/></geometry>
+      </collision>
+      <collision name="gripper_left_pad_front_col">
+        <origin xyz="0.05175 0.00625 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0265 0.0145 0.0300"/></geometry>
       </collision>
     </link>
     <joint name="gripper_left_joint" type="prismatic">
@@ -264,22 +293,50 @@
         <geometry><mesh filename="${omx_mesh_root}/open_manipulator_x/gripper_right_palm.stl" scale="0.001 0.001 0.001"/></geometry>
         <material name="omx_finger_orange"/>
       </visual>
-      <!-- Convex boxes fit to gripper_right_palm.stl (exact mirror of left palm; inner pad face at y=+0.001 m). -->
-      <collision name="gripper_right_palm_upper_col">
-        <origin xyz="-0.00635 -0.00865 0.01425" rpy="0 0 0"/>
-        <geometry><box size="0.0337 0.0381 0.0295"/></geometry>
+      <!-- Convex boxes fit to gripper_right_palm.stl (exact y/z mirror of left finger; flat pad x=22..65 mm at y=+1.0 mm). -->
+      <collision name="gripper_right_rack_upper_col">
+        <origin xyz="-0.00960 -0.00865 0.01425" rpy="0 0 0"/>
+        <geometry><box size="0.0272 0.0381 0.0295"/></geometry>
       </collision>
-      <collision name="gripper_right_palm_lower_col">
-        <origin xyz="-0.00635 -0.00825 -0.01475" rpy="0 0 0"/>
-        <geometry><box size="0.0337 0.0389 0.0285"/></geometry>
+      <collision name="gripper_right_rack_lower_col">
+        <origin xyz="-0.00960 -0.00825 -0.01475" rpy="0 0 0"/>
+        <geometry><box size="0.0272 0.0389 0.0285"/></geometry>
       </collision>
-      <collision name="gripper_right_shoulder_col">
-        <origin xyz="0.0200 -0.0085 0.0" rpy="0 0 0"/>
-        <geometry><box size="0.0190 0.0240 0.0350"/></geometry>
+      <collision name="gripper_right_outer_ear_col">
+        <origin xyz="0.00460 -0.01065 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0012 0.0111 0.0532"/></geometry>
       </collision>
-      <collision>
-        <origin xyz="0.0425 -0.00775 0.0" rpy="0 0 0"/>
-        <geometry><box size="0.0450 0.0175 0.0330"/></geometry>
+      <collision name="gripper_right_rib_0_col">
+        <origin xyz="0.00550 -0.00940 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0364 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_right_rib_1_col">
+        <origin xyz="0.00850 -0.00845 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0315 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_right_rib_2_col">
+        <origin xyz="0.01150 -0.00860 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0292 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_right_rib_3_col">
+        <origin xyz="0.01450 -0.00880 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0268 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_right_rib_4_col">
+        <origin xyz="0.01750 -0.00895 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0243 0.0350"/></geometry>
+      </collision>
+      <collision name="gripper_right_rib_5_col">
+        <origin xyz="0.02050 -0.00915 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0030 0.0219 0.0344"/></geometry>
+      </collision>
+      <collision name="gripper_right_pad_rear_col">
+        <origin xyz="0.03025 -0.00905 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0165 0.0201 0.0338"/></geometry>
+      </collision>
+      <collision name="gripper_right_pad_front_col">
+        <origin xyz="0.05175 -0.00625 0.0" rpy="0 0 0"/>
+        <geometry><box size="0.0265 0.0145 0.0300"/></geometry>
       </collision>
     </link>
     <joint name="gripper_right_joint" type="prismatic">

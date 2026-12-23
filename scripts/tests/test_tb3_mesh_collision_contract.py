@@ -330,12 +330,19 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
                     0.2,
                     f"OMX gripper_left/right boxes overlap or touch at q=-0.010m: gap=({gx:.2f},{gy:.2f},{gz:.2f}) mm",
                 )
-        # Front gripping pad (x > 25 mm) inner faces stay at y = -1.0 / +1.0 mm -> exact [20, 78] mm span.
-        front_l = [b for b in gl if b[3] >= 60.0]
-        front_r = [b for b in gr if b[3] >= 60.0]
+        # Front gripping pad (x >= 22 mm) stays strictly flat at y = -1.0 / +1.0 mm -> exact [20, 78] mm span,
+        # with no shoulder protrusion inward past the pad and no inner rack face extending past x = 4.0 mm.
+        front_l = [b for b in gl if b[3] > 22.0 + 1e-6]
+        front_r = [b for b in gr if b[3] > 22.0 + 1e-6]
         self.assertTrue(front_l and front_r)
         self.assertAlmostEqual(min(b[1] for b in front_l), -1.0, places=3)
         self.assertAlmostEqual(max(b[4] for b in front_r), 1.0, places=3)
+        for b in gl:
+            if max(abs(b[2]), abs(b[5])) > 17.5 + 1e-6 and b[1] < 0.0:
+                self.assertLessEqual(b[3], 4.0 + 1e-6, f"Left inner rack box protrudes past x=4 mm: {b}")
+        for b in gr:
+            if max(abs(b[2]), abs(b[5])) > 17.5 + 1e-6 and b[4] > 0.0:
+                self.assertLessEqual(b[3], 4.0 + 1e-6, f"Right inner rack box protrudes past x=4 mm: {b}")
 
     def test_omx_link2_clears_lds_across_full_360_pan(self) -> None:
         omx_xacro = MODELS_DIR / "common" / "open_manipulator_x.urdf.xacro"
