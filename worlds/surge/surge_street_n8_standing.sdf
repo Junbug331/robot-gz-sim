@@ -808,111 +808,795 @@
         </visual>
         <collision name="aisle_wall_c0_col">
           <pose>44.0000 5.2000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
         </collision>
         <visual name="aisle_wall_c0_vis">
           <pose>44.0000 5.2000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
           <material><ambient>0.48 0.52 0.56 1</ambient><diffuse>0.48 0.52 0.56 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="aisle_wall_c1_col">
           <pose>44.0000 7.0000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
         </collision>
         <visual name="aisle_wall_c1_vis">
           <pose>44.0000 7.0000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
           <material><ambient>0.48 0.52 0.56 1</ambient><diffuse>0.48 0.52 0.56 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="aisle_wall_c2_col">
           <pose>44.0000 9.2000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
         </collision>
         <visual name="aisle_wall_c2_vis">
           <pose>44.0000 9.2000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
           <material><ambient>0.48 0.52 0.56 1</ambient><diffuse>0.48 0.52 0.56 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="aisle_wall_c3_col">
           <pose>44.0000 12.1000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
         </collision>
         <visual name="aisle_wall_c3_vis">
           <pose>44.0000 12.1000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
           <material><ambient>0.48 0.52 0.56 1</ambient><diffuse>0.48 0.52 0.56 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="shelf_lane_d0_col">
           <pose>21.0000 -5.3000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
         </collision>
         <visual name="shelf_lane_d0_vis">
           <pose>21.0000 -5.3000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
           <material><ambient>0.38 0.45 0.54 1</ambient><diffuse>0.38 0.45 0.54 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="shelf_lane_d1_col">
           <pose>21.0000 -6.7600 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
         </collision>
         <visual name="shelf_lane_d1_vis">
           <pose>21.0000 -6.7600 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
           <material><ambient>0.38 0.45 0.54 1</ambient><diffuse>0.38 0.45 0.54 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="shelf_lane_d2_col">
           <pose>21.0000 -8.4200 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
         </collision>
         <visual name="shelf_lane_d2_vis">
           <pose>21.0000 -8.4200 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
           <material><ambient>0.38 0.45 0.54 1</ambient><diffuse>0.38 0.45 0.54 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="shelf_lane_d3_col">
           <pose>21.0000 -10.3300 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
         </collision>
         <visual name="shelf_lane_d3_vis">
           <pose>21.0000 -10.3300 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.6000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.5000 2.2000</size></box></geometry>
           <material><ambient>0.38 0.45 0.54 1</ambient><diffuse>0.38 0.45 0.54 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="shelf_front_e_col">
           <pose>33.0000 -13.4000 1.1000 0 0 0</pose>
-          <geometry><box><size>4.0000 0.8000 2.2000</size></box></geometry>
+          <geometry><box><size>4.0000 0.7000 2.2000</size></box></geometry>
         </collision>
         <visual name="shelf_front_e_vis">
           <pose>33.0000 -13.4000 1.1000 0 0 0</pose>
-          <geometry><box><size>4.0000 0.8000 2.2000</size></box></geometry>
+          <geometry><box><size>4.0000 0.7000 2.2000</size></box></geometry>
           <material><ambient>0.38 0.45 0.54 1</ambient><diffuse>0.38 0.45 0.54 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="shelf_end_f1_col">
           <pose>43.0000 -7.4000 1.1000 0 0 0</pose>
-          <geometry><box><size>4.0000 0.8000 2.2000</size></box></geometry>
+          <geometry><box><size>4.0000 0.7000 2.2000</size></box></geometry>
         </collision>
         <visual name="shelf_end_f1_vis">
           <pose>43.0000 -7.4000 1.1000 0 0 0</pose>
-          <geometry><box><size>4.0000 0.8000 2.2000</size></box></geometry>
+          <geometry><box><size>4.0000 0.7000 2.2000</size></box></geometry>
           <material><ambient>0.38 0.45 0.54 1</ambient><diffuse>0.38 0.45 0.54 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="aisle3m_wall_south_col">
           <pose>54.0000 -12.7000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
         </collision>
         <visual name="aisle3m_wall_south_vis">
           <pose>54.0000 -12.7000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
           <material><ambient>0.48 0.52 0.56 1</ambient><diffuse>0.48 0.52 0.56 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
         <collision name="aisle3m_wall_north_col">
           <pose>54.0000 -9.3000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
         </collision>
         <visual name="aisle3m_wall_north_vis">
           <pose>54.0000 -9.3000 1.1000 0 0 0</pose>
-          <geometry><box><size>8.0000 0.4000 2.2000</size></box></geometry>
+          <geometry><box><size>8.0000 0.3000 2.2000</size></box></geometry>
           <material><ambient>0.48 0.52 0.56 1</ambient><diffuse>0.48 0.52 0.56 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c0_0_col">
+          <pose>40.0400 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c0_0_vis">
+          <pose>40.0400 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c0_1_col">
+          <pose>42.0200 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c0_1_vis">
+          <pose>42.0200 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c0_2_col">
+          <pose>44.0000 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c0_2_vis">
+          <pose>44.0000 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c0_3_col">
+          <pose>45.9800 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c0_3_vis">
+          <pose>45.9800 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c0_4_col">
+          <pose>47.9600 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c0_4_vis">
+          <pose>47.9600 5.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c1_0_col">
+          <pose>40.0400 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c1_0_vis">
+          <pose>40.0400 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c1_1_col">
+          <pose>42.0200 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c1_1_vis">
+          <pose>42.0200 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c1_2_col">
+          <pose>44.0000 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c1_2_vis">
+          <pose>44.0000 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c1_3_col">
+          <pose>45.9800 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c1_3_vis">
+          <pose>45.9800 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c1_4_col">
+          <pose>47.9600 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c1_4_vis">
+          <pose>47.9600 7.0000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c2_0_col">
+          <pose>40.0400 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c2_0_vis">
+          <pose>40.0400 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c2_1_col">
+          <pose>42.0200 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c2_1_vis">
+          <pose>42.0200 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c2_2_col">
+          <pose>44.0000 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c2_2_vis">
+          <pose>44.0000 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c2_3_col">
+          <pose>45.9800 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c2_3_vis">
+          <pose>45.9800 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c2_4_col">
+          <pose>47.9600 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c2_4_vis">
+          <pose>47.9600 9.2000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c3_0_col">
+          <pose>40.0400 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c3_0_vis">
+          <pose>40.0400 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c3_1_col">
+          <pose>42.0200 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c3_1_vis">
+          <pose>42.0200 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c3_2_col">
+          <pose>44.0000 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c3_2_vis">
+          <pose>44.0000 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c3_3_col">
+          <pose>45.9800 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c3_3_vis">
+          <pose>45.9800 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle_wall_c3_4_col">
+          <pose>47.9600 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle_wall_c3_4_vis">
+          <pose>47.9600 12.1000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d0_0_col">
+          <pose>17.0400 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d0_0_vis">
+          <pose>17.0400 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d0_1_col">
+          <pose>19.0200 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d0_1_vis">
+          <pose>19.0200 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d0_2_col">
+          <pose>21.0000 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d0_2_vis">
+          <pose>21.0000 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d0_3_col">
+          <pose>22.9800 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d0_3_vis">
+          <pose>22.9800 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d0_4_col">
+          <pose>24.9600 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d0_4_vis">
+          <pose>24.9600 -5.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d1_0_col">
+          <pose>17.0400 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d1_0_vis">
+          <pose>17.0400 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d1_1_col">
+          <pose>19.0200 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d1_1_vis">
+          <pose>19.0200 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d1_2_col">
+          <pose>21.0000 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d1_2_vis">
+          <pose>21.0000 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d1_3_col">
+          <pose>22.9800 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d1_3_vis">
+          <pose>22.9800 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d1_4_col">
+          <pose>24.9600 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d1_4_vis">
+          <pose>24.9600 -6.7600 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d2_0_col">
+          <pose>17.0400 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d2_0_vis">
+          <pose>17.0400 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d2_1_col">
+          <pose>19.0200 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d2_1_vis">
+          <pose>19.0200 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d2_2_col">
+          <pose>21.0000 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d2_2_vis">
+          <pose>21.0000 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d2_3_col">
+          <pose>22.9800 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d2_3_vis">
+          <pose>22.9800 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d2_4_col">
+          <pose>24.9600 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d2_4_vis">
+          <pose>24.9600 -8.4200 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d3_0_col">
+          <pose>17.0400 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d3_0_vis">
+          <pose>17.0400 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d3_1_col">
+          <pose>19.0200 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d3_1_vis">
+          <pose>19.0200 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d3_2_col">
+          <pose>21.0000 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d3_2_vis">
+          <pose>21.0000 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d3_3_col">
+          <pose>22.9800 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d3_3_vis">
+          <pose>22.9800 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_lane_d3_4_col">
+          <pose>24.9600 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_lane_d3_4_vis">
+          <pose>24.9600 -10.3300 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.6000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_front_e_0_col">
+          <pose>31.0400 -13.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_front_e_0_vis">
+          <pose>31.0400 -13.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_front_e_1_col">
+          <pose>33.0000 -13.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_front_e_1_vis">
+          <pose>33.0000 -13.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_front_e_2_col">
+          <pose>34.9600 -13.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_front_e_2_vis">
+          <pose>34.9600 -13.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_end_f1_0_col">
+          <pose>41.0400 -7.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_end_f1_0_vis">
+          <pose>41.0400 -7.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_end_f1_1_col">
+          <pose>43.0000 -7.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_end_f1_1_vis">
+          <pose>43.0000 -7.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_shelf_end_f1_2_col">
+          <pose>44.9600 -7.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_shelf_end_f1_2_vis">
+          <pose>44.9600 -7.4000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.8000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_south_0_col">
+          <pose>50.0400 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_south_0_vis">
+          <pose>50.0400 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_south_1_col">
+          <pose>52.0200 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_south_1_vis">
+          <pose>52.0200 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_south_2_col">
+          <pose>54.0000 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_south_2_vis">
+          <pose>54.0000 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_south_3_col">
+          <pose>55.9800 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_south_3_vis">
+          <pose>55.9800 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_south_4_col">
+          <pose>57.9600 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_south_4_vis">
+          <pose>57.9600 -12.7000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_north_0_col">
+          <pose>50.0400 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_north_0_vis">
+          <pose>50.0400 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_north_1_col">
+          <pose>52.0200 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_north_1_vis">
+          <pose>52.0200 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_north_2_col">
+          <pose>54.0000 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_north_2_vis">
+          <pose>54.0000 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_north_3_col">
+          <pose>55.9800 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_north_3_vis">
+          <pose>55.9800 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="post_aisle3m_wall_north_4_col">
+          <pose>57.9600 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+        </collision>
+        <visual name="post_aisle3m_wall_north_4_vis">
+          <pose>57.9600 -9.3000 1.1000 0 0 0</pose>
+          <geometry><box><size>0.0800 0.4000 2.2000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_0_col">
+          <pose>6.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_0_vis">
+          <pose>6.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_0_col">
+          <pose>6.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_0_vis">
+          <pose>6.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_1_col">
+          <pose>14.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_1_vis">
+          <pose>14.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_1_col">
+          <pose>14.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_1_vis">
+          <pose>14.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_2_col">
+          <pose>22.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_2_vis">
+          <pose>22.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_2_col">
+          <pose>22.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_2_vis">
+          <pose>22.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_3_col">
+          <pose>30.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_3_vis">
+          <pose>30.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_3_col">
+          <pose>30.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_3_vis">
+          <pose>30.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_4_col">
+          <pose>38.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_4_vis">
+          <pose>38.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_4_col">
+          <pose>38.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_4_vis">
+          <pose>38.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_5_col">
+          <pose>46.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_5_vis">
+          <pose>46.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_5_col">
+          <pose>46.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_5_vis">
+          <pose>46.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_n_6_col">
+          <pose>54.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_n_6_vis">
+          <pose>54.0000 14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_s_6_col">
+          <pose>54.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_s_6_vis">
+          <pose>54.0000 -14.8500 1.9000 0 0 0</pose>
+          <geometry><box><size>0.4000 0.3000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_w_0_col">
+          <pose>-1.8500 -8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_w_0_vis">
+          <pose>-1.8500 -8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_e_0_col">
+          <pose>61.8500 -8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_e_0_vis">
+          <pose>61.8500 -8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_w_1_col">
+          <pose>-1.8500 0.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_w_1_vis">
+          <pose>-1.8500 0.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_e_1_col">
+          <pose>61.8500 0.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_e_1_vis">
+          <pose>61.8500 0.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_w_2_col">
+          <pose>-1.8500 8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_w_2_vis">
+          <pose>-1.8500 8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
+        </visual>
+        <collision name="column_e_2_col">
+          <pose>61.8500 8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+        </collision>
+        <visual name="column_e_2_vis">
+          <pose>61.8500 8.0000 1.9000 0 0 0</pose>
+          <geometry><box><size>0.3000 0.4000 3.8000</size></box></geometry>
+          <material><ambient>0.75 0.35 0.10 1</ambient><diffuse>0.75 0.35 0.10 1</diffuse><specular>0.06 0.06 0.06 1</specular></material>
         </visual>
       </link>
     </model>
