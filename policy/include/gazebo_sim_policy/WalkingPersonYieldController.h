@@ -15,6 +15,20 @@ enum class WalkingYieldState
     Detouring = 2,
 };
 
+inline const char *walkingYieldStateName(WalkingYieldState st) noexcept
+{
+    switch (st)
+    {
+        case WalkingYieldState::Yielding:
+            return "waiting";
+        case WalkingYieldState::Detouring:
+            return "detouring";
+        case WalkingYieldState::Nominal:
+        default:
+            return "nominal";
+    }
+}
+
 // Stateful reactive controller layering opt-in obstacle yield, smooth lateral detour,
 // path rejoin, and proximity step-out trigger over WalkingPersonTrajectory.
 class WalkingPersonYieldController
@@ -81,6 +95,12 @@ public:
         }
     }
 
+    void setPersonBodyExtents(double front_extent_m, double half_width_m) noexcept
+    {
+        if (std::isfinite(front_extent_m) && front_extent_m > 0.0) cfg_.person_front_extent_m = front_extent_m;
+        if (std::isfinite(half_width_m) && half_width_m > 0.0) cfg_.person_half_width_m = half_width_m;
+    }
+
     WalkingPersonSample currentSample() const { return last_sample_; }
 
     WalkingPersonSample step(double dt_s, const std::vector<RobotObstacle2D> &robots)
@@ -95,7 +115,7 @@ public:
         }
 
         // Non-reactive fast path preserves exact bit-for-bit trajectory timing.
-        if (!cfg_.yield_enabled && !hasWalkingPersonEventTrigger(cfg_))
+        if (!cfg_.yield_enabled && !cfg_.stop_on_robot_ahead && !hasWalkingPersonEventTrigger(cfg_))
         {
             sim_time_s_ += dt_s;
             last_sample_ = trajectory_.sample(sim_time_s_);
@@ -150,10 +170,10 @@ private:
         constexpr double kSigns[2] = {-1.0, 1.0};
         for (double sx : kSigns)
         {
-            const double robot_pt_c_x_m = sx * obs.half_length_m;
+            const double robot_pt_c_x_m = obs.body_center_x_m + sx * obs.half_length_m;
             for (double sy : kSigns)
             {
-                const double robot_pt_c_y_m = sy * obs.half_width_m;
+                const double robot_pt_c_y_m = obs.body_center_y_m + sy * obs.half_width_m;
                 // world_pt_corner = world_t_robot + world_R_robot * robot_pt_corner
                 const double world_pt_c_x_m =
                     obs.world_t_robot_x_m + cos_r * robot_pt_c_x_m - sin_r * robot_pt_c_y_m;
@@ -295,7 +315,7 @@ private:
             }
         }
 
-        if (!cfg_.yield_enabled)
+        if (!cfg_.yield_enabled && !cfg_.stop_on_robot_ahead)
         {
             path_time_s_ += dt_s;
             last_sample_ = trajectory_.sample(path_time_s_);
@@ -303,6 +323,12 @@ private:
             world_pt_person_y_m_ = last_sample_.y_m;
             world_yaw_person_rad_ = last_sample_.yaw_rad;
             captureFirstStepRecord_(robots);
+            return;
+        }
+
+        if (cfg_.stop_on_robot_ahead)
+        {
+            stepStopWait_(dt_s, robots);
             return;
         }
 
@@ -612,6 +638,126 @@ private:
 
         const double speed_ratio = std::clamp(actual_speed_mps / cfg_.speed_mps, 0.0, 1.0);
         if (speed_ratio >= 0.02)
+        {
+            constexpr double kTwoPi = 6.28318530717958647692;
+            const double phase_rad = kTwoPi * gait_dist_m_ / cfg_.stride_length_m;
+            const double s = std::sin(phase_rad) * speed_ratio;
+            out.left_hip_rad = cfg_.max_leg_swing_rad * s;
+            out.right_hip_rad = -cfg_.max_leg_swing_rad * s;
+            out.left_shoulder_rad = -cfg_.max_arm_swing_rad * s;
+            out.right_shoulder_rad = cfg_.max_arm_swing_rad * s;
+        }
+        last_sample_ = out;
+        captureFirstStepRecord_(robots);
+    }
+
+    // Pure stop-and-wait mode: stop on the person's own walking line when any robot's true body
+    // stands within stop_ahead_distance_m ahead, wait without detouring, and walk on when free.
+    void stepStopWait_(double dt_s, const std::vector<RobotObstacle2D> &robots)
+    {
+        const WalkingPersonSample nom = trajectory_.sample(path_time_s_);
+        if (nom.finished)
+        {
+            current_speed_mps_ = 0.0;
+            yield_state_ = WalkingYieldState::Nominal;
+            last_sample_ = nom;
+            world_pt_person_x_m_ = nom.x_m;
+            world_pt_person_y_m_ = nom.y_m;
+            world_yaw_person_rad_ = nom.yaw_rad;
+            return;
+        }
+        if (nom.paused)
+        {
+            path_time_s_ += dt_s;
+            current_speed_mps_ = 0.0;
+            yield_state_ = WalkingYieldState::Nominal;
+            last_sample_ = nom;
+            world_pt_person_x_m_ = nom.x_m;
+            world_pt_person_y_m_ = nom.y_m;
+            world_yaw_person_rad_ = nom.yaw_rad;
+            return;
+        }
+
+        const double fwd_x = std::cos(nom.yaw_rad);
+        const double fwd_y = std::sin(nom.yaw_rad);
+        const double left_x = -fwd_y;
+        const double left_y = fwd_x;
+        const double p_front =
+            (cfg_.person_front_extent_m > 0.0) ? cfg_.person_front_extent_m : cfg_.yield_person_radius_m;
+        const double p_half_w =
+            (cfg_.person_half_width_m > 0.0) ? cfg_.person_half_width_m : cfg_.yield_person_radius_m;
+
+        double min_gap_s_m = std::numeric_limits<double>::infinity();
+        for (const auto &obs : robots)
+        {
+            if (!isRobotObstacleValid(obs)) continue;
+            const PathFrameInterval iv = projectRobotObbInPathFrame_(
+                nom.x_m, nom.y_m, nom.x_m, nom.y_m, fwd_x, fwd_y, left_x, left_y, obs);
+            const bool on_line =
+                (iv.s_max_m >= -p_front) && (iv.d_min_m <= p_half_w) && (iv.d_max_m >= -p_half_w);
+            if (!on_line) continue;
+            min_gap_s_m = std::min(min_gap_s_m, iv.s_min_m - p_front);
+        }
+
+        const double decel = cfg_.yield_decel_mps2;
+        const double brake_dist_m = (current_speed_mps_ * current_speed_mps_) / (2.0 * decel);
+        const bool was_waiting = (yield_state_ == WalkingYieldState::Yielding);
+        const double stop_thresh_m =
+            cfg_.stop_ahead_distance_m + std::max(brake_dist_m, was_waiting ? cfg_.stop_release_hysteresis_m : 0.0);
+        const bool blocked = std::isfinite(min_gap_s_m) && (min_gap_s_m <= stop_thresh_m);
+
+        const double ref_speed_mps = (nom.speed_mps > 1e-3) ? nom.speed_mps : cfg_.speed_mps;
+        if (blocked)
+        {
+            yield_state_ = WalkingYieldState::Yielding;
+            if (min_gap_s_m <= 0.02)
+            {
+                current_speed_mps_ = 0.0;
+            }
+            else
+            {
+                const double eff_decel = (min_gap_s_m < cfg_.stop_ahead_distance_m) ? (2.0 * decel) : decel;
+                current_speed_mps_ = std::max(0.0, current_speed_mps_ - eff_decel * dt_s);
+            }
+            if (current_speed_mps_ > 0.0)
+            {
+                path_time_s_ += dt_s * (current_speed_mps_ / ref_speed_mps);
+            }
+        }
+        else
+        {
+            yield_state_ = WalkingYieldState::Nominal;
+            const double target_speed_mps = ref_speed_mps;
+            current_speed_mps_ = std::min(target_speed_mps, current_speed_mps_ + cfg_.yield_accel_mps2 * dt_s);
+            if (current_speed_mps_ >= target_speed_mps - 1e-6)
+            {
+                path_time_s_ += dt_s;
+            }
+            else
+            {
+                path_time_s_ += dt_s * (current_speed_mps_ / ref_speed_mps);
+            }
+        }
+
+        const WalkingPersonSample next_nom = trajectory_.sample(path_time_s_);
+        const double step_dist_m = std::hypot(next_nom.x_m - world_pt_person_x_m_, next_nom.y_m - world_pt_person_y_m_);
+        const double actual_speed_mps = (dt_s > 1e-9) ? (step_dist_m / dt_s) : 0.0;
+        world_pt_person_x_m_ = next_nom.x_m;
+        world_pt_person_y_m_ = next_nom.y_m;
+        world_yaw_person_rad_ = next_nom.yaw_rad;
+        gait_dist_m_ += step_dist_m;
+
+        WalkingPersonSample out{};
+        out.x_m = world_pt_person_x_m_;
+        out.y_m = world_pt_person_y_m_;
+        out.z_m = cfg_.z_m;
+        out.yaw_rad = world_yaw_person_rad_;
+        out.speed_mps = (blocked && current_speed_mps_ < 0.02) ? 0.0 : actual_speed_mps;
+        out.paused = (out.speed_mps < 0.02);
+        out.finished = next_nom.finished;
+
+        const double speed_ratio = std::clamp(out.speed_mps / cfg_.speed_mps, 0.0, 1.0);
+        if (!out.paused && speed_ratio >= 0.02)
         {
             constexpr double kTwoPi = 6.28318530717958647692;
             const double phase_rad = kTwoPi * gait_dist_m_ / cfg_.stride_length_m;

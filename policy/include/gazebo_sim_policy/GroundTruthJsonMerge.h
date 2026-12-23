@@ -182,6 +182,44 @@ inline bool extractJsonStringField(std::string_view json, std::string_view key, 
     return false;
 }
 
+inline bool extractJsonBoolField(std::string_view json, std::string_view key, bool &out_val) noexcept
+{
+    const std::size_t needle_len = key.size() + 3u;
+    std::size_t       pos        = std::string_view::npos;
+    if (needle_len <= 64u)
+    {
+        char needle[64];
+        needle[0] = '"';
+        std::memcpy(needle + 1u, key.data(), key.size());
+        needle[key.size() + 1u] = '"';
+        needle[key.size() + 2u] = ':';
+        pos = json.find(std::string_view(needle, needle_len));
+    }
+    else
+    {
+        std::string needle;
+        needle.reserve(needle_len);
+        needle.push_back('"');
+        needle.append(key);
+        needle.append("\":");
+        pos = json.find(needle);
+    }
+    if (pos == std::string_view::npos) return false;
+    std::size_t i = pos + needle_len;
+    while (i < json.size() && (json[i] == ' ' || json[i] == '\t')) ++i;
+    if (i + 4u <= json.size() && json.compare(i, 4u, "true") == 0)
+    {
+        out_val = true;
+        return true;
+    }
+    if (i + 5u <= json.size() && json.compare(i, 5u, "false") == 0)
+    {
+        out_val = false;
+        return true;
+    }
+    return false;
+}
+
 struct ParsedPersonTruth
 {
     int64_t     sim_ns               = 0;
@@ -201,6 +239,9 @@ struct ParsedPersonTruth
     double      actor_world_z_m      = 0.0;
     double      actor_world_yaw_rad  = 0.0;
     int64_t     actor_render_sim_ns  = 0;
+    bool        has_yield_state      = false;
+    std::string yield_state;
+    bool        waiting_for_robot    = false;
 };
 
 // Parse a /gazebo_sim/person_truth JSON message (scoring-only, never tracker input).
@@ -232,6 +273,14 @@ inline bool parsePersonTruthJson(std::string_view json, ParsedPersonTruth &out)
         {
             p.actor_render_sim_ns = p.sim_ns;
         }
+    }
+    if (extractJsonStringField(json, "yield_state", p.yield_state) && !p.yield_state.empty())
+    {
+        p.has_yield_state = true;
+        bool waiting_val = false;
+        p.waiting_for_robot = extractJsonBoolField(json, "waiting_for_robot", waiting_val)
+                                  ? waiting_val
+                                  : (p.yield_state == "waiting");
     }
     out = std::move(p);
     return true;
@@ -277,6 +326,12 @@ inline std::string formatPeopleTruthGtSuffix(const std::vector<ParsedPersonTruth
             {
                 out.append(num_buf, static_cast<std::size_t>(n));
             }
+        }
+        if (p.has_yield_state)
+        {
+            out.append(",\"yield_state\":");
+            appendJsonEscapedString(out, p.yield_state);
+            out.append(p.waiting_for_robot ? ",\"waiting_for_robot\":true" : ",\"waiting_for_robot\":false");
         }
         out.push_back('}');
     }
