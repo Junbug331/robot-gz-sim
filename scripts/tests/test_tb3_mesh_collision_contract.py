@@ -343,6 +343,10 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
         for b in gr:
             if max(abs(b[2]), abs(b[5])) > 17.5 + 1e-6 and b[4] > 0.0:
                 self.assertLessEqual(b[3], 4.0 + 1e-6, f"Right inner rack box protrudes past x=4 mm: {b}")
+        ribs_l = sorted((b for b in gl if 4.0 - 1e-6 <= b[0] and b[3] <= 22.0 + 1e-6 and b[1] < 0.0), key=lambda b: b[0])
+        ribs_r = sorted((b for b in gr if 4.0 - 1e-6 <= b[0] and b[3] <= 22.0 + 1e-6 and b[4] > 0.0), key=lambda b: b[0])
+        self.assertEqual([round(b[1], 1) for b in ribs_l], [-9.8, -8.3, -7.0, -5.6, -4.2, -2.8])
+        self.assertEqual([round(b[4], 1) for b in ribs_r], [9.8, 8.3, 7.0, 5.6, 4.2, 2.8])
 
     def test_omx_link2_clears_lds_across_full_360_pan(self) -> None:
         omx_xacro = MODELS_DIR / "common" / "open_manipulator_x.urdf.xacro"
