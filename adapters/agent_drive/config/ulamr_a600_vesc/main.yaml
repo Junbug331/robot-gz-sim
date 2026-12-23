@@ -157,7 +157,8 @@ collision_enabled_default: true
 surge_config: surge_planner_2d_pointcloud.yaml
 surge_drive: true
 surge_trace: false
-nav_planner: surge
+nav_planner: rgr
+nav_mode_start: rgr_nodes
 sensor_network: []
 teleop_accel_m_s2: 0.4
 teleop_accel_rad_s2: 0.8

@@ -201,6 +201,7 @@ planner_rotation_scale: 1
 vision_startup: {ir_exposure: 60}
 surge_trace: false
 nav_planner: surge
+nav_mode_start: surge_nodes
 fuse_guard_mode: dead_imu
 deskew_mode: piecewise
 deskew_imu_time_offset_s: 0.011

@@ -1,0 +1,9 @@
+{
+  "tags": "0:100:floor, 1:100:wall",
+  "auto_camera": "46.1, 0.218, -66.127, 0, 0, -90",
+  "auto_base": "-165, 0, 101, 0, 0, 0",
+  "auto_play_deg": 0.25,
+  "auto_least_turn_deg": 35,
+  "auto_most_turn_deg": 109,
+  "auto_body_top_mm": 145
+}
