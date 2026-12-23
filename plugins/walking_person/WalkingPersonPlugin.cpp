@@ -189,6 +189,14 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     if (!std::isfinite(actor_bend_period_s_) || actor_bend_period_s_ <= 0.0) actor_bend_period_s_ = 1.0;
     actor_crouch_period_s_        = sdf->Get<double>("actor_crouch_period_s", 1.0).first;
     if (!std::isfinite(actor_crouch_period_s_) || actor_crouch_period_s_ <= 0.0) actor_crouch_period_s_ = 1.0;
+    actor_bend_pelvis_drop_m_     = sdf->Get<double>("actor_bend_pelvis_drop_m", 0.1099).first;
+    if (!std::isfinite(actor_bend_pelvis_drop_m_)) actor_bend_pelvis_drop_m_ = 0.1099;
+    actor_crouch_pelvis_drop_m_   = sdf->Get<double>("actor_crouch_pelvis_drop_m", 0.4028).first;
+    if (!std::isfinite(actor_crouch_pelvis_drop_m_)) actor_crouch_pelvis_drop_m_ = 0.4028;
+    actor_bend_pelvis_shift_x_m_  = sdf->Get<double>("actor_bend_pelvis_shift_x_m", -0.0493).first;
+    if (!std::isfinite(actor_bend_pelvis_shift_x_m_)) actor_bend_pelvis_shift_x_m_ = -0.0493;
+    actor_crouch_pelvis_shift_x_m_= sdf->Get<double>("actor_crouch_pelvis_shift_x_m", -0.1336).first;
+    if (!std::isfinite(actor_crouch_pelvis_shift_x_m_)) actor_crouch_pelvis_shift_x_m_ = -0.1336;
     actor_nominal_walk_speed_mps_ = sdf->Get<double>("actor_nominal_walk_speed_mps", 1.20).first;
     if (!std::isfinite(actor_nominal_walk_speed_mps_) || actor_nominal_walk_speed_mps_ < 0.0)
         actor_nominal_walk_speed_mps_ = 1.20;
@@ -878,7 +886,27 @@ void WalkingPersonPlugin::applyActorSync(const WalkingPersonSample &s,
         animate_continuous  = !s.paused;
     }
 
-    const gz::math::Pose3d world_T_actor(s.x_m, s.y_m, s.z_m + actor_z_offset_m_, 0.0, 0.0, s.yaw_rad);
+    double posture_dz_m = 0.0;
+    double posture_dx_m = 0.0;
+    if (s.posture == WalkingPosture::Bend || s.posture == WalkingPosture::Crouch)
+    {
+        const double prog = std::clamp(s.posture_progress, 0.0, 1.0);
+        const double ease = 0.5 * (1.0 - std::cos(M_PI * prog));
+        if (s.posture == WalkingPosture::Bend)
+        {
+            posture_dz_m = -actor_bend_pelvis_drop_m_ * ease;
+            posture_dx_m = actor_bend_pelvis_shift_x_m_ * ease;
+        }
+        else
+        {
+            posture_dz_m = -actor_crouch_pelvis_drop_m_ * ease;
+            posture_dx_m = actor_crouch_pelvis_shift_x_m_ * ease;
+        }
+    }
+    const double ax = s.x_m + posture_dx_m * std::cos(s.yaw_rad);
+    const double ay = s.y_m + posture_dx_m * std::sin(s.yaw_rad);
+    const double az = s.z_m + actor_z_offset_m_ + posture_dz_m;
+    const gz::math::Pose3d world_T_actor(ax, ay, az, 0.0, 0.0, s.yaw_rad);
     const gz::math::Pose3d actor_origin_T_actor = world_T_actor_origin_.Inverse() * world_T_actor;
     actor_.SetTrajectoryPose(ecm, actor_origin_T_actor);
 

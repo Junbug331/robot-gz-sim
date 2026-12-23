@@ -132,6 +132,10 @@ private:
     double          actor_stand_period_s_         = 2.0;
     double          actor_bend_period_s_          = 1.0;
     double          actor_crouch_period_s_        = 1.0;
+    double          actor_bend_pelvis_drop_m_     = 0.1099;
+    double          actor_crouch_pelvis_drop_m_   = 0.4028;
+    double          actor_bend_pelvis_shift_x_m_  = -0.0493;
+    double          actor_crouch_pelvis_shift_x_m_= -0.1336;
     double          actor_nominal_walk_speed_mps_ = 1.20;
     bool            actor_initial_scan_done_      = false;
     bool            actor_resolved_               = false;
