@@ -156,6 +156,10 @@ class RealismPresetsTests(unittest.TestCase):
         std_cart = rp.resolve_realism_overrides("standard", "trolley_cart")
         self.assertAlmostEqual(float(std_cart["lidar_period_jitter_std_s"]), 0.00040, places=6)
         self.assertAlmostEqual(float(std_cart["lidar_baseline_dropout_prob"]), 0.005, places=5)
+        self.assertAlmostEqual(float(std_cart["imu_gyro_bias_rw_std"]), 0.000020, places=7)
+        self.assertAlmostEqual(float(std_cart["imu_gyro_bias_rw_bound_rad_s"]), 0.00020, places=6)
+        self.assertAlmostEqual(float(std_cart["imu_accel_bias_rw_std"]), 0.00010, places=6)
+        self.assertAlmostEqual(float(std_cart["imu_accel_bias_rw_bound_mps2"]), 0.005, places=4)
 
         high_lifter = rp.resolve_realism_overrides("high", "lifter_amr")
         field_lifter = rp.resolve_realism_overrides("field", "lifter_amr")

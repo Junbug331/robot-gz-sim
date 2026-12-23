@@ -71,6 +71,7 @@ lidar_housings:
     above_m: 0.007}
   ydlidar-tg50: {behind_m: 0.038, ahead_m: 0.038, half_width_m: 0.038, below_m: 0.028,
     above_m: 0.007}
+  gazebo: {behind_m: 0.033, ahead_m: 0.061, half_width_m: 0.036, below_m: 0.031, above_m: 0.013}
 tip_model:
   pick_allowed: false
   drive_postures: [ready, carry_loaded]

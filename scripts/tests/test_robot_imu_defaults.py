@@ -74,14 +74,35 @@ class RobotImuDefaultsTests(unittest.TestCase):
         self.assertLess(max_abs_deg_s, 0.025, f"lifter gyro bias excursion too large: {max_abs_deg_s:.4f} deg/s")
 
         r85 = yaml.safe_load((MODELS_DIR / "trolley_cart" / "launch_defaults.yaml").read_text(encoding="utf-8"))
-        self.assertAlmostEqual(float(r85["imu_accel_noise_std_mps2"]), 0.0082, places=4)
-        self.assertAlmostEqual(float(r85["imu_gyro_noise_std_rad_s"]), 0.00062, places=5)
+        self.assertAlmostEqual(float(r85["imu_accel_noise_std_mps2"]), 0.0080, places=4)
+        self.assertAlmostEqual(float(r85["imu_gyro_noise_std_rad_s"]), 0.00054, places=5)
+        self.assertAlmostEqual(float(r85["imu_accel_bias_rw_std"]), 0.00010, places=6)
+        self.assertAlmostEqual(float(r85["imu_accel_bias_rw_bound_mps2"]), 0.005, places=4)
+        self.assertAlmostEqual(float(r85["imu_gyro_bias_init_std_rad_s"]), 0.00004, places=5)
+        self.assertAlmostEqual(float(r85["imu_gyro_bias_rw_std"]), 0.000020, places=7)
+        self.assertAlmostEqual(float(r85["imu_gyro_bias_rw_bound_rad_s"]), 0.00020, places=6)
         self.assertAlmostEqual(float(r85["imu_accel_scale"]), 0.9684, places=4)
         self.assertAlmostEqual(float(r85["imu_gyro_scale"]), 0.9931, places=4)
         self.assertAlmostEqual(float(r85["imu_latency_jitter_s"]), 0.00001, places=5)
         self.assertAlmostEqual(float(r85["imu_accel_quant_mps2"]), 0.004789, places=6)
         self.assertAlmostEqual(float(r85["imu_gyro_quant_rad_s"]), 0.0010652, places=7)
         self.assertEqual(str(r85["imu_reports_orientation"]).strip().lower(), "false")
+
+        # Regression for Smart-Cart standstill creep: verify bounded RW keeps every seed far below 0.025 deg/s over 300 s.
+        cart_rw = float(r85["imu_gyro_bias_rw_std"])
+        cart_bound = float(r85["imu_gyro_bias_rw_bound_rad_s"])
+        cart_init = float(r85["imu_gyro_bias_init_std_rad_s"])
+        dt_c = 1.0 / 106.20
+        root_dt_c = math.sqrt(dt_c)
+        cart_max_deg_s = 0.0
+        for seed in (1, 42, 999, 55201, 55204, 561216, 561218):
+            rng = random.Random(seed)
+            origin = rng.gauss(0.0, cart_init)
+            b = origin
+            for _ in range(int(300.0 / dt_c)):
+                b = max(origin - cart_bound, min(origin + cart_bound, b + cart_rw * root_dt_c * rng.gauss(0.0, 1.0)))
+                cart_max_deg_s = max(cart_max_deg_s, abs(math.degrees(b)))
+        self.assertLess(cart_max_deg_s, 0.025, f"trolley_cart gyro bias excursion too large: {cart_max_deg_s:.4f} deg/s")
 
     def test_imu_fidelity_register_covers_all_robots_and_unknowns(self) -> None:
         doc = (MODELS_DIR / "IMU_FIDELITY.md").read_text(encoding="utf-8")

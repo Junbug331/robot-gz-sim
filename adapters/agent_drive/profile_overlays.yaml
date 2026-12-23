@@ -179,6 +179,9 @@ mixins:
         lidar.lidar_0.reconnect:
           value: true
           reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across startup timing."
+        lidar_housings.gazebo:
+          value: {behind_m: 0.033, ahead_m: 0.061, half_width_m: 0.036, below_m: 0.031, above_m: 0.013}
+          reason: "The simulated TB3 LiDAR stands for the LDS-01; Joint Motion Planner looks up lidar_housings by lidar_0.type ('gazebo')."
         imu.vendor:
           value: "gazebo"
           reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical OpenCR serial port."
