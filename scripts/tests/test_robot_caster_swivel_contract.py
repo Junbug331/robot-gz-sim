@@ -86,6 +86,32 @@ class RobotCasterSwivelContractTests(unittest.TestCase):
         self.assertEqual(len(data), 84 + 50 * tri_count)
         self.assertGreaterEqual(tri_count, 5000)
 
+    def test_lifter_uses_sphere_caster_contact_while_shared_default_and_trolley_stay_cylinder(self) -> None:
+        shared_text = SHARED_MACRO.read_text(encoding="utf-8")
+        self.assertIn("contact_shape:='cylinder'", shared_text)
+        self.assertIn('<sphere radius="${_sc_r}"/>', shared_text)
+
+        xacro_ns = "{http://www.ros.org/wiki/xacro}"
+        lifter_root = ET.parse(MODELS_DIR / "lifter_amr" / "lifter_amr.urdf.xacro").getroot()
+        lifter_casters = {
+            el.attrib["prefix"]: el for el in lifter_root.findall(f"{xacro_ns}swivel_caster")
+        }
+        self.assertEqual(set(lifter_casters.keys()), set(EXPECTED_CORNERS))
+        for corner, el in lifter_casters.items():
+            self.assertEqual(
+                el.attrib.get("contact_shape"),
+                "sphere",
+                f"lifter_amr:{corner} must use single-point sphere contact to prevent DART cylinder-rim swivel lock",
+            )
+
+        trolley_root = ET.parse(MODELS_DIR / "trolley_cart" / "trolley_cart.urdf.xacro").getroot()
+        for el in trolley_root.findall(f"{xacro_ns}swivel_caster"):
+            self.assertNotEqual(
+                el.attrib.get("contact_shape"),
+                "sphere",
+                "trolley_cart caster contact_shape must remain unchanged",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

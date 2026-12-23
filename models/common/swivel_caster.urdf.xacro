@@ -21,6 +21,7 @@
       wheel_width:=0.026
       trail_offset:=0.024
       crown_width:=0.003
+      contact_shape:='cylinder'
       swivel_mass:=0.15
       wheel_mass:=0.15
       swivel_damping:=0.015
@@ -127,10 +128,18 @@
         <geometry><box size="${_sc_r * 1.1} ${_sc_w + 0.003} ${_sc_spoke_h}"/></geometry>
         <material name="${prefix}_caster_fork_mat"><color rgba="${fork_rgba}"/></material>
       </visual>
-      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> contact & friction properties. -->
+      <!-- Keep collision unnamed so URDF->SDF attaches <gazebo reference> contact & friction properties.
+           contact_shape='sphere' provides a single-point contact matching the drive wheels (zero DART
+           2-point cylinder-rim swivel edge-lock while preserving tire traction and trailing swivel). -->
       <collision>
-        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${_sc_r}" length="${crown_width}"/></geometry>
+        <xacro:if value="${contact_shape == 'sphere'}">
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <geometry><sphere radius="${_sc_r}"/></geometry>
+        </xacro:if>
+        <xacro:unless value="${contact_shape == 'sphere'}">
+          <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+          <geometry><cylinder radius="${_sc_r}" length="${crown_width}"/></geometry>
+        </xacro:unless>
       </collision>
     </link>
     <joint name="${prefix}_caster_wheel_joint" type="continuous">
