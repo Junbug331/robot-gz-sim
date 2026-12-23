@@ -715,6 +715,100 @@ class SimGpuPreflightTests(unittest.TestCase):
             for token in ("gl(gpu_lidar)", "th(thermal_camera)", "sg(segmentation_camera)", "bb(boundingbox_camera)"):
                 self.assertIn(token, proc_gs.stdout)
 
+    def test_display_manager_greeter_graphics_allowed_and_foreign_or_compute_refused(self) -> None:
+        with _ForeignPidHelper() as foreign_pid:
+            # 1. Greeter graphics-only processes pass and are reported by name (regardless of VRAM).
+            for greeter_user in ("gdm", "gdm-greeter"):
+                for exe_path, nvsmi_name in (
+                    ("/usr/bin/gnome-shell", "/usr/bin/gnome-shell"),
+                    ("/usr/bin/Xwayland", "/usr/bin/Xwayland"),
+                    ("/usr/bin/Xorg", "/usr/bin/Xorg"),
+                    ("/usr/lib/xorg/Xorg", "Xorg"),
+                ):
+                    with self.subTest(user=greeter_user, exe=exe_path, nvsmi=nvsmi_name):
+                        xml_text = _wrap_nvidia_smi_xml(
+                            "<processes>"
+                            f"<process_info><pid>{os.getpid()}</pid><type>C+G</type>"
+                            "<process_name>/usr/libexec/gnome-remote-desktop-daemon</process_name>"
+                            "<used_memory>96 MiB</used_memory></process_info>"
+                            f"<process_info><pid>{foreign_pid}</pid><type>G</type>"
+                            f"<process_name>{nvsmi_name}</process_name>"
+                            "<used_memory>512 MiB</used_memory></process_info>"
+                            "</processes>"
+                        )
+                        rc, msg = check_gpu_processes.audit_nvidia_smi_xml(
+                            xml_text,
+                            os.getuid(),
+                            uid_to_user=lambda _u, u=greeter_user: u,
+                            read_cmdline_argv0=lambda _p, e=exe_path: e,
+                        )
+                        self.assertEqual(rc, 0, msg)
+                        self.assertIn("self_processes=1", msg)
+                        self.assertIn("accepted_greeter_processes=", msg)
+                        self.assertIn(f"pid={foreign_pid}", msg)
+                        self.assertIn(f"user={greeter_user}", msg)
+                        self.assertIn(f"exe={exe_path}", msg)
+
+            # 2. Compute (C or C+G) process of a greeter user MUST be refused.
+            for bad_type in ("C", "C+G"):
+                with self.subTest(bad_type=bad_type):
+                    xml_c = _wrap_nvidia_smi_xml(
+                        "<processes>"
+                        f"<process_info><pid>{foreign_pid}</pid><type>{bad_type}</type>"
+                        "<process_name>/usr/bin/gnome-shell</process_name>"
+                        "<used_memory>2 MiB</used_memory></process_info>"
+                        "</processes>"
+                    )
+                    rc_c, msg_c = check_gpu_processes.audit_nvidia_smi_xml(
+                        xml_c,
+                        os.getuid(),
+                        uid_to_user=lambda _u: "gdm-greeter",
+                        read_cmdline_argv0=lambda _p: "/usr/bin/gnome-shell",
+                    )
+                    self.assertEqual(rc_c, 1, f"greeter {bad_type} must be refused, got rc={rc_c} msg={msg_c}")
+                    self.assertIn(f"type={bad_type}", msg_c)
+
+            # 3. Unknown or non-greeter foreign user's gnome-shell MUST be refused.
+            for bad_user in (None, "alice", "root"):
+                with self.subTest(bad_user=bad_user):
+                    xml_u = _wrap_nvidia_smi_xml(
+                        "<processes>"
+                        f"<process_info><pid>{foreign_pid}</pid><type>G</type>"
+                        "<process_name>/usr/bin/gnome-shell</process_name>"
+                        "<used_memory>2 MiB</used_memory></process_info>"
+                        "</processes>"
+                    )
+                    rc_u, msg_u = check_gpu_processes.audit_nvidia_smi_xml(
+                        xml_u,
+                        os.getuid(),
+                        uid_to_user=lambda _u, u=bad_user: u,
+                        read_cmdline_argv0=lambda _p: "/usr/bin/gnome-shell",
+                    )
+                    self.assertEqual(rc_u, 1, f"foreign user {bad_user!r} gnome-shell must be refused: {msg_u}")
+
+            # 4. Greeter graphics process with non-allowlisted or mismatched executable MUST be refused.
+            for bad_argv0, bad_pname in (
+                ("/tmp/gnome-shell", "/tmp/gnome-shell"),
+                ("/usr/bin/python3", "/usr/bin/python3"),
+                ("/usr/bin/gnome-shell", "/tmp/gnome-shell"),
+                (None, "/usr/bin/gnome-shell"),
+            ):
+                with self.subTest(bad_argv0=bad_argv0, bad_pname=bad_pname):
+                    xml_e = _wrap_nvidia_smi_xml(
+                        "<processes>"
+                        f"<process_info><pid>{foreign_pid}</pid><type>G</type>"
+                        f"<process_name>{bad_pname}</process_name>"
+                        "<used_memory>2 MiB</used_memory></process_info>"
+                        "</processes>"
+                    )
+                    rc_e, msg_e = check_gpu_processes.audit_nvidia_smi_xml(
+                        xml_e,
+                        os.getuid(),
+                        uid_to_user=lambda _u: "gdm-greeter",
+                        read_cmdline_argv0=lambda _p, a=bad_argv0: a,
+                    )
+                    self.assertEqual(rc_e, 1, f"non-allowlisted greeter exe must be refused: {msg_e}")
+
 
 if __name__ == "__main__":
     unittest.main()

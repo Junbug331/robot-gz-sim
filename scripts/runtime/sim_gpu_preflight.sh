@@ -252,6 +252,11 @@ elif [ "$GPU_PROC_RC" -ne 0 ]; then
     emit_cpu_result "gpu_busy_or_unreadable_process" "${GPU_PROC_OUT}"
     exit 0
 fi
+ACCEPTED_GREETER_PROCS=""
+if [[ "$GPU_PROC_OUT" == *"accepted_greeter_processes="* ]]; then
+    ACCEPTED_GREETER_PROCS="${GPU_PROC_OUT#*accepted_greeter_processes=}"
+    echo "[sim_gpu_preflight] INFO: accepted display-manager greeter GPU process(es): ${ACCEPTED_GREETER_PROCS}" >&2
+fi
 
 # Check 2: Host EGL vendor JSON for GLVND.
 EGL_NVIDIA_JSON="${SIM_GPU_EGL_VENDOR_JSON:-/usr/share/glvnd/egl_vendor.d/10_nvidia.json}"
@@ -480,5 +485,7 @@ else
     if [ -n "$NCTK_MODE" ]; then TOOLKIT_SUFFIX=" toolkit_mode=${NCTK_MODE}"; fi
     OGRE_SUFFIX=""
     if [ "$CHECK_OGRE2" = "1" ]; then OGRE_SUFFIX=" ogre2_ready=${OGRE2_READY}"; fi
-    echo "GPU_PREFLIGHT: PASS mode=nvidia docker_gpu_mode=${GPU_DOCKER_MODE} renderer=\"${ACTIVE_RENDERER}\" host_gpu=\"${FIRST_GPU_LINE}\"${TOOLKIT_SUFFIX}${OGRE_SUFFIX}"
+    GREETER_SUFFIX=""
+    if [ -n "$ACCEPTED_GREETER_PROCS" ]; then GREETER_SUFFIX=" accepted_greeter_processes=\"${ACCEPTED_GREETER_PROCS}\""; fi
+    echo "GPU_PREFLIGHT: PASS mode=nvidia docker_gpu_mode=${GPU_DOCKER_MODE} renderer=\"${ACTIVE_RENDERER}\" host_gpu=\"${FIRST_GPU_LINE}\"${TOOLKIT_SUFFIX}${OGRE_SUFFIX}${GREETER_SUFFIX}"
 fi
