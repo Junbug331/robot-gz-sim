@@ -11,9 +11,9 @@ ae_min_gain: 0.72
 ae_max_gain: 1.45
 ae_highlight_weight: 0.45
 highlight_threshold: 235
-highlight_baseline_frac: 0.0010
-highlight_full_frac: 0.0065
-awb_tau_s: 0.085
+highlight_baseline_frac: 0.0015
+highlight_full_frac: 0.0038
+awb_tau_s: 0.075
 base_r_gain: 1.085
 base_g_gain: 1.000
 base_b_gain: 0.905
