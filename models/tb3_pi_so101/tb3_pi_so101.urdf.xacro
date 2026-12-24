@@ -39,9 +39,9 @@
   <xacro:arg name="lidar_edge_spot_half_aperture_m" default="0.0040"/>
   <xacro:arg name="lidar_edge_spot_jump_m" default="0.30"/>
   <xacro:arg name="lidar_edge_spot_u_cutoff" default="2.10"/>
-  <xacro:arg name="lidar_edge_spot_peak_prob" default="0.09"/>
+  <xacro:arg name="lidar_edge_spot_peak_prob" default="0.175"/>
   <xacro:arg name="lidar_edge_spot_sigma_u" default="1.60"/>
-  <xacro:arg name="lidar_edge_spot_short_prob_near" default="0.14"/>
+  <xacro:arg name="lidar_edge_spot_short_prob_near" default="0.032"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>

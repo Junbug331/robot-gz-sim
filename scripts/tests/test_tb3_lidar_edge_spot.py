@@ -57,18 +57,18 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_half_aperture_m")), 0.0040, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_jump_m")), 0.30, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_u_cutoff")), 2.10, places=6)
-                self.assertAlmostEqual(float(plug.findtext("edge_spot_peak_prob")), 0.09, places=6)
+                self.assertAlmostEqual(float(plug.findtext("edge_spot_peak_prob")), 0.175, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_sigma_u")), 1.60, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_temporal_corr")), 0.10, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_val_temporal_corr")), 0.15, places=6)
-                self.assertAlmostEqual(float(plug.findtext("edge_spot_short_prob_near")), 0.14, places=6)
+                self.assertAlmostEqual(float(plug.findtext("edge_spot_short_prob_near")), 0.032, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_short_walk_min_m")), 0.10, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_short_walk_max_m")), 0.28, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_refl_log_mean")), 0.75, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_refl_log_std")), 1.95, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_short_motion_v_mps")), 0.05, places=6)
                 self.assertAlmostEqual(float(plug.findtext("edge_spot_short_motion_w_radps")), 0.15, places=6)
-                self.assertAlmostEqual(float(plug.findtext("edge_spot_stationary_prob_scale")), 0.50, places=6)
+                self.assertAlmostEqual(float(plug.findtext("edge_spot_stationary_prob_scale")), 1.0, places=6)
 
             with self.subTest(robot=robot, mode="global_on"):
                 root = _expand_xacro(xacro, "lidar_edge_spot_enabled:=true")
@@ -162,15 +162,15 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
         tb3_off = _run_build("tb3_pi_omx", {})
         self.assertNotIn("--edge-spot-enabled", tb3_off)
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-half-div-rad"), "0.0175")
-        self.assertEqual(_flag_val(tb3_off, "--edge-spot-peak-prob"), "0.09")
+        self.assertEqual(_flag_val(tb3_off, "--edge-spot-peak-prob"), "0.175")
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-temporal-corr"), "0.10")
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-val-temporal-corr"), "0.15")
-        self.assertEqual(_flag_val(tb3_off, "--edge-spot-short-prob-near"), "0.14")
+        self.assertEqual(_flag_val(tb3_off, "--edge-spot-short-prob-near"), "0.032")
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-refl-log-mean"), "0.75")
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-refl-log-std"), "1.95")
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-short-motion-v-mps"), "0.05")
         self.assertEqual(_flag_val(tb3_off, "--edge-spot-short-motion-w-radps"), "0.15")
-        self.assertEqual(_flag_val(tb3_off, "--edge-spot-stationary-prob-scale"), "0.50")
+        self.assertEqual(_flag_val(tb3_off, "--edge-spot-stationary-prob-scale"), "1.0")
 
         tb3_on = _run_build("tb3_pi_omx", {"lidar_edge_spot_enabled": "true"})
         self.assertIn("--edge-spot-enabled", tb3_on)
@@ -306,18 +306,18 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
             edge_spot_half_aperture_m=0.0040,
             edge_spot_jump_m=0.30,
             edge_spot_u_cutoff=2.10,
-            edge_spot_peak_prob=0.09,
+            edge_spot_peak_prob=0.175,
             edge_spot_sigma_u=1.60,
             edge_spot_temporal_corr=0.10,
             edge_spot_val_temporal_corr=0.15,
-            edge_spot_short_prob_near=0.14,
+            edge_spot_short_prob_near=0.032,
             edge_spot_short_walk_min_m=0.10,
             edge_spot_short_walk_max_m=0.28,
             edge_spot_refl_log_mean=0.75,
             edge_spot_refl_log_std=1.95,
             edge_spot_short_motion_v_mps=0.05,
             edge_spot_short_motion_w_radps=0.15,
-            edge_spot_stationary_prob_scale=0.50,
+            edge_spot_stationary_prob_scale=1.0,
         )
         n = 360
         dtheta = 2.0 * math.pi / n
@@ -365,35 +365,34 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
             max_in_10 = int((cs[:, 10:] - cs[:, :-10]).max())
             return 100.0 * sho / edge_opp, 100.0 * bet / edge_opp, max_in_10
 
-        # 1000 stationary scans (exact rest and DART micro-jitter): rare SHORT (~0.3..0.6% per edge),
-        # rare BETWEEN (~2.0..5.5%), and NO multi-second spells (max SHORT in any 10 scans <= 3)
+        # 1000 stationary scans with TB3 LDS-01 defaults (peak=0.175, stationary_scale=1.0, short_near=0.032):
+        # rare SHORT (~0.2..0.6% per clean edge = ~0.25..0.35% per middle+far reading),
+        # realistic false BETWEEN (~12..19% per clean far-side edge = ~6.5..9% per middle-beam reading),
+        # and NO multi-second spells (max SHORT in any 10 scans <= 3).
         sho_rest, bet_rest, max10_rest = _measure_pass(0.0, 0.0, 1000)
         self.assertGreaterEqual(sho_rest, 0.15)
-        self.assertLessEqual(sho_rest, 0.70)
-        self.assertGreaterEqual(bet_rest, 2.0)
-        self.assertLessEqual(bet_rest, 5.5)
+        self.assertLessEqual(sho_rest, 0.65)
+        self.assertGreaterEqual(bet_rest, 12.0)
+        self.assertLessEqual(bet_rest, 19.0)
         self.assertLessEqual(max10_rest, 3)
 
-        sho_jit, bet_jit, max10_jit = _measure_pass(0.001, 0.002, 1000)
-        self.assertEqual(sho_jit, sho_rest)
-        self.assertEqual(bet_jit, bet_rest)
-        self.assertLessEqual(max10_jit, 3)
-
-        # 1000 moving scans (straight and turning): map-verified SHORT (~0.4..1.2%), BETWEEN (~5.5..10.0%)
+        # Stationary and moving rates match when stationary_prob_scale=1.0 (no arbitrary halving at rest).
         sho_lin, bet_lin, _ = _measure_pass(0.15, 0.0, 1000)
-        self.assertGreaterEqual(sho_lin, 0.35)
-        self.assertLessEqual(sho_lin, 1.20)
-        self.assertGreaterEqual(bet_lin, 5.5)
-        self.assertLessEqual(bet_lin, 10.0)
-        self.assertGreater(bet_lin, bet_rest * 1.4)
+        self.assertAlmostEqual(sho_lin, sho_rest, places=6)
+        self.assertAlmostEqual(bet_lin, bet_rest, places=6)
 
         sho_rot, bet_rot, _ = _measure_pass(0.0, 0.40, 1000)
-        self.assertGreaterEqual(sho_rot, 0.35)
-        self.assertLessEqual(sho_rot, 1.20)
-        self.assertGreaterEqual(bet_rot, 5.5)
-        self.assertLessEqual(bet_rot, 10.0)
+        self.assertAlmostEqual(sho_rot, sho_rest, places=6)
+        self.assertAlmostEqual(bet_rot, bet_rest, places=6)
 
-        # End-to-end RollingShutterLidarComposer pose-delta gating check (standing vs moving)
+        # Opt-in stationary_prob_scale=0.50 still gates stationary scans cleanly when explicitly requested.
+        lds01_kw["edge_spot_stationary_prob_scale"] = 0.50
+        _sho_h, bet_half_rest, _ = _measure_pass(0.0, 0.0, 1000)
+        _sho_m, bet_half_move, _ = _measure_pass(0.15, 0.0, 1000)
+        self.assertGreater(bet_half_move, bet_half_rest * 1.4)
+        lds01_kw["edge_spot_stationary_prob_scale"] = 1.0
+
+        # End-to-end RollingShutterLidarComposer pose-delta gating check (opt-in stationary_prob_scale=0.50)
         cfg = glcu.ComposerConfig(
             num_beams=360,
             fov_min_deg=-180.0,
