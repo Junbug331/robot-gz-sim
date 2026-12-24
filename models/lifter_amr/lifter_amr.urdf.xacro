@@ -60,6 +60,9 @@
   <xacro:arg name="lidar_edge_spot_range_power" default="2.0"/>
   <xacro:arg name="lidar_edge_spot_short_step_peak_m" default="0.0"/>
   <xacro:arg name="lidar_edge_spot_short_step_sigma_m" default="0.65"/>
+  <xacro:arg name="lidar_edge_spot_short_motion_v_mps" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_short_motion_w_radps" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_stationary_prob_scale" default="1.0"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
@@ -705,6 +708,9 @@
         <edge_spot_range_power>$(arg lidar_edge_spot_range_power)</edge_spot_range_power>
         <edge_spot_short_step_peak_m>$(arg lidar_edge_spot_short_step_peak_m)</edge_spot_short_step_peak_m>
         <edge_spot_short_step_sigma_m>$(arg lidar_edge_spot_short_step_sigma_m)</edge_spot_short_step_sigma_m>
+        <edge_spot_short_motion_v_mps>$(arg lidar_edge_spot_short_motion_v_mps)</edge_spot_short_motion_v_mps>
+        <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
+        <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
@@ -808,6 +814,9 @@
           <edge_spot_range_power>$(arg lidar_edge_spot_range_power)</edge_spot_range_power>
           <edge_spot_short_step_peak_m>$(arg lidar_edge_spot_short_step_peak_m)</edge_spot_short_step_peak_m>
           <edge_spot_short_step_sigma_m>$(arg lidar_edge_spot_short_step_sigma_m)</edge_spot_short_step_sigma_m>
+          <edge_spot_short_motion_v_mps>$(arg lidar_edge_spot_short_motion_v_mps)</edge_spot_short_motion_v_mps>
+          <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
+          <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
           <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
           <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>

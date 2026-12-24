@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Live headless Gazebo OFF (standard) vs ON (lifter_tim571_edge_1225) verification.
 
-Runs inside a single container (--worker-mode) or drives Docker from a pool host:
-  1. Rolltainer under-cart (rolltainer_real_rack_rig1224.sdf):
-     - Phase A: stationary 8 s (~120 scans) -> common lone_points.py (all & carried-wheel-excluded),
-       full-FOV iso count + run lengths, edge BETWEEN/SHORT rates, static vs stochastic split,
-       flickering run lengths, within-run scan-to-scan range step (mm).
-     - Phase B: slow rotation & forward/back motion 10 s (~150 scans) -> moving lone_points.py,
-       moving BETWEEN/SHORT rates & mix fraction, motion decorrelation check.
-  2. RM_1 geometry (rolltainer 1.5 m ahead at 15 deg yaw + wall behind):
-     - Stationary 8 s (~120 scans) -> exact lone_points.py on lidar_0/lidar_1, SHORT < 0.25 m rate,
-       and share of scans with any point inside the 1.02 m rotate_1 turning circle.
+Evaluates three environments inside the simulator container:
+  1. Cluttered 12-18 under-rack world (rolltainer_cluttered_1218_test.sdf, clutter 1-2 m behind rack):
+     - Robot spawned under rolltainer_0 at (1.50, 0.0, yaw=0), 3 seeds (1224..1226),
+       8 s stationary + 6 s slow creep/turn.
+  2. Open 12-24 approach world (rolltainer_real_rack_rig1224.sdf, walls 4-8 m):
+     - Robot spawned at (0.0, 0.0, yaw=0), seed 1224, 8 s stationary + 6 s creep/turn.
+  3. RM_1 geometry (rolltainer 1.50 m ahead at 15 deg yaw + back wall at 2.35 m):
+     - 6 independent seeds (1224..1229), 6 s stationary each, measuring single-edge spread,
+       locked BETWEEN rate, within-run noise, and 1.02 m rotate_1 turning-circle hits.
 """
 
 from __future__ import annotations
@@ -19,11 +18,10 @@ import argparse
 import json
 import math
 import os
+import re
 import signal
-import struct
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -51,11 +49,7 @@ def decode_gzs1_lidar(pkt: bytes) -> tuple[int, np.ndarray, np.ndarray] | None:
 
 
 def build_rm1_world_sdf(base_world_path: Path, out_path: Path) -> None:
-    """Create an RM_1-geometry world: rolltainer 1.50 m ahead, +0.15 m left, yaw=75 deg (15 deg crooked),
-    plus a wall 1.05 m behind it so lidar_1 sees the 0.47 m wheel edge against a ~1.03 m wall."""
     txt = base_world_path.read_text(encoding="utf-8")
-    # Shift rolltainer_0 to (1.50, 0.15, 0, 0, 0, 1.309) and add a wall box behind it
-    import re
     txt = re.sub(
         r'(<model name="rolltainer_0">\s*<pose>)[^<]+(</pose>)',
         r"\g<1>1.50 0.15 0.0 0 0 1.309\g<2>",
@@ -99,7 +93,7 @@ def collect_session(
         "enable_depth:=false", "enable_cameras:=false", f"realism:={realism}", f"sim_seed:={seed}",
         f"spawn_x:={spawn_x}", f"spawn_y:={spawn_y}", f"spawn_yaw:={spawn_yaw}",
     ]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, preexec_fn=os.setsid)
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, preexec_fn=os.setsid)
 
     ctx = zmq.Context()
     sub0 = ctx.socket(zmq.SUB)
@@ -117,10 +111,10 @@ def collect_session(
     poller.register(sub0, zmq.POLLIN)
     poller.register(sub1, zmq.POLLIN)
 
-    r_still = {0: [], 1: []}
-    i_still = {0: [], 1: []}
-    r_move = {0: [], 1: []}
-    i_move = {0: [], 1: []}
+    r_still: dict[int, list[np.ndarray]] = {0: [], 1: []}
+    i_still: dict[int, list[np.ndarray]] = {0: [], 1: []}
+    r_move: dict[int, list[np.ndarray]] = {0: [], 1: []}
+    i_move: dict[int, list[np.ndarray]] = {0: [], 1: []}
     cmd_seq = [0]
 
     def send_wheel(vl_radps: float, vr_radps: float) -> None:
@@ -132,7 +126,6 @@ def collect_session(
             pass
 
     try:
-        # Wait for first scans from both lidars (up to 45 s)
         t_wait = time.monotonic()
         got0 = got1 = False
         while time.monotonic() - t_wait < 45.0 and not (got0 and got1):
@@ -146,14 +139,14 @@ def collect_session(
         if not (got0 and got1):
             raise RuntimeError("Timed out waiting for GZS1 lidar scans")
 
-        # Settle 1.5 s
         t0 = time.monotonic()
         while time.monotonic() - t0 < 1.5:
             ev = dict(poller.poll(50))
-            if sub0 in ev: sub0.recv(flags=zmq.NOBLOCK)
-            if sub1 in ev: sub1.recv(flags=zmq.NOBLOCK)
+            if sub0 in ev:
+                sub0.recv(flags=zmq.NOBLOCK)
+            if sub1 in ev:
+                sub1.recv(flags=zmq.NOBLOCK)
 
-        # Phase A: stationary
         t_still = time.monotonic()
         while time.monotonic() - t_still < still_s:
             ev = dict(poller.poll(50))
@@ -168,14 +161,13 @@ def collect_session(
                         except zmq.Again:
                             break
 
-        # Phase B: moving (if requested) — slow turn + creep
         if move_s > 0.0:
             t_mv = time.monotonic()
             while time.monotonic() - t_mv < move_s:
                 el = time.monotonic() - t_mv
-                w_cmd = 0.25 if el < move_s * 0.5 else -0.25
-                # wheel radius 0.05, wheelbase 0.617 => delta_radps = w * 0.617 / 0.10 = 6.17 * w
-                send_wheel(1.5 - 3.085 * w_cmd, 1.5 + 3.085 * w_cmd)
+                v_w = 1.6 if el < move_s * 0.5 else -1.6
+                w_cmd = 0.06 if el < move_s * 0.5 else -0.06
+                send_wheel(v_w - 3.085 * w_cmd, v_w + 3.085 * w_cmd)
                 ev = dict(poller.poll(25))
                 for sid, sock in ((0, sub0), (1, sub1)):
                     if sock in ev:
@@ -211,79 +203,133 @@ def collect_session(
     }
 
 
+def turning_circle_hits(ranges: np.ndarray, lid: int) -> tuple[float, float]:
+    ang = -math.pi / 4.0 + np.arange(ranges.shape[1]) * (math.pi / 540.0) + SIM_MOUNTS[lid][2]
+    ca, sa = np.cos(ang), np.sin(ang)
+    mx, my, _ = SIM_MOUNTS[lid]
+    any_in = 0
+    lt25_in = 0
+    for row in ranges:
+        ok = (row >= 0.05) & (row < 3.0)
+        x = mx + row[ok] * ca[ok]
+        y = my + row[ok] * sa[ok]
+        in_c = (x * x + y * y < 1.02 ** 2) & ~((np.abs(x) < 0.68) & (np.abs(y) < 0.36))
+        if np.any(in_c):
+            any_in += 1
+            if np.any(row[ok][in_c] < 0.25):
+                lt25_in += 1
+    n = max(1, len(ranges))
+    return round(100.0 * any_in / n, 2), round(100.0 * lt25_in / n, 2)
+
+
 def worker_main(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from analyze_tim571_edge_spot_1225 import analyze_edges_per_scan, isolated_full_fov_count, lone_points_common
     from fit_tim571_edge_law_1225 import analyze_mix_power_and_stochastic_edges, lone_points_with_wheel_exclusion
 
-    base_world = Path("/opt/gazebo_sim/worlds/rolltainer/rolltainer_real_rack_rig1224.sdf")
+    open_world = Path("/opt/gazebo_sim/worlds/rolltainer/rolltainer_real_rack_rig1224.sdf")
+    clut_world = Path("/opt/gazebo_sim/worlds/rolltainer/rolltainer_cluttered_1218_test.sdf")
     rm1_world = Path("/tmp/rm1_verify_world.sdf")
-    build_rm1_world_sdf(base_world, rm1_world)
+    build_rm1_world_sdf(open_world, rm1_world)
 
-    # Approximate rolltainer_real_rack_rig1224 caster positions when robot stands at origin under rack
-    under_wheels = [(0.625, 0.375), (0.625, -0.375), (-0.625, 0.375), (-0.625, -0.375)]
+    under_wheels = [(0.24, 0.70), (0.24, -0.70), (-0.24, 0.70), (-0.24, -0.70)]
+    clut_seeds = [args.seed + k for k in range(args.cluttered_seeds)]
+    rm1_seeds = [args.seed + k for k in range(args.rm1_seeds)]
 
-    results: dict[str, Any] = {"seed": args.seed, "modes": {}}
+    results: dict[str, Any] = {
+        "base_seed": args.seed,
+        "cluttered_seeds": clut_seeds,
+        "rm1_seeds": rm1_seeds,
+        "modes": {},
+    }
+
     for mode_label, realism in (("off_standard", "standard"), ("on_tim571_edge_1225", "lifter_tim571_edge_1225")):
         print(f"=== Running {mode_label} ({realism}) ===", flush=True)
-        # 1. Under rolltainer (still + move)
-        s_rack = collect_session(
-            str(base_world), realism, args.seed,
-            spawn_x=0.0, spawn_y=0.0, spawn_yaw=0.0, still_s=8.0, move_s=8.0,
-        )
-        # 2. RM_1 geometry (rolltainer 1.5 m ahead at 15 deg yaw, robot standing at origin)
-        s_rm1 = collect_session(
-            str(rm1_world), realism, args.seed,
-            spawn_x=0.0, spawn_y=0.0, spawn_yaw=0.0, still_s=8.0, move_s=0.0,
-        )
+        m_out: dict[str, Any] = {
+            "cluttered_1218_seeds": {},
+            "open_1224": {"still": {}, "move": {}},
+            "rm1_seeds": {},
+        }
 
-        m_out: dict[str, Any] = {"rack_still": {}, "rack_move": {}, "rm1_still": {}}
+        # 1. Cluttered 12-18 under-rack (multi-seed)
+        for sd in clut_seeds:
+            print(f"  cluttered_1218 seed={sd}", flush=True)
+            s_clut = collect_session(
+                str(clut_world), realism, sd,
+                spawn_x=1.50, spawn_y=0.0, spawn_yaw=0.0, still_s=8.0, move_s=6.0,
+            )
+            sd_out: dict[str, Any] = {"still": {}, "move": {}}
+            for lid in (0, 1):
+                r_st, i_st = s_clut["still"][lid]
+                r_mv, i_mv = s_clut["move"][lid]
+                st_m = np.ones(len(r_st), dtype=bool)
+                mv_m = np.zeros(len(r_mv), dtype=bool)
+                sd_out["still"][f"lidar_{lid}"] = {
+                    "scans": int(len(r_st)),
+                    "lone": lone_points_common(r_st, SIM_MOUNTS[lid]),
+                    "lone_wheel_excl": lone_points_with_wheel_exclusion(r_st, SIM_MOUNTS[lid], under_wheels),
+                    "iso_full_fov": isolated_full_fov_count(r_st),
+                    "edges": analyze_edges_per_scan(r_st, i_st, st_m),
+                    "physics": analyze_mix_power_and_stochastic_edges(r_st, st_m),
+                }
+                sd_out["move"][f"lidar_{lid}"] = {
+                    "scans": int(len(r_mv)),
+                    "lone": lone_points_common(r_mv, SIM_MOUNTS[lid]),
+                    "iso_full_fov": isolated_full_fov_count(r_mv),
+                    "edges": analyze_edges_per_scan(r_mv, i_mv, mv_m),
+                    "physics": analyze_mix_power_and_stochastic_edges(r_mv, mv_m),
+                }
+            m_out["cluttered_1218_seeds"][str(sd)] = sd_out
+
+        # 2. Open 12-24 hall approach
+        print(f"  open_1224 seed={args.seed}", flush=True)
+        s_open = collect_session(
+            str(open_world), realism, args.seed,
+            spawn_x=0.0, spawn_y=0.0, spawn_yaw=0.0, still_s=8.0, move_s=6.0,
+        )
         for lid in (0, 1):
-            r_st, i_st = s_rack["still"][lid]
-            r_mv, i_mv = s_rack["move"][lid]
-            st_mask_all = np.ones(len(r_st), dtype=bool)
-            mv_mask_all = np.zeros(len(r_mv), dtype=bool)
-            m_out["rack_still"][f"lidar_{lid}"] = {
+            r_st, i_st = s_open["still"][lid]
+            r_mv, i_mv = s_open["move"][lid]
+            st_m = np.ones(len(r_st), dtype=bool)
+            mv_m = np.zeros(len(r_mv), dtype=bool)
+            m_out["open_1224"]["still"][f"lidar_{lid}"] = {
                 "scans": int(len(r_st)),
                 "lone": lone_points_common(r_st, SIM_MOUNTS[lid]),
-                "lone_wheel_excl": lone_points_with_wheel_exclusion(r_st, SIM_MOUNTS[lid], under_wheels),
                 "iso_full_fov": isolated_full_fov_count(r_st),
-                "edges": analyze_edges_per_scan(r_st, i_st, st_mask_all),
-                "physics": analyze_mix_power_and_stochastic_edges(r_st, st_mask_all),
+                "edges": analyze_edges_per_scan(r_st, i_st, st_m),
+                "physics": analyze_mix_power_and_stochastic_edges(r_st, st_m),
             }
-            m_out["rack_move"][f"lidar_{lid}"] = {
+            m_out["open_1224"]["move"][f"lidar_{lid}"] = {
                 "scans": int(len(r_mv)),
                 "lone": lone_points_common(r_mv, SIM_MOUNTS[lid]),
                 "iso_full_fov": isolated_full_fov_count(r_mv),
-                "edges": analyze_edges_per_scan(r_mv, i_mv, mv_mask_all),
-                "physics": analyze_mix_power_and_stochastic_edges(r_mv, mv_mask_all),
+                "edges": analyze_edges_per_scan(r_mv, i_mv, mv_m),
+                "physics": analyze_mix_power_and_stochastic_edges(r_mv, mv_m),
             }
-            r_rm, i_rm = s_rm1["still"][lid]
-            rm_mask = np.ones(len(r_rm), dtype=bool)
-            # Also count share of scans with ANY point inside 1.02 m circle outside robot box (the rotate_1 hold check!)
-            ang = -math.pi / 4.0 + np.arange(r_rm.shape[1]) * (math.pi / 540.0) + SIM_MOUNTS[lid][2]
-            ca, sa = np.cos(ang), np.sin(ang)
-            mx, my, _ = SIM_MOUNTS[lid]
-            any_in_turn_circle = 0
-            lt25_in_turn_circle = 0
-            for row in r_rm:
-                ok = (row >= 0.05) & (row < 3.0)
-                x = mx + row[ok] * ca[ok]
-                y = my + row[ok] * sa[ok]
-                in_c = (x * x + y * y < 1.02 ** 2) & ~((np.abs(x) < 0.68) & (np.abs(y) < 0.36))
-                if np.any(in_c):
-                    any_in_turn_circle += 1
-                    if np.any(row[ok][in_c] < 0.25):
-                        lt25_in_turn_circle += 1
-            m_out["rm1_still"][f"lidar_{lid}"] = {
-                "scans": int(len(r_rm)),
-                "lone": lone_points_common(r_rm, SIM_MOUNTS[lid]),
-                "iso_full_fov": isolated_full_fov_count(r_rm),
-                "pct_scans_any_in_1p02m_circle": round(100.0 * any_in_turn_circle / max(1, len(r_rm)), 2),
-                "pct_scans_lt25cm_in_1p02m_circle": round(100.0 * lt25_in_turn_circle / max(1, len(r_rm)), 2),
-                "edges": analyze_edges_per_scan(r_rm, i_rm, rm_mask),
-                "physics": analyze_mix_power_and_stochastic_edges(r_rm, rm_mask),
-            }
+
+        # 3. RM_1 6-seed stationary check
+        for sd in rm1_seeds:
+            print(f"  rm1 seed={sd}", flush=True)
+            s_rm1 = collect_session(
+                str(rm1_world), realism, sd,
+                spawn_x=0.0, spawn_y=0.0, spawn_yaw=0.0, still_s=6.0, move_s=0.0,
+            )
+            rm_out: dict[str, Any] = {}
+            for lid in (0, 1):
+                r_rm, i_rm = s_rm1["still"][lid]
+                rm_m = np.ones(len(r_rm), dtype=bool)
+                pct_any_c, pct_lt25_c = turning_circle_hits(r_rm, lid)
+                rm_out[f"lidar_{lid}"] = {
+                    "scans": int(len(r_rm)),
+                    "lone": lone_points_common(r_rm, SIM_MOUNTS[lid]),
+                    "iso_full_fov": isolated_full_fov_count(r_rm),
+                    "pct_scans_any_in_1p02m_circle": pct_any_c,
+                    "pct_scans_lt25cm_in_1p02m_circle": pct_lt25_c,
+                    "edges": analyze_edges_per_scan(r_rm, i_rm, rm_m),
+                    "physics": analyze_mix_power_and_stochastic_edges(r_rm, rm_m),
+                }
+            m_out["rm1_seeds"][str(sd)] = rm_out
+
         results["modes"][mode_label] = m_out
 
     args.out_json.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
@@ -294,6 +340,8 @@ def worker_main(args: argparse.Namespace) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--seed", type=int, default=1224)
+    ap.add_argument("--cluttered-seeds", type=int, default=3)
+    ap.add_argument("--rm1-seeds", type=int, default=6)
     ap.add_argument("--out-json", type=Path, required=True)
     return worker_main(ap.parse_args())
 
