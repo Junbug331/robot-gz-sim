@@ -81,6 +81,7 @@ class ComposerConfig:
     bearing_scale_error: float = 0.0
     beam_bearing_bias_deg: str = ""
     period_jitter_std_s: float = 0.0
+    bounded_period_jitter: bool = False
     normal_intensity: float = 200.0
     physical_intensity_scaling: bool = False
     intensity_cos_floor: float = 0.15
@@ -547,6 +548,7 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--bearing-scale-error", type=float, default=0.0)
     parser.add_argument("--beam-bearing-bias-deg", default="")
     parser.add_argument("--period-jitter-std-s", type=float, default=0.0)
+    parser.add_argument("--bounded-period-jitter", action="store_true")
     parser.add_argument("--normal-intensity", type=float, default=200.0)
     parser.add_argument("--intensity-cos-floor", type=float, default=0.15)
     parser.add_argument("--intensity-range-atten-k", type=float, default=0.04)

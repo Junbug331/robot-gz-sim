@@ -132,9 +132,12 @@ private:
     int64_t current_active_sweep_ns_ = 100000000;
     bool    full_circle_             = true;
 
-    bool                    scan_active_          = false;
-    int64_t                 scan_start_sim_ns_    = 0;
-    uint32_t                next_slice_idx_       = 0;
+    bool                    scan_active_                = false;
+    int64_t                 scan_start_sim_ns_          = 0;
+    int64_t                 nominal_scan_start_sim_ns_  = 0;
+    int64_t                 current_phase_jitter_ns_    = 0;
+    int64_t                 next_phase_jitter_ns_       = 0;
+    uint32_t                next_slice_idx_             = 0;
     int64_t                 last_sim_ns_          = 0;
     LidarAcquisitionTracker acq_tracker_{};
     SweptLidarPoseHistory<> pose_history_{};

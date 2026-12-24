@@ -95,6 +95,22 @@ def compute_jittered_period_ns(
     return max(1_000_000, nominal_period_ns + jitter_ns)
 
 
+def compute_bounded_crystal_phase_offset_ns(
+    nominal_period_ns: int,
+    period_jitter_std_s: float,
+    z_standard_normal: float,
+) -> int:
+    """Bounded crystal-clock phase offset [ns] matching computeBoundedCrystalPhaseOffsetNs."""
+    if nominal_period_ns <= 0 or not math.isfinite(period_jitter_std_s) or period_jitter_std_s <= 0.0:
+        return 0
+    z = z_standard_normal if math.isfinite(z_standard_normal) else 0.0
+    sigma_phi = period_jitter_std_s * 0.7071067811865475
+    nominal_s = float(nominal_period_ns) * 1e-9
+    max_abs_s = min(3.0 * sigma_phi, 0.15 * nominal_s)
+    delta_s = max(-max_abs_s, min(max_abs_s, sigma_phi * z))
+    return int(round(delta_s * 1e9))
+
+
 class PoseHistory2D:
     """Bounded sim-time pose ring buffer storing world_T_lidar composed from world_T_base * base_T_lidar.
 

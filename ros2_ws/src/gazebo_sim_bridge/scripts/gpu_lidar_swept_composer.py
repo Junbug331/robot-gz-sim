@@ -41,6 +41,7 @@ from gpu_lidar_realism import (
     apply_edge_stray_pass,
     apply_finite_spot_edge_pass,
     apply_multipath_behind_pass,
+    compute_bounded_crystal_phase_offset_ns,
     compute_jittered_period_ns,
     compute_physical_intensities,
     derive_sub_seed,
@@ -176,6 +177,9 @@ class RollingShutterLidarComposer:
         self.fault_expire_sim_ns = 0
         self._pending_fault_dur_ns = 0
 
+        self._current_phase_jitter_ns = 0
+        self._next_phase_jitter_ns = 0
+
     def _compute_span_ns(self, rev_period_ns: int) -> int:
         n = self.cfg.num_beams
         if n <= 1 or rev_period_ns <= 0:
@@ -187,10 +191,22 @@ class RollingShutterLidarComposer:
     def _arm_next_revolution_timing(self) -> None:
         if self.cfg.period_jitter_std_s > 0.0:
             z = float(self._rotor_rng.standard_normal())
-            self._current_period_ns = compute_jittered_period_ns(
-                self._nominal_period_ns, self.cfg.period_jitter_std_s, z
-            )
+            if self.cfg.bounded_period_jitter:
+                self._current_phase_jitter_ns = self._next_phase_jitter_ns
+                self._next_phase_jitter_ns = compute_bounded_crystal_phase_offset_ns(
+                    self._nominal_period_ns, self.cfg.period_jitter_std_s, z
+                )
+                self._current_period_ns = max(
+                    1_000_000,
+                    self._nominal_period_ns + self._next_phase_jitter_ns - self._current_phase_jitter_ns,
+                )
+            else:
+                self._current_period_ns = compute_jittered_period_ns(
+                    self._nominal_period_ns, self.cfg.period_jitter_std_s, z
+                )
         else:
+            self._current_phase_jitter_ns = 0
+            self._next_phase_jitter_ns = 0
             self._current_period_ns = self._nominal_period_ns
         self._current_span_ns = self._compute_span_ns(self._current_period_ns)
 
@@ -211,6 +227,8 @@ class RollingShutterLidarComposer:
         self.fault_silence = False
         self.fault_expire_sim_ns = 0
         self._pending_fault_dur_ns = 0
+        self._current_phase_jitter_ns = 0
+        self._next_phase_jitter_ns = 0
         self._current_period_ns = self._nominal_period_ns
         self._current_span_ns = self._compute_span_ns(self._current_period_ns)
         self.pose_history.reset()
@@ -625,15 +643,18 @@ class RollingShutterLidarComposer:
             return None
 
         # Revolution complete.
-        scan_start_ns = self._scan_start_ns
+        scan_start_ns = self._scan_start_ns + (self._current_phase_jitter_ns if self.cfg.bounded_period_jitter else 0)
         if self._used_continuous_reproj and self._current_span_ns > 0:
             scan_end_ns = scan_start_ns + self._current_span_ns
             rev_period_s = float(self._current_period_ns) * 1e-9
         else:
-            raw_dur_ns = max(0, sim_ns - scan_start_ns)
+            raw_dur_ns = max(0, sim_ns - self._scan_start_ns)
             if self.cfg.period_jitter_std_s > 0.0 and self._nominal_period_ns > 0:
-                delta_ns = self._current_period_ns - self._nominal_period_ns
-                scan_end_ns = max(scan_start_ns + 1000, sim_ns + delta_ns)
+                if self.cfg.bounded_period_jitter:
+                    scan_end_ns = max(scan_start_ns + 1000, sim_ns + self._next_phase_jitter_ns)
+                else:
+                    delta_ns = self._current_period_ns - self._nominal_period_ns
+                    scan_end_ns = max(scan_start_ns + 1000, sim_ns + delta_ns)
                 rev_period_s = float(self._current_period_ns) * 1e-9
             else:
                 scan_end_ns = sim_ns

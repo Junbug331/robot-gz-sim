@@ -588,6 +588,8 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.multipath_intensity_scale = std::clamp(sdf.Get<double>("multipath_intensity_scale"), 0.01, 1.0);
     if (sdf.HasElement("period_jitter_std_s"))
         noise_cfg.period_jitter_std_s = std::clamp(sdf.Get<double>("period_jitter_std_s"), 0.0, 0.05);
+    if (sdf.HasElement("bounded_period_jitter"))
+        noise_cfg.bounded_period_jitter = sdf.Get<bool>("bounded_period_jitter");
 }
 
 void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg)

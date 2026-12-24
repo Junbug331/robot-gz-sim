@@ -86,6 +86,7 @@ struct SweptLidarNoiseConfig
     double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
     double   multipath_intensity_scale = 0.72;   // Remission scale factor for attenuated secondary-bounce echoes (0, 1]
     double   period_jitter_std_s       = 0.0;    // Per-revolution rotor period jitter std [s] (0.0 = exact nominal)
+    bool     bounded_period_jitter     = false;  // Crystal-locked phase jitter around fixed nominal grid (no random walk)
 
     bool validate(std::string &error) const
     {
@@ -427,6 +428,25 @@ inline int64_t computeJitteredScanPeriodNs(int64_t nominal_period_ns,
     const double delta_s    = std::clamp(period_jitter_std_s * z, -max_abs_s, max_abs_s);
     const int64_t jitter_ns = static_cast<int64_t>(std::llround(delta_s * 1e9));
     return std::max<int64_t>(1000000LL, nominal_period_ns + jitter_ns);
+}
+
+// Bounded crystal-clock phase offset [ns] around a fixed nominal grid (zero cumulative random walk).
+// Uses sigma_phi = period_jitter_std_s / sqrt(2) so inter-scan dt_k = T + (phi_{k+1} - phi_k) has
+// exact standard deviation period_jitter_std_s while |t_k - (t_0 + k*T)| stays strictly bounded.
+inline int64_t computeBoundedCrystalPhaseOffsetNs(int64_t nominal_period_ns,
+                                                  double period_jitter_std_s,
+                                                  double z_standard_normal)
+{
+    if (nominal_period_ns <= 0 || !std::isfinite(period_jitter_std_s) || period_jitter_std_s <= 0.0)
+    {
+        return 0;
+    }
+    const double z         = std::isfinite(z_standard_normal) ? z_standard_normal : 0.0;
+    const double sigma_phi = period_jitter_std_s * 0.7071067811865475;  // 1 / sqrt(2)
+    const double nominal_s = static_cast<double>(nominal_period_ns) * 1e-9;
+    const double max_abs_s = std::min(3.0 * sigma_phi, 0.15 * nominal_s);
+    const double delta_s   = std::clamp(sigma_phi * z, -max_abs_s, max_abs_s);
+    return static_cast<int64_t>(std::llround(delta_s * 1e9));
 }
 
 inline int64_t computeActiveSweepNsForPeriod(int64_t rev_period_ns, double fov_span_deg, bool full_circle)

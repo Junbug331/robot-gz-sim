@@ -722,4 +722,81 @@ TEST(SensorFidelityUpgrades, FiniteSpotEdgeSwitchIsPerScannerDefaultOffAndResetD
     EXPECT_EQ(lidar_on.lastRangesM(), first_on);
 }
 
+TEST(SensorFidelityUpgrades, BoundedCrystalJitterLocksDualScannerPhaseWithoutWalk)
+{
+    MiniLidarRig rig;
+    const std::string base_xml =
+        "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+        "<link_name>lidar_0_link</link_name><fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
+        "<num_beams>64</num_beams><scan_rate_hz>15.0</scan_rate_hz><slices_per_rev>1</slices_per_rev>"
+        "<range_noise_std_m>0.003</range_noise_std_m><period_jitter_std_s>0.00191</period_jitter_std_s>"
+        "<bounded_period_jitter>true</bounded_period_jitter>";
+
+    SweptLidarPlugin l0, l1;
+    l0.Configure(
+        rig.robot_ent,
+        parsePluginXml(base_xml + "<sensor_id>0</sensor_id><noise_seed>101</noise_seed>"
+                                  "<scan_phase_offset_ns>0</scan_phase_offset_ns>"
+                                  "<topic>/test/bcj/l0</topic><swept_topic>/test/bcj/l0s</swept_topic></plugin>"),
+        rig.ecm, rig.event_mgr);
+    l1.Configure(
+        rig.robot_ent,
+        parsePluginXml(base_xml + "<sensor_id>1</sensor_id><noise_seed>202</noise_seed>"
+                                  "<scan_phase_offset_ns>9220000</scan_phase_offset_ns>"
+                                  "<topic>/test/bcj/l1</topic><swept_topic>/test/bcj/l1s</swept_topic></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    std::vector<int64_t> starts0, starts1;
+    uint64_t             c0 = 0, c1 = 0;
+    for (int ms = 1; ms <= 30000; ++ms)
+    {
+        const auto step = makeStep(ms, 1);
+        l0.PostUpdate(step, rig.ecm);
+        l1.PostUpdate(step, rig.ecm);
+        if (l0.publishedScanCount() > c0)
+        {
+            c0 = l0.publishedScanCount();
+            if (!starts0.empty()) EXPECT_GT(l0.lastScanStartSimNs(), starts0.back());
+            starts0.push_back(l0.lastScanStartSimNs());
+        }
+        if (l1.publishedScanCount() > c1)
+        {
+            c1 = l1.publishedScanCount();
+            if (!starts1.empty()) EXPECT_GT(l1.lastScanStartSimNs(), starts1.back());
+            starts1.push_back(l1.lastScanStartSimNs());
+        }
+    }
+    const std::size_t n = std::min(starts0.size(), starts1.size());
+    ASSERT_GE(n, 400u);
+
+    auto dtStdMs = [](const std::vector<int64_t> &ts) -> double {
+        std::vector<double> dts;
+        dts.reserve(ts.size());
+        for (std::size_t i = 1; i < ts.size(); ++i) dts.push_back(static_cast<double>(ts[i] - ts[i - 1]) * 1e-6);
+        double mean = 0.0;
+        for (double v : dts) mean += v;
+        mean /= static_cast<double>(dts.size());
+        double var = 0.0;
+        for (double v : dts) var += (v - mean) * (v - mean);
+        return std::sqrt(var / static_cast<double>(dts.size() - 1u));
+    };
+    EXPECT_NEAR(dtStdMs(starts0), 1.91, 0.30);
+    EXPECT_NEAR(dtStdMs(starts1), 1.91, 0.30);
+
+    // Phase difference stays locked around 9.22 ms with zero drift over 400+ revolutions.
+    std::vector<double> phases_ms;
+    phases_ms.reserve(n);
+    double max_abs_dev_ms = 0.0;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double d_ms = static_cast<double>(starts1[i] - starts0[i]) * 1e-6;
+        phases_ms.push_back(d_ms);
+        max_abs_dev_ms = std::max(max_abs_dev_ms, std::abs(d_ms - 9.22));
+    }
+    std::sort(phases_ms.begin(), phases_ms.end());
+    const double med_ms = phases_ms[phases_ms.size() / 2u];
+    EXPECT_NEAR(med_ms, 9.22, 0.45);
+    EXPECT_LT(max_abs_dev_ms, 9.0);  // Strictly bounded (<= 2 * 3 * sigma_phi = 8.1 ms)
+}
+
 }  // namespace

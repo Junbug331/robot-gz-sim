@@ -333,6 +333,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_multipath_behind_max_m", default_value=""),
         DeclareLaunchArgument("lidar_multipath_intensity_scale", default_value=""),
         DeclareLaunchArgument("lidar_period_jitter_std_s", default_value=""),
+        DeclareLaunchArgument("lidar_bounded_period_jitter", default_value=""),
         DeclareLaunchArgument("lidar_beam_angle_jitter_rad", default_value=""),
         DeclareLaunchArgument("lidar_bearing_scale_error", default_value=""),
         DeclareLaunchArgument("lidar_beam_bearing_bias_deg", default_value=""),

@@ -49,6 +49,7 @@
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
+  <xacro:arg name="lidar_bounded_period_jitter" default="false"/>
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
@@ -325,6 +326,7 @@
       lidar_multipath_behind_max_m="$(arg lidar_multipath_behind_max_m)"
       lidar_multipath_intensity_scale="$(arg lidar_multipath_intensity_scale)"
       lidar_period_jitter_std_s="$(arg lidar_period_jitter_std_s)"
+      lidar_bounded_period_jitter="$(arg lidar_bounded_period_jitter)"
       lidar_beam_angle_jitter_rad="$(arg lidar_beam_angle_jitter_rad)"
       lidar_grazing_noise_scale_m="$(arg lidar_grazing_noise_scale_m)"
       lidar_grazing_dropout_prob="$(arg lidar_grazing_dropout_prob)"

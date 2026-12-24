@@ -372,12 +372,24 @@ void SweptLidarPlugin::armNextRevolutionTiming()
 {
     if (noise_cfg_.period_jitter_std_s > 0.0)
     {
-        current_scan_period_ns_ =
-            computeJitteredScanPeriodNs(scan_period_ns_, noise_cfg_.period_jitter_std_s, rotor_dist_(rotor_rng_));
+        if (noise_cfg_.bounded_period_jitter)
+        {
+            next_phase_jitter_ns_ = computeBoundedCrystalPhaseOffsetNs(
+                scan_period_ns_, noise_cfg_.period_jitter_std_s, rotor_dist_(rotor_rng_));
+            const int64_t next_start_ns =
+                std::max<int64_t>(0LL, nominal_scan_start_sim_ns_ + scan_period_ns_ + next_phase_jitter_ns_);
+            current_scan_period_ns_ = std::max<int64_t>(1000000LL, next_start_ns - scan_start_sim_ns_);
+        }
+        else
+        {
+            current_scan_period_ns_ =
+                computeJitteredScanPeriodNs(scan_period_ns_, noise_cfg_.period_jitter_std_s, rotor_dist_(rotor_rng_));
+        }
         current_active_sweep_ns_ = computeActiveSweepNsForPeriod(current_scan_period_ns_, fov_span_deg_, full_circle_);
     }
     else
     {
+        next_phase_jitter_ns_    = 0;
         current_scan_period_ns_  = scan_period_ns_;
         current_active_sweep_ns_ = active_sweep_ns_;
     }
@@ -386,9 +398,12 @@ void SweptLidarPlugin::armNextRevolutionTiming()
 
 void SweptLidarPlugin::resetState()
 {
-    scan_active_             = false;
-    scan_start_sim_ns_       = 0;
-    next_slice_idx_          = 0;
+    scan_active_               = false;
+    scan_start_sim_ns_         = 0;
+    nominal_scan_start_sim_ns_ = 0;
+    current_phase_jitter_ns_   = 0;
+    next_phase_jitter_ns_      = 0;
+    next_slice_idx_            = 0;
     last_sim_ns_             = 0;
     last_scan_start_sim_ns_  = 0;
     last_scan_end_sim_ns_    = 0;
@@ -506,16 +521,36 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 
     if (!scan_active_)
     {
-        scan_active_       = true;
-        scan_start_sim_ns_ = sim_ns + scan_phase_offset_ns_;
-        next_slice_idx_    = 0;
+        scan_active_               = true;
+        nominal_scan_start_sim_ns_ = sim_ns + scan_phase_offset_ns_;
+        if (noise_cfg_.bounded_period_jitter && noise_cfg_.period_jitter_std_s > 0.0)
+        {
+            current_phase_jitter_ns_ = computeBoundedCrystalPhaseOffsetNs(
+                scan_period_ns_, noise_cfg_.period_jitter_std_s, rotor_dist_(rotor_rng_));
+            scan_start_sim_ns_ = std::max<int64_t>(0LL, nominal_scan_start_sim_ns_ + current_phase_jitter_ns_);
+        }
+        else
+        {
+            current_phase_jitter_ns_ = 0;
+            scan_start_sim_ns_       = nominal_scan_start_sim_ns_;
+        }
+        next_slice_idx_ = 0;
         armNextRevolutionTiming();
     }
 
     const int64_t first_due_ns = scan_start_sim_ns_ + raycaster_.sliceDueOffsetNs(0u);
     if (next_slice_idx_ == 0u && current_scan_period_ns_ > 0 && sim_ns - first_due_ns >= current_scan_period_ns_)
     {
-        scan_start_sim_ns_ += ((sim_ns - first_due_ns) / current_scan_period_ns_) * current_scan_period_ns_;
+        if (noise_cfg_.bounded_period_jitter && noise_cfg_.period_jitter_std_s > 0.0 && scan_period_ns_ > 0)
+        {
+            const int64_t skip = (sim_ns - first_due_ns) / scan_period_ns_;
+            nominal_scan_start_sim_ns_ += skip * scan_period_ns_;
+            scan_start_sim_ns_ = std::max<int64_t>(0LL, nominal_scan_start_sim_ns_ + current_phase_jitter_ns_);
+        }
+        else
+        {
+            scan_start_sim_ns_ += ((sim_ns - first_due_ns) / current_scan_period_ns_) * current_scan_period_ns_;
+        }
     }
     acq_tracker_.armOrLatchSweepStart(scan_start_sim_ns_);
 
@@ -668,8 +703,19 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 ghost_log_wake_.notify_one();
             }
             publishCompletedScan(sample_ns, tick_mono_ns, silenced, world_T_scan_end, applied_range_bias_m);
-            scan_start_sim_ns_  = advanceSweptScanStartNs(scan_start_sim_ns_, current_scan_period_ns_, sim_ns);
-            next_slice_idx_     = 0u;
+            if (noise_cfg_.bounded_period_jitter && noise_cfg_.period_jitter_std_s > 0.0)
+            {
+                nominal_scan_start_sim_ns_ =
+                    advanceSweptScanStartNs(nominal_scan_start_sim_ns_, scan_period_ns_, sim_ns);
+                current_phase_jitter_ns_ = next_phase_jitter_ns_;
+                scan_start_sim_ns_       = std::max<int64_t>(
+                    scan_start_sim_ns_ + 1000000LL, nominal_scan_start_sim_ns_ + current_phase_jitter_ns_);
+            }
+            else
+            {
+                scan_start_sim_ns_ = advanceSweptScanStartNs(scan_start_sim_ns_, current_scan_period_ns_, sim_ns);
+            }
+            next_slice_idx_ = 0u;
             armNextRevolutionTiming();
             acq_tracker_.armOrLatchSweepStart(scan_start_sim_ns_);
             published_this_tick = true;

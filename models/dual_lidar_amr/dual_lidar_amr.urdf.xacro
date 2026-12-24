@@ -39,6 +39,7 @@
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
+  <xacro:arg name="lidar_bounded_period_jitter" default="false"/>
   <xacro:arg name="enable_lidar_1" default="true"/>
   <xacro:arg name="enable_depth_cameras" default="false"/>
   <xacro:arg name="depth_noise_std_m" default="0.005"/>
@@ -422,6 +423,7 @@
       <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
       <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
+        <bounded_period_jitter>$(arg lidar_bounded_period_jitter)</bounded_period_jitter>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
         <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
         <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
@@ -482,6 +484,7 @@
       <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
       <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
+        <bounded_period_jitter>$(arg lidar_bounded_period_jitter)</bounded_period_jitter>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
           <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
           <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>

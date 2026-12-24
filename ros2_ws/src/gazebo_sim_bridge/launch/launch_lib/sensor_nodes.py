@@ -595,6 +595,7 @@ def build_gpu_lidar_actions(
         eff_bearing_scale = "0.0" if zero_lidar_noise else _lval("lidar_bearing_scale_error", "0.0")
         eff_bearing_knots = "" if zero_lidar_noise else _lval("lidar_beam_bearing_bias_deg", "")
         eff_period_jitter = "0.0" if zero_lidar_noise else _lval("lidar_period_jitter_std_s", "0.0")
+        eff_bounded_jitter = _lval("lidar_bounded_period_jitter", "false").strip().lower() == "true"
         eff_phys_int = _lval("lidar_physical_intensity_scaling", "false").strip().lower() == "true"
         eff_normal_int = _lval("lidar_normal_intensity", str(lspec.get("normal_intensity", 200.0)))
         eff_cos_floor = _lval("lidar_intensity_cos_floor", "0.15")
@@ -699,6 +700,8 @@ def build_gpu_lidar_actions(
         ]
         if eff_phys_int:
             cmd.append("--physical-intensity-scaling")
+        if eff_bounded_jitter:
+            cmd.append("--bounded-period-jitter")
         if eff_edge_spot_on:
             cmd.append("--edge-spot-enabled")
         if not eff_ghost_wa:

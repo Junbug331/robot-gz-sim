@@ -94,6 +94,7 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         bearing_scale_error=args.bearing_scale_error,
         beam_bearing_bias_deg=args.beam_bearing_bias_deg,
         period_jitter_std_s=args.period_jitter_std_s,
+        bounded_period_jitter=args.bounded_period_jitter,
         normal_intensity=args.normal_intensity,
         intensity_cos_floor=args.intensity_cos_floor,
         intensity_range_atten_k=args.intensity_range_atten_k,
