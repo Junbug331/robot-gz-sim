@@ -589,9 +589,12 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 
             applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
             std::vector<EdgeVeilingHit> edge_hits;
-            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
-                                 &intensities_buf_);
-            applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            if (!noise_cfg_.edge_spot_enabled)
+            {
+                applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
+                                     &intensities_buf_);
+                applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            }
             applyFiniteSpotEdgePass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, edge_spot_state_,
                                     rng_, &intensities_buf_, scan_linear_speed_mps, scan_angular_speed_radps);
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,

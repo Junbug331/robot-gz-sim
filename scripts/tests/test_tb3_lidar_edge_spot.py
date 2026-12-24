@@ -471,6 +471,49 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
         self.assertLessEqual(move_bet_pct, 10.5)
         self.assertGreater(move_bet_pct, rest_bet_pct * 1.4)
 
+    def test_edge_spot_enabled_suppresses_legacy_preset_veiling_and_stray(self) -> None:
+        from gpu_lidar_swept_composer import RollingShutterLidarComposer
+
+        n = 360
+        dtheta = 2.0 * math.pi / n
+        base = np.full(n, 2.8, dtype=np.float32)
+        base[40:60] = 0.80  # two sharp 2.0 m edges at 40 and 59
+
+        # With edge_spot_enabled=False, preset edge_veiling_prob=1.0 & edge_stray_prob=1.0 mutate the edge beams.
+        cfg_legacy = glcu.ComposerConfig(
+            num_beams=n, fov_min_deg=-180.0, fov_max_deg=180.0, scan_rate_hz=5.0,
+            min_range_m=0.12, max_range_m=3.5, sub_sweeps_per_rev=1,
+            range_noise_std_m=0.0, range_noise_per_m=0.0, range_bias_rw_std=0.0,
+            heavy_tail_prob=0.0, burst_dropout_prob=0.0,
+            edge_veiling_prob=1.0, edge_stray_prob=1.0,
+            edge_spot_enabled=False,
+            seed=77,
+        )
+        comp_legacy = RollingShutterLidarComposer(cfg_legacy)
+        sc_leg = comp_legacy.ingest_subscan(1_000_000_000, base, -math.pi, dtheta)
+        self.assertIsNotNone(sc_leg)
+        self.assertNotAlmostEqual(float(sc_leg.ranges_m[40]), 0.80, places=3)
+
+        # With edge_spot_enabled=True (even with peak_prob=0.0 so finite-spot itself does not fire),
+        # legacy edge_veiling_prob=1.0 and edge_stray_prob=1.0 must be completely suppressed -> zero mutations.
+        cfg_mut = glcu.ComposerConfig(
+            num_beams=n, fov_min_deg=-180.0, fov_max_deg=180.0, scan_rate_hz=5.0,
+            min_range_m=0.12, max_range_m=3.5, sub_sweeps_per_rev=1,
+            range_noise_std_m=0.0, range_noise_per_m=0.0, range_bias_rw_std=0.0,
+            heavy_tail_prob=0.0, burst_dropout_prob=0.0,
+            edge_veiling_prob=1.0, edge_stray_prob=1.0,
+            edge_spot_enabled=True, edge_spot_peak_prob=0.0,
+            seed=77,
+        )
+        comp_mut = RollingShutterLidarComposer(cfg_mut)
+        sc_mut = comp_mut.ingest_subscan(1_000_000_000, base, -math.pi, dtheta)
+        self.assertIsNotNone(sc_mut)
+        np.testing.assert_array_equal(sc_mut.ranges_m, base)
+
+        # Also verify CPU SweptLidarPlugin.cpp guards applyEdgeVeilingPass/applyEdgeStrayPass under !edge_spot_enabled.
+        plugin_src = (SIM_ROOT / "plugins" / "swept_lidar" / "SweptLidarPlugin.cpp").read_text(encoding="utf-8")
+        self.assertIn("if (!noise_cfg_.edge_spot_enabled)", plugin_src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -354,8 +354,8 @@ class RollingShutterLidarComposer:
             out[bdrop] = 0.0
             valid &= ~bdrop
 
-        # Edge-veiling mixed pixels at sharp depth jumps.
-        if cfg.edge_veiling_prob > 0.0 and out.size >= 2:
+        # Edge-veiling mixed pixels at sharp depth jumps (suppressed when finite-spot edge pass is active).
+        if not cfg.edge_spot_enabled and cfg.edge_veiling_prob > 0.0 and out.size >= 2:
             orig = out.copy()
             n_b = orig.size
             valid_e = orig > 0.0
@@ -382,8 +382,8 @@ class RollingShutterLidarComposer:
                         for bi, ro, rm in zip(ok_idx.tolist(), ok_orig.tolist(), ok_mixed.tolist()):
                             edge_veiling_hits.append((bi, float(ro), float(rm)))
 
-        # Near-edge stray perturbations (caster / thin-post speckles, matching applyEdgeStrayPass).
-        if cfg.edge_stray_prob > 0.0 and out.size >= 2:
+        # Near-edge stray perturbations (suppressed when finite-spot edge pass is active).
+        if not cfg.edge_spot_enabled and cfg.edge_stray_prob > 0.0 and out.size >= 2:
             apply_edge_stray_pass(
                 out,
                 cfg.min_range_m,
