@@ -3,7 +3,7 @@
 - **Branch / Commit:** `feat/tim571-edge-spot-1225` (image built from `7559474`)
 - **Branch Image Tag:** `rovifylab/gazebo_sim:tim571-edge-spot-1225-7559474`
 - **Digest:** `sha256:fadc031184d6ef6b04527096749499a168992df6f58f2d5bd78e72b86fee506e`
-- **Status:** Opt-in ONLY (`realism:=lifter_tim571_edge_1225`). Default `standard`, `ideal`, and `high` remain bit-identical to `main @ 1938767`. Pulled onto `office-desktop3-rtx4070ti` and `office-desktop2`.
+- **Status:** Promoted to `lifter_amr` `standard` (`realistic`) on `main` (Lead GO 2026-12-25 after rolltainer `F1 x2`, `RM-1 x3`, `RM-2`, `RM-3`, `RK-3`, and `person` rounds passed on `7559474`). `lifter_tim571_edge_1225` stays as an identical alias. `ideal`, `high`, and every other robot's `standard` remain bit-identical to `1938767`.
 - **Reproducible scripts & test worlds:**
   - Fit & real-vs-F11 analysis: `scripts/checks/analyze_tim571_edge_spot_1225.py`, `scripts/checks/fit_tim571_edge_law_1225.py`
   - 12-18 cluttered comparison world (clutter 1.0–2.0 m behind `rolltainer_0`): `worlds/rolltainer/rolltainer_cluttered_1218_test.sdf`

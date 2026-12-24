@@ -36,8 +36,25 @@ class Tim571EdgeSpot1225Tests(unittest.TestCase):
         doc = yaml.safe_load(REALISM_YAML.read_text(encoding="utf-8"))
         self.assertIn("lifter_tim571_edge_1225", doc["presets"])
 
-        # Existing standard preset leaves all new edge_spot keys OFF/absent.
+        # Lead GO (2026-12-25): TiM571 motion-coupled edge law is promoted into lifter_amr's
+        # standard preset, matching the backwards-compatible lifter_tim571_edge_1225 preset identically.
         std = rp.resolve_realism_overrides("standard", "lifter_amr")
+        opt = rp.resolve_realism_overrides("lifter_tim571_edge_1225", "lifter_amr")
+        self.assertEqual(std, opt)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_beam_corr"]), 0.995, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_val_beam_corr"]), 0.99998, places=6)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_range_power"]), 0.85, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_refl_log_mean"]), 0.85, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_step_peak_m"]), 1.45, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_step_sigma_m"]), 0.65, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_walk_max_m"]), 0.25, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_motion_v_mps"]), 0.30, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_motion_w_radps"]), 0.35, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_stationary_prob_scale"]), 1.0, places=4)
+
+        # ideal/high and every other robot's standard stay untouched to the bit.
+        self.assertEqual(rp.resolve_realism_overrides("ideal", "lifter_amr"), {})
+        high = rp.resolve_realism_overrides("high", "lifter_amr")
         for key in (
             "lidar_edge_spot_beam_corr",
             "lidar_edge_spot_val_beam_corr",
@@ -48,25 +65,24 @@ class Tim571EdgeSpot1225Tests(unittest.TestCase):
             "lidar_edge_spot_short_motion_w_radps",
             "lidar_edge_spot_stationary_prob_scale",
         ):
-            self.assertNotIn(key, std)
-
-        # Opt-in preset enables the 12-18 fitted TiM571 law for lifter_amr only.
-        opt = rp.resolve_realism_overrides("lifter_tim571_edge_1225", "lifter_amr")
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_beam_corr"]), 0.995, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_val_beam_corr"]), 0.99998, places=6)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_range_power"]), 0.85, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_refl_log_mean"]), 0.85, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_short_step_peak_m"]), 1.45, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_short_step_sigma_m"]), 0.65, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_short_walk_max_m"]), 0.25, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_short_motion_v_mps"]), 0.30, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_short_motion_w_radps"]), 0.35, places=4)
-        self.assertAlmostEqual(float(opt["lidar_edge_spot_stationary_prob_scale"]), 1.0, places=4)
+            self.assertNotIn(key, high)
 
         for other in ("trolley_cart", "tb3_pi_omx", "tb3_burger_omx", "tb3_pi_so101", "arm_amr"):
+            other_std = rp.resolve_realism_overrides("standard", other)
+            for key in (
+                "lidar_edge_spot_beam_corr",
+                "lidar_edge_spot_val_beam_corr",
+                "lidar_edge_spot_range_power",
+                "lidar_edge_spot_short_step_peak_m",
+                "lidar_edge_spot_short_step_sigma_m",
+                "lidar_edge_spot_short_motion_v_mps",
+                "lidar_edge_spot_short_motion_w_radps",
+                "lidar_edge_spot_stationary_prob_scale",
+            ):
+                self.assertNotIn(key, other_std)
             self.assertEqual(
                 rp.resolve_realism_overrides("lifter_tim571_edge_1225", other),
-                rp.resolve_realism_overrides("standard", other),
+                other_std,
             )
 
     def test_lifter_xacro_keeps_legacy_defaults_and_wires_new_tags(self) -> None:

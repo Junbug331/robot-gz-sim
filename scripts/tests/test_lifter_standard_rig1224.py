@@ -35,22 +35,29 @@ class LifterStandardRig1224Tests(unittest.TestCase):
         self.assertAlmostEqual(float(std_lifter["lidar_period_jitter_std_s"]), 0.00191, places=6)
         self.assertAlmostEqual(float(std_lifter["imu_accel_noise_std_mps2"]), 0.0048, places=5)
         self.assertAlmostEqual(float(std_lifter["imu_gyro_noise_std_rad_s"]), 0.00045, places=6)
-        # Approved refinements (1) bounded crystal jitter + (2) perpendicular wall intensity 10755.
+        # Approved refinements (1) bounded crystal jitter + (2) perpendicular wall intensity 10755
+        # + (3) TiM571 motion-coupled edge law (Lead GO 2026-12-25).
         self.assertEqual(std_lifter["lidar_bounded_period_jitter"], "true")
         self.assertAlmostEqual(float(std_lifter["lidar_normal_intensity"]), 10755.0, places=1)
         self.assertEqual(int(std_lifter["lidar_1_extra_phase_offset_ns"]), 9220000)
+        self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_beam_corr"]), 0.995, places=4)
+        self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_val_beam_corr"]), 0.99998, places=6)
+        self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_range_power"]), 0.85, places=4)
+        self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_short_step_peak_m"]), 1.45, places=4)
         self.assertNotIn("lidar_lone_ghost_rate_per_scan", std_lifter)
 
-        # Other robots' standard presets stay strictly untouched (bounded jitter stays OFF).
+        # Other robots' standard presets stay strictly untouched (bounded jitter + TiM571 edge law stay OFF).
         std_cart = rp.resolve_realism_overrides("standard", "trolley_cart")
         self.assertNotIn("wheel_vel_filter_tau_s", std_cart)
         self.assertNotIn("wheel_state_rate_hz", std_cart)
         self.assertNotIn("lidar_bounded_period_jitter", std_cart)
+        self.assertNotIn("lidar_edge_spot_beam_corr", std_cart)
         self.assertAlmostEqual(float(std_cart["lidar_period_jitter_std_s"]), 0.00040, places=6)
         for tb3 in ("tb3_pi_omx", "tb3_burger_omx", "tb3_pi_so101"):
             ov = rp.resolve_realism_overrides("standard", tb3)
             self.assertNotIn("wheel_vel_filter_tau_s", ov)
             self.assertNotIn("lidar_bounded_period_jitter", ov)
+            self.assertNotIn("lidar_edge_spot_beam_corr", ov)
             self.assertAlmostEqual(float(ov["imu_accel_bias_init_std_mps2"]), 0.12, places=4)
 
         # ideal/nominal stays empty.
