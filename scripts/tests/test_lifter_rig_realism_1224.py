@@ -152,15 +152,15 @@ class LifterRigRealism1224Tests(unittest.TestCase):
     def test_existing_presets_unchanged_and_opt_in_preset_values(self) -> None:
         doc = yaml.safe_load(REALISM_YAML.read_text(encoding="utf-8"))
         self.assertIn("lifter_rig_1224", doc["presets"])
-        # Existing standard preset matches main (7ddb035) and leaves bounded jitter OFF.
+        # Standard preset for lifter_amr includes approved bounded jitter + 9.22 ms phase + 10755 intensity.
         std = rp.resolve_realism_overrides("standard", "lifter_amr")
-        self.assertNotIn("lidar_bounded_period_jitter", std)
+        self.assertEqual(std["lidar_bounded_period_jitter"], "true")
         self.assertNotIn("lidar_lone_ghost_rate_per_scan", std)
         self.assertAlmostEqual(float(std["imu_accel_noise_std_mps2"]), 0.0048, places=5)
         self.assertAlmostEqual(float(std["imu_gyro_noise_std_rad_s"]), 0.00045, places=6)
-        self.assertAlmostEqual(float(std["lidar_normal_intensity"]), 11800.0, places=1)
+        self.assertAlmostEqual(float(std["lidar_normal_intensity"]), 10755.0, places=1)
         self.assertAlmostEqual(float(std["lidar_period_jitter_std_s"]), 0.00191, places=6)
-        self.assertEqual(int(std["lidar_1_extra_phase_offset_ns"]), 14000000)
+        self.assertEqual(int(std["lidar_1_extra_phase_offset_ns"]), 9220000)
 
         rig = rp.resolve_realism_overrides("lifter_rig_1224", "lifter_amr")
         self.assertEqual(rig["wheel_state_rate_hz"], "50.0")
@@ -199,7 +199,9 @@ class LifterRigRealism1224Tests(unittest.TestCase):
 
                 toks_std = _xacro_tokens(act_std)
                 toks_rig = _xacro_tokens(act_rig)
-                self.assertFalse(any(t.startswith("lidar_bounded_period_jitter:=") for t in toks_std))
+                self.assertIn("lidar_bounded_period_jitter:=true", toks_std)
+                self.assertIn("lidar_1_extra_phase_offset_ns:=9220000", toks_std)
+                self.assertIn("lidar_normal_intensity:=10755.0", toks_std)
                 self.assertIn("wheel_vel_filter_tau_s:=0.062", toks_rig)
                 self.assertIn("wheel_state_rate_hz:=50.0", toks_rig)
                 self.assertIn("lidar_period_jitter_std_s:=0.00191", toks_rig)

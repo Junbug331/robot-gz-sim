@@ -147,8 +147,9 @@ class RealismPresetsTests(unittest.TestCase):
         self.assertAlmostEqual(float(std_lifter["imu_accel_quant_mps2"]), 0.004789, places=6)
         self.assertAlmostEqual(float(std_lifter["imu_gyro_quant_rad_s"]), 0.0010653, places=7)
         self.assertAlmostEqual(float(std_lifter["lidar_period_jitter_std_s"]), 0.00191, places=6)
-        self.assertAlmostEqual(float(std_lifter["lidar_normal_intensity"]), 11800.0, places=1)
-        self.assertEqual(int(std_lifter["lidar_1_extra_phase_offset_ns"]), 14000000)
+        self.assertEqual(std_lifter["lidar_bounded_period_jitter"], "true")
+        self.assertAlmostEqual(float(std_lifter["lidar_normal_intensity"]), 10755.0, places=1)
+        self.assertEqual(int(std_lifter["lidar_1_extra_phase_offset_ns"]), 9220000)
         self.assertAlmostEqual(float(std_lifter["wheel_yaw_rate_slip_quad"]), 0.58, places=3)
         self.assertEqual(std_lifter["wheel_state_rate_hz"], "50.0")
         self.assertAlmostEqual(float(std_lifter["wheel_vel_filter_tau_s"]), 0.062, places=4)
@@ -261,10 +262,11 @@ class RealismPresetsTests(unittest.TestCase):
                     "lidar_edge_stray_offset_min_m:=0.13",
                     "lidar_edge_stray_offset_max_m:=0.45",
                     "lidar_period_jitter_std_s:=0.00191",
-                    "lidar_normal_intensity:=11800.0",
+                    "lidar_bounded_period_jitter:=true",
+                    "lidar_normal_intensity:=10755.0",
                     "lidar_low_remission_intensity:=2400.0",
                     "lidar_intensity_range_atten_k:=0.008",
-                    "lidar_1_extra_phase_offset_ns:=14000000",
+                    "lidar_1_extra_phase_offset_ns:=9220000",
                     "wheel_yaw_rate_slip_quad:=0.58",
                     "wheel_state_rate_hz:=50.0",
                     "wheel_vel_filter_tau_s:=0.062",
