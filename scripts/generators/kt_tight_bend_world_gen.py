@@ -43,6 +43,20 @@ WALL_THICK_M = 0.20
 CEILING_Z_M = 3.85
 CEILING_BLOBS_SEED_BEND = 202612151
 CEILING_BLOBS_SEED_AISLE = 202612152
+CEILING_BLOBS_SEED_CORRIDOR = 202612241
+
+# Dedicated 30 m x 2.4 m straight corridor constants (matches real corridor width ~2.4 m for SLAM lane tests).
+CORRIDOR_LENGTH_M = 30.0
+CORRIDOR_HALF_W_M = 1.20
+CORRIDOR_ROBOT_START_FWD = (2.0, 0.0, 0.02, 0.0)
+CORRIDOR_GOAL_FWD = (28.0, 0.0)
+CORRIDOR_ROBOT_START_REV = (28.0, 0.0, 0.02, math.pi)
+CORRIDOR_GOAL_REV = (2.0, 0.0)
+
+# Deterministic architectural recess / pilaster features (6-12 cm deep, ~10% of wall length,
+# calibrated to real corridor rough.py measurements: 7-14% deeper than 5 cm).
+REALWALL_RECESS_DEPTHS_M: tuple[float, ...] = (0.08, 0.11, 0.07, 0.10, 0.12, 0.09)
+REALWALL_PILASTER_DEPTHS_M: tuple[float, ...] = (0.08, 0.09, 0.07, 0.10)
 
 # KT_THREAD analytical constants (cart_path_main_probe.cpp:665-685).
 KT_BEND_DEG = 65.0
@@ -343,6 +357,168 @@ def vel_replan_walls(aisle_width_m: float = VEL_DEFAULT_AISLE_WIDTH_M) -> list[W
     return _walls_from_ccw_polygon("aisle_wall", vel_replan_polygon_ccw(aisle_width_m), thick=WALL_THICK_M)
 
 
+def _apply_outward_recesses_to_polygon(
+    verts: list[tuple[float, float]],
+    *,
+    edge_indices: set[int] | None = None,
+    min_edge_len_m: float = 1.20,
+    margin_m: float = 0.45,
+    feature_width_m: float = 0.40,
+    spacing_m: float = 4.00,
+    depths_m: tuple[float, ...] = REALWALL_RECESS_DEPTHS_M,
+) -> tuple[list[tuple[float, float]], list[dict]]:
+    """Carve deterministic outward architectural recesses (doors/alcoves, 6-12 cm deep) into selected CCW edges.
+
+    Outward recesses strictly EXPAND free space behind the original wall face so tight-passage
+    clearances are never narrowed and zero wall box intrudes into the original free polygon.
+    """
+    n = len(verts)
+    out: list[tuple[float, float]] = []
+    features: list[dict] = []
+    feat_idx = 0
+    for i in range(n):
+        x0, y0 = verts[i]
+        x1, y1 = verts[(i + 1) % n]
+        out.append((x0, y0))
+        if edge_indices is not None and i not in edge_indices:
+            continue
+        dx = x1 - x0
+        dy = y1 - y0
+        seg_len = math.hypot(dx, dy)
+        if seg_len < min_edge_len_m:
+            continue
+        tx, ty = dx / seg_len, dy / seg_len
+        nx_out, ny_out = ty, -tx
+        usable = seg_len - 2.0 * margin_m
+        if usable < feature_width_m:
+            continue
+        # Target ~10% of segment length covered by recesses, staggered per edge.
+        count = max(1, int(round((seg_len * 0.10) / feature_width_m)))
+        # Ensure clean gap >= 0.40 m between consecutive recesses.
+        max_fit = max(1, int((usable + 0.40) // (feature_width_m + 0.40)))
+        count = min(count, max_fit)
+        step = usable / count
+        phase = 0.35 if (i % 2 == 0) else 0.65
+        for k in range(count):
+            s_center = margin_m + (k + phase) * step
+            s0 = max(margin_m, min(seg_len - margin_m - feature_width_m, s_center - 0.5 * feature_width_m))
+            s1 = s0 + feature_width_m
+            depth = depths_m[feat_idx % len(depths_m)]
+            feat_idx += 1
+            p0 = (x0 + tx * s0, y0 + ty * s0)
+            p1 = (p0[0] + nx_out * depth, p0[1] + ny_out * depth)
+            p2 = (x0 + tx * s1 + nx_out * depth, y0 + ty * s1 + ny_out * depth)
+            p3 = (x0 + tx * s1, y0 + ty * s1)
+            out.extend((p0, p1, p2, p3))
+            features.append(
+                {
+                    "kind": "recess",
+                    "edge_index": i,
+                    "s_start_m": round(s0, 4),
+                    "s_end_m": round(s1, 4),
+                    "width_m": round(feature_width_m, 4),
+                    "depth_m": round(depth, 4),
+                }
+            )
+    return out, features
+
+
+def _corridor_polygon_ccw(length_m: float = CORRIDOR_LENGTH_M, half_w_m: float = CORRIDOR_HALF_W_M) -> list[tuple[float, float]]:
+    return [
+        (0.0, -half_w_m),
+        (length_m, -half_w_m),
+        (length_m, half_w_m),
+        (0.0, half_w_m),
+    ]
+
+
+def narrow_corridor_is_free(
+    x: float,
+    y: float,
+    *,
+    length_m: float = CORRIDOR_LENGTH_M,
+    half_w_m: float = CORRIDOR_HALF_W_M,
+    pilaster_margin_m: float = 0.0,
+) -> bool:
+    return 0.0 <= x <= length_m and abs(y) <= (half_w_m - pilaster_margin_m)
+
+
+def narrow_corridor_realwalls_geometry(
+    length_m: float = CORRIDOR_LENGTH_M,
+    half_w_m: float = CORRIDOR_HALF_W_M,
+) -> tuple[list[WallBox], list[dict]]:
+    """Build 30 m x 2.4 m straight corridor with ~10% recesses (7-12 cm outward) and pilasters (7-10 cm inward)."""
+    # Place 7 staggered features per 30 m side wall (each 0.40-0.45 m wide -> ~2.95 m / 30 m = ~9.8%):
+    # alternating outward door/alcove recesses and inward structural pilasters.
+    south_recess_specs = [
+        (3.40, 0.45, 0.11),
+        (11.60, 0.40, 0.08),
+        (19.40, 0.45, 0.12),
+        (26.80, 0.40, 0.09),
+    ]
+    north_recess_specs = [
+        (5.20, 0.40, 0.09),
+        (13.80, 0.45, 0.11),
+        (21.60, 0.40, 0.08),
+        (27.60, 0.45, 0.12),
+    ]
+    south_pilaster_specs = [
+        (7.50, 0.40, 0.08),
+        (15.60, 0.40, 0.09),
+        (23.40, 0.40, 0.07),
+    ]
+    north_pilaster_specs = [
+        (1.80, 0.40, 0.08),
+        (9.60, 0.40, 0.10),
+        (17.80, 0.40, 0.07),
+        (25.20, 0.40, 0.09),
+    ]
+
+    verts: list[tuple[float, float]] = [(0.0, -half_w_m)]
+    features: list[dict] = []
+    # South wall (y = -half_w_m, moving +X, outward normal = -Y)
+    for x0, w, d in south_recess_specs:
+        if x0 + w >= length_m - 0.40:
+            continue
+        verts.extend([
+            (x0, -half_w_m),
+            (x0, -half_w_m - d),
+            (x0 + w, -half_w_m - d),
+            (x0 + w, -half_w_m),
+        ])
+        features.append({"side": "south", "kind": "recess", "x_start_m": x0, "width_m": w, "depth_m": d})
+    verts.append((length_m, -half_w_m))
+    verts.append((length_m, half_w_m))
+    # North wall (y = +half_w_m, moving -X, outward normal = +Y)
+    for x0, w, d in reversed(north_recess_specs):
+        if x0 + w >= length_m - 0.40:
+            continue
+        verts.extend([
+            (x0 + w, half_w_m),
+            (x0 + w, half_w_m + d),
+            (x0, half_w_m + d),
+            (x0, half_w_m),
+        ])
+        features.append({"side": "north", "kind": "recess", "x_start_m": x0, "width_m": w, "depth_m": d})
+    verts.append((0.0, half_w_m))
+
+    walls = _walls_from_ccw_polygon("corridor_rw", verts, thick=WALL_THICK_M)
+
+    # Flush inward pilasters (6-10 cm deep, keeping >= 2.20 m clear corridor width).
+    for idx, (x0, w, d) in enumerate(south_pilaster_specs):
+        if x0 + w >= length_m - 0.40:
+            continue
+        walls.append(WallBox(f"pilaster_south_{idx:02d}", x0 + 0.5 * w, -half_w_m + 0.5 * d, w, d, 0.0))
+        features.append({"side": "south", "kind": "pilaster", "x_start_m": x0, "width_m": w, "depth_m": d})
+    for idx, (x0, w, d) in enumerate(north_pilaster_specs):
+        if x0 + w >= length_m - 0.40:
+            continue
+        walls.append(WallBox(f"pilaster_north_{idx:02d}", x0 + 0.5 * w, half_w_m - 0.5 * d, w, d, 0.0))
+        features.append({"side": "north", "kind": "pilaster", "x_start_m": x0, "width_m": w, "depth_m": d})
+
+    return walls, features
+
+
 def verify_walls_against_predicate(
     walls: list[WallBox],
     is_free_fn,
@@ -614,6 +790,184 @@ def render_kt_vel_replan_aisle_sdf(aisle_width_m: float = VEL_DEFAULT_AISLE_WIDT
     return sdf, meta
 
 
+def render_kt_tight_bend_realwalls_sdf() -> tuple[str, dict]:
+    base_poly = _kt_bend_polygon_ccw()
+    # Carve outward recesses along the straight side walls (start hall, entry aisle, bend legs, goal hall)
+    # without narrowing the 0.88 m entry or 0.84 m bend clearances.
+    recess_edges = {0, 3, 5, 6, 7, 9, 16}
+    rw_poly, features = _apply_outward_recesses_to_polygon(
+        base_poly,
+        edge_indices=recess_edges,
+        min_edge_len_m=1.10,
+        margin_m=0.35,
+        feature_width_m=0.35,
+    )
+    walls = _walls_from_ccw_polygon("bend_rw_wall", rw_poly, thick=WALL_THICK_M)
+    check = verify_walls_against_predicate(walls, kt_tight_bend_is_free, xmin=-0.5, xmax=7.0, ymin=-4.5, ymax=2.0)
+    walls_xml = _render_walls_model_xml("kt_tight_bend_realwalls", walls)
+    sdf = _render_world_shell_sdf(
+        "kt_tight_bend_realwalls",
+        walls_xml,
+        bbox_xy=(-0.2, 6.6, -4.2, 1.5),
+        camera_pose="2.6 -5.2 6.8 0 0.95 1.45",
+        blob_seed=CEILING_BLOBS_SEED_BEND,
+        light_xy=((1.1, 0.0), (3.8, -0.3), (5.07, -2.72)),
+    )
+    meta = {
+        "schema_version": 1,
+        "scene": "kt_tight_bend_realwalls",
+        "companion_to": "kt_tight_bend",
+        "entry_width_m": round(2.0 * KT_ENTRY_HALF_M, 4),
+        "bend_width_m": round(2.0 * KT_BEND_HALF_M, 4),
+        "bend_angle_deg": -KT_BEND_DEG,
+        "bend_origin_xy": list(KT_BEND_ORIGIN),
+        "forward": {
+            "start_pose": {"x_m": KT_ROBOT_START_FWD[0], "y_m": KT_ROBOT_START_FWD[1], "z_m": KT_ROBOT_START_FWD[2], "yaw_rad": KT_ROBOT_START_FWD[3]},
+            "goal_xy": [round(KT_GOAL_CENTER[0], 4), round(KT_GOAL_CENTER[1], 4)],
+        },
+        "reverse": {
+            "start_pose": {"x_m": round(KT_ROBOT_START_REV[0], 4), "y_m": round(KT_ROBOT_START_REV[1], 4), "z_m": KT_ROBOT_START_REV[2], "yaw_rad": round(KT_ROBOT_START_REV[3], 4)},
+            "goal_xy": [KT_ROBOT_START_FWD[0], KT_ROBOT_START_FWD[1]],
+        },
+        "wall_count": len(walls),
+        "wall_features": features,
+        "verification": check,
+        "ceiling_z_m": CEILING_Z_M,
+        "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M,
+    }
+    return sdf, meta
+
+
+def render_kt_vel_replan_aisle_realwalls_sdf(aisle_width_m: float = VEL_DEFAULT_AISLE_WIDTH_M) -> tuple[str, dict]:
+    base_poly = vel_replan_polygon_ccw(aisle_width_m)
+    # Edges 0 (hall S), 2 (aisle S), 4 (aisle N), 6 (hall N): outward recesses preserve exact >= aisle_width_m clearance.
+    rw_poly, features = _apply_outward_recesses_to_polygon(
+        base_poly,
+        edge_indices={0, 2, 4, 6},
+        min_edge_len_m=2.0,
+        margin_m=0.50,
+        feature_width_m=0.40,
+    )
+    walls = _walls_from_ccw_polygon("aisle_rw_wall", rw_poly, thick=WALL_THICK_M)
+    check = verify_walls_against_predicate(
+        walls, lambda x, y: vel_replan_is_free(x, y, aisle_width_m), xmin=-0.5, xmax=18.0, ymin=-2.0, ymax=2.0
+    )
+    walls_xml = _render_walls_model_xml("kt_vel_replan_aisle_realwalls", walls)
+    sdf = _render_world_shell_sdf(
+        "kt_vel_replan_aisle_realwalls",
+        walls_xml,
+        bbox_xy=(-0.2, 17.8, -1.5, 1.5),
+        camera_pose="8.5 -7.5 6.5 0 0.78 1.57",
+        blob_seed=CEILING_BLOBS_SEED_AISLE,
+        light_xy=((3.0, 0.0), (9.0, 0.0), (14.5, 0.0)),
+    )
+    meta = {
+        "schema_version": 1,
+        "scene": "kt_vel_replan_aisle_realwalls",
+        "companion_to": "kt_vel_replan_aisle",
+        "hall_xy_bounds": list(VEL_HALL),
+        "aisle_width_m": round(aisle_width_m, 4),
+        "aisle_x_bounds": [9.0, VEL_AISLE_X_MAX_M],
+        "forward": {
+            "start_pose": {"x_m": VEL_ROBOT_START_FWD[0], "y_m": VEL_ROBOT_START_FWD[1], "z_m": VEL_ROBOT_START_FWD[2], "yaw_rad": VEL_ROBOT_START_FWD[3]},
+            "goal_xy": list(VEL_GOAL_FWD),
+        },
+        "reverse": {
+            "start_pose": {"x_m": VEL_ROBOT_START_REV[0], "y_m": VEL_ROBOT_START_REV[1], "z_m": VEL_ROBOT_START_REV[2], "yaw_rad": round(VEL_ROBOT_START_REV[3], 4)},
+            "goal_xy": list(VEL_GOAL_REV),
+        },
+        "wall_count": len(walls),
+        "wall_features": features,
+        "verification": check,
+        "ceiling_z_m": CEILING_Z_M,
+        "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M,
+    }
+    return sdf, meta
+
+
+def render_narrow_corridor_smooth_sdf() -> tuple[str, dict]:
+    walls = _walls_from_ccw_polygon("corridor_smooth", _corridor_polygon_ccw(), thick=WALL_THICK_M)
+    check = verify_walls_against_predicate(
+        walls, narrow_corridor_is_free, xmin=-0.5, xmax=CORRIDOR_LENGTH_M + 0.5, ymin=-1.8, ymax=1.8
+    )
+    walls_xml = _render_walls_model_xml("narrow_corridor_smooth_walls", walls)
+    sdf = _render_world_shell_sdf(
+        "narrow_corridor_smooth",
+        walls_xml,
+        bbox_xy=(-0.2, CORRIDOR_LENGTH_M + 0.2, -1.5, 1.5),
+        camera_pose="15.0 -10.5 8.5 0 0.72 1.57",
+        blob_seed=CEILING_BLOBS_SEED_CORRIDOR,
+        light_xy=((5.0, 0.0), (15.0, 0.0), (25.0, 0.0)),
+    )
+    meta = {
+        "schema_version": 1,
+        "scene": "narrow_corridor_smooth",
+        "role": "stress_case_smooth_walls",
+        "corridor_length_m": CORRIDOR_LENGTH_M,
+        "corridor_width_m": round(2.0 * CORRIDOR_HALF_W_M, 4),
+        "forward": {
+            "start_pose": {"x_m": CORRIDOR_ROBOT_START_FWD[0], "y_m": CORRIDOR_ROBOT_START_FWD[1], "z_m": CORRIDOR_ROBOT_START_FWD[2], "yaw_rad": CORRIDOR_ROBOT_START_FWD[3]},
+            "goal_xy": list(CORRIDOR_GOAL_FWD),
+        },
+        "reverse": {
+            "start_pose": {"x_m": CORRIDOR_ROBOT_START_REV[0], "y_m": CORRIDOR_ROBOT_START_REV[1], "z_m": CORRIDOR_ROBOT_START_REV[2], "yaw_rad": round(CORRIDOR_ROBOT_START_REV[3], 4)},
+            "goal_xy": list(CORRIDOR_GOAL_REV),
+        },
+        "wall_count": len(walls),
+        "verification": check,
+        "ceiling_z_m": CEILING_Z_M,
+        "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M,
+    }
+    return sdf, meta
+
+
+def render_narrow_corridor_realwalls_sdf() -> tuple[str, dict]:
+    walls, features = narrow_corridor_realwalls_geometry()
+    # Clear core width stays >= 2.20 m (pilasters protrude at most 0.10 m per side).
+    check = verify_walls_against_predicate(
+        walls,
+        lambda x, y: narrow_corridor_is_free(x, y, pilaster_margin_m=0.105),
+        xmin=-0.5,
+        xmax=CORRIDOR_LENGTH_M + 0.5,
+        ymin=-1.8,
+        ymax=1.8,
+    )
+    walls_xml = _render_walls_model_xml("narrow_corridor_realwalls", walls)
+    sdf = _render_world_shell_sdf(
+        "narrow_corridor_realwalls",
+        walls_xml,
+        bbox_xy=(-0.2, CORRIDOR_LENGTH_M + 0.2, -1.5, 1.5),
+        camera_pose="15.0 -10.5 8.5 0 0.72 1.57",
+        blob_seed=CEILING_BLOBS_SEED_CORRIDOR,
+        light_xy=((5.0, 0.0), (15.0, 0.0), (25.0, 0.0)),
+    )
+    south_cov = sum(f["width_m"] for f in features if f["side"] == "south") / CORRIDOR_LENGTH_M
+    north_cov = sum(f["width_m"] for f in features if f["side"] == "north") / CORRIDOR_LENGTH_M
+    meta = {
+        "schema_version": 1,
+        "scene": "narrow_corridor_realwalls",
+        "companion_to": "narrow_corridor_smooth",
+        "corridor_length_m": CORRIDOR_LENGTH_M,
+        "corridor_nominal_width_m": round(2.0 * CORRIDOR_HALF_W_M, 4),
+        "corridor_min_clear_width_m": round(2.0 * (CORRIDOR_HALF_W_M - max(REALWALL_PILASTER_DEPTHS_M)), 4),
+        "feature_length_fraction": {"south": round(south_cov, 4), "north": round(north_cov, 4)},
+        "forward": {
+            "start_pose": {"x_m": CORRIDOR_ROBOT_START_FWD[0], "y_m": CORRIDOR_ROBOT_START_FWD[1], "z_m": CORRIDOR_ROBOT_START_FWD[2], "yaw_rad": CORRIDOR_ROBOT_START_FWD[3]},
+            "goal_xy": list(CORRIDOR_GOAL_FWD),
+        },
+        "reverse": {
+            "start_pose": {"x_m": CORRIDOR_ROBOT_START_REV[0], "y_m": CORRIDOR_ROBOT_START_REV[1], "z_m": CORRIDOR_ROBOT_START_REV[2], "yaw_rad": round(CORRIDOR_ROBOT_START_REV[3], 4)},
+            "goal_xy": list(CORRIDOR_GOAL_REV),
+        },
+        "wall_count": len(walls),
+        "wall_features": features,
+        "verification": check,
+        "ceiling_z_m": CEILING_Z_M,
+        "blob_diameter_m": DEFAULT_BLOB_DIAMETER_M,
+    }
+    return sdf, meta
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     default_out = Path(__file__).resolve().parents[2] / "worlds" / "narrow_passage"
@@ -622,16 +976,18 @@ def main() -> int:
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    bend_sdf, bend_meta = render_kt_tight_bend_sdf()
-    (args.out_dir / "kt_tight_bend.sdf").write_text(bend_sdf, encoding="utf-8")
-    (args.out_dir / "kt_tight_bend_meta.json").write_text(json.dumps(bend_meta, indent=2) + "\n", encoding="utf-8")
-
-    aisle_sdf, aisle_meta = render_kt_vel_replan_aisle_sdf(args.aisle_width)
-    (args.out_dir / "kt_vel_replan_aisle.sdf").write_text(aisle_sdf, encoding="utf-8")
-    (args.out_dir / "kt_vel_replan_aisle_meta.json").write_text(
-        json.dumps(aisle_meta, indent=2) + "\n", encoding="utf-8"
-    )
-    print(f"Wrote {args.out_dir / 'kt_tight_bend.sdf'} and {args.out_dir / 'kt_vel_replan_aisle.sdf'}")
+    outputs = [
+        ("kt_tight_bend", *render_kt_tight_bend_sdf()),
+        ("kt_tight_bend_realwalls", *render_kt_tight_bend_realwalls_sdf()),
+        ("kt_vel_replan_aisle", *render_kt_vel_replan_aisle_sdf(args.aisle_width)),
+        ("kt_vel_replan_aisle_realwalls", *render_kt_vel_replan_aisle_realwalls_sdf(args.aisle_width)),
+        ("narrow_corridor_smooth", *render_narrow_corridor_smooth_sdf()),
+        ("narrow_corridor_realwalls", *render_narrow_corridor_realwalls_sdf()),
+    ]
+    for stem, sdf_text, meta in outputs:
+        (args.out_dir / f"{stem}.sdf").write_text(sdf_text, encoding="utf-8")
+        (args.out_dir / f"{stem}_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {len(outputs)} narrow-passage worlds under {args.out_dir}")
     return 0
 
 

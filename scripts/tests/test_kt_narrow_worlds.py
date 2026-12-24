@@ -42,6 +42,48 @@ class TestKtNarrowWorlds(unittest.TestCase):
         self.assertNotIn("<mesh>", sdf_text)
         self.assertIn("warehouse_ceiling_blobs", sdf_text)
 
+    def test_realwalls_narrow_passage_companion_worlds_preserve_clearance_and_add_6_to_12cm_features(self) -> None:
+        # 1. kt_tight_bend_realwalls: zero intrusion into kt_tight_bend_is_free + 6-12 cm outward recesses.
+        bend_rw_sdf, bend_rw_meta = bend_gen.render_kt_tight_bend_realwalls_sdf()
+        self.assertEqual(bend_rw_meta["companion_to"], "kt_tight_bend")
+        self.assertEqual(bend_rw_meta["verification"]["intrusions"], 0)
+        self.assertGreaterEqual(len(bend_rw_meta["wall_features"]), 5)
+        for feat in bend_rw_meta["wall_features"]:
+            self.assertGreaterEqual(feat["depth_m"], 0.06)
+            self.assertLessEqual(feat["depth_m"], 0.12)
+        self.assertNotIn("<mesh>", bend_rw_sdf)
+
+        # 2. kt_vel_replan_aisle_realwalls: zero intrusion into 0.80 m narrow aisle + 6-12 cm outward recesses.
+        aisle_rw_sdf, aisle_rw_meta = bend_gen.render_kt_vel_replan_aisle_realwalls_sdf(0.80)
+        self.assertEqual(aisle_rw_meta["companion_to"], "kt_vel_replan_aisle")
+        self.assertEqual(aisle_rw_meta["aisle_width_m"], 0.80)
+        self.assertEqual(aisle_rw_meta["verification"]["intrusions"], 0)
+        self.assertGreaterEqual(len(aisle_rw_meta["wall_features"]), 6)
+        for feat in aisle_rw_meta["wall_features"]:
+            self.assertGreaterEqual(feat["depth_m"], 0.06)
+            self.assertLessEqual(feat["depth_m"], 0.12)
+        self.assertNotIn("<mesh>", aisle_rw_sdf)
+
+        # 3. Dedicated 30 m x 2.4 m corridor pair: smooth stress case + realwalls (~10% coverage, 6-12 cm deep).
+        sm_sdf, sm_meta = bend_gen.render_narrow_corridor_smooth_sdf()
+        self.assertEqual(sm_meta["corridor_length_m"], 30.0)
+        self.assertEqual(sm_meta["corridor_width_m"], 2.4)
+        self.assertEqual(sm_meta["verification"]["intrusions"], 0)
+        self.assertNotIn("<mesh>", sm_sdf)
+
+        rw_sdf, rw_meta = bend_gen.render_narrow_corridor_realwalls_sdf()
+        self.assertEqual(rw_meta["companion_to"], "narrow_corridor_smooth")
+        self.assertEqual(rw_meta["verification"]["intrusions"], 0)
+        self.assertGreaterEqual(rw_meta["corridor_min_clear_width_m"], 2.20)
+        for side in ("south", "north"):
+            frac = rw_meta["feature_length_fraction"][side]
+            self.assertGreaterEqual(frac, 0.07, f"{side} coverage {frac} < 7%")
+            self.assertLessEqual(frac, 0.14, f"{side} coverage {frac} > 14%")
+        for feat in rw_meta["wall_features"]:
+            self.assertGreaterEqual(feat["depth_m"], 0.06)
+            self.assertLessEqual(feat["depth_m"], 0.12)
+        self.assertNotIn("<mesh>", rw_sdf)
+
     def test_worker_follow_tight_corner_geometry_and_stop_plugin(self) -> None:
         sdf_text = wf_gen.render_tight_corner_sdf(stop_y_m=-0.50, initial_pause_s=10.0, walk_speed_mps=1.0)
         root = ET.fromstring(sdf_text)

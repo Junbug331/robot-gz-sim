@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "scene": "narrow_corridor_realwalls",
+  "companion_to": "narrow_corridor_smooth",
+  "corridor_length_m": 30.0,
+  "corridor_nominal_width_m": 2.4,
+  "corridor_min_clear_width_m": 2.2,
+  "feature_length_fraction": {
+    "south": 0.0967,
+    "north": 0.11
+  },
+  "forward": {
+    "start_pose": {
+      "x_m": 2.0,
+      "y_m": 0.0,
+      "z_m": 0.02,
+      "yaw_rad": 0.0
+    },
+    "goal_xy": [
+      28.0,
+      0.0
+    ]
+  },
+  "reverse": {
+    "start_pose": {
+      "x_m": 28.0,
+      "y_m": 0.0,
+      "z_m": 0.02,
+      "yaw_rad": 3.1416
+    },
+    "goal_xy": [
+      2.0,
+      0.0
+    ]
+  },
+  "wall_count": 43,
+  "wall_features": [
+    {
+      "side": "south",
+      "kind": "recess",
+      "x_start_m": 3.4,
+      "width_m": 0.45,
+      "depth_m": 0.11
+    },
+    {
+      "side": "south",
+      "kind": "recess",
+      "x_start_m": 11.6,
+      "width_m": 0.4,
+      "depth_m": 0.08
+    },
+    {
+      "side": "south",
+      "kind": "recess",
+      "x_start_m": 19.4,
+      "width_m": 0.45,
+      "depth_m": 0.12
+    },
+    {
+      "side": "south",
+      "kind": "recess",
+      "x_start_m": 26.8,
+      "width_m": 0.4,
+      "depth_m": 0.09
+    },
+    {
+      "side": "north",
+      "kind": "recess",
+      "x_start_m": 27.6,
+      "width_m": 0.45,
+      "depth_m": 0.12
+    },
+    {
+      "side": "north",
+      "kind": "recess",
+      "x_start_m": 21.6,
+      "width_m": 0.4,
+      "depth_m": 0.08
+    },
+    {
+      "side": "north",
+      "kind": "recess",
+      "x_start_m": 13.8,
+      "width_m": 0.45,
+      "depth_m": 0.11
+    },
+    {
+      "side": "north",
+      "kind": "recess",
+      "x_start_m": 5.2,
+      "width_m": 0.4,
+      "depth_m": 0.09
+    },
+    {
+      "side": "south",
+      "kind": "pilaster",
+      "x_start_m": 7.5,
+      "width_m": 0.4,
+      "depth_m": 0.08
+    },
+    {
+      "side": "south",
+      "kind": "pilaster",
+      "x_start_m": 15.6,
+      "width_m": 0.4,
+      "depth_m": 0.09
+    },
+    {
+      "side": "south",
+      "kind": "pilaster",
+      "x_start_m": 23.4,
+      "width_m": 0.4,
+      "depth_m": 0.07
+    },
+    {
+      "side": "north",
+      "kind": "pilaster",
+      "x_start_m": 1.8,
+      "width_m": 0.4,
+      "depth_m": 0.08
+    },
+    {
+      "side": "north",
+      "kind": "pilaster",
+      "x_start_m": 9.6,
+      "width_m": 0.4,
+      "depth_m": 0.1
+    },
+    {
+      "side": "north",
+      "kind": "pilaster",
+      "x_start_m": 17.8,
+      "width_m": 0.4,
+      "depth_m": 0.07
+    },
+    {
+      "side": "north",
+      "kind": "pilaster",
+      "x_start_m": 25.2,
+      "width_m": 0.4,
+      "depth_m": 0.09
+    }
+  ],
+  "verification": {
+    "checked_free_samples": 163391,
+    "intrusions": 0
+  },
+  "ceiling_z_m": 3.85,
+  "blob_diameter_m": 0.02
+}

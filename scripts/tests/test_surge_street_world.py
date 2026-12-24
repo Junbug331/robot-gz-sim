@@ -195,6 +195,29 @@ class TestSurgeStreetWorld(unittest.TestCase):
             self.assertAlmostEqual(pose[0], 54.00, places=3)
             self.assertAlmostEqual(pose[1], expected_y, places=3)
 
+    def test_surge_street_realwalls_companion_keeps_clearances_with_9cm_recess_and_10pct_pilasters(self) -> None:
+        rw_sdf, nblobs = gen.build_variant("surge_street_realwalls")
+        self.assertGreater(nblobs, 100)
+        boxes = _parse_static_boxes(rw_sdf)
+
+        # Post-to-post free widths remain identical to surge_street.sdf.
+        p_c0, p_c1, p_c2, p_c3 = (boxes[f"post_aisle_wall_c{i}_0_col"] for i in range(4))
+        c0, c1, c2, c3 = (boxes[f"aisle_wall_c{i}_col"] for i in range(4))
+        self.assertAlmostEqual(p_c1[2] - p_c0[3], 1.400, places=4)
+        self.assertAlmostEqual(p_c2[2] - p_c1[3], 1.800, places=4)
+        self.assertAlmostEqual(p_c3[2] - p_c2[3], 2.500, places=4)
+
+        p_d0, p_d1, p_d2, p_d3 = (boxes[f"post_shelf_lane_d{i}_0_col"] for i in range(4))
+        d0, d1, d2, d3 = (boxes[f"shelf_lane_d{i}_col"] for i in range(4))
+        self.assertAlmostEqual(p_d0[2] - p_d1[3], 0.860, places=4)
+        self.assertAlmostEqual(p_d1[2] - p_d2[3], 1.060, places=4)
+        self.assertAlmostEqual(p_d2[2] - p_d3[3], 1.310, places=4)
+
+        # Goods recess is 0.09 m per face (0.18 m total delta vs post depth) and pilasters are 0.20 m wide (~10%/bay).
+        for w, p in zip((c0, c1, c2, c3, d0, d1, d2, d3), (p_c0, p_c1, p_c2, p_c3, p_d0, p_d1, p_d2, p_d3)):
+            self.assertAlmostEqual((p[3] - p[2]) - (w[3] - w[2]), 0.180, places=4)
+            self.assertAlmostEqual(p[1] - p[0], 0.200, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()
