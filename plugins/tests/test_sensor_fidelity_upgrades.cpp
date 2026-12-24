@@ -724,7 +724,10 @@ TEST(SensorFidelityUpgrades, FiniteSpotEdgeSwitchIsPerScannerDefaultOffAndResetD
 
 TEST(SensorFidelityUpgrades, BoundedCrystalJitterLocksDualScannerPhaseWithoutWalk)
 {
-    MiniLidarRig rig;
+    FidelityRig rig;
+    rig.addStaticBoxModel("wall", gz::math::Pose3d(4.0, 0.0, 0.0, 0.0, 0.0, 0.0), 0.2, 10.0, 2.0);
+    rig.finishStep();
+
     const std::string base_xml =
         "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
         "<link_name>lidar_0_link</link_name><fov_min_deg>-45.0</fov_min_deg><fov_max_deg>225.0</fov_max_deg>"
@@ -756,13 +759,13 @@ TEST(SensorFidelityUpgrades, BoundedCrystalJitterLocksDualScannerPhaseWithoutWal
         if (l0.publishedScanCount() > c0)
         {
             c0 = l0.publishedScanCount();
-            if (!starts0.empty()) EXPECT_GT(l0.lastScanStartSimNs(), starts0.back());
+            if (!starts0.empty()) { EXPECT_GT(l0.lastScanStartSimNs(), starts0.back()); }
             starts0.push_back(l0.lastScanStartSimNs());
         }
         if (l1.publishedScanCount() > c1)
         {
             c1 = l1.publishedScanCount();
-            if (!starts1.empty()) EXPECT_GT(l1.lastScanStartSimNs(), starts1.back());
+            if (!starts1.empty()) { EXPECT_GT(l1.lastScanStartSimNs(), starts1.back()); }
             starts1.push_back(l1.lastScanStartSimNs());
         }
     }
