@@ -575,6 +575,19 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("edge_spot_stationary_prob_scale"))
         noise_cfg.edge_spot_stationary_prob_scale =
             std::clamp(sdf.Get<double>("edge_spot_stationary_prob_scale"), 0.0, 1.0);
+    if (sdf.HasElement("edge_spot_beam_corr"))
+        noise_cfg.edge_spot_beam_corr = std::clamp(sdf.Get<double>("edge_spot_beam_corr"), 0.0, 0.999);
+    if (sdf.HasElement("edge_spot_val_beam_corr"))
+    {
+        const double v = sdf.Get<double>("edge_spot_val_beam_corr");
+        noise_cfg.edge_spot_val_beam_corr = (v < 0.0) ? -1.0 : std::clamp(v, 0.0, 0.99999);
+    }
+    if (sdf.HasElement("edge_spot_range_power"))
+        noise_cfg.edge_spot_range_power = std::clamp(sdf.Get<double>("edge_spot_range_power"), 0.0, 4.0);
+    if (sdf.HasElement("edge_spot_short_step_peak_m"))
+        noise_cfg.edge_spot_short_step_peak_m = std::max(0.0, sdf.Get<double>("edge_spot_short_step_peak_m"));
+    if (sdf.HasElement("edge_spot_short_step_sigma_m"))
+        noise_cfg.edge_spot_short_step_sigma_m = std::max(0.05, sdf.Get<double>("edge_spot_short_step_sigma_m"));
     if (sdf.HasElement("multipath_behind_prob"))
         noise_cfg.multipath_behind_prob = std::clamp(sdf.Get<double>("multipath_behind_prob"), 0.0, 1.0);
     if (sdf.HasElement("multipath_behind_min_m"))

@@ -63,6 +63,11 @@ class ComposerConfig:
     edge_spot_short_motion_v_mps: float = 0.0
     edge_spot_short_motion_w_radps: float = 0.0
     edge_spot_stationary_prob_scale: float = 1.0
+    edge_spot_beam_corr: float = 0.0
+    edge_spot_val_beam_corr: float = -1.0
+    edge_spot_range_power: float = 2.0
+    edge_spot_short_step_peak_m: float = 0.0
+    edge_spot_short_step_sigma_m: float = 0.65
     multipath_behind_prob: float = 0.0
     multipath_behind_min_m: float = 0.60
     multipath_behind_max_m: float = 2.60
@@ -530,6 +535,11 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--edge-spot-short-motion-v-mps", type=float, default=0.0)
     parser.add_argument("--edge-spot-short-motion-w-radps", type=float, default=0.0)
     parser.add_argument("--edge-spot-stationary-prob-scale", type=float, default=1.0)
+    parser.add_argument("--edge-spot-beam-corr", type=float, default=0.0)
+    parser.add_argument("--edge-spot-val-beam-corr", type=float, default=-1.0)
+    parser.add_argument("--edge-spot-range-power", type=float, default=2.0)
+    parser.add_argument("--edge-spot-short-step-peak-m", type=float, default=0.0)
+    parser.add_argument("--edge-spot-short-step-sigma-m", type=float, default=0.65)
     parser.add_argument("--multipath-behind-prob", type=float, default=0.0)
     parser.add_argument("--multipath-behind-min-m", type=float, default=0.60)
     parser.add_argument("--multipath-behind-max-m", type=float, default=2.60)

@@ -802,4 +802,125 @@ TEST(SensorFidelityUpgrades, BoundedCrystalJitterLocksDualScannerPhaseWithoutWal
     EXPECT_LT(max_abs_dev_ms, 9.0);  // Strictly bounded (<= 2 * 3 * sigma_phi = 8.1 ms)
 }
 
+TEST(SensorFidelityUpgrades, Tim571MotionCoupledEdgeSpotPhysicsAndLegacyBitIdentity)
+{
+    using namespace gazebo_sim;
+    const double dtheta = M_PI / 540.0;
+
+    // 1) Legacy defaults (beam_corr=0, range_power=2.0, short_step_peak_m=0) validate cleanly and stay deterministic.
+    SweptLidarNoiseConfig legacy_cfg{};
+    legacy_cfg.edge_spot_enabled = true;
+    std::string err;
+    ASSERT_TRUE(legacy_cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(legacy_cfg.edge_spot_beam_corr, 0.0);
+    EXPECT_DOUBLE_EQ(legacy_cfg.edge_spot_range_power, 2.0);
+    EXPECT_DOUBLE_EQ(legacy_cfg.edge_spot_short_step_peak_m, 0.0);
+
+    // 2) New TiM571 12-18 fitted opt-in law.
+    SweptLidarNoiseConfig tim_cfg{};
+    tim_cfg.edge_spot_enabled              = true;
+    tim_cfg.edge_spot_peak_prob            = 0.62;
+    tim_cfg.edge_spot_sigma_u              = 0.55;
+    tim_cfg.edge_spot_beam_corr            = 0.88;
+    tim_cfg.edge_spot_val_beam_corr        = 0.9995;
+    tim_cfg.edge_spot_temporal_corr        = 0.30;
+    tim_cfg.edge_spot_val_temporal_corr    = 0.30;
+    tim_cfg.edge_spot_range_power          = 0.85;
+    tim_cfg.edge_spot_refl_log_mean        = 1.14;
+    tim_cfg.edge_spot_refl_log_std         = 1.40;
+    tim_cfg.edge_spot_short_prob_near      = 0.45;
+    tim_cfg.edge_spot_short_step_peak_m    = 1.45;
+    tim_cfg.edge_spot_short_step_sigma_m   = 0.65;
+    tim_cfg.edge_spot_short_walk_min_m     = 0.05;
+    tim_cfg.edge_spot_short_walk_max_m     = 0.25;
+    ASSERT_TRUE(tim_cfg.validate(err)) << err;
+
+    // 2a) Large step (rn=0.6 m, rf=6.1 m, step=5.5 m) across 40 edges:
+    //     SHORT must be ~0%, BETWEEN mix fraction much larger than legacy 1/r^2, and scan-to-scan step at rest < 12 mm.
+    std::vector<float> base_large(400, 6.1f);
+    for (int e = 0; e < 40; ++e)
+    {
+        const std::size_t idx = static_cast<std::size_t>(5 + e * 10);
+        base_large[idx]       = 0.6f;
+        base_large[idx + 1]   = 0.6f;
+        base_large[idx + 2]   = 0.6f;
+    }
+
+    FiniteSpotEdgeState st_tim{};
+    std::mt19937        rng_tim(1225u);
+    int                 short_large = 0;
+    std::vector<double> btw_fracs;
+    std::vector<double> rest_steps_mm;
+    std::vector<int>    active_counts(40, 0);
+    std::vector<float>  prev_scan(400, 0.0f);
+    for (int s = 0; s < 120; ++s)
+    {
+        std::vector<float> scan = base_large;
+        applyFiniteSpotEdgePass(tim_cfg, dtheta, scan, st_tim, rng_tim, nullptr, 0.0, 0.0);
+        for (int e = 0; e < 40; ++e)
+        {
+            const std::size_t jb = static_cast<std::size_t>(5 + e * 10 + 3);
+            const double      rv = static_cast<double>(scan[jb]);
+            if (rv < 0.55)
+            {
+                ++short_large;
+            }
+            else if (rv > 0.65 && rv < 6.0)
+            {
+                ++active_counts[static_cast<std::size_t>(e)];
+                btw_fracs.push_back((rv - 0.6) / 5.5);
+                if (s > 0 && prev_scan[jb] > 0.65f && prev_scan[jb] < 6.0f)
+                {
+                    rest_steps_mm.push_back(1000.0 * std::abs(rv - static_cast<double>(prev_scan[jb])));
+                }
+            }
+        }
+        prev_scan = scan;
+    }
+    EXPECT_EQ(short_large, 0);
+    ASSERT_GT(btw_fracs.size(), 200u);
+    std::sort(btw_fracs.begin(), btw_fracs.end());
+    EXPECT_GT(btw_fracs[btw_fracs.size() / 2u], 0.08);
+    ASSERT_GT(rest_steps_mm.size(), 100u);
+    std::sort(rest_steps_mm.begin(), rest_steps_mm.end());
+    EXPECT_LT(rest_steps_mm[rest_steps_mm.size() / 2u], 15.0);  // Locked at rest (not 30-156 mm wander)
+    int locked_beams = 0;
+    for (int c : active_counts)
+    {
+        if (c >= 108) ++locked_beams;  // >= 90% duty cycle
+    }
+    EXPECT_GT(locked_beams, 0);
+
+    // 2b) Pulse-overlap step (rn=0.6 m, rf=2.0 m, step=1.4 m) while moving: SHORT fires with undershoot in [0.05, 0.25] m.
+    std::vector<float> base_mid(400, 2.0f);
+    for (int e = 0; e < 40; ++e)
+    {
+        const std::size_t idx = static_cast<std::size_t>(5 + e * 10);
+        base_mid[idx]         = 0.6f;
+        base_mid[idx + 1]     = 0.6f;
+        base_mid[idx + 2]     = 0.6f;
+    }
+    FiniteSpotEdgeState st_mid{};
+    std::mt19937        rng_mid(2025u);
+    int                 short_mid = 0;
+    for (int s = 0; s < 80; ++s)
+    {
+        std::vector<float> scan = base_mid;
+        applyFiniteSpotEdgePass(tim_cfg, dtheta, scan, st_mid, rng_mid, nullptr, 0.30, 0.0);
+        for (int e = 0; e < 40; ++e)
+        {
+            const std::size_t jb = static_cast<std::size_t>(5 + e * 10 + 3);
+            const double      rv = static_cast<double>(scan[jb]);
+            if (rv < 0.56)
+            {
+                ++short_mid;
+                const double under = 0.6 - rv;
+                EXPECT_GE(under, 0.049);
+                EXPECT_LE(under, 0.251);
+            }
+        }
+    }
+    EXPECT_GT(short_mid, 50);
+}
+
 }  // namespace

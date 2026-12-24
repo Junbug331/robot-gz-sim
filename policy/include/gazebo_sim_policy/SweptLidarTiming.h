@@ -81,6 +81,11 @@ struct SweptLidarNoiseConfig
     double   edge_spot_short_motion_v_mps    = 0.0; // Reference linear speed [m/s] for motion-gated SHORT/BETWEEN (0 = ungated)
     double   edge_spot_short_motion_w_radps  = 0.0; // Reference angular speed [rad/s] for motion-gated SHORT/BETWEEN (0 = ungated)
     double   edge_spot_stationary_prob_scale = 1.0; // Multiplier on edge_spot_peak_prob at standstill when motion-gated [0, 1]
+    double   edge_spot_beam_corr             = 0.0; // Motion-coupled static beam share at standstill [0, 0.999] (0 = legacy AR(1))
+    double   edge_spot_val_beam_corr         = -1.0; // Static value share at standstill (< 0 = reuse edge_spot_beam_corr; [0, 0.99999])
+    double   edge_spot_range_power           = 2.0; // Optical mix exponent p in w_fg/w_bg ~ (rf/rn)^p (2.0 = legacy 1/r^2; TiM571 ~ 0.85)
+    double   edge_spot_short_step_peak_m     = 0.0; // Gaussian step-size peak [m] for SHORT pulse overlap (0 = disabled / legacy)
+    double   edge_spot_short_step_sigma_m    = 0.65; // Gaussian step-size sigma [m] for SHORT pulse overlap
     double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
     double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
@@ -283,7 +288,12 @@ struct SweptLidarNoiseConfig
             !std::isfinite(edge_spot_short_motion_v_mps) || edge_spot_short_motion_v_mps < 0.0 ||
             !std::isfinite(edge_spot_short_motion_w_radps) || edge_spot_short_motion_w_radps < 0.0 ||
             !std::isfinite(edge_spot_stationary_prob_scale) || edge_spot_stationary_prob_scale < 0.0 ||
-            edge_spot_stationary_prob_scale > 1.0)
+            edge_spot_stationary_prob_scale > 1.0 ||
+            !std::isfinite(edge_spot_beam_corr) || edge_spot_beam_corr < 0.0 || edge_spot_beam_corr >= 1.0 ||
+            !std::isfinite(edge_spot_val_beam_corr) || edge_spot_val_beam_corr >= 1.0 ||
+            !std::isfinite(edge_spot_range_power) || edge_spot_range_power < 0.0 || edge_spot_range_power > 4.0 ||
+            !std::isfinite(edge_spot_short_step_peak_m) || edge_spot_short_step_peak_m < 0.0 ||
+            !std::isfinite(edge_spot_short_step_sigma_m) || edge_spot_short_step_sigma_m <= 0.0)
         {
             error = "edge_spot range-mixing parameters must be finite and valid";
             return false;

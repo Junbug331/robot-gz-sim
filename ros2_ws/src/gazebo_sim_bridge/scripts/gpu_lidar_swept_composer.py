@@ -441,6 +441,11 @@ class RollingShutterLidarComposer:
                 edge_spot_short_motion_v_mps=cfg.edge_spot_short_motion_v_mps,
                 edge_spot_short_motion_w_radps=cfg.edge_spot_short_motion_w_radps,
                 edge_spot_stationary_prob_scale=cfg.edge_spot_stationary_prob_scale,
+                edge_spot_beam_corr=cfg.edge_spot_beam_corr,
+                edge_spot_val_beam_corr=cfg.edge_spot_val_beam_corr,
+                edge_spot_range_power=cfg.edge_spot_range_power,
+                edge_spot_short_step_peak_m=cfg.edge_spot_short_step_peak_m,
+                edge_spot_short_step_sigma_m=cfg.edge_spot_short_step_sigma_m,
                 linear_speed_mps=linear_speed_mps,
                 angular_speed_radps=angular_speed_radps,
             )

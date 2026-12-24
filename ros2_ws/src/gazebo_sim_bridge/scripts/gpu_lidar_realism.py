@@ -508,15 +508,23 @@ def apply_edge_stray_pass(
 
 
 class FiniteSpotEdgeState:
-    """Persistent per-beam AR(1) state matching C++ SweptLidarNoiseModel::FiniteSpotEdgeState."""
+    """Persistent per-beam AR(1) / motion-coupled state matching C++ SweptLidarNoiseModel::FiniteSpotEdgeState."""
 
     def __init__(self) -> None:
         self.z_fire: Optional[np.ndarray] = None
         self.z_val: Optional[np.ndarray] = None
+        self.u_beam_fire: Optional[np.ndarray] = None
+        self.u_beam_val: Optional[np.ndarray] = None
+        self.e_fire: Optional[np.ndarray] = None
+        self.e_val: Optional[np.ndarray] = None
 
     def reset(self) -> None:
         self.z_fire = None
         self.z_val = None
+        self.u_beam_fire = None
+        self.u_beam_val = None
+        self.e_fire = None
+        self.e_val = None
 
 
 def apply_finite_spot_edge_pass(
@@ -545,6 +553,11 @@ def apply_finite_spot_edge_pass(
     edge_spot_short_motion_v_mps: float = 0.0,
     edge_spot_short_motion_w_radps: float = 0.0,
     edge_spot_stationary_prob_scale: float = 1.0,
+    edge_spot_beam_corr: float = 0.0,
+    edge_spot_val_beam_corr: float = -1.0,
+    edge_spot_range_power: float = 2.0,
+    edge_spot_short_step_peak_m: float = 0.0,
+    edge_spot_short_step_sigma_m: float = 0.65,
     linear_speed_mps: float = 0.0,
     angular_speed_radps: float = 0.0,
 ) -> None:
@@ -561,15 +574,22 @@ def apply_finite_spot_edge_pass(
     v_ref = float(edge_spot_short_motion_v_mps)
     w_ref = float(edge_spot_short_motion_w_radps)
     motion_gated = (v_ref > 0.0) or (w_ref > 0.0)
+    rho_beam = (
+        max(0.0, min(0.999, float(edge_spot_beam_corr)))
+        if (math.isfinite(edge_spot_beam_corr) and edge_spot_beam_corr > 0.0)
+        else 0.0
+    )
     motion_scale = 1.0
-    if motion_gated:
+    if motion_gated or rho_beam > 0.0:
         v = float(linear_speed_mps) if (math.isfinite(linear_speed_mps) and linear_speed_mps > 0.0) else 0.0
         w = float(angular_speed_radps) if (math.isfinite(angular_speed_radps) and angular_speed_radps > 0.0) else 0.0
+        v_eff = v_ref if motion_gated else 0.05
+        w_eff = w_ref if motion_gated else 0.15
         m = 0.0
-        if v_ref > 0.0:
-            m = max(m, v / v_ref)
-        if w_ref > 0.0:
-            m = max(m, w / w_ref)
+        if v_eff > 0.0:
+            m = max(m, v / v_eff)
+        if w_eff > 0.0:
+            m = max(m, w / w_eff)
         standstill_deadband = 0.05
         if m <= standstill_deadband:
             motion_scale = 0.0
@@ -579,7 +599,46 @@ def apply_finite_spot_edge_pass(
     prob_scale = (stat_scale + (1.0 - stat_scale) * motion_scale) if motion_gated else 1.0
 
     n = out.size
-    if state.z_fire is None or state.z_val is None or state.z_fire.size != n or state.z_val.size != n:
+    if rho_beam > 0.0:
+        rho_val = (
+            max(0.0, min(0.99999, float(edge_spot_val_beam_corr)))
+            if (math.isfinite(edge_spot_val_beam_corr) and edge_spot_val_beam_corr >= 0.0)
+            else rho_beam
+        )
+        s_rhof = math.sqrt(rho_beam)
+        s_1mrhof = math.sqrt(max(0.0, 1.0 - rho_beam))
+        s_rhov = math.sqrt(rho_val)
+        s_1mrhov = math.sqrt(max(0.0, 1.0 - rho_val))
+        if (
+            state.z_fire is None
+            or state.z_val is None
+            or state.u_beam_fire is None
+            or state.u_beam_val is None
+            or state.e_fire is None
+            or state.e_val is None
+            or state.z_fire.size != n
+        ):
+            state.u_beam_fire = rng.standard_normal(n).astype(np.float32)
+            state.u_beam_val = rng.standard_normal(n).astype(np.float32)
+            state.e_fire = rng.standard_normal(n).astype(np.float32)
+            state.e_val = rng.standard_normal(n).astype(np.float32)
+            state.z_fire = (s_rhof * state.u_beam_fire + s_1mrhof * state.e_fire).astype(np.float32)
+            state.z_val = (s_rhov * state.u_beam_val + s_1mrhov * state.e_val).astype(np.float32)
+        else:
+            a_beam = max(0.0, min(1.0, 1.0 - motion_scale))
+            s_beam = math.sqrt(max(0.0, 1.0 - a_beam * a_beam))
+            rf = float(edge_spot_temporal_corr)
+            rv = float(edge_spot_val_temporal_corr)
+            sf = math.sqrt(max(0.0, 1.0 - rf * rf))
+            sv = math.sqrt(max(0.0, 1.0 - rv * rv))
+            if a_beam < 1.0:
+                state.u_beam_fire = (a_beam * state.u_beam_fire + s_beam * rng.standard_normal(n)).astype(np.float32)
+                state.u_beam_val = (a_beam * state.u_beam_val + s_beam * rng.standard_normal(n)).astype(np.float32)
+            state.e_fire = (rf * state.e_fire + sf * rng.standard_normal(n)).astype(np.float32)
+            state.e_val = (rv * state.e_val + sv * rng.standard_normal(n)).astype(np.float32)
+            state.z_fire = (s_rhof * state.u_beam_fire + s_1mrhof * state.e_fire).astype(np.float32)
+            state.z_val = (s_rhov * state.u_beam_val + s_1mrhov * state.e_val).astype(np.float32)
+    elif state.z_fire is None or state.z_val is None or state.z_fire.size != n or state.z_val.size != n:
         state.z_fire = rng.standard_normal(n).astype(np.float32)
         state.z_val = rng.standard_normal(n).astype(np.float32)
     else:
@@ -643,6 +702,9 @@ def apply_finite_spot_edge_pass(
                     z_edge_val = z_eff
                 q = 0.5 * math.erfc(-z_eff * inv_sqrt2)
                 p_sh = edge_spot_short_prob_near * math.exp(-max(0.0, rn - 0.35) / edge_spot_short_decay_r_m)
+                if edge_spot_short_step_peak_m > 0.0 and edge_spot_short_step_sigma_m > 0.0:
+                    z_step = ((rf - rn) - float(edge_spot_short_step_peak_m)) / float(edge_spot_short_step_sigma_m)
+                    p_sh *= math.exp(-0.5 * z_step * z_step)
                 if p_sh > 0.0 and q < p_sh:
                     v = q / max(p_sh, 1e-6)
                     dr_walk = edge_spot_short_walk_min_m + (edge_spot_short_walk_max_m - edge_spot_short_walk_min_m) * v
@@ -652,8 +714,9 @@ def apply_finite_spot_edge_pass(
                     v = (q - p_sh) / max(1.0 - p_sh, 1e-6)
                     log_beta = edge_spot_refl_log_mean + edge_spot_refl_log_std * (1.0 - 2.0 * v)
                     beta = math.exp(log_beta)
-                    w_fg = beta * alpha / (rn * rn)
-                    w_bg = (1.0 - alpha) / (rf * rf)
+                    p_exp = float(edge_spot_range_power)
+                    w_fg = (beta * alpha / (rn * rn)) if p_exp == 2.0 else (beta * alpha * (rn ** (-p_exp)))
+                    w_bg = ((1.0 - alpha) / (rf * rf)) if p_exp == 2.0 else ((1.0 - alpha) * (rf ** (-p_exp)))
                     r_new = (w_fg * rn + w_bg * rf) / (w_fg + w_bg)
                 r_new = max(min_range_m, min(max_range_m, r_new))
                 if out[j] == orig[j] or r_new < out[j]:

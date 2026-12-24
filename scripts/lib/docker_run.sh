@@ -251,7 +251,7 @@ assemble_docker_run_args() {
     # remains the single source of truth; explicit user EXTRA_LAUNCH_ARGS still override the preset.
     local -a realism_launch_args=()
     if [ -z "$FLEET_YAML" ]; then
-        if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ] || [ "$REALISM_PRESET" = "lifter_rig_1224" ]; then
+        if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ] || [ "$REALISM_PRESET" = "lifter_rig_1224" ] || [ "$REALISM_PRESET" = "lifter_tim571_edge_1225" ]; then
             _has_extra_launch_arg realism || realism_launch_args+=("realism:=${REALISM_PRESET}")
         fi
     fi
