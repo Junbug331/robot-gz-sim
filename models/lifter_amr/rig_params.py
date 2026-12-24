@@ -191,3 +191,12 @@ REAL_MEASURED_1350X490_RACK = RealRackParams(
     frame_len_m=2.200,
     frame_wid_m=0.600,
 )
+# Opt-in wider caster silhouette grounded in Cycle 1 (0..244.03 s) of the 2026-12-24 rig recording:
+# keeps underside_z_m=0.180 m and frame geometry identical to DEFAULT_REAL_RACK while widening the
+# caster tire/fork cross-section at z=0.120 m (pre-lift and +70 mm post-lift).
+RIG_1224_REAL_RACK = RealRackParams(
+    wheel_diam_m=0.145,
+    wheel_tread_w_m=0.050,
+    block_len_m=0.145,
+    block_wid_m=0.095,
+)

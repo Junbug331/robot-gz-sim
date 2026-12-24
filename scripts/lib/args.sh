@@ -260,8 +260,8 @@ validate_sim_args() {
         ideal) REALISM_PRESET="nominal" ;;
         realistic) REALISM_PRESET="standard" ;;
         harsh|high) REALISM_PRESET="field" ;;
-        nominal|standard|field) ;;
-        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh|high)" >&2; exit 2 ;;
+        nominal|standard|field|lifter_rig_1224) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh|high|lifter_rig_1224)" >&2; exit 2 ;;
     esac
     case "$GPU_RUNTIME_ARG" in
         auto|gpus|runtime) ;;
