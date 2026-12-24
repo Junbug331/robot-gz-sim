@@ -26,6 +26,7 @@
   <xacro:arg name="lidar_heavy_tail_prob" default="0.0"/>
   <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
   <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
@@ -49,7 +50,11 @@
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_min_range_m" default="0.25"/>
+  <xacro:arg name="lidar_stray_clutter_max_range_m" default="4.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
+  <xacro:arg name="lidar_intensity_cos_floor" default="0.15"/>
   <xacro:arg name="lidar_occlude_own_link_patterns" default=""/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_arm" default="false"/>
@@ -296,6 +301,8 @@
       mount_rpy="0 0 0"
       enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
       enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"
+      arm_actuated="$(arg enable_arm)"
+      gripper_actuated="$(arg enable_gripper)"
       arm_init_pos_deg="${omx_init_deg}"
       arm_cmd_topic="${fleet_arm_cmd_topic}"
       arm_state_topic="${fleet_arm_state_topic}"
@@ -383,11 +390,13 @@
     </gazebo>
   </xacro:if>
 
-  <xacro:if value="${arm_imp_damp_on}">
+  <xacro:if value="${arm_imp_damp_on and _arm_en}">
     <gazebo reference="joint1"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
     <gazebo reference="joint2"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
     <gazebo reference="joint3"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
     <gazebo reference="joint4"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+  </xacro:if>
+  <xacro:if value="${arm_imp_damp_on and _grp_en}">
     <gazebo reference="gripper_left_joint"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
     <gazebo reference="gripper_right_joint"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
   </xacro:if>
@@ -411,6 +420,7 @@
       lidar_heavy_tail_prob="$(arg lidar_heavy_tail_prob)"
       lidar_burst_dropout_prob="$(arg lidar_burst_dropout_prob)"
       lidar_edge_veiling_prob="$(arg lidar_edge_veiling_prob)"
+      lidar_edge_jump_m="$(arg lidar_edge_jump_m)"
       lidar_baseline_dropout_prob="$(arg lidar_baseline_dropout_prob)"
       lidar_low_remission_dropout_prob="$(arg lidar_low_remission_dropout_prob)"
       lidar_edge_stray_prob="$(arg lidar_edge_stray_prob)"
@@ -434,7 +444,11 @@
       lidar_beam_angle_jitter_rad="$(arg lidar_beam_angle_jitter_rad)"
       lidar_grazing_noise_scale_m="$(arg lidar_grazing_noise_scale_m)"
       lidar_grazing_dropout_prob="$(arg lidar_grazing_dropout_prob)"
+      lidar_stray_clutter_prob="$(arg lidar_stray_clutter_prob)"
+      lidar_stray_clutter_min_range_m="$(arg lidar_stray_clutter_min_range_m)"
+      lidar_stray_clutter_max_range_m="$(arg lidar_stray_clutter_max_range_m)"
       lidar_physical_intensity_scaling="$(arg lidar_physical_intensity_scaling)"
+      lidar_intensity_cos_floor="$(arg lidar_intensity_cos_floor)"
       gz_topic="${fleet_lidar0_scan_topic}"
       swept_topic="${fleet_lidar0_swept_topic}"
       gpu_raw_topic="${fleet_lidar0_gpu_raw_topic}"

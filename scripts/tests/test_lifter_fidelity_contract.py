@@ -365,7 +365,8 @@ class DiffDrivePluginContractTests(unittest.TestCase):
         # 6. PreUpdate clamps by max_wheel_radps and clamps torque to 0.0 on fault_overtemp_stop.
         pre_body = _extract_cpp_function_body(plg_cpp, "void DiffDriveFidelityPlugin::PreUpdate")
         self.assertIn("cfg_.max_wheel_radps > 0.0", pre_body)
-        self.assertIn("std::clamp(tgt_l, -cfg_.max_wheel_radps, cfg_.max_wheel_radps)", pre_body)
+        self.assertIn("std::clamp(raw_tgt_l, -cfg_.max_wheel_radps, cfg_.max_wheel_radps)", pre_body)
+        self.assertIn("std::clamp(raw_tgt_r, -cfg_.max_wheel_radps, cfg_.max_wheel_radps)", pre_body)
         self.assertIn("fault_overtemp_stop_.load(std::memory_order_acquire)", pre_body)
         self.assertIn("JointForceCmd>(left_joint_, {0.0})", pre_body)
         self.assertIn("JointForceCmd>(right_joint_, {0.0})", pre_body)

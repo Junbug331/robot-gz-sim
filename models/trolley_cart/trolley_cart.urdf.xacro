@@ -18,8 +18,13 @@
   <xacro:arg name="lidar_beam_bearing_bias_deg" default=""/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_min_range_m" default="0.25"/>
+  <xacro:arg name="lidar_stray_clutter_max_range_m" default="4.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
+  <xacro:arg name="lidar_intensity_cos_floor" default="0.15"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
   <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
@@ -476,6 +481,7 @@
         <burst_dropout_prob>${lidar_burst_drop}</burst_dropout_prob>
         <burst_dropout_max_len>6</burst_dropout_max_len>
         <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+        <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
         <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
         <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
         <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
@@ -493,7 +499,11 @@
         <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
         <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
         <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+        <stray_clutter_prob>$(arg lidar_stray_clutter_prob)</stray_clutter_prob>
+        <stray_clutter_min_range_m>$(arg lidar_stray_clutter_min_range_m)</stray_clutter_min_range_m>
+        <stray_clutter_max_range_m>$(arg lidar_stray_clutter_max_range_m)</stray_clutter_max_range_m>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
+        <intensity_cos_floor>$(arg lidar_intensity_cos_floor)</intensity_cos_floor>
         <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
         <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
         <intensity_range_atten_k>$(arg lidar_intensity_range_atten_k)</intensity_range_atten_k>

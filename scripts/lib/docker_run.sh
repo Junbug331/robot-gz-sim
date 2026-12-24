@@ -188,6 +188,7 @@ assemble_docker_run_args() {
         fi
         DOCKER_ARGS+=(
             -v "${SIM_DIR}/worlds:/opt/gazebo_sim/worlds:ro"
+            -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/config:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/config:ro"
             -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/launch:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/launch:ro"
             -v "${SIM_DIR}/ros2_ws/src/gazebo_sim_bridge/scripts:/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts:ro"
             -v "${SIM_DIR}/docker/container_launch.sh:/usr/local/bin/gazebo_sim_container_launch.sh:ro"

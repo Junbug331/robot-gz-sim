@@ -241,6 +241,111 @@ class Tb3ManipulatorsTests(unittest.TestCase):
         self.assertNotIn("26584", proc.stdout)
         self.assertNotIn("26585", proc.stdout)
 
+    def test_tb3_disabled_arm_locks_joints_fixed_and_enabled_keeps_actuated_joints(self) -> None:
+        """Prevent limp-arm gravity collapse when TB3 arm models launch with default enable_arm:=false."""
+        import shutil
+        import xml.etree.ElementTree as ET
+
+        arm_joints_by_model = {
+            "tb3_pi_omx": (["joint1", "joint2", "joint3", "joint4"], ["gripper_left_joint", "gripper_right_joint"], "prismatic"),
+            "tb3_burger_omx": (["joint1", "joint2", "joint3", "joint4"], ["gripper_left_joint", "gripper_right_joint"], "prismatic"),
+            "tb3_pi_so101": (["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"], ["gripper"], "revolute"),
+        }
+        # Static contract checks (always run even without xacro CLI).
+        for model in self.TB3_MODELS:
+            txt = (MODELS_DIR / model / f"{model}.urdf.xacro").read_text(encoding="utf-8")
+            self.assertIn('arm_actuated="$(arg enable_arm)"', txt)
+            self.assertIn('gripper_actuated="$(arg enable_gripper)"', txt)
+
+        xacro_bin = shutil.which("xacro")
+        if not xacro_bin:
+            return
+
+        for model, (arm_joints, grp_joints, grp_type) in arm_joints_by_model.items():
+            xacro_path = MODELS_DIR / model / f"{model}.urdf.xacro"
+            # Case 1: default enable_arm:=false enable_gripper:=false -> all arm & gripper joints fixed.
+            out_off = subprocess.run(
+                [xacro_bin, str(xacro_path), "enable_arm:=false", "enable_gripper:=false"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            root_off = ET.fromstring(out_off)
+            jtypes_off = {j.attrib["name"]: j.attrib["type"] for j in root_off.findall("joint")}
+            for jn in arm_joints + grp_joints:
+                self.assertEqual(jtypes_off.get(jn), "fixed", f"{model} default {jn} must be fixed when disabled")
+            self.assertNotIn("libGzs1ArmPlugin.so", out_off)
+            self.assertNotIn("libGzs1GripperPlugin.so", out_off)
+
+            # Case 2: enable_arm:=true enable_gripper:=true (nominal AND calibrated) -> actuated joints + plugins.
+            for preset in ("nominal", "calibrated"):
+                out_on = subprocess.run(
+                    [
+                        xacro_bin, str(xacro_path),
+                        "enable_arm:=true", "enable_gripper:=true", f"arm_realism_preset:={preset}",
+                    ],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+                root_on = ET.fromstring(out_on)
+                jtypes_on = {j.attrib["name"]: j.attrib["type"] for j in root_on.findall("joint")}
+                for jn in arm_joints:
+                    self.assertEqual(jtypes_on.get(jn), "revolute", f"{model}/{preset} {jn} must be revolute")
+                for jn in grp_joints:
+                    self.assertEqual(jtypes_on.get(jn), grp_type, f"{model}/{preset} {jn} must be {grp_type}")
+                self.assertIn("libGzs1ArmPlugin.so", out_on)
+                self.assertIn("libGzs1GripperPlugin.so", out_on)
+
+            # Case 3: enable_arm:=true enable_gripper:=false -> arm revolute, gripper fixed.
+            out_arm_only = subprocess.run(
+                [xacro_bin, str(xacro_path), "enable_arm:=true", "enable_gripper:=false"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            root_ao = ET.fromstring(out_arm_only)
+            jtypes_ao = {j.attrib["name"]: j.attrib["type"] for j in root_ao.findall("joint")}
+            for jn in arm_joints:
+                self.assertEqual(jtypes_ao.get(jn), "revolute")
+            for jn in grp_joints:
+                self.assertEqual(jtypes_ao.get(jn), "fixed")
+
+    def test_swept_lidar_cpu_xacro_wiring_covers_all_five_formerly_dropped_args(self) -> None:
+        """Guard against CPU SweptLidar xacros silently dropping declared launch arguments."""
+        five_args = (
+            ("lidar_edge_jump_m", "edge_jump_m"),
+            ("lidar_stray_clutter_prob", "stray_clutter_prob"),
+            ("lidar_stray_clutter_min_range_m", "stray_clutter_min_range_m"),
+            ("lidar_stray_clutter_max_range_m", "stray_clutter_max_range_m"),
+            ("lidar_intensity_cos_floor", "intensity_cos_floor"),
+        )
+        xacro_spawn_txt = (
+            SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch" / "launch_lib" / "xacro_spawn.py"
+        ).read_text(encoding="utf-8")
+        ros2_std_txt = (
+            SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch" / "ros2_standard_sim.launch.py"
+        ).read_text(encoding="utf-8")
+        for arg_name, _xml_tag in five_args:
+            self.assertIn(f'"{arg_name}"', xacro_spawn_txt, f"{arg_name} missing from xacro_spawn.py")
+            self.assertIn(f'"{arg_name}"', ros2_std_txt, f"{arg_name} missing from ros2_standard_sim.launch.py")
+
+        swept_xacros = (
+            MODELS_DIR / "common" / "tb3_lidar_2d.urdf.xacro",
+            MODELS_DIR / "lifter_amr" / "lifter_amr.urdf.xacro",
+            MODELS_DIR / "trolley_cart" / "trolley_cart.urdf.xacro",
+            MODELS_DIR / "dual_lidar_amr" / "dual_lidar_amr.urdf.xacro",
+            MODELS_DIR / "compact_amr_wb474" / "compact_amr_wb474.urdf.xacro",
+            MODELS_DIR / "compact_amr_wb461" / "compact_amr_wb461.urdf.xacro",
+            MODELS_DIR / "generic_diff_drive" / "generic_diff_drive.urdf.xacro",
+            MODELS_DIR / "arm_amr" / "arm_amr.urdf.xacro",
+        )
+        for xp in swept_xacros:
+            txt = xp.read_text(encoding="utf-8")
+            n_plugins = txt.count("libSweptLidarPlugin.so")
+            self.assertGreaterEqual(n_plugins, 1, f"expected SweptLidarPlugin in {xp.name}")
+            for arg_name, xml_tag in five_args:
+                self.assertIn(arg_name, txt, f"{arg_name} missing in {xp.name}")
+                self.assertEqual(
+                    txt.count(f"<{xml_tag}>"),
+                    n_plugins,
+                    f"expected {n_plugins} <{xml_tag}> tags in {xp.name}, got {txt.count(f'<{xml_tag}>')}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

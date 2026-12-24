@@ -824,5 +824,45 @@ TEST(WalkingPersonYieldTest, BodyPartSegmentToRobotObbSignedDistDetectsOverhangA
     EXPECT_NEAR(segmentToRobotObbSignedDist2D(0.60, 0.0, 0.40, 0.0, 0.045, cart), -0.085, 1e-6);
 }
 
+TEST(WalkingPersonYieldTest, ActorCommandPoseHelperMatchesWalkStandAndAppliesBendCrouchOffsets)
+{
+    WalkingPersonSample s{};
+    s.x_m              = 3.0;
+    s.y_m              = -1.5;
+    s.z_m              = 0.02;
+    s.yaw_rad          = 0.5 * 3.14159265358979323846;  // facing +Y
+    s.posture          = WalkingPosture::Stand;
+    s.posture_progress = 1.0;
+
+    // Walk / Stand must remain bit-identical (zero posture shift).
+    const auto p_stand = computeWalkingActorCommandPose(s, 1.02, 0.18, 0.14, 0.42, 0.10);
+    EXPECT_DOUBLE_EQ(p_stand.x_m, 3.0);
+    EXPECT_DOUBLE_EQ(p_stand.y_m, -1.5);
+    EXPECT_DOUBLE_EQ(p_stand.z_m, 1.04);
+    EXPECT_DOUBLE_EQ(p_stand.yaw_rad, s.yaw_rad);
+
+    // Full Bend (progress=1.0 -> ease=1.0) shifts +0.14 m along +Y heading and drops -0.18 m in Z.
+    s.posture          = WalkingPosture::Bend;
+    s.posture_progress = 1.0;
+    const auto p_bend  = computeWalkingActorCommandPose(s, 1.02, 0.18, 0.14, 0.42, 0.10);
+    EXPECT_NEAR(p_bend.x_m, 3.0, 1e-9);
+    EXPECT_NEAR(p_bend.y_m, -1.36, 1e-9);
+    EXPECT_NEAR(p_bend.z_m, 0.86, 1e-9);
+
+    // Halfway Crouch (progress=0.5 -> ease=0.5) shifts +0.05 m along heading and drops -0.21 m in Z.
+    s.posture           = WalkingPosture::Crouch;
+    s.posture_progress  = 0.5;
+    const auto p_crouch = computeWalkingActorCommandPose(s, 1.02, 0.18, 0.14, 0.42, 0.10);
+    EXPECT_NEAR(p_crouch.x_m, 3.0, 1e-9);
+    EXPECT_NEAR(p_crouch.y_m, -1.45, 1e-9);
+    EXPECT_NEAR(p_crouch.z_m, 0.83, 1e-9);
+
+    // Out-of-range progress clamps cleanly to [0, 1].
+    s.posture_progress       = 2.5;
+    const auto p_crouch_full = computeWalkingActorCommandPose(s, 1.02, 0.18, 0.14, 0.42, 0.10);
+    EXPECT_NEAR(p_crouch_full.y_m, -1.40, 1e-9);
+    EXPECT_NEAR(p_crouch_full.z_m, 0.62, 1e-9);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

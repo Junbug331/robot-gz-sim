@@ -886,27 +886,10 @@ void WalkingPersonPlugin::applyActorSync(const WalkingPersonSample &s,
         animate_continuous  = !s.paused;
     }
 
-    double posture_dz_m = 0.0;
-    double posture_dx_m = 0.0;
-    if (s.posture == WalkingPosture::Bend || s.posture == WalkingPosture::Crouch)
-    {
-        const double prog = std::clamp(s.posture_progress, 0.0, 1.0);
-        const double ease = 0.5 * (1.0 - std::cos(M_PI * prog));
-        if (s.posture == WalkingPosture::Bend)
-        {
-            posture_dz_m = -actor_bend_pelvis_drop_m_ * ease;
-            posture_dx_m = actor_bend_pelvis_shift_x_m_ * ease;
-        }
-        else
-        {
-            posture_dz_m = -actor_crouch_pelvis_drop_m_ * ease;
-            posture_dx_m = actor_crouch_pelvis_shift_x_m_ * ease;
-        }
-    }
-    const double ax = s.x_m + posture_dx_m * std::cos(s.yaw_rad);
-    const double ay = s.y_m + posture_dx_m * std::sin(s.yaw_rad);
-    const double az = s.z_m + actor_z_offset_m_ + posture_dz_m;
-    const gz::math::Pose3d world_T_actor(ax, ay, az, 0.0, 0.0, s.yaw_rad);
+    const WalkingActorCommandPose actor_cmd = computeWalkingActorCommandPose(
+        s, actor_z_offset_m_, actor_bend_pelvis_drop_m_, actor_bend_pelvis_shift_x_m_,
+        actor_crouch_pelvis_drop_m_, actor_crouch_pelvis_shift_x_m_);
+    const gz::math::Pose3d world_T_actor(actor_cmd.x_m, actor_cmd.y_m, actor_cmd.z_m, 0.0, 0.0, actor_cmd.yaw_rad);
     const gz::math::Pose3d actor_origin_T_actor = world_T_actor_origin_.Inverse() * world_T_actor;
     actor_.SetTrajectoryPose(ecm, actor_origin_T_actor);
 
@@ -1013,7 +996,11 @@ void WalkingPersonPlugin::publishPersonTruth(const WalkingPersonSample &s,
     truth_json_buf_.assign(buf, static_cast<std::size_t>(n));
     if (actor_resolved_ && actor_.Valid(ecm))
     {
-        const gz::math::Pose3d world_T_actor_cmd(s.x_m, s.y_m, s.z_m + actor_z_offset_m_, 0.0, 0.0, s.yaw_rad);
+        const WalkingActorCommandPose actor_cmd = computeWalkingActorCommandPose(
+            s, actor_z_offset_m_, actor_bend_pelvis_drop_m_, actor_bend_pelvis_shift_x_m_,
+            actor_crouch_pelvis_drop_m_, actor_crouch_pelvis_shift_x_m_);
+        const gz::math::Pose3d world_T_actor_cmd(
+            actor_cmd.x_m, actor_cmd.y_m, actor_cmd.z_m, 0.0, 0.0, actor_cmd.yaw_rad);
         int m = std::snprintf(
             buf, sizeof(buf),
             ",\"actor_x\":%.4f,\"actor_y\":%.4f,\"actor_z\":%.4f,\"actor_yaw\":%.4f,"

@@ -15,6 +15,8 @@
       mount_rpy:='0 0 0'
       enable_arm:=false
       enable_gripper:=false
+      arm_actuated:=''
+      gripper_actuated:=''
       arm_init_pos_deg:='0.0 -35.0 35.0 0.0 0.0'
       arm_cmd_topic:=/gazebo_sim/arm_cmd
       arm_state_topic:=/gazebo_sim/arm_state
@@ -38,6 +40,14 @@
 
     <xacro:property name="_so_en_arm" value="${str(enable_arm).lower() == 'true'}"/>
     <xacro:property name="_so_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
+    <xacro:property name="_so_arm_act" value="${(str(arm_actuated).lower() == 'true') if str(arm_actuated).strip() else _so_en_arm}"/>
+    <xacro:property name="_so_grp_act" value="${(str(gripper_actuated).lower() == 'true') if str(gripper_actuated).strip() else _so_en_grp}"/>
+    <xacro:property name="_so_init_deg" value="${[float(v) for v in str(arm_init_pos_deg).split()]}"/>
+    <xacro:property name="_so_q0" value="${_so_init_deg[0] * pi / 180.0}"/>
+    <xacro:property name="_so_q1" value="${_so_init_deg[1] * pi / 180.0}"/>
+    <xacro:property name="_so_q2" value="${_so_init_deg[2] * pi / 180.0}"/>
+    <xacro:property name="_so_q3" value="${_so_init_deg[3] * pi / 180.0}"/>
+    <xacro:property name="_so_q4" value="${_so_init_deg[4] * pi / 180.0}"/>
 
     <link name="arm_base_link">
       <inertial>
@@ -111,14 +121,24 @@
         <geometry><box size="0.0598 0.0396 0.0552"/></geometry>
       </collision>
     </link>
-    <joint name="shoulder_pan" type="revolute">
-      <parent link="arm_base_link"/>
-      <child link="shoulder_link"/>
-      <origin xyz="0.0388353 -8.97657e-09 0.0624" rpy="3.14159265359 0 -3.14159265359"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-2.02458" upper="2.02458" effort="2.94" velocity="4.71"/>
-      <dynamics damping="0.15" friction="0.02"/>
-    </joint>
+    <xacro:if value="${_so_arm_act}">
+      <joint name="shoulder_pan" type="revolute">
+        <parent link="arm_base_link"/>
+        <child link="shoulder_link"/>
+        <origin xyz="0.0388353 -8.97657e-09 0.0624" rpy="3.14159265359 0 -3.14159265359"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-2.02458" upper="2.02458" effort="2.94" velocity="4.71"/>
+        <dynamics damping="0.15" friction="0.02"/>
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${_so_arm_act}">
+      <joint name="shoulder_pan" type="fixed">
+        <parent link="arm_base_link"/>
+        <child link="shoulder_link"/>
+        <origin xyz="0.0388353 -8.97657e-09 0.0624" rpy="3.14159265359 0 ${-3.14159265359 - _so_q0}"/>
+      </joint>
+      <gazebo reference="shoulder_pan"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:unless>
 
     <link name="upper_arm_link">
       <inertial>
@@ -145,14 +165,24 @@
         <geometry><box size="0.1065 0.0240 0.0673"/></geometry>
       </collision>
     </link>
-    <joint name="shoulder_lift" type="revolute">
-      <parent link="shoulder_link"/>
-      <child link="upper_arm_link"/>
-      <origin xyz="-0.0303992 -0.0182778 -0.0542" rpy="-1.57079632679 -1.57079632679 0"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-1.85005" upper="1.85005" effort="2.94" velocity="4.71"/>
-      <dynamics damping="0.18" friction="0.02"/>
-    </joint>
+    <xacro:if value="${_so_arm_act}">
+      <joint name="shoulder_lift" type="revolute">
+        <parent link="shoulder_link"/>
+        <child link="upper_arm_link"/>
+        <origin xyz="-0.0303992 -0.0182778 -0.0542" rpy="-1.57079632679 -1.57079632679 0"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-1.85005" upper="1.85005" effort="2.94" velocity="4.71"/>
+        <dynamics damping="0.18" friction="0.02"/>
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${_so_arm_act}">
+      <joint name="shoulder_lift" type="fixed">
+        <parent link="shoulder_link"/>
+        <child link="upper_arm_link"/>
+        <origin xyz="-0.0303992 -0.0182778 -0.0542" rpy="-1.57079632679 ${-1.57079632679 + _so_q1} 0"/>
+      </joint>
+      <gazebo reference="shoulder_lift"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:unless>
 
     <link name="lower_arm_link">
       <inertial>
@@ -184,14 +214,24 @@
         <geometry><box size="0.0785 0.0240 0.0644"/></geometry>
       </collision>
     </link>
-    <joint name="elbow_flex" type="revolute">
-      <parent link="upper_arm_link"/>
-      <child link="lower_arm_link"/>
-      <origin xyz="-0.11257 -0.028 0.0" rpy="0 0 1.57079632679"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-1.79420" upper="1.79420" effort="2.94" velocity="4.71"/>
-      <dynamics damping="0.15" friction="0.02"/>
-    </joint>
+    <xacro:if value="${_so_arm_act}">
+      <joint name="elbow_flex" type="revolute">
+        <parent link="upper_arm_link"/>
+        <child link="lower_arm_link"/>
+        <origin xyz="-0.11257 -0.028 0.0" rpy="0 0 1.57079632679"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-1.79420" upper="1.79420" effort="2.94" velocity="4.71"/>
+        <dynamics damping="0.15" friction="0.02"/>
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${_so_arm_act}">
+      <joint name="elbow_flex" type="fixed">
+        <parent link="upper_arm_link"/>
+        <child link="lower_arm_link"/>
+        <origin xyz="-0.11257 -0.028 0.0" rpy="0 0 ${1.57079632679 + _so_q2}"/>
+      </joint>
+      <gazebo reference="elbow_flex"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:unless>
 
     <link name="wrist_link">
       <inertial>
@@ -218,14 +258,24 @@
         <geometry><box size="0.0240 0.0194 0.0547"/></geometry>
       </collision>
     </link>
-    <joint name="wrist_flex" type="revolute">
-      <parent link="lower_arm_link"/>
-      <child link="wrist_link"/>
-      <origin xyz="-0.1349 0.0052 0.0" rpy="0 0 -1.57079632679"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-1.76278" upper="1.76278" effort="2.94" velocity="4.71"/>
-      <dynamics damping="0.12" friction="0.02"/>
-    </joint>
+    <xacro:if value="${_so_arm_act}">
+      <joint name="wrist_flex" type="revolute">
+        <parent link="lower_arm_link"/>
+        <child link="wrist_link"/>
+        <origin xyz="-0.1349 0.0052 0.0" rpy="0 0 -1.57079632679"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-1.76278" upper="1.76278" effort="2.94" velocity="4.71"/>
+        <dynamics damping="0.12" friction="0.02"/>
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${_so_arm_act}">
+      <joint name="wrist_flex" type="fixed">
+        <parent link="lower_arm_link"/>
+        <child link="wrist_link"/>
+        <origin xyz="-0.1349 0.0052 0.0" rpy="0 0 ${-1.57079632679 + _so_q3}"/>
+      </joint>
+      <gazebo reference="wrist_flex"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:unless>
 
     <link name="gripper_link">
       <inertial>
@@ -263,14 +313,24 @@
       <kp>100000.0</kp>
       <kd>10.0</kd>
     </gazebo>
-    <joint name="wrist_roll" type="revolute">
-      <parent link="wrist_link"/>
-      <child link="gripper_link"/>
-      <origin xyz="0.0 -0.0611 0.0181" rpy="1.57079632679 0.0486795 3.14159265359"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-2.84857" upper="2.94593" effort="2.94" velocity="4.71"/>
-      <dynamics damping="0.10" friction="0.02"/>
-    </joint>
+    <xacro:if value="${_so_arm_act}">
+      <joint name="wrist_roll" type="revolute">
+        <parent link="wrist_link"/>
+        <child link="gripper_link"/>
+        <origin xyz="0.0 -0.0611 0.0181" rpy="1.57079632679 0.0486795 3.14159265359"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-2.84857" upper="2.94593" effort="2.94" velocity="4.71"/>
+        <dynamics damping="0.10" friction="0.02"/>
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${_so_arm_act}">
+      <joint name="wrist_roll" type="fixed">
+        <parent link="wrist_link"/>
+        <child link="gripper_link"/>
+        <origin xyz="0.0 -0.0611 0.0181" rpy="1.57079632679 ${0.0486795 - _so_q4} 3.14159265359"/>
+      </joint>
+      <gazebo reference="wrist_roll"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:unless>
 
     <link name="gripper_frame_link"/>
     <joint name="gripper_frame_joint" type="fixed">
@@ -302,14 +362,24 @@
         <geometry><box size="0.0200 0.0452 0.0480"/></geometry>
       </collision>
     </link>
-    <joint name="gripper" type="revolute">
-      <parent link="gripper_link"/>
-      <child link="moving_jaw_so101_v1_link"/>
-      <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 0 0"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-0.174533" upper="1.74533" effort="2.94" velocity="4.71"/>
-      <dynamics damping="0.06" friction="0.01"/>
-    </joint>
+    <xacro:if value="${_so_grp_act}">
+      <joint name="gripper" type="revolute">
+        <parent link="gripper_link"/>
+        <child link="moving_jaw_so101_v1_link"/>
+        <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 0 0"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-0.174533" upper="1.74533" effort="2.94" velocity="4.71"/>
+        <dynamics damping="0.06" friction="0.01"/>
+      </joint>
+    </xacro:if>
+    <xacro:unless value="${_so_grp_act}">
+      <joint name="gripper" type="fixed">
+        <parent link="gripper_link"/>
+        <child link="moving_jaw_so101_v1_link"/>
+        <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 -1.20 0"/>
+      </joint>
+      <gazebo reference="gripper"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    </xacro:unless>
     <gazebo reference="moving_jaw_so101_v1_link">
       <mu1>1.8</mu1>
       <mu2>1.8</mu2>

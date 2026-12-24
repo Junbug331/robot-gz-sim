@@ -702,4 +702,48 @@ private:
     std::string         error_;
 };
 
+struct WalkingActorCommandPose
+{
+    double x_m     = 0.0;
+    double y_m     = 0.0;
+    double z_m     = 0.0;
+    double yaw_rad = 0.0;
+};
+
+// Single source of truth for the actor world pose commanded during Bend/Crouch posture transitions.
+// Shared by WalkingPersonPlugin::applyActorSync() and publishPersonTruth() so actor_x/y/z stays
+// aligned with actor_.SetTrajectoryPose() and post-step actor_world_x/y/z.
+inline WalkingActorCommandPose computeWalkingActorCommandPose(const WalkingPersonSample &s,
+                                                              double actor_z_offset_m,
+                                                              double bend_pelvis_drop_m,
+                                                              double bend_pelvis_shift_x_m,
+                                                              double crouch_pelvis_drop_m,
+                                                              double crouch_pelvis_shift_x_m)
+{
+    constexpr double kPi  = 3.14159265358979323846;
+    double           dz_m = 0.0;
+    double           dx_m = 0.0;
+    if (s.posture == WalkingPosture::Bend || s.posture == WalkingPosture::Crouch)
+    {
+        const double prog = std::clamp(s.posture_progress, 0.0, 1.0);
+        const double ease = 0.5 * (1.0 - std::cos(kPi * prog));
+        if (s.posture == WalkingPosture::Bend)
+        {
+            dz_m = -bend_pelvis_drop_m * ease;
+            dx_m = bend_pelvis_shift_x_m * ease;
+        }
+        else
+        {
+            dz_m = -crouch_pelvis_drop_m * ease;
+            dx_m = crouch_pelvis_shift_x_m * ease;
+        }
+    }
+    WalkingActorCommandPose out{};
+    out.x_m     = s.x_m + dx_m * std::cos(s.yaw_rad);
+    out.y_m     = s.y_m + dx_m * std::sin(s.yaw_rad);
+    out.z_m     = s.z_m + actor_z_offset_m + dz_m;
+    out.yaw_rad = s.yaw_rad;
+    return out;
+}
+
 }  // namespace gazebo_sim

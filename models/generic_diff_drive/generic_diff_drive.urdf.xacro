@@ -34,7 +34,11 @@
   <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
   <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
   <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_min_range_m" default="0.25"/>
+  <xacro:arg name="lidar_stray_clutter_max_range_m" default="4.0"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
   <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
@@ -47,6 +51,7 @@
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
   <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
+  <xacro:arg name="lidar_intensity_cos_floor" default="0.15"/>
   <xacro:arg name="enable_lidar_1" default="false"/>
   <xacro:arg name="enable_cameras" default="false"/>
   <xacro:arg name="delta_r_left" default="0.006"/>
@@ -319,6 +324,7 @@
         <max_range_m>25.0</max_range_m>
         <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
         <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+        <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
         <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
         <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
         <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
@@ -333,7 +339,11 @@
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
         <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
         <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+        <stray_clutter_prob>$(arg lidar_stray_clutter_prob)</stray_clutter_prob>
+        <stray_clutter_min_range_m>$(arg lidar_stray_clutter_min_range_m)</stray_clutter_min_range_m>
+        <stray_clutter_max_range_m>$(arg lidar_stray_clutter_max_range_m)</stray_clutter_max_range_m>
         <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
+        <intensity_cos_floor>$(arg lidar_intensity_cos_floor)</intensity_cos_floor>
         <dropout_prob>0.0</dropout_prob>
         <upside_down>$(arg lidar_upside_down)</upside_down>
         <continuous_beam_interp>true</continuous_beam_interp>
@@ -362,6 +372,7 @@
           <max_range_m>25.0</max_range_m>
           <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
           <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+          <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
           <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
           <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
           <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
@@ -376,7 +387,11 @@
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
           <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
           <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+          <stray_clutter_prob>$(arg lidar_stray_clutter_prob)</stray_clutter_prob>
+          <stray_clutter_min_range_m>$(arg lidar_stray_clutter_min_range_m)</stray_clutter_min_range_m>
+          <stray_clutter_max_range_m>$(arg lidar_stray_clutter_max_range_m)</stray_clutter_max_range_m>
           <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
+          <intensity_cos_floor>$(arg lidar_intensity_cos_floor)</intensity_cos_floor>
           <dropout_prob>0.0</dropout_prob>
           <upside_down>$(arg lidar_upside_down)</upside_down>
           <continuous_beam_interp>true</continuous_beam_interp>

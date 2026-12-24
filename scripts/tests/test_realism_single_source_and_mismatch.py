@@ -234,6 +234,24 @@ class ImageModelExtrinsicsMismatchGuardTests(unittest.TestCase):
             )
             self.assertEqual(p_local.returncode, 0, msg=p_local.stdout + p_local.stderr)
 
+    def test_local_assets_mounts_config_dir_so_local_realism_presets_apply(self) -> None:
+        proc = subprocess.run(
+            [
+                "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu", "--local-assets",
+                "--robot", "trolley_cart", "--world", "basic/calibration_room.sdf", "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        expected_mount = (
+            f"{SIM_ROOT / 'ros2_ws' / 'src' / 'gazebo_sim_bridge' / 'config'}"
+            ":/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/config:ro"
+        )
+        self.assertIn(expected_mount, proc.stdout)
+
 
 class DeadCallerOwnedCleanupTests(unittest.TestCase):
     def test_run_gazebo_sim_sighup_and_parent_death_clean_only_owned_container(self) -> None:
