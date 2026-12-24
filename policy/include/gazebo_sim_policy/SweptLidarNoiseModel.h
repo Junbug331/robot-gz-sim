@@ -231,16 +231,41 @@ struct FiniteSpotEdgeState
 
 // Finite-spot 2D LiDAR edge artifact pass (mixed-pixel inverse-square optical return + near-field
 // leading-edge walk). Consumes zero RNG draws and leaves buffers bit-identical when !cfg.edge_spot_enabled.
+// When edge_spot_short_motion_{v_mps,w_radps} > 0, SHORT returns are gated to 0 at standstill and
+// ramp linearly to full rate above the reference motion speed, while edge_spot_peak_prob scales by
+// edge_spot_stationary_prob_scale at standstill.
 inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                                     double angle_inc_rad,
                                     std::vector<float> &ranges_m,
                                     FiniteSpotEdgeState &state,
                                     std::mt19937 &rng,
-                                    std::vector<float> *intensities = nullptr)
+                                    std::vector<float> *intensities = nullptr,
+                                    double linear_speed_mps = 0.0,
+                                    double angular_speed_radps = 0.0)
 {
     if (!cfg.edge_spot_enabled || ranges_m.size() < 2u) return;
     const double dtheta = std::abs(angle_inc_rad);
     if (!std::isfinite(dtheta) || dtheta <= 1e-9 || cfg.edge_spot_peak_prob <= 0.0) return;
+
+    const bool motion_gated =
+        (cfg.edge_spot_short_motion_v_mps > 0.0 || cfg.edge_spot_short_motion_w_radps > 0.0);
+    double motion_scale = 1.0;
+    if (motion_gated)
+    {
+        const double v = (std::isfinite(linear_speed_mps) && linear_speed_mps > 0.0) ? linear_speed_mps : 0.0;
+        const double w = (std::isfinite(angular_speed_radps) && angular_speed_radps > 0.0) ? angular_speed_radps : 0.0;
+        double       m = 0.0;
+        if (cfg.edge_spot_short_motion_v_mps > 0.0) m = std::max(m, v / cfg.edge_spot_short_motion_v_mps);
+        if (cfg.edge_spot_short_motion_w_radps > 0.0) m = std::max(m, w / cfg.edge_spot_short_motion_w_radps);
+        constexpr double kStandstillDeadband = 0.05;
+        motion_scale = (m <= kStandstillDeadband)
+                           ? 0.0
+                           : std::clamp((m - kStandstillDeadband) / (1.0 - kStandstillDeadband), 0.0, 1.0);
+    }
+    const double prob_scale =
+        motion_gated
+            ? (cfg.edge_spot_stationary_prob_scale + (1.0 - cfg.edge_spot_stationary_prob_scale) * motion_scale)
+            : 1.0;
 
     const std::size_t n        = ranges_m.size();
     const bool        sync_int = intensities != nullptr && intensities->size() == n;
@@ -307,7 +332,8 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                 const double u = (static_cast<double>(st) * dtheta) / half_spot;
                 if (u > cfg.edge_spot_u_cutoff) break;
 
-                const double p_fire = cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
+                const double p_fire =
+                    prob_scale * cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
                 const double u_fire = 0.5 * std::erfc(-static_cast<double>(state.z_fire[j]) * inv_sqrt2);
                 if (u_fire >= p_fire) break;
 
@@ -317,11 +343,11 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
 
                 const double q = 0.5 * std::erfc(-z_eff * inv_sqrt2);
                 const double p_sh =
-                    cfg.edge_spot_short_prob_near *
+                    motion_scale * cfg.edge_spot_short_prob_near *
                     std::exp(-std::max(0.0, rn - 0.35) / cfg.edge_spot_short_decay_r_m);
 
                 double r_new = rf;
-                if (q < p_sh)
+                if (p_sh > 0.0 && q < p_sh)
                 {
                     const double v = q / std::max(p_sh, 1e-6);
                     const double dr_walk =

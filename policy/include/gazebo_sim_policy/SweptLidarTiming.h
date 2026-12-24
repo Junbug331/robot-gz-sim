@@ -78,6 +78,9 @@ struct SweptLidarNoiseConfig
     double   edge_spot_short_walk_max_m = 0.40;  // Max additive leading-edge walk undershoot [m]
     double   edge_spot_refl_log_mean   = -0.8;   // Mean log foreground/background reflectivity ratio in optical mix
     double   edge_spot_refl_log_std    = 1.2;    // Spread of log reflectivity ratio in inverse-square optical mix
+    double   edge_spot_short_motion_v_mps    = 0.0; // Reference linear speed [m/s] for motion-gated SHORT/BETWEEN (0 = ungated)
+    double   edge_spot_short_motion_w_radps  = 0.0; // Reference angular speed [rad/s] for motion-gated SHORT/BETWEEN (0 = ungated)
+    double   edge_spot_stationary_prob_scale = 1.0; // Multiplier on edge_spot_peak_prob at standstill when motion-gated [0, 1]
     double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
     double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
@@ -275,7 +278,11 @@ struct SweptLidarNoiseConfig
             edge_spot_short_decay_r_m <= 0.0 || !std::isfinite(edge_spot_short_walk_min_m) ||
             !std::isfinite(edge_spot_short_walk_max_m) || edge_spot_short_walk_min_m < 0.0 ||
             edge_spot_short_walk_max_m < edge_spot_short_walk_min_m || !std::isfinite(edge_spot_refl_log_mean) ||
-            !std::isfinite(edge_spot_refl_log_std) || edge_spot_refl_log_std < 0.0)
+            !std::isfinite(edge_spot_refl_log_std) || edge_spot_refl_log_std < 0.0 ||
+            !std::isfinite(edge_spot_short_motion_v_mps) || edge_spot_short_motion_v_mps < 0.0 ||
+            !std::isfinite(edge_spot_short_motion_w_radps) || edge_spot_short_motion_w_radps < 0.0 ||
+            !std::isfinite(edge_spot_stationary_prob_scale) || edge_spot_stationary_prob_scale < 0.0 ||
+            edge_spot_stationary_prob_scale > 1.0)
         {
             error = "edge_spot range-mixing parameters must be finite and valid";
             return false;

@@ -578,6 +578,9 @@ def build_gpu_lidar_actions(
         eff_edge_spot_walk_max = _opt_lval("lidar_edge_spot_short_walk_max_m", "0.28" if is_tb3_lidar else "0.40")
         eff_edge_spot_refl_mean = _opt_lval("lidar_edge_spot_refl_log_mean", "0.75" if is_tb3_lidar else "-0.8")
         eff_edge_spot_refl_std = _opt_lval("lidar_edge_spot_refl_log_std", "1.95" if is_tb3_lidar else "1.2")
+        eff_edge_spot_motion_v = _opt_lval("lidar_edge_spot_short_motion_v_mps", "0.05" if is_tb3_lidar else "0.0")
+        eff_edge_spot_motion_w = _opt_lval("lidar_edge_spot_short_motion_w_radps", "0.15" if is_tb3_lidar else "0.0")
+        eff_edge_spot_stat_scale = _opt_lval("lidar_edge_spot_stationary_prob_scale", "0.70" if is_tb3_lidar else "1.0")
         eff_mp_behind_prob = "0.0" if zero_lidar_noise else _lval("lidar_multipath_behind_prob", "0.0")
         eff_mp_behind_min = _lval("lidar_multipath_behind_min_m", "0.60")
         eff_mp_behind_max = _lval("lidar_multipath_behind_max_m", "2.60")
@@ -658,6 +661,9 @@ def build_gpu_lidar_actions(
             "--edge-spot-short-walk-max-m", str(eff_edge_spot_walk_max),
             "--edge-spot-refl-log-mean", str(eff_edge_spot_refl_mean),
             "--edge-spot-refl-log-std", str(eff_edge_spot_refl_std),
+            "--edge-spot-short-motion-v-mps", str(eff_edge_spot_motion_v),
+            "--edge-spot-short-motion-w-radps", str(eff_edge_spot_motion_w),
+            "--edge-spot-stationary-prob-scale", str(eff_edge_spot_stat_scale),
             "--multipath-behind-prob", str(eff_mp_behind_prob),
             "--multipath-behind-min-m", str(eff_mp_behind_min),
             "--multipath-behind-max-m", str(eff_mp_behind_max),

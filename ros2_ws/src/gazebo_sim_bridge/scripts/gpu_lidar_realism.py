@@ -526,6 +526,11 @@ def apply_finite_spot_edge_pass(
     edge_spot_short_walk_max_m: float = 0.40,
     edge_spot_refl_log_mean: float = -0.8,
     edge_spot_refl_log_std: float = 1.2,
+    edge_spot_short_motion_v_mps: float = 0.0,
+    edge_spot_short_motion_w_radps: float = 0.0,
+    edge_spot_stationary_prob_scale: float = 1.0,
+    linear_speed_mps: float = 0.0,
+    angular_speed_radps: float = 0.0,
 ) -> None:
     """In-place finite-spot edge artifact pass matching SweptLidarNoiseModel::applyFiniteSpotEdgePass.
 
@@ -536,6 +541,26 @@ def apply_finite_spot_edge_pass(
     dtheta = abs(float(angle_inc_rad))
     if not math.isfinite(dtheta) or dtheta <= 1e-9 or edge_spot_peak_prob <= 0.0:
         return
+
+    v_ref = float(edge_spot_short_motion_v_mps)
+    w_ref = float(edge_spot_short_motion_w_radps)
+    motion_gated = (v_ref > 0.0) or (w_ref > 0.0)
+    motion_scale = 1.0
+    if motion_gated:
+        v = float(linear_speed_mps) if (math.isfinite(linear_speed_mps) and linear_speed_mps > 0.0) else 0.0
+        w = float(angular_speed_radps) if (math.isfinite(angular_speed_radps) and angular_speed_radps > 0.0) else 0.0
+        m = 0.0
+        if v_ref > 0.0:
+            m = max(m, v / v_ref)
+        if w_ref > 0.0:
+            m = max(m, w / w_ref)
+        standstill_deadband = 0.05
+        if m <= standstill_deadband:
+            motion_scale = 0.0
+        else:
+            motion_scale = max(0.0, min(1.0, (m - standstill_deadband) / (1.0 - standstill_deadband)))
+    stat_scale = max(0.0, min(1.0, float(edge_spot_stationary_prob_scale)))
+    prob_scale = (stat_scale + (1.0 - stat_scale) * motion_scale) if motion_gated else 1.0
 
     n = out.size
     if state.z_fire is None or state.z_val is None or state.z_fire.size != n or state.z_val.size != n:
@@ -592,7 +617,7 @@ def apply_finite_spot_edge_pass(
                 u = (float(st) * dtheta) / half_spot
                 if u > edge_spot_u_cutoff:
                     break
-                p_fire = edge_spot_peak_prob * math.exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u))
+                p_fire = prob_scale * edge_spot_peak_prob * math.exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u))
                 u_fire = 0.5 * math.erfc(-float(z_fire[j]) * inv_sqrt2)
                 if u_fire >= p_fire:
                     break
@@ -601,8 +626,8 @@ def apply_finite_spot_edge_pass(
                 if st == 1:
                     z_edge_val = z_eff
                 q = 0.5 * math.erfc(-z_eff * inv_sqrt2)
-                p_sh = edge_spot_short_prob_near * math.exp(-max(0.0, rn - 0.35) / edge_spot_short_decay_r_m)
-                if q < p_sh:
+                p_sh = motion_scale * edge_spot_short_prob_near * math.exp(-max(0.0, rn - 0.35) / edge_spot_short_decay_r_m)
+                if p_sh > 0.0 and q < p_sh:
                     v = q / max(p_sh, 1e-6)
                     dr_walk = edge_spot_short_walk_min_m + (edge_spot_short_walk_max_m - edge_spot_short_walk_min_m) * v
                     r_new = max(min_range_m, rn - dr_walk)

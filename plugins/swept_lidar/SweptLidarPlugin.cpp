@@ -186,6 +186,9 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     rotor_dist_.reset();
     ghost_tracker_.reset();
     edge_spot_state_.reset();
+    have_last_scan_pose_   = false;
+    last_scan_pose_        = gz::math::Pose3d{};
+    last_scan_pose_sim_ns_ = 0;
     if (ghost_log_path_.empty())
     {
         if (const char *env_log = std::getenv("GAZEBO_SIM_LIDAR_GHOST_LOG"); env_log && *env_log)
@@ -400,6 +403,9 @@ void SweptLidarPlugin::resetState()
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
     edge_spot_state_.reset();
+    have_last_scan_pose_   = false;
+    last_scan_pose_        = gz::math::Pose3d{};
+    last_scan_pose_sim_ns_ = 0;
     {
         std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
         pending_ghost_cmds_.clear();
@@ -547,26 +553,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             active_sweep_jitter_m_ = (noise_cfg_.range_sweep_jitter_std_m > 0.0)
                                          ? (noise_dist_(rng_) * noise_cfg_.range_sweep_jitter_std_m)
                                          : 0.0;
-            applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
-            std::vector<EdgeVeilingHit> edge_hits;
-            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
-                                 &intensities_buf_);
-            applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
-            applyFiniteSpotEdgePass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, edge_spot_state_,
-                                    rng_, &intensities_buf_);
-            applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
-                                       &intensities_buf_, &cos_incidences_buf_);
-            applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
-            applyMultipathBehindPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
-
-            std::vector<LidarGhostCommand> cmds_this_scan;
-            {
-                std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
-                if (!pending_ghost_cmds_.empty()) cmds_this_scan.swap(pending_ghost_cmds_);
-            }
-            const bool                 log_ghosts = !ghost_log_path_.empty();
-            std::vector<LidarGhostEvent> ghost_events;
-            gz::math::Pose3d           world_T_scan_end = world_T_lidar;
+            gz::math::Pose3d world_T_scan_end = world_T_lidar;
             if (use_causal_se3)
             {
                 StampedSe3Pose world_T_end_se3{};
@@ -582,6 +569,43 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                         world_T_end_se3.world_q_lidar_xyzw[2]);
                 }
             }
+            double scan_linear_speed_mps    = 0.0;
+            double scan_angular_speed_radps = 0.0;
+            if (have_last_scan_pose_ && sample_ns > last_scan_pose_sim_ns_)
+            {
+                const double dt_s = static_cast<double>(sample_ns - last_scan_pose_sim_ns_) * 1e-9;
+                if (dt_s > 1e-4 && dt_s < 5.0)
+                {
+                    const double dx   = world_T_scan_end.Pos().X() - last_scan_pose_.Pos().X();
+                    const double dy   = world_T_scan_end.Pos().Y() - last_scan_pose_.Pos().Y();
+                    const double dyaw = wrapPiSwept(world_T_scan_end.Rot().Yaw() - last_scan_pose_.Rot().Yaw());
+                    scan_linear_speed_mps    = std::hypot(dx, dy) / dt_s;
+                    scan_angular_speed_radps = std::abs(dyaw) / dt_s;
+                }
+            }
+            have_last_scan_pose_   = true;
+            last_scan_pose_        = world_T_scan_end;
+            last_scan_pose_sim_ns_ = sample_ns;
+
+            applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            std::vector<EdgeVeilingHit> edge_hits;
+            applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
+                                 &intensities_buf_);
+            applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            applyFiniteSpotEdgePass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, edge_spot_state_,
+                                    rng_, &intensities_buf_, scan_linear_speed_mps, scan_angular_speed_radps);
+            applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
+                                       &intensities_buf_, &cos_incidences_buf_);
+            applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            applyMultipathBehindPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+
+            std::vector<LidarGhostCommand> cmds_this_scan;
+            {
+                std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
+                if (!pending_ghost_cmds_.empty()) cmds_this_scan.swap(pending_ghost_cmds_);
+            }
+            const bool                 log_ghosts = !ghost_log_path_.empty();
+            std::vector<LidarGhostEvent> ghost_events;
             const SweptPose2D          world_pose_2d{
                 world_T_scan_end.Pos().X(), world_T_scan_end.Pos().Y(), world_T_scan_end.Rot().Yaw()};
             const LidarScanGeometry2D scan_geom{

@@ -47,6 +47,9 @@
       lidar_edge_spot_short_walk_max_m:=0.28
       lidar_edge_spot_refl_log_mean:=0.75
       lidar_edge_spot_refl_log_std:=1.95
+      lidar_edge_spot_short_motion_v_mps:=0.05
+      lidar_edge_spot_short_motion_w_radps:=0.15
+      lidar_edge_spot_stationary_prob_scale:=0.70
       lidar_multipath_behind_prob:=0.0
       lidar_multipath_behind_min_m:=0.60
       lidar_multipath_behind_max_m:=2.60
@@ -207,6 +210,9 @@
           <edge_spot_short_walk_max_m>${lidar_edge_spot_short_walk_max_m}</edge_spot_short_walk_max_m>
           <edge_spot_refl_log_mean>${lidar_edge_spot_refl_log_mean}</edge_spot_refl_log_mean>
           <edge_spot_refl_log_std>${lidar_edge_spot_refl_log_std}</edge_spot_refl_log_std>
+          <edge_spot_short_motion_v_mps>${lidar_edge_spot_short_motion_v_mps}</edge_spot_short_motion_v_mps>
+          <edge_spot_short_motion_w_radps>${lidar_edge_spot_short_motion_w_radps}</edge_spot_short_motion_w_radps>
+          <edge_spot_stationary_prob_scale>${lidar_edge_spot_stationary_prob_scale}</edge_spot_stationary_prob_scale>
           <multipath_behind_prob>${lidar_multipath_behind_prob}</multipath_behind_prob>
           <multipath_behind_min_m>${lidar_multipath_behind_min_m}</multipath_behind_min_m>
           <multipath_behind_max_m>${lidar_multipath_behind_max_m}</multipath_behind_max_m>

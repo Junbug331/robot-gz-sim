@@ -49,6 +49,7 @@ from gpu_lidar_realism import (
     parse_lidar_ghost_command,
     reproject_sector_beams_se2,
     sample_raw_with_jitter,
+    wrap_pi,
 )
 from gzs1_wire import encode_lidar_scan, mono_ns
 
@@ -149,6 +150,8 @@ class RollingShutterLidarComposer:
         )
         self._scan_seq = 0
         self._edge_spot_state = FiniteSpotEdgeState()
+        self._last_scan_pose: Optional[Pose2D] = None
+        self._last_scan_pose_ns: int = -1
 
         # Active accumulation state.
         self._ranges = np.zeros(cfg.num_beams, dtype=np.float32)
@@ -213,6 +216,8 @@ class RollingShutterLidarComposer:
         self.pose_history.reset()
         self.ghost_tracker.reset()
         self._edge_spot_state.reset()
+        self._last_scan_pose = None
+        self._last_scan_pose_ns = -1
         self._pending_ghost_cmds.clear()
         self._ranges.fill(0.0)
         self._intensities.fill(0.0)
@@ -298,7 +303,12 @@ class RollingShutterLidarComposer:
         return lookup
 
     def _post_process_scan(
-        self, ranges: np.ndarray, active_dropout: float, record_edge_veiling: bool = False
+        self,
+        ranges: np.ndarray,
+        active_dropout: float,
+        record_edge_veiling: bool = False,
+        linear_speed_mps: float = 0.0,
+        angular_speed_radps: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray, list[tuple[int, float, float]]]:
         cfg = self.cfg
         out = ranges.astype(np.float64, copy=True)
@@ -410,6 +420,11 @@ class RollingShutterLidarComposer:
                 edge_spot_short_walk_max_m=cfg.edge_spot_short_walk_max_m,
                 edge_spot_refl_log_mean=cfg.edge_spot_refl_log_mean,
                 edge_spot_refl_log_std=cfg.edge_spot_refl_log_std,
+                edge_spot_short_motion_v_mps=cfg.edge_spot_short_motion_v_mps,
+                edge_spot_short_motion_w_radps=cfg.edge_spot_short_motion_w_radps,
+                edge_spot_stationary_prob_scale=cfg.edge_spot_stationary_prob_scale,
+                linear_speed_mps=linear_speed_mps,
+                angular_speed_radps=angular_speed_radps,
             )
 
         # Grazing-angle incidence scatter & dropout (matching SweptLidarNoiseModel::applyGrazingAndClutterPass).
@@ -647,14 +662,32 @@ class RollingShutterLidarComposer:
 
         active_dropout = self.fault_dropout_override if self.fault_dropout_override >= 0.0 else self.cfg.dropout_prob
         record_events = self._ghost_writer is not None
+        world_T_end = self.pose_history.sample_world_T_lidar(scan_end_ns) or self.pose_history.latest_world_T_lidar()
+        scan_linear_speed_mps = 0.0
+        scan_angular_speed_radps = 0.0
+        if world_T_end is not None:
+            if self._last_scan_pose is not None and scan_end_ns > self._last_scan_pose_ns:
+                dt_s = float(scan_end_ns - self._last_scan_pose_ns) * 1e-9
+                if 1e-4 < dt_s < 5.0:
+                    dx = world_T_end.x_m - self._last_scan_pose.x_m
+                    dy = world_T_end.y_m - self._last_scan_pose.y_m
+                    dyaw = wrap_pi(world_T_end.yaw_rad - self._last_scan_pose.yaw_rad)
+                    scan_linear_speed_mps = math.hypot(dx, dy) / dt_s
+                    scan_angular_speed_radps = abs(dyaw) / dt_s
+            self._last_scan_pose = world_T_end
+            self._last_scan_pose_ns = scan_end_ns
+
         ranges_out, intensities_out, edge_veiling_hits = self._post_process_scan(
-            raw_completed, active_dropout, record_edge_veiling=record_events
+            raw_completed,
+            active_dropout,
+            record_edge_veiling=record_events,
+            linear_speed_mps=scan_linear_speed_mps,
+            angular_speed_radps=scan_angular_speed_radps,
         )
 
         self._scan_seq += 1
         cmds_now = self._pending_ghost_cmds
         self._pending_ghost_cmds = []
-        world_T_end = self.pose_history.sample_world_T_lidar(scan_end_ns) or self.pose_history.latest_world_T_lidar()
         event_lines: list[str] = []
         if record_events and edge_veiling_hits:
             pose_ref = world_T_end if world_T_end is not None else Pose2D(0.0, 0.0, 0.0)

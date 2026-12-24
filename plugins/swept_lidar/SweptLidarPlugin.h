@@ -141,6 +141,9 @@ private:
     uint64_t             published_scan_count_   = 0u;
     int64_t              last_scan_start_sim_ns_ = 0;
     int64_t              last_scan_end_sim_ns_   = 0;
+    bool                 have_last_scan_pose_    = false;
+    gz::math::Pose3d     last_scan_pose_{};
+    int64_t              last_scan_pose_sim_ns_  = 0;
     std::vector<float>   ranges_buf_;
     std::vector<float>   intensities_buf_;
     std::vector<float>   cos_incidences_buf_;

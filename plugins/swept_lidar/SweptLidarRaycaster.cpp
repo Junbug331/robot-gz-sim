@@ -568,6 +568,13 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.edge_spot_refl_log_mean = std::clamp(sdf.Get<double>("edge_spot_refl_log_mean"), -6.0, 6.0);
     if (sdf.HasElement("edge_spot_refl_log_std"))
         noise_cfg.edge_spot_refl_log_std = std::clamp(sdf.Get<double>("edge_spot_refl_log_std"), 0.0, 6.0);
+    if (sdf.HasElement("edge_spot_short_motion_v_mps"))
+        noise_cfg.edge_spot_short_motion_v_mps = std::max(0.0, sdf.Get<double>("edge_spot_short_motion_v_mps"));
+    if (sdf.HasElement("edge_spot_short_motion_w_radps"))
+        noise_cfg.edge_spot_short_motion_w_radps = std::max(0.0, sdf.Get<double>("edge_spot_short_motion_w_radps"));
+    if (sdf.HasElement("edge_spot_stationary_prob_scale"))
+        noise_cfg.edge_spot_stationary_prob_scale =
+            std::clamp(sdf.Get<double>("edge_spot_stationary_prob_scale"), 0.0, 1.0);
     if (sdf.HasElement("multipath_behind_prob"))
         noise_cfg.multipath_behind_prob = std::clamp(sdf.Get<double>("multipath_behind_prob"), 0.0, 1.0);
     if (sdf.HasElement("multipath_behind_min_m"))
