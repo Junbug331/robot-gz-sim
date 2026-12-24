@@ -8,6 +8,6 @@ joystick: {max_v: 0.8, max_w: 1}
 vesc: {pole_pairs: 10, max_erpm: 84000, min_erpm: 900, hold_current_a: 5, hold_engage_max_erpm: 600,
   app_timeout_ms: 300, status_rate_hz: 50, stale_ms: 100, values_poll_ms: 100, host_id: 254}
 follow: {max_v: 2.1, max_w: 2}
-gear_ratio: 15.2187
+gear_ratio: 14.92
 gazebo: {state_endpoint: 'tcp://127.0.0.1:26550', command_endpoint: 'tcp://127.0.0.1:26551',
   drive_bus_voltage_v: 56.9, max_wheel_speed_rad_s: 40.0, watchdog_ms: 300}

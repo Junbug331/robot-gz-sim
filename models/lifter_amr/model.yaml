@@ -6,9 +6,9 @@ capabilities:
   has_arm: false
   calibrated_lidar_mounts: true
 geometry:
-  wheel_base_m: 0.605
+  wheel_base_m: 0.617
   wheel_radius_m: 0.050
-  gear_ratio: 15.2187
+  gear_ratio: 14.92
   hull_length_m: 1.360
   hull_width_m: 0.720
   footprint_length_m: 1.360

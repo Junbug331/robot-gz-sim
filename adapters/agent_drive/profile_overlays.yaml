@@ -548,7 +548,7 @@ profiles:
     motor_yaml:
       set:
         gear_ratio:
-          value: 15.2187
+          value: 14.92
           reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates VESC ERPM scaling identically to main.yaml."
         gazebo.state_endpoint:
           value: "tcp://127.0.0.1:26550"

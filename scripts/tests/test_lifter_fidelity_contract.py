@@ -114,7 +114,7 @@ class LifterXacroContractTests(unittest.TestCase):
         root = ET.parse(LIFTER_XACRO).getroot()
         args, env = _eval_lifter_properties()
 
-        self.assertAlmostEqual(float(args["max_wheel_radps"]), 57.800, places=3)
+        self.assertAlmostEqual(float(args["max_wheel_radps"]), 58.958, places=3)
         self.assertEqual(args["hold_at_dock_enabled"], "false")
         self.assertEqual(args["hold_at_dock_torque_nm"], "0.0")
         self.assertEqual(args["dock_hold_torque_nm"], "0.0")
@@ -203,7 +203,7 @@ class LifterXacroContractTests(unittest.TestCase):
         self.assertEqual(proc_def.returncode, 0, proc_def.stderr)
         root_def = ET.fromstring(proc_def.stdout)
         dp_def = next(p for p in root_def.findall(".//plugin") if "DiffDriveFidelityPlugin" in p.attrib.get("name", ""))
-        self.assertAlmostEqual(float(dp_def.findtext("max_wheel_radps", "0")), 57.800, places=3)
+        self.assertAlmostEqual(float(dp_def.findtext("max_wheel_radps", "0")), 58.958, places=3)
         self.assertAlmostEqual(float(dp_def.findtext("dock_hold_torque_nm", "-1")), 0.0, places=6)
 
         proc_opt = subprocess.run(
@@ -430,7 +430,7 @@ class FidelityRegisterHonestyTests(unittest.TestCase):
         max_w = f"{float(args['max_wheel_radps']):.3f}"
         self.assertIn(wb, rows["A-GEO-2"][3])
         self.assertIn(gr, rows["A-GEO-2"][2])
-        self.assertIn("913", rows["A-DYN-1"][3])
+        self.assertIn("895", rows["A-DYN-1"][3])
         self.assertIn(max_w, rows["A-DYN-4"][3])
         self.assertIn("0.000018", rows["B-L2"][3])
         self.assertIn("1200.0", rows["B-L2"][3])

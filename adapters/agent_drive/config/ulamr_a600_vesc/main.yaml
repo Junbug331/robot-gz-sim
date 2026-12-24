@@ -10,9 +10,9 @@ robot_footprint:
 - [0.68, -0.36]
 motor_type: vesc_can
 motor_config: motor.yaml
-wheel_base: 0.605
+wheel_base: 0.617
 wheel_radius: 0.05
-gear_ratio: 15.2187
+gear_ratio: 14.92
 encoder_counts_per_rev: 60
 joystick_type: none
 joystick_axis_throttle: 1
@@ -83,7 +83,7 @@ imu_yaw_source: preintegrated
 fuse_imu_wheel_max_disagree_deg: 0.4
 fuse_reset_imu_on_disagree: true
 fuse_guard_mode: dead_imu
-fuse_dead_imu_wheel_skew_deg_per_mps: 1.894
+fuse_dead_imu_wheel_skew_deg_per_mps: 1.857
 deskew_mode: piecewise
 catastrophic_frame_guard_enabled: true
 catastrophic_max_v_m_s: 3.6

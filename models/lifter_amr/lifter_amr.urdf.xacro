@@ -76,7 +76,7 @@
   <xacro:arg name="wheel_async_right_phase_s" default="-1.0"/>
   <xacro:arg name="wheel_async_clock_drift_ppm" default="100.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
-  <xacro:arg name="max_wheel_radps" default="57.800"/>
+  <xacro:arg name="max_wheel_radps" default="58.958"/>
   <xacro:arg name="hold_at_dock_enabled" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
   <xacro:arg name="dock_hold_torque_nm" default="0.0"/>
@@ -134,7 +134,7 @@
   <xacro:arg name="orgo_overload_mass_kg" default="300.0"/>
   <xacro:arg name="orgo_enable_dynamic_load_sensing" default="true"/>
 
-  <xacro:property name="wb" value="0.605"/>
+  <xacro:property name="wb" value="0.617"/>
   <xacro:property name="wr" value="0.050"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${15.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
@@ -152,7 +152,7 @@
   <xacro:property name="orgo_deck_on" value="${str('$(optenv GAZEBO_SIM_ORGO_DECK false)').lower() == 'true'}"/>
   <xacro:property name="init_lift_h" value="${float('$(arg initial_lift_height_m)')}"/>
   <xacro:property name="static_lift_z" value="${0.0 if orgo_deck_on else init_lift_h}"/>
-  <xacro:property name="enc_ticks" value="${0 if zs else 913}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 895}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
   <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
   <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
@@ -599,7 +599,7 @@
       <decel_limit_rad_s2>10.0</decel_limit_rad_s2>
       <!-- Capped at WheelCommandPolicy::kMaxWheelSpeedRadS (40.0 rad/s = 2.00 m/s; covers rgr 0.8 & joystick 1.5 m/s). -->
       <max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>
-      <!-- Electrical VESC speed ceiling (max_erpm=84000, 10 pole pairs, gear_ratio=15.2187 -> 57.800 rad/s ~ 2.890 m/s). -->
+      <!-- Electrical VESC speed ceiling (max_erpm=84000, 10 pole pairs, gear_ratio=14.92 -> 58.958 rad/s ~ 2.948 m/s). -->
       <max_wheel_radps>$(arg max_wheel_radps)</max_wheel_radps>
       <tau_motor_s>0.08</tau_motor_s>
       <deadband_rad_s>0.01</deadband_rad_s>

@@ -14,9 +14,9 @@ link:
   imu_endpoint: "tcp://127.0.0.1:26570"
   ground_truth_endpoint: "tcp://127.0.0.1:26595"
 geometry:
-  wheel_base_m: 0.605
+  wheel_base_m: 0.617
   wheel_radius_m: 0.050
-  gear_ratio: 15.2187
+  gear_ratio: 14.92
   chassis_length_m: 1.360
   chassis_width_m: 0.720
   chassis_top_z_m: 0.140

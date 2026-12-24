@@ -65,7 +65,7 @@ class RigParams:
     lidar_1_yaw_rad: float = -2.362682
 
     # Drive base kinematics (calibrated release-364) and unmeasured masses.
-    wheel_base_m: float = 0.605
+    wheel_base_m: float = 0.617
     wheel_radius_m: float = 0.050
     chassis_mass_kg: float = 120.0      # UNKNOWN
     deck_mass_kg: float = 18.0          # UNKNOWN

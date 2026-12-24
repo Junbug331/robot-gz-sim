@@ -38,7 +38,7 @@ _BRIDGE_CANDIDATES = (
     _SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts",
 )
 
-LIFTER_WHEEL_BASE_M = 0.605
+LIFTER_WHEEL_BASE_M = 0.617
 LIFTER_WHEEL_RADIUS_M = 0.050
 CREEP_SPEED_MPS = 0.10
 DEFAULT_W_PULSES_RAD_S: tuple[float, ...] = (0.01, 0.014, 0.025, 0.05)
