@@ -1,0 +1,313 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (palletJack_lowProfile_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="palletJack_lowProfile_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.63687 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>42.783606</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>20.489620</iyy><iyz>0</iyz>
+          <izz>30.824984</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.63687 0 0 0</pose>
+        <geometry><box><size>0.65311 1.62971 1.27374</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.300</mu><mu2>0.300</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_04">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_04.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_05">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_05.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_06">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_06.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_07">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_07.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_08">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_08.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_09">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_09.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_10">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_10.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__paper__unique_decal_a_alb_fa7b38330068.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__paper__unique_decal_a_nor_372167cf4dfc.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__paper__unique_decal_a_rough_11207e047bb7.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_11">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_11.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_12">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_12.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_13">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_13.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__paper__unique_decal_a_alb_fa7b38330068.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__paper__unique_decal_a_nor_372167cf4dfc.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__paper__unique_decal_a_rough_11207e047bb7.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_14">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_14.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_15">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/meshes/part_15.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/palletJack_lowProfile_a01/materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

@@ -1,0 +1,85 @@
+{
+  "asset": "sign_wetFloor_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/sign_wetFloor_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.2797,
+    0.2353,
+    0.6401
+  ],
+  "collision_shape": "box",
+  "mass_kg": 82.156,
+  "friction_mu": 0.5,
+  "raw_triangles": 17202,
+  "final_triangles": 10990,
+  "materials": [
+    {
+      "material": "opaque__plastic__black_a",
+      "raw_tris": 2797,
+      "tris": 2797,
+      "albedo_rel": "materials/textures/opaque__plastic__black_a_alb_9cc0e735b0c3.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__black_a_nor_fc27c81edf98.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__black_a_rough_2deaa1d2e5c9.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__plastic__yellow_a",
+      "raw_tris": 6892,
+      "tris": 3204,
+      "albedo_rel": "materials/textures/opaque__plastic__yellow_a_alb_e48b3d51ac9d.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__yellow_a_nor_1458330991ad.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__yellow_a_rough_d526d9962c3c.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__plastic__black_a",
+      "raw_tris": 2797,
+      "tris": 2797,
+      "albedo_rel": "materials/textures/opaque__plastic__black_a_alb_9cc0e735b0c3.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__black_a_nor_fc27c81edf98.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__black_a_rough_2deaa1d2e5c9.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__plastic__yellow_a",
+      "raw_tris": 4716,
+      "tris": 2192,
+      "albedo_rel": "materials/textures/opaque__plastic__yellow_a_alb_e48b3d51ac9d.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__yellow_a_nor_1458330991ad.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__yellow_a_rough_d526d9962c3c.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 1286454
+}

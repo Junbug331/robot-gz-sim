@@ -1,0 +1,1034 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (equipment_robot_charger_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="equipment_robot_charger_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.81000 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>374.880683</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>65.250316</iyy><iyz>0</iyz>
+          <izz>387.642963</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.81000 0 0 0</pose>
+        <geometry><box><size>1.97500 5.90455 1.62000</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.400</mu><mu2>0.400</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_04">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_04.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_05">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_05.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_06">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_06.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_07">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_07.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.128 0.128 0.128 1</ambient>
+          <diffuse>0.128 0.128 0.128 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_08">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_08.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_09">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_09.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_10">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_10.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_11">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_11.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_12">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_12.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_13">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_13.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_14">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_14.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_15">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_15.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_16">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_16.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_17">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_17.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_18">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_18.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.128 0.128 0.128 1</ambient>
+          <diffuse>0.128 0.128 0.128 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_19">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_19.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_20">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_20.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_21">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_21.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_22">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_22.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_23">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_23.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_24">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_24.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_25">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_25.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_26">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_26.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_27">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_27.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_28">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_28.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_29">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_29.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.128 0.128 0.128 1</ambient>
+          <diffuse>0.128 0.128 0.128 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_30">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_30.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_31">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_31.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_32">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_32.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_33">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_33.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_34">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_34.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_35">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_35.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_36">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_36.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_37">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_37.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_38">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_38.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_39">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_39.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_40">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_40.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.128 0.128 0.128 1</ambient>
+          <diffuse>0.128 0.128 0.128 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_41">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_41.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_42">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_42.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_43">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_43.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_44">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_44.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_45">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_45.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_46">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_46.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_47">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_47.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_48">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_48.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_49">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_49.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.896 0.822 0.686 1</ambient>
+          <diffuse>0.896 0.822 0.686 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__bronzePolished_a01_nor_b5fedb60aaa2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__bronzePolished_a01_rough_bb0ad71e1f81.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_50">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_50.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_51">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_51.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_52">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_52.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_53">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_53.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_54">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_54.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.114 0.114 0.114 1</ambient>
+          <diffuse>0.114 0.114 0.114 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__paintedRough_black_a01_nor_baace541e6f8.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__paintedRough_black_a01_rough_7173d8088f87.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_55">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_55.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_56">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_56.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_57">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_57.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.128 0.128 0.128 1</ambient>
+          <diffuse>0.128 0.128 0.128 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_58">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/meshes/part_58.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/equipment_robot_charger_a01/materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

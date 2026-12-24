@@ -1,0 +1,53 @@
+{
+  "asset": "drum_plastic_blue_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/drum_plastic_blue_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.2827,
+    0.2842,
+    0.3866
+  ],
+  "collision_shape": "cylinder",
+  "mass_kg": 4.637,
+  "friction_mu": 0.4,
+  "raw_triangles": 27858,
+  "final_triangles": 8000,
+  "materials": [
+    {
+      "material": "opaque__plastic__blue_a",
+      "raw_tris": 21234,
+      "tris": 6098,
+      "albedo_rel": "materials/textures/opaque__plastic__blue_a_alb_bdbc0107f431.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__blue_a_nor_c312427e1321.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__blue_a_rough_909a0276960a.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__plastic__white_a",
+      "raw_tris": 6624,
+      "tris": 1902,
+      "albedo_rel": "materials/textures/opaque__plastic__white_a_alb_02fbaf6d36d5.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__white_a_nor_e534f6b7c4e9.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__white_a_rough_80903de96baa.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 728721
+}

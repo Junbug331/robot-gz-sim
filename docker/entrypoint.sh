@@ -71,7 +71,7 @@ fi
 set -u
 
 export GZ_SIM_SYSTEM_PLUGIN_PATH="/opt/gazebo_sim_install/lib${GZ_SIM_SYSTEM_PLUGIN_PATH:+:${GZ_SIM_SYSTEM_PLUGIN_PATH}}"
-_GZ_RES="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds"
+_GZ_RES="/opt/gazebo_sim/models:/opt/gazebo_sim/models/simready:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds"
 if [ -d /opt/gazebo_sim/worlds ]; then
     for _wdir in /opt/gazebo_sim/worlds/*; do
         [ -d "$_wdir" ] || continue

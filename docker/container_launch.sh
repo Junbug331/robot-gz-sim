@@ -56,7 +56,7 @@ emit_sim_fail() {
 export HOME="/tmp/gazebo_home_$$"
 export XDG_RUNTIME_DIR="/tmp/gazebo_xdg_$$"
 export ROS_HOME="/tmp/gazebo_ros_$$"
-_GZ_RES="/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds"
+_GZ_RES="/opt/gazebo_sim/models:/opt/gazebo_sim/models/simready:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds"
 if [ -d /opt/gazebo_sim/worlds ]; then
     for _wdir in /opt/gazebo_sim/worlds/*; do
         [ -d "$_wdir" ] || continue

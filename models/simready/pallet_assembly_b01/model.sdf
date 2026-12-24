@@ -1,0 +1,114 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (pallet_assembly_b01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="pallet_assembly_b01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.27952 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>15.541961</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>20.823957</iyy><iyz>0</iyz>
+          <izz>30.115279</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.27952 0 0 0</pose>
+        <geometry><box><size>1.33036 1.11430 0.55905</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.500</mu><mu2>0.500</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__brown_a_alb_6e7146e7ed8d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__brown_a_nor_de5530434c05.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__brown_a_rough_73397eab6437.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__edges_trim_a_alb_09a76535267f.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__edges_trim_a_nor_285b0c0b5103.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__edges_trim_a_rough_63ab61feec7f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__cardboard__edges_trim_a_metal_293abfae7df7.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__metal__glossy_a_alb_0b27d6a3c295.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__metal__glossy_a_nor_fe510fbe1333.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__metal__glossy_a_rough_653ff6717dd7.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.210 0.277 0.223 1</ambient>
+          <diffuse>0.210 0.277 0.223 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__plastic__tarp_green_a_nor_9ce4ce897926.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__plastic__tarp_green_a_rough_5ee818208d95.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_04">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/meshes/part_04.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__wood__recycled_a_alb_9ab7dbd17735.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__wood__recycled_a_nor_0a0109e2bb69.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/pallet_assembly_b01/materials/textures/opaque__wood__recycled_a_rough_30b904e44d16.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

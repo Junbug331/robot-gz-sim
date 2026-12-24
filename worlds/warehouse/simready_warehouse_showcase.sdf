@@ -1,0 +1,246 @@
+<?xml version="1.0" ?>
+<!--
+  SimReady Pack B Warehouse Showcase World (opt-in).
+  Contains all 18 curated NVIDIA SimReady (CC-BY-4.0) warehouse, cargo, safety,
+  and parked-vehicle props arranged around a clear central driving aisle (y in [-1.2, 1.2]).
+-->
+<sdf version="1.10">
+  <world name="simready_warehouse_showcase">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>1000</real_time_update_rate>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-contact-system" name="gz::sim::systems::Contact"/>
+
+    <scene>
+      <ambient>0.58 0.58 0.60 1</ambient>
+      <background>0.74 0.78 0.84 1</background>
+      <shadows>true</shadows>
+    </scene>
+
+    <light type="directional" name="warehouse_sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 12 0 0 0</pose>
+      <diffuse>0.92 0.92 0.90 1</diffuse>
+      <specular>0.30 0.30 0.30 1</specular>
+      <attenuation>
+        <range>80</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.35 0.25 -0.90</direction>
+    </light>
+
+    <light type="point" name="overhead_lamp_west">
+      <cast_shadows>false</cast_shadows>
+      <pose>-4.0 0.5 5.5 0 0 0</pose>
+      <diffuse>0.65 0.65 0.62 1</diffuse>
+      <specular>0.15 0.15 0.15 1</specular>
+      <attenuation>
+        <range>25</range>
+        <constant>0.5</constant>
+        <linear>0.04</linear>
+        <quadratic>0.005</quadratic>
+      </attenuation>
+    </light>
+
+    <light type="point" name="overhead_lamp_east">
+      <cast_shadows>false</cast_shadows>
+      <pose>4.0 0.5 5.5 0 0 0</pose>
+      <diffuse>0.65 0.65 0.62 1</diffuse>
+      <specular>0.15 0.15 0.15 1</specular>
+      <attenuation>
+        <range>25</range>
+        <constant>0.5</constant>
+        <linear>0.04</linear>
+        <quadratic>0.005</quadratic>
+      </attenuation>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>40 40</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode><mu>0.85</mu><mu2>0.85</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>24 20</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.46 0.47 0.49 1</ambient>
+            <diffuse>0.52 0.53 0.55 1</diffuse>
+            <specular>0.06 0.06 0.06 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Warehouse perimeter walls (20 m x 16 m interior bay) -->
+    <model name="wall_north">
+      <static>true</static>
+      <pose>0 8.1 2.0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>20.4 0.2 4.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>20.4 0.2 4.0</size></box></geometry>
+          <material><ambient>0.78 0.79 0.81 1</ambient><diffuse>0.82 0.83 0.85 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_south">
+      <static>true</static>
+      <pose>0 -8.1 2.0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>20.4 0.2 4.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>20.4 0.2 4.0</size></box></geometry>
+          <material><ambient>0.78 0.79 0.81 1</ambient><diffuse>0.82 0.83 0.85 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_west">
+      <static>true</static>
+      <pose>-10.1 0 2.0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 16.0 4.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>0.2 16.0 4.0</size></box></geometry>
+          <material><ambient>0.76 0.77 0.79 1</ambient><diffuse>0.80 0.81 0.83 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+    <model name="wall_east">
+      <static>true</static>
+      <pose>10.1 0 2.0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 16.0 4.0</size></box></geometry></collision>
+        <visual name="vis">
+          <geometry><box><size>0.2 16.0 4.0</size></box></geometry>
+          <material><ambient>0.76 0.77 0.79 1</ambient><diffuse>0.80 0.81 0.83 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Row A (North back bay): large rack, 4-bay robot charger, parked forklift -->
+    <include>
+      <uri>model://simready/rack_large_empty_a02</uri>
+      <name>rack_large_empty_a02</name>
+      <pose>-5.5 5.5 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/equipment_robot_charger_a01</uri>
+      <name>equipment_robot_charger_a01</name>
+      <pose>1.5 5.5 0 0 0 1.5708</pose>
+    </include>
+    <include>
+      <uri>model://simready/vehicle_forklift_orange_a01</uri>
+      <name>vehicle_forklift_orange_a01</name>
+      <pose>6.6 4.8 0 0 0 -0.40</pose>
+    </include>
+
+    <!-- Row B (North aisle staging): pallets, plywood crate, dolly, pallet jack -->
+    <include>
+      <uri>model://simready/pallet_a01</uri>
+      <name>pallet_a01</name>
+      <pose>-6.5 2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/pallet_rackable_solid_top_blue_a02</uri>
+      <name>pallet_rackable_solid_top_blue_a02</name>
+      <pose>-4.5 2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/pallet_assembly_b01</uri>
+      <name>pallet_assembly_b01</name>
+      <pose>-2.3 2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/crate_plywood_a04</uri>
+      <name>crate_plywood_a04</name>
+      <pose>0.0 2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/warehouse_dolly_a01</uri>
+      <name>warehouse_dolly_a01</name>
+      <pose>2.0 2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/palletJack_lowProfile_a01</uri>
+      <name>palletJack_lowProfile_a01</name>
+      <pose>4.2 2.2 0 0 0 1.5708</pose>
+    </include>
+
+    <!-- Row C (South aisle staging): boxes, crate, drums, cone, wet-floor sign, metal fence -->
+    <include>
+      <uri>model://simready/box_cardboard_a01</uri>
+      <name>box_cardboard_a01</name>
+      <pose>-5.0 -2.2 0 0 0 0.15</pose>
+    </include>
+    <include>
+      <uri>model://simready/box_cardboard_open_a01</uri>
+      <name>box_cardboard_open_a01</name>
+      <pose>-3.6 -2.2 0 0 0 -0.20</pose>
+    </include>
+    <include>
+      <uri>model://simready/crate_blue_a01</uri>
+      <name>crate_blue_a01</name>
+      <pose>-2.3 -2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/drum_plastic_blue_a01</uri>
+      <name>drum_plastic_blue_a01</name>
+      <pose>-1.1 -2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/drum_steel_a01</uri>
+      <name>drum_steel_a01</name>
+      <pose>0.2 -2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/construction_trafficCone_29inch_a01</uri>
+      <name>construction_trafficCone_29inch_a01</name>
+      <pose>1.6 -2.2 0 0 0 0</pose>
+    </include>
+    <include>
+      <uri>model://simready/sign_wetFloor_a01</uri>
+      <name>sign_wetFloor_a01</name>
+      <pose>2.8 -2.2 0 0 0 0.30</pose>
+    </include>
+    <include>
+      <uri>model://simready/barrier_fence_metal_a02</uri>
+      <name>barrier_fence_metal_a02</name>
+      <pose>4.5 -2.2 0 0 0 0</pose>
+    </include>
+
+    <!-- Row D (South back bay): safety dock gate -->
+    <include>
+      <uri>model://simready/barrier_gate_safetyDock_a02</uri>
+      <name>barrier_gate_safetyDock_a02</name>
+      <pose>0.0 -4.6 0 0 0 0</pose>
+    </include>
+  </world>
+</sdf>

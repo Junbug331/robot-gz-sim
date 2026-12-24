@@ -1,0 +1,37 @@
+{
+  "asset": "crate_blue_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/crate_blue_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.6051,
+    0.4051,
+    0.2532
+  ],
+  "collision_shape": "box",
+  "mass_kg": 14.744,
+  "friction_mu": 0.4,
+  "raw_triangles": 60744,
+  "final_triangles": 9999,
+  "materials": [
+    {
+      "material": "opaque__plastic__blue_a",
+      "raw_tris": 60744,
+      "tris": 9999,
+      "albedo_rel": "materials/textures/opaque__plastic__blue_a_alb_bdbc0107f431.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__blue_a_nor_c312427e1321.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__blue_a_rough_909a0276960a.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 1411221
+}

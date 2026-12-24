@@ -123,6 +123,9 @@ build_gz_resource_path() {
     local emit_root="${2:-$host_root}"
     local include_jetty="${3:-1}"
     local res="${emit_root}/models"
+    if [ -d "${host_root}/models/simready" ]; then
+        res="${res}:${emit_root}/models/simready"
+    fi
     if [ "$include_jetty" -eq 1 ]; then
         res="${res}:${emit_root}/models/jetty_demo"
     fi

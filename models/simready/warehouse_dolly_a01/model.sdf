@@ -1,0 +1,259 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (warehouse_dolly_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="warehouse_dolly_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.22035 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>17.803476</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>9.173844</iyy><iyz>0</iyz>
+          <izz>23.093150</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.22035 0 0 0</pose>
+        <geometry><box><size>0.85040 1.25942 0.44069</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.300</mu><mu2>0.300</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_04">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_04.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_05">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_05.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_06">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_06.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_07">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_07.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_08">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_08.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_09">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_09.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_10">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_10.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_11">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_11.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_12">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/meshes/part_12.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/warehouse_dolly_a01/materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

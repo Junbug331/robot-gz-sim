@@ -1,0 +1,37 @@
+{
+  "asset": "box_cardboard_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/box_cardboard_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.6994,
+    0.5212,
+    0.5099
+  ],
+  "collision_shape": "box",
+  "mass_kg": 32.017,
+  "friction_mu": 0.7,
+  "raw_triangles": 554,
+  "final_triangles": 554,
+  "materials": [
+    {
+      "material": "opaque__cardboard__unique_box_cardboard_a",
+      "raw_tris": 554,
+      "tris": 554,
+      "albedo_rel": "materials/textures/opaque__cardboard__unique_box_cardboard_a_alb_e6b265f610c4.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__unique_box_cardboard_a_nor_76259d146942.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__unique_box_cardboard_a_rough_c0196f8786ac.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 109109
+}

@@ -1,0 +1,85 @@
+{
+  "asset": "drum_steel_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/drum_steel_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.6418,
+    0.6571,
+    0.8683
+  ],
+  "collision_shape": "cylinder",
+  "mass_kg": 50.0,
+  "friction_mu": 0.3,
+  "raw_triangles": 100452,
+  "final_triangles": 7998,
+  "materials": [
+    {
+      "material": "opaque__metal__painted_steel_black_a",
+      "raw_tris": 22600,
+      "tris": 1800,
+      "albedo_rel": null,
+      "normal_rel": "materials/textures/opaque__metal__painted_steel_black_a_nor_6133d22d8ecb.jpg",
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.017484799027442932,
+        0.017484799027442932,
+        0.017484799027442932
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__aluminium_brushed_a",
+      "raw_tris": 7876,
+      "tris": 626,
+      "albedo_rel": "materials/textures/opaque__metal__aluminium_brushed_a_alb_d6ae2cac6711.jpg",
+      "normal_rel": "materials/textures/opaque__metal__aluminium_brushed_a_nor_06100b6f6022.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__aluminium_brushed_a_rough_c23e4b1e226a.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.65
+    },
+    {
+      "material": "opaque__metal__glossy_a",
+      "raw_tris": 49716,
+      "tris": 3958,
+      "albedo_rel": "materials/textures/opaque__metal__glossy_a_alb_3a25973057bc.jpg",
+      "normal_rel": "materials/textures/opaque__metal__glossy_a_nor_b2f58ea66dc8.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__glossy_a_rough_4c79f9d36ce6.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.65
+    },
+    {
+      "material": "opaque__metal__steel_a",
+      "raw_tris": 20260,
+      "tris": 1614,
+      "albedo_rel": null,
+      "normal_rel": "materials/textures/opaque__metal__painted_steel_black_a_nor_6133d22d8ecb.jpg",
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.6400843858718872,
+        0.6400843858718872,
+        0.6400843858718872
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 929761
+}

@@ -1,0 +1,69 @@
+{
+  "asset": "crate_plywood_a04",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/crate_plywood_a04",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    1.2153,
+    1.219,
+    0.4723
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.61,
+  "raw_triangles": 3542,
+  "final_triangles": 3542,
+  "materials": [
+    {
+      "material": "opaque__metal__aluminium_brushed_standard_a",
+      "raw_tris": 896,
+      "tris": 896,
+      "albedo_rel": "materials/textures/opaque__metal__aluminium_brushed_standard_a_alb_d6ae2cac6711.jpg",
+      "normal_rel": "materials/textures/opaque__metal__aluminium_brushed_standard_a_nor_06100b6f6022.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__aluminium_brushed_standard_a_roug_c23e4b1e226a.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.65
+    },
+    {
+      "material": "opaque__wood__unique_base_a",
+      "raw_tris": 30,
+      "tris": 30,
+      "albedo_rel": "materials/textures/opaque__wood__unique_base_a_alb_9538676b15e5.jpg",
+      "normal_rel": "materials/textures/opaque__wood__unique_base_a_nor_6c7ea5af78f1.jpg",
+      "roughness_rel": "materials/textures/opaque__wood__unique_base_a_rough_7db64288835b.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__wood__unique_planks_a",
+      "raw_tris": 2616,
+      "tris": 2616,
+      "albedo_rel": "materials/textures/opaque__wood__unique_planks_a_alb_610be9cd4a65.jpg",
+      "normal_rel": "materials/textures/opaque__wood__unique_planks_a_nor_e719b6e67be0.jpg",
+      "roughness_rel": "materials/textures/opaque__wood__unique_planks_a_rough_fa04faee8533.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 513961
+}

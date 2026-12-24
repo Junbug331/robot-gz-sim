@@ -1,0 +1,37 @@
+{
+  "asset": "pallet_rackable_solid_top_blue_a02",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/pallet_rackable_solid_top_blue_a02",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    1.0094,
+    1.2083,
+    0.1535
+  ],
+  "collision_shape": "box",
+  "mass_kg": 44.457,
+  "friction_mu": 0.4,
+  "raw_triangles": 24078,
+  "final_triangles": 8000,
+  "materials": [
+    {
+      "material": "opaque__plastic__blue",
+      "raw_tris": 24078,
+      "tris": 8000,
+      "albedo_rel": "materials/textures/opaque__plastic__blue_alb_bdbc0107f431.jpg",
+      "normal_rel": "materials/textures/opaque__plastic__blue_nor_c312427e1321.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__blue_rough_909a0276960a.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 757278
+}

@@ -1,0 +1,117 @@
+{
+  "asset": "barrier_gate_safetyDock_a02",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/barrier_gate_safetyDock_a02",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    3.1616,
+    0.148,
+    1.1427
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.8,
+  "raw_triangles": 74600,
+  "final_triangles": 8078,
+  "materials": [
+    {
+      "material": "opaque__metal__glossy_mounts_a",
+      "raw_tris": 35448,
+      "tris": 3800,
+      "albedo_rel": "materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg",
+      "normal_rel": "materials/textures/opaque__metal__glossy_mounts_a_nor_fe510fbe1333.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__glossy_mounts_a_rough_653ff6717dd7.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.65
+    },
+    {
+      "material": "opaque__metal__painted_yellow_glossy_a",
+      "raw_tris": 16326,
+      "tris": 1750,
+      "albedo_rel": null,
+      "normal_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.5906155109405518,
+        0.266355961561203,
+        0.0024282862432301044
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__metal__glossy_mounts_a",
+      "raw_tris": 8112,
+      "tris": 904,
+      "albedo_rel": "materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg",
+      "normal_rel": "materials/textures/opaque__metal__glossy_mounts_a_nor_fe510fbe1333.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__glossy_mounts_a_rough_653ff6717dd7.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.65
+    },
+    {
+      "material": "opaque__metal__painted_yellow_glossy_a",
+      "raw_tris": 3234,
+      "tris": 394,
+      "albedo_rel": null,
+      "normal_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.5906155109405518,
+        0.266355961561203,
+        0.0024282862432301044
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__metal__painted_gray_glossy_wheel_body_a",
+      "raw_tris": 7320,
+      "tris": 784,
+      "albedo_rel": "materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__rubber__black_glossy_standard_tire_a",
+      "raw_tris": 4160,
+      "tris": 446,
+      "albedo_rel": "materials/textures/opaque__rubber__black_glossy_standard_tire_a_alb_fad2dd6a7e9d.jpg",
+      "normal_rel": "materials/textures/opaque__rubber__black_glossy_standard_tire_a_nor_2eba2a7a8ecd.jpg",
+      "roughness_rel": "materials/textures/opaque__rubber__black_glossy_standard_tire_a_rou_8c8074325a60.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 1049002
+}

@@ -1,0 +1,95 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (drum_steel_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="drum_steel_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.43414 0 0 0</pose>
+        <mass>50.0000</mass>
+        <inertia>
+          <ixx>4.459380</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>4.459380</iyy><iyz>0</iyz>
+          <izz>2.636218</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.43414 0 0 0</pose>
+        <geometry><cylinder><radius>0.32473</radius><length>0.86828</length></cylinder></geometry>
+        <surface>
+          <friction><ode><mu>0.300</mu><mu2>0.300</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/drum_steel_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.159 0.159 0.159 1</ambient>
+          <diffuse>0.159 0.159 0.159 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__painted_steel_black_a_nor_6133d22d8ecb.jpg</normal_map>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/drum_steel_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__aluminium_brushed_a_alb_d6ae2cac6711.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__aluminium_brushed_a_nor_06100b6f6022.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__aluminium_brushed_a_rough_c23e4b1e226a.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/drum_steel_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__glossy_a_alb_3a25973057bc.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__glossy_a_nor_b2f58ea66dc8.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__glossy_a_rough_4c79f9d36ce6.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/drum_steel_a01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.816 0.816 0.816 1</ambient>
+          <diffuse>0.816 0.816 0.816 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/drum_steel_a01/materials/textures/opaque__metal__painted_steel_black_a_nor_6133d22d8ecb.jpg</normal_map>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

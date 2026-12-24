@@ -1,0 +1,69 @@
+{
+  "asset": "construction_trafficCone_29inch_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/construction_trafficCone_29inch_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.4278,
+    0.4278,
+    0.7508
+  ],
+  "collision_shape": "cylinder",
+  "mass_kg": 25.894,
+  "friction_mu": 0.8,
+  "raw_triangles": 25888,
+  "final_triangles": 9999,
+  "materials": [
+    {
+      "material": "m_opaque__plastic__construction_trafficCone_29inch_a01",
+      "raw_tris": 10752,
+      "tris": 4152,
+      "albedo_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png",
+      "normal_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg",
+      "roughness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg",
+      "metalness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "m_opaque__rubber__construction_trafficCone_29inch_a01",
+      "raw_tris": 13984,
+      "tris": 5402,
+      "albedo_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png",
+      "normal_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg",
+      "roughness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg",
+      "metalness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "m_opaque__vinyl__construction_trafficCone_29inch_a01",
+      "raw_tris": 1152,
+      "tris": 445,
+      "albedo_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png",
+      "normal_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg",
+      "roughness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg",
+      "metalness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 1366045
+}

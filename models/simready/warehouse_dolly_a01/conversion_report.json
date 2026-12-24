@@ -1,0 +1,229 @@
+{
+  "asset": "warehouse_dolly_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/warehouse_dolly_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.8504,
+    1.2594,
+    0.4407
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.3,
+  "raw_triangles": 41628,
+  "final_triangles": 7990,
+  "materials": [
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 806,
+      "tris": 154,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 806,
+      "tris": 154,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 806,
+      "tris": 154,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 806,
+      "tris": 154,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__blue_paint_a01",
+      "raw_tris": 6404,
+      "tris": 1230,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 3040,
+      "tris": 584,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__rubber__black_a01",
+      "raw_tris": 4960,
+      "tris": 952,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 3040,
+      "tris": 584,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__rubber__black_a01",
+      "raw_tris": 4960,
+      "tris": 952,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 3040,
+      "tris": 584,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__rubber__black_a01",
+      "raw_tris": 4960,
+      "tris": 952,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__metal__rawSteel_a01",
+      "raw_tris": 3040,
+      "tris": 584,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "m_opaque__rubber__black_a01",
+      "raw_tris": 4960,
+      "tris": 952,
+      "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+      "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+      "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+      "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 1065134
+}

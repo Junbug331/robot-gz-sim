@@ -1,0 +1,101 @@
+{
+  "asset": "pallet_assembly_b01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/pallet_assembly_b01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    1.3304,
+    1.1143,
+    0.559
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.5,
+  "raw_triangles": 53034,
+  "final_triangles": 9352,
+  "materials": [
+    {
+      "material": "opaque__cardboard__brown_a",
+      "raw_tris": 20700,
+      "tris": 3122,
+      "albedo_rel": "materials/textures/opaque__cardboard__brown_a_alb_6e7146e7ed8d.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__brown_a_nor_de5530434c05.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__brown_a_rough_73397eab6437.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__cardboard__edges_trim_a",
+      "raw_tris": 1593,
+      "tris": 1593,
+      "albedo_rel": "materials/textures/opaque__cardboard__edges_trim_a_alb_09a76535267f.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__edges_trim_a_nor_285b0c0b5103.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__edges_trim_a_rough_63ab61feec7f.jpg",
+      "metalness_rel": "materials/textures/opaque__cardboard__edges_trim_a_metal_293abfae7df7.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__glossy_a",
+      "raw_tris": 9968,
+      "tris": 1504,
+      "albedo_rel": "materials/textures/opaque__metal__glossy_a_alb_0b27d6a3c295.jpg",
+      "normal_rel": "materials/textures/opaque__metal__glossy_a_nor_fe510fbe1333.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__glossy_a_rough_653ff6717dd7.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.65
+    },
+    {
+      "material": "opaque__plastic__tarp_green_a",
+      "raw_tris": 11199,
+      "tris": 1689,
+      "albedo_rel": null,
+      "normal_rel": "materials/textures/opaque__plastic__tarp_green_a_nor_9ce4ce897926.jpg",
+      "roughness_rel": "materials/textures/opaque__plastic__tarp_green_a_rough_5ee818208d95.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.0322733148932457,
+        0.05951131880283356,
+        0.036691904067993164
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__wood__recycled_a",
+      "raw_tris": 9574,
+      "tris": 1444,
+      "albedo_rel": "materials/textures/opaque__wood__recycled_a_alb_9ab7dbd17735.jpg",
+      "normal_rel": "materials/textures/opaque__wood__recycled_a_nor_0a0109e2bb69.jpg",
+      "roughness_rel": "materials/textures/opaque__wood__recycled_a_rough_30b904e44d16.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    }
+  ],
+  "converted_bytes": 1369705
+}

@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (barrier_gate_safetyDock_a02, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="barrier_gate_safetyDock_a02">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.57135 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>13.276792</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>113.013987</iyy><iyz>0</iyz>
+          <izz>100.175063</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.57135 0 0 0</pose>
+        <geometry><box><size>3.16158 0.14796 1.14271</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.800</mu><mu2>0.800</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_nor_fe510fbe1333.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_rough_653ff6717dd7.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.787 0.548 0.065 1</ambient>
+          <diffuse>0.787 0.548 0.065 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_nor_fe510fbe1333.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_rough_653ff6717dd7.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.787 0.548 0.065 1</ambient>
+          <diffuse>0.787 0.548 0.065 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_04">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/meshes/part_04.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_05">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/meshes/part_05.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__rubber__black_glossy_standard_tire_a_alb_fad2dd6a7e9d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__rubber__black_glossy_standard_tire_a_nor_2eba2a7a8ecd.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_gate_safetyDock_a02/materials/textures/opaque__rubber__black_glossy_standard_tire_a_rou_8c8074325a60.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

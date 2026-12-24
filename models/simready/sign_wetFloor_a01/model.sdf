@@ -1,0 +1,97 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (sign_wetFloor_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="sign_wetFloor_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.32005 0 0 0</pose>
+        <mass>82.1555</mass>
+        <inertia>
+          <ixx>3.184225</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>3.340546</iyy><iyz>0</iyz>
+          <izz>0.914709</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.32005 0 0 0</pose>
+        <geometry><box><size>0.27968 0.23534 0.64009</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.500</mu><mu2>0.500</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__black_a_alb_9cc0e735b0c3.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__black_a_nor_fc27c81edf98.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__black_a_rough_2deaa1d2e5c9.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__yellow_a_alb_e48b3d51ac9d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__yellow_a_nor_1458330991ad.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__yellow_a_rough_d526d9962c3c.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__black_a_alb_9cc0e735b0c3.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__black_a_nor_fc27c81edf98.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__black_a_rough_2deaa1d2e5c9.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__yellow_a_alb_e48b3d51ac9d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__yellow_a_nor_1458330991ad.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/sign_wetFloor_a01/materials/textures/opaque__plastic__yellow_a_rough_d526d9962c3c.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

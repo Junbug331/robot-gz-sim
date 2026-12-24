@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (barrier_fence_metal_a02, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="barrier_fence_metal_a02">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.53589 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>12.016221</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>26.611302</iyy><iyz>0</iyz>
+          <izz>15.653081</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.53589 0 0 0</pose>
+        <geometry><box><size>1.22980 0.23000 1.07178</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.500</mu><mu2>0.500</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/barrier_fence_metal_a02/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/barrier_fence_metal_a02/materials/textures/opaque__metal__painted_a_alb_9c2fb6f825cf.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/barrier_fence_metal_a02/materials/textures/opaque__metal__painted_a_nor_e200f874d127.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/barrier_fence_metal_a02/materials/textures/opaque__metal__painted_a_rough_cf714192958f.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/barrier_fence_metal_a02/materials/textures/opaque__metal__painted_a_metal_c7e37bd056a6.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

@@ -1,0 +1,2895 @@
+{
+  "schema_version": 1,
+  "pack": "pack_b_warehouse",
+  "license": "CC-BY-4.0",
+  "source_dataset": "https://huggingface.co/datasets/nvidia/simready-assets",
+  "max_tex_size_px": 512,
+  "max_tris_per_model": 8000,
+  "asset_count": 18,
+  "total_raw_repo_mb": 1684.4,
+  "total_converted_mb": 17.151,
+  "assets": [
+    {
+      "asset": "pallet_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/pallet_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        1.2042,
+        0.8004,
+        0.2086
+      ],
+      "collision_shape": "box",
+      "mass_kg": 35.192,
+      "friction_mu": 0.5,
+      "raw_triangles": 2052,
+      "final_triangles": 2052,
+      "materials": [
+        {
+          "material": "opaque__wood__unique_pallet_a",
+          "raw_tris": 2052,
+          "tris": 2052,
+          "albedo_rel": "materials/textures/opaque__wood__unique_pallet_a_alb_ca0fc5235f3c.jpg",
+          "normal_rel": "materials/textures/opaque__wood__unique_pallet_a_nor_c8facc62befb.jpg",
+          "roughness_rel": "materials/textures/opaque__wood__unique_pallet_a_rough_412d555abcda.jpg",
+          "metalness_rel": "materials/textures/opaque__wood__unique_pallet_a_metal_d9cdbb48d0cd.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 267690,
+      "raw_repo_mb": 31.03,
+      "selective_download_mb": 12.53,
+      "converted_mb": 0.255,
+      "size_reduction_x": 121.6
+    },
+    {
+      "asset": "pallet_rackable_solid_top_blue_a02",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/pallet_rackable_solid_top_blue_a02",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        1.0094,
+        1.2083,
+        0.1535
+      ],
+      "collision_shape": "box",
+      "mass_kg": 44.457,
+      "friction_mu": 0.4,
+      "raw_triangles": 24078,
+      "final_triangles": 8000,
+      "materials": [
+        {
+          "material": "opaque__plastic__blue",
+          "raw_tris": 24078,
+          "tris": 8000,
+          "albedo_rel": "materials/textures/opaque__plastic__blue_alb_bdbc0107f431.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__blue_nor_c312427e1321.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__blue_rough_909a0276960a.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 757278,
+      "raw_repo_mb": 10.5,
+      "selective_download_mb": 3.77,
+      "converted_mb": 0.722,
+      "size_reduction_x": 14.5
+    },
+    {
+      "asset": "pallet_assembly_b01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/pallet_assembly_b01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        1.3304,
+        1.1143,
+        0.559
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.5,
+      "raw_triangles": 53034,
+      "final_triangles": 9352,
+      "materials": [
+        {
+          "material": "opaque__cardboard__brown_a",
+          "raw_tris": 20700,
+          "tris": 3122,
+          "albedo_rel": "materials/textures/opaque__cardboard__brown_a_alb_6e7146e7ed8d.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__brown_a_nor_de5530434c05.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__brown_a_rough_73397eab6437.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__cardboard__edges_trim_a",
+          "raw_tris": 1593,
+          "tris": 1593,
+          "albedo_rel": "materials/textures/opaque__cardboard__edges_trim_a_alb_09a76535267f.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__edges_trim_a_nor_285b0c0b5103.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__edges_trim_a_rough_63ab61feec7f.jpg",
+          "metalness_rel": "materials/textures/opaque__cardboard__edges_trim_a_metal_293abfae7df7.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__glossy_a",
+          "raw_tris": 9968,
+          "tris": 1504,
+          "albedo_rel": "materials/textures/opaque__metal__glossy_a_alb_0b27d6a3c295.jpg",
+          "normal_rel": "materials/textures/opaque__metal__glossy_a_nor_fe510fbe1333.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__glossy_a_rough_653ff6717dd7.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "opaque__plastic__tarp_green_a",
+          "raw_tris": 11199,
+          "tris": 1689,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/opaque__plastic__tarp_green_a_nor_9ce4ce897926.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__tarp_green_a_rough_5ee818208d95.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.0322733148932457,
+            0.05951131880283356,
+            0.036691904067993164
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__wood__recycled_a",
+          "raw_tris": 9574,
+          "tris": 1444,
+          "albedo_rel": "materials/textures/opaque__wood__recycled_a_alb_9ab7dbd17735.jpg",
+          "normal_rel": "materials/textures/opaque__wood__recycled_a_nor_0a0109e2bb69.jpg",
+          "roughness_rel": "materials/textures/opaque__wood__recycled_a_rough_30b904e44d16.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 1369705,
+      "raw_repo_mb": 55.9,
+      "selective_download_mb": 23.8,
+      "converted_mb": 1.306,
+      "size_reduction_x": 42.8
+    },
+    {
+      "asset": "box_cardboard_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/box_cardboard_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.6994,
+        0.5212,
+        0.5099
+      ],
+      "collision_shape": "box",
+      "mass_kg": 32.017,
+      "friction_mu": 0.7,
+      "raw_triangles": 554,
+      "final_triangles": 554,
+      "materials": [
+        {
+          "material": "opaque__cardboard__unique_box_cardboard_a",
+          "raw_tris": 554,
+          "tris": 554,
+          "albedo_rel": "materials/textures/opaque__cardboard__unique_box_cardboard_a_alb_e6b265f610c4.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__unique_box_cardboard_a_nor_76259d146942.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__unique_box_cardboard_a_rough_c0196f8786ac.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 109109,
+      "raw_repo_mb": 20.53,
+      "selective_download_mb": 8.67,
+      "converted_mb": 0.104,
+      "size_reduction_x": 197.3
+    },
+    {
+      "asset": "box_cardboard_open_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/box_cardboard_open_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.6358,
+        0.5118,
+        0.3024
+      ],
+      "collision_shape": "box",
+      "mass_kg": 16.95,
+      "friction_mu": 0.7,
+      "raw_triangles": 2932,
+      "final_triangles": 2932,
+      "materials": [
+        {
+          "material": "opaque__cardboard__brown_standard_a",
+          "raw_tris": 750,
+          "tris": 750,
+          "albedo_rel": "materials/textures/opaque__cardboard__brown_standard_a_alb_6e7146e7ed8d.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__brown_standard_a_nor_de5530434c05.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__brown_standard_a_rough_73397eab6437.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__cardboard__unique_edges_a",
+          "raw_tris": 812,
+          "tris": 812,
+          "albedo_rel": "materials/textures/opaque__cardboard__unique_edges_a_alb_a6504d3e5d59.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__unique_edges_a_nor_f0f12239165b.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__unique_edges_a_rough_3afcd33c4dd3.jpg",
+          "metalness_rel": "materials/textures/opaque__cardboard__unique_edges_a_metal_4b535dcbc5e7.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__cardboard__white_standard_a",
+          "raw_tris": 1168,
+          "tris": 1168,
+          "albedo_rel": "materials/textures/opaque__cardboard__white_standard_a_alb_ce3fc87502d7.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__white_standard_a_nor_83b5a47fafad.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__white_standard_a_rough_94512f56d5c6.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__paper__unique_decal_a",
+          "raw_tris": 202,
+          "tris": 202,
+          "albedo_rel": "materials/textures/opaque__cardboard__unique_edges_a_alb_a6504d3e5d59.jpg",
+          "normal_rel": "materials/textures/opaque__cardboard__unique_edges_a_nor_f0f12239165b.jpg",
+          "roughness_rel": "materials/textures/opaque__cardboard__unique_edges_a_rough_3afcd33c4dd3.jpg",
+          "metalness_rel": "materials/textures/opaque__cardboard__unique_edges_a_metal_4b535dcbc5e7.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 540779,
+      "raw_repo_mb": 57.05,
+      "selective_download_mb": 27.34,
+      "converted_mb": 0.516,
+      "size_reduction_x": 110.6
+    },
+    {
+      "asset": "crate_plywood_a04",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/crate_plywood_a04",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        1.2153,
+        1.219,
+        0.4723
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.61,
+      "raw_triangles": 3542,
+      "final_triangles": 3542,
+      "materials": [
+        {
+          "material": "opaque__metal__aluminium_brushed_standard_a",
+          "raw_tris": 896,
+          "tris": 896,
+          "albedo_rel": "materials/textures/opaque__metal__aluminium_brushed_standard_a_alb_d6ae2cac6711.jpg",
+          "normal_rel": "materials/textures/opaque__metal__aluminium_brushed_standard_a_nor_06100b6f6022.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__aluminium_brushed_standard_a_roug_c23e4b1e226a.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "opaque__wood__unique_base_a",
+          "raw_tris": 30,
+          "tris": 30,
+          "albedo_rel": "materials/textures/opaque__wood__unique_base_a_alb_9538676b15e5.jpg",
+          "normal_rel": "materials/textures/opaque__wood__unique_base_a_nor_6c7ea5af78f1.jpg",
+          "roughness_rel": "materials/textures/opaque__wood__unique_base_a_rough_7db64288835b.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__wood__unique_planks_a",
+          "raw_tris": 2616,
+          "tris": 2616,
+          "albedo_rel": "materials/textures/opaque__wood__unique_planks_a_alb_610be9cd4a65.jpg",
+          "normal_rel": "materials/textures/opaque__wood__unique_planks_a_nor_e719b6e67be0.jpg",
+          "roughness_rel": "materials/textures/opaque__wood__unique_planks_a_rough_fa04faee8533.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 513961,
+      "raw_repo_mb": 59.29,
+      "selective_download_mb": 28.13,
+      "converted_mb": 0.49,
+      "size_reduction_x": 121.0
+    },
+    {
+      "asset": "crate_blue_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/crate_blue_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.6051,
+        0.4051,
+        0.2532
+      ],
+      "collision_shape": "box",
+      "mass_kg": 14.744,
+      "friction_mu": 0.4,
+      "raw_triangles": 60744,
+      "final_triangles": 9999,
+      "materials": [
+        {
+          "material": "opaque__plastic__blue_a",
+          "raw_tris": 60744,
+          "tris": 9999,
+          "albedo_rel": "materials/textures/opaque__plastic__blue_a_alb_bdbc0107f431.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__blue_a_nor_c312427e1321.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__blue_a_rough_909a0276960a.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 1411221,
+      "raw_repo_mb": 12.48,
+      "selective_download_mb": 5.8,
+      "converted_mb": 1.346,
+      "size_reduction_x": 9.3
+    },
+    {
+      "asset": "drum_plastic_blue_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/drum_plastic_blue_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.2827,
+        0.2842,
+        0.3866
+      ],
+      "collision_shape": "cylinder",
+      "mass_kg": 4.637,
+      "friction_mu": 0.4,
+      "raw_triangles": 27858,
+      "final_triangles": 8000,
+      "materials": [
+        {
+          "material": "opaque__plastic__blue_a",
+          "raw_tris": 21234,
+          "tris": 6098,
+          "albedo_rel": "materials/textures/opaque__plastic__blue_a_alb_bdbc0107f431.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__blue_a_nor_c312427e1321.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__blue_a_rough_909a0276960a.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__plastic__white_a",
+          "raw_tris": 6624,
+          "tris": 1902,
+          "albedo_rel": "materials/textures/opaque__plastic__white_a_alb_02fbaf6d36d5.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__white_a_nor_e534f6b7c4e9.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__white_a_rough_80903de96baa.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 728721,
+      "raw_repo_mb": 16.4,
+      "selective_download_mb": 7.68,
+      "converted_mb": 0.695,
+      "size_reduction_x": 23.6
+    },
+    {
+      "asset": "drum_steel_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/drum_steel_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.6418,
+        0.6571,
+        0.8683
+      ],
+      "collision_shape": "cylinder",
+      "mass_kg": 50.0,
+      "friction_mu": 0.3,
+      "raw_triangles": 100452,
+      "final_triangles": 7998,
+      "materials": [
+        {
+          "material": "opaque__metal__painted_steel_black_a",
+          "raw_tris": 22600,
+          "tris": 1800,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/opaque__metal__painted_steel_black_a_nor_6133d22d8ecb.jpg",
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.017484799027442932,
+            0.017484799027442932,
+            0.017484799027442932
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__aluminium_brushed_a",
+          "raw_tris": 7876,
+          "tris": 626,
+          "albedo_rel": "materials/textures/opaque__metal__aluminium_brushed_a_alb_d6ae2cac6711.jpg",
+          "normal_rel": "materials/textures/opaque__metal__aluminium_brushed_a_nor_06100b6f6022.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__aluminium_brushed_a_rough_c23e4b1e226a.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "opaque__metal__glossy_a",
+          "raw_tris": 49716,
+          "tris": 3958,
+          "albedo_rel": "materials/textures/opaque__metal__glossy_a_alb_3a25973057bc.jpg",
+          "normal_rel": "materials/textures/opaque__metal__glossy_a_nor_b2f58ea66dc8.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__glossy_a_rough_4c79f9d36ce6.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "opaque__metal__steel_a",
+          "raw_tris": 20260,
+          "tris": 1614,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/opaque__metal__painted_steel_black_a_nor_6133d22d8ecb.jpg",
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.6400843858718872,
+            0.6400843858718872,
+            0.6400843858718872
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 929761,
+      "raw_repo_mb": 21.18,
+      "selective_download_mb": 12.18,
+      "converted_mb": 0.887,
+      "size_reduction_x": 23.9
+    },
+    {
+      "asset": "rack_large_empty_a02",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/rack_large_empty_a02",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        4.0,
+        2.0666,
+        3.01
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.3,
+      "raw_triangles": 53128,
+      "final_triangles": 8000,
+      "materials": [
+        {
+          "material": "opaque__metal__painted_unique_rack_a",
+          "raw_tris": 44824,
+          "tris": 6750,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_rack_a",
+          "raw_tris": 8304,
+          "tris": 1250,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 698811,
+      "raw_repo_mb": 54.65,
+      "selective_download_mb": 24.41,
+      "converted_mb": 0.666,
+      "size_reduction_x": 82.0
+    },
+    {
+      "asset": "equipment_robot_charger_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/equipment_robot_charger_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        1.975,
+        5.9045,
+        1.62
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.4,
+      "raw_triangles": 1186691,
+      "final_triangles": 20908,
+      "materials": [
+        {
+          "material": "m_opaque__metal__copper_equipment_robot_charger_a01",
+          "raw_tris": 48514,
+          "tris": 681,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__equipment_robot_charger_a01",
+          "raw_tris": 27656,
+          "tris": 232,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__glossy_a01",
+          "raw_tris": 19204,
+          "tris": 161,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__glossy_b01",
+          "raw_tris": 22502,
+          "tris": 190,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__steel_a01",
+          "raw_tris": 1628,
+          "tris": 72,
+          "albedo_rel": "materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__plastic__emissive_equipment_robot_charger_a01",
+          "raw_tris": 978,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__equipment_robot_charger_a01",
+          "raw_tris": 44276,
+          "tris": 396,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__glossy_black_a01",
+          "raw_tris": 28552,
+          "tris": 1914,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.010873204097151756,
+            0.010873204097151756,
+            0.010873204097151756
+          ],
+          "roughness": 0.20954358577728271,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__glossy_white_a01",
+          "raw_tris": 8117,
+          "tris": 393,
+          "albedo_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__yellow_a01",
+          "raw_tris": 18512,
+          "tris": 156,
+          "albedo_rel": "materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.2966805100440979,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__dirty_black_a01",
+          "raw_tris": 16588,
+          "tris": 140,
+          "albedo_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg",
+          "normal_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg",
+          "roughness_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__copper_equipment_robot_charger_a01",
+          "raw_tris": 48514,
+          "tris": 687,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__equipment_robot_charger_a01",
+          "raw_tris": 27656,
+          "tris": 232,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__glossy_a01",
+          "raw_tris": 19204,
+          "tris": 162,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__glossy_b01",
+          "raw_tris": 22502,
+          "tris": 190,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__steel_a01",
+          "raw_tris": 1628,
+          "tris": 74,
+          "albedo_rel": "materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__plastic__emissive_equipment_robot_charger_a01",
+          "raw_tris": 978,
+          "tris": 31,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__equipment_robot_charger_a01",
+          "raw_tris": 44276,
+          "tris": 504,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__glossy_black_a01",
+          "raw_tris": 28552,
+          "tris": 1936,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.010873204097151756,
+            0.010873204097151756,
+            0.010873204097151756
+          ],
+          "roughness": 0.20954358577728271,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__glossy_white_a01",
+          "raw_tris": 8117,
+          "tris": 392,
+          "albedo_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__yellow_a01",
+          "raw_tris": 18512,
+          "tris": 156,
+          "albedo_rel": "materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.2966805100440979,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__dirty_black_a01",
+          "raw_tris": 20644,
+          "tris": 174,
+          "albedo_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg",
+          "normal_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg",
+          "roughness_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__copper_equipment_robot_charger_a01",
+          "raw_tris": 48514,
+          "tris": 683,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__equipment_robot_charger_a01",
+          "raw_tris": 27656,
+          "tris": 232,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__glossy_a01",
+          "raw_tris": 19204,
+          "tris": 162,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__glossy_b01",
+          "raw_tris": 22502,
+          "tris": 190,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__steel_a01",
+          "raw_tris": 1628,
+          "tris": 72,
+          "albedo_rel": "materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__plastic__emissive_equipment_robot_charger_a01",
+          "raw_tris": 978,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__equipment_robot_charger_a01",
+          "raw_tris": 44276,
+          "tris": 433,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__glossy_black_a01",
+          "raw_tris": 28552,
+          "tris": 2009,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.010873204097151756,
+            0.010873204097151756,
+            0.010873204097151756
+          ],
+          "roughness": 0.20954358577728271,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__glossy_white_a01",
+          "raw_tris": 8117,
+          "tris": 379,
+          "albedo_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__yellow_a01",
+          "raw_tris": 18512,
+          "tris": 156,
+          "albedo_rel": "materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.2966805100440979,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__dirty_black_a01",
+          "raw_tris": 20644,
+          "tris": 174,
+          "albedo_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg",
+          "normal_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg",
+          "roughness_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__copper_equipment_robot_charger_a01",
+          "raw_tris": 48514,
+          "tris": 681,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__equipment_robot_charger_a01",
+          "raw_tris": 27656,
+          "tris": 232,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__glossy_a01",
+          "raw_tris": 19204,
+          "tris": 161,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__glossy_b01",
+          "raw_tris": 22502,
+          "tris": 189,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__steel_a01",
+          "raw_tris": 1628,
+          "tris": 70,
+          "albedo_rel": "materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__plastic__emissive_equipment_robot_charger_a01",
+          "raw_tris": 978,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__equipment_robot_charger_a01",
+          "raw_tris": 44276,
+          "tris": 428,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__glossy_black_a01",
+          "raw_tris": 28552,
+          "tris": 1908,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.010873204097151756,
+            0.010873204097151756,
+            0.010873204097151756
+          ],
+          "roughness": 0.20954358577728271,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__glossy_white_a01",
+          "raw_tris": 8117,
+          "tris": 386,
+          "albedo_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__yellow_a01",
+          "raw_tris": 18512,
+          "tris": 156,
+          "albedo_rel": "materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.2966805100440979,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__dirty_black_a01",
+          "raw_tris": 16588,
+          "tris": 140,
+          "albedo_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_alb_1ab212027b2c.jpg",
+          "normal_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_nor_d56f1ad28cae.jpg",
+          "roughness_rel": "materials/textures/m_opaque__rubber__dirty_black_a01_rough_3e6cc4e43621.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_trans__glass__equipment_robot_charger_a01",
+          "raw_tris": 15546,
+          "tris": 160,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_trans__glass__equipment_robot_charger_a01",
+          "raw_tris": 15546,
+          "tris": 150,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_trans__glass__equipment_robot_charger_a01",
+          "raw_tris": 15546,
+          "tris": 162,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_trans__glass__equipment_robot_charger_a01",
+          "raw_tris": 15546,
+          "tris": 166,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__yellow_a01",
+          "raw_tris": 6216,
+          "tris": 564,
+          "albedo_rel": "materials/textures/m_opaque__plastic__yellow_a01_alb_92b2b773dd59.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__yellow_a01_nor_dc7b9c1c4bed.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__yellow_a01_rough_258a4f47bb6e.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.2966805100440979,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__bronzePolished_a01",
+          "raw_tris": 16164,
+          "tris": 136,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__metal__bronzePolished_a01_nor_b5fedb60aaa2.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__bronzePolished_a01_rough_bb0ad71e1f81.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.7848775386810303,
+            0.6488785147666931,
+            0.4367040991783142
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__copper_equipment_robot_charger_a01",
+          "raw_tris": 26256,
+          "tris": 220,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__equipment_robot_charger_a01",
+          "raw_tris": 47392,
+          "tris": 399,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__metal__glossy_a01",
+          "raw_tris": 10896,
+          "tris": 92,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_a01_alb_1588bb99e70d.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_a01_nor_07930b1759a6.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_a01_rough_412c5527b72b.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__glossy_b01",
+          "raw_tris": 17580,
+          "tris": 148,
+          "albedo_rel": "materials/textures/m_opaque__metal__glossy_b01_alb_9bdf62e20caf.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__glossy_b01_nor_a5a1967b2044.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__glossy_b01_rough_2a9612998ca8.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__metal__paintedRough_black_a01",
+          "raw_tris": 5258,
+          "tris": 43,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__metal__paintedRough_black_a01_nor_baace541e6f8.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__paintedRough_black_a01_rough_7173d8088f87.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.008433463983237743,
+            0.008433525450527668,
+            0.008433525450527668
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__steel_a01",
+          "raw_tris": 1206,
+          "tris": 48,
+          "albedo_rel": "materials/textures/m_opaque__metal__steel_a01_alb_2ab716993770.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__steel_a01_nor_3dd14f7f437e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__steel_a01_rough_696743ed7445.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "m_opaque__plastic__equipment_robot_charger_a01",
+          "raw_tris": 21460,
+          "tris": 316,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__plastic__glossy_black_a01",
+          "raw_tris": 9328,
+          "tris": 78,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_nor_9bf088c6032e.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_black_a01_rough_c0f01beb1d99.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.010873204097151756,
+            0.010873204097151756,
+            0.010873204097151756
+          ],
+          "roughness": 0.20954358577728271,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__plastic__glossy_white_a01",
+          "raw_tris": 8531,
+          "tris": 416,
+          "albedo_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_alb_eff0cffa42bc.jpg",
+          "normal_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_nor_fd6e301854c2.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__glossy_white_a01_rough_30d9ab7907dd.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 3084295,
+      "raw_repo_mb": 1002.4,
+      "selective_download_mb": 512.36,
+      "converted_mb": 2.941,
+      "size_reduction_x": 340.8
+    },
+    {
+      "asset": "barrier_gate_safetyDock_a02",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/barrier_gate_safetyDock_a02",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        3.1616,
+        0.148,
+        1.1427
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.8,
+      "raw_triangles": 74600,
+      "final_triangles": 8078,
+      "materials": [
+        {
+          "material": "opaque__metal__glossy_mounts_a",
+          "raw_tris": 35448,
+          "tris": 3800,
+          "albedo_rel": "materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg",
+          "normal_rel": "materials/textures/opaque__metal__glossy_mounts_a_nor_fe510fbe1333.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__glossy_mounts_a_rough_653ff6717dd7.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "opaque__metal__painted_yellow_glossy_a",
+          "raw_tris": 16326,
+          "tris": 1750,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.5906155109405518,
+            0.266355961561203,
+            0.0024282862432301044
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__metal__glossy_mounts_a",
+          "raw_tris": 8112,
+          "tris": 904,
+          "albedo_rel": "materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg",
+          "normal_rel": "materials/textures/opaque__metal__glossy_mounts_a_nor_fe510fbe1333.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__glossy_mounts_a_rough_653ff6717dd7.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.65
+        },
+        {
+          "material": "opaque__metal__painted_yellow_glossy_a",
+          "raw_tris": 3234,
+          "tris": 394,
+          "albedo_rel": null,
+          "normal_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.5906155109405518,
+            0.266355961561203,
+            0.0024282862432301044
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__metal__painted_gray_glossy_wheel_body_a",
+          "raw_tris": 7320,
+          "tris": 784,
+          "albedo_rel": "materials/textures/opaque__metal__glossy_mounts_a_alb_599c5b11672e.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_nor_36bda7d30668.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_yellow_glossy_a_rough_fa6dddcfcc39.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__rubber__black_glossy_standard_tire_a",
+          "raw_tris": 4160,
+          "tris": 446,
+          "albedo_rel": "materials/textures/opaque__rubber__black_glossy_standard_tire_a_alb_fad2dd6a7e9d.jpg",
+          "normal_rel": "materials/textures/opaque__rubber__black_glossy_standard_tire_a_nor_2eba2a7a8ecd.jpg",
+          "roughness_rel": "materials/textures/opaque__rubber__black_glossy_standard_tire_a_rou_8c8074325a60.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 1049002,
+      "raw_repo_mb": 13.63,
+      "selective_download_mb": 7.89,
+      "converted_mb": 1.0,
+      "size_reduction_x": 13.6
+    },
+    {
+      "asset": "barrier_fence_metal_a02",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/barrier_fence_metal_a02",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        1.2298,
+        0.23,
+        1.0718
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.5,
+      "raw_triangles": 3388,
+      "final_triangles": 3388,
+      "materials": [
+        {
+          "material": "opaque__metal__painted_a",
+          "raw_tris": 3388,
+          "tris": 3388,
+          "albedo_rel": "materials/textures/opaque__metal__painted_a_alb_9c2fb6f825cf.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_a_nor_e200f874d127.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_a_rough_cf714192958f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_a_metal_c7e37bd056a6.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 373837,
+      "raw_repo_mb": 21.64,
+      "selective_download_mb": 9.94,
+      "converted_mb": 0.357,
+      "size_reduction_x": 60.7
+    },
+    {
+      "asset": "construction_trafficCone_29inch_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/construction_trafficCone_29inch_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.4278,
+        0.4278,
+        0.7508
+      ],
+      "collision_shape": "cylinder",
+      "mass_kg": 25.894,
+      "friction_mu": 0.8,
+      "raw_triangles": 25888,
+      "final_triangles": 9999,
+      "materials": [
+        {
+          "material": "m_opaque__plastic__construction_trafficCone_29inch_a01",
+          "raw_tris": 10752,
+          "tris": 4152,
+          "albedo_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png",
+          "normal_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg",
+          "metalness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__rubber__construction_trafficCone_29inch_a01",
+          "raw_tris": 13984,
+          "tris": 5402,
+          "albedo_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png",
+          "normal_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg",
+          "metalness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "m_opaque__vinyl__construction_trafficCone_29inch_a01",
+          "raw_tris": 1152,
+          "tris": 445,
+          "albedo_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png",
+          "normal_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg",
+          "roughness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg",
+          "metalness_rel": "materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 1366045,
+      "raw_repo_mb": 29.47,
+      "selective_download_mb": 15.09,
+      "converted_mb": 1.303,
+      "size_reduction_x": 22.6
+    },
+    {
+      "asset": "sign_wetFloor_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/sign_wetFloor_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.2797,
+        0.2353,
+        0.6401
+      ],
+      "collision_shape": "box",
+      "mass_kg": 82.156,
+      "friction_mu": 0.5,
+      "raw_triangles": 17202,
+      "final_triangles": 10990,
+      "materials": [
+        {
+          "material": "opaque__plastic__black_a",
+          "raw_tris": 2797,
+          "tris": 2797,
+          "albedo_rel": "materials/textures/opaque__plastic__black_a_alb_9cc0e735b0c3.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__black_a_nor_fc27c81edf98.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__black_a_rough_2deaa1d2e5c9.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__plastic__yellow_a",
+          "raw_tris": 6892,
+          "tris": 3204,
+          "albedo_rel": "materials/textures/opaque__plastic__yellow_a_alb_e48b3d51ac9d.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__yellow_a_nor_1458330991ad.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__yellow_a_rough_d526d9962c3c.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__plastic__black_a",
+          "raw_tris": 2797,
+          "tris": 2797,
+          "albedo_rel": "materials/textures/opaque__plastic__black_a_alb_9cc0e735b0c3.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__black_a_nor_fc27c81edf98.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__black_a_rough_2deaa1d2e5c9.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__plastic__yellow_a",
+          "raw_tris": 4716,
+          "tris": 2192,
+          "albedo_rel": "materials/textures/opaque__plastic__yellow_a_alb_e48b3d51ac9d.jpg",
+          "normal_rel": "materials/textures/opaque__plastic__yellow_a_nor_1458330991ad.jpg",
+          "roughness_rel": "materials/textures/opaque__plastic__yellow_a_rough_d526d9962c3c.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 1286454,
+      "raw_repo_mb": 128.83,
+      "selective_download_mb": 62.03,
+      "converted_mb": 1.227,
+      "size_reduction_x": 105.0
+    },
+    {
+      "asset": "warehouse_dolly_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/warehouse_dolly_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.8504,
+        1.2594,
+        0.4407
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.3,
+      "raw_triangles": 41628,
+      "final_triangles": 7990,
+      "materials": [
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 806,
+          "tris": 154,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 806,
+          "tris": 154,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 806,
+          "tris": 154,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 806,
+          "tris": 154,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__blue_paint_a01",
+          "raw_tris": 6404,
+          "tris": 1230,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 3040,
+          "tris": 584,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__black_a01",
+          "raw_tris": 4960,
+          "tris": 952,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 3040,
+          "tris": 584,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__black_a01",
+          "raw_tris": 4960,
+          "tris": 952,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 3040,
+          "tris": 584,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__black_a01",
+          "raw_tris": 4960,
+          "tris": 952,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__metal__rawSteel_a01",
+          "raw_tris": 3040,
+          "tris": 584,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "m_opaque__rubber__black_a01",
+          "raw_tris": 4960,
+          "tris": 952,
+          "albedo_rel": "materials/textures/m_opaque__metal__rawSteel_a01_alb_ab4f06725788.jpg",
+          "normal_rel": "materials/textures/m_opaque__metal__rawSteel_a01_nor_884f741f978a.jpg",
+          "roughness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_rough_a13a4f3807c7.jpg",
+          "metalness_rel": "materials/textures/m_opaque__metal__rawSteel_a01_metal_e37e08cfdc61.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        }
+      ],
+      "converted_bytes": 1065134,
+      "raw_repo_mb": 88.37,
+      "selective_download_mb": 44.79,
+      "converted_mb": 1.016,
+      "size_reduction_x": 87.0
+    },
+    {
+      "asset": "palletJack_lowProfile_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/palletJack_lowProfile_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.6531,
+        1.6297,
+        1.2737
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.3,
+      "raw_triangles": 180737,
+      "final_triangles": 8541,
+      "materials": [
+        {
+          "material": "opaque__metal__painted_unique_a",
+          "raw_tris": 10240,
+          "tris": 504,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_a",
+          "raw_tris": 1440,
+          "tris": 172,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_a",
+          "raw_tris": 5760,
+          "tris": 254,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_a",
+          "raw_tris": 1664,
+          "tris": 140,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_a",
+          "raw_tris": 5760,
+          "tris": 254,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_a",
+          "raw_tris": 1664,
+          "tris": 140,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_a",
+          "raw_tris": 2880,
+          "tris": 126,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__painted_unique_a",
+          "raw_tris": 846,
+          "tris": 36,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__painted_unique_a",
+          "raw_tris": 9204,
+          "tris": 656,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_a",
+          "raw_tris": 14632,
+          "tris": 648,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__paper__unique_decal_a",
+          "raw_tris": 2,
+          "tris": 2,
+          "albedo_rel": "materials/textures/opaque__paper__unique_decal_a_alb_fa7b38330068.jpg",
+          "normal_rel": "materials/textures/opaque__paper__unique_decal_a_nor_372167cf4dfc.jpg",
+          "roughness_rel": "materials/textures/opaque__paper__unique_decal_a_rough_11207e047bb7.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__metal__painted_unique_a",
+          "raw_tris": 72902,
+          "tris": 3226,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_a",
+          "raw_tris": 10378,
+          "tris": 458,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__paper__unique_decal_a",
+          "raw_tris": 8,
+          "tris": 8,
+          "albedo_rel": "materials/textures/opaque__paper__unique_decal_a_alb_fa7b38330068.jpg",
+          "normal_rel": "materials/textures/opaque__paper__unique_decal_a_nor_372167cf4dfc.jpg",
+          "roughness_rel": "materials/textures/opaque__paper__unique_decal_a_rough_11207e047bb7.jpg",
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__metal__painted_unique_a",
+          "raw_tris": 19377,
+          "tris": 857,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_a",
+          "raw_tris": 23980,
+          "tris": 1060,
+          "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+          "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+          "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+          "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 1141791,
+      "raw_repo_mb": 21.38,
+      "selective_download_mb": 12.92,
+      "converted_mb": 1.089,
+      "size_reduction_x": 19.6
+    },
+    {
+      "asset": "vehicle_forklift_orange_a01",
+      "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/vehicle_forklift_orange_a01",
+      "license": "CC-BY-4.0",
+      "static": true,
+      "up_axis": "Z",
+      "meters_per_unit": 1.0,
+      "bbox_xyz_m": [
+        0.8226,
+        1.8853,
+        1.9575
+      ],
+      "collision_shape": "box",
+      "mass_kg": 120.0,
+      "friction_mu": 0.7,
+      "raw_triangles": 329976,
+      "final_triangles": 10146,
+      "materials": [
+        {
+          "material": "opaque__metal__painted_unique_forklift_a",
+          "raw_tris": 108552,
+          "tris": 3289,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_forklift_a",
+          "raw_tris": 131412,
+          "tris": 3981,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__paper__unique_forklift_a",
+          "raw_tris": 104,
+          "tris": 32,
+          "albedo_rel": "materials/textures/opaque__paper__unique_forklift_a_alb_4871bea6237b.jpg",
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.5,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__plastic__blue_unique_forklift_a",
+          "raw_tris": 18255,
+          "tris": 553,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.800000011920929,
+            0.18431372940540314,
+            0.0
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__unique_forklift_a",
+          "raw_tris": 2584,
+          "tris": 78,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__unique_forklift_a",
+          "raw_tris": 208,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__unique_forklift_a",
+          "raw_tris": 216,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__unique_forklift_a",
+          "raw_tris": 427,
+          "tris": 31,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__painted_unique_forklift_a",
+          "raw_tris": 21004,
+          "tris": 637,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_forklift_a",
+          "raw_tris": 3840,
+          "tris": 116,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_forklift_a",
+          "raw_tris": 3840,
+          "tris": 116,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "trans__glass__clean_a",
+          "raw_tris": 2068,
+          "tris": 62,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__unique_forklift_a",
+          "raw_tris": 2000,
+          "tris": 60,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__blue_unique_forklift_a",
+          "raw_tris": 6282,
+          "tris": 189,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.800000011920929,
+            0.18431372940540314,
+            0.0
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__painted_unique_forklift_a",
+          "raw_tris": 2996,
+          "tris": 90,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_forklift_a",
+          "raw_tris": 3264,
+          "tris": 98,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__paper__unique_forklift_a",
+          "raw_tris": 24,
+          "tris": 24,
+          "albedo_rel": "materials/textures/opaque__paper__unique_forklift_a_alb_4871bea6237b.jpg",
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.5,
+          "metalness": 0.0
+        },
+        {
+          "material": "opaque__plastic__blue_unique_forklift_a",
+          "raw_tris": 5944,
+          "tris": 180,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.800000011920929,
+            0.18431372940540314,
+            0.0
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__plastic__unique_forklift_a",
+          "raw_tris": 5492,
+          "tris": 166,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_forklift_a",
+          "raw_tris": 5704,
+          "tris": 172,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_forklift_a",
+          "raw_tris": 640,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_forklift_a",
+          "raw_tris": 640,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_forklift_a",
+          "raw_tris": 1360,
+          "tris": 41,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_forklift_a",
+          "raw_tris": 880,
+          "tris": 31,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__metal__unique_forklift_a",
+          "raw_tris": 1360,
+          "tris": 40,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        },
+        {
+          "material": "opaque__rubber__unique_forklift_a",
+          "raw_tris": 880,
+          "tris": 32,
+          "albedo_rel": null,
+          "normal_rel": null,
+          "roughness_rel": null,
+          "metalness_rel": null,
+          "diffuse_rgb": [
+            0.75,
+            0.75,
+            0.75
+          ],
+          "roughness": 0.65,
+          "metalness": 0.05
+        }
+      ],
+      "converted_bytes": 1290988,
+      "raw_repo_mb": 39.67,
+      "selective_download_mb": 25.06,
+      "converted_mb": 1.231,
+      "size_reduction_x": 32.2
+    }
+  ]
+}

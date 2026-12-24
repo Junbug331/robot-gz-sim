@@ -352,7 +352,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
     && chown -R 1234:1234 /opt/gazebo_sim_install /opt/gazebo_sim_ws /opt/gazebo_sim
 
 ENV GZ_SIM_SYSTEM_PLUGIN_PATH=/opt/gazebo_sim_install/lib \
-    GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/factory:/opt/gazebo_sim/worlds/docking:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage:/opt/gazebo_sim/worlds/vision_lidar \
+    GZ_SIM_RESOURCE_PATH=/opt/gazebo_sim/models:/opt/gazebo_sim/models/simready:/opt/gazebo_sim/models/jetty_demo:/opt/gazebo_sim/worlds:/opt/gazebo_sim/worlds/basic:/opt/gazebo_sim/worlds/warehouse:/opt/gazebo_sim/worlds/factory:/opt/gazebo_sim/worlds/docking:/opt/gazebo_sim/worlds/human_interaction:/opt/gazebo_sim/worlds/rolltainer:/opt/gazebo_sim/worlds/cp_on_cells:/opt/gazebo_sim/worlds/narrow_passage:/opt/gazebo_sim/worlds/vision_lidar \
     NVIDIA_DRIVER_CAPABILITIES=graphics,utility,compute \
     PYTHONPATH=/opt/gazebo_sim/python \
     PYTHONUNBUFFERED=1 \

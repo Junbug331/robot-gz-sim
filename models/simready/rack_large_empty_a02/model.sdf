@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (rack_large_empty_a02, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="rack_large_empty_a02">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 1.50500 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>133.308628</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>250.599259</iyy><iyz>0</iyz>
+          <izz>202.705802</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 1.50500 0 0 0</pose>
+        <geometry><box><size>3.99998 2.06658 3.01000</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.300</mu><mu2>0.300</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/rack_large_empty_a02/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/rack_large_empty_a02/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>0.877 0.877 0.877 1</ambient>
+          <diffuse>0.877 0.877 0.877 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <roughness>0.6500</roughness>
+            <metalness>0.0500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

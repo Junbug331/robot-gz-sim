@@ -1,0 +1,37 @@
+{
+  "asset": "barrier_fence_metal_a02",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/barrier_fence_metal_a02",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    1.2298,
+    0.23,
+    1.0718
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.5,
+  "raw_triangles": 3388,
+  "final_triangles": 3388,
+  "materials": [
+    {
+      "material": "opaque__metal__painted_a",
+      "raw_tris": 3388,
+      "tris": 3388,
+      "albedo_rel": "materials/textures/opaque__metal__painted_a_alb_9c2fb6f825cf.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_a_nor_e200f874d127.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_a_rough_cf714192958f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_a_metal_c7e37bd056a6.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 373837
+}

@@ -1,0 +1,37 @@
+{
+  "asset": "pallet_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/pallet_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    1.2042,
+    0.8004,
+    0.2086
+  ],
+  "collision_shape": "box",
+  "mass_kg": 35.192,
+  "friction_mu": 0.5,
+  "raw_triangles": 2052,
+  "final_triangles": 2052,
+  "materials": [
+    {
+      "material": "opaque__wood__unique_pallet_a",
+      "raw_tris": 2052,
+      "tris": 2052,
+      "albedo_rel": "materials/textures/opaque__wood__unique_pallet_a_alb_ca0fc5235f3c.jpg",
+      "normal_rel": "materials/textures/opaque__wood__unique_pallet_a_nor_c8facc62befb.jpg",
+      "roughness_rel": "materials/textures/opaque__wood__unique_pallet_a_rough_412d555abcda.jpg",
+      "metalness_rel": "materials/textures/opaque__wood__unique_pallet_a_metal_d9cdbb48d0cd.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 267690
+}

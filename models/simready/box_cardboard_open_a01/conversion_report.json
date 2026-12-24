@@ -1,0 +1,85 @@
+{
+  "asset": "box_cardboard_open_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/box_cardboard_open_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.6358,
+    0.5118,
+    0.3024
+  ],
+  "collision_shape": "box",
+  "mass_kg": 16.95,
+  "friction_mu": 0.7,
+  "raw_triangles": 2932,
+  "final_triangles": 2932,
+  "materials": [
+    {
+      "material": "opaque__cardboard__brown_standard_a",
+      "raw_tris": 750,
+      "tris": 750,
+      "albedo_rel": "materials/textures/opaque__cardboard__brown_standard_a_alb_6e7146e7ed8d.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__brown_standard_a_nor_de5530434c05.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__brown_standard_a_rough_73397eab6437.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__cardboard__unique_edges_a",
+      "raw_tris": 812,
+      "tris": 812,
+      "albedo_rel": "materials/textures/opaque__cardboard__unique_edges_a_alb_a6504d3e5d59.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__unique_edges_a_nor_f0f12239165b.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__unique_edges_a_rough_3afcd33c4dd3.jpg",
+      "metalness_rel": "materials/textures/opaque__cardboard__unique_edges_a_metal_4b535dcbc5e7.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__cardboard__white_standard_a",
+      "raw_tris": 1168,
+      "tris": 1168,
+      "albedo_rel": "materials/textures/opaque__cardboard__white_standard_a_alb_ce3fc87502d7.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__white_standard_a_nor_83b5a47fafad.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__white_standard_a_rough_94512f56d5c6.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__paper__unique_decal_a",
+      "raw_tris": 202,
+      "tris": 202,
+      "albedo_rel": "materials/textures/opaque__cardboard__unique_edges_a_alb_a6504d3e5d59.jpg",
+      "normal_rel": "materials/textures/opaque__cardboard__unique_edges_a_nor_f0f12239165b.jpg",
+      "roughness_rel": "materials/textures/opaque__cardboard__unique_edges_a_rough_3afcd33c4dd3.jpg",
+      "metalness_rel": "materials/textures/opaque__cardboard__unique_edges_a_metal_4b535dcbc5e7.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 540779
+}

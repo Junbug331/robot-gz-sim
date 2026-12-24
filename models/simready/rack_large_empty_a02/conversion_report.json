@@ -1,0 +1,53 @@
+{
+  "asset": "rack_large_empty_a02",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/rack_large_empty_a02",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    4.0,
+    2.0666,
+    3.01
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.3,
+  "raw_triangles": 53128,
+  "final_triangles": 8000,
+  "materials": [
+    {
+      "material": "opaque__metal__painted_unique_rack_a",
+      "raw_tris": 44824,
+      "tris": 6750,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_rack_a",
+      "raw_tris": 8304,
+      "tris": 1250,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 698811
+}

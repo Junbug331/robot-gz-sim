@@ -1,0 +1,437 @@
+{
+  "asset": "vehicle_forklift_orange_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/vehicle_forklift_orange_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.8226,
+    1.8853,
+    1.9575
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.7,
+  "raw_triangles": 329976,
+  "final_triangles": 10146,
+  "materials": [
+    {
+      "material": "opaque__metal__painted_unique_forklift_a",
+      "raw_tris": 108552,
+      "tris": 3289,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_forklift_a",
+      "raw_tris": 131412,
+      "tris": 3981,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__paper__unique_forklift_a",
+      "raw_tris": 104,
+      "tris": 32,
+      "albedo_rel": "materials/textures/opaque__paper__unique_forklift_a_alb_4871bea6237b.jpg",
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.5,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__plastic__blue_unique_forklift_a",
+      "raw_tris": 18255,
+      "tris": 553,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.800000011920929,
+        0.18431372940540314,
+        0.0
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__unique_forklift_a",
+      "raw_tris": 2584,
+      "tris": 78,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__unique_forklift_a",
+      "raw_tris": 208,
+      "tris": 32,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__unique_forklift_a",
+      "raw_tris": 216,
+      "tris": 32,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__unique_forklift_a",
+      "raw_tris": 427,
+      "tris": 31,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__painted_unique_forklift_a",
+      "raw_tris": 21004,
+      "tris": 637,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_forklift_a",
+      "raw_tris": 3840,
+      "tris": 116,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_forklift_a",
+      "raw_tris": 3840,
+      "tris": 116,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "trans__glass__clean_a",
+      "raw_tris": 2068,
+      "tris": 62,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__unique_forklift_a",
+      "raw_tris": 2000,
+      "tris": 60,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__blue_unique_forklift_a",
+      "raw_tris": 6282,
+      "tris": 189,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.800000011920929,
+        0.18431372940540314,
+        0.0
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__painted_unique_forklift_a",
+      "raw_tris": 2996,
+      "tris": 90,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_forklift_a",
+      "raw_tris": 3264,
+      "tris": 98,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__paper__unique_forklift_a",
+      "raw_tris": 24,
+      "tris": 24,
+      "albedo_rel": "materials/textures/opaque__paper__unique_forklift_a_alb_4871bea6237b.jpg",
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.5,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__plastic__blue_unique_forklift_a",
+      "raw_tris": 5944,
+      "tris": 180,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.800000011920929,
+        0.18431372940540314,
+        0.0
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__plastic__unique_forklift_a",
+      "raw_tris": 5492,
+      "tris": 166,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_forklift_a",
+      "raw_tris": 5704,
+      "tris": 172,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_forklift_a",
+      "raw_tris": 640,
+      "tris": 32,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_forklift_a",
+      "raw_tris": 640,
+      "tris": 32,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_forklift_a",
+      "raw_tris": 1360,
+      "tris": 41,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_forklift_a",
+      "raw_tris": 880,
+      "tris": 31,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_forklift_a",
+      "raw_tris": 1360,
+      "tris": 40,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_forklift_a",
+      "raw_tris": 880,
+      "tris": 32,
+      "albedo_rel": null,
+      "normal_rel": null,
+      "roughness_rel": null,
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 1290988
+}

@@ -1,0 +1,277 @@
+{
+  "asset": "palletJack_lowProfile_a01",
+  "source_url": "https://huggingface.co/datasets/nvidia/simready-assets/tree/main/palletJack_lowProfile_a01",
+  "license": "CC-BY-4.0",
+  "static": true,
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "bbox_xyz_m": [
+    0.6531,
+    1.6297,
+    1.2737
+  ],
+  "collision_shape": "box",
+  "mass_kg": 120.0,
+  "friction_mu": 0.3,
+  "raw_triangles": 180737,
+  "final_triangles": 8541,
+  "materials": [
+    {
+      "material": "opaque__metal__painted_unique_a",
+      "raw_tris": 10240,
+      "tris": 504,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_a",
+      "raw_tris": 1440,
+      "tris": 172,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_a",
+      "raw_tris": 5760,
+      "tris": 254,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_a",
+      "raw_tris": 1664,
+      "tris": 140,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_a",
+      "raw_tris": 5760,
+      "tris": 254,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_a",
+      "raw_tris": 1664,
+      "tris": 140,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__rubber__unique_a",
+      "raw_tris": 2880,
+      "tris": 126,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__painted_unique_a",
+      "raw_tris": 846,
+      "tris": 36,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__painted_unique_a",
+      "raw_tris": 9204,
+      "tris": 656,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_a",
+      "raw_tris": 14632,
+      "tris": 648,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__paper__unique_decal_a",
+      "raw_tris": 2,
+      "tris": 2,
+      "albedo_rel": "materials/textures/opaque__paper__unique_decal_a_alb_fa7b38330068.jpg",
+      "normal_rel": "materials/textures/opaque__paper__unique_decal_a_nor_372167cf4dfc.jpg",
+      "roughness_rel": "materials/textures/opaque__paper__unique_decal_a_rough_11207e047bb7.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__metal__painted_unique_a",
+      "raw_tris": 72902,
+      "tris": 3226,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_a",
+      "raw_tris": 10378,
+      "tris": 458,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__paper__unique_decal_a",
+      "raw_tris": 8,
+      "tris": 8,
+      "albedo_rel": "materials/textures/opaque__paper__unique_decal_a_alb_fa7b38330068.jpg",
+      "normal_rel": "materials/textures/opaque__paper__unique_decal_a_nor_372167cf4dfc.jpg",
+      "roughness_rel": "materials/textures/opaque__paper__unique_decal_a_rough_11207e047bb7.jpg",
+      "metalness_rel": null,
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.0
+    },
+    {
+      "material": "opaque__metal__painted_unique_a",
+      "raw_tris": 19377,
+      "tris": 857,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    },
+    {
+      "material": "opaque__metal__unique_a",
+      "raw_tris": 23980,
+      "tris": 1060,
+      "albedo_rel": "materials/textures/opaque__metal__painted_unique_a_alb_8b57cda89e7a.jpg",
+      "normal_rel": "materials/textures/opaque__metal__painted_unique_a_nor_754cf71addd2.jpg",
+      "roughness_rel": "materials/textures/opaque__metal__painted_unique_a_rough_ad650a36051f.jpg",
+      "metalness_rel": "materials/textures/opaque__metal__painted_unique_a_metal_3f911d8a459a.jpg",
+      "diffuse_rgb": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "roughness": 0.65,
+      "metalness": 0.05
+    }
+  ],
+  "converted_bytes": 1141791
+}

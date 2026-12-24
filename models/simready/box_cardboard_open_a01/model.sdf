@@ -1,0 +1,97 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (box_cardboard_open_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="box_cardboard_open_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.15119 0 0 0</pose>
+        <mass>16.9496</mass>
+        <inertia>
+          <ixx>0.499198</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>0.700088</iyy><iyz>0</iyz>
+          <izz>0.940993</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.15119 0 0 0</pose>
+        <geometry><box><size>0.63578 0.51185 0.30238</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.700</mu><mu2>0.700</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__brown_standard_a_alb_6e7146e7ed8d.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__brown_standard_a_nor_de5530434c05.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__brown_standard_a_rough_73397eab6437.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_alb_a6504d3e5d59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_nor_f0f12239165b.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_rough_3afcd33c4dd3.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_metal_4b535dcbc5e7.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__white_standard_a_alb_ce3fc87502d7.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__white_standard_a_nor_83b5a47fafad.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__white_standard_a_rough_94512f56d5c6.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_03">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/meshes/part_03.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_alb_a6504d3e5d59.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_nor_f0f12239165b.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_rough_3afcd33c4dd3.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/box_cardboard_open_a01/materials/textures/opaque__cardboard__unique_edges_a_metal_4b535dcbc5e7.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

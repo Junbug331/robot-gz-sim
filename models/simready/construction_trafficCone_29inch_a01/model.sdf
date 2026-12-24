@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (construction_trafficCone_29inch_a01, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="construction_trafficCone_29inch_a01">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.37540 0 0 0</pose>
+        <mass>25.8944</mass>
+        <inertia>
+          <ixx>1.512488</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>1.512488</iyy><iyz>0</iyz>
+          <izz>0.592245</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.37540 0 0 0</pose>
+        <geometry><cylinder><radius>0.21388</radius><length>0.75079</length></cylinder></geometry>
+        <surface>
+          <friction><ode><mu>0.800</mu><mu2>0.800</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_6fb7a62b0d85.png</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_c442a221419c.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_90f0cf5b1413.jpg</roughness_map>
+            <metalness_map>file:///opt/gazebo_sim/models/simready/construction_trafficCone_29inch_a01/materials/textures/m_opaque__plastic__construction_trafficCone_29in_0f9dd26384ed.jpg</metalness_map>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

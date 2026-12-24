@@ -1,0 +1,79 @@
+<?xml version="1.0"?>
+<!-- Converted offline from NVIDIA SimReady (crate_plywood_a04, CC-BY-4.0) via simready_to_gazebo.py -->
+<sdf version="1.9">
+  <model name="crate_plywood_a04">
+    <static>true</static>
+    <link name="body">
+      <inertial>
+        <pose>0 0 0.23617 0 0 0</pose>
+        <mass>120.0000</mass>
+        <inertia>
+          <ixx>17.089396</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>17.000521</iyy><iyz>0</iyz>
+          <izz>29.627914</izz>
+        </inertia>
+      </inertial>
+      <collision name="primitive_col">
+        <pose>0 0 0.23617 0 0 0</pose>
+        <geometry><box><size>1.21530 1.21895 0.47233</size></box></geometry>
+        <surface>
+          <friction><ode><mu>0.610</mu><mu2>0.610</mu2></ode></friction>
+        </surface>
+      </collision>
+      <visual name="vis_00">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/meshes/part_00.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__metal__aluminium_brushed_standard_a_alb_d6ae2cac6711.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__metal__aluminium_brushed_standard_a_nor_06100b6f6022.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__metal__aluminium_brushed_standard_a_roug_c23e4b1e226a.jpg</roughness_map>
+            <metalness>0.6500</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_01">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/meshes/part_01.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__wood__unique_base_a_alb_9538676b15e5.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__wood__unique_base_a_nor_6c7ea5af78f1.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__wood__unique_base_a_rough_7db64288835b.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="vis_02">
+        <geometry>
+          <mesh><uri>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/meshes/part_02.obj</uri></mesh>
+        </geometry>
+        <material>
+          <ambient>1.000 1.000 1.000 1</ambient>
+          <diffuse>1.000 1.000 1.000 1</diffuse>
+          <specular>0.15 0.15 0.15 1</specular>
+          <pbr>
+            <metal>
+            <albedo_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__wood__unique_planks_a_alb_610be9cd4a65.jpg</albedo_map>
+            <normal_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__wood__unique_planks_a_nor_e719b6e67be0.jpg</normal_map>
+            <roughness_map>file:///opt/gazebo_sim/models/simready/crate_plywood_a04/materials/textures/opaque__wood__unique_planks_a_rough_fa04faee8533.jpg</roughness_map>
+            <metalness>0.0000</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

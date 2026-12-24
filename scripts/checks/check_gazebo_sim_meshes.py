@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Census law: every mesh used by robot-gz-sim lives inside models/, is valid binary STL
-or Collada DAE, matches deterministic generators, and carries zero forbidden CAD copies.
+"""Census law: every mesh used by robot-gz-sim lives inside models/, is valid binary STL,
+Collada DAE, or Wavefront OBJ, matches deterministic generators, and carries zero forbidden CAD copies.
 
 Usage:
   check_gazebo_sim_meshes.py [--module-root <path>] [--skip-determinism] [--selftest]
@@ -113,6 +113,70 @@ def verify_collada_dae(path: Path, models_root: Path) -> str | None:
     return None
 
 
+def verify_wavefront_obj(path: Path, models_root: Path) -> str | None:
+    if not path.is_file():
+        return f"missing Wavefront OBJ file: {path}"
+    if path.stat().st_size == 0:
+        return f"empty Wavefront OBJ file: {path}"
+    v_count = 0
+    f_count = 0
+    mn = [math.inf, math.inf, math.inf]
+    mx = [-math.inf, -math.inf, -math.inf]
+    try:
+        with path.open("r", encoding="utf-8", errors="strict") as fh:
+            for lineno, raw in enumerate(fh, start=1):
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("v "):
+                    parts = line.split()
+                    if len(parts) < 4:
+                        return f"malformed vertex at {path}:{lineno}"
+                    try:
+                        x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
+                    except ValueError:
+                        return f"non-numeric vertex at {path}:{lineno}"
+                    if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
+                        return f"non-finite vertex at {path}:{lineno}"
+                    v_count += 1
+                    for axis, coord in enumerate((x, y, z)):
+                        if coord < mn[axis]:
+                            mn[axis] = coord
+                        if coord > mx[axis]:
+                            mx[axis] = coord
+                elif line.startswith("f "):
+                    parts = line.split()[1:]
+                    if len(parts) < 3:
+                        return f"degenerate face (<3 verts) at {path}:{lineno}"
+                    for tok in parts:
+                        v_str = tok.split("/", 1)[0]
+                        try:
+                            vi = int(v_str)
+                        except ValueError:
+                            return f"invalid face vertex index {tok!r} at {path}:{lineno}"
+                        if vi == 0 or (vi > 0 and vi > v_count) or (vi < 0 and -vi > v_count):
+                            return f"out-of-range face vertex index {vi} (v_count={v_count}) at {path}:{lineno}"
+                    f_count += 1
+                elif line.startswith("mtllib "):
+                    mtl_ref = line[len("mtllib ") :].strip()
+                    if not mtl_ref or mtl_ref.startswith(("http://", "https://", "file://", "/")):
+                        return f"OBJ mtllib must be local relative path, got {mtl_ref!r}: {path}"
+                    mtl_path = (path.parent / mtl_ref).resolve()
+                    try:
+                        mtl_path.relative_to(models_root)
+                    except ValueError:
+                        return f"OBJ mtllib {mtl_ref!r} escapes models/: {path}"
+                    if not mtl_path.is_file() or mtl_path.stat().st_size == 0:
+                        return f"missing or empty OBJ mtllib {mtl_ref!r} -> {mtl_path}: {path}"
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"unreadable Wavefront OBJ {path}: {exc}"
+    if v_count < 3 or f_count < 1:
+        return f"Wavefront OBJ has insufficient geometry (verts={v_count}, faces={f_count}): {path}"
+    if max(mx[a] - mn[a] for a in range(3)) <= 1e-9:
+        return f"degenerate zero-extent Wavefront OBJ: {path}"
+    return None
+
+
 def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list[str], dict[str, int]]:
     problems: list[str] = []
     counts = {"files_scanned": 0, "mesh_refs": 0, "unique_stls": 0}
@@ -167,6 +231,8 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
                         err = verify_binary_stl(disk_path)
                     elif suffix == ".dae":
                         err = verify_collada_dae(disk_path, models_root)
+                    elif suffix == ".obj":
+                        err = verify_wavefront_obj(disk_path, models_root)
                     else:
                         err = f"unsupported mesh extension {suffix!r}: {disk_path}"
                     if err:
@@ -187,6 +253,10 @@ def scan_module(module_root: Path, check_determinism: bool = True) -> tuple[list
         err = verify_collada_dae(dae_path, models_root)
         if err:
             problems.append(f"DAE_CORRUPT {dae_path.relative_to(module_root).as_posix()}: {err}")
+    for obj_path in sorted(models_root.rglob("*.obj")):
+        err = verify_wavefront_obj(obj_path, models_root)
+        if err:
+            problems.append(f"OBJ_CORRUPT {obj_path.relative_to(module_root).as_posix()}: {err}")
 
     # 3. Verify trolley_visuals.py deterministic regeneration matches committed models/trolley_cart/meshes/.
     trolley_gen = models_root / "trolley_cart" / "trolley_visuals.py"
