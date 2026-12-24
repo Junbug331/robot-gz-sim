@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Primitive-collision rolltainer pick room (preset=real_rack_rig1224: Opt-in real divider rack rolltainer with wider caster silhouette from 2026-12-24 rig Cycle 1 recording (0.145 m wheel diam, 0.050 m tread, 0.110 m fork chord, brake lugs; underside_z=0.180 m and 4 swivel casters unchanged)). -->
+<!-- Primitive-collision rolltainer pick room (preset=real_rack_rig1224: Opt-in real divider rack rolltainer with wider caster silhouette from 2026-12-24 rig Cycle 1 recording (0.145 m wheel diam, 0.050 m tread, 0.110 m fork chord, brake lugs, swivel_seed=1224; underside_z=0.180 m and 4 swivel casters unchanged)). -->
 <sdf version="1.9">
   <world name="rolltainer_real_rack_rig1224">
     <!-- rig_pose_spec: spawn_x=0.0000 spawn_y=0.0000 spawn_z=0.0200 spawn_yaw=0.000000 lift_height_m=0.0000 -->
@@ -343,7 +343,7 @@
         </visual>
       </link>
       <link name="caster_0_swivel">
-        <pose>-0.7000 -0.2400 0.1800 0 0 0.00000</pose>
+        <pose>-0.7000 -0.2400 0.1800 0 0 -2.48934</pose>
         <inertial>
           <pose>-0.0225 0 -0.0484 0 0 0</pose>
           <mass>0.500</mass>
@@ -412,7 +412,7 @@
       </joint>
 
       <link name="caster_0_wheel">
-        <pose>-0.7450 -0.2400 0.0725 0 0 0.00000</pose>
+        <pose>-0.6642 -0.2127 0.0725 0 0 -2.48934</pose>
         <inertial>
           <mass>0.500</mass>
           <inertia>
@@ -469,7 +469,7 @@
         </axis>
       </joint>
       <link name="caster_1_swivel">
-        <pose>-0.7000 0.2400 0.1800 0 0 0.00000</pose>
+        <pose>-0.7000 0.2400 0.1800 0 0 1.31327</pose>
         <inertial>
           <pose>-0.0225 0 -0.0484 0 0 0</pose>
           <mass>0.500</mass>
@@ -538,7 +538,7 @@
       </joint>
 
       <link name="caster_1_wheel">
-        <pose>-0.7450 0.2400 0.0725 0 0 0.00000</pose>
+        <pose>-0.7115 0.1965 0.0725 0 0 1.31327</pose>
         <inertial>
           <mass>0.500</mass>
           <inertia>
@@ -595,7 +595,7 @@
         </axis>
       </joint>
       <link name="caster_2_swivel">
-        <pose>0.7000 -0.2400 0.1800 0 0 0.00000</pose>
+        <pose>0.7000 -0.2400 0.1800 0 0 -0.74120</pose>
         <inertial>
           <pose>-0.0225 0 -0.0484 0 0 0</pose>
           <mass>0.500</mass>
@@ -664,7 +664,7 @@
       </joint>
 
       <link name="caster_2_wheel">
-        <pose>0.6550 -0.2400 0.0725 0 0 0.00000</pose>
+        <pose>0.6668 -0.2096 0.0725 0 0 -0.74120</pose>
         <inertial>
           <mass>0.500</mass>
           <inertia>
@@ -721,7 +721,7 @@
         </axis>
       </joint>
       <link name="caster_3_swivel">
-        <pose>0.7000 0.2400 0.1800 0 0 0.00000</pose>
+        <pose>0.7000 0.2400 0.1800 0 0 1.90830</pose>
         <inertial>
           <pose>-0.0225 0 -0.0484 0 0 0</pose>
           <mass>0.500</mass>
@@ -790,7 +790,7 @@
       </joint>
 
       <link name="caster_3_wheel">
-        <pose>0.6550 0.2400 0.0725 0 0 0.00000</pose>
+        <pose>0.7149 0.1975 0.0725 0 0 1.90830</pose>
         <inertial>
           <mass>0.500</mass>
           <inertia>

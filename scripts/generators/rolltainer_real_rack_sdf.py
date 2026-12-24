@@ -1187,20 +1187,21 @@ def build_rolltainer_validation_worlds(
     }
 
 
-def build_lifter_rig_1224_world(check_meshes: bool = True) -> str:
-    """Build opt-in real-rack variant with wider rig-1224 caster silhouette (underside_z=0.180 m unchanged)."""
+def build_lifter_rig_1224_world(swivel_seed: int = 1224, check_meshes: bool = True) -> str:
+    """Build opt-in real-rack variant with wider rig-1224 caster silhouette and per-seed swivel angles."""
     return render_real_rack_world_sdf(
         preset_name="real_rack_rig1224",
         preset_description=(
             "Opt-in real divider rack rolltainer with wider caster silhouette from 2026-12-24 rig "
-            "Cycle 1 recording (0.145 m wheel diam, 0.050 m tread, 0.110 m fork chord, brake lugs; "
-            "underside_z=0.180 m and 4 swivel casters unchanged)"
+            f"Cycle 1 recording (0.145 m wheel diam, 0.050 m tread, 0.110 m fork chord, brake lugs, "
+            f"swivel_seed={swivel_seed}; underside_z=0.180 m and 4 swivel casters unchanged)"
         ),
         cart_x_m=1.500,
         cart_y_m=0.000,
         cart_yaw_rad=math.pi / 2.0,
         caster_z_offset_m=0.0,
         cart_params=RIG_1224_REAL_RACK,
+        swivel_seed=swivel_seed,
         check_meshes=check_meshes,
         robot_spawn_xyz=(0.0, 0.0, 0.02),
         robot_spawn_yaw_rad=0.0,
@@ -1224,12 +1225,20 @@ def main(argv: list[str] | None = None) -> int:
         default="all",
         help="Scene stem to write (default: all)",
     )
+    parser.add_argument(
+        "--swivel-seed",
+        type=int,
+        default=1224,
+        help="Deterministic swivel yaw RNG seed for rolltainer_real_rack_rig1224 (default: 1224)",
+    )
     args = parser.parse_args(argv)
     worlds = build_rolltainer_validation_worlds()
     if args.scene == "rolltainer_real_rack_rig1224":
-        selected = [("rolltainer_real_rack_rig1224", build_lifter_rig_1224_world())]
+        selected = [("rolltainer_real_rack_rig1224", build_lifter_rig_1224_world(swivel_seed=args.swivel_seed))]
     elif args.scene == "all":
-        selected = list(worlds.items()) + [("rolltainer_real_rack_rig1224", build_lifter_rig_1224_world())]
+        selected = list(worlds.items()) + [
+            ("rolltainer_real_rack_rig1224", build_lifter_rig_1224_world(swivel_seed=args.swivel_seed))
+        ]
     else:
         selected = [(args.scene, worlds[args.scene])]
     args.out_dir.mkdir(parents=True, exist_ok=True)
