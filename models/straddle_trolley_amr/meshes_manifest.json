@@ -1,0 +1,235 @@
+{
+  "asset": "equipment_robot_trolley_a01",
+  "license": "CC-BY-4.0",
+  "parts": {
+    "chassis": [
+      {
+        "file": "meshes/chassis_u1001.obj",
+        "tile": 1001,
+        "raw_tris": 114157,
+        "out_tris": 4705,
+        "bytes": 616850
+      },
+      {
+        "file": "meshes/chassis_u1002.obj",
+        "tile": 1002,
+        "raw_tris": 246246,
+        "out_tris": 10148,
+        "bytes": 1248770
+      },
+      {
+        "file": "meshes/chassis_u1003.obj",
+        "tile": 1003,
+        "raw_tris": 153755,
+        "out_tris": 6337,
+        "bytes": 797851
+      },
+      {
+        "file": "meshes/chassis_u1004.obj",
+        "tile": 1004,
+        "raw_tris": 120686,
+        "out_tris": 4974,
+        "bytes": 612121
+      },
+      {
+        "file": "meshes/chassis_u1005.obj",
+        "tile": 1005,
+        "raw_tris": 98474,
+        "out_tris": 4058,
+        "bytes": 474805
+      },
+      {
+        "file": "meshes/chassis_u1006.obj",
+        "tile": 1006,
+        "raw_tris": 140126,
+        "out_tris": 5775,
+        "bytes": 751717
+      }
+    ],
+    "safetypad": [
+      {
+        "file": "meshes/safetypad_u1001.obj",
+        "tile": 1001,
+        "raw_tris": 5528,
+        "out_tris": 80,
+        "bytes": 8730
+      },
+      {
+        "file": "meshes/safetypad_u1002.obj",
+        "tile": 1002,
+        "raw_tris": 4002,
+        "out_tris": 80,
+        "bytes": 10036
+      },
+      {
+        "file": "meshes/safetypad_u1003.obj",
+        "tile": 1003,
+        "raw_tris": 1694,
+        "out_tris": 80,
+        "bytes": 8091
+      },
+      {
+        "file": "meshes/safetypad_u1004.obj",
+        "tile": 1004,
+        "raw_tris": 1510544,
+        "out_tris": 5944,
+        "bytes": 467639
+      },
+      {
+        "file": "meshes/safetypad_u1005.obj",
+        "tile": 1005,
+        "raw_tris": 3012,
+        "out_tris": 80,
+        "bytes": 8084
+      }
+    ],
+    "wheel_unit": [
+      {
+        "file": "meshes/wheel_unit_u1001.obj",
+        "tile": 1001,
+        "raw_tris": 4557,
+        "out_tris": 203,
+        "bytes": 29578
+      },
+      {
+        "file": "meshes/wheel_unit_u1002.obj",
+        "tile": 1002,
+        "raw_tris": 4203,
+        "out_tris": 187,
+        "bytes": 26383
+      },
+      {
+        "file": "meshes/wheel_unit_u1003.obj",
+        "tile": 1003,
+        "raw_tris": 10056,
+        "out_tris": 448,
+        "bytes": 55393
+      },
+      {
+        "file": "meshes/wheel_unit_u1004.obj",
+        "tile": 1004,
+        "raw_tris": 4923,
+        "out_tris": 220,
+        "bytes": 25404
+      },
+      {
+        "file": "meshes/wheel_unit_u1005.obj",
+        "tile": 1005,
+        "raw_tris": 28264,
+        "out_tris": 1260,
+        "bytes": 148357
+      },
+      {
+        "file": "meshes/wheel_unit_u1006.obj",
+        "tile": 1006,
+        "raw_tris": 19757,
+        "out_tris": 881,
+        "bytes": 111140
+      }
+    ],
+    "mast_left": [
+      {
+        "file": "meshes/mast_left_u1007.obj",
+        "tile": 1007,
+        "raw_tris": 48949,
+        "out_tris": 4032,
+        "bytes": 489815
+      },
+      {
+        "file": "meshes/mast_left_u1008.obj",
+        "tile": 1008,
+        "raw_tris": 35654,
+        "out_tris": 2937,
+        "bytes": 345349
+      },
+      {
+        "file": "meshes/mast_left_u1009.obj",
+        "tile": 1009,
+        "raw_tris": 36787,
+        "out_tris": 3030,
+        "bytes": 400217
+      }
+    ],
+    "mast_right": [
+      {
+        "file": "meshes/mast_right_u1007.obj",
+        "tile": 1007,
+        "raw_tris": 48949,
+        "out_tris": 4031,
+        "bytes": 492660
+      },
+      {
+        "file": "meshes/mast_right_u1008.obj",
+        "tile": 1008,
+        "raw_tris": 35654,
+        "out_tris": 2936,
+        "bytes": 344373
+      },
+      {
+        "file": "meshes/mast_right_u1009.obj",
+        "tile": 1009,
+        "raw_tris": 36787,
+        "out_tris": 3030,
+        "bytes": 402310
+      }
+    ],
+    "clamps_left": [
+      {
+        "file": "meshes/clamps_left_u1007.obj",
+        "tile": 1007,
+        "raw_tris": 40976,
+        "out_tris": 1630,
+        "bytes": 209216
+      },
+      {
+        "file": "meshes/clamps_left_u1008.obj",
+        "tile": 1008,
+        "raw_tris": 39695,
+        "out_tris": 1579,
+        "bytes": 207928
+      },
+      {
+        "file": "meshes/clamps_left_u1009.obj",
+        "tile": 1009,
+        "raw_tris": 70173,
+        "out_tris": 2791,
+        "bytes": 373688
+      }
+    ],
+    "clamps_right": [
+      {
+        "file": "meshes/clamps_right_u1007.obj",
+        "tile": 1007,
+        "raw_tris": 40976,
+        "out_tris": 1630,
+        "bytes": 211024
+      },
+      {
+        "file": "meshes/clamps_right_u1008.obj",
+        "tile": 1008,
+        "raw_tris": 39695,
+        "out_tris": 1579,
+        "bytes": 209194
+      },
+      {
+        "file": "meshes/clamps_right_u1009.obj",
+        "tile": 1009,
+        "raw_tris": 70173,
+        "out_tris": 2791,
+        "bytes": 374414
+      }
+    ]
+  },
+  "used_tiles": [
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009
+  ],
+  "total_bytes": 10516200
+}

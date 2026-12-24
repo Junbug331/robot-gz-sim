@@ -1,0 +1,120 @@
+model_schema_version: 1
+model: straddle_trolley_amr
+kind: straddle_amr
+disclaimer: "Visual shell & dimensions from NVIDIA SimReady equipment_robot_trolley_a01 (CC-BY-4.0); dynamics & sensor defaults are engineering baselines until real hardware recordings exist."
+capabilities:
+  can_lift_deck: true
+  has_arm: false
+  calibrated_lidar_mounts: true
+geometry:
+  wheel_base_m: 1.446
+  wheel_radius_m: 0.1005
+  hull_length_m: 1.506
+  hull_width_m: 1.531
+  overall_width_m: 1.682
+  overall_height_m: 2.361
+  footprint_length_m: 1.506
+  footprint_width_m: 1.682
+  straddle_bay_width_m: 0.796
+  straddle_bay_depth_m: 0.432
+  mast_inner_clearance_m: 1.182
+  mast_inward_stroke_m: 0.270
+  lift_deck_stroke_m: 0.880
+limits:
+  max_wheel_speed_rad_s: 15.0
+  default_stop_decel_rad_s2: 14.0
+  max_watchdog_stop_s: 1.326
+sensors:
+  lidar_0:
+    model: sick_tim571
+    upside_down: false
+    fov_deg: 270.0
+    angular_resolution_deg: 0.3333
+    rate_hz: 15.0
+    beams: 811
+    min_range_m: 0.05
+    max_range_m: 25.0
+    range_noise_std_m: 0.003
+    range_noise_per_m: 0.0004
+    range_bias_rw_std: 0.000018
+    range_bias_corr_time_s: 1200.0
+    mount_xyz_m: [0.755, 0.745, 0.260]
+    mount_yaw_rad: 0.785398
+  lidar_1:
+    model: sick_tim571
+    upside_down: false
+    fov_deg: 270.0
+    angular_resolution_deg: 0.3333
+    rate_hz: 15.0
+    beams: 811
+    min_range_m: 0.05
+    max_range_m: 25.0
+    range_noise_std_m: 0.003
+    range_noise_per_m: 0.0004
+    range_bias_rw_std: 0.000018
+    range_bias_corr_time_s: 1200.0
+    mount_xyz_m: [-0.755, -0.745, 0.260]
+    mount_yaw_rad: -2.356194
+  imu:
+    model: wt901
+    rate_hz: 100.0
+    stamp_latency_s: 0.011
+    mount_xyz_m: [0.0, 0.0, 0.345]
+    mount_rpy_rad: [0.0, 0.0, 0.0]
+  front_depth:
+    model: realsense_d455
+    topic: /depth_0/image
+    cols: 64
+    rows: 48
+    fov_h_deg: 75.0
+    fov_v_deg: 62.0
+    min_depth_m: 0.35
+    max_depth_m: 6.0
+    rate_hz: 30.0
+    mount_xyz_m: [0.335, 0.0, 0.270]
+    mount_rpy_deg: [0.0, 0.0, 0.0]
+  back_depth:
+    model: realsense_d455
+    topic: /depth_1/image
+    cols: 64
+    rows: 48
+    fov_h_deg: 75.0
+    fov_v_deg: 62.0
+    min_depth_m: 0.35
+    max_depth_m: 6.0
+    rate_hz: 30.0
+    mount_xyz_m: [-0.335, 0.0, 0.270]
+    mount_rpy_deg: [0.0, 0.0, 180.0]
+profile_model_stl: model.stl
+meshes:
+  - model.stl
+  - meshes/chassis_u1001.obj
+  - meshes/chassis_u1002.obj
+  - meshes/chassis_u1003.obj
+  - meshes/chassis_u1004.obj
+  - meshes/chassis_u1005.obj
+  - meshes/chassis_u1006.obj
+  - meshes/safetypad_u1001.obj
+  - meshes/safetypad_u1002.obj
+  - meshes/safetypad_u1003.obj
+  - meshes/safetypad_u1004.obj
+  - meshes/safetypad_u1005.obj
+  - meshes/wheel_unit_u1001.obj
+  - meshes/wheel_unit_u1002.obj
+  - meshes/wheel_unit_u1003.obj
+  - meshes/wheel_unit_u1004.obj
+  - meshes/wheel_unit_u1005.obj
+  - meshes/wheel_unit_u1006.obj
+  - meshes/mast_left_u1007.obj
+  - meshes/mast_left_u1008.obj
+  - meshes/mast_left_u1009.obj
+  - meshes/mast_right_u1007.obj
+  - meshes/mast_right_u1008.obj
+  - meshes/mast_right_u1009.obj
+  - meshes/clamps_left_u1007.obj
+  - meshes/clamps_left_u1008.obj
+  - meshes/clamps_left_u1009.obj
+  - meshes/clamps_right_u1007.obj
+  - meshes/clamps_right_u1008.obj
+  - meshes/clamps_right_u1009.obj
+  - ../common/meshes/wt901_housing.stl
