@@ -30,9 +30,8 @@ from typing import Any
 
 import numpy as np
 
-# GZS1 lidar wire protocol
-_GZS1_MAGIC = b"GZS1"
-_GZS1_HDR = struct.Struct("<4sHHqqffffIi")
+sys.path.insert(0, "/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/scripts")
+import gzs1_wire  # type: ignore  # noqa: E402
 
 SIM_MOUNTS = {
     0: (-0.592210, 0.313885, 0.783978),
@@ -41,18 +40,14 @@ SIM_MOUNTS = {
 
 
 def decode_gzs1_lidar(pkt: bytes) -> tuple[int, np.ndarray, np.ndarray] | None:
-    if len(pkt) < _GZS1_HDR.size:
+    try:
+        dec = gzs1_wire.decode_lidar_scan(pkt)
+    except Exception:
         return None
-    magic, sid, _flags, _s_ns, _e_ns, _amin, _ainc, _rmin, _rmax, _sdir, n = _GZS1_HDR.unpack_from(pkt, 0)
-    if magic != _GZS1_MAGIC or n < 10:
-        return None
-    off = _GZS1_HDR.size
-    if len(pkt) < off + n * 8:
-        return None
-    ranges = np.frombuffer(pkt, dtype="<f4", count=n, offset=off).astype(np.float64)
-    inten = np.frombuffer(pkt, dtype="<f4", count=n, offset=off + 4 * n).astype(np.float64)
+    ranges = np.asarray(dec["ranges"], dtype=np.float64)
+    inten = np.asarray(dec["intensities"], dtype=np.float64) if dec["intensities"] else np.zeros_like(ranges)
     ranges = np.where(np.isfinite(ranges) & (ranges >= 0.05) & (ranges <= 25.0), ranges, 0.0)
-    return int(sid), ranges, inten
+    return int(dec["sensor_id"]), ranges, inten
 
 
 def build_rm1_world_sdf(base_world_path: Path, out_path: Path) -> None:
@@ -99,12 +94,10 @@ def collect_session(
     env["GAZEBO_SIM_SEED"] = str(seed)
 
     cmd = [
-        "bash", "-lc",
-        f"source /opt/ros/*/setup.bash && source /opt/gazebo_sim/ros2_ws/install/setup.bash && "
-        f"ros2 launch gazebo_sim_bridge ros2_standard_sim.launch.py "
-        f"robot:=lifter_amr world:={world_path} headless:=true transport_mode:=gzs1 "
-        f"enable_depth:=false enable_cameras:=false realism:={realism} sim_seed:={seed} "
-        f"spawn_x:={spawn_x} spawn_y:={spawn_y} spawn_yaw:={spawn_yaw}",
+        "ros2", "launch", "gazebo_sim_bridge", "ros2_standard_sim.launch.py",
+        "robot:=lifter_amr", f"world:={world_path}", "headless:=true", "transport_mode:=gzs1",
+        "enable_depth:=false", "enable_cameras:=false", f"realism:={realism}", f"sim_seed:={seed}",
+        f"spawn_x:={spawn_x}", f"spawn_y:={spawn_y}", f"spawn_yaw:={spawn_yaw}",
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, preexec_fn=os.setsid)
 
@@ -128,10 +121,11 @@ def collect_session(
     i_still = {0: [], 1: []}
     r_move = {0: [], 1: []}
     i_move = {0: [], 1: []}
+    cmd_seq = [0]
 
     def send_wheel(vl_radps: float, vr_radps: float) -> None:
-        # GZS1 wheel cmd: magic 4s, seq u64, stamp_ns i64, left_radps f32, right_radps f32
-        pkt = struct.pack("<4sQqff", b"GZW1", 0, time.monotonic_ns(), float(vl_radps), float(vr_radps))
+        cmd_seq[0] += 1
+        pkt = gzs1_wire.encode_wheel_cmd(cmd_seq[0], True, float(vl_radps), float(vr_radps), watchdog_ms=400)
         try:
             push_cmd.send(pkt, flags=zmq.NOBLOCK)
         except zmq.Again:
