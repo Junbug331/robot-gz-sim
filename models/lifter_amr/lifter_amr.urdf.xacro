@@ -72,6 +72,7 @@
   <xacro:arg name="lidar_ghost_log_path" default=""/>
   <xacro:arg name="caster_stray_speckles" default="false"/>
   <xacro:arg name="wheel_state_rate_hz" default="100.0"/>
+  <xacro:arg name="wheel_vel_filter_tau_s" default="0.0"/>
   <xacro:arg name="wheel_async_dual_clock_hz" default="0.0"/>
   <xacro:arg name="wheel_async_right_phase_s" default="-1.0"/>
   <xacro:arg name="wheel_async_clock_drift_ppm" default="100.0"/>
@@ -628,6 +629,7 @@
       <fault_overtemp_stop>$(arg fault_overtemp_stop)</fault_overtemp_stop>
       <yaw_rate_slip_quad>${0.0 if zs else float('$(arg wheel_yaw_rate_slip_quad)')}</yaw_rate_slip_quad>
       <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
+      <vel_filter_tau_s>${0.0 if zs else float('$(arg wheel_vel_filter_tau_s)')}</vel_filter_tau_s>
       <wheel_async_dual_clock_hz>${0.0 if zs else float('$(arg wheel_async_dual_clock_hz)')}</wheel_async_dual_clock_hz>
       <wheel_async_right_phase_s>$(arg wheel_async_right_phase_s)</wheel_async_right_phase_s>
       <wheel_async_clock_drift_ppm>$(arg wheel_async_clock_drift_ppm)</wheel_async_clock_drift_ppm>

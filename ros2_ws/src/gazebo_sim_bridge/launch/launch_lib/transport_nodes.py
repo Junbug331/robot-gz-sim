@@ -276,6 +276,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("d455_glare_dropout_prob", default_value=""),
         DeclareLaunchArgument("d455_far_dropout_prob", default_value=""),
         DeclareLaunchArgument("wheel_state_rate_hz", default_value=""),
+        DeclareLaunchArgument("wheel_vel_filter_tau_s", default_value=""),
         DeclareLaunchArgument("realism", default_value=""),
         DeclareLaunchArgument("imu_vib_accel_per_mps", default_value=""),
         DeclareLaunchArgument("imu_vib_gyro_per_mps", default_value=""),

@@ -21,7 +21,13 @@ _PARAMS_DIR = _SIM_ROOT / "models" / "lifter_amr"
 if str(_PARAMS_DIR) not in sys.path:
     sys.path.insert(0, str(_PARAMS_DIR))
 
-from rig_params import DEFAULT_REAL_RACK, DEFAULT_RIG, REAL_MEASURED_1350X490_RACK, RealRackParams  # noqa: E402
+from rig_params import (  # noqa: E402
+    DEFAULT_REAL_RACK,
+    DEFAULT_RIG,
+    REAL_MEASURED_1350X490_RACK,
+    RIG_1224_REAL_RACK,
+    RealRackParams,
+)
 
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 
@@ -313,6 +319,7 @@ def render_real_rack_model_xml(
     bolster_outer_wid_m: float | None = None,
     frame_contact_mu: float = 1.4,
     brake_lug_casters: tuple[int, ...] | list[int] | None = None,
+    caster_profile: str = "legacy",
 ) -> str:
     """Render the dynamic <model name='rolltainer_0'> XML for the real divider rack cart."""
     for name, val in (
@@ -333,6 +340,10 @@ def render_real_rack_model_xml(
             )
     if caster_z_offset_m < 0.0 or caster_z_offset_m > 0.5:
         raise ValueError(f"caster_z_offset_m={caster_z_offset_m} must lie in [0.0, 0.5]")
+    if caster_profile not in ("legacy", "rig_1224"):
+        raise ValueError(f"unknown caster_profile '{caster_profile}' (expected 'legacy' or 'rig_1224')")
+    if caster_profile == "rig_1224" and brake_lug_casters is None:
+        brake_lug_casters = (0, 1, 2, 3)
     brake_lugs = _validate_brake_lug_casters(brake_lug_casters)
     yaws = resolve_swivel_yaws(
         swivel_yaws_rad=swivel_yaws_rad,
@@ -407,14 +418,24 @@ def render_real_rack_model_xml(
     # Box Z axis runs along the leg from top to axle; positive pitch rotates -Z toward -X (trailing).
     leg_pitch = math.atan2(off, abs(leg_dz))
     leg_y = cart.wheel_tread_w_m * 0.5 + 0.0105
-    leg_chord_w = 0.060
+    if caster_profile == "rig_1224":
+        leg_chord_w = 0.110
+        yoke_len_x = 0.090
+        shroud_len_x = 0.064
+        shroud_h_z = 0.036
+        shroud_z = -drop + wr * 0.78
+    else:
+        leg_chord_w = 0.060
+        yoke_len_x = 0.064
+        shroud_len_x = 0.044
+        shroud_h_z = 0.030
+        shroud_z = -drop + wr * 0.92
     leg_thick_y = 0.007
     yoke_top_z = leg_top_z
     yoke_bot_z = -drop + wr * 0.76
     yoke_h = yoke_top_z - yoke_bot_z
     yoke_mid_z = 0.5 * (yoke_top_z + yoke_bot_z)
     yoke_w_y = 2.0 * leg_y - leg_thick_y
-    shroud_z = -drop + wr * 0.92
     shroud_w_y = cart.wheel_tread_w_m + 0.008
     sw_ixx, sw_iyy, sw_izz = _box_inertia(cart.caster_swivel_mass_kg, 0.090, 0.065, 0.110)
     wh_ixx, wh_iyy, wh_izz = _cylinder_inertia_y(cart.caster_wheel_mass_kg, wr, cart.wheel_tread_w_m)
@@ -479,11 +500,11 @@ def render_real_rack_model_xml(
         </collision>
         <collision name="caster_{idx}_yoke_web_col">
           <pose>-0.0080 0 {yoke_mid_z:.4f} 0 0 0</pose>
-          <geometry><box><size>0.0640 {yoke_w_y:.4f} {yoke_h:.4f}</size></box></geometry>
+          <geometry><box><size>{yoke_len_x:.4f} {yoke_w_y:.4f} {yoke_h:.4f}</size></box></geometry>
         </collision>
         <collision name="caster_{idx}_rear_shroud_col">
           <pose>{-off - 0.016:.4f} 0 {shroud_z:.4f} 0 0 0</pose>
-          <geometry><box><size>0.0440 {shroud_w_y:.4f} 0.0300</size></box></geometry>
+          <geometry><box><size>{shroud_len_x:.4f} {shroud_w_y:.4f} {shroud_h_z:.4f}</size></box></geometry>
         </collision>
         <collision name="caster_{idx}_fork_leg_l_col">
           <pose>{leg_mid_x:.4f} {leg_y:.4f} {leg_mid_z:.4f} 0 {leg_pitch:.5f} 0</pose>
@@ -672,6 +693,7 @@ def render_real_rack_world_sdf(
     extra_models_xml: str = "",
     world_name: str = "rolltainer_pick",
     brake_lug_casters: tuple[int, ...] | list[int] | None = None,
+    caster_profile: str = "legacy",
 ) -> str:
     """Wrap the dynamic real_rack rolltainer model in the asymmetric 12 x 10 m Gazebo Jetty hall."""
     if len(robot_spawn_xyz) != 3 or any(not math.isfinite(float(v)) for v in robot_spawn_xyz):
@@ -684,7 +706,7 @@ def render_real_rack_world_sdf(
         cart=cart_params, cart_x_m=cart_x_m, cart_y_m=cart_y_m, cart_yaw_rad=cart_yaw_rad,
         caster_z_offset_m=caster_z_offset_m, swivel_yaws_rad=swivel_yaws_rad,
         swivel_pattern=swivel_pattern, swivel_seed=swivel_seed, check_meshes=check_meshes,
-        brake_lug_casters=brake_lug_casters,
+        brake_lug_casters=brake_lug_casters, caster_profile=caster_profile,
     )
     sx, sy, sz = (float(v) for v in robot_spawn_xyz)
     pose_comment = (
@@ -1165,6 +1187,30 @@ def build_rolltainer_validation_worlds(
     }
 
 
+def build_lifter_rig_1224_world(swivel_seed: int = 1224, check_meshes: bool = True) -> str:
+    """Build opt-in real-rack variant with wider rig-1224 caster silhouette and per-seed swivel angles."""
+    return render_real_rack_world_sdf(
+        preset_name="real_rack_rig1224",
+        preset_description=(
+            "Opt-in real divider rack rolltainer with wider caster silhouette from 2026-12-24 rig "
+            f"Cycle 1 recording (0.145 m wheel diam, 0.050 m tread, 0.110 m fork chord, brake lugs, "
+            f"swivel_seed={swivel_seed}; underside_z=0.180 m and 4 swivel casters unchanged)"
+        ),
+        cart_x_m=1.500,
+        cart_y_m=0.000,
+        cart_yaw_rad=math.pi / 2.0,
+        caster_z_offset_m=0.0,
+        cart_params=RIG_1224_REAL_RACK,
+        swivel_seed=swivel_seed,
+        check_meshes=check_meshes,
+        robot_spawn_xyz=(0.0, 0.0, 0.02),
+        robot_spawn_yaw_rad=0.0,
+        lift_height_m=0.0,
+        world_name="rolltainer_real_rack_rig1224",
+        caster_profile="rig_1224",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate deterministic real-rack rolltainer validation world SDFs."
@@ -1173,14 +1219,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=default_out, help="Output directory for world SDFs")
     parser.add_argument(
         "--scene",
-        choices=("all", "rolltainer_real_rack", "rolltainer_real_measured_1350x490", "rolltainer_crossing_person",
+        choices=("all", "rolltainer_real_rack", "rolltainer_real_rack_rig1224",
+                 "rolltainer_real_measured_1350x490", "rolltainer_crossing_person",
                  "rolltainer_loaded_turn", "rolltainer_loaded_side_obstacle", "rolltainer_caster_returns"),
         default="all",
         help="Scene stem to write (default: all)",
     )
+    parser.add_argument(
+        "--swivel-seed",
+        type=int,
+        default=1224,
+        help="Deterministic swivel yaw RNG seed for rolltainer_real_rack_rig1224 (default: 1224)",
+    )
     args = parser.parse_args(argv)
     worlds = build_rolltainer_validation_worlds()
-    selected = worlds.items() if args.scene == "all" else [(args.scene, worlds[args.scene])]
+    if args.scene == "rolltainer_real_rack_rig1224":
+        selected = [("rolltainer_real_rack_rig1224", build_lifter_rig_1224_world(swivel_seed=args.swivel_seed))]
+    elif args.scene == "all":
+        selected = list(worlds.items()) + [
+            ("rolltainer_real_rack_rig1224", build_lifter_rig_1224_world(swivel_seed=args.swivel_seed))
+        ]
+    else:
+        selected = [(args.scene, worlds[args.scene])]
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for stem, sdf_text in selected:
         out_path = args.out_dir / f"{stem}.sdf"
