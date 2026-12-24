@@ -1390,11 +1390,13 @@ TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMatchesBeamPhysicsPersistenceAn
     EXPECT_FALSE(bad.validate(err));
 }
 
-TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMotionGatingZeroShortAtRestAndMeasuredMovingRate)
+TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMotionGatingMatchesRealLds01StandingAndMoving)
 {
-    // Real Waffle Pi LDS-01 (360 beams, 1 deg) measurements:
-    //   Stationary: SHORT = 0.0% (0/264), BETWEEN = 13.9..15.2% (14.3% rotcomp).
-    //   Moving:     SHORT = 1.8..3.7%,    BETWEEN = 16.8..21.4% (19.6% mean).
+    // Map-verified real Waffle Pi LDS-01 (360 beams, 1 deg, 5 Hz) measurements (real2.py + real3.py):
+    //   Standing: SHORT = 0.30% of edge readings (0.58% middle beam, max <=3 in 10 scans),
+    //             false BETWEEN ~1.5% [0.5..11.9]% (max 3/55 scans at one beam).
+    //   Moving:   SHORT = 0.58% map-verified unseen (95% CI [0.28..1.06]%),
+    //             false BETWEEN = 7.57..7.84% map-verified.
     constexpr double kAngleIncRad = 2.0 * 3.14159265358979323846 / 360.0;
     SweptLidarNoiseConfig tb3_cfg{};
     tb3_cfg.min_range_m                     = 0.12;
@@ -1404,17 +1406,18 @@ TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMotionGatingZeroShortAtRestAndM
     tb3_cfg.edge_spot_half_aperture_m       = 0.0040;
     tb3_cfg.edge_spot_jump_m                = 0.30;
     tb3_cfg.edge_spot_u_cutoff              = 2.10;
-    tb3_cfg.edge_spot_peak_prob             = 0.22;
+    tb3_cfg.edge_spot_peak_prob             = 0.09;
     tb3_cfg.edge_spot_sigma_u               = 1.60;
-    tb3_cfg.edge_spot_temporal_corr         = 0.15;
-    tb3_cfg.edge_spot_short_prob_near       = 0.20;
+    tb3_cfg.edge_spot_temporal_corr         = 0.10;
+    tb3_cfg.edge_spot_val_temporal_corr     = 0.15;
+    tb3_cfg.edge_spot_short_prob_near       = 0.14;
     tb3_cfg.edge_spot_short_walk_min_m      = 0.10;
     tb3_cfg.edge_spot_short_walk_max_m      = 0.28;
     tb3_cfg.edge_spot_refl_log_mean         = 0.75;
     tb3_cfg.edge_spot_refl_log_std          = 1.95;
     tb3_cfg.edge_spot_short_motion_v_mps    = 0.05;
     tb3_cfg.edge_spot_short_motion_w_radps  = 0.15;
-    tb3_cfg.edge_spot_stationary_prob_scale = 0.70;
+    tb3_cfg.edge_spot_stationary_prob_scale = 0.50;
     std::string err;
     ASSERT_TRUE(tb3_cfg.validate(err)) << err;
 
@@ -1435,12 +1438,21 @@ TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMotionGatingZeroShortAtRestAndM
         for (std::size_t i = o.a - 15u; i < o.a; ++i) base[i] = o.rf;
     }
 
+    struct RegimeStats {
+        double sho_per_edge_pct = 0.0;
+        double bet_per_edge_pct = 0.0;
+        int    max_sho_in_10    = 0;
+    };
+
     auto run_regime = [&](double v_mps, double w_radps, int n_scans) {
         FiniteSpotEdgeState st;
         std::mt19937        rng(20261224u);
         int                 edge_opp = 0;
         int                 sho      = 0;
         int                 bet      = 0;
+        std::vector<std::vector<int>> beam_sho(360u);
+        for (auto &v : beam_sho) v.assign(static_cast<std::size_t>(n_scans), 0);
+
         for (int s = 0; s < n_scans; ++s)
         {
             auto r = base;
@@ -1456,42 +1468,63 @@ TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassMotionGatingZeroShortAtRestAndM
                         const std::size_t j = static_cast<std::size_t>(static_cast<int>(ei) + dir * st_k);
                         if (std::abs(r[j] - base[j]) <= 1e-4f) continue;
                         if (r[j] < o.rn - 0.05f)
+                        {
                             ++sho;
+                            beam_sho[j][static_cast<std::size_t>(s)] = 1;
+                        }
                         else if (r[j] > o.rn + 0.05f && r[j] < o.rf - 0.05f)
+                        {
                             ++bet;
+                        }
                     }
                 }
             }
         }
-        return std::pair<double, double>{
+        int max_in_10 = 0;
+        for (const auto &vec : beam_sho)
+        {
+            for (int s = 0; s + 10 <= n_scans; ++s)
+            {
+                int cnt = 0;
+                for (int k = 0; k < 10; ++k) cnt += vec[static_cast<std::size_t>(s + k)];
+                if (cnt > max_in_10) max_in_10 = cnt;
+            }
+        }
+        return RegimeStats{
             100.0 * static_cast<double>(sho) / static_cast<double>(edge_opp),
             100.0 * static_cast<double>(bet) / static_cast<double>(edge_opp),
+            max_in_10,
         };
     };
 
-    // 1. Standing robot (1000 scans at v=0,w=0 and under DART micro-jitter v=0.001,w=0.002): SHORT == 0.0%.
-    const auto [sho_zero, bet_zero] = run_regime(0.0, 0.0, 1000);
-    EXPECT_DOUBLE_EQ(sho_zero, 0.0);
-    EXPECT_GE(bet_zero, 10.0);
-    EXPECT_LE(bet_zero, 19.0);
+    // 1. Standing robot (1000 scans at v=0,w=0 and DART micro-jitter v=0.001,w=0.002):
+    //    rare SHORT (~0.3..0.6% per edge = ~0.2..0.3% per reading), rare BETWEEN (~2.5..5%), no spells (>3/10).
+    const auto st_zero = run_regime(0.0, 0.0, 1000);
+    EXPECT_GE(st_zero.sho_per_edge_pct, 0.15);
+    EXPECT_LE(st_zero.sho_per_edge_pct, 0.70);
+    EXPECT_GE(st_zero.bet_per_edge_pct, 2.0);
+    EXPECT_LE(st_zero.bet_per_edge_pct, 5.5);
+    EXPECT_LE(st_zero.max_sho_in_10, 3);
 
-    const auto [sho_jitter, bet_jitter] = run_regime(0.001, 0.002, 1000);
-    EXPECT_DOUBLE_EQ(sho_jitter, 0.0);
-    EXPECT_GE(bet_jitter, 10.0);
-    EXPECT_LE(bet_jitter, 19.0);
+    const auto st_jitter = run_regime(0.001, 0.002, 1000);
+    EXPECT_DOUBLE_EQ(st_jitter.sho_per_edge_pct, st_zero.sho_per_edge_pct);
+    EXPECT_DOUBLE_EQ(st_jitter.bet_per_edge_pct, st_zero.bet_per_edge_pct);
+    EXPECT_LE(st_jitter.max_sho_in_10, 3);
 
-    // 2. Moving robot (1000 scans straight and 1000 scans turning): SHORT in measured 1.8..3.7%, BETWEEN in 15..23%.
-    const auto [sho_straight, bet_straight] = run_regime(0.15, 0.0, 1000);
-    EXPECT_GE(sho_straight, 1.8);
-    EXPECT_LE(sho_straight, 3.7);
-    EXPECT_GE(bet_straight, 15.0);
-    EXPECT_LE(bet_straight, 23.0);
+    // 2. Moving robot (1000 scans straight and turning):
+    //    map-verified moving SHORT (~0.5..1.1%), BETWEEN (~5.5..9.5%).
+    const auto mv_lin = run_regime(0.15, 0.0, 1000);
+    EXPECT_GE(mv_lin.sho_per_edge_pct, 0.35);
+    EXPECT_LE(mv_lin.sho_per_edge_pct, 1.20);
+    EXPECT_GE(mv_lin.bet_per_edge_pct, 5.5);
+    EXPECT_LE(mv_lin.bet_per_edge_pct, 10.0);
+    EXPECT_GT(mv_lin.bet_per_edge_pct, st_zero.bet_per_edge_pct * 1.4);
 
-    const auto [sho_turn, bet_turn] = run_regime(0.0, 0.40, 1000);
-    EXPECT_GE(sho_turn, 1.8);
-    EXPECT_LE(sho_turn, 3.7);
-    EXPECT_GE(bet_turn, 15.0);
-    EXPECT_LE(bet_turn, 23.0);
+    const auto mv_turn = run_regime(0.0, 0.40, 1000);
+    EXPECT_GE(mv_turn.sho_per_edge_pct, 0.35);
+    EXPECT_LE(mv_turn.sho_per_edge_pct, 1.20);
+    EXPECT_GE(mv_turn.bet_per_edge_pct, 5.5);
+    EXPECT_LE(mv_turn.bet_per_edge_pct, 10.0);
 
     // 3. Ungated lifter config (v_ref=0, w_ref=0) produces bit-identical output at v=0,w=0 vs moving.
     SweptLidarNoiseConfig lifter_cfg{};

@@ -343,7 +343,7 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
 
                 const double q = 0.5 * std::erfc(-z_eff * inv_sqrt2);
                 const double p_sh =
-                    motion_scale * cfg.edge_spot_short_prob_near *
+                    cfg.edge_spot_short_prob_near *
                     std::exp(-std::max(0.0, rn - 0.35) / cfg.edge_spot_short_decay_r_m);
 
                 double r_new = rf;

@@ -39,17 +39,18 @@
       lidar_edge_spot_half_aperture_m:=0.0040
       lidar_edge_spot_jump_m:=0.30
       lidar_edge_spot_u_cutoff:=2.10
-      lidar_edge_spot_peak_prob:=0.22
+      lidar_edge_spot_peak_prob:=0.09
       lidar_edge_spot_sigma_u:=1.60
-      lidar_edge_spot_temporal_corr:=0.15
-      lidar_edge_spot_short_prob_near:=0.20
+      lidar_edge_spot_temporal_corr:=0.10
+      lidar_edge_spot_val_temporal_corr:=0.15
+      lidar_edge_spot_short_prob_near:=0.14
       lidar_edge_spot_short_walk_min_m:=0.10
       lidar_edge_spot_short_walk_max_m:=0.28
       lidar_edge_spot_refl_log_mean:=0.75
       lidar_edge_spot_refl_log_std:=1.95
       lidar_edge_spot_short_motion_v_mps:=0.05
       lidar_edge_spot_short_motion_w_radps:=0.15
-      lidar_edge_spot_stationary_prob_scale:=0.70
+      lidar_edge_spot_stationary_prob_scale:=0.50
       lidar_multipath_behind_prob:=0.0
       lidar_multipath_behind_min_m:=0.60
       lidar_multipath_behind_max_m:=2.60
@@ -205,6 +206,7 @@
           <edge_spot_peak_prob>${lidar_edge_spot_peak_prob}</edge_spot_peak_prob>
           <edge_spot_sigma_u>${lidar_edge_spot_sigma_u}</edge_spot_sigma_u>
           <edge_spot_temporal_corr>${lidar_edge_spot_temporal_corr}</edge_spot_temporal_corr>
+          <edge_spot_val_temporal_corr>${lidar_edge_spot_val_temporal_corr}</edge_spot_val_temporal_corr>
           <edge_spot_short_prob_near>${lidar_edge_spot_short_prob_near}</edge_spot_short_prob_near>
           <edge_spot_short_walk_min_m>${lidar_edge_spot_short_walk_min_m}</edge_spot_short_walk_min_m>
           <edge_spot_short_walk_max_m>${lidar_edge_spot_short_walk_max_m}</edge_spot_short_walk_max_m>

@@ -626,7 +626,7 @@ def apply_finite_spot_edge_pass(
                 if st == 1:
                     z_edge_val = z_eff
                 q = 0.5 * math.erfc(-z_eff * inv_sqrt2)
-                p_sh = motion_scale * edge_spot_short_prob_near * math.exp(-max(0.0, rn - 0.35) / edge_spot_short_decay_r_m)
+                p_sh = edge_spot_short_prob_near * math.exp(-max(0.0, rn - 0.35) / edge_spot_short_decay_r_m)
                 if p_sh > 0.0 and q < p_sh:
                     v = q / max(p_sh, 1e-6)
                     dr_walk = edge_spot_short_walk_min_m + (edge_spot_short_walk_max_m - edge_spot_short_walk_min_m) * v
