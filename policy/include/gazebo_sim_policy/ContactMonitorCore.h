@@ -34,6 +34,7 @@ struct ContactEventRecord
     double      world_normal_y = 0.0;
     double      world_normal_z = 0.0;
     double      depth_m        = 0.0;
+    double      force_n        = 0.0;
 };
 
 struct ContactPairKey
@@ -145,12 +146,61 @@ inline bool shouldMonitorCollisionName(std::string_view scoped_name)
     return true;
 }
 
+inline bool isLiftDeckCollisionName(std::string_view scoped_name)
+{
+    if (scoped_name.empty()) return false;
+    const std::string lower = toLowerAscii(scoped_name);
+    std::size_t       pos   = 0u;
+    while (pos < lower.size())
+    {
+        std::size_t end   = lower.find("::", pos);
+        std::size_t slash = lower.find('/', pos);
+        if (slash != std::string::npos && (end == std::string::npos || slash < end)) end = slash;
+        const std::size_t      len = (end == std::string::npos) ? (lower.size() - pos) : (end - pos);
+        const std::string_view seg(lower.data() + pos, len);
+        if (seg == "lift_deck" || (seg.size() > 9u && seg.compare(0u, 10u, "lift_deck_") == 0))
+        {
+            return true;
+        }
+        if (end == std::string::npos) break;
+        pos = (lower[end] == '/') ? (end + 1u) : (end + 2u);
+    }
+    return false;
+}
+
+inline bool isLoadCollisionName(std::string_view scoped_name)
+{
+    if (scoped_name.empty()) return false;
+    if (isFloorCollisionName(scoped_name)) return false;
+    const std::string lower = toLowerAscii(scoped_name);
+    if (lower.find("_pocket_") != std::string::npos || lower.find("_shroud_") != std::string::npos) return false;
+    std::size_t end   = lower.find("::");
+    std::size_t slash = lower.find('/');
+    if (slash != std::string::npos && (end == std::string::npos || slash < end)) end = slash;
+    const std::string_view top_model(lower.data(), (end == std::string::npos) ? lower.size() : end);
+    return top_model == "rolltainer" ||
+           (top_model.size() > 11u && top_model.compare(0u, 11u, "rolltainer_") == 0);
+}
+
+inline std::string formatLoadContactName(std::string_view scoped_name)
+{
+    if (scoped_name.size() >= 5u && scoped_name.compare(0u, 5u, "load:") == 0)
+    {
+        return std::string(scoped_name);
+    }
+    std::string out;
+    out.reserve(5u + scoped_name.size());
+    out.append("load:");
+    out.append(scoped_name);
+    return out;
+}
+
 inline bool isFiniteContactRecord(const ContactEventRecord &rec) noexcept
 {
     return !rec.self_name.empty() && !rec.other_name.empty() &&
            std::isfinite(rec.world_pt_x_m) && std::isfinite(rec.world_pt_y_m) && std::isfinite(rec.world_pt_z_m) &&
            std::isfinite(rec.world_normal_x) && std::isfinite(rec.world_normal_y) && std::isfinite(rec.world_normal_z) &&
-           std::isfinite(rec.depth_m);
+           std::isfinite(rec.depth_m) && std::isfinite(rec.force_n) && rec.force_n >= 0.0;
 }
 
 inline void deduplicateContacts(std::vector<ContactEventRecord> &records)
@@ -166,6 +216,7 @@ inline void deduplicateContacts(std::vector<ContactEventRecord> &records)
         if (ka.lo != kb.lo) return ka.lo < kb.lo;
         if (ka.hi != kb.hi) return ka.hi < kb.hi;
         if (a.depth_m != b.depth_m) return a.depth_m > b.depth_m;
+        if (a.force_n != b.force_n) return a.force_n > b.force_n;
         if (a.self_name != b.self_name) return a.self_name < b.self_name;
         return a.other_name < b.other_name;
     });
@@ -339,7 +390,8 @@ inline std::string formatContactsJson(int64_t sim_ns, uint64_t contact_seq,
         esc_other.clear();
         appendJsonEscapedString(esc_self, c.self_name);
         appendJsonEscapedString(esc_other, c.other_name);
-        js << "{\"self\":" << esc_self
+        js << "{\"sim_time_ns\":" << sim_ns
+           << ",\"self\":" << esc_self
            << ",\"other\":" << esc_other
            << ",\"px\":" << c.world_pt_x_m
            << ",\"py\":" << c.world_pt_y_m
@@ -347,7 +399,8 @@ inline std::string formatContactsJson(int64_t sim_ns, uint64_t contact_seq,
            << ",\"nx\":" << c.world_normal_x
            << ",\"ny\":" << c.world_normal_y
            << ",\"nz\":" << c.world_normal_z
-           << ",\"depth_m\":" << c.depth_m << '}';
+           << ",\"depth_m\":" << c.depth_m
+           << ",\"force_n\":" << c.force_n << '}';
     }
     js << "]}";
     return js.str();
@@ -437,7 +490,8 @@ inline std::string formatWheelCasterContactsJson(int64_t sim_ns, uint64_t contac
            << ",\"nx\":" << c.world_normal_x
            << ",\"ny\":" << c.world_normal_y
            << ",\"nz\":" << c.world_normal_z
-           << ",\"depth_m\":" << c.depth_m << '}';
+           << ",\"depth_m\":" << c.depth_m
+           << ",\"force_n\":" << c.force_n << '}';
     }
     js << "]}";
     return js.str();

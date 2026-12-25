@@ -235,5 +235,65 @@ TEST(ContactMonitorPolicyTest, HeartbeatPreservesZeroContactSeqAndSimReadyMerges
     EXPECT_NE(ps.find("\"actor_render_sim_time_ns\":2500000000"), std::string::npos);
 }
 
+TEST(ContactMonitorPolicyTest, LoadContactsClassifyFrameAndCastersExcludeDeckAndFloorAndFormatForceAndTime)
+{
+    // Load predicate covers every rolltainer link (frame, panels, casters, wheels, hubs),
+    // and never matches robot chassis, floors, or human workers whose names include 'rack'.
+    EXPECT_TRUE(isLoadCollisionName("rolltainer_0::rack_frame_link::frame_base_col"));
+    EXPECT_TRUE(isLoadCollisionName("rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"));
+    EXPECT_TRUE(isLoadCollisionName("rolltainer_0::caster_2_swivel_link::caster_2_fork_leg_l_col"));
+    EXPECT_TRUE(isLoadCollisionName("rolltainer_1::caster_3_wheel_link::caster_3_tire_shoulder_col"));
+    EXPECT_TRUE(isLoadCollisionName("rolltainer::frame_link::col"));
+    EXPECT_FALSE(isLoadCollisionName(""));
+    EXPECT_FALSE(isLoadCollisionName("ground_plane::link::collision"));
+    EXPECT_FALSE(isLoadCollisionName("lifter_amr::base_link::lifter_body_col"));
+    EXPECT_FALSE(isLoadCollisionName("lifter_amr::lift_deck_link::lift_deck_link_collision"));
+    EXPECT_FALSE(isLoadCollisionName("worker_south_rack::body::left_leg_col"));
+    EXPECT_FALSE(isLoadCollisionName("jetty_worker_south_rack::body::torso_col"));
+
+    // Lift deck exclusion matches only the lift deck link/collisions, not chassis or obstacles.
+    EXPECT_TRUE(isLiftDeckCollisionName("lifter_amr::lift_deck_link::lift_deck_link_collision"));
+    EXPECT_TRUE(isLiftDeckCollisionName("straddle_trolley_amr::lift_deck_link::lift_deck_pad"));
+    EXPECT_FALSE(isLiftDeckCollisionName("lifter_amr::base_link::rear_electronics_box_col"));
+    EXPECT_FALSE(isLiftDeckCollisionName("trolley_cart::base_link::deck_col"));
+    EXPECT_FALSE(isLiftDeckCollisionName("ankle_post::link::col"));
+
+    // Load naming prefixes with 'load:' idempotently.
+    EXPECT_EQ(formatLoadContactName("rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"),
+              "load:rolltainer_0::caster_0_wheel_link::caster_0_wheel_col");
+    EXPECT_EQ(formatLoadContactName("load:rolltainer_0::rack_frame_link::frame_base_col"),
+              "load:rolltainer_0::rack_frame_link::frame_base_col");
+
+    // Contacts JSON includes sim_time_ns and force_n for both load:<part> and robot body contacts,
+    // and rejects negative or non-finite force_n.
+    std::vector<ContactEventRecord> recs;
+    recs.push_back(ContactEventRecord{
+        501u, 601u,
+        formatLoadContactName("rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"),
+        "walking_worker::body::left_leg_col",
+        1.42, -0.31, 0.08, 0.0, 1.0, 0.0, 0.0042, 42.5});
+    recs.push_back(ContactEventRecord{
+        502u, 602u,
+        formatLoadContactName("rolltainer_0::rack_frame_link::frame_base_col"),
+        "bad_force::col",
+        0.0, 0.0, 0.2, 1.0, 0.0, 0.0, 0.001, -1.0});
+    deduplicateContacts(recs);
+    ASSERT_EQ(recs.size(), 1u);
+
+    const std::string js = formatContactsJson(9876543210LL, 12u, recs);
+    EXPECT_NE(js.find("\"sim_time_ns\":9876543210"), std::string::npos);
+    EXPECT_NE(js.find("\"self\":\"load:rolltainer_0::caster_0_wheel_link::caster_0_wheel_col\""), std::string::npos);
+    EXPECT_NE(js.find("\"other\":\"walking_worker::body::left_leg_col\""), std::string::npos);
+    EXPECT_NE(js.find("\"force_n\":42.500000"), std::string::npos);
+
+    ParsedContactsEnvelope env{};
+    ASSERT_TRUE(parseContactsJsonEnvelope(js, env));
+    EXPECT_EQ(env.sim_ns, 9876543210LL);
+    EXPECT_EQ(env.contact_seq, 12u);
+    EXPECT_EQ(env.contact_count, 1u);
+    EXPECT_NE(env.gt_suffix.find("\"force_n\":42.500000"), std::string::npos);
+    EXPECT_NE(env.gt_suffix.find("\"sim_time_ns\":9876543210"), std::string::npos);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

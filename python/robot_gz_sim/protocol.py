@@ -333,6 +333,8 @@ class ContactEvent:
     ny: float
     nz: float
     depth_m: float
+    force_n: float = 0.0
+    sim_time_ns: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -920,6 +922,8 @@ def _parse_contacts(raw_list: Any) -> tuple[ContactEvent, ...]:
                 ny=float(item.get("ny", 0.0)),
                 nz=float(item.get("nz", 0.0)),
                 depth_m=float(item.get("depth_m", 0.0)),
+                force_n=float(item.get("force_n", 0.0)),
+                sim_time_ns=(int(item["sim_time_ns"]) if "sim_time_ns" in item else None),
             )
         )
     return tuple(out)
