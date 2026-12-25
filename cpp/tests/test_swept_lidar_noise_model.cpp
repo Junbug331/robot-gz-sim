@@ -1608,5 +1608,166 @@ TEST(SweptLidarNoiseModelTest, StrayMinRangeFloorSuppressesNearFieldStraysOnlyWh
     EXPECT_FALSE(cfg.validate(err));
 }
 
+TEST(SweptLidarNoiseModelTest, FiniteSpotEdgeContrastGatedRestFlipPreservesFarLockAndValue)
+{
+    constexpr double kAngleIncRad = 3.14159265358979323846 / 540.0;
+
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m                     = 0.05;
+    cfg.max_range_m                     = 25.0;
+    cfg.edge_spot_enabled               = true;
+    cfg.edge_spot_peak_prob             = 0.62;
+    cfg.edge_spot_sigma_u               = 0.55;
+    cfg.edge_spot_beam_corr             = 0.995;
+    cfg.edge_spot_val_beam_corr         = 0.99998;
+    cfg.edge_spot_temporal_corr         = 0.30;
+    cfg.edge_spot_val_temporal_corr     = 0.30;
+    cfg.edge_spot_range_power           = 0.85;
+    cfg.edge_spot_refl_log_mean         = 0.85;
+    cfg.edge_spot_refl_log_std          = 1.40;
+    cfg.edge_spot_short_prob_near       = 0.45;
+    cfg.edge_spot_short_step_peak_m     = 1.45;
+    cfg.edge_spot_short_step_sigma_m    = 0.65;
+    cfg.edge_spot_short_walk_min_m      = 0.05;
+    cfg.edge_spot_short_walk_max_m      = 0.25;
+    cfg.edge_spot_short_motion_v_mps    = 0.30;
+    cfg.edge_spot_short_motion_w_radps  = 0.35;
+    cfg.edge_spot_stationary_prob_scale = 1.0;
+
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(cfg.edge_spot_beam_corr_ratio_mid, 0.0);
+
+    // Bounds validation on new fields
+    cfg.edge_spot_beam_corr_ratio_mid = -0.1;
+    EXPECT_FALSE(cfg.validate(err));
+    cfg.edge_spot_beam_corr_ratio_mid   = 3.2;
+    cfg.edge_spot_beam_corr_ratio_width = 0.0;
+    EXPECT_FALSE(cfg.validate(err));
+    cfg.edge_spot_beam_corr_ratio_width = 0.20;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // Build 40 high-contrast edges (rn=0.70 m, rf=5.60 m, rf/rn=8.0) and 40 low-contrast far edges
+    // (rn=2.50 m, rf=5.50 m, rf/rn=2.2) in separate scans.
+    auto make_scan = [](float rn, float rf) {
+        std::vector<float> s(420, rf);
+        for (int e = 0; e < 40; ++e)
+        {
+            const std::size_t idx = static_cast<std::size_t>(5 + e * 10);
+            s[idx]                = rn;
+            s[idx + 1]            = rn;
+            s[idx + 2]            = rn;
+        }
+        return s;
+    };
+    const auto base_hi = make_scan(0.70f, 5.60f);  // rf/rn = 8.0
+    const auto base_lo = make_scan(2.50f, 5.50f);  // rf/rn = 2.2
+
+    // 1. Default ratio_mid == 0.0 is bit-identical across runs and locks high-contrast edges at rest.
+    SweptLidarNoiseConfig cfg_const = cfg;
+    cfg_const.edge_spot_beam_corr_ratio_mid = 0.0;
+
+    auto run_series = [&](const SweptLidarNoiseConfig &c, const std::vector<float> &base, float rn, float rf,
+                          double v_mps, int n_scans) {
+        FiniteSpotEdgeState st{};
+        std::mt19937        rng(20261225u);
+        std::vector<int>    duty(40, 0);
+        std::vector<int>    cur_run(40, 0);
+        std::vector<int>    max_run(40, 0);
+        std::vector<double> mix_vals_by_e[40];
+        int                 total_btw = 0;
+        for (int s = 0; s < n_scans; ++s)
+        {
+            auto scan = base;
+            applyFiniteSpotEdgePass(c, kAngleIncRad, scan, st, rng, nullptr, v_mps, 0.0);
+            for (int e = 0; e < 40; ++e)
+            {
+                const float v = scan[static_cast<std::size_t>(5 + e * 10 + 3)];
+                if (v > rn + 0.30f && v < rf - 0.50f)
+                {
+                    ++duty[static_cast<std::size_t>(e)];
+                    ++cur_run[static_cast<std::size_t>(e)];
+                    ++total_btw;
+                    mix_vals_by_e[e].push_back(static_cast<double>(v));
+                    if (cur_run[static_cast<std::size_t>(e)] > max_run[static_cast<std::size_t>(e)])
+                    {
+                        max_run[static_cast<std::size_t>(e)] = cur_run[static_cast<std::size_t>(e)];
+                    }
+                }
+                else
+                {
+                    cur_run[static_cast<std::size_t>(e)] = 0;
+                }
+            }
+        }
+        int                 locked_90 = 0;
+        int                 worst_run = 0;
+        std::vector<double> beam_spreads_mm;
+        for (int e = 0; e < 40; ++e)
+        {
+            if (duty[static_cast<std::size_t>(e)] >= static_cast<int>(0.9 * n_scans)) ++locked_90;
+            if (max_run[static_cast<std::size_t>(e)] > worst_run) worst_run = max_run[static_cast<std::size_t>(e)];
+            if (mix_vals_by_e[e].size() >= 10u)
+            {
+                auto &mv = mix_vals_by_e[e];
+                std::sort(mv.begin(), mv.end());
+                const double med = mv[mv.size() / 2u];
+                std::vector<double> dev;
+                dev.reserve(mv.size());
+                for (double x : mv) dev.push_back(std::abs(x - med));
+                std::sort(dev.begin(), dev.end());
+                beam_spreads_mm.push_back(1.4826 * dev[dev.size() / 2u] * 1000.0);
+            }
+        }
+        std::sort(beam_spreads_mm.begin(), beam_spreads_mm.end());
+        const double med_mad_mm =
+            beam_spreads_mm.empty() ? 999.0 : beam_spreads_mm[beam_spreads_mm.size() / 2u];
+        return std::tuple<int, int, int, double>{total_btw, locked_90, worst_run, med_mad_mm};
+    };
+
+    // High-contrast standing (rf/rn = 8.0): constant rho locks permanently; contrast-gated flips every 1..6 scans
+    // with zero permanent locks, preserved total BETWEEN count, and repeatable mixed VALUE (MAD < 6 mm).
+    const auto [btw_hi_const, lock_hi_const, run_hi_const, mad_hi_const] =
+        run_series(cfg_const, base_hi, 0.70f, 5.60f, 0.0, 300);
+    const auto [btw_hi_law, lock_hi_law, run_hi_law, mad_hi_law] =
+        run_series(cfg, base_hi, 0.70f, 5.60f, 0.0, 300);
+    EXPECT_GT(lock_hi_const, 5);
+    EXPECT_EQ(run_hi_const, 300);
+    EXPECT_EQ(lock_hi_law, 0);
+    EXPECT_LT(run_hi_law, 45);  // Never holds for 3.0 s (45 scans)
+    EXPECT_LT(mad_hi_law, 6.0); // False VALUE stays at its place (+- 4 mm)
+    EXPECT_GT(btw_hi_law, static_cast<int>(0.65 * btw_hi_const));
+    EXPECT_LT(btw_hi_law, static_cast<int>(1.35 * btw_hi_const));
+    (void)mad_hi_const;
+
+    // Low-contrast far standing (rf/rn = 2.2): stays locked at rest just like constant rho_beam=0.995.
+    const auto [btw_lo_const, lock_lo_const, run_lo_const, mad_lo_const] =
+        run_series(cfg_const, base_lo, 2.50f, 5.50f, 0.0, 300);
+    const auto [btw_lo_law, lock_lo_law, run_lo_law, mad_lo_law] =
+        run_series(cfg, base_lo, 2.50f, 5.50f, 0.0, 300);
+    EXPECT_GT(lock_lo_const, 2);
+    EXPECT_GE(lock_lo_law, lock_lo_const - 2);
+    EXPECT_GE(run_lo_law, 150);
+    EXPECT_LT(mad_lo_law, 6.0);
+    (void)btw_lo_const;
+    (void)btw_lo_law;
+    (void)run_lo_const;
+    (void)mad_lo_const;
+
+    // Moving robot (v = 0.40 m/s): total BETWEEN rate preserved.
+    const auto [btw_mv_const, lock_mv_const, run_mv_const, mad_mv_const] =
+        run_series(cfg_const, base_hi, 0.70f, 5.60f, 0.40, 200);
+    const auto [btw_mv_law, lock_mv_law, run_mv_law, mad_mv_law] =
+        run_series(cfg, base_hi, 0.70f, 5.60f, 0.40, 200);
+    EXPECT_GT(btw_mv_law, static_cast<int>(0.80 * btw_mv_const));
+    EXPECT_LT(btw_mv_law, static_cast<int>(1.20 * btw_mv_const));
+    (void)lock_mv_const;
+    (void)run_mv_const;
+    (void)mad_mv_const;
+    (void)lock_mv_law;
+    (void)run_mv_law;
+    (void)mad_mv_law;
+}
+
 }  // namespace
 }  // namespace gazebo_sim

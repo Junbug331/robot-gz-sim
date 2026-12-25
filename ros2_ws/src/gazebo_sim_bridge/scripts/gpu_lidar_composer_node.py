@@ -78,6 +78,8 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         edge_spot_stationary_prob_scale=args.edge_spot_stationary_prob_scale,
         edge_spot_beam_corr=args.edge_spot_beam_corr,
         edge_spot_val_beam_corr=args.edge_spot_val_beam_corr,
+        edge_spot_beam_corr_ratio_mid=args.edge_spot_beam_corr_ratio_mid,
+        edge_spot_beam_corr_ratio_width=args.edge_spot_beam_corr_ratio_width,
         edge_spot_range_power=args.edge_spot_range_power,
         edge_spot_short_step_peak_m=args.edge_spot_short_step_peak_m,
         edge_spot_short_step_sigma_m=args.edge_spot_short_step_sigma_m,

@@ -341,6 +341,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_edge_spot_refl_log_std", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_beam_corr", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_val_beam_corr", default_value=""),
+        DeclareLaunchArgument("lidar_edge_spot_beam_corr_ratio_mid", default_value=""),
+        DeclareLaunchArgument("lidar_edge_spot_beam_corr_ratio_width", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_range_power", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_short_step_peak_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_short_step_sigma_m", default_value=""),

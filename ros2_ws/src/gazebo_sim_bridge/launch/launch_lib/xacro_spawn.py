@@ -64,6 +64,8 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_edge_spot_refl_log_std",
     "lidar_edge_spot_beam_corr",
     "lidar_edge_spot_val_beam_corr",
+    "lidar_edge_spot_beam_corr_ratio_mid",
+    "lidar_edge_spot_beam_corr_ratio_width",
     "lidar_edge_spot_range_power",
     "lidar_edge_spot_short_step_peak_m",
     "lidar_edge_spot_short_step_sigma_m",

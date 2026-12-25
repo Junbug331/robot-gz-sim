@@ -411,7 +411,19 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
 
                 const double p_fire =
                     prob_scale * cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
-                const double u_fire = 0.5 * std::erfc(-static_cast<double>(state.z_fire[j]) * inv_sqrt2);
+                double z_fire_j = static_cast<double>(state.z_fire[j]);
+                if (rho_beam > 0.0 && cfg.edge_spot_beam_corr_ratio_mid > 0.0 &&
+                    cfg.edge_spot_beam_corr_ratio_width > 0.0)
+                {
+                    const double ratio   = rf / std::max(rn, cfg.min_range_m);
+                    const double arg     = std::clamp((ratio - cfg.edge_spot_beam_corr_ratio_mid) /
+                                                      cfg.edge_spot_beam_corr_ratio_width,
+                                                      -40.0, 40.0);
+                    const double rho_eff = rho_beam / (1.0 + std::exp(arg));
+                    z_fire_j = std::sqrt(rho_eff) * static_cast<double>(state.u_beam_fire[j]) +
+                               std::sqrt(std::max(0.0, 1.0 - rho_eff)) * static_cast<double>(state.e_fire[j]);
+                }
+                const double u_fire = 0.5 * std::erfc(-z_fire_j * inv_sqrt2);
                 if (u_fire >= p_fire) break;
 
                 const double z_raw = static_cast<double>(state.z_val[j]);

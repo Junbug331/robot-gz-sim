@@ -590,6 +590,8 @@ def build_gpu_lidar_actions(
         eff_edge_spot_stat_scale = _opt_lval("lidar_edge_spot_stationary_prob_scale", "1.0")
         eff_edge_spot_beam_corr = _opt_lval("lidar_edge_spot_beam_corr", "0.0")
         eff_edge_spot_val_beam_corr = _opt_lval("lidar_edge_spot_val_beam_corr", "-1.0")
+        eff_edge_spot_beam_corr_ratio_mid = _opt_lval("lidar_edge_spot_beam_corr_ratio_mid", "0.0")
+        eff_edge_spot_beam_corr_ratio_width = _opt_lval("lidar_edge_spot_beam_corr_ratio_width", "0.20")
         eff_edge_spot_range_power = _opt_lval("lidar_edge_spot_range_power", "2.0")
         eff_edge_spot_short_step_peak = _opt_lval("lidar_edge_spot_short_step_peak_m", "0.0")
         eff_edge_spot_short_step_sigma = _opt_lval("lidar_edge_spot_short_step_sigma_m", "0.65")
@@ -680,6 +682,8 @@ def build_gpu_lidar_actions(
             "--edge-spot-stationary-prob-scale", str(eff_edge_spot_stat_scale),
             "--edge-spot-beam-corr", str(eff_edge_spot_beam_corr),
             "--edge-spot-val-beam-corr", str(eff_edge_spot_val_beam_corr),
+            "--edge-spot-beam-corr-ratio-mid", str(eff_edge_spot_beam_corr_ratio_mid),
+            "--edge-spot-beam-corr-ratio-width", str(eff_edge_spot_beam_corr_ratio_width),
             "--edge-spot-range-power", str(eff_edge_spot_range_power),
             "--edge-spot-short-step-peak-m", str(eff_edge_spot_short_step_peak),
             "--edge-spot-short-step-sigma-m", str(eff_edge_spot_short_step_sigma),
