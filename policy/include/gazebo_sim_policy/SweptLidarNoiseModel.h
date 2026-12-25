@@ -620,6 +620,84 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
     }
 }
 
+// Persistent per-beam Gaussian latent state for the unified signal-margin dropout law.
+struct SignalMarginDropoutState
+{
+    std::vector<double> z_drop;
+
+    void reset() { z_drop.clear(); }
+};
+
+// Unified optical signal-margin dropout pass replacing independent baseline/burst/low-remission/grazing
+// dropout passes on calibrated LiDARs. Uses received link-budget margin
+//   S_i = rho_rel_i * clamp(cos_inc_i, 0.25, 1.0) / (1 + (r_i / r_sat)^2),
+//   p_drop(S_i) = 1 / (1 + (S_i / S_0)^slope)
+// driven by a stationary N(0, 1) spatially- and motion-coupled temporally-correlated Gaussian field.
+// Consumes zero RNG draws when cfg.signal_dropout_s0 <= 0.0.
+inline void applySignalMarginDropoutPass(const SweptLidarNoiseConfig &cfg,
+                                         std::vector<float> &ranges_m,
+                                         SignalMarginDropoutState &state,
+                                         std::mt19937 &rng,
+                                         std::vector<float> *intensities = nullptr,
+                                         const std::vector<float> *cos_incidences = nullptr,
+                                         const std::vector<uint8_t> *low_remission = nullptr,
+                                         double linear_speed_mps = 0.0,
+                                         double angular_speed_radps = 0.0)
+{
+    if (cfg.signal_dropout_s0 <= 0.0 || ranges_m.empty()) return;
+    const std::size_t n = ranges_m.size();
+    const bool        sync_int = intensities != nullptr && intensities->size() == n;
+    const bool        has_cos  = cos_incidences != nullptr && cos_incidences->size() == n;
+    const bool        has_low  = low_remission != nullptr && low_remission->size() == n;
+
+    const double rho_s    = std::clamp(cfg.signal_dropout_spatial_corr, 0.0, 0.99);
+    const double s_innov  = std::sqrt(std::max(0.0, 1.0 - rho_s * rho_s));
+    const double v_mag    = (std::isfinite(linear_speed_mps) && linear_speed_mps > 0.0) ? linear_speed_mps : 0.0;
+    const double w_mag    = (std::isfinite(angular_speed_radps) && angular_speed_radps > 0.0) ? angular_speed_radps : 0.0;
+    const double rho_rest = std::clamp(cfg.signal_dropout_rest_corr, 0.0, 0.999);
+    const double rho_t    = rho_rest * std::exp(-(v_mag / 0.08 + w_mag / 0.08));
+    const double t_innov  = std::sqrt(std::max(0.0, 1.0 - rho_t * rho_t));
+
+    std::normal_distribution<double> norm(0.0, 1.0);
+    const bool                       first_scan = (state.z_drop.size() != n);
+    if (first_scan) state.z_drop.assign(n, 0.0);
+
+    const double inv_sqrt2 = 0.70710678118654752440;
+    const double r_sat     = std::max(cfg.signal_dropout_r_sat_m, 0.1);
+    const double low_ratio =
+        (cfg.normal_intensity > 0.0f)
+            ? std::clamp(static_cast<double>(cfg.low_remission_intensity) / static_cast<double>(cfg.normal_intensity),
+                         0.01, 1.0)
+            : 0.22;
+
+    double eps_prev = 0.0;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double eps = (i == 0u) ? norm(rng) : (rho_s * eps_prev + s_innov * norm(rng));
+        eps_prev         = eps;
+        state.z_drop[i]  = first_scan ? eps : (rho_t * state.z_drop[i] + t_innov * eps);
+
+        const double r = static_cast<double>(ranges_m[i]);
+        if (!std::isfinite(r) || r <= 0.0) continue;
+
+        const double cos_eff =
+            (has_cos && std::isfinite((*cos_incidences)[i]) && (*cos_incidences)[i] >= 0.0f)
+                ? std::clamp(static_cast<double>((*cos_incidences)[i]), 0.25, 1.0)
+                : 1.0;
+        const double rho_rel = (has_low && (*low_remission)[i] != 0u) ? low_ratio : 1.0;
+        const double rr      = r / r_sat;
+        const double s_marg  = (rho_rel * cos_eff) / (1.0 + rr * rr);
+        const double ratio   = std::max(s_marg, 1e-9) / cfg.signal_dropout_s0;
+        const double p_drop  = 1.0 / (1.0 + std::pow(ratio, cfg.signal_dropout_slope));
+        const double u_cdf   = 0.5 * std::erfc(-state.z_drop[i] * inv_sqrt2);
+        if (u_cdf < p_drop)
+        {
+            ranges_m[i] = 0.0f;
+            if (sync_int) (*intensities)[i] = 0.0f;
+        }
+    }
+}
+
 // Applies behind-obstacle secondary-bounce multipath echoes: r_mp = r + Uniform(min_m, max_m)
 // with attenuated remission intensity. Zero RNG draws when multipath_behind_prob <= 0.0.
 inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,

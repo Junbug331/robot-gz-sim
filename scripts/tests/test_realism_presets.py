@@ -253,10 +253,16 @@ class RealismPresetsTests(unittest.TestCase):
 
                 std_toks = _xacro_tokens(act_std)
                 for expected in (
-                    "lidar_baseline_dropout_prob:=0.006",
-                    "lidar_low_remission_dropout_prob:=0.02",
+                    "lidar_baseline_dropout_prob:=0.0",
+                    "lidar_low_remission_dropout_prob:=0.0",
                     "lidar_heavy_tail_prob:=0.022",
-                    "lidar_burst_dropout_prob:=0.011",
+                    "lidar_burst_dropout_prob:=0.0",
+                    "lidar_grazing_dropout_prob:=0.0",
+                    "lidar_signal_dropout_s0:=0.0115",
+                    "lidar_signal_dropout_r_sat_m:=3.0",
+                    "lidar_signal_dropout_slope:=1.85",
+                    "lidar_signal_dropout_spatial_corr:=0.65",
+                    "lidar_signal_dropout_rest_corr:=0.99",
                     "lidar_edge_stray_prob:=0.015",
                     "lidar_edge_stray_jump_m:=0.25",
                     "lidar_edge_stray_offset_min_m:=0.13",

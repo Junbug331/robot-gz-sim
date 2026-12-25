@@ -57,6 +57,11 @@ struct SweptLidarNoiseConfig
     double   intensity_range_atten_k   = 0.04;   // Range attenuation coefficient k [m^-2] in 1 / (1 + k * r^2)
     double   baseline_dropout_prob     = 0.0;    // Per-beam baseline dropout probability [0..1] (0.0 = disabled)
     double   low_remission_dropout_prob = 0.0;   // Extra dropout probability on low-remission surfaces [0..1]
+    double   signal_dropout_s0         = 0.0;    // Photodiode SNR drop threshold S_0 (0.0 = disabled; zero RNG draws)
+    double   signal_dropout_r_sat_m    = 3.0;    // Near-field AGC saturation knee r_sat [m] in S = rho*cos / (1 + (r/r_sat)^2)
+    double   signal_dropout_slope      = 1.85;   // Logistic SNR threshold slope k in p = 1 / (1 + (S/S_0)^k)
+    double   signal_dropout_spatial_corr = 0.65; // Adjacent-beam AR(1) spatial correlation [0, 0.99]
+    double   signal_dropout_rest_corr  = 0.99;   // At-rest temporal AR(1) correlation [0, 0.999] (decays with motion)
     double   edge_stray_prob           = 0.0;    // Probability of near-edge stray offset at depth jumps (0.0 = disabled)
     double   edge_stray_jump_m         = 0.25;   // Minimum adjacent range jump [m] to trigger edge stray
     double   edge_stray_offset_min_m   = 0.13;   // Minimum edge stray perturbation magnitude [m]
@@ -232,6 +237,16 @@ struct SweptLidarNoiseConfig
             low_remission_dropout_prob > 1.0)
         {
             error = "low_remission_dropout_prob must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(signal_dropout_s0) || signal_dropout_s0 < 0.0 || signal_dropout_s0 > 1.0 ||
+            !std::isfinite(signal_dropout_r_sat_m) || signal_dropout_r_sat_m <= 0.0 ||
+            !std::isfinite(signal_dropout_slope) || signal_dropout_slope <= 0.0 ||
+            !std::isfinite(signal_dropout_spatial_corr) || signal_dropout_spatial_corr < 0.0 ||
+            signal_dropout_spatial_corr >= 1.0 || !std::isfinite(signal_dropout_rest_corr) ||
+            signal_dropout_rest_corr < 0.0 || signal_dropout_rest_corr >= 1.0)
+        {
+            error = "signal_dropout parameters must be finite and in valid ranges";
             return false;
         }
         if (!std::isfinite(edge_stray_prob) || edge_stray_prob < 0.0 || edge_stray_prob > 1.0)
