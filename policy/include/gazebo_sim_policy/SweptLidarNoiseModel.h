@@ -240,7 +240,6 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(orig[i]);
         if (r <= 0.0) continue;
-        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
 
         double best_far = 0.0;
         if (i > 0 && orig[i - 1] > 0.0 && static_cast<double>(orig[i - 1]) - r >= cfg.edge_jump_m)
@@ -285,7 +284,6 @@ inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(orig[i]);
         if (r <= 0.0) continue;
-        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
 
         bool has_far_jump  = false;
         bool has_near_jump = false;
@@ -902,7 +900,6 @@ inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(ranges_m[i]);
         if (!std::isfinite(r) || r <= 0.0) continue;
-        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
         const double p_eff = has_table ? evaluateMultipathBehindProb(cfg, r) : cfg.multipath_behind_prob;
         if (p_eff <= 0.0 || u01(rng) >= p_eff) continue;
         const double r_mp = r + udelta(rng);

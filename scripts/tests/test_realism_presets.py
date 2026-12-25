@@ -166,6 +166,7 @@ class RealismPresetsTests(unittest.TestCase):
         self.assertAlmostEqual(float(std_cart["lidar_signal_dropout_s0"]), 0.0020, places=6)
         self.assertAlmostEqual(float(std_cart["lidar_signal_dropout_r_sat_m"]), 10.0, places=3)
         self.assertAlmostEqual(float(std_cart["lidar_signal_dropout_slope"]), 1.15, places=3)
+        self.assertAlmostEqual(float(std_cart["lidar_stray_min_range_m"]), 5.0, places=3)
         self.assertAlmostEqual(float(std_cart["lidar_multipath_behind_prob"]), 0.0, places=6)
         self.assertEqual(
             std_cart["lidar_multipath_behind_range_table"],

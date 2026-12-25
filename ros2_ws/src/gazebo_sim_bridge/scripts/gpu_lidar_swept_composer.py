@@ -417,6 +417,8 @@ class RollingShutterLidarComposer:
                     r_hit = orig[hit_idx]
                     mixed = r_hit + fracs * (best_far[hit_idx] - r_hit)
                     ok = (mixed >= cfg.min_range_m) & (mixed <= cfg.max_range_m)
+                    if cfg.stray_min_range_m > 0.0:
+                        ok &= mixed >= cfg.stray_min_range_m
                     ok_idx = hit_idx[ok]
                     ok_mixed = mixed[ok]
                     out[ok_idx] = ok_mixed
@@ -436,6 +438,7 @@ class RollingShutterLidarComposer:
                 cfg.edge_stray_offset_min_m,
                 cfg.edge_stray_offset_max_m,
                 self.rng,
+                stray_min_range_m=cfg.stray_min_range_m,
             )
 
         # Finite-spot edge artifacts (matching SweptLidarNoiseModel::applyFiniteSpotEdgePass).
@@ -568,6 +571,7 @@ class RollingShutterLidarComposer:
                 cfg.multipath_intensity_scale,
                 cfg.normal_intensity,
                 self.rng,
+                stray_min_range_m=cfg.stray_min_range_m,
             )
         return out_f32, intens, edge_veiling_hits
 

@@ -554,6 +554,7 @@ def build_gpu_lidar_actions(
         eff_edge_stray_jump = _lval("lidar_edge_stray_jump_m", "0.25")
         eff_edge_stray_min = _lval("lidar_edge_stray_offset_min_m", "0.13")
         eff_edge_stray_max = _lval("lidar_edge_stray_offset_max_m", "0.45")
+        eff_stray_min_range = _lval("lidar_stray_min_range_m", "0.0")
         robot_dir = os.path.basename(os.path.dirname(str(xacro_path)))
         is_tb3_lidar = robot_dir.startswith("tb3_")
         is_lifter_lidar = robot_dir == "lifter_amr"
@@ -674,6 +675,7 @@ def build_gpu_lidar_actions(
             "--edge-stray-jump-m", str(eff_edge_stray_jump),
             "--edge-stray-offset-min-m", str(eff_edge_stray_min),
             "--edge-stray-offset-max-m", str(eff_edge_stray_max),
+            "--stray-min-range-m", str(eff_stray_min_range),
             "--edge-spot-half-div-rad", str(eff_edge_spot_half_div),
             "--edge-spot-half-aperture-m", str(eff_edge_spot_half_ap),
             "--edge-spot-jump-m", str(eff_edge_spot_jump),

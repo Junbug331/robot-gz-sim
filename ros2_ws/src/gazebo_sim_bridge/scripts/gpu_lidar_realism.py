@@ -476,6 +476,7 @@ def apply_edge_stray_pass(
     edge_stray_offset_min_m: float,
     edge_stray_offset_max_m: float,
     rng: np.random.Generator,
+    stray_min_range_m: float = 0.0,
 ) -> None:
     """In-place near-edge stray perturbation matching SweptLidarNoiseModel::applyEdgeStrayPass."""
     if edge_stray_prob <= 0.0 or out.size < 2:
@@ -503,6 +504,8 @@ def apply_edge_stray_pass(
     r_h = orig[hit_idx]
     pert = np.where(has_far[hit_idx], r_h + delta, r_h - delta)
     ok = (pert >= min_range_m) & (pert <= max_range_m)
+    if stray_min_range_m > 0.0:
+        ok &= pert >= stray_min_range_m
     if np.any(ok):
         out[hit_idx[ok]] = pert[ok]
 
@@ -734,6 +737,7 @@ def apply_multipath_behind_pass(
     multipath_intensity_scale: float,
     normal_intensity: float,
     rng: np.random.Generator,
+    stray_min_range_m: float = 0.0,
 ) -> None:
     """In-place behind-obstacle secondary-bounce multipath pass matching SweptLidarNoiseModel::applyMultipathBehindPass."""
     if multipath_behind_prob <= 0.0 or out.size == 0:
@@ -750,6 +754,8 @@ def apply_multipath_behind_pass(
         return
     r_mp = out[hit_idx].astype(np.float64) + (lo + (hi - lo) * rng.random(hit_idx.size))
     ok = np.isfinite(r_mp) & (r_mp >= min_range_m) & (r_mp <= max_range_m)
+    if stray_min_range_m > 0.0:
+        ok &= r_mp >= stray_min_range_m
     if not np.any(ok):
         return
     ok_idx = hit_idx[ok]

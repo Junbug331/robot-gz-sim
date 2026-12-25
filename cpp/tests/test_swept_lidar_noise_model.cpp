@@ -1572,9 +1572,11 @@ TEST(SweptLidarNoiseModelTest, StrayMinRangeFloorSuppressesNearFieldStraysOnlyWh
         EXPECT_NE(scan[2], base[2]);
     }
 
-    // 2. Opt-in stray_min_range_m == 3.0 m: near edge (< 3.0 m) produces ZERO strays across all three passes,
-    //    while far edge (>= 3.0 m) still produces realistic far-field strays.
-    cfg.stray_min_range_m = 3.0;
+    // 2. Output-range stray_min_range_m == 5.0 m (STL-27L sharp 5.000 m sensor filter):
+    //    NO perturbed return from edge_veiling, edge_stray, or multipath_behind may land below 5.0 m;
+    //    near obstacle (1.2 m in front of 6.0 m wall) emits 0 strays (< 5.0 m), while cross-5m edge
+    //    (4.5 m in front of 9.0 m wall) still emits mixed/multipath returns landing >= 5.0 m.
+    cfg.stray_min_range_m = 5.0;
     ASSERT_TRUE(cfg.validate(err)) << err;
     {
         auto         s_veil = base;
@@ -1585,22 +1587,26 @@ TEST(SweptLidarNoiseModelTest, StrayMinRangeFloorSuppressesNearFieldStraysOnlyWh
         applyEdgeStrayPass(cfg, s_str, rng2);
         applyMultipathBehindPass(cfg, s_mp, rng3);
 
-        // Near foreground beams (1.2 m < 3.0 m) stay untouched, and NO perturbed return falls below 3.0 m.
+        // Near foreground beams (1.2 m) cannot reach >= 5.0 m under any pass -> stay untouched.
         for (std::size_t idx = 2u; idx <= 4u; ++idx)
         {
             EXPECT_FLOAT_EQ(s_veil[idx], base[idx]);
             EXPECT_FLOAT_EQ(s_str[idx], base[idx]);
             EXPECT_FLOAT_EQ(s_mp[idx], base[idx]);
         }
+        // Strictly ZERO perturbed return below 5.0 m across all beams and all three passes.
         for (std::size_t idx = 0u; idx < base.size(); ++idx)
         {
-            if (s_veil[idx] != base[idx]) EXPECT_GE(s_veil[idx], 3.0f);
-            if (s_str[idx] != base[idx]) EXPECT_GE(s_str[idx], 3.0f);
-            if (s_mp[idx] != base[idx]) EXPECT_GE(s_mp[idx], 3.0f);
+            if (s_veil[idx] != base[idx]) EXPECT_GE(s_veil[idx], 5.0f);
+            if (s_str[idx] != base[idx]) EXPECT_GE(s_str[idx], 5.0f);
+            if (s_mp[idx] != base[idx]) EXPECT_GE(s_mp[idx], 5.0f);
         }
-        // Far edge (4.5 m >= 3.0 m) still produces mixed/stray returns.
+        // Cross-5m foreground edge (4.5 m -> 9.0 m) produces mixed returns landing >= 5.0 m.
         EXPECT_NE(s_veil[9], base[9]);
-        EXPECT_NE(s_str[9], base[9]);
+        EXPECT_GE(s_veil[9], 5.0f);
+        // Far wall (9.0 m) produces edge stray returns landing >= 5.0 m.
+        EXPECT_NE(s_str[8], base[8]);
+        EXPECT_GE(s_str[8], 5.0f);
     }
 
     // 3. Negative stray_min_range_m fails closed.

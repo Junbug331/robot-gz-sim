@@ -65,6 +65,7 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         edge_stray_jump_m=args.edge_stray_jump_m,
         edge_stray_offset_min_m=args.edge_stray_offset_min_m,
         edge_stray_offset_max_m=args.edge_stray_offset_max_m,
+        stray_min_range_m=args.stray_min_range_m,
         edge_spot_enabled=bool(args.edge_spot_enabled),
         edge_spot_half_div_rad=args.edge_spot_half_div_rad,
         edge_spot_half_aperture_m=args.edge_spot_half_aperture_m,

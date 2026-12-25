@@ -52,6 +52,7 @@ class ComposerConfig:
     edge_stray_jump_m: float = 0.25
     edge_stray_offset_min_m: float = 0.13
     edge_stray_offset_max_m: float = 0.45
+    stray_min_range_m: float = 0.0
     edge_spot_enabled: bool = False
     edge_spot_half_div_rad: float = 0.0072
     edge_spot_half_aperture_m: float = 0.0035
@@ -524,6 +525,7 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--edge-stray-jump-m", type=float, default=0.25)
     parser.add_argument("--edge-stray-offset-min-m", type=float, default=0.13)
     parser.add_argument("--edge-stray-offset-max-m", type=float, default=0.45)
+    parser.add_argument("--stray-min-range-m", type=float, default=0.0)
     parser.add_argument("--edge-spot-enabled", action="store_true")
     parser.add_argument("--edge-spot-half-div-rad", type=float, default=0.0072)
     parser.add_argument("--edge-spot-half-aperture-m", type=float, default=0.0035)
