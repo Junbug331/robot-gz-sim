@@ -555,6 +555,8 @@ def apply_finite_spot_edge_pass(
     edge_spot_stationary_prob_scale: float = 1.0,
     edge_spot_beam_corr: float = 0.0,
     edge_spot_val_beam_corr: float = -1.0,
+    edge_spot_beam_corr_ratio_mid: float = 0.0,
+    edge_spot_beam_corr_ratio_width: float = 0.20,
     edge_spot_range_power: float = 2.0,
     edge_spot_short_step_peak_m: float = 0.0,
     edge_spot_short_step_sigma_m: float = 0.65,
@@ -667,6 +669,15 @@ def apply_finite_spot_edge_pass(
     inv_sig_u = 1.0 / float(edge_spot_sigma_u)
     z_fire = state.z_fire
     z_val = state.z_val
+    use_ratio_mod = (
+        rho_beam > 0.0
+        and math.isfinite(edge_spot_beam_corr_ratio_mid)
+        and edge_spot_beam_corr_ratio_mid > 0.0
+        and math.isfinite(edge_spot_beam_corr_ratio_width)
+        and edge_spot_beam_corr_ratio_width > 0.0
+    )
+    u_beam_fire = state.u_beam_fire if use_ratio_mod else None
+    e_fire = state.e_fire if use_ratio_mod else None
 
     for i_np in cand_indices:
         i = int(i_np)
@@ -693,7 +704,16 @@ def apply_finite_spot_edge_pass(
                 if u > edge_spot_u_cutoff:
                     break
                 p_fire = prob_scale * edge_spot_peak_prob * math.exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u))
-                u_fire = 0.5 * math.erfc(-float(z_fire[j]) * inv_sqrt2)
+                z_fire_j = float(z_fire[j])
+                if use_ratio_mod and u_beam_fire is not None and e_fire is not None:
+                    ratio = rf / max(rn, min_range_m)
+                    arg = max(
+                        -40.0,
+                        min(40.0, (ratio - float(edge_spot_beam_corr_ratio_mid)) / float(edge_spot_beam_corr_ratio_width)),
+                    )
+                    rho_eff = rho_beam / (1.0 + math.exp(arg))
+                    z_fire_j = math.sqrt(rho_eff) * float(u_beam_fire[j]) + math.sqrt(max(0.0, 1.0 - rho_eff)) * float(e_fire[j])
+                u_fire = 0.5 * math.erfc(-z_fire_j * inv_sqrt2)
                 if u_fire >= p_fire:
                     break
                 z_raw = float(z_val[j])

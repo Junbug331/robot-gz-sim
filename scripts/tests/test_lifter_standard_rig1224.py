@@ -42,6 +42,8 @@ class LifterStandardRig1224Tests(unittest.TestCase):
         self.assertEqual(int(std_lifter["lidar_1_extra_phase_offset_ns"]), 9220000)
         self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_beam_corr"]), 0.995, places=4)
         self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_val_beam_corr"]), 0.99998, places=6)
+        self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_beam_corr_ratio_mid"]), 3.2, places=4)
+        self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_beam_corr_ratio_width"]), 0.20, places=4)
         self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_range_power"]), 0.85, places=4)
         self.assertAlmostEqual(float(std_lifter["lidar_edge_spot_short_step_peak_m"]), 1.45, places=4)
         self.assertNotIn("lidar_lone_ghost_rate_per_scan", std_lifter)

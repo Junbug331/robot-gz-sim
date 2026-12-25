@@ -94,6 +94,8 @@ struct SweptLidarNoiseConfig
     double   edge_spot_stationary_prob_scale = 1.0; // Multiplier on edge_spot_peak_prob at standstill when motion-gated [0, 1]
     double   edge_spot_beam_corr             = 0.0; // Motion-coupled static beam share at standstill [0, 0.999] (0 = legacy AR(1))
     double   edge_spot_val_beam_corr         = -1.0; // Static value share at standstill (< 0 = reuse edge_spot_beam_corr; [0, 0.99999])
+    double   edge_spot_beam_corr_ratio_mid   = 0.0; // Two-echo range-ratio rf/rn midpoint where standing beam lock transitions to flipping (0 = disabled / constant beam_corr)
+    double   edge_spot_beam_corr_ratio_width = 0.20; // Logistic transition width in rf/rn (> 0)
     double   edge_spot_range_power           = 2.0; // Optical mix exponent p in w_fg/w_bg ~ (rf/rn)^p (2.0 = legacy 1/r^2; TiM571 ~ 0.85)
     double   edge_spot_short_step_peak_m     = 0.0; // Gaussian step-size peak [m] for SHORT pulse overlap (0 = disabled / legacy)
     double   edge_spot_short_step_sigma_m    = 0.65; // Gaussian step-size sigma [m] for SHORT pulse overlap
@@ -313,6 +315,8 @@ struct SweptLidarNoiseConfig
             edge_spot_stationary_prob_scale > 1.0 ||
             !std::isfinite(edge_spot_beam_corr) || edge_spot_beam_corr < 0.0 || edge_spot_beam_corr >= 1.0 ||
             !std::isfinite(edge_spot_val_beam_corr) || edge_spot_val_beam_corr >= 1.0 ||
+            !std::isfinite(edge_spot_beam_corr_ratio_mid) || edge_spot_beam_corr_ratio_mid < 0.0 ||
+            !std::isfinite(edge_spot_beam_corr_ratio_width) || edge_spot_beam_corr_ratio_width <= 0.0 ||
             !std::isfinite(edge_spot_range_power) || edge_spot_range_power < 0.0 || edge_spot_range_power > 4.0 ||
             !std::isfinite(edge_spot_short_step_peak_m) || edge_spot_short_step_peak_m < 0.0 ||
             !std::isfinite(edge_spot_short_step_sigma_m) || edge_spot_short_step_sigma_m <= 0.0)
