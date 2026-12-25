@@ -168,18 +168,37 @@ inline bool isLiftDeckCollisionName(std::string_view scoped_name)
     return false;
 }
 
+inline bool isLoadModelName(std::string_view model_name)
+{
+    if (model_name.empty()) return false;
+    const std::string lower = toLowerAscii(model_name);
+    return lower == "rolltainer" || (lower.size() > 11u && lower.compare(0u, 11u, "rolltainer_") == 0);
+}
+
 inline bool isLoadCollisionName(std::string_view scoped_name)
 {
     if (scoped_name.empty()) return false;
     if (isFloorCollisionName(scoped_name)) return false;
     const std::string lower = toLowerAscii(scoped_name);
     if (lower.find("_pocket_") != std::string::npos || lower.find("_shroud_") != std::string::npos) return false;
-    std::size_t end   = lower.find("::");
-    std::size_t slash = lower.find('/');
-    if (slash != std::string::npos && (end == std::string::npos || slash < end)) end = slash;
-    const std::string_view top_model(lower.data(), (end == std::string::npos) ? lower.size() : end);
-    return top_model == "rolltainer" ||
-           (top_model.size() > 11u && top_model.compare(0u, 11u, "rolltainer_") == 0);
+
+    std::vector<std::string_view> segs;
+    std::size_t                   pos = 0u;
+    while (pos < lower.size())
+    {
+        std::size_t end   = lower.find("::", pos);
+        std::size_t slash = lower.find('/', pos);
+        if (slash != std::string::npos && (end == std::string::npos || slash < end)) end = slash;
+        const std::size_t len = (end == std::string::npos) ? (lower.size() - pos) : (end - pos);
+        segs.emplace_back(lower.data() + pos, len);
+        if (end == std::string::npos) break;
+        pos = (lower[end] == '/') ? (end + 1u) : (end + 2u);
+    }
+    if (segs.empty()) return false;
+    // Gazebo scoped names include the world as segment 0 (<world>::<model>::<link>::<col>);
+    // unprefixed names start with <model>::<link>::<col>.
+    const std::string_view model_seg = (segs.size() >= 4u) ? segs[1u] : segs[0u];
+    return isLoadModelName(model_seg);
 }
 
 inline std::string formatLoadContactName(std::string_view scoped_name)
@@ -188,10 +207,24 @@ inline std::string formatLoadContactName(std::string_view scoped_name)
     {
         return std::string(scoped_name);
     }
+    // Strip leading '<world>::' when Gazebo provides a 4+ segment world-scoped collision name.
+    std::size_t sep_count = 0u;
+    std::size_t first_sep = std::string_view::npos;
+    std::size_t pos       = 0u;
+    while (pos < scoped_name.size())
+    {
+        const std::size_t idx = scoped_name.find("::", pos);
+        if (idx == std::string_view::npos) break;
+        if (sep_count == 0u) first_sep = idx;
+        ++sep_count;
+        pos = idx + 2u;
+    }
+    const std::string_view trimmed =
+        (sep_count >= 3u && first_sep != std::string_view::npos) ? scoped_name.substr(first_sep + 2u) : scoped_name;
     std::string out;
-    out.reserve(5u + scoped_name.size());
+    out.reserve(5u + trimmed.size());
     out.append("load:");
-    out.append(scoped_name);
+    out.append(trimmed);
     return out;
 }
 

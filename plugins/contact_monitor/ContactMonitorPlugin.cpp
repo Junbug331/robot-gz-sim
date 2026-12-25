@@ -155,10 +155,23 @@ void ContactMonitorPlugin::tryTrackCollision(gz::sim::Entity col_entity,
     const gz::sim::Entity top_model = findTopLevelModel(col_entity, ecm);
     if (isStaticModel(top_model, ecm)) return;
 
-    const std::string scoped  = gz::sim::scopedName(col_entity, ecm, "::", false);
-    const bool        is_load = isLoadCollisionName(scoped);
-    const bool        is_body = !is_load && shouldMonitorCollisionName(scoped);
-    const bool        is_wc   = !is_load && !is_body && isWheelOrCasterCollisionName(scoped);
+    const std::string scoped = gz::sim::scopedName(col_entity, ecm, "::", false);
+    std::string       top_model_name;
+    if (top_model != gz::sim::kNullEntity)
+    {
+        if (const auto *mname = ecm.Component<gz::sim::components::Name>(top_model); mname)
+        {
+            top_model_name = mname->Data();
+        }
+    }
+    const std::string lower_scoped = toLowerAscii(scoped);
+    const bool        excluded_aux =
+        isFloorCollisionName(scoped) || lower_scoped.find("_pocket_") != std::string::npos ||
+        lower_scoped.find("_shroud_") != std::string::npos;
+    const bool is_load =
+        !excluded_aux && (!top_model_name.empty() ? isLoadModelName(top_model_name) : isLoadCollisionName(scoped));
+    const bool is_body = !is_load && shouldMonitorCollisionName(scoped);
+    const bool is_wc   = !is_load && !is_body && isWheelOrCasterCollisionName(scoped);
     if (!is_load && !is_body && !is_wc) return;
 
     if (is_load)

@@ -238,28 +238,40 @@ TEST(ContactMonitorPolicyTest, HeartbeatPreservesZeroContactSeqAndSimReadyMerges
 TEST(ContactMonitorPolicyTest, LoadContactsClassifyFrameAndCastersExcludeDeckAndFloorAndFormatForceAndTime)
 {
     // Load predicate covers every rolltainer link (frame, panels, casters, wheels, hubs),
+    // handles Gazebo world-scoped names (even when the world itself is named 'rolltainer_pick'),
     // and never matches robot chassis, floors, or human workers whose names include 'rack'.
+    EXPECT_TRUE(isLoadModelName("rolltainer_0"));
+    EXPECT_TRUE(isLoadModelName("rolltainer"));
+    EXPECT_FALSE(isLoadModelName("lifter_amr"));
+    EXPECT_FALSE(isLoadModelName("worker_south_rack"));
     EXPECT_TRUE(isLoadCollisionName("rolltainer_0::rack_frame_link::frame_base_col"));
+    EXPECT_TRUE(isLoadCollisionName("rolltainer_pick::rolltainer_0::rack_frame_link::frame_base_col"));
     EXPECT_TRUE(isLoadCollisionName("rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"));
+    EXPECT_TRUE(isLoadCollisionName("rolltainer_pick::rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"));
     EXPECT_TRUE(isLoadCollisionName("rolltainer_0::caster_2_swivel_link::caster_2_fork_leg_l_col"));
     EXPECT_TRUE(isLoadCollisionName("rolltainer_1::caster_3_wheel_link::caster_3_tire_shoulder_col"));
     EXPECT_TRUE(isLoadCollisionName("rolltainer::frame_link::col"));
     EXPECT_FALSE(isLoadCollisionName(""));
     EXPECT_FALSE(isLoadCollisionName("ground_plane::link::collision"));
     EXPECT_FALSE(isLoadCollisionName("lifter_amr::base_link::lifter_body_col"));
+    EXPECT_FALSE(isLoadCollisionName("rolltainer_pick::lifter_amr::base_link::lifter_body_col"));
     EXPECT_FALSE(isLoadCollisionName("lifter_amr::lift_deck_link::lift_deck_link_collision"));
+    EXPECT_FALSE(isLoadCollisionName("rolltainer_pick::lifter_amr::lift_deck_link::lift_deck_link_collision"));
     EXPECT_FALSE(isLoadCollisionName("worker_south_rack::body::left_leg_col"));
     EXPECT_FALSE(isLoadCollisionName("jetty_worker_south_rack::body::torso_col"));
 
     // Lift deck exclusion matches only the lift deck link/collisions, not chassis or obstacles.
     EXPECT_TRUE(isLiftDeckCollisionName("lifter_amr::lift_deck_link::lift_deck_link_collision"));
+    EXPECT_TRUE(isLiftDeckCollisionName("rolltainer_pick::lifter_amr::lift_deck_link::lift_deck_link_collision"));
     EXPECT_TRUE(isLiftDeckCollisionName("straddle_trolley_amr::lift_deck_link::lift_deck_pad"));
     EXPECT_FALSE(isLiftDeckCollisionName("lifter_amr::base_link::rear_electronics_box_col"));
     EXPECT_FALSE(isLiftDeckCollisionName("trolley_cart::base_link::deck_col"));
     EXPECT_FALSE(isLiftDeckCollisionName("ankle_post::link::col"));
 
-    // Load naming prefixes with 'load:' idempotently.
+    // Load naming strips leading world prefix when 4+ segments and prefixes with 'load:' idempotently.
     EXPECT_EQ(formatLoadContactName("rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"),
+              "load:rolltainer_0::caster_0_wheel_link::caster_0_wheel_col");
+    EXPECT_EQ(formatLoadContactName("rolltainer_pick::rolltainer_0::caster_0_wheel_link::caster_0_wheel_col"),
               "load:rolltainer_0::caster_0_wheel_link::caster_0_wheel_col");
     EXPECT_EQ(formatLoadContactName("load:rolltainer_0::rack_frame_link::frame_base_col"),
               "load:rolltainer_0::rack_frame_link::frame_base_col");
