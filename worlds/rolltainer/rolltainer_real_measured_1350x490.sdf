@@ -428,7 +428,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.012</damping><friction>0.006</friction></dynamics>
+        <dynamics><damping>0.04</damping><friction>0.018</friction></dynamics>
       </axis>
       </joint>
 
@@ -545,7 +545,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.012</damping><friction>0.006</friction></dynamics>
+        <dynamics><damping>0.04</damping><friction>0.018</friction></dynamics>
       </axis>
       </joint>
 
@@ -662,7 +662,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.012</damping><friction>0.006</friction></dynamics>
+        <dynamics><damping>0.04</damping><friction>0.018</friction></dynamics>
       </axis>
       </joint>
 
@@ -779,7 +779,7 @@
       <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>0.012</damping><friction>0.006</friction></dynamics>
+        <dynamics><damping>0.04</damping><friction>0.018</friction></dynamics>
       </axis>
       </joint>
 

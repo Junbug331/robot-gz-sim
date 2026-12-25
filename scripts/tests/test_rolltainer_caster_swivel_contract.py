@@ -107,9 +107,9 @@ class RolltainerCasterSwivelContractTests(unittest.TestCase):
                     self.assertGreaterEqual(high, 1e15, f"{tag}:{jname} must allow unlimited 360-deg yaw")
                     damp = float(j.findtext("./axis/dynamics/damping"))
                     fric = float(j.findtext("./axis/dynamics/friction"))
-                    self.assertGreater(damp, 0.0, f"{tag}:{jname}")
+                    self.assertGreaterEqual(damp, 0.020, f"{tag}:{jname}")
                     self.assertLessEqual(damp, 0.25, f"{tag}:{jname}")
-                    self.assertGreater(fric, 0.0, f"{tag}:{jname}")
+                    self.assertGreaterEqual(fric, 0.012, f"{tag}:{jname}")
                     self.assertLessEqual(fric, 0.10, f"{tag}:{jname}")
 
                     # Verify positive trailing lead between swivel link and child wheel link.

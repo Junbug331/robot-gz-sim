@@ -404,7 +404,131 @@ def run_all_physics_checks() -> tuple[dict[str, dict], list[str]]:
             if abs(lead - SWIVEL_OFFSET_M) > 0.002:
                 failures.append(f"{label}: caster {idx} lead {lead} m drifted from {SWIVEL_OFFSET_M} m")
 
+    # 9. Hanging-caster turning (lifted off floor, +/-1.0 rad/s alternating turns; matches real 12-18 recordings
+    #    where casters stay mostly locked or drift in slow steps instead of spinning 100-300 deg at ~90 deg/s).
+    r_hang = _run_hanging_turn_trial(
+        "real_rack_hanging_turn",
+        rr.render_real_rack_world_sdf(
+            "hang_turn",
+            "hanging caster turn verification",
+            0.0,
+            0.0,
+            math.pi / 2.0,
+            swivel_pattern="mixed",
+        ),
+    )
+    results[r_hang["label"]] = r_hang
+    if max(r_hang["swivel_range_deg"]) > 75.0:
+        failures.append(f"hanging_turn: max swivel range {r_hang['swivel_range_deg']} > 75 deg")
+    if max(r_hang["p99_speed_degps"]) > 25.0:
+        failures.append(f"hanging_turn: max p99 swivel speed {r_hang['p99_speed_degps']} > 25 deg/s")
+
     return results, failures
+
+
+def _run_hanging_turn_trial(label: str, sdf_text: str) -> dict:
+    """Spin lifted rolltainer_0 in air (+/-1.0 rad/s) and verify hanging casters do not spin freely."""
+    sdf_air = re.sub(r'<model name="ground_plane">.*?</model>', "", sdf_text, flags=re.S)
+    sdf_air = re.sub(
+        r'(<model name="rolltainer_0">\s*<pose>)0\.000 0\.000 0\.000',
+        r"\g<1>0.000 0.000 0.500",
+        sdf_air,
+        count=1,
+    )
+    plugin_model = (
+        '      <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl">\n'
+        "        <topic>/hang/cmd_vel</topic>\n"
+        "        <initial_linear>0.0 0.0 0.0</initial_linear>\n"
+        "        <initial_angular>0.0 0.0 0.0</initial_angular>\n"
+        "      </plugin>\n"
+        '      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"/>\n'
+    )
+    idx_m = sdf_air.rfind("</model>")
+    if idx_m < 0:
+        raise ValueError("rolltainer_0 </model> tag not found")
+    sdf_air = sdf_air[:idx_m] + plugin_model + "    " + sdf_air[idx_m:]
+
+    with tempfile.TemporaryDirectory(prefix=f"gz_swivel_{label}_") as td:
+        env = os.environ.copy()
+        env["HOME"] = os.path.join(td, "home")
+        env["XDG_RUNTIME_DIR"] = os.path.join(td, "xdg")
+        os.makedirs(env["HOME"], mode=0o700, exist_ok=True)
+        os.makedirs(env["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
+
+        wpath = Path(td) / f"{label}.sdf"
+        wpath.write_text(sdf_air, encoding="utf-8")
+        js_path = Path(td) / "joint_state.txt"
+        log_path = Path(td) / "gz.log"
+
+        with open(js_path, "w", encoding="utf-8") as fj, open(log_path, "w", encoding="utf-8") as fl:
+            sub_js = subprocess.Popen(
+                ["gz", "topic", "-e", "-t", "/world/rolltainer_pick/model/rolltainer_0/joint_state"],
+                stdout=fj,
+                stderr=subprocess.DEVNULL,
+                env=env,
+            )
+            gz_proc = subprocess.Popen(
+                ["gz", "sim", "-s", "-r", str(wpath)],
+                stdout=fl,
+                stderr=subprocess.STDOUT,
+                env=env,
+            )
+            try:
+                time.sleep(1.0)
+                schedule = [
+                    (0.4, 0.5), (2.2, 1.0), (0.4, 0.5), (0.6, 0.0),
+                    (0.4, -0.5), (2.2, -1.0), (0.4, -0.5), (0.6, 0.0),
+                ]
+                for dur, wz in schedule:
+                    subprocess.run(
+                        [
+                            "gz", "topic", "-t", "/hang/cmd_vel", "-m", "gz.msgs.Twist", "-p",
+                            f"linear: {{x: 0.0, y: 0.0, z: 0.0}}, angular: {{x: 0.0, y: 0.0, z: {wz:.3f}}}",
+                        ],
+                        env=env,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+                    time.sleep(dur)
+            finally:
+                gz_proc.terminate()
+                sub_js.terminate()
+                for p in (gz_proc, sub_js):
+                    try:
+                        p.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+
+        jsamples = _parse_joint_states(js_path.read_text(encoding="utf-8"))
+        if len(jsamples) < 10:
+            raise RuntimeError(f"{label}: insufficient joint samples ({len(jsamples)})")
+        ranges_deg = []
+        p99_degps = []
+        for idx in range(4):
+            jn = f"caster_{idx}_swivel_joint"
+            vals = [s[1][jn] for s in jsamples if jn in s[1]]
+            tvals = [s[0] for s in jsamples if jn in s[1]]
+            ranges_deg.append(round(math.degrees(max(vals) - min(vals)), 1))
+            spds = sorted(
+                abs(math.degrees(vals[k] - vals[k - 1])) / max(tvals[k] - tvals[k - 1], 1e-3)
+                for k in range(1, len(vals))
+                if (tvals[k] - tvals[k - 1]) > 1e-4
+            )
+            p99 = spds[min(len(spds) - 1, int(0.99 * len(spds)))] if spds else 0.0
+            p99_degps.append(round(p99, 1))
+        return {
+            "label": label,
+            "sim_span_s": round(jsamples[-1][0] - jsamples[0][0], 2),
+            "travel_m": 0.0,
+            "max_abs_dz_mm": 0.0,
+            "swivel_link_yaw_deg": [0.0] * 4,
+            "swivel_align_err_deg": [0.0] * 4,
+            "wheel_roll_ratio": [0.0] * 4,
+            "wheel_orbit_disp_m": [0.0] * 4,
+            "swivel_range_deg": ranges_deg,
+            "p99_speed_degps": p99_degps,
+        }
 
 
 def main(argv: list[str] | None = None) -> int:

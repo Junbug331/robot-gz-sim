@@ -56,14 +56,17 @@ def parse_world_pose_spec(world_sdf_text: str) -> dict[str, float] | None:
 SWIVEL_PATTERNS = ("all-aligned", "all-inward", "all-outward", "mixed")
 _CASTER_SIGNS = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 
-# Industrial swivel caster mechanical & contact parameters (see DESIGN_CASTER_SWIVEL_PHYSICS_1214.md).
+# Industrial swivel caster mechanical & contact parameters (see DESIGN_CASTER_SWIVEL_PHYSICS_1214.md
+# and scripts/checks/analyze_caster_swivel_1218.py).
 # DART ignores SDF <torsional> friction and generates dual rim contacts on flat cylinders, causing
 # artificial spin-lock (~150 N on 36 mm width). Splitting the tire into a Hertzian-width crowned
 # contact band (caster_i_wheel_col, r=wr) plus a 1 mm recessed full-width carcass shoulder
 # (caster_i_tire_shoulder_col, r=wr-1mm) yields realistic PU patch spin resistance natively in DART
 # while preserving exact outer radius, full tire width for LiDAR/side hits, and <torsional> metadata.
-SWIVEL_DAMPING_NMS = 0.012
-SWIVEL_FRICTION_NM = 0.006
+# Kingpin Coulomb friction (0.018 N*m) and viscous damping (0.040 N*m*s/rad) are fitted to real
+# 12-18 hanging-carry turns (071643Z / 072346Z) while keeping floor-trailing alignment <= 0.3 deg.
+SWIVEL_DAMPING_NMS = 0.040
+SWIVEL_FRICTION_NM = 0.018
 WHEEL_DAMPING_NMS = 0.01
 WHEEL_FRICTION_NM = 0.015
 WHEEL_CONTACT_MU = 0.85

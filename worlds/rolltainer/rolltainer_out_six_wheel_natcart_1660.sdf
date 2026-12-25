@@ -116,7 +116,7 @@
       </link>
       <joint name="caster_0_swivel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_0_swivel</child>
-        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.012</damping><friction>0.006</friction></dynamics></axis>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.04</damping><friction>0.018</friction></dynamics></axis>
       </joint>
       <link name="caster_0_wheel">
         <pose>-0.7550 -0.1330 0.0510 0 0 0.00000</pose>
@@ -162,7 +162,7 @@
       </link>
       <joint name="caster_1_swivel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_1_swivel</child>
-        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.012</damping><friction>0.006</friction></dynamics></axis>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.04</damping><friction>0.018</friction></dynamics></axis>
       </joint>
       <link name="caster_1_wheel">
         <pose>-0.7550 0.1330 0.0510 0 0 0.00000</pose>
@@ -208,7 +208,7 @@
       </link>
       <joint name="caster_2_swivel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_2_swivel</child>
-        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.012</damping><friction>0.006</friction></dynamics></axis>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.04</damping><friction>0.018</friction></dynamics></axis>
       </joint>
       <link name="caster_2_wheel">
         <pose>0.6850 -0.1330 0.0510 0 0 0.00000</pose>
@@ -254,7 +254,7 @@
       </link>
       <joint name="caster_3_swivel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_3_swivel</child>
-        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.012</damping><friction>0.006</friction></dynamics></axis>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>0.04</damping><friction>0.018</friction></dynamics></axis>
       </joint>
       <link name="caster_3_wheel">
         <pose>0.6850 0.1330 0.0510 0 0 0.00000</pose>
