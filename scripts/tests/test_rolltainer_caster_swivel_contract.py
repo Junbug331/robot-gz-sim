@@ -136,13 +136,20 @@ class RolltainerCasterSwivelContractTests(unittest.TestCase):
                     prefix = jname[: -len("_wheel_joint")]
                     wcol = wh_link.find(f"./collision[@name='{prefix}_wheel_col']")
                     scol = wh_link.find(f"./collision[@name='{prefix}_tire_shoulder_col']")
+                    hcol = wh_link.find(f"./collision[@name='{prefix}_hub_col']")
                     self.assertIsNotNone(wcol, f"{tag}:{prefix} missing wheel_col")
                     self.assertIsNotNone(scol, f"{tag}:{prefix} missing tire_shoulder_col")
+                    self.assertIsNotNone(hcol, f"{tag}:{prefix} missing hub_col (inner fork slit guard)")
 
                     r_crown = float(wcol.findtext("./geometry/cylinder/radius"))
                     len_crown = float(wcol.findtext("./geometry/cylinder/length"))
                     r_sh = float(scol.findtext("./geometry/cylinder/radius"))
                     len_sh = float(scol.findtext("./geometry/cylinder/length"))
+                    r_hub = float(hcol.findtext("./geometry/cylinder/radius"))
+                    len_hub = float(hcol.findtext("./geometry/cylinder/length"))
+                    self.assertAlmostEqual(r_hub, round(r_crown * rr.WHEEL_HUB_RADIUS_RATIO, 4), places=4, msg=f"{tag}:{prefix}")
+                    self.assertLess(r_hub, r_sh - 0.005, f"{tag}:{prefix} hub must stay well clear of floor")
+                    self.assertGreater(len_hub, len_sh + 0.005, f"{tag}:{prefix} hub must close inner fork gap")
 
                     # Wheel contact crown touches z=0 exactly; tire shoulder clears floor by 1.0 mm.
                     self.assertAlmostEqual(wz, r_crown, places=4, msg=f"{tag}:{prefix} z != wheel radius")

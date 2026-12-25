@@ -140,6 +140,10 @@
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
+        <collision name="caster_0_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0357</radius><length>0.0440</length></cylinder></geometry>
+        </collision>
         <visual name="caster_0_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.74 0.34 0.13 1.00</ambient><diffuse>0.82 0.38 0.14 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
         <visual name="caster_0_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
       </link>
@@ -181,6 +185,10 @@
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
+        </collision>
+        <collision name="caster_1_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0357</radius><length>0.0440</length></cylinder></geometry>
         </collision>
         <visual name="caster_1_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.74 0.34 0.13 1.00</ambient><diffuse>0.82 0.38 0.14 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
         <visual name="caster_1_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
@@ -224,6 +232,10 @@
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
+        <collision name="caster_2_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0357</radius><length>0.0440</length></cylinder></geometry>
+        </collision>
         <visual name="caster_2_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.74 0.34 0.13 1.00</ambient><diffuse>0.82 0.38 0.14 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
         <visual name="caster_2_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
       </link>
@@ -266,6 +278,10 @@
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
+        <collision name="caster_3_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0357</radius><length>0.0440</length></cylinder></geometry>
+        </collision>
         <visual name="caster_3_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.74 0.34 0.13 1.00</ambient><diffuse>0.82 0.38 0.14 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
         <visual name="caster_3_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>0.8160 0.8889 0.8160</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
       </link>
@@ -295,6 +311,10 @@
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
+        <collision name="caster_4_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0711</radius><length>0.0630</length></cylinder></geometry>
+        </collision>
         <visual name="caster_4_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>1.6240 1.4167 1.6240</scale></mesh></geometry><material><ambient>0.74 0.34 0.13 1.00</ambient><diffuse>0.82 0.38 0.14 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
         <visual name="caster_4_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>1.6240 1.4167 1.6240</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
       </link>
@@ -323,6 +343,10 @@
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
+        </collision>
+        <collision name="caster_5_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0711</radius><length>0.0630</length></cylinder></geometry>
         </collision>
         <visual name="caster_5_tire_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri><scale>1.6240 1.4167 1.6240</scale></mesh></geometry><material><ambient>0.74 0.34 0.13 1.00</ambient><diffuse>0.82 0.38 0.14 1.00</diffuse><specular>0.18 0.18 0.18 1</specular></material></visual>
         <visual name="caster_5_hub_vis"><geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_hub.stl</uri><scale>1.6240 1.4167 1.6240</scale></mesh></geometry><material><ambient>0.23 0.25 0.27 1.00</ambient><diffuse>0.26 0.28 0.30 1.00</diffuse><specular>0.25 0.25 0.25 1</specular></material></visual>
