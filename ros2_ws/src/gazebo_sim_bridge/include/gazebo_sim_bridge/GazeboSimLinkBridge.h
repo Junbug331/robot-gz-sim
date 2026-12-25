@@ -301,9 +301,8 @@ private:
     bool                          imu_uses_sim_time_stamp_  = false;
     bool                          imu_rate_scaled_upstream_ = false;
     int64_t                       last_imu_sim_ns_          = 0;
-    int64_t                       last_imu_mono_ns_         = 0;
-    bool                          imu_has_ref_gravity_      = false;
-    std::array<double, 3>         imu_ref_gravity_mps2_{0.0, 0.0, 9.80665};
+    int64_t                         last_imu_mono_ns_ = 0;
+    gazebo_sim::RefGravityLockState imu_ref_gravity_state_{};
 
     gz::transport::Node::Publisher gz_wheel_cmd_pub_;
     gz::transport::Node::Publisher gz_arm_cmd_pub_;

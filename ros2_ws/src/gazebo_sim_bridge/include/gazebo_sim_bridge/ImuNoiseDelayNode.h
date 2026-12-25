@@ -109,8 +109,7 @@ private:
     bool                                  pending_fault_duration_ = false;
     double                                pending_fault_dur_s_    = 0.0;
     int64_t                               fault_expire_sim_ns_    = 0;
-    bool                                  has_ref_gravity_        = false;
-    std::array<double, 3>                 ref_gravity_mps2_{0.0, 0.0, 9.80665};
+    gazebo_sim::RefGravityLockState       ref_gravity_state_{};
 
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                out_pub_;
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                secondary_out_pub_;

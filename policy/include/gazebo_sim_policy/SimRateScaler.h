@@ -206,24 +206,66 @@ inline std::array<double, 3> rotateVecByUnitQuat(const std::array<double, 4> &q_
     };
 }
 
+struct RefGravityLockState
+{
+    bool                  locked           = false;
+    std::array<double, 3> ref_gravity_mps2 = {0.0, 0.0, 9.80665};
+    bool                  window_active    = false;
+    int64_t               window_start_ns  = 0;
+    int64_t               last_sample_ns   = 0;
+    uint32_t              sample_count     = 0u;
+    std::array<double, 3> sum_ref_a        = {0.0, 0.0, 0.0};
+    std::array<double, 3> min_ref_a        = {0.0, 0.0, 0.0};
+    std::array<double, 3> max_ref_a        = {0.0, 0.0, 0.0};
+
+    void clearWindow()
+    {
+        window_active   = false;
+        window_start_ns = 0;
+        last_sample_ns  = 0;
+        sample_count    = 0u;
+        sum_ref_a       = {0.0, 0.0, 0.0};
+        min_ref_a       = {0.0, 0.0, 0.0};
+        max_ref_a       = {0.0, 0.0, 0.0};
+    }
+
+    void reset(double gravity_mps2 = 9.80665)
+    {
+        locked           = false;
+        ref_gravity_mps2 = {0.0, 0.0, gravity_mps2};
+        clearWindow();
+    }
+};
+
 // Resolves the constant gravity specific-force vector expressed in the IMU sensor's orientation
 // reference frame (`ref`). Supports both world-referenced (ENU) and Gazebo spawn-relative
 // (`ref = imu_spawn`) orientations on arbitrarily mounted (inverted/tilted) IMUs.
+// Locks only after a sustained rest window (>= 0.5 s simulated time, >= 5 samples, |gyro| < 0.05 rad/s,
+// | ||a|| - g | < 0.15 m/s^2, and every axis within 0.05 m/s^2 across the window) so single-sample
+// spawn-settling impulses cannot permanently corrupt the locked gravity direction.
 inline std::array<double, 3> resolveRefGravityForRateScale(const std::array<double, 3> &imu_accel_vec,
                                                            const std::array<double, 3> &imu_gyro_vec,
                                                            const std::array<double, 4> &ref_q_imu,
                                                            bool                         orientation_valid,
-                                                           bool                        &has_ref_gravity,
-                                                           std::array<double, 3>       &ref_gravity_mps2,
+                                                           int64_t                      sample_time_ns,
+                                                           RefGravityLockState         &state,
                                                            double                       gravity_mps2 = 9.80665)
 {
-    if (has_ref_gravity) return ref_gravity_mps2;
+    if (state.locked) return state.ref_gravity_mps2;
     const std::array<double, 3> default_g{0.0, 0.0, gravity_mps2};
-    if (!orientation_valid) return default_g;
+    if (!orientation_valid)
+    {
+        state.clearWindow();
+        return default_g;
+    }
 
     const double n2 = ref_q_imu[0] * ref_q_imu[0] + ref_q_imu[1] * ref_q_imu[1] +
                       ref_q_imu[2] * ref_q_imu[2] + ref_q_imu[3] * ref_q_imu[3];
-    if (!std::isfinite(n2) || n2 <= 1e-9) return default_g;
+    if (!std::isfinite(n2) || n2 <= 1e-9)
+    {
+        state.clearWindow();
+        return default_g;
+    }
     const double                inv_n = 1.0 / std::sqrt(n2);
     const std::array<double, 4> q_unit{
         ref_q_imu[0] * inv_n, ref_q_imu[1] * inv_n, ref_q_imu[2] * inv_n, ref_q_imu[3] * inv_n};
@@ -234,21 +276,104 @@ inline std::array<double, 3> resolveRefGravityForRateScale(const std::array<doub
     const double g_norm = std::sqrt(imu_gyro_vec[0] * imu_gyro_vec[0] +
                                     imu_gyro_vec[1] * imu_gyro_vec[1] +
                                     imu_gyro_vec[2] * imu_gyro_vec[2]);
-    if (!std::isfinite(a_norm) || a_norm <= 1e-6) return default_g;
+    if (!std::isfinite(a_norm) || a_norm <= 1e-6)
+    {
+        state.clearWindow();
+        return default_g;
+    }
 
     const std::array<double, 3> ref_a_vec = rotateVecByUnitQuat(q_unit, imu_accel_vec);
     const bool                  is_stationary =
-        std::isfinite(g_norm) && g_norm < 0.05 && std::abs(a_norm - gravity_mps2) < 0.15;
-    if (is_stationary)
+        sample_time_ns > 0 && std::isfinite(g_norm) && g_norm < 0.05 && std::abs(a_norm - gravity_mps2) < 0.15;
+
+    constexpr int64_t  kMinRestDurationNs = 500000000LL;  // 0.5 s sustained rest required before locking.
+    constexpr int64_t  kMaxSampleGapNs    = 250000000LL;  // Restart window if samples gap > 0.25 s.
+    constexpr uint32_t kMinRestSamples    = 5u;
+    constexpr double   kMaxAxisSpreadMps2 = 0.05;
+
+    if (!is_stationary)
     {
-        const double scale = gravity_mps2 / a_norm;
-        ref_gravity_mps2   = {ref_a_vec[0] * scale, ref_a_vec[1] * scale, ref_a_vec[2] * scale};
-        has_ref_gravity    = true;
-        return ref_gravity_mps2;
+        state.clearWindow();
+    }
+    else
+    {
+        auto start_window = [&]() {
+            state.window_active   = true;
+            state.window_start_ns = sample_time_ns;
+            state.last_sample_ns  = sample_time_ns;
+            state.sample_count    = 1u;
+            state.sum_ref_a       = ref_a_vec;
+            state.min_ref_a       = ref_a_vec;
+            state.max_ref_a       = ref_a_vec;
+        };
+
+        if (!state.window_active || sample_time_ns <= state.last_sample_ns ||
+            (sample_time_ns - state.last_sample_ns) > kMaxSampleGapNs)
+        {
+            start_window();
+        }
+        else
+        {
+            const std::array<double, 3> cand_min{
+                std::min(state.min_ref_a[0], ref_a_vec[0]),
+                std::min(state.min_ref_a[1], ref_a_vec[1]),
+                std::min(state.min_ref_a[2], ref_a_vec[2]),
+            };
+            const std::array<double, 3> cand_max{
+                std::max(state.max_ref_a[0], ref_a_vec[0]),
+                std::max(state.max_ref_a[1], ref_a_vec[1]),
+                std::max(state.max_ref_a[2], ref_a_vec[2]),
+            };
+            const bool within_spread = (cand_max[0] - cand_min[0]) <= kMaxAxisSpreadMps2 &&
+                                       (cand_max[1] - cand_min[1]) <= kMaxAxisSpreadMps2 &&
+                                       (cand_max[2] - cand_min[2]) <= kMaxAxisSpreadMps2;
+            if (!within_spread)
+            {
+                start_window();
+            }
+            else
+            {
+                state.min_ref_a      = cand_min;
+                state.max_ref_a      = cand_max;
+                state.sum_ref_a[0]  += ref_a_vec[0];
+                state.sum_ref_a[1]  += ref_a_vec[1];
+                state.sum_ref_a[2]  += ref_a_vec[2];
+                state.sample_count  += 1u;
+                state.last_sample_ns = sample_time_ns;
+
+                if (state.sample_count >= kMinRestSamples &&
+                    (sample_time_ns - state.window_start_ns) >= kMinRestDurationNs)
+                {
+                    const double                inv_cnt = 1.0 / static_cast<double>(state.sample_count);
+                    const std::array<double, 3> mean_ref_a{
+                        state.sum_ref_a[0] * inv_cnt,
+                        state.sum_ref_a[1] * inv_cnt,
+                        state.sum_ref_a[2] * inv_cnt,
+                    };
+                    const double mean_norm = std::sqrt(mean_ref_a[0] * mean_ref_a[0] +
+                                                       mean_ref_a[1] * mean_ref_a[1] +
+                                                       mean_ref_a[2] * mean_ref_a[2]);
+                    if (std::isfinite(mean_norm) && mean_norm > 1e-6)
+                    {
+                        const double scale     = gravity_mps2 / mean_norm;
+                        state.ref_gravity_mps2 = {
+                            mean_ref_a[0] * scale,
+                            mean_ref_a[1] * scale,
+                            mean_ref_a[2] * scale,
+                        };
+                        state.locked = true;
+                        state.clearWindow();
+                        return state.ref_gravity_mps2;
+                    }
+                    state.clearWindow();
+                }
+            }
+        }
     }
 
-    // Non-stationary initial sample: if rotated accel already aligns with +Z_world, use world +Z
-    // without locking linear acceleration into gravity; otherwise use the instantaneous direction.
+    // Unlocked sample (during initial rest window or motion): if rotated accel already aligns
+    // with +Z_world, use world +Z without locking linear acceleration into gravity; otherwise
+    // (inverted/steeply tilted mount) use the instantaneous direction without locking it.
     const double cos_up = ref_a_vec[2] / a_norm;
     if (cos_up > 0.90) return default_g;
     const double scale = gravity_mps2 / a_norm;

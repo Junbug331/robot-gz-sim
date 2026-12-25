@@ -449,8 +449,7 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         pending_fault_duration_ = false;
         pending_fault_dur_s_    = 0.0;
         fault_expire_sim_ns_    = 0;
-        has_ref_gravity_        = false;
-        ref_gravity_mps2_       = {0.0, 0.0, 9.80665};
+        ref_gravity_state_.reset();
     }
     motion_linear_speed_mps_.store(0.0, std::memory_order_relaxed);
     motion_angular_speed_rad_s_.store(0.0, std::memory_order_relaxed);
@@ -533,8 +532,7 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
             pending_fault_duration_ = false;
             pending_fault_dur_s_    = 0.0;
             fault_expire_sim_ns_    = 0;
-            has_ref_gravity_        = false;
-            ref_gravity_mps2_       = {0.0, 0.0, 9.80665};
+            ref_gravity_state_.reset();
         }
         if (raw_sim_ns > 0) last_raw_sim_ns_ = raw_sim_ns;
 
@@ -595,7 +593,7 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
                                    ref_q_imu[2] * ref_q_imu[2] + ref_q_imu[3] * ref_q_imu[3];
                 const bool                  q_ok = std::isfinite(qn2) && qn2 > 0.5;
                 const std::array<double, 3> ref_g_vec = gazebo_sim::resolveRefGravityForRateScale(
-                    imu_accel_vec, imu_gyro_vec, ref_q_imu, q_ok, has_ref_gravity_, ref_gravity_mps2_);
+                    imu_accel_vec, imu_gyro_vec, ref_q_imu, q_ok, sample_time_ns, ref_gravity_state_);
                 const double sim_rate = external_sim_rate_ != nullptr
                                             ? external_sim_rate_->load(std::memory_order_acquire)
                                             : current_sim_rate_.load(std::memory_order_acquire);

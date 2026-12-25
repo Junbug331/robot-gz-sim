@@ -405,15 +405,15 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
     if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
     if (stamped_ns > 0 && last_imu_sim_ns_ > 0 && stamped_ns < last_imu_sim_ns_)
     {
-        last_imu_sim_ns_      = 0;
-        imu_has_ref_gravity_  = false;
-        imu_ref_gravity_mps2_ = {0.0, 0.0, 9.80665};
+        last_imu_sim_ns_ = 0;
+        imu_ref_gravity_state_.reset();
     }
     if (!imu_rate_scaled_upstream_)
     {
-        const bool                  ori_ok    = (p.flags & kImuFlagOrientationValid) != 0u;
-        const std::array<double, 3> ref_g_vec = gazebo_sim::resolveRefGravityForRateScale(
-            p.accel_mps2, p.gyro_rad_s, p.quat_xyzw, ori_ok, imu_has_ref_gravity_, imu_ref_gravity_mps2_);
+        const bool                  ori_ok         = (p.flags & kImuFlagOrientationValid) != 0u;
+        const int64_t               sample_time_ns = (stamped_ns > 0) ? stamped_ns : now_mono_ns;
+        const std::array<double, 3> ref_g_vec      = gazebo_sim::resolveRefGravityForRateScale(
+            p.accel_mps2, p.gyro_rad_s, p.quat_xyzw, ori_ok, sample_time_ns, imu_ref_gravity_state_);
         const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
         if (sim_rate != 1.0)
         {

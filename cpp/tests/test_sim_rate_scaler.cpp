@@ -225,14 +225,25 @@ TEST(SimRateScalerTest, SpawnRelativeInvertedAndTiltedImuPreservesGravityAcrossR
     const std::array<double, 3> exact_g_imu{
         spawn_g_imu[0] * (g / s_norm), spawn_g_imu[1] * (g / s_norm), spawn_g_imu[2] * (g / s_norm)};
 
-    bool                  has_ref_g = false;
-    std::array<double, 3> ref_g{0.0, 0.0, g};
+    RefGravityLockState         ref_state{};
     const std::array<double, 4> q_identity{0.0, 0.0, 0.0, 1.0};
 
-    // First stationary tick locks exact reference gravity even when sim_rate == 1.0.
-    const auto locked_g =
-        resolveRefGravityForRateScale(exact_g_imu, {0.0, 0.0, 0.0}, q_identity, true, has_ref_g, ref_g, g);
-    ASSERT_TRUE(has_ref_g);
+    // Single stationary tick must NOT lock yet, while still returning the inverted direction.
+    std::array<double, 3> locked_g = resolveRefGravityForRateScale(
+        exact_g_imu, {0.0, 0.0, 0.0}, q_identity, true, 100000000LL, ref_state, g);
+    EXPECT_FALSE(ref_state.locked);
+    EXPECT_NEAR(locked_g[0], exact_g_imu[0], 1e-9);
+    EXPECT_NEAR(locked_g[1], exact_g_imu[1], 1e-9);
+    EXPECT_NEAR(locked_g[2], exact_g_imu[2], 1e-9);
+
+    // Sustained rest over 0.50 s at 100 Hz (51 samples spanning 0.50 s) locks exact reference gravity.
+    for (int i = 1; i <= 50; ++i)
+    {
+        const int64_t t_ns = 100000000LL + static_cast<int64_t>(i) * 10000000LL;
+        locked_g = resolveRefGravityForRateScale(exact_g_imu, {0.0, 0.0, 0.0}, q_identity, true, t_ns, ref_state, g);
+        if (i < 50) EXPECT_FALSE(ref_state.locked) << "locked too early at i=" << i;
+    }
+    ASSERT_TRUE(ref_state.locked);
     EXPECT_NEAR(locked_g[0], exact_g_imu[0], 1e-9);
     EXPECT_NEAR(locked_g[1], exact_g_imu[1], 1e-9);
     EXPECT_NEAR(locked_g[2], exact_g_imu[2], 1e-9);
@@ -261,6 +272,88 @@ TEST(SimRateScalerTest, SpawnRelativeInvertedAndTiltedImuPreservesGravityAcrossR
     EXPECT_NEAR(a_scaled[0], g_rot_imu[0] + a_lin_imu[0] * r2, 1e-6);
     EXPECT_NEAR(a_scaled[1], g_rot_imu[1] + a_lin_imu[1] * r2, 1e-6);
     EXPECT_NEAR(a_scaled[2], g_rot_imu[2] + a_lin_imu[2] * r2, 1e-6);
+}
+
+TEST(SimRateScalerTest, SpawnSettlingSidewaysImpulseDoesNotLockAndLevelRobotReadsLevelAtSubUnityRate)
+{
+    constexpr double            g = 9.80665;
+    const std::array<double, 4> q_level{0.0, 0.0, 0.0, 1.0};
+    const std::array<double, 3> zero_gyro{0.0, 0.0, 0.0};
+    const std::array<double, 3> level_accel{0.0, 0.0, g};
+
+    // Reproduce tb3_pi_omx spawn-settling bug: first sample has sideways impulse (1.70, 0.0, 9.66)
+    // with gyro = 0 and norm = sqrt(1.70^2 + 9.66^2) = 9.8085 ~= g (passes | ||a|| - g | < 0.15!).
+    // Must NOT lock this tilted vector, and a level robot at rate 0.95 (and 0.48) must read level.
+    RefGravityLockState         ref_state{};
+    const std::array<double, 3> impulse_accel{1.70, 0.0, 9.66};
+    const auto g0 = resolveRefGravityForRateScale(impulse_accel, zero_gyro, q_level, true, 10000000LL, ref_state, g);
+    EXPECT_FALSE(ref_state.locked);
+    EXPECT_NEAR(g0[0], 0.0, 1e-12);
+    EXPECT_NEAR(g0[1], 0.0, 1e-12);
+    EXPECT_NEAR(g0[2], g, 1e-12);
+
+    // Even if settling decays over 0.25 s (exceeding 0.05 m/s^2 spread), it must not lock a tilted vector.
+    int64_t t_ns = 20000000LL;
+    for (int i = 1; i <= 25; ++i)
+    {
+        const double ax = 1.70 * (1.0 - static_cast<double>(i) / 25.0);
+        const double az = std::sqrt(g * g - ax * ax);
+        const auto   gi = resolveRefGravityForRateScale({ax, 0.0, az}, zero_gyro, q_level, true, t_ns, ref_state, g);
+        EXPECT_FALSE(ref_state.locked);
+        EXPECT_NEAR(gi[0], 0.0, 1e-12);
+        EXPECT_NEAR(gi[2], g, 1e-12);
+        t_ns += 10000000LL;
+    }
+
+    // While still unlocked (before 0.5 s of steady rest), level robot at r=0.95 and r=0.48 reads exact level.
+    for (int i = 0; i < 40; ++i)
+    {
+        const auto ref_g = resolveRefGravityForRateScale(level_accel, zero_gyro, q_level, true, t_ns, ref_state, g);
+        EXPECT_FALSE(ref_state.locked);
+        for (const double r : {0.95, 0.48})
+        {
+            const auto a_out = scaleAccelForHostClockWithRefGravity(level_accel, q_level, true, r, ref_g);
+            EXPECT_NEAR(a_out[0], 0.0, 1e-12) << "r=" << r;
+            EXPECT_NEAR(a_out[1], 0.0, 1e-12) << "r=" << r;
+            EXPECT_NEAR(a_out[2], g, 1e-12) << "r=" << r;
+        }
+        t_ns += 10000000LL;
+    }
+
+    // Finish the 0.50 s sustained rest -> locks exact (0, 0, g) and stays exact level at r=0.95 and r=0.48.
+    std::array<double, 3> ref_g_final{0.0, 0.0, g};
+    for (int i = 0; i < 15; ++i)
+    {
+        ref_g_final = resolveRefGravityForRateScale(level_accel, zero_gyro, q_level, true, t_ns, ref_state, g);
+        t_ns += 10000000LL;
+    }
+    ASSERT_TRUE(ref_state.locked);
+    EXPECT_NEAR(ref_g_final[0], 0.0, 1e-12);
+    EXPECT_NEAR(ref_g_final[1], 0.0, 1e-12);
+    EXPECT_NEAR(ref_g_final[2], g, 1e-12);
+
+    for (const double r : {0.95, 0.48})
+    {
+        const auto   a_out    = scaleAccelForHostClockWithRefGravity(level_accel, q_level, true, r, ref_g_final);
+        const double tilt_deg = std::atan2(std::hypot(a_out[0], a_out[1]), a_out[2]) * 180.0 / M_PI;
+        EXPECT_NEAR(a_out[0], 0.0, 1e-12) << "r=" << r;
+        EXPECT_NEAR(a_out[1], 0.0, 1e-12) << "r=" << r;
+        EXPECT_NEAR(a_out[2], g, 1e-12) << "r=" << r;
+        EXPECT_NEAR(tilt_deg, 0.0, 1e-9) << "r=" << r;
+    }
+
+    // If a robot is never still (oscillating >= 0.06 m/s^2 on X), it never locks and keeps default (0, 0, g).
+    RefGravityLockState never_still{};
+    for (int i = 0; i < 100; ++i)
+    {
+        const double ax  = (i % 2 == 0) ? 0.04 : -0.04;  // peak-to-peak 0.08 > 0.05 m/s^2
+        const double az  = std::sqrt(g * g - ax * ax);
+        const auto   ref = resolveRefGravityForRateScale(
+            {ax, 0.0, az}, zero_gyro, q_level, true, 100000000LL + i * 10000000LL, never_still, g);
+        EXPECT_FALSE(never_still.locked);
+        EXPECT_NEAR(ref[0], 0.0, 1e-12);
+        EXPECT_NEAR(ref[2], g, 1e-12);
+    }
 }
 
 }  // namespace
