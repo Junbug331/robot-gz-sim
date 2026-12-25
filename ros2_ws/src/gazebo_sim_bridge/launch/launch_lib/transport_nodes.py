@@ -348,6 +348,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_edge_spot_short_motion_w_radps", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_stationary_prob_scale", default_value=""),
         DeclareLaunchArgument("lidar_multipath_behind_prob", default_value=""),
+        DeclareLaunchArgument("lidar_multipath_behind_range_table", default_value=""),
         DeclareLaunchArgument("lidar_multipath_behind_min_m", default_value=""),
         DeclareLaunchArgument("lidar_multipath_behind_max_m", default_value=""),
         DeclareLaunchArgument("lidar_multipath_intensity_scale", default_value=""),

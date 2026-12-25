@@ -69,6 +69,7 @@
   <xacro:arg name="lidar_edge_spot_short_motion_w_radps" default="0.0"/>
   <xacro:arg name="lidar_edge_spot_stationary_prob_scale" default="1.0"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
+  <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
@@ -722,6 +723,7 @@
         <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
         <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
+        <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
         <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
@@ -833,6 +835,7 @@
           <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
           <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
           <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
+        <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
           <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
           <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>

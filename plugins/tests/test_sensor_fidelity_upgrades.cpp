@@ -1014,4 +1014,54 @@ TEST(SweptLidarSignalDropout, ZeroWhenDisabledAndMatchesNearFarStandingLaw)
     (void)mid_r3; (void)mid_lk; (void)mid_any; (void)far11_lk; (void)far11_any; (void)far18_r3; (void)far18_lk; (void)far18_any; (void)near_lk; (void)near_any; (void)st_pct; (void)st_r3;
 }
 
+TEST(SweptLidarMultipathRangeTable, ZeroOnNearWheelsMatchesFarBandsAndPreservesFlatLegacy)
+{
+    // 1) Empty range table: flat legacy probability is byte-identical.
+    SweptLidarNoiseConfig flat_cfg{};
+    flat_cfg.multipath_behind_prob = 0.005;
+    std::vector<float> a(500, 3.0f);
+    std::vector<float> b = a;
+    std::mt19937       r1(77u), r2(77u);
+    applyMultipathBehindPass(flat_cfg, a, r1);
+    applyMultipathBehindPass(flat_cfg, b, r2);
+    EXPECT_EQ(a, b);
+    EXPECT_EQ(r1(), r2());
+
+    // 2) Calibrated TiM571 range table: 0 hits on <=1.2 m wheels, ~0.045% at 6 m, ~0.28% at 10 m, ~0.05% at 18 m.
+    SweptLidarNoiseConfig tbl_cfg{};
+    tbl_cfg.multipath_behind_prob = 0.0;
+    std::string err;
+    ASSERT_TRUE(parseMultipathRangeTable(
+        "1.2:0.0,1.5:0.00012,4.0:0.00015,6.0:0.00045,7.8:0.00060,8.5:0.0028,14.5:0.0028,15.5:0.0005",
+        tbl_cfg.multipath_behind_range_table, &err))
+        << err;
+    ASSERT_TRUE(tbl_cfg.validate(err)) << err;
+
+    auto count_rate = [&](float range_m, int scans) {
+        std::mt19937 rng(999u);
+        int          hits = 0;
+        for (int s = 0; s < scans; ++s)
+        {
+            std::vector<float> r(1000, range_m);
+            applyMultipathBehindPass(tbl_cfg, r, rng);
+            for (float v : r)
+                if (v > range_m + 0.5f) ++hits;
+        }
+        return 100.0 * hits / (1000.0 * scans);
+    };
+
+    EXPECT_EQ(count_rate(0.8f, 200), 0.0);
+    const double r3  = count_rate(3.0f, 300);
+    const double r6  = count_rate(6.0f, 300);
+    const double r10 = count_rate(10.0f, 200);
+    const double r18 = count_rate(18.0f, 300);
+    EXPECT_LT(r3, 0.04);
+    EXPECT_GT(r6, 0.02);
+    EXPECT_LT(r6, 0.08);
+    EXPECT_GT(r10, 0.20);
+    EXPECT_LT(r10, 0.38);
+    EXPECT_GT(r18, 0.02);
+    EXPECT_LT(r18, 0.09);
+}
+
 }  // namespace
