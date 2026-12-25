@@ -158,7 +158,20 @@ class RealismPresetsTests(unittest.TestCase):
 
         std_cart = rp.resolve_realism_overrides("standard", "trolley_cart")
         self.assertAlmostEqual(float(std_cart["lidar_period_jitter_std_s"]), 0.00040, places=6)
-        self.assertAlmostEqual(float(std_cart["lidar_baseline_dropout_prob"]), 0.005, places=5)
+        self.assertAlmostEqual(float(std_cart["lidar_dropout_prob"]), 0.0, places=6)
+        self.assertAlmostEqual(float(std_cart["lidar_burst_dropout_prob"]), 0.0, places=6)
+        self.assertAlmostEqual(float(std_cart["lidar_baseline_dropout_prob"]), 0.0, places=6)
+        self.assertAlmostEqual(float(std_cart["lidar_low_remission_dropout_prob"]), 0.0, places=6)
+        self.assertAlmostEqual(float(std_cart["lidar_grazing_dropout_prob"]), 0.0, places=6)
+        self.assertAlmostEqual(float(std_cart["lidar_signal_dropout_s0"]), 0.0020, places=6)
+        self.assertAlmostEqual(float(std_cart["lidar_signal_dropout_r_sat_m"]), 10.0, places=3)
+        self.assertAlmostEqual(float(std_cart["lidar_signal_dropout_slope"]), 1.15, places=3)
+        self.assertAlmostEqual(float(std_cart["lidar_stray_min_range_m"]), 5.0, places=3)
+        self.assertAlmostEqual(float(std_cart["lidar_multipath_behind_prob"]), 0.0, places=6)
+        self.assertEqual(
+            std_cart["lidar_multipath_behind_range_table"],
+            "3.8:0.0,4.2:0.00008,7.8:0.00010,8.5:0.00045,15.0:0.00045",
+        )
         self.assertAlmostEqual(float(std_cart["imu_gyro_bias_rw_std"]), 0.000020, places=7)
         self.assertAlmostEqual(float(std_cart["imu_gyro_bias_rw_bound_rad_s"]), 0.00020, places=6)
         self.assertAlmostEqual(float(std_cart["imu_accel_bias_rw_std"]), 0.00010, places=6)
@@ -297,9 +310,34 @@ class RealismPresetsTests(unittest.TestCase):
                 self.assertIn("lidar_noise_std_m:=0.0030", cart_toks)
                 self.assertIn("lidar_noise_per_m:=0.0008", cart_toks)
                 self.assertIn("lidar_edge_stray_prob:=0.02", cart_toks)
-                self.assertIn("lidar_baseline_dropout_prob:=0.005", cart_toks)
+                self.assertIn("lidar_dropout_prob:=0.0", cart_toks)
+                self.assertIn("lidar_burst_dropout_prob:=0.0", cart_toks)
+                self.assertIn("lidar_baseline_dropout_prob:=0.0", cart_toks)
+                self.assertIn("lidar_low_remission_dropout_prob:=0.0", cart_toks)
+                self.assertIn("lidar_grazing_dropout_prob:=0.0", cart_toks)
+                self.assertIn("lidar_signal_dropout_s0:=0.0020", cart_toks)
+                self.assertIn("lidar_signal_dropout_r_sat_m:=10.0", cart_toks)
+                self.assertIn("lidar_signal_dropout_slope:=1.15", cart_toks)
+                self.assertIn("lidar_signal_dropout_spatial_corr:=0.85", cart_toks)
+                self.assertIn("lidar_signal_dropout_rest_corr:=0.97", cart_toks)
+                self.assertIn("lidar_multipath_behind_prob:=0.0", cart_toks)
+                self.assertIn(
+                    "lidar_multipath_behind_range_table:=3.8:0.0,4.2:0.00008,7.8:0.00010,8.5:0.00045,15.0:0.00045",
+                    cart_toks,
+                )
                 self.assertIn("lidar_period_jitter_std_s:=0.00040", cart_toks)
                 self.assertFalse(any(t.startswith("lidar_bearing_scale_error:=") for t in cart_toks))
+                # Nominal trolley_cart stays byte-identical (0 realism overrides; URDF default lidar_dropout_prob=0.0040).
+                act_cart_nom = mod._build_robot_nodes(
+                    _base_ctx("trolley_cart", world, realism="nominal", body_visual_xacro=str(body_vis))
+                )
+                cart_nom_toks = _xacro_tokens(act_cart_nom)
+                for key in (
+                    "lidar_dropout_prob",
+                    "lidar_signal_dropout_s0",
+                    "lidar_multipath_behind_range_table",
+                ):
+                    self.assertFalse(any(t.startswith(f"{key}:=") for t in cart_nom_toks), f"nominal leaked {key}")
                 act_cart_high = mod._build_robot_nodes(
                     _base_ctx("trolley_cart", world, realism="high", body_visual_xacro=str(body_vis))
                 )
@@ -343,7 +381,26 @@ class RealismPresetsTests(unittest.TestCase):
                 tb3_nom_toks = _xacro_tokens(act_tb3)
                 self.assertFalse(any(t.startswith("arm_use_torque_control:=") for t in tb3_nom_toks))
                 act_tb3_real = mod._build_robot_nodes(_base_ctx("tb3_pi_omx", world, realism="realistic"))
-                self.assertIn("arm_use_torque_control:=true", _xacro_tokens(act_tb3_real))
+                tb3_real_toks = _xacro_tokens(act_tb3_real)
+                self.assertIn("arm_use_torque_control:=true", tb3_real_toks)
+                # TB3 standard remains unchanged (no signal_dropout or range_scatter_hump enabled by default).
+                self.assertFalse(any(t.startswith("lidar_signal_dropout_s0:=") for t in tb3_real_toks))
+                self.assertFalse(any(t.startswith("lidar_range_scatter_hump_enabled:=") for t in tb3_real_toks))
+                # Opt-in TB3 loss preset enables unified signal-margin dropout + multipath range table while keeping hump OFF.
+                act_tb3_opt = mod._build_robot_nodes(_base_ctx("tb3_pi_omx", world, realism="tb3_lds01_loss_1225"))
+                tb3_opt_toks = _xacro_tokens(act_tb3_opt)
+                self.assertIn("lidar_baseline_dropout_prob:=0.0", tb3_opt_toks)
+                self.assertIn("lidar_low_remission_dropout_prob:=0.0", tb3_opt_toks)
+                self.assertIn("lidar_grazing_dropout_prob:=0.0", tb3_opt_toks)
+                self.assertIn("lidar_signal_dropout_s0:=0.022", tb3_opt_toks)
+                self.assertIn("lidar_signal_dropout_r_sat_m:=2.2", tb3_opt_toks)
+                self.assertIn("lidar_signal_dropout_slope:=1.0", tb3_opt_toks)
+                self.assertIn("lidar_multipath_behind_prob:=0.0", tb3_opt_toks)
+                self.assertIn(
+                    "lidar_multipath_behind_range_table:=0.65:0.00005,0.75:0.0004,1.95:0.0004,2.15:0.0001,3.0:0.0",
+                    tb3_opt_toks,
+                )
+                self.assertFalse(any(t.startswith("lidar_range_scatter_hump_enabled:=") for t in tb3_opt_toks))
                 act_tb3_off = mod._build_robot_nodes(
                     _base_ctx("tb3_pi_omx", world, realism="realistic", arm_use_torque_control="false")
                 )

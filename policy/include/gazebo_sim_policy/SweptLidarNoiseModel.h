@@ -68,9 +68,24 @@ inline void applyBaselineDropoutPass(const SweptLidarNoiseConfig &cfg,
     }
 }
 
+inline double rangeScatterHumpSigma(const SweptLidarNoiseConfig &cfg, double true_range_m, double g_beam = 0.0)
+{
+    if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
+    const double peak_r  = std::max(1e-6, cfg.range_scatter_hump_peak_range_m);
+    const double log_w   = std::max(1e-6, cfg.range_scatter_hump_log_width);
+    const double log_d   = std::log(true_range_m / peak_r) / log_w;
+    const double hump    = cfg.range_scatter_hump_peak_std_m * std::exp(-0.5 * log_d * log_d);
+    const double r2      = cfg.range_scatter_hump_r2_coeff * true_range_m * true_range_m;
+    const double g_eff   = std::clamp(std::isfinite(g_beam) ? g_beam : 0.0, -2.2, 2.2);
+    const double amp     = std::exp(g_eff);
+    const double floor_s = cfg.range_scatter_hump_floor_std_m;
+    return std::sqrt(floor_s * floor_s + (r2 * r2 + hump * hump) * amp * amp);
+}
+
 inline double rangeNoiseSigma(const SweptLidarNoiseConfig &cfg, double true_range_m)
 {
     if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
+    if (cfg.range_scatter_hump_enabled) return rangeScatterHumpSigma(cfg, true_range_m, 0.0);
     const double s0 = cfg.range_noise_std_m;
     const double s1 = cfg.range_noise_per_m * true_range_m;
     return std::sqrt(s0 * s0 + s1 * s1);
@@ -102,14 +117,103 @@ inline double applyRangeNoise(const SweptLidarNoiseConfig &cfg,
                               double active_range_bias_m = 0.0)
 {
     if (!std::isfinite(true_range_m) || true_range_m <= 0.0) return 0.0;
-    const double sigma = rangeNoiseSigma(cfg, true_range_m);
-    const double bias  = cfg.range_bias_m + (std::isfinite(active_range_bias_m) ? active_range_bias_m : 0.0);
-    const double noisy = true_range_m + bias + (std::isfinite(z_standard_normal) ? z_standard_normal * sigma : 0.0);
+    const double bias = cfg.range_bias_m + (std::isfinite(active_range_bias_m) ? active_range_bias_m : 0.0);
+    const double noise_term =
+        cfg.range_scatter_hump_enabled
+            ? 0.0
+            : (std::isfinite(z_standard_normal) ? z_standard_normal * rangeNoiseSigma(cfg, true_range_m) : 0.0);
+    const double noisy = true_range_m + bias + noise_term;
     if (!std::isfinite(noisy) || noisy < cfg.min_range_m || noisy > cfg.max_range_m)
     {
         return 0.0;
     }
     return noisy;
+}
+
+// Persistent per-beam spatially correlated log-amplitude field for distance-dependent surface scatter.
+// Preallocates scratch buffers on first enabled scan so steady-state scans allocate zero memory.
+struct RangeScatterHumpState
+{
+    std::vector<float> g_beam;
+    bool               initialized = false;
+
+    void reset()
+    {
+        g_beam.clear();
+        initialized = false;
+    }
+};
+
+// Opt-in distance-dependent surface range scatter pass (triangulation floor + r^2 + log-Gaussian hump,
+// modulated by a spatially correlated per-beam log-normal patch field that stays fixed at standstill and
+// decorrelates smoothly with robot motion). Consumes zero RNG draws when !cfg.range_scatter_hump_enabled.
+inline void applyRangeScatterHumpPass(const SweptLidarNoiseConfig &cfg,
+                                      std::vector<float> &ranges_m,
+                                      RangeScatterHumpState &state,
+                                      std::mt19937 &rng,
+                                      std::vector<float> *intensities = nullptr,
+                                      double linear_speed_mps = 0.0,
+                                      double angular_speed_radps = 0.0,
+                                      double dt_s = 0.0)
+{
+    if (!cfg.range_scatter_hump_enabled || ranges_m.empty()) return;
+    const std::size_t n        = ranges_m.size();
+    const bool        sync_int = intensities != nullptr && intensities->size() == n;
+    const double      s_log    = std::max(0.0, cfg.range_scatter_hump_patch_log_std);
+    const double      rho      = std::clamp(cfg.range_scatter_hump_spatial_corr, 0.0, 0.999);
+    const double      innov_s  = s_log * std::sqrt(std::max(0.0, 1.0 - rho * rho));
+    std::normal_distribution<double> zdist(0.0, 1.0);
+
+    if (!state.initialized || state.g_beam.size() != n)
+    {
+        state.g_beam.assign(n, 0.0f);
+        if (s_log > 0.0)
+        {
+            double cur = s_log * zdist(rng);
+            for (int w = 0; w < 32; ++w) cur = rho * cur + innov_s * zdist(rng);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                cur             = rho * cur + innov_s * zdist(rng);
+                state.g_beam[i] = static_cast<float>(cur);
+            }
+        }
+        state.initialized = true;
+    }
+    else if (s_log > 0.0 && std::isfinite(dt_s) && dt_s > 0.0)
+    {
+        const double v_eff  = (std::isfinite(linear_speed_mps) && linear_speed_mps > 0.0) ? linear_speed_mps : 0.0;
+        const double w_eff  = (std::isfinite(angular_speed_radps) && angular_speed_radps > 0.0) ? angular_speed_radps : 0.0;
+        const double u_move = (v_eff * dt_s) / 0.25 + (w_eff * dt_s) / 0.25;
+        if (u_move > 1e-6)
+        {
+            const double alpha = std::exp(-u_move);
+            const double beta  = std::sqrt(std::max(0.0, 1.0 - alpha * alpha));
+            double       cur   = s_log * zdist(rng);
+            for (int w = 0; w < 32; ++w) cur = rho * cur + innov_s * zdist(rng);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                cur             = rho * cur + innov_s * zdist(rng);
+                state.g_beam[i] = static_cast<float>(alpha * static_cast<double>(state.g_beam[i]) + beta * cur);
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const double r = static_cast<double>(ranges_m[i]);
+        if (!std::isfinite(r) || r <= 0.0) continue;
+        const double sigma = rangeScatterHumpSigma(cfg, r, static_cast<double>(state.g_beam[i]));
+        const double noisy = r + zdist(rng) * sigma;
+        if (!std::isfinite(noisy) || noisy < cfg.min_range_m || noisy > cfg.max_range_m)
+        {
+            ranges_m[i] = 0.0f;
+            if (sync_int) (*intensities)[i] = 0.0f;
+        }
+        else
+        {
+            ranges_m[i] = static_cast<float>(noisy);
+        }
+    }
 }
 
 struct EdgeVeilingHit
@@ -136,7 +240,6 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(orig[i]);
         if (r <= 0.0) continue;
-        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
 
         double best_far = 0.0;
         if (i > 0 && orig[i - 1] > 0.0 && static_cast<double>(orig[i - 1]) - r >= cfg.edge_jump_m)
@@ -181,7 +284,6 @@ inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(orig[i]);
         if (r <= 0.0) continue;
-        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
 
         bool has_far_jump  = false;
         bool has_near_jump = false;
@@ -810,7 +912,6 @@ inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
     {
         const double r = static_cast<double>(ranges_m[i]);
         if (!std::isfinite(r) || r <= 0.0) continue;
-        if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
         const double p_eff = has_table ? evaluateMultipathBehindProb(cfg, r) : cfg.multipath_behind_prob;
         if (p_eff <= 0.0 || u01(rng) >= p_eff) continue;
         const double r_mp = r + udelta(rng);

@@ -6,6 +6,14 @@ ADSR v1 recording folders (e.g., *_idle_still, *_spin_in_place, *_fwd_bwd, *_ran
 Measures real IMU noise/scale/drift/monotonicity, wheel standstill noise & coasting deceleration,
 and 2D LiDAR range noise/edge amplification/outliers/angular sweep distortion, then validates
 that the configured simulator model parameters lie within physically grounded envelopes.
+
+Binary field-order note (ADSR v1 vs legacy slam_data scan_raw0.bin):
+  - ADSR v1 lidar0/*.adsr payload (offset 128: uint32x3 = nr, ni, na; arrays start at offset 140)
+    stores [ranges_m (nr x f32), intensities (ni x f32), angles_rad (na x f32)].
+  - Legacy slam_data_*/pointcloud_odom/*/scan_raw0.bin (offset 164: uint32x3 = nr, na, ni; arrays
+    start at offset 176) stores [ranges_m (nr x f32), angles_rad (na x f32), intensities (ni x f32)]
+    — angles and intensities are swapped relative to ADSR v1. Do not read scan_raw0.bin with an
+    ADSR array-order assumption.
 """
 
 from __future__ import annotations

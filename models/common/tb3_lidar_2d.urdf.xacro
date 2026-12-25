@@ -30,6 +30,11 @@
       lidar_edge_jump_m:=0.25
       lidar_baseline_dropout_prob:=0.0
       lidar_low_remission_dropout_prob:=0.0
+      lidar_signal_dropout_s0:=0.0
+      lidar_signal_dropout_r_sat_m:=3.0
+      lidar_signal_dropout_slope:=1.85
+      lidar_signal_dropout_spatial_corr:=0.65
+      lidar_signal_dropout_rest_corr:=0.99
       lidar_edge_stray_prob:=0.0
       lidar_edge_stray_jump_m:=0.25
       lidar_edge_stray_offset_min_m:=0.13
@@ -45,6 +50,14 @@
       lidar_edge_spot_temporal_corr:=0.10
       lidar_edge_spot_val_temporal_corr:=0.15
       lidar_edge_spot_short_prob_near:=0.032
+      lidar_range_scatter_hump_enabled:=false
+      lidar_range_scatter_hump_peak_std_m:=0.036
+      lidar_range_scatter_hump_peak_range_m:=1.14
+      lidar_range_scatter_hump_log_width:=0.24
+      lidar_range_scatter_hump_floor_std_m:=0.0008
+      lidar_range_scatter_hump_r2_coeff:=0.0033
+      lidar_range_scatter_hump_patch_log_std:=0.78
+      lidar_range_scatter_hump_spatial_corr:=0.90
       lidar_edge_spot_short_walk_min_m:=0.10
       lidar_edge_spot_short_walk_max_m:=0.28
       lidar_edge_spot_refl_log_mean:=0.75
@@ -53,6 +66,7 @@
       lidar_edge_spot_short_motion_w_radps:=0.15
       lidar_edge_spot_stationary_prob_scale:=1.0
       lidar_multipath_behind_prob:=0.0
+      lidar_multipath_behind_range_table:=''
       lidar_multipath_behind_min_m:=0.60
       lidar_multipath_behind_max_m:=2.60
       lidar_multipath_intensity_scale:=0.72
@@ -109,6 +123,7 @@
     <xacro:property name="_gpu_range_min" value="${0.040 if (_is_tg50 or _is_tg15) else (0.032 if _is_s3 else 0.036)}"/>
     <xacro:property name="_gpu_sub_rate" value="${float(_rate_hz) * max(1, int(gpu_lidar_sub_sweeps))}"/>
     <xacro:property name="_eff_edge_spot_on" value="${(not _zero_noise) and (str(lidar_0_edge_spot_enabled).strip().lower() == 'true' or (str(lidar_0_edge_spot_enabled).strip() == '' and str(lidar_edge_spot_enabled).strip().lower() == 'true'))}"/>
+    <xacro:property name="_eff_range_hump_on" value="${(not _zero_noise) and str(lidar_range_scatter_hump_enabled).strip().lower() == 'true'}"/>
     <xacro:property name="_req_own_links" value="${str(occlude_own_link_patterns).strip()}"/>
     <xacro:property name="_eff_occlude_own_links" value="${'' if _req_own_links.lower() in ('none', 'off', 'false') else (_req_own_links if _req_own_links != '' else 'link1|link2|link3|link4|link5|gripper|moving_jaw|arm_base|shoulder_link|upper_arm|lower_arm|wrist|arm_link')}"/>
     <xacro:property name="_req_self_col" value="${str(self_occlude_pattern).strip()}"/>
@@ -193,6 +208,15 @@
           <max_range_m>${_max_range}</max_range_m>
           <range_noise_std_m>${_std0}</range_noise_std_m>
           <range_noise_per_m>${_per_m}</range_noise_per_m>
+          <xacro:if value="${_eff_range_hump_on}"><range_scatter_hump_enabled>true</range_scatter_hump_enabled></xacro:if>
+          <xacro:unless value="${_eff_range_hump_on}"><range_scatter_hump_enabled>false</range_scatter_hump_enabled></xacro:unless>
+          <range_scatter_hump_peak_std_m>${lidar_range_scatter_hump_peak_std_m}</range_scatter_hump_peak_std_m>
+          <range_scatter_hump_peak_range_m>${lidar_range_scatter_hump_peak_range_m}</range_scatter_hump_peak_range_m>
+          <range_scatter_hump_log_width>${lidar_range_scatter_hump_log_width}</range_scatter_hump_log_width>
+          <range_scatter_hump_floor_std_m>${lidar_range_scatter_hump_floor_std_m}</range_scatter_hump_floor_std_m>
+          <range_scatter_hump_r2_coeff>${lidar_range_scatter_hump_r2_coeff}</range_scatter_hump_r2_coeff>
+          <range_scatter_hump_patch_log_std>${lidar_range_scatter_hump_patch_log_std}</range_scatter_hump_patch_log_std>
+          <range_scatter_hump_spatial_corr>${lidar_range_scatter_hump_spatial_corr}</range_scatter_hump_spatial_corr>
           <range_bias_rw_std>0.0</range_bias_rw_std>
           <heavy_tail_prob>${lidar_heavy_tail_prob}</heavy_tail_prob>
           <burst_dropout_prob>${lidar_burst_dropout_prob}</burst_dropout_prob>
@@ -200,6 +224,11 @@
           <edge_jump_m>${lidar_edge_jump_m}</edge_jump_m>
           <baseline_dropout_prob>${lidar_baseline_dropout_prob}</baseline_dropout_prob>
           <low_remission_dropout_prob>${lidar_low_remission_dropout_prob}</low_remission_dropout_prob>
+          <signal_dropout_s0>${0.0 if _zero_noise else float(lidar_signal_dropout_s0)}</signal_dropout_s0>
+          <signal_dropout_r_sat_m>${lidar_signal_dropout_r_sat_m}</signal_dropout_r_sat_m>
+          <signal_dropout_slope>${lidar_signal_dropout_slope}</signal_dropout_slope>
+          <signal_dropout_spatial_corr>${lidar_signal_dropout_spatial_corr}</signal_dropout_spatial_corr>
+          <signal_dropout_rest_corr>${lidar_signal_dropout_rest_corr}</signal_dropout_rest_corr>
           <edge_stray_prob>${lidar_edge_stray_prob}</edge_stray_prob>
           <edge_stray_jump_m>${lidar_edge_stray_jump_m}</edge_stray_jump_m>
           <edge_stray_offset_min_m>${lidar_edge_stray_offset_min_m}</edge_stray_offset_min_m>
@@ -223,6 +252,7 @@
           <edge_spot_short_motion_w_radps>${lidar_edge_spot_short_motion_w_radps}</edge_spot_short_motion_w_radps>
           <edge_spot_stationary_prob_scale>${lidar_edge_spot_stationary_prob_scale}</edge_spot_stationary_prob_scale>
           <multipath_behind_prob>${lidar_multipath_behind_prob}</multipath_behind_prob>
+          <multipath_behind_range_table>${'' if _zero_noise else lidar_multipath_behind_range_table}</multipath_behind_range_table>
           <multipath_behind_min_m>${lidar_multipath_behind_min_m}</multipath_behind_min_m>
           <multipath_behind_max_m>${lidar_multipath_behind_max_m}</multipath_behind_max_m>
           <multipath_intensity_scale>${lidar_multipath_intensity_scale}</multipath_intensity_scale>
@@ -261,7 +291,7 @@
           range_min="${_gpu_range_min}"
           range_max="${_max_range}"
           update_rate="${_gpu_sub_rate}"
-          range_noise_stddev="${_std0}"/>
+          range_noise_stddev="${0.0 if _eff_range_hump_on else _std0}"/>
     </xacro:if>
 
   </xacro:macro>

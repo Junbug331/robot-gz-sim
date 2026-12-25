@@ -31,6 +31,11 @@
   <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
   <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_s0" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_r_sat_m" default="3.0"/>
+  <xacro:arg name="lidar_signal_dropout_slope" default="1.85"/>
+  <xacro:arg name="lidar_signal_dropout_spatial_corr" default="0.65"/>
+  <xacro:arg name="lidar_signal_dropout_rest_corr" default="0.99"/>
   <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
@@ -44,7 +49,16 @@
   <xacro:arg name="lidar_edge_spot_peak_prob" default="0.175"/>
   <xacro:arg name="lidar_edge_spot_sigma_u" default="1.60"/>
   <xacro:arg name="lidar_edge_spot_short_prob_near" default="0.032"/>
+  <xacro:arg name="lidar_range_scatter_hump_enabled" default="false"/>
+  <xacro:arg name="lidar_range_scatter_hump_peak_std_m" default="0.036"/>
+  <xacro:arg name="lidar_range_scatter_hump_peak_range_m" default="1.14"/>
+  <xacro:arg name="lidar_range_scatter_hump_log_width" default="0.24"/>
+  <xacro:arg name="lidar_range_scatter_hump_floor_std_m" default="0.0008"/>
+  <xacro:arg name="lidar_range_scatter_hump_r2_coeff" default="0.0033"/>
+  <xacro:arg name="lidar_range_scatter_hump_patch_log_std" default="0.78"/>
+  <xacro:arg name="lidar_range_scatter_hump_spatial_corr" default="0.90"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
+  <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
@@ -308,6 +322,11 @@
       lidar_edge_jump_m="$(arg lidar_edge_jump_m)"
       lidar_baseline_dropout_prob="$(arg lidar_baseline_dropout_prob)"
       lidar_low_remission_dropout_prob="$(arg lidar_low_remission_dropout_prob)"
+      lidar_signal_dropout_s0="$(arg lidar_signal_dropout_s0)"
+      lidar_signal_dropout_r_sat_m="$(arg lidar_signal_dropout_r_sat_m)"
+      lidar_signal_dropout_slope="$(arg lidar_signal_dropout_slope)"
+      lidar_signal_dropout_spatial_corr="$(arg lidar_signal_dropout_spatial_corr)"
+      lidar_signal_dropout_rest_corr="$(arg lidar_signal_dropout_rest_corr)"
       lidar_edge_stray_prob="$(arg lidar_edge_stray_prob)"
       lidar_edge_stray_jump_m="$(arg lidar_edge_stray_jump_m)"
       lidar_edge_stray_offset_min_m="$(arg lidar_edge_stray_offset_min_m)"
@@ -321,7 +340,16 @@
       lidar_edge_spot_peak_prob="$(arg lidar_edge_spot_peak_prob)"
       lidar_edge_spot_sigma_u="$(arg lidar_edge_spot_sigma_u)"
       lidar_edge_spot_short_prob_near="$(arg lidar_edge_spot_short_prob_near)"
+      lidar_range_scatter_hump_enabled="$(arg lidar_range_scatter_hump_enabled)"
+      lidar_range_scatter_hump_peak_std_m="$(arg lidar_range_scatter_hump_peak_std_m)"
+      lidar_range_scatter_hump_peak_range_m="$(arg lidar_range_scatter_hump_peak_range_m)"
+      lidar_range_scatter_hump_log_width="$(arg lidar_range_scatter_hump_log_width)"
+      lidar_range_scatter_hump_floor_std_m="$(arg lidar_range_scatter_hump_floor_std_m)"
+      lidar_range_scatter_hump_r2_coeff="$(arg lidar_range_scatter_hump_r2_coeff)"
+      lidar_range_scatter_hump_patch_log_std="$(arg lidar_range_scatter_hump_patch_log_std)"
+      lidar_range_scatter_hump_spatial_corr="$(arg lidar_range_scatter_hump_spatial_corr)"
       lidar_multipath_behind_prob="$(arg lidar_multipath_behind_prob)"
+      lidar_multipath_behind_range_table="$(arg lidar_multipath_behind_range_table)"
       lidar_multipath_behind_min_m="$(arg lidar_multipath_behind_min_m)"
       lidar_multipath_behind_max_m="$(arg lidar_multipath_behind_max_m)"
       lidar_multipath_intensity_scale="$(arg lidar_multipath_intensity_scale)"
