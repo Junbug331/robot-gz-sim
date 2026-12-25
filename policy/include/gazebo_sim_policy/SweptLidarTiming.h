@@ -22,6 +22,12 @@ struct BearingBiasKnot
     double bias_deg  = 0.0;
 };
 
+struct MultipathRangeKnot
+{
+    double range_m = 0.0;
+    double prob    = 0.0;
+};
+
 struct SweptLidarNoiseConfig
 {
     double min_range_m = 0.05;
@@ -92,6 +98,7 @@ struct SweptLidarNoiseConfig
     double   edge_spot_short_step_peak_m     = 0.0; // Gaussian step-size peak [m] for SHORT pulse overlap (0 = disabled / legacy)
     double   edge_spot_short_step_sigma_m    = 0.65; // Gaussian step-size sigma [m] for SHORT pulse overlap
     double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
+    std::vector<MultipathRangeKnot> multipath_behind_range_table; // Optional sorted range_m:prob knots overriding flat prob
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
     double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
     double   multipath_intensity_scale = 0.72;   // Remission scale factor for attenuated secondary-bounce echoes (0, 1]
@@ -317,6 +324,21 @@ struct SweptLidarNoiseConfig
         {
             error = "multipath_behind_prob must be in [0, 1]";
             return false;
+        }
+        for (std::size_t k = 0; k < multipath_behind_range_table.size(); ++k)
+        {
+            const auto &knot = multipath_behind_range_table[k];
+            if (!std::isfinite(knot.range_m) || knot.range_m < 0.0 ||
+                !std::isfinite(knot.prob) || knot.prob < 0.0 || knot.prob > 1.0)
+            {
+                error = "multipath_behind_range_table knots must have range_m >= 0 and prob in [0, 1]";
+                return false;
+            }
+            if (k > 0 && knot.range_m <= multipath_behind_range_table[k - 1].range_m + 1e-9)
+            {
+                error = "multipath_behind_range_table must be strictly ascending in range_m";
+                return false;
+            }
         }
         if (!std::isfinite(multipath_behind_min_m) || !std::isfinite(multipath_behind_max_m) ||
             multipath_behind_min_m <= 0.0 || multipath_behind_max_m < multipath_behind_min_m)

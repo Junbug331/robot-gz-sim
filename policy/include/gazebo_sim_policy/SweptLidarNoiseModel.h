@@ -698,14 +698,93 @@ inline void applySignalMarginDropoutPass(const SweptLidarNoiseConfig &cfg,
     }
 }
 
+// Parse 'range_m:prob,...' knot table into strictly ascending MultipathRangeKnot entries.
+inline bool parseMultipathRangeTable(const std::string &spec,
+                                     std::vector<MultipathRangeKnot> &out,
+                                     std::string *error = nullptr)
+{
+    out.clear();
+    std::size_t pos = 0;
+    while (pos < spec.size())
+    {
+        while (pos < spec.size() &&
+               (spec[pos] == ' ' || spec[pos] == '\t' || spec[pos] == '\r' || spec[pos] == '\n' || spec[pos] == ','))
+        {
+            ++pos;
+        }
+        if (pos >= spec.size()) break;
+        std::size_t end = pos;
+        while (end < spec.size() &&
+               spec[end] != ' ' && spec[end] != '\t' && spec[end] != '\r' && spec[end] != '\n' && spec[end] != ',')
+        {
+            ++end;
+        }
+        const std::string tok   = spec.substr(pos, end - pos);
+        const std::size_t colon = tok.find(':');
+        if (colon == std::string::npos || colon == 0 || colon + 1 >= tok.size())
+        {
+            if (error) *error = "invalid multipath_behind_range_table token '" + tok + "' (expected range_m:prob)";
+            out.clear();
+            return false;
+        }
+        const std::string r_str = tok.substr(0, colon);
+        const std::string p_str = tok.substr(colon + 1);
+        char             *r_end = nullptr;
+        char             *p_end = nullptr;
+        const double      rm    = std::strtod(r_str.c_str(), &r_end);
+        const double      pr    = std::strtod(p_str.c_str(), &p_end);
+        if (r_end != r_str.c_str() + r_str.size() || p_end != p_str.c_str() + p_str.size() ||
+            !std::isfinite(rm) || rm < 0.0 || !std::isfinite(pr) || pr < 0.0 || pr > 1.0)
+        {
+            if (error) *error = "out-of-range multipath_behind_range_table knot '" + tok + "'";
+            out.clear();
+            return false;
+        }
+        out.push_back({rm, pr});
+        pos = end;
+    }
+    std::sort(out.begin(), out.end(), [](const MultipathRangeKnot &a, const MultipathRangeKnot &b) {
+        return a.range_m < b.range_m;
+    });
+    for (std::size_t i = 1; i < out.size(); ++i)
+    {
+        if (std::abs(out[i].range_m - out[i - 1].range_m) <= 1e-9)
+        {
+            if (error) *error = "duplicate multipath_behind_range_table knot range";
+            out.clear();
+            return false;
+        }
+    }
+    return true;
+}
+
+inline double evaluateMultipathBehindProb(const SweptLidarNoiseConfig &cfg, double range_m)
+{
+    const auto &tbl = cfg.multipath_behind_range_table;
+    if (tbl.empty()) return cfg.multipath_behind_prob;
+    if (range_m <= tbl.front().range_m) return tbl.front().prob;
+    if (range_m >= tbl.back().range_m) return tbl.back().prob;
+    for (std::size_t k = 1; k < tbl.size(); ++k)
+    {
+        if (range_m <= tbl[k].range_m)
+        {
+            const double span = tbl[k].range_m - tbl[k - 1].range_m;
+            const double t    = (span > 1e-9) ? ((range_m - tbl[k - 1].range_m) / span) : 0.0;
+            return tbl[k - 1].prob + t * (tbl[k].prob - tbl[k - 1].prob);
+        }
+    }
+    return tbl.back().prob;
+}
+
 // Applies behind-obstacle secondary-bounce multipath echoes: r_mp = r + Uniform(min_m, max_m)
-// with attenuated remission intensity. Zero RNG draws when multipath_behind_prob <= 0.0.
+// with attenuated remission intensity. Zero RNG draws when disabled (prob <= 0 and table empty).
 inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
                                      std::vector<float> &ranges_m,
                                      std::mt19937 &rng,
                                      std::vector<float> *intensities = nullptr)
 {
-    if (ranges_m.empty() || cfg.multipath_behind_prob <= 0.0) return;
+    const bool has_table = !cfg.multipath_behind_range_table.empty();
+    if (ranges_m.empty() || (!has_table && cfg.multipath_behind_prob <= 0.0)) return;
     const double lo = std::max(0.0, cfg.multipath_behind_min_m);
     const double hi = std::max(lo, cfg.multipath_behind_max_m);
     if (!std::isfinite(lo) || !std::isfinite(hi) || hi <= 0.0) return;
@@ -720,7 +799,8 @@ inline void applyMultipathBehindPass(const SweptLidarNoiseConfig &cfg,
         const double r = static_cast<double>(ranges_m[i]);
         if (!std::isfinite(r) || r <= 0.0) continue;
         if (cfg.stray_min_range_m > 0.0 && r < cfg.stray_min_range_m) continue;
-        if (u01(rng) >= cfg.multipath_behind_prob) continue;
+        const double p_eff = has_table ? evaluateMultipathBehindProb(cfg, r) : cfg.multipath_behind_prob;
+        if (p_eff <= 0.0 || u01(rng) >= p_eff) continue;
         const double r_mp = r + udelta(rng);
         if (std::isfinite(r_mp) && r_mp >= cfg.min_range_m && r_mp <= cfg.max_range_m &&
             (cfg.stray_min_range_m <= 0.0 || r_mp >= cfg.stray_min_range_m))

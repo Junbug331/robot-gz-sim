@@ -71,6 +71,7 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_edge_spot_short_motion_w_radps",
     "lidar_edge_spot_stationary_prob_scale",
     "lidar_multipath_behind_prob",
+    "lidar_multipath_behind_range_table",
     "lidar_multipath_behind_min_m",
     "lidar_multipath_behind_max_m",
     "lidar_multipath_intensity_scale",
