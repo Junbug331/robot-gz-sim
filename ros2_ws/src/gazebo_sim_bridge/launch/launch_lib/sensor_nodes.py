@@ -580,6 +580,18 @@ def build_gpu_lidar_actions(
         eff_edge_spot_sig_u = _lval("lidar_edge_spot_sigma_u", "1.60" if is_tb3_lidar else "0.50")
         eff_edge_spot_temp_corr = _opt_lval("lidar_edge_spot_temporal_corr", "0.10" if is_tb3_lidar else "0.88")
         eff_edge_spot_val_temp_corr = _opt_lval("lidar_edge_spot_val_temporal_corr", "0.15" if is_tb3_lidar else "0.96")
+        eff_range_hump_on = (
+            False
+            if zero_lidar_noise
+            else (_lval("lidar_range_scatter_hump_enabled", "false").strip().lower() == "true")
+        )
+        eff_range_hump_peak = _lval("lidar_range_scatter_hump_peak_std_m", "0.036")
+        eff_range_hump_peak_r = _lval("lidar_range_scatter_hump_peak_range_m", "1.14")
+        eff_range_hump_log_w = _lval("lidar_range_scatter_hump_log_width", "0.24")
+        eff_range_hump_floor = _lval("lidar_range_scatter_hump_floor_std_m", "0.0008")
+        eff_range_hump_r2 = _lval("lidar_range_scatter_hump_r2_coeff", "0.0033")
+        eff_range_hump_patch_std = _lval("lidar_range_scatter_hump_patch_log_std", "0.78")
+        eff_range_hump_spatial_corr = _lval("lidar_range_scatter_hump_spatial_corr", "0.90")
         eff_edge_spot_short = _lval("lidar_edge_spot_short_prob_near", "0.032" if is_tb3_lidar else "0.43")
         eff_edge_spot_walk_min = _opt_lval("lidar_edge_spot_short_walk_min_m", "0.10" if is_tb3_lidar else "0.05")
         eff_edge_spot_walk_max = _opt_lval("lidar_edge_spot_short_walk_max_m", "0.28" if is_tb3_lidar else "0.40")
@@ -670,6 +682,14 @@ def build_gpu_lidar_actions(
             "--edge-spot-sigma-u", str(eff_edge_spot_sig_u),
             "--edge-spot-temporal-corr", str(eff_edge_spot_temp_corr),
             "--edge-spot-val-temporal-corr", str(eff_edge_spot_val_temp_corr),
+            "--range-scatter-hump-enabled", "true" if eff_range_hump_on else "false",
+            "--range-scatter-hump-peak-std-m", str(eff_range_hump_peak),
+            "--range-scatter-hump-peak-range-m", str(eff_range_hump_peak_r),
+            "--range-scatter-hump-log-width", str(eff_range_hump_log_w),
+            "--range-scatter-hump-floor-std-m", str(eff_range_hump_floor),
+            "--range-scatter-hump-r2-coeff", str(eff_range_hump_r2),
+            "--range-scatter-hump-patch-log-std", str(eff_range_hump_patch_std),
+            "--range-scatter-hump-spatial-corr", str(eff_range_hump_spatial_corr),
             "--edge-spot-short-prob-near", str(eff_edge_spot_short),
             "--edge-spot-short-walk-min-m", str(eff_edge_spot_walk_min),
             "--edge-spot-short-walk-max-m", str(eff_edge_spot_walk_max),

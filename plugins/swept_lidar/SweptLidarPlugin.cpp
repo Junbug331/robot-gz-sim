@@ -185,6 +185,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     rotor_dist_.reset();
     ghost_tracker_.reset();
+    range_scatter_hump_state_.reset();
     edge_spot_state_.reset();
     signal_dropout_state_.reset();
     have_last_scan_pose_   = false;
@@ -426,6 +427,7 @@ void SweptLidarPlugin::resetState()
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
+    range_scatter_hump_state_.reset();
     edge_spot_state_.reset();
     signal_dropout_state_.reset();
     have_last_scan_pose_   = false;
@@ -617,6 +619,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             }
             double scan_linear_speed_mps    = 0.0;
             double scan_angular_speed_radps = 0.0;
+            double scan_pose_dt_s           = 0.0;
             if (have_last_scan_pose_ && sample_ns > last_scan_pose_sim_ns_)
             {
                 const double dt_s = static_cast<double>(sample_ns - last_scan_pose_sim_ns_) * 1e-9;
@@ -627,12 +630,15 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                     const double dyaw = wrapPiSwept(world_T_scan_end.Rot().Yaw() - last_scan_pose_.Rot().Yaw());
                     scan_linear_speed_mps    = std::hypot(dx, dy) / dt_s;
                     scan_angular_speed_radps = std::abs(dyaw) / dt_s;
+                    scan_pose_dt_s           = dt_s;
                 }
             }
             have_last_scan_pose_   = true;
             last_scan_pose_        = world_T_scan_end;
             last_scan_pose_sim_ns_ = sample_ns;
 
+            applyRangeScatterHumpPass(noise_cfg_, ranges_buf_, range_scatter_hump_state_, rng_, &intensities_buf_,
+                                      scan_linear_speed_mps, scan_angular_speed_radps, scan_pose_dt_s);
             applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
             std::vector<EdgeVeilingHit> edge_hits;
             if (!noise_cfg_.edge_spot_enabled)

@@ -800,3 +800,90 @@ def compute_physical_intensities(
     return np.where(valid, scaled, 0.0).astype(np.float32)
 
 
+class RangeScatterHumpState:
+    """Persistent per-beam spatially correlated log-amplitude field (matches C++ RangeScatterHumpState)."""
+
+    __slots__ = ("g_beam", "initialized")
+
+    def __init__(self) -> None:
+        self.g_beam: Optional[np.ndarray] = None
+        self.initialized: bool = False
+
+    def reset(self) -> None:
+        self.g_beam = None
+        self.initialized = False
+
+
+def _sample_ar1_field(n: int, s_log: float, rho: float, rng: np.random.Generator) -> np.ndarray:
+    out = np.zeros(n, dtype=np.float64)
+    if s_log <= 0.0 or n <= 0:
+        return out
+    innov_s = s_log * math.sqrt(max(0.0, 1.0 - rho * rho))
+    z = rng.standard_normal(n + 33)
+    cur = s_log * float(z[0])
+    for w in range(1, 33):
+        cur = rho * cur + innov_s * float(z[w])
+    for i in range(n):
+        cur = rho * cur + innov_s * float(z[33 + i])
+        out[i] = cur
+    return out
+
+
+def apply_range_scatter_hump_pass(
+    out: np.ndarray,
+    state: RangeScatterHumpState,
+    rng: np.random.Generator,
+    min_range_m: float,
+    max_range_m: float,
+    *,
+    enabled: bool = False,
+    peak_std_m: float = 0.036,
+    peak_range_m: float = 1.14,
+    log_width: float = 0.24,
+    floor_std_m: float = 0.0008,
+    r2_coeff: float = 0.0033,
+    patch_log_std: float = 0.78,
+    spatial_corr: float = 0.90,
+    linear_speed_mps: float = 0.0,
+    angular_speed_radps: float = 0.0,
+    dt_s: float = 0.0,
+) -> None:
+    """Distance-dependent surface range scatter hump matching SweptLidarNoiseModel::applyRangeScatterHumpPass."""
+    if not enabled or out.size == 0:
+        return
+    n = int(out.size)
+    s_log = max(0.0, float(patch_log_std))
+    rho = min(max(float(spatial_corr), 0.0), 0.999)
+
+    if not state.initialized or state.g_beam is None or state.g_beam.size != n:
+        state.g_beam = _sample_ar1_field(n, s_log, rho, rng)
+        state.initialized = True
+    elif s_log > 0.0 and math.isfinite(dt_s) and dt_s > 0.0:
+        v_eff = linear_speed_mps if (math.isfinite(linear_speed_mps) and linear_speed_mps > 0.0) else 0.0
+        w_eff = angular_speed_radps if (math.isfinite(angular_speed_radps) and angular_speed_radps > 0.0) else 0.0
+        u_move = (v_eff * dt_s) / 0.25 + (w_eff * dt_s) / 0.25
+        if u_move > 1e-6:
+            alpha = math.exp(-u_move)
+            beta = math.sqrt(max(0.0, 1.0 - alpha * alpha))
+            g_new = _sample_ar1_field(n, s_log, rho, rng)
+            state.g_beam = alpha * state.g_beam + beta * g_new
+
+    valid = np.isfinite(out) & (out > 0.0)
+    if not valid.any():
+        return
+    r = out[valid]
+    peak_r = max(1e-6, float(peak_range_m))
+    log_w = max(1e-6, float(log_width))
+    log_d = np.log(r / peak_r) / log_w
+    hump = float(peak_std_m) * np.exp(-0.5 * log_d * log_d)
+    r2 = float(r2_coeff) * r * r
+    amp = np.exp(np.clip(state.g_beam[valid], -2.2, 2.2))
+    floor_s = float(floor_std_m)
+    sigma = np.sqrt(floor_s * floor_s + (r2 * r2 + hump * hump) * amp * amp)
+    noisy = r + rng.standard_normal(r.size) * sigma
+    bad = (~np.isfinite(noisy)) | (noisy < min_range_m) | (noisy > max_range_m)
+    noisy[bad] = 0.0
+    out[valid] = noisy
+
+
+

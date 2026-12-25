@@ -513,6 +513,167 @@ class TestTb3LidarEdgeSpotContract(unittest.TestCase):
         plugin_src = (SIM_ROOT / "plugins" / "swept_lidar" / "SweptLidarPlugin.cpp").read_text(encoding="utf-8")
         self.assertIn("if (!noise_cfg_.edge_spot_enabled)", plugin_src)
 
+    def test_lds01_beam_tied_correlation_standing_vs_moving(self) -> None:
+        n = 360
+        dtheta = 2.0 * math.pi / n
+        base = np.full(n, 2.6, dtype=np.float32)
+        objs = [
+            (25, 36, 0.58, 1.90),
+            (110, 122, 0.85, 2.20),
+            (200, 212, 1.10, 2.50),
+            (290, 302, 0.72, 2.10),
+        ]
+        for a, b, rn, rf in objs:
+            base[a:b] = rn
+            base[b:b + 12] = rf
+            base[a - 12:a] = rf
+
+        def _tells_mode(ten: np.ndarray, least: int = 6) -> float | None:
+            tol = 3.0 * (0.005 + 0.010 * ten)
+            near = np.abs(ten[:, None] - ten[None, :]) <= tol[:, None]
+            counts = near.sum(axis=1)
+            j = int(np.argmax(counts))
+            if int(counts[j]) >= least:
+                return float(ten[near[j]].mean())
+            return None
+
+        def _eval(beam_corr: float, v_mps: float, w_radps: float, n_looks: int = 200) -> tuple[float, float, float]:
+            rng = np.random.default_rng(20261224 + int(beam_corr * 100) * 17)
+            told6 = 0
+            bet_scans = 0
+            tot_scans = 0
+            c_num = c_a = c_b = 0.0
+            for _ in range(n_looks):
+                st = glr.FiniteSpotEdgeState()
+                scans = []
+                z0 = z2 = None
+                for s in range(10):
+                    r = base + rng.normal(0.0, np.sqrt(0.005**2 + (0.015 * base) ** 2)).astype(np.float32)
+                    glr.apply_finite_spot_edge_pass(
+                        r, dtheta, st, rng,
+                        min_range_m=0.12, max_range_m=3.5,
+                        edge_spot_enabled=True,
+                        edge_spot_half_div_rad=0.0175,
+                        edge_spot_half_aperture_m=0.0040,
+                        edge_spot_jump_m=0.30,
+                        edge_spot_u_cutoff=2.10,
+                        edge_spot_peak_prob=0.175,
+                        edge_spot_sigma_u=1.60,
+                        edge_spot_temporal_corr=0.10,
+                        edge_spot_val_temporal_corr=0.15,
+                        edge_spot_beam_corr=beam_corr,
+                        edge_spot_short_prob_near=0.032,
+                        edge_spot_short_walk_min_m=0.10,
+                        edge_spot_short_walk_max_m=0.28,
+                        edge_spot_refl_log_mean=0.75,
+                        edge_spot_refl_log_std=1.95,
+                        edge_spot_short_motion_v_mps=0.05,
+                        edge_spot_short_motion_w_radps=0.15,
+                        edge_spot_stationary_prob_scale=1.0,
+                        linear_speed_mps=v_mps,
+                        angular_speed_radps=w_radps,
+                    )
+                    scans.append(r)
+                    if s == 0:
+                        z0 = st.z_fire.copy()
+                    elif s == 2:
+                        z2 = st.z_fire.copy()
+                c_num += float(np.dot(z0, z2))
+                c_a += float(np.dot(z0, z0))
+                c_b += float(np.dot(z2, z2))
+                arr = np.stack(scans, axis=0)
+                for a, b, rn, rf in objs:
+                    for j in (a - 1, b):
+                        ten = arr[:, j]
+                        tot_scans += 10
+                        bet_scans += int(np.sum((ten > rn + 0.09) & (ten < rf - 0.09)))
+                        t = _tells_mode(ten, 6)
+                        if t is not None and (rn + 0.09 < t < rf - 0.09):
+                            told6 += 1
+            return told6 / n_looks, 100.0 * bet_scans / tot_scans, c_num / math.sqrt(max(1e-12, c_a * c_b))
+
+        t6_0, bet_0, r2_0 = _eval(0.0, 0.0, 0.0)
+        t6_st, bet_st, r2_st = _eval(0.80, 0.0, 0.0)
+        _t6_cr, _bet_cr, r2_cr = _eval(0.80, 0.025, 0.0)
+        t6_mv, bet_mv, r2_mv = _eval(0.80, 0.20, 0.0)
+        t6_tn, _bet_tn, r2_tn = _eval(0.80, 0.0, 0.50)
+
+        self.assertLess(t6_0, 0.04)
+        self.assertGreater(t6_st, 0.08)
+        self.assertLess(t6_st, 0.35)
+        self.assertGreater(t6_st, t6_0 * 8.0 + 0.05)
+        self.assertAlmostEqual(r2_st, 0.80, delta=0.05)
+        self.assertAlmostEqual(bet_st, bet_0, delta=2.0)
+        self.assertGreater(r2_cr, 0.08)
+        self.assertLess(r2_cr, 0.55)
+        self.assertLess(t6_mv, 0.05)
+        self.assertAlmostEqual(r2_mv, 0.0, delta=0.05)
+        self.assertAlmostEqual(bet_mv, bet_0, delta=2.0)
+        self.assertLess(t6_tn, 0.05)
+        self.assertAlmostEqual(r2_tn, 0.0, delta=0.05)
+
+    def test_range_scatter_hump_wiring_and_python_parity(self) -> None:
+        # 1. Default OFF in URDF/xacro and launch wiring; opt-in launch arg forwards cleanly.
+        for name in ("tb3_pi_omx", "tb3_burger_omx", "tb3_pi_so101"):
+            txt = (MODELS_DIR / name / f"{name}.urdf.xacro").read_text(encoding="utf-8")
+            self.assertIn('name="lidar_range_scatter_hump_enabled" default="false"', txt)
+            self.assertIn('lidar_range_scatter_hump_enabled="$(arg lidar_range_scatter_hump_enabled)"', txt)
+
+        common_txt = (MODELS_DIR / "common" / "tb3_lidar_2d.urdf.xacro").read_text(encoding="utf-8")
+        self.assertIn("lidar_range_scatter_hump_enabled:=false", common_txt)
+        self.assertIn("<range_scatter_hump_enabled>true</range_scatter_hump_enabled>", common_txt)
+        self.assertIn('range_noise_stddev="${0.0 if _eff_range_hump_on else _std0}"', common_txt)
+
+        # 2. Python OFF consumes zero RNG draws and keeps buffer bit-identical.
+        base = np.full(180, 1.0, dtype=np.float64)
+        st_off = glr.RangeScatterHumpState()
+        rng_a = np.random.default_rng(1234)
+        rng_b = np.random.default_rng(1234)
+        out = base.copy()
+        glr.apply_range_scatter_hump_pass(out, st_off, rng_a, 0.12, 3.5, enabled=False)
+        np.testing.assert_array_equal(out, base)
+        self.assertEqual(float(rng_a.random()), float(rng_b.random()))
+        self.assertFalse(st_off.initialized)
+
+        # 3. Python ON reproduces quiet 0.5 m, peak 1.0 m hump, ~0.90 neighbour amplitude corr, ~0.00 scan corr.
+        def _rob_mad(a: np.ndarray) -> np.ndarray:
+            med = np.median(a, axis=0)
+            return 1.4826 * np.median(np.abs(a - med), axis=0)
+
+        def _eval_dist(dist_m: float):
+            rng = np.random.default_rng(500 + int(dist_m * 1000))
+            robs = []
+            la, lb = [], []
+            for _ in range(10):
+                st = glr.RangeScatterHumpState()
+                scans = []
+                for _ in range(20):
+                    arr = np.full(180, dist_m, dtype=np.float64)
+                    glr.apply_range_scatter_hump_pass(arr, st, rng, 0.12, 3.5, enabled=True, dt_s=0.2)
+                    scans.append(arr)
+                mat = np.stack(scans, axis=0)
+                rb = _rob_mad(mat)
+                robs.append(rb)
+                la.append(np.log(rb[:-1] + 0.001))
+                lb.append(np.log(rb[1:] + 0.001))
+            all_r = np.concatenate(robs) * 1e3
+            corr = float(np.corrcoef(np.concatenate(la), np.concatenate(lb))[0, 1])
+            return float(np.median(all_r)), float(np.quantile(all_r, 0.90)), corr
+
+        med05, p90_05, _ = _eval_dist(0.50)
+        med10, p90_10, corr10 = _eval_dist(1.00)
+        med22, _, _ = _eval_dist(2.20)
+        self.assertLess(med05, 2.2)
+        self.assertLess(p90_05, 5.0)
+        self.assertGreater(med10, 26.0)
+        self.assertLess(med10, 48.0)
+        self.assertGreater(p90_10, 75.0)
+        self.assertLess(p90_10, 145.0)
+        self.assertGreater(med22, 10.0)
+        self.assertLess(med22, 24.0)
+        self.assertGreater(corr10, 0.78)
+        self.assertLess(corr10, 0.96)
+
 
 if __name__ == "__main__":
     unittest.main()

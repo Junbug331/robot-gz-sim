@@ -32,8 +32,16 @@ struct SweptLidarNoiseConfig
 {
     double min_range_m = 0.05;
     double max_range_m = 25.0;
-    double range_noise_std_m = 0.003;     // Base white noise sigma_0 [m] (e.g., SICK TiM571 0.003 m)
-    double range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
+    double   range_noise_std_m = 0.003;     // Base white noise sigma_0 [m] (e.g., SICK TiM571 0.003 m)
+    double   range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
+    bool     range_scatter_hump_enabled       = false;  // Opt-in distance-dependent surface scatter hump (LDS-01, OFF by default)
+    double   range_scatter_hump_peak_std_m    = 0.036;  // Peak median range scatter std [m] near peak_range_m
+    double   range_scatter_hump_peak_range_m  = 1.14;   // Distance [m] of the triangulation scatter hump peak
+    double   range_scatter_hump_log_width     = 0.24;   // Log-distance Gaussian width of the scatter hump
+    double   range_scatter_hump_floor_std_m   = 0.0008; // Quiet near-field quantization/sensor floor std [m]
+    double   range_scatter_hump_r2_coeff      = 0.0033; // Triangulation r^2 far-field scaling [m^-1]
+    double   range_scatter_hump_patch_log_std = 0.78;   // Log-normal surface patch spread std across bearings
+    double   range_scatter_hump_spatial_corr  = 0.90;   // Neighbouring-beam AR(1) correlation of log(scatter) in [0, 1)
     double range_bias_m = 0.0;            // Constant systematic range offset [m] (0.0 = unbiased)
     double range_sweep_jitter_std_m = 0.0; // Shared per-sweep white range offset std [m] (0.0 = disabled)
     double range_bias_rw_std = 0.0;       // Thermal range-bias random walk [m/sqrt(s)] (0.0 = disabled)
@@ -118,6 +126,18 @@ struct SweptLidarNoiseConfig
             !std::isfinite(range_sweep_jitter_std_m) || range_sweep_jitter_std_m < 0.0)
         {
             error = "range noise sigmas must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(range_scatter_hump_peak_std_m) || range_scatter_hump_peak_std_m < 0.0 ||
+            !std::isfinite(range_scatter_hump_peak_range_m) || range_scatter_hump_peak_range_m <= 0.0 ||
+            !std::isfinite(range_scatter_hump_log_width) || range_scatter_hump_log_width <= 0.0 ||
+            !std::isfinite(range_scatter_hump_floor_std_m) || range_scatter_hump_floor_std_m < 0.0 ||
+            !std::isfinite(range_scatter_hump_r2_coeff) || range_scatter_hump_r2_coeff < 0.0 ||
+            !std::isfinite(range_scatter_hump_patch_log_std) || range_scatter_hump_patch_log_std < 0.0 ||
+            !std::isfinite(range_scatter_hump_spatial_corr) || range_scatter_hump_spatial_corr < 0.0 ||
+            range_scatter_hump_spatial_corr >= 1.0)
+        {
+            error = "range_scatter_hump parameters must be finite and valid";
             return false;
         }
         if (!std::isfinite(range_bias_m) || !std::isfinite(range_bias_rw_std) || range_bias_rw_std < 0.0 ||

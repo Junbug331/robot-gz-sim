@@ -356,7 +356,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
             (cfg_.noise_cfg.range_noise_std_m > 0.0 || cfg_.noise_cfg.range_noise_per_m > 0.0 ||
              cfg_.noise_cfg.range_bias_m != 0.0 || active_range_bias_m != 0.0))
         {
-            range = applyRangeNoise(cfg_.noise_cfg, range, noise_dist(rng), active_range_bias_m);
+            const double z_sample = cfg_.noise_cfg.range_scatter_hump_enabled ? 0.0 : noise_dist(rng);
+            range = applyRangeNoise(cfg_.noise_cfg, range, z_sample, active_range_bias_m);
         }
         const double hit_cos_inc =
             (range > 0.0 && hit_info.has_normal && hit_info.cos_incidence >= 0.0) ? hit_info.cos_incidence : -1.0;
@@ -465,6 +466,23 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.range_noise_std_m = std::max(0.0, sdf.Get<double>("range_noise_std_m"));
     if (sdf.HasElement("range_noise_per_m"))
         noise_cfg.range_noise_per_m = std::max(0.0, sdf.Get<double>("range_noise_per_m"));
+    if (sdf.HasElement("range_scatter_hump_enabled"))
+        noise_cfg.range_scatter_hump_enabled = sdf.Get<bool>("range_scatter_hump_enabled");
+    if (sdf.HasElement("range_scatter_hump_peak_std_m"))
+        noise_cfg.range_scatter_hump_peak_std_m = std::max(0.0, sdf.Get<double>("range_scatter_hump_peak_std_m"));
+    if (sdf.HasElement("range_scatter_hump_peak_range_m"))
+        noise_cfg.range_scatter_hump_peak_range_m = std::max(0.05, sdf.Get<double>("range_scatter_hump_peak_range_m"));
+    if (sdf.HasElement("range_scatter_hump_log_width"))
+        noise_cfg.range_scatter_hump_log_width = std::max(0.02, sdf.Get<double>("range_scatter_hump_log_width"));
+    if (sdf.HasElement("range_scatter_hump_floor_std_m"))
+        noise_cfg.range_scatter_hump_floor_std_m = std::max(0.0, sdf.Get<double>("range_scatter_hump_floor_std_m"));
+    if (sdf.HasElement("range_scatter_hump_r2_coeff"))
+        noise_cfg.range_scatter_hump_r2_coeff = std::max(0.0, sdf.Get<double>("range_scatter_hump_r2_coeff"));
+    if (sdf.HasElement("range_scatter_hump_patch_log_std"))
+        noise_cfg.range_scatter_hump_patch_log_std = std::max(0.0, sdf.Get<double>("range_scatter_hump_patch_log_std"));
+    if (sdf.HasElement("range_scatter_hump_spatial_corr"))
+        noise_cfg.range_scatter_hump_spatial_corr =
+            std::clamp(sdf.Get<double>("range_scatter_hump_spatial_corr"), 0.0, 0.999);
     if (sdf.HasElement("range_bias_m")) noise_cfg.range_bias_m = sdf.Get<double>("range_bias_m");
     if (sdf.HasElement("range_sweep_jitter_std_m"))
         noise_cfg.range_sweep_jitter_std_m = std::max(0.0, sdf.Get<double>("range_sweep_jitter_std_m"));

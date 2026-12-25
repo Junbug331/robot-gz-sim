@@ -38,9 +38,11 @@ from gpu_lidar_realism import (
     LidarGhostCommand,
     Pose2D,
     PoseHistory2D,
+    RangeScatterHumpState,
     apply_edge_stray_pass,
     apply_finite_spot_edge_pass,
     apply_multipath_behind_pass,
+    apply_range_scatter_hump_pass,
     compute_bounded_crystal_phase_offset_ns,
     compute_jittered_period_ns,
     compute_physical_intensities,
@@ -150,6 +152,7 @@ class RollingShutterLidarComposer:
             AsyncJsonlWriter(cfg.ghost_log_path) if cfg.ghost_log_path else None
         )
         self._scan_seq = 0
+        self._range_hump_state = RangeScatterHumpState()
         self._edge_spot_state = FiniteSpotEdgeState()
         self._last_scan_pose: Optional[Pose2D] = None
         self._last_scan_pose_ns: int = -1
@@ -233,6 +236,7 @@ class RollingShutterLidarComposer:
         self._current_span_ns = self._compute_span_ns(self._current_period_ns)
         self.pose_history.reset()
         self.ghost_tracker.reset()
+        self._range_hump_state.reset()
         self._edge_spot_state.reset()
         self._last_scan_pose = None
         self._last_scan_pose_ns = -1
@@ -355,12 +359,33 @@ class RollingShutterLidarComposer:
         if valid.any():
             if total_bias != 0.0:
                 out[valid] += total_bias
-            if cfg.range_noise_per_m > 0.0:
+            if not cfg.range_scatter_hump_enabled and cfg.range_noise_per_m > 0.0:
                 sigma_extra = cfg.range_noise_per_m * out[valid]
                 out[valid] += self.rng.standard_normal(int(valid.sum())) * sigma_extra
             bad = valid & ((out < cfg.min_range_m) | (out > cfg.max_range_m) | (~np.isfinite(out)))
             out[bad] = 0.0
             valid &= ~bad
+
+        if cfg.range_scatter_hump_enabled and valid.any():
+            apply_range_scatter_hump_pass(
+                out,
+                self._range_hump_state,
+                self.rng,
+                cfg.min_range_m,
+                cfg.max_range_m,
+                enabled=True,
+                peak_std_m=cfg.range_scatter_hump_peak_std_m,
+                peak_range_m=cfg.range_scatter_hump_peak_range_m,
+                log_width=cfg.range_scatter_hump_log_width,
+                floor_std_m=cfg.range_scatter_hump_floor_std_m,
+                r2_coeff=cfg.range_scatter_hump_r2_coeff,
+                patch_log_std=cfg.range_scatter_hump_patch_log_std,
+                spatial_corr=cfg.range_scatter_hump_spatial_corr,
+                linear_speed_mps=linear_speed_mps,
+                angular_speed_radps=angular_speed_radps,
+                dt_s=self.scan_period_s,
+            )
+            valid = out > 0.0
 
         # Uniform beam dropout (nominal or fault-injected) + realism baseline dropout pass.
         if active_dropout > 0.0 and valid.any():

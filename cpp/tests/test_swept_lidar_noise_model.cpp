@@ -1608,5 +1608,399 @@ TEST(SweptLidarNoiseModelTest, StrayMinRangeFloorSuppressesNearFieldStraysOnlyWh
     EXPECT_FALSE(cfg.validate(err));
 }
 
+TEST(SweptLidarNoiseModelTest, FiniteSpotEdgePassBeamTiedCorrelationStandingVsMoving)
+{
+    // Real LDS-01 standing recordings (READER_K2.md / clump.py):
+    //   BETWEEN edge spots recur at the same beam while standing (6+ of 10 scans agree on one
+    //   false place ~0.25/look across ~8 room edges, clump.py rho=0.80 -> ~0.21, vs bf6392b 0.004),
+    //   and decorrelate smoothly to fresh per-scan draws when the robot moves.
+    constexpr double kAngleIncRad = 2.0 * 3.14159265358979323846 / 360.0;
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m                     = 0.12;
+    cfg.max_range_m                     = 3.5;
+    cfg.range_noise_std_m               = 0.005;
+    cfg.range_noise_per_m               = 0.015;
+    cfg.edge_spot_enabled               = true;
+    cfg.edge_spot_half_div_rad          = 0.0175;
+    cfg.edge_spot_half_aperture_m       = 0.0040;
+    cfg.edge_spot_jump_m                = 0.30;
+    cfg.edge_spot_u_cutoff              = 2.10;
+    cfg.edge_spot_peak_prob             = 0.175;
+    cfg.edge_spot_sigma_u               = 1.60;
+    cfg.edge_spot_temporal_corr         = 0.10;
+    cfg.edge_spot_val_temporal_corr     = 0.15;
+    cfg.edge_spot_beam_corr             = 0.80;
+    cfg.edge_spot_short_prob_near       = 0.032;
+    cfg.edge_spot_short_walk_min_m      = 0.10;
+    cfg.edge_spot_short_walk_max_m      = 0.28;
+    cfg.edge_spot_refl_log_mean         = 0.75;
+    cfg.edge_spot_refl_log_std          = 1.95;
+    cfg.edge_spot_short_motion_v_mps    = 0.05;
+    cfg.edge_spot_short_motion_w_radps  = 0.15;
+    cfg.edge_spot_stationary_prob_scale = 1.0;
+
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // 1. Invalid edge_spot_beam_corr fails closed.
+    auto bad = cfg;
+    bad.edge_spot_beam_corr = -0.05;
+    EXPECT_FALSE(bad.validate(err));
+    bad.edge_spot_beam_corr = 1.0;
+    EXPECT_FALSE(bad.validate(err));
+    bad.edge_spot_beam_corr = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(bad.validate(err));
+
+    // 2. Scene with 4 cups/bottles (8 sharp edges, wall >= 1.1 m behind each object).
+    std::vector<float> base(360u, 2.6f);
+    struct Obj { std::size_t a, b; float rn, rf; };
+    const std::vector<Obj> objs = {
+        {25u, 36u, 0.58f, 1.90f},
+        {110u, 122u, 0.85f, 2.20f},
+        {200u, 212u, 1.10f, 2.50f},
+        {290u, 302u, 0.72f, 2.10f},
+    };
+    for (const auto &o : objs)
+    {
+        for (std::size_t i = o.a; i < o.b; ++i) base[i] = o.rn;
+        for (std::size_t i = o.b; i < o.b + 12u; ++i) base[i] = o.rf;
+        for (std::size_t i = o.a - 12u; i < o.a; ++i) base[i] = o.rf;
+    }
+
+    // Mode cluster (matching rec1.py tells(ten, 6)): >= 6 of 10 scans within 3*(5 mm + 1%*r).
+    auto tells_mode = [](const std::vector<float> &ten, int least, double &out_mean) -> bool {
+        int    best_cnt = 0;
+        double best_sum = 0.0;
+        for (std::size_t i = 0; i < ten.size(); ++i)
+        {
+            const double ri  = static_cast<double>(ten[i]);
+            const double tol = 3.0 * (0.005 + 0.010 * ri);
+            int          cnt = 0;
+            double       sum = 0.0;
+            for (std::size_t k = 0; k < ten.size(); ++k)
+            {
+                const double rk = static_cast<double>(ten[k]);
+                if (std::abs(rk - ri) <= tol)
+                {
+                    ++cnt;
+                    sum += rk;
+                }
+            }
+            if (cnt > best_cnt)
+            {
+                best_cnt = cnt;
+                best_sum = sum;
+            }
+        }
+        if (best_cnt >= least)
+        {
+            out_mean = best_sum / static_cast<double>(best_cnt);
+            return true;
+        }
+        return false;
+    };
+
+    struct LookStats {
+        double told6_per_8edges = 0.0;
+        double median_per_8edges = 0.0;
+        double scan_between_pct = 0.0;
+        double lag2_z_corr      = 0.0;
+    };
+
+    auto eval_regime = [&](double beam_corr, double v_mps, double w_radps, int n_looks) {
+        auto c = cfg;
+        c.edge_spot_beam_corr = beam_corr;
+        std::mt19937 rng(20261224u + static_cast<uint32_t>(beam_corr * 100.0) * 17u);
+        std::normal_distribution<double> gnorm(0.0, 1.0);
+
+        int    told6_hits = 0;
+        int    med_hits   = 0;
+        int    bet_scans  = 0;
+        int    tot_scans  = 0;
+        double corr_num   = 0.0;
+        double corr_den_a = 0.0;
+        double corr_den_b = 0.0;
+
+        for (int lk = 0; lk < n_looks; ++lk)
+        {
+            FiniteSpotEdgeState st;  // fresh robot stop / pose per look
+            std::vector<std::vector<float>> scans(10u);
+            std::vector<float> z_s0;
+            std::vector<float> z_s2;
+
+            for (int s = 0; s < 10; ++s)
+            {
+                auto r = base;
+                for (std::size_t bi = 0; bi < r.size(); ++bi)
+                {
+                    r[bi] = static_cast<float>(applyRangeNoise(c, static_cast<double>(r[bi]), gnorm(rng)));
+                }
+                applyFiniteSpotEdgePass(c, kAngleIncRad, r, st, rng, nullptr, v_mps, w_radps);
+                scans[static_cast<std::size_t>(s)] = std::move(r);
+                if (s == 0) z_s0 = st.z_fire;
+                if (s == 2) z_s2 = st.z_fire;
+            }
+            for (std::size_t bi = 0; bi < z_s0.size(); ++bi)
+            {
+                const double a = static_cast<double>(z_s0[bi]);
+                const double b = static_cast<double>(z_s2[bi]);
+                corr_num += a * b;
+                corr_den_a += a * a;
+                corr_den_b += b * b;
+            }
+
+            for (const auto &o : objs)
+            {
+                // First far-side beam beside each of the 2 edges (8 edges total per look).
+                const std::size_t edge_beams[2] = {o.a - 1u, o.b};
+                for (std::size_t j : edge_beams)
+                {
+                    std::vector<float> ten(10u);
+                    for (int s = 0; s < 10; ++s)
+                    {
+                        ten[static_cast<std::size_t>(s)] = scans[static_cast<std::size_t>(s)][j];
+                        ++tot_scans;
+                        if (ten[static_cast<std::size_t>(s)] > o.rn + 0.09f &&
+                            ten[static_cast<std::size_t>(s)] < o.rf - 0.09f)
+                        {
+                            ++bet_scans;
+                        }
+                    }
+                    double told_r = 0.0;
+                    if (tells_mode(ten, 6, told_r) && told_r > o.rn + 0.09 && told_r < o.rf - 0.09)
+                    {
+                        ++told6_hits;
+                    }
+                    auto sorted_ten = ten;
+                    std::sort(sorted_ten.begin(), sorted_ten.end());
+                    const double med_r = 0.5 * (static_cast<double>(sorted_ten[4]) + static_cast<double>(sorted_ten[5]));
+                    if (med_r > o.rn + 0.09 && med_r < o.rf - 0.09)
+                    {
+                        ++med_hits;
+                    }
+                }
+            }
+        }
+
+        LookStats out;
+        out.told6_per_8edges  = static_cast<double>(told6_hits) / static_cast<double>(n_looks);
+        out.median_per_8edges = static_cast<double>(med_hits) / static_cast<double>(n_looks);
+        out.scan_between_pct  = 100.0 * static_cast<double>(bet_scans) / static_cast<double>(tot_scans);
+        out.lag2_z_corr       = corr_num / std::sqrt(std::max(1e-12, corr_den_a * corr_den_b));
+        return out;
+    };
+
+    const auto stand_rho0   = eval_regime(0.0, 0.0, 0.0, 250);
+    const auto stand_rho08  = eval_regime(0.80, 0.0, 0.0, 250);
+    const auto crawl_rho08  = eval_regime(0.80, 0.025, 0.0, 250);
+    const auto drive_rho08  = eval_regime(0.80, 0.20, 0.0, 250);
+    const auto turn_rho08   = eval_regime(0.80, 0.0, 0.50, 250);
+
+    // Standing rho=0.0 (bf6392b): almost no 6/10 agreement.
+    EXPECT_LT(stand_rho0.told6_per_8edges, 0.04);
+    EXPECT_NEAR(stand_rho0.lag2_z_corr, 0.01, 0.05);
+
+    // Standing rho=0.80: strong beam-tied clumping (~1.5% per edge = ~0.205 per ~13-edge room look,
+    // matching rec3_a.log/clump.py 0.205 vs 0.004 at rho=0.0), lag-2 correlation ~0.80,
+    // and unchanged marginal per-scan BETWEEN rate.
+    EXPECT_GT(stand_rho08.told6_per_8edges, 0.08);
+    EXPECT_LT(stand_rho08.told6_per_8edges, 0.35);
+    EXPECT_GT(stand_rho08.told6_per_8edges, stand_rho0.told6_per_8edges * 8.0 + 0.05);
+    EXPECT_GT(stand_rho08.median_per_8edges, stand_rho08.told6_per_8edges);
+    EXPECT_NEAR(stand_rho08.lag2_z_corr, 0.80, 0.05);
+    EXPECT_NEAR(stand_rho08.scan_between_pct, stand_rho0.scan_between_pct, 2.0);
+
+    // One continuous law: slow crawl sits strictly between standstill and full driving.
+    EXPECT_GT(crawl_rho08.lag2_z_corr, 0.08);
+    EXPECT_LT(crawl_rho08.lag2_z_corr, 0.55);
+
+    // Driving & turning: beam component decorrelates cleanly back to fresh per-scan draws.
+    EXPECT_LT(drive_rho08.told6_per_8edges, 0.05);
+    EXPECT_NEAR(drive_rho08.lag2_z_corr, 0.0, 0.05);
+    EXPECT_NEAR(drive_rho08.scan_between_pct, stand_rho0.scan_between_pct, 2.0);
+    EXPECT_LT(turn_rho08.told6_per_8edges, 0.05);
+    EXPECT_NEAR(turn_rho08.lag2_z_corr, 0.0, 0.05);
+}
+
+TEST(SweptLidarNoiseModelTest, RangeScatterHumpMatchesRealLds01DistanceProfileAndSpatialCorrelation)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m                      = 0.12;
+    cfg.max_range_m                      = 3.50;
+    cfg.range_noise_std_m                = 0.005;
+    cfg.range_noise_per_m                = 0.015;
+    cfg.range_scatter_hump_enabled       = false;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // 1. Default OFF: bit-identical and consumes zero RNG draws.
+    {
+        std::vector<float>    r_off(360u, 1.0f);
+        std::vector<float>    i_off(360u, 200.0f);
+        RangeScatterHumpState st_off{};
+        std::mt19937          rng_a(777u), rng_b(777u);
+        applyRangeScatterHumpPass(cfg, r_off, st_off, rng_a, &i_off, 0.0, 0.0, 0.2);
+        EXPECT_EQ(rng_a(), rng_b());
+        for (float v : r_off) EXPECT_FLOAT_EQ(v, 1.0f);
+        EXPECT_FALSE(st_off.initialized);
+    }
+
+    // 2. Enable opt-in LDS-01 distance-hump: applyRangeNoise must not double-add flat noise.
+    cfg.range_scatter_hump_enabled = true;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+    EXPECT_DOUBLE_EQ(applyRangeNoise(cfg, 0.50, 3.0, 0.0), 0.50);
+    EXPECT_DOUBLE_EQ(applyRangeNoise(cfg, 0.50, 3.0, 0.01), 0.51);
+
+    // 3. Measure rob = 1.4826 * MAD across 14 standing scans per beam over multiple stretches at each distance.
+    auto quantile = [](std::vector<double> vals, double q) -> double {
+        std::sort(vals.begin(), vals.end());
+        const double pos = q * static_cast<double>(vals.size() - 1u);
+        const std::size_t lo = static_cast<std::size_t>(std::floor(pos));
+        const std::size_t hi = std::min(vals.size() - 1u, lo + 1u);
+        const double frac = pos - static_cast<double>(lo);
+        return vals[lo] * (1.0 - frac) + vals[hi] * frac;
+    };
+    auto rob_mad = [&](const std::vector<double> &xs) -> double {
+        const double med = quantile(xs, 0.5);
+        std::vector<double> dev;
+        dev.reserve(xs.size());
+        for (double x : xs) dev.push_back(std::abs(x - med));
+        return 1.4826 * quantile(dev, 0.5);
+    };
+
+    auto eval_distance = [&](double dist_m) {
+        std::mt19937 rng(20261224u + static_cast<uint32_t>(dist_m * 1000.0));
+        std::vector<double> robs;
+        std::vector<double> log_a, log_b;
+        std::vector<double> scan_pair_corrs;
+        constexpr int kStretches = 12;
+        constexpr int kScans     = 20;
+        constexpr std::size_t kBeams = 180u;
+        for (int st_idx = 0; st_idx < kStretches; ++st_idx)
+        {
+            RangeScatterHumpState st{};
+            std::vector<std::vector<double>> beam_series(kBeams);
+            for (auto &bs : beam_series) bs.reserve(kScans);
+            for (int s = 0; s < kScans; ++s)
+            {
+                std::vector<float> r(kBeams, static_cast<float>(dist_m));
+                applyRangeScatterHumpPass(cfg, r, st, rng, nullptr, 0.0, 0.0, 0.2);
+                for (std::size_t i = 0; i < kBeams; ++i)
+                {
+                    if (r[i] > 0.0f) beam_series[i].push_back(static_cast<double>(r[i]));
+                }
+            }
+            std::vector<double> stretch_rob(kBeams, -1.0);
+            for (std::size_t i = 0; i < kBeams; ++i)
+            {
+                if (beam_series[i].size() >= 14u)
+                {
+                    stretch_rob[i] = rob_mad(beam_series[i]);
+                    robs.push_back(stretch_rob[i]);
+                }
+            }
+            for (std::size_t i = 0; i + 1u < kBeams; ++i)
+            {
+                if (stretch_rob[i] >= 0.0 && stretch_rob[i + 1u] >= 0.0)
+                {
+                    log_a.push_back(std::log(stretch_rob[i] + 0.001));
+                    log_b.push_back(std::log(stretch_rob[i + 1u] + 0.001));
+                }
+                if (beam_series[i].size() == static_cast<std::size_t>(kScans) &&
+                    beam_series[i + 1u].size() == static_cast<std::size_t>(kScans) &&
+                    stretch_rob[i] > 0.025 && stretch_rob[i + 1u] > 0.025)
+                {
+                    const double ma = quantile(beam_series[i], 0.5);
+                    const double mb = quantile(beam_series[i + 1u], 0.5);
+                    double num = 0.0, da = 0.0, db = 0.0;
+                    for (int s = 0; s < kScans; ++s)
+                    {
+                        const double u = beam_series[i][s] - ma;
+                        const double v = beam_series[i + 1u][s] - mb;
+                        num += u * v;
+                        da += u * u;
+                        db += v * v;
+                    }
+                    if (da > 1e-12 && db > 1e-12) scan_pair_corrs.push_back(num / std::sqrt(da * db));
+                }
+            }
+        }
+        double mean_a = 0.0, mean_b = 0.0;
+        for (std::size_t k = 0; k < log_a.size(); ++k)
+        {
+            mean_a += log_a[k];
+            mean_b += log_b[k];
+        }
+        mean_a /= static_cast<double>(log_a.size());
+        mean_b /= static_cast<double>(log_b.size());
+        double num = 0.0, da = 0.0, db = 0.0;
+        for (std::size_t k = 0; k < log_a.size(); ++k)
+        {
+            const double u = log_a[k] - mean_a;
+            const double v = log_b[k] - mean_b;
+            num += u * v;
+            da += u * u;
+            db += v * v;
+        }
+        const double log_corr = num / std::sqrt(std::max(1e-12, da * db));
+        const double scan_corr_med = scan_pair_corrs.empty() ? 0.0 : quantile(scan_pair_corrs, 0.5);
+        return std::tuple<double, double, double, double>{
+            1e3 * quantile(robs, 0.5), 1e3 * quantile(robs, 0.9), log_corr, scan_corr_med};
+    };
+
+    const auto [med_050, p90_050, _lc05, _sc05]   = eval_distance(0.50);
+    const auto [med_085, p90_085, _lc085, _sc085] = eval_distance(0.85);
+    const auto [med_100, p90_100, lc_100, sc_100] = eval_distance(1.00);
+    const auto [med_140, p90_140, _lc14, _sc14]   = eval_distance(1.40);
+    const auto [med_220, p90_220, _lc22, _sc22]   = eval_distance(2.20);
+    const auto [med_270, p90_270, _lc27, _sc27]   = eval_distance(2.70);
+
+    // Match real LDS-01 standing profile (READER_K2J.md section 3 / rec7.py with k_r2=0.0033):
+    // 0.45-0.65 m: 1.5 / 2.2 mm, 0.90-1.20 m: 33 / 105 mm, 2.0-3.2 m: 10.4 / 24.5 mm.
+    EXPECT_LT(med_050, 2.2);
+    EXPECT_LT(p90_050, 5.0);
+    EXPECT_GT(med_085, 12.0);
+    EXPECT_LT(med_085, 28.0);
+    EXPECT_GT(med_100, 26.0);
+    EXPECT_LT(med_100, 48.0);
+    EXPECT_GT(p90_100, 75.0);
+    EXPECT_LT(p90_100, 145.0);
+    EXPECT_GT(med_140, 18.0);
+    EXPECT_LT(med_140, 40.0);
+    EXPECT_GT(med_220, 10.0);
+    EXPECT_LT(med_220, 24.0);
+    EXPECT_GT(med_270, 15.0);
+    EXPECT_LT(med_270, 34.0);
+    EXPECT_GT(med_100, med_050 * 15.0);
+    EXPECT_GT(med_100, med_220 * 1.5);
+
+    // Neighbouring beams correlate strongly in log(scatter) (~0.90) while jumping independently each scan (~0.00).
+    EXPECT_GT(lc_100, 0.78);
+    EXPECT_LT(lc_100, 0.96);
+    EXPECT_NEAR(sc_100, 0.0, 0.12);
+
+    // 4. Motion decorrelation: stationary keeps g_beam identical; driving smoothly updates g_beam.
+    RangeScatterHumpState st_m{};
+    std::mt19937 rng_m(999u);
+    std::vector<float> r_m(180u, 1.0f);
+    applyRangeScatterHumpPass(cfg, r_m, st_m, rng_m, nullptr, 0.0, 0.0, 0.2);
+    const std::vector<float> g0 = st_m.g_beam;
+    applyRangeScatterHumpPass(cfg, r_m, st_m, rng_m, nullptr, 0.0, 0.0, 0.2);
+    EXPECT_EQ(st_m.g_beam, g0);
+    for (int k = 0; k < 20; ++k)
+    {
+        r_m.assign(180u, 1.0f);
+        applyRangeScatterHumpPass(cfg, r_m, st_m, rng_m, nullptr, 0.4, 0.0, 0.2);
+    }
+    double dot = 0.0, na = 0.0, nb = 0.0;
+    for (std::size_t i = 0; i < g0.size(); ++i)
+    {
+        dot += static_cast<double>(g0[i]) * static_cast<double>(st_m.g_beam[i]);
+        na += static_cast<double>(g0[i]) * static_cast<double>(g0[i]);
+        nb += static_cast<double>(st_m.g_beam[i]) * static_cast<double>(st_m.g_beam[i]);
+    }
+    EXPECT_LT(std::abs(dot / std::sqrt(std::max(1e-12, na * nb))), 0.35);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

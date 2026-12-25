@@ -36,6 +36,14 @@ class ComposerConfig:
     range_bias_rw_std: float = 0.0005
     range_bias_corr_time_s: float = 120.0
     range_noise_per_m: float = 0.0004
+    range_scatter_hump_enabled: bool = False
+    range_scatter_hump_peak_std_m: float = 0.036
+    range_scatter_hump_peak_range_m: float = 1.14
+    range_scatter_hump_log_width: float = 0.24
+    range_scatter_hump_floor_std_m: float = 0.0008
+    range_scatter_hump_r2_coeff: float = 0.0033
+    range_scatter_hump_patch_log_std: float = 0.78
+    range_scatter_hump_spatial_corr: float = 0.90
     heavy_tail_prob: float = 0.005
     heavy_tail_std_m: float = 0.012
     edge_veiling_prob: float = 0.0
@@ -525,6 +533,14 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--edge-spot-sigma-u", type=float, default=0.50)
     parser.add_argument("--edge-spot-temporal-corr", type=float, default=0.88)
     parser.add_argument("--edge-spot-val-temporal-corr", type=float, default=0.96)
+    parser.add_argument("--range-scatter-hump-enabled", type=str, default="false")
+    parser.add_argument("--range-scatter-hump-peak-std-m", type=float, default=0.036)
+    parser.add_argument("--range-scatter-hump-peak-range-m", type=float, default=1.14)
+    parser.add_argument("--range-scatter-hump-log-width", type=float, default=0.24)
+    parser.add_argument("--range-scatter-hump-floor-std-m", type=float, default=0.0008)
+    parser.add_argument("--range-scatter-hump-r2-coeff", type=float, default=0.0033)
+    parser.add_argument("--range-scatter-hump-patch-log-std", type=float, default=0.78)
+    parser.add_argument("--range-scatter-hump-spatial-corr", type=float, default=0.90)
     parser.add_argument("--edge-spot-spatial-val-corr", type=float, default=0.94)
     parser.add_argument("--edge-spot-short-prob-near", type=float, default=0.43)
     parser.add_argument("--edge-spot-short-decay-r-m", type=float, default=2.0)

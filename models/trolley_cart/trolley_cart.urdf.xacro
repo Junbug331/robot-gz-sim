@@ -25,14 +25,21 @@
   <xacro:arg name="lidar_intensity_cos_floor" default="0.15"/>
   <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
+  <xacro:arg name="lidar_dropout_prob" default="0.0040"/>
   <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_s0" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_r_sat_m" default="3.0"/>
+  <xacro:arg name="lidar_signal_dropout_slope" default="1.85"/>
+  <xacro:arg name="lidar_signal_dropout_spatial_corr" default="0.65"/>
+  <xacro:arg name="lidar_signal_dropout_rest_corr" default="0.99"/>
   <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
   <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
   <xacro:arg name="lidar_stray_min_range_m" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
+  <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
@@ -108,7 +115,7 @@
   <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else (float(_ov_lidar_noise_per_m) if _ov_lidar_noise_per_m else 0.0002)}"/>
   <xacro:property name="lidar_sweep_jitter" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0003}"/>
   <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.000018}"/>
-  <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0040}"/>
+  <xacro:property name="lidar_dropout_prob" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_dropout_prob)')}"/>
   <xacro:property name="lidar_heavy_tail" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_heavy_tail_prob)')}"/>
   <xacro:property name="lidar_burst_drop" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_burst_dropout_prob)')}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
@@ -485,12 +492,18 @@
         <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
         <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
         <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
+        <signal_dropout_s0>${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_signal_dropout_s0)')}</signal_dropout_s0>
+        <signal_dropout_r_sat_m>$(arg lidar_signal_dropout_r_sat_m)</signal_dropout_r_sat_m>
+        <signal_dropout_slope>$(arg lidar_signal_dropout_slope)</signal_dropout_slope>
+        <signal_dropout_spatial_corr>$(arg lidar_signal_dropout_spatial_corr)</signal_dropout_spatial_corr>
+        <signal_dropout_rest_corr>$(arg lidar_signal_dropout_rest_corr)</signal_dropout_rest_corr>
         <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
         <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
         <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
         <stray_min_range_m>$(arg lidar_stray_min_range_m)</stray_min_range_m>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
+        <multipath_behind_range_table>${'' if lidar_std0 &lt;= 0.0 else '$(arg lidar_multipath_behind_range_table)'}</multipath_behind_range_table>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
         <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
