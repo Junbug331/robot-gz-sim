@@ -61,6 +61,7 @@ private:
                                              const gz::sim::EntityComponentManager &ecm);
     static bool            isStaticModel(gz::sim::Entity model_entity,
                                          const gz::sim::EntityComponentManager &ecm);
+    static double          extractContactForceN(const gz::msgs::Contact &c, bool is_body1) noexcept;
     void                   tryTrackCollision(gz::sim::Entity col_entity,
                                              gz::sim::EntityComponentManager &ecm);
     void                   syncWheelCasterSensorData(gz::sim::EntityComponentManager &ecm);
@@ -82,6 +83,7 @@ private:
     bool                                                       initial_scan_done_{false};
     bool                                                       wc_sensor_data_attached_{false};
     std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_collisions_;
+    std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_load_collisions_;
     std::unordered_map<gz::sim::Entity, TrackedCollision>      tracked_wheel_caster_collisions_;
     std::unordered_set<gz::sim::Entity>                        wc_owned_sensor_data_;
     std::unordered_map<gz::sim::Entity, std::string>           name_cache_;

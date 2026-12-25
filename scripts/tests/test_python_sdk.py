@@ -240,6 +240,7 @@ class TestGzs1ProtocolGoldenAndExtended(unittest.TestCase):
                 "contact_seq": 3,
                 "contacts": [
                     {
+                        "sim_time_ns": 1234000000,
                         "self": "trolley_cart::base_link::chassis",
                         "other": "crate::link::box",
                         "px": 1.5,
@@ -249,6 +250,7 @@ class TestGzs1ProtocolGoldenAndExtended(unittest.TestCase):
                         "ny": 0.0,
                         "nz": 0.0,
                         "depth_m": 0.002,
+                        "force_n": 18.75,
                     }
                 ],
                 "wheel_caster_contact_count": 0,
@@ -282,6 +284,8 @@ class TestGzs1ProtocolGoldenAndExtended(unittest.TestCase):
         self.assertTrue(gt.contacts_available)
         self.assertEqual(gt.contact_count, 1)
         self.assertEqual(gt.contacts[0].other_collider, "crate::link::box")
+        self.assertAlmostEqual(gt.contacts[0].force_n, 18.75)
+        self.assertEqual(gt.contacts[0].sim_time_ns, 1234000000)
         self.assertEqual(len(gt.people), 1)
         self.assertEqual(gt.people[0].id, "worker_0")
         self.assertAlmostEqual(gt.lidar_range_bias_m[0], 0.00012)
