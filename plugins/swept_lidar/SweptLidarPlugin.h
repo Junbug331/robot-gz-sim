@@ -114,8 +114,9 @@ private:
     double                active_sweep_jitter_m_  = 0.0;
     bool                  continuous_beam_interp_ = false;
     SweptLidarNoiseConfig noise_cfg_{};
-    SweptLidarGhostConfig ghost_cfg_{};
-    FiniteSpotEdgeState   edge_spot_state_{};
+    SweptLidarGhostConfig    ghost_cfg_{};
+    FiniteSpotEdgeState      edge_spot_state_{};
+    SignalMarginDropoutState signal_dropout_state_{};
     double                dropout_prob_           = 0.0;
     bool                  upside_down_            = false;
     bool                  has_sim_view_           = false;
@@ -150,6 +151,7 @@ private:
     std::vector<float>   ranges_buf_;
     std::vector<float>   intensities_buf_;
     std::vector<float>   cos_incidences_buf_;
+    std::vector<uint8_t> low_remission_buf_;
     std::vector<int32_t> offsets_us_buf_;
     std::vector<uint8_t> beam_inside_view_;
     SweptLidarRaycaster  raycaster_;

@@ -98,7 +98,8 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
     const bool track_low_remission =
         ((cfg_.noise_cfg.low_remission_max_range_m > 0.0 &&
           cfg_.noise_cfg.low_remission_max_range_m < cfg_.max_range_m) ||
-         cfg_.noise_cfg.low_remission_dropout_prob > 0.0) &&
+         cfg_.noise_cfg.low_remission_dropout_prob > 0.0 ||
+         cfg_.noise_cfg.signal_dropout_s0 > 0.0) &&
         !cfg_.low_remission_tokens.empty();
 
     low_remission_colliders_scratch_.clear();
@@ -201,7 +202,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                                     std::uniform_real_distribution<double> &unit_dist,
                                     std::vector<float> &ranges_buf, std::vector<float> &intensities_buf,
                                     std::vector<int32_t> &offsets_us_buf,
-                                    std::vector<float> *cos_incidences_buf)
+                                    std::vector<float> *cos_incidences_buf,
+                                    std::vector<uint8_t> *low_remission_buf)
 {
     const bool     interp  = cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u;
     const uint32_t i_begin = (static_cast<uint64_t>(slice) * cfg_.num_beams) / cfg_.slices_per_rev;
@@ -248,9 +250,12 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
     const bool shared_origin = !has_motion;
     const bool has_cos_buf =
         cos_incidences_buf != nullptr && cos_incidences_buf->size() >= cfg_.num_beams;
+    const bool has_low_buf =
+        low_remission_buf != nullptr && low_remission_buf->size() >= cfg_.num_beams;
     const bool need_hit_info =
         cfg_.noise_cfg.physical_intensity_scaling ||
-        (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0));
+        (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0 ||
+                         cfg_.noise_cfg.signal_dropout_s0 > 0.0));
     const double beam_jitter_rad = cfg_.noise_cfg.beam_angle_jitter_rad;
 
     for (uint32_t i = i_begin; i < i_end; ++i)
@@ -266,6 +271,7 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
             ranges_buf[i]      = 0.0f;
             intensities_buf[i] = 0.0f;
             if (has_cos_buf) (*cos_incidences_buf)[i] = -1.0f;
+            if (has_low_buf) (*low_remission_buf)[i] = 0u;
             continue;
         }
         double lidar_dir_x = beam_cos_[i];
@@ -329,7 +335,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         }
         bool hit_low_remission = false;
         if (range > 0.0 && !hit_self_occluder &&
-            (cfg_.noise_cfg.low_remission_max_range_m > 0.0 || cfg_.noise_cfg.low_remission_dropout_prob > 0.0) &&
+            (cfg_.noise_cfg.low_remission_max_range_m > 0.0 || cfg_.noise_cfg.low_remission_dropout_prob > 0.0 ||
+             cfg_.noise_cfg.signal_dropout_s0 > 0.0) &&
             !low_remission_colliders_scratch_.empty())
         {
             const double low_hit = castRayCulled(
@@ -356,6 +363,10 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         if (has_cos_buf)
         {
             (*cos_incidences_buf)[i] = hit_cos_inc >= 0.0 ? static_cast<float>(hit_cos_inc) : -1.0f;
+        }
+        if (has_low_buf)
+        {
+            (*low_remission_buf)[i] = hit_low_remission ? 1u : 0u;
         }
         ranges_buf[i]      = static_cast<float>(range);
         intensities_buf[i] = computeScaledRemissionIntensity(cfg_.noise_cfg, range, hit_cos_inc, hit_low_remission);
@@ -520,6 +531,16 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.baseline_dropout_prob = std::clamp(sdf.Get<double>("baseline_dropout_prob"), 0.0, 1.0);
     if (sdf.HasElement("low_remission_dropout_prob"))
         noise_cfg.low_remission_dropout_prob = std::clamp(sdf.Get<double>("low_remission_dropout_prob"), 0.0, 1.0);
+    if (sdf.HasElement("signal_dropout_s0"))
+        noise_cfg.signal_dropout_s0 = std::clamp(sdf.Get<double>("signal_dropout_s0"), 0.0, 1.0);
+    if (sdf.HasElement("signal_dropout_r_sat_m"))
+        noise_cfg.signal_dropout_r_sat_m = std::max(0.1, sdf.Get<double>("signal_dropout_r_sat_m"));
+    if (sdf.HasElement("signal_dropout_slope"))
+        noise_cfg.signal_dropout_slope = std::clamp(sdf.Get<double>("signal_dropout_slope"), 0.2, 20.0);
+    if (sdf.HasElement("signal_dropout_spatial_corr"))
+        noise_cfg.signal_dropout_spatial_corr = std::clamp(sdf.Get<double>("signal_dropout_spatial_corr"), 0.0, 0.99);
+    if (sdf.HasElement("signal_dropout_rest_corr"))
+        noise_cfg.signal_dropout_rest_corr = std::clamp(sdf.Get<double>("signal_dropout_rest_corr"), 0.0, 0.999);
     if (sdf.HasElement("edge_stray_prob"))
         noise_cfg.edge_stray_prob = std::clamp(sdf.Get<double>("edge_stray_prob"), 0.0, 1.0);
     if (sdf.HasElement("edge_stray_jump_m"))

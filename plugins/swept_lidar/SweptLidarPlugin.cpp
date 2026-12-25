@@ -186,6 +186,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     rotor_dist_.reset();
     ghost_tracker_.reset();
     edge_spot_state_.reset();
+    signal_dropout_state_.reset();
     have_last_scan_pose_   = false;
     last_scan_pose_        = gz::math::Pose3d{};
     last_scan_pose_sim_ns_ = 0;
@@ -199,6 +200,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
     cos_incidences_buf_.assign(num_beams_, -1.0f);
+    low_remission_buf_.assign(num_beams_, 0u);
     offsets_us_buf_.assign(num_beams_, 0);
 
     std::vector<double> beam_cos(num_beams_);
@@ -418,6 +420,7 @@ void SweptLidarPlugin::resetState()
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
     edge_spot_state_.reset();
+    signal_dropout_state_.reset();
     have_last_scan_pose_   = false;
     last_scan_pose_        = gz::math::Pose3d{};
     last_scan_pose_sim_ns_ = 0;
@@ -434,6 +437,7 @@ void SweptLidarPlugin::resetState()
     ranges_buf_.assign(num_beams_, 0.0f);
     intensities_buf_.assign(num_beams_, 0.0f);
     cos_incidences_buf_.assign(num_beams_, -1.0f);
+    low_remission_buf_.assign(num_beams_, 0u);
     offsets_us_buf_.assign(num_beams_, 0);
     {
         std::lock_guard<std::mutex> lock(marker_mutex_);
@@ -575,7 +579,7 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         raycaster_.castSlice(next_slice_idx_, offset_us, scan_start_sim_ns_, world_T_lidar,
                              use_causal_se3 ? &pose_history_ : nullptr, active_dropout, scan_shared_bias_m,
                              *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
-                             ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_);
+                             ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_, &low_remission_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
             const double applied_range_bias_m = noise_cfg_.range_bias_m + scan_shared_bias_m;
@@ -635,6 +639,9 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
                                        &intensities_buf_, &cos_incidences_buf_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            applySignalMarginDropoutPass(noise_cfg_, ranges_buf_, signal_dropout_state_, rng_, &intensities_buf_,
+                                         &cos_incidences_buf_, &low_remission_buf_, scan_linear_speed_mps,
+                                         scan_angular_speed_radps);
             applyMultipathBehindPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
 
             std::vector<LidarGhostCommand> cmds_this_scan;

@@ -923,4 +923,95 @@ TEST(SensorFidelityUpgrades, Tim571MotionCoupledEdgeSpotPhysicsAndLegacyBitIdent
     EXPECT_GT(short_mid, 50);
 }
 
+TEST(SweptLidarSignalDropout, ZeroWhenDisabledAndMatchesNearFarStandingLaw)
+{
+    // 1) Disabled (s0 == 0): bit-identical and consumes zero RNG draws.
+    SweptLidarNoiseConfig off_cfg{};
+    off_cfg.signal_dropout_s0 = 0.0;
+    std::vector<float>        base(811, 5.0f);
+    std::vector<float>        scan_off = base;
+    std::vector<float>        inten(811, 10755.0f);
+    std::vector<float>        cos_inc(811, 0.85f);
+    std::vector<uint8_t>      low_rem(811, 0u);
+    SignalMarginDropoutState  st_off{};
+    std::mt19937              rng_off(42u);
+    std::mt19937              rng_ref(42u);
+    applySignalMarginDropoutPass(off_cfg, scan_off, st_off, rng_off, &inten, &cos_inc, &low_rem, 0.0, 0.0);
+    EXPECT_EQ(scan_off, base);
+    EXPECT_EQ(rng_off(), rng_ref());
+
+    // 2) Calibrated TiM571 law: near (0.6 m) near-zero & 0 runs of 3+; far (11 m, 18 m) inside 12-24 spread.
+    SweptLidarNoiseConfig cfg{};
+    cfg.normal_intensity            = 10755.0f;
+    cfg.low_remission_intensity     = 2400.0f;
+    cfg.signal_dropout_s0           = 0.0115;
+    cfg.signal_dropout_r_sat_m      = 3.0;
+    cfg.signal_dropout_slope        = 1.85;
+    cfg.signal_dropout_spatial_corr = 0.65;
+    cfg.signal_dropout_rest_corr    = 0.99;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    auto measure_band = [&](float range_m, float cos_val, int scans, double v_mps) {
+        SignalMarginDropoutState st{};
+        std::mt19937             rng(1225u);
+        std::vector<float>       ci(400, cos_val);
+        std::vector<uint8_t>     lr(400, 0u);
+        int                      empty = 0;
+        int                      runs3 = 0;
+        std::vector<int>         per_beam(400, 0);
+        for (int s = 0; s < scans; ++s)
+        {
+            std::vector<float> r(400, range_m);
+            applySignalMarginDropoutPass(cfg, r, st, rng, nullptr, &ci, &lr, v_mps, 0.0);
+            int cur = 0;
+            for (int i = 0; i < 400; ++i)
+            {
+                if (r[static_cast<std::size_t>(i)] <= 0.0f)
+                {
+                    ++empty;
+                    ++per_beam[static_cast<std::size_t>(i)];
+                    ++cur;
+                }
+                else
+                {
+                    if (cur >= 3) ++runs3;
+                    cur = 0;
+                }
+            }
+            if (cur >= 3) ++runs3;
+        }
+        int locked = 0, any_e = 0;
+        for (int c : per_beam)
+        {
+            if (c > 0) ++any_e;
+            if (c >= static_cast<int>(0.6 * scans)) ++locked;
+        }
+        return std::tuple<double, int, int, int>(100.0 * empty / (400.0 * scans), runs3, locked, any_e);
+    };
+
+    auto [near_pct, near_r3, near_lk, near_any] = measure_band(0.6f, 0.90f, 300, 0.5);
+    EXPECT_LT(near_pct, 0.15);
+    EXPECT_EQ(near_r3, 0);
+
+    auto [mid_pct, mid_r3, mid_lk, mid_any] = measure_band(6.0f, 0.85f, 300, 0.5);
+    EXPECT_GT(mid_pct, 0.25);
+    EXPECT_LT(mid_pct, 1.5);
+
+    auto [far11_pct, far11_r3, far11_lk, far11_any] = measure_band(11.0f, 0.80f, 300, 0.5);
+    EXPECT_GT(far11_pct, 2.5);
+    EXPECT_LT(far11_pct, 9.0);
+    EXPECT_GT(far11_r3, 0);
+
+    auto [far18_pct, far18_r3, far18_lk, far18_any] = measure_band(18.0f, 0.85f, 300, 0.5);
+    EXPECT_GT(far18_pct, 12.0);
+    EXPECT_LT(far18_pct, 32.0);
+
+    // Standing lock: far wall at rest holds high-duty locked empty beams.
+    auto [st_pct, st_r3, st_lk, st_any] = measure_band(15.0f, 0.85f, 100, 0.0);
+    EXPECT_GT(st_any, 0);
+    EXPECT_GT(st_lk, 0);
+    (void)mid_r3; (void)mid_lk; (void)mid_any; (void)far11_lk; (void)far11_any; (void)far18_r3; (void)far18_lk; (void)far18_any; (void)near_lk; (void)near_any; (void)st_pct; (void)st_r3;
+}
+
 }  // namespace

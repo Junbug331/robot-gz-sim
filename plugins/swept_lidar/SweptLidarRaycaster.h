@@ -65,7 +65,8 @@ public:
                    std::uniform_real_distribution<double> &unit_dist,
                    std::vector<float> &ranges_buf, std::vector<float> &intensities_buf,
                    std::vector<int32_t> &offsets_us_buf,
-                   std::vector<float> *cos_incidences_buf = nullptr);
+                   std::vector<float> *cos_incidences_buf = nullptr,
+                   std::vector<uint8_t> *low_remission_buf = nullptr);
 
     int64_t sliceOffsetNs(uint32_t slice) const;
     int64_t sliceDueOffsetNs(uint32_t slice) const;

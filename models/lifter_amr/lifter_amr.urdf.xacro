@@ -35,6 +35,11 @@
   <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
   <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
   <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_s0" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_r_sat_m" default="3.0"/>
+  <xacro:arg name="lidar_signal_dropout_slope" default="1.85"/>
+  <xacro:arg name="lidar_signal_dropout_spatial_corr" default="0.65"/>
+  <xacro:arg name="lidar_signal_dropout_rest_corr" default="0.99"/>
   <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
   <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
@@ -684,6 +689,11 @@
         <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
         <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
         <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
+        <signal_dropout_s0>$(arg lidar_signal_dropout_s0)</signal_dropout_s0>
+        <signal_dropout_r_sat_m>$(arg lidar_signal_dropout_r_sat_m)</signal_dropout_r_sat_m>
+        <signal_dropout_slope>$(arg lidar_signal_dropout_slope)</signal_dropout_slope>
+        <signal_dropout_spatial_corr>$(arg lidar_signal_dropout_spatial_corr)</signal_dropout_spatial_corr>
+        <signal_dropout_rest_corr>$(arg lidar_signal_dropout_rest_corr)</signal_dropout_rest_corr>
         <edge_stray_prob>${eff_edge_stray_prob}</edge_stray_prob>
         <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
@@ -741,7 +751,7 @@
         <lone_ghost_intensity>$(arg lidar_lone_ghost_intensity)</lone_ghost_intensity>
         <lone_ghost_world_anchored>$(arg lidar_lone_ghost_world_anchored)</lone_ghost_world_anchored>
         <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
-        <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
+        <low_remission_pattern>dark|black|rubber|mat</low_remission_pattern>
         <self_occlude_collision_pattern>lidar_0_pocket_</self_occlude_collision_pattern>
         <continuous_beam_interp>true</continuous_beam_interp>
         <dropout_prob>0.0</dropout_prob>
@@ -790,6 +800,11 @@
           <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
           <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
           <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
+        <signal_dropout_s0>$(arg lidar_signal_dropout_s0)</signal_dropout_s0>
+        <signal_dropout_r_sat_m>$(arg lidar_signal_dropout_r_sat_m)</signal_dropout_r_sat_m>
+        <signal_dropout_slope>$(arg lidar_signal_dropout_slope)</signal_dropout_slope>
+        <signal_dropout_spatial_corr>$(arg lidar_signal_dropout_spatial_corr)</signal_dropout_spatial_corr>
+        <signal_dropout_rest_corr>$(arg lidar_signal_dropout_rest_corr)</signal_dropout_rest_corr>
           <edge_stray_prob>${eff_edge_stray_prob}</edge_stray_prob>
           <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
           <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
@@ -847,7 +862,7 @@
           <lone_ghost_intensity>$(arg lidar_lone_ghost_intensity)</lone_ghost_intensity>
           <lone_ghost_world_anchored>$(arg lidar_lone_ghost_world_anchored)</lone_ghost_world_anchored>
           <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
-          <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
+          <low_remission_pattern>dark|black|rubber|mat</low_remission_pattern>
           <self_occlude_collision_pattern>lidar_1_pocket_</self_occlude_collision_pattern>
           <continuous_beam_interp>true</continuous_beam_interp>
           <dropout_prob>0.0</dropout_prob>
