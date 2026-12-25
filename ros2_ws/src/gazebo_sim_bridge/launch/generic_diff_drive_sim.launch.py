@@ -214,6 +214,11 @@ def _build_robot_nodes(context, *args, **kwargs):
         f"(canonical={sensor_opts['realism_canonical']},overrides={len(sensor_opts['realism_overrides'])})",
         flush=True,
     )
+    if not sensor_opts["realism"]:
+        print(
+            "[gazebo_sim_launch] WARNING: realism NOT GIVEN, running nominal (ideal sensors)",
+            flush=True,
+        )
     sensor_opts["use_ros2"] = use_ros2
     world_path = _ensure_world_plugins(
         world_path,

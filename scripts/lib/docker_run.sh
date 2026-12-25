@@ -250,9 +250,14 @@ assemble_docker_run_args() {
     # Pass only canonical realism:=<preset> so realism_presets.yaml (and per-robot robot_overrides)
     # remains the single source of truth; explicit user EXTRA_LAUNCH_ARGS still override the preset.
     local -a realism_launch_args=()
+    if [ "${REALISM_EXPLICIT:-0}" -eq 0 ] && ! _has_extra_launch_arg realism; then
+        echo "[run_gazebo_sim] WARNING: realism NOT GIVEN, running nominal (ideal sensors)" >&2
+    fi
     if [ -z "$FLEET_YAML" ]; then
         if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ] || [ "$REALISM_PRESET" = "lifter_rig_1224" ] || [ "$REALISM_PRESET" = "lifter_tim571_edge_1225" ]; then
             _has_extra_launch_arg realism || realism_launch_args+=("realism:=${REALISM_PRESET}")
+        elif [ "${REALISM_EXPLICIT:-0}" -eq 1 ] && [ "$REALISM_PRESET" = "nominal" ]; then
+            _has_extra_launch_arg realism || realism_launch_args+=("realism:=nominal")
         fi
     fi
 

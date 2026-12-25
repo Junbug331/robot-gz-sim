@@ -6,6 +6,8 @@ init_sim_defaults() {
     TRANSPORT_MODE="gzs1"
     ROS_DOMAIN_ID_ARG="77"
     REALISM_PRESET="${GAZEBO_SIM_REALISM:-nominal}"
+    REALISM_EXPLICIT=0
+    if [ -n "${GAZEBO_SIM_REALISM:-}" ]; then REALISM_EXPLICIT=1; fi
     GPU_ARG="auto"
     GPU_RUNTIME_ARG="${GAZEBO_SIM_DOCKER_GPU_MODE:-auto}"
     RMW_ARG="${GAZEBO_SIM_RMW:-auto}"
@@ -170,7 +172,7 @@ parse_sim_args() {
             --transport) require_arg "$1" "${2:-}"; TRANSPORT_MODE="${2,,}"; shift 2 ;;
             --ros2) TRANSPORT_MODE="ros2"; shift ;;
             --ros-domain-id) require_arg "$1" "${2:-}"; ROS_DOMAIN_ID_ARG="$2"; shift 2 ;;
-            --realism) require_arg "$1" "${2:-}"; REALISM_PRESET="${2,,}"; shift 2 ;;
+            --realism) require_arg "$1" "${2:-}"; REALISM_PRESET="${2,,}"; REALISM_EXPLICIT=1; shift 2 ;;
             --gpu) require_arg "$1" "${2:-}"; GPU_ARG="$2"; shift 2 ;;
             --gpu-runtime) require_arg "$1" "${2:-}"; GPU_RUNTIME_ARG="${2,,}"; shift 2 ;;
             --rmw) require_arg "$1" "${2:-}"; RMW_ARG="$2"; shift 2 ;;

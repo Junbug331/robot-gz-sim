@@ -441,11 +441,26 @@ class RealismPresetsTests(unittest.TestCase):
                     "[gazebo_sim_launch] robot=lifter_amr realism=default(canonical=ideal,overrides=0)",
                     buf_def.getvalue(),
                 )
+                self.assertIn(
+                    "realism NOT GIVEN, running nominal (ideal sensors)",
+                    buf_def.getvalue(),
+                )
+                buf_nom = io.StringIO()
+                with contextlib.redirect_stdout(buf_nom):
+                    mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="nominal"))
+                self.assertNotIn(
+                    "realism NOT GIVEN, running nominal (ideal sensors)",
+                    buf_nom.getvalue(),
+                )
                 buf_std = io.StringIO()
                 with contextlib.redirect_stdout(buf_std):
                     mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="standard"))
                 self.assertIn(
                     f"[gazebo_sim_launch] robot=lifter_amr realism=standard(canonical=standard,overrides={len(std)})",
+                    buf_std.getvalue(),
+                )
+                self.assertNotIn(
+                    "realism NOT GIVEN, running nominal (ideal sensors)",
                     buf_std.getvalue(),
                 )
 

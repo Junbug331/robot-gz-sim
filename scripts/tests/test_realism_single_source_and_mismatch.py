@@ -102,6 +102,37 @@ class RealismSingleSourceAndCliTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, msg=p.stdout + p.stderr)
         self.assertIn("realism=field", p.stdout)
         self.assertIn("realism:=field", p.stdout)
+        self.assertNotIn("realism NOT GIVEN, running nominal (ideal sensors)", p.stderr)
+
+    def test_missing_realism_emits_loud_warning_while_explicit_presets_do_not(self) -> None:
+        base_env = {k: v for k, v in os.environ.items() if k != "GAZEBO_SIM_REALISM"}
+        p_omitted = subprocess.run(
+            [
+                "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
+                "--robot", "lifter_amr", "--world", "basic/calibration_room.sdf", "--dry-run",
+            ],
+            capture_output=True, text=True, timeout=15, check=False, env=base_env,
+        )
+        self.assertEqual(p_omitted.returncode, 0, msg=p_omitted.stdout + p_omitted.stderr)
+        self.assertIn("realism NOT GIVEN, running nominal (ideal sensors)", p_omitted.stderr)
+
+        for extra_args in (
+            ["--realism", "nominal"],
+            ["--realism", "ideal"],
+            ["--realism", "standard"],
+            ["--", "realism:=standard"],
+        ):
+            with self.subTest(extra_args=extra_args):
+                p_exp = subprocess.run(
+                    [
+                        "bash", str(RUN_SIM_SH), "--headless", "--gpu", "cpu",
+                        "--robot", "lifter_amr", "--world", "basic/calibration_room.sdf",
+                        "--dry-run", *extra_args,
+                    ],
+                    capture_output=True, text=True, timeout=15, check=False, env=base_env,
+                )
+                self.assertEqual(p_exp.returncode, 0, msg=p_exp.stdout + p_exp.stderr)
+                self.assertNotIn("realism NOT GIVEN, running nominal (ideal sensors)", p_exp.stderr)
 
     def test_ros2_enable_sim_clock_refused_while_ros2_enable_depth_allowed(self) -> None:
         p_refuse = subprocess.run(
