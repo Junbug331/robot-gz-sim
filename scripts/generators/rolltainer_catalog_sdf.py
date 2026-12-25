@@ -287,7 +287,9 @@ def _render_casters_xml(
         s_diam = c.wheel_diam_m / _REF_WHEEL_DIAM_M
         s_wid = ww / _REF_WHEEL_WIDTH_M
 
-        wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wr, ww)
+        wheel_cols_xml = render_caster_wheel_collisions_xml(
+            idx, wr, ww, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4)
+        )
         if not c.swivel:
             # Fixed caster: rigid fork directly on frame_link, NO swivel joint.
             clear = uz - c.wheel_diam_m

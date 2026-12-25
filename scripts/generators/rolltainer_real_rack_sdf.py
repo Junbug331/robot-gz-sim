@@ -73,6 +73,7 @@ WHEEL_CONTACT_KD = 200.0
 WHEEL_CONTACT_MIN_DEPTH_M = 0.0002
 WHEEL_CONTACT_MAX_VEL_MPS = 0.01
 WHEEL_SHOULDER_CLEARANCE_M = 0.0010
+WHEEL_HUB_RADIUS_RATIO = 0.70  # Matches _build_rack_wheel_hub r_rim in generate_rig_cart_meshes.py
 
 
 def caster_crown_width_m(wheel_diam_m: float, wheel_width_m: float) -> float:
@@ -85,11 +86,21 @@ def render_caster_wheel_collisions_xml(
     wheel_radius_m: float,
     wheel_width_m: float,
     indent: str = "        ",
+    hub_span_y_m: float | None = None,
 ) -> str:
-    """Render crowned contact tread + 1 mm recessed tire-shoulder cylinder collisions for a caster wheel."""
+    """Render crowned contact tread + 1 mm recessed tire-shoulder + inner-fork hub/spacer cylinder collisions."""
     w_crown = caster_crown_width_m(wheel_radius_m * 2.0, wheel_width_m)
     patch_r = round(w_crown * 1.05, 4)
     r_shoulder = wheel_radius_m - WHEEL_SHOULDER_CLEARANCE_M
+    hub_xml = ""
+    if hub_span_y_m is not None and hub_span_y_m > wheel_width_m:
+        r_hub = round(wheel_radius_m * WHEEL_HUB_RADIUS_RATIO, 4)
+        hub_xml = (
+            f'\n{indent}<collision name="caster_{idx}_hub_col">\n'
+            f'{indent}  <pose>0 0 0 1.5707963 0 0</pose>\n'
+            f'{indent}  <geometry><cylinder><radius>{r_hub:.4f}</radius><length>{hub_span_y_m:.4f}</length></cylinder></geometry>\n'
+            f'{indent}</collision>'
+        )
     return (
         f'{indent}<collision name="caster_{idx}_wheel_col">\n'
         f'{indent}  <pose>0 0 0 1.5707963 0 0</pose>\n'
@@ -112,7 +123,7 @@ def render_caster_wheel_collisions_xml(
         f'{indent}    <friction><ode><mu>{WHEEL_CONTACT_MU:g}</mu><mu2>{WHEEL_CONTACT_MU:g}</mu2></ode></friction>\n'
         f'{indent}    <contact><ode><kp>{WHEEL_CONTACT_KP:.1f}</kp><kd>{WHEEL_CONTACT_KD:.1f}</kd></ode></contact>\n'
         f'{indent}  </surface>\n'
-        f'{indent}</collision>'
+        f'{indent}</collision>{hub_xml}'
     )
 
 
@@ -459,7 +470,9 @@ def render_real_rack_model_xml(
             if cart.all_swivel
             else ""
         )
-        wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wr, cart.wheel_tread_w_m)
+        wheel_cols_xml = render_caster_wheel_collisions_xml(
+            idx, wr, cart.wheel_tread_w_m, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4)
+        )
         brake_lug_xml = (
             f"""
         <collision name="caster_{idx}_brake_lug_col">

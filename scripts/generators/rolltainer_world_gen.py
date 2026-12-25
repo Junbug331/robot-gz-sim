@@ -399,7 +399,9 @@ def render_rolltainer_world_sdf(
         syaw = yaws[idx]
         wh_x = cx - off * math.cos(syaw)
         wh_y = cy - off * math.sin(syaw)
-        wheel_cols_xml = render_caster_wheel_collisions_xml(idx, wheel_r, wheel_w)
+        wheel_cols_xml = render_caster_wheel_collisions_xml(
+            idx, wheel_r, wheel_w, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4)
+        )
 
         # Rigid corner strut + top mounting plate bolted to rack_frame_link (strictly above z=caster_height_m).
         frame_caster_mounts.append(

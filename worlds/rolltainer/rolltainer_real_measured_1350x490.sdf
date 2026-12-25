@@ -460,6 +460,10 @@
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
+        <collision name="caster_0_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0437</radius><length>0.0500</length></cylinder></geometry>
+        </collision>
         <visual name="caster_0_tire_vis">
           <pose>0 0 0 0 0 0</pose>
           <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri></mesh></geometry>
@@ -572,6 +576,10 @@
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
+        </collision>
+        <collision name="caster_1_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0437</radius><length>0.0500</length></cylinder></geometry>
         </collision>
         <visual name="caster_1_tire_vis">
           <pose>0 0 0 0 0 0</pose>
@@ -686,6 +694,10 @@
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
         </collision>
+        <collision name="caster_2_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0437</radius><length>0.0500</length></cylinder></geometry>
+        </collision>
         <visual name="caster_2_tire_vis">
           <pose>0 0 0 0 0 0</pose>
           <geometry><mesh><uri>file:///opt/gazebo_sim/models/rolltainers/meshes/rack_caster_wheel_tire.stl</uri></mesh></geometry>
@@ -798,6 +810,10 @@
             <friction><ode><mu>0.85</mu><mu2>0.85</mu2></ode></friction>
             <contact><ode><kp>500000.0</kp><kd>200.0</kd></ode></contact>
           </surface>
+        </collision>
+        <collision name="caster_3_hub_col">
+          <pose>0 0 0 1.5707963 0 0</pose>
+          <geometry><cylinder><radius>0.0437</radius><length>0.0500</length></cylinder></geometry>
         </collision>
         <visual name="caster_3_tire_vis">
           <pose>0 0 0 0 0 0</pose>
