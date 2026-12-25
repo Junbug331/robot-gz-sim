@@ -430,10 +430,10 @@ class RealismPresetsTests(unittest.TestCase):
         self.assertEqual(std["lidar_multipath_behind_prob"], "0.0")
         self.assertTrue(std["lidar_multipath_behind_range_table"].startswith("1.2:0.0,1.5:0.00012"))
 
-        mod = _load_launch_module()
         with tempfile.TemporaryDirectory() as td:
-            world = _write_minimal_world(Path(td) / "w.sdf")
-            with mock.patch.object(mod, "_ensure_world_plugins", side_effect=lambda p, **kw: p):
+            world = pathlib.Path(td) / "w.sdf"
+            world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
+            with _load_launch_module() as mod:
                 buf_def = io.StringIO()
                 with contextlib.redirect_stdout(buf_def):
                     mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism=""))
