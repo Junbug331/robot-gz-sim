@@ -973,6 +973,7 @@ def build_launcher_cmd(
     gpu: str,
     enable_lift: bool,
     enable_depth: bool = True,
+    realism: str = "standard",
     ready_file: Path,
     container_log: Path,
     run_meta_file: Path,
@@ -992,6 +993,8 @@ def build_launcher_cmd(
         image,
         "--gpu",
         gpu,
+        "--realism",
+        realism,
         "--enable-sim-clock",
         "--expose-ground-truth",
     ]
@@ -1132,6 +1135,7 @@ def run_single_iteration(
         gpu=args.gpu,
         enable_lift=enable_lift,
         enable_depth=prof.has_depth,
+        realism=args.realism,
         ready_file=ready_file,
         container_log=container_log,
         run_meta_file=run_meta_file,
@@ -1323,6 +1327,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local)",
     )
     parser.add_argument("--gpu", choices=("auto", "nvidia", "cpu"), default="auto", help="GPU selection")
+    parser.add_argument("--realism", default="standard", help="Explicit realism preset (default: standard)")
     parser.add_argument("--hold-s", type=float, default=DEFAULT_HOLD_S, help="Steady observation window seconds")
     parser.add_argument("--warmup-s", type=float, default=DEFAULT_WARMUP_S, help="Initial warmup seconds")
     parser.add_argument(
@@ -1446,6 +1451,7 @@ def main(argv: list[str] | None = None) -> int:
             gpu=args.gpu,
             enable_lift=effective_lift,
             enable_depth=profile.has_depth,
+            realism=args.realism,
             ready_file=Path("/tmp/unused_ready"),
             container_log=Path("/tmp/unused_container.log"),
             run_meta_file=Path("/tmp/unused.meta"),

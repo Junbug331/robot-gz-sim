@@ -259,6 +259,7 @@ def _run_mode(
     timeout_s: float,
     screenshot_out: str = "",
     run_timeout_s: float | None = None,
+    realism: str = "nominal",
 ) -> tuple[int, dict[str, float] | None, str]:
     tmp_parent = os.environ.get("TMPDIR") or tempfile.gettempdir()
     work_dir = tempfile.mkdtemp(prefix="gazebo_compare_", dir=tmp_parent)
@@ -273,6 +274,8 @@ def _run_mode(
         mode_flag,
         "--gpu",
         gpu,
+        "--realism",
+        realism,
         "--world",
         resolved_world,
         "--image",
@@ -377,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout-s", type=float, default=30.0)
     parser.add_argument("--run-timeout-s", type=float, default=None, help="Optional per-mode wall-clock timeout.")
     parser.add_argument("--launcher", default=LAUNCHER_PATH, help="Path to run_gazebo_sim.sh.")
+    parser.add_argument("--realism", default="nominal", help="Explicit realism preset (default: nominal)")
     parser.add_argument("--screenshot-out", default="", help="Optional PNG path saved from --gui-virtual run.")
     args = parser.parse_args(argv)
 
@@ -391,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
             args.min_rtf,
             args.timeout_s,
             run_timeout_s=args.run_timeout_s,
+            realism=args.realism,
         )
         if rc_h == 3:
             print("HEADLESS_VS_GUI_PARITY: VOID reason=headless_below_min_rtf", flush=True)
@@ -411,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             args.timeout_s,
             args.screenshot_out,
             run_timeout_s=args.run_timeout_s,
+            realism=args.realism,
         )
         if rc_g == 3:
             print("HEADLESS_VS_GUI_PARITY: VOID reason=gui_virtual_below_min_rtf", flush=True)

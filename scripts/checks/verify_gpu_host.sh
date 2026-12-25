@@ -14,13 +14,14 @@ source "${RUNTIME_DIR}/pid_guard.sh"
 
 IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
 GPU_MODE="cpu"
+REALISM_PRESET="nominal"
 MIN_RTF=""
 MAX_VRAM_MB="500"
 WORLD="calibration_room.sdf"
 TIMEOUT_S="30"
 
 usage() {
-    echo "Usage: verify_gpu_host.sh [--image <tag>] [--gpu cpu|nvidia|auto] [--min-rtf <float>] [--max-vram-mb 500] [--world calibration_room.sdf] [--timeout-s <float>]"
+    echo "Usage: verify_gpu_host.sh [--image <tag>] [--gpu cpu|nvidia|auto] [--realism nominal|standard|...] [--min-rtf <float>] [--max-vram-mb 500] [--world calibration_room.sdf] [--timeout-s <float>]"
 }
 
 require_arg() {
@@ -35,6 +36,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --image) require_arg "$1" "${2:-}"; IMAGE="$2"; shift 2 ;;
         --gpu) require_arg "$1" "${2:-}"; GPU_MODE="$2"; shift 2 ;;
+        --realism) require_arg "$1" "${2:-}"; REALISM_PRESET="$2"; shift 2 ;;
         --min-rtf) require_arg "$1" "${2:-}"; MIN_RTF="$2"; shift 2 ;;
         --max-vram-mb) require_arg "$1" "${2:-}"; MAX_VRAM_MB="$2"; shift 2 ;;
         --world) require_arg "$1" "${2:-}"; WORLD="$2"; shift 2 ;;
@@ -267,6 +269,7 @@ VRAM_BEFORE_MB="$(read_gpu_vram_mb)"
 DISPLAY="" "${SCRIPT_DIR}/../run_gazebo_sim.sh" \
     --headless \
     --gpu "$GPU_MODE" \
+    --realism "$REALISM_PRESET" \
     --world "$WORLD" \
     --image "$IMAGE" \
     --expose-ground-truth \

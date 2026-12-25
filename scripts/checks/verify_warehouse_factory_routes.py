@@ -843,6 +843,7 @@ class OwnedSimSession:
         world_sdf: Path,
         spawn_w_pose_b: tuple[float, float, float],
         seed: int = 42,
+        realism: str = "nominal",
         extra_sim_flags: tuple[str, ...] = (),
         extra_launch_args: tuple[str, ...] = (),
         timeout_s: float = 45.0,
@@ -855,6 +856,7 @@ class OwnedSimSession:
         self.world_sdf = world_sdf
         self.spawn_w_pose_b = spawn_w_pose_b
         self.seed = int(seed)
+        self.realism = realism
         self.extra_sim_flags = extra_sim_flags
         self.extra_launch_args = extra_launch_args
         self.timeout_s = timeout_s
@@ -876,6 +878,7 @@ class OwnedSimSession:
             str(RUN_SIM_SH),
             "--headless",
             "--gpu", self.gpu,
+            "--realism", self.realism,
             "--image", self.image,
             "--local-assets",
             "--slot", str(self.slot),

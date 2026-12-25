@@ -238,6 +238,7 @@ def build_bench_plan(
     world: str,
     robot: str,
     gpu: str = "nvidia",
+    realism: str = "standard",
     total_cpus: Optional[int] = None,
     headroom_cpus: Optional[int] = None,
     cpus_per_slot: Optional[int] = None,
@@ -330,6 +331,8 @@ def build_bench_plan(
             "gzs1",
             "--gpu",
             gpu,
+            "--realism",
+            realism,
             "--robot",
             robot,
             "--world",
@@ -873,6 +876,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--total-cpus", type=int, default=None, help="Override detected host CPU thread count.")
     parser.add_argument("--headroom-cpus", type=int, default=None, help="CPU cores reserved for host OS.")
     parser.add_argument("--cpus-per-slot", type=int, default=None, help="Explicit CPU core count per slot.")
+    parser.add_argument("--realism", default="standard", help="Explicit realism preset per slot (default: standard).")
     parser.add_argument("--duration-s", type=float, default=20.0, help="Measurement window duration in seconds.")
     parser.add_argument("--min-sim-s", type=float, default=DEFAULT_MIN_SIM_S, help="Warmup sim seconds to skip.")
     parser.add_argument("--rtf-threshold", type=float, default=DEFAULT_RTF_THRESHOLD, help="Min 1 s RTF pass threshold.")
@@ -916,6 +920,7 @@ def main(
             world=args.world,
             robot=args.robot,
             gpu=args.gpu,
+            realism=args.realism,
             total_cpus=args.total_cpus,
             headroom_cpus=args.headroom_cpus,
             cpus_per_slot=args.cpus_per_slot,

@@ -359,6 +359,8 @@ class AttributionAndCliTests(unittest.TestCase):
         )
         for flag in (
             "--headless",
+            "--realism",
+            "standard",
             "--enable-depth",
             "--enable-sim-clock",
             "--can-lift-deck",

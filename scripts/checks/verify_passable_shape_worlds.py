@@ -394,6 +394,7 @@ class SimRunner:
         slot: int,
         seed: int,
         local_assets: bool,
+        realism: str = "nominal",
         extra_cli_flags: Sequence[str] = (),
         extra_launch_args: Sequence[str] = (),
     ) -> None:
@@ -404,6 +405,7 @@ class SimRunner:
         self.slot = slot
         self.seed = seed
         self.local_assets = local_assets
+        self.realism = realism
         self.extra_cli_flags = list(extra_cli_flags)
         self.extra_launch_args = list(extra_launch_args)
         self.proc: subprocess.Popen[str] | None = None
@@ -425,6 +427,7 @@ class SimRunner:
             "bash scripts/run_gazebo_sim.sh",
             "--headless",
             f"--gpu {self.gpu}",
+            f"--realism {self.realism}",
             f"--image {self.image}",
             f"--robot {self.robot}",
             f"--world {rel_world}",
@@ -453,6 +456,8 @@ class SimRunner:
             "--headless",
             "--gpu",
             self.gpu,
+            "--realism",
+            self.realism,
             "--image",
             self.image,
             "--robot",
