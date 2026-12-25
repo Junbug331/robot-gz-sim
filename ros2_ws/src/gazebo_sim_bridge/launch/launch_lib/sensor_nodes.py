@@ -58,10 +58,10 @@ def _resolve_realism_alias(
     return _resolve_with_realism(context, legacy, fallback, realism_overrides, LaunchConfiguration)
 
 
-def _load_realism_overrides(level: str, robot: str) -> dict[str, str]:
+def _resolve_realism_spec(level: str, robot: str) -> tuple[str, dict[str, str]]:
     token = (level or "").strip().lower()
     if not token:
-        return {}
+        return "ideal", {}
     candidates = (
         os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "config", "realism_presets.yaml")),
         "/opt/gazebo_sim_ws/install/share/gazebo_sim_bridge/config/realism_presets.yaml",
@@ -85,6 +85,11 @@ def _load_realism_overrides(level: str, robot: str) -> dict[str, str]:
             merged[str(k)] = str(v)
     for k, v in ((spec.get("robot_overrides") or {}).get(robot) or {}).items():
         merged[str(k)] = str(v)
+    return canonical, merged
+
+
+def _load_realism_overrides(level: str, robot: str) -> dict[str, str]:
+    _, merged = _resolve_realism_spec(level, robot)
     return merged
 
 
@@ -229,10 +234,11 @@ def resolve_sensor_options(
     use_gpu_lidar = lidar_backend == "gpu_lidar"
     enable_bumper_contact = LaunchConfiguration("enable_bumper_contact").perform(context).strip().lower() == "true"
     realism = LaunchConfiguration("realism").perform(context).strip().lower()
-    realism_ov = _load_realism_overrides(realism, robot)
+    realism_canonical, realism_ov = _resolve_realism_spec(realism, robot)
 
     return {
         "realism": realism,
+        "realism_canonical": realism_canonical,
         "realism_overrides": realism_ov,
         "wrist_camera_model": wrist_camera_model,
         "enable_sim_clock": enable_sim_clock,

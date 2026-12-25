@@ -415,6 +415,44 @@ class RealismPresetsTests(unittest.TestCase):
         arm_plug = [p for p in arm_root.findall(".//plugin") if p.attrib.get("filename") == "libGzs1ArmPlugin.so"][0]
         self.assertEqual(arm_plug.findtext("enable_self_collision_guard"), "$(arg enable_self_collision_guard)")
 
+    def test_lifter_standard_matches_edge_1225_and_logs_resolved_preset(self) -> None:
+        import contextlib
+        import io
+        import tempfile
+
+        std = rp.resolve_realism_overrides("standard", "lifter_amr")
+        real = rp.resolve_realism_overrides("realistic", "lifter_amr")
+        edge = rp.resolve_realism_overrides("lifter_tim571_edge_1225", "lifter_amr")
+        self.assertEqual(std, real)
+        self.assertEqual(std, edge)
+        self.assertEqual(std["lidar_signal_dropout_s0"], "0.0115")
+        self.assertEqual(std["lidar_burst_dropout_prob"], "0.0")
+        self.assertEqual(std["lidar_multipath_behind_prob"], "0.0")
+        self.assertTrue(std["lidar_multipath_behind_range_table"].startswith("1.2:0.0,1.5:0.00012"))
+
+        mod = _load_launch_module()
+        with tempfile.TemporaryDirectory() as td:
+            world = _write_minimal_world(Path(td) / "w.sdf")
+            with mock.patch.object(mod, "_ensure_world_plugins", side_effect=lambda p, **kw: p):
+                buf_def = io.StringIO()
+                with contextlib.redirect_stdout(buf_def):
+                    mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism=""))
+                self.assertIn(
+                    "[gazebo_sim_launch] robot=lifter_amr realism=default(canonical=ideal,overrides=0)",
+                    buf_def.getvalue(),
+                )
+                buf_std = io.StringIO()
+                with contextlib.redirect_stdout(buf_std):
+                    mod._build_robot_nodes(_base_ctx("lifter_amr", world, realism="standard"))
+                self.assertIn(
+                    f"[gazebo_sim_launch] robot=lifter_amr realism=standard(canonical=standard,overrides={len(std)})",
+                    buf_std.getvalue(),
+                )
+
+        cpp_src = (REPO_ROOT / "plugins" / "swept_lidar" / "SweptLidarPlugin.cpp").read_text(encoding="utf-8")
+        for token in ("sig_drop_s0=", "burst_drop=", "mp_prob=", "mp_tbl=", "edge_spot="):
+            self.assertIn(token, cpp_src)
+
 
 if __name__ == "__main__":
     unittest.main()

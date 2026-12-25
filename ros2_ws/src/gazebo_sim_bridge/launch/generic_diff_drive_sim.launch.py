@@ -209,6 +209,11 @@ def _build_robot_nodes(context, *args, **kwargs):
     sensor_opts = resolve_sensor_options(
         context, robot, defaults, kinematics, pose_spec, use_gzs1, LaunchConfiguration=LaunchConfiguration
     )
+    print(
+        f"[gazebo_sim_launch] robot={robot} realism={sensor_opts['realism'] or 'default'}"
+        f"(canonical={sensor_opts['realism_canonical']},overrides={len(sensor_opts['realism_overrides'])})",
+        flush=True,
+    )
     sensor_opts["use_ros2"] = use_ros2
     world_path = _ensure_world_plugins(
         world_path,

@@ -280,6 +280,13 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
           << " beams=" << num_beams_ << " rate=" << scan_rate_hz_ << "Hz slices=" << slices_per_rev_
           << " sweep=" << sweep_direction_ << " upside_down=" << upside_down_
           << " noise_seed=" << noise_seed_ << "(" << seed_source << ")"
+          << " sig_drop_s0=" << noise_cfg_.signal_dropout_s0
+          << " burst_drop=" << noise_cfg_.burst_dropout_prob
+          << " mp_prob=" << noise_cfg_.multipath_behind_prob
+          << " mp_tbl=" << noise_cfg_.multipath_behind_range_table.size()
+          << " edge_spot=" << (noise_cfg_.edge_spot_enabled ? 1 : 0)
+          << "(peak=" << noise_cfg_.edge_spot_peak_prob
+          << ",bcorr=" << noise_cfg_.edge_spot_beam_corr << ")"
           << " topic=" << gz_topic_ << " swept=" << swept_topic_ << std::endl;
 }
 
