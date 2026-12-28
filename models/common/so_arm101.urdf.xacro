@@ -402,12 +402,12 @@
     <xacro:property name="_so_riser_cam_x" value="${_so_riser_cx + 0.0108 * _so_riser_sin_t}"/>
     <xacro:property name="_so_riser_cam_y" value="${-0.0250 if _so_is_gemini_cam else 0.0}"/>
     <xacro:property name="_so_riser_cam_z" value="${_so_riser_cz - 0.0108 * _so_riser_cos_t}"/>
-    <xacro:property name="_so_riser_back_x" value="${_so_riser_cx - 0.0172 * _so_riser_sin_t}"/>
-    <xacro:property name="_so_riser_back_z" value="${_so_riser_cz + 0.0172 * _so_riser_cos_t}"/>
-    <xacro:property name="_so_riser_bot_x" value="${_so_riser_cx + 0.0155 * _so_riser_cos_t}"/>
-    <xacro:property name="_so_riser_bot_z" value="${_so_riser_cz + 0.0155 * _so_riser_sin_t}"/>
-    <xacro:property name="_so_riser_elbow_x" value="${_so_riser_back_x + 0.011 * _so_riser_cos_t}"/>
-    <xacro:property name="_so_riser_elbow_z" value="${_so_riser_back_z + 0.011 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_back_x" value="${_so_riser_cx - 0.0185 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_back_z" value="${_so_riser_cz + 0.0185 * _so_riser_cos_t}"/>
+    <xacro:property name="_so_riser_bot_x" value="${_so_riser_cx + 0.0145 * _so_riser_cos_t - 0.002 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_bot_z" value="${_so_riser_cz + 0.0145 * _so_riser_sin_t + 0.002 * _so_riser_cos_t}"/>
+    <xacro:property name="_so_riser_elbow_x" value="${_so_riser_back_x + 0.014 * _so_riser_cos_t - 0.005 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_elbow_z" value="${_so_riser_back_z + 0.014 * _so_riser_sin_t + 0.005 * _so_riser_cos_t}"/>
     <xacro:property name="_so_riser_dx" value="${_so_riser_elbow_x + 0.052}"/>
     <xacro:property name="_so_riser_dz" value="${_so_riser_elbow_z + 0.022}"/>
     <xacro:property name="_so_riser_stalk_len" value="${sqrt(_so_riser_dx * _so_riser_dx + _so_riser_dz * _so_riser_dz)}"/>
@@ -457,11 +457,11 @@
         </collision>
         <collision name="wrist_camera_riser_stalk_col">
           <origin xyz="${0.5 * (-0.052 + _so_riser_elbow_x)} 0.0 ${0.5 * (-0.022 + _so_riser_elbow_z)}" rpy="0 ${_so_riser_stalk_pitch} 0"/>
-          <geometry><box size="${_so_riser_stalk_len} 0.024 0.011"/></geometry>
+          <geometry><box size="${_so_riser_stalk_len - 0.026} 0.020 0.009"/></geometry>
         </collision>
         <collision name="wrist_camera_riser_cradle_col">
-          <origin xyz="${_so_riser_back_x} 0.0 ${_so_riser_back_z}" rpy="3.14159265359 ${1.57079632679 - _so_riser_tilt} 0.0"/>
-          <geometry><box size="0.008 0.066 0.026"/></geometry>
+          <origin xyz="${_so_riser_back_x - 0.004 * _so_riser_sin_t} 0.0 ${_so_riser_back_z + 0.004 * _so_riser_cos_t}" rpy="3.14159265359 ${1.57079632679 - _so_riser_tilt} 0.0"/>
+          <geometry><box size="0.005 0.060 0.022"/></geometry>
         </collision>
       </link>
       <joint name="wrist_camera_riser_joint" type="fixed">
