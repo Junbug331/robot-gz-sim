@@ -92,7 +92,11 @@
   <xacro:arg name="enable_front_anti_tip_caster" default="false"/>
   <xacro:arg name="rear_ballast_mass_kg" default="0.0"/>
   <xacro:arg name="wrist_camera_model" default="realsense_d435"/>
+  <xacro:arg name="wrist_camera_mount" default="compact"/>
   <xacro:arg name="wrist_d435_pitch_rad" default="0.0"/>
+  <xacro:arg name="arm_mount_preset" default="rear"/>
+  <xacro:arg name="arm_mount_xyz" default=""/>
+  <xacro:arg name="lidar_mount_xyz" default=""/>
   <xacro:arg name="enable_cameras" default="false"/>
   <xacro:arg name="camera_width" default="640"/>
   <xacro:arg name="camera_height" default="480"/>
@@ -137,7 +141,13 @@
   <xacro:property name="col_h" value="${'$(arg camera_height)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_height)'}"/>
   <xacro:property name="col_fps" value="${'$(arg camera_fps)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_fps)'}"/>
   <xacro:property name="pose_key" value="${str('$(arg arm_init_pose)').strip().lower()}"/>
-  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else '0 -35 35 0 0')}"/>
+  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -15 40 -25 160' if pose_key == 'gemini_ready' else '0 -35 35 0 0'))}"/>
+  <xacro:property name="_wrist_cam_mount" value="${str('$(arg wrist_camera_mount)').strip().lower()}"/>
+  <xacro:property name="_arm_mount_preset" value="${str('$(arg arm_mount_preset)').strip().lower()}"/>
+  <xacro:property name="_ov_arm_xyz" value="${str('$(arg arm_mount_xyz)').strip()}"/>
+  <xacro:property name="_ov_lidar_xyz" value="${str('$(arg lidar_mount_xyz)').strip()}"/>
+  <xacro:property name="_arm_mount_xyz" value="${_ov_arm_xyz if _ov_arm_xyz else ('-0.077 0.0 0.101' if _arm_mount_preset == 'center' else '-0.165 0.0 0.101')}"/>
+  <xacro:property name="_lidar_mount_xyz" value="${_ov_lidar_xyz if _ov_lidar_xyz else ('-0.160 0.0 0.132' if _arm_mount_preset == 'center' else '-0.024 0.0 0.132')}"/>
   <xacro:property name="arm_realism_key" value="${str('$(arg arm_realism_preset)').strip().lower()}"/>
   <xacro:property name="arm_calibrated" value="${arm_realism_key == 'calibrated'}"/>
   <xacro:property name="arm_sc_guard_on" value="${str('$(arg enable_self_collision_guard)').strip().lower() == 'true'}"/>
@@ -313,7 +323,7 @@
        165 mm behind the axle matching config/TurtleBot3-SO101 so shoulder_link clears the LDS housing). -->
   <xacro:so_arm101
       parent="base_link"
-      mount_xyz="-0.165 0.0 0.101"
+      mount_xyz="${_arm_mount_xyz}"
       mount_rpy="0 0 0"
       enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
       enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"
@@ -327,6 +337,7 @@
       arm_noise_seed="$(arg arm_noise_seed)"
       fleet_has_ns="${fleet_has_ns}"
       wrist_camera_model="$(arg wrist_camera_model)"
+      wrist_camera_mount="$(arg wrist_camera_mount)"
       wrist_d435_pitch_rad="$(arg wrist_d435_pitch_rad)"
       wrist_d435_ns="${fleet_wrist_d435_ns}"
       enable_d435_color="${en_d435_col}"
@@ -423,7 +434,7 @@
       parent="base_link"
       link_name="lidar_0_link"
       joint_name="lidar_0_joint"
-      xyz="-0.024 0.0 0.132"
+      xyz="${_lidar_mount_xyz}"
       rpy="0 0 0"
       lidar_model="$(arg lidar_model)"
       lidar_backend="$(arg lidar_backend)"

@@ -17,7 +17,7 @@ LAUNCH_DIR = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch"
 if str(LAUNCH_DIR) not in sys.path:
     sys.path.insert(0, str(LAUNCH_DIR))
 
-from launch_lib import model_loader, sensor_nodes  # noqa: E402
+from launch_lib import model_loader, sensor_nodes, transport_nodes, xacro_spawn  # noqa: E402
 
 
 class _FakeNode:
@@ -255,6 +255,69 @@ class OrbbecGemini336Tests(unittest.TestCase):
         )
         self.assertEqual(p_bad.returncode, 2)
         self.assertIn("unsupported --wrist-camera", p_bad.stderr)
+
+    def test_so101_gemini336_riser_mount_and_center_preset_contracts(self) -> None:
+        so101_txt = (COMMON_DIR / "so_arm101.urdf.xacro").read_text(encoding="utf-8")
+        tb3_txt = (MODELS_DIR / "tb3_pi_so101" / "tb3_pi_so101.urdf.xacro").read_text(encoding="utf-8")
+
+        # Default compact / rear mounts must remain preserved verbatim.
+        self.assertIn("wrist_camera_mount:=compact", so101_txt)
+        self.assertIn('xyz="-0.054 0.0 -0.032"', so101_txt)
+        self.assertIn('<xacro:arg name="wrist_camera_mount" default="compact"/>', tb3_txt)
+        self.assertIn('<xacro:arg name="arm_mount_preset" default="rear"/>', tb3_txt)
+        self.assertIn("'-0.165 0.0 0.101'", tb3_txt)
+        self.assertIn("'-0.024 0.0 0.132'", tb3_txt)
+
+        # Opt-in gemini336_riser bracket & center arm mount tokens must be declared.
+        for tok in (
+            "wrist_camera_riser_link",
+            "wrist_camera_riser_joint",
+            'name="_so_riser_cx" value="-0.125"',
+            'name="_so_riser_cz" value="0.042"',
+            "0.4886921906 + float(wrist_d435_pitch_rad)",
+        ):
+            self.assertIn(tok, so101_txt, f"missing riser token {tok!r}")
+        for tok in ("'-0.077 0.0 0.101'", "'-0.160 0.0 0.132'", "gemini_ready", "0 -15 40 -25 160"):
+            self.assertIn(tok, tb3_txt, f"missing center/pose token {tok!r}")
+
+        # Riser collision geometry must use primitives only (no <mesh> inside <collision>).
+        riser_section = so101_txt.split('<link name="wrist_camera_riser_link">', 1)[1].split("</link>", 1)[0]
+        self.assertEqual(riser_section.count("<collision"), 4)
+        for chunk in riser_section.split("<collision")[1:]:
+            self.assertNotIn("<mesh", chunk.split("</collision>", 1)[0])
+
+        # Verify launch argument forwarding in xacro_spawn & transport_nodes.
+        for arg_name in ("wrist_camera_mount", "arm_mount_preset", "arm_mount_xyz", "lidar_mount_xyz"):
+            self.assertIn(arg_name, xacro_spawn.OPTIONAL_XACRO_ARGS)
+            self.assertTrue(model_loader.xacro_declares_arg(str(MODELS_DIR / "tb3_pi_so101" / "tb3_pi_so101.urdf.xacro"), arg_name))
+        declared = []
+
+        class _FakeDecl:
+            def __init__(self, name, **kwargs):
+                declared.append(name)
+
+        transport_nodes.declare_extra_launch_arguments("/tmp", DeclareLaunchArgument=_FakeDecl)
+        for arg_name in ("wrist_camera_mount", "arm_mount_preset", "arm_mount_xyz", "lidar_mount_xyz"):
+            self.assertIn(arg_name, declared)
+
+        # Verify geometric contracts for center preset (arm vs rear LiDAR >= 15 mm clearance)
+        # and riser camera optical axis framing fingertips in lower third of 55 deg vertical RGB FOV.
+        arm_min_x = -0.077 + (0.0168 - 0.0956 / 2.0)   # -0.1080 m
+        lidar_max_x = -0.160 + 0.036                    # -0.1240 m
+        self.assertGreaterEqual(arm_min_x - lidar_max_x, 0.015)
+
+        tilt = math.radians(28.0)
+        # Optical center ray from (-0.125, 0, 0.042) along (+sin(t), 0, -cos(t)) hits x=0 at z = 0.042 - 0.125/tan(t)
+        z_cross = 0.042 - 0.125 / math.tan(tilt)
+        self.assertAlmostEqual(z_cross, -0.19309, delta=0.002)
+        # Fingertip at (-0.008, 0, -0.0981) relative to camera center along optical axis & up axis (-cos(t), 0, -sin(t)):
+        vx, vz = -0.008 - (-0.125), -0.0981 - 0.042
+        fwd = vx * math.sin(tilt) + vz * (-math.cos(tilt))
+        up = vx * (-math.cos(tilt)) + vz * (-math.sin(tilt))
+        tip_angle_deg = math.degrees(math.atan2(up, fwd))
+        self.assertGreater(fwd, 0.15)
+        self.assertLess(tip_angle_deg, -5.0)
+        self.assertGreater(tip_angle_deg, -25.0)
 
 
 if __name__ == "__main__":
