@@ -277,7 +277,7 @@ class OrbbecGemini336Tests(unittest.TestCase):
             "0.4886921906 + float(wrist_d435_pitch_rad)",
         ):
             self.assertIn(tok, so101_txt, f"missing riser token {tok!r}")
-        for tok in ("'-0.077 0.0 0.101'", "'-0.160 0.0 0.132'", "gemini_ready", "0 -25 78 -53 160"):
+        for tok in ("'-0.077 0.0 0.101'", "'-0.160 0.0 0.132'", "gemini_ready", "0 -15 40 -25 160"):
             self.assertIn(tok, tb3_txt, f"missing center/pose token {tok!r}")
 
         # Riser collision geometry must use primitives only (no <mesh> inside <collision>).

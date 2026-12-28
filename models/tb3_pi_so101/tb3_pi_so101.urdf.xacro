@@ -141,7 +141,7 @@
   <xacro:property name="col_h" value="${'$(arg camera_height)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_height)'}"/>
   <xacro:property name="col_fps" value="${'$(arg camera_fps)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_fps)'}"/>
   <xacro:property name="pose_key" value="${str('$(arg arm_init_pose)').strip().lower()}"/>
-  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -25 78 -53 160' if pose_key == 'gemini_ready' else '0 -35 35 0 0'))}"/>
+  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -15 40 -25 160' if pose_key == 'gemini_ready' else '0 -35 35 0 0'))}"/>
   <xacro:property name="_wrist_cam_mount" value="${str('$(arg wrist_camera_mount)').strip().lower()}"/>
   <xacro:property name="_arm_mount_preset" value="${str('$(arg arm_mount_preset)').strip().lower()}"/>
   <xacro:property name="_ov_arm_xyz" value="${str('$(arg arm_mount_xyz)').strip()}"/>
