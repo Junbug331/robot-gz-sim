@@ -1,0 +1,16 @@
+Human Actor 3D Mesh, Skeleton Animations, and Texture (human_actor_phone_jacket)
+
+Source:
+  https://fuel.gazebosim.org/1.0/OpenRobotics/models/MaleVisitorPhone
+  Original author(s): Open Robotics
+
+License:
+  CC-BY-4.0
+  Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+Local offline modifications:
+  - walk.dae / stand.dae: Collada animation hierarchy flattened and timestamps
+    normalized to t = 0.0 s for direct Gazebo Jetty OGRE2 skeletal loading;
+    image references rewritten to local filenames (zero network fetches).
+  - human_actor_phone_jacket.png: Procedural woven cloth texture, skin/hair/outfit variant
+    (Olive canvas jacket, blue denim twill jeans, chestnut hair, holding smartphone).

@@ -1,0 +1,16 @@
+Human Actor 3D Mesh, Skeleton Animations, and Texture (human_actor_shorts_plaid)
+
+Source:
+  https://fuel.gazebosim.org/1.0/OpenRobotics/models/Male%20visitor
+  Original author(s): Wan Yi Seow (Open Robotics)
+
+License:
+  CC0-1.0
+  Creative Commons Zero v1.0 Universal (CC0 1.0)
+
+Local offline modifications:
+  - walk.dae / stand.dae: Collada animation hierarchy flattened and timestamps
+    normalized to t = 0.0 s for direct Gazebo Jetty OGRE2 skeletal loading;
+    image references rewritten to local filenames (zero network fetches).
+  - human_actor_shorts_plaid.png: Procedural woven cloth texture, skin/hair/outfit variant
+    (Red/navy woven plaid flannel shirt, knee-length khaki shorts, light brown/blonde hair, 3D backpack).
