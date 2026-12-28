@@ -312,6 +312,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_hot_path_optimizations PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_hot_path_optimizations_test COMMAND test_hot_path_optimizations)
 
+    add_executable(test_lidar_surface_texture
+        tests/test_lidar_surface_texture.cpp
+    )
+    target_compile_features(test_lidar_surface_texture PRIVATE cxx_std_17)
+    target_include_directories(test_lidar_surface_texture PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_lidar_surface_texture PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_lidar_surface_texture_test COMMAND test_lidar_surface_texture)
+
     add_executable(test_wheel_cmd_trace
         tests/test_wheel_cmd_trace.cpp
     )

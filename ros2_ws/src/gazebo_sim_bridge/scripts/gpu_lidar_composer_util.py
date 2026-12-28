@@ -36,6 +36,8 @@ class ComposerConfig:
     range_bias_rw_std: float = 0.0005
     range_bias_corr_time_s: float = 120.0
     range_noise_per_m: float = 0.0004
+    wall_texture_std_m: float = 0.0
+    wall_texture_corr_len_m: float = 0.25
     range_scatter_hump_enabled: bool = False
     range_scatter_hump_peak_std_m: float = 0.036
     range_scatter_hump_peak_range_m: float = 1.14
@@ -538,6 +540,8 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--edge-spot-temporal-corr", type=float, default=0.88)
     parser.add_argument("--edge-spot-val-temporal-corr", type=float, default=0.96)
     parser.add_argument("--range-scatter-hump-enabled", type=str, default="false")
+    parser.add_argument("--wall-texture-std-m", type=float, default=0.0)
+    parser.add_argument("--wall-texture-corr-len-m", type=float, default=0.25)
     parser.add_argument("--range-scatter-hump-peak-std-m", type=float, default=0.036)
     parser.add_argument("--range-scatter-hump-peak-range-m", type=float, default=1.14)
     parser.add_argument("--range-scatter-hump-log-width", type=float, default=0.24)

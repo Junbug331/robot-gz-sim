@@ -38,6 +38,8 @@
   <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
   <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
   <xacro:arg name="lidar_stray_min_range_m" default="0.0"/>
+  <xacro:arg name="lidar_wall_texture_std_m" default="0.0"/>
+  <xacro:arg name="lidar_wall_texture_corr_len_m" default="0.25"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
@@ -502,6 +504,8 @@
         <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
         <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
         <stray_min_range_m>$(arg lidar_stray_min_range_m)</stray_min_range_m>
+        <wall_texture_std_m>${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_wall_texture_std_m)')}</wall_texture_std_m>
+        <wall_texture_corr_len_m>$(arg lidar_wall_texture_corr_len_m)</wall_texture_corr_len_m>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_range_table>${'' if lidar_std0 &lt;= 0.0 else '$(arg lidar_multipath_behind_range_table)'}</multipath_behind_range_table>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>

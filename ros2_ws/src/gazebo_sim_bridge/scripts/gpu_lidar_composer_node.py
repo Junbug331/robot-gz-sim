@@ -49,6 +49,8 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         range_bias_rw_std=args.range_bias_rw_std,
         range_bias_corr_time_s=args.range_bias_corr_time_s,
         range_noise_per_m=args.range_noise_per_m,
+        wall_texture_std_m=args.wall_texture_std_m,
+        wall_texture_corr_len_m=args.wall_texture_corr_len_m,
         range_scatter_hump_enabled=parse_bool(args.range_scatter_hump_enabled),
         range_scatter_hump_peak_std_m=args.range_scatter_hump_peak_std_m,
         range_scatter_hump_peak_range_m=args.range_scatter_hump_peak_range_m,

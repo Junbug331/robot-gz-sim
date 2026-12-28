@@ -43,6 +43,7 @@ from gpu_lidar_realism import (
     apply_finite_spot_edge_pass,
     apply_multipath_behind_pass,
     apply_range_scatter_hump_pass,
+    evaluate_world_surface_texture_m,
     compute_bounded_crystal_phase_offset_ns,
     compute_jittered_period_ns,
     compute_physical_intensities,
@@ -331,6 +332,7 @@ class RollingShutterLidarComposer:
         record_edge_veiling: bool = False,
         linear_speed_mps: float = 0.0,
         angular_speed_radps: float = 0.0,
+        world_T_lidar: Optional[Pose2D] = None,
     ) -> tuple[np.ndarray, np.ndarray, list[tuple[int, float, float]]]:
         cfg = self.cfg
         out = ranges.astype(np.float64, copy=True)
@@ -348,6 +350,19 @@ class RollingShutterLidarComposer:
 
         valid = np.isfinite(out) & (out >= cfg.min_range_m) & (out <= cfg.max_range_m) & self.in_view_mask
         out[~valid] = 0.0
+
+        # Apply world-anchored C^1 spatial surface texture before per-scan white noise.
+        if cfg.wall_texture_std_m > 0.0 and valid.any():
+            pose_ref = world_T_lidar if world_T_lidar is not None else Pose2D(0.0, 0.0, 0.0)
+            w_ang = pose_ref.yaw_rad + self.phys_bearings[valid]
+            wx = pose_ref.x_m + out[valid] * np.cos(w_ang)
+            wy = pose_ref.y_m + out[valid] * np.sin(w_ang)
+            out[valid] += evaluate_world_surface_texture_m(
+                wx, wy, cfg.wall_texture_std_m, cfg.wall_texture_corr_len_m, int(cfg.seed)
+            )
+            bad_tex = valid & ((out < cfg.min_range_m) | (out > cfg.max_range_m) | (~np.isfinite(out)))
+            out[bad_tex] = 0.0
+            valid &= ~bad_tex
 
         # Apply static + dynamic thermal range bias + shared per-sweep jitter and distance-proportional extra noise.
         sweep_jitter = (
@@ -740,6 +755,7 @@ class RollingShutterLidarComposer:
             record_edge_veiling=record_events,
             linear_speed_mps=scan_linear_speed_mps,
             angular_speed_radps=scan_angular_speed_radps,
+            world_T_lidar=world_T_end,
         )
 
         self._scan_seq += 1

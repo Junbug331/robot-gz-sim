@@ -912,4 +912,52 @@ def apply_range_scatter_hump_pass(
     out[valid] = noisy
 
 
+def _hash_lattice_2d_uniform_signed(ix: np.ndarray, iy: np.ndarray, seed: int) -> np.ndarray:
+    """Vectorized 64-bit SplitMix lattice hash matching LidarSurfaceTextureModel.h exactly."""
+    u64 = np.uint64
+    h = ix.astype(u64) * u64(0x9E3779B185EBCA87)
+    h ^= iy.astype(u64) * u64(0xC2B2AE3D27D4EB4F)
+    h ^= u64(seed & 0xFFFFFFFF) * u64(0x165667B19E3779F9)
+    h ^= h >> u64(30)
+    h *= u64(0xBF58476D1CE4E5B9)
+    h ^= h >> u64(27)
+    h *= u64(0x94D049BB133111EB)
+    h ^= h >> u64(31)
+    u01 = (h >> u64(11)).astype(np.float64) * (1.0 / 9007199254740992.0)
+    return 2.0 * u01 - 1.0
+
+
+def evaluate_world_surface_texture_m(
+    world_hit_x_m: np.ndarray,
+    world_hit_y_m: np.ndarray,
+    wall_texture_std_m: float,
+    wall_texture_corr_len_m: float,
+    seed: int,
+) -> np.ndarray:
+    """Vectorized C^1 2D world-anchored wall texture matching evaluateWorldSurfaceTextureM."""
+    if not math.isfinite(wall_texture_std_m) or wall_texture_std_m <= 0.0:
+        return np.zeros_like(world_hit_x_m, dtype=np.float64)
+    if not math.isfinite(wall_texture_corr_len_m) or wall_texture_corr_len_m <= 0.0:
+        return np.zeros_like(world_hit_x_m, dtype=np.float64)
+    inv_l = 1.0 / float(wall_texture_corr_len_m)
+    gx = world_hit_x_m * inv_l
+    gy = world_hit_y_m * inv_l
+    fx0 = np.floor(gx)
+    fy0 = np.floor(gy)
+    ix = fx0.astype(np.int64)
+    iy = fy0.astype(np.int64)
+    tx = gx - fx0
+    ty = gy - fy0
+    sx = tx * tx * (3.0 - 2.0 * tx)
+    sy = ty * ty * (3.0 - 2.0 * ty)
+    u00 = _hash_lattice_2d_uniform_signed(ix, iy, seed)
+    u10 = _hash_lattice_2d_uniform_signed(ix + 1, iy, seed)
+    u01 = _hash_lattice_2d_uniform_signed(ix, iy + 1, seed)
+    u11 = _hash_lattice_2d_uniform_signed(ix + 1, iy + 1, seed)
+    row0 = u00 + sx * (u10 - u00)
+    row1 = u01 + sx * (u11 - u01)
+    raw = row0 + sy * (row1 - row0)
+    return float(wall_texture_std_m) * (raw * 2.3316068563427586)
+
+
 

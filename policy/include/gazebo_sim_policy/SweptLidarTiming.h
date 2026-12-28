@@ -34,6 +34,8 @@ struct SweptLidarNoiseConfig
     double max_range_m = 25.0;
     double   range_noise_std_m = 0.003;     // Base white noise sigma_0 [m] (e.g., SICK TiM571 0.003 m)
     double   range_noise_per_m = 0.0;       // Distance-proportional sigma_1 [m/m] (0.0 = constant sigma_0)
+    double   wall_texture_std_m      = 0.0;  // World-anchored C^1 spatial surface-roughness std [m] (0.0 = disabled)
+    double   wall_texture_corr_len_m = 0.25; // Spatial correlation length [m] of world-anchored surface texture (> 0)
     bool     range_scatter_hump_enabled       = false;  // Opt-in distance-dependent surface scatter hump (LDS-01, OFF by default)
     double   range_scatter_hump_peak_std_m    = 0.036;  // Peak median range scatter std [m] near peak_range_m
     double   range_scatter_hump_peak_range_m  = 1.14;   // Distance [m] of the triangulation scatter hump peak
@@ -128,6 +130,12 @@ struct SweptLidarNoiseConfig
             !std::isfinite(range_sweep_jitter_std_m) || range_sweep_jitter_std_m < 0.0)
         {
             error = "range noise sigmas must be finite and >= 0";
+            return false;
+        }
+        if (!std::isfinite(wall_texture_std_m) || wall_texture_std_m < 0.0 ||
+            !std::isfinite(wall_texture_corr_len_m) || wall_texture_corr_len_m <= 0.0)
+        {
+            error = "wall_texture_std_m must be finite >= 0 and wall_texture_corr_len_m must be finite > 0";
             return false;
         }
         if (!std::isfinite(range_scatter_hump_peak_std_m) || range_scatter_hump_peak_std_m < 0.0 ||

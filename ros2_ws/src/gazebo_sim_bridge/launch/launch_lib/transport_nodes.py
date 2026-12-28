@@ -324,6 +324,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_edge_stray_offset_min_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_stray_offset_max_m", default_value=""),
         DeclareLaunchArgument("lidar_stray_min_range_m", default_value=""),
+        DeclareLaunchArgument("lidar_wall_texture_std_m", default_value=""),
+        DeclareLaunchArgument("lidar_wall_texture_corr_len_m", default_value=""),
         DeclareLaunchArgument("lidar_edge_spot_enabled", default_value=""),
         DeclareLaunchArgument("lidar_0_edge_spot_enabled", default_value=""),
         DeclareLaunchArgument("lidar_1_edge_spot_enabled", default_value=""),

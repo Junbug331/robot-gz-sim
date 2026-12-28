@@ -357,6 +357,18 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                 }
             }
         }
+        if (range > 0.0 && cfg_.noise_cfg.wall_texture_std_m > 0.0)
+        {
+            const double hit_wx_m = world_origin_pt.x + world_dir_arr[0] * range;
+            const double hit_wy_m = world_origin_pt.y + world_dir_arr[1] * range;
+            const double textured =
+                range + evaluateWorldSurfaceTextureM(hit_wx_m, hit_wy_m, cfg_.noise_cfg.wall_texture_std_m,
+                                                     cfg_.noise_cfg.wall_texture_corr_len_m, cfg_.texture_seed);
+            if (std::isfinite(textured) && textured >= cfg_.min_range_m && textured <= cfg_.max_range_m)
+            {
+                range = textured;
+            }
+        }
         if (range > 0.0 &&
             (cfg_.noise_cfg.range_noise_std_m > 0.0 || cfg_.noise_cfg.range_noise_per_m > 0.0 ||
              cfg_.noise_cfg.range_bias_m != 0.0 || active_range_bias_m != 0.0))
@@ -471,6 +483,10 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.range_noise_std_m = std::max(0.0, sdf.Get<double>("range_noise_std_m"));
     if (sdf.HasElement("range_noise_per_m"))
         noise_cfg.range_noise_per_m = std::max(0.0, sdf.Get<double>("range_noise_per_m"));
+    if (sdf.HasElement("wall_texture_std_m"))
+        noise_cfg.wall_texture_std_m = std::max(0.0, sdf.Get<double>("wall_texture_std_m"));
+    if (sdf.HasElement("wall_texture_corr_len_m"))
+        noise_cfg.wall_texture_corr_len_m = std::max(0.02, sdf.Get<double>("wall_texture_corr_len_m"));
     if (sdf.HasElement("range_scatter_hump_enabled"))
         noise_cfg.range_scatter_hump_enabled = sdf.Get<bool>("range_scatter_hump_enabled");
     if (sdf.HasElement("range_scatter_hump_peak_std_m"))

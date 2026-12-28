@@ -236,6 +236,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     ray_cfg.occlude_own_link_tokens        = parseDelimitedPatterns(occlude_own_link_patterns_);
     ray_cfg.low_remission_tokens           = parsePipePatterns(low_remission_pattern_);
     ray_cfg.noise_cfg                      = noise_cfg_;
+    ray_cfg.texture_seed                   = noise_seed_;
     raycaster_.configure(ray_cfg, beam_cos, beam_sin, beam_inside_view_);
     invalidateSweptWorldCache();
 

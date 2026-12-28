@@ -525,6 +525,22 @@ class RealismPresetsTests(unittest.TestCase):
         for token in ("sig_drop_s0=", "burst_drop=", "mp_prob=", "mp_tbl=", "edge_spot="):
             self.assertIn(token, cpp_src)
 
+    def test_cart_wall_texture_1228_opt_in_leaves_standard_untouched(self) -> None:
+        std_cart = rp.resolve_realism_overrides("standard", "trolley_cart")
+        tex_cart = rp.resolve_realism_overrides("cart_wall_texture_1228", "trolley_cart")
+        # Standard stays untouched until Lead GO.
+        self.assertEqual(std_cart["lidar_noise_std_m"], "0.0030")
+        self.assertNotIn("lidar_wall_texture_std_m", std_cart)
+        # Opt-in preset lowers white noise to standstill 1.2 mm and enables world-anchored 2.4 mm texture.
+        self.assertEqual(tex_cart["lidar_noise_std_m"], "0.0012")
+        self.assertEqual(tex_cart["lidar_noise_per_m"], "0.0004")
+        self.assertEqual(tex_cart["lidar_wall_texture_std_m"], "0.0024")
+        self.assertEqual(tex_cart["lidar_wall_texture_corr_len_m"], "0.28")
+        self.assertEqual(tex_cart["lidar_stray_min_range_m"], "5.0")
+        # Other robots under cart_wall_texture_1228 do not get wall texture turned on.
+        tex_lifter = rp.resolve_realism_overrides("cart_wall_texture_1228", "lifter_amr")
+        self.assertNotIn("lidar_wall_texture_std_m", tex_lifter)
+
 
 if __name__ == "__main__":
     unittest.main()

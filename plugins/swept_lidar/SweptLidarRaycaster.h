@@ -3,6 +3,7 @@
 #include "SweptLidarWorldCache.h"
 
 #include <gazebo_sim_policy/LidarAcquisitionTiming.h>
+#include <gazebo_sim_policy/LidarSurfaceTextureModel.h>
 #include <gazebo_sim_policy/PrimitiveRaycaster.h>
 #include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
@@ -37,6 +38,7 @@ struct SweptRaycasterConfig
     std::vector<std::string> occlude_own_link_tokens;
     std::vector<std::string> low_remission_tokens;
     SweptLidarNoiseConfig    noise_cfg{};
+    uint32_t                 texture_seed = 0u;
 };
 
 // Per-plugin slice raycaster with precomputed collider pattern flags, Z-band filtering, and

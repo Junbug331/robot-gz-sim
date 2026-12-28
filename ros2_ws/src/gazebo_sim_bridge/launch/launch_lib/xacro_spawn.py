@@ -27,6 +27,8 @@ OPTIONAL_XACRO_ARGS = (
     "depth_edge_noise_std_m",
     "depth_glare_dropout_prob",
     "lidar_noise_per_m",
+    "lidar_wall_texture_std_m",
+    "lidar_wall_texture_corr_len_m",
     "lidar_scan_rate_hz",
     "lidar_occlude_own_link_patterns",
     "lidar_dropout_prob",
