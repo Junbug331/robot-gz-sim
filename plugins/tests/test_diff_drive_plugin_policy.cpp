@@ -2093,22 +2093,22 @@ TEST(DiffDriveFidelityPluginTest, SimTimeClockAndLockstepPreserveCommandAcrossPa
     // Pause tick after command must NOT clear active_cmd_ in lockstep mode.
     plugin.PreUpdate(makeStep(100, 0, true), rig.ecm);
 
-    // Advance 20 ms of sim time: wheels must drive with commanded speed.
-    for (int ms = 101; ms <= 120; ++ms)
+    // Advance 150 ms of sim time: wheels must accelerate strongly toward commanded 4.0 rad/s.
+    for (int ms = 101; ms <= 250; ++ms)
     {
         plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
     }
-    EXPECT_GT(rig.jointCmd(rig.left_joint), 1.0);
-    EXPECT_GT(rig.jointCmd(rig.right_joint), 1.0);
+    EXPECT_GT(rig.jointCmd(rig.left_joint), 1.5);
+    EXPECT_GT(rig.jointCmd(rig.right_joint), 1.5);
 
-    // Pause again, then advance past 200 ms sim-time watchdog (t_sim = 350 ms) in <1 ms wall time.
-    plugin.PreUpdate(makeStep(120, 0, true), rig.ecm);
-    for (int ms = 121; ms <= 350; ++ms)
+    // Pause again, then advance past 200 ms sim-time watchdog + decel settle (t_sim = 900 ms) in <1 ms wall time.
+    plugin.PreUpdate(makeStep(250, 0, true), rig.ecm);
+    for (int ms = 251; ms <= 900; ++ms)
     {
         plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
     }
-    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
-    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.right_joint), 0.0);
+    EXPECT_NEAR(rig.jointCmd(rig.left_joint), 0.0, 1e-3);
+    EXPECT_NEAR(rig.jointCmd(rig.right_joint), 0.0, 1e-3);
 }
 
 TEST(GroundTruthJsonMergeTest, RoundTripsBodyClearanceAndPostureFields)
