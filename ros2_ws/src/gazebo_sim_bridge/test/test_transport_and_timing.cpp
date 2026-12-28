@@ -3130,33 +3130,33 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeMultiplexesGzstStepProtocolWithGzcsClockS
     ASSERT_EQ(zmq_connect(req, ep.c_str()), 0);
 
     // 1. GZST Query succeeds even when lockstep_enabled=false.
-    gazebo_sim::policy::SimStepRequest qreq;
-    qreq.op     = gazebo_sim::policy::SimStepOp::Query;
-    qreq.req_id = 7u;
-    const auto qwire = gazebo_sim::policy::encodeSimStepRequest(qreq);
+    gazebo_sim::SimStepRequest qreq;
+    qreq.op       = gazebo_sim::SimStepOp::Query;
+    qreq.step_seq = 7u;
+    const auto qwire = gazebo_sim::encodeSimStepRequest(qreq);
     ASSERT_EQ(zmq_send(req, qwire.data(), qwire.size(), 0), static_cast<int>(qwire.size()));
     uint8_t rep_buf[128] = {};
     const int qn = zmq_recv(req, rep_buf, sizeof(rep_buf), 0);
-    ASSERT_EQ(qn, static_cast<int>(gazebo_sim::policy::kSimStepReplyBytes));
-    gazebo_sim::policy::SimStepReply qrep;
-    ASSERT_TRUE(gazebo_sim::policy::decodeSimStepReply(rep_buf, static_cast<std::size_t>(qn), &qrep));
-    EXPECT_EQ(qrep.status, gazebo_sim::policy::SimStepStatus::Ok);
-    EXPECT_EQ(qrep.req_id, 7u);
-    EXPECT_EQ(qrep.step_dt_ns, 1000000u);
+    ASSERT_EQ(qn, static_cast<int>(gazebo_sim::kSimStepRepBytes));
+    std::string why;
+    const auto qrep = gazebo_sim::decodeSimStepReply(rep_buf, static_cast<std::size_t>(qn), why);
+    ASSERT_TRUE(qrep.has_value()) << why;
+    EXPECT_EQ(qrep->status, gazebo_sim::SimStepStatus::Ok);
+    EXPECT_EQ(qrep->step_seq, 7u);
 
     // 2. GZST Step when lockstep_enabled=false returns NotEnabled cleanly.
-    gazebo_sim::policy::SimStepRequest sreq;
-    sreq.op     = gazebo_sim::policy::SimStepOp::Step;
-    sreq.req_id = 8u;
-    sreq.steps  = 5u;
-    const auto swire = gazebo_sim::policy::encodeSimStepRequest(sreq);
+    gazebo_sim::SimStepRequest sreq;
+    sreq.op       = gazebo_sim::SimStepOp::Step;
+    sreq.step_seq = 8u;
+    sreq.steps    = 5u;
+    const auto swire = gazebo_sim::encodeSimStepRequest(sreq);
     ASSERT_EQ(zmq_send(req, swire.data(), swire.size(), 0), static_cast<int>(swire.size()));
     const int sn = zmq_recv(req, rep_buf, sizeof(rep_buf), 0);
-    ASSERT_EQ(sn, static_cast<int>(gazebo_sim::policy::kSimStepReplyBytes));
-    gazebo_sim::policy::SimStepReply srep;
-    ASSERT_TRUE(gazebo_sim::policy::decodeSimStepReply(rep_buf, static_cast<std::size_t>(sn), &srep));
-    EXPECT_EQ(srep.status, gazebo_sim::policy::SimStepStatus::NotEnabled);
-    EXPECT_EQ(srep.req_id, 8u);
+    ASSERT_EQ(sn, static_cast<int>(gazebo_sim::kSimStepRepBytes));
+    const auto srep = gazebo_sim::decodeSimStepReply(rep_buf, static_cast<std::size_t>(sn), why);
+    ASSERT_TRUE(srep.has_value()) << why;
+    EXPECT_EQ(srep->status, gazebo_sim::SimStepStatus::NotEnabled);
+    EXPECT_EQ(srep->step_seq, 8u);
 
     // 3. Legacy 16-byte GZCS ClockSync request still works on the exact same port.
     uint8_t cs_req[16] = {'G', 'Z', 'C', 'S', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};

@@ -2085,61 +2085,30 @@ TEST(DiffDriveFidelityPluginTest, SimTimeClockAndLockstepPreserveCommandAcrossPa
     plugin.Configure(rig.model_ent, elem, rig.ecm, rig.event_mgr);
 
     // Start paused at t_sim = 100 ms (lockstep inter-step pause).
-    gz::sim::UpdateInfo paused_info;
-    paused_info.paused  = true;
-    paused_info.simTime = std::chrono::milliseconds(100);
-    paused_info.dt      = std::chrono::milliseconds(0);
-    plugin.PreUpdate(paused_info, rig.ecm);
+    plugin.PreUpdate(makeStep(100, 0, true), rig.ecm);
 
     // Send a wheel command while paused: must be accepted in lockstep mode.
-    gz::msgs::Bytes cmd_msg;
-    WheelCmdPayload payload{};
-    payload.left_rad_s  = 4.0f;
-    payload.right_rad_s = 4.0f;
-    payload.watchdog_ms = 200u;
-    payload.flags       = 0u;
-    payload.seq         = 1u;
-    payload.stamp_ns    = 100'000'000LL;
-    std::string raw(sizeof(payload), '\0');
-    std::memcpy(raw.data(), &payload, sizeof(payload));
-    cmd_msg.set_data(raw);
-    PluginTestAccess::handleWheelCmd(plugin, cmd_msg);
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 200u, 4.0, 4.0, 20.0, 20.0, 100'000'000LL));
 
     // Pause tick after command must NOT clear active_cmd_ in lockstep mode.
-    plugin.PreUpdate(paused_info, rig.ecm);
+    plugin.PreUpdate(makeStep(100, 0, true), rig.ecm);
 
     // Advance 20 ms of sim time: wheels must drive with commanded speed.
-    gz::sim::UpdateInfo step_info;
-    step_info.paused  = false;
-    step_info.dt      = std::chrono::milliseconds(1);
     for (int ms = 101; ms <= 120; ++ms)
     {
-        step_info.simTime = std::chrono::milliseconds(ms);
-        plugin.PreUpdate(step_info, rig.ecm);
+        plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
     }
-    const auto *lcmd = rig.ecm.Component<gz::sim::components::JointVelocityCmd>(rig.left_joint);
-    const auto *rcmd = rig.ecm.Component<gz::sim::components::JointVelocityCmd>(rig.right_joint);
-    ASSERT_NE(lcmd, nullptr);
-    ASSERT_NE(rcmd, nullptr);
-    ASSERT_FALSE(lcmd->Data().empty());
-    ASSERT_FALSE(rcmd->Data().empty());
-    EXPECT_GT(lcmd->Data()[0], 1.0);
-    EXPECT_GT(rcmd->Data()[0], 1.0);
+    EXPECT_GT(rig.jointCmd(rig.left_joint), 1.0);
+    EXPECT_GT(rig.jointCmd(rig.right_joint), 1.0);
 
     // Pause again, then advance past 200 ms sim-time watchdog (t_sim = 350 ms) in <1 ms wall time.
-    paused_info.simTime = std::chrono::milliseconds(120);
-    plugin.PreUpdate(paused_info, rig.ecm);
+    plugin.PreUpdate(makeStep(120, 0, true), rig.ecm);
     for (int ms = 121; ms <= 350; ++ms)
     {
-        step_info.simTime = std::chrono::milliseconds(ms);
-        plugin.PreUpdate(step_info, rig.ecm);
+        plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
     }
-    const auto *lcmd_wd = rig.ecm.Component<gz::sim::components::JointVelocityCmd>(rig.left_joint);
-    const auto *rcmd_wd = rig.ecm.Component<gz::sim::components::JointVelocityCmd>(rig.right_joint);
-    ASSERT_NE(lcmd_wd, nullptr);
-    ASSERT_NE(rcmd_wd, nullptr);
-    EXPECT_DOUBLE_EQ(lcmd_wd->Data()[0], 0.0);
-    EXPECT_DOUBLE_EQ(rcmd_wd->Data()[0], 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.left_joint), 0.0);
+    EXPECT_DOUBLE_EQ(rig.jointCmd(rig.right_joint), 0.0);
 }
 
 TEST(GroundTruthJsonMergeTest, RoundTripsBodyClearanceAndPostureFields)
