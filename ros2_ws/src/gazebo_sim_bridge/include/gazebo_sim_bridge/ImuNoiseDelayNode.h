@@ -26,6 +26,7 @@
 
 #include "gazebo_sim_policy/ImuNoiseModel.h"
 #include "gazebo_sim_policy/SimRateScaler.h"
+#include "gazebo_sim_policy/SimTimedReleaseQueue.h"
 #include "gazebo_sim_policy/TimedReleaseQueue.h"
 
 namespace gazebo_sim_bridge
@@ -46,6 +47,7 @@ public:
 
     void clearDirectImuCallback();
     void handleFaultPayload(const std::string &payload);
+    void advanceSimClock(int64_t sim_ns);
     void injectRawGzImuForTest(const gz::msgs::IMU &msg) { onGzRawImu(msg); }
 
 private:
@@ -75,8 +77,10 @@ private:
     double                              latency_jitter_s_    = 0.001;
     double                              delivery_jitter_std_s_     = 0.0;
     double                              delivery_jitter_max_abs_s_ = 0.0;
+    bool                                use_sim_time_clock_    = false;
     bool                                use_sim_time_stamp_    = false;
     bool                                host_clock_rate_scale_ = true;
+    std::atomic<int64_t>                latest_clock_sim_ns_{0};
     std::string                         clock_gz_topic_        = "/clock";
     std::string                         frame_prefix_;
     std::mutex                          clock_mtx_;
@@ -113,7 +117,8 @@ private:
 
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                out_pub_;
     rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr                secondary_out_pub_;
-    std::unique_ptr<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>> release_queue_;
+    std::unique_ptr<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>>    release_queue_;
+    std::unique_ptr<gazebo_sim::SimTimedReleaseQueue<sensor_msgs::msg::Imu>> sim_release_queue_;
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr             raw_sub_;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr           odom_sub_;
     rclcpp::Subscription<std_msgs::msg::String>::SharedPtr             fault_sub_;

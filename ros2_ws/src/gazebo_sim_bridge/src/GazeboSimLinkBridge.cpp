@@ -77,9 +77,20 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     imu_uses_sim_time_stamp_    = declare_parameter<bool>("imu_uses_sim_time_stamp", false);
     imu_rate_scaled_upstream_   = declare_parameter<bool>("imu_rate_scaled_upstream", false);
     embed_imu_                  = declare_parameter<bool>("embed_imu", false);
+    use_sim_time_clock_         = declare_parameter<bool>("use_sim_time_clock", false);
+    lockstep_enabled_           = declare_parameter<bool>("lockstep_enabled", false);
+    world_name_                 = declare_parameter<std::string>("world_name", "default");
+    const int64_t raw_step_dt   = declare_parameter<int64_t>("step_dt_ns", 1000000LL);
+    step_dt_ns_                 = (raw_step_dt > 0 && raw_step_dt <= 100000000LL) ? raw_step_dt : 1000000LL;
+    if (lockstep_enabled_) use_sim_time_clock_ = true;
+    if (use_sim_time_clock_)
+    {
+        imu_uses_sim_time_stamp_  = true;
+        imu_rate_scaled_upstream_ = true;  // Never rate-scale IMU under pure simulated time.
+    }
     const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
     const bool enable_gripper   = declare_parameter<bool>("enable_gripper", false);
-    const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false);
+    const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false) || use_sim_time_clock_;
     const bool enable_depth     = declare_parameter<bool>("enable_depth", false);
     enable_depth_               = enable_depth;
     const bool enable_depth_0   = declare_parameter<bool>("enable_depth_0", true);
@@ -180,6 +191,22 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             clock_pub_      = bindSocket(ZMQ_PUB, ep(sim_clock_port));
             clock_sync_rep_ = bindSocket(ZMQ_REP, ep(clock_sync_port));
             clock_pub_enabled_.store(true, std::memory_order_release);
+        }
+        if (lockstep_enabled_)
+        {
+            const std::string wake_ep =
+                "inproc://gzs1_cmd_wake_" + std::to_string(reinterpret_cast<std::uintptr_t>(this));
+            cmd_wake_rx_ = zmq_socket(zmq_ctx_, ZMQ_PAIR);
+            cmd_wake_tx_ = zmq_socket(zmq_ctx_, ZMQ_PAIR);
+            if (!cmd_wake_rx_ || !cmd_wake_tx_)
+                throw std::runtime_error("zmq_socket(ZMQ_PAIR) failed for lockstep cmd wake");
+            const int linger = 0;
+            zmq_setsockopt(cmd_wake_rx_, ZMQ_LINGER, &linger, sizeof(linger));
+            zmq_setsockopt(cmd_wake_tx_, ZMQ_LINGER, &linger, sizeof(linger));
+            if (zmq_bind(cmd_wake_rx_, wake_ep.c_str()) != 0 || zmq_connect(cmd_wake_tx_, wake_ep.c_str()) != 0)
+            {
+                throw std::runtime_error("inproc lockstep cmd wake bind/connect failed");
+            }
         }
         if (enable_depth)
         {
@@ -328,7 +355,16 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     catch (...)
     {
         shutting_down_.store(true, std::memory_order_release);
+        clock_sync_stop_.store(true, std::memory_order_release);
+        sim_clock_step_cv_.notify_all();
+        cmd_drain_cv_.notify_all();
+        if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
         cmd_poll_stop_.store(true, std::memory_order_release);
+        if (cmd_wake_tx_)
+        {
+            const uint8_t b = 1u;
+            zmq_send(cmd_wake_tx_, &b, 1u, ZMQ_DONTWAIT);
+        }
         if (cmd_poll_thread_.joinable()) cmd_poll_thread_.join();
         if (wheel_cmd_trace_thread_.joinable())
         {
@@ -345,8 +381,6 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         imu_sub_.reset();
         fault_srv_.reset();
         ros_lidar_fault_pub_.reset();
-        clock_sync_stop_.store(true, std::memory_order_release);
-        if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
         camera_ctrl_stop_.store(true, std::memory_order_release);
         if (camera_ctrl_thread_.joinable()) camera_ctrl_thread_.join();
         camera_encode_stop_.store(true, std::memory_order_release);
@@ -378,7 +412,16 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 GazeboSimLinkBridge::~GazeboSimLinkBridge()
 {
     shutting_down_.store(true, std::memory_order_release);
+    clock_sync_stop_.store(true, std::memory_order_release);
+    sim_clock_step_cv_.notify_all();
+    cmd_drain_cv_.notify_all();
+    if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
     cmd_poll_stop_.store(true, std::memory_order_release);
+    if (cmd_wake_tx_)
+    {
+        const uint8_t b = 1u;
+        zmq_send(cmd_wake_tx_, &b, 1u, ZMQ_DONTWAIT);
+    }
     if (cmd_poll_thread_.joinable()) cmd_poll_thread_.join();
     if (wheel_cmd_trace_thread_.joinable())
     {
@@ -396,8 +439,6 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     fault_srv_.reset();
     ros_lidar_fault_pub_.reset();
 
-    clock_sync_stop_.store(true, std::memory_order_release);
-    if (clock_sync_thread_.joinable()) clock_sync_thread_.join();
     camera_ctrl_stop_.store(true, std::memory_order_release);
     if (camera_ctrl_thread_.joinable()) camera_ctrl_thread_.join();
     camera_encode_stop_.store(true, std::memory_order_release);
@@ -458,6 +499,8 @@ void GazeboSimLinkBridge::closeZmqSockets()
     clock_pub_enabled_.store(false, std::memory_order_release);
     close_locked(clock_pub_, clock_pub_mtx_);
     close_sock(clock_sync_rep_);
+    close_sock(cmd_wake_tx_);
+    close_sock(cmd_wake_rx_);
     close_locked(depth0_pub_, depth0_pub_mtx_);
     close_locked(depth1_pub_, depth1_pub_mtx_);
     close_sock(camera_rep_);
@@ -533,6 +576,12 @@ bool GazeboSimLinkBridge::isAllowedNativeIpcEndpoint(const std::string &endpoint
     }
     path_out = path;
     return true;
+}
+
+void GazeboSimLinkBridge::setDirectImuClockCallback(std::function<void(int64_t)> cb)
+{
+    std::lock_guard<std::mutex> lock(direct_imu_clock_mtx_);
+    direct_imu_clock_cb_ = std::move(cb);
 }
 
 int64_t GazeboSimLinkBridge::steadyNowNs()

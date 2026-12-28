@@ -295,19 +295,25 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
                 }
                 const int64_t frame_sim_ns =
                     static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL + msg->header.stamp.nanosec;
-                int64_t capture_ns = mapSimStampToMonoNs(frame_sim_ns, now);
+                int64_t  capture_ns = use_sim_time_clock_
+                                          ? (frame_sim_ns > 0 ? frame_sim_ns : latest_sim_ns_.load(std::memory_order_acquire))
+                                          : mapSimStampToMonoNs(frame_sim_ns, now);
+                int64_t  origin_ns  = use_sim_time_clock_ ? capture_ns : now;
+                uint16_t hdr_flags  = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
                 if (frame_sim_ns > 0 && stamp_tracker->last_sim_ns > 0 && frame_sim_ns < stamp_tracker->last_sim_ns)
                 {
                     stamp_tracker->last_sim_ns = 0;
+                    if (use_sim_time_clock_) stamp_tracker->last_capture_ns = 0;
                 }
                 const bool sim_advanced = (frame_sim_ns == 0) || (frame_sim_ns > stamp_tracker->last_sim_ns);
-                if (sim_advanced && stamp_tracker->last_capture_ns > 0 && capture_ns <= stamp_tracker->last_capture_ns)
+                if (!use_sim_time_clock_ && sim_advanced && stamp_tracker->last_capture_ns > 0 &&
+                    capture_ns <= stamp_tracker->last_capture_ns)
                 {
                     capture_ns = (stamp_tracker->last_capture_ns < now) ? (stamp_tracker->last_capture_ns + 1) : now;
                 }
                 if (frame_sim_ns > stamp_tracker->last_sim_ns) stamp_tracker->last_sim_ns = frame_sim_ns;
                 if (capture_ns > stamp_tracker->last_capture_ns) stamp_tracker->last_capture_ns = capture_ns;
-                const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
+                const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, origin_ns, hdr_flags};
                 void           *&pub_sock = id == 0 ? depth0_pub_ : depth1_pub_;
                 std::mutex      &pub_mtx  = id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_;
                 auto            &send_buf = depth_send_buf_[id == 0 ? 0u : 1u];
@@ -388,8 +394,14 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
         RCLCPP_WARN_ONCE(get_logger(), "Legacy depth producer without capture_steady_ns, using receipt time");
     else
         RCLCPP_INFO_ONCE(get_logger(), "Depth relay source=analytic stamp=bridge_receipt timing=/depth/timing_v1");
-    const Gzs1Origin origin{sensor_id, sensor_id == 0 ? ++depth0_seq_ : ++depth1_seq_, now};
-    const int64_t    capture_ns = stamp > 0 ? stamp : now;
+    const int64_t frame_sim_ns =
+        static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL + msg.header().stamp().nsec();
+    const int64_t  origin_ns   = use_sim_time_clock_
+                                     ? (frame_sim_ns > 0 ? frame_sim_ns : latest_sim_ns_.load(std::memory_order_acquire))
+                                     : now;
+    const int64_t  capture_ns  = use_sim_time_clock_ ? origin_ns : (stamp > 0 ? stamp : now);
+    const uint16_t hdr_flags   = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
+    const Gzs1Origin origin{sensor_id, sensor_id == 0 ? ++depth0_seq_ : ++depth1_seq_, origin_ns, hdr_flags};
     const std::size_t slot      = sensor_id == 0u ? 0u : 1u;
     void            *&pub_sock  = sensor_id == 0u ? depth0_pub_ : depth1_pub_;
     std::mutex       &pub_mtx   = sensor_id == 0u ? depth0_pub_mtx_ : depth1_pub_mtx_;

@@ -9,6 +9,7 @@
 #include "gazebo_sim_bridge/ImuNoiseDelayNode.h"
 #include "gazebo_sim_bridge/Ros2StandardAdapterNode.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
+#include "gazebo_sim_policy/SimStepProtocol.h"
 
 #include <gtest/gtest.h>
 #include <gz/msgs/model.pb.h>
@@ -3013,6 +3014,159 @@ TEST_F(Ros2Fixture, EmbeddedDirectGzImuMatchesRosBridgedBitForBitAndSupportsFaul
     gz_imu->clearDirectImuCallback();
     exec.cancel();
     spin_thread.join();
+}
+
+TEST_F(Ros2Fixture, ImuNoiseDelayNodeSimTimeClockReleasesOnAdvanceSimClockWithZeroWallWait)
+{
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("raw_topic", "/test_imu_simclk/raw"),
+        rclcpp::Parameter("out_topic", "/test_imu_simclk/out"),
+        rclcpp::Parameter("fault_topic", "/test_imu_simclk/fault"),
+        rclcpp::Parameter("noise_seed", int64_t{77777}),
+        rclcpp::Parameter("jitter_seed", int64_t{88888}),
+        rclcpp::Parameter("stamp_latency_s", 0.025),
+        rclcpp::Parameter("latency_jitter_s", 0.0),
+        rclcpp::Parameter("use_sim_time_clock", true),
+        rclcpp::Parameter("use_sim_time_stamp", true),
+        rclcpp::Parameter("host_clock_rate_scale", false),
+        rclcpp::Parameter("accel_noise_std_mps2", 0.0),
+        rclcpp::Parameter("gyro_noise_std_rad_s", 0.0),
+        rclcpp::Parameter("accel_bias_rw_std", 0.0),
+        rclcpp::Parameter("gyro_bias_rw_std", 0.0),
+    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt);
+
+    std::mutex                          mtx;
+    std::vector<sensor_msgs::msg::Imu>  out;
+    imu_node->setDirectImuCallback([&](const sensor_msgs::msg::Imu &msg) {
+        std::lock_guard<std::mutex> lock(mtx);
+        out.push_back(msg);
+    });
+
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 1; i <= 10; ++i)
+    {
+        const int64_t sim_ns = static_cast<int64_t>(i) * 10'000'000LL;
+        gz::msgs::IMU gmsg;
+        gmsg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1'000'000'000LL);
+        gmsg.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1'000'000'000LL));
+        auto *kv = gmsg.mutable_header()->add_data();
+        kv->set_key("frame_id");
+        kv->add_value("imu_link");
+        gmsg.mutable_linear_acceleration()->set_x(0.0);
+        gmsg.mutable_linear_acceleration()->set_y(0.0);
+        gmsg.mutable_linear_acceleration()->set_z(9.80665);
+        gmsg.mutable_angular_velocity()->set_z(0.5 * i);
+        gmsg.mutable_orientation()->set_w(1.0);
+        imu_node->injectRawGzImuForTest(gmsg);
+    }
+
+    // At 100 ms sim time, samples 1..7 (due 35..95 ms) are already released, 8..10 (due 105..125 ms) wait.
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        EXPECT_EQ(out.size(), 7u);
+    }
+
+    // Advancing sim clock to 114 ms releases sample 8 (due 105 ms), holds 9 (115 ms) and 10 (125 ms).
+    imu_node->advanceSimClock(114'000'000LL);
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        EXPECT_EQ(out.size(), 8u);
+    }
+
+    // Advancing sim clock to 125 ms releases 9 and 10 immediately with exact sim-time stamps & unscaled gyro.
+    imu_node->advanceSimClock(125'000'000LL);
+    const auto elapsed_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    EXPECT_LT(elapsed_ms, 50.0);
+    {
+        std::lock_guard<std::mutex> lock(mtx);
+        ASSERT_EQ(out.size(), 10u);
+        for (std::size_t k = 0u; k < 10u; ++k)
+        {
+            const int64_t got_ns = static_cast<int64_t>(out[k].header.stamp.sec) * 1'000'000'000LL +
+                                   static_cast<int64_t>(out[k].header.stamp.nanosec);
+            EXPECT_EQ(got_ns, static_cast<int64_t>(k + 1u) * 10'000'000LL);
+            EXPECT_NEAR(out[k].angular_velocity.z, 0.5 * static_cast<double>(k + 1u), 1e-6);
+            EXPECT_NEAR(out[k].linear_acceleration.z, 9.80665, 1e-5);
+        }
+    }
+    imu_node->clearDirectImuCallback();
+}
+
+TEST_F(Ros2Fixture, GazeboSimLinkBridgeMultiplexesGzstStepProtocolWithGzcsClockSync)
+{
+    const int base_port = 29400 + (static_cast<int>(getpid()) % 400);
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("wheel_cmd_port", base_port),
+        rclcpp::Parameter("wheel_state_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("sim_clock_port", base_port + 5),
+        rclcpp::Parameter("clock_sync_port", base_port + 6),
+        rclcpp::Parameter("enable_lidar_0", false),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", true),
+        rclcpp::Parameter("use_sim_time_clock", true),
+        rclcpp::Parameter("lockstep_enabled", false),
+        rclcpp::Parameter("step_dt_ns", int64_t{1000000}),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opt);
+
+    void *ctx = zmq_ctx_new();
+    ASSERT_NE(ctx, nullptr);
+    void *req = zmq_socket(ctx, ZMQ_REQ);
+    ASSERT_NE(req, nullptr);
+    const int timeout_ms = 2000;
+    const int linger_ms  = 0;
+    zmq_setsockopt(req, ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms));
+    zmq_setsockopt(req, ZMQ_SNDTIMEO, &timeout_ms, sizeof(timeout_ms));
+    zmq_setsockopt(req, ZMQ_LINGER, &linger_ms, sizeof(linger_ms));
+    const std::string ep = "tcp://127.0.0.1:" + std::to_string(base_port + 6);
+    ASSERT_EQ(zmq_connect(req, ep.c_str()), 0);
+
+    // 1. GZST Query succeeds even when lockstep_enabled=false.
+    gazebo_sim::policy::SimStepRequest qreq;
+    qreq.op     = gazebo_sim::policy::SimStepOp::Query;
+    qreq.req_id = 7u;
+    const auto qwire = gazebo_sim::policy::encodeSimStepRequest(qreq);
+    ASSERT_EQ(zmq_send(req, qwire.data(), qwire.size(), 0), static_cast<int>(qwire.size()));
+    uint8_t rep_buf[128] = {};
+    const int qn = zmq_recv(req, rep_buf, sizeof(rep_buf), 0);
+    ASSERT_EQ(qn, static_cast<int>(gazebo_sim::policy::kSimStepReplyBytes));
+    gazebo_sim::policy::SimStepReply qrep;
+    ASSERT_TRUE(gazebo_sim::policy::decodeSimStepReply(rep_buf, static_cast<std::size_t>(qn), &qrep));
+    EXPECT_EQ(qrep.status, gazebo_sim::policy::SimStepStatus::Ok);
+    EXPECT_EQ(qrep.req_id, 7u);
+    EXPECT_EQ(qrep.step_dt_ns, 1000000u);
+
+    // 2. GZST Step when lockstep_enabled=false returns NotEnabled cleanly.
+    gazebo_sim::policy::SimStepRequest sreq;
+    sreq.op     = gazebo_sim::policy::SimStepOp::Step;
+    sreq.req_id = 8u;
+    sreq.steps  = 5u;
+    const auto swire = gazebo_sim::policy::encodeSimStepRequest(sreq);
+    ASSERT_EQ(zmq_send(req, swire.data(), swire.size(), 0), static_cast<int>(swire.size()));
+    const int sn = zmq_recv(req, rep_buf, sizeof(rep_buf), 0);
+    ASSERT_EQ(sn, static_cast<int>(gazebo_sim::policy::kSimStepReplyBytes));
+    gazebo_sim::policy::SimStepReply srep;
+    ASSERT_TRUE(gazebo_sim::policy::decodeSimStepReply(rep_buf, static_cast<std::size_t>(sn), &srep));
+    EXPECT_EQ(srep.status, gazebo_sim::policy::SimStepStatus::NotEnabled);
+    EXPECT_EQ(srep.req_id, 8u);
+
+    // 3. Legacy 16-byte GZCS ClockSync request still works on the exact same port.
+    uint8_t cs_req[16] = {'G', 'Z', 'C', 'S', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    ASSERT_EQ(zmq_send(req, cs_req, sizeof(cs_req), 0), 16);
+    const int cn = zmq_recv(req, rep_buf, sizeof(rep_buf), 0);
+    EXPECT_EQ(cn, 32);
+    EXPECT_EQ(std::memcmp(rep_buf, "GZCS", 4), 0);
+
+    zmq_close(req);
+    zmq_ctx_term(ctx);
 }
 
 }  // namespace

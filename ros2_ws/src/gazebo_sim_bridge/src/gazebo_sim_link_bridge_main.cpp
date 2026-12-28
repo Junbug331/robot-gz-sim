@@ -18,6 +18,8 @@ int main(int argc, char **argv)
         auto *imu_raw = imu_node.get();
         bridge->setDirectImuFaultCallback(
             [imu_raw](const std::string &payload) { imu_raw->handleFaultPayload(payload); });
+        bridge->setDirectImuClockCallback(
+            [imu_raw](int64_t sim_ns) { imu_raw->advanceSimClock(sim_ns); });
     }
     // Depth streams need dedicated callback-group threads; headless/non-depth runs only serve
     // parameter/fault RPCs on ROS 2 and need 2 spin threads instead of 5.
@@ -29,6 +31,7 @@ int main(int argc, char **argv)
     if (imu_node)
     {
         executor.remove_node(imu_node);
+        bridge->setDirectImuClockCallback({});
         bridge->setDirectImuFaultCallback({});
         imu_node->clearDirectImuCallback();
         imu_node.reset();

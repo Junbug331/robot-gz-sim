@@ -7,6 +7,7 @@
 #include "gazebo_sim_policy/GripperForceController.h"
 #include "gazebo_sim_policy/PluginWireCodec.h"
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -55,6 +56,9 @@ private:
 
     std::mutex                         cmd_mutex_;
     bool                               sim_paused_ = false;
+    bool                               use_sim_time_clock_ = false;
+    bool                               lockstep_preserve_cmd_on_pause_ = false;
+    std::atomic<int64_t>               last_sim_ns_atomic_{0};
     std::deque<PluginGripperCmdPacket> pending_cmds_;
 
     gz::transport::Node            node_;

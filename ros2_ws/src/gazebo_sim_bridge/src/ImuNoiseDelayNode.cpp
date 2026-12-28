@@ -125,8 +125,11 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options,
     latency_jitter_s_          = declare_parameter<double>("latency_jitter_s", 0.001);
     delivery_jitter_std_s_     = declare_parameter<double>("delivery_jitter_std_s", 0.0);
     delivery_jitter_max_abs_s_ = declare_parameter<double>("delivery_jitter_max_abs_s", 0.0);
-    use_sim_time_stamp_        = declare_parameter<bool>("use_sim_time_stamp", false);
+    use_sim_time_clock_        = declare_parameter<bool>("use_sim_time_clock", false);
+    use_sim_time_stamp_        = declare_parameter<bool>("use_sim_time_stamp", use_sim_time_clock_);
+    if (use_sim_time_clock_) use_sim_time_stamp_ = true;
     host_clock_rate_scale_     = declare_parameter<bool>("host_clock_rate_scale", !use_sim_time_stamp_);
+    if (use_sim_time_clock_) host_clock_rate_scale_ = false;
     clock_gz_topic_            = declare_parameter<std::string>("clock_gz_topic", "/clock");
     if (!std::isfinite(stamp_latency_s_) || stamp_latency_s_ < 0.0 || stamp_latency_s_ > 10.0)
     {
@@ -163,35 +166,43 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options,
     {
         secondary_out_pub_ = create_publisher<sensor_msgs::msg::Imu>(secondary_output_topic, rclcpp::QoS(20));
     }
-    release_queue_ = std::make_unique<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>>(
-        [this](sensor_msgs::msg::Imu &&sample) {
-            DirectImuCallback direct_cb;
+    auto publish_imu = [this](sensor_msgs::msg::Imu &&sample) {
+        DirectImuCallback direct_cb;
+        {
+            std::lock_guard<std::mutex> lock(direct_cb_mtx_);
+            direct_cb = direct_imu_cb_;
+        }
+        if (direct_cb)
+        {
+            direct_cb(sample);
+        }
+        if (!rclcpp::ok()) return;
+        try
+        {
+            if (!direct_cb || out_pub_->get_subscription_count() > 0u)
             {
-                std::lock_guard<std::mutex> lock(direct_cb_mtx_);
-                direct_cb = direct_imu_cb_;
+                out_pub_->publish(sample);
             }
-            if (direct_cb)
+            if (secondary_out_pub_ && (!direct_cb || secondary_out_pub_->get_subscription_count() > 0u))
             {
-                direct_cb(sample);
+                secondary_out_pub_->publish(sample);
             }
-            if (!rclcpp::ok()) return;
-            try
-            {
-                if (!direct_cb || out_pub_->get_subscription_count() > 0u)
-                {
-                    out_pub_->publish(sample);
-                }
-                if (secondary_out_pub_ && (!direct_cb || secondary_out_pub_->get_subscription_count() > 0u))
-                {
-                    secondary_out_pub_->publish(sample);
-                }
-            }
-            catch (const rclcpp::exceptions::RCLError &)
-            {
-                // Context shut down concurrently while draining delayed IMU samples.
-            }
-        },
-        512u);
+        }
+        catch (const rclcpp::exceptions::RCLError &)
+        {
+            // Context shut down concurrently while draining delayed IMU samples.
+        }
+    };
+    if (use_sim_time_clock_)
+    {
+        sim_release_queue_ = std::make_unique<gazebo_sim::SimTimedReleaseQueue<sensor_msgs::msg::Imu>>(
+            std::move(publish_imu), 512u);
+    }
+    else
+    {
+        release_queue_ = std::make_unique<gazebo_sim::TimedReleaseQueue<sensor_msgs::msg::Imu>>(
+            std::move(publish_imu), 512u);
+    }
 
     const bool use_gz_raw_imu = !raw_gz_topic.empty();
     if (!use_gz_raw_imu)
@@ -217,7 +228,8 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options,
             odom_topic, rclcpp::SensorDataQoS(),
             [this](const nav_msgs::msg::Odometry::SharedPtr msg) { onOdom(msg); });
     }
-    const bool need_gz_clock = host_clock_rate_scale_ && !clock_gz_topic_.empty() && (external_sim_rate_ == nullptr);
+    const bool need_gz_clock =
+        (host_clock_rate_scale_ || use_sim_time_clock_) && !clock_gz_topic_.empty() && (external_sim_rate_ == nullptr);
     const bool need_gz_vib   = vibration_enabled && (!wheel_state_gz_topic.empty() || !lift_state_gz_topic.empty());
     if (need_gz_clock || need_gz_vib || use_gz_raw_imu)
     {
@@ -266,6 +278,19 @@ ImuNoiseDelayNode::~ImuNoiseDelayNode()
     fault_sub_.reset();
     reset_sub_.reset();
     if (release_queue_) release_queue_->stop();
+    if (sim_release_queue_) sim_release_queue_->stop();
+}
+
+void ImuNoiseDelayNode::advanceSimClock(int64_t sim_ns)
+{
+    if (!use_sim_time_clock_ || sim_ns <= 0) return;
+    const int64_t prev = latest_clock_sim_ns_.load(std::memory_order_acquire);
+    if (prev > 0 && sim_ns < prev)
+    {
+        if (sim_release_queue_) sim_release_queue_->clear();
+    }
+    latest_clock_sim_ns_.store(sim_ns, std::memory_order_release);
+    if (sim_release_queue_) sim_release_queue_->drainReady(sim_ns);
 }
 
 void ImuNoiseDelayNode::clearDirectImuCallback()
@@ -278,6 +303,11 @@ void ImuNoiseDelayNode::onGzClock(const gz::msgs::Clock &msg)
 {
     const int64_t sim_ns =
         static_cast<int64_t>(msg.sim().sec()) * 1000000000LL + static_cast<int64_t>(msg.sim().nsec());
+    if (use_sim_time_clock_)
+    {
+        advanceSimClock(sim_ns);
+        return;
+    }
     const int64_t now_mono_ns = steadyNowNs();
     gazebo_sim::SimRateUpdate rate_u{};
     {
@@ -297,7 +327,13 @@ void ImuNoiseDelayNode::onOdom(const nav_msgs::msg::Odometry::SharedPtr msg)
     {
         motion_linear_speed_mps_.store(std::hypot(vx, vy), std::memory_order_relaxed);
         motion_angular_speed_rad_s_.store(std::abs(wz), std::memory_order_relaxed);
-        motion_stamp_ns_.store(steadyNowNs(), std::memory_order_release);
+        const int64_t msg_sim_ns =
+            static_cast<int64_t>(msg->header.stamp.sec) * 1000000000LL +
+            static_cast<int64_t>(msg->header.stamp.nanosec);
+        const int64_t stamp = use_sim_time_clock_
+                                  ? (msg_sim_ns > 0 ? msg_sim_ns : latest_clock_sim_ns_.load(std::memory_order_acquire))
+                                  : steadyNowNs();
+        motion_stamp_ns_.store(stamp, std::memory_order_release);
     }
 }
 
@@ -313,7 +349,10 @@ void ImuNoiseDelayNode::onWheelStateGz(const gz::msgs::Bytes &msg)
         const double ang_rad_s = (vr - vl) / wheel_separation_m_;
         motion_linear_speed_mps_.store(std::abs(lin_mps), std::memory_order_relaxed);
         motion_angular_speed_rad_s_.store(std::abs(ang_rad_s), std::memory_order_relaxed);
-        motion_stamp_ns_.store(steadyNowNs(), std::memory_order_release);
+        const int64_t stamp = use_sim_time_clock_
+                                  ? (pkt.sim_ns > 0 ? pkt.sim_ns : latest_clock_sim_ns_.load(std::memory_order_acquire))
+                                  : steadyNowNs();
+        motion_stamp_ns_.store(stamp, std::memory_order_release);
     }
 }
 
@@ -338,7 +377,14 @@ void ImuNoiseDelayNode::onLiftStateGz(const gz::msgs::Model &msg)
             has_pos = true;
         }
     }
-    const int64_t now_ns = steadyNowNs();
+    const int64_t msg_sim_ns =
+        msg.has_header() && msg.header().has_stamp()
+            ? static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
+                  static_cast<int64_t>(msg.header().stamp().nsec())
+            : 0;
+    const int64_t now_ns = use_sim_time_clock_
+                               ? (msg_sim_ns > 0 ? msg_sim_ns : latest_clock_sim_ns_.load(std::memory_order_acquire))
+                               : steadyNowNs();
     if (!moving && has_pos)
     {
         const double prev_pos = last_lift_pos_m_.exchange(pos_m, std::memory_order_relaxed);
@@ -459,6 +505,8 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
     last_lift_pos_m_.store(0.0, std::memory_order_relaxed);
     has_last_lift_pos_.store(false, std::memory_order_relaxed);
     if (release_queue_) release_queue_->clear();
+    if (sim_release_queue_) sim_release_queue_->clear();
+    latest_clock_sim_ns_.store(0, std::memory_order_release);
     RCLCPP_INFO(get_logger(), "[ImuNoiseDelay] reset state noise_seed=%u jitter_seed=%u", noise_seed_, jitter_seed_);
 }
 
@@ -508,13 +556,15 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
                                             const sensor_msgs::msg::Imu *ros_template)
 {
     gazebo_sim::ImuSampleOutput           sample_out{};
-    int64_t                               stamp_ns       = 0;
+    int64_t                               stamp_ns        = 0;
+    int64_t                               release_sim_ns  = 0;
     std::chrono::steady_clock::time_point release{};
-    bool                                  expired_fault  = false;
-    double                                expired_gz     = 0.0;
-    double                                expired_ax     = 0.0;
-    bool                                  expired_silent = false;
-    bool                                  silenced       = false;
+    bool                                  expired_fault   = false;
+    double                                expired_gz      = 0.0;
+    double                                expired_ax      = 0.0;
+    bool                                  expired_silent  = false;
+    bool                                  silenced        = false;
+    bool                                  sim_rewound     = false;
     {
         std::lock_guard<std::mutex> lock(state_mtx_);
         const auto    now_tp = std::chrono::steady_clock::now();
@@ -523,6 +573,7 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
 
         if (raw_sim_ns > 0 && last_raw_sim_ns_ > 0 && raw_sim_ns < last_raw_sim_ns_)
         {
+            sim_rewound             = true;
             last_sample_mono_ns_    = 0;
             if (use_sim_time_stamp_) last_out_stamp_ns_ = 0;
             fault_gyro_z_step_      = 0.0;
@@ -613,14 +664,15 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
             sample_in.fault_gyro_z_step  = fault_gyro_z_step_;
             sample_in.fault_accel_x_step = fault_accel_x_step_;
             constexpr int64_t kMotionStaleNs = 500000000LL;  // 500 ms stale expiry back to rest
+            const int64_t     ref_now_ns     = (use_sim_time_clock_ && raw_sim_ns > 0) ? raw_sim_ns : now_ns;
             const int64_t     m_ns           = motion_stamp_ns_.load(std::memory_order_acquire);
-            if (m_ns > 0 && now_ns - m_ns <= kMotionStaleNs)
+            if (m_ns > 0 && ref_now_ns >= m_ns && ref_now_ns - m_ns <= kMotionStaleNs)
             {
                 sample_in.linear_speed_mps    = motion_linear_speed_mps_.load(std::memory_order_relaxed);
                 sample_in.angular_speed_rad_s = motion_angular_speed_rad_s_.load(std::memory_order_relaxed);
             }
             const int64_t l_ns = lift_stamp_ns_.load(std::memory_order_acquire);
-            if (l_ns > 0 && now_ns - l_ns <= kMotionStaleNs)
+            if (l_ns > 0 && ref_now_ns >= l_ns && ref_now_ns - l_ns <= kMotionStaleNs)
             {
                 sample_in.lift_moving = lift_moving_.load(std::memory_order_relaxed);
             }
@@ -633,8 +685,16 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
                                                                                         : base_stamp_ns;
             last_out_stamp_ns_ = stamp_ns;
 
-            const int64_t release_ns = delivery_timing_.computeReleaseNs(now_ns);
-            release                  = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(release_ns));
+            if (use_sim_time_clock_)
+            {
+                const int64_t sim_now_ns = raw_sim_ns > 0 ? raw_sim_ns : stamp_ns;
+                release_sim_ns           = delivery_timing_.computeReleaseNs(sim_now_ns);
+            }
+            else
+            {
+                const int64_t release_ns = delivery_timing_.computeReleaseNs(now_ns);
+                release                  = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(release_ns));
+            }
         }
     }
 
@@ -673,7 +733,17 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
     out.orientation.z = sample_out.orientation_xyzw[2];
     out.orientation.w = sample_out.orientation_xyzw[3];
 
-    if (release_queue_) release_queue_->push(release, std::move(out));
+    if (sim_rewound && sim_release_queue_) sim_release_queue_->clear();
+    if (use_sim_time_clock_)
+    {
+        const int64_t clk_ns = std::max(raw_sim_ns, latest_clock_sim_ns_.load(std::memory_order_acquire));
+        if (clk_ns > 0) latest_clock_sim_ns_.store(clk_ns, std::memory_order_release);
+        if (sim_release_queue_) sim_release_queue_->pushAndDrain(release_sim_ns, clk_ns, std::move(out));
+    }
+    else if (release_queue_)
+    {
+        release_queue_->push(release, std::move(out));
+    }
 }
 
 }  // namespace gazebo_sim_bridge

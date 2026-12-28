@@ -2,8 +2,11 @@
 #include "gazebo_sim_bridge/Gzs1ExtCodec.h"
 #include "gazebo_sim_policy/ContactMonitorPolicy.h"
 
+#include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/world_control.pb.h>
 #include <zmq.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -92,9 +95,23 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
         has_any_lidar_bias_.store(true, std::memory_order_release);
     }
 
-    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
-    const gazebo_sim::RelayLidarTiming timing = gazebo_sim::resolveRelayLidarAcquisitionTiming(
-        has_acq_trailer, acq_start_mono_ns, acq_end_mono_ns, recv_mono_ns, sim_start_ns, sim_end_ns, sim_rate);
+    const bool sim_clock_mode = use_sim_time_clock_;
+    const double sim_rate = sim_clock_mode ? 1.0 : current_sim_rate_.load(std::memory_order_acquire);
+    gazebo_sim::RelayLidarTiming timing{};
+    if (sim_clock_mode)
+    {
+        timing.valid         = (sim_start_ns > 0 && sim_end_ns >= sim_start_ns);
+        timing.header_flags  = static_cast<uint16_t>(
+            (timing.valid ? kGzs1HeaderFlagAcquisitionTimeValid : 0u) | kGzs1HeaderFlagSimTime);
+        timing.scan_start_ns = sim_start_ns;
+        timing.scan_end_ns   = sim_end_ns;
+        timing.stamp_mono_ns = sim_end_ns;
+    }
+    else
+    {
+        timing = gazebo_sim::resolveRelayLidarAcquisitionTiming(
+            has_acq_trailer, acq_start_mono_ns, acq_end_mono_ns, recv_mono_ns, sim_start_ns, sim_end_ns, sim_rate);
+    }
 
     void            *&pub_sock     = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
     void            *&ipc_pub_sock = sensor_id == 0u ? lidar0_ipc_pub_ : lidar1_ipc_pub_;
@@ -118,14 +135,17 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
     off += static_cast<std::size_t>(n) * sizeof(float);
     std::memcpy(p.beam_time_offset_us.data(), &d[off], static_cast<std::size_t>(n) * sizeof(int32_t));
 
-    if (timing.valid)
+    if (!sim_clock_mode)
     {
-        gazebo_sim::scaleBeamOffsetsUsToAcqSpan(
-            p.beam_time_offset_us, sim_start_ns, sim_end_ns, timing.scan_start_ns, timing.scan_end_ns);
-    }
-    else
-    {
-        gazebo_sim::scaleBeamTimeOffsetsUsForHostClock(p.beam_time_offset_us, sim_rate);
+        if (timing.valid)
+        {
+            gazebo_sim::scaleBeamOffsetsUsToAcqSpan(
+                p.beam_time_offset_us, sim_start_ns, sim_end_ns, timing.scan_start_ns, timing.scan_end_ns);
+        }
+        else
+        {
+            gazebo_sim::scaleBeamTimeOffsetsUsForHostClock(p.beam_time_offset_us, sim_rate);
+        }
     }
     p.scan_start_ns = timing.scan_start_ns;
     p.scan_end_ns   = timing.scan_end_ns;
@@ -319,6 +339,39 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     if (shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
                            static_cast<int64_t>(msg.sim().nsec());
+    {
+        std::lock_guard<std::mutex> slock(sim_clock_step_mtx_);
+        if (sim_ns >= 0) latest_sim_ns_.store(sim_ns, std::memory_order_release);
+    }
+    sim_clock_step_cv_.notify_all();
+
+    if (use_sim_time_clock_)
+    {
+        current_sim_rate_.store(1.0, std::memory_order_release);
+        std::function<void(int64_t)> imu_clk_cb;
+        {
+            std::lock_guard<std::mutex> lock(direct_imu_clock_mtx_);
+            imu_clk_cb = direct_imu_clock_cb_;
+        }
+        if (imu_clk_cb && sim_ns > 0) imu_clk_cb(sim_ns);
+
+        if (!clock_pub_enabled_.load(std::memory_order_acquire)) return;
+        std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+        if (!clock_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+        if (!lockstep_enabled_ && sim_clock_period_ns_ > 0 && last_sim_clock_sim_ns_ >= 0 &&
+            sim_ns >= last_sim_clock_sim_ns_ && (sim_ns - last_sim_clock_sim_ns_) < sim_clock_period_ns_)
+        {
+            return;
+        }
+        last_sim_clock_sim_ns_ = sim_ns;
+        if (encodeSimClockExtInto({0u, ++clock_seq_, sim_ns, kGzs1HeaderFlagSimTime}, sim_ns, false, clock_send_buf_) &&
+            !clock_send_buf_.empty())
+        {
+            zmq_send(clock_pub_, clock_send_buf_.data(), clock_send_buf_.size(), ZMQ_DONTWAIT);
+        }
+        return;
+    }
+
     const int64_t now_mono_ns = steadyNowNs();
     gazebo_sim::SimRateUpdate      rate_u;
     gazebo_sim::WallClockPauseEvent pause_ev;
@@ -388,7 +441,13 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
                                   static_cast<int64_t>(msg.header.stamp.nanosec);
     const int64_t now_mono_ns   = steadyNowNs();
     int64_t       stamp_mono_ns = now_mono_ns;
-    if (imu_uses_sim_time_stamp_)
+    uint16_t      hdr_flags     = 0u;
+    if (use_sim_time_clock_)
+    {
+        stamp_mono_ns = stamped_ns > 0 ? stamped_ns : latest_sim_ns_.load(std::memory_order_acquire);
+        hdr_flags     = kGzs1HeaderFlagSimTime;
+    }
+    else if (imu_uses_sim_time_stamp_)
     {
         stamp_mono_ns = mapSimStampToMonoNs(stamped_ns, now_mono_ns);
     }
@@ -400,6 +459,7 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
     Gzs1Origin origin;
     origin.sensor_id = 0u;
     origin.seq       = ++imu_seq_;
+    origin.flags     = hdr_flags;
 
     std::lock_guard<std::mutex> lock(imu_pub_mtx_);
     if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
@@ -408,7 +468,7 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
         last_imu_sim_ns_ = 0;
         imu_ref_gravity_state_.reset();
     }
-    if (!imu_rate_scaled_upstream_)
+    if (!use_sim_time_clock_ && !imu_rate_scaled_upstream_)
     {
         const bool                  ori_ok         = (p.flags & kImuFlagOrientationValid) != 0u;
         const int64_t               sample_time_ns = (stamped_ns > 0) ? stamped_ns : now_mono_ns;
@@ -422,7 +482,7 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
                 gazebo_sim::scaleAccelForHostClockWithRefGravity(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate, ref_g_vec);
         }
     }
-    if (imu_uses_sim_time_stamp_)
+    if (!use_sim_time_clock_ && imu_uses_sim_time_stamp_)
     {
         const bool sim_advanced = (stamped_ns <= 0) || (stamped_ns > last_imu_sim_ns_);
         if (sim_advanced && last_imu_mono_ns_ > 0 && stamp_mono_ns <= last_imu_mono_ns_)
@@ -441,6 +501,169 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
     if (!imu_send_buf_.empty()) zmq_send(imu_pub_, imu_send_buf_.data(), imu_send_buf_.size(), ZMQ_DONTWAIT);
 }
 
+gazebo_sim::SimStepReply GazeboSimLinkBridge::buildSimStepReply(uint32_t step_seq,
+                                                                gazebo_sim::SimStepStatus status,
+                                                                uint32_t steps_executed,
+                                                                int64_t sim_time_ns,
+                                                                uint64_t wall_step_us) const
+{
+    gazebo_sim::SimStepReply rep{};
+    rep.version        = gazebo_sim::kSimStepVersion;
+    rep.status         = status;
+    rep.step_seq       = step_seq;
+    rep.steps_executed = steps_executed;
+    rep.sim_time_ns    = sim_time_ns;
+    rep.wheel_seq      = wheel_forwarder_.currentSeq();
+    rep.lidar0_seq     = lidar0_seq_.load(std::memory_order_acquire);
+    rep.lidar1_seq     = lidar1_seq_.load(std::memory_order_acquire);
+    rep.imu_seq        = imu_seq_.load(std::memory_order_acquire);
+    rep.arm_seq        = arm_seq_.load(std::memory_order_acquire);
+    rep.gripper_seq    = gripper_seq_.load(std::memory_order_acquire);
+    rep.depth0_seq     = depth0_seq_.load(std::memory_order_acquire);
+    rep.depth1_seq     = depth1_seq_.load(std::memory_order_acquire);
+    rep.camera0_seq    = camera0_seq_.load(std::memory_order_acquire);
+    rep.camera1_seq    = camera1_seq_.load(std::memory_order_acquire);
+    rep.wall_step_us   = wall_step_us;
+    return rep;
+}
+
+void GazeboSimLinkBridge::drainPendingCommandsSync(uint32_t timeout_ms)
+{
+    if (!cmd_wake_tx_ || !cmd_poll_thread_.joinable()) return;
+    uint64_t target_seq = 0u;
+    {
+        std::lock_guard<std::mutex> lock(cmd_drain_mtx_);
+        target_seq = ++cmd_drain_req_seq_;
+    }
+    const uint8_t wake_byte = 1u;
+    zmq_send(cmd_wake_tx_, &wake_byte, 1u, ZMQ_DONTWAIT);
+    std::unique_lock<std::mutex> lock(cmd_drain_mtx_);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::min<uint32_t>(timeout_ms, 500u));
+    cmd_drain_cv_.wait_until(lock, deadline, [this, target_seq]() {
+        return cmd_drain_done_seq_ >= target_seq || shutting_down_.load(std::memory_order_acquire) ||
+               clock_sync_stop_.load(std::memory_order_acquire);
+    });
+}
+
+void GazeboSimLinkBridge::handleSimStepRequest(const uint8_t *bytes, std::size_t n)
+{
+    const auto t_wall0 = std::chrono::steady_clock::now();
+    std::string why;
+    const auto decoded = gazebo_sim::decodeSimStepRequest(bytes, n, why);
+    if (!decoded)
+    {
+        const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+            buildSimStepReply(0u, gazebo_sim::SimStepStatus::InvalidRequest, 0u,
+                              latest_sim_ns_.load(std::memory_order_acquire), 0u));
+        zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+        return;
+    }
+    const auto &req = *decoded;
+    if (shutting_down_.load(std::memory_order_acquire))
+    {
+        const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+            buildSimStepReply(req.step_seq, gazebo_sim::SimStepStatus::ShuttingDown, 0u,
+                              latest_sim_ns_.load(std::memory_order_acquire), 0u));
+        zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+        return;
+    }
+    if (req.op == gazebo_sim::SimStepOp::Query)
+    {
+        const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+            buildSimStepReply(req.step_seq, gazebo_sim::SimStepStatus::Ok, 0u,
+                              latest_sim_ns_.load(std::memory_order_acquire), 0u));
+        zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+        return;
+    }
+    if (!lockstep_enabled_ || !gz_node_.has_value())
+    {
+        const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+            buildSimStepReply(req.step_seq, gazebo_sim::SimStepStatus::NotEnabled, 0u,
+                              latest_sim_ns_.load(std::memory_order_acquire), 0u));
+        zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+        return;
+    }
+
+    const uint32_t timeout_ms = gazebo_sim::resolveSimStepTimeoutMs(req.timeout_ms);
+    const std::string ctrl_svc = "/world/" + (world_name_.empty() ? std::string("default") : world_name_) + "/control";
+
+    if (req.op == gazebo_sim::SimStepOp::Pause || req.op == gazebo_sim::SimStepOp::Unpause)
+    {
+        gz::msgs::WorldControl wc;
+        wc.set_pause(req.op == gazebo_sim::SimStepOp::Pause);
+        gz::msgs::Boolean wc_rep;
+        bool              result = false;
+        const bool        ok     = gz_node_->Request(ctrl_svc, wc, timeout_ms, wc_rep, result);
+        const auto        st     = (ok && result && wc_rep.data()) ? gazebo_sim::SimStepStatus::Ok
+                                                                   : gazebo_sim::SimStepStatus::GazeboCallFailed;
+        const uint64_t    wall_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_wall0).count());
+        const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+            buildSimStepReply(req.step_seq, st, 0u, latest_sim_ns_.load(std::memory_order_acquire), wall_us));
+        zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+        return;
+    }
+
+    // Op::Step(N): drain client commands first so they take effect on tick 1 of this slice.
+    if ((req.flags & gazebo_sim::kSimStepReqFlagDrainCmds) != 0u)
+    {
+        drainPendingCommandsSync(timeout_ms);
+    }
+
+    const int64_t start_sim_ns  = latest_sim_ns_.load(std::memory_order_acquire);
+    const int64_t target_sim_ns = start_sim_ns + static_cast<int64_t>(req.steps) * step_dt_ns_;
+
+    gz::msgs::WorldControl wc;
+    wc.set_pause(true);
+    wc.set_multi_step(req.steps);
+    gz::msgs::Boolean wc_rep;
+    bool              result = false;
+    const bool        ok     = gz_node_->Request(ctrl_svc, wc, timeout_ms, wc_rep, result);
+    if (!ok || !result || !wc_rep.data())
+    {
+        const uint64_t wall_us = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_wall0).count());
+        const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+            buildSimStepReply(req.step_seq, gazebo_sim::SimStepStatus::GazeboCallFailed, 0u,
+                              latest_sim_ns_.load(std::memory_order_acquire), wall_us));
+        zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+        return;
+    }
+
+    bool reached = false;
+    {
+        std::unique_lock<std::mutex> slock(sim_clock_step_mtx_);
+        const auto deadline = t_wall0 + std::chrono::milliseconds(timeout_ms);
+        reached = sim_clock_step_cv_.wait_until(slock, deadline, [this, target_sim_ns]() {
+            return latest_sim_ns_.load(std::memory_order_acquire) >= target_sim_ns ||
+                   shutting_down_.load(std::memory_order_acquire) ||
+                   clock_sync_stop_.load(std::memory_order_acquire);
+        });
+    }
+    const int64_t final_sim_ns = latest_sim_ns_.load(std::memory_order_acquire);
+    // Flush any delayed simulated-time IMU samples due at or before final_sim_ns.
+    {
+        std::function<void(int64_t)> imu_clk_cb;
+        {
+            std::lock_guard<std::mutex> lock(direct_imu_clock_mtx_);
+            imu_clk_cb = direct_imu_clock_cb_;
+        }
+        if (imu_clk_cb && final_sim_ns > 0) imu_clk_cb(final_sim_ns);
+    }
+
+    const gazebo_sim::SimStepStatus st = shutting_down_.load(std::memory_order_acquire)
+                                             ? gazebo_sim::SimStepStatus::ShuttingDown
+                                             : ((reached && final_sim_ns >= target_sim_ns)
+                                                    ? gazebo_sim::SimStepStatus::Ok
+                                                    : gazebo_sim::SimStepStatus::Timeout);
+    const uint64_t wall_us = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_wall0).count());
+    const auto rep_bytes = gazebo_sim::encodeSimStepReply(
+        buildSimStepReply(req.step_seq, st, st == gazebo_sim::SimStepStatus::Ok ? req.steps : 0u,
+                          final_sim_ns, wall_us));
+    zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
+}
+
 void GazeboSimLinkBridge::runClockSyncLoop()
 {
     while (!clock_sync_stop_.load(std::memory_order_acquire))
@@ -457,12 +680,22 @@ void GazeboSimLinkBridge::runClockSyncLoop()
         }
         const int64_t     t2_ns = steadyNowNs();
         uint32_t          magic = 0u;
-        int64_t           t1_ns = 0;
         const auto       *bytes = static_cast<const uint8_t *>(zmq_msg_data(&req));
         const std::size_t n     = zmq_msg_size(&req);
-        if (n == 12u)
+        if (n >= 4u)
         {
             std::memcpy(&magic, bytes, 4u);
+        }
+        if (magic == gazebo_sim::kSimStepMagic)
+        {
+            std::vector<uint8_t> req_copy(bytes, bytes + n);
+            zmq_msg_close(&req);
+            handleSimStepRequest(req_copy.data(), req_copy.size());
+            continue;
+        }
+        int64_t t1_ns = 0;
+        if (n == 12u)
+        {
             std::memcpy(&t1_ns, bytes + 4u, 8u);
         }
         zmq_msg_close(&req);

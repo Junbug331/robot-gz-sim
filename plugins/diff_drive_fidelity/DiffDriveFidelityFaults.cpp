@@ -82,8 +82,14 @@ void DiffDriveFidelityPlugin::onWheelCmd(const gz::msgs::Bytes &msg)
         return;
     }
 
-    const WatchdogClampResult wd        = clampWatchdogMs(watchdog_ms, cfg_.default_watchdog_ms);
-    const WireFreshnessResult freshness = checkWireCommandFreshness(stamp_mono_ns, steadyNowNs(), wd.effective_ms, why);
+    const WatchdogClampResult wd = clampWatchdogMs(watchdog_ms, cfg_.default_watchdog_ms);
+    int64_t fresh_now_ns         = steadyNowNs();
+    if (cfg_.use_sim_time_clock)
+    {
+        const int64_t s_ns = last_sim_ns_atomic_.load(std::memory_order_acquire);
+        fresh_now_ns       = s_ns > 0 ? s_ns : stamp_mono_ns;
+    }
+    const WireFreshnessResult freshness = checkWireCommandFreshness(stamp_mono_ns, fresh_now_ns, wd.effective_ms, why);
     if (!freshness.fresh)
     {
         warnWheelCmdRefused(why);
@@ -94,7 +100,7 @@ void DiffDriveFidelityPlugin::onWheelCmd(const gz::msgs::Bytes &msg)
     bool rejected_older  = false;
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
-        if (sim_paused_)
+        if (sim_paused_ && !cfg_.lockstep_preserve_cmd_on_pause)
         {
             rejected_paused = true;
         }

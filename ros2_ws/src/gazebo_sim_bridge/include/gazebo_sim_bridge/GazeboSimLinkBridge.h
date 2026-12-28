@@ -30,6 +30,7 @@
 #include <std_msgs/msg/string.hpp>
 
 #include <gazebo_sim_policy/ContactMonitorPolicy.h>
+#include <gazebo_sim_policy/SimStepProtocol.h>
 #include <gazebo_sim_policy/WallClockPauseTracker.h>
 #include <gazebo_sim_policy/WheelCmdTracePolicy.h>
 
@@ -84,9 +85,11 @@ public:
 
     bool embedImuEnabled() const noexcept { return embed_imu_; }
     bool enableDepthEnabled() const noexcept { return enable_depth_; }
+    bool useSimTimeClockEnabled() const noexcept { return use_sim_time_clock_; }
     const std::atomic<double> *simRatePtr() const noexcept { return &current_sim_rate_; }
     void onDirectImu(const sensor_msgs::msg::Imu &msg);
     void setDirectImuFaultCallback(std::function<void(const std::string &)> cb);
+    void setDirectImuClockCallback(std::function<void(int64_t)> cb);
 
 private:
     void *bindSocket(int zmq_type, const std::string &endpoint);
@@ -114,6 +117,11 @@ private:
     void pollArmCommands();
     void pollGripperCommands();
     void runClockSyncLoop();
+    void handleSimStepRequest(const uint8_t *bytes, std::size_t n);
+    void drainPendingCommandsSync(uint32_t timeout_ms);
+    gazebo_sim::SimStepReply buildSimStepReply(uint32_t step_seq, gazebo_sim::SimStepStatus status,
+                                               uint32_t steps_executed, int64_t sim_time_ns,
+                                               uint64_t wall_step_us) const;
     void runCameraControlLoop();
     void runCameraEncodeLoop(uint16_t sensor_id);
     void handleInjectFault(const std::shared_ptr<srv::InjectFault::Request> req,
@@ -145,6 +153,8 @@ private:
     void *gt_pub_          = nullptr;
     void *clock_pub_       = nullptr;
     void *clock_sync_rep_  = nullptr;
+    void *cmd_wake_rx_     = nullptr;
+    void *cmd_wake_tx_     = nullptr;
     void *depth0_pub_      = nullptr;
     void *depth1_pub_      = nullptr;
     void *camera_rep_      = nullptr;
@@ -165,6 +175,7 @@ private:
     std::mutex people_truth_mtx_;
     std::mutex clock_pub_mtx_;
     std::mutex direct_imu_fault_mtx_;
+    std::mutex direct_imu_clock_mtx_;
     std::mutex depth0_pub_mtx_;
     std::mutex depth1_pub_mtx_;
     std::mutex camera0_pub_mtx_;
@@ -261,6 +272,10 @@ private:
 
     bool              embed_imu_{false};
     bool              enable_depth_{false};
+    bool              use_sim_time_clock_{false};
+    bool              lockstep_enabled_{false};
+    std::string       world_name_;
+    int64_t           step_dt_ns_{1000000LL};
     bool              expect_lidar0_{true};
     bool              expect_lidar1_{false};
     bool              expect_camera0_{false};
@@ -281,6 +296,14 @@ private:
     int64_t              last_forwarded_stamp_mono_ns_ = 0;
     int64_t                       sim_clock_period_ns_          = 10000000LL;
     int64_t                       last_sim_clock_sim_ns_        = -1;
+    std::atomic<int64_t>          latest_sim_ns_{0};
+    std::mutex                    sim_clock_step_mtx_;
+    std::condition_variable       sim_clock_step_cv_;
+    std::mutex                    cmd_drain_mtx_;
+    std::condition_variable       cmd_drain_cv_;
+    uint64_t                      cmd_drain_req_seq_{0u};
+    uint64_t                      cmd_drain_done_seq_{0u};
+    std::function<void(int64_t)>  direct_imu_clock_cb_;
     int64_t                       anchor_clock_sim_ns_          = 0;
     int64_t                       anchor_clock_mono_ns_         = 0;
     std::atomic<bool>             has_sim_clock_offset_{false};

@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <sstream>
 
 #include <gz/common/Console.hh>
@@ -220,6 +221,14 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     state_period_ns_   = static_cast<int64_t>(std::llround(1e9 / state_rate_hz_));
     next_state_sim_ns_ = 0;
     last_sim_ns_       = 0;
+    last_sim_ns_atomic_.store(0, std::memory_order_release);
+    use_sim_time_clock_             = (std::getenv("GAZEBO_SIM_USE_SIM_TIME_CLOCK") != nullptr &&
+                                       std::string(std::getenv("GAZEBO_SIM_USE_SIM_TIME_CLOCK")) == "1");
+    lockstep_preserve_cmd_on_pause_ = (std::getenv("GAZEBO_SIM_LOCKSTEP") != nullptr &&
+                                       std::string(std::getenv("GAZEBO_SIM_LOCKSTEP")) == "1");
+    if (sdf && sdf->HasElement("use_sim_time_clock")) use_sim_time_clock_ = sdf->Get<bool>("use_sim_time_clock");
+    if (sdf && sdf->HasElement("lockstep_preserve_cmd_on_pause"))
+        lockstep_preserve_cmd_on_pause_ = sdf->Get<bool>("lockstep_preserve_cmd_on_pause");
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
         sim_paused_ = false;
@@ -252,6 +261,7 @@ void Gzs1ArmPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentM
     sensor_model_.reset(rng_seed_);
     next_state_sim_ns_ = 0;
     last_sim_ns_       = 0;
+    last_sim_ns_atomic_.store(0, std::memory_order_release);
     for (std::size_t i = 0; i < joints_.size(); ++i)
     {
         ecm.SetComponentData<gz::sim::components::JointPositionReset>(joints_[i], {cfg_.init_pos_rad[i]});
@@ -277,7 +287,13 @@ void Gzs1ArmPlugin::onArmCmd(const gz::msgs::Bytes &msg)
         gzwarn << "[Gzs1ArmPlugin] refused arm_cmd: " << why << std::endl;
         return;
     }
-    if (!checkArmCmdFreshness(pkt.stamp_mono_ns, steadyNowNs(), why))
+    int64_t fresh_now_ns = steadyNowNs();
+    if (use_sim_time_clock_)
+    {
+        const int64_t s_ns = last_sim_ns_atomic_.load(std::memory_order_acquire);
+        fresh_now_ns       = s_ns > 0 ? s_ns : pkt.stamp_mono_ns;
+    }
+    if (!checkArmCmdFreshness(pkt.stamp_mono_ns, fresh_now_ns, why))
     {
         gzwarn << "[Gzs1ArmPlugin] dropped arm_cmd: " << why << std::endl;
         return;
@@ -285,7 +301,7 @@ void Gzs1ArmPlugin::onArmCmd(const gz::msgs::Bytes &msg)
     bool dropped_paused = false;
     {
         std::lock_guard<std::mutex> lock(cmd_mutex_);
-        if (sim_paused_)
+        if (sim_paused_ && !lockstep_preserve_cmd_on_pause_)
         {
             dropped_paused = true;
         }
@@ -304,8 +320,11 @@ void Gzs1ArmPlugin::onArmCmd(const gz::msgs::Bytes &msg)
 void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityComponentManager &ecm)
 {
     if (!configured_) return;
+    const int64_t sim_ns_pre = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    if (sim_ns_pre > 0) last_sim_ns_atomic_.store(sim_ns_pre, std::memory_order_release);
     if (info.paused)
     {
+        if (lockstep_preserve_cmd_on_pause_) return;
         std::lock_guard<std::mutex> lock(cmd_mutex_);
         sim_paused_ = true;
         pending_cmds_.clear();

@@ -26,8 +26,16 @@ void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
 
     std::lock_guard<std::mutex> lock(wheel_pub_mtx_);
     if (!wheel_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
-    wheel_forwarder_.forwardInto(raw, steadyNowNs(), wheel_send_buf_, sim_rate);
+    if (use_sim_time_clock_)
+    {
+        const int64_t stamp_ns = raw.sim_ns > 0 ? raw.sim_ns : latest_sim_ns_.load(std::memory_order_acquire);
+        wheel_forwarder_.forwardInto(raw, stamp_ns, wheel_send_buf_, 1.0, kGzs1HeaderFlagSimTime);
+    }
+    else
+    {
+        const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+        wheel_forwarder_.forwardInto(raw, steadyNowNs(), wheel_send_buf_, sim_rate);
+    }
     if (!wheel_send_buf_.empty())
     {
         zmq_send(wheel_pub_, wheel_send_buf_.data(), wheel_send_buf_.size(), ZMQ_DONTWAIT);
@@ -51,7 +59,11 @@ void GazeboSimLinkBridge::onGzArmState(const gz::msgs::Bytes &msg)
 
     std::lock_guard<std::mutex> lock(arm_pub_mtx_);
     if (!arm_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    encodeArmStateInto({0u, ++arm_seq_, steadyNowNs()}, p, arm_send_buf_);
+    const int64_t  stamp_ns = use_sim_time_clock_
+                                  ? (raw.sim_ns > 0 ? raw.sim_ns : latest_sim_ns_.load(std::memory_order_acquire))
+                                  : steadyNowNs();
+    const uint16_t flags    = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
+    encodeArmStateInto({0u, ++arm_seq_, stamp_ns, flags}, p, arm_send_buf_);
     if (!arm_send_buf_.empty()) zmq_send(arm_pub_, arm_send_buf_.data(), arm_send_buf_.size(), ZMQ_DONTWAIT);
 }
 
@@ -73,7 +85,11 @@ void GazeboSimLinkBridge::onGzGripperState(const gz::msgs::Bytes &msg)
 
     std::lock_guard<std::mutex> lock(gripper_pub_mtx_);
     if (!gripper_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    encodeGripperStateInto({0u, ++gripper_seq_, steadyNowNs()}, p, gripper_send_buf_);
+    const int64_t  stamp_ns = use_sim_time_clock_
+                                  ? (raw.sim_ns > 0 ? raw.sim_ns : latest_sim_ns_.load(std::memory_order_acquire))
+                                  : steadyNowNs();
+    const uint16_t flags    = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
+    encodeGripperStateInto({0u, ++gripper_seq_, stamp_ns, flags}, p, gripper_send_buf_);
     if (!gripper_send_buf_.empty())
     {
         zmq_send(gripper_pub_, gripper_send_buf_.data(), gripper_send_buf_.size(), ZMQ_DONTWAIT);
@@ -82,8 +98,8 @@ void GazeboSimLinkBridge::onGzGripperState(const gz::msgs::Bytes &msg)
 
 void GazeboSimLinkBridge::runCommandPollLoop()
 {
-    zmq_pollitem_t items[3]{};
-    int            kind[3]{};  // 0 = wheel, 1 = arm, 2 = gripper
+    zmq_pollitem_t items[4]{};
+    int            kind[4]{};  // 0 = wheel, 1 = arm, 2 = gripper, 3 = lockstep wake
     int            n_items = 0;
     if (wheel_cmd_sub_)
     {
@@ -100,6 +116,11 @@ void GazeboSimLinkBridge::runCommandPollLoop()
         items[n_items] = {gripper_cmd_sub_, 0, ZMQ_POLLIN, 0};
         kind[n_items++] = 2;
     }
+    if (cmd_wake_rx_)
+    {
+        items[n_items] = {cmd_wake_rx_, 0, ZMQ_POLLIN, 0};
+        kind[n_items++] = 3;
+    }
     if (n_items == 0) return;
 
     while (!cmd_poll_stop_.load(std::memory_order_acquire) &&
@@ -112,21 +133,41 @@ void GazeboSimLinkBridge::runCommandPollLoop()
             if (zmq_errno() == EINTR) continue;
             break;
         }
-        if (rc == 0) continue;
         if (cmd_poll_stop_.load(std::memory_order_acquire) ||
             shutting_down_.load(std::memory_order_acquire))
         {
             break;
         }
-        for (int i = 0; i < n_items; ++i)
+        bool woke_for_drain = false;
+        if (rc > 0)
         {
-            if (!(items[i].revents & ZMQ_POLLIN)) continue;
-            if (kind[i] == 0)
-                pollWheelCommands();
-            else if (kind[i] == 1)
-                pollArmCommands();
-            else if (kind[i] == 2)
-                pollGripperCommands();
+            for (int i = 0; i < n_items; ++i)
+            {
+                if (!(items[i].revents & ZMQ_POLLIN)) continue;
+                if (kind[i] == 0)
+                    pollWheelCommands();
+                else if (kind[i] == 1)
+                    pollArmCommands();
+                else if (kind[i] == 2)
+                    pollGripperCommands();
+                else if (kind[i] == 3)
+                {
+                    uint8_t sink[16];
+                    while (zmq_recv(cmd_wake_rx_, sink, sizeof(sink), ZMQ_DONTWAIT) >= 0) {}
+                    woke_for_drain = true;
+                }
+            }
+        }
+        if (woke_for_drain)
+        {
+            if (wheel_cmd_sub_) pollWheelCommands();
+            if (arm_cmd_sub_) pollArmCommands();
+            if (gripper_cmd_sub_) pollGripperCommands();
+            {
+                std::lock_guard<std::mutex> dlock(cmd_drain_mtx_);
+                cmd_drain_done_seq_ = cmd_drain_req_seq_;
+            }
+            cmd_drain_cv_.notify_all();
         }
     }
 }
@@ -164,8 +205,10 @@ void GazeboSimLinkBridge::runWheelCmdTraceWriterLoop()
 void GazeboSimLinkBridge::pollWheelCommands()
 {
     if (!wheel_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    const int64_t         now_mono_ns = steadyNowNs();
-    WheelCmdDrainSelector selector(now_mono_ns, default_watchdog_ms_, last_forwarded_stamp_mono_ns_);
+    const int64_t         now_mono_ns   = steadyNowNs();
+    const int64_t         sim_now_ns    = latest_sim_ns_.load(std::memory_order_acquire);
+    const int64_t         fresh_now_ns  = use_sim_time_clock_ ? (sim_now_ns > 0 ? sim_now_ns : 1LL) : now_mono_ns;
+    WheelCmdDrainSelector selector(fresh_now_ns, default_watchdog_ms_, last_forwarded_stamp_mono_ns_);
     const bool            trace_on = wheel_cmd_trace_enabled_;
     if (trace_on) wheel_cmd_trace_batch_.clear();
     int selected_trace_idx = -1;
@@ -285,7 +328,8 @@ void GazeboSimLinkBridge::pollWheelCommands()
 void GazeboSimLinkBridge::pollArmCommands()
 {
     if (!arm_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    const int64_t now_mono_ns = steadyNowNs();
+    const int64_t sim_now_ns   = latest_sim_ns_.load(std::memory_order_acquire);
+    const int64_t now_mono_ns  = use_sim_time_clock_ ? (sim_now_ns > 0 ? sim_now_ns : 1LL) : steadyNowNs();
     for (int drained = 0; drained < 64; ++drained)
     {
         zmq_msg_t zmsg;
@@ -327,7 +371,8 @@ void GazeboSimLinkBridge::pollArmCommands()
 void GazeboSimLinkBridge::pollGripperCommands()
 {
     if (!gripper_cmd_sub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    const int64_t now_mono_ns = steadyNowNs();
+    const int64_t sim_now_ns  = latest_sim_ns_.load(std::memory_order_acquire);
+    const int64_t now_mono_ns = use_sim_time_clock_ ? (sim_now_ns > 0 ? sim_now_ns : 1LL) : steadyNowNs();
     for (int drained = 0; drained < 64; ++drained)
     {
         zmq_msg_t zmsg;
