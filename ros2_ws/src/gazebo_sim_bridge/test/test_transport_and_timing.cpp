@@ -3035,14 +3035,14 @@ TEST_F(Ros2Fixture, ImuNoiseDelayNodeSimTimeClockReleasesOnAdvanceSimClockWithZe
         rclcpp::Parameter("accel_bias_rw_std", 0.0),
         rclcpp::Parameter("gyro_bias_rw_std", 0.0),
     });
-    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(opt);
-
     std::mutex                          mtx;
     std::vector<sensor_msgs::msg::Imu>  out;
-    imu_node->setDirectImuCallback([&](const sensor_msgs::msg::Imu &msg) {
-        std::lock_guard<std::mutex> lock(mtx);
-        out.push_back(msg);
-    });
+    auto imu_node = std::make_shared<gazebo_sim_bridge::ImuNoiseDelayNode>(
+        opt,
+        [&](const sensor_msgs::msg::Imu &msg) {
+            std::lock_guard<std::mutex> lock(mtx);
+            out.push_back(msg);
+        });
 
     const auto t0 = std::chrono::steady_clock::now();
     for (int i = 1; i <= 10; ++i)
