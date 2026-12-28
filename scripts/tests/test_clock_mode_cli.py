@@ -49,6 +49,10 @@ class ClockModeCliAndWorldRtfTests(unittest.TestCase):
             world_setup.patch_world_physics_rtf(sdf, -1.0)
 
     def test_gpu_lidar_composer_parses_sim_time_clock_flag(self) -> None:
+        try:
+            import numpy  # noqa: F401
+        except ModuleNotFoundError:
+            self.skipTest("numpy is provided inside the simulator container")
         scripts_dir = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts"
         if str(scripts_dir) not in sys.path:
             sys.path.insert(0, str(scripts_dir))
