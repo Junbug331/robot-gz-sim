@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <ostream>
 
 #include <gz/common/Console.hh>
@@ -318,6 +319,24 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
     {
         const double raw = sdf->Get<double>("wheel_drag_bias_right_nm");
         if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_drag_bias_right_nm = raw;
+    }
+    if (sdf->HasElement("use_sim_time_clock"))
+    {
+        cfg.use_sim_time_clock = sdf->Get<bool>("use_sim_time_clock");
+    }
+    else if (const char *env = std::getenv("GAZEBO_SIM_USE_SIM_TIME_CLOCK"))
+    {
+        bool parsed = false;
+        if (parseBoolFaultToken(env, parsed)) cfg.use_sim_time_clock = parsed;
+    }
+    if (sdf->HasElement("lockstep_preserve_cmd_on_pause"))
+    {
+        cfg.lockstep_preserve_cmd_on_pause = sdf->Get<bool>("lockstep_preserve_cmd_on_pause");
+    }
+    else if (const char *env = std::getenv("GAZEBO_SIM_LOCKSTEP"))
+    {
+        bool parsed = false;
+        if (parseBoolFaultToken(env, parsed)) cfg.lockstep_preserve_cmd_on_pause = parsed;
     }
 }
 

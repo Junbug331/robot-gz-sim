@@ -22,6 +22,7 @@ def build_ros2_adapter_params(
     enable_arm: bool,
     enable_gripper: bool,
     initial_lift_height_m: float = 0.0,
+    use_sim_time_clock: bool = False,
     topic_prefix: str = "",
     frame_prefix: str = "",
     odom_frame: str = "odom",
@@ -51,6 +52,7 @@ def build_ros2_adapter_params(
         "lift_joint": lift_joint,
         "gz_lift_state_topic": gz_lift_topic,
         "initial_lift_height_m": float(initial_lift_height_m),
+        "use_sim_time_clock": bool(use_sim_time_clock),
         "has_depth": bool(kinematics["has_depth"]),
         "depth0_frame": str(kinematics.get("depth0_frame", "front_d455_depth_optical_frame")),
         "depth1_frame": str(kinematics.get("depth1_frame", "back_d455_depth_optical_frame")),
@@ -89,17 +91,23 @@ def build_gzs1_link_bridge_node(
         )
     front_depth_cfg = kinematics["front_depth"]
     back_depth_cfg = kinematics["back_depth"]
+    use_sim_time_clock = bool(sensor_opts.get("use_sim_time_clock", False))
+    lockstep_enabled = bool(sensor_opts.get("lockstep_enabled", False))
     link_bridge_params = {
         "bind_host": sensor_opts["bind_host"],
         "enable_lidar_0": not sensor_opts["use_gpu_lidar"],
         "enable_lidar_1": (not sensor_opts["use_gpu_lidar"]) and (sensor_opts["enable_lidar_1"].lower() == "true"),
         "lidar0_ipc_endpoint": str(sensor_opts.get("lidar0_ipc_endpoint", "") or ""),
         "lidar1_ipc_endpoint": str(sensor_opts.get("lidar1_ipc_endpoint", "") or ""),
-        "imu_uses_sim_time_stamp": bool(sensor_opts.get("use_ros2", False)),
-        "imu_rate_scaled_upstream": not bool(sensor_opts.get("use_ros2", False)),
+        "imu_uses_sim_time_stamp": bool(sensor_opts.get("use_ros2", False)) or use_sim_time_clock,
+        "imu_rate_scaled_upstream": not (bool(sensor_opts.get("use_ros2", False)) or use_sim_time_clock),
+        "use_sim_time_clock": use_sim_time_clock,
+        "lockstep_enabled": lockstep_enabled,
+        "world_name": str(sensor_opts.get("world_name", "default") or "default"),
+        "step_dt_ns": int(sensor_opts.get("step_dt_ns", 1000000)),
         "enable_arm": sensor_opts["enable_arm"].lower() == "true",
         "enable_gripper": sensor_opts["enable_gripper"].lower() == "true",
-        "enable_sim_clock": sensor_opts["enable_sim_clock"],
+        "enable_sim_clock": sensor_opts["enable_sim_clock"] or use_sim_time_clock,
         "enable_depth": sensor_opts["enable_depth"],
         "enable_depth_0": front_depth_cfg["present"],
         "enable_depth_1": back_depth_cfg["present"],
@@ -213,6 +221,21 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("sim_backend", default_value="cli"),
         DeclareLaunchArgument("sim_seed", default_value="0"),
         DeclareLaunchArgument("enable_sim_clock", default_value="false"),
+        DeclareLaunchArgument(
+            "clock_mode",
+            default_value="wall",
+            description="Clock pacing mode: wall (default 1x wall-stamped), fast_forward (pure sim-time, optional sim_speed), or lockstep (pure sim-time + GZST step RPC).",
+        ),
+        DeclareLaunchArgument(
+            "sim_speed",
+            default_value="",
+            description="Target real_time_factor for clock_mode:=fast_forward (0 = unthrottled max CPU speed; empty = 0 in fast_forward/lockstep).",
+        ),
+        DeclareLaunchArgument(
+            "step_dt_ns",
+            default_value="1000000",
+            description="Simulated physics step size in nanoseconds reported by lockstep GZST step control (default 1 ms).",
+        ),
         DeclareLaunchArgument("depth_source", default_value="analytic"),
         DeclareLaunchArgument("enable_depth", default_value="false"),
         DeclareLaunchArgument("enable_gpu_depth", default_value="false"),

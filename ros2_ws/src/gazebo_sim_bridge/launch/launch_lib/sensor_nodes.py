@@ -114,6 +114,40 @@ def resolve_sensor_options(
 ) -> dict:
     """Resolve and validate depth, camera, LiDAR, IMU, and spawn-related launch arguments."""
     enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
+    clock_mode = (_read_optional_arg(context, "clock_mode", LaunchConfiguration) or "wall").strip().lower()
+    if clock_mode not in ("wall", "fast_forward", "lockstep"):
+        raise RuntimeError(f"invalid clock_mode '{clock_mode}' (expected wall|fast_forward|lockstep)")
+    sim_speed_raw = _read_optional_arg(context, "sim_speed", LaunchConfiguration).strip()
+    step_dt_ns_raw = _read_optional_arg(context, "step_dt_ns", LaunchConfiguration).strip() or "1000000"
+    if not _ASCII_DIGITS_RE.fullmatch(step_dt_ns_raw) or int(step_dt_ns_raw, 10) <= 0:
+        raise RuntimeError(f"invalid step_dt_ns '{step_dt_ns_raw}' (expected positive integer)")
+    step_dt_ns = int(step_dt_ns_raw, 10)
+    use_sim_time_clock = clock_mode in ("fast_forward", "lockstep")
+    lockstep_enabled = clock_mode == "lockstep"
+    if use_sim_time_clock:
+        enable_sim_clock = True
+    target_real_time_factor: float | None = None
+    if clock_mode == "lockstep":
+        target_real_time_factor = 0.0
+    elif clock_mode == "fast_forward":
+        if not sim_speed_raw:
+            target_real_time_factor = 0.0
+        else:
+            try:
+                target_real_time_factor = float(sim_speed_raw)
+            except ValueError as exc:
+                raise RuntimeError(f"invalid sim_speed '{sim_speed_raw}' (expected finite float >= 0)") from exc
+            if not math.isfinite(target_real_time_factor) or target_real_time_factor < 0.0:
+                raise RuntimeError(f"invalid sim_speed '{sim_speed_raw}' (expected finite float >= 0)")
+    elif sim_speed_raw:
+        try:
+            wall_spd = float(sim_speed_raw)
+        except ValueError as exc:
+            raise RuntimeError(f"invalid sim_speed '{sim_speed_raw}' (expected finite float >= 0)") from exc
+        if not math.isfinite(wall_spd) or wall_spd < 0.0:
+            raise RuntimeError(f"invalid sim_speed '{sim_speed_raw}' (expected finite float >= 0)")
+        if abs(wall_spd - 1.0) > 1e-9:
+            raise RuntimeError("sim_speed != 1.0 requires clock_mode:=fast_forward")
     enable_depth = LaunchConfiguration("enable_depth").perform(context).strip().lower() == "true"
     enable_gpu_depth_raw = LaunchConfiguration("enable_gpu_depth").perform(context).strip().lower()
     if enable_gpu_depth_raw not in ("", "false", "true"):
@@ -242,6 +276,11 @@ def resolve_sensor_options(
         "realism_overrides": realism_ov,
         "wrist_camera_model": wrist_camera_model,
         "enable_sim_clock": enable_sim_clock,
+        "clock_mode": clock_mode,
+        "use_sim_time_clock": use_sim_time_clock,
+        "lockstep_enabled": lockstep_enabled,
+        "target_real_time_factor": target_real_time_factor,
+        "step_dt_ns": step_dt_ns,
         "enable_depth": enable_depth,
         "depth_source": depth_source,
         "is_rendered_depth": is_rendered_depth,
@@ -376,6 +415,7 @@ def build_imu_params(
     imu_latency_s: str,
     *,
     use_sim_time_stamp: bool = False,
+    use_sim_time_clock: bool = False,
     secondary_output_topic: str = "",
     frame_prefix: str = "",
     raw_gz_topic: str = "",
@@ -404,14 +444,16 @@ def build_imu_params(
     wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
     wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
     lift_topic = str(kinematics.get("gz_lift_state_topic", "")) if kinematics else ""
+    eff_sim_stamp = bool(use_sim_time_stamp) or bool(use_sim_time_clock)
     imu_params = {
         "noise_seed": int(derived_seeds["imu_model"]),
         "jitter_seed": int(derived_seeds["imu_jitter"]),
         "stamp_latency_s": float(imu_latency_s),
         "latency_jitter_s": defaults["imu_latency_jitter_s"],
         "delivery_jitter_std_s": delivery_jitter,
-        "use_sim_time_stamp": bool(use_sim_time_stamp),
-        "host_clock_rate_scale": not bool(use_sim_time_stamp),
+        "use_sim_time_stamp": eff_sim_stamp,
+        "use_sim_time_clock": bool(use_sim_time_clock),
+        "host_clock_rate_scale": not eff_sim_stamp,
         "accel_noise_std_mps2": _opt_float("imu_accel_noise_std_mps2", defaults["imu_accel_noise_std_mps2"]),
         "gyro_noise_std_rad_s": _opt_float("imu_gyro_noise_std_rad_s", defaults["imu_gyro_noise_std_rad_s"]),
         "accel_bias_rw_std": accel_rw,
@@ -456,6 +498,7 @@ def build_imu_node(
     *,
     Node,
     use_sim_time_stamp: bool = False,
+    use_sim_time_clock: bool = False,
     secondary_output_topic: str = "",
     frame_prefix: str = "",
     raw_gz_topic: str = "",
@@ -469,6 +512,7 @@ def build_imu_node(
         derived_seeds,
         imu_latency_s,
         use_sim_time_stamp=use_sim_time_stamp,
+        use_sim_time_clock=use_sim_time_clock,
         secondary_output_topic=secondary_output_topic,
         frame_prefix=frame_prefix,
         raw_gz_topic=raw_gz_topic,
@@ -754,6 +798,8 @@ def build_gpu_lidar_actions(
             cmd.append("--no-lone-ghost-world-anchored")
         if eff_ghost_log:
             cmd.extend(["--ghost-log-path", eff_ghost_log])
+        if sensor_opts.get("use_sim_time_clock", False):
+            cmd.append("--use-sim-time-clock")
         if lspec["upside_down"]:
             cmd.append("--upside-down")
         if lspec["sim_view_deg"]:

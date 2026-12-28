@@ -71,6 +71,7 @@ struct Header
 };
 
 inline constexpr uint16_t kHeaderFlagAcquisitionTimeValid = 1u << 0;
+inline constexpr uint16_t kHeaderFlagSimTime              = 1u << 1;
 
 struct FrameOrigin
 {

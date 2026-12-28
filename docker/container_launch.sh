@@ -35,6 +35,8 @@ ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"
 ENABLE_GRIPPER="${GAZEBO_SIM_ENABLE_GRIPPER:-0}"
 ENABLE_CAMERAS="${GAZEBO_SIM_ENABLE_CAMERAS:-0}"
 ENABLE_SIM_CLOCK="${GAZEBO_SIM_ENABLE_SIM_CLOCK:-0}"
+CLOCK_MODE="${GAZEBO_SIM_CLOCK_MODE:-wall}"
+SIM_SPEED="${GAZEBO_SIM_SPEED:-}"
 ENABLE_DEPTH="${GAZEBO_SIM_ENABLE_DEPTH:-0}"
 LIDAR_BACKEND="${GAZEBO_SIM_LIDAR_BACKEND:-swept}"
 NATIVE_LIDAR_IPC="${GAZEBO_SIM_NATIVE_LIDAR_IPC:-0}"
@@ -488,15 +490,25 @@ PY
     HAS_SIM_SEED_ARG=0
     HAS_TRANSPORT_ARG=0
     HAS_REALISM_ARG=0
+    HAS_CLOCK_MODE_ARG=0
+    HAS_SIM_SPEED_ARG=0
     for _a in "$@"; do
         case "$_a" in
             sim_seed:=*) HAS_SIM_SEED_ARG=1 ;;
             transport_mode:=*) HAS_TRANSPORT_ARG=1 ;;
             realism:=*) HAS_REALISM_ARG=1 ;;
+            clock_mode:=*) HAS_CLOCK_MODE_ARG=1 ;;
+            sim_speed:=*) HAS_SIM_SPEED_ARG=1 ;;
         esac
     done
     if [ "$HAS_SIM_SEED_ARG" -eq 0 ]; then
         LAUNCH_EXTRA+=("sim_seed:=${SIM_SEED}")
+    fi
+    if [ "$HAS_CLOCK_MODE_ARG" -eq 0 ] && [ "$CLOCK_MODE" != "wall" ]; then
+        LAUNCH_EXTRA+=("clock_mode:=${CLOCK_MODE}")
+    fi
+    if [ "$HAS_SIM_SPEED_ARG" -eq 0 ] && [ -n "$SIM_SPEED" ]; then
+        LAUNCH_EXTRA+=("sim_speed:=${SIM_SPEED}")
     fi
     SIM_TRANSPORT="${GAZEBO_SIM_TRANSPORT:-gzs1}"
     if [ "$HAS_TRANSPORT_ARG" -eq 0 ] && [ "$SIM_TRANSPORT" != "gzs1" ]; then

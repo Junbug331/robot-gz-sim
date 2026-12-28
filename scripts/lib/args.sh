@@ -41,6 +41,8 @@ init_sim_defaults() {
     DEPTH_MODE_EXPLICIT=0
     EXPLICIT_DEPTH_SOURCE=""
     ENABLE_SIM_CLOCK=0
+    CLOCK_MODE="${GAZEBO_SIM_CLOCK_MODE:-wall}"
+    SIM_SPEED="${GAZEBO_SIM_SPEED:-}"
     CAN_LIFT_DECK=0
     SIM_SLOT="${GAZEBO_SIM_SLOT:-${BUILDPOOL_SIM_SLOT:-0}}"
     CPUSET_CPUS="${GAZEBO_SIM_CPUSET_CPUS:-${GZ_SIM_CPUSET:-${BUILDPOOL_SIM_CPUSET:-}}}"
@@ -117,6 +119,8 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-gpu-depth         Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (requires GPU)
   --depth-mode <mode>        Depth camera backend: auto, cpu (analytic), or gpu (OGRE2 stereo depth)
   --enable-sim-clock         Relay the simulated clock in single-robot mode (26549)
+  --clock-mode <mode>        Clock pacing mode: wall (default 1x), fast_forward (pure sim-time), or lockstep (pure sim-time + GZST step RPC on 26594)
+  --sim-speed <float>        Target real-time factor for --clock-mode fast_forward (0 = max CPU speed, default in fast_forward/lockstep)
   --enable-arm               Enable optional physics manipulator arm and relay ports 26582/26583
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
@@ -207,6 +211,8 @@ parse_sim_args() {
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
             --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+            --clock-mode) require_arg "$1" "${2:-}"; CLOCK_MODE="${2,,}"; shift 2 ;;
+            --sim-speed) require_arg "$1" "${2:-}"; SIM_SPEED="$2"; shift 2 ;;
             --enable-arm) ENABLE_ARM=1; shift ;;
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
@@ -327,6 +333,19 @@ validate_sim_args() {
         exit 2
     fi
 
+    case "$CLOCK_MODE" in
+        wall|fast_forward|lockstep) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --clock-mode '${CLOCK_MODE}' (expected wall|fast_forward|lockstep)" >&2; exit 2 ;;
+    esac
+    if [ -n "$SIM_SPEED" ]; then
+        if ! [[ "$SIM_SPEED" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+            echo "[run_gazebo_sim] REFUSED: --sim-speed must be a finite non-negative number (got '${SIM_SPEED}')" >&2; exit 2
+        fi
+        if [ "$CLOCK_MODE" = "wall" ] && [ "$SIM_SPEED" != "1" ] && [ "$SIM_SPEED" != "1.0" ]; then
+            echo "[run_gazebo_sim] REFUSED: --sim-speed '${SIM_SPEED}' requires --clock-mode fast_forward" >&2; exit 2
+        fi
+    fi
+
     local transport_mode="$TRANSPORT_MODE" arg value enabled
     if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
         for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
@@ -381,8 +400,23 @@ validate_sim_args() {
                         *) echo "[run_gazebo_sim] REFUSED: expected true, false, or auto for $arg" >&2; exit 2 ;;
                     esac ;;
                 transport_mode) transport_mode="${value,,}" ;;
+                clock_mode)
+                    case "${value,,}" in
+                        wall|fast_forward|lockstep) CLOCK_MODE="${value,,}" ;;
+                        *) echo "[run_gazebo_sim] REFUSED: unsupported clock_mode '${value}' (expected wall|fast_forward|lockstep)" >&2; exit 2 ;;
+                    esac ;;
+                sim_speed)
+                    if [ -n "$value" ] && ! [[ "$value" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+                        echo "[run_gazebo_sim] REFUSED: sim_speed must be a finite non-negative number (got '${value}')" >&2; exit 2
+                    fi
+                    SIM_SPEED="$value" ;;
             esac
         done
+    fi
+    if [ "$CLOCK_MODE" != "wall" ]; then
+        if [ "$transport_mode" = "gzs1" ] || [ "$transport_mode" = "both" ]; then
+            ENABLE_SIM_CLOCK=1
+        fi
     fi
     if [ "$ENABLE_GPU_DEPTH" -eq 1 ] && [ "$ENABLE_DEPTH" -eq 0 ]; then
         echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with enable_depth:=false" >&2; exit 2

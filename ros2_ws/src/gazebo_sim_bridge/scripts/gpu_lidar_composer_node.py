@@ -18,7 +18,18 @@ from gpu_lidar_composer_util import (
     scale_beam_offsets_us_for_host_clock,
     scale_scan_duration_ns_for_host_clock,
 )
-from gzs1_wire import encode_lidar_scan, mono_ns
+from gzs1_wire import (
+    GZS1_HEADER_FLAG_ACQ_TIME_VALID,
+    GZS1_HEADER_FLAG_SIM_TIME,
+    encode_lidar_scan,
+    mono_ns,
+)
+
+
+def _parse_bool(val: object) -> bool:
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() in ("1", "true", "yes", "on")
 
 
 def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
@@ -51,7 +62,7 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         range_noise_per_m=args.range_noise_per_m,
         wall_texture_std_m=args.wall_texture_std_m,
         wall_texture_corr_len_m=args.wall_texture_corr_len_m,
-        range_scatter_hump_enabled=parse_bool(args.range_scatter_hump_enabled),
+        range_scatter_hump_enabled=_parse_bool(args.range_scatter_hump_enabled),
         range_scatter_hump_peak_std_m=args.range_scatter_hump_peak_std_m,
         range_scatter_hump_peak_range_m=args.range_scatter_hump_peak_range_m,
         range_scatter_hump_log_width=args.range_scatter_hump_log_width,
@@ -260,25 +271,44 @@ def run_ros2_node(args: argparse.Namespace, composer_cls: type) -> int:
                 pub.publish(out_msg)
 
             if zmq_pub is not None:
-                end_mono_ns = mono_ns()
-                host_dur_ns = scale_scan_duration_ns_for_host_clock(dur_ns, sim_rate)
-                host_offsets_us = scale_beam_offsets_us_for_host_clock(composed.offsets_us, sim_rate)
-                start_mono_ns = end_mono_ns - host_dur_ns
-                frame = encode_lidar_scan(
-                    composed.sensor_id,
-                    self._seq,
-                    end_mono_ns,
-                    start_mono_ns,
-                    end_mono_ns,
-                    composed.angle_min_rad,
-                    composed.angle_increment_rad,
-                    composed.range_min_m,
-                    composed.range_max_m,
-                    composed.sweep_direction,
-                    composed.ranges_m,
-                    composed.intensities,
-                    host_offsets_us,
-                )
+                if getattr(args, "use_sim_time_clock", False):
+                    hdr_flags = GZS1_HEADER_FLAG_ACQ_TIME_VALID | GZS1_HEADER_FLAG_SIM_TIME
+                    frame = encode_lidar_scan(
+                        composed.sensor_id,
+                        self._seq,
+                        composed.sim_end_ns,
+                        composed.sim_start_ns,
+                        composed.sim_end_ns,
+                        composed.angle_min_rad,
+                        composed.angle_increment_rad,
+                        composed.range_min_m,
+                        composed.range_max_m,
+                        composed.sweep_direction,
+                        composed.ranges_m,
+                        composed.intensities,
+                        composed.offsets_us,
+                        flags=hdr_flags,
+                    )
+                else:
+                    end_mono_ns = mono_ns()
+                    host_dur_ns = scale_scan_duration_ns_for_host_clock(dur_ns, sim_rate)
+                    host_offsets_us = scale_beam_offsets_us_for_host_clock(composed.offsets_us, sim_rate)
+                    start_mono_ns = end_mono_ns - host_dur_ns
+                    frame = encode_lidar_scan(
+                        composed.sensor_id,
+                        self._seq,
+                        end_mono_ns,
+                        start_mono_ns,
+                        end_mono_ns,
+                        composed.angle_min_rad,
+                        composed.angle_increment_rad,
+                        composed.range_min_m,
+                        composed.range_max_m,
+                        composed.sweep_direction,
+                        composed.ranges_m,
+                        composed.intensities,
+                        host_offsets_us,
+                    )
                 try:
                     zmq_pub.send(frame, zmq.NOBLOCK)
                 except zmq.Again:

@@ -604,5 +604,6 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--lone-ghost-intensity", type=float, default=46500.0)
     parser.add_argument("--no-lone-ghost-world-anchored", action="store_true")
     parser.add_argument("--ghost-log-path", default="")
+    parser.add_argument("--use-sim-time-clock", action="store_true")
     parser.add_argument("--seed", type=int, default=1398228304)
     return parser

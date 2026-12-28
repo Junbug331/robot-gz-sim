@@ -233,8 +233,11 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
     {
         resetState(&ecm);
     }
+    const int64_t sim_ns_pre = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    if (sim_ns_pre > 0) last_sim_ns_atomic_.store(sim_ns_pre, std::memory_order_release);
     if (info.paused)
     {
+        if (cfg_.lockstep_preserve_cmd_on_pause) return;
         {
             std::lock_guard<std::mutex> lock(cmd_mutex_);
             sim_paused_       = true;
@@ -312,8 +315,9 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
     {
         const WatchdogClampResult pending_wd = clampWatchdogMs(pending_snap.watchdog_ms, cfg_.default_watchdog_ms);
         std::string               stale_why;
+        const int64_t             fresh_now_ns = cfg_.use_sim_time_clock ? sim_ns : steadyNowNs();
         const WireFreshnessResult freshness =
-            checkWireCommandFreshness(pending_snap.stamp_mono_ns, steadyNowNs(), pending_wd.effective_ms, stale_why);
+            checkWireCommandFreshness(pending_snap.stamp_mono_ns, fresh_now_ns, pending_wd.effective_ms, stale_why);
         if (freshness.fresh)
         {
             active_cmd_      = pending_snap;
@@ -563,6 +567,7 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     active_cmd_                = CommandState{};
     last_state_ns_             = 0;
     last_cmd_sim_ns_           = 0;
+    last_sim_ns_atomic_.store(0, std::memory_order_release);
     last_clamped_req_ms_       = 0u;
     last_applied_enabled_      = false;
     was_active_                = false;

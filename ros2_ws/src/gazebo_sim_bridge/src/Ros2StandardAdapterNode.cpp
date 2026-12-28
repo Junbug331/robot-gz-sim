@@ -38,6 +38,7 @@ Ros2StandardAdapterNode::Ros2StandardAdapterNode(const rclcpp::NodeOptions &opti
     enable_arm_                = declare_parameter<bool>("enable_arm", false);
     enable_gripper_            = declare_parameter<bool>("enable_gripper", false);
     has_depth_                 = declare_parameter<bool>("has_depth", false);
+    use_sim_time_clock_        = declare_parameter<bool>("use_sim_time_clock", false);
     const int    raw_wd        = declare_parameter<int>("default_watchdog_ms", 400);
     const int    depth_w       = declare_parameter<int>("depth_width", 64);
     const int    depth_h       = declare_parameter<int>("depth_height", 48);
@@ -190,7 +191,7 @@ void Ros2StandardAdapterNode::onCmdVel(const geometry_msgs::msg::Twist::SharedPt
     pkt.right_vel_rad_s    = wheel_cmd.right_vel_rad_s;
     pkt.accel_limit_rad_s2 = 0.0;  // Use robot plugin default accel limit
     pkt.decel_limit_rad_s2 = 0.0;  // Use robot plugin default decel limit
-    pkt.stamp_mono_ns      = steadyNowNs();
+    pkt.stamp_mono_ns      = use_sim_time_clock_ ? latest_sim_ns_.load(std::memory_order_acquire) : steadyNowNs();
 
     gz::msgs::Bytes out;
     out.set_data(gazebo_sim::encodePluginWheelCmd(pkt));
@@ -239,7 +240,8 @@ void Ros2StandardAdapterNode::onArmTrajectory(const trajectory_msgs::msg::JointT
 
     gazebo_sim::PluginArmCmdPacket move_pkt{};
     std::string                    why;
-    const int64_t                  now_ns = steadyNowNs();
+    const int64_t                  now_ns =
+        use_sim_time_clock_ ? latest_sim_ns_.load(std::memory_order_acquire) : steadyNowNs();
     if (!gazebo_sim::buildArmMoveFromJointTrajectory(arm_traj_cfg_, msg->joint_names, last_pt.positions, cur_pos, t_s,
                                                      now_ns, move_pkt, why))
     {
@@ -269,6 +271,7 @@ void Ros2StandardAdapterNode::onGzArmState(const gz::msgs::Bytes &msg)
     if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
     gazebo_sim::PluginArmStatePacket pkt;
     if (!gazebo_sim::decodePluginArmState(msg.data(), pkt)) return;
+    if (pkt.sim_ns > 0) latest_sim_ns_.store(pkt.sim_ns, std::memory_order_release);
     std::lock_guard<std::mutex> lock(state_mtx_);
     last_arm_pos_ = std::move(pkt.pos_rad);
     last_arm_vel_ = std::move(pkt.vel_rad_s);
@@ -316,6 +319,7 @@ void Ros2StandardAdapterNode::onGzWheelState(const gz::msgs::Bytes &msg)
     if (shutting_down_.load(std::memory_order_acquire) || !rclcpp::ok()) return;
     gazebo_sim::PluginWheelStatePacket pkt;
     if (!gazebo_sim::decodePluginWheelState(msg.data(), pkt)) return;
+    if (pkt.sim_ns > 0) latest_sim_ns_.store(pkt.sim_ns, std::memory_order_release);
 
     gazebo_sim::Ros2OdomEstimate est{};
     std::vector<double>          arm_pos, arm_vel, arm_eff;

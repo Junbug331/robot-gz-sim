@@ -126,6 +126,8 @@ assemble_docker_run_args() {
         -e "GAZEBO_SIM_ENABLE_DEPTH=${ENABLE_DEPTH}"
         -e "GAZEBO_SIM_DEPTH_MODE=${RESOLVED_DEPTH_MODE}"
         -e "GAZEBO_SIM_ENABLE_SIM_CLOCK=${ENABLE_SIM_CLOCK}"
+        -e "GAZEBO_SIM_CLOCK_MODE=${CLOCK_MODE}"
+        -e "GAZEBO_SIM_SPEED=${SIM_SPEED}"
         -e "GAZEBO_SIM_ENABLE_ARM=${ENABLE_ARM}"
         -e "GAZEBO_SIM_ENABLE_GRIPPER=${ENABLE_GRIPPER}"
         -e "GAZEBO_SIM_ENABLE_CAMERAS=${ENABLE_CAMERAS}"
@@ -353,7 +355,7 @@ print_dry_run_summary() {
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
         joystick_summary="joystick=on joystick_device=${JOYSTICK_DEVICE}"
     fi
-    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} lidar_backend=${LIDAR_BACKEND} native_lidar_ipc=${NATIVE_LIDAR_IPC} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} slot=${SIM_SLOT} cpuset=${CPUSET_CPUS:-none} ${joystick_summary}"
+    echo "DRY_RUN: PASS version=${MODULE_VERSION} protocol_version=${EXPECTED_PROTOCOL_VERSION} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} clock_mode=${CLOCK_MODE} sim_speed=${SIM_SPEED:-auto} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} renderer=\"${GPU_RENDERER}\" world=${WORLD_HOST_PATH:-$WORLD_CONT_PATH} robot=${ROBOT_STEM} lidar_backend=${LIDAR_BACKEND} native_lidar_ipc=${NATIVE_LIDAR_IPC} x11_kind=${X11_KIND} expose_gt=${EXPOSE_GT} depth_mode=${RESOLVED_DEPTH_MODE} rmw=${RMW_ARG} seed=${SIM_SEED} slot=${SIM_SLOT} cpuset=${CPUSET_CPUS:-none} ${joystick_summary}"
     if [ -n "$XAUTH_FILE" ]; then
         echo "DRY_RUN_XAUTH: per-run mode=0600 single-entry file=${XAUTH_FILE} mount=/run/gazebo_sim_xauth:ro (content never logged; zero xhost calls)"
     fi

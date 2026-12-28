@@ -368,4 +368,15 @@ if(GAZEBO_SIM_BUILD_TESTS)
     )
     target_link_libraries(test_arm_self_collision_guard PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_arm_self_collision_guard_test COMMAND test_arm_self_collision_guard)
+
+    add_executable(test_sim_clock_and_lockstep
+        tests/test_sim_clock_and_lockstep.cpp
+    )
+    target_compile_features(test_sim_clock_and_lockstep PRIVATE cxx_std_17)
+    target_include_directories(test_sim_clock_and_lockstep PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_sim_clock_and_lockstep PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_clock_and_lockstep_test COMMAND test_sim_clock_and_lockstep)
 endif()

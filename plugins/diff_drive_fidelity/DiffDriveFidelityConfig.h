@@ -101,6 +101,10 @@ struct DiffDriveFidelityConfig
     double standstill_integrator_tau_s = 0.20;
     double wheel_drag_bias_left_nm     = 0.0;
     double wheel_drag_bias_right_nm    = 0.0;
+
+    // Opt-in pure simulated-time wire freshness and lockstep pause preservation (default OFF).
+    bool   use_sim_time_clock             = false;
+    bool   lockstep_preserve_cmd_on_pause = false;
 };
 
 void        loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf, DiffDriveFidelityConfig &cfg);

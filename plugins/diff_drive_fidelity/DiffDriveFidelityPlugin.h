@@ -157,6 +157,7 @@ private:
     std::mutex      refusal_log_mutex_;
     SteadyRateLimiter cmd_refusal_limiter_{std::chrono::seconds(2)};
     std::atomic<uint64_t> refusal_log_count_{0u};
+    std::atomic<int64_t>  last_sim_ns_atomic_{0};
     std::atomic<bool>     pending_reset_{false};
     std::atomic<bool>     explicit_hold_cmd_{false};
     std::atomic<double>   fault_voltage_sag_v_{0.0};

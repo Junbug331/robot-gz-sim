@@ -43,7 +43,7 @@ inline void writeExtHeader(std::vector<uint8_t> &buf, const Gzs1Origin &origin, 
     putExtLe<uint16_t>(buf, kGzs1Version);
     putExtLe<uint16_t>(buf, ext_type);
     putExtLe<uint16_t>(buf, origin.sensor_id);
-    putExtLe<uint16_t>(buf, 0u);
+    putExtLe<uint16_t>(buf, origin.flags);
     putExtLe<uint32_t>(buf, origin.seq);
     putExtLe<int64_t>(buf, origin.stamp_mono_ns);
     putExtLe<uint32_t>(buf, payload_bytes);

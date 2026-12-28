@@ -2064,6 +2064,53 @@ TEST(WallClockPauseTrackerTest, DetectsStallsAboveThresholdAndTracksMaxAndCount)
               ",\"wall_pause_count\":2,\"max_wall_pause_s\":0.420");
 }
 
+TEST(DiffDriveFidelityPluginTest, SimTimeClockAndLockstepPreserveCommandAcrossPauseAndTripSimWatchdog)
+{
+    RigFixture rig;
+    auto elem = parsePluginElement(
+        "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+        "  <left_joint>left_wheel_joint</left_joint>"
+        "  <right_joint>right_wheel_joint</right_joint>"
+        "  <wheel_radius_m>0.08</wheel_radius_m>"
+        "  <wheel_separation_m>0.50</wheel_separation_m>"
+        "  <max_wheel_speed_rad_s>15.0</max_wheel_speed_rad_s>"
+        "  <watchdog_ms>200</watchdog_ms>"
+        "  <use_torque_control>false</use_torque_control>"
+        "  <zero_slip>true</zero_slip>"
+        "  <use_sim_time_clock>true</use_sim_time_clock>"
+        "  <lockstep_preserve_cmd_on_pause>true</lockstep_preserve_cmd_on_pause>"
+        "</plugin>");
+
+    DiffDriveFidelityPlugin plugin;
+    plugin.Configure(rig.model_ent, elem, rig.ecm, rig.event_mgr);
+
+    // Start paused at t_sim = 100 ms (lockstep inter-step pause).
+    plugin.PreUpdate(makeStep(100, 0, true), rig.ecm);
+
+    // Send a wheel command while paused: must be accepted in lockstep mode.
+    PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 200u, 4.0, 4.0, 20.0, 20.0, 100'000'000LL));
+
+    // Pause tick after command must NOT clear active_cmd_ in lockstep mode.
+    plugin.PreUpdate(makeStep(100, 0, true), rig.ecm);
+
+    // Advance 150 ms of sim time: wheels must accelerate strongly toward commanded 4.0 rad/s.
+    for (int ms = 101; ms <= 250; ++ms)
+    {
+        plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
+    }
+    EXPECT_GT(rig.jointCmd(rig.left_joint), 1.5);
+    EXPECT_GT(rig.jointCmd(rig.right_joint), 1.5);
+
+    // Pause again, then advance past 200 ms sim-time watchdog + decel settle (t_sim = 900 ms) in <1 ms wall time.
+    plugin.PreUpdate(makeStep(250, 0, true), rig.ecm);
+    for (int ms = 251; ms <= 900; ++ms)
+    {
+        plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
+    }
+    EXPECT_NEAR(rig.jointCmd(rig.left_joint), 0.0, 1e-3);
+    EXPECT_NEAR(rig.jointCmd(rig.right_joint), 0.0, 1e-3);
+}
+
 TEST(GroundTruthJsonMergeTest, RoundTripsBodyClearanceAndPostureFields)
 {
     const std::string raw =
