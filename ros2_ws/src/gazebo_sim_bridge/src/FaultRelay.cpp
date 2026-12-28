@@ -155,7 +155,7 @@ rcl_interfaces::msg::SetParametersResult GazeboSimLinkBridge::onParametersSet(
         {
             gazebo_sim::PluginGripperCmdPacket stop_pkt;
             stop_pkt.kind          = gazebo_sim::kPluginGripperCmdStop;
-            stop_pkt.stamp_mono_ns = steadyNowNs();
+            stop_pkt.stamp_mono_ns = use_sim_time_clock_ ? latest_sim_ns_.load(std::memory_order_acquire) : steadyNowNs();
             gz::msgs::Bytes out;
             out.set_data(gazebo_sim::encodePluginGripperCmd(stop_pkt));
             gz_gripper_cmd_pub_.Publish(out);

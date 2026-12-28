@@ -57,6 +57,7 @@ private:
     bool                                enable_arm_           = false;
     bool                                enable_gripper_       = false;
     bool                                has_depth_            = false;
+    bool                                use_sim_time_clock_   = false;
     bool                                arm_enabled_sent_     = false;
     double                              gripper_joint_closed_ = -0.010;
     double                              gripper_joint_open_   = 0.019;
@@ -71,8 +72,9 @@ private:
     std::string                         gz_gripper_state_topic_{"/gazebo_sim/gripper_state"};
     std::string                         gz_lift_state_topic_;
 
-    std::atomic<bool>   shutting_down_{false};
-    std::mutex          state_mtx_;
+    std::atomic<bool>    shutting_down_{false};
+    std::atomic<int64_t> latest_sim_ns_{0};
+    std::mutex           state_mtx_;
     std::vector<double> last_arm_pos_;
     std::vector<double> last_arm_vel_;
     std::vector<double> last_arm_eff_;

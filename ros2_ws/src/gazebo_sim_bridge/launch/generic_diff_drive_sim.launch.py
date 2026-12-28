@@ -145,6 +145,7 @@ def _build_ros2_transport_nodes(kinematics: dict, sensor_opts: dict) -> list:
                 enable_arm=sensor_opts["enable_arm"].lower() == "true",
                 enable_gripper=sensor_opts["enable_gripper"].lower() == "true",
                 initial_lift_height_m=sensor_opts["initial_lift_h"],
+                use_sim_time_clock=bool(sensor_opts.get("use_sim_time_clock", False)),
             )
         ],
         output="screen",

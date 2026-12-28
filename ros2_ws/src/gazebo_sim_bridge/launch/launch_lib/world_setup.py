@@ -8,28 +8,44 @@ import tempfile
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 _WORLD_NAME_RE = re.compile(r'<world\s+name="([^"]+)"')
 _RTF_TAG_RE = re.compile(r"<real_time_factor>.*?</real_time_factor>", re.DOTALL)
+_RTUR_TAG_RE = re.compile(r"<real_time_update_rate>.*?</real_time_update_rate>", re.DOTALL)
+_MAX_STEP_RE = re.compile(r"<max_step_size>\s*([^<\s]+)\s*</max_step_size>", re.DOTALL)
 
 
 def patch_world_physics_rtf(text: str, real_time_factor: float) -> str:
-    """Return world SDF text with <real_time_factor> updated while preserving <max_step_size>."""
+    """Return world SDF text with <real_time_factor> (and legacy <real_time_update_rate>) updated
+    while strictly preserving <max_step_size>."""
     if not math.isfinite(real_time_factor) or real_time_factor < 0.0:
         raise RuntimeError(f"invalid real_time_factor {real_time_factor!r} (expected finite >= 0)")
     tag = f"<real_time_factor>{real_time_factor:g}</real_time_factor>"
-    if _RTF_TAG_RE.search(text):
-        return _RTF_TAG_RE.sub(tag, text, count=1)
-    close_phys = text.find("</physics>")
-    if close_phys >= 0:
-        return text[:close_phys] + f"      {tag}\n    " + text[close_phys:]
-    insert_at = text.rfind("</world>")
-    if insert_at >= 0:
-        snippet = (
-            '    <physics name="1ms" type="ignored">\n'
-            "      <max_step_size>0.001</max_step_size>\n"
-            f"      {tag}\n"
-            "    </physics>\n"
-        )
-        return text[:insert_at] + snippet + text[insert_at:]
-    return text
+    out = text
+    if _RTF_TAG_RE.search(out):
+        out = _RTF_TAG_RE.sub(tag, out, count=1)
+    else:
+        close_phys = out.find("</physics>")
+        if close_phys >= 0:
+            out = out[:close_phys] + f"      {tag}\n    " + out[close_phys:]
+        else:
+            insert_at = out.rfind("</world>")
+            if insert_at >= 0:
+                snippet = (
+                    '    <physics name="1ms" type="ignored">\n'
+                    "      <max_step_size>0.001</max_step_size>\n"
+                    f"      {tag}\n"
+                    "    </physics>\n"
+                )
+                out = out[:insert_at] + snippet + out[insert_at:]
+    if _RTUR_TAG_RE.search(out):
+        if real_time_factor == 0.0:
+            rtur_val = "0"
+        else:
+            step_m = _MAX_STEP_RE.search(out)
+            step_s = float(step_m.group(1)) if step_m else 0.001
+            if not math.isfinite(step_s) or step_s <= 0.0:
+                step_s = 0.001
+            rtur_val = f"{real_time_factor / step_s:g}"
+        out = _RTUR_TAG_RE.sub(f"<real_time_update_rate>{rtur_val}</real_time_update_rate>", out, count=1)
+    return out
 
 
 def resolve_can_lift_auto_raise_script(scripts_root: str, launch_file: str) -> str:

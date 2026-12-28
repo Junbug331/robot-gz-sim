@@ -23,15 +23,18 @@ class ClockModeCliAndWorldRtfTests(unittest.TestCase):
             '<physics name="1ms" type="ignored">'
             '<max_step_size>0.001</max_step_size>'
             '<real_time_factor>1.0</real_time_factor>'
+            '<real_time_update_rate>1000</real_time_update_rate>'
             '</physics></world></sdf>'
         )
         patched_unthrottled = world_setup.patch_world_physics_rtf(sdf, 0.0)
         self.assertIn("<max_step_size>0.001</max_step_size>", patched_unthrottled)
         self.assertIn("<real_time_factor>0</real_time_factor>", patched_unthrottled)
+        self.assertIn("<real_time_update_rate>0</real_time_update_rate>", patched_unthrottled)
 
         patched_10x = world_setup.patch_world_physics_rtf(sdf, 10.0)
         self.assertIn("<max_step_size>0.001</max_step_size>", patched_10x)
         self.assertIn("<real_time_factor>10</real_time_factor>", patched_10x)
+        self.assertIn("<real_time_update_rate>10000</real_time_update_rate>", patched_10x)
 
         sdf_no_rtf = (
             '<sdf version="1.9"><world name="demo">'
