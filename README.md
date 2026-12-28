@@ -46,8 +46,15 @@ export GAZEBO_SIM_IMAGE=ghcr.io/junbug331/gazebo_sim:latest
 # Straddle Trolley AMR (tall dual-mast differential-drive carrier + lift + LiDAR + IMU)
 ./sim.sh --robot straddle_trolley_amr --world warehouse --realism realistic
 
+# Smart-Cart with opt-in corridor/glass-door realism (3-day 12-28 recording: AR(1) resonant IMU vibration, corridor/glass camera AE/AWB/glare/noise, STL-27L intensity/jitter)
+./sim.sh --robot trolley --world cluttered_indoor_room --realism trolley_cart_corridor_1228
+
 # Smart-Cart with opt-in world-anchored wall-texture LiDAR scatter (1.2 mm white + 2.4 mm C1 wall profile)
 ./sim.sh --robot trolley --world cluttered_indoor_room --realism cart_wall_texture_1228
+
+# Fast-forward simulated clock (free-running as fast as CPU/GPU allows; preserves 1 ms physics & full sensor realism)
+# Note: for agent_drive in hardware mode, ONLY fast_forward is used — never lockstep (lockstep freezes sim time during compute).
+./sim.sh --sim-only --headless --robot trolley --world warehouse --realism realistic --clock-mode fast_forward --sim-speed 0
 
 # Close-up human interaction start (reduce person-robot spawn clearance margin from default 0.20 m without disabling overlap checks)
 ./sim.sh --robot trolley --world human_interaction/worker_follow.sdf --actor-spawn-margin 0.05 --realism realistic
@@ -182,11 +189,16 @@ Also included: `straddle_trolley_amr` (tall dual-mast straddle carrier + lift + 
 
 ## 4.1 Sensor Realism & Performance Highlights
 
-- **Calibrated LiDAR physics (`SweptLidarPlugin` / `policy/`):**
+- **Fast-Forward Simulated Clock (`--clock-mode fast_forward --sim-speed 0`):**
+  - Runs Gazebo physics (`1 ms` fixed step) and all CPU/GPU sensors at full CPU/GPU speed while keeping all sensor noise, motion distortion, IMU scaling, and physics on simulated time (`sim_time_ns`).
+  - Streams `MSG_SIM_CLOCK` at `500 Hz` of simulated time in `fast_forward` (`100 Hz` in `wall`) plus a `20 Hz` host-time `paused=1` heartbeat while paused (silence on shutdown).
+  - For `agent_drive` in hardware mode, only `fast_forward` is used — never `lockstep`, because lockstep pauses simulated time while the client computes.
+- **Calibrated LiDAR, IMU & Camera Realism (`SweptLidarPlugin` / `policy/`):**
   - **TiM571 (`lifter_amr`):** unified signal-loss & multipath-behind law, contrast-gated standing-edge rest-flip & neighbor-pair law, bounded crystal scan-period jitter, and calibrated wheel/caster geometry + hanging caster swivel friction/damping.
-  - **STL-27L (`trolley_cart`):** unified signal-loss law with `< 5 m` stray-point suppression, far multipath range table, and opt-in world-anchored `C^1` wall-texture scatter (`cart_wall_texture_1228`).
-  - **LDS-01 (`tb3_*`):** opt-in distance-dependent range-scatter hump (`k_r2 = 0.0033`) and beam-correlated edge-spot law.
+  - **STL-27L, IMU & Camera (`trolley_cart`):** unified signal-loss law with `< 5 m` stray-point suppression, far multipath range table, opt-in world-anchored `C^1` wall-texture scatter (`cart_wall_texture_1228`), and opt-in `trolley_cart_corridor_1228` preset (3-axis AR(1) resonant moving IMU vibration, backlit corridor/glass-door camera AE/AWB/veiling glare + CMOS noise, 3-day STL-27L intensity/jitter).
+  - **LDS-01 (`tb3_*`) & Gemini 336 (`tb3_pi_so101`):** opt-in distance-dependent range-scatter hump (`k_r2 = 0.0033`), beam-correlated edge-spot law, and raised swept-back ~30° downward-tilted Gemini 336 riser mount on `tb3_pi_so101`.
 - **IMU & Ground-Truth Contacts:** 0.5 s sustained-rest window before locking IMU sub-unity rate-scale reference gravity (`SimRateScaler.h`); carried and floor-standing rolltainer load contacts recorded as `load:<part>` alongside robot contacts (`ContactMonitorPlugin`).
+- **Diverse Human Actor Catalog (`models/human_actor_*`):** 20 offline animated actors (`1.58–1.90 m`, 7 distinct low-poly CC0/CC-BY-4.0 rigs, woven cloth textures, coats/jackets/bags/backpacks/shorts, plus 2 exact-worker-clothes different-body look-alikes) for multi-person tracking and crossing benchmarks.
 - **Modular C++ Hot-Path Optimizations (zero realism loss):**
   - Bounded RAII `ParallelRowPool` for bit-identical multi-threaded 1080p fisheye remapping (`FisheyeCameraRemap.h`) and fast deterministic 848×480 stereo depth noise (`StereoDepthNoiseModel.h`).
   - Single-pass tagged LiDAR low-remission raycasting (`RayGrid2D`) with stationary 2D slice basis hoisting and scratch buffer reuse.
@@ -218,7 +230,7 @@ More world folders (run `./sim.sh --list-worlds` for all 115): `basic/`, `wareho
 ```text
 robot-gz-sim/
 ├── sim.sh              # Main CLI launcher (up, manual, doctor, sensor, down, list)
-├── models/             # 11 robot models, rolltainers, SimReady props, and 9 offline human actor models + model.yaml
+├── models/             # 11 robot models, rolltainers, SimReady props, and 20 offline human actor models + model.yaml
 ├── worlds/             # 115 SDF worlds by scenario family (basic, warehouse, human_interaction, docking, ...)
 ├── fleets/             # Multi-robot fleet YAML configs
 ├── plugins/            # Modular Gazebo C++ plugins (drive, LiDAR, depth, fisheye GPU camera, walking person, contacts, arm, gripper, lift)
