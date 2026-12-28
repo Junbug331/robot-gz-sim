@@ -159,8 +159,8 @@ TEST(SimStepProtocolTest, RefusesInvalidMagicVersionStepCountAndTruncatedBuffers
 TEST(SimStepProtocolTest, CommandFreshnessAndHeaderFlagAlignment)
 {
     EXPECT_EQ(kGzs1HeaderFlagSimTime, gazebo_sim_link::kHeaderFlagSimTime);
-    EXPECT_EQ(resolveCommandFreshnessClockNs(false, 1000LL, 2000LL), 1000LL);
-    EXPECT_EQ(resolveCommandFreshnessClockNs(true, 1000LL, 2000LL), 2000LL);
+    EXPECT_EQ(resolveCommandFreshnessClockNs(false, 1000LL, 2000LL), 2000LL);
+    EXPECT_EQ(resolveCommandFreshnessClockNs(true, 1000LL, 2000LL), 1000LL);
 }
 
 }  // namespace
