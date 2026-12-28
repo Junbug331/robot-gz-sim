@@ -8,6 +8,8 @@
 // where B = 0.095 m (D455 baseline), f_x is depth focal length in pixels, sigma_d is
 // subpixel disparity RMS (0.08 px nominal), and sigma_0 is floor noise before 1 mm rounding.
 
+#include "gazebo_sim_policy/ParallelRowPool.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -133,6 +135,78 @@ struct StereoPointXYZRGB
     uint32_t rgb_packed = 0u;
 };
 
+namespace detail
+{
+
+struct FastStereoRng
+{
+    uint64_t state      = 0u;
+    float    spare_norm = 0.0f;
+    bool     has_spare  = false;
+
+    static uint64_t mix64(uint64_t x) noexcept
+    {
+        x += 0x9E3779B97F4A7C15ULL;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
+        return x ^ (x >> 31);
+    }
+
+    explicit FastStereoRng(uint64_t seed) noexcept : state(mix64(seed)) {}
+
+    uint64_t nextU64() noexcept
+    {
+        uint64_t z = (state += 0x9E3779B97F4A7C15ULL);
+        z          = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        z          = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+        return z ^ (z >> 31);
+    }
+
+    float nextFloat01() noexcept
+    {
+        return static_cast<float>(nextU64() >> 40) * (1.0f / 16777216.0f);
+    }
+
+    // Standard normal N(0, 1) via Marsaglia polar method (2 independent normals per log/sqrt).
+    float nextNormal() noexcept
+    {
+        if (has_spare)
+        {
+            has_spare = false;
+            return spare_norm;
+        }
+        float u = 0.0f;
+        float v = 0.0f;
+        float s = 0.0f;
+        do
+        {
+            const uint64_t r = nextU64();
+            u = static_cast<float>(static_cast<uint32_t>(r >> 40)) * (2.0f / 16777216.0f) - 1.0f;
+            v = static_cast<float>(static_cast<uint32_t>((r >> 16) & 0xFFFFFFu)) * (2.0f / 16777216.0f) - 1.0f;
+            s = u * u + v * v;
+        } while (s >= 1.0f || s <= 1e-30f);
+        const float scale = std::sqrt(-2.0f * std::log(s) / s);
+        spare_norm        = v * scale;
+        has_spare         = true;
+        return u * scale;
+    }
+};
+
+inline uint64_t drawStereoFrameSeed(std::mt19937 &rng) noexcept
+{
+    const uint64_t lo = static_cast<uint64_t>(rng());
+    const uint64_t hi = static_cast<uint64_t>(rng());
+    return (hi << 32) | lo;
+}
+
+inline uint16_t positiveDepthMToMm(float z_m) noexcept
+{
+    const int mm = static_cast<int>(z_m * 1000.0f + 0.5f);
+    return static_cast<uint16_t>(std::clamp(mm, 1, 65535));
+}
+
+}  // namespace detail
+
 inline double stereoDepthSigmaM(const StereoDepthNoiseConfig &cfg, double depth_m)
 {
     if (!std::isfinite(depth_m) || depth_m <= 0.0) return 0.0;
@@ -142,7 +216,8 @@ inline double stereoDepthSigmaM(const StereoDepthNoiseConfig &cfg, double depth_
 
 inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t count,
                                       const StereoDepthNoiseConfig &cfg, std::mt19937 *rng,
-                                      std::vector<uint16_t> &out_mm, std::string &why)
+                                      std::vector<uint16_t> &out_mm, std::string &why,
+                                      uint32_t max_threads = 0u)
 {
     if (!cfg.validate(why)) return false;
     if (!raw_depth_m || count == 0u)
@@ -152,33 +227,55 @@ inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t coun
     }
 
     out_mm.resize(count);
-    const double quad_coeff = cfg.subpixel_rms_px / (cfg.focal_length_px * cfg.baseline_m);
-    const double floor_sq   = cfg.floor_noise_std_m * cfg.floor_noise_std_m;
-    const bool   has_noise  = (rng != nullptr) && (quad_coeff > 0.0 || floor_sq > 0.0);
+    const float min_z      = static_cast<float>(cfg.min_depth_m);
+    const float max_z      = static_cast<float>(cfg.max_depth_m);
+    const float quad_coeff = static_cast<float>(cfg.subpixel_rms_px / (cfg.focal_length_px * cfg.baseline_m));
+    const float floor_sq   = static_cast<float>(cfg.floor_noise_std_m * cfg.floor_noise_std_m);
+    const bool  has_noise  = (rng != nullptr) && (quad_coeff > 0.0f || floor_sq > 0.0f);
+    const uint64_t frame_seed = has_noise ? detail::drawStereoFrameSeed(*rng) : 0u;
 
-    std::normal_distribution<double> normal(0.0, 1.0);
-    for (std::size_t i = 0; i < count; ++i)
+    constexpr uint32_t kBlockPx = 1024u;
+    const uint32_t     n_blocks = static_cast<uint32_t>((count + kBlockPx - 1u) / kBlockPx);
+    uint16_t          *dst      = out_mm.data();
+
+    auto processBlocks = [&](uint32_t b_begin, uint32_t b_end) {
+        for (uint32_t b = b_begin; b < b_end; ++b)
+        {
+            const std::size_t i_begin = static_cast<std::size_t>(b) * kBlockPx;
+            const std::size_t i_end   = std::min(count, i_begin + kBlockPx);
+            if (!has_noise)
+            {
+                for (std::size_t i = i_begin; i < i_end; ++i)
+                {
+                    const float z = raw_depth_m[i];
+                    dst[i]        = (z >= min_z && z <= max_z) ? detail::positiveDepthMToMm(z) : 0u;
+                }
+                continue;
+            }
+            detail::FastStereoRng block_rng(frame_seed ^ (static_cast<uint64_t>(b) * 0x9E3779B97F4A7C15ULL));
+            for (std::size_t i = i_begin; i < i_end; ++i)
+            {
+                const float z = raw_depth_m[i];
+                if (!(z >= min_z && z <= max_z))
+                {
+                    dst[i] = 0u;
+                    continue;
+                }
+                const float quad  = z * z * quad_coeff;
+                const float sigma = std::sqrt(floor_sq + quad * quad);
+                const float noisy = (sigma > 0.0f) ? (z + sigma * block_rng.nextNormal()) : z;
+                dst[i]            = (noisy >= min_z && noisy <= max_z) ? detail::positiveDepthMToMm(noisy) : 0u;
+            }
+        }
+    };
+
+    if (max_threads == 1u || count < 65536u || n_blocks < 8u)
     {
-        const double z = static_cast<double>(raw_depth_m[i]);
-        if (!std::isfinite(z) || z < cfg.min_depth_m || z > cfg.max_depth_m)
-        {
-            out_mm[i] = 0u;
-            continue;
-        }
-        double noisy = z;
-        if (has_noise)
-        {
-            const double quad  = z * z * quad_coeff;
-            const double sigma = std::sqrt(floor_sq + quad * quad);
-            if (sigma > 0.0) noisy += sigma * normal(*rng);
-        }
-        if (!std::isfinite(noisy) || noisy < cfg.min_depth_m || noisy > cfg.max_depth_m)
-        {
-            out_mm[i] = 0u;
-            continue;
-        }
-        const double mm = std::round(noisy * 1000.0);
-        out_mm[i]       = static_cast<uint16_t>(std::clamp(mm, 1.0, 65535.0));
+        processBlocks(0u, n_blocks);
+    }
+    else
+    {
+        sharedParallelRowPool().parallelFor(n_blocks, 4u, processBlocks);
     }
     return true;
 }
@@ -189,135 +286,144 @@ inline bool applyStereoDepthNoiseToMm(const float *raw_depth_m, std::size_t coun
 // probabilities are 0.0, delegates to applyStereoDepthNoiseToMm() for bit-identical output.
 inline bool applyStereoDepthNoise2DToMm(const float *raw_depth_m, uint32_t width, uint32_t height,
                                         const StereoDepthNoiseConfig &cfg, std::mt19937 *rng,
-                                        std::vector<uint16_t> &out_mm, std::string &why)
+                                        std::vector<uint16_t> &out_mm, std::string &why,
+                                        uint32_t max_threads = 0u)
 {
-    const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-    const bool do_far        = cfg.far_dropout_prob > 0.0;
-    const bool do_glare      = cfg.glare_dropout_prob > 0.0;
-    const bool do_edge_fg    = (cfg.edge_flying_pixel_prob > 0.0 || cfg.edge_dropout_prob > 0.0) &&
-                               width >= 2u && height >= 2u;
-    const bool do_edge_noise = cfg.edge_noise_std_m > 0.0 && width >= 2u && height >= 2u;
-    const bool do_edge       = do_edge_fg || do_edge_noise;
+    const std::size_t count         = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    const bool        do_far        = cfg.far_dropout_prob > 0.0;
+    const bool        do_glare      = cfg.glare_dropout_prob > 0.0;
+    const bool        do_edge_fg    = (cfg.edge_flying_pixel_prob > 0.0 || cfg.edge_dropout_prob > 0.0) &&
+                                      width >= 2u && height >= 2u;
+    const bool        do_edge_noise = cfg.edge_noise_std_m > 0.0 && width >= 2u && height >= 2u;
+    const bool        do_edge       = do_edge_fg || do_edge_noise;
     if (!raw_depth_m || !rng || count == 0u || (!do_far && !do_glare && !do_edge))
     {
-        return applyStereoDepthNoiseToMm(raw_depth_m, count, cfg, rng, out_mm, why);
+        return applyStereoDepthNoiseToMm(raw_depth_m, count, cfg, rng, out_mm, why, max_threads);
     }
     if (!cfg.validate(why)) return false;
 
     out_mm.resize(count);
-    const double quad_coeff = cfg.subpixel_rms_px / (cfg.focal_length_px * cfg.baseline_m);
-    const double floor_sq   = cfg.floor_noise_std_m * cfg.floor_noise_std_m;
-    const bool   has_noise  = (quad_coeff > 0.0 || floor_sq > 0.0);
-    const double inv_max_z  = 1.0 / cfg.max_depth_m;
+    const float    min_z          = static_cast<float>(cfg.min_depth_m);
+    const float    max_z          = static_cast<float>(cfg.max_depth_m);
+    const float    quad_coeff     = static_cast<float>(cfg.subpixel_rms_px / (cfg.focal_length_px * cfg.baseline_m));
+    const float    floor_sq       = static_cast<float>(cfg.floor_noise_std_m * cfg.floor_noise_std_m);
+    const bool     has_noise      = (quad_coeff > 0.0f || floor_sq > 0.0f);
+    const float    far_coeff      = static_cast<float>(cfg.far_dropout_prob / (cfg.max_depth_m * cfg.max_depth_m));
+    const float    glare_prob     = static_cast<float>(cfg.glare_dropout_prob);
+    const float    edge_jump      = static_cast<float>(cfg.edge_jump_m);
+    const float    edge_drop_p    = static_cast<float>(cfg.edge_dropout_prob);
+    const float    edge_drop_fly  = static_cast<float>(cfg.edge_dropout_prob + cfg.edge_flying_pixel_prob);
+    const float    fly_min        = static_cast<float>(cfg.edge_flying_min_frac);
+    const float    fly_span       = static_cast<float>(cfg.edge_flying_max_frac - cfg.edge_flying_min_frac);
+    const float    edge_noise_std = static_cast<float>(cfg.edge_noise_std_m);
+    const uint64_t frame_seed     = detail::drawStereoFrameSeed(*rng);
+    uint16_t      *dst            = out_mm.data();
 
-    std::normal_distribution<double>       normal(0.0, 1.0);
-    std::uniform_real_distribution<double> u01(0.0, 1.0);
-    std::uniform_real_distribution<double> ufrac(cfg.edge_flying_min_frac, cfg.edge_flying_max_frac);
-    std::normal_distribution<double>       edge_norm(0.0, 1.0);
-
-    for (uint32_t r = 0; r < height; ++r)
-    {
-        const std::size_t row_off = static_cast<std::size_t>(r) * width;
-        for (uint32_t c = 0; c < width; ++c)
+    auto processRows = [&](uint32_t r_begin, uint32_t r_end) {
+        for (uint32_t r = r_begin; r < r_end; ++r)
         {
-            const std::size_t idx   = row_off + c;
-            const double      z_raw = static_cast<double>(raw_depth_m[idx]);
-            if (!std::isfinite(z_raw) || z_raw < cfg.min_depth_m || z_raw > cfg.max_depth_m)
+            detail::FastStereoRng row_rng(frame_seed ^ (static_cast<uint64_t>(r) * 0x9E3779B97F4A7C15ULL));
+            const std::size_t     row_off = static_cast<std::size_t>(r) * width;
+            for (uint32_t c = 0u; c < width; ++c)
             {
-                out_mm[idx] = 0u;
-                continue;
-            }
-
-            double noisy = z_raw;
-            if (has_noise)
-            {
-                const double quad  = z_raw * z_raw * quad_coeff;
-                const double sigma = std::sqrt(floor_sq + quad * quad);
-                if (sigma > 0.0) noisy += sigma * normal(*rng);
-            }
-            if (!std::isfinite(noisy) || noisy < cfg.min_depth_m || noisy > cfg.max_depth_m)
-            {
-                out_mm[idx] = 0u;
-                continue;
-            }
-            uint16_t px_mm = static_cast<uint16_t>(std::clamp(std::round(noisy * 1000.0), 1.0, 65535.0));
-
-            if (do_far)
-            {
-                const double ratio = z_raw * inv_max_z;
-                if (u01(*rng) < cfg.far_dropout_prob * ratio * ratio)
+                const std::size_t idx   = row_off + c;
+                const float       z_raw = raw_depth_m[idx];
+                if (!(z_raw >= min_z && z_raw <= max_z))
                 {
-                    out_mm[idx] = 0u;
+                    dst[idx] = 0u;
                     continue;
                 }
-            }
 
-            if (do_glare && u01(*rng) < cfg.glare_dropout_prob)
-            {
-                out_mm[idx] = 0u;
-                continue;
-            }
-
-            if (do_edge)
-            {
-                double max_far_z = 0.0;
-                bool   any_edge  = false;
-                const auto check_nb = [&](std::size_t nb_idx) {
-                    const double z_nb = static_cast<double>(raw_depth_m[nb_idx]);
-                    if (std::isfinite(z_nb) && z_nb >= cfg.min_depth_m && z_nb <= cfg.max_depth_m)
-                    {
-                        const double dz = z_nb - z_raw;
-                        if (dz >= cfg.edge_jump_m)
-                        {
-                            max_far_z = std::max(max_far_z, z_nb);
-                            any_edge  = true;
-                        }
-                        else if (-dz >= cfg.edge_jump_m)
-                        {
-                            any_edge = true;
-                        }
-                    }
-                };
-                if (c > 0u) check_nb(idx - 1u);
-                if (c + 1u < width) check_nb(idx + 1u);
-                if (r > 0u) check_nb(idx - width);
-                if (r + 1u < height) check_nb(idx + width);
-
-                bool replaced_or_dropped = false;
-                if (do_edge_fg && max_far_z > 0.0)
+                float noisy = z_raw;
+                if (has_noise)
                 {
-                    const double u = u01(*rng);
-                    if (u < cfg.edge_dropout_prob)
-                    {
-                        px_mm               = 0u;
-                        replaced_or_dropped = true;
-                    }
-                    else if (u < cfg.edge_dropout_prob + cfg.edge_flying_pixel_prob)
-                    {
-                        const double z_mix = z_raw + ufrac(*rng) * (max_far_z - z_raw);
-                        if (std::isfinite(z_mix) && z_mix >= cfg.min_depth_m && z_mix <= cfg.max_depth_m)
+                    const float quad  = z_raw * z_raw * quad_coeff;
+                    const float sigma = std::sqrt(floor_sq + quad * quad);
+                    if (sigma > 0.0f) noisy += sigma * row_rng.nextNormal();
+                }
+                if (!(noisy >= min_z && noisy <= max_z))
+                {
+                    dst[idx] = 0u;
+                    continue;
+                }
+                uint16_t px_mm = detail::positiveDepthMToMm(noisy);
+
+                if (do_far && row_rng.nextFloat01() < far_coeff * z_raw * z_raw)
+                {
+                    dst[idx] = 0u;
+                    continue;
+                }
+
+                if (do_glare && row_rng.nextFloat01() < glare_prob)
+                {
+                    dst[idx] = 0u;
+                    continue;
+                }
+
+                if (do_edge)
+                {
+                    float max_far_z = 0.0f;
+                    bool  any_edge  = false;
+                    const auto check_nb = [&](std::size_t nb_idx) {
+                        const float z_nb = raw_depth_m[nb_idx];
+                        if (z_nb >= min_z && z_nb <= max_z)
                         {
-                            px_mm               = static_cast<uint16_t>(std::clamp(std::round(z_mix * 1000.0), 1.0, 65535.0));
+                            const float dz = z_nb - z_raw;
+                            if (dz >= edge_jump)
+                            {
+                                if (z_nb > max_far_z) max_far_z = z_nb;
+                                any_edge = true;
+                            }
+                            else if (-dz >= edge_jump)
+                            {
+                                any_edge = true;
+                            }
+                        }
+                    };
+                    if (c > 0u) check_nb(idx - 1u);
+                    if (c + 1u < width) check_nb(idx + 1u);
+                    if (r > 0u) check_nb(idx - width);
+                    if (r + 1u < height) check_nb(idx + width);
+
+                    bool replaced_or_dropped = false;
+                    if (do_edge_fg && max_far_z > 0.0f)
+                    {
+                        const float u = row_rng.nextFloat01();
+                        if (u < edge_drop_p)
+                        {
+                            px_mm               = 0u;
                             replaced_or_dropped = true;
                         }
+                        else if (u < edge_drop_fly)
+                        {
+                            const float frac  = fly_min + fly_span * row_rng.nextFloat01();
+                            const float z_mix = z_raw + frac * (max_far_z - z_raw);
+                            if (z_mix >= min_z && z_mix <= max_z)
+                            {
+                                px_mm               = detail::positiveDepthMToMm(z_mix);
+                                replaced_or_dropped = true;
+                            }
+                        }
+                    }
+                    if (do_edge_noise && any_edge && !replaced_or_dropped)
+                    {
+                        const float z_cur   = static_cast<float>(px_mm) * 0.001f;
+                        const float z_noisy = z_cur + edge_noise_std * row_rng.nextNormal();
+                        px_mm = (z_noisy >= min_z && z_noisy <= max_z) ? detail::positiveDepthMToMm(z_noisy) : 0u;
                     }
                 }
-                if (do_edge_noise && any_edge && !replaced_or_dropped)
-                {
-                    const double z_cur   = static_cast<double>(px_mm) * 0.001;
-                    const double z_noisy = z_cur + cfg.edge_noise_std_m * edge_norm(*rng);
-                    if (!std::isfinite(z_noisy) || z_noisy < cfg.min_depth_m || z_noisy > cfg.max_depth_m)
-                    {
-                        px_mm = 0u;
-                    }
-                    else
-                    {
-                        px_mm = static_cast<uint16_t>(std::clamp(std::round(z_noisy * 1000.0), 1.0, 65535.0));
-                    }
-                }
+                dst[idx] = px_mm;
             }
-            out_mm[idx] = px_mm;
         }
+    };
+
+    if (max_threads == 1u || count < 65536u || height < 32u)
+    {
+        processRows(0u, height);
+    }
+    else
+    {
+        sharedParallelRowPool().parallelFor(height, 16u, processRows);
     }
     return true;
 }
