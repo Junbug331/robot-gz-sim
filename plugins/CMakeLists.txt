@@ -388,6 +388,26 @@ if(BUILD_TESTING)
     target_compile_options(test_contact_monitor PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_contact_monitor COMMAND test_contact_monitor)
 
+    add_executable(test_hot_path_optimizations
+        ../cpp/tests/test_hot_path_optimizations.cpp
+    )
+    target_link_libraries(test_hot_path_optimizations PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_hot_path_optimizations PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_hot_path_optimizations COMMAND test_hot_path_optimizations)
+
+    add_executable(test_lidar_surface_texture
+        ../cpp/tests/test_lidar_surface_texture.cpp
+    )
+    target_link_libraries(test_lidar_surface_texture PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_lidar_surface_texture PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_lidar_surface_texture COMMAND test_lidar_surface_texture)
+
     add_executable(test_wheel_cmd_trace
         ../cpp/tests/test_wheel_cmd_trace.cpp
     )
