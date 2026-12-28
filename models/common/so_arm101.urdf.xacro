@@ -25,6 +25,7 @@
       arm_noise_seed:=1179792688
       fleet_has_ns:=false
       wrist_camera_model:=realsense_d435
+      wrist_camera_mount:=compact
       wrist_d435_pitch_rad:=0.0
       wrist_d435_ns:=/wrist_d435
       enable_d435_color:=false
@@ -387,25 +388,115 @@
       <kd>10.0</kd>
     </gazebo>
 
-    <!-- Zero-occlusion gripper-mounted RGB-D camera on back (-X) of gripper_link pointing along -Z approach axis
-         (dispatched via wrist_rgbd_camera.urdf.xacro). -->
-    <xacro:wrist_rgbd_camera
-        camera_model="${wrist_camera_model}"
-        name="wrist_d435"
-        parent="gripper_link"
-        xyz="-0.054 0.0 -0.032"
-        rpy="0.0 ${1.57079632679 + float(wrist_d435_pitch_rad)} 0.0"
-        topic_ns="${wrist_d435_ns}"
-        enable_color="${enable_d435_color}"
-        enable_depth="${enable_d435_depth}"
-        enable_infra="${enable_d435_infra}"
-        enable_imu="${enable_d435_imu}"
-        depth_width="${d435_depth_width}"
-        depth_height="${d435_depth_height}"
-        depth_fps="${d435_depth_fps}"
-        color_width="${d435_color_width}"
-        color_height="${d435_color_height}"
-        color_fps="${d435_color_fps}"/>
+    <xacro:property name="_so_cam_mount" value="${str(wrist_camera_mount).strip().lower()}"/>
+    <xacro:property name="_so_is_riser" value="${_so_cam_mount == 'gemini336_riser'}"/>
+    <xacro:property name="_so_riser_tilt" value="${0.5235987756 + float(wrist_d435_pitch_rad)}"/>
+    <xacro:property name="_so_riser_sin_t" value="${sin(_so_riser_tilt)}"/>
+    <xacro:property name="_so_riser_cos_t" value="${cos(_so_riser_tilt)}"/>
+    <xacro:property name="_so_riser_elbow_y" value="${0.105 + 0.032 * _so_riser_sin_t - 0.022 * _so_riser_cos_t}"/>
+    <xacro:property name="_so_riser_elbow_z" value="${0.015 + 0.032 * _so_riser_cos_t + 0.022 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_dy" value="${_so_riser_elbow_y - 0.029}"/>
+    <xacro:property name="_so_riser_dz" value="${_so_riser_elbow_z + 0.014}"/>
+    <xacro:property name="_so_riser_seg1_len" value="${sqrt(_so_riser_dy * _so_riser_dy + _so_riser_dz * _so_riser_dz)}"/>
+    <xacro:property name="_so_riser_seg1_ang" value="${atan2(_so_riser_dz, _so_riser_dy)}"/>
+    <xacro:property name="_so_riser_neck_y" value="${0.105 + 0.032 * _so_riser_sin_t - 0.011 * _so_riser_cos_t}"/>
+    <xacro:property name="_so_riser_neck_z" value="${0.015 + 0.032 * _so_riser_cos_t + 0.011 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_yoke_y" value="${0.105 + 0.032 * _so_riser_sin_t}"/>
+    <xacro:property name="_so_riser_yoke_z" value="${0.015 + 0.032 * _so_riser_cos_t}"/>
+
+    <xacro:if value="${_so_is_riser}">
+      <!-- Raised, swept-back 3D-printed riser bracket bolted to the +Y servo-horn face of gripper_link,
+           holding the Orbbec Gemini 336 behind the wrist and tilted ~30 deg down over the jaws. -->
+      <link name="wrist_camera_riser_link">
+        <inertial>
+          <origin xyz="0.0 0.075 0.018" rpy="0 0 0"/>
+          <mass value="0.032"/>
+          <inertia ixx="3.5e-5" ixy="0.0" ixz="0.0" iyy="1.2e-5" iyz="-1.0e-5" izz="2.8e-5"/>
+        </inertial>
+        <visual name="wrist_camera_riser_clamp_vis">
+          <origin xyz="0.0 0.029 -0.018" rpy="0 0 0"/>
+          <geometry><box size="0.036 0.008 0.034"/></geometry>
+          <material name="so101_riser_grey"><color rgba="0.76 0.78 0.80 1.0"/></material>
+        </visual>
+        <visual name="wrist_camera_riser_stalk_vis">
+          <origin xyz="0.0 ${0.5 * (0.029 + _so_riser_elbow_y)} ${0.5 * (-0.014 + _so_riser_elbow_z)}" rpy="${_so_riser_seg1_ang} 0 0"/>
+          <geometry><box size="0.018 ${_so_riser_seg1_len} 0.010"/></geometry>
+          <material name="so101_riser_grey"/>
+        </visual>
+        <visual name="wrist_camera_riser_neck_vis">
+          <origin xyz="0.0 ${_so_riser_neck_y} ${_so_riser_neck_z}" rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"/>
+          <geometry><box size="0.010 0.020 0.024"/></geometry>
+          <material name="so101_riser_grey"/>
+        </visual>
+        <visual name="wrist_camera_riser_yoke_vis">
+          <origin xyz="0.0 ${_so_riser_yoke_y} ${_so_riser_yoke_z}" rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"/>
+          <geometry><box size="0.010 0.056 0.022"/></geometry>
+          <material name="so101_riser_grey"/>
+        </visual>
+        <collision name="wrist_camera_riser_clamp_col">
+          <origin xyz="0.0 0.029 -0.018" rpy="0 0 0"/>
+          <geometry><box size="0.036 0.008 0.034"/></geometry>
+        </collision>
+        <collision name="wrist_camera_riser_stalk_col">
+          <origin xyz="0.0 ${0.5 * (0.029 + _so_riser_elbow_y)} ${0.5 * (-0.014 + _so_riser_elbow_z)}" rpy="${_so_riser_seg1_ang} 0 0"/>
+          <geometry><box size="0.018 ${_so_riser_seg1_len} 0.010"/></geometry>
+        </collision>
+        <collision name="wrist_camera_riser_neck_col">
+          <origin xyz="0.0 ${_so_riser_neck_y} ${_so_riser_neck_z}" rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"/>
+          <geometry><box size="0.010 0.020 0.024"/></geometry>
+        </collision>
+        <collision name="wrist_camera_riser_yoke_col">
+          <origin xyz="0.0 ${_so_riser_yoke_y} ${_so_riser_yoke_z}" rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"/>
+          <geometry><box size="0.010 0.056 0.022"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_riser_joint" type="fixed">
+        <parent link="gripper_link"/>
+        <child link="wrist_camera_riser_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+      <gazebo reference="wrist_camera_riser_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+      <xacro:wrist_rgbd_camera
+          camera_model="${wrist_camera_model}"
+          name="wrist_d435"
+          parent="gripper_link"
+          xyz="-0.025 0.105 0.015"
+          rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"
+          topic_ns="${wrist_d435_ns}"
+          enable_color="${enable_d435_color}"
+          enable_depth="${enable_d435_depth}"
+          enable_infra="${enable_d435_infra}"
+          enable_imu="${enable_d435_imu}"
+          depth_width="${d435_depth_width}"
+          depth_height="${d435_depth_height}"
+          depth_fps="${d435_depth_fps}"
+          color_width="${d435_color_width}"
+          color_height="${d435_color_height}"
+          color_fps="${d435_color_fps}"/>
+    </xacro:if>
+
+    <xacro:unless value="${_so_is_riser}">
+      <!-- Zero-occlusion gripper-mounted RGB-D camera on back (-X) of gripper_link pointing along -Z approach axis
+           (dispatched via wrist_rgbd_camera.urdf.xacro). -->
+      <xacro:wrist_rgbd_camera
+          camera_model="${wrist_camera_model}"
+          name="wrist_d435"
+          parent="gripper_link"
+          xyz="-0.054 0.0 -0.032"
+          rpy="0.0 ${1.57079632679 + float(wrist_d435_pitch_rad)} 0.0"
+          topic_ns="${wrist_d435_ns}"
+          enable_color="${enable_d435_color}"
+          enable_depth="${enable_d435_depth}"
+          enable_infra="${enable_d435_infra}"
+          enable_imu="${enable_d435_imu}"
+          depth_width="${d435_depth_width}"
+          depth_height="${d435_depth_height}"
+          depth_fps="${d435_depth_fps}"
+          color_width="${d435_color_width}"
+          color_height="${d435_color_height}"
+          color_fps="${d435_color_fps}"/>
+    </xacro:unless>
 
     <xacro:if value="${_so_en_arm}">
       <gazebo>
