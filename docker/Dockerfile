@@ -197,6 +197,8 @@ COPY cpp/tests/test_ros2_camera_and_arm_policy.cpp /opt/gazebo_sim_build/cpp/tes
 COPY cpp/tests/test_stereo_depth_noise_model.cpp /opt/gazebo_sim_build/cpp/tests/test_stereo_depth_noise_model.cpp
 COPY cpp/tests/test_primitive_raycaster_parity.cpp /opt/gazebo_sim_build/cpp/tests/test_primitive_raycaster_parity.cpp
 COPY cpp/tests/test_contact_monitor.cpp /opt/gazebo_sim_build/cpp/tests/test_contact_monitor.cpp
+COPY cpp/tests/test_hot_path_optimizations.cpp /opt/gazebo_sim_build/cpp/tests/test_hot_path_optimizations.cpp
+COPY cpp/tests/test_lidar_surface_texture.cpp /opt/gazebo_sim_build/cpp/tests/test_lidar_surface_texture.cpp
 COPY cpp/tests/test_wheel_cmd_trace.cpp /opt/gazebo_sim_build/cpp/tests/test_wheel_cmd_trace.cpp
 COPY cpp/tests/test_lidar_acquisition_timing.cpp /opt/gazebo_sim_build/cpp/tests/test_lidar_acquisition_timing.cpp
 COPY models/ /opt/gazebo_sim_build/models/
