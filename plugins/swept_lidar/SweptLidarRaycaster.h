@@ -80,14 +80,15 @@ private:
     std::vector<double>      beam_cos_;
     std::vector<double>      beam_sin_;
     std::vector<uint8_t>     beam_inside_view_;
-    uint64_t                 cached_static_build_seq_    = 0u;
-    uint64_t                 cached_dynamic_topology_seq_ = 0u;
-    std::vector<RayCollider> cached_static_low_remission_;
+    uint64_t                 cached_static_build_seq_         = 0u;
+    uint64_t                 cached_dynamic_topology_seq_     = 0u;
+    bool                     cached_static_has_low_remission_ = false;
+    bool                     slice_has_low_remission_         = false;
+    std::vector<uint8_t>     cached_static_is_low_remission_;
     std::vector<uint8_t>     cached_dyn_is_self_occluder_;
     std::vector<uint8_t>     cached_dyn_is_low_remission_;
     std::vector<RayCollider> dynamic_colliders_scratch_;
     std::vector<RayCollider> self_occluders_scratch_;
-    std::vector<RayCollider> low_remission_colliders_scratch_;
     RayGrid2DScratch         grid_scratch_;
 };
 

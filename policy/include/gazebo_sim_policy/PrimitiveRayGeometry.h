@@ -39,6 +39,8 @@ struct RayQuat
     double w = 1.0;
 };
 
+inline constexpr uint8_t kRayColliderFlagLowRemission = 1u;
+
 struct RayCollider
 {
     RayPrimitiveKind kind = RayPrimitiveKind::Box;
@@ -53,6 +55,7 @@ struct RayCollider
     double           min_z = 0.0;
     double           max_z = 0.0;
     uint64_t         owner_id = 0;
+    uint8_t          flags    = 0u;
 };
 
 inline constexpr double kRayAabbPaddingM = 1e-4;
@@ -147,10 +150,13 @@ inline RayCollider makeRayCollider(RayPrimitiveKind kind,
 
 struct RayHitInfo
 {
-    double  range_m          = 0.0;
-    RayVec3 world_normal_vec{0.0, 0.0, 0.0};
-    double  cos_incidence    = 1.0;
-    bool    has_normal       = false;
+    double   range_m          = 0.0;
+    RayVec3  world_normal_vec{0.0, 0.0, 0.0};
+    double   cos_incidence    = 1.0;
+    bool     has_normal       = false;
+    uint32_t hit_collider_idx = 0u;
+    uint8_t  hit_flags        = 0u;
+    bool     hit_is_dynamic   = false;
 };
 
 inline RayHitInfo makeWorldRayHitInfo(double range_m, const RayQuat &prim_q_world, const RayVec3 &prim_normal_vec,
@@ -369,14 +375,17 @@ inline double castRayBruteForce(const RayVec3 &origin_w, const RayVec3 &dir_w,
                                 const std::vector<RayCollider> &colliders,
                                 RayHitInfo *hit_out = nullptr)
 {
-    double  best = max_range_m + 1.0;
-    RayVec3 best_prim_normal{};
-    RayQuat best_inv_rot{};
-    bool    has_hit = false;
-    for (const RayCollider &col : colliders)
+    double   best = max_range_m + 1.0;
+    RayVec3  best_prim_normal{};
+    RayQuat  best_inv_rot{};
+    uint32_t best_idx   = 0u;
+    uint8_t  best_flags = 0u;
+    bool     has_hit    = false;
+    for (std::size_t idx = 0u; idx < colliders.size(); ++idx)
     {
-        double  hit = best;
-        RayVec3 prim_n{};
+        const RayCollider &col = colliders[idx];
+        double             hit = best;
+        RayVec3            prim_n{};
         if (rayIntersectColliderExact(col, origin_w, dir_w, min_range_m, std::min(best, max_range_m), hit,
                                       hit_out ? &prim_n : nullptr) &&
             hit < best)
@@ -387,14 +396,25 @@ inline double castRayBruteForce(const RayVec3 &origin_w, const RayVec3 &dir_w,
             {
                 best_prim_normal = prim_n;
                 best_inv_rot     = col.inv_rot;
+                best_idx         = static_cast<uint32_t>(idx);
+                best_flags       = col.flags;
             }
         }
     }
     const double out_r = (best <= max_range_m) ? best : 0.0;
     if (hit_out)
     {
-        *hit_out = (has_hit && out_r > 0.0) ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w)
-                                            : RayHitInfo{};
+        if (has_hit && out_r > 0.0)
+        {
+            *hit_out                  = makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w);
+            hit_out->hit_collider_idx = best_idx;
+            hit_out->hit_flags        = best_flags;
+            hit_out->hit_is_dynamic   = false;
+        }
+        else
+        {
+            *hit_out = RayHitInfo{};
+        }
     }
     return out_r;
 }
@@ -466,13 +486,16 @@ inline double castRayCulled(const RayVec3 &origin_w, const RayVec3 &dir_w,
     const double inv_dy = has_dy ? (1.0 / dir_w.y) : 0.0;
     const double inv_dz = has_dz ? (1.0 / dir_w.z) : 0.0;
 
-    double  best = max_range_m + 1.0;
-    RayVec3 best_prim_normal{};
-    RayQuat best_inv_rot{};
-    bool    has_hit = false;
-    for (const RayCollider &col : colliders)
+    double   best = max_range_m + 1.0;
+    RayVec3  best_prim_normal{};
+    RayQuat  best_inv_rot{};
+    uint32_t best_idx   = 0u;
+    uint8_t  best_flags = 0u;
+    bool     has_hit    = false;
+    for (std::size_t idx = 0u; idx < colliders.size(); ++idx)
     {
-        const double cur_max = std::min(best, max_range_m);
+        const RayCollider &col     = colliders[idx];
+        const double       cur_max = std::min(best, max_range_m);
         if (!rayIntersectsWorldAabb(col, origin_w, has_dx, inv_dx, has_dy, inv_dy, has_dz, inv_dz,
                                     min_range_m, cur_max))
         {
@@ -489,14 +512,25 @@ inline double castRayCulled(const RayVec3 &origin_w, const RayVec3 &dir_w,
             {
                 best_prim_normal = prim_n;
                 best_inv_rot     = col.inv_rot;
+                best_idx         = static_cast<uint32_t>(idx);
+                best_flags       = col.flags;
             }
         }
     }
     const double out_r = (best <= max_range_m) ? best : 0.0;
     if (hit_out)
     {
-        *hit_out = (has_hit && out_r > 0.0) ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w)
-                                            : RayHitInfo{};
+        if (has_hit && out_r > 0.0)
+        {
+            *hit_out                  = makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w);
+            hit_out->hit_collider_idx = best_idx;
+            hit_out->hit_flags        = best_flags;
+            hit_out->hit_is_dynamic   = false;
+        }
+        else
+        {
+            *hit_out = RayHitInfo{};
+        }
     }
     return out_r;
 }

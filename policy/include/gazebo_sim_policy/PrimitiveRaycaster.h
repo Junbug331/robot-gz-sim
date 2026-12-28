@@ -376,10 +376,13 @@ public:
         const double inv_dy = has_dy ? (1.0 / world_dir_vec.y) : 0.0;
         const double inv_dz = has_dz ? (1.0 / world_dir_vec.z) : 0.0;
 
-        double  best = max_range_m + 1.0;
-        RayVec3 best_prim_normal{};
-        RayQuat best_inv_rot{};
-        bool    has_hit = false;
+        double   best = max_range_m + 1.0;
+        RayVec3  best_prim_normal{};
+        RayQuat  best_inv_rot{};
+        uint32_t best_collider_idx = 0u;
+        uint8_t  best_flags        = 0u;
+        bool     best_is_dynamic   = false;
+        bool     has_hit           = false;
 
         // 1. Traverse the Z-compacted static grid first so nearby walls/racks tighten `best`
         // before testing distant perimeter walls or dynamic colliders.
@@ -447,8 +450,11 @@ public:
                             has_hit = true;
                             if (hit_out)
                             {
-                                best_prim_normal = prim_n;
-                                best_inv_rot     = items_[entry.idx].inv_rot;
+                                best_prim_normal  = prim_n;
+                                best_inv_rot      = items_[entry.idx].inv_rot;
+                                best_collider_idx = entry.idx;
+                                best_flags        = items_[entry.idx].flags;
+                                best_is_dynamic   = false;
                             }
                         }
                     }
@@ -536,8 +542,11 @@ public:
                 has_hit = true;
                 if (hit_out)
                 {
-                    best_prim_normal = prim_n;
-                    best_inv_rot     = items_[entry.idx].inv_rot;
+                    best_prim_normal  = prim_n;
+                    best_inv_rot      = items_[entry.idx].inv_rot;
+                    best_collider_idx = entry.idx;
+                    best_flags        = items_[entry.idx].flags;
+                    best_is_dynamic   = false;
                 }
             }
         }
@@ -606,8 +615,11 @@ public:
                             has_hit = true;
                             if (hit_out)
                             {
-                                best_prim_normal = prim_n;
-                                best_inv_rot     = dynamic_colliders[entry.idx].inv_rot;
+                                best_prim_normal  = prim_n;
+                                best_inv_rot      = dynamic_colliders[entry.idx].inv_rot;
+                                best_collider_idx = entry.idx;
+                                best_flags        = dynamic_colliders[entry.idx].flags;
+                                best_is_dynamic   = true;
                             }
                         }
                     }
@@ -616,8 +628,9 @@ public:
         }
         else if (!dynamic_colliders.empty())
         {
-            for (const RayCollider &col : dynamic_colliders)
+            for (std::size_t d = 0u; d < dynamic_colliders.size(); ++d)
             {
+                const RayCollider &col = dynamic_colliders[d];
                 if (ignore_owner_id != 0u && col.owner_id == ignore_owner_id) continue;
                 const double cur_max = std::min(best, max_range_m);
                 if (!rayIntersectsWorldAabb(col, world_origin_pt, has_dx, inv_dx, has_dy, inv_dy, has_dz, inv_dz,
@@ -635,8 +648,11 @@ public:
                     has_hit = true;
                     if (hit_out)
                     {
-                        best_prim_normal = prim_n;
-                        best_inv_rot     = col.inv_rot;
+                        best_prim_normal  = prim_n;
+                        best_inv_rot      = col.inv_rot;
+                        best_collider_idx = static_cast<uint32_t>(d);
+                        best_flags        = col.flags;
+                        best_is_dynamic   = true;
                     }
                 }
             }
@@ -645,9 +661,17 @@ public:
         const double out_r = (best <= max_range_m) ? best : 0.0;
         if (hit_out)
         {
-            *hit_out = (has_hit && out_r > 0.0)
-                           ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, world_dir_vec)
-                           : RayHitInfo{};
+            if (has_hit && out_r > 0.0)
+            {
+                *hit_out                  = makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, world_dir_vec);
+                hit_out->hit_collider_idx = best_collider_idx;
+                hit_out->hit_flags        = best_flags;
+                hit_out->hit_is_dynamic   = best_is_dynamic;
+            }
+            else
+            {
+                *hit_out = RayHitInfo{};
+            }
         }
         return out_r;
     }
@@ -665,22 +689,34 @@ public:
         const double inv_dy = has_dy ? (1.0 / dir_w.y) : 0.0;
         const double inv_dz = has_dz ? (1.0 / dir_w.z) : 0.0;
 
-        double  best = max_range_m + 1.0;
-        RayVec3 best_prim_normal{};
-        RayQuat best_inv_rot{};
-        bool    has_hit = false;
+        double   best = max_range_m + 1.0;
+        RayVec3  best_prim_normal{};
+        RayQuat  best_inv_rot{};
+        uint32_t best_collider_idx = 0u;
+        uint8_t  best_flags        = 0u;
+        bool     best_is_dynamic   = false;
+        bool     has_hit           = false;
 
         const auto finalize = [&]() -> double {
             const double out_r = (best <= max_range_m) ? best : 0.0;
             if (hit_out)
             {
-                *hit_out = (has_hit && out_r > 0.0) ? makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w)
-                                                    : RayHitInfo{};
+                if (has_hit && out_r > 0.0)
+                {
+                    *hit_out                  = makeWorldRayHitInfo(out_r, best_inv_rot, best_prim_normal, dir_w);
+                    hit_out->hit_collider_idx = best_collider_idx;
+                    hit_out->hit_flags        = best_flags;
+                    hit_out->hit_is_dynamic   = best_is_dynamic;
+                }
+                else
+                {
+                    *hit_out = RayHitInfo{};
+                }
             }
             return out_r;
         };
 
-        const auto testCollider = [&](const RayCollider &col) {
+        const auto testCollider = [&](const RayCollider &col, uint32_t col_idx, bool is_dyn) {
             if (ignore_owner_id != 0 && col.owner_id == ignore_owner_id) return;
             const double cur_max = std::min(best, max_range_m);
             if (!rayIntersectsWorldAabb(col, origin_w, has_dx, inv_dx, has_dy, inv_dy, has_dz, inv_dz,
@@ -698,8 +734,11 @@ public:
                 has_hit = true;
                 if (hit_out)
                 {
-                    best_prim_normal = prim_n;
-                    best_inv_rot     = col.inv_rot;
+                    best_prim_normal  = prim_n;
+                    best_inv_rot      = col.inv_rot;
+                    best_collider_idx = col_idx;
+                    best_flags        = col.flags;
+                    best_is_dynamic   = is_dyn;
                 }
             }
         };
@@ -708,11 +747,18 @@ public:
             const std::size_t cell  = static_cast<std::size_t>(cy * nx_ + cx);
             const uint32_t    begin = cell_offsets_[cell];
             const uint32_t    end   = cell_offsets_[cell + 1u];
-            for (uint32_t k = begin; k < end; ++k) testCollider(items_[cell_items_[k]]);
+            for (uint32_t k = begin; k < end; ++k)
+            {
+                const uint32_t idx = cell_items_[k];
+                testCollider(items_[idx], idx, false);
+            }
         };
 
-        for (uint32_t idx : large_indices_) testCollider(items_[idx]);
-        for (const RayCollider &col : dynamic_colliders) testCollider(col);
+        for (uint32_t idx : large_indices_) testCollider(items_[idx], idx, false);
+        for (std::size_t d = 0u; d < dynamic_colliders.size(); ++d)
+        {
+            testCollider(dynamic_colliders[d], static_cast<uint32_t>(d), true);
+        }
 
         if (nx_ <= 0 || ny_ <= 0) return finalize();
 

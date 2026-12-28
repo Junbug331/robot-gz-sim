@@ -28,14 +28,15 @@ void SweptLidarRaycaster::configure(const SweptRaycasterConfig &cfg, const std::
 
 void SweptLidarRaycaster::reset()
 {
-    cached_static_build_seq_     = 0u;
-    cached_dynamic_topology_seq_ = 0u;
-    cached_static_low_remission_.clear();
+    cached_static_build_seq_         = 0u;
+    cached_dynamic_topology_seq_     = 0u;
+    cached_static_has_low_remission_ = false;
+    slice_has_low_remission_         = false;
+    cached_static_is_low_remission_.clear();
     cached_dyn_is_self_occluder_.clear();
     cached_dyn_is_low_remission_.clear();
     dynamic_colliders_scratch_.clear();
     self_occluders_scratch_.clear();
-    low_remission_colliders_scratch_.clear();
     grid_scratch_.reset();
 }
 
@@ -102,30 +103,31 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
          cfg_.noise_cfg.signal_dropout_s0 > 0.0) &&
         !cfg_.low_remission_tokens.empty();
 
-    low_remission_colliders_scratch_.clear();
     if (track_low_remission)
     {
         if (cached_static_build_seq_ != snapshot.static_build_seq)
         {
-            cached_static_low_remission_.clear();
+            cached_static_is_low_remission_.clear();
+            cached_static_has_low_remission_ = false;
             if (snapshot.static_colliders && snapshot.static_names)
             {
                 const std::size_t n = std::min(snapshot.static_colliders->size(), snapshot.static_names->size());
+                cached_static_is_low_remission_.assign(n, 0u);
                 for (std::size_t idx = 0u; idx < n; ++idx)
                 {
                     if (matchesAnyPatternCaseInsensitive((*snapshot.static_names)[idx], cfg_.low_remission_tokens))
                     {
-                        cached_static_low_remission_.push_back((*snapshot.static_colliders)[idx]);
+                        cached_static_is_low_remission_[idx] = 1u;
+                        cached_static_has_low_remission_     = true;
                     }
                 }
             }
             cached_static_build_seq_ = snapshot.static_build_seq;
         }
-        for (const RayCollider &col : cached_static_low_remission_)
-        {
-            if (col.max_z < z_lo || col.min_z > z_hi) continue;
-            low_remission_colliders_scratch_.push_back(col);
-        }
+    }
+    else
+    {
+        cached_static_has_low_remission_ = false;
     }
 
     if (cached_dynamic_topology_seq_ != snapshot.dynamic_topology_seq)
@@ -165,12 +167,13 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
 
     dynamic_colliders_scratch_.clear();
     self_occluders_scratch_.clear();
+    bool any_dyn_low_remission = false;
     if (snapshot.dynamic_colliders && !snapshot.dynamic_colliders->empty())
     {
         const auto &shared_dyn = *snapshot.dynamic_colliders;
         for (std::size_t idx = 0u; idx < shared_dyn.size(); ++idx)
         {
-            const RayCollider &col = shared_dyn[idx];
+            RayCollider col = shared_dyn[idx];
             if (col.max_z < z_lo || col.min_z > z_hi) continue;
             if (col.owner_id == cfg_.self_owner_id)
             {
@@ -180,14 +183,16 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
                 }
                 continue;
             }
-            dynamic_colliders_scratch_.push_back(col);
             if (track_low_remission && idx < cached_dyn_is_low_remission_.size() &&
                 cached_dyn_is_low_remission_[idx] != 0u)
             {
-                low_remission_colliders_scratch_.push_back(col);
+                col.flags |= kRayColliderFlagLowRemission;
+                any_dyn_low_remission = true;
             }
+            dynamic_colliders_scratch_.push_back(col);
         }
     }
+    slice_has_low_remission_ = track_low_remission && (cached_static_has_low_remission_ || any_dyn_low_remission);
     if (snapshot.static_grid)
     {
         snapshot.static_grid->prepareDynamicScratch(dynamic_colliders_scratch_, cfg_.self_owner_id, grid_scratch_);
@@ -253,10 +258,22 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
     const bool has_low_buf =
         low_remission_buf != nullptr && low_remission_buf->size() >= cfg_.num_beams;
     const bool need_hit_info =
-        cfg_.noise_cfg.physical_intensity_scaling ||
+        cfg_.noise_cfg.physical_intensity_scaling || slice_has_low_remission_ ||
         (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0 ||
                          cfg_.noise_cfg.signal_dropout_s0 > 0.0));
     const double beam_jitter_rad = cfg_.noise_cfg.beam_angle_jitter_rad;
+
+    // Hoist planar 2D sensor basis vectors once per slice to avoid redundant full 3D quaternion
+    // rotations on every stationary beam and every self-occluder ray.
+    const std::array<double, 3> stationary_axis_x =
+        rotateVecByQuatXyzw(stationary_world_q_xyzw, {1.0, 0.0, 0.0});
+    const std::array<double, 3> stationary_axis_y =
+        rotateVecByQuatXyzw(stationary_world_q_xyzw, {0.0, 1.0, 0.0});
+    const bool               has_self_occluders = !self_occluders_scratch_.empty();
+    const gz::math::Vector3d self_axis_x =
+        has_self_occluders ? self_world_q_lidar.RotateVector(gz::math::Vector3d::UnitX) : gz::math::Vector3d::UnitX;
+    const gz::math::Vector3d self_axis_y =
+        has_self_occluders ? self_world_q_lidar.RotateVector(gz::math::Vector3d::UnitY) : gz::math::Vector3d::UnitY;
 
     for (uint32_t i = i_begin; i < i_end; ++i)
     {
@@ -304,17 +321,23 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         }
         if (!sampled_moving)
         {
-            world_dir_arr = rotateVecByQuatXyzw(stationary_world_q_xyzw, lidar_dir_arr);
+            world_dir_arr = {
+                stationary_axis_x[0] * lidar_dir_x + stationary_axis_y[0] * lidar_dir_y,
+                stationary_axis_x[1] * lidar_dir_x + stationary_axis_y[1] * lidar_dir_y,
+                stationary_axis_x[2] * lidar_dir_x + stationary_axis_y[2] * lidar_dir_y,
+            };
         }
         double     self_hit = 0.0;
         RayHitInfo self_hit_info{};
-        if (!self_occluders_scratch_.empty())
+        if (has_self_occluders)
         {
-            const gz::math::Vector3d self_world_dir_vec =
-                self_world_q_lidar.RotateVector(gz::math::Vector3d(lidar_dir_x, lidar_dir_y, 0.0));
+            const RayVec3 self_world_dir{
+                self_axis_x.X() * lidar_dir_x + self_axis_y.X() * lidar_dir_y,
+                self_axis_x.Y() * lidar_dir_x + self_axis_y.Y() * lidar_dir_y,
+                self_axis_x.Z() * lidar_dir_x + self_axis_y.Z() * lidar_dir_y,
+            };
             self_hit = castRayCulled(
-                self_world_origin_pt,
-                {self_world_dir_vec.X(), self_world_dir_vec.Y(), self_world_dir_vec.Z()},
+                self_world_origin_pt, self_world_dir,
                 1e-4, cfg_.max_range_m, self_occluders_scratch_, need_hit_info ? &self_hit_info : nullptr);
         }
         double     range             = 0.0;
@@ -339,18 +362,15 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
             }
         }
         bool hit_low_remission = false;
-        if (range > 0.0 && !hit_self_occluder &&
-            (cfg_.noise_cfg.low_remission_max_range_m > 0.0 || cfg_.noise_cfg.low_remission_dropout_prob > 0.0 ||
-             cfg_.noise_cfg.signal_dropout_s0 > 0.0) &&
-            !low_remission_colliders_scratch_.empty())
+        if (range > 0.0 && !hit_self_occluder && slice_has_low_remission_)
         {
-            const double low_hit = castRayCulled(
-                world_origin_pt, {world_dir_arr[0], world_dir_arr[1], world_dir_arr[2]},
-                cfg_.min_range_m, range + 1e-4, low_remission_colliders_scratch_);
-            if (low_hit > 0.0 && std::abs(low_hit - range) <= 1e-3)
+            hit_low_remission = hit_info.hit_is_dynamic
+                                    ? ((hit_info.hit_flags & kRayColliderFlagLowRemission) != 0u)
+                                    : (hit_info.hit_collider_idx < cached_static_is_low_remission_.size() &&
+                                       cached_static_is_low_remission_[hit_info.hit_collider_idx] != 0u);
+            if (hit_low_remission)
             {
-                hit_low_remission = true;
-                range             = applyLowRemissionRangeLimit(cfg_.noise_cfg, range, true);
+                range = applyLowRemissionRangeLimit(cfg_.noise_cfg, range, true);
                 if (range > 0.0 && cfg_.noise_cfg.low_remission_dropout_prob > 0.0)
                 {
                     range = applyLowRemissionDropout(cfg_.noise_cfg, range, true, unit_dist(rng));
