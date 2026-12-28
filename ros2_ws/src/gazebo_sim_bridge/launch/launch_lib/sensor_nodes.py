@@ -798,6 +798,8 @@ def build_gpu_lidar_actions(
             cmd.append("--no-lone-ghost-world-anchored")
         if eff_ghost_log:
             cmd.extend(["--ghost-log-path", eff_ghost_log])
+        if sensor_opts.get("use_sim_time_clock", False):
+            cmd.append("--use-sim-time-clock")
         if lspec["upside_down"]:
             cmd.append("--upside-down")
         if lspec["sim_view_deg"]:
