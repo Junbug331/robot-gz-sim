@@ -4,6 +4,7 @@
 // its paired visual <actor> via exact TrajectoryPose sync, speed-matched gait
 // playback, reactive yield/event triggers, and PostUpdate render-tick truth.
 
+#include <gazebo_sim_policy/RobotObbCache.h>
 #include <gazebo_sim_policy/WalkingPersonTrajectory.h>
 
 #include <cstdint>
@@ -75,12 +76,24 @@ private:
         double min_m   = 0.0;
     };
 
+    struct CachedObbLink
+    {
+        gz::sim::Entity        link_ent  = gz::sim::kNullEntity;
+        bool                   axis_only = false;
+        gz::math::Quaterniond  col_rot{gz::math::Quaterniond::Identity};
+        bool                   is_sphere = false;
+    };
+
     struct TrackedRobot
     {
-        gz::sim::Entity            entity = gz::sim::kNullEntity;
-        std::string                name;
-        std::vector<BodyPrimitive> colliders;
-        bool                       colliders_scanned = false;
+        gz::sim::Entity                    entity = gz::sim::kNullEntity;
+        std::string                        name;
+        std::vector<BodyPrimitive>         colliders;
+        bool                               colliders_scanned = false;
+        bool                               obb_cache_eligible = false;
+        std::vector<CachedObbLink>         obb_links;
+        std::vector<RobotObbLinkSignature> obb_sig_scratch;
+        RobotObbCache                      obb_cache;
     };
 
     struct PrevRobotPose
@@ -97,6 +110,14 @@ private:
     void scanModelColliders(gz::sim::Entity model_ent,
                             const gz::sim::EntityComponentManager &ecm,
                             std::vector<BodyPrimitive> &out) const;
+    void prepareTrackedRobotObbCache(TrackedRobot &tracked, const gz::sim::EntityComponentManager &ecm) const;
+    bool resolveTrackedRobotObb2D(TrackedRobot &tracked,
+                                  const gz::math::Pose3d &world_T_model,
+                                  const gz::sim::EntityComponentManager &ecm,
+                                  double &center_x_m,
+                                  double &center_y_m,
+                                  double &half_length_m,
+                                  double &half_width_m) const;
     bool computeTrueBodyObb2D(gz::sim::Entity model_ent,
                               const gz::math::Pose3d &world_T_model,
                               const std::vector<BodyPrimitive> &prims,

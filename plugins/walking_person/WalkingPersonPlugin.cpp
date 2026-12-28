@@ -493,6 +493,129 @@ void WalkingPersonPlugin::scanModelColliders(gz::sim::Entity model_ent,
         });
 }
 
+void WalkingPersonPlugin::prepareTrackedRobotObbCache(TrackedRobot &tracked,
+                                                      const gz::sim::EntityComponentManager &ecm) const
+{
+    tracked.obb_links.clear();
+    tracked.obb_sig_scratch.clear();
+    tracked.obb_cache.clear();
+    tracked.obb_cache_eligible = false;
+    if (tracked.entity == gz::sim::kNullEntity || tracked.colliders.empty()) return;
+
+    for (const auto &prim : tracked.colliders)
+    {
+        const auto *parent_comp = ecm.Component<gz::sim::components::ParentEntity>(prim.link_ent);
+        if (!parent_comp || parent_comp->Data() != tracked.entity) return;
+
+        auto it = std::find_if(tracked.obb_links.begin(), tracked.obb_links.end(),
+                               [&](const CachedObbLink &cl) { return cl.link_ent == prim.link_ent; });
+        const bool centered_sym = (prim.link_T_col.Pos().Length() <= 1e-6) &&
+                                  (prim.kind == BodyPrimitive::Kind::Cylinder || prim.kind == BodyPrimitive::Kind::Sphere);
+        if (it == tracked.obb_links.end())
+        {
+            CachedObbLink cl{};
+            cl.link_ent  = prim.link_ent;
+            cl.axis_only = centered_sym;
+            cl.col_rot   = prim.link_T_col.Rot();
+            cl.is_sphere = (prim.kind == BodyPrimitive::Kind::Sphere);
+            tracked.obb_links.push_back(cl);
+        }
+        else if (it->axis_only)
+        {
+            // Multiple primitives on one link stay axis_only only if all are centered spheres.
+            if (!centered_sym || prim.kind != BodyPrimitive::Kind::Sphere)
+            {
+                it->axis_only = false;
+            }
+        }
+    }
+    tracked.obb_sig_scratch.reserve(tracked.obb_links.size());
+    tracked.obb_cache_eligible = !tracked.obb_links.empty();
+}
+
+bool WalkingPersonPlugin::resolveTrackedRobotObb2D(TrackedRobot &tracked,
+                                                   const gz::math::Pose3d &world_T_model,
+                                                   const gz::sim::EntityComponentManager &ecm,
+                                                   double &center_x_m,
+                                                   double &center_y_m,
+                                                   double &half_length_m,
+                                                   double &half_width_m) const
+{
+    if (!tracked.colliders_scanned)
+    {
+        scanModelColliders(tracked.entity, ecm, tracked.colliders);
+        tracked.colliders_scanned = !tracked.colliders.empty();
+        if (tracked.colliders_scanned) prepareTrackedRobotObbCache(tracked, ecm);
+    }
+    if (!tracked.obb_cache_eligible)
+    {
+        return computeTrueBodyObb2D(tracked.entity, world_T_model, tracked.colliders, ecm,
+                                    center_x_m, center_y_m, half_length_m, half_width_m);
+    }
+
+    const double roll  = world_T_model.Rot().Roll();
+    const double pitch = world_T_model.Rot().Pitch();
+    tracked.obb_sig_scratch.clear();
+    bool sigs_ok = true;
+    for (const auto &cl : tracked.obb_links)
+    {
+        const auto *pose_comp = ecm.Component<gz::sim::components::Pose>(cl.link_ent);
+        if (!pose_comp)
+        {
+            sigs_ok = false;
+            break;
+        }
+        const gz::math::Pose3d &model_T_link = pose_comp->Data();
+        RobotObbLinkSignature   sig{};
+        sig.x         = model_T_link.Pos().X();
+        sig.y         = model_T_link.Pos().Y();
+        sig.z         = model_T_link.Pos().Z();
+        sig.axis_only = cl.axis_only;
+        if (cl.axis_only)
+        {
+            if (!cl.is_sphere)
+            {
+                const gz::math::Vector3d ax =
+                    (model_T_link.Rot() * cl.col_rot).RotateVector(gz::math::Vector3d::UnitZ);
+                sig.r0 = ax.X();
+                sig.r1 = ax.Y();
+                sig.r2 = ax.Z();
+            }
+            sig.r3 = 0.0;
+        }
+        else
+        {
+            sig.r0 = model_T_link.Rot().X();
+            sig.r1 = model_T_link.Rot().Y();
+            sig.r2 = model_T_link.Rot().Z();
+            sig.r3 = model_T_link.Rot().W();
+        }
+        tracked.obb_sig_scratch.push_back(sig);
+    }
+
+    if (sigs_ok && tracked.obb_cache.canReuse(roll, pitch, tracked.obb_sig_scratch))
+    {
+        const RobotObb2D &obb = tracked.obb_cache.cachedObb();
+        center_x_m            = obb.center_x_m;
+        center_y_m            = obb.center_y_m;
+        half_length_m         = obb.half_length_m;
+        half_width_m          = obb.half_width_m;
+        return true;
+    }
+
+    if (!computeTrueBodyObb2D(tracked.entity, world_T_model, tracked.colliders, ecm,
+                              center_x_m, center_y_m, half_length_m, half_width_m))
+    {
+        return false;
+    }
+    if (sigs_ok)
+    {
+        tracked.obb_cache.store(roll, pitch, tracked.obb_sig_scratch,
+                                RobotObb2D{center_x_m, center_y_m, half_length_m, half_width_m});
+    }
+    return true;
+}
+
 bool WalkingPersonPlugin::computeTrueBodyObb2D(gz::sim::Entity model_ent,
                                                const gz::math::Pose3d &world_T_model,
                                                const std::vector<BodyPrimitive> &prims,
@@ -600,11 +723,6 @@ WalkingPersonPlugin::BodyPartClearances WalkingPersonPlugin::computeBodyPartClea
 
     for (auto &tracked : tracked_robot_entities_)
     {
-        if (!tracked.colliders_scanned)
-        {
-            scanModelColliders(tracked.entity, ecm, tracked.colliders);
-            tracked.colliders_scanned = !tracked.colliders.empty();
-        }
         const gz::math::Pose3d world_T_robot = gz::sim::worldPose(tracked.entity, ecm);
         RobotObstacle2D        obs{};
         obs.world_t_robot_x_m   = world_T_robot.Pos().X();
@@ -613,7 +731,7 @@ WalkingPersonPlugin::BodyPartClearances WalkingPersonPlugin::computeBodyPartClea
         obs.half_length_m       = cfg_.yield_robot_half_length_m;
         obs.half_width_m        = cfg_.yield_robot_half_width_m;
         double cx = 0.0, cy = 0.0, hl = 0.0, hw = 0.0;
-        if (computeTrueBodyObb2D(tracked.entity, world_T_robot, tracked.colliders, ecm, cx, cy, hl, hw))
+        if (resolveTrackedRobotObb2D(tracked, world_T_robot, ecm, cx, cy, hl, hw))
         {
             obs.body_center_x_m = cx;
             obs.body_center_y_m = cy;
@@ -696,6 +814,7 @@ void WalkingPersonPlugin::tryTrackRobotModel(gz::sim::Entity model_ent,
         {
             scanModelColliders(model_ent, ecm, tr.colliders);
             tr.colliders_scanned = !tr.colliders.empty();
+            if (tr.colliders_scanned) prepareTrackedRobotObbCache(tr, ecm);
         }
         tracked_robot_entities_.push_back(std::move(tr));
     }
@@ -752,13 +871,8 @@ void WalkingPersonPlugin::collectRobotObstacles(const gz::sim::EntityComponentMa
         obs.model_name          = tracked.name;
         if (cfg_.stop_on_robot_ahead)
         {
-            if (!tracked.colliders_scanned)
-            {
-                scanModelColliders(robot_ent, ecm, tracked.colliders);
-                tracked.colliders_scanned = !tracked.colliders.empty();
-            }
             double cx = 0.0, cy = 0.0, hl = 0.0, hw = 0.0;
-            if (computeTrueBodyObb2D(robot_ent, world_T_robot, tracked.colliders, ecm, cx, cy, hl, hw))
+            if (resolveTrackedRobotObb2D(tracked, world_T_robot, ecm, cx, cy, hl, hw))
             {
                 obs.body_center_x_m = cx;
                 obs.body_center_y_m = cy;
