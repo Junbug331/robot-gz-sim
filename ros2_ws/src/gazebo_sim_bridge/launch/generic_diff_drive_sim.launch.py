@@ -252,7 +252,7 @@ def _build_robot_nodes(context, *args, **kwargs):
     )
 
     orgo_deck_on = os.environ.get("GAZEBO_SIM_ORGO_DECK", "false").lower() == "true"
-    start_paused = sensor_opts["lockstep_enabled"] or ((sensor_opts["initial_lift_h"] > 1e-6) and (not orgo_deck_on))
+    start_paused = sensor_opts["use_sim_time_clock"] or ((sensor_opts["initial_lift_h"] > 1e-6) and (not orgo_deck_on))
     gz_actions = build_gz_sim_actions(
         sim_backend, headless, start_paused, world_path,
         IncludeLaunchDescription=IncludeLaunchDescription,

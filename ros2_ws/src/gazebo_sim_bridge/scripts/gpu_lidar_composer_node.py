@@ -26,6 +26,12 @@ from gzs1_wire import (
 )
 
 
+def _parse_bool(val: object) -> bool:
+    if isinstance(val, bool):
+        return val
+    return str(val).strip().lower() in ("1", "true", "yes", "on")
+
+
 def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
     sim_view = None
     if args.sim_view_deg:
@@ -56,7 +62,7 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         range_noise_per_m=args.range_noise_per_m,
         wall_texture_std_m=args.wall_texture_std_m,
         wall_texture_corr_len_m=args.wall_texture_corr_len_m,
-        range_scatter_hump_enabled=parse_bool(args.range_scatter_hump_enabled),
+        range_scatter_hump_enabled=_parse_bool(args.range_scatter_hump_enabled),
         range_scatter_hump_peak_std_m=args.range_scatter_hump_peak_std_m,
         range_scatter_hump_peak_range_m=args.range_scatter_hump_peak_range_m,
         range_scatter_hump_log_width=args.range_scatter_hump_log_width,

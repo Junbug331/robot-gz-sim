@@ -48,6 +48,20 @@ class ClockModeCliAndWorldRtfTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             world_setup.patch_world_physics_rtf(sdf, -1.0)
 
+    def test_gpu_lidar_composer_parses_sim_time_clock_flag(self) -> None:
+        scripts_dir = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "scripts"
+        if str(scripts_dir) not in sys.path:
+            sys.path.insert(0, str(scripts_dir))
+        import gpu_lidar_composer_node as node_mod  # noqa: E402
+        import gpu_lidar_composer_util as util_mod  # noqa: E402
+
+        args = util_mod.build_composer_arg_parser().parse_args(
+            ["--use-sim-time-clock", "--range-scatter-hump-enabled", "true"]
+        )
+        self.assertTrue(args.use_sim_time_clock)
+        cfg = node_mod.build_composer_config_from_args(args)
+        self.assertTrue(cfg.range_scatter_hump_enabled)
+
     def test_cli_clock_mode_dry_run_and_validation(self) -> None:
         env = dict(os.environ)
         env.pop("BUILDPOOL_SIM_SLOT", None)
