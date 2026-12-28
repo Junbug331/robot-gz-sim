@@ -771,9 +771,8 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, double pub_dt_s,
     pkt.enabled_byte    = static_cast<uint8_t>(enabled ? 1u : 0u);
     pkt.fault_mask      = fault_mask;
 
-    gz::msgs::Bytes out;
-    out.set_data(encodePluginWheelState(pkt));
-    state_pub_.Publish(out);
+    encodePluginWheelStateInto(pkt, *state_msg_.mutable_data());
+    state_pub_.Publish(state_msg_);
     ++published_state_count_;
     last_published_fault_mask_    = fault_mask;
     last_published_bus_voltage_v_ = pkt.bus_voltage_v;
@@ -781,9 +780,8 @@ void DiffDriveFidelityPlugin::publishWheelState(int64_t sim_ns, double pub_dt_s,
 
 void DiffDriveFidelityPlugin::publishGroundTruth(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s)
 {
-    gz::msgs::StringMsg out;
-    out.set_data(gt_formatter_.format(sim_ns, pose, dt_s));
-    gt_pub_.Publish(out);
+    gt_formatter_.formatInto(sim_ns, pose, dt_s, *gt_msg_.mutable_data());
+    gt_pub_.Publish(gt_msg_);
 }
 
 }  // namespace gazebo_sim

@@ -157,10 +157,10 @@ inline bool decodePluginWheelCmd(const std::string &raw, PluginWheelCmdPacket &o
     return true;
 }
 
-inline std::string encodePluginWheelState(const PluginWheelStatePacket &pkt)
+inline void encodePluginWheelStateInto(const PluginWheelStatePacket &pkt, std::string &out)
 {
-    std::string out;
-    out.reserve(kWheelStatePacketBytes);
+    out.clear();
+    if (out.capacity() < kWheelStatePacketBytes) out.reserve(kWheelStatePacketBytes);
     detail::appendLittleEndian(out, kWheelStatePacketMagic);
     detail::appendLittleEndian(out, pkt.sim_ns);
     detail::appendLittleEndian(out, pkt.left_pos_rad);
@@ -172,6 +172,12 @@ inline std::string encodePluginWheelState(const PluginWheelStatePacket &pkt)
     detail::appendLittleEndian(out, pkt.bus_voltage_v);
     detail::appendLittleEndian(out, pkt.enabled_byte);
     detail::appendLittleEndian(out, pkt.fault_mask);
+}
+
+inline std::string encodePluginWheelState(const PluginWheelStatePacket &pkt)
+{
+    std::string out;
+    encodePluginWheelStateInto(pkt, out);
     return out;
 }
 

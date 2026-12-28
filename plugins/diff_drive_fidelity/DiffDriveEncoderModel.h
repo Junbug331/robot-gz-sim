@@ -59,6 +59,7 @@ class GroundTruthJsonFormatter
 {
 public:
     void        reset();
+    void        formatInto(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s, std::string &out);
     std::string format(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s);
 
 private:

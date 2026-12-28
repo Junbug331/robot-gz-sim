@@ -1,5 +1,7 @@
 #include "DiffDriveEncoderModel.h"
 
+#include "gazebo_sim_policy/JsonFastAppend.h"
+
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -172,16 +174,16 @@ void GroundTruthJsonFormatter::reset()
     have_pose_ = false;
 }
 
-std::string GroundTruthJsonFormatter::format(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s)
+void GroundTruthJsonFormatter::formatInto(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s, std::string &out)
 {
-    double vx = 0.0;
-    double vy = 0.0;
-    double wz = 0.0;
+    const double yaw = pose.Rot().Yaw();
+    double       vx  = 0.0;
+    double       vy  = 0.0;
+    double       wz  = 0.0;
     if (have_pose_ && dt_s > 1e-6)
     {
         const double dx      = pose.Pos().X() - prev_pose_.Pos().X();
         const double dy      = pose.Pos().Y() - prev_pose_.Pos().Y();
-        const double yaw     = pose.Rot().Yaw();
         const double cos_yaw = std::cos(yaw);
         const double sin_yaw = std::sin(yaw);
         vx                   = (cos_yaw * dx + sin_yaw * dy) / dt_s;
@@ -191,23 +193,39 @@ std::string GroundTruthJsonFormatter::format(int64_t sim_ns, const gz::math::Pos
     prev_pose_ = pose;
     have_pose_ = true;
 
-    char      buf[512];
-    const int n = std::snprintf(
-        buf, sizeof(buf),
-        "{\"sim_time_ns\":%" PRId64
-        ",\"x\":%.6f,\"y\":%.6f,\"z\":%.6f,\"yaw\":%.6f,\"qx\":%.6f,\"qy\":%.6f,\"qz\":%.6f,\"qw\":%.6f"
-        ",\"vx\":%.6f,\"vy\":%.6f,\"wz\":%.6f}",
-        sim_ns, pose.Pos().X(), pose.Pos().Y(), pose.Pos().Z(), pose.Rot().Yaw(), pose.Rot().X(), pose.Rot().Y(),
-        pose.Rot().Z(), pose.Rot().W(), vx, vy, wz);
-    if (n <= 0) return {};
-    if (static_cast<std::size_t>(n) < sizeof(buf)) return std::string(buf, static_cast<std::size_t>(n));
-    std::string out(static_cast<std::size_t>(n), '\0');
-    std::snprintf(out.data(), out.size() + 1u,
-                  "{\"sim_time_ns\":%" PRId64
-                  ",\"x\":%.6f,\"y\":%.6f,\"z\":%.6f,\"yaw\":%.6f,\"qx\":%.6f,\"qy\":%.6f,\"qz\":%.6f,\"qw\":%.6f"
-                  ",\"vx\":%.6f,\"vy\":%.6f,\"wz\":%.6f}",
-                  sim_ns, pose.Pos().X(), pose.Pos().Y(), pose.Pos().Z(), pose.Rot().Yaw(), pose.Rot().X(),
-                  pose.Rot().Y(), pose.Rot().Z(), pose.Rot().W(), vx, vy, wz);
+    out.clear();
+    if (out.capacity() < 320u) out.reserve(320u);
+    out.append("{\"sim_time_ns\":");
+    appendInt64Fast(out, sim_ns);
+    out.append(",\"x\":");
+    appendFixedDoubleFast(out, pose.Pos().X(), 6);
+    out.append(",\"y\":");
+    appendFixedDoubleFast(out, pose.Pos().Y(), 6);
+    out.append(",\"z\":");
+    appendFixedDoubleFast(out, pose.Pos().Z(), 6);
+    out.append(",\"yaw\":");
+    appendFixedDoubleFast(out, yaw, 6);
+    out.append(",\"qx\":");
+    appendFixedDoubleFast(out, pose.Rot().X(), 6);
+    out.append(",\"qy\":");
+    appendFixedDoubleFast(out, pose.Rot().Y(), 6);
+    out.append(",\"qz\":");
+    appendFixedDoubleFast(out, pose.Rot().Z(), 6);
+    out.append(",\"qw\":");
+    appendFixedDoubleFast(out, pose.Rot().W(), 6);
+    out.append(",\"vx\":");
+    appendFixedDoubleFast(out, vx, 6);
+    out.append(",\"vy\":");
+    appendFixedDoubleFast(out, vy, 6);
+    out.append(",\"wz\":");
+    appendFixedDoubleFast(out, wz, 6);
+    out.push_back('}');
+}
+
+std::string GroundTruthJsonFormatter::format(int64_t sim_ns, const gz::math::Pose3d &pose, double dt_s)
+{
+    std::string out;
+    formatInto(sim_ns, pose, dt_s, out);
     return out;
 }
 

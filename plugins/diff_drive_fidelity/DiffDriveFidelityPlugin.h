@@ -173,6 +173,8 @@ private:
     gz::transport::Node            node_;
     gz::transport::Node::Publisher state_pub_;
     gz::transport::Node::Publisher gt_pub_;
+    gz::msgs::Bytes                state_msg_;
+    gz::msgs::StringMsg            gt_msg_;
 };
 
 }  // namespace gazebo_sim
