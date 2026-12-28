@@ -322,6 +322,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_lidar_surface_texture PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_lidar_surface_texture_test COMMAND test_lidar_surface_texture)
 
+    add_executable(test_perf_wave2
+        tests/test_perf_wave2.cpp
+    )
+    target_compile_features(test_perf_wave2 PRIVATE cxx_std_17)
+    target_include_directories(test_perf_wave2 PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_perf_wave2 PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_perf_wave2_test COMMAND test_perf_wave2)
+
     add_executable(test_wheel_cmd_trace
         tests/test_wheel_cmd_trace.cpp
     )

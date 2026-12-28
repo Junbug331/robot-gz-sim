@@ -408,6 +408,16 @@ if(BUILD_TESTING)
     target_compile_options(test_lidar_surface_texture PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_lidar_surface_texture COMMAND test_lidar_surface_texture)
 
+    add_executable(test_perf_wave2
+        ../cpp/tests/test_perf_wave2.cpp
+    )
+    target_link_libraries(test_perf_wave2 PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_perf_wave2 PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_perf_wave2 COMMAND test_perf_wave2)
+
     add_executable(test_wheel_cmd_trace
         ../cpp/tests/test_wheel_cmd_trace.cpp
     )
