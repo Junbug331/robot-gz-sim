@@ -13,6 +13,7 @@ motor_config: motor.yaml
 wheel_base: 0.617
 wheel_radius: 0.05
 gear_ratio: 14.92
+calibration_run_end: review
 encoder_counts_per_rev: 60
 joystick_type: none
 joystick_axis_throttle: 1
@@ -157,6 +158,7 @@ collision_enabled_default: true
 surge_config: surge_planner_2d_pointcloud.yaml
 surge_drive: true
 surge_trace: false
+surge_drive_brake_mps2: 0.15
 nav_planner: rgr
 nav_mode_start: rgr_nodes
 sensor_network: []

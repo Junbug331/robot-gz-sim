@@ -788,7 +788,7 @@ profiles:
     motor_yaml:
       set:
         gear_ratio:
-          value: 20.0
+          value: 9.8535
           reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates leadshine2 wheel scaling identically to main.yaml."
         gazebo.state_endpoint:
           value: "tcp://127.0.0.1:26550"
@@ -800,7 +800,7 @@ profiles:
           value: 48.0
           reason: "Leadshine AMR 48 V drive bus reported over GZS1."
         gazebo.max_wheel_speed_rad_s:
-          value: 16.66
+          value: 31.883
           reason: "Matches leadshine2 Gazebo URDF wheel speed ceiling."
         gazebo.watchdog_ms:
           value: 400
@@ -822,7 +822,7 @@ profiles:
     motor_yaml:
       set:
         gear_ratio:
-          value: 20.0
+          value: 9.9156
           reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates leadshine3 wheel scaling identically to main.yaml."
         gazebo.state_endpoint:
           value: "tcp://127.0.0.1:26550"
@@ -834,7 +834,7 @@ profiles:
           value: 48.0
           reason: "Leadshine AMR 48 V drive bus reported over GZS1."
         gazebo.max_wheel_speed_rad_s:
-          value: 16.66
+          value: 31.6833
           reason: "Matches leadshine3 Gazebo URDF wheel speed ceiling."
         gazebo.watchdog_ms:
           value: 400

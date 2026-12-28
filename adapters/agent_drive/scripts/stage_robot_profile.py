@@ -966,6 +966,72 @@ def _apply_slot_port_shift(out_dir: Path, slot: int, *, can_lift_deck: bool = Fa
                 tpath.write_text(yaml.safe_dump(tcfg, sort_keys=False), encoding="utf-8")
 
 
+def _is_agent_drive_tree(path: Path) -> bool:
+    return path.is_dir() and (path / "CMakeLists.txt").is_file() and (path / "app").is_dir() and (path / "config").is_dir()
+
+
+def _has_any_profile_main_yaml(root: Path) -> bool:
+    cfg = root / "config"
+    if not cfg.is_dir():
+        return False
+    return any(cfg.glob("*/main.yaml"))
+
+
+def _auto_resolve_agent_drive_root(
+    sim_dir: Path,
+    out_dir: Path,
+    explicit: Path | None,
+) -> Path | None:
+    """Resolve the active agent_drive checkout deterministically.
+
+    Precedence:
+      1. Explicit --agent-drive-root when it contains config/*/main.yaml
+         (mock-binary dry-run stubs without any config/*/main.yaml fall through
+         to auto-discover the real agent_drive checkout)
+      2. AGENT_DRIVE_ROOT environment variable (when it contains config/*/main.yaml)
+      3. Ancestor of cwd that is a real agent_drive checkout (picks worktree under test)
+      4. Ancestor of out_dir that is a real agent_drive checkout
+      5. Nested parent (sim_dir/../.. when parent dir is 'sim')
+      6. Sibling/workspace checkout (agent_drive beside sim_dir or up to 3 ancestor levels,
+         supporting worktrees under <ws>/worktrees/robot-gz-sim/<slug>)
+      7. Container workspace default (/root/workspace/agent_drive)
+    """
+    if explicit is not None:
+        exp_res = explicit.resolve()
+        if _has_any_profile_main_yaml(exp_res):
+            return exp_res
+
+    env_val = os.environ.get("AGENT_DRIVE_ROOT", "").strip()
+    if env_val:
+        cand = Path(os.path.abspath(env_val))
+        if _has_any_profile_main_yaml(cand):
+            return cand
+
+    for base in (Path.cwd().resolve(), out_dir.resolve()):
+        for cand in (base, *base.parents):
+            if _is_agent_drive_tree(cand):
+                return cand
+
+    sim_res = sim_dir.resolve()
+    if sim_res.parent.name == "sim":
+        nested = sim_res.parent.parent
+        if _is_agent_drive_tree(nested):
+            return nested
+
+    for anc in sim_res.parents[:4]:
+        sibling = anc / "agent_drive"
+        if _is_agent_drive_tree(sibling):
+            return sibling
+
+    container_default = Path("/root/workspace/agent_drive")
+    if _is_agent_drive_tree(container_default):
+        return container_default
+
+    if explicit is not None:
+        return explicit.resolve()
+    return None
+
+
 def stage_profile(
     gazebo_dir: Path,
     sim_dir: Path,
@@ -989,6 +1055,7 @@ def stage_profile(
     enable_blob_tracker: bool = False,
     fusion_mode: str = "lidar",
     agent_drive_root: Path | None = None,
+    allow_static_fallback: bool = False,
     slot: int = 0,
 ) -> None:
     if profile_name == robot_stem:
@@ -1020,10 +1087,12 @@ def stage_profile(
     direct_src = gazebo_dir / "config" / profile_name
     base_profile = str(robot_cfg.get("base_profile", "")).strip()
 
+    resolved_ad_root = _auto_resolve_agent_drive_root(sim_dir, out_dir, agent_drive_root)
     generated_from_agent_drive = False
     generated_source_profile = str(robot_cfg.get("source_profile", "")).strip()
+    footprint_overlaid = False
     overlay_path = gazebo_dir / "profile_overlays.yaml"
-    if agent_drive_root is not None and overlay_path.is_file():
+    if overlay_path.is_file():
         script_dir_str = str(Path(__file__).resolve().parent)
         if script_dir_str not in sys.path:
             sys.path.insert(0, script_dir_str)
@@ -1031,19 +1100,32 @@ def stage_profile(
 
         registry = _gsp.load_overlay_registry(gazebo_dir)
         if profile_name in (registry.get("profiles") or {}):
-            pspec = registry["profiles"][profile_name]
-            src_rel = str(pspec.get("source_profile", "")).strip()
-            if src_rel and (agent_drive_root / src_rel / "main.yaml").is_file():
-                _gsp.generate_profile(
-                    gazebo_dir,
-                    sim_dir,
-                    agent_drive_root,
-                    profile_name,
-                    out_dir,
-                    existing_sim_dir=direct_src if direct_src.is_dir() else None,
-                )
-                generated_from_agent_drive = True
-                generated_source_profile = src_rel
+            spec = _gsp.resolve_profile_overlay(registry, profile_name)
+            src_rel = str(spec.get("source_profile", "")).strip()
+            footprint_overlaid = any(
+                k == "robot_footprint" or k.startswith("robot_footprint.")
+                for k in (spec.get("main_yaml", {}).get("set") or {})
+            )
+            if src_rel:
+                if resolved_ad_root is not None and (resolved_ad_root / src_rel / "main.yaml").is_file():
+                    _gsp.generate_profile(
+                        gazebo_dir,
+                        sim_dir,
+                        resolved_ad_root,
+                        profile_name,
+                        out_dir,
+                        existing_sim_dir=direct_src if direct_src.is_dir() else None,
+                    )
+                    generated_from_agent_drive = True
+                    generated_source_profile = src_rel
+                elif not allow_static_fallback:
+                    raise SystemExit(
+                        f"[stage_robot_profile] REFUSED: profile '{profile_name}' is backed by real profile "
+                        f"'{src_rel}' in profile_overlays.yaml, but no agent_drive checkout containing "
+                        f"'{src_rel}/main.yaml' was found (resolved_ad_root={resolved_ad_root!r}). "
+                        "Pass --agent-drive-root <path> or set AGENT_DRIVE_ROOT=<path> (or pass "
+                        "--allow-static-fallback only in isolated robot-gz-sim tests without agent_drive)."
+                    )
 
     if not generated_from_agent_drive:
         if direct_src.is_dir():
@@ -1089,7 +1171,7 @@ def stage_profile(
         enable_blob_tracker=enable_blob_tracker,
         fusion_mode=fusion_mode,
         gazebo_dir=gazebo_dir,
-        agent_drive_root=agent_drive_root,
+        agent_drive_root=resolved_ad_root,
     )
 
     # Under --can-lift-deck, agent_drive_web_live joins --network container:<sim_cid> (--network=none),
@@ -1098,13 +1180,20 @@ def stage_profile(
     effective_client_slot = 0 if can_lift_deck else slot
     _apply_slot_port_shift(out_dir, effective_client_slot, can_lift_deck=can_lift_deck)
 
+    source_main_str = ""
+    if generated_from_agent_drive and resolved_ad_root is not None and generated_source_profile:
+        source_main_str = str((resolved_ad_root / generated_source_profile / "main.yaml").resolve())
+
     staged_meta = {
         "profile": profile_name,
         "robot": robot_stem,
         "slot": int(slot),
         "camera_control_endpoint": camera_control_endpoint_for_slot(robot_cfg, effective_client_slot),
         "generated_from_agent_drive": generated_from_agent_drive,
+        "agent_drive_root": str(resolved_ad_root) if resolved_ad_root is not None else "",
         "source_profile": generated_source_profile,
+        "source_profile_main_yaml": source_main_str,
+        "footprint_overlaid": footprint_overlaid,
     }
     (out_dir / "staged_meta.json").write_text(json.dumps(staged_meta, indent=2) + "\n", encoding="utf-8")
 
@@ -1147,7 +1236,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worker-track-model", default=None, help="Detector model path for vision.worker_track.model (requires --enable-worker-track)")
     parser.add_argument("--worker-track-camera", type=int, default=None, help="Camera device_id for vision.worker_track.camera (requires --enable-worker-track)")
     parser.add_argument("--camera-calib-dir", default=None, help="Host directory containing camera0_calibration.json / camera4_calibration.json to copy into staged profile")
-    parser.add_argument("--agent-drive-root", default=None, help="Optional agent_drive checkout root for resolving source_profile (with transition fallbacks)")
+    parser.add_argument("--agent-drive-root", default=None, help="Optional agent_drive checkout root (auto-resolved from AGENT_DRIVE_ROOT, cwd, out-dir, or sibling if omitted)")
+    parser.add_argument(
+        "--allow-static-fallback",
+        action="store_true",
+        help="Allow falling back to checked-in adapters/agent_drive/config/<profile> when no agent_drive checkout exists (standalone tests only)",
+    )
     parser.add_argument("--enable-io-board", action="store_true", help="Set tool_capabilities.io_board: true in staged main.yaml")
     parser.add_argument("--enable-blob-tracker", action="store_true", help="Stage vision.camera, vision.blob_tracker, vision.fusion, and map_generation settings")
     parser.add_argument(
@@ -1196,6 +1290,7 @@ def main(argv: list[str] | None = None) -> int:
         enable_blob_tracker=args.enable_blob_tracker,
         fusion_mode=args.fusion_mode,
         agent_drive_root=Path(args.agent_drive_root).resolve() if args.agent_drive_root else None,
+        allow_static_fallback=args.allow_static_fallback,
         slot=effective_slot,
     )
     return 0

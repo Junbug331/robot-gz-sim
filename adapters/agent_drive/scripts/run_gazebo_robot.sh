@@ -293,6 +293,9 @@ else
 fi
 
 wait_for_web_and_robot "$WEB_PORT" "$TIMEOUT_S" "$WEB_PID" "$SIM_PID" "$WEB_LOG" "$GAZEBO_LOG" || exit 1
+python3 -B "${SCRIPT_DIR}/check_boot_footprint.py" \
+    --web-log "$WEB_LOG" \
+    --profile "${RUN_DIR}/profile/main.yaml" || exit 1
 preselect_deterministic_map "$WEB_PORT" "$MAP_FILE" || exit 1
 if [ "$NODES_STAGED" -eq 1 ]; then
     python3 -B - "$WEB_PORT" "$MAP_STEM" <<'PY' || exit 1

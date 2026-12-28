@@ -132,10 +132,10 @@ class TestFullProfileParity(unittest.TestCase):
             mdoc["rgr_action_link_listen"] = "all"
             main_p.write_text(yaml.safe_dump(mdoc, sort_keys=False), encoding="utf-8")
 
-            # Mutate motor.yaml: change follow.distance_m back to stale 1.15.
+            # Mutate motor.yaml: change follow.distance_m away from real Smart-Cart value.
             mot_p = sim_copy / "motor.yaml"
             motdoc = yaml.safe_load(mot_p.read_text(encoding="utf-8"))
-            motdoc["follow"]["distance_m"] = 1.15
+            motdoc["follow"]["distance_m"] = 0.99
             mot_p.write_text(yaml.safe_dump(motdoc, sort_keys=False), encoding="utf-8")
 
             violations = gsp.compare_profile_against_real(ADAPTER_DIR, ad_root, "smart_cart", sim_copy)
@@ -200,6 +200,160 @@ class TestFullProfileParity(unittest.TestCase):
                                 msg=f"staged {pname} (--enable-arm --enable-gripper) drifted:\n  "
                                 + "\n  ".join(tool_viols),
                             )
+
+    def test_stage_auto_resolves_agent_drive_tree_without_flag_for_carts_and_lifter(self) -> None:
+        ad_root = _find_agent_drive_root()
+        if ad_root is None:
+            self.skipTest("agent_drive checkout not present (set AGENT_DRIVE_ROOT)")
+        with tempfile.TemporaryDirectory(prefix="auto_resolve_ad_") as tmp:
+            tmp_path = Path(tmp)
+            # Build a fake agent_drive worktree with a mutated footprint, planner x_min, and CP marker.
+            fake_ad = tmp_path / "ad_worktree"
+            (fake_ad / "app").mkdir(parents=True)
+            (fake_ad / "CMakeLists.txt").write_text("# synthetic test root\n", encoding="utf-8")
+            shutil.copytree(ad_root / "config" / "Smart-Cart", fake_ad / "config" / "Smart-Cart")
+            shutil.copytree(ad_root / "config" / "ULAMR-A600-VESC", fake_ad / "config" / "ULAMR-A600-VESC")
+            shutil.copytree(ad_root / "config" / "TurtleBot3-SO101", fake_ad / "config" / "TurtleBot3-SO101")
+
+            sc_main_p = fake_ad / "config" / "Smart-Cart" / "main.yaml"
+            sc_main = yaml.safe_load(sc_main_p.read_text(encoding="utf-8"))
+            sc_main["robot_footprint"] = {
+                "vertices": [[0.38, 0.23], [-0.375, 0.23], [-0.375, -0.23], [0.38, -0.23], [0.43, -0.09], [0.43, 0.09]],
+                "source": "live-auto-resolve-test",
+            }
+            sc_main["surge_nodes_gates"] = {"max_gap_m": 0.42}
+            sc_main_p.write_text(yaml.safe_dump(sc_main, sort_keys=False), encoding="utf-8")
+
+            sc_planner_p = fake_ad / "config" / "Smart-Cart" / "surge_planner_2d_pointcloud.yaml"
+            sc_planner = yaml.safe_load(sc_planner_p.read_text(encoding="utf-8"))
+            sc_planner.setdefault("navigator", {}).setdefault("narrow", {})["x_min"] = -0.375
+            sc_planner_p.write_text(yaml.safe_dump(sc_planner, sort_keys=False), encoding="utf-8")
+
+            # Run from inside fake_ad WITHOUT --agent-drive-root and WITHOUT AGENT_DRIVE_ROOT env!
+            prev_cwd = Path.cwd()
+            prev_env = os.environ.pop("AGENT_DRIVE_ROOT", None)
+            try:
+                os.chdir(fake_ad)
+                for pname, rstem in (
+                    ("smart_cart", "smart_cart"),
+                    ("smart_cart2", "smart_cart"),
+                    ("ulamr_a600_vesc", "ulamr_a600_vesc"),
+                    ("tb3_pi_so101", "tb3_pi_so101"),
+                ):
+                    with self.subTest(profile=pname):
+                        out_dir = tmp_path / f"out_{pname}"
+                        stager.stage_profile(ADAPTER_DIR, SIM_ROOT, pname, rstem, out_dir)
+                        meta = json.loads((out_dir / "staged_meta.json").read_text(encoding="utf-8"))
+                        self.assertTrue(meta["generated_from_agent_drive"])
+                        self.assertEqual(Path(meta["agent_drive_root"]).resolve(), fake_ad.resolve())
+                        if pname.startswith("smart_cart"):
+                            staged_main = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+                            self.assertEqual(staged_main["robot_footprint"]["source"], "live-auto-resolve-test")
+                            self.assertEqual(len(staged_main["robot_footprint"]["vertices"]), 6)
+                            self.assertEqual(staged_main["surge_nodes_gates"], {"max_gap_m": 0.42})
+                            staged_planner = yaml.safe_load(
+                                (out_dir / "surge_planner_2d_pointcloud.yaml").read_text(encoding="utf-8")
+                            )
+                            self.assertAlmostEqual(staged_planner["navigator"]["narrow"]["x_min"], -0.375)
+                        viols = gsp.compare_profile_against_real(ADAPTER_DIR, fake_ad, pname, out_dir)
+                        if pname == "ulamr_a600_vesc":
+                            # Without --enable-depth, stage_profile intentionally prunes depth sensors from CP.
+                            viols = [v for v in viols if "collision_prevention.json" not in v]
+                            out_depth = tmp_path / f"out_{pname}_depth"
+                            stager.stage_profile(
+                                ADAPTER_DIR, SIM_ROOT, pname, rstem, out_depth, enable_depth=True
+                            )
+                            self.assertEqual(
+                                json.loads((out_depth / "collision_prevention.json").read_text(encoding="utf-8")),
+                                json.loads(
+                                    (fake_ad / "config" / "ULAMR-A600-VESC" / "collision_prevention.json").read_text(
+                                        encoding="utf-8"
+                                    )
+                                ),
+                            )
+                        self.assertEqual(viols, [])
+            finally:
+                os.chdir(prev_cwd)
+                if prev_env is not None:
+                    os.environ["AGENT_DRIVE_ROOT"] = prev_env
+
+    def test_stage_refuses_real_backed_profile_without_agent_drive_unless_static_fallback(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="no_ad_refuse_") as tmp:
+            tmp_path = Path(tmp)
+            fake_sim = tmp_path / "isolated_sim"
+            shutil.copytree(ADAPTER_DIR, fake_sim / "adapters" / "agent_drive")
+            prev_cwd = Path.cwd()
+            prev_env = os.environ.pop("AGENT_DRIVE_ROOT", None)
+            try:
+                os.chdir(tmp_path)
+                orig_is_tree = stager._is_agent_drive_tree
+                stager._is_agent_drive_tree = lambda p: False
+                try:
+                    with self.assertRaises(SystemExit) as ctx:
+                        stager.stage_profile(
+                            fake_sim / "adapters" / "agent_drive",
+                            fake_sim,
+                            "smart_cart",
+                            "smart_cart",
+                            tmp_path / "out_refuse",
+                        )
+                    self.assertIn("REFUSED", str(ctx.exception))
+                    # Explicit --allow-static-fallback succeeds
+                    stager.stage_profile(
+                        fake_sim / "adapters" / "agent_drive",
+                        fake_sim,
+                        "smart_cart",
+                        "smart_cart",
+                        tmp_path / "out_fallback",
+                        allow_static_fallback=True,
+                    )
+                    self.assertTrue((tmp_path / "out_fallback" / "main.yaml").is_file())
+                finally:
+                    stager._is_agent_drive_tree = orig_is_tree
+            finally:
+                os.chdir(prev_cwd)
+                if prev_env is not None:
+                    os.environ["AGENT_DRIVE_ROOT"] = prev_env
+
+    def test_check_boot_footprint_matches_and_refuses_with_both_lines(self) -> None:
+        import check_boot_footprint as cbf
+
+        ad_root = _find_agent_drive_root()
+        if ad_root is None:
+            self.skipTest("agent_drive checkout not present (set AGENT_DRIVE_ROOT)")
+        with tempfile.TemporaryDirectory(prefix="boot_fp_check_") as tmp:
+            tmp_path = Path(tmp)
+            for pname, rstem in (
+                ("smart_cart", "smart_cart"),
+                ("smart_cart2", "smart_cart"),
+                ("ulamr_a600_vesc", "ulamr_a600_vesc"),
+                ("tb3_pi_so101", "tb3_pi_so101"),
+            ):
+                out_dir = tmp_path / f"p_{pname}"
+                stager.stage_profile(ADAPTER_DIR, SIM_ROOT, pname, rstem, out_dir, agent_drive_root=ad_root)
+                main_yaml = out_dir / "main.yaml"
+                _pres, _desc, exp_line = cbf.format_expected_boot_line(main_yaml)
+                # Simulate container path inside web_live.log
+                log_p = tmp_path / f"web_{pname}.log"
+                log_line = exp_line.replace(str(main_yaml), "/run/case/profile/main.yaml")
+                log_p.write_text(f"[2026-12-28 23:30:00] [info] {log_line}\n", encoding="utf-8")
+                ok, msg = cbf.verify_boot_footprint(log_p, main_yaml, source_main_yaml=cbf._resolve_source_from_staged_meta(main_yaml))
+                self.assertTrue(ok, msg)
+
+            # Stale 4-corner Smart-Cart boot line against 6-corner profile MUST refuse with BOTH lines
+            sc_main = tmp_path / "p_smart_cart" / "main.yaml"
+            bad_log = tmp_path / "web_stale.log"
+            stale_line = (
+                "[Boot] robot_footprint of /run/case/profile/main.yaml: "
+                "4 vertices, x -0.300..0.300 m, y -0.230..0.230 m, stated, "
+                "source: user 2026-10-19: the cart is 600 x 460 mm; base_link assumed at its centre"
+            )
+            bad_log.write_text(f"[2026-12-28 23:30:00] [info] {stale_line}\n", encoding="utf-8")
+            ok, msg = cbf.verify_boot_footprint(bad_log, sc_main)
+            self.assertFalse(ok)
+            self.assertIn("REFUSED", msg)
+            self.assertIn("6 vertices, x -0.375..0.430 m", msg)
+            self.assertIn("4 vertices, x -0.300..0.300 m", msg)
 
 
 if __name__ == "__main__":

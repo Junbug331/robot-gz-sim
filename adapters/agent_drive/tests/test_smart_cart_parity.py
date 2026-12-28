@@ -43,7 +43,10 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertIn("surge_drive: true", main_yaml)
         fp = main_doc.get("robot_footprint")
         verts = fp.get("vertices") if isinstance(fp, dict) else fp
-        self.assertEqual(verts, [[0.3, 0.23], [-0.3, 0.23], [-0.3, -0.23], [0.3, -0.23]])
+        self.assertEqual(
+            verts,
+            [[0.38, 0.23], [-0.375, 0.23], [-0.375, -0.23], [0.38, -0.23], [0.43, -0.09], [0.43, 0.09]],
+        )
         self.assertNotIn("surge_robot_radius_m", main_yaml)
         self.assertIs(main_doc.get("drift_reloc_enabled"), False)
         gates = main_doc.get("surge_nodes_gates")
@@ -59,7 +62,7 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertEqual((main_doc.get("vision_startup") or {}).get("ir_exposure"), 60)
 
         surge_yaml = (cfg_dir / "surge_planner_2d_pointcloud.yaml").read_text(encoding="utf-8")
-        self.assertIn("x_min: -0.30", surge_yaml)
+        self.assertIn("x_min: -0.375", surge_yaml)
         self.assertIn("x_max: 0.43", surge_yaml)
         self.assertIn("y_min: -0.23", surge_yaml)
         self.assertIn("y_max: 0.23", surge_yaml)

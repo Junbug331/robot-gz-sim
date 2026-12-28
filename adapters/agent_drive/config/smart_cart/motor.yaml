@@ -5,7 +5,7 @@ calibration: {invert_right: false, invert_left: false}
 control: {loop_hz: 50, coast_dwell_s: 5.0, release_on_track_stop: true, fault_recovery_s: 5.0,
   motor_detail_enabled: true}
 joystick: {max_v: 1, max_w: 1.5}
-follow: {max_v: 3.0, max_w: 1.7, braking_mps2: 1.5, distance_m: 1.3}
+follow: {max_v: 3.0, max_w: 1.7, braking_mps2: 1.5, distance_m: 1.15}
 zlac: {supervise_withdrawal: true, counts_per_motor_rev: 4096, cmd_units_per_motor_rev: 60,
   profile_acceleration: 0, profile_deceleration: 0, max_cmd_vel: 480, operation_mode: 3,
   feedback_max_age_ms: 10, feedback_stale_ms: 300, use_drive_velocity: true, command_timeout_ms: 0,

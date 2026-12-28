@@ -315,9 +315,18 @@ def generate_profile(
     if (src_dir / "tools").is_dir():
         shutil.copytree(src_dir / "tools", out_dir / "tools", dirs_exist_ok=True)
 
-    # 2. Copy companion data files verbatim from real profile.
-    if not spec["omit_surge_yaml"] and (src_dir / "surge_planner_2d_pointcloud.yaml").is_file():
-        shutil.copy2(src_dir / "surge_planner_2d_pointcloud.yaml", out_dir / "surge_planner_2d_pointcloud.yaml")
+    # 2. Copy companion data files verbatim from real profile (planner YAML(s), collision_prevention.json, calibrations).
+    if not spec["omit_surge_yaml"]:
+        planner_names: list[str] = ["surge_planner_2d_pointcloud.yaml"]
+        for doc_candidate in (real_main, gen_main):
+            sc = doc_candidate.get("surge_config")
+            if isinstance(sc, str) and sc.strip():
+                sc_name = Path(sc.strip()).name
+                if sc_name not in planner_names:
+                    planner_names.append(sc_name)
+        for pname_file in planner_names:
+            if (src_dir / pname_file).is_file():
+                shutil.copy2(src_dir / pname_file, out_dir / pname_file)
     if (src_dir / "collision_prevention.json").is_file():
         shutil.copy2(src_dir / "collision_prevention.json", out_dir / "collision_prevention.json")
     for entry in sorted(src_dir.iterdir(), key=lambda p: p.name):

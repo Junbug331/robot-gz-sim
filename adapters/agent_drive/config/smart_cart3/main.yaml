@@ -4,17 +4,22 @@
 tool_capabilities: {arm: false, camera: false, io_board: false, gripper: false, st_tof: false}
 robot_footprint:
   vertices:
-  - [0.3, 0.23]
-  - [-0.3, 0.23]
-  - [-0.3, -0.23]
-  - [0.3, -0.23]
-  source: 'user 2026-10-19: the cart is 600 x 460 mm; base_link assumed at its centre'
+  - [0.38, 0.23]
+  - [-0.375, 0.23]
+  - [-0.375, -0.23]
+  - [0.38, -0.23]
+  - [0.43, -0.09]
+  - [0.43, 0.09]
+  source: 'user 2026-12-24: ''yes, correct the cart length to 75 cm'' (tape 2026-11-18:
+    the deck). Its place over the axle: LiDAR calibration and video, about 4 mm; nose:
+    the cart''s 3D model; sides: user 2026-10-19'
 robot_number: A01
 motor_type: zlac_can
 motor_config: motor.yaml
 wheel_base: 0.288
 wheel_radius: 0.0855
 gear_ratio: 1.3462
+calibration_run_end: review
 joystick_type: none
 joystick_axis_throttle: 1
 joystick_axis_bearing: 3
@@ -61,6 +66,7 @@ imu:
     endpoint: tcp://127.0.0.1:26770
 odom_mode: fuse
 odom_invert: false
+wheel_grip_mps2: 2.6
 pose_csv_path: x_y_theta.csv
 map_pointcloud: ''
 save_pcd_odom: false
@@ -132,6 +138,7 @@ vision:
     frame_every: 2
     rotate_deg: 0
     speed_pct: 100
+    tracking_mode_at_start: true
     kp_v: 2
     kp_w: 4
   blob_tracker: {enabled: true, detect_scale: 0.5}
@@ -212,7 +219,7 @@ fuse_dead_imu_ratio: 0.0
 recovery_explore_blind_turn: true
 recovery_explore_speed_m_s: 0.2
 recovery_explore_sweep: true
-recovery_explore_clearance_m: 0.15
+recovery_explore_clearance_m: 0.1
 recovery_explore_strong_turn_seen: 0.9
 recovery_explore_strong_rest_seen: 0.85
 recovery_explore_strong_rest_fit: 0.85
@@ -230,6 +237,8 @@ surge_r2r_obstacles:
   lidar_fields_deg:
   - [-82, 83]
 tracking_loss_camera_check: false
+tools_on_at_start: [person_track]
+workflow_at_start: tracking_cart_pro
 workflow_collision_switch: true
 workflow_cancel_any_mission: true
 person_track: {enabled: true, camera_role: follower}

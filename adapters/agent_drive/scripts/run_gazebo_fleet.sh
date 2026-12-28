@@ -360,6 +360,9 @@ for idx, robot in enumerate(resolved["robots"]):
         stage_cmd.append("--enable-blob-tracker")
     if robot.get("fusion_mode") and robot.get("fusion_mode") != "lidar":
         stage_cmd.extend(["--fusion-mode", str(robot["fusion_mode"])])
+    ad_root_env = os.environ.get("AGENT_DRIVE_ROOT", "").strip()
+    if ad_root_env:
+        stage_cmd.extend(["--agent-drive-root", ad_root_env])
     subprocess.run(stage_cmd, check=True)
 
     staged_tools = os.path.join(dst_profile, "tools")
@@ -653,6 +656,22 @@ for r in d["robots"]:
 ' "$RESOLVED_JSON" "$FLEET_YAML")
 
 print_fleet_banner
+
+# Verify every local fleet member's '[Boot] robot_footprint' line matches its staged profile.
+for rname in "${!ROBOT_PIDS[@]}"; do
+    rlog="${LOG_DIR}/web_${rname}.log"
+    rmain="${RUN_DIR}/robots/${rname}/profile/main.yaml"
+    [ -f "$rmain" ] || continue
+    for _ in $(seq 1 100); do
+        grep -q '\[Boot\] robot_footprint' "$rlog" 2>/dev/null && break
+        pid="${ROBOT_PIDS[$rname]}"
+        [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
+        sleep 0.1
+    done
+    python3 -B "${SCRIPT_DIR}/check_boot_footprint.py" \
+        --web-log "$rlog" \
+        --profile "$rmain" || exit 1
+done
 
 if [ -n "$READY_FILE" ]; then
     printf 'READY fleet=%s container_id=%s log_dir=%s\n' \

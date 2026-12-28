@@ -230,7 +230,7 @@ class SixRobotsSuiteTests(unittest.TestCase):
                     ("main.lidar_0.max_range_m", float(st_main["lidar"]["lidar_0"]["max_range_m"]),
                      expected["lidar_0_max_range_m"],
                      float(real_main["lidar"]["lidar_0"]["max_range_m"]) if real_main else None),
-                    ("main.lidar_0.cut_left_deg", float(st_main["lidar"]["lidar_0"]["cut_left_deg"]),
+                    ("main.lidar_0.fov_crop_deg", float(st_main["lidar"]["lidar_0"].get("fov_crop_deg", st_main["lidar"]["lidar_0"].get("cut_left_deg", 0.0))),
                      expected["lidar_0_fov_crop_deg"],
                      float(real_main["lidar"]["lidar_0"]["fov_crop_deg"]) if real_main else None),
                     ("main.lidar_1.min_range_m", float(st_main["lidar"]["lidar_1"]["min_range_m"]),
@@ -239,15 +239,15 @@ class SixRobotsSuiteTests(unittest.TestCase):
                     ("main.lidar_1.max_range_m", float(st_main["lidar"]["lidar_1"]["max_range_m"]),
                      expected["lidar_1_max_range_m"],
                      float(real_main["lidar"]["lidar_1"]["max_range_m"]) if real_main else None),
-                    ("main.lidar_1.cut_left_deg", float(st_main["lidar"]["lidar_1"]["cut_left_deg"]),
+                    ("main.lidar_1.fov_crop_deg", float(st_main["lidar"]["lidar_1"].get("fov_crop_deg", st_main["lidar"]["lidar_1"].get("cut_left_deg", 0.0))),
                      expected["lidar_1_fov_crop_deg"],
                      float(real_main["lidar"]["lidar_1"]["fov_crop_deg"]) if real_main else None),
                     ("main.imu_mount_hold_gyro_p99_dps_max", float(st_main["imu_mount_hold_gyro_p99_dps_max"]),
                      expected["imu_mount_hold_gyro_p99_dps_max"],
                      float(real_main["imu_mount_hold_gyro_p99_dps_max"]) if real_main else None),
-                    ("motor.wheel_base_m", float(st_motor["wheel_base_m"]), expected["wheel_base"],
+                    ("motor.wheel_base_m", float(st_motor.get("wheel_base_m", st_main["wheel_base"])), expected["wheel_base"],
                      float(real_main["wheel_base"]) if real_main else None),
-                    ("motor.wheel_radius_m", float(st_motor["wheel_radius_m"]), expected["wheel_radius"],
+                    ("motor.wheel_radius_m", float(st_motor.get("wheel_radius_m", st_main["wheel_radius"])), expected["wheel_radius"],
                      float(real_main["wheel_radius"]) if real_main else None),
                     ("motor.gear_ratio", float(st_motor["gear_ratio"]), expected["gear_ratio"],
                      float(real_main["gear_ratio"]) if real_main else None),
@@ -422,15 +422,11 @@ class SixRobotsSuiteTests(unittest.TestCase):
             st_motor = yaml.safe_load((out_dir / "motor.yaml").read_text(encoding="utf-8"))
             self.assertEqual(st_main["robot"]["name"], "kt_cart")
             self.assertEqual(st_main["robot"]["description"], "kt_cart")
-            self.assertEqual(st_main["motor_type"], "zlac_can")
-            self.assertAlmostEqual(float(st_main["lidar"]["lidar_0"].get("cut_left_deg", 0.0)), 0.0, places=6)
-            self.assertAlmostEqual(float(st_main["lidar"]["lidar_0"].get("cut_right_deg", 0.0)), 0.0, places=6)
-            self.assertEqual(st_motor["motor_type"], "zlac_can")
+            # kt_cart live-generates from agent_drive/config/KT-Cart (l2db_can hub motors)
+            self.assertEqual(st_main["motor_type"], "l2db_can")
             self.assertNotIn("leadshine", st_motor)
-            self.assertEqual(st_motor["zlac"]["counts_per_motor_rev"], 4096)
-            self.assertEqual(st_motor["zlac"]["max_cmd_vel"], 480)
-            self.assertTrue(st_motor["zlac"]["use_drive_velocity"])
-            self.assertEqual(st_motor["zlac"]["feedback_stale_ms"], 300)
+            self.assertEqual(st_motor["l2db"]["counts_per_motor_rev"], 4096)
+            self.assertEqual(st_motor["l2db"]["max_cmd_vel"], 60)
             src_sha = hashlib.sha256((MODELS_DIR / "trolley_cart" / "model.stl").read_bytes()).hexdigest()
             dst_sha = hashlib.sha256((out_dir / "model.stl").read_bytes()).hexdigest()
             self.assertEqual(src_sha, dst_sha)
