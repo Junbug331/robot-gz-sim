@@ -182,5 +182,21 @@ TEST(CameraAutoExposureAwbTest, SteadyNoLampStretchStaysFlatAndLampUncoverShifts
     EXPECT_NEAR(rb_r, rb_first, 1e-6);
 }
 
+TEST(CameraAutoExposureAwbTest, CorridorGlassDoor1228PresetLoadsAndReproducesCoolDaylightShift)
+{
+    std::string corridor_path(CAMERA4_AE_AWB_YAML_PATH);
+    const auto  slash = corridor_path.find_last_of('/');
+    ASSERT_NE(slash, std::string::npos);
+    corridor_path.replace(slash + 1u, std::string::npos, "camera4_ae_awb_corridor_glass_1228.yaml");
+
+    CameraAutoExposureAwbConfig cfg{};
+    std::string                 why;
+    ASSERT_TRUE(loadCameraAutoExposureAwbConfigFile(corridor_path, cfg, why)) << why;
+    EXPECT_TRUE(cfg.enabled);
+    EXPECT_NEAR(cfg.target_luma, 111.0, 2.0);
+    EXPECT_NEAR(cfg.cool_r_gain / cfg.cool_b_gain, 0.826, 0.02);
+    EXPECT_NEAR(cfg.base_r_gain / cfg.base_b_gain, 1.150, 0.02);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

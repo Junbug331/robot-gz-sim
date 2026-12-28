@@ -1,0 +1,27 @@
+# Smart-Cart camera4 (1920x1080 MJPG USB fisheye) corridor + glass-door AE / AWB / veiling-glare settings.
+# Provenance: calibrated across 3 independent real kt-cart-85 recordings:
+#   FIT: 20261222T122837Z (luma 111.9, sat 0.31%/0.50% p95, R/B 0.95..1.06) and
+#        20261223T094225Z_follow_camera_back_and_forth (luma 106.6, sat 0.33%/0.49% p95, R/B 0.95..1.02)
+#   HOLDOUT: 20261228T081055Z_worker_following_v428_one_person_corridor_glass_doors_turns
+#        (luma 111.5 [p10..p90 95.7..125.4], sat>=250 0.38% mean / 0.59% p95 / 0.72% max,
+#         R/B 0.816 cool daylight by glass doors to 1.147 warm corridor).
+# Opt-in only (camera_4_ae_awb_config:=/opt/gazebo_sim/models/trolley_cart/camera4_ae_awb_corridor_glass_1228.yaml).
+
+enabled: true
+target_luma: 111.0
+ae_tau_s: 0.25
+ae_min_gain: 0.68
+ae_max_gain: 1.40
+ae_highlight_weight: 0.45
+highlight_threshold: 235
+highlight_baseline_frac: 0.0033
+highlight_full_frac: 0.0062
+awb_tau_s: 0.075
+base_r_gain: 1.075
+base_g_gain: 1.000
+base_b_gain: 0.935
+cool_r_gain: 0.905
+cool_g_gain: 1.000
+cool_b_gain: 1.095
+veiling_glare_max_lift: 10.0
+sample_stride_px: 8

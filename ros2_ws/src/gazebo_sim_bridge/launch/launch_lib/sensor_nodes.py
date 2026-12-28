@@ -354,6 +354,12 @@ def resolve_sensor_options(
         "imu_vib_gyro_per_mps": float(
             _resolve_with_realism(context, "imu_vib_gyro_per_mps", str(defaults.get("imu_vib_gyro_per_mps", 0.0)), realism_ov, LaunchConfiguration)
         ),
+        "imu_vib_accel_axis_scale": _resolve_with_realism(
+            context, "imu_vib_accel_axis_scale", str(defaults.get("imu_vib_accel_axis_scale", "1.0,1.0,1.0")), realism_ov, LaunchConfiguration
+        ),
+        "imu_vib_gyro_axis_scale": _resolve_with_realism(
+            context, "imu_vib_gyro_axis_scale", str(defaults.get("imu_vib_gyro_axis_scale", "1.0,1.0,1.0")), realism_ov, LaunchConfiguration
+        ),
         "imu_vib_lift_accel_mps2": float(
             _resolve_with_realism(context, "imu_vib_lift_accel_mps2", str(defaults.get("imu_vib_lift_accel_mps2", 0.0)), realism_ov, LaunchConfiguration)
         ),
@@ -429,8 +435,21 @@ def build_imu_params(
             return float(sensor_opts[key])
         return float(defaults.get(key, default_val))
 
+    def _opt_vec3(key: str, default_vec: list[float]) -> list[float]:
+        raw = sensor_opts.get(key) if (sensor_opts and key in sensor_opts) else defaults.get(key)
+        if isinstance(raw, (list, tuple)) and len(raw) == 3:
+            return [float(raw[0]), float(raw[1]), float(raw[2])]
+        if isinstance(raw, str) and raw.strip():
+            toks = [t for t in re.split(r"[\s,]+", raw.strip()) if t]
+            if len(toks) == 3:
+                return [float(toks[0]), float(toks[1]), float(toks[2])]
+            raise RuntimeError(f"invalid {key}={raw!r} (expected 3 comma/space-separated floats)")
+        return list(default_vec)
+
     vib_accel = _opt_float("imu_vib_accel_per_mps", 0.0)
     vib_gyro = _opt_float("imu_vib_gyro_per_mps", 0.0)
+    vib_accel_axis = _opt_vec3("imu_vib_accel_axis_scale", [1.0, 1.0, 1.0])
+    vib_gyro_axis = _opt_vec3("imu_vib_gyro_axis_scale", [1.0, 1.0, 1.0])
     vib_lift = _opt_float("imu_vib_lift_accel_mps2", 0.0)
     accel_quant = _opt_float("imu_accel_quant_mps2", defaults["imu_accel_quant_mps2"])
     gyro_quant = _opt_float("imu_gyro_quant_rad_s", defaults["imu_gyro_quant_rad_s"])
@@ -475,6 +494,8 @@ def build_imu_params(
         "mount_rpy_rad": list(defaults.get("imu_mount_rpy_rad", [0.0, 0.0, 0.0])),
         "vib_accel_per_mps": vib_accel,
         "vib_gyro_per_mps": vib_gyro,
+        "vib_accel_axis_scale": vib_accel_axis,
+        "vib_gyro_axis_scale": vib_gyro_axis,
         "vib_lift_accel_mps2": vib_lift,
         "wheel_state_gz_topic": "/gazebo_sim/wheel_state",
         "lift_state_gz_topic": lift_topic,

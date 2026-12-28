@@ -303,6 +303,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("realism", default_value=""),
         DeclareLaunchArgument("imu_vib_accel_per_mps", default_value=""),
         DeclareLaunchArgument("imu_vib_gyro_per_mps", default_value=""),
+        DeclareLaunchArgument("imu_vib_accel_axis_scale", default_value=""),
+        DeclareLaunchArgument("imu_vib_gyro_axis_scale", default_value=""),
         DeclareLaunchArgument("imu_vib_lift_accel_mps2", default_value=""),
         DeclareLaunchArgument("imu_accel_quant_mps2", default_value=""),
         DeclareLaunchArgument("imu_gyro_quant_rad_s", default_value=""),

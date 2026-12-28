@@ -606,5 +606,77 @@ TEST(ImuNoiseModelTest, MotionAndLiftVibrationKeepRestRmsIdenticalAndElevateMovi
     EXPECT_FALSE(validateImuNoiseConfig(bad, why));
 }
 
+TEST(ImuNoiseModelTest, AnisotropicAxisVibrationMatchesPerAxisRmsAndDefaultIsBitIdentical)
+{
+    ImuNoiseConfig iso{};
+    iso.accel_noise_std_mps2 = 0.02;
+    iso.gyro_noise_std_rad_s = 0.001;
+    iso.accel_bias_rw_std    = 0.0;
+    iso.gyro_bias_rw_std     = 0.0;
+    iso.vib_accel_per_mps    = 1.05;
+    iso.vib_gyro_per_mps     = 0.0115;
+
+    ImuNoiseConfig explicit_ones = iso;
+    explicit_ones.vib_accel_axis_scale = {1.0, 1.0, 1.0};
+    explicit_ones.vib_gyro_axis_scale  = {1.0, 1.0, 1.0};
+
+    ImuNoiseModel m_iso, m_ones;
+    std::string   why;
+    ASSERT_TRUE(m_iso.configure(iso, why, 0x12280810u)) << why;
+    ASSERT_TRUE(m_ones.configure(explicit_ones, why, 0x12280810u)) << why;
+
+    ImuSampleInput move_in{};
+    move_in.accel_mps2       = {0.0, 0.0, 0.0};
+    move_in.gyro_rad_s       = {0.0, 0.0, 0.0};
+    move_in.dt_s             = 0.01;
+    move_in.linear_speed_mps = 1.0;
+
+    for (int i = 0; i < 64; ++i)
+    {
+        const auto a = m_iso.step(move_in);
+        const auto b = m_ones.step(move_in);
+        EXPECT_EQ(a.accel_mps2, b.accel_mps2);
+        EXPECT_EQ(a.gyro_rad_s, b.gyro_rad_s);
+    }
+
+    // Anisotropic Smart-Cart corridor floor vibration (vertical ~2x horizontal, pitch/roll ~2-3x yaw).
+    ImuNoiseConfig aniso = iso;
+    aniso.vib_accel_axis_scale = {0.95, 0.62, 1.98};
+    aniso.vib_gyro_axis_scale  = {1.85, 3.10, 1.00};
+    ImuNoiseModel m_aniso;
+    ASSERT_TRUE(m_aniso.configure(aniso, why, 0x12280810u)) << why;
+
+    std::array<double, 3> a_sq{0.0, 0.0, 0.0};
+    std::array<double, 3> g_sq{0.0, 0.0, 0.0};
+    constexpr int         kN = 8000;
+    for (int i = 0; i < kN; ++i)
+    {
+        const auto out = m_aniso.step(move_in);
+        for (std::size_t k = 0u; k < 3u; ++k)
+        {
+            a_sq[k] += out.accel_mps2[k] * out.accel_mps2[k];
+            g_sq[k] += out.gyro_rad_s[k] * out.gyro_rad_s[k];
+        }
+    }
+    for (std::size_t k = 0u; k < 3u; ++k)
+    {
+        const double emp_a = std::sqrt(a_sq[k] / static_cast<double>(kN));
+        const double exp_a = std::hypot(aniso.accel_noise_std_mps2, aniso.vib_accel_per_mps * aniso.vib_accel_axis_scale[k]);
+        EXPECT_NEAR(emp_a, exp_a, exp_a * 0.05);
+
+        const double emp_g = std::sqrt(g_sq[k] / static_cast<double>(kN));
+        const double exp_g = std::hypot(aniso.gyro_noise_std_rad_s, aniso.vib_gyro_per_mps * aniso.vib_gyro_axis_scale[k]);
+        EXPECT_NEAR(emp_g, exp_g, exp_g * 0.05);
+    }
+
+    // Reject negative / non-finite axis scales.
+    ImuNoiseConfig bad = aniso;
+    bad.vib_accel_axis_scale[2] = -0.5;
+    EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+    bad = aniso;
+    bad.vib_gyro_axis_scale[1] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+}
+
 }  // namespace
 }  // namespace gazebo_sim
