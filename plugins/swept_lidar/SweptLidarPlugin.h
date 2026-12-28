@@ -150,11 +150,16 @@ private:
     gz::math::Pose3d     last_scan_pose_{};
     int64_t              last_scan_pose_sim_ns_  = 0;
     std::vector<float>   ranges_buf_;
+    std::vector<float>   orig_ranges_scratch_;
     std::vector<float>   intensities_buf_;
     std::vector<float>   cos_incidences_buf_;
     std::vector<uint8_t> low_remission_buf_;
     std::vector<int32_t> offsets_us_buf_;
     std::vector<uint8_t> beam_inside_view_;
+    std::vector<EdgeVeilingHit>    edge_hits_scratch_;
+    std::vector<LidarGhostCommand> cmds_this_scan_scratch_;
+    std::vector<LidarGhostEvent>   ghost_events_scratch_;
+    gz::msgs::Bytes                swept_wire_msg_scratch_;
     SweptLidarRaycaster  raycaster_;
 
     std::mt19937                           rng_{};

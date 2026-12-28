@@ -192,19 +192,43 @@ inline bool intersectBox(const DepthVec3 &o, const DepthVec3 &d, const DepthVec3
 {
     double t0 = t_min;
     double t1 = t_max;
-    const double oc[3] = {o.x, o.y, o.z};
-    const double dc[3] = {d.x, d.y, d.z};
-    const double hc[3] = {h.x, h.y, h.z};
-    for (int axis = 0; axis < 3; ++axis)
+    if (std::abs(d.x) < 1e-12)
     {
-        if (std::abs(dc[axis]) < 1e-12)
-        {
-            if (oc[axis] < -hc[axis] || oc[axis] > hc[axis]) return false;
-            continue;
-        }
-        const double inv = 1.0 / dc[axis];
-        double ta = (-hc[axis] - oc[axis]) * inv;
-        double tb = (hc[axis] - oc[axis]) * inv;
+        if (o.x < -h.x || o.x > h.x) return false;
+    }
+    else
+    {
+        const double inv = 1.0 / d.x;
+        double ta = (-h.x - o.x) * inv;
+        double tb = (h.x - o.x) * inv;
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta);
+        t1 = std::min(t1, tb);
+        if (t0 > t1) return false;
+    }
+    if (std::abs(d.y) < 1e-12)
+    {
+        if (o.y < -h.y || o.y > h.y) return false;
+    }
+    else
+    {
+        const double inv = 1.0 / d.y;
+        double ta = (-h.y - o.y) * inv;
+        double tb = (h.y - o.y) * inv;
+        if (ta > tb) std::swap(ta, tb);
+        t0 = std::max(t0, ta);
+        t1 = std::min(t1, tb);
+        if (t0 > t1) return false;
+    }
+    if (std::abs(d.z) < 1e-12)
+    {
+        if (o.z < -h.z || o.z > h.z) return false;
+    }
+    else
+    {
+        const double inv = 1.0 / d.z;
+        double ta = (-h.z - o.z) * inv;
+        double tb = (h.z - o.z) * inv;
         if (ta > tb) std::swap(ta, tb);
         t0 = std::max(t0, ta);
         t1 = std::min(t1, tb);

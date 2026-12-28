@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -510,6 +511,8 @@ void DepthCameraPlugin::Configure(const gz::sim::Entity &entity,
     last_sim_ns_               = 0;
     last_dynamic_snapshot_ptr_ = nullptr;
     published_frame_count_     = 0u;
+    img_msg_scratch_.Clear();
+    img_msg_initialized_       = false;
     configured_                = true;
     invalidateSharedDepthWorldCache();
     spdlog::info("[Gazebo/DepthCamera] configured link={} topic={} {}x{} @ {:.1f} Hz range=[{:.2f}, {:.2f}] m "
@@ -573,30 +576,47 @@ void DepthCameraPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::si
                                   realism_cfg_, &realism_rng_, &realism_orig_scratch_);
     }
 
-    gz::msgs::Image msg;
-    msg.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
-    msg.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
-    auto *capture = msg.mutable_header()->add_data();
-    capture->set_key("capture_steady_ns");
-    capture->add_value(std::to_string(capture_ns));
-    if (pinhole_valid_)
+    if (!img_msg_initialized_)
     {
-        const auto add_kv = [&msg](const char *key, const std::string &val) {
-            auto *kv = msg.mutable_header()->add_data();
-            kv->set_key(key);
-            kv->add_value(val);
-        };
-        add_kv("pinhole_fx", pinhole_fx_str_);
-        add_kv("pinhole_fy", pinhole_fy_str_);
-        add_kv("pinhole_cx", pinhole_cx_str_);
-        add_kv("pinhole_cy", pinhole_cy_str_);
+        img_msg_scratch_.Clear();
+        auto *capture = img_msg_scratch_.mutable_header()->add_data();
+        capture->set_key("capture_steady_ns");
+        capture->add_value("0");
+        if (pinhole_valid_)
+        {
+            const auto add_kv = [this](const char *key, const std::string &val) {
+                auto *kv = img_msg_scratch_.mutable_header()->add_data();
+                kv->set_key(key);
+                kv->add_value(val);
+            };
+            add_kv("pinhole_fx", pinhole_fx_str_);
+            add_kv("pinhole_fy", pinhole_fy_str_);
+            add_kv("pinhole_cx", pinhole_cx_str_);
+            add_kv("pinhole_cy", pinhole_cy_str_);
+        }
+        img_msg_scratch_.set_width(raycaster_.config().cols);
+        img_msg_scratch_.set_height(raycaster_.config().rows);
+        img_msg_scratch_.set_step(raycaster_.config().cols * static_cast<uint32_t>(sizeof(uint16_t)));
+        img_msg_scratch_.set_pixel_format_type(gz::msgs::PixelFormatType::L_INT16);
+        img_msg_initialized_ = true;
     }
-    msg.set_width(raycaster_.config().cols);
-    msg.set_height(raycaster_.config().rows);
-    msg.set_step(raycaster_.config().cols * static_cast<uint32_t>(sizeof(uint16_t)));
-    msg.set_pixel_format_type(gz::msgs::PixelFormatType::L_INT16);
-    msg.set_data(reinterpret_cast<const char *>(depth_mm_.data()), depth_mm_.size() * sizeof(uint16_t));
-    pub_.Publish(msg);
+    img_msg_scratch_.mutable_header()->mutable_stamp()->set_sec(sim_ns / 1000000000LL);
+    img_msg_scratch_.mutable_header()->mutable_stamp()->set_nsec(static_cast<int32_t>(sim_ns % 1000000000LL));
+    char cap_buf[32];
+    const int cap_n = std::snprintf(cap_buf, sizeof(cap_buf), "%lld", static_cast<long long>(capture_ns));
+    if (cap_n > 0 && static_cast<std::size_t>(cap_n) < sizeof(cap_buf))
+    {
+        img_msg_scratch_.mutable_header()->mutable_data(0)->mutable_value(0)->assign(
+            cap_buf, static_cast<std::size_t>(cap_n));
+    }
+    const std::size_t img_bytes = depth_mm_.size() * sizeof(uint16_t);
+    auto *img_data = img_msg_scratch_.mutable_data();
+    img_data->resize(img_bytes);
+    if (img_bytes > 0u)
+    {
+        std::memcpy(img_data->data(), depth_mm_.data(), img_bytes);
+    }
+    pub_.Publish(img_msg_scratch_);
     ++published_frame_count_;
 }
 

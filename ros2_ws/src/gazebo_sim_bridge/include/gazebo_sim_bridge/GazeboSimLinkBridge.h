@@ -185,6 +185,7 @@ private:
     std::string                         gt_contacts_suffix_scratch_;
     std::string                         gt_wc_suffix_scratch_;
     std::string                         gt_extra_suffix_scratch_;
+    std::string                         gt_merged_scratch_;
     std::vector<gazebo_sim::ParsedPersonTruth> gt_people_scratch_;
 
     struct CameraStreamConfig

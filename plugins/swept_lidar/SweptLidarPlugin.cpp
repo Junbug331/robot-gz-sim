@@ -641,30 +641,31 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             applyRangeScatterHumpPass(noise_cfg_, ranges_buf_, range_scatter_hump_state_, rng_, &intensities_buf_,
                                       scan_linear_speed_mps, scan_angular_speed_radps, scan_pose_dt_s);
             applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
-            std::vector<EdgeVeilingHit> edge_hits;
+            edge_hits_scratch_.clear();
             if (!noise_cfg_.edge_spot_enabled)
             {
-                applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_, ghost_log_path_.empty() ? nullptr : &edge_hits,
-                                     &intensities_buf_);
-                applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+                applyEdgeVeilingPass(noise_cfg_, ranges_buf_, rng_,
+                                     ghost_log_path_.empty() ? nullptr : &edge_hits_scratch_,
+                                     &intensities_buf_, &orig_ranges_scratch_);
+                applyEdgeStrayPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_, &orig_ranges_scratch_);
             }
             applyFiniteSpotEdgePass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, edge_spot_state_,
                                     rng_, &intensities_buf_, scan_linear_speed_mps, scan_angular_speed_radps);
             applyGrazingAndClutterPass(noise_cfg_, static_cast<double>(angle_increment_rad_), ranges_buf_, rng_,
-                                       &intensities_buf_, &cos_incidences_buf_);
+                                       &intensities_buf_, &cos_incidences_buf_, &orig_ranges_scratch_);
             applyHeavyTailAndBurstDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
             applySignalMarginDropoutPass(noise_cfg_, ranges_buf_, signal_dropout_state_, rng_, &intensities_buf_,
                                          &cos_incidences_buf_, &low_remission_buf_, scan_linear_speed_mps,
                                          scan_angular_speed_radps);
             applyMultipathBehindPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
 
-            std::vector<LidarGhostCommand> cmds_this_scan;
+            cmds_this_scan_scratch_.clear();
             {
                 std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
-                if (!pending_ghost_cmds_.empty()) cmds_this_scan.swap(pending_ghost_cmds_);
+                if (!pending_ghost_cmds_.empty()) cmds_this_scan_scratch_.swap(pending_ghost_cmds_);
             }
-            const bool                 log_ghosts = !ghost_log_path_.empty();
-            std::vector<LidarGhostEvent> ghost_events;
+            const bool log_ghosts = !ghost_log_path_.empty();
+            ghost_events_scratch_.clear();
             const SweptPose2D          world_pose_2d{
                 world_T_scan_end.Pos().X(), world_T_scan_end.Pos().Y(), world_T_scan_end.Rot().Yaw()};
             const LidarScanGeometry2D scan_geom{
@@ -678,10 +679,10 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                 &beam_inside_view_,
             };
             const uint64_t next_scan_seq = published_scan_count_ + 1u;
-            if (log_ghosts && !edge_hits.empty())
+            if (log_ghosts && !edge_hits_scratch_.empty())
             {
-                ghost_events.reserve(edge_hits.size());
-                for (const EdgeVeilingHit &eh : edge_hits)
+                ghost_events_scratch_.reserve(edge_hits_scratch_.size());
+                for (const EdgeVeilingHit &eh : edge_hits_scratch_)
                 {
                     double wx = 0.0;
                     double wy = 0.0;
@@ -707,19 +708,19 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                     ev.world_t_lidar_x_m   = world_pose_2d.x_m;
                     ev.world_t_lidar_y_m   = world_pose_2d.y_m;
                     ev.world_yaw_lidar_rad = world_pose_2d.yaw_rad;
-                    ghost_events.push_back(std::move(ev));
+                    ghost_events_scratch_.push_back(std::move(ev));
                 }
             }
             ghost_tracker_.stepScan(ghost_cfg_, scan_geom, world_pose_2d, sample_ns, next_scan_seq, sensor_id_,
-                                    link_name_, cmds_this_scan, ghost_rng_, ranges_buf_, intensities_buf_,
-                                    log_ghosts ? &ghost_events : nullptr);
-            if (log_ghosts && !ghost_events.empty())
+                                    link_name_, cmds_this_scan_scratch_, ghost_rng_, ranges_buf_, intensities_buf_,
+                                    log_ghosts ? &ghost_events_scratch_ : nullptr);
+            if (log_ghosts && !ghost_events_scratch_.empty())
             {
                 {
                     std::lock_guard<std::mutex> lock(ghost_log_mutex_);
                     ghost_log_pending_.insert(ghost_log_pending_.end(),
-                                              std::make_move_iterator(ghost_events.begin()),
-                                              std::make_move_iterator(ghost_events.end()));
+                                              std::make_move_iterator(ghost_events_scratch_.begin()),
+                                              std::make_move_iterator(ghost_events_scratch_.end()));
                 }
                 ghost_log_wake_.notify_one();
             }
@@ -776,12 +777,12 @@ void SweptLidarPlugin::publishCompletedScan(int64_t scan_end_sim_ns, int64_t tic
 
     last_scan_start_sim_ns_ = start_ns;
     last_scan_end_sim_ns_   = scan_end_sim_ns;
-    gz::msgs::Bytes raw;
-    raw.set_data(buildSweptLidarWirePacket(
+    buildSweptLidarWirePacketInto(
         sensor_id_, start_ns, scan_end_sim_ns, angle_min_rad_, angle_increment_rad_,
         min_range_m_, max_range_m_, sweep_direction_, num_beams_, ranges_buf_, intensities_buf_, offsets_us_buf_,
-        acq.valid, acq.acq_start_mono_ns, acq.acq_end_mono_ns, true, applied_range_bias_m));
-    swept_pub_.Publish(raw);
+        *swept_wire_msg_scratch_.mutable_data(),
+        acq.valid, acq.acq_start_mono_ns, acq.acq_end_mono_ns, true, applied_range_bias_m);
+    swept_pub_.Publish(swept_wire_msg_scratch_);
     ++published_scan_count_;
 }
 

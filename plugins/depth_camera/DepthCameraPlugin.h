@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include <gz/msgs/image.pb.h>
 #include <gz/sim/Model.hh>
 #include <gz/sim/System.hh>
 #include <gz/transport/Node.hh>
@@ -67,6 +68,8 @@ private:
     std::string                   pinhole_fy_str_;
     std::string                   pinhole_cx_str_;
     std::string                   pinhole_cy_str_;
+    gz::msgs::Image               img_msg_scratch_;
+    bool                          img_msg_initialized_ = false;
     bool                          configured_     = false;
 };
 

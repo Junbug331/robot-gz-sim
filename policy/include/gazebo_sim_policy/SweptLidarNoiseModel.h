@@ -228,11 +228,14 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
                                  std::vector<float> &ranges_m,
                                  std::mt19937 &rng,
                                  std::vector<EdgeVeilingHit> *hits_out = nullptr,
-                                 std::vector<float> *intensities = nullptr)
+                                 std::vector<float> *intensities = nullptr,
+                                 std::vector<float> *orig_scratch = nullptr)
 {
     if (cfg.edge_veiling_prob <= 0.0 || ranges_m.size() < 2u) return;
     const bool sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
-    const std::vector<float> orig = ranges_m;
+    std::vector<float> local_orig;
+    std::vector<float> &orig = orig_scratch ? *orig_scratch : local_orig;
+    orig.assign(ranges_m.begin(), ranges_m.end());
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     std::uniform_real_distribution<double> ufrac(cfg.edge_veiling_min_frac, cfg.edge_veiling_max_frac);
 
@@ -272,11 +275,14 @@ inline void applyEdgeVeilingPass(const SweptLidarNoiseConfig &cfg,
 inline void applyEdgeStrayPass(const SweptLidarNoiseConfig &cfg,
                                std::vector<float> &ranges_m,
                                std::mt19937 &rng,
-                               std::vector<float> *intensities = nullptr)
+                               std::vector<float> *intensities = nullptr,
+                               std::vector<float> *orig_scratch = nullptr)
 {
     if (cfg.edge_stray_prob <= 0.0 || ranges_m.size() < 2u) return;
-    const bool                             sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
-    const std::vector<float>               orig     = ranges_m;
+    const bool sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
+    std::vector<float> local_orig;
+    std::vector<float> &orig = orig_scratch ? *orig_scratch : local_orig;
+    orig.assign(ranges_m.begin(), ranges_m.end());
     std::uniform_real_distribution<double> u01(0.0, 1.0);
     std::uniform_real_distribution<double> uoff(cfg.edge_stray_offset_min_m, cfg.edge_stray_offset_max_m);
 
@@ -639,7 +645,8 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
                                        std::vector<float> &ranges_m,
                                        std::mt19937 &rng,
                                        std::vector<float> *intensities = nullptr,
-                                       const std::vector<float> *cos_incidences = nullptr)
+                                       const std::vector<float> *cos_incidences = nullptr,
+                                       std::vector<float> *orig_scratch = nullptr)
 {
     if (ranges_m.empty()) return;
     const bool has_cos = cos_incidences != nullptr && cos_incidences->size() == ranges_m.size();
@@ -655,8 +662,10 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
 
     if (do_grazing)
     {
-        const double             dtheta = std::abs(angle_increment_rad);
-        const std::vector<float> orig   = ranges_m;
+        const double        dtheta = std::abs(angle_increment_rad);
+        std::vector<float>  local_orig;
+        std::vector<float> &orig = orig_scratch ? *orig_scratch : local_orig;
+        orig.assign(ranges_m.begin(), ranges_m.end());
         for (std::size_t i = 0; i < orig.size(); ++i)
         {
             const double r = static_cast<double>(orig[i]);

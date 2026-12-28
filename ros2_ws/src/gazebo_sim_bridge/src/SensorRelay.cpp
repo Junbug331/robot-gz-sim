@@ -285,19 +285,19 @@ void GazeboSimLinkBridge::onGzGroundTruth(const gz::msgs::StringMsg &msg)
         pause_sum = wall_pause_tracker_.summary();
     }
     gt_extra_suffix_scratch_.clear();
-    gt_extra_suffix_scratch_.append(gazebo_sim::formatLidarRangeBiasGtSuffix(has_bias_copy, bias_copy));
+    gazebo_sim::appendLidarRangeBiasGtSuffix(gt_extra_suffix_scratch_, has_bias_copy, bias_copy);
     if (!gt_wc_suffix_scratch_.empty()) gt_extra_suffix_scratch_.append(gt_wc_suffix_scratch_);
-    gt_extra_suffix_scratch_.append(
-        gazebo_sim::formatContactMonitorHeartbeatGtSuffix(body_hb_seq, body_hb_sim_ns, wc_hb_seq, wc_hb_sim_ns));
-    gt_extra_suffix_scratch_.append(gazebo_sim::formatSimReadyGtSuffix(ready_now));
-    gt_extra_suffix_scratch_.append(gazebo_sim::formatWallClockPauseGtSuffix(pause_sum.count, pause_sum.max_pause_s));
+    gazebo_sim::appendContactMonitorHeartbeatGtSuffix(
+        gt_extra_suffix_scratch_, body_hb_seq, body_hb_sim_ns, wc_hb_seq, wc_hb_sim_ns);
+    gazebo_sim::appendSimReadyGtSuffix(gt_extra_suffix_scratch_, ready_now);
+    gazebo_sim::appendWallClockPauseGtSuffix(gt_extra_suffix_scratch_, pause_sum.count, pause_sum.max_pause_s);
     if (!gt_people_scratch_.empty())
     {
-        gt_extra_suffix_scratch_.append(gazebo_sim::formatPeopleTruthGtSuffix(gt_people_scratch_));
+        gazebo_sim::appendPeopleTruthGtSuffix(gt_extra_suffix_scratch_, gt_people_scratch_);
     }
-    const std::string merged =
-        gazebo_sim::mergeGroundTruthJsonSuffixes(js, gt_contacts_suffix_scratch_, gt_extra_suffix_scratch_);
-    sendBytes(gt_pub_, gt_pub_mtx_, merged.data(), merged.size());
+    gazebo_sim::mergeGroundTruthJsonSuffixesInto(
+        js, gt_contacts_suffix_scratch_, gt_extra_suffix_scratch_, gt_merged_scratch_);
+    sendBytes(gt_pub_, gt_pub_mtx_, gt_merged_scratch_.data(), gt_merged_scratch_.size());
 }
 
 int64_t GazeboSimLinkBridge::mapSimStampToMonoNs(int64_t frame_sim_ns, int64_t now_mono_ns)

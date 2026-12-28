@@ -107,6 +107,8 @@ private:
     std::vector<ContactPairKey> wc_prev_active_pairs_;
     std::vector<ContactPairKey> wc_cur_active_pairs_;
     std::vector<ContactEventRecord> wc_records_scratch_;
+    gz::msgs::StringMsg         contacts_json_msg_;
+    gz::msgs::StringMsg         wc_json_msg_;
 
     gz::transport::Node            node_;
     gz::transport::Node::Publisher world_contacts_pub_;

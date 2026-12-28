@@ -285,11 +285,9 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
             lidar_dir_y                = s_j * beam_cos_[i] + c_j * beam_sin_[i];
         }
         const std::array<double, 3> lidar_dir_arr{lidar_dir_x, lidar_dir_y, 0.0};
-        const gz::math::Vector3d    lidar_dir_vec(lidar_dir_x, lidar_dir_y, 0.0);
-        const gz::math::Vector3d    self_world_dir_vec = self_world_q_lidar.RotateVector(lidar_dir_vec);
-
-        RayVec3               world_origin_pt = stationary_world_origin_pt;
-        std::array<double, 3> world_dir_arr   = rotateVecByQuatXyzw(stationary_world_q_xyzw, lidar_dir_arr);
+        RayVec3                     world_origin_pt = stationary_world_origin_pt;
+        std::array<double, 3>       world_dir_arr{};
+        bool                        sampled_moving = false;
         if (has_motion)
         {
             StampedSe3Pose world_T_beam_lidar{};
@@ -300,13 +298,20 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                     world_T_beam_lidar.world_t_lidar[1],
                     world_T_beam_lidar.world_t_lidar[2],
                 };
-                world_dir_arr = rotateVecByQuatXyzw(world_T_beam_lidar.world_q_lidar_xyzw, lidar_dir_arr);
+                world_dir_arr  = rotateVecByQuatXyzw(world_T_beam_lidar.world_q_lidar_xyzw, lidar_dir_arr);
+                sampled_moving = true;
             }
+        }
+        if (!sampled_moving)
+        {
+            world_dir_arr = rotateVecByQuatXyzw(stationary_world_q_xyzw, lidar_dir_arr);
         }
         double     self_hit = 0.0;
         RayHitInfo self_hit_info{};
         if (!self_occluders_scratch_.empty())
         {
+            const gz::math::Vector3d self_world_dir_vec =
+                self_world_q_lidar.RotateVector(gz::math::Vector3d(lidar_dir_x, lidar_dir_y, 0.0));
             self_hit = castRayCulled(
                 self_world_origin_pt,
                 {self_world_dir_vec.X(), self_world_dir_vec.Y(), self_world_dir_vec.Z()},
@@ -741,24 +746,26 @@ gz::msgs::LaserScan buildSweptLaserScanMsg(int64_t scan_end_sim_ns, const std::s
     return vis;
 }
 
-std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, int64_t end_sim_ns,
-                                      float angle_min_rad, float angle_increment_rad, double min_range_m,
-                                      double max_range_m, int32_t sweep_direction, uint32_t num_beams,
-                                      const std::vector<float> &ranges_buf,
-                                      const std::vector<float> &intensities_buf,
-                                      const std::vector<int32_t> &offsets_us_buf,
-                                      bool acq_mono_valid,
-                                      int64_t acq_start_mono_ns,
-                                      int64_t acq_end_mono_ns,
-                                      bool has_range_bias_m,
-                                      double applied_range_bias_m)
+void buildSweptLidarWirePacketInto(uint16_t sensor_id, int64_t start_sim_ns, int64_t end_sim_ns,
+                                   float angle_min_rad, float angle_increment_rad, double min_range_m,
+                                   double max_range_m, int32_t sweep_direction, uint32_t num_beams,
+                                   const std::vector<float> &ranges_buf,
+                                   const std::vector<float> &intensities_buf,
+                                   const std::vector<int32_t> &offsets_us_buf,
+                                   std::string &pkt,
+                                   bool acq_mono_valid,
+                                   int64_t acq_start_mono_ns,
+                                   int64_t acq_end_mono_ns,
+                                   bool has_range_bias_m,
+                                   double applied_range_bias_m)
 {
     const bool     has_acq  = acq_mono_valid && acq_start_mono_ns > 0 && acq_end_mono_ns >= acq_start_mono_ns;
     const bool     has_bias = has_range_bias_m && std::isfinite(applied_range_bias_m);
     const uint16_t flags    = static_cast<uint16_t>(
         (has_acq ? kSweptPktFlagHasAcqMonoNs : 0u) | (has_bias ? kSweptPktFlagHasRangeBiasM : 0u));
-    std::string    pkt;
-    pkt.reserve(88 + num_beams * 12);
+    pkt.clear();
+    const std::size_t need = 88u + static_cast<std::size_t>(num_beams) * 12u;
+    if (pkt.capacity() < need) pkt.reserve(need);
     appendLe(pkt, kSweptMagic);
     appendLe(pkt, sensor_id);
     appendLe(pkt, flags);
@@ -788,6 +795,25 @@ std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, 
     {
         appendLe(pkt, applied_range_bias_m);
     }
+}
+
+std::string buildSweptLidarWirePacket(uint16_t sensor_id, int64_t start_sim_ns, int64_t end_sim_ns,
+                                      float angle_min_rad, float angle_increment_rad, double min_range_m,
+                                      double max_range_m, int32_t sweep_direction, uint32_t num_beams,
+                                      const std::vector<float> &ranges_buf,
+                                      const std::vector<float> &intensities_buf,
+                                      const std::vector<int32_t> &offsets_us_buf,
+                                      bool acq_mono_valid,
+                                      int64_t acq_start_mono_ns,
+                                      int64_t acq_end_mono_ns,
+                                      bool has_range_bias_m,
+                                      double applied_range_bias_m)
+{
+    std::string pkt;
+    buildSweptLidarWirePacketInto(
+        sensor_id, start_sim_ns, end_sim_ns, angle_min_rad, angle_increment_rad, min_range_m, max_range_m,
+        sweep_direction, num_beams, ranges_buf, intensities_buf, offsets_us_buf, pkt,
+        acq_mono_valid, acq_start_mono_ns, acq_end_mono_ns, has_range_bias_m, applied_range_bias_m);
     return pkt;
 }
 

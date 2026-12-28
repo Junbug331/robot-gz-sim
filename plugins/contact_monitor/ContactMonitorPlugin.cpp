@@ -567,9 +567,10 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 
         if (json_contacts_pub_.HasConnections())
         {
-            gz::msgs::StringMsg out_js;
-            out_js.set_data(formatContactsJson(sim_ns, contact_seq_, records_scratch_, max_json_contacts_, body_hb_seq_));
-            json_contacts_pub_.Publish(out_js);
+            formatContactsJsonInto(
+                sim_ns, contact_seq_, records_scratch_, *contacts_json_msg_.mutable_data(),
+                max_json_contacts_, body_hb_seq_);
+            json_contacts_pub_.Publish(contacts_json_msg_);
         }
     }
 
@@ -694,10 +695,10 @@ void ContactMonitorPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
 
     if (wheel_caster_json_pub_.HasConnections())
     {
-        gz::msgs::StringMsg out_js;
-        out_js.set_data(formatWheelCasterContactsJson(
-            sim_ns, wc_contact_seq_, wc_records_scratch_, max_json_contacts_, wc_hb_seq_));
-        wheel_caster_json_pub_.Publish(out_js);
+        formatWheelCasterContactsJsonInto(
+            sim_ns, wc_contact_seq_, wc_records_scratch_, *wc_json_msg_.mutable_data(),
+            max_json_contacts_, wc_hb_seq_);
+        wheel_caster_json_pub_.Publish(wc_json_msg_);
     }
 }
 

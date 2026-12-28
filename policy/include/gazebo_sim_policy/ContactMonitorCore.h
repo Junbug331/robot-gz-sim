@@ -3,15 +3,15 @@
 // Pure C++17, ROS-free and Gazebo-free contact-monitoring filter, pair deduplicator,
 // and compact JSON serializer/parser for ContactMonitorPlugin and GazeboSimLinkBridge.
 
+#include "gazebo_sim_policy/JsonFastAppend.h"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
-#include <iomanip>
-#include <locale>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -314,14 +314,8 @@ inline void appendJsonEscapedString(std::string &out, std::string_view raw)
 
 inline bool extractJsonInt64Field(std::string_view json, std::string_view key, int64_t &out_val) noexcept
 {
-    std::string needle;
-    needle.reserve(key.size() + 3u);
-    needle.push_back('"');
-    needle.append(key);
-    needle.append("\":");
-    const std::size_t pos = json.find(needle);
-    if (pos == std::string_view::npos) return false;
-    std::size_t i = pos + needle.size();
+    std::size_t i = findJsonKeyValueStart(json, key, false);
+    if (i == std::string_view::npos) return false;
     while (i < json.size() && (json[i] == ' ' || json[i] == '\t')) ++i;
     if (i >= json.size()) return false;
     int64_t    val = 0;
@@ -333,14 +327,8 @@ inline bool extractJsonInt64Field(std::string_view json, std::string_view key, i
 
 inline bool extractJsonUint64Field(std::string_view json, std::string_view key, uint64_t &out_val) noexcept
 {
-    std::string needle;
-    needle.reserve(key.size() + 3u);
-    needle.push_back('"');
-    needle.append(key);
-    needle.append("\":");
-    const std::size_t pos = json.find(needle);
-    if (pos == std::string_view::npos) return false;
-    std::size_t i = pos + needle.size();
+    std::size_t i = findJsonKeyValueStart(json, key, false);
+    if (i == std::string_view::npos) return false;
     while (i < json.size() && (json[i] == ' ' || json[i] == '\t')) ++i;
     if (i >= json.size()) return false;
     uint64_t   val = 0u;
@@ -396,47 +384,105 @@ inline bool findJsonArraySpan(std::string_view json, std::string_view arr_key,
     return true;
 }
 
+namespace detail
+{
+
+inline void appendContactRecordJson(std::string &out, int64_t sim_ns, const ContactEventRecord &c)
+{
+    out.append("{\"sim_time_ns\":");
+    appendInt64Fast(out, sim_ns);
+    out.append(",\"self\":");
+    appendJsonEscapedString(out, c.self_name);
+    out.append(",\"other\":");
+    appendJsonEscapedString(out, c.other_name);
+    char nums[256];
+    const int n = std::snprintf(
+        nums, sizeof(nums),
+        ",\"px\":%.6f,\"py\":%.6f,\"pz\":%.6f,\"nx\":%.6f,\"ny\":%.6f,\"nz\":%.6f,\"depth_m\":%.6f,\"force_n\":%.6f}",
+        c.world_pt_x_m, c.world_pt_y_m, c.world_pt_z_m,
+        c.world_normal_x, c.world_normal_y, c.world_normal_z,
+        c.depth_m, c.force_n);
+    if (n > 0 && static_cast<std::size_t>(n) < sizeof(nums))
+    {
+        out.append(nums, static_cast<std::size_t>(n));
+    }
+    else
+    {
+        out.append(",\"px\":");
+        appendFixedDoubleFast(out, c.world_pt_x_m, 6);
+        out.append(",\"py\":");
+        appendFixedDoubleFast(out, c.world_pt_y_m, 6);
+        out.append(",\"pz\":");
+        appendFixedDoubleFast(out, c.world_pt_z_m, 6);
+        out.append(",\"nx\":");
+        appendFixedDoubleFast(out, c.world_normal_x, 6);
+        out.append(",\"ny\":");
+        appendFixedDoubleFast(out, c.world_normal_y, 6);
+        out.append(",\"nz\":");
+        appendFixedDoubleFast(out, c.world_normal_z, 6);
+        out.append(",\"depth_m\":");
+        appendFixedDoubleFast(out, c.depth_m, 6);
+        out.append(",\"force_n\":");
+        appendFixedDoubleFast(out, c.force_n, 6);
+        out.push_back('}');
+    }
+}
+
+inline void formatContactsJsonCommonInto(int64_t sim_ns, uint64_t contact_seq,
+                                         const std::vector<ContactEventRecord> &contacts,
+                                         std::string_view seq_key, std::string_view count_key,
+                                         std::string_view arr_key,
+                                         std::string &out,
+                                         std::size_t max_entries,
+                                         uint64_t monitor_hb_seq)
+{
+    const std::size_t emit_n = std::min(contacts.size(), max_entries);
+    out.clear();
+    const std::size_t est_bytes = 128u + emit_n * 240u;
+    if (out.capacity() < est_bytes) out.reserve(est_bytes);
+
+    out.append("{\"sim_ns\":");
+    appendInt64Fast(out, sim_ns);
+    out.append(seq_key);
+    appendUint64Fast(out, contact_seq);
+    out.append(count_key);
+    appendUint64Fast(out, static_cast<uint64_t>(contacts.size()));
+    if (monitor_hb_seq > 0u)
+    {
+        out.append(",\"monitor_hb_seq\":");
+        appendUint64Fast(out, monitor_hb_seq);
+    }
+    out.append(arr_key);
+    for (std::size_t i = 0u; i < emit_n; ++i)
+    {
+        if (i > 0u) out.push_back(',');
+        appendContactRecordJson(out, sim_ns, contacts[i]);
+    }
+    out.append("]}");
+}
+
+}  // namespace detail
+
+inline void formatContactsJsonInto(int64_t sim_ns, uint64_t contact_seq,
+                                   const std::vector<ContactEventRecord> &contacts,
+                                   std::string &out,
+                                   std::size_t max_entries = kDefaultMaxContactsPerJson,
+                                   uint64_t monitor_hb_seq = 0u)
+{
+    detail::formatContactsJsonCommonInto(
+        sim_ns, contact_seq, contacts,
+        ",\"contact_seq\":", ",\"contact_count\":", ",\"contacts\":[",
+        out, max_entries, monitor_hb_seq);
+}
+
 inline std::string formatContactsJson(int64_t sim_ns, uint64_t contact_seq,
                                       const std::vector<ContactEventRecord> &contacts,
                                       std::size_t max_entries = kDefaultMaxContactsPerJson,
                                       uint64_t monitor_hb_seq = 0u)
 {
-    const std::size_t  emit_n = std::min(contacts.size(), max_entries);
-    std::ostringstream js;
-    js.imbue(std::locale::classic());
-    js << std::fixed << std::setprecision(6)
-       << "{\"sim_ns\":" << sim_ns
-       << ",\"contact_seq\":" << contact_seq
-       << ",\"contact_count\":" << contacts.size();
-    if (monitor_hb_seq > 0u)
-    {
-        js << ",\"monitor_hb_seq\":" << monitor_hb_seq;
-    }
-    js << ",\"contacts\":[";
-    std::string esc_self;
-    std::string esc_other;
-    for (std::size_t i = 0u; i < emit_n; ++i)
-    {
-        if (i > 0u) js << ',';
-        const ContactEventRecord &c = contacts[i];
-        esc_self.clear();
-        esc_other.clear();
-        appendJsonEscapedString(esc_self, c.self_name);
-        appendJsonEscapedString(esc_other, c.other_name);
-        js << "{\"sim_time_ns\":" << sim_ns
-           << ",\"self\":" << esc_self
-           << ",\"other\":" << esc_other
-           << ",\"px\":" << c.world_pt_x_m
-           << ",\"py\":" << c.world_pt_y_m
-           << ",\"pz\":" << c.world_pt_z_m
-           << ",\"nx\":" << c.world_normal_x
-           << ",\"ny\":" << c.world_normal_y
-           << ",\"nz\":" << c.world_normal_z
-           << ",\"depth_m\":" << c.depth_m
-           << ",\"force_n\":" << c.force_n << '}';
-    }
-    js << "]}";
-    return js.str();
+    std::string out;
+    formatContactsJsonInto(sim_ns, contact_seq, contacts, out, max_entries, monitor_hb_seq);
+    return out;
 }
 
 struct ParsedContactsEnvelope
@@ -477,14 +523,27 @@ inline bool parseContactsJsonEnvelope(std::string_view json, ParsedContactsEnvel
     out.contact_count  = contact_count;
     out.monitor_hb_seq = hb_seq;
     out.gt_suffix.clear();
-    out.gt_suffix.reserve(48u + (end - start + 1u));
+    const std::size_t need = 64u + (end - start + 1u);
+    if (out.gt_suffix.capacity() < need) out.gt_suffix.reserve(need);
     out.gt_suffix.append(",\"contact_count\":");
-    out.gt_suffix.append(std::to_string(contact_count));
+    appendUint64Fast(out.gt_suffix, contact_count);
     out.gt_suffix.append(",\"contact_seq\":");
-    out.gt_suffix.append(std::to_string(contact_seq));
+    appendUint64Fast(out.gt_suffix, contact_seq);
     out.gt_suffix.append(",\"contacts\":");
     out.gt_suffix.append(json.data() + start, end - start + 1u);
     return true;
+}
+
+inline void formatWheelCasterContactsJsonInto(int64_t sim_ns, uint64_t contact_seq,
+                                              const std::vector<ContactEventRecord> &contacts,
+                                              std::string &out,
+                                              std::size_t max_entries = kDefaultMaxContactsPerJson,
+                                              uint64_t monitor_hb_seq = 0u)
+{
+    detail::formatContactsJsonCommonInto(
+        sim_ns, contact_seq, contacts,
+        ",\"wheel_caster_contact_seq\":", ",\"wheel_caster_contact_count\":", ",\"wheel_caster_contacts\":[",
+        out, max_entries, monitor_hb_seq);
 }
 
 inline std::string formatWheelCasterContactsJson(int64_t sim_ns, uint64_t contact_seq,
@@ -492,42 +551,9 @@ inline std::string formatWheelCasterContactsJson(int64_t sim_ns, uint64_t contac
                                                  std::size_t max_entries = kDefaultMaxContactsPerJson,
                                                  uint64_t monitor_hb_seq = 0u)
 {
-    const std::size_t  emit_n = std::min(contacts.size(), max_entries);
-    std::ostringstream js;
-    js.imbue(std::locale::classic());
-    js << std::fixed << std::setprecision(6)
-       << "{\"sim_ns\":" << sim_ns
-       << ",\"wheel_caster_contact_seq\":" << contact_seq
-       << ",\"wheel_caster_contact_count\":" << contacts.size();
-    if (monitor_hb_seq > 0u)
-    {
-        js << ",\"monitor_hb_seq\":" << monitor_hb_seq;
-    }
-    js << ",\"wheel_caster_contacts\":[";
-    std::string esc_self;
-    std::string esc_other;
-    for (std::size_t i = 0u; i < emit_n; ++i)
-    {
-        if (i > 0u) js << ',';
-        const ContactEventRecord &c = contacts[i];
-        esc_self.clear();
-        esc_other.clear();
-        appendJsonEscapedString(esc_self, c.self_name);
-        appendJsonEscapedString(esc_other, c.other_name);
-        js << "{\"sim_time_ns\":" << sim_ns
-           << ",\"self\":" << esc_self
-           << ",\"other\":" << esc_other
-           << ",\"px\":" << c.world_pt_x_m
-           << ",\"py\":" << c.world_pt_y_m
-           << ",\"pz\":" << c.world_pt_z_m
-           << ",\"nx\":" << c.world_normal_x
-           << ",\"ny\":" << c.world_normal_y
-           << ",\"nz\":" << c.world_normal_z
-           << ",\"depth_m\":" << c.depth_m
-           << ",\"force_n\":" << c.force_n << '}';
-    }
-    js << "]}";
-    return js.str();
+    std::string out;
+    formatWheelCasterContactsJsonInto(sim_ns, contact_seq, contacts, out, max_entries, monitor_hb_seq);
+    return out;
 }
 
 inline std::string emptyWheelCasterContactsGtSuffix()
@@ -559,11 +585,12 @@ inline bool parseWheelCasterContactsJsonEnvelope(std::string_view json, ParsedCo
     out.contact_count  = contact_count;
     out.monitor_hb_seq = hb_seq;
     out.gt_suffix.clear();
-    out.gt_suffix.reserve(96u + (end - start + 1u));
+    const std::size_t need = 96u + (end - start + 1u);
+    if (out.gt_suffix.capacity() < need) out.gt_suffix.reserve(need);
     out.gt_suffix.append(",\"wheel_caster_contact_count\":");
-    out.gt_suffix.append(std::to_string(contact_count));
+    appendUint64Fast(out.gt_suffix, contact_count);
     out.gt_suffix.append(",\"wheel_caster_contact_seq\":");
-    out.gt_suffix.append(std::to_string(contact_seq));
+    appendUint64Fast(out.gt_suffix, contact_seq);
     out.gt_suffix.append(",\"wheel_caster_contacts\":");
     out.gt_suffix.append(json.data() + start, end - start + 1u);
     return true;

@@ -19,12 +19,11 @@
 namespace gazebo_sim
 {
 
-// Format per-sensor LiDAR range bias suffix: ,"lidar_range_bias_m":{"0":0.001234,"1":-0.000567}
-inline std::string formatLidarRangeBiasGtSuffix(const std::array<bool, 2> &has_bias,
-                                                const std::array<double, 2> &bias_m)
+// Zero-allocation append variant of formatLidarRangeBiasGtSuffix.
+inline void appendLidarRangeBiasGtSuffix(std::string &out,
+                                         const std::array<bool, 2> &has_bias,
+                                         const std::array<double, 2> &bias_m)
 {
-    std::string out;
-    out.reserve(64u);
     out.append(",\"lidar_range_bias_m\":{");
     bool first = true;
     char entry[48];
@@ -41,7 +40,39 @@ inline std::string formatLidarRangeBiasGtSuffix(const std::array<bool, 2> &has_b
         }
     }
     out.push_back('}');
+}
+
+// Format per-sensor LiDAR range bias suffix: ,"lidar_range_bias_m":{"0":0.001234,"1":-0.000567}
+inline std::string formatLidarRangeBiasGtSuffix(const std::array<bool, 2> &has_bias,
+                                                const std::array<double, 2> &bias_m)
+{
+    std::string out;
+    out.reserve(64u);
+    appendLidarRangeBiasGtSuffix(out, has_bias, bias_m);
     return out;
+}
+
+inline void appendContactMonitorHeartbeatGtSuffix(std::string &out,
+                                                  uint64_t body_hb_seq,
+                                                  int64_t  body_hb_sim_ns,
+                                                  uint64_t wc_hb_seq,
+                                                  int64_t  wc_hb_sim_ns)
+{
+    if (body_hb_seq == 0u && wc_hb_seq == 0u) return;
+    if (body_hb_seq > 0u)
+    {
+        out.append(",\"contact_monitor_alive\":true,\"contact_monitor_hb_seq\":");
+        appendUint64Fast(out, body_hb_seq);
+        out.append(",\"contact_monitor_hb_sim_ns\":");
+        appendInt64Fast(out, body_hb_sim_ns);
+    }
+    if (wc_hb_seq > 0u)
+    {
+        out.append(",\"wc_monitor_alive\":true,\"wc_monitor_hb_seq\":");
+        appendUint64Fast(out, wc_hb_seq);
+        out.append(",\"wc_monitor_hb_sim_ns\":");
+        appendInt64Fast(out, wc_hb_sim_ns);
+    }
 }
 
 inline std::string formatContactMonitorHeartbeatGtSuffix(uint64_t body_hb_seq,
@@ -52,21 +83,13 @@ inline std::string formatContactMonitorHeartbeatGtSuffix(uint64_t body_hb_seq,
     if (body_hb_seq == 0u && wc_hb_seq == 0u) return {};
     std::string out;
     out.reserve(128u);
-    if (body_hb_seq > 0u)
-    {
-        out.append(",\"contact_monitor_alive\":true,\"contact_monitor_hb_seq\":");
-        out.append(std::to_string(body_hb_seq));
-        out.append(",\"contact_monitor_hb_sim_ns\":");
-        out.append(std::to_string(body_hb_sim_ns));
-    }
-    if (wc_hb_seq > 0u)
-    {
-        out.append(",\"wc_monitor_alive\":true,\"wc_monitor_hb_seq\":");
-        out.append(std::to_string(wc_hb_seq));
-        out.append(",\"wc_monitor_hb_sim_ns\":");
-        out.append(std::to_string(wc_hb_sim_ns));
-    }
+    appendContactMonitorHeartbeatGtSuffix(out, body_hb_seq, body_hb_sim_ns, wc_hb_seq, wc_hb_sim_ns);
     return out;
+}
+
+inline void appendSimReadyGtSuffix(std::string &out, bool sim_ready)
+{
+    out.append(sim_ready ? ",\"sim_ready\":true" : ",\"sim_ready\":false");
 }
 
 inline std::string formatSimReadyGtSuffix(bool sim_ready)
@@ -74,14 +97,24 @@ inline std::string formatSimReadyGtSuffix(bool sim_ready)
     return sim_ready ? ",\"sim_ready\":true" : ",\"sim_ready\":false";
 }
 
-inline std::string formatWallClockPauseGtSuffix(uint64_t pause_count, double max_pause_s)
+inline void appendWallClockPauseGtSuffix(std::string &out, uint64_t pause_count, double max_pause_s)
 {
     char buf[96];
     const double clean_max = (std::isfinite(max_pause_s) && max_pause_s > 0.0) ? max_pause_s : 0.0;
     const int n = std::snprintf(buf, sizeof(buf), ",\"wall_pause_count\":%" PRIu64 ",\"max_wall_pause_s\":%.3f",
                                 pause_count, clean_max);
-    if (n <= 0 || static_cast<std::size_t>(n) >= sizeof(buf)) return {};
-    return std::string(buf, static_cast<std::size_t>(n));
+    if (n > 0 && static_cast<std::size_t>(n) < sizeof(buf))
+    {
+        out.append(buf, static_cast<std::size_t>(n));
+    }
+}
+
+inline std::string formatWallClockPauseGtSuffix(uint64_t pause_count, double max_pause_s)
+{
+    std::string out;
+    out.reserve(64u);
+    appendWallClockPauseGtSuffix(out, pause_count, max_pause_s);
+    return out;
 }
 
 inline bool extractJsonDoubleField(std::string_view json, std::string_view key, double &out_val) noexcept
@@ -319,12 +352,12 @@ inline bool parsePersonTruthJson(std::string_view json, ParsedPersonTruth &out)
     return true;
 }
 
-// Format scoring-only per-person truth suffix: ,"people":[{...}]. Returns "" when empty.
-inline std::string formatPeopleTruthGtSuffix(const std::vector<ParsedPersonTruth> &people)
+// Zero-allocation append variant of formatPeopleTruthGtSuffix.
+inline void appendPeopleTruthGtSuffix(std::string &out, const std::vector<ParsedPersonTruth> &people)
 {
-    if (people.empty()) return {};
-    std::string out;
-    out.reserve(16u + people.size() * 320u);
+    if (people.empty()) return;
+    const std::size_t need = out.size() + 16u + people.size() * 320u;
+    if (out.capacity() < need) out.reserve(need);
     out.append(",\"people\":[");
     char num_buf[256];
     for (std::size_t i = 0u; i < people.size(); ++i)
@@ -390,13 +423,22 @@ inline std::string formatPeopleTruthGtSuffix(const std::vector<ParsedPersonTruth
         out.push_back('}');
     }
     out.push_back(']');
+}
+
+// Format scoring-only per-person truth suffix: ,"people":[{...}]. Returns "" when empty.
+inline std::string formatPeopleTruthGtSuffix(const std::vector<ParsedPersonTruth> &people)
+{
+    if (people.empty()) return {};
+    std::string out;
+    appendPeopleTruthGtSuffix(out, people);
     return out;
 }
 
-// Splice preformatted JSON suffixes before the closing '}' of a Ground Truth JSON object.
-inline std::string mergeGroundTruthJsonSuffixes(std::string_view gt_json,
-                                                std::string_view contacts_suffix,
-                                                std::string_view extra_suffix)
+// Zero-allocation splice into caller-owned buffer.
+inline void mergeGroundTruthJsonSuffixesInto(std::string_view gt_json,
+                                             std::string_view contacts_suffix,
+                                             std::string_view extra_suffix,
+                                             std::string &out)
 {
     std::size_t end = gt_json.size();
     while (end > 0u && (gt_json[end - 1u] == ' ' || gt_json[end - 1u] == '\n' ||
@@ -404,19 +446,30 @@ inline std::string mergeGroundTruthJsonSuffixes(std::string_view gt_json,
     {
         --end;
     }
+    out.clear();
     if (end < 2u || gt_json.front() != '{' || gt_json[end - 1u] != '}')
     {
-        return std::string(gt_json);
+        out.assign(gt_json.data(), gt_json.size());
+        return;
     }
     const std::string_view suffix =
         contacts_suffix.empty() ? std::string_view(",\"contact_count\":0,\"contact_seq\":0,\"contacts\":[]")
                                 : contacts_suffix;
+    const std::size_t need = end + suffix.size() + extra_suffix.size();
+    if (out.capacity() < need) out.reserve(need);
+    out.append(gt_json.data(), end - 1u);
+    out.append(suffix);
+    if (!extra_suffix.empty()) out.append(extra_suffix);
+    out.push_back('}');
+}
+
+// Splice preformatted JSON suffixes before the closing '}' of a Ground Truth JSON object.
+inline std::string mergeGroundTruthJsonSuffixes(std::string_view gt_json,
+                                                std::string_view contacts_suffix,
+                                                std::string_view extra_suffix)
+{
     std::string merged;
-    merged.reserve(end + suffix.size() + extra_suffix.size());
-    merged.append(gt_json.data(), end - 1u);
-    merged.append(suffix);
-    if (!extra_suffix.empty()) merged.append(extra_suffix);
-    merged.push_back('}');
+    mergeGroundTruthJsonSuffixesInto(gt_json, contacts_suffix, extra_suffix, merged);
     return merged;
 }
 
