@@ -533,33 +533,14 @@ TEST(PerfWave2Test, DiffDriveWheelWireAndGtJsonByteIdenticalAndZeroAlloc)
     auto formatGtFastInto = [](int64_t sim_ns, double x, double y, double z, double yaw,
                                double qx, double qy, double qz, double qw, double vx, double vy, double wz,
                                std::string &out) {
-        out.clear();
-        if (out.capacity() < 320u) out.reserve(320u);
-        out.append("{\"sim_time_ns\":");
-        appendInt64Fast(out, sim_ns);
-        out.append(",\"x\":");
-        appendFixedDoubleFast(out, x, 6);
-        out.append(",\"y\":");
-        appendFixedDoubleFast(out, y, 6);
-        out.append(",\"z\":");
-        appendFixedDoubleFast(out, z, 6);
-        out.append(",\"yaw\":");
-        appendFixedDoubleFast(out, yaw, 6);
-        out.append(",\"qx\":");
-        appendFixedDoubleFast(out, qx, 6);
-        out.append(",\"qy\":");
-        appendFixedDoubleFast(out, qy, 6);
-        out.append(",\"qz\":");
-        appendFixedDoubleFast(out, qz, 6);
-        out.append(",\"qw\":");
-        appendFixedDoubleFast(out, qw, 6);
-        out.append(",\"vx\":");
-        appendFixedDoubleFast(out, vx, 6);
-        out.append(",\"vy\":");
-        appendFixedDoubleFast(out, vy, 6);
-        out.append(",\"wz\":");
-        appendFixedDoubleFast(out, wz, 6);
-        out.push_back('}');
+        char      buf[512];
+        const int n = std::snprintf(
+            buf, sizeof(buf),
+            "{\"sim_time_ns\":%" PRId64
+            ",\"x\":%.6f,\"y\":%.6f,\"z\":%.6f,\"yaw\":%.6f,\"qx\":%.6f,\"qy\":%.6f,\"qz\":%.6f,\"qw\":%.6f"
+            ",\"vx\":%.6f,\"vy\":%.6f,\"wz\":%.6f}",
+            sim_ns, x, y, z, yaw, qx, qy, qz, qw, vx, vy, wz);
+        out.assign(buf, static_cast<std::size_t>(n));
     };
 
     const std::string leg_gt = formatGtLegacy(5000000000LL, 1.234567, -2.345678, 0.0, 0.5,
