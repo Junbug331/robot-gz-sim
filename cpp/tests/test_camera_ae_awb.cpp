@@ -196,6 +196,35 @@ TEST(CameraAutoExposureAwbTest, CorridorGlassDoor1228PresetLoadsAndReproducesCoo
     EXPECT_NEAR(cfg.target_luma, 111.0, 2.0);
     EXPECT_NEAR(cfg.cool_r_gain / cfg.cool_b_gain, 0.826, 0.02);
     EXPECT_NEAR(cfg.base_r_gain / cfg.base_b_gain, 1.150, 0.02);
+    EXPECT_NEAR(cfg.veiling_glare_max_lift, 18.0, 0.5);
+    EXPECT_NEAR(cfg.sensor_noise_std_luma, 2.2, 0.2);
+
+    CameraAutoExposureAwb mod;
+    ASSERT_TRUE(mod.configure(cfg, why)) << why;
+    auto img = makeSyntheticFrame(120u, 80u, 110u, 110u, 110u, false, true);
+    ASSERT_TRUE(mod.processRgb8(img.data(), 120u, 80u, 0.0));
+    // Pure black fisheye border must remain pure black even with CMOS noise enabled.
+    EXPECT_EQ(img[0u], 0u);
+    EXPECT_EQ(img[1u], 0u);
+    EXPECT_EQ(img[2u], 0u);
+    // Active region has realistic non-zero pixel variance around ~2.2 luma std.
+    double sum = 0.0, sum_sq = 0.0;
+    int    cnt = 0;
+    for (uint32_t y = 20u; y < 60u; ++y)
+    {
+        for (uint32_t x = 30u; x < 90u; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * 120u + x) * 3u;
+            const double      g   = static_cast<double>(img[off + 1u]);
+            sum    += g;
+            sum_sq += g * g;
+            ++cnt;
+        }
+    }
+    const double mean = sum / cnt;
+    const double std_g = std::sqrt(std::max(0.0, sum_sq / cnt - mean * mean));
+    EXPECT_GT(std_g, 1.5);
+    EXPECT_LT(std_g, 3.2);
 }
 
 }  // namespace

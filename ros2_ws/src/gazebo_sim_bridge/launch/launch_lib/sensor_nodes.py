@@ -360,6 +360,12 @@ def resolve_sensor_options(
         "imu_vib_gyro_axis_scale": _resolve_with_realism(
             context, "imu_vib_gyro_axis_scale", str(defaults.get("imu_vib_gyro_axis_scale", "1.0,1.0,1.0")), realism_ov, LaunchConfiguration
         ),
+        "imu_vib_accel_ar1_rho": float(
+            _resolve_with_realism(context, "imu_vib_accel_ar1_rho", str(defaults.get("imu_vib_accel_ar1_rho", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_vib_gyro_ar1_rho": float(
+            _resolve_with_realism(context, "imu_vib_gyro_ar1_rho", str(defaults.get("imu_vib_gyro_ar1_rho", 0.0)), realism_ov, LaunchConfiguration)
+        ),
         "imu_vib_lift_accel_mps2": float(
             _resolve_with_realism(context, "imu_vib_lift_accel_mps2", str(defaults.get("imu_vib_lift_accel_mps2", 0.0)), realism_ov, LaunchConfiguration)
         ),
@@ -450,6 +456,8 @@ def build_imu_params(
     vib_gyro = _opt_float("imu_vib_gyro_per_mps", 0.0)
     vib_accel_axis = _opt_vec3("imu_vib_accel_axis_scale", [1.0, 1.0, 1.0])
     vib_gyro_axis = _opt_vec3("imu_vib_gyro_axis_scale", [1.0, 1.0, 1.0])
+    vib_accel_ar1_rho = _opt_float("imu_vib_accel_ar1_rho", 0.0)
+    vib_gyro_ar1_rho = _opt_float("imu_vib_gyro_ar1_rho", 0.0)
     vib_lift = _opt_float("imu_vib_lift_accel_mps2", 0.0)
     accel_quant = _opt_float("imu_accel_quant_mps2", defaults["imu_accel_quant_mps2"])
     gyro_quant = _opt_float("imu_gyro_quant_rad_s", defaults["imu_gyro_quant_rad_s"])
@@ -496,6 +504,8 @@ def build_imu_params(
         "vib_gyro_per_mps": vib_gyro,
         "vib_accel_axis_scale": vib_accel_axis,
         "vib_gyro_axis_scale": vib_gyro_axis,
+        "vib_accel_ar1_rho": vib_accel_ar1_rho,
+        "vib_gyro_ar1_rho": vib_gyro_ar1_rho,
         "vib_lift_accel_mps2": vib_lift,
         "wheel_state_gz_topic": "/gazebo_sim/wheel_state",
         "lift_state_gz_topic": lift_topic,

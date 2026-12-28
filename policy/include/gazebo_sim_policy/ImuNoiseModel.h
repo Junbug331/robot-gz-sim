@@ -38,6 +38,8 @@ struct ImuNoiseConfig
     double                vib_gyro_per_mps          = 0.0;     // Motion-induced gyro noise std [rad/s per m/s] (0 = off)
     std::array<double, 3> vib_accel_axis_scale{1.0, 1.0, 1.0}; // Per-axis multipliers on motion accel vibration (default isotropic)
     std::array<double, 3> vib_gyro_axis_scale{1.0, 1.0, 1.0};  // Per-axis multipliers on motion gyro vibration (default isotropic)
+    double                vib_accel_ar1_rho         = 0.0;     // AR(1) temporal correlation for motion accel vib in [-0.95, 0.95] (0 = white)
+    double                vib_gyro_ar1_rho          = 0.0;     // AR(1) temporal correlation for motion gyro vib in [-0.95, 0.95] (0 = white)
     double                vib_lift_accel_mps2       = 0.0;     // Lift-induced accel noise std [m/s^2] while moving (0 = off)
 };
 
@@ -153,6 +155,16 @@ inline bool validateImuNoiseConfig(const ImuNoiseConfig &cfg, std::string &why)
         why = "vib_lift_accel_mps2 must be finite and >= 0";
         return false;
     }
+    if (!std::isfinite(cfg.vib_accel_ar1_rho) || std::abs(cfg.vib_accel_ar1_rho) > 0.95)
+    {
+        why = "vib_accel_ar1_rho must be finite in [-0.95, 0.95]";
+        return false;
+    }
+    if (!std::isfinite(cfg.vib_gyro_ar1_rho) || std::abs(cfg.vib_gyro_ar1_rho) > 0.95)
+    {
+        why = "vib_gyro_ar1_rho must be finite in [-0.95, 0.95]";
+        return false;
+    }
     for (std::size_t k = 0u; k < 3u; ++k)
     {
         if (!std::isfinite(cfg.vib_accel_axis_scale[k]) || cfg.vib_accel_axis_scale[k] < 0.0)
@@ -245,6 +257,8 @@ public:
         accel_bias_    = cfg_.accel_bias_init_mps2;
         gyro_bias_     = cfg_.gyro_bias_init_rad_s;
         yaw_drift_rad_ = 0.0;
+        vib_accel_ar1_state_ = {0.0, 0.0, 0.0};
+        vib_gyro_ar1_state_  = {0.0, 0.0, 0.0};
         if (cfg_.accel_bias_init_std_mps2 > 0.0)
         {
             for (std::size_t k = 0; k < 3u; ++k)
@@ -298,6 +312,10 @@ public:
             cfg_.accel_noise_std_mps2, cfg_.accel_noise_std_mps2, cfg_.accel_noise_std_mps2};
         std::array<double, 3> eff_gyro_std{
             cfg_.gyro_noise_std_rad_s, cfg_.gyro_noise_std_rad_s, cfg_.gyro_noise_std_rad_s};
+        std::array<double, 3> motion_accel_std{0.0, 0.0, 0.0};
+        std::array<double, 3> motion_gyro_std{0.0, 0.0, 0.0};
+        const bool use_accel_ar1 = (cfg_.vib_accel_ar1_rho != 0.0);
+        const bool use_gyro_ar1  = (cfg_.vib_gyro_ar1_rho != 0.0);
         if (cfg_.vib_accel_per_mps > 0.0 || cfg_.vib_gyro_per_mps > 0.0 || cfg_.vib_lift_accel_mps2 > 0.0)
         {
             const double v_abs = std::isfinite(in.linear_speed_mps) ? std::abs(in.linear_speed_mps) : 0.0;
@@ -311,7 +329,15 @@ public:
                 for (std::size_t k = 0u; k < 3u; ++k)
                 {
                     const double axis_a = vib_a_motion * cfg_.vib_accel_axis_scale[k];
-                    eff_accel_std[k]    = std::hypot(eff_accel_std[k], std::hypot(axis_a, vib_a_lift));
+                    if (use_accel_ar1)
+                    {
+                        motion_accel_std[k] = axis_a;
+                        if (vib_a_lift > 0.0) eff_accel_std[k] = std::hypot(eff_accel_std[k], vib_a_lift);
+                    }
+                    else
+                    {
+                        eff_accel_std[k] = std::hypot(eff_accel_std[k], std::hypot(axis_a, vib_a_lift));
+                    }
                 }
             }
             if (vib_g_motion > 0.0)
@@ -319,7 +345,51 @@ public:
                 for (std::size_t k = 0u; k < 3u; ++k)
                 {
                     const double axis_g = vib_g_motion * cfg_.vib_gyro_axis_scale[k];
-                    eff_gyro_std[k]     = std::hypot(eff_gyro_std[k], axis_g);
+                    if (use_gyro_ar1)
+                    {
+                        motion_gyro_std[k] = axis_g;
+                    }
+                    else
+                    {
+                        eff_gyro_std[k] = std::hypot(eff_gyro_std[k], axis_g);
+                    }
+                }
+            }
+        }
+
+        std::array<double, 3> vib_accel_sample{0.0, 0.0, 0.0};
+        if (use_accel_ar1)
+        {
+            const double rho   = cfg_.vib_accel_ar1_rho;
+            const double innov = std::sqrt(std::max(0.0, 1.0 - rho * rho));
+            for (std::size_t k = 0u; k < 3u; ++k)
+            {
+                if (motion_accel_std[k] > 0.0)
+                {
+                    vib_accel_ar1_state_[k] = rho * vib_accel_ar1_state_[k] + innov * normal_(rng_);
+                    vib_accel_sample[k]     = motion_accel_std[k] * vib_accel_ar1_state_[k];
+                }
+                else
+                {
+                    vib_accel_ar1_state_[k] = 0.0;
+                }
+            }
+        }
+        std::array<double, 3> vib_gyro_sample{0.0, 0.0, 0.0};
+        if (use_gyro_ar1)
+        {
+            const double rho   = cfg_.vib_gyro_ar1_rho;
+            const double innov = std::sqrt(std::max(0.0, 1.0 - rho * rho));
+            for (std::size_t k = 0u; k < 3u; ++k)
+            {
+                if (motion_gyro_std[k] > 0.0)
+                {
+                    vib_gyro_ar1_state_[k] = rho * vib_gyro_ar1_state_[k] + innov * normal_(rng_);
+                    vib_gyro_sample[k]     = motion_gyro_std[k] * vib_gyro_ar1_state_[k];
+                }
+                else
+                {
+                    vib_gyro_ar1_state_[k] = 0.0;
                 }
             }
         }
@@ -327,15 +397,15 @@ public:
         ImuSampleOutput out;
         out.accel_mps2 = {
             cfg_.accel_scale * b_accel_vec[0] + accel_bias_[0] + in.fault_accel_x_step +
-                eff_accel_std[0] * normal_(rng_),
-            cfg_.accel_scale * b_accel_vec[1] + accel_bias_[1] + eff_accel_std[1] * normal_(rng_),
-            cfg_.accel_scale * b_accel_vec[2] + accel_bias_[2] + eff_accel_std[2] * normal_(rng_),
+                eff_accel_std[0] * normal_(rng_) + vib_accel_sample[0],
+            cfg_.accel_scale * b_accel_vec[1] + accel_bias_[1] + eff_accel_std[1] * normal_(rng_) + vib_accel_sample[1],
+            cfg_.accel_scale * b_accel_vec[2] + accel_bias_[2] + eff_accel_std[2] * normal_(rng_) + vib_accel_sample[2],
         };
         out.gyro_rad_s = {
-            cfg_.gyro_scale * b_gyro_vec[0] + gyro_bias_[0] + eff_gyro_std[0] * normal_(rng_),
-            cfg_.gyro_scale * b_gyro_vec[1] + gyro_bias_[1] + eff_gyro_std[1] * normal_(rng_),
+            cfg_.gyro_scale * b_gyro_vec[0] + gyro_bias_[0] + eff_gyro_std[0] * normal_(rng_) + vib_gyro_sample[0],
+            cfg_.gyro_scale * b_gyro_vec[1] + gyro_bias_[1] + eff_gyro_std[1] * normal_(rng_) + vib_gyro_sample[1],
             cfg_.gyro_scale * b_gyro_vec[2] + gyro_bias_[2] + in.fault_gyro_z_step +
-                eff_gyro_std[2] * normal_(rng_),
+                eff_gyro_std[2] * normal_(rng_) + vib_gyro_sample[2],
         };
         if (cfg_.accel_quant_mps2 > 0.0)
         {
@@ -392,6 +462,8 @@ private:
     std::array<double, 3>            gyro_bias_{0.0, 0.0, 0.0};
     std::array<double, 3>            accel_bias_origin_{0.0, 0.0, 0.0};
     std::array<double, 3>            gyro_bias_origin_{0.0, 0.0, 0.0};
+    std::array<double, 3>            vib_accel_ar1_state_{0.0, 0.0, 0.0};
+    std::array<double, 3>            vib_gyro_ar1_state_{0.0, 0.0, 0.0};
     double                           yaw_drift_rad_{0.0};
     std::mt19937                     rng_;
     std::normal_distribution<double> normal_{0.0, 1.0};

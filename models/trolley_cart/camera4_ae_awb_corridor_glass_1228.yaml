@@ -23,5 +23,6 @@ base_b_gain: 0.935
 cool_r_gain: 0.905
 cool_g_gain: 1.000
 cool_b_gain: 1.095
-veiling_glare_max_lift: 10.0
+veiling_glare_max_lift: 18.0
+sensor_noise_std_luma: 2.2
 sample_stride_px: 8

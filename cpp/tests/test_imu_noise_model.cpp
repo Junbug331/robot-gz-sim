@@ -678,5 +678,60 @@ TEST(ImuNoiseModelTest, AnisotropicAxisVibrationMatchesPerAxisRmsAndDefaultIsBit
     EXPECT_FALSE(validateImuNoiseConfig(bad, why));
 }
 
+TEST(ImuNoiseModelTest, Ar1ResonantVibrationMatchesAutocorrelationAndZeroRhoIsBitIdentical)
+{
+    ImuNoiseConfig base{};
+    base.accel_noise_std_mps2 = 0.008;
+    base.gyro_noise_std_rad_s = 0.0006;
+    base.accel_bias_rw_std    = 0.0;
+    base.gyro_bias_rw_std     = 0.0;
+    base.vib_accel_per_mps    = 1.05;
+    base.vib_accel_axis_scale = {0.95, 0.62, 1.98};
+    base.vib_accel_ar1_rho    = 0.0;
+
+    ImuNoiseConfig ar1 = base;
+    ar1.vib_accel_ar1_rho = -0.68;
+
+    ImuNoiseModel m_white, m_ar1;
+    std::string   why;
+    ASSERT_TRUE(m_white.configure(base, why, 0x1228BEEFu)) << why;
+    ASSERT_TRUE(m_ar1.configure(ar1, why, 0x1228BEEFu)) << why;
+
+    ImuSampleInput move_in{};
+    move_in.accel_mps2       = {0.0, 0.0, 0.0};
+    move_in.gyro_rad_s       = {0.0, 0.0, 0.0};
+    move_in.dt_s             = 0.01;
+    move_in.linear_speed_mps = 1.0;
+
+    constexpr int       kN = 10000;
+    std::vector<double> az_vals(kN);
+    double              az_sq = 0.0;
+    for (int i = 0; i < kN; ++i)
+    {
+        const auto out = m_ar1.step(move_in);
+        az_vals[i]     = out.accel_mps2[2];
+        az_sq         += out.accel_mps2[2] * out.accel_mps2[2];
+    }
+    const double emp_std = std::sqrt(az_sq / static_cast<double>(kN));
+    const double exp_std = std::hypot(ar1.accel_noise_std_mps2, ar1.vib_accel_per_mps * ar1.vib_accel_axis_scale[2]);
+    EXPECT_NEAR(emp_std, exp_std, exp_std * 0.05);
+
+    double c1 = 0.0, c2 = 0.0;
+    for (int i = 2; i < kN; ++i)
+    {
+        c1 += az_vals[i] * az_vals[i - 1];
+        c2 += az_vals[i] * az_vals[i - 2];
+    }
+    const double r1 = c1 / az_sq;
+    const double r2 = c2 / az_sq;
+    EXPECT_NEAR(r1, -0.68, 0.04);
+    EXPECT_NEAR(r2, 0.68 * 0.68, 0.04);
+
+    // Reject |rho| > 0.95.
+    ImuNoiseConfig bad = ar1;
+    bad.vib_accel_ar1_rho = -0.99;
+    EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

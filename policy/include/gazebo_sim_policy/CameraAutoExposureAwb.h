@@ -36,6 +36,7 @@ struct CameraAutoExposureAwbConfig
     double   cool_g_gain             = 1.0;    ///< Cool highlight-balanced G gain
     double   cool_b_gain             = 1.0;    ///< Cool highlight-balanced B gain
     double   veiling_glare_max_lift  = 0.0;    ///< Max additive veiling glare lift [0..60] at full highlight
+    double   sensor_noise_std_luma   = 0.0;    ///< Optional per-pixel CMOS read noise std [0..25] luma counts (0 = off)
     uint32_t sample_stride_px        = 8u;     ///< Metering subsample stride [px]
 };
 
@@ -92,6 +93,12 @@ inline bool validateCameraAutoExposureAwbConfig(const CameraAutoExposureAwbConfi
         cfg.veiling_glare_max_lift > 60.0)
     {
         why = "veiling_glare_max_lift must be in [0, 60]";
+        return false;
+    }
+    if (!std::isfinite(cfg.sensor_noise_std_luma) || cfg.sensor_noise_std_luma < 0.0 ||
+        cfg.sensor_noise_std_luma > 25.0)
+    {
+        why = "sensor_noise_std_luma must be in [0, 25]";
         return false;
     }
     if (cfg.sample_stride_px == 0u)
@@ -155,6 +162,7 @@ inline bool loadCameraAutoExposureAwbConfigFile(const std::string &path,
             else if (key == "cool_g_gain") parsed.cool_g_gain = std::stod(val);
             else if (key == "cool_b_gain") parsed.cool_b_gain = std::stod(val);
             else if (key == "veiling_glare_max_lift") parsed.veiling_glare_max_lift = std::stod(val);
+            else if (key == "sensor_noise_std_luma") parsed.sensor_noise_std_luma = std::stod(val);
             else if (key == "sample_stride_px") parsed.sample_stride_px = static_cast<uint32_t>(std::stoul(val));
             else
             {
@@ -197,8 +205,9 @@ public:
         g_gain_             = cfg_.base_g_gain;
         b_gain_             = cfg_.base_b_gain;
         glare_lift_         = 0.0;
-        last_mean_luma_     = 0.0;
+        last_mean_luma_      = 0.0;
         last_highlight_frac_ = 0.0;
+        noise_frame_seq_     = 0u;
     }
 
     bool   enabled() const { return cfg_.enabled; }
@@ -296,13 +305,38 @@ public:
         }
 
         const std::size_t n_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
-        for (std::size_t i = 0u; i < n_px; ++i)
+        if (cfg_.sensor_noise_std_luma <= 0.0)
         {
-            uint8_t *px = rgb + i * 3u;
-            if ((px[0] | px[1] | px[2]) == 0u) continue;  // Keep circular mask border pure black.
-            px[0] = lut_r[px[0]];
-            px[1] = lut_g[px[1]];
-            px[2] = lut_b[px[2]];
+            for (std::size_t i = 0u; i < n_px; ++i)
+            {
+                uint8_t *px = rgb + i * 3u;
+                if ((px[0] | px[1] | px[2]) == 0u) continue;  // Keep circular mask border pure black.
+                px[0] = lut_r[px[0]];
+                px[1] = lut_g[px[1]];
+                px[2] = lut_b[px[2]];
+            }
+        }
+        else
+        {
+            // Fast deterministic zero-alloc triangular-sum (~Gaussian) CMOS read/shot noise per active pixel.
+            // Sum of two uniform [-1, 1] draws has variance 2/3, so scale by sqrt(1.5) * std to match target std.
+            uint32_t rng_state = 0x9E3779B9u ^ (++noise_frame_seq_ * 0x85EBCA6Bu);
+            if (rng_state == 0u) rng_state = 0x6D2B79F5u;
+            const double scale = cfg_.sensor_noise_std_luma * 1.224744871391589;
+            for (std::size_t i = 0u; i < n_px; ++i)
+            {
+                uint8_t *px = rgb + i * 3u;
+                if ((px[0] | px[1] | px[2]) == 0u) continue;
+                rng_state ^= rng_state << 13u;
+                rng_state ^= rng_state >> 17u;
+                rng_state ^= rng_state << 5u;
+                const double u1 = static_cast<double>(rng_state & 0xFFFFu) * (2.0 / 65535.0) - 1.0;
+                const double u2 = static_cast<double>((rng_state >> 16u) & 0xFFFFu) * (2.0 / 65535.0) - 1.0;
+                const int    dn = static_cast<int>(std::lround(0.5 * (u1 + u2) * scale * 2.0));
+                px[0]           = static_cast<uint8_t>(std::clamp(static_cast<int>(lut_r[px[0]]) + dn, 1, 255));
+                px[1]           = static_cast<uint8_t>(std::clamp(static_cast<int>(lut_g[px[1]]) + dn, 1, 255));
+                px[2]           = static_cast<uint8_t>(std::clamp(static_cast<int>(lut_b[px[2]]) + dn, 1, 255));
+            }
         }
         return true;
     }
@@ -318,6 +352,7 @@ private:
     double                      glare_lift_          = 0.0;
     double                      last_mean_luma_      = 0.0;
     double                      last_highlight_frac_ = 0.0;
+    uint32_t                    noise_frame_seq_     = 0u;
 };
 
 }  // namespace gazebo_sim

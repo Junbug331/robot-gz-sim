@@ -93,6 +93,8 @@ def build_gzs1_link_bridge_node(
     back_depth_cfg = kinematics["back_depth"]
     use_sim_time_clock = bool(sensor_opts.get("use_sim_time_clock", False))
     lockstep_enabled = bool(sensor_opts.get("lockstep_enabled", False))
+    default_sim_clock_hz = 500.0 if (use_sim_time_clock and not lockstep_enabled) else 100.0
+    sim_clock_rate_hz = float(sensor_opts.get("sim_clock_rate_hz") or default_sim_clock_hz)
     link_bridge_params = {
         "bind_host": sensor_opts["bind_host"],
         "enable_lidar_0": not sensor_opts["use_gpu_lidar"],
@@ -108,6 +110,7 @@ def build_gzs1_link_bridge_node(
         "enable_arm": sensor_opts["enable_arm"].lower() == "true",
         "enable_gripper": sensor_opts["enable_gripper"].lower() == "true",
         "enable_sim_clock": sensor_opts["enable_sim_clock"] or use_sim_time_clock,
+        "sim_clock_rate_hz": sim_clock_rate_hz,
         "enable_depth": sensor_opts["enable_depth"],
         "enable_depth_0": front_depth_cfg["present"],
         "enable_depth_1": back_depth_cfg["present"],
@@ -305,6 +308,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("imu_vib_gyro_per_mps", default_value=""),
         DeclareLaunchArgument("imu_vib_accel_axis_scale", default_value=""),
         DeclareLaunchArgument("imu_vib_gyro_axis_scale", default_value=""),
+        DeclareLaunchArgument("imu_vib_accel_ar1_rho", default_value=""),
+        DeclareLaunchArgument("imu_vib_gyro_ar1_rho", default_value=""),
         DeclareLaunchArgument("imu_vib_lift_accel_mps2", default_value=""),
         DeclareLaunchArgument("imu_accel_quant_mps2", default_value=""),
         DeclareLaunchArgument("imu_gyro_quant_rad_s", default_value=""),

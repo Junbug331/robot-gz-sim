@@ -721,5 +721,6 @@ presets:
         imu_delivery_jitter_std_s: "0.00075"
         imu_vib_accel_per_mps: "1.05"
         imu_vib_accel_axis_scale: "0.95,0.62,1.98"
+        imu_vib_accel_ar1_rho: "-0.68"
         imu_vib_gyro_per_mps: "0.0115"
         imu_vib_gyro_axis_scale: "1.85,3.10,1.00"

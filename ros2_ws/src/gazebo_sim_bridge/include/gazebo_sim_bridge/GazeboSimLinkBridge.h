@@ -296,6 +296,8 @@ private:
     int64_t              last_forwarded_stamp_mono_ns_ = 0;
     int64_t                       sim_clock_period_ns_          = 10000000LL;
     int64_t                       last_sim_clock_sim_ns_        = -1;
+    int64_t                       last_gz_clock_rx_sim_ns_      = -1;
+    std::atomic<int64_t>          last_clock_advance_mono_ns_{0};
     std::atomic<int64_t>          latest_sim_ns_{0};
     std::mutex                    sim_clock_step_mtx_;
     std::condition_variable       sim_clock_step_cv_;

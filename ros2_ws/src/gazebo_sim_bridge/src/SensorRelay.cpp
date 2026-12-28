@@ -342,6 +342,11 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     {
         std::lock_guard<std::mutex> slock(sim_clock_step_mtx_);
         if (sim_ns >= 0) latest_sim_ns_.store(sim_ns, std::memory_order_release);
+        if (sim_ns > 0 && sim_ns != last_gz_clock_rx_sim_ns_)
+        {
+            last_gz_clock_rx_sim_ns_ = sim_ns;
+            last_clock_advance_mono_ns_.store(steadyNowNs(), std::memory_order_release);
+        }
     }
     sim_clock_step_cv_.notify_all();
 
@@ -666,10 +671,34 @@ void GazeboSimLinkBridge::handleSimStepRequest(const uint8_t *bytes, std::size_t
 
 void GazeboSimLinkBridge::runClockSyncLoop()
 {
+    int64_t last_paused_hb_mono_ns = 0;
     while (!clock_sync_stop_.load(std::memory_order_acquire))
     {
         zmq_pollitem_t item{clock_sync_rep_, 0, ZMQ_POLLIN, 0};
-        if (zmq_poll(&item, 1, 50) <= 0 || !(item.revents & ZMQ_POLLIN)) continue;
+        const int      poll_rc = zmq_poll(&item, 1, 50);
+        if (clock_pub_enabled_.load(std::memory_order_acquire) && !shutting_down_.load(std::memory_order_acquire))
+        {
+            const int64_t now_mono_ns = steadyNowNs();
+            const int64_t last_adv_ns = last_clock_advance_mono_ns_.load(std::memory_order_acquire);
+            if (last_adv_ns > 0 && (now_mono_ns - last_adv_ns) >= 100000000LL &&
+                (now_mono_ns - last_paused_hb_mono_ns) >= 45000000LL)
+            {
+                std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+                if (clock_pub_ && !shutting_down_.load(std::memory_order_acquire) && last_sim_clock_sim_ns_ > 0)
+                {
+                    const uint16_t flags = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
+                    const int64_t  stamp = use_sim_time_clock_ ? last_sim_clock_sim_ns_ : now_mono_ns;
+                    if (encodeSimClockExtInto({0u, ++clock_seq_, stamp, flags}, last_sim_clock_sim_ns_, true,
+                                              clock_send_buf_) &&
+                        !clock_send_buf_.empty())
+                    {
+                        zmq_send(clock_pub_, clock_send_buf_.data(), clock_send_buf_.size(), ZMQ_DONTWAIT);
+                        last_paused_hb_mono_ns = now_mono_ns;
+                    }
+                }
+            }
+        }
+        if (poll_rc <= 0 || !(item.revents & ZMQ_POLLIN)) continue;
         zmq_msg_t req;
         zmq_msg_init(&req);
         const int rc = zmq_msg_recv(&req, clock_sync_rep_, ZMQ_DONTWAIT);

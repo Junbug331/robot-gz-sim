@@ -563,21 +563,33 @@ class RealismPresetsTests(unittest.TestCase):
         # Other robots do not receive trolley_cart overrides.
         cor_lifter = rp.resolve_realism_overrides("trolley_cart_corridor_1228", "lifter_amr")
         self.assertNotIn("imu_vib_accel_axis_scale", cor_lifter)
-        # Launch wiring emits exact float3 vectors on ImuNoiseDelayNode.
+        # Launch wiring emits exact float3 vectors & AR(1) rho on embedded IMU inside bridge,
+        # and sets sim_clock_rate_hz=500 in fast_forward vs 100 in wall mode.
         with tempfile.TemporaryDirectory() as td:
             world = pathlib.Path(td) / "w.sdf"
             world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
             with _load_launch_module() as mod:
+                def _bridge_p(actions: list) -> dict:
+                    bridge = [a for a in actions if getattr(a, "executable", None) == "gazebo_sim_link_bridge_node"][0]
+                    return bridge.parameters[0]
+
                 act_std = mod._build_robot_nodes(_base_ctx("trolley_cart", world, realism="standard"))
                 act_cor = mod._build_robot_nodes(_base_ctx("trolley_cart", world, realism="trolley_cart_corridor_1228"))
-                imu_std = [a for a in act_std if getattr(a, "executable", None) == "imu_noise_delay_node"][0]
-                imu_cor = [a for a in act_cor if getattr(a, "executable", None) == "imu_noise_delay_node"][0]
-                self.assertEqual(imu_std.parameters[0]["vib_accel_axis_scale"], [1.0, 1.0, 1.0])
-                self.assertEqual(imu_std.parameters[0]["vib_gyro_axis_scale"], [1.0, 1.0, 1.0])
-                self.assertEqual(imu_cor.parameters[0]["vib_accel_axis_scale"], [0.95, 0.62, 1.98])
-                self.assertEqual(imu_cor.parameters[0]["vib_gyro_axis_scale"], [1.85, 3.10, 1.00])
-                self.assertAlmostEqual(imu_cor.parameters[0]["vib_accel_per_mps"], 1.05)
-                self.assertAlmostEqual(imu_cor.parameters[0]["vib_gyro_per_mps"], 0.0115)
+                act_ff = mod._build_robot_nodes(
+                    _base_ctx("trolley_cart", world, realism="standard", clock_mode="fast_forward")
+                )
+                imu_std = _bridge_p(act_std)
+                imu_cor = _bridge_p(act_cor)
+                self.assertEqual(imu_std["vib_accel_axis_scale"], [1.0, 1.0, 1.0])
+                self.assertEqual(imu_std["vib_gyro_axis_scale"], [1.0, 1.0, 1.0])
+                self.assertEqual(imu_cor["vib_accel_axis_scale"], [0.95, 0.62, 1.98])
+                self.assertEqual(imu_cor["vib_gyro_axis_scale"], [1.85, 3.10, 1.00])
+                self.assertAlmostEqual(imu_cor["vib_accel_per_mps"], 1.05)
+                self.assertAlmostEqual(imu_cor["vib_gyro_per_mps"], 0.0115)
+                self.assertAlmostEqual(imu_cor["vib_accel_ar1_rho"], -0.68)
+                self.assertAlmostEqual(imu_std["vib_accel_ar1_rho"], 0.0)
+                self.assertAlmostEqual(_bridge_p(act_std)["sim_clock_rate_hz"], 100.0)
+                self.assertAlmostEqual(_bridge_p(act_ff)["sim_clock_rate_hz"], 500.0)
 
 
 if __name__ == "__main__":
