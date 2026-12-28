@@ -3158,11 +3158,11 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeMultiplexesGzstStepProtocolWithGzcsClockS
     EXPECT_EQ(srep->status, gazebo_sim::SimStepStatus::NotEnabled);
     EXPECT_EQ(srep->step_seq, 8u);
 
-    // 3. Legacy 16-byte GZCS ClockSync request still works on the exact same port.
+    // 3. Legacy 16-byte GZCS ClockSync request still works on the exact same port (28-byte reply).
     uint8_t cs_req[16] = {'G', 'Z', 'C', 'S', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     ASSERT_EQ(zmq_send(req, cs_req, sizeof(cs_req), 0), 16);
     const int cn = zmq_recv(req, rep_buf, sizeof(rep_buf), 0);
-    EXPECT_EQ(cn, 32);
+    EXPECT_EQ(cn, 28);
     EXPECT_EQ(std::memcmp(rep_buf, "GZCS", 4), 0);
 
     zmq_close(req);
