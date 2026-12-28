@@ -303,6 +303,7 @@ check_actor_spawn_clearance_guard() {
     python3 -B "${RUNTIME_DIR}/check_actor_spawn_clearance.py" \
         --world-sdf "$WORLD_HOST_PATH" \
         --robot-model-yaml "$model_yaml" \
+        --margin "${ACTOR_SPAWN_MARGIN:-0.20}" \
         "${spawn_args[@]}"
 }
 

@@ -32,6 +32,7 @@ init_sim_defaults() {
     LOCAL_ASSETS=0
     ALLOW_IMAGE_MISMATCH=0
     ALLOW_CLOSE_ACTOR_SPAWN=0
+    ACTOR_SPAWN_MARGIN="0.20"
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
     MODEL_GPU_ONLY_DEPTH=0
@@ -193,6 +194,15 @@ parse_sim_args() {
             --local-assets) LOCAL_ASSETS=1; shift ;;
             --allow-image-mismatch) ALLOW_IMAGE_MISMATCH=1; shift ;;
             --allow-close-actor-spawn) ALLOW_CLOSE_ACTOR_SPAWN=1; shift ;;
+            --actor-spawn-margin)
+                require_arg "$1" "${2:-}"
+                if ! [[ "$2" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+                    echo "[run_gazebo_sim] REFUSED: --actor-spawn-margin must be a finite non-negative number in metres (got '$2')" >&2
+                    exit 2
+                fi
+                ACTOR_SPAWN_MARGIN="$2"
+                shift 2
+                ;;
             --enable-depth) ENABLE_DEPTH=1; shift ;;
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;

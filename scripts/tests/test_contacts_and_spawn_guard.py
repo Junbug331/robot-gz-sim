@@ -283,6 +283,22 @@ class ActorSpawnClearanceGuardTests(unittest.TestCase):
             )
             self.assertNotIn("ACTOR_SPAWN_OVERLAP", proc_bypass.stderr)
 
+            # Explicit --actor-spawn-margin 0.05 permits intentional close-up starts (>= 0.05 m)
+            # while still keeping negative rigid-body overlap checks active.
+            proc_margin_ok = subprocess.run(
+                [*base_cmd, "--actor-spawn-margin", "0.05"],
+                capture_output=True, text=True, env=env, timeout=20, check=False,
+            )
+            self.assertNotIn("ACTOR_SPAWN_OVERLAP", proc_margin_ok.stderr)
+
+            # Negative --actor-spawn-margin is refused fail-closed.
+            proc_margin_neg = subprocess.run(
+                [*base_cmd, "--actor-spawn-margin", "-0.05"],
+                capture_output=True, text=True, env=env, timeout=20, check=False,
+            )
+            self.assertEqual(proc_margin_neg.returncode, 2, proc_margin_neg.stdout + proc_margin_neg.stderr)
+            self.assertIn("--actor-spawn-margin", proc_margin_neg.stderr)
+
             # 3) Scripted <actor> with close waypoint_0 (no top-level <pose>) is also caught with --json exit 2.
             actor_wp_sdf = Path(td) / "close_scripted_actor.sdf"
             actor_wp_sdf.write_text(
