@@ -148,39 +148,7 @@
     </controller>
   </library_controllers>
   <library_animations>
-    <animation id="Baked_Walk_Baked_WalkAction_transform" name="Baked Walk">
-        <source id="Baked_Walk_Baked_WalkAction_transform-input">
-          <float_array id="Baked_Walk_Baked_WalkAction_transform-input-array" count="3">0 1 2</float_array>
-          <technique_common>
-            <accessor source="#Baked_Walk_Baked_WalkAction_transform-input-array" count="3" stride="1">
-              <param name="TIME" type="float" />
-            </accessor>
-          </technique_common>
-        </source>
-        <source id="Baked_Walk_Baked_WalkAction_transform-output">
-          <float_array id="Baked_Walk_Baked_WalkAction_transform-output-array" count="48">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</float_array>
-          <technique_common>
-            <accessor source="#Baked_Walk_Baked_WalkAction_transform-output-array" count="3" stride="16">
-              <param name="TRANSFORM" type="float4x4" />
-            </accessor>
-          </technique_common>
-        </source>
-        <source id="Baked_Walk_Baked_WalkAction_transform-interpolation">
-          <Name_array id="Baked_Walk_Baked_WalkAction_transform-interpolation-array" count="3">LINEAR LINEAR LINEAR</Name_array>
-          <technique_common>
-            <accessor source="#Baked_Walk_Baked_WalkAction_transform-interpolation-array" count="3" stride="1">
-              <param name="INTERPOLATION" type="name" />
-            </accessor>
-          </technique_common>
-        </source>
-        <sampler id="Baked_Walk_Baked_WalkAction_transform-sampler">
-          <input semantic="INPUT" source="#Baked_Walk_Baked_WalkAction_transform-input" />
-          <input semantic="OUTPUT" source="#Baked_Walk_Baked_WalkAction_transform-output" />
-          <input semantic="INTERPOLATION" source="#Baked_Walk_Baked_WalkAction_transform-interpolation" />
-        </sampler>
-        <channel source="#Baked_Walk_Baked_WalkAction_transform-sampler" target="Baked_Walk/transform" />
-      </animation>
-      <animation id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix" name="Baked Walk">
+    <animation id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix" name="Baked Walk">
         <source id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix-input">
           <float_array id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix-input-array" count="3">0 1 2</float_array>
           <technique_common>

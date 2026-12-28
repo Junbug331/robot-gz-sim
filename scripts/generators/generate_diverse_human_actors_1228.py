@@ -510,11 +510,29 @@ def _flatten_and_normalize_dae(src_dae: Path, local_diffuse_name: str) -> tuple[
             else:
                 init.text = local_diffuse_name
 
+    # Collect valid JOINT node IDs so non-joint wrapper channels (e.g. Armature/transform,
+    # Baked_Walk/transform) are stripped. This matches human_actor_worker_hivis's convention
+    # where the animated root is Spine1 (both WalkingPersonPlugin z_offset=0 and standalone
+    # <script> pelvis-z trajectories plant feet squarely on z=0).
+    joint_ids = {
+        n.attrib.get("id", "")
+        for n in root.findall(".//c:library_visual_scenes//c:node", NS)
+        if n.attrib.get("type") == "JOINT" and n.attrib.get("id")
+    }
+
     # Flatten nested <animation> containers into direct children of <library_animations>
     lib_anim = root.find("./c:library_animations", NS)
     duration_s = 1.083333
     if lib_anim is not None:
-        leaves = [a for a in lib_anim.findall(".//c:animation", NS) if a.find("./c:channel", NS) is not None]
+        leaves = []
+        for a in lib_anim.findall(".//c:animation", NS):
+            ch = a.find("./c:channel", NS)
+            if ch is None:
+                continue
+            tgt_node = ch.attrib.get("target", "").split("/")[0]
+            if joint_ids and tgt_node not in joint_ids:
+                continue
+            leaves.append(a)
         for child in list(lib_anim):
             lib_anim.remove(child)
         for leaf in leaves:
@@ -662,14 +680,10 @@ def generate_all(repo_root: Path, fuel_root: Path) -> list[dict]:
         dst_walk = dst_dir / "walk.dae"
         walk_tree.write(dst_walk, encoding="utf-8", xml_declaration=True)
 
-        # 3. Matching stand.dae
+        # 3. Matching stand.dae (always derived from walk.dae so skeleton joint IDs match 100%)
         dst_stand = dst_dir / "stand.dae"
-        if rig["idle_dae"] is not None:
-            idle_tree, stand_dur_s = _flatten_and_normalize_dae(src_dir / rig["idle_dae"], local_png_name)
-            idle_tree.write(dst_stand, encoding="utf-8", xml_declaration=True)
-        else:
-            _derive_stand_from_walk(dst_walk, dst_stand, int(rig["neutral_kf"]))
-            stand_dur_s = 2.0
+        _derive_stand_from_walk(dst_walk, dst_stand, int(rig["neutral_kf"]))
+        stand_dur_s = 2.0
 
         # 4. model.config & LICENSE.txt
         _write_model_config(dst_dir, spec, rig)

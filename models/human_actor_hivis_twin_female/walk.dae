@@ -148,39 +148,7 @@
     </controller>
   </library_controllers>
   <library_animations>
-    <animation id="Baked_Walk_Baked_WalkAction_transform" name="Baked Walk">
-        <source id="Baked_Walk_Baked_WalkAction_transform-input">
-          <float_array id="Baked_Walk_Baked_WalkAction_transform-input-array" count="27">0 0.0416667 0.0833334 0.125 0.166667 0.208333 0.25 0.291667 0.333333 0.375 0.416667 0.458333 0.5 0.541667 0.583333 0.625 0.666667 0.708333 0.75 0.791667 0.833333 0.875 0.916667 0.958333 1 1.04167 1.08333</float_array>
-          <technique_common>
-            <accessor source="#Baked_Walk_Baked_WalkAction_transform-input-array" count="27" stride="1">
-              <param name="TIME" type="float" />
-            </accessor>
-          </technique_common>
-        </source>
-        <source id="Baked_Walk_Baked_WalkAction_transform-output">
-          <float_array id="Baked_Walk_Baked_WalkAction_transform-output-array" count="432">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</float_array>
-          <technique_common>
-            <accessor source="#Baked_Walk_Baked_WalkAction_transform-output-array" count="27" stride="16">
-              <param name="TRANSFORM" type="float4x4" />
-            </accessor>
-          </technique_common>
-        </source>
-        <source id="Baked_Walk_Baked_WalkAction_transform-interpolation">
-          <Name_array id="Baked_Walk_Baked_WalkAction_transform-interpolation-array" count="27">LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR LINEAR</Name_array>
-          <technique_common>
-            <accessor source="#Baked_Walk_Baked_WalkAction_transform-interpolation-array" count="27" stride="1">
-              <param name="INTERPOLATION" type="name" />
-            </accessor>
-          </technique_common>
-        </source>
-        <sampler id="Baked_Walk_Baked_WalkAction_transform-sampler">
-          <input semantic="INPUT" source="#Baked_Walk_Baked_WalkAction_transform-input" />
-          <input semantic="OUTPUT" source="#Baked_Walk_Baked_WalkAction_transform-output" />
-          <input semantic="INTERPOLATION" source="#Baked_Walk_Baked_WalkAction_transform-interpolation" />
-        </sampler>
-        <channel source="#Baked_Walk_Baked_WalkAction_transform-sampler" target="Baked_Walk/transform" />
-      </animation>
-      <animation id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix" name="Baked Walk">
+    <animation id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix" name="Baked Walk">
         <source id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix-input">
           <float_array id="Baked_Walk_Baked_WalkAction_Spine1_pose_matrix-input-array" count="27">0 0.0416667 0.0833334 0.125 0.166667 0.208333 0.25 0.291667 0.333333 0.375 0.416667 0.458333 0.5 0.541667 0.583333 0.625 0.666667 0.708333 0.75 0.791667 0.833333 0.875 0.916667 0.958333 1 1.04167 1.08333</float_array>
           <technique_common>

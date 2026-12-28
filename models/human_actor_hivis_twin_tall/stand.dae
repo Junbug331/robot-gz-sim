@@ -136,39 +136,7 @@
     </controller>
   </library_controllers>
   <library_animations>
-    <animation id="Armature_Baked_Walk_transform" name="Armature">
-        <source id="Armature_Baked_Walk_transform-input">
-          <float_array id="Armature_Baked_Walk_transform-input-array" count="3">0 1 2</float_array>
-          <technique_common>
-            <accessor source="#Armature_Baked_Walk_transform-input-array" count="3" stride="1">
-              <param name="TIME" type="float" />
-            </accessor>
-          </technique_common>
-        </source>
-        <source id="Armature_Baked_Walk_transform-output">
-          <float_array id="Armature_Baked_Walk_transform-output-array" count="48">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</float_array>
-          <technique_common>
-            <accessor source="#Armature_Baked_Walk_transform-output-array" count="3" stride="16">
-              <param name="TRANSFORM" type="float4x4" />
-            </accessor>
-          </technique_common>
-        </source>
-        <source id="Armature_Baked_Walk_transform-interpolation">
-          <Name_array id="Armature_Baked_Walk_transform-interpolation-array" count="3">LINEAR LINEAR LINEAR</Name_array>
-          <technique_common>
-            <accessor source="#Armature_Baked_Walk_transform-interpolation-array" count="3" stride="1">
-              <param name="INTERPOLATION" type="name" />
-            </accessor>
-          </technique_common>
-        </source>
-        <sampler id="Armature_Baked_Walk_transform-sampler">
-          <input semantic="INPUT" source="#Armature_Baked_Walk_transform-input" />
-          <input semantic="OUTPUT" source="#Armature_Baked_Walk_transform-output" />
-          <input semantic="INTERPOLATION" source="#Armature_Baked_Walk_transform-interpolation" />
-        </sampler>
-        <channel source="#Armature_Baked_Walk_transform-sampler" target="Armature/transform" />
-      </animation>
-      <animation id="Armature_Baked_Walk_Spine1_pose_matrix" name="Armature">
+    <animation id="Armature_Baked_Walk_Spine1_pose_matrix" name="Armature">
         <source id="Armature_Baked_Walk_Spine1_pose_matrix-input">
           <float_array id="Armature_Baked_Walk_Spine1_pose_matrix-input-array" count="3">0 1 2</float_array>
           <technique_common>

@@ -158,7 +158,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Spine1_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Spine1_pose_matrix-output-array" count="48">-0.02403252 -8.50471e-4 0.9997106 -1.17575e-6 0.9995446 0.01822656 0.02404404 1.18063e-6 -0.01824174 0.9998332 4.12173e-4 0.8994981 0 0 0 1 -0.02403252 -8.50471e-4 0.9997106 -1.17575e-6 0.9995446 0.01822656 0.02404404 1.18063e-6 -0.01824174 0.9998332 4.12173e-4 0.903498 0 0 0 1 -0.02403252 -8.50471e-4 0.9997106 -1.17575e-6 0.9995446 0.01822656 0.02404404 1.18063e-6 -0.01824174 0.9998332 4.12173e-4 0.8994981 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Spine1_pose_matrix-output-array" count="48">0.04565348 -1.05653e-5 0.9989572 -0.0153266 0.9989572 -4.62609e-4 -0.04565348 -4.32409e-9 4.62614e-4 0.9999996 -1.04463e-5 0.8638914 0 0 0 1 0.04565348 -1.05653e-5 0.9989572 -0.0153266 0.9989572 -4.62609e-4 -0.04565348 -4.32409e-9 4.62614e-4 0.9999996 -1.04463e-5 0.8638914 0 0 0 1 0.04565348 -1.05653e-5 0.9989572 -0.0153266 0.9989572 -4.62609e-4 -0.04565348 -4.32409e-9 4.62614e-4 0.9999996 -1.04463e-5 0.8638914 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Spine1_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -190,7 +190,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Spine3_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Spine3_pose_matrix-output-array" count="48">1 -2.75671e-6 -1.88025e-5 3.72529e-9 2.96161e-6 0.9999403 0.01095207 0.17608 1.87721e-5 -0.01095205 0.9999403 1.45519e-11 0 0 0 1 1 -2.75671e-6 -1.88025e-5 3.72529e-9 2.96161e-6 0.9999403 0.01095207 0.17608 1.87721e-5 -0.01095205 0.9999403 1.45519e-11 0 0 0 1 1 -2.75671e-6 -1.88025e-5 3.72529e-9 2.96161e-6 0.9999403 0.01095207 0.17608 1.87721e-5 -0.01095205 0.9999403 1.45519e-11 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Spine3_pose_matrix-output-array" count="48">0.9938819 -0.01623011 -0.1092462 0 0.0174256 0.9997981 0.009997319 0.17608 0.1090619 -0.01183983 0.9939644 0 0 0 0 1 0.9938819 -0.01623011 -0.1092462 0 0.0174256 0.9997981 0.009997319 0.17608 0.1090619 -0.01183983 0.9939644 0 0 0 0 1 0.9938819 -0.01623011 -0.1092462 0 0.0174256 0.9997981 0.009997319 0.17608 0.1090619 -0.01183983 0.9939644 0 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Spine3_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -222,7 +222,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Neck_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Neck_pose_matrix-output-array" count="48">0.9995452 -0.01823877 -0.02401372 -1.86265e-9 0.01795939 0.999769 -0.01179925 0.2237962 0.02422337 0.01136261 0.9996418 2.32831e-10 0 0 0 1 0.9995452 -0.01823877 -0.02401372 -1.86265e-9 0.01795939 0.999769 -0.01179925 0.2237962 0.02422337 0.01136261 0.9996418 2.32831e-10 0 0 0 1 0.9995452 -0.01823877 -0.02401372 -1.86265e-9 0.01795939 0.999769 -0.01179925 0.2237962 0.02422337 0.01136261 0.9996418 2.32831e-10 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Neck_pose_matrix-output-array" count="48">0.9878587 0.01788424 0.1543223 -1.39698e-9 -0.01613517 0.9997907 -0.01257902 0.2237961 -0.1545149 0.00993627 0.9879403 -1.86265e-9 0 0 0 1 0.9878587 0.01788424 0.1543223 -1.39698e-9 -0.01613517 0.9997907 -0.01257902 0.2237961 -0.1545149 0.00993627 0.9879403 -1.86265e-9 0 0 0 1 0.9878587 0.01788424 0.1543223 -1.39698e-9 -0.01613517 0.9997907 -0.01257902 0.2237961 -0.1545149 0.00993627 0.9879403 -1.86265e-9 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Neck_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -254,7 +254,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Head_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Head_pose_matrix-output-array" count="48">0.9999998 -9.56176e-15 -3.56646e-14 -9.31323e-10 -2.90138e-15 0.9999054 0.01373754 0.05154443 -1.77636e-14 -0.01373758 0.9999055 -2.32831e-10 0 0 0 1 0.9999998 -9.56176e-15 -3.56646e-14 -9.31323e-10 -2.90138e-15 0.9999054 0.01373754 0.05154443 -1.77636e-14 -0.01373758 0.9999055 -2.32831e-10 0 0 0 1 0.9999998 -9.56176e-15 -3.56646e-14 -9.31323e-10 -2.90138e-15 0.9999054 0.01373754 0.05154443 -1.77636e-14 -0.01373758 0.9999055 -2.32831e-10 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Head_pose_matrix-output-array" count="48">1 -6.93784e-15 -1.43332e-14 -2.32831e-10 6.51341e-16 0.9998515 0.01722272 0.05154443 -1.42109e-14 -0.01722274 0.9998516 0 0 0 0 1 1 -6.93784e-15 -1.43332e-14 -2.32831e-10 6.51341e-16 0.9998515 0.01722272 0.05154443 -1.42109e-14 -0.01722274 0.9998516 0 0 0 0 1 1 -6.93784e-15 -1.43332e-14 -2.32831e-10 6.51341e-16 0.9998515 0.01722272 0.05154443 -1.42109e-14 -0.01722274 0.9998516 0 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Head_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -286,7 +286,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_UpperArm_L_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_UpperArm_L_pose_matrix-output-array" count="48">-0.1583174 0.1212234 0.9799188 0.1702191 -0.0108228 -0.9925885 0.1210422 0.1600497 0.9873291 0.008557595 0.1584558 -0.02167067 0 0 0 1 -0.1583174 0.1212234 0.9799188 0.1702191 -0.0108228 -0.9925885 0.1210422 0.1600497 0.9873291 0.008557595 0.1584558 -0.02167067 0 0 0 1 -0.1583174 0.1212234 0.9799188 0.1702191 -0.0108228 -0.9925885 0.1210422 0.1600497 0.9873291 0.008557595 0.1584558 -0.02167067 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_UpperArm_L_pose_matrix-output-array" count="48">-0.1621007 0.0803765 0.9834955 0.1702191 0.2738031 -0.9538774 0.1230845 0.1600497 0.9480271 0.2892361 0.1326169 -0.02167067 0 0 0 1 -0.1621007 0.0803765 0.9834955 0.1702191 0.2738031 -0.9538774 0.1230845 0.1600497 0.9480271 0.2892361 0.1326169 -0.02167067 0 0 0 1 -0.1621007 0.0803765 0.9834955 0.1702191 0.2738031 -0.9538774 0.1230845 0.1600497 0.9480271 0.2892361 0.1326169 -0.02167067 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_UpperArm_L_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -318,7 +318,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_LowerArm_L_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_LowerArm_L_pose_matrix-output-array" count="48">0.8912737 0.4534416 -0.004681869 -1.11759e-8 -0.4533038 0.8911838 0.01752096 0.2655148 0.01211713 -0.01349365 0.9998356 2.98023e-8 0 0 0 1 0.8912737 0.4534416 -0.004681869 -1.11759e-8 -0.4533038 0.8911838 0.01752096 0.2655148 0.01211713 -0.01349365 0.9998356 2.98023e-8 0 0 0 1 0.8912737 0.4534416 -0.004681869 -1.11759e-8 -0.4533038 0.8911838 0.01752096 0.2655148 0.01211713 -0.01349365 0.9998356 2.98023e-8 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_LowerArm_L_pose_matrix-output-array" count="48">0.9100422 0.4144895 -0.004681904 1.11759e-8 -0.4143556 0.9099463 0.01752096 0.2655149 0.01152253 -0.0140048 0.9998355 -1.49012e-8 0 0 0 1 0.9100422 0.4144895 -0.004681904 1.11759e-8 -0.4143556 0.9099463 0.01752096 0.2655149 0.01152253 -0.0140048 0.9998355 -1.49012e-8 0 0 0 1 0.9100422 0.4144895 -0.004681904 1.11759e-8 -0.4143556 0.9099463 0.01752096 0.2655149 0.01152253 -0.0140048 0.9998355 -1.49012e-8 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_LowerArm_L_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -350,7 +350,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_UpperArm_R_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_UpperArm_R_pose_matrix-output-array" count="48">-0.156839 -0.1185612 -0.9804822 -0.161927 0.01039822 -0.9929116 0.1184009 0.1600496 -0.9875695 0.008374627 0.1569599 -0.02167077 0 0 0 1 -0.156839 -0.1185612 -0.9804822 -0.161927 0.01039822 -0.9929116 0.1184009 0.1600496 -0.9875695 0.008374627 0.1569599 -0.02167077 0 0 0 1 -0.156839 -0.1185612 -0.9804822 -0.161927 0.01039822 -0.9929116 0.1184009 0.1600496 -0.9875695 0.008374627 0.1569599 -0.02167077 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_UpperArm_R_pose_matrix-output-array" count="48">-0.1161851 -0.1900072 -0.9748842 -0.161927 0.5664181 -0.8189545 0.09211141 0.1600497 -0.8158872 -0.5414899 0.2027736 -0.02167076 0 0 0 1 -0.1161851 -0.1900072 -0.9748842 -0.161927 0.5664181 -0.8189545 0.09211141 0.1600497 -0.8158872 -0.5414899 0.2027736 -0.02167076 0 0 0 1 -0.1161851 -0.1900072 -0.9748842 -0.161927 0.5664181 -0.8189545 0.09211141 0.1600497 -0.8158872 -0.5414899 0.2027736 -0.02167076 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_UpperArm_R_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -382,7 +382,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_LowerArm_R_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_LowerArm_R_pose_matrix-output-array" count="48">0.9998135 0.01929639 -7.45441e-4 3.72529e-9 -0.01927821 0.9996241 0.01948516 0.2803817 0.001121206 -0.01946715 0.9998099 1.49012e-8 0 0 0 1 0.9998135 0.01929639 -7.45441e-4 3.72529e-9 -0.01927821 0.9996241 0.01948516 0.2803817 0.001121206 -0.01946715 0.9998099 1.49012e-8 0 0 0 1 0.9998135 0.01929639 -7.45441e-4 3.72529e-9 -0.01927821 0.9996241 0.01948516 0.2803817 0.001121206 -0.01946715 0.9998099 1.49012e-8 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_LowerArm_R_pose_matrix-output-array" count="48">0.9998134 0.0192965 -7.45483e-4 -5.96046e-8 -0.0192782 0.9996241 0.01948516 0.2803816 0.001121186 -0.01946715 0.9998098 0 0 0 0 1 0.9998134 0.0192965 -7.45483e-4 -5.96046e-8 -0.0192782 0.9996241 0.01948516 0.2803816 0.001121186 -0.01946715 0.9998098 0 0 0 0 1 0.9998134 0.0192965 -7.45483e-4 -5.96046e-8 -0.0192782 0.9996241 0.01948516 0.2803816 0.001121186 -0.01946715 0.9998098 0 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_LowerArm_R_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -414,7 +414,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_UpperLeg_L_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_UpperLeg_L_pose_matrix-output-array" count="48">-0.9995682 0.01889325 -0.02250848 0.08549696 -0.01951549 -0.9994197 0.02775483 -0.01509255 -0.02196795 0.02819077 0.9993658 -0.03446584 0 0 0 1 -0.9995682 0.01889325 -0.02250848 0.08549696 -0.01951549 -0.9994197 0.02775483 -0.01509255 -0.02196795 0.02819077 0.9993658 -0.03446584 0 0 0 1 -0.9995682 0.01889325 -0.02250848 0.08549696 -0.01951549 -0.9994197 0.02775483 -0.01509255 -0.02196795 0.02819077 0.9993658 -0.03446584 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_UpperLeg_L_pose_matrix-output-array" count="48">-0.9990218 -0.0198791 0.03950241 0.08549696 0.003221959 -0.9235972 -0.3833645 -0.01509249 0.04409948 -0.382797 0.9227743 -0.03446584 0 0 0 1 -0.9990218 -0.0198791 0.03950241 0.08549696 0.003221959 -0.9235972 -0.3833645 -0.01509249 0.04409948 -0.382797 0.9227743 -0.03446584 0 0 0 1 -0.9990218 -0.0198791 0.03950241 0.08549696 0.003221959 -0.9235972 -0.3833645 -0.01509249 0.04409948 -0.382797 0.9227743 -0.03446584 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_UpperLeg_L_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -446,7 +446,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_LowerLeg_L_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_LowerLeg_L_pose_matrix-output-array" count="48">1 1.94414e-8 4.94045e-7 -7.45058e-9 -1.78115e-8 0.9999937 -0.003234262 0.4443957 -4.9407e-7 0.003234241 0.9999986 -1.86265e-9 0 0 0 1 1 1.94414e-8 4.94045e-7 -7.45058e-9 -1.78115e-8 0.9999937 -0.003234262 0.4443957 -4.9407e-7 0.003234241 0.9999986 -1.86265e-9 0 0 0 1 1 1.94414e-8 4.94045e-7 -7.45058e-9 -1.78115e-8 0.9999937 -0.003234262 0.4443957 -4.9407e-7 0.003234241 0.9999986 -1.86265e-9 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_LowerLeg_L_pose_matrix-output-array" count="48">1 -4.86616e-8 4.91622e-7 -7.45058e-9 -1.74623e-8 0.9909709 0.1340789 0.4443957 -4.93601e-7 -0.1340787 0.990972 1.49012e-8 0 0 0 1 1 -4.86616e-8 4.91622e-7 -7.45058e-9 -1.74623e-8 0.9909709 0.1340789 0.4443957 -4.93601e-7 -0.1340787 0.990972 1.49012e-8 0 0 0 1 1 -4.86616e-8 4.91622e-7 -7.45058e-9 -1.74623e-8 0.9909709 0.1340789 0.4443957 -4.93601e-7 -0.1340787 0.990972 1.49012e-8 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_LowerLeg_L_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -478,7 +478,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Foot_L_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Foot_L_pose_matrix-output-array" count="48">0.9999967 0.002605634 5.10723e-5 0 -0.00182552 0.714381 -0.6997617 0.3274739 -0.001859792 0.699814 0.7143275 -9.31323e-10 0 0 0 1 0.9999967 0.002605634 5.10723e-5 0 -0.00182552 0.714381 -0.6997617 0.3274739 -0.001859792 0.699814 0.7143275 -9.31323e-10 0 0 0 1 0.9999967 0.002605634 5.10723e-5 0 -0.00182552 0.714381 -0.6997617 0.3274739 -0.001859792 0.699814 0.7143275 -9.31323e-10 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Foot_L_pose_matrix-output-array" count="48">0.999994 -0.003437071 9.78272e-5 -1.49012e-8 0.002285691 0.6432697 -0.7656304 0.3274739 0.002568583 0.7656884 0.6432214 -2.98023e-8 0 0 0 1 0.999994 -0.003437071 9.78272e-5 -1.49012e-8 0.002285691 0.6432697 -0.7656304 0.3274739 0.002568583 0.7656884 0.6432214 -2.98023e-8 0 0 0 1 0.999994 -0.003437071 9.78272e-5 -1.49012e-8 0.002285691 0.6432697 -0.7656304 0.3274739 0.002568583 0.7656884 0.6432214 -2.98023e-8 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Foot_L_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -510,7 +510,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Toe_L_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Toe_L_pose_matrix-output-array" count="48">0.9947314 0.1025372 9.41024e-4 7.45058e-9 -0.07339084 0.718428 -0.6917212 0.1560093 -0.07160354 0.6881078 0.7220603 0 0 0 0 1 0.9947314 0.1025372 9.41024e-4 7.45058e-9 -0.07339084 0.718428 -0.6917212 0.1560093 -0.07160354 0.6881078 0.7220603 0 0 0 0 1 0.9947314 0.1025372 9.41024e-4 7.45058e-9 -0.07339084 0.718428 -0.6917212 0.1560093 -0.07160354 0.6881078 0.7220603 0 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Toe_L_pose_matrix-output-array" count="48">0.9948016 0.09124937 -0.04524468 0 -0.07338282 0.3341026 -0.9396152 0.1560093 -0.07062321 0.938185 0.3390125 -5.96046e-8 0 0 0 1 0.9948016 0.09124937 -0.04524468 0 -0.07338282 0.3341026 -0.9396152 0.1560093 -0.07062321 0.938185 0.3390125 -5.96046e-8 0 0 0 1 0.9948016 0.09124937 -0.04524468 0 -0.07338282 0.3341026 -0.9396152 0.1560093 -0.07062321 0.938185 0.3390125 -5.96046e-8 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Toe_L_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -542,7 +542,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_UpperLeg_R_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_UpperLeg_R_pose_matrix-output-array" count="48">-0.9995568 -0.01788532 -0.02380287 -0.08549696 0.01885753 -0.9989668 -0.04127119 -0.01509284 -0.02303739 -0.04168355 0.998867 -0.03446588 0 0 0 1 -0.9995568 -0.01788532 -0.02380287 -0.08549696 0.01885753 -0.9989668 -0.04127119 -0.01509284 -0.02303739 -0.04168355 0.998867 -0.03446588 0 0 0 1 -0.9995568 -0.01788532 -0.02380287 -0.08549696 0.01885753 -0.9989668 -0.04127119 -0.01509284 -0.02303739 -0.04168355 0.998867 -0.03446588 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_UpperLeg_R_pose_matrix-output-array" count="48">-0.9992195 0.01277496 0.0373812 -0.08549696 3.65127e-4 -0.9432302 0.3321531 -0.01509278 0.03949722 0.3318752 0.9424897 -0.03446587 0 0 0 1 -0.9992195 0.01277496 0.0373812 -0.08549696 3.65127e-4 -0.9432302 0.3321531 -0.01509278 0.03949722 0.3318752 0.9424897 -0.03446587 0 0 0 1 -0.9992195 0.01277496 0.0373812 -0.08549696 3.65127e-4 -0.9432302 0.3321531 -0.01509278 0.03949722 0.3318752 0.9424897 -0.03446587 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_UpperLeg_R_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -574,7 +574,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_LowerLeg_R_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_LowerLeg_R_pose_matrix-output-array" count="48">1 -3.20724e-8 4.93816e-7 7.45058e-9 2.56114e-9 0.9982222 0.05957808 0.4443959 -4.94856e-7 -0.05957801 0.9982235 -3.72529e-9 0 0 0 1 1 -3.20724e-8 4.93816e-7 7.45058e-9 2.56114e-9 0.9982222 0.05957808 0.4443959 -4.94856e-7 -0.05957801 0.9982235 -3.72529e-9 0 0 0 1 1 -3.20724e-8 4.93816e-7 7.45058e-9 2.56114e-9 0.9982222 0.05957808 0.4443959 -4.94856e-7 -0.05957801 0.9982235 -3.72529e-9 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_LowerLeg_R_pose_matrix-output-array" count="48">1 -9.74978e-10 4.94812e-7 -7.45058e-9 2.663e-9 0.999993 -0.00323391 0.4443958 -4.94685e-7 0.00323391 0.9999944 -7.45058e-9 0 0 0 1 1 -9.74978e-10 4.94812e-7 -7.45058e-9 2.663e-9 0.999993 -0.00323391 0.4443958 -4.94685e-7 0.00323391 0.9999944 -7.45058e-9 0 0 0 1 1 -9.74978e-10 4.94812e-7 -7.45058e-9 2.663e-9 0.999993 -0.00323391 0.4443958 -4.94685e-7 0.00323391 0.9999944 -7.45058e-9 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_LowerLeg_R_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -606,7 +606,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Foot_R_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Foot_R_pose_matrix-output-array" count="48">0.9999989 0.001148694 -4.56479e-5 0 -7.55952e-4 0.6271927 -0.7788519 0.3274739 -8.66033e-4 0.7789144 0.6271425 -7.45058e-9 0 0 0 1 0.9999989 0.001148694 -4.56479e-5 0 -7.55952e-4 0.6271927 -0.7788519 0.3274739 -8.66033e-4 0.7789144 0.6271425 -7.45058e-9 0 0 0 1 0.9999989 0.001148694 -4.56479e-5 0 -7.55952e-4 0.6271927 -0.7788519 0.3274739 -8.66033e-4 0.7789144 0.6271425 -7.45058e-9 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Foot_R_pose_matrix-output-array" count="48">0.9999834 -0.0056798 -3.72997e-5 0 0.003922338 0.6953405 -0.7186664 0.3274739 0.004107824 0.7187127 0.6952954 -2.98023e-8 0 0 0 1 0.9999834 -0.0056798 -3.72997e-5 0 0.003922338 0.6953405 -0.7186664 0.3274739 0.004107824 0.7187127 0.6952954 -2.98023e-8 0 0 0 1 0.9999834 -0.0056798 -3.72997e-5 0 0.003922338 0.6953405 -0.7186664 0.3274739 0.004107824 0.7187127 0.6952954 -2.98023e-8 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Foot_R_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
@@ -638,7 +638,7 @@
           </technique_common>
         </source>
         <source id="Armature_MaleVistorWalkBaked_Toe_R_pose_matrix-output">
-          <float_array id="Armature_MaleVistorWalkBaked_Toe_R_pose_matrix-output-array" count="48">0.9953725 -0.09610678 0.001017626 0 0.06903941 0.7075851 -0.703246 0.1560093 0.0668669 0.7000588 0.7109463 0 0 0 0 1 0.9953725 -0.09610678 0.001017626 0 0.06903941 0.7075851 -0.703246 0.1560093 0.0668669 0.7000588 0.7109463 0 0 0 0 1 0.9953725 -0.09610678 0.001017626 0 0.06903941 0.7075851 -0.703246 0.1560093 0.0668669 0.7000588 0.7109463 0 0 0 0 1</float_array>
+          <float_array id="Armature_MaleVistorWalkBaked_Toe_R_pose_matrix-output-array" count="48">0.9952028 -0.09783284 -0.001989932 -7.45058e-9 0.06905608 0.7165834 -0.6940731 0.1560093 0.06932937 0.6906031 0.7199021 -1.49012e-8 0 0 0 1 0.9952028 -0.09783284 -0.001989932 -7.45058e-9 0.06905608 0.7165834 -0.6940731 0.1560093 0.06932937 0.6906031 0.7199021 -1.49012e-8 0 0 0 1 0.9952028 -0.09783284 -0.001989932 -7.45058e-9 0.06905608 0.7165834 -0.6940731 0.1560093 0.06932937 0.6906031 0.7199021 -1.49012e-8 0 0 0 1</float_array>
           <technique_common>
             <accessor source="#Armature_MaleVistorWalkBaked_Toe_R_pose_matrix-output-array" count="3" stride="16">
               <param name="TRANSFORM" type="float4x4" />
