@@ -10,6 +10,7 @@
 //     per-pixel mode checks across ~2M pixels/frame with zero per-frame heap allocations.
 
 #include "gazebo_sim_policy/FisheyeCameraRemapConfig.h"
+#include "gazebo_sim_policy/ParallelRowPool.h"
 #include "gazebo_sim_policy/RngSeedPolicy.h"
 
 #include <algorithm>
@@ -86,6 +87,8 @@ public:
     const ScaledCameraIntrinsics &scaledIntrinsics() const { return scaled_; }
     const CameraLensModel &lensModel() const { return lens_; }
     std::size_t activePixelCount() const { return active_pixels_; }
+    void        setMaxThreads(uint32_t max_threads) noexcept { max_threads_ = max_threads; }
+    uint32_t    maxThreads() const noexcept { return max_threads_; }
 
     // Rebuild the LUT in-place if the runtime source frame size differs from the configured size.
     bool ensureSourceSize(uint32_t src_w, uint32_t src_h)
@@ -168,140 +171,154 @@ private:
 
     struct RowSpan
     {
-        uint32_t x_begin    = 0u;
-        uint32_t x_end      = 0u;
-        uint32_t lut_offset = 0u;
+        uint32_t x_begin       = 0u;
+        uint32_t x_end         = 0u;
+        uint32_t lut_offset    = 0u;
+        uint32_t active_prefix = 0u;
     };
 
     template <IrMode kIrMode, bool kAddNoise, bool kHasLedGain>
     void dispatchRemap(const uint8_t *src_rgb, uint32_t src_w, uint8_t *dst_rgb)
     {
-        const uint32_t    out_w   = cfg_.output_width;
-        const uint32_t    out_h   = cfg_.output_height;
-        const std::size_t out_str = static_cast<std::size_t>(out_w) * 3u;
-        const std::size_t src_str = static_cast<std::size_t>(src_w) * 3u;
-        uint32_t          noise_idx = kAddNoise ? nextNoiseOffset() : 0u;
-        constexpr uint32_t kMask    = kNoiseTableSize - 1u;
-        const int16_t    *noise_tbl = kAddNoise ? noise_table_.data() : nullptr;
-        const uint16_t   *led_tbl   = kHasLedGain ? ir_led_gains_.data() : nullptr;
+        const uint32_t     out_w            = cfg_.output_width;
+        const uint32_t     out_h            = cfg_.output_height;
+        const std::size_t  out_str          = static_cast<std::size_t>(out_w) * 3u;
+        const std::size_t  src_str          = static_cast<std::size_t>(src_w) * 3u;
+        const uint32_t     frame_noise_base = kAddNoise ? nextNoiseOffset() : 0u;
+        constexpr uint32_t kMask            = kNoiseTableSize - 1u;
+        constexpr uint32_t kNoiseStep       = (kIrMode != IrMode::None) ? 7u : 21u;
+        const int16_t     *noise_tbl        = kAddNoise ? noise_table_.data() : nullptr;
+        const uint16_t    *led_tbl          = kHasLedGain ? ir_led_gains_.data() : nullptr;
 
-        for (uint32_t y = 0u; y < out_h; ++y)
-        {
-            uint8_t      *dst_row = dst_rgb + static_cast<std::size_t>(y) * out_str;
-            const RowSpan span    = row_spans_[y];
-            if (span.x_begin >= span.x_end)
+        auto processRows = [&](uint32_t y_begin, uint32_t y_end) {
+            for (uint32_t y = y_begin; y < y_end; ++y)
             {
-                std::memset(dst_row, 0, out_str);
-                continue;
-            }
-            if (span.x_begin > 0u)
-            {
-                std::memset(dst_row, 0, static_cast<std::size_t>(span.x_begin) * 3u);
-            }
-            if (span.x_end < out_w)
-            {
-                std::memset(dst_row + static_cast<std::size_t>(span.x_end) * 3u, 0,
-                            static_cast<std::size_t>(out_w - span.x_end) * 3u);
-            }
-
-            const LutEntry *lut_row = &lut_[span.lut_offset];
-            const uint16_t *led_row = kHasLedGain ? (led_tbl + span.lut_offset) : nullptr;
-            uint8_t        *dst_px  = dst_row + static_cast<std::size_t>(span.x_begin) * 3u;
-            const uint32_t  count   = span.x_end - span.x_begin;
-
-            for (uint32_t i = 0u; i < count; ++i, dst_px += 3u)
-            {
-                const LutEntry e = lut_row[i];
-                const uint32_t g = e.gain();
-                if (g == 0u)
+                uint8_t      *dst_row = dst_rgb + static_cast<std::size_t>(y) * out_str;
+                const RowSpan span    = row_spans_[y];
+                if (span.x_begin >= span.x_end)
                 {
-                    dst_px[0] = 0u;
-                    dst_px[1] = 0u;
-                    dst_px[2] = 0u;
+                    std::memset(dst_row, 0, out_str);
                     continue;
                 }
-
-                const uint8_t *p00 = src_rgb + e.src_byte_offset;
-                const uint8_t *p01 = p00 + 3u;
-                const uint8_t *p10 = p00 + src_str;
-                const uint8_t *p11 = p10 + 3u;
-
-                const uint32_t wx1 = e.wx();
-                const uint32_t wy1 = e.wy();
-                const uint32_t wx0 = 256u - wx1;
-                const uint32_t wy0 = 256u - wy1;
-                const uint32_t w00 = wx0 * wy0;
-                const uint32_t w01 = wx1 * wy0;
-                const uint32_t w10 = wx0 * wy1;
-                const uint32_t w11 = wx1 * wy1;
-
-                const uint32_t i0 = w00 * p00[0] + w01 * p01[0] + w10 * p10[0] + w11 * p11[0];
-                const uint32_t i1 = w00 * p00[1] + w01 * p01[1] + w10 * p10[1] + w11 * p11[1];
-                const uint32_t i2 = w00 * p00[2] + w01 * p01[2] + w10 * p10[2] + w11 * p11[2];
-
-                uint32_t c0, c1, c2;
-                if (g == 256u)
+                if (span.x_begin > 0u)
                 {
-                    c0 = (i0 + 32768u) >> 16;
-                    c1 = (i1 + 32768u) >> 16;
-                    c2 = (i2 + 32768u) >> 16;
+                    std::memset(dst_row, 0, static_cast<std::size_t>(span.x_begin) * 3u);
                 }
-                else
+                if (span.x_end < out_w)
                 {
-                    c0 = (((i0 + 128u) >> 8) * g + 32768u) >> 16;
-                    c1 = (((i1 + 128u) >> 8) * g + 32768u) >> 16;
-                    c2 = (((i2 + 128u) >> 8) * g + 32768u) >> 16;
+                    std::memset(dst_row + static_cast<std::size_t>(span.x_end) * 3u, 0,
+                                static_cast<std::size_t>(out_w - span.x_end) * 3u);
                 }
 
-                if constexpr (kIrMode != IrMode::None)
+                uint32_t        noise_idx = kAddNoise ? (frame_noise_base + span.active_prefix * kNoiseStep) : 0u;
+                const LutEntry *lut_row   = &lut_[span.lut_offset];
+                const uint16_t *led_row   = kHasLedGain ? (led_tbl + span.lut_offset) : nullptr;
+                uint8_t        *dst_px    = dst_row + static_cast<std::size_t>(span.x_begin) * 3u;
+                const uint32_t  count     = span.x_end - span.x_begin;
+
+                for (uint32_t i = 0u; i < count; ++i, dst_px += 3u)
                 {
-                    const uint32_t lum        = std::min<uint32_t>(255u, (77u * c0 + 150u * c1 + 29u * c2 + 128u) >> 8);
-                    const uint32_t min_rb     = std::min(c0, c2);
-                    const uint32_t raw_chroma = (min_rb > c1) ? (min_rb - c1) : 0u;
-                    const uint32_t ir_key_sig =
-                        kHasLedGain
-                            ? std::min<uint32_t>(255u, (raw_chroma * static_cast<uint32_t>(led_row[i]) + 128u) >> 8)
-                            : std::min<uint32_t>(255u, raw_chroma);
-                    int32_t val = 0;
-                    if constexpr (kIrMode == IrMode::ChromaticKey)
+                    const LutEntry e = lut_row[i];
+                    const uint32_t g = e.gain();
+                    if (g == 0u)
                     {
-                        const uint8_t bg_out  = ir_bg_lut_[lum];
-                        const uint8_t tag_out = (ir_key_sig > 0u) ? ir_lut_[ir_key_sig] : 0u;
-                        val                   = static_cast<int32_t>(std::max(bg_out, tag_out));
+                        dst_px[0] = 0u;
+                        dst_px[1] = 0u;
+                        dst_px[2] = 0u;
+                        continue;
+                    }
+
+                    const uint8_t *p00 = src_rgb + e.src_byte_offset;
+                    const uint8_t *p01 = p00 + 3u;
+                    const uint8_t *p10 = p00 + src_str;
+                    const uint8_t *p11 = p10 + 3u;
+
+                    const uint32_t wx1 = e.wx();
+                    const uint32_t wy1 = e.wy();
+                    const uint32_t wx0 = 256u - wx1;
+                    const uint32_t wy0 = 256u - wy1;
+                    const uint32_t w00 = wx0 * wy0;
+                    const uint32_t w01 = wx1 * wy0;
+                    const uint32_t w10 = wx0 * wy1;
+                    const uint32_t w11 = wx1 * wy1;
+
+                    const uint32_t i0 = w00 * p00[0] + w01 * p01[0] + w10 * p10[0] + w11 * p11[0];
+                    const uint32_t i1 = w00 * p00[1] + w01 * p01[1] + w10 * p10[1] + w11 * p11[1];
+                    const uint32_t i2 = w00 * p00[2] + w01 * p01[2] + w10 * p10[2] + w11 * p11[2];
+
+                    uint32_t c0, c1, c2;
+                    if (g == 256u)
+                    {
+                        c0 = (i0 + 32768u) >> 16;
+                        c1 = (i1 + 32768u) >> 16;
+                        c2 = (i2 + 32768u) >> 16;
                     }
                     else
                     {
-                        val = static_cast<int32_t>(ir_lut_[std::max(lum, ir_key_sig)]);
+                        c0 = (((i0 + 128u) >> 8) * g + 32768u) >> 16;
+                        c1 = (((i1 + 128u) >> 8) * g + 32768u) >> 16;
+                        c2 = (((i2 + 128u) >> 8) * g + 32768u) >> 16;
                     }
-                    if constexpr (kAddNoise)
+
+                    if constexpr (kIrMode != IrMode::None)
                     {
-                        val += static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
-                        noise_idx += 7u;
+                        const uint32_t lum        = std::min<uint32_t>(255u, (77u * c0 + 150u * c1 + 29u * c2 + 128u) >> 8);
+                        const uint32_t min_rb     = std::min(c0, c2);
+                        const uint32_t raw_chroma = (min_rb > c1) ? (min_rb - c1) : 0u;
+                        const uint32_t ir_key_sig =
+                            kHasLedGain
+                                ? std::min<uint32_t>(255u, (raw_chroma * static_cast<uint32_t>(led_row[i]) + 128u) >> 8)
+                                : std::min<uint32_t>(255u, raw_chroma);
+                        int32_t val = 0;
+                        if constexpr (kIrMode == IrMode::ChromaticKey)
+                        {
+                            const uint8_t bg_out  = ir_bg_lut_[lum];
+                            const uint8_t tag_out = (ir_key_sig > 0u) ? ir_lut_[ir_key_sig] : 0u;
+                            val                   = static_cast<int32_t>(std::max(bg_out, tag_out));
+                        }
+                        else
+                        {
+                            val = static_cast<int32_t>(ir_lut_[std::max(lum, ir_key_sig)]);
+                        }
+                        if constexpr (kAddNoise)
+                        {
+                            val += static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
+                            noise_idx += 7u;
+                        }
+                        const uint8_t out_v = static_cast<uint8_t>(std::clamp(val, 0, 255));
+                        dst_px[0]           = out_v;
+                        dst_px[1]           = out_v;
+                        dst_px[2]           = out_v;
                     }
-                    const uint8_t out_v = static_cast<uint8_t>(std::clamp(val, 0, 255));
-                    dst_px[0]           = out_v;
-                    dst_px[1]           = out_v;
-                    dst_px[2]           = out_v;
-                }
-                else if constexpr (kAddNoise)
-                {
-                    int32_t v0 = static_cast<int32_t>(c0) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
-                    noise_idx += 7u;
-                    int32_t v1 = static_cast<int32_t>(c1) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
-                    noise_idx += 7u;
-                    int32_t v2 = static_cast<int32_t>(c2) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
-                    noise_idx += 7u;
-                    dst_px[0] = static_cast<uint8_t>(std::clamp(v0, 0, 255));
-                    dst_px[1] = static_cast<uint8_t>(std::clamp(v1, 0, 255));
-                    dst_px[2] = static_cast<uint8_t>(std::clamp(v2, 0, 255));
-                }
-                else
-                {
-                    dst_px[0] = static_cast<uint8_t>(std::min<uint32_t>(c0, 255u));
-                    dst_px[1] = static_cast<uint8_t>(std::min<uint32_t>(c1, 255u));
-                    dst_px[2] = static_cast<uint8_t>(std::min<uint32_t>(c2, 255u));
+                    else if constexpr (kAddNoise)
+                    {
+                        int32_t v0 = static_cast<int32_t>(c0) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
+                        noise_idx += 7u;
+                        int32_t v1 = static_cast<int32_t>(c1) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
+                        noise_idx += 7u;
+                        int32_t v2 = static_cast<int32_t>(c2) + static_cast<int32_t>(noise_tbl[noise_idx & kMask]);
+                        noise_idx += 7u;
+                        dst_px[0] = static_cast<uint8_t>(std::clamp(v0, 0, 255));
+                        dst_px[1] = static_cast<uint8_t>(std::clamp(v1, 0, 255));
+                        dst_px[2] = static_cast<uint8_t>(std::clamp(v2, 0, 255));
+                    }
+                    else
+                    {
+                        dst_px[0] = static_cast<uint8_t>(std::min<uint32_t>(c0, 255u));
+                        dst_px[1] = static_cast<uint8_t>(std::min<uint32_t>(c1, 255u));
+                        dst_px[2] = static_cast<uint8_t>(std::min<uint32_t>(c2, 255u));
+                    }
                 }
             }
+        };
+
+        if (max_threads_ == 1u || out_h < 64u || active_pixels_ < 16384u)
+        {
+            processRows(0u, out_h);
+        }
+        else
+        {
+            sharedParallelRowPool().parallelFor(out_h, 16u, processRows);
         }
     }
 
@@ -415,10 +432,11 @@ private:
 
         for (uint32_t y = 0u; y < out_h; ++y)
         {
-            const double v_out   = static_cast<double>(y);
-            const double dy_cal  = (v_out - scaled_.cy) / sy;
-            uint32_t     x_first = out_w;
-            uint32_t     x_last  = 0u;
+            const double   v_out             = static_cast<double>(y);
+            const double   dy_cal            = (v_out - scaled_.cy) / sy;
+            const uint32_t row_active_prefix = static_cast<uint32_t>(active_pixels_);
+            uint32_t       x_first           = out_w;
+            uint32_t       x_last            = 0u;
 
             for (uint32_t x = 0u; x < out_w; ++x)
             {
@@ -531,7 +549,7 @@ private:
             if (x_first < x_last)
             {
                 const uint32_t offset = static_cast<uint32_t>(lut_.size());
-                row_spans_[y]         = RowSpan{x_first, x_last, offset};
+                row_spans_[y]         = RowSpan{x_first, x_last, offset, row_active_prefix};
                 lut_.insert(lut_.end(), row_buf.begin() + static_cast<std::ptrdiff_t>(x_first),
                             row_buf.begin() + static_cast<std::ptrdiff_t>(x_last));
                 if (need_led)
@@ -556,6 +574,7 @@ private:
     std::array<uint8_t, 256> ir_lut_{};
     std::array<uint8_t, 256> ir_bg_lut_{};
     uint32_t                 noise_state_   = 0x9E3779B9u;
+    uint32_t                 max_threads_   = 0u;
     bool                     configured_    = false;
 };
 
