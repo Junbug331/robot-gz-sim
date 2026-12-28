@@ -347,6 +347,7 @@ cat <<EOF
 ========================================================================
 GAZEBO_ROBOT_RUNNING
   Robot:               ${ROBOT_STEM} (hardware mode: simulation_enabled=false; wheel link connected)
+  Profile Source:      ${STAGED_AGENT_DRIVE_ROOT:-none} (rev=${STAGED_AGENT_DRIVE_REV:-unknown}, via=${STAGED_AGENT_DRIVE_RESOLUTION:-unknown})
   World / Cart:        ${MAP_STEM} (cart=${CART_PRESET}, caster_z_offset=${CASTER_Z_OFFSET} m)
   Collision Prev:      ${CP_STATE}
   Web Runtime:         ${WEB_RUNTIME_DESC}
@@ -361,8 +362,10 @@ ${RGR_LINKS_LINE}
 EOF
 
 if [ -n "$READY_FILE" ]; then
-    printf 'READY port=%s robot=%s world=%s cart=%s cp=%s map_sha256=%s log_dir=%s run_dir=%s cont_run_dir=%s\n' \
-        "$WEB_PORT" "$ROBOT_STEM" "$MAP_STEM" "$CART_PRESET" "$CP_STATE" "$MAP_SHA256" "$LOG_DIR" "$RUN_DIR" "$CONT_RUN_DIR" \
+    printf 'READY port=%s robot=%s world=%s cart=%s cp=%s map_sha256=%s agent_drive_root=%s agent_drive_rev=%s log_dir=%s run_dir=%s cont_run_dir=%s\n' \
+        "$WEB_PORT" "$ROBOT_STEM" "$MAP_STEM" "$CART_PRESET" "$CP_STATE" "$MAP_SHA256" \
+        "${STAGED_AGENT_DRIVE_ROOT:-none}" "${STAGED_AGENT_DRIVE_REV:-unknown}" \
+        "$LOG_DIR" "$RUN_DIR" "$CONT_RUN_DIR" \
         >"${READY_FILE}.tmp.$$"
     mv "${READY_FILE}.tmp.$$" "$READY_FILE"
 fi

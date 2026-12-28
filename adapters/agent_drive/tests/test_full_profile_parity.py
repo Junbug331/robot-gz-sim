@@ -355,6 +355,72 @@ class TestFullProfileParity(unittest.TestCase):
             self.assertIn("6 vertices, x -0.375..0.430 m", msg)
             self.assertIn("4 vertices, x -0.300..0.300 m", msg)
 
+    def test_worktree_never_falls_back_silently_and_revision_mismatch_refused(self) -> None:
+        import check_boot_footprint as cbf
+
+        ad_root = _find_agent_drive_root()
+        if ad_root is None:
+            self.skipTest("agent_drive checkout not present (set AGENT_DRIVE_ROOT)")
+
+        with tempfile.TemporaryDirectory(prefix="wt_rev_guard_") as tmp:
+            tmp_path = Path(tmp)
+            # 1. A non-sim git worktree ('.git' file) without agent_drive files MUST refuse instead of falling back.
+            fake_wt = tmp_path / "worktrees" / "some_other_wt"
+            fake_wt.mkdir(parents=True)
+            (fake_wt / ".git").write_text("gitdir: /tmp/nonexistent/.git/worktrees/other\n", encoding="utf-8")
+            prev_cwd = Path.cwd()
+            prev_env = os.environ.pop("AGENT_DRIVE_ROOT", None)
+            try:
+                os.chdir(fake_wt)
+                with self.assertRaises(SystemExit) as ctx:
+                    stager.stage_profile(ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", tmp_path / "out_wt_refuse")
+                self.assertIn("REFUSED", str(ctx.exception))
+                self.assertIn("worktree", str(ctx.exception))
+            finally:
+                os.chdir(prev_cwd)
+                if prev_env is not None:
+                    os.environ["AGENT_DRIVE_ROOT"] = prev_env
+
+            # 2. Staged metadata records real git rev; matching [Build]/[BOOT] rev passes (including +dirty),
+            #    while a different program rev is REFUSED printing both staged and program lines.
+            out_dir = tmp_path / "staged_real"
+            stager.stage_profile(ADAPTER_DIR, SIM_ROOT, "smart_cart", "smart_cart", out_dir, agent_drive_root=ad_root)
+            meta = json.loads((out_dir / "staged_meta.json").read_text(encoding="utf-8"))
+            staged_rev = meta["agent_drive_git_rev"]
+            self.assertTrue(len(staged_rev) >= 7, f"expected real git rev in staged_meta.json, got {meta!r}")
+            self.assertEqual(meta["agent_drive_resolution"], "explicit")
+
+            main_yaml = out_dir / "main.yaml"
+            _pres, _desc, exp_fp_line = cbf.format_expected_boot_line(main_yaml)
+            fp_in_log = exp_fp_line.replace(str(main_yaml), "/run/case/profile/main.yaml")
+
+            # 2a. Matching revision (+dirty suffix on same base commit) -> OK
+            ok_log = tmp_path / "web_rev_ok.log"
+            ok_log.write_text(
+                f"[2026-12-28 23:55:00] [info] [Build] agent_drive_web_live build-id=aaaa1111 source={staged_rev}+dirty\n"
+                f"[2026-12-28 23:55:00] [info] [BOOT] agent_drive_web_live rev={staged_rev[:9]}-dirty engine=e8fb53c\n"
+                f"[2026-12-28 23:55:00] [info] {fp_in_log}\n",
+                encoding="utf-8",
+            )
+            ok, msg = cbf.verify_boot_footprint(ok_log, main_yaml)
+            self.assertTrue(ok, msg)
+            self.assertIn("matched staged=", msg)
+
+            # 2b. Different revision in [Build]/[BOOT] -> REFUSED printing BOTH staged and program lines
+            other_rev = ("deadbeef" * 5) if not staged_rev.startswith("deadbeef") else ("cafebabe" * 5)
+            bad_log = tmp_path / "web_rev_bad.log"
+            bad_log.write_text(
+                f"[2026-12-28 23:55:00] [info] [Build] agent_drive_web_live build-id=bbbb2222 source={other_rev}\n"
+                f"[2026-12-28 23:55:00] [info] [BOOT] agent_drive_web_live rev={other_rev[:9]} engine=e8fb53c\n"
+                f"[2026-12-28 23:55:00] [info] {fp_in_log}\n",
+                encoding="utf-8",
+            )
+            ok, msg = cbf.verify_boot_footprint(bad_log, main_yaml)
+            self.assertFalse(ok)
+            self.assertIn("REFUSED", msg)
+            self.assertIn(staged_rev[:10], msg)
+            self.assertIn(other_rev[:9], msg)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -116,7 +116,24 @@ stage_profile_and_tools() {
     if [ "$ENABLE_IO_BOARD" -eq 1 ]; then stage_cmd+=(--enable-io-board); fi
     if [ "$ENABLE_BLOB_TRACKER" -eq 1 ]; then stage_cmd+=(--enable-blob-tracker); fi
     if [ "$FUSION_MODE_EXPLICIT" -eq 1 ]; then stage_cmd+=(--fusion-mode "$FUSION_MODE"); fi
-    if [ -n "${AGENT_DRIVE_ROOT:-}" ]; then stage_cmd+=(--agent-drive-root "$AGENT_DRIVE_ROOT"); fi
+    if [ -n "${AGENT_DRIVE_ROOT:-}" ]; then
+        stage_cmd+=(--agent-drive-root "$AGENT_DRIVE_ROOT")
+    elif [ -n "${WEB_BIN:-}" ]; then
+        local _bin_ad_root=""
+        _bin_ad_root="$(python3 -B - "$WEB_BIN" <<'PY' 2>/dev/null || true
+from pathlib import Path
+import sys
+p = Path(sys.argv[1]).resolve()
+for anc in p.parents:
+    if (anc / "CMakeLists.txt").is_file() and (anc / "app").is_dir() and (anc / "config").is_dir():
+        print(str(anc))
+        break
+PY
+)"
+        if [ -n "$_bin_ad_root" ]; then
+            stage_cmd+=(--agent-drive-root "$_bin_ad_root")
+        fi
+    fi
     if [ "${SIM_SLOT:-0}" -gt 0 ]; then stage_cmd+=(--slot "$SIM_SLOT"); fi
     "${stage_cmd[@]}"
     if [ -d "${RUN_DIR}/profile/tools" ]; then
@@ -127,19 +144,24 @@ stage_profile_and_tools() {
     else
         GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:$((26590 + ${SIM_SLOT:-0} * 100))"
     fi
+    STAGED_AGENT_DRIVE_ROOT=""
+    STAGED_AGENT_DRIVE_REV=""
+    STAGED_AGENT_DRIVE_RESOLUTION=""
     if [ -f "${RUN_DIR}/profile/staged_meta.json" ]; then
-        local _meta_ep=""
-        _meta_ep="$(python3 -B - "${RUN_DIR}/profile/staged_meta.json" <<'PY' 2>/dev/null || true
-import json, sys
+        if [ "${DRY_RUN:-0}" -eq 0 ] && [ -n "${LOG_DIR:-}" ] && [ -d "${LOG_DIR:-}" ]; then
+            cp -f "${RUN_DIR}/profile/staged_meta.json" "${LOG_DIR}/staged_profile_meta.json"
+        fi
+        eval "$(python3 -B - "${RUN_DIR}/profile/staged_meta.json" <<'PY' 2>/dev/null || true
+import json, shlex, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 ep = str(data.get("camera_control_endpoint", "")).strip()
 if ep:
-    print(ep)
+    print(f"GAZEBO_CAMERA_CONTROL_ENDPOINT={shlex.quote(ep)}")
+print(f"STAGED_AGENT_DRIVE_ROOT={shlex.quote(str(data.get('agent_drive_root', '')).strip())}")
+print(f"STAGED_AGENT_DRIVE_REV={shlex.quote(str(data.get('agent_drive_git_label', '')).strip())}")
+print(f"STAGED_AGENT_DRIVE_RESOLUTION={shlex.quote(str(data.get('agent_drive_resolution', '')).strip())}")
 PY
 )"
-        if [ -n "$_meta_ep" ]; then
-            GAZEBO_CAMERA_CONTROL_ENDPOINT="$_meta_ep"
-        fi
     fi
 
     if [ "$ENABLE_WORKER_TRACK" -eq 1 ] && [ "$SIM_ONLY" -eq 0 ] && [ "${ALLOW_MISSING_WORKER_TRACK_MODEL:-0}" -eq 0 ]; then

@@ -19,6 +19,9 @@ import yaml
 
 _BOOT_PRESENT_RE = re.compile(r"\[Boot\] robot_footprint of (?P<path>[^:]+): (?P<desc>.+?)\s*$")
 _BOOT_NONE_RE = re.compile(r"\[Boot\] robot_footprint: none in (?P<path>[^;]+); (?P<rest>.+?)\s*$")
+_BUILD_SOURCE_RE = re.compile(r"\[Build\]\s+\S+.*\bsource=(?P<rev>[0-9a-fA-F]{7,40}(?:[+-]dirty)?)")
+_BOOT_REV_RE = re.compile(r"\[BOOT\]\s+\S+.*\brev=(?P<rev>[0-9a-fA-F]{7,40}(?:[+-]dirty)?)")
+_HEX_REV_RE = re.compile(r"^(?P<hex>[0-9a-fA-F]{7,40})(?P<dirty>[+-]dirty)?$")
 _NONE_SUFFIX = "the page and the obstacle stop draw the 0.30 m disk"
 
 
@@ -99,12 +102,98 @@ def extract_boot_footprint_line(web_log_path: Path) -> tuple[bool, str, str] | N
     return found
 
 
+def extract_boot_revision_line(web_log_path: Path) -> tuple[str, str, str] | None:
+    """Scan web_live.log for the program's reported git revision.
+
+    Parses both:
+      - '[Build] agent_drive_web_live build-id=... source=<sha[+dirty]>'
+      - '[BOOT] agent_drive_web_live rev=<short_sha[-dirty|+dirty]> ...'
+
+    Returns (base_hex_lower, raw_rev_token, raw_log_line) preferring the full SHA from
+    [Build] when both are present, or None if the program log states no hex git revision.
+    """
+    if not web_log_path.is_file():
+        return None
+    build_hit: tuple[str, str, str] | None = None
+    boot_hit: tuple[str, str, str] | None = None
+    for raw_line in web_log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        b_idx = raw_line.find("[Build]")
+        if b_idx >= 0:
+            part = raw_line[b_idx:].strip()
+            m_b = _BUILD_SOURCE_RE.search(part)
+            if m_b:
+                raw_rev = m_b.group("rev")
+                m_hex = _HEX_REV_RE.match(raw_rev)
+                if m_hex:
+                    build_hit = (m_hex.group("hex").lower(), raw_rev, part)
+        r_idx = raw_line.find("[BOOT]")
+        if r_idx >= 0:
+            part = raw_line[r_idx:].strip()
+            m_r = _BOOT_REV_RE.search(part)
+            if m_r:
+                raw_rev = m_r.group("rev")
+                m_hex = _HEX_REV_RE.match(raw_rev)
+                if m_hex:
+                    boot_hit = (m_hex.group("hex").lower(), raw_rev, part)
+    if build_hit is not None:
+        # Preserve the [BOOT] line if also present for clearest operator output when short rev suffices,
+        # while keeping the full 40-char base_hex from [Build] for exact comparison.
+        if boot_hit is not None:
+            return build_hit[0], boot_hit[1], f"{boot_hit[2]} | {build_hit[2]}"
+        return build_hit
+    return boot_hit
+
+
+def _load_staged_meta(profile_main_yaml: Path) -> dict[str, Any]:
+    meta_path = profile_main_yaml.parent / "staged_meta.json"
+    if not meta_path.is_file():
+        return {}
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        return meta if isinstance(meta, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def verify_boot_revision(
+    web_log_path: Path,
+    profile_main_yaml: Path,
+    staged_meta: dict[str, Any] | None = None,
+) -> tuple[bool, str | None]:
+    """Refuse when the program under test names a git revision that differs from the staged tree."""
+    meta = staged_meta if staged_meta is not None else _load_staged_meta(profile_main_yaml)
+    prog = extract_boot_revision_line(web_log_path)
+    if prog is None:
+        return True, None
+    prog_hex, prog_raw, prog_line = prog
+
+    staged_rev_raw = str(meta.get("agent_drive_git_rev", "")).strip()
+    staged_hex_m = _HEX_REV_RE.match(staged_rev_raw)
+    if not staged_hex_m:
+        return True, None
+    staged_hex = staged_hex_m.group("hex").lower()
+    staged_root = str(meta.get("agent_drive_root", "")).strip() or "<unknown>"
+    staged_via = str(meta.get("agent_drive_resolution", "")).strip() or "unknown"
+    staged_label = str(meta.get("agent_drive_git_label", "")).strip() or staged_hex[:10]
+
+    if not (staged_hex.startswith(prog_hex) or prog_hex.startswith(staged_hex)):
+        msg = (
+            "[check_boot_footprint] REFUSED: staged agent_drive tree revision differs from program under test!\n"
+            f"  staged  (tree {staged_root} via={staged_via}): rev={staged_label} ({staged_hex})\n"
+            f"  program (log {web_log_path}): {prog_line}"
+        )
+        return False, msg
+
+    return True, f"rev={prog_raw} matched staged={staged_label} (tree={staged_root} via={staged_via})"
+
+
 def verify_boot_footprint(
     web_log_path: Path,
     profile_main_yaml: Path,
     source_main_yaml: Path | None = None,
+    staged_meta: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
-    """Verify web_live.log '[Boot] robot_footprint ...' against profile_main_yaml (and optional source_main_yaml)."""
+    """Verify web_live.log '[Boot] robot_footprint ...' and '[BOOT] rev=...' against the staged profile."""
     exp_present, exp_desc, exp_line = format_expected_boot_line(profile_main_yaml)
 
     if source_main_yaml is not None and source_main_yaml.is_file():
@@ -135,7 +224,12 @@ def verify_boot_footprint(
         )
         return False, msg
 
-    return True, f"[check_boot_footprint] OK: {act_line}"
+    rev_ok, rev_note = verify_boot_revision(web_log_path, profile_main_yaml, staged_meta=staged_meta)
+    if not rev_ok:
+        return False, rev_note or "[check_boot_footprint] REFUSED: revision mismatch"
+
+    suffix = f" | {rev_note}" if rev_note else ""
+    return True, f"[check_boot_footprint] OK: {act_line}{suffix}"
 
 
 def _resolve_source_from_staged_meta(profile_main_yaml: Path) -> Path | None:

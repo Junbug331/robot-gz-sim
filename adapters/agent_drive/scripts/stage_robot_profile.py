@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
-import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -977,59 +978,116 @@ def _has_any_profile_main_yaml(root: Path) -> bool:
     return any(cfg.glob("*/main.yaml"))
 
 
+def _is_relative_to(path: Path, base: Path) -> bool:
+    try:
+        path.resolve().relative_to(base.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _path_in_non_sim_worktree(path: Path, sim_dir: Path) -> bool:
+    """True if path sits inside a git worktree other than sim_dir itself."""
+    res = path.resolve()
+    if _is_relative_to(res, sim_dir):
+        return False
+    if "worktrees" in res.parts:
+        return True
+    for anc in (res, *res.parents):
+        if (anc / ".git").is_file():
+            return True
+    return False
+
+
+def _git_tree_revision(root: Path | None) -> tuple[str, str, bool, str]:
+    """Return (full_sha, short_sha_10, is_dirty, display_label) for a git tree, or ('', '', False, 'no-git')."""
+    if root is None or not root.is_dir() or not (root / ".git").exists():
+        return "", "", False, "no-git"
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        full_sha = head.stdout.strip() if head.returncode == 0 else ""
+        if not re.fullmatch(r"[0-9a-fA-F]{7,40}", full_sha):
+            return "", "", False, "no-git"
+        full_sha = full_sha.lower()
+        short_sha = full_sha[:10]
+        st = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        is_dirty = bool(st.returncode == 0 and st.stdout.strip())
+        label = f"{short_sha}+dirty" if is_dirty else short_sha
+        return full_sha, short_sha, is_dirty, label
+    except (OSError, subprocess.SubprocessError):
+        return "", "", False, "no-git"
+
+
 def _auto_resolve_agent_drive_root(
     sim_dir: Path,
     out_dir: Path,
     explicit: Path | None,
-) -> Path | None:
-    """Resolve the active agent_drive checkout deterministically.
+) -> tuple[Path | None, str]:
+    """Resolve the active agent_drive checkout deterministically without silent cross-worktree fallback.
+
+    Returns (resolved_path_or_None, resolution_source).
 
     Precedence:
-      1. Explicit --agent-drive-root when it contains config/*/main.yaml
-         (mock-binary dry-run stubs without any config/*/main.yaml fall through
-         to auto-discover the real agent_drive checkout)
-      2. AGENT_DRIVE_ROOT environment variable (when it contains config/*/main.yaml)
+      1. Explicit --agent-drive-root when it contains config/*/main.yaml or is a git checkout
+         (synthetic mock-binary dry-run stubs with neither .git nor config/*/main.yaml fall through)
+      2. AGENT_DRIVE_ROOT environment variable (when it contains config/*/main.yaml or is a git checkout)
       3. Ancestor of cwd that is a real agent_drive checkout (picks worktree under test)
       4. Ancestor of out_dir that is a real agent_drive checkout
-      5. Nested parent (sim_dir/../.. when parent dir is 'sim')
-      6. Sibling/workspace checkout (agent_drive beside sim_dir or up to 3 ancestor levels,
-         supporting worktrees under <ws>/worktrees/robot-gz-sim/<slug>)
-      7. Container workspace default (/root/workspace/agent_drive)
+      5. Worktree guard: if cwd or out_dir is inside a non-sim git worktree and did not match above,
+         refuse (None) instead of falling back to another checkout.
+      6. Nested parent (sim_dir/../.. when parent dir is 'sim')
+      7. Sibling/workspace checkout (agent_drive beside sim_dir or up to 3 ancestor levels)
+
+    NOTE: Never falls back to a hardcoded /root/workspace/agent_drive path.
     """
     if explicit is not None:
         exp_res = explicit.resolve()
-        if _has_any_profile_main_yaml(exp_res):
-            return exp_res
+        if _has_any_profile_main_yaml(exp_res) or (exp_res / ".git").exists():
+            return exp_res, "explicit"
 
     env_val = os.environ.get("AGENT_DRIVE_ROOT", "").strip()
     if env_val:
         cand = Path(os.path.abspath(env_val))
-        if _has_any_profile_main_yaml(cand):
-            return cand
+        if _has_any_profile_main_yaml(cand) or (cand / ".git").exists():
+            return cand, "env"
 
-    for base in (Path.cwd().resolve(), out_dir.resolve()):
+    cwd_res = Path.cwd().resolve()
+    out_res = out_dir.resolve()
+    for label, base in (("cwd", cwd_res), ("out_dir", out_res)):
         for cand in (base, *base.parents):
             if _is_agent_drive_tree(cand):
-                return cand
+                return cand, label
+
+    # Never fall back silently to another checkout when invoked from inside a worktree.
+    if _path_in_non_sim_worktree(cwd_res, sim_dir) or _path_in_non_sim_worktree(out_res, sim_dir):
+        return None, "refused_worktree_fallback"
 
     sim_res = sim_dir.resolve()
     if sim_res.parent.name == "sim":
         nested = sim_res.parent.parent
         if _is_agent_drive_tree(nested):
-            return nested
+            return nested, "nested"
 
     for anc in sim_res.parents[:4]:
         sibling = anc / "agent_drive"
         if _is_agent_drive_tree(sibling):
-            return sibling
-
-    container_default = Path("/root/workspace/agent_drive")
-    if _is_agent_drive_tree(container_default):
-        return container_default
+            return sibling, "sibling"
 
     if explicit is not None:
-        return explicit.resolve()
-    return None
+        return explicit.resolve(), "explicit"
+    return None, "none"
 
 
 def stage_profile(
@@ -1087,7 +1145,7 @@ def stage_profile(
     direct_src = gazebo_dir / "config" / profile_name
     base_profile = str(robot_cfg.get("base_profile", "")).strip()
 
-    resolved_ad_root = _auto_resolve_agent_drive_root(sim_dir, out_dir, agent_drive_root)
+    resolved_ad_root, ad_resolution = _auto_resolve_agent_drive_root(sim_dir, out_dir, agent_drive_root)
     generated_from_agent_drive = False
     generated_source_profile = str(robot_cfg.get("source_profile", "")).strip()
     footprint_overlaid = False
@@ -1119,10 +1177,16 @@ def stage_profile(
                     generated_from_agent_drive = True
                     generated_source_profile = src_rel
                 elif not allow_static_fallback:
+                    wt_hint = (
+                        " (refused fallback to another checkout from inside a worktree)"
+                        if ad_resolution == "refused_worktree_fallback"
+                        else ""
+                    )
                     raise SystemExit(
                         f"[stage_robot_profile] REFUSED: profile '{profile_name}' is backed by real profile "
                         f"'{src_rel}' in profile_overlays.yaml, but no agent_drive checkout containing "
-                        f"'{src_rel}/main.yaml' was found (resolved_ad_root={resolved_ad_root!r}). "
+                        f"'{src_rel}/main.yaml' was found{wt_hint} "
+                        f"(resolved_ad_root={resolved_ad_root!r}, via={ad_resolution}). "
                         "Pass --agent-drive-root <path> or set AGENT_DRIVE_ROOT=<path> (or pass "
                         "--allow-static-fallback only in isolated robot-gz-sim tests without agent_drive)."
                     )
@@ -1184,6 +1248,11 @@ def stage_profile(
     if generated_from_agent_drive and resolved_ad_root is not None and generated_source_profile:
         source_main_str = str((resolved_ad_root / generated_source_profile / "main.yaml").resolve())
 
+    git_rev_full, git_rev_short, git_dirty, git_label = (
+        _git_tree_revision(resolved_ad_root) if generated_from_agent_drive else ("", "", False, "static_fallback")
+    )
+    effective_resolution = ad_resolution if generated_from_agent_drive else "static_fallback"
+
     staged_meta = {
         "profile": profile_name,
         "robot": robot_stem,
@@ -1191,11 +1260,29 @@ def stage_profile(
         "camera_control_endpoint": camera_control_endpoint_for_slot(robot_cfg, effective_client_slot),
         "generated_from_agent_drive": generated_from_agent_drive,
         "agent_drive_root": str(resolved_ad_root) if resolved_ad_root is not None else "",
+        "agent_drive_resolution": effective_resolution,
+        "agent_drive_git_rev": git_rev_full,
+        "agent_drive_git_rev_short": git_rev_short,
+        "agent_drive_git_dirty": git_dirty,
+        "agent_drive_git_label": git_label,
         "source_profile": generated_source_profile,
         "source_profile_main_yaml": source_main_str,
         "footprint_overlaid": footprint_overlaid,
     }
     (out_dir / "staged_meta.json").write_text(json.dumps(staged_meta, indent=2) + "\n", encoding="utf-8")
+
+    if generated_from_agent_drive:
+        rev_detail = f"{git_label} ({git_rev_full})" if git_rev_full else git_label
+        print(
+            f"[stage_robot_profile] profile={profile_name} agent_drive_root={resolved_ad_root} "
+            f"rev={rev_detail} via={effective_resolution}",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            f"[stage_robot_profile] profile={profile_name} source=static_fallback (no live agent_drive tree)",
+            file=sys.stderr,
+        )
 
     stl_rel = str(robot_cfg.get("profile_model_stl", "")).strip() or f"models/{sim_model}/model.stl"
     stl_src = sim_dir / stl_rel

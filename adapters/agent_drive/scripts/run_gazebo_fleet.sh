@@ -299,7 +299,7 @@ RESOLVED_JSON="${RUN_DIR}/fleet_resolved.json"
 python3 -B "${SIM_SCRIPTS}/checks/check_fleet_config.py" "${CHECK_ARGS[@]}" > "$RESOLVED_JSON"
 
 # Stage per-robot profile copies with rewritten GZS1/ZMQ/tool ports (zero edits to adapters/agent_drive/config/).
-FLEET_LOCAL_PORTS="$(python3 -B - "$RESOLVED_JSON" "$GAZEBO_DIR" "$SIM_DIR" "$RUN_DIR" "$SIM_ONLY" <<'PY'
+FLEET_LOCAL_PORTS="$(python3 -B - "$RESOLVED_JSON" "$GAZEBO_DIR" "$SIM_DIR" "$RUN_DIR" "$SIM_ONLY" "${LOG_DIR:-}" <<'PY'
 import json
 import os
 import shutil
@@ -310,6 +310,7 @@ import yaml
 resolved = json.load(open(sys.argv[1], encoding="utf-8"))
 gazebo_dir, sim_dir, run_dir = sys.argv[2], sys.argv[3], sys.argv[4]
 sim_only = (sys.argv[5] == "1")
+log_dir = sys.argv[6] if len(sys.argv) > 6 else ""
 bind_host = resolved["network"]["bind_host"]
 world_host = resolved.get("world_host_path") or ""
 
@@ -363,6 +364,14 @@ for idx, robot in enumerate(resolved["robots"]):
     ad_root_env = os.environ.get("AGENT_DRIVE_ROOT", "").strip()
     if ad_root_env:
         stage_cmd.extend(["--agent-drive-root", ad_root_env])
+    else:
+        rbin = str(robot.get("binary", "") or "").strip()
+        if rbin:
+            from pathlib import Path as _P
+            for anc in _P(rbin).resolve().parents:
+                if (anc / "CMakeLists.txt").is_file() and (anc / "app").is_dir() and (anc / "config").is_dir():
+                    stage_cmd.extend(["--agent-drive-root", str(anc)])
+                    break
     subprocess.run(stage_cmd, check=True)
 
     staged_tools = os.path.join(dst_profile, "tools")
@@ -454,6 +463,8 @@ for idx, robot in enumerate(resolved["robots"]):
     with open(meta_path, "w", encoding="utf-8") as fh:
         json.dump(meta_doc, fh, indent=2)
         fh.write("\n")
+    if log_dir and os.path.isdir(log_dir):
+        shutil.copy2(meta_path, os.path.join(log_dir, f"staged_profile_meta_{name}.json"))
 
     # Mirror staged profile under config/<robot.description>/ for /api/models/<name>/mesh.
     mirror_name = profile
@@ -674,8 +685,22 @@ for rname in "${!ROBOT_PIDS[@]}"; do
 done
 
 if [ -n "$READY_FILE" ]; then
-    printf 'READY fleet=%s container_id=%s log_dir=%s\n' \
-        "$FLEET_YAML" "${META_CONTAINER_ID:-unknown}" "$LOG_DIR" >"${READY_FILE}.tmp.$$"
+    FLEET_AD_SUMMARY="$(python3 -B - "${RUN_DIR}/robots" <<'PY' 2>/dev/null || true
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+roots, revs = [], []
+for p in sorted(root.glob("*/profile/staged_meta.json")):
+    d = json.loads(p.read_text(encoding="utf-8"))
+    r = str(d.get("agent_drive_root", "")).strip()
+    v = str(d.get("agent_drive_git_label", "")).strip()
+    if r and r not in roots: roots.append(r)
+    if v and v not in revs: revs.append(v)
+print(f"agent_drive_root={','.join(roots) or 'none'} agent_drive_rev={','.join(revs) or 'unknown'}")
+PY
+)"
+    printf 'READY fleet=%s container_id=%s %s log_dir=%s\n' \
+        "$FLEET_YAML" "${META_CONTAINER_ID:-unknown}" "${FLEET_AD_SUMMARY:-agent_drive_root=none agent_drive_rev=unknown}" "$LOG_DIR" >"${READY_FILE}.tmp.$$"
     mv "${READY_FILE}.tmp.$$" "$READY_FILE"
 fi
 
