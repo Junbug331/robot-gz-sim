@@ -524,9 +524,6 @@
   <gazebo reference="gripper_link"><self_collide>true</self_collide></gazebo>
   <gazebo reference="moving_jaw_so101_v1_link"><self_collide>true</self_collide></gazebo>
   <gazebo reference="wrist_d435_link"><self_collide>true</self_collide></gazebo>
-  <xacro:if value="${_wrist_cam_mount == 'gemini336_riser'}">
-    <gazebo reference="wrist_camera_riser_link"><self_collide>true</self_collide></gazebo>
-  </xacro:if>
   <gazebo reference="arm_base_link"><self_collide>false</self_collide></gazebo>
   <gazebo reference="shoulder_link"><self_collide>false</self_collide></gazebo>
   <gazebo reference="left_wheel_link"><self_collide>false</self_collide></gazebo>

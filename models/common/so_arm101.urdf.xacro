@@ -455,12 +455,11 @@
         <child link="wrist_camera_riser_link"/>
         <origin xyz="0 0 0" rpy="0 0 0"/>
       </joint>
-      <gazebo reference="wrist_camera_riser_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
 
       <xacro:wrist_rgbd_camera
           camera_model="${wrist_camera_model}"
           name="wrist_d435"
-          parent="wrist_camera_riser_link"
+          parent="gripper_link"
           xyz="-0.025 0.105 0.015"
           rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"
           topic_ns="${wrist_d435_ns}"
