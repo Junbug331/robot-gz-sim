@@ -272,11 +272,12 @@ class OrbbecGemini336Tests(unittest.TestCase):
         for tok in (
             "wrist_camera_riser_link",
             "wrist_camera_riser_joint",
-            'xyz="-0.025 0.105 0.015"',
-            "0.5235987756 + float(wrist_d435_pitch_rad)",
+            'name="_so_riser_cx" value="-0.125"',
+            'name="_so_riser_cz" value="0.042"',
+            "0.4886921906 + float(wrist_d435_pitch_rad)",
         ):
             self.assertIn(tok, so101_txt, f"missing riser token {tok!r}")
-        for tok in ("'-0.077 0.0 0.101'", "'-0.160 0.0 0.132'", "gemini_ready", "0 -35 35 15 -90"):
+        for tok in ("'-0.077 0.0 0.101'", "'-0.160 0.0 0.132'", "gemini_ready", "0 -25 78 -53 160"):
             self.assertIn(tok, tb3_txt, f"missing center/pose token {tok!r}")
 
         # Riser collision geometry must use primitives only (no <mesh> inside <collision>).
@@ -305,16 +306,16 @@ class OrbbecGemini336Tests(unittest.TestCase):
         lidar_max_x = -0.160 + 0.036                    # -0.1240 m
         self.assertGreaterEqual(arm_min_x - lidar_max_x, 0.015)
 
-        tilt = math.radians(30.0)
-        # Optical center ray from (0, 0.105, 0.015) along (0, -sin(t), -cos(t)) hits y=0 at z = 0.015 - 0.105/tan(t)
-        z_cross = 0.015 - 0.105 / math.tan(tilt)
-        self.assertAlmostEqual(z_cross, -0.166865, delta=0.002)
-        # Fingertip at (0, 0, -0.0981) relative to camera center along optical axis & up axis:
-        vy, vz = -0.105, -0.0981 - 0.015
-        fwd = vy * (-math.sin(tilt)) + vz * (-math.cos(tilt))
-        up = vy * math.cos(tilt) + vz * (-math.sin(tilt))
+        tilt = math.radians(28.0)
+        # Optical center ray from (-0.125, 0, 0.042) along (+sin(t), 0, -cos(t)) hits x=0 at z = 0.042 - 0.125/tan(t)
+        z_cross = 0.042 - 0.125 / math.tan(tilt)
+        self.assertAlmostEqual(z_cross, -0.19309, delta=0.002)
+        # Fingertip at (-0.008, 0, -0.0981) relative to camera center along optical axis & up axis (-cos(t), 0, -sin(t)):
+        vx, vz = -0.008 - (-0.125), -0.0981 - 0.042
+        fwd = vx * math.sin(tilt) + vz * (-math.cos(tilt))
+        up = vx * (-math.cos(tilt)) + vz * (-math.sin(tilt))
         tip_angle_deg = math.degrees(math.atan2(up, fwd))
-        self.assertGreater(fwd, 0.14)
+        self.assertGreater(fwd, 0.15)
         self.assertLess(tip_angle_deg, -5.0)
         self.assertGreater(tip_angle_deg, -25.0)
 
