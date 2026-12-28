@@ -535,7 +535,7 @@ class RealismPresetsTests(unittest.TestCase):
         self.assertEqual(tex_cart["lidar_noise_std_m"], "0.0012")
         self.assertEqual(tex_cart["lidar_noise_per_m"], "0.0004")
         self.assertEqual(tex_cart["lidar_wall_texture_std_m"], "0.0024")
-        self.assertEqual(tex_cart["lidar_wall_texture_corr_len_m"], "0.28")
+        self.assertEqual(tex_cart["lidar_wall_texture_corr_len_m"], "0.20")
         self.assertEqual(tex_cart["lidar_stray_min_range_m"], "5.0")
         # Other robots under cart_wall_texture_1228 do not get wall texture turned on.
         tex_lifter = rp.resolve_realism_overrides("cart_wall_texture_1228", "lifter_amr")

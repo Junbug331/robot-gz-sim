@@ -576,7 +576,7 @@ presets:
   # (Lead 2026-12-24 msg_2162d92f2cb9; grounded in 16 real Smart-Cart ADSR recordings: FIT 12-14..21,
   # HOLDOUT 12-22..23 via scripts/checks/analyze_cart_wall_scatter_1228.py).
   # Restores standstill white noise to 1.2 mm (real 0.85-1.51 mm) while preserving ~2.7-3.0 mm
-  # straight-wall roughness with odd-vs-even wall correlation > 0.90 and L_corr = 0.28 m.
+  # straight-wall roughness with odd-vs-even wall correlation > 0.90 and L_corr = 0.20 m.
   # Kept opt-in until Lead approves moving trolley_cart standard.
   cart_wall_texture_1228:
     lidar:
@@ -625,7 +625,7 @@ presets:
         lidar_noise_std_m: "0.0012"
         lidar_noise_per_m: "0.0004"
         lidar_wall_texture_std_m: "0.0024"
-        lidar_wall_texture_corr_len_m: "0.28"
+        lidar_wall_texture_corr_len_m: "0.20"
         lidar_dropout_prob: "0.0"
         lidar_burst_dropout_prob: "0.0"
         lidar_baseline_dropout_prob: "0.0"

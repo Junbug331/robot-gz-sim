@@ -45,7 +45,7 @@ TEST(LidarSurfaceTextureTest, DisabledOrInvalidInputsReturnExactZero)
 TEST(LidarSurfaceTextureTest, ZeroMeanUnitNormalizedAndSmoothAcrossCellBoundaries)
 {
     constexpr double kStdM  = 0.0024;
-    constexpr double kCorrM = 0.28;
+    constexpr double kCorrM = 0.20;
     constexpr uint32_t kSeed = 20261228u;
 
     // 1. Sample 40,000 points across a 40m x 40m room to verify analytical unit-variance normalization.
@@ -181,8 +181,8 @@ TEST(LidarSurfaceTextureTest, StandstillTemporalStaysWhiteWhileWallProfileMatche
 
     double off_temp = 0.0, off_wall = 0.0, off_oe = 0.0;
     double on_temp  = 0.0, on_wall  = 0.0, on_oe  = 0.0;
-    measureMode(0.0030, 0.0,    0.28, off_temp, off_wall, off_oe);
-    measureMode(0.0012, 0.0024, 0.28, on_temp,  on_wall,  on_oe);
+    measureMode(0.0030, 0.0,    0.20, off_temp, off_wall, off_oe);
+    measureMode(0.0012, 0.0024, 0.20, on_temp,  on_wall,  on_oe);
 
     std::printf("[WALL_TEX] OFF (3.0mm flat): temp=%.2fmm wall=%.2fmm odd_even_r=%+.3f\n", off_temp, off_wall, off_oe);
     std::printf("[WALL_TEX] ON  (1.2+2.4mm) : temp=%.2fmm wall=%.2fmm odd_even_r=%+.3f\n", on_temp,  on_wall,  on_oe);
