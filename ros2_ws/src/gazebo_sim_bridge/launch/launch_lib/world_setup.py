@@ -7,6 +7,29 @@ import tempfile
 
 _POSE_SPEC_RE = re.compile(r"<!--\s*rig_pose_spec:\s*(.*?)\s*-->", re.DOTALL)
 _WORLD_NAME_RE = re.compile(r'<world\s+name="([^"]+)"')
+_RTF_TAG_RE = re.compile(r"<real_time_factor>.*?</real_time_factor>", re.DOTALL)
+
+
+def patch_world_physics_rtf(text: str, real_time_factor: float) -> str:
+    """Return world SDF text with <real_time_factor> updated while preserving <max_step_size>."""
+    if not math.isfinite(real_time_factor) or real_time_factor < 0.0:
+        raise RuntimeError(f"invalid real_time_factor {real_time_factor!r} (expected finite >= 0)")
+    tag = f"<real_time_factor>{real_time_factor:g}</real_time_factor>"
+    if _RTF_TAG_RE.search(text):
+        return _RTF_TAG_RE.sub(tag, text, count=1)
+    close_phys = text.find("</physics>")
+    if close_phys >= 0:
+        return text[:close_phys] + f"      {tag}\n    " + text[close_phys:]
+    insert_at = text.rfind("</world>")
+    if insert_at >= 0:
+        snippet = (
+            '    <physics name="1ms" type="ignored">\n'
+            "      <max_step_size>0.001</max_step_size>\n"
+            f"      {tag}\n"
+            "    </physics>\n"
+        )
+        return text[:insert_at] + snippet + text[insert_at:]
+    return text
 
 
 def resolve_can_lift_auto_raise_script(scripts_root: str, launch_file: str) -> str:
@@ -39,9 +62,15 @@ def ensure_world_plugins(
     need_sensors: bool = False,
     need_contact: bool = False,
     need_contact_monitor: bool = True,
+    real_time_factor: float | None = None,
 ) -> str:
-    """Return a world SDF path with requested Gazebo system plugins present."""
-    if (not need_sensors and not need_contact and not need_contact_monitor) or not world_path or not os.path.isfile(world_path):
+    """Return a world SDF path with requested Gazebo system plugins and optional RTF override present."""
+    if (
+        not need_sensors
+        and not need_contact
+        and not need_contact_monitor
+        and real_time_factor is None
+    ) or not world_path or not os.path.isfile(world_path):
         return world_path
     with open(world_path, encoding="utf-8") as fh:
         text = fh.read()
@@ -50,7 +79,7 @@ def ensure_world_plugins(
     add_contact_monitor = need_contact_monitor and (
         "libContactMonitorPlugin.so" not in text and "gazebo_sim::ContactMonitorPlugin" not in text
     )
-    if not add_sensors and not add_contact and not add_contact_monitor:
+    if not add_sensors and not add_contact and not add_contact_monitor and real_time_factor is None:
         return world_path
     snippets = []
     if add_sensors:
@@ -67,17 +96,21 @@ def ensure_world_plugins(
         snippets.append(
             '    <plugin filename="libContactMonitorPlugin.so" name="gazebo_sim::ContactMonitorPlugin"/>\n'
         )
-    insert_at = text.rfind("</world>")
-    if insert_at >= 0:
-        patched = text[:insert_at] + "".join(snippets) + text[insert_at:]
-    else:
-        match = _WORLD_NAME_RE.search(text)
-        if not match:
-            return world_path
-        close_idx = text.find("/>", match.start())
-        if close_idx < 0:
-            return world_path
-        patched = text[:close_idx] + ">\n" + "".join(snippets) + "  </world>" + text[close_idx + 2 :]
+    patched = text
+    if snippets:
+        insert_at = patched.rfind("</world>")
+        if insert_at >= 0:
+            patched = patched[:insert_at] + "".join(snippets) + patched[insert_at:]
+        else:
+            match = _WORLD_NAME_RE.search(patched)
+            if not match:
+                return world_path
+            close_idx = patched.find("/>", match.start())
+            if close_idx < 0:
+                return world_path
+            patched = patched[:close_idx] + ">\n" + "".join(snippets) + "  </world>" + patched[close_idx + 2 :]
+    if real_time_factor is not None:
+        patched = patch_world_physics_rtf(patched, real_time_factor)
     tmp_dir = os.environ.get("ROS_HOME") or tempfile.gettempdir()
     os.makedirs(tmp_dir, exist_ok=True)
     fd, out_path = tempfile.mkstemp(prefix="gz_sensors_world_", suffix=".sdf", dir=tmp_dir)
@@ -164,6 +197,7 @@ def build_world_control_actions(
     scripts_root: str,
     launch_file: str,
     *,
+    lockstep_enabled: bool = False,
     ExecuteProcess,
     RegisterEventHandler,
     OnProcessExit,
@@ -172,6 +206,8 @@ def build_world_control_actions(
 ) -> list:
     """Create post-spawn world unpause or CAN lift auto-raise event handlers."""
     actions = []
+    if lockstep_enabled:
+        return actions
     if start_paused:
         unpause_proc = ExecuteProcess(
             cmd=[

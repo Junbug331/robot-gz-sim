@@ -220,11 +220,22 @@ def _build_robot_nodes(context, *args, **kwargs):
             flush=True,
         )
     sensor_opts["use_ros2"] = use_ros2
+    sensor_opts["world_name"] = world_name
+    if sensor_opts["clock_mode"] != "wall":
+        print(
+            f"[gazebo_sim_launch] clock_mode={sensor_opts['clock_mode']} "
+            f"use_sim_time_clock={sensor_opts['use_sim_time_clock']} "
+            f"lockstep={sensor_opts['lockstep_enabled']} "
+            f"target_rtf={sensor_opts['target_real_time_factor']} "
+            f"step_dt_ns={sensor_opts['step_dt_ns']}",
+            flush=True,
+        )
     world_path = _ensure_world_plugins(
         world_path,
         need_sensors=sensor_opts["need_sensors_plugin"],
         need_contact=sensor_opts["enable_bumper_contact"],
         need_contact_monitor=True,
+        real_time_factor=sensor_opts["target_real_time_factor"],
     )
 
     spawn_pose = {
@@ -240,7 +251,7 @@ def _build_robot_nodes(context, *args, **kwargs):
     )
 
     orgo_deck_on = os.environ.get("GAZEBO_SIM_ORGO_DECK", "false").lower() == "true"
-    start_paused = (sensor_opts["initial_lift_h"] > 1e-6) and (not orgo_deck_on)
+    start_paused = sensor_opts["lockstep_enabled"] or ((sensor_opts["initial_lift_h"] > 1e-6) and (not orgo_deck_on))
     gz_actions = build_gz_sim_actions(
         sim_backend, headless, start_paused, world_path,
         IncludeLaunchDescription=IncludeLaunchDescription,
@@ -255,6 +266,10 @@ def _build_robot_nodes(context, *args, **kwargs):
     actions = [
         *build_seed_env_actions(derived_seeds, SetEnvironmentVariable=SetEnvironmentVariable),
     ]
+    if sensor_opts["use_sim_time_clock"]:
+        actions.append(SetEnvironmentVariable("GAZEBO_SIM_USE_SIM_TIME_CLOCK", "1"))
+    if sensor_opts["lockstep_enabled"]:
+        actions.append(SetEnvironmentVariable("GAZEBO_SIM_LOCKSTEP", "1"))
     if headless:
         actions.append(SetEnvironmentVariable("GAZEBO_SIM_HEADLESS", "1"))
     if use_ros2:
@@ -286,7 +301,8 @@ def _build_robot_nodes(context, *args, **kwargs):
             defaults,
             derived_seeds,
             sensor_opts["imu_latency_s"],
-            use_sim_time_stamp=False,
+            use_sim_time_stamp=sensor_opts["use_sim_time_clock"],
+            use_sim_time_clock=sensor_opts["use_sim_time_clock"],
             raw_gz_topic="/imu/raw",
             robot=robot,
             kinematics=kinematics,
@@ -304,7 +320,8 @@ def _build_robot_nodes(context, *args, **kwargs):
             sensor_opts["imu_latency_s"],
             imu_remappings,
             Node=Node,
-            use_sim_time_stamp=use_ros2,
+            use_sim_time_stamp=use_ros2 or sensor_opts["use_sim_time_clock"],
+            use_sim_time_clock=sensor_opts["use_sim_time_clock"],
             secondary_output_topic=imu_secondary_topic,
             robot=robot,
             kinematics=kinematics,
@@ -328,7 +345,8 @@ def _build_robot_nodes(context, *args, **kwargs):
     actions.extend(
         build_world_control_actions(
             start_paused, sensor_opts["initial_lift_h"], orgo_deck_on, world_name, spawn_entity,
-            SCRIPTS_ROOT, __file__, ExecuteProcess=ExecuteProcess, RegisterEventHandler=RegisterEventHandler,
+            SCRIPTS_ROOT, __file__, lockstep_enabled=sensor_opts["lockstep_enabled"],
+            ExecuteProcess=ExecuteProcess, RegisterEventHandler=RegisterEventHandler,
             OnProcessExit=OnProcessExit, EmitEvent=EmitEvent, Shutdown=Shutdown,
         )
     )
