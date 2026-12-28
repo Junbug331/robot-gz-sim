@@ -541,6 +541,44 @@ class RealismPresetsTests(unittest.TestCase):
         tex_lifter = rp.resolve_realism_overrides("cart_wall_texture_1228", "lifter_amr")
         self.assertNotIn("lidar_wall_texture_std_m", tex_lifter)
 
+    def test_trolley_cart_corridor_1228_opt_in_leaves_standard_untouched(self) -> None:
+        import tempfile
+
+        std_cart = rp.resolve_realism_overrides("standard", "trolley_cart")
+        cor_cart = rp.resolve_realism_overrides("trolley_cart_corridor_1228", "trolley_cart")
+        # Standard stays untouched until Lead GO.
+        self.assertEqual(std_cart["imu_vib_accel_per_mps"], "0.44")
+        self.assertNotIn("imu_vib_accel_axis_scale", std_cart)
+        self.assertEqual(std_cart["lidar_period_jitter_std_s"], "0.00040")
+        # Opt-in 3-day calibrated preset sets anisotropic IMU vibration, active jitter, and intensity decay.
+        self.assertEqual(cor_cart["imu_vib_accel_per_mps"], "1.05")
+        self.assertEqual(cor_cart["imu_vib_accel_axis_scale"], "0.95,0.62,1.98")
+        self.assertEqual(cor_cart["imu_vib_gyro_per_mps"], "0.0115")
+        self.assertEqual(cor_cart["imu_vib_gyro_axis_scale"], "1.85,3.10,1.00")
+        self.assertEqual(cor_cart["imu_delivery_jitter_std_s"], "0.00075")
+        self.assertEqual(cor_cart["lidar_period_jitter_std_s"], "0.00078")
+        self.assertEqual(cor_cart["lidar_normal_intensity"], "255.0")
+        self.assertEqual(cor_cart["lidar_intensity_range_atten_k"], "0.095")
+        self.assertEqual(cor_cart["lidar_stray_min_range_m"], "5.0")
+        # Other robots do not receive trolley_cart overrides.
+        cor_lifter = rp.resolve_realism_overrides("trolley_cart_corridor_1228", "lifter_amr")
+        self.assertNotIn("imu_vib_accel_axis_scale", cor_lifter)
+        # Launch wiring emits exact float3 vectors on ImuNoiseDelayNode.
+        with tempfile.TemporaryDirectory() as td:
+            world = pathlib.Path(td) / "w.sdf"
+            world.write_text('<sdf version="1.9"><world name="default"/></sdf>\n', encoding="utf-8")
+            with _load_launch_module() as mod:
+                act_std = mod._build_robot_nodes(_base_ctx("trolley_cart", world, realism="standard"))
+                act_cor = mod._build_robot_nodes(_base_ctx("trolley_cart", world, realism="trolley_cart_corridor_1228"))
+                imu_std = [a for a in act_std if getattr(a, "executable", None) == "imu_noise_delay_node"][0]
+                imu_cor = [a for a in act_cor if getattr(a, "executable", None) == "imu_noise_delay_node"][0]
+                self.assertEqual(imu_std.parameters[0]["vib_accel_axis_scale"], [1.0, 1.0, 1.0])
+                self.assertEqual(imu_std.parameters[0]["vib_gyro_axis_scale"], [1.0, 1.0, 1.0])
+                self.assertEqual(imu_cor.parameters[0]["vib_accel_axis_scale"], [0.95, 0.62, 1.98])
+                self.assertEqual(imu_cor.parameters[0]["vib_gyro_axis_scale"], [1.85, 3.10, 1.00])
+                self.assertAlmostEqual(imu_cor.parameters[0]["vib_accel_per_mps"], 1.05)
+                self.assertAlmostEqual(imu_cor.parameters[0]["vib_gyro_per_mps"], 0.0115)
+
 
 if __name__ == "__main__":
     unittest.main()

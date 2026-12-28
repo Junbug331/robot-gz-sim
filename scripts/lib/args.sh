@@ -278,8 +278,8 @@ validate_sim_args() {
         ideal) REALISM_PRESET="nominal" ;;
         realistic) REALISM_PRESET="standard" ;;
         harsh|high) REALISM_PRESET="field" ;;
-        nominal|standard|field|lifter_rig_1224|lifter_tim571_edge_1225) ;;
-        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh|high|lifter_rig_1224|lifter_tim571_edge_1225)" >&2; exit 2 ;;
+        nominal|standard|field|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|cart_wall_texture_1228|trolley_cart_corridor_1228) ;;
+        *) echo "[run_gazebo_sim] REFUSED: unsupported --realism '${REALISM_PRESET}' (expected nominal|standard|field|ideal|realistic|harsh|high|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|cart_wall_texture_1228|trolley_cart_corridor_1228)" >&2; exit 2 ;;
     esac
     case "$GPU_RUNTIME_ARG" in
         auto|gpus|runtime) ;;

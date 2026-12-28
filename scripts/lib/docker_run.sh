@@ -256,7 +256,7 @@ assemble_docker_run_args() {
         echo "[run_gazebo_sim] WARNING: realism NOT GIVEN, running nominal (ideal sensors)" >&2
     fi
     if [ -z "$FLEET_YAML" ]; then
-        if [ "$REALISM_PRESET" = "standard" ] || [ "$REALISM_PRESET" = "field" ] || [ "$REALISM_PRESET" = "lifter_rig_1224" ] || [ "$REALISM_PRESET" = "lifter_tim571_edge_1225" ]; then
+        if [ "$REALISM_PRESET" != "nominal" ]; then
             _has_extra_launch_arg realism || realism_launch_args+=("realism:=${REALISM_PRESET}")
         elif [ "${REALISM_EXPLICIT:-0}" -eq 1 ] && [ "$REALISM_PRESET" = "nominal" ]; then
             _has_extra_launch_arg realism || realism_launch_args+=("realism:=nominal")
