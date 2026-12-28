@@ -411,10 +411,10 @@
         <inertial>
           <origin xyz="0.0 0.075 0.018" rpy="0 0 0"/>
           <mass value="0.032"/>
-          <inertia ixx="3.5e-5" ixy="0.0" ixz="0.0" iyy="1.2e-5" iyz="-1.0e-5" izz="2.8e-5"/>
+          <inertia ixx="3.5e-5" ixy="0.0" ixz="0.0" iyy="1.5e-5" iyz="0.0" izz="2.8e-5"/>
         </inertial>
         <visual name="wrist_camera_riser_clamp_vis">
-          <origin xyz="0.0 0.029 -0.018" rpy="0 0 0"/>
+          <origin xyz="0.0 0.030 -0.018" rpy="0 0 0"/>
           <geometry><box size="0.036 0.008 0.034"/></geometry>
           <material name="so101_riser_grey"><color rgba="0.76 0.78 0.80 1.0"/></material>
         </visual>
@@ -434,7 +434,7 @@
           <material name="so101_riser_grey"/>
         </visual>
         <collision name="wrist_camera_riser_clamp_col">
-          <origin xyz="0.0 0.029 -0.018" rpy="0 0 0"/>
+          <origin xyz="0.0 0.030 -0.018" rpy="0 0 0"/>
           <geometry><box size="0.036 0.008 0.034"/></geometry>
         </collision>
         <collision name="wrist_camera_riser_stalk_col">
@@ -460,7 +460,7 @@
       <xacro:wrist_rgbd_camera
           camera_model="${wrist_camera_model}"
           name="wrist_d435"
-          parent="gripper_link"
+          parent="wrist_camera_riser_link"
           xyz="-0.025 0.105 0.015"
           rpy="0.0 ${1.57079632679 + _so_riser_tilt} 1.57079632679"
           topic_ns="${wrist_d435_ns}"
