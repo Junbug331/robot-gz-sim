@@ -43,6 +43,16 @@ export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
 ./sim.sh --sim-only --headless --gpu nvidia --robot lifter --world warehouse \
   --lidar-backend gpu_lidar --enable-gpu-depth --realism realistic
 
+# Straddle Trolley AMR (tall dual-mast differential-drive carrier + lift + LiDAR + IMU)
+./sim.sh --robot straddle_trolley_amr --world warehouse --realism realistic
+
+# Smart-Cart with opt-in world-anchored wall-texture LiDAR scatter (1.2 mm white + 2.4 mm C1 wall profile)
+./sim.sh --robot trolley --world cluttered_indoor_room --realism cart_wall_texture_1228
+
+# Close-up human interaction start (reduce person-robot spawn clearance margin from default 0.20 m without disabling overlap checks)
+./sim.sh --robot trolley --world human_interaction/worker_follow.sdf --actor-spawn-margin 0.05 --realism realistic
+
+# Note: omitting --realism logs a loud warning and runs nominal (ideal sensors); pass --realism realistic (or standard / a named preset) for real-sensor fidelity.
 # 2D LiDAR finite-spot edge returns (launch args: lidar_edge_spot_enabled, lidar_0_edge_spot_enabled, lidar_1_edge_spot_enabled)
 # Defaults: lifter_amr (TiM571) ON (auto-off when lidar_noise_std_m:=0.0), tb3_* (LDS-01) opt-in OFF, trolley_cart (STL-27L) OFF.
 # Override example: --launch-arg lidar_edge_spot_enabled:=false  (or lidar_0_edge_spot_enabled:=false)
@@ -131,7 +141,7 @@ Inside the `rovifylab/gazebo_sim` container, `robot_gz_sim` is pre-installed on 
 ./scripts/run_gazebo_sim.sh --headless --slot 0 --cpuset-cpus 0-7 --robot dual_lidar_amr --world warehouse
 ./scripts/run_gazebo_sim.sh --headless --slot 1 --cpuset-cpus 8-15 --robot dual_lidar_amr --world warehouse
 
-# Expose ground-truth pose + contacts + monitor heartbeat + sim_ready + people[] + lidar_range_bias_m (port 26595 + slot*100)
+# Expose ground-truth pose + contacts (robot & carried/floor load:<part> with force_n and sim_time_ns) + monitor heartbeat + sim_ready + people[] + lidar_range_bias_m (port 26595 + slot*100)
 # Add --native-lidar-ipc for opt-in same-clock local ipc:// LiDAR transport
 ./scripts/run_gazebo_sim.sh --headless --robot trolley_cart --world docking/precision_docking_smart_cart_realgap.sdf \
   --realism realistic --seed 42 --expose-ground-truth
@@ -166,7 +176,22 @@ python3 scripts/checks/verify_contact_matrix_9x9.py --slot 0
 | <img src="docs/images/robot_compact_amr.jpg" width="260" alt="compact_amr" /> | <img src="docs/images/object_rolltainer.jpg" width="260" alt="rolltainer" /> |
 | Compact AMR bases + corner LiDARs + IMU | Rolling rack payload + 4 swivel casters |
 
-Also included: `tb3_burger_omx`, `generic_diff_drive`.
+Also included: `straddle_trolley_amr` (tall dual-mast straddle carrier + lift + LiDAR + IMU), `tb3_burger_omx`, `generic_diff_drive`, plus offline SimReady warehouse props (`models/simready/`).
+
+---
+
+## 4.1 Sensor Realism & Performance Highlights
+
+- **Calibrated LiDAR physics (`SweptLidarPlugin` / `policy/`):**
+  - **TiM571 (`lifter_amr`):** unified signal-loss & multipath-behind law, contrast-gated standing-edge rest-flip & neighbor-pair law, bounded crystal scan-period jitter, and calibrated wheel/caster geometry + hanging caster swivel friction/damping.
+  - **STL-27L (`trolley_cart`):** unified signal-loss law with `< 5 m` stray-point suppression, far multipath range table, and opt-in world-anchored `C^1` wall-texture scatter (`cart_wall_texture_1228`).
+  - **LDS-01 (`tb3_*`):** opt-in distance-dependent range-scatter hump (`k_r2 = 0.0033`) and beam-correlated edge-spot law.
+- **IMU & Ground-Truth Contacts:** 0.5 s sustained-rest window before locking IMU sub-unity rate-scale reference gravity (`SimRateScaler.h`); carried and floor-standing rolltainer load contacts recorded as `load:<part>` alongside robot contacts (`ContactMonitorPlugin`).
+- **Modular C++ Hot-Path Optimizations (zero realism loss):**
+  - Bounded RAII `ParallelRowPool` for bit-identical multi-threaded 1080p fisheye remapping (`FisheyeCameraRemap.h`) and fast deterministic 848×480 stereo depth noise (`StereoDepthNoiseModel.h`).
+  - Single-pass tagged LiDAR low-remission raycasting (`RayGrid2D`) with stationary 2D slice basis hoisting and scratch buffer reuse.
+  - Zero-allocation steady-state JSON & binary wire serialization (`JsonFastAppend.h`, `ContactMonitorCore.h`, `GroundTruthJsonMerge.h`, `PluginWireCodec.h`, `DiffDriveFidelityPlugin`).
+  - Cached per-robot 2D body OBB (`RobotObbCache.h`) in `WalkingPersonPlugin` with automatic invalidation on tilt, caster swivel, or arm motion.
 
 ---
 
@@ -184,7 +209,7 @@ Also included: `tb3_burger_omx`, `generic_diff_drive`.
 | :---: | :---: |
 | <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow" /> |
 
-More world folders (run `./sim.sh --list-worlds` for all 66): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/` (including realistic Smart-Cart worker-follow suites `F1-F4`, `E1-E9`, `S6` with rounded corners, diverse human actors, and cart-triggered passers), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
+More world folders (run `./sim.sh --list-worlds` for all 115): `basic/`, `warehouse/`, `factory/` (`factory_workcells.sdf`), `docking/` (`precision_docking_*`), `rolltainer/`, `human_interaction/` (including realistic Smart-Cart worker-follow suites `F1-F4`, `E1-E9`, `S6` with rounded corners, diverse human actors, and cart-triggered passers), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
 
 ---
 
@@ -193,11 +218,11 @@ More world folders (run `./sim.sh --list-worlds` for all 66): `basic/`, `warehou
 ```text
 robot-gz-sim/
 ├── sim.sh              # Main CLI launcher (up, manual, doctor, sensor, down, list)
-├── models/             # Robot, payload, and 8 offline human actor models + model.yaml
-├── worlds/             # SDF worlds by scenario family (basic, warehouse, human_interaction, docking, ...)
+├── models/             # 11 robot models, rolltainers, SimReady props, and 9 offline human actor models + model.yaml
+├── worlds/             # 115 SDF worlds by scenario family (basic, warehouse, human_interaction, docking, ...)
 ├── fleets/             # Multi-robot fleet YAML configs
 ├── plugins/            # Modular Gazebo C++ plugins (drive, LiDAR, depth, fisheye GPU camera, walking person, contacts, arm, gripper, lift)
-├── policy/             # Pure C++17 header-only physics, trajectory, contact/truth JSON, camera LUT, timing & noise modules
+├── policy/             # Pure C++17 header-only physics, trajectory, contact/truth JSON, camera LUT, parallel row pool, OBB cache, timing & noise modules
 ├── python/             # Pure-Python GZS1 client SDK (`robot_gz_sim`) & container launcher (zero ROS 2 required on client)
 ├── examples/           # Runnable Python prototype examples (`python_prototype/`) and ROS 2 probes (`ros2_probe/`)
 ├── ros2_ws/            # ROS 2 bridge (GazeboSimLinkBridge, triple-buffered GPU camera relay, modular GPU LiDAR composer, D455 depth), launch files, realism YAML
