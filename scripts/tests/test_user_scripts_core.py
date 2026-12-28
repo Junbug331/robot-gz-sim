@@ -311,17 +311,17 @@ class UserScriptsCoreContractTests(unittest.TestCase):
             proc_missing = _run([run_sim, "--headless", "--gpu", "auto"], cwd="/tmp", env=env)
             self.assertEqual(proc_missing.returncode, 2, proc_missing.stdout + proc_missing.stderr)
             self.assertIn("SIM_FAIL[IMAGE_MISSING]", proc_missing.stderr)
-            self.assertIn("docker pull rovifylab/gazebo_sim:latest", proc_missing.stderr)
+            self.assertIn("docker pull ghcr.io/junbug331/gazebo_sim:latest", proc_missing.stderr)
             self.assertIn("scripts/build_simulator.sh", proc_missing.stderr)
             self.assertNotIn("protocol_version=''", proc_missing.stderr)
 
-            # 3) Local rovifylab/gazebo_sim:latest fallback when default gazebo_sim:local is absent.
+            # 3) Local ghcr.io/junbug331/gazebo_sim:latest fallback when default gazebo_sim:local is absent.
             mock_docker.write_text(
                 "#!/usr/bin/env bash\n"
                 'if [ "${1:-}" = "info" ]; then exit 0; fi\n'
                 'if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then\n'
                 '  last="${@: -1}"\n'
-                '  if [ "$last" = "rovifylab/gazebo_sim:latest" ]; then\n'
+                '  if [ "$last" = "ghcr.io/junbug331/gazebo_sim:latest" ]; then\n'
                 '    if [ "${3:-}" = "--format" ]; then echo "999"; else echo "{}"; fi\n'
                 "    exit 0\n"
                 "  fi\n"
@@ -332,14 +332,14 @@ class UserScriptsCoreContractTests(unittest.TestCase):
             )
             proc_fb = _run([run_sim, "--headless", "--gpu", "cpu"], cwd="/tmp", env=env)
             self.assertEqual(proc_fb.returncode, 2, proc_fb.stdout + proc_fb.stderr)
-            self.assertIn("using local 'rovifylab/gazebo_sim:latest'", proc_fb.stderr)
-            self.assertIn("image 'rovifylab/gazebo_sim:latest' gazebo_sim.protocol_version='999'", proc_fb.stderr)
+            self.assertIn("using local 'ghcr.io/junbug331/gazebo_sim:latest'", proc_fb.stderr)
+            self.assertIn("image 'ghcr.io/junbug331/gazebo_sim:latest' gazebo_sim.protocol_version='999'", proc_fb.stderr)
 
             # 4) GAZEBO_SIM_IMAGE env var honored in --dry-run.
-            env_img = dict(env, GAZEBO_SIM_IMAGE="rovifylab/gazebo_sim:test123")
+            env_img = dict(env, GAZEBO_SIM_IMAGE="ghcr.io/junbug331/gazebo_sim:test123")
             proc_env = _run([run_sim, "--headless", "--gpu", "cpu", "--dry-run"], cwd="/tmp", env=env_img)
             self.assertEqual(proc_env.returncode, 0, proc_env.stdout + proc_env.stderr)
-            self.assertIn("rovifylab/gazebo_sim:test123", proc_env.stdout)
+            self.assertIn("ghcr.io/junbug331/gazebo_sim:test123", proc_env.stdout)
 
             # 5) --gui with unset DISPLAY suggests --headless.
             env_nodisp = dict(env)
@@ -931,7 +931,7 @@ class UserScriptsCoreContractTests(unittest.TestCase):
         with (
             mock.patch.object(sim_cli_ops.shutil, "which", return_value="/usr/bin/docker"),
             mock.patch.object(sim_cli_ops.subprocess, "run", return_value=mock.Mock(returncode=0)),
-            mock.patch.object(sim_cli_ops, "_resolve_doctor_image", return_value=("rovifylab/gazebo_sim:test", True)),
+            mock.patch.object(sim_cli_ops, "_resolve_doctor_image", return_value=("ghcr.io/junbug331/gazebo_sim:test", True)),
             mock.patch.object(sim_cli_ops, "_check_vcan_status", return_value=(True, "loaded")),
             mock.patch.object(sim_cli_ops, "_check_ports_free", side_effect=fake_check_ports_free),
             mock.patch.object(sim_cli_ops, "_probe_gpu_and_ogre2", return_value={"RESOLVED_GPU": "cpu"}),
@@ -940,7 +940,7 @@ class UserScriptsCoreContractTests(unittest.TestCase):
             with redirect_stdout(buf0):
                 rc0 = sim_cli_ops.run_doctor(
                     repo_dir, [{"stem": "trolley_cart"}], [{"stem": "worker_follow"}], [], {}, None,
-                    "rovifylab/gazebo_sim:test", 9090, slot=0,
+                    "ghcr.io/junbug331/gazebo_sim:test", 9090, slot=0,
                 )
             self.assertEqual(rc0, 1)
             self.assertIn("BUSY (slot 0: 26550)", buf0.getvalue())
@@ -949,7 +949,7 @@ class UserScriptsCoreContractTests(unittest.TestCase):
             with redirect_stdout(buf1):
                 rc1 = sim_cli_ops.run_doctor(
                     repo_dir, [{"stem": "trolley_cart"}], [{"stem": "worker_follow"}], [], {}, None,
-                    "rovifylab/gazebo_sim:test", 9190, slot=1,
+                    "ghcr.io/junbug331/gazebo_sim:test", 9190, slot=1,
                 )
             self.assertEqual(rc1, 0, buf1.getvalue())
             self.assertIn("FREE (slot 1: 26650,26651,26660,26661,26670)", buf1.getvalue())

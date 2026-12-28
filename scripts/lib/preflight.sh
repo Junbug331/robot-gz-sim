@@ -92,15 +92,15 @@ check_docker_and_image() {
         exit 2
     fi
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-        if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$IMAGE" = "gazebo_sim:local" ] && docker image inspect "rovifylab/gazebo_sim:latest" >/dev/null 2>&1; then
-            echo "[run_gazebo_sim] INFO: 'gazebo_sim:local' not found locally; using local 'rovifylab/gazebo_sim:latest' (pass --image or set GAZEBO_SIM_IMAGE to override)" >&2
-            IMAGE="rovifylab/gazebo_sim:latest"
+        if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$IMAGE" = "gazebo_sim:local" ] && docker image inspect "ghcr.io/junbug331/gazebo_sim:latest" >/dev/null 2>&1; then
+            echo "[run_gazebo_sim] INFO: 'gazebo_sim:local' not found locally; using local 'ghcr.io/junbug331/gazebo_sim:latest' (pass --image or set GAZEBO_SIM_IMAGE to override)" >&2
+            IMAGE="ghcr.io/junbug331/gazebo_sim:latest"
         fi
     fi
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
         emit_sim_fail IMAGE_MISSING "local Docker image '${IMAGE}' not found"
         echo "[run_gazebo_sim] REFUSED: local Docker image '${IMAGE}' not found." >&2
-        echo "[run_gazebo_sim] ACTION: pull with 'docker pull rovifylab/gazebo_sim:latest' (and optionally 'docker tag rovifylab/gazebo_sim:latest gazebo_sim:local'), or build locally with 'docker build -f docker/Dockerfile -t gazebo_sim:local .' (or scripts/build_simulator.sh for native ROS 2)." >&2
+        echo "[run_gazebo_sim] ACTION: pull with 'docker pull ghcr.io/junbug331/gazebo_sim:latest' (and optionally 'docker tag ghcr.io/junbug331/gazebo_sim:latest gazebo_sim:local'), or build locally with 'docker build -f docker/Dockerfile -t gazebo_sim:local .' (or scripts/build_simulator.sh for native ROS 2)." >&2
         exit 2
     fi
     local img_proto

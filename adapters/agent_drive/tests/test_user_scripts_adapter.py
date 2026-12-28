@@ -832,7 +832,7 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
             self.assertNotIn("ROS 2 Jazzy", text, f"stale Jazzy ref in {path}")
 
     def test_image_explicit_auto_fallback_across_adapter_launchers(self) -> None:
-        """HIGH-1: omitting --image and GAZEBO_SIM_IMAGE preserves rovifylab/gazebo_sim:latest auto-fallback."""
+        """HIGH-1: omitting --image and GAZEBO_SIM_IMAGE preserves ghcr.io/junbug331/gazebo_sim:latest auto-fallback."""
         with tempfile.TemporaryDirectory(prefix="img_fb_") as td:
             root = Path(td)
             bin_dir = root / "bin"
@@ -845,7 +845,7 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
                 'if [ "${1:-}" = "info" ]; then exit 0; fi\n'
                 'if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then\n'
                 '  last="${@: -1}"\n'
-                '  if [ "$last" = "rovifylab/gazebo_sim:latest" ]; then\n'
+                '  if [ "$last" = "ghcr.io/junbug331/gazebo_sim:latest" ]; then\n'
                 '    if [ "${3:-}" = "--format" ]; then echo "999"; else echo "{}"; fi\n'
                 "    exit 0\n"
                 "  fi\n"
@@ -866,7 +866,7 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
             env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
             env.pop("GAZEBO_SIM_IMAGE", None)
 
-            # 1) run_gazebo_robot.sh default (no --image, no GAZEBO_SIM_IMAGE) falls back to rovifylab/gazebo_sim:latest.
+            # 1) run_gazebo_robot.sh default (no --image, no GAZEBO_SIM_IMAGE) falls back to ghcr.io/junbug331/gazebo_sim:latest.
             r_fb = subprocess.run(
                 [
                     "bash", str(SCRIPTS_DIR / "run_gazebo_robot.sh"),
@@ -876,8 +876,8 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
                 cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
             )
             self.assertNotEqual(r_fb.returncode, 0)
-            self.assertIn("using local 'rovifylab/gazebo_sim:latest'", r_fb.stderr)
-            self.assertIn("image 'rovifylab/gazebo_sim:latest' gazebo_sim.protocol_version='999'", r_fb.stderr)
+            self.assertIn("using local 'ghcr.io/junbug331/gazebo_sim:latest'", r_fb.stderr)
+            self.assertIn("image 'ghcr.io/junbug331/gazebo_sim:latest' gazebo_sim.protocol_version='999'", r_fb.stderr)
             self.assertNotIn("SIM_FAIL[IMAGE_MISSING]", r_fb.stderr)
 
             # 2) Explicit --image gazebo_sim:local must NOT fall back.
@@ -894,7 +894,7 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
             self.assertIn("SIM_FAIL[IMAGE_MISSING]", r_exp.stderr)
             self.assertIn("local Docker image 'gazebo_sim:local' not found", r_exp.stderr)
 
-            # 3) run_gazebo_robot.sh stage_map_from_image resolves rovifylab/gazebo_sim:latest when default is absent.
+            # 3) run_gazebo_robot.sh stage_map_from_image resolves ghcr.io/junbug331/gazebo_sim:latest when default is absent.
             docker_calls.write_text("", encoding="utf-8")
             r_map = subprocess.run(
                 [
@@ -907,9 +907,9 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
             self.assertEqual(r_map.returncode, 0, r_map.stdout + r_map.stderr)
             calls_txt = docker_calls.read_text(encoding="utf-8")
             self.assertIn("run --rm --network=none --pull=never", calls_txt)
-            self.assertIn("rovifylab/gazebo_sim:latest", calls_txt)
+            self.assertIn("ghcr.io/junbug331/gazebo_sim:latest", calls_txt)
 
-            # 4) run_gazebo_fleet.sh default falls back to rovifylab/gazebo_sim:latest.
+            # 4) run_gazebo_fleet.sh default falls back to ghcr.io/junbug331/gazebo_sim:latest.
             fleet_yaml = SIM_DIR / "fleets" / "trolley_cart_convoy_2.fleet.yaml"
             f_fb = subprocess.run(
                 [
@@ -921,8 +921,8 @@ class GateLiftSyncAndHygieneTests(unittest.TestCase):
                 cwd=str(SIM_DIR), env=env, capture_output=True, text=True, timeout=25, check=False,
             )
             self.assertNotEqual(f_fb.returncode, 0)
-            self.assertIn("using local 'rovifylab/gazebo_sim:latest'", f_fb.stderr)
-            self.assertIn("image 'rovifylab/gazebo_sim:latest' gazebo_sim.protocol_version='999'", f_fb.stderr)
+            self.assertIn("using local 'ghcr.io/junbug331/gazebo_sim:latest'", f_fb.stderr)
+            self.assertIn("image 'ghcr.io/junbug331/gazebo_sim:latest' gazebo_sim.protocol_version='999'", f_fb.stderr)
 
             # 5) run_orgo_deck.sh tracks sim_image_explicit and omits --image when unset.
             orgo_txt = (SCRIPTS_DIR / "run_orgo_deck.sh").read_text(encoding="utf-8")

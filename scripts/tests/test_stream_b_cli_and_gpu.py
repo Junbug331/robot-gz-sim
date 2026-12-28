@@ -110,7 +110,7 @@ class StreamBCliAndGpuTests(unittest.TestCase):
                 mock_docker,
                 "#!/usr/bin/env bash\n"
                 'if [ "${1:-}" = "ps" ]; then\n'
-                '  printf "111111111111\\tgazebo_sim_123_456\\trovifylab/gazebo_sim:latest\\tgazebo_sim_run_id=abc123,gazebo_sim_slot=0\\n"\n'
+                '  printf "111111111111\\tgazebo_sim_123_456\\tghcr.io/junbug331/gazebo_sim:latest\\tgazebo_sim_run_id=abc123,gazebo_sim_slot=0\\n"\n'
                 '  printf "222222222222\\tuser_dev_box\\tubuntu:24.04\\tapp=dev\\n"\n'
                 "  exit 0\n"
                 "fi\n"
@@ -202,8 +202,8 @@ class StreamBCliAndGpuTests(unittest.TestCase):
             def fake_run(cmd, *args, **kwargs):
                 if cmd[:2] == ["docker", "ps"]:
                     out = (
-                        "aaaa00000000\tgazebo_sim_4001_100\trovifylab/gazebo_sim:latest\tgazebo_sim_run_id=slot0a_4001,gazebo_sim_slot=0\n"
-                        "bbbb11111111\tgazebo_sim_4002_100_s1\trovifylab/gazebo_sim:latest\tgazebo_sim_run_id=slot1b_4002,gazebo_sim_slot=1\n"
+                        "aaaa00000000\tgazebo_sim_4001_100\tghcr.io/junbug331/gazebo_sim:latest\tgazebo_sim_run_id=slot0a_4001,gazebo_sim_slot=0\n"
+                        "bbbb11111111\tgazebo_sim_4002_100_s1\tghcr.io/junbug331/gazebo_sim:latest\tgazebo_sim_run_id=slot1b_4002,gazebo_sim_slot=1\n"
                     )
                     return subprocess.CompletedProcess(cmd, 0, out, "")
                 if cmd[:2] == ["docker", "inspect"]:

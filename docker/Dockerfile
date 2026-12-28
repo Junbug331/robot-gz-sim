@@ -3,7 +3,7 @@
 # Never installs nvidia-driver-* inside the image; uses GLVND + host nvidia-container-toolkit
 # with Mesa llvmpipe software rendering fallback.
 # Release builds may pass --build-arg BUILDER_BASE_IMAGE=... and RUNTIME_BASE_IMAGE=... to reuse
-# prebuilt base layers from rovifylab/gazebo_sim_base (see scripts/release_image.sh).
+# prebuilt base layers from ghcr.io/junbug331/gazebo_sim (see scripts/release_image.sh).
 
 ARG UBUNTU_BASE_IMAGE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 ARG BUILDER_BASE_IMAGE=builder_base

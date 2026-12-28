@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--slot", type=int, default=0, help="Parallel simulation slot 0..9 (default: 0)")
     parser.add_argument("--binary", default=None, help="Path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live binary")
-    parser.add_argument("--image", default=None, help="Simulator Docker image tag (e.g. rovifylab/gazebo_sim:latest)")
+    parser.add_argument("--image", default=None, help="Simulator Docker image tag (e.g. ghcr.io/junbug331/gazebo_sim:latest)")
     parser.add_argument("--web-image", default=None, help="Optional Docker image for ephemeral web server")
     parser.add_argument("--agent-container", default="auto", help="Execution target passed to run_gazebo_robot.sh")
     parser.add_argument("--gpu", default="nvidia", help="GPU mode passed to run_gazebo_robot.sh (default: nvidia)")

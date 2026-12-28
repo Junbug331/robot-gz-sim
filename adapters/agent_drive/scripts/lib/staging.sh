@@ -251,8 +251,8 @@ stage_map_from_image() {
     local stage_image="$IMAGE"
     if [ "$IMAGE_EXPLICIT" -eq 0 ] && [ "$stage_image" = "gazebo_sim:local" ] &&
         ! docker image inspect "$stage_image" >/dev/null 2>&1 &&
-        docker image inspect "rovifylab/gazebo_sim:latest" >/dev/null 2>&1; then
-        stage_image="rovifylab/gazebo_sim:latest"
+        docker image inspect "ghcr.io/junbug331/gazebo_sim:latest" >/dev/null 2>&1; then
+        stage_image="ghcr.io/junbug331/gazebo_sim:latest"
     fi
     local baked_pcd="/opt/gazebo_sim/worlds/warehouse/${MAP_STEM}.pcd"
     if [ "$IMAGE_BAKED_WORLD" -eq 1 ] || [ "$MAP_STEM" = "jetty_warehouse_dynamic" ]; then

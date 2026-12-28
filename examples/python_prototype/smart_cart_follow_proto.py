@@ -10,7 +10,7 @@ Usage (attach to a running simulator on slot 0):
 Usage (launch headless Smart-Cart on a worker_follow scene and score):
     PYTHONPATH=python python3 examples/python_prototype/smart_cart_follow_proto.py \
         --launch --world human_interaction/worker_follow_e10_close_pass_right.sdf \
-        --image rovifylab/gazebo_sim:latest --duration 12
+        --image ghcr.io/junbug331/gazebo_sim:latest --duration 12
 """
 
 from __future__ import annotations

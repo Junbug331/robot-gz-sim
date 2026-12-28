@@ -11,7 +11,7 @@ Usage (attach to a running manipulator sim on slot 0):
 Usage (launch headless TB3 Waffle Pi + OpenMANIPULATOR-X + gripper and run):
     PYTHONPATH=python python3 examples/python_prototype/manipulator_arm_proto.py \
         --launch --robot tb3_pi_omx --world basic/calibration_room.sdf \
-        --image rovifylab/gazebo_sim:latest
+        --image ghcr.io/junbug331/gazebo_sim:latest
 """
 
 from __future__ import annotations

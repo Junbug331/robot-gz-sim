@@ -26,7 +26,7 @@ Frozen `10 m x 8 m` warehouse-style rooms for repeatable forward + backward prec
 ## Slot-Checked Launch Recipe
 ```bash
 ./scripts/run_gazebo_sim.sh \
-  --image rovifylab/gazebo_sim:latest --robot lifter_amr \
+  --image ghcr.io/junbug331/gazebo_sim:latest --robot lifter_amr \
   --world worlds/docking/precision_docking_lifter.sdf \
   --realism standard --slot "${BUILDPOOL_SIM_SLOT:-0}" \
   --cpuset-cpus "${BUILDPOOL_SIM_CPUSET}" --expose-ground-truth \

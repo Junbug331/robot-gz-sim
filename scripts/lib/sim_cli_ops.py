@@ -138,7 +138,7 @@ def _resolve_doctor_image(requested: str, docker_ok: bool) -> tuple[str, bool]:
         return requested, False
     candidates = [requested]
     if requested == "gazebo_sim:local":
-        candidates.append("rovifylab/gazebo_sim:latest")
+        candidates.append("ghcr.io/junbug331/gazebo_sim:latest")
     for cand in candidates:
         p = subprocess.run(["docker", "image", "inspect", cand], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if p.returncode == 0:

@@ -165,7 +165,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
                 "BUILDPOOL_SIM_CPUSET": "8-15",
                 "BUILDPOOL_SIM_RUN_ID": "sim_lease_2026_abc",
                 "BUILDPOOL_SIM_CELL": "gpu-depth",
-                "BUILDPOOL_IMAGE": "rovifylab/gazebo_sim:21896fe",
+                "BUILDPOOL_IMAGE": "ghcr.io/junbug331/gazebo_sim:21896fe",
             },
         )
         self.assertEqual(p.returncode, 0, msg=p.stderr)
@@ -177,7 +177,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
         self.assertIn("--cpuset-cpus 8-15", docker_line)
         self.assertIn("--label buildpool_run=sim_lease_2026_abc", docker_line)
         self.assertIn("--label gazebo_sim_slot=2", docker_line)
-        self.assertIn("rovifylab/gazebo_sim:21896fe", docker_line)
+        self.assertIn("ghcr.io/junbug331/gazebo_sim:21896fe", docker_line)
         self.assertRegex(out, r"127\.0\.0\.1:26750=[^ ]+/26550\.sock")
         self.assertRegex(out, r"127\.0\.0\.1:26749=[^ ]+/26549\.sock")
         self.assertRegex(out, r"127\.0\.0\.1:26795=[^ ]+/26595\.sock")
@@ -258,7 +258,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
                 "BUILDPOOL_SIM_SLOT": "1",
                 "BUILDPOOL_SIM_CPUSET": "0-7",
                 "BUILDPOOL_SIM_RUN_ID": "run-xyz-99",
-                "BUILDPOOL_IMAGE": "rovifylab/gazebo_sim:21896fe",
+                "BUILDPOOL_IMAGE": "ghcr.io/junbug331/gazebo_sim:21896fe",
             },
         )
         self.assertEqual(p.returncode, 0, msg=p.stderr)
@@ -268,7 +268,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
         docker_line = next(ln for ln in out.splitlines() if ln.startswith("DRY_RUN_DOCKER_CMD:"))
         self.assertIn("--cpuset-cpus 16-23", docker_line)
         self.assertIn("custom/sim:override", docker_line)
-        self.assertNotIn("rovifylab/gazebo_sim:21896fe", docker_line)
+        self.assertNotIn("ghcr.io/junbug331/gazebo_sim:21896fe", docker_line)
         self.assertIn("--label owner.team=sim", docker_line)
         self.assertIn("--label cell=std", docker_line)
         self.assertIn("--label buildpool_run=run-xyz-99", docker_line)
@@ -308,7 +308,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
                 'if [ "${1:-}" = "info" ]; then exit 0; fi\n'
                 'if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then\n'
                 '  last="${@: -1}"\n'
-                '  if [ "$last" = "rovifylab/gazebo_sim:latest" ]; then echo "{}"; exit 0; fi\n'
+                '  if [ "$last" = "ghcr.io/junbug331/gazebo_sim:latest" ]; then echo "{}"; exit 0; fi\n'
                 '  echo "No such image" >&2; exit 1\n'
                 "fi\n"
                 "exit 0\n",
@@ -318,7 +318,7 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
             env = _clean_sim_env(
                 {
                     "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
-                    "BUILDPOOL_IMAGE": "rovifylab/gazebo_sim:21896fe",
+                    "BUILDPOOL_IMAGE": "ghcr.io/junbug331/gazebo_sim:21896fe",
                 }
             )
             proc = subprocess.run(
@@ -331,8 +331,8 @@ class RunGazeboSimBuildpoolEnvTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 2, msg=proc.stdout + proc.stderr)
             self.assertIn("SIM_FAIL[IMAGE_MISSING]", proc.stderr)
-            self.assertIn("rovifylab/gazebo_sim:21896fe", proc.stderr)
-            self.assertNotIn("using local 'rovifylab/gazebo_sim:latest'", proc.stderr)
+            self.assertIn("ghcr.io/junbug331/gazebo_sim:21896fe", proc.stderr)
+            self.assertNotIn("using local 'ghcr.io/junbug331/gazebo_sim:latest'", proc.stderr)
 
 
 class PoolSimRtfHeartbeatTests(unittest.TestCase):

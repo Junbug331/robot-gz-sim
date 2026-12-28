@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live headless Gazebo Jetty DART physics verification for rolltainer swivel casters.
 
-Designed to run locally inside `rovifylab/gazebo_sim:e140ad2` (CPU headless, `--network=none`)
+Designed to run locally inside `ghcr.io/junbug331/gazebo_sim:e140ad2` (CPU headless, `--network=none`)
 with zero external Python dependencies (stdlib + `gz` CLI).
 
 Proves on `worlds/rolltainer/rolltainer_real_rack.sdf` and `worlds/rolltainer/rolltainer_pick.sdf`:

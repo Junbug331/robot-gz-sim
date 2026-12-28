@@ -10,8 +10,8 @@ Launchers enforce `--pull=never`, so pull a pre-built image or build one locally
 
 ```bash
 # Option A: pull a pre-built image and point the launcher at it
-docker pull rovifylab/gazebo_sim:latest
-export GAZEBO_SIM_IMAGE=rovifylab/gazebo_sim:latest
+docker pull ghcr.io/junbug331/gazebo_sim:latest
+export GAZEBO_SIM_IMAGE=ghcr.io/junbug331/gazebo_sim:latest
 
 # Option B: build locally (creates gazebo_sim:local, the default image)
 ./scripts/build_simulator.sh
@@ -84,12 +84,12 @@ PYTHONPATH=python python3 examples/python_prototype/smart_cart_follow_proto.py -
 # Option 2: launch a headless simulator and run a SURGE navigation prototype in one command
 PYTHONPATH=python python3 examples/python_prototype/surge_nav_proto.py \
   --launch --robot trolley_cart --world basic/calibration_room.sdf \
-  --image "${GAZEBO_SIM_IMAGE:-rovifylab/gazebo_sim:latest}" --goal-x 3.0
+  --image "${GAZEBO_SIM_IMAGE:-ghcr.io/junbug331/gazebo_sim:latest}" --goal-x 3.0
 
 # Option 3: run a mobile-manipulator (arm + gripper) Python prototype
 PYTHONPATH=python python3 examples/python_prototype/manipulator_arm_proto.py \
   --launch --robot tb3_pi_omx --world basic/calibration_room.sdf \
-  --image "${GAZEBO_SIM_IMAGE:-rovifylab/gazebo_sim:latest}"
+  --image "${GAZEBO_SIM_IMAGE:-ghcr.io/junbug331/gazebo_sim:latest}"
 ```
 
 Minimal Python snippet:
@@ -104,7 +104,7 @@ with RobotSimClient(robot="trolley_cart", slot=0, expose_ground_truth=True) as s
     sim.send_twist(linear_mps=0.5, angular_rad_s=0.0, decel_mps2=2.0)
 ```
 
-Inside the `rovifylab/gazebo_sim` container, `robot_gz_sim` is pre-installed on `PYTHONPATH` (`/opt/gazebo_sim/python`).
+Inside the `ghcr.io/junbug331/gazebo_sim` container, `robot_gz_sim` is pre-installed on `PYTHONPATH` (`/opt/gazebo_sim/python`).
 
 ### Standard ROS 2, Fleets & Live Controls
 

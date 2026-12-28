@@ -283,7 +283,7 @@ class DriveFaultSwitchTests(unittest.TestCase):
         with mock.patch.object(dfs.shutil, "which", return_value="/usr/bin/docker"):
             self.assertEqual(
                 dfs.discover_sim_container(
-                    runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\nsim_0\trovifylab/gazebo_sim:latest\n")
+                    runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\nsim_0\tghcr.io/junbug331/gazebo_sim:latest\n")
                 ),
                 "sim_0",
             )
@@ -291,7 +291,7 @@ class DriveFaultSwitchTests(unittest.TestCase):
                 dfs.discover_sim_container(runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\n"))
             with self.assertRaises(dfs.DriveFaultError):
                 dfs.discover_sim_container(
-                    runner=lambda _c: _cp("sim_a\trovifylab/gazebo_sim:a\nsim_b\trovifylab/gazebo_sim:b\n")
+                    runner=lambda _c: _cp("sim_a\tghcr.io/junbug331/gazebo_sim:a\nsim_b\tghcr.io/junbug331/gazebo_sim:b\n")
                 )
 
 

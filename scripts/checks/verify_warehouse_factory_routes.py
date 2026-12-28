@@ -1385,7 +1385,7 @@ def main(argv: list[str] | None = None) -> int:
         default="audit",
     )
     parser.add_argument("--routes", default="all", help="Comma-separated route_ids or 'all'")
-    parser.add_argument("--image", default="rovifylab/gazebo_sim:latest")
+    parser.add_argument("--image", default="ghcr.io/junbug331/gazebo_sim:latest")
     parser.add_argument("--gpu", default="auto")
     parser.add_argument("--slot", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)

@@ -88,7 +88,7 @@ class MultiSlotBenchTests(unittest.TestCase):
             plan = msb.build_bench_plan(
                 n_slots=n_slots,
                 sim_dir=SIM_ROOT,
-                image="rovifylab/gazebo_sim:test",
+                image="ghcr.io/junbug331/gazebo_sim:test",
                 world="rolltainer/rolltainer_real_measured_1350x490.sdf",
                 robot="lifter_amr",
                 total_cpus=32,
@@ -132,7 +132,7 @@ class MultiSlotBenchTests(unittest.TestCase):
             msb.build_bench_plan(
                 n_slots=2,
                 sim_dir=SIM_ROOT,
-                image="rovifylab/gazebo_sim:test",
+                image="ghcr.io/junbug331/gazebo_sim:test",
                 world="rolltainer/rolltainer_real_measured_1350x490.sdf",
                 robot="lifter_amr",
                 total_cpus=16,
@@ -299,7 +299,7 @@ class MultiSlotBenchTests(unittest.TestCase):
         plan = msb.build_bench_plan(
             n_slots=2,
             sim_dir=SIM_ROOT,
-            image="rovifylab/gazebo_sim:test",
+            image="ghcr.io/junbug331/gazebo_sim:test",
             world="rolltainer/rolltainer_real_measured_1350x490.sdf",
             robot="lifter_amr",
             total_cpus=16,
@@ -354,7 +354,7 @@ class MultiSlotBenchTests(unittest.TestCase):
         plan = msb.build_bench_plan(
             n_slots=2,
             sim_dir=SIM_ROOT,
-            image="rovifylab/gazebo_sim:test",
+            image="ghcr.io/junbug331/gazebo_sim:test",
             world="rolltainer/rolltainer_real_measured_1350x490.sdf",
             robot="lifter_amr",
             total_cpus=16,

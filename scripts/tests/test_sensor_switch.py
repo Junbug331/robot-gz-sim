@@ -63,7 +63,7 @@ class SensorSwitchTests(unittest.TestCase):
         with mock.patch.object(sw.shutil, "which", return_value="/usr/bin/docker"):
             self.assertEqual(
                 sw.discover_sim_container(
-                    runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\nmy_sim\trovifylab/gazebo_sim:latest\n")
+                    runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\nmy_sim\tghcr.io/junbug331/gazebo_sim:latest\n")
                 ),
                 "my_sim",
             )
@@ -71,7 +71,7 @@ class SensorSwitchTests(unittest.TestCase):
                 sw.discover_sim_container(runner=lambda _c: _cp("robot_stack\trovifylab/robot_stack_dev:latest\n"))
             with self.assertRaises(sw.SwitchError):
                 sw.discover_sim_container(
-                    runner=lambda _c: _cp("sim_a\trovifylab/gazebo_sim:a\nsim_b\trovifylab/gazebo_sim:b\n")
+                    runner=lambda _c: _cp("sim_a\tghcr.io/junbug331/gazebo_sim:a\nsim_b\tghcr.io/junbug331/gazebo_sim:b\n")
                 )
 
     def test_discover_bridge_node_single_and_fleet(self) -> None:

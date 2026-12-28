@@ -1,7 +1,7 @@
 # TiM571 Motion-Coupled Edge Law (`lifter_tim571_edge_1225`) — Round 2
 
 - **Branch / Commit:** `feat/tim571-edge-spot-1225` (image built from `7559474`)
-- **Branch Image Tag:** `rovifylab/gazebo_sim:tim571-edge-spot-1225-7559474`
+- **Branch Image Tag:** `ghcr.io/junbug331/gazebo_sim:tim571-edge-spot-1225-7559474`
 - **Digest:** `sha256:fadc031184d6ef6b04527096749499a168992df6f58f2d5bd78e72b86fee506e`
 - **Status:** Promoted to `lifter_amr` `standard` (`realistic`) on `main` (Lead GO 2026-12-25 after rolltainer `F1 x2`, `RM-1 x3`, `RM-2`, `RM-3`, `RK-3`, and `person` rounds passed on `7559474`). `lifter_tim571_edge_1225` stays as an identical alias. `ideal`, `high`, and every other robot's `standard` remain bit-identical to `1938767`.
 - **Reproducible scripts & test worlds:**

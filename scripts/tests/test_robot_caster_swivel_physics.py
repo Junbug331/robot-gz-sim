@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live headless Gazebo Jetty DART verification of 4-corner swivel casters + 6-wheel traction on robots.
 
-Designed to run locally inside `rovifylab/gazebo_sim:e140ad2` (CPU headless, `--network=none`).
+Designed to run locally inside `ghcr.io/junbug331/gazebo_sim:e140ad2` (CPU headless, `--network=none`).
 Verifies on both `trolley_cart` (25 kg, r_drive=85.5 mm, r_caster=45 mm, lead=28 mm) and
 `lifter_amr` (138 kg, r_drive=50 mm, r_caster=30 mm, lead=18 mm):
   1. Forward drive: center drive wheels keep full traction (odo vs ground-truth travel < 4% error),

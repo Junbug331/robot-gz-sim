@@ -5,19 +5,19 @@
   - `scripts/checks/analyze_lifter_rig_1224.py` (Items 1–4 FIT `0..244.03 s` vs HOLDOUT `244.03..488.06 s`)
   - `scripts/checks/analyze_lifter_rig_1224_refinements.py` (Refinement (2) exact `cos(theta)/(1+k*r^2)` intensity inversion + Refinement (3) exact port of rolltainer `edge_on_wheel/lone_points.py` `1.02 m` turning-circle counter)
 - **Published `main` image (Part A — Lead GO):**
-  - `main @ 7ddb035` -> `rovifylab/gazebo_sim:7ddb035` and `rovifylab/gazebo_sim:release-20261225-7ddb035` (`sha256:e6cb338496e47bc3f14bc18f3f0fe5dd4cdd08e232fac3b1f571798eb75059bf`).
+  - `main @ 7ddb035` -> `ghcr.io/junbug331/gazebo_sim:7ddb035` and `ghcr.io/junbug331/gazebo_sim:release-20261225-7ddb035` (`sha256:e6cb338496e47bc3f14bc18f3f0fe5dd4cdd08e232fac3b1f571798eb75059bf`).
   - Contains ONLY `lifter_amr` `standard` updates (`wheel_state_rate_hz=50.0`, `wheel_vel_filter_tau_s=0.062`, `lidar_period_jitter_std_s=0.00191`, `imu_accel_noise_std_mps2=0.0048`, `imu_gyro_noise_std_rad_s=0.00045`) plus opt-in `worlds/rolltainer/rolltainer_real_rack_rig1224.sdf` (`--swivel-seed`, default `1224`).
   - **`:latest` stays on `40fb2b1`** until Lead GO after the rolltainer finish gate and film.
 - **Refined opt-in branch image (Part B — Refinements 1–3, all OFF by default):**
   - Branch: `feat/lifter-rig-realism-1224` (code/preset commit `6722f27`)
-  - Branch image: `rovifylab/gazebo_sim:lifter-rig-realism-1224-6722f27` (`sha256:0681b3af4a7fd1a72a3ff7ba9262f61d0ea676e2f71a81590ff74535425845e4`)
+  - Branch image: `ghcr.io/junbug331/gazebo_sim:lifter-rig-realism-1224-6722f27` (`sha256:0681b3af4a7fd1a72a3ff7ba9262f61d0ea676e2f71a81590ff74535425845e4`)
   - How to enable: `--realism lifter_rig_1224` (or individual launch arg `lidar_bounded_period_jitter:=true` on any of the 11 robot models).
 
 ---
 
 ## Part B Refinements (1)–(3): Real (FIT / HOLDOUT) vs OFF (`standard @ 7ddb035`) vs ON (`lifter_rig_1224 @ 6722f27`)
 
-Live headless Gazebo measurements on `rovifylab/gazebo_sim:lifter-rig-realism-1224-6722f27` (`seed=1224`, CPU swept LiDAR):
+Live headless Gazebo measurements on `ghcr.io/junbug331/gazebo_sim:lifter-rig-realism-1224-6722f27` (`seed=1224`, CPU swept LiDAR):
 - **OFF:** `lifter_amr` + `realism:=standard` (on `7ddb035` baseline: `bounded_period_jitter=false`, `normal_intensity=11800`, `phase_offset=14 ms`, `lone_ghost=0.0`) + `rolltainer_real_rack.sdf`
 - **ON:** `lifter_amr` + `realism:=lifter_rig_1224` (`bounded_period_jitter=true`, `normal_intensity=10755`, `phase_offset=9.22 ms`, `lone_ghost=0.0`) + `rolltainer_real_rack_rig1224.sdf` (`swivel_seed=1224`)
 

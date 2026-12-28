@@ -1036,7 +1036,7 @@ def main():
     ap.add_argument("--host-workspace", default="", help="Host workspace root mounted into --browser-container (default: parent of agent_drive root)")
     ap.add_argument("--container-workspace", default="/root/workspace")
     ap.add_argument("--binary", default="", help="Checkout-relative or absolute path to BUILD_ROS_GAZEBO_SIM=ON agent_drive_web_live (default: auto build_gazebo/ then build/)")
-    ap.add_argument("--image", default=None, help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local / rovifylab/gazebo_sim:latest auto-fallback)")
+    ap.add_argument("--image", default=None, help="Simulator Docker image tag (default: $GAZEBO_SIM_IMAGE or gazebo_sim:local / ghcr.io/junbug331/gazebo_sim:latest auto-fallback)")
     ap.add_argument("--web-image", default="rovifylab/agent_drive_dev:latest")
     ap.add_argument("--world", default="rolltainer_real_rack.sdf")
     ap.add_argument("--gpu", default="auto", choices=("cpu", "nvidia", "auto"))
