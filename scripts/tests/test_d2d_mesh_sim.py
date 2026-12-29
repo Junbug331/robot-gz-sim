@@ -202,6 +202,7 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
             "smart_cart_convoy_g2_corner90",
             "smart_cart_convoy_g3_three_stops",
             "smart_cart_convoy_g4_cutin",
+            "smart_cart_convoy_g4_cutin_closed12",
             "smart_cart_convoy_g6_three_turns60",
         )
         for stem in gate_stems:
@@ -236,17 +237,40 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
                 self.assertIn("crossing_person", model_names)
                 with open(sdf_path, encoding="utf-8") as fh:
                     sdf_text = fh.read()
-                self.assertIn("<trigger_robot_model>cart_0</trigger_robot_model>", sdf_text)
-                self.assertIn("<trigger_line_xy>11.50 2.50 11.50 -2.50</trigger_line_xy>", sdf_text)
+                self.assertIn("<trigger_robot_model>cart_1</trigger_robot_model>", sdf_text)
+                self.assertIn("<trigger_line_xy>0.37 2.50 0.37 -2.50</trigger_line_xy>", sdf_text)
                 self.assertIn("<trigger_line_crossing>true</trigger_line_crossing>", sdf_text)
                 self.assertIn("<trigger_line_side>positive</trigger_line_side>", sdf_text)
-                # Verify G4 crossing_person enters lane (y=-0.23) strictly behind cart_0 rear and ahead of cart_1 nose.
+                # Verify open 5.345 m gap behind cart_0 and west wall clear of cart_2 (-7.30).
+                spawns_by_name = {s["name"]: s for s in meta["convoy_spawns"]}
+                self.assertAlmostEqual(spawns_by_name["cart_0"]["x"], 0.00, places=2)
+                self.assertAlmostEqual(spawns_by_name["cart_1"]["x"], -6.15, places=2)
+                self.assertAlmostEqual(spawns_by_name["cart_2"]["x"], -7.30, places=2)
+                min_wall_x = min(v[0] for v in meta["outer_wall_verts_ccw"])
+                self.assertLessEqual(min_wall_x, -9.50)
+                # Verify cart_1 trigger nose is 3.40 m before cross_x=4.20, leaving >=2.0 m at 1.8 m/s
+                # when person's body enters strip (0.757 s), and cart_0 rear >= +0.50 m past cross_x.
                 cp = meta["crossing_person"]
-                t_enter = 0.94  # 1.12 m at 1.40 m/s with 2.5 m/s^2 accel
-                cart0_rear_at_enter = cp["trigger_line_x_m"] - 0.375 + 1.20 * t_enter
-                cart1_nose_at_enter = (cp["trigger_line_x_m"] - 0.375 - 1.30) + 1.20 * t_enter
-                self.assertGreater(cart0_rear_at_enter - cp["cross_x_m"], 0.35)
-                self.assertGreater(cp["cross_x_m"] - cart1_nose_at_enter, 0.70)
+                self.assertAlmostEqual(cp["cross_x_m"] - (cp["trigger_line_x_m"] + 0.43), 3.40, places=2)
+                t_enter = 0.757  # 0.62 m (y=-1.00 -> -0.38) at 1.20 m/s, 2.5 m/s^2 accel
+                cart1_margin_at_1p8 = (cp["cross_x_m"] - (cp["trigger_line_x_m"] + 0.43)) - 1.80 * t_enter
+                self.assertGreaterEqual(cart1_margin_at_1p8, 2.00)
+                dt_trig_1p8 = (cp["trigger_line_x_m"] - spawns_by_name["cart_1"]["x"]) / 1.80
+                cart0_rear_at_enter = 1.20 * (dt_trig_1p8 + t_enter) - 0.375
+                self.assertGreaterEqual(cart0_rear_at_enter - cp["cross_x_m"], 0.50)
+                # Crossing person stays >= 1.5 m clear of every static rack.
+                for wp in cp["waypoints"]:
+                    for obs in meta.get("obstacles", []):
+                        cx, cy = obs["center_xy"]
+                        sx, sy = obs["size_xy"]
+                        dx = max(0.0, abs(wp["x"] - cx) - sx / 2.0)
+                        dy = max(0.0, abs(wp["y"] - cy) - sy / 2.0)
+                        self.assertGreater(math.hypot(dx, dy), 1.50)
+            if stem == "smart_cart_convoy_g4_cutin_closed12":
+                self.assertIn("crossing_person", model_names)
+                with open(sdf_path, encoding="utf-8") as fh:
+                    sdf_text = fh.read()
+                self.assertIn("<trigger_robot_model>cart_0</trigger_robot_model>", sdf_text)
             if stem == "smart_cart_convoy_g6_three_turns60":
                 self.assertGreaterEqual(meta["worker"]["path_length_m"], 58.0)
                 self.assertEqual(meta["worker"]["turns"], ["left_90", "right_90", "left_90"])

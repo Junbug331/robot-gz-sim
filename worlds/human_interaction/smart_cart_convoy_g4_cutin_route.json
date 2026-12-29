@@ -1,7 +1,7 @@
 {
   "gate": "G4",
   "world": "human_interaction/smart_cart_convoy_g4_cutin.sdf",
-  "description": "G4: straight aisle at 1.2 m/s with visible crossing_person stepping into open gap between cart_0 and cart_1 for 3 s.",
+  "description": "G4: straight aisle at 1.2 m/s with 5.345 m open gap behind cart_0 (cart_1 at -6.15, cart_2 at -7.30); visible crossing_person at x=4.20 triggered by cart_1 (nose 3.40 m before x=4.20), stands 3 s, walks on.",
   "convoy_spawns": [
     {
       "name": "cart_0",
@@ -14,7 +14,7 @@
     {
       "name": "cart_1",
       "role": "follower",
-      "x": -1.15,
+      "x": -6.15,
       "y": 0.0,
       "z": 0.02,
       "yaw": 0.0
@@ -22,12 +22,13 @@
     {
       "name": "cart_2",
       "role": "follower",
-      "x": -2.3,
+      "x": -7.3,
       "y": 0.0,
       "z": 0.02,
       "yaw": 0.0
     }
   ],
+  "open_gap_behind_cart0_m": 5.345,
   "worker": {
     "model": "walking_worker",
     "truth_id": "convoy_worker",
@@ -53,30 +54,32 @@
     "model": "crossing_person",
     "truth_id": "convoy_cutin_bystander",
     "actor": "human_actor_worker_blue",
-    "trigger_robot_model": "cart_0",
-    "trigger_line_x_m": 11.5,
-    "cross_x_m": 11.8,
-    "start_y_m": -1.35,
+    "trigger_robot_model": "cart_1",
+    "trigger_line_x_m": 0.37,
+    "trigger_cart1_nose_x_m": 0.8,
+    "trigger_lead_distance_m": 3.4,
+    "cross_x_m": 4.2,
+    "start_y_m": -1.0,
     "stand_s": 3.0,
     "end_y_m": 1.85,
-    "speed_mps": 1.4,
+    "speed_mps": 1.2,
     "waypoints": [
       {
-        "x": 11.8,
-        "y": -1.35,
+        "x": 4.2,
+        "y": -1.0,
         "yaw": 1.5708,
         "hold_s": 0.0,
-        "speed_mps": 1.4
+        "speed_mps": 1.2
       },
       {
-        "x": 11.8,
+        "x": 4.2,
         "y": 0.0,
         "yaw": 1.5708,
         "hold_s": 3.0,
-        "speed_mps": 1.4
+        "speed_mps": 1.2
       },
       {
-        "x": 11.8,
+        "x": 4.2,
         "y": 1.85,
         "yaw": 1.5708,
         "hold_s": 600.0,
@@ -86,7 +89,7 @@
   },
   "outer_wall_verts_ccw": [
     [
-      -4.5,
+      -10.0,
       -2.6
     ],
     [
@@ -98,7 +101,7 @@
       2.6
     ],
     [
-      -4.5,
+      -10.0,
       2.6
     ]
   ],
@@ -106,7 +109,7 @@
     {
       "name": "south_rack_00",
       "center_xy": [
-        0.5,
+        -7.5,
         -2.12
       ],
       "size_xy": [
@@ -117,7 +120,7 @@
     {
       "name": "north_rack_00",
       "center_xy": [
-        0.95,
+        -7.05,
         2.12
       ],
       "size_xy": [
@@ -128,7 +131,7 @@
     {
       "name": "south_rack_01",
       "center_xy": [
-        4.5,
+        -3.5,
         -2.12
       ],
       "size_xy": [
@@ -139,7 +142,7 @@
     {
       "name": "north_rack_01",
       "center_xy": [
-        4.95,
+        -3.05,
         2.12
       ],
       "size_xy": [
@@ -150,7 +153,7 @@
     {
       "name": "pillar_s_01",
       "center_xy": [
-        6.35,
+        -1.65,
         -2.24
       ],
       "size_xy": [
@@ -161,7 +164,7 @@
     {
       "name": "south_rack_02",
       "center_xy": [
-        8.2,
+        0.2,
         -2.12
       ],
       "size_xy": [
@@ -172,7 +175,7 @@
     {
       "name": "north_rack_02",
       "center_xy": [
-        8.65,
+        0.65,
         2.12
       ],
       "size_xy": [
@@ -183,7 +186,7 @@
     {
       "name": "south_rack_03",
       "center_xy": [
-        15.5,
+        8.2,
         -2.12
       ],
       "size_xy": [
@@ -194,7 +197,7 @@
     {
       "name": "north_rack_03",
       "center_xy": [
-        15.95,
+        8.65,
         2.12
       ],
       "size_xy": [
@@ -205,7 +208,7 @@
     {
       "name": "pillar_s_03",
       "center_xy": [
-        17.35,
+        10.049999999999999,
         -2.24
       ],
       "size_xy": [
@@ -216,7 +219,7 @@
     {
       "name": "south_rack_04",
       "center_xy": [
-        19.5,
+        12.2,
         -2.12
       ],
       "size_xy": [
@@ -227,7 +230,7 @@
     {
       "name": "north_rack_04",
       "center_xy": [
-        19.95,
+        12.65,
         2.12
       ],
       "size_xy": [
@@ -238,7 +241,7 @@
     {
       "name": "south_rack_05",
       "center_xy": [
-        23.5,
+        16.2,
         -2.12
       ],
       "size_xy": [
@@ -249,7 +252,7 @@
     {
       "name": "north_rack_05",
       "center_xy": [
-        23.95,
+        16.65,
         2.12
       ],
       "size_xy": [
@@ -260,7 +263,7 @@
     {
       "name": "pillar_s_05",
       "center_xy": [
-        25.35,
+        18.05,
         -2.24
       ],
       "size_xy": [
@@ -271,7 +274,7 @@
     {
       "name": "south_rack_06",
       "center_xy": [
-        27.5,
+        20.2,
         -2.12
       ],
       "size_xy": [
@@ -282,7 +285,62 @@
     {
       "name": "north_rack_06",
       "center_xy": [
-        27.95,
+        20.65,
+        2.12
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    },
+    {
+      "name": "south_rack_07",
+      "center_xy": [
+        24.2,
+        -2.12
+      ],
+      "size_xy": [
+        1.55,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_07",
+      "center_xy": [
+        24.65,
+        2.12
+      ],
+      "size_xy": [
+        2.25,
+        0.65
+      ]
+    },
+    {
+      "name": "pillar_s_07",
+      "center_xy": [
+        26.05,
+        -2.24
+      ],
+      "size_xy": [
+        0.36,
+        0.36
+      ]
+    },
+    {
+      "name": "south_rack_08",
+      "center_xy": [
+        28.2,
+        -2.12
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_08",
+      "center_xy": [
+        28.65,
         2.12
       ],
       "size_xy": [

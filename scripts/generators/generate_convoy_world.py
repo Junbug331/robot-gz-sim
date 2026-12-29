@@ -6,8 +6,9 @@ Scenes generated (all share the 3-cart single-file spawn: cart_0 (0,0), cart_1 (
   - g1   (smart_cart_convoy_g1_straight25.sdf): 25 m straight at 1.2 m/s, worker stops (also used for G5 blackout)
   - g2   (smart_cart_convoy_g2_corner90.sdf): one 90-deg left corner between racks at 1.2/0.95 m/s
   - g3   (smart_cart_convoy_g3_three_stops.sdf): straight at 1.2 m/s with three 3 s stops
-  - g4   (smart_cart_convoy_g4_cutin.sdf): straight at 1.2 m/s; visible second person triggered by cart_0
-         steps into the open gap behind cart_0, stands 3 s on centerline, and walks on
+  - g4   (smart_cart_convoy_g4_cutin.sdf): straight at 1.2 m/s with 5.3 m open gap (cart_1 at -6.15, cart_2 at -7.30);
+         visible second person triggered by cart_1 (nose 3.4 m before x=4.20) steps in at 1.2 m/s, stands 3 s, walks on
+  - g4_closed12 (smart_cart_convoy_g4_cutin_closed12.sdf): informational closed-line 1.2 m/s variant (cart_0 trigger)
   - g6   (smart_cart_convoy_g6_three_turns60.sdf): ~60 m corridor with three 90-deg turns (left, right, left)
 """
 
@@ -565,23 +566,126 @@ def generate_g3_three_stops() -> tuple[str, dict]:
 
 
 def generate_g4_cutin() -> tuple[str, dict]:
-    """G4: straight aisle at 1.2 m/s; visible second person steps between cart_0 and cart_1, stands 3 s, walks on."""
+    """G4: straight aisle at 1.2 m/s; open ~5.3 m gap behind cart_0; crossing_person triggered by cart_1."""
     wname = "smart_cart_convoy_g4_cutin"
+    g4_spawns = (
+        {"name": "cart_0", "role": "lead", "x": 0.00, "y": 0.00, "z": 0.02, "yaw": 0.0},
+        {"name": "cart_1", "role": "follower", "x": -6.15, "y": 0.00, "z": 0.02, "yaw": 0.0},
+        {"name": "cart_2", "role": "follower", "x": -7.30, "y": 0.00, "z": 0.02, "yaw": 0.0},
+    )
+    verts = [(-10.00, -2.60), (32.50, -2.60), (32.50, 2.60), (-10.00, 2.60)]
+    worker_wps = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (27.55, 0.00, 0.0, 600.00, 1.20),
+    ]
+    # Crossing person waits visibly at (4.20, -1.00) (0.59 m body clearance outside cart_0 side -0.23).
+    # Triggered when cart_1 crosses x=+0.37 (cart_1 nose at +0.80 m, exact 3.40 m before x=4.20).
+    # Walks in at 1.20 m/s (2.5 m/s^2 accel): body enters strip (y_center=-0.38) in 0.757 s,
+    # leaving cart_1 >= 2.04 m at 1.8 m/s (2.49 m at 1.2 m/s) while cart_0 rear is >= +0.68 m past x=4.20.
+    bystander_wps = [
+        (4.20, -1.00, round(math.pi / 2.0, 4), 0.00, 1.20),
+        (4.20, 0.00, round(math.pi / 2.0, 4), 3.00, 1.20),
+        (4.20, 1.85, round(math.pi / 2.0, 4), 600.00, 1.20),
+    ]
+    # Keep a wide open alcove around x in [2.0, 6.4] so crossing_person starts and finishes in open space.
+    props, obs = _straight_corridor_racks(
+        [-7.5, -3.5, 0.2, 8.2, 12.2, 16.2, 20.2, 24.2, 28.2],
+        y_abs=2.12,
+        skip_south_range=(2.0, 6.4),
+        skip_north_range=(2.0, 6.4),
+    )
+    worker_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(worker_wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    bystander_xml = wfrs._render_realistic_person_xml(
+        "crossing_person",
+        (4.20, -1.00, 0.0, round(math.pi / 2.0, 4)),
+        tuple(bystander_wps),
+        actor_model_dir="human_actor_worker_blue",
+        speed_mps=1.20,
+        truth_id="convoy_cutin_bystander",
+        truth_role="bystander",
+        accel_mps2=2.5,
+        decel_mps2=2.5,
+        update_rate_hz=100.0,
+    )
+    bystander_xml = _inject_plugin_tags(
+        bystander_xml,
+        [
+            "<trigger_robot_model>cart_1</trigger_robot_model>",
+            "<trigger_line_xy>0.37 2.50 0.37 -2.50</trigger_line_xy>",
+            "<trigger_line_crossing>true</trigger_line_crossing>",
+            "<trigger_line_side>positive</trigger_line_side>",
+            "<trigger_min_sim_s>1.0</trigger_min_sim_s>",
+        ],
+    )
+    sdf = _wrap_convoy_world(
+        world_name=wname,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[("ceiling_main_vis", 11.25, 0.0, 42.7, 5.4)],
+        light_xy=[(x, 0.0) for x in (-6.5, 0.0, 6.5, 13.5, 20.5, 27.5)],
+        blob_xy=[(x, -0.6 if i % 2 == 0 else 0.6) for i, x in enumerate(range(-8, 31, 2))],
+        props_xml=props,
+        people_xml=[worker_xml, bystander_xml],
+    )
+    meta = {
+        "gate": "G4",
+        "world": f"human_interaction/{wname}.sdf",
+        "description": (
+            "G4: straight aisle at 1.2 m/s with 5.345 m open gap behind cart_0 (cart_1 at -6.15, cart_2 at -7.30); "
+            "visible crossing_person at x=4.20 triggered by cart_1 (nose 3.40 m before x=4.20), stands 3 s, walks on."
+        ),
+        "convoy_spawns": list(g4_spawns),
+        "open_gap_behind_cart0_m": 5.345,
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in worker_wps],
+        },
+        "crossing_person": {
+            "model": "crossing_person",
+            "truth_id": "convoy_cutin_bystander",
+            "actor": "human_actor_worker_blue",
+            "trigger_robot_model": "cart_1",
+            "trigger_line_x_m": 0.37,
+            "trigger_cart1_nose_x_m": 0.80,
+            "trigger_lead_distance_m": 3.40,
+            "cross_x_m": 4.20,
+            "start_y_m": -1.00,
+            "stand_s": 3.0,
+            "end_y_m": 1.85,
+            "speed_mps": 1.20,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in bystander_wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+def generate_g4_cutin_closed12() -> tuple[str, dict]:
+    """Informational closed-line 1.2 m/s cut-in variant (previous G4 layout, cart_0 trigger)."""
+    wname = "smart_cart_convoy_g4_cutin_closed12"
     verts = [(-4.50, -2.60), (32.50, -2.60), (32.50, 2.60), (-4.50, 2.60)]
     worker_wps = [
         (1.55, 0.00, 0.0, 4.00, 1.20),
         (27.55, 0.00, 0.0, 600.00, 1.20),
     ]
-    # Crossing person waits visibly in open south bay at (11.80, -1.35), clear of lane by 1.12 m.
-    # Triggered when cart_0 crosses x=11.50 (+X): enters y=-0.23 at t=0.94 s when cart_0 rear is at 12.25 m
-    # (+0.45 m past x=11.80) and cart_1 nose (1.3 m gap) is at ~10.95 m (+0.85 m behind), stands 3.0 s on y=0.0,
-    # then walks on to (11.80, +1.85).
     bystander_wps = [
         (11.80, -1.35, round(math.pi / 2.0, 4), 0.00, 1.40),
         (11.80, 0.00, round(math.pi / 2.0, 4), 3.00, 1.40),
         (11.80, 1.85, round(math.pi / 2.0, 4), 600.00, 1.20),
     ]
-    # Keep a wide rack alcove around x in [10.0, 13.6] so crossing_person starts and finishes in open space.
     props, obs = _straight_corridor_racks(
         [0.5, 4.5, 8.2, 15.5, 19.5, 23.5, 27.5],
         y_abs=2.12,
@@ -632,9 +736,9 @@ def generate_g4_cutin() -> tuple[str, dict]:
         people_xml=[worker_xml, bystander_xml],
     )
     meta = {
-        "gate": "G4",
+        "gate": "G4_CLOSED12_INFO",
         "world": f"human_interaction/{wname}.sdf",
-        "description": "G4: straight aisle at 1.2 m/s with visible crossing_person stepping into open gap between cart_0 and cart_1 for 3 s.",
+        "description": "Informational closed-line 1.2 m/s cut-in variant (previous G4 layout, cart_0 trigger).",
         "convoy_spawns": list(CONVOY_SPAWNS),
         "worker": {
             "model": "walking_worker",
@@ -791,6 +895,7 @@ SCENE_BUILDERS = {
     "g2": ("smart_cart_convoy_g2_corner90", generate_g2_corner90),
     "g3": ("smart_cart_convoy_g3_three_stops", generate_g3_three_stops),
     "g4": ("smart_cart_convoy_g4_cutin", generate_g4_cutin),
+    "g4_closed12": ("smart_cart_convoy_g4_cutin_closed12", generate_g4_cutin_closed12),
     "g6": ("smart_cart_convoy_g6_three_turns60", generate_g6_three_turns60),
 }
 
