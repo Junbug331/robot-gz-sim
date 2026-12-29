@@ -24,6 +24,7 @@ init_sim_defaults() {
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
     DISABLE_CAMERA_0=0
+    CASTER_SWIVEL_PROFILE="${GAZEBO_SIM_CASTER_SWIVEL_PROFILE:-fitted_uniform}"
     WRIST_CAMERA_MODEL=""
     LIDAR_BACKEND="swept"
     NATIVE_LIDAR_IPC=0
@@ -126,6 +127,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
+  --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms) or loose_spread_est (opt-in estimate)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
@@ -219,6 +221,7 @@ parse_sim_args() {
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
+            --caster-swivel-profile) require_arg "$1" "${2:-}"; CASTER_SWIVEL_PROFILE="${2,,}"; shift 2 ;;
             --wrist-camera) require_arg "$1" "${2:-}"; WRIST_CAMERA_MODEL="${2,,}"; shift 2 ;;
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
             --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;
@@ -421,6 +424,13 @@ validate_sim_args() {
             ENABLE_SIM_CLOCK=1
         fi
     fi
+    case "${CASTER_SWIVEL_PROFILE}" in
+        fitted_uniform|loose_spread_est) ;;
+        *)
+            echo "[run_gazebo_sim] REFUSED: unsupported --caster-swivel-profile '${CASTER_SWIVEL_PROFILE}' (expected fitted_uniform|loose_spread_est)" >&2
+            exit 2
+            ;;
+    esac
     if [ "$ENABLE_GPU_DEPTH" -eq 1 ] && [ "$ENABLE_DEPTH" -eq 0 ]; then
         echo "[run_gazebo_sim] REFUSED: --enable-gpu-depth conflicts with enable_depth:=false" >&2; exit 2
     fi

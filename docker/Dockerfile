@@ -311,6 +311,7 @@ COPY scripts/checks/check_world_primitives.py /opt/gazebo_sim/scripts/check_worl
 COPY scripts/generators/generate_world_map.py /opt/gazebo_sim/scripts/generate_world_map.py
 COPY scripts/generators/simplify_jetty_collisions.py /opt/gazebo_sim/scripts/simplify_jetty_collisions.py
 COPY scripts/runtime/export_occupancy_grid.py /opt/gazebo_sim/scripts/export_occupancy_grid.py
+COPY scripts/runtime/apply_caster_swivel_profile.py /opt/gazebo_sim/scripts/apply_caster_swivel_profile.py
 COPY docker/entrypoint.sh /usr/local/bin/gazebo_sim_entrypoint.sh
 COPY docker/container_launch.sh /usr/local/bin/gazebo_sim_container_launch.sh
 COPY scripts/runtime/pid_guard.sh /usr/local/bin/pid_guard.sh
@@ -326,6 +327,7 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
         /opt/gazebo_sim/scripts/generate_world_map.py \
         /opt/gazebo_sim/scripts/simplify_jetty_collisions.py \
         /opt/gazebo_sim/scripts/export_occupancy_grid.py \
+        /opt/gazebo_sim/scripts/apply_caster_swivel_profile.py \
         /opt/gazebo_sim/examples/ros2_probe/ros2_sample_probe.py \
         /opt/gazebo_sim/examples/python_prototype/smart_cart_follow_proto.py \
         /opt/gazebo_sim/examples/python_prototype/surge_nav_proto.py \

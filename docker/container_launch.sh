@@ -29,6 +29,17 @@ resolve_container_world() {
     printf '%s\n' "$w"
 }
 WORLD="$(resolve_container_world "$WORLD")"
+CASTER_SWIVEL_PROFILE="${GAZEBO_SIM_CASTER_SWIVEL_PROFILE:-fitted_uniform}"
+if [ "$CASTER_SWIVEL_PROFILE" != "fitted_uniform" ]; then
+    _CSP_SCRIPT="/opt/gazebo_sim/scripts/apply_caster_swivel_profile.py"
+    if [ ! -f "$_CSP_SCRIPT" ]; then
+        echo "SIM_FAIL[CASTER_PROFILE]: missing ${_CSP_SCRIPT} for profile=${CASTER_SWIVEL_PROFILE}" >&2
+        exit 2
+    fi
+    _CSP_WORLD="/tmp/gazebo_world_caster_profile_$$.sdf"
+    python3 -B "$_CSP_SCRIPT" --in "$WORLD" --out "$_CSP_WORLD" --profile "$CASTER_SWIVEL_PROFILE"
+    WORLD="$_CSP_WORLD"
+fi
 ROBOT="${GAZEBO_SIM_ROBOT:-generic_diff_drive}"
 EXPOSE_GT="${GAZEBO_SIM_EXPOSE_GT:-0}"
 ENABLE_ARM="${GAZEBO_SIM_ENABLE_ARM:-0}"

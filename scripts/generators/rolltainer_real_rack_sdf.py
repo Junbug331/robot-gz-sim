@@ -63,25 +63,35 @@ _CASTER_SIGNS = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 # contact band (caster_i_wheel_col, r=wr) plus a 1 mm recessed full-width carcass shoulder
 # (caster_i_tire_shoulder_col, r=wr-1mm) yields realistic PU patch spin resistance natively in DART
 # while preserving exact outer radius, full tire width for LiDAR/side hits, and <torsional> metadata.
-# Kingpin Coulomb friction and viscous damping fitted to real 12-18 hanging-carry recordings
-# (071643Z load A: 4..44 deg; 072346Z load C: 18..104 deg; Rolltainer real loads: 6..200 deg)
-# with natural per-caster bearing spread across corners: 2 freer casters swing under gentle/brisk
-# turns (exercising hanging caster swing tracking) while 2 stiffer casters stay quiet (~4..25 deg),
-# avoiding both artificial zero-motion lock and all-four runaway spin while keeping floor-trailing
-# alignment <= 0.3 deg.
-SWIVEL_DAMPING_PER_CASTER_NMS = (0.012, 0.020, 0.035, 0.045)
-SWIVEL_FRICTION_PER_CASTER_NM = (0.004, 0.006, 0.012, 0.018)
-SWIVEL_DAMPING_NMS = 0.028
-SWIVEL_FRICTION_NM = 0.0100
+# Kingpin Coulomb friction (0.018 N*m) and viscous damping (0.040 N*m*s/rad) are the default
+# fitted_uniform baseline from 1cb7cee (real 12-18 hanging-carry recordings 071643Z / 072346Z)
+# while keeping floor-trailing alignment <= 0.3 deg.
+# Opt-in loose_spread_est is an estimated per-caster spread (not yet fitted per corner) selectable
+# at launch time via --caster-swivel-profile loose_spread_est without shifting default baselines.
+SWIVEL_DAMPING_NMS = 0.040
+SWIVEL_FRICTION_NM = 0.018
+CASTER_SWIVEL_PROFILE_DEFAULT = "fitted_uniform"
+CASTER_SWIVEL_PROFILES: dict[str, tuple[tuple[float, float, float, float], tuple[float, float, float, float]]] = {
+    "fitted_uniform": (
+        (0.040, 0.040, 0.040, 0.040),
+        (0.018, 0.018, 0.018, 0.018),
+    ),
+    "loose_spread_est": (
+        (0.012, 0.020, 0.035, 0.045),
+        (0.004, 0.006, 0.012, 0.018),
+    ),
+}
+SWIVEL_DAMPING_PER_CASTER_NMS = CASTER_SWIVEL_PROFILES["loose_spread_est"][0]
+SWIVEL_FRICTION_PER_CASTER_NM = CASTER_SWIVEL_PROFILES["loose_spread_est"][1]
 
 
-def caster_swivel_dynamics(idx: int) -> tuple[float, float]:
-    """Return per-caster (damping_nms, friction_nm) for swivel caster index idx."""
-    n = len(SWIVEL_DAMPING_PER_CASTER_NMS)
-    return (
-        SWIVEL_DAMPING_PER_CASTER_NMS[idx % n],
-        SWIVEL_FRICTION_PER_CASTER_NM[idx % n],
-    )
+def caster_swivel_dynamics(idx: int, profile: str = CASTER_SWIVEL_PROFILE_DEFAULT) -> tuple[float, float]:
+    """Return per-caster (damping_nms, friction_nm) for swivel caster index idx and profile."""
+    if profile not in CASTER_SWIVEL_PROFILES:
+        raise ValueError(f"unknown caster_swivel_profile {profile!r}; allowed: {', '.join(CASTER_SWIVEL_PROFILES)}")
+    damps, frics = CASTER_SWIVEL_PROFILES[profile]
+    n = len(damps)
+    return (damps[idx % n], frics[idx % n])
 WHEEL_DAMPING_NMS = 0.01
 WHEEL_FRICTION_NM = 0.015
 WHEEL_CONTACT_MU = 0.85
@@ -349,6 +359,7 @@ def render_real_rack_model_xml(
     frame_contact_mu: float = 1.4,
     brake_lug_casters: tuple[int, ...] | list[int] | None = None,
     caster_profile: str = "legacy",
+    caster_swivel_profile: str = CASTER_SWIVEL_PROFILE_DEFAULT,
 ) -> str:
     """Render the dynamic <model name='rolltainer_0'> XML for the real divider rack cart."""
     for name, val in (
@@ -479,7 +490,7 @@ def render_real_rack_model_xml(
         wh_x = cx - off * math.cos(syaw)
         wh_y = cy - off * math.sin(syaw)
         wh_z = wr
-        sw_damp, sw_fric = caster_swivel_dynamics(idx)
+        sw_damp, sw_fric = caster_swivel_dynamics(idx, profile=caster_swivel_profile)
         swivel_axis_xml = (
             f"""      <axis>
         <xyz>0 0 1</xyz>
@@ -726,6 +737,7 @@ def render_real_rack_world_sdf(
     world_name: str = "rolltainer_pick",
     brake_lug_casters: tuple[int, ...] | list[int] | None = None,
     caster_profile: str = "legacy",
+    caster_swivel_profile: str = CASTER_SWIVEL_PROFILE_DEFAULT,
 ) -> str:
     """Wrap the dynamic real_rack rolltainer model in the asymmetric 12 x 10 m Gazebo Jetty hall."""
     if len(robot_spawn_xyz) != 3 or any(not math.isfinite(float(v)) for v in robot_spawn_xyz):
@@ -739,6 +751,7 @@ def render_real_rack_world_sdf(
         caster_z_offset_m=caster_z_offset_m, swivel_yaws_rad=swivel_yaws_rad,
         swivel_pattern=swivel_pattern, swivel_seed=swivel_seed, check_meshes=check_meshes,
         brake_lug_casters=brake_lug_casters, caster_profile=caster_profile,
+        caster_swivel_profile=caster_swivel_profile,
     )
     sx, sy, sz = (float(v) for v in robot_spawn_xyz)
     pose_comment = (

@@ -46,6 +46,7 @@ init_robot_defaults() {
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
     DISABLE_CAMERA_0=0
+    CASTER_SWIVEL_PROFILE=""
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
     DEPTH_MODE="auto"
@@ -200,6 +201,7 @@ parse_robot_args() {
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
+            --caster-swivel-profile) require_val "$@"; CASTER_SWIVEL_PROFILE="${2,,}"; shift 2 ;;
             --camera-width) require_val "$@"; CAMERA_WIDTH="$2"; shift 2 ;;
             --camera-height) require_val "$@"; CAMERA_HEIGHT="$2"; shift 2 ;;
             --camera-fps) require_val "$@"; CAMERA_FPS="$2"; shift 2 ;;

@@ -183,7 +183,7 @@ print(max(4, int(math.ceil(t * 4.0))))
                 "$MODULE_VERSION" "$EXPECTED_PROTOCOL_VERSION" "$ROS_DOMAIN_ID_ARG" "$CONTAINER_NAME" "$CONTAINER_ID" "$RUN_ID" > "${READY_FILE}.tmp.$$"
             mv "${READY_FILE}.tmp.$$" "$READY_FILE"
         fi
-        echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} mode=${MODE} transport=ros2 realism=${REALISM_PRESET} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} network=host(localhost-dds)"
+        echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} mode=${MODE} transport=ros2 realism=${REALISM_PRESET} caster_swivel_profile=${CASTER_SWIVEL_PROFILE} ros_domain_id=${ROS_DOMAIN_ID_ARG} gpu=${RESOLVED_GPU} network=host(localhost-dds)"
         return 0
     fi
 
@@ -340,5 +340,5 @@ print(max(100, int(math.ceil(t * 10.0))))
         exit 0
     fi
 
-    echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} slot=${SIM_SLOT} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} lidar_backend=${LIDAR_BACKEND} ports=${HOST_PORTS_CSV} network=${DOCKER_NET_ARG#--network=}"
+    echo "GAZEBO_SIM_RUNNING: container=${CONTAINER_NAME} container_id=${CONTAINER_ID} slot=${SIM_SLOT} mode=${MODE} transport=${TRANSPORT_MODE} realism=${REALISM_PRESET} caster_swivel_profile=${CASTER_SWIVEL_PROFILE} gpu=${RESOLVED_GPU} docker_gpu_mode=${GPU_DOCKER_MODE:-none} lidar_backend=${LIDAR_BACKEND} ports=${HOST_PORTS_CSV} network=${DOCKER_NET_ARG#--network=}"
 }

@@ -404,27 +404,42 @@ def run_all_physics_checks() -> tuple[dict[str, dict], list[str]]:
             if abs(lead - SWIVEL_OFFSET_M) > 0.002:
                 failures.append(f"{label}: caster {idx} lead {lead} m drifted from {SWIVEL_OFFSET_M} m")
 
-    # 9. Hanging-caster turning (lifted off floor, +/-1.0 rad/s alternating turns; matches real 12-18 recordings
-    #    where looser casters swing realistically 30..200 deg while stiffer casters stay quiet, neither
-    #    artificially frozen at 0 deg nor spinning wildly at >100 deg/s across all four corners).
-    r_hang = _run_hanging_turn_trial(
-        "real_rack_hanging_turn",
+    # 9. Hanging-caster turning on default fitted_uniform (1cb7cee 0.018/0.040 baseline) and opt-in loose_spread_est.
+    r_hang_def = _run_hanging_turn_trial(
+        "real_rack_hanging_turn_fitted_uniform",
         rr.render_real_rack_world_sdf(
-            "hang_turn",
-            "hanging caster turn verification",
+            "hang_turn_default",
+            "hanging caster turn baseline (fitted_uniform)",
             0.0,
             0.0,
             math.pi / 2.0,
             swivel_pattern="mixed",
+            caster_swivel_profile="fitted_uniform",
+        ),
+    )
+    results[r_hang_def["label"]] = r_hang_def
+    if max(r_hang_def["swivel_range_deg"]) > 200.0:
+        failures.append(f"hanging_turn_default: runaway spin {r_hang_def['swivel_range_deg']} > 200 deg")
+
+    r_hang = _run_hanging_turn_trial(
+        "real_rack_hanging_turn_loose_spread_est",
+        rr.render_real_rack_world_sdf(
+            "hang_turn_loose",
+            "hanging caster turn opt-in verification (loose_spread_est)",
+            0.0,
+            0.0,
+            math.pi / 2.0,
+            swivel_pattern="mixed",
+            caster_swivel_profile="loose_spread_est",
         ),
     )
     results[r_hang["label"]] = r_hang
     if max(r_hang["swivel_range_deg"]) < 25.0:
-        failures.append(f"hanging_turn: casters frozen, max swivel range {r_hang['swivel_range_deg']} < 25 deg")
+        failures.append(f"hanging_turn_loose: casters frozen, max swivel range {r_hang['swivel_range_deg']} < 25 deg")
     if max(r_hang["swivel_range_deg"]) > 200.0:
-        failures.append(f"hanging_turn: max swivel range {r_hang['swivel_range_deg']} > 200 deg")
+        failures.append(f"hanging_turn_loose: max swivel range {r_hang['swivel_range_deg']} > 200 deg")
     if max(r_hang["p99_speed_degps"]) > 95.0:
-        failures.append(f"hanging_turn: max p99 swivel speed {r_hang['p99_speed_degps']} > 95 deg/s")
+        failures.append(f"hanging_turn_loose: max p99 swivel speed {r_hang['p99_speed_degps']} > 95 deg/s")
 
     return results, failures
 

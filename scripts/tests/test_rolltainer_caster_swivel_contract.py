@@ -20,15 +20,17 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPTS_ROOT = SCRIPT_DIR.parent
 CHECKS_DIR = SCRIPTS_ROOT / "checks"
 GENERATORS_DIR = SCRIPTS_ROOT / "generators"
+RUNTIME_DIR = SCRIPTS_ROOT / "runtime"
 MODULE_ROOT = SCRIPTS_ROOT.parent
 ROLLTAINER_WORLDS_DIR = MODULE_ROOT / "worlds" / "rolltainer"
 CP_WORLDS_DIR = MODULE_ROOT / "worlds" / "cp_on_cells"
 WAREHOUSE_WORLD = MODULE_ROOT / "worlds" / "warehouse" / "warehouse.sdf"
 
-for _p in (str(CHECKS_DIR), str(GENERATORS_DIR)):
+for _p in (str(CHECKS_DIR), str(GENERATORS_DIR), str(RUNTIME_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import apply_caster_swivel_profile as acsp  # noqa: E402
 import check_world_primitives  # noqa: E402
 import rolltainer_catalog_presets as rcp  # noqa: E402
 import rolltainer_real_rack_sdf as rr  # noqa: E402
@@ -107,10 +109,8 @@ class RolltainerCasterSwivelContractTests(unittest.TestCase):
                     self.assertGreaterEqual(high, 1e15, f"{tag}:{jname} must allow unlimited 360-deg yaw")
                     damp = float(j.findtext("./axis/dynamics/damping"))
                     fric = float(j.findtext("./axis/dynamics/friction"))
-                    self.assertGreaterEqual(damp, 0.012, f"{tag}:{jname}")
-                    self.assertLessEqual(damp, 0.25, f"{tag}:{jname}")
-                    self.assertGreaterEqual(fric, 0.004, f"{tag}:{jname}")
-                    self.assertLessEqual(fric, 0.10, f"{tag}:{jname}")
+                    self.assertAlmostEqual(damp, 0.040, places=6, msg=f"{tag}:{jname} default must stay 1cb7cee 0.040")
+                    self.assertAlmostEqual(fric, 0.018, places=6, msg=f"{tag}:{jname} default must stay 1cb7cee 0.018")
 
                     # Verify positive trailing lead between swivel link and child wheel link.
                     sw_link = links[j.findtext("./child").strip()]
@@ -213,6 +213,27 @@ class RolltainerCasterSwivelContractTests(unittest.TestCase):
                 self.assertGreaterEqual(wc, 0.0035, name)
                 self.assertLessEqual(wc, 0.0060, name)
                 self.assertLess(wc, c.wheel_width_m * 0.25 + 1e-9, name)
+
+    def test_opt_in_caster_swivel_profile_rewriter_contract(self) -> None:
+        src = (ROLLTAINER_WORLDS_DIR / "rolltainer_real_rack.sdf").read_text(encoding="utf-8")
+        same, n_same = acsp.apply_profile_to_sdf_text(src, "fitted_uniform")
+        self.assertEqual(n_same, 0)
+        self.assertEqual(same, src)
+
+        loose, n_loose = acsp.apply_profile_to_sdf_text(src, "loose_spread_est")
+        self.assertEqual(n_loose, 4)
+        root = ET.fromstring(loose)
+        cart = root.find(".//world/model[@name='rolltainer_0']")
+        self.assertIsNotNone(cart)
+        expected_damps = (0.012, 0.020, 0.035, 0.045)
+        expected_frics = (0.004, 0.006, 0.012, 0.018)
+        for idx in range(4):
+            j = cart.find(f"./joint[@name='caster_{idx}_swivel_joint']")
+            self.assertAlmostEqual(float(j.findtext("./axis/dynamics/damping")), expected_damps[idx], places=6)
+            self.assertAlmostEqual(float(j.findtext("./axis/dynamics/friction")), expected_frics[idx], places=6)
+
+        with self.assertRaises(ValueError):
+            acsp.apply_profile_to_sdf_text(src, "nonexistent_profile")
 
 
 if __name__ == "__main__":
