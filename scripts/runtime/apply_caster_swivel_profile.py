@@ -8,55 +8,44 @@ Profiles:
 - `loose_spread_est`: opt-in estimated per-caster bearing spread on vertical axes.
 - `fitted_c_1229`: opt-in per-corner hanging-caster fit from real recording C
   (`casters_raw_C.csv`, judged once on `HELD_BACK_casters_raw_A.csv`): two free
-  unloaded bearings (0.00458 Nm / 0.00975 Nms) with 0.80 deg and 0.61 deg kingpin
-  cant, plus two stiff bearings (0.080 Nm / 0.080 Nms) on vertical axes.
+  unloaded bearings (0.00458 Nm / 0.00975 Nms) + two stiff bearings (0.080 Nm /
+  0.080 Nms) on strictly vertical (0, 0, 1) axes (zero floor tripod liftoff),
+  plus `libCasterCantTorquePlugin.so` applying the fitted 0.80 deg / 0.61 deg
+  gravity cant restoring torque on free corners 0 & 1.
 """
 from __future__ import annotations
 
 import argparse
-import math
 import re
 import sys
 from pathlib import Path
 
-
-def _cant_axis(tilt_deg: float, dir_deg: float) -> tuple[float, float, float]:
-    b = math.radians(tilt_deg)
-    d = math.radians(dir_deg)
-    return (
-        round(math.sin(b) * math.cos(d), 6),
-        round(math.sin(b) * math.sin(d), 6),
-        round(math.cos(b), 6),
-    )
-
-
-# Each profile maps to: (damping_nms[4], friction_nm[4], axis_xyz[4])
+# Each profile maps to: (damping_nms[4], friction_nm[4], cant_specs)
+# where cant_specs is a tuple of (joint_idx, ml_kgm, tilt_deg, dir_deg).
 PROFILES: dict[
     str,
     tuple[
         tuple[float, float, float, float],
         tuple[float, float, float, float],
-        tuple[tuple[float, float, float], ...],
+        tuple[tuple[int, float, float, float], ...],
     ],
 ] = {
     "fitted_uniform": (
         (0.040, 0.040, 0.040, 0.040),
         (0.018, 0.018, 0.018, 0.018),
-        ((0.0, 0.0, 1.0),) * 4,
+        (),
     ),
     "loose_spread_est": (
         (0.012, 0.020, 0.035, 0.045),
         (0.004, 0.006, 0.012, 0.018),
-        ((0.0, 0.0, 1.0),) * 4,
+        (),
     ),
     "fitted_c_1229": (
         (0.00975, 0.00975, 0.080, 0.080),
         (0.00458, 0.00458, 0.080, 0.080),
         (
-            _cant_axis(0.80, 145.1),
-            _cant_axis(0.61, 56.3),
-            (0.0, 0.0, 1.0),
-            (0.0, 0.0, 1.0),
+            (0, 0.03375, 0.80, 145.1),
+            (1, 0.03375, 0.61, 56.3),
         ),
     ),
 }
@@ -69,22 +58,25 @@ _DYN_RE = re.compile(
     r"(<dynamics>\s*<damping>)([^<]+)(</damping>\s*<friction>)([^<]+)(</friction>\s*</dynamics>)",
     re.S,
 )
-_XYZ_RE = re.compile(r"(<axis>\s*<xyz>)([^<]+)(</xyz>)", re.S)
-_WHEEL_COL_RE = re.compile(
-    r'(<collision\b[^>]*\bname="caster_\d+_wheel_col"[^>]*>)(.*?)(</collision>)',
-    re.S,
-)
-_KPKD_RE = re.compile(
-    r"(<kp>)([^<]+)(</kp>\s*<kd>)([^<]+)(</kd>)",
+_ROLLTAINER_MODEL_RE = re.compile(
+    r'(<model\b[^>]*\bname="rolltainer_[^"]*"[^>]*>)(.*?)(</model>)',
     re.S,
 )
 
-# Opt-in canted kingpin profiles swing wheel height by L*sin(0.80 deg) = 0.63 mm;
-# realistic PU-tire + rack-frame vertical compliance (kp=65000 N/m -> ~1.7 mm under 110 N)
-# keeps all 4 wheels planted on a flat floor without tripod liftoff of the opposite corner.
-PROFILE_WHEEL_CONTACT_KPKD: dict[str, tuple[float, float]] = {
-    "fitted_c_1229": (65000.0, 500.0),
-}
+
+def render_cant_plugin_xml(cant_specs: tuple[tuple[int, float, float, float], ...]) -> str:
+    if not cant_specs:
+        return ""
+    lines = [
+        '      <plugin filename="libCasterCantTorquePlugin.so" name="gazebo_sim::CasterCantTorquePlugin">'
+    ]
+    for idx, ml_kgm, tilt_deg, dir_deg in cant_specs:
+        lines.append(
+            f'        <caster joint="caster_{idx}_swivel_joint" ml_kgm="{ml_kgm:g}" '
+            f'tilt_deg="{tilt_deg:g}" dir_deg="{dir_deg:g}"/>'
+        )
+    lines.append("      </plugin>")
+    return "\n" + "\n".join(lines) + "\n    "
 
 
 def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
@@ -93,7 +85,7 @@ def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
     if profile == "fitted_uniform":
         return sdf_text, 0
 
-    damps, frics, axes = PROFILES[profile]
+    damps, frics, cant_specs = PROFILES[profile]
     updated = 0
 
     def _replace_joint(m: re.Match[str]) -> str:
@@ -102,23 +94,21 @@ def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
         idx = int(idx_s) % len(damps)
         d_val = f"{damps[idx]:g}"
         f_val = f"{frics[idx]:g}"
-        ax = axes[idx]
-        xyz_val = f"{ax[0]:g} {ax[1]:g} {ax[2]:g}"
         new_body, n_d = _DYN_RE.subn(rf"\g<1>{d_val}\g<3>{f_val}\g<5>", body, count=1)
-        new_body, _ = _XYZ_RE.subn(rf"\g<1>{xyz_val}\g<3>", new_body, count=1)
         updated += n_d
         return head + new_body + tail
 
     out_text = _JOINT_RE.sub(_replace_joint, sdf_text)
-    if profile in PROFILE_WHEEL_CONTACT_KPKD:
-        kp_val, kd_val = PROFILE_WHEEL_CONTACT_KPKD[profile]
+    if cant_specs:
+        plug_xml = render_cant_plugin_xml(cant_specs)
 
-        def _replace_wheel_col(m: re.Match[str]) -> str:
+        def _inject_plugin(m: re.Match[str]) -> str:
             head, body, tail = m.group(1), m.group(2), m.group(3)
-            new_body, _ = _KPKD_RE.subn(rf"\g<1>{kp_val:g}\g<3>{kd_val:g}\g<5>", body, count=1)
-            return head + new_body + tail
+            if "libCasterCantTorquePlugin.so" in body or "caster_0_swivel_joint" not in body:
+                return m.group(0)
+            return head + body.rstrip() + plug_xml + tail
 
-        out_text = _WHEEL_COL_RE.sub(_replace_wheel_col, out_text)
+        out_text = _ROLLTAINER_MODEL_RE.sub(_inject_plugin, out_text)
     return out_text, updated
 
 

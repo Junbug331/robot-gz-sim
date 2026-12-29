@@ -234,6 +234,8 @@ class RolltainerCasterSwivelContractTests(unittest.TestCase):
 
         fitted_c, n_fc = acsp.apply_profile_to_sdf_text(src, "fitted_c_1229")
         self.assertEqual(n_fc, 4)
+        self.assertIn("libCasterCantTorquePlugin.so", fitted_c)
+        self.assertNotIn("libCasterCantTorquePlugin.so", same)
         root_fc = ET.fromstring(fitted_c)
         cart_fc = root_fc.find(".//world/model[@name='rolltainer_0']")
         self.assertIsNotNone(cart_fc)
@@ -244,11 +246,7 @@ class RolltainerCasterSwivelContractTests(unittest.TestCase):
             self.assertAlmostEqual(float(j.findtext("./axis/dynamics/damping")), fc_damps[idx], places=6)
             self.assertAlmostEqual(float(j.findtext("./axis/dynamics/friction")), fc_frics[idx], places=6)
             ax = [float(v) for v in j.findtext("./axis/xyz").split()]
-            self.assertAlmostEqual(math.sqrt(sum(v * v for v in ax)), 1.0, places=5)
-            if idx < 2:
-                self.assertGreater(math.hypot(ax[0], ax[1]), 0.008)
-            else:
-                self.assertEqual(ax, [0.0, 0.0, 1.0])
+            self.assertEqual(ax, [0.0, 0.0, 1.0])
 
         with self.assertRaises(ValueError):
             acsp.apply_profile_to_sdf_text(src, "nonexistent_profile")

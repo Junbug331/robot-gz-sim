@@ -116,6 +116,13 @@ gazebo_sim_add_plugin(FisheyeCameraPlugin
         gz-msgs::gz-msgs sdformat::sdformat spdlog::spdlog
 )
 
+gazebo_sim_add_plugin(CasterCantTorquePlugin
+    SOURCES caster_cant/CasterCantTorquePlugin.cpp
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register sdformat::sdformat
+)
+
 gazebo_sim_add_plugin(ContactMonitorPlugin
     SOURCES contact_monitor/ContactMonitorPlugin.cpp
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/contact_monitor
@@ -534,6 +541,16 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_plugin_edge_fixes PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_plugin_edge_fixes COMMAND test_plugin_edge_fixes)
+
+    add_executable(test_caster_cant_torque
+        tests/test_caster_cant_torque.cpp
+    )
+    target_link_libraries(test_caster_cant_torque PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_caster_cant_torque PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_caster_cant_torque COMMAND test_caster_cant_torque)
 
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp

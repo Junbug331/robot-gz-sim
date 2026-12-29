@@ -519,10 +519,9 @@ def render_real_rack_model_xml(
         wh_y = cy - off * math.sin(syaw)
         wh_z = wr
         sw_damp, sw_fric = caster_swivel_dynamics(idx, profile=caster_swivel_profile)
-        ax_x, ax_y, ax_z = caster_swivel_axis_xyz(idx, profile=caster_swivel_profile)
         swivel_axis_xml = (
             f"""      <axis>
-        <xyz>{ax_x:g} {ax_y:g} {ax_z:g}</xyz>
+        <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
         <dynamics><damping>{sw_damp:g}</damping><friction>{sw_fric:g}</friction></dynamics>
       </axis>"""
@@ -530,9 +529,7 @@ def render_real_rack_model_xml(
             else ""
         )
         wheel_cols_xml = render_caster_wheel_collisions_xml(
-            idx, wr, cart.wheel_tread_w_m, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4),
-            kp=(65000.0 if caster_swivel_profile == "fitted_c_1229" else WHEEL_CONTACT_KP),
-            kd=(500.0 if caster_swivel_profile == "fitted_c_1229" else WHEEL_CONTACT_KD),
+            idx, wr, cart.wheel_tread_w_m, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4)
         )
         brake_lug_xml = (
             f"""
@@ -730,6 +727,15 @@ def render_real_rack_model_xml(
     else:
         frame_visuals_xml = f"{_rack_parametric_visuals(cart)}\n{dividers_xml}"
 
+    cant_plugin_xml = ""
+    if caster_swivel_profile == "fitted_c_1229" and cart.all_swivel:
+        cant_plugin_xml = (
+            '\n      <plugin filename="libCasterCantTorquePlugin.so" name="gazebo_sim::CasterCantTorquePlugin">\n'
+            '        <caster joint="caster_0_swivel_joint" ml_kgm="0.03375" tilt_deg="0.8" dir_deg="145.1"/>\n'
+            '        <caster joint="caster_1_swivel_joint" ml_kgm="0.03375" tilt_deg="0.61" dir_deg="56.3"/>\n'
+            "      </plugin>"
+        )
+
     return f"""    <!-- Dynamic real divider rack cart (excluded from static map.pcd; only casters cross z=0.120..0.130 m). -->
     <model name="rolltainer_0">
       <static>false</static>
@@ -753,7 +759,7 @@ def render_real_rack_model_xml(
         </collision>
 {frame_visuals_xml}
       </link>
-{casters_xml}
+{casters_xml}{cant_plugin_xml}
     </model>"""
 
 

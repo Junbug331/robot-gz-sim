@@ -450,12 +450,12 @@ def run_all_physics_checks() -> tuple[dict[str, dict], list[str]]:
         0.0,
         0.0,
         math.pi / 2.0,
-        swivel_pattern="all-aligned",
+        swivel_yaws_rad=(1.57, -1.57, 0.0, 0.0),
         caster_swivel_profile="fitted_c_1229",
     )
     r_hang_fc = _run_hanging_turn_trial("real_rack_hanging_turn_fitted_c_1229", sdf_fc_hang)
     results[r_hang_fc["label"]] = r_hang_fc
-    if min(r_hang_fc["swivel_range_deg"][:2]) < 20.0:
+    if min(r_hang_fc["swivel_range_deg"][:2]) < 30.0:
         failures.append(f"hanging_turn_fitted_c: free casters did not both swing {r_hang_fc['swivel_range_deg']}")
     if max(r_hang_fc["swivel_range_deg"][2:]) > 5.0:
         failures.append(f"hanging_turn_fitted_c: stiff casters moved too much {r_hang_fc['swivel_range_deg']}")
