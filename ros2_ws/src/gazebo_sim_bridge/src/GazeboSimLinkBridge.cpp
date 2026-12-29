@@ -80,6 +80,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     use_sim_time_clock_         = declare_parameter<bool>("use_sim_time_clock", false);
     lockstep_enabled_           = declare_parameter<bool>("lockstep_enabled", false);
     wait_for_unpause_           = declare_parameter<bool>("wait_for_unpause", false);
+    world_paused_.store(wait_for_unpause_ || lockstep_enabled_, std::memory_order_release);
     const double target_rtf_p      = declare_parameter<double>("target_real_time_factor", use_sim_time_clock_ ? 0.0 : 1.0);
     const double max_allowed_rtf_p = declare_parameter<double>("max_allowed_rtf", 0.0);
     lidar_nominal_period_s_     = declare_parameter<double>("lidar_nominal_period_s", 0.10);
@@ -301,6 +302,9 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
             gz_node_->Subscribe(contacts_topic, &GazeboSimLinkBridge::onGzContacts, this);
         gz_node_->Subscribe("/gazebo_sim/wheel_caster_contacts", &GazeboSimLinkBridge::onGzWheelCasterContacts, this);
         gz_node_->Subscribe("/clock", &GazeboSimLinkBridge::onGzClock, this);
+        gz_node_->Subscribe("/stats", &GazeboSimLinkBridge::onGzWorldStats, this);
+        if (!world_name_.empty())
+            gz_node_->Subscribe("/world/" + world_name_ + "/stats", &GazeboSimLinkBridge::onGzWorldStats, this);
         if (enable_depth) subscribeDepth(topic_prefix, enable_depth_0, enable_depth_1);
         if (enable_cameras)
         {

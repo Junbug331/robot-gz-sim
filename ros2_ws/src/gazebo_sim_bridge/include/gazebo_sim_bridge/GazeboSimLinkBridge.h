@@ -21,6 +21,7 @@
 #include <gz/msgs/clock.pb.h>
 #include <gz/msgs/image.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
+#include <gz/msgs/world_stats.pb.h>
 #include <gz/transport/Node.hh>
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -107,6 +108,7 @@ private:
     void onGzPersonTruth(const gz::msgs::StringMsg &msg);
     void onGzGroundTruth(const gz::msgs::StringMsg &msg);
     void onGzClock(const gz::msgs::Clock &msg);
+    void onGzWorldStats(const gz::msgs::WorldStatistics &msg);
     void subscribeDepth(const std::string &prefix, bool enable_depth_0, bool enable_depth_1);
     void onGzDepthImage(uint16_t sensor_id, const gz::msgs::Image &msg);
     void onGzCameraImage(uint16_t sensor_id, const gz::msgs::Image &msg);
@@ -278,6 +280,7 @@ private:
     bool              use_sim_time_clock_{false};
     bool              lockstep_enabled_{false};
     bool              wait_for_unpause_{false};
+    std::atomic<bool> world_paused_{false};
     double            lidar_nominal_period_s_{0.10};
     std::mutex        health_mtx_;
     gazebo_sim::SimRunHealthTracker run_health_;
