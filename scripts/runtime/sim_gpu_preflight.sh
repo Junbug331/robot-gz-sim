@@ -332,9 +332,9 @@ if [ "$GPU_DRIVER_VERSION" = "$FIRST_GPU_LINE" ]; then GPU_DRIVER_VERSION="unkno
 OGRE2_READY=0
 OGRE2_DETAIL=""
 
-DOCKER_PROBE_TIMEOUT_S="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-20}"
+DOCKER_PROBE_TIMEOUT_S="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-45}"
 if ! [[ "$DOCKER_PROBE_TIMEOUT_S" =~ ^[1-9][0-9]*$ ]]; then
-    DOCKER_PROBE_TIMEOUT_S=20
+    DOCKER_PROBE_TIMEOUT_S=45
 fi
 
 cleanup_probe_container_by_id() {
@@ -391,6 +391,28 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
         echo "[sim_gpu_preflight] REFUSED: --check-container-egl requires --image <tag>" >&2
         exit 2
     fi
+    EGL_CACHE_HIT=0
+    EGL_CACHE_FILE=""
+    if [ "$CHECK_OGRE2" = "0" ] && [ "${GAZEBO_SIM_EGL_CACHE:-1}" != "0" ]; then
+        _img_id_raw="$(docker image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null | head -n 1 || true)"
+        _boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -cd '0-9a-fA-F-' || true)"
+        if [[ "$_img_id_raw" =~ ^sha256:[0-9a-fA-F]{64}$ ]] && [ -n "$_boot_id" ] && [ -n "$GPU_DRIVER_VERSION" ] && [ "$GPU_DRIVER_VERSION" != "unknown" ]; then
+            _cfg_sig="$(stat -c '%n:%Y:%s' "${SIM_GPU_NCTK_CONFIG:-/etc/nvidia-container-runtime/config.toml}" /var/run/cdi/nvidia.yaml /etc/cdi/nvidia.yaml 2>/dev/null || true)"
+            _egl_key="$(printf '%s|%s|%s|%s|%s|%s' "$_boot_id" "$GPU_DRIVER_VERSION" "$_img_id_raw" "$GPU_DOCKER_MODE" "$GPU_RUNTIME_MODE" "$_cfg_sig" | sha256sum | cut -c1-24)"
+            _egl_dir="/tmp/gazebo_sim_egl_cache_$(id -u)"
+            EGL_CACHE_FILE="${_egl_dir}/${_egl_key}.txt"
+            if [ -f "$EGL_CACHE_FILE" ]; then
+                _c_mode="$(sed -n '1p' "$EGL_CACHE_FILE" 2>/dev/null || true)"
+                _c_rend="$(sed -n '2p' "$EGL_CACHE_FILE" 2>/dev/null || true)"
+                if { [ "$_c_mode" = "gpus" ] || [ "$_c_mode" = "runtime" ]; } && grep -qi 'NVIDIA' <<<"$_c_rend"; then
+                    GPU_DOCKER_MODE="$_c_mode"
+                    ACTIVE_RENDERER="$_c_rend"
+                    EGL_CACHE_HIT=1
+                fi
+            fi
+        fi
+    fi
+    if [ "$EGL_CACHE_HIT" = "0" ]; then
     PROBE_ID="${$}_$(date +%s%N)"
     set +e
     EGL_OUT="$(run_egl_probe_mode "$GPU_DOCKER_MODE" "$PROBE_ID")"
@@ -464,6 +486,14 @@ if [ "$CHECK_CONTAINER_EGL" = "1" ]; then
     ACTIVE_RENDERER="$(grep -iE 'OpenGL.*renderer:.*NVIDIA' <<<"$RENDERER_LINE" | sed -n '1,1p' || true)"
     if [ -z "$ACTIVE_RENDERER" ]; then
         ACTIVE_RENDERER="$(grep -i 'NVIDIA' <<<"$RENDERER_LINE" | sed -n '1,1p')"
+    fi
+    if [ -n "$EGL_CACHE_FILE" ]; then
+        mkdir -p "$(dirname "$EGL_CACHE_FILE")" 2>/dev/null || true
+        _egl_tmp="${EGL_CACHE_FILE}.tmp.$$"
+        if printf '%s\n%s\n' "$GPU_DOCKER_MODE" "$ACTIVE_RENDERER" > "$_egl_tmp" 2>/dev/null; then
+            mv -f "$_egl_tmp" "$EGL_CACHE_FILE" 2>/dev/null || rm -f "$_egl_tmp" 2>/dev/null || true
+        fi
+    fi
     fi
     if [ "$CHECK_OGRE2" = "1" ]; then
         OGRE2_LINE="$(grep '^OGRE2_PROBE:' <<<"$EGL_OUT" | sed -n '1,1p' || true)"
