@@ -1,0 +1,353 @@
+{
+  "gate": "G4_REPEATING",
+  "hall_layout": "repeating_8m",
+  "world": "human_interaction/smart_cart_convoy_g4_cutin_repeating.sdf",
+  "description": "G4: straight aisle at 1.2 m/s with 5.345 m open gap behind cart_0 (cart_1 at -6.15, cart_2 at -7.30); visible crossing_person at x=4.20 triggered by cart_1 (nose 3.60 m before x=4.20), stands 3 s, walks on.",
+  "convoy_spawns": [
+    {
+      "name": "cart_0",
+      "role": "lead",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    },
+    {
+      "name": "cart_1",
+      "role": "follower",
+      "x": -6.15,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    },
+    {
+      "name": "cart_2",
+      "role": "follower",
+      "x": -7.3,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    }
+  ],
+  "open_gap_behind_cart0_m": 5.345,
+  "worker": {
+    "model": "walking_worker",
+    "truth_id": "convoy_worker",
+    "straight_speed_mps": 1.2,
+    "waypoints": [
+      {
+        "x": 1.55,
+        "y": 0.0,
+        "yaw": 0.0,
+        "hold_s": 4.0,
+        "speed_mps": 1.2
+      },
+      {
+        "x": 27.55,
+        "y": 0.0,
+        "yaw": 0.0,
+        "hold_s": 600.0,
+        "speed_mps": 1.2
+      }
+    ]
+  },
+  "crossing_person": {
+    "model": "crossing_person",
+    "truth_id": "convoy_cutin_bystander",
+    "actor": "human_actor_worker_blue",
+    "trigger_robot_model": "cart_1",
+    "trigger_line_x_m": 0.17,
+    "trigger_cart1_nose_x_m": 0.6,
+    "trigger_lead_distance_m": 3.6,
+    "cross_x_m": 4.2,
+    "start_y_m": -1.0,
+    "stand_s": 3.0,
+    "end_y_m": 1.85,
+    "speed_mps": 1.2,
+    "waypoints": [
+      {
+        "x": 4.2,
+        "y": -1.0,
+        "yaw": 1.5708,
+        "hold_s": 0.0,
+        "speed_mps": 1.2
+      },
+      {
+        "x": 4.2,
+        "y": 0.0,
+        "yaw": 1.5708,
+        "hold_s": 3.0,
+        "speed_mps": 1.2
+      },
+      {
+        "x": 4.2,
+        "y": 1.85,
+        "yaw": 1.5708,
+        "hold_s": 600.0,
+        "speed_mps": 1.2
+      }
+    ]
+  },
+  "outer_wall_verts_ccw": [
+    [
+      -10.0,
+      -2.6
+    ],
+    [
+      32.5,
+      -2.6
+    ],
+    [
+      32.5,
+      2.6
+    ],
+    [
+      -10.0,
+      2.6
+    ]
+  ],
+  "obstacles": [
+    {
+      "name": "south_rack_00",
+      "center_xy": [
+        -7.5,
+        -2.12
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_00",
+      "center_xy": [
+        -7.05,
+        2.12
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    },
+    {
+      "name": "south_rack_01",
+      "center_xy": [
+        -3.5,
+        -2.12
+      ],
+      "size_xy": [
+        1.55,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_01",
+      "center_xy": [
+        -3.05,
+        2.12
+      ],
+      "size_xy": [
+        2.25,
+        0.65
+      ]
+    },
+    {
+      "name": "pillar_s_01",
+      "center_xy": [
+        -1.65,
+        -2.24
+      ],
+      "size_xy": [
+        0.36,
+        0.36
+      ]
+    },
+    {
+      "name": "south_rack_02",
+      "center_xy": [
+        0.2,
+        -2.12
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_02",
+      "center_xy": [
+        0.65,
+        2.12
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    },
+    {
+      "name": "south_rack_03",
+      "center_xy": [
+        8.2,
+        -2.12
+      ],
+      "size_xy": [
+        1.55,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_03",
+      "center_xy": [
+        8.65,
+        2.12
+      ],
+      "size_xy": [
+        2.25,
+        0.65
+      ]
+    },
+    {
+      "name": "pillar_s_03",
+      "center_xy": [
+        10.049999999999999,
+        -2.24
+      ],
+      "size_xy": [
+        0.36,
+        0.36
+      ]
+    },
+    {
+      "name": "south_rack_04",
+      "center_xy": [
+        12.2,
+        -2.12
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_04",
+      "center_xy": [
+        12.65,
+        2.12
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    },
+    {
+      "name": "south_rack_05",
+      "center_xy": [
+        16.2,
+        -2.12
+      ],
+      "size_xy": [
+        1.55,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_05",
+      "center_xy": [
+        16.65,
+        2.12
+      ],
+      "size_xy": [
+        2.25,
+        0.65
+      ]
+    },
+    {
+      "name": "pillar_s_05",
+      "center_xy": [
+        18.05,
+        -2.24
+      ],
+      "size_xy": [
+        0.36,
+        0.36
+      ]
+    },
+    {
+      "name": "south_rack_06",
+      "center_xy": [
+        20.2,
+        -2.12
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_06",
+      "center_xy": [
+        20.65,
+        2.12
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    },
+    {
+      "name": "south_rack_07",
+      "center_xy": [
+        24.2,
+        -2.12
+      ],
+      "size_xy": [
+        1.55,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_07",
+      "center_xy": [
+        24.65,
+        2.12
+      ],
+      "size_xy": [
+        2.25,
+        0.65
+      ]
+    },
+    {
+      "name": "pillar_s_07",
+      "center_xy": [
+        26.05,
+        -2.24
+      ],
+      "size_xy": [
+        0.36,
+        0.36
+      ]
+    },
+    {
+      "name": "south_rack_08",
+      "center_xy": [
+        28.2,
+        -2.12
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "north_rack_08",
+      "center_xy": [
+        28.65,
+        2.12
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    }
+  ]
+}

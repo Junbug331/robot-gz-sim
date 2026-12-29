@@ -835,6 +835,166 @@ class TestD2DMeshRuntime(unittest.TestCase):
         self.assertGreater(meta_b140["worker_return_clearances_m"]["leg_to_centered_cart_wheel_m"], 0.009)
         self.assertGreater(meta_b140["worker_return_clearances_m"]["arm_to_north_rack_post_col_m"], 0.014)
 
+    def test_convoy_nonrepeating_halls_under_70pct_and_repeating_halls_preserved(self) -> None:
+        """At z=0.135 m, shifting walls/racks along the aisle by any |ds|>1 m keeps <=70% overlap within 8 m ahead."""
+        import numpy as np
+
+        def _parse_pose(txt: str | None) -> tuple[float, float, float, float, float, float]:
+            vals = [float(x) for x in (txt or "0 0 0 0 0 0").split()]
+            vals += [0.0] * (6 - len(vals))
+            return tuple(vals[:6])
+
+        def _compose_2d(p1: tuple[float, ...], p2: tuple[float, ...]) -> tuple[float, ...]:
+            c, s = math.cos(p1[5]), math.sin(p1[5])
+            return (p1[0] + c * p2[0] - s * p2[1], p1[1] + s * p2[0] + c * p2[1], p1[2] + p2[2], 0.0, 0.0, p1[5] + p2[5])
+
+        def _extract_segs(sdf_path: str, z_slice: float = 0.135) -> np.ndarray:
+            root = ET.parse(sdf_path).getroot()
+            world = root.find("world")
+            segs: list[tuple[float, float, float, float]] = []
+            for model in world.findall("model"):
+                if model.attrib.get("name", "") in (
+                    "ground_plane",
+                    "warehouse_ceiling",
+                    "warehouse_ceiling_blobs",
+                    "walking_worker",
+                    "crossing_person",
+                ):
+                    continue
+                st = model.find("static")
+                if st is None or (st.text or "").strip().lower() != "true":
+                    continue
+                mp = _parse_pose(model.findtext("pose"))
+                for link in model.findall("link"):
+                    lp = _compose_2d(mp, _parse_pose(link.findtext("pose")))
+                    for col in link.findall("collision"):
+                        cp = _compose_2d(lp, _parse_pose(col.findtext("pose")))
+                        box = col.find("geometry/box")
+                        if box is None:
+                            continue
+                        sx, sy, sz = [float(v) for v in (box.findtext("size") or "").split()]
+                        if not (cp[2] - 0.5 * sz <= z_slice <= cp[2] + 0.5 * sz):
+                            continue
+                        c, s = math.cos(cp[5]), math.sin(cp[5])
+                        hx, hy = 0.5 * sx, 0.5 * sy
+                        pts = [(cp[0] + c * dx - s * dy, cp[1] + s * dx + c * dy) for dx, dy in ((-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy))]
+                        for i in range(4):
+                            segs.append((pts[i][0], pts[i][1], pts[(i + 1) % 4][0], pts[(i + 1) % 4][1]))
+            return np.array(segs, dtype=np.float64)
+
+        def _max_overlap(sdf_path: str, legs: list[tuple[str, tuple[float, float], tuple[float, float]]], tol: float = 0.10) -> float:
+            segs = _extract_segs(sdf_path, 0.135)
+            x1s = segs[:, 0][None, :]
+            y1s = segs[:, 1][None, :]
+            sx = (segs[:, 2] - segs[:, 0])[None, :]
+            sy = (segs[:, 3] - segs[:, 1])[None, :]
+            l2 = np.maximum(sx * sx + sy * sy, 1e-12)
+            worst = 0.0
+            for _, (x0, y0), (x1, y1) in legs:
+                length = math.hypot(x1 - x0, y1 - y0)
+                tx, ty = (x1 - x0) / length, (y1 - y0) / length
+                ang0 = math.atan2(ty, tx)
+                angles = ang0 + np.linspace(-math.pi / 2.0, math.pi / 2.0, 180, endpoint=True)
+                dx = np.cos(angles)[:, None]
+                dy = np.sin(angles)[:, None]
+                denom = dx * sy - dy * sx
+                shifts = np.concatenate([np.arange(-length, -1.04, 0.25), np.arange(1.05, length + 0.01, 0.25)])
+                for s_pos in np.arange(0.0, max(0.1, length - 4.0), 1.25):
+                    ox, oy = x0 + s_pos * tx, y0 + s_pos * ty
+                    rx, ry = x1s - ox, y1s - oy
+                    with np.errstate(divide="ignore", invalid="ignore"):
+                        t = (rx * sy - ry * sx) / denom
+                        u = (rx * dy - ry * dx) / denom
+                    valid = (np.abs(denom) > 1e-12) & (t > 1e-4) & (u >= -1e-6) & (u <= 1.0 + 1e-6)
+                    tmin = np.min(np.where(valid, t, np.inf), axis=1)
+                    ok = np.isfinite(tmin)
+                    hx = ox + tmin[ok] * np.cos(angles[ok])
+                    hy = oy + tmin[ok] * np.sin(angles[ok])
+                    along = (hx - ox) * tx + (hy - oy) * ty
+                    keep = (along >= 0.0) & (along <= 8.0) & (np.hypot(hx - ox, hy - oy) <= 11.5)
+                    pts_x, pts_y = hx[keep], hy[keep]
+                    if len(pts_x) < 20:
+                        continue
+                    for ds in shifts:
+                        px = (pts_x + ds * tx)[:, None]
+                        py = (pts_y + ds * ty)[:, None]
+                        uu = np.clip(((px - x1s) * sx + (py - y1s) * sy) / l2, 0.0, 1.0)
+                        d2 = np.min((px - (x1s + uu * sx)) ** 2 + (py - (y1s + uu * sy)) ** 2, axis=1)
+                        worst = max(worst, float(np.mean(d2 <= tol * tol)))
+            return worst
+
+        def _is_simple_ccw_polygon(verts: list[list[float]]) -> bool:
+            n = len(verts)
+            if n < 4:
+                return False
+            area2 = sum(verts[i][0] * verts[(i + 1) % n][1] - verts[(i + 1) % n][0] * verts[i][1] for i in range(n))
+            if area2 <= 0.0:
+                return False
+
+            def _orient(a: list[float], b: list[float], c: list[float]) -> float:
+                return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+            for i in range(n):
+                a, b = verts[i], verts[(i + 1) % n]
+                for j in range(i + 2, n):
+                    if i == 0 and j == n - 1:
+                        continue
+                    c, d = verts[j], verts[(j + 1) % n]
+                    o1, o2 = _orient(a, b, c), _orient(a, b, d)
+                    o3, o4 = _orient(c, d, a), _orient(c, d, b)
+                    if (o1 * o2 < -1e-9) and (o3 * o4 < -1e-9):
+                        return False
+            return True
+
+        scenes = [
+            ("smart_cart_convoy_g1_straight25", [("main", (-2.3, 0.0), (26.55, 0.0))]),
+            ("smart_cart_convoy_g2_corner90", [("leg1", (-2.3, 0.0), (10.0, 0.0)), ("leg2", (12.0, 2.0), (12.0, 15.0))]),
+            ("smart_cart_convoy_g3_three_stops", [("main", (-2.3, 0.0), (29.55, 0.0))]),
+            ("smart_cart_convoy_g4_cutin", [("main", (-7.3, 0.0), (27.55, 0.0))]),
+            ("smart_cart_convoy_g4_cutin_closed12", [("main", (-2.3, 0.0), (27.55, 0.0))]),
+            (
+                "smart_cart_convoy_g6_three_turns60",
+                [
+                    ("leg1", (-2.3, 0.0), (16.55, 0.0)),
+                    ("leg2", (18.55, 2.0), (18.55, 14.0)),
+                    ("leg3", (20.55, 16.0), (32.55, 16.0)),
+                    ("leg4", (34.55, 18.0), (34.55, 30.0)),
+                ],
+            ),
+            ("smart_cart_convoy_g7a_turnback_wide", [("out", (-2.3, 0.0), (13.55, 0.0)), ("ret", (13.55, 0.0), (-6.70, 0.0))]),
+            ("smart_cart_convoy_g7b_turnback_narrow", [("out", (-2.3, 0.0), (13.55, 0.0)), ("ret", (13.55, 0.0), (-6.70, 0.0))]),
+        ]
+        for stem, legs in scenes:
+            sdf_path = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{stem}.sdf")
+            route_path = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{stem}_route.json")
+            with open(route_path, encoding="utf-8") as fh:
+                meta = json.load(fh)
+            self.assertEqual(meta.get("hall_layout"), "nonrepeating", stem)
+            self.assertTrue(_is_simple_ccw_polygon(meta["outer_wall_verts_ccw"]), f"{stem} non-simple outer polygon")
+            worst = _max_overlap(sdf_path, legs, tol=0.10)
+            self.assertLessEqual(worst, 0.70, f"{stem} max longitudinal overlap {worst:.3f} > 0.70")
+
+        # Preserved repeating halls for SLAM.
+        repeating_stems = (
+            "smart_cart_convoy_g1_straight25_repeating",
+            "smart_cart_convoy_g2_corner90_repeating",
+            "smart_cart_convoy_g3_three_stops_repeating",
+            "smart_cart_convoy_g4_cutin_repeating",
+            "smart_cart_convoy_g6_three_turns60_repeating",
+            "smart_cart_convoy_g7a_turnback_wide_repeating",
+            "smart_cart_convoy_g7b_turnback_narrow_repeating",
+        )
+        for rstem in repeating_stems:
+            rsdf = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{rstem}.sdf")
+            rroute = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{rstem}_route.json")
+            self.assertTrue(os.path.isfile(rsdf), f"missing preserved repeating hall {rsdf}")
+            self.assertTrue(os.path.isfile(rroute), f"missing preserved repeating route {rroute}")
+            with open(rroute, encoding="utf-8") as fh:
+                rmeta = json.load(fh)
+            self.assertEqual(rmeta.get("hall_layout"), "repeating_8m", rstem)
+        g1_rep_sdf = os.path.join(SIM_DIR, "worlds", "human_interaction", "smart_cart_convoy_g1_straight25_repeating.sdf")
+        self.assertGreater(_max_overlap(g1_rep_sdf, [("main", (-2.3, 0.0), (26.55, 0.0))], tol=0.08), 0.90)
+
 
 if __name__ == "__main__":
     unittest.main()

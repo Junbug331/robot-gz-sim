@@ -146,7 +146,7 @@
 
     <model name="inner_corner_rack">
       <static>true</static>
-      <pose>7.550 1.550 0.000 0 0 0</pose>
+      <pose>7.550 1.550 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-0.500 -0.275 1.050 0 0 0</pose><geometry><box><size>0.090 0.090 2.100</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-0.500 -0.275 1.050 0 0 0</pose><geometry><box><size>0.090 0.090 2.100</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -166,7 +166,7 @@
     </model>
     <model name="aisle1_south_rack_a">
       <static>true</static>
-      <pose>0.500 -1.550 0.000 0 0 0</pose>
+      <pose>0.500 -1.550 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -186,7 +186,7 @@
     </model>
     <model name="aisle1_south_rack_b">
       <static>true</static>
-      <pose>4.500 -1.550 0.000 0 0 0</pose>
+      <pose>4.500 -1.550 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -206,7 +206,7 @@
     </model>
     <model name="aisle1_north_rack_a">
       <static>true</static>
-      <pose>0.500 1.550 0.000 0 0 0</pose>
+      <pose>0.500 1.550 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -226,7 +226,7 @@
     </model>
     <model name="aisle1_north_rack_b">
       <static>true</static>
-      <pose>4.500 1.550 0.000 0 0 0</pose>
+      <pose>4.500 1.550 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-1.050 -0.275 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -263,7 +263,7 @@
     </model>
     <model name="aisle2_west_rack_a">
       <static>true</static>
-      <pose>8.200 5.200 0.000 0 0 0</pose>
+      <pose>8.200 5.200 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -283,7 +283,7 @@
     </model>
     <model name="aisle2_west_rack_b">
       <static>true</static>
-      <pose>8.200 9.600 0.000 0 0 0</pose>
+      <pose>8.200 9.600 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -303,7 +303,7 @@
     </model>
     <model name="aisle2_east_rack_a">
       <static>true</static>
-      <pose>11.750 4.200 0.000 0 0 0</pose>
+      <pose>11.750 4.200 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -323,7 +323,7 @@
     </model>
     <model name="aisle2_east_rack_b">
       <static>true</static>
-      <pose>11.750 8.600 0.000 0 0 0</pose>
+      <pose>11.750 8.600 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>
@@ -343,7 +343,7 @@
     </model>
     <model name="aisle2_east_rack_c">
       <static>true</static>
-      <pose>11.750 12.600 0.000 0 0 0</pose>
+      <pose>11.750 12.600 0.000 0 0 0.0000</pose>
       <link name="rack">
         <collision name="post_0_col"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry></collision>
         <visual name="post_0_vis"><pose>-0.275 -1.050 1.100 0 0 0</pose><geometry><box><size>0.090 0.090 2.200</size></box></geometry><material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>

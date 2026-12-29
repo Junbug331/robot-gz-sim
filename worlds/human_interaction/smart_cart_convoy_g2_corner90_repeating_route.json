@@ -1,0 +1,300 @@
+{
+  "gate": "G2_REPEATING",
+  "hall_layout": "repeating_8m",
+  "world": "human_interaction/smart_cart_convoy_g2_corner90_repeating.sdf",
+  "description": "G2: 90-degree left corner between inner and outer warehouse racks at 1.2 m/s straight / 0.95 m/s arc.",
+  "convoy_spawns": [
+    {
+      "name": "cart_0",
+      "role": "lead",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    },
+    {
+      "name": "cart_1",
+      "role": "follower",
+      "x": -1.15,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    },
+    {
+      "name": "cart_2",
+      "role": "follower",
+      "x": -2.3,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    }
+  ],
+  "worker": {
+    "model": "walking_worker",
+    "truth_id": "convoy_worker",
+    "straight_speed_mps": 1.2,
+    "turn_speed_mps": 0.95,
+    "turn_radius_m": 2.0,
+    "waypoints": [
+      {
+        "x": 1.55,
+        "y": 0.0,
+        "yaw": 0.0,
+        "hold_s": 4.0,
+        "speed_mps": 1.2
+      },
+      {
+        "x": 10.0,
+        "y": 0.0,
+        "yaw": 0.0,
+        "hold_s": 0.0,
+        "speed_mps": 1.2
+      },
+      {
+        "x": 10.3902,
+        "y": 0.0384,
+        "yaw": 0.1963,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 10.7654,
+        "y": 0.1522,
+        "yaw": 0.3927,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 11.1111,
+        "y": 0.3371,
+        "yaw": 0.589,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 11.4142,
+        "y": 0.5858,
+        "yaw": 0.7854,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 11.6629,
+        "y": 0.8889,
+        "yaw": 0.9817,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 11.8478,
+        "y": 1.2346,
+        "yaw": 1.1781,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 11.9616,
+        "y": 1.6098,
+        "yaw": 1.3744,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 12.0,
+        "y": 2.0,
+        "yaw": 1.5708,
+        "hold_s": 0.0,
+        "speed_mps": 0.95
+      },
+      {
+        "x": 12.0,
+        "y": 15.0,
+        "yaw": 1.5708,
+        "hold_s": 600.0,
+        "speed_mps": 1.2
+      }
+    ]
+  },
+  "outer_wall_verts_ccw": [
+    [
+      -4.5,
+      -2.2
+    ],
+    [
+      14.2,
+      -2.2
+    ],
+    [
+      14.2,
+      18.5
+    ],
+    [
+      9.8,
+      18.5
+    ],
+    [
+      9.8,
+      2.2
+    ],
+    [
+      -4.5,
+      2.2
+    ]
+  ],
+  "obstacles": [
+    {
+      "name": "inner_corner_rack",
+      "center_xy": [
+        9.35,
+        1.75
+      ],
+      "size_xy": [
+        1.1,
+        0.65
+      ]
+    },
+    {
+      "name": "outer_corner_south_rack",
+      "center_xy": [
+        12.2,
+        -1.72
+      ],
+      "size_xy": [
+        2.2,
+        0.65
+      ]
+    },
+    {
+      "name": "outer_corner_east_rack",
+      "center_xy": [
+        13.72,
+        0.9
+      ],
+      "size_xy": [
+        0.65,
+        2.2
+      ]
+    },
+    {
+      "name": "leg1_south_a",
+      "center_xy": [
+        0.5,
+        -1.72
+      ],
+      "size_xy": [
+        2.1,
+        0.65
+      ]
+    },
+    {
+      "name": "leg1_south_b",
+      "center_xy": [
+        4.5,
+        -1.72
+      ],
+      "size_xy": [
+        1.65,
+        0.65
+      ]
+    },
+    {
+      "name": "leg1_south_c",
+      "center_xy": [
+        8.2,
+        -1.72
+      ],
+      "size_xy": [
+        2.0,
+        0.65
+      ]
+    },
+    {
+      "name": "leg1_north_a",
+      "center_xy": [
+        0.8,
+        1.72
+      ],
+      "size_xy": [
+        1.7,
+        0.65
+      ]
+    },
+    {
+      "name": "leg1_north_b",
+      "center_xy": [
+        5.0,
+        1.72
+      ],
+      "size_xy": [
+        2.2,
+        0.65
+      ]
+    },
+    {
+      "name": "leg2_west_a",
+      "center_xy": [
+        10.28,
+        5.2
+      ],
+      "size_xy": [
+        0.65,
+        2.1
+      ]
+    },
+    {
+      "name": "leg2_west_b",
+      "center_xy": [
+        10.28,
+        9.6
+      ],
+      "size_xy": [
+        0.65,
+        1.7
+      ]
+    },
+    {
+      "name": "leg2_west_c",
+      "center_xy": [
+        10.28,
+        14.0
+      ],
+      "size_xy": [
+        0.65,
+        2.2
+      ]
+    },
+    {
+      "name": "leg2_east_a",
+      "center_xy": [
+        13.72,
+        4.8
+      ],
+      "size_xy": [
+        0.65,
+        1.8
+      ]
+    },
+    {
+      "name": "leg2_east_b",
+      "center_xy": [
+        13.72,
+        9.2
+      ],
+      "size_xy": [
+        0.65,
+        2.2
+      ]
+    },
+    {
+      "name": "leg2_east_c",
+      "center_xy": [
+        13.72,
+        13.8
+      ],
+      "size_xy": [
+        0.65,
+        1.9
+      ]
+    }
+  ]
+}
