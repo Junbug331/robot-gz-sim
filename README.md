@@ -122,7 +122,7 @@ Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). For
 
 - **Clock stream (`26549`):** `500 Hz` in `fast_forward` (`100 Hz` in `wall`), `20 Hz` `paused=1` heartbeat while paused, and a clean shutdown flag (`1 << 2`) on exit.
 - **Zero-loss start (`--wait-for-unpause`):** Holds Gazebo at `t = 0.000 s` until the client sends `GZST_OP_UNPAUSE` on `26594`.
-- **Self-check (`SIM_RUN_HEALTH`):** Every run prints `OK` or `VOID` on exit (flags backward stamps, dropped LiDAR scans, steady stalls `> 0.50 s`, late GPU frames, or steady RTF `< 0.90 x target`).
+- **Self-check (`SIM_RUN_HEALTH`):** Every run prints `OK` or `VOID` on exit (flags backward stamps, dropped LiDAR scans, unpaused stalls `> 0.50 s`, late GPU frames, 1x `wall` RTF `< 0.90`, or `fast_forward` speed above `--max-proven-speed`; in `fast_forward`, slower `achieved_rtf` is reported, not void).
 - **1x `wall` note:** Below `0.99` RTF, `wall` mode scales IMU turn rate and LiDAR sweep duration; `fast_forward` keeps exact sim-time rates.
 
 | Workload | Reliable Speed | Limiter | Parity vs 1x |
@@ -139,7 +139,7 @@ Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). For
 ## 5. Key Capabilities & Realism
 
 - **LiDAR (`SweptLidarPlugin`):** TiM571 (`lifter_amr`) dropouts, multipath, edge-spot & standing-edge flip; STL-27L (`trolley_cart`) signal-loss, `cart_wall_texture_1228`, `trolley_cart_corridor_1228`; LDS-01 (`tb3_*`) range-scatter hump & edge-spot.
-- **IMU & lift:** 0.5 s sustained-rest ref-gravity lock (`SimRateScaler.h`); calibrated `lifter_rig_1229` IMU/LiDAR/wheel-slip preset; carried and floor rolltainer contacts reported as `load:<part>`.
+- **IMU & lift:** 0.5 s sustained-rest ref-gravity lock (`SimRateScaler.h`); calibrated `lifter_rig_1229` IMU/LiDAR/1.61 m short-echo/wheel-slip preset (a green run with lifter_rig_1229 does not prove that the short-echo filter is sufficient; the recordings do); carried and floor rolltainer contacts reported as `load:<part>`.
 - **Rolltainer casters:** Default `fitted_uniform` (`0.018 Nm / 0.040 Nms`); opt-in `--caster-swivel-profile fitted_c_1229` (models one real rack C whose free wheels swing, not racks in general) or `loose_spread_est`.
 - **Pedestrians & crowds:** Sim-time `<trigger_line_xy>` triggers, 20 offline actors (`models/human_actor_*`), `--lighting varied`, and `--actor-spawn-margin`.
 - **3-cart convoy & D2D wireless mesh (`d2d_mesh_sim.py`):** Single-world convoy scenes (`smart_cart_convoy_3_turn`, `G1–G6`), per-robot `d2d_link_port`, silent blackout/out-of-range TCP hold (plus `action=reset`), pipelined delay + exponential TCP RTO (`>= 200 ms`), wall/sim time base, and live `min_1s_rtf` summary.

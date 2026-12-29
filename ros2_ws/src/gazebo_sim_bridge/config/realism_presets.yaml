@@ -733,6 +733,7 @@ presets:
   # (tau=9.0 s, +/-1.4 mrad/s excursion), TiM571 intensity attenuation (I0=11300, k=0.0145), period
   # jitter (0.82 ms), TiM571 1.61 m short-echo ghosts (diffuse flickering + normal-incidence specular
   # blocks, I_ghost=1.075*I_wall), and VESC filter/yaw-slip calibration. Keeps ideal/standard/high bit-identical.
+  # CAVEAT: a green run with lifter_rig_1229 does not prove that the short-echo filter is sufficient; the recordings do.
   lifter_rig_1229:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
