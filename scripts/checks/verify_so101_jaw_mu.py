@@ -155,15 +155,15 @@ def _build_hand_and_cylinder(idx: int, ox: float, diam_mm: float, mu: float) -> 
         + '<joint name="up" type="prismatic"><parent>world</parent><child>slide</child>%s</joint>' % (axis % "0 0 1")
         + '<joint name="side" type="prismatic"><parent>slide</parent><child>gripper</child>%s</joint>' % (axis % "0 1 0")
         + '<joint name="jaw" type="revolute"><parent>gripper</parent><child>finger</child>'
-        + '<axis><xyz>0 0 1</xyz><limit><lower>%.5f</lower><upper>0.05</upper><effort>2.94</effort></limit>'
-        + '<dynamics><damping>0.06</damping><friction>0.01</friction></dynamics></axis></joint>'
+        + ('<axis><xyz>0 0 1</xyz><limit><lower>%.5f</lower><upper>0.05</upper><effort>2.94</effort></limit>'
+           '<dynamics><damping>0.06</damping><friction>0.01</friction></dynamics></axis></joint>')
         % (-0.174533 - OPEN)
         + rail("up", "/up")
         + rail("side", "/side")
-        + '<plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">'
-        + '<joint_name>jaw</joint_name><topic>/jaw</topic><use_force_commands>true</use_force_commands>'
-        + '<p_gain>5</p_gain><i_gain>0</i_gain><d_gain>0</d_gain>'
-        + '<cmd_max>%.3f</cmd_max><cmd_min>-%.3f</cmd_min></plugin></model>' % (TORQUE_50PCT_NM, TORQUE_50PCT_NM)
+        + ('<plugin filename="gz-sim-joint-controller-system" name="gz::sim::systems::JointController">'
+           '<joint_name>jaw</joint_name><topic>/jaw</topic><use_force_commands>true</use_force_commands>'
+           '<p_gain>5</p_gain><i_gain>0</i_gain><d_gain>0</d_gain>'
+           '<cmd_max>%.3f</cmd_max><cmd_min>-%.3f</cmd_min></plugin></model>') % (TORQUE_50PCT_NM, TORQUE_50PCT_NM)
     )
     i_side = MASS * (3.0 * r * r + LONG * LONG) / 12.0
     i_long = MASS * r * r / 2.0
