@@ -389,100 +389,78 @@ def varied_corridor_lighting_xml() -> tuple[str, str]:
     without modifying any default uniform-lighting scene.
     """
     scene_and_lights = """    <scene>
-      <ambient>0.04 0.04 0.05 1</ambient>
-      <background>0.20 0.23 0.28 1</background>
+      <ambient>0.06 0.06 0.08 1</ambient>
+      <background>0.22 0.25 0.30 1</background>
       <grid>false</grid>
     </scene>
 
     <light type="directional" name="sun">
       <cast_shadows>false</cast_shadows>
       <pose>6 0 14 0 0 0</pose>
-      <diffuse>0.05 0.05 0.06 1</diffuse>
-      <specular>0.01 0.01 0.01 1</specular>
+      <diffuse>0.08 0.08 0.10 1</diffuse>
+      <specular>0.02 0.02 0.02 1</specular>
       <direction>-0.35 0.25 -0.90</direction>
     </light>
-    <!-- Zone 1 (x=0.8..5.2 m): crisp alternating warm-amber / dim-shadow / gold-yellow ceiling spots (~1.5 m scale) -->
-    <light type="spot" name="spot_warm_1">
+    <!-- Aperiodic side/low-ceiling point lamps (~1.85 m high) so vertical torso back faces
+         transition sharply from backlit-shadow to front-lit across 3 color-temperature zones:
+         Zone 1 (x=1..5.5 m): warm amber / dark shadow / gold-yellow
+         Zone 2 (x=5.5..10 m): bright cool daylight glass door (+Y) / fluorescent green-white
+         Zone 3 (x=10..16 m): rack shadow / cyan exit door (-Y) / cool violet / rose dim bay -->
+    <light type="point" name="pt_warm_1">
       <cast_shadows>false</cast_shadows>
-      <pose>1.30 0.00 2.75 0 0 0</pose>
-      <intensity>4.2</intensity>
-      <diffuse>1.00 0.42 0.08 1</diffuse>
-      <specular>0.12 0.05 0.02 1</specular>
-      <attenuation><range>4.5</range><constant>0.10</constant><linear>0.30</linear><quadratic>0.18</quadratic></attenuation>
-      <direction>0 0 -1</direction>
-      <spot><inner_angle>0.35</inner_angle><outer_angle>0.75</outer_angle><falloff>2.0</falloff></spot>
+      <pose>0.90 -0.50 1.90 0 0 0</pose>
+      <intensity>3.6</intensity>
+      <diffuse>1.00 0.38 0.08 1</diffuse>
+      <specular>0.12 0.06 0.02 1</specular>
+      <attenuation><range>3.8</range><constant>0.12</constant><linear>0.32</linear><quadratic>0.35</quadratic></attenuation>
     </light>
-    <light type="spot" name="spot_cool_gap_1">
+    <light type="point" name="pt_gold_2">
       <cast_shadows>false</cast_shadows>
-      <pose>2.95 0.90 2.40 0 0 0</pose>
-      <intensity>2.0</intensity>
-      <diffuse>0.40 0.58 0.95 1</diffuse>
-      <specular>0.06 0.08 0.12 1</specular>
-      <attenuation><range>3.6</range><constant>0.15</constant><linear>0.40</linear><quadratic>0.22</quadratic></attenuation>
-      <direction>0 -0.35 -0.94</direction>
-      <spot><inner_angle>0.30</inner_angle><outer_angle>0.70</outer_angle><falloff>2.0</falloff></spot>
-    </light>
-    <light type="spot" name="spot_warm_2">
-      <cast_shadows>false</cast_shadows>
-      <pose>4.50 -0.20 2.70 0 0 0</pose>
-      <intensity>4.5</intensity>
-      <diffuse>1.00 0.68 0.18 1</diffuse>
-      <specular>0.12 0.08 0.03 1</specular>
-      <attenuation><range>4.2</range><constant>0.10</constant><linear>0.32</linear><quadratic>0.18</quadratic></attenuation>
-      <direction>0 0 -1</direction>
-      <spot><inner_angle>0.32</inner_angle><outer_angle>0.72</outer_angle><falloff>2.0</falloff></spot>
-    </light>
-    <!-- Zone 2 (x=6.0..10.2 m): bright daylight glass-door beam (+Y) -> neutral shadow -> bright neutral-green spot -->
-    <light type="spot" name="spot_daylight_win_1">
-      <cast_shadows>false</cast_shadows>
-      <pose>6.50 1.80 2.30 0 0 0</pose>
-      <intensity>5.2</intensity>
-      <diffuse>0.32 0.72 1.00 1</diffuse>
-      <specular>0.18 0.22 0.28 1</specular>
-      <attenuation><range>5.2</range><constant>0.08</constant><linear>0.24</linear><quadratic>0.12</quadratic></attenuation>
-      <direction>0 -0.58 -0.81</direction>
-      <spot><inner_angle>0.38</inner_angle><outer_angle>0.78</outer_angle><falloff>1.8</falloff></spot>
-    </light>
-    <light type="spot" name="spot_green_fl_2">
-      <cast_shadows>false</cast_shadows>
-      <pose>8.60 0.00 2.70 0 0 0</pose>
+      <pose>3.60 0.90 1.85 0 0 0</pose>
       <intensity>3.8</intensity>
-      <diffuse>0.55 1.00 0.62 1</diffuse>
-      <specular>0.10 0.14 0.10 1</specular>
-      <attenuation><range>4.0</range><constant>0.12</constant><linear>0.35</linear><quadratic>0.18</quadratic></attenuation>
-      <direction>0 0 -1</direction>
-      <spot><inner_angle>0.30</inner_angle><outer_angle>0.68</outer_angle><falloff>2.2</falloff></spot>
+      <diffuse>1.00 0.78 0.16 1</diffuse>
+      <specular>0.12 0.10 0.03 1</specular>
+      <attenuation><range>3.6</range><constant>0.12</constant><linear>0.32</linear><quadratic>0.38</quadratic></attenuation>
     </light>
-    <!-- Zone 3 (x=10.4..16.5 m): dark rack shadow -> cyan daylight exit door -> cool violet shaded bay -->
-    <light type="spot" name="spot_cyan_exit">
+    <light type="point" name="pt_daylight_win_3">
       <cast_shadows>false</cast_shadows>
-      <pose>11.60 -1.70 2.25 0 0 0</pose>
+      <pose>5.60 1.55 1.80 0 0 0</pose>
       <intensity>4.6</intensity>
-      <diffuse>0.14 0.65 1.00 1</diffuse>
+      <diffuse>0.35 0.78 1.00 1</diffuse>
+      <specular>0.16 0.20 0.24 1</specular>
+      <attenuation><range>4.2</range><constant>0.10</constant><linear>0.26</linear><quadratic>0.28</quadratic></attenuation>
+    </light>
+    <light type="point" name="pt_green_fl_4">
+      <cast_shadows>false</cast_shadows>
+      <pose>7.90 -1.05 1.85 0 0 0</pose>
+      <intensity>3.8</intensity>
+      <diffuse>0.42 1.00 0.55 1</diffuse>
+      <specular>0.10 0.14 0.10 1</specular>
+      <attenuation><range>3.6</range><constant>0.12</constant><linear>0.32</linear><quadratic>0.38</quadratic></attenuation>
+    </light>
+    <light type="point" name="pt_cyan_exit_5">
+      <cast_shadows>false</cast_shadows>
+      <pose>10.60 -1.45 1.80 0 0 0</pose>
+      <intensity>4.5</intensity>
+      <diffuse>0.12 0.62 1.00 1</diffuse>
       <specular>0.12 0.18 0.24 1</specular>
-      <attenuation><range>4.8</range><constant>0.09</constant><linear>0.28</linear><quadratic>0.14</quadratic></attenuation>
-      <direction>0 0.56 -0.83</direction>
-      <spot><inner_angle>0.34</inner_angle><outer_angle>0.74</outer_angle><falloff>2.0</falloff></spot>
+      <attenuation><range>3.8</range><constant>0.10</constant><linear>0.28</linear><quadratic>0.32</quadratic></attenuation>
     </light>
-    <light type="spot" name="spot_violet_bay">
+    <light type="point" name="pt_violet_bay_6">
       <cast_shadows>false</cast_shadows>
-      <pose>13.80 0.20 2.70 0 0 0</pose>
-      <intensity>3.4</intensity>
-      <diffuse>0.55 0.36 1.00 1</diffuse>
+      <pose>12.90 0.90 1.85 0 0 0</pose>
+      <intensity>3.8</intensity>
+      <diffuse>0.62 0.32 1.00 1</diffuse>
       <specular>0.08 0.06 0.14 1</specular>
-      <attenuation><range>4.2</range><constant>0.12</constant><linear>0.34</linear><quadratic>0.18</quadratic></attenuation>
-      <direction>0 0 -1</direction>
-      <spot><inner_angle>0.32</inner_angle><outer_angle>0.72</outer_angle><falloff>2.0</falloff></spot>
+      <attenuation><range>3.6</range><constant>0.12</constant><linear>0.32</linear><quadratic>0.36</quadratic></attenuation>
     </light>
-    <light type="spot" name="spot_dim_end">
+    <light type="point" name="pt_rose_end_7">
       <cast_shadows>false</cast_shadows>
-      <pose>15.90 -0.40 2.75 0 0 0</pose>
-      <intensity>2.6</intensity>
-      <diffuse>0.90 0.52 0.72 1</diffuse>
-      <specular>0.06 0.05 0.08 1</specular>
-      <attenuation><range>4.2</range><constant>0.14</constant><linear>0.35</linear><quadratic>0.18</quadratic></attenuation>
-      <direction>0 0 -1</direction>
-      <spot><inner_angle>0.34</inner_angle><outer_angle>0.74</outer_angle><falloff>2.0</falloff></spot>
+      <pose>14.80 -0.70 1.85 0 0 0</pose>
+      <intensity>3.2</intensity>
+      <diffuse>0.95 0.38 0.62 1</diffuse>
+      <specular>0.08 0.05 0.08 1</specular>
+      <attenuation><range>3.6</range><constant>0.12</constant><linear>0.32</linear><quadratic>0.36</quadratic></attenuation>
     </light>"""
     window_and_baffles = """
     <model name="varied_corridor_windows_and_baffles">
