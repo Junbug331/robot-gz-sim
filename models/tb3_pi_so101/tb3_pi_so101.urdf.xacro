@@ -89,6 +89,7 @@
   <xacro:arg name="gripper_stall_effort_fraction" default=""/>
   <xacro:arg name="gripper_stall_debounce_s" default=""/>
   <xacro:arg name="gripper_joint_kd" default=""/>
+  <xacro:arg name="so101_jaw_mu" default="1.8"/>
   <xacro:arg name="enable_front_anti_tip_caster" default="false"/>
   <xacro:arg name="rear_ballast_mass_kg" default="0.0"/>
   <xacro:arg name="wrist_camera_model" default="realsense_d435"/>
@@ -349,7 +350,8 @@
       d435_depth_fps="$(arg d455_depth_fps)"
       d435_color_width="${col_w}"
       d435_color_height="${col_h}"
-      d435_color_fps="${col_fps}"/>
+      d435_color_fps="${col_fps}"
+      jaw_mu="$(arg so101_jaw_mu)"/>
 
   <!-- Opt-in calibrated arm realism (backlash, encoder noise, servo compliance/damping, gripper stall torque)
        and analytic self-collision guard; bypassed under default arm_realism_preset:=nominal. -->

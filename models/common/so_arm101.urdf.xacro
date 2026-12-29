@@ -37,7 +37,8 @@
       d435_depth_fps:=30
       d435_color_width:=640
       d435_color_height:=480
-      d435_color_fps:=30">
+      d435_color_fps:=30
+      jaw_mu:=1.8">
 
     <xacro:property name="_so_en_arm" value="${str(enable_arm).lower() == 'true'}"/>
     <xacro:property name="_so_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
@@ -309,8 +310,8 @@
       </collision>
     </link>
     <gazebo reference="gripper_link">
-      <mu1>1.8</mu1>
-      <mu2>1.8</mu2>
+      <mu1>${jaw_mu}</mu1>
+      <mu2>${jaw_mu}</mu2>
       <kp>100000.0</kp>
       <kd>10.0</kd>
     </gazebo>
@@ -382,8 +383,8 @@
       <gazebo reference="gripper"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
     </xacro:unless>
     <gazebo reference="moving_jaw_so101_v1_link">
-      <mu1>1.8</mu1>
-      <mu2>1.8</mu2>
+      <mu1>${jaw_mu}</mu1>
+      <mu2>${jaw_mu}</mu2>
       <kp>100000.0</kp>
       <kd>10.0</kd>
     </gazebo>
