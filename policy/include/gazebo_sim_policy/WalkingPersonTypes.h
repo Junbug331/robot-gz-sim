@@ -702,24 +702,33 @@ inline WalkingColliderPose computeWalkingColliderPose(const WalkingPersonSample 
                                                       double hip_height_m        = 0.86,
                                                       double leg_length_m        = 0.84,
                                                       double leg_radius_m        = 0.065,
-                                                      double min_leg_clearance_m = 0.015) noexcept
+                                                      double min_leg_clearance_m = 0.045,
+                                                      double max_hip_joint_rad   = 0.68) noexcept
 {
-    double eff_pelvis_drop_m = std::max(0.0, s.pelvis_drop_m);
-    if (eff_pelvis_drop_m > 0.0)
+    const double eff_left_hip_rad  = std::clamp(s.left_hip_rad, -max_hip_joint_rad, max_hip_joint_rad);
+    const double eff_right_hip_rad = std::clamp(s.right_hip_rad, -max_hip_joint_rad, max_hip_joint_rad);
+    double       eff_pelvis_drop_m = std::max(0.0, s.pelvis_drop_m);
+    double       extra_lift_m      = 0.0;
+    if (eff_pelvis_drop_m > 0.0 || std::abs(s.torso_pitch_rad) > 1e-6)
     {
         const double max_leg_tilt_rad =
-            std::max(std::abs(s.torso_pitch_rad + s.left_hip_rad),
-                     std::abs(s.torso_pitch_rad + s.right_hip_rad));
+            std::max(std::abs(s.torso_pitch_rad + eff_left_hip_rad),
+                     std::abs(s.torso_pitch_rad + eff_right_hip_rad));
         const double leg_reach_z_m =
             leg_length_m * std::cos(max_leg_tilt_rad) + leg_radius_m * std::sin(max_leg_tilt_rad);
-        const double max_safe_drop_m = std::max(0.0, hip_height_m - leg_reach_z_m - min_leg_clearance_m);
-        eff_pelvis_drop_m            = std::min(eff_pelvis_drop_m, max_safe_drop_m);
+        const double required_hip_z_m = leg_reach_z_m + min_leg_clearance_m;
+        const double max_safe_drop_m  = std::max(0.0, hip_height_m - required_hip_z_m);
+        eff_pelvis_drop_m             = std::min(eff_pelvis_drop_m, max_safe_drop_m);
+        if (required_hip_z_m > hip_height_m)
+        {
+            extra_lift_m = required_hip_z_m - hip_height_m;
+        }
     }
 
     WalkingColliderPose out{};
     out.x_m             = s.x_m;
     out.y_m             = s.y_m;
-    out.z_m             = s.z_m - eff_pelvis_drop_m;
+    out.z_m             = s.z_m - eff_pelvis_drop_m + extra_lift_m;
     out.torso_pitch_rad = s.torso_pitch_rad;
     out.yaw_rad         = s.yaw_rad;
     if (std::abs(s.torso_pitch_rad) > 1e-6)

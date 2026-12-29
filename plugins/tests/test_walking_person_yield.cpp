@@ -937,11 +937,14 @@ TEST(WalkingPersonYieldTest, ColliderPoseKeepsRigidLegsClearOfFloorDuringBendAnd
     constexpr double kLegR = 0.065;
 
     auto legBottomZ = [&](const WalkingPersonSample &s) {
-        const auto p = computeWalkingColliderPose(s, kHipH, kLegL, kLegR, 0.015);
+        constexpr double kMaxHipRad = 0.68;
+        const auto p = computeWalkingColliderPose(s, kHipH, kLegL, kLegR, 0.045, kMaxHipRad);
         // Hip world Z = root_z + hip_h * cos(torso_pitch)
         const double hip_z = p.z_m + kHipH * std::cos(p.torso_pitch_rad);
-        const double tilt = std::max(std::abs(p.torso_pitch_rad + s.left_hip_rad),
-                                     std::abs(p.torso_pitch_rad + s.right_hip_rad));
+        const double lh    = std::clamp(s.left_hip_rad, -kMaxHipRad, kMaxHipRad);
+        const double rh    = std::clamp(s.right_hip_rad, -kMaxHipRad, kMaxHipRad);
+        const double tilt  = std::max(std::abs(p.torso_pitch_rad + lh),
+                                      std::abs(p.torso_pitch_rad + rh));
         return hip_z - (kLegL * std::cos(tilt) + kLegR * std::sin(tilt));
     };
 
@@ -950,7 +953,7 @@ TEST(WalkingPersonYieldTest, ColliderPoseKeepsRigidLegsClearOfFloorDuringBendAnd
     stand.z_m = 0.0;
     EXPECT_NEAR(legBottomZ(stand), 0.020, 1e-6);
 
-    // Full Bend (pelvis_drop_m = 0.05, torso_pitch = +1.18, hip = -1.18): stays >= +0.015 m clear!
+    // Full Bend (pelvis_drop_m = 0.05, torso_pitch = +1.18, hip = -1.18 clamped to -0.68): stays >= +0.045 m clear!
     WalkingPersonSample bend{};
     bend.z_m = 0.0;
     bend.posture = WalkingPosture::Bend;
@@ -959,9 +962,9 @@ TEST(WalkingPersonYieldTest, ColliderPoseKeepsRigidLegsClearOfFloorDuringBendAnd
     bend.torso_pitch_rad = 1.18;
     bend.left_hip_rad = -1.18;
     bend.right_hip_rad = -1.18;
-    EXPECT_GE(legBottomZ(bend), 0.0149);
+    EXPECT_GE(legBottomZ(bend), 0.0449);
 
-    // Full Crouch (pelvis_drop_m = 0.42, torso_pitch = +0.48, hip = -0.65): stays >= +0.015 m clear!
+    // Full Crouch (pelvis_drop_m = 0.42, torso_pitch = +0.48, hip = -0.65): stays >= +0.045 m clear!
     WalkingPersonSample crouch{};
     crouch.z_m = 0.0;
     crouch.posture = WalkingPosture::Crouch;
@@ -970,7 +973,7 @@ TEST(WalkingPersonYieldTest, ColliderPoseKeepsRigidLegsClearOfFloorDuringBendAnd
     crouch.torso_pitch_rad = 0.48;
     crouch.left_hip_rad = -0.65;
     crouch.right_hip_rad = -0.65;
-    EXPECT_GE(legBottomZ(crouch), 0.0149);
+    EXPECT_GE(legBottomZ(crouch), 0.0449);
 }
 
 }  // namespace

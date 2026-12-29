@@ -1120,7 +1120,9 @@ void WalkingPersonPlugin::applySample(const WalkingPersonSample &s,
     const gz::math::Pose3d    world_T_cmd(col_pose.x_m, col_pose.y_m, col_pose.z_m,
                                           0.0, col_pose.torso_pitch_rad, col_pose.yaw_rad);
     model_.SetWorldPoseCmd(ecm, world_T_cmd);
-    if (drifted)
+    const bool posture_active =
+        (s.posture != WalkingPosture::Stand) || (std::abs(s.torso_pitch_rad) > 1e-6) || (s.pelvis_drop_m > 1e-6);
+    if (drifted || posture_active)
     {
         for (const auto link_ent : model_links_)
         {
@@ -1129,14 +1131,21 @@ void WalkingPersonPlugin::applySample(const WalkingPersonSample &s,
             link.SetAngularVelocity(ecm, gz::math::Vector3d::Zero);
         }
     }
+    // Keep joint resets strictly inside SDF revolute limits (-0.70..+0.70 rad) so DART never fires a
+    // joint-limit recoil impulse into kinematic legs during deep Bend/Crouch dwells.
+    constexpr double kSafeJointLimitRad = 0.68;
     if (left_hip_ != gz::sim::kNullEntity)
-        ecm.SetComponentData<gz::sim::components::JointPositionReset>(left_hip_, {s.left_hip_rad});
+        ecm.SetComponentData<gz::sim::components::JointPositionReset>(
+            left_hip_, {std::clamp(s.left_hip_rad, -kSafeJointLimitRad, kSafeJointLimitRad)});
     if (right_hip_ != gz::sim::kNullEntity)
-        ecm.SetComponentData<gz::sim::components::JointPositionReset>(right_hip_, {s.right_hip_rad});
+        ecm.SetComponentData<gz::sim::components::JointPositionReset>(
+            right_hip_, {std::clamp(s.right_hip_rad, -kSafeJointLimitRad, kSafeJointLimitRad)});
     if (left_shoulder_ != gz::sim::kNullEntity)
-        ecm.SetComponentData<gz::sim::components::JointPositionReset>(left_shoulder_, {s.left_shoulder_rad});
+        ecm.SetComponentData<gz::sim::components::JointPositionReset>(
+            left_shoulder_, {std::clamp(s.left_shoulder_rad, -kSafeJointLimitRad, kSafeJointLimitRad)});
     if (right_shoulder_ != gz::sim::kNullEntity)
-        ecm.SetComponentData<gz::sim::components::JointPositionReset>(right_shoulder_, {s.right_shoulder_rad});
+        ecm.SetComponentData<gz::sim::components::JointPositionReset>(
+            right_shoulder_, {std::clamp(s.right_shoulder_rad, -kSafeJointLimitRad, kSafeJointLimitRad)});
     applyActorSync(s, ecm, force);
 }
 
