@@ -94,31 +94,39 @@ def make_crossing_world(dst: Path, *, mark_x: float = 1.60, cross_x: float = 3.0
     return dst
 
 
-def _drive_and_wait_via_container(image: str, slot: int) -> dict | None:
+def _drive_and_wait_via_container(image: str, slot: int, *, use_sim_stamp: bool) -> dict | None:
     """Drive lifter_amr at 0.5 m/s over GZS1 via RobotSimClient and record first person move.
 
     Runs inside the simulator image (--network host) so host Python needs zero external packages.
     """
     code = r"""
-import json, sys, time
+import json, sys, time, zmq
 from robot_gz_sim import RobotSimClient
+from robot_gz_sim.protocol import encode_wheel_cmd
 
 slot = int(sys.argv[1])
+use_sim_stamp = (sys.argv[2] == "1")
 first_move = None
 sim_start = None
 last_sim = 0.0
+last_sim_ns = 0
+seq = 0
 with RobotSimClient(
     robot="lifter_amr",
     slot=slot,
     expose_ground_truth=True,
     enable_sim_clock=True,
 ) as client:
+    w_rad_s = 0.5 / client.kinematics.wheel_radius_m
     t0 = time.monotonic()
     while time.monotonic() - t0 < 45.0:
-        client.send_twist(0.5, 0.0)
-        snap = client.poll(timeout_s=0.02)
+        snap = client.poll(timeout_s=0.01)
+        if snap.sim_clock is not None:
+            last_sim_ns = snap.sim_clock.sim_time_ns
         gt = snap.ground_truth
         if gt is not None:
+            if gt.sim_time_ns > last_sim_ns:
+                last_sim_ns = gt.sim_time_ns
             sim_s = gt.sim_time_ns * 1e-9
             if sim_start is None and sim_s > 0.0:
                 sim_start = sim_s
@@ -132,6 +140,20 @@ with RobotSimClient(
                             "robot_y": round(gt.y, 6),
                             "person_y": round(p.y, 6),
                         }
+        if (not use_sim_stamp) or last_sim_ns > 0:
+            seq += 1
+            frame = encode_wheel_cmd(
+                seq=seq,
+                enable=True,
+                left_vel_rad_s=w_rad_s,
+                right_vel_rad_s=w_rad_s,
+                watchdog_ms=500,
+                stamp_mono_ns=(last_sim_ns if use_sim_stamp else None),
+            )
+            try:
+                client._wheel_push.send(frame, flags=zmq.NOBLOCK)
+            except zmq.Again:
+                pass
         if first_move is not None and last_sim >= first_move["sim_s"] + 1.0:
             break
         if sim_start is not None and (last_sim - sim_start) > 12.0:
@@ -145,7 +167,7 @@ print(json.dumps({"first_move": first_move, "last_sim_s": round(last_sim, 3)}))
             "-v", f"{SIM_ROOT / 'python'}:/sdk:ro",
             "-e", "PYTHONPATH=/sdk",
             "--entrypoint", "python3",
-            image, "-c", code, str(slot),
+            image, "-c", code, str(slot), "1" if use_sim_stamp else "0",
         ],
         capture_output=True,
         text=True,
@@ -197,7 +219,7 @@ def run_once(image: str, world: Path, *, mode: str, speed: float, slot: int, see
             time.sleep(0.1)
         if not ready_file.is_file():
             raise TimeoutError(f"sim did not become ready for {tag}")
-        res = _drive_and_wait_via_container(image, slot)
+        res = _drive_and_wait_via_container(image, slot, use_sim_stamp=(mode == "fast_forward"))
         if res:
             first_person_move = res.get("first_move")
             last_sim_s = float(res.get("last_sim_s", 0.0))
