@@ -95,72 +95,58 @@ def make_crossing_world(dst: Path, *, mark_x: float = 1.60, cross_x: float = 3.0
 
 
 def _drive_and_wait_via_container(image: str, slot: int) -> dict | None:
-    """Drive lifter_amr at 0.5 m/s over GZS1 and record first crossing_person move via GT.
+    """Drive lifter_amr at 0.5 m/s over GZS1 via RobotSimClient and record first person move.
 
     Runs inside the simulator image (--network host) so host Python needs zero external packages.
     """
     code = r"""
-import json, socket, struct, sys, time, zmq
+import json, sys, time
+from robot_gz_sim import RobotSimClient
+
 slot = int(sys.argv[1])
-shift = slot * 100
-ctx = zmq.Context.instance()
-pub = ctx.socket(zmq.PUB)
-pub.connect(f"tcp://127.0.0.1:{26550 + shift}")
-sock = socket.create_connection(("127.0.0.1", 26595 + shift), timeout=15.0)
-sock.setblocking(False)
-buf = b""
-seq = 1
+first_move = None
 sim_start = None
 last_sim = 0.0
-first_move = None
-t0 = time.monotonic()
-# lifter_amr wheel_r = 0.050 m -> 0.5 m/s = 10.0 rad/s
-wl = wr = 10.0
-while time.monotonic() - t0 < 45.0:
-    t_ns = time.monotonic_ns()
-    payload = struct.pack("<ddqII", wl, wr, t_ns, 500, 0)
-    hdr = struct.pack("<4sHHHHIq", b"GZS1", 1, 1, 0, seq, len(payload), t_ns)
-    pub.send(hdr + payload)
-    seq += 1
-    while True:
-        try:
-            chunk = sock.recv(65536)
-            if not chunk:
-                break
-            buf += chunk
-        except BlockingIOError:
+with RobotSimClient(
+    robot="lifter_amr",
+    slot=slot,
+    expose_ground_truth=True,
+    enable_sim_clock=True,
+) as client:
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 45.0:
+        client.send_twist(0.5, 0.0)
+        snap = client.poll(timeout_s=0.02)
+        gt = snap.ground_truth
+        if gt is not None:
+            sim_s = gt.sim_time_ns * 1e-9
+            if sim_start is None and sim_s > 0.0:
+                sim_start = sim_s
+            last_sim = sim_s
+            for p in gt.people:
+                if p.id == "crossing_person" and abs(p.y - 2.2) > 1e-4:
+                    if first_move is None:
+                        first_move = {
+                            "sim_s": round(sim_s, 6),
+                            "robot_x": round(gt.x, 6),
+                            "robot_y": round(gt.y, 6),
+                            "person_y": round(p.y, 6),
+                        }
+        if first_move is not None and last_sim >= first_move["sim_s"] + 1.0:
             break
-    while b"\n" in buf:
-        line, buf = buf.split(b"\n", 1)
-        if not line.strip():
-            continue
-        try:
-            gt = json.loads(line.decode("utf-8"))
-        except Exception:
-            continue
-        sim_s = float(gt.get("sim_time_ns", 0)) * 1e-9
-        if sim_start is None and sim_s > 0.0:
-            sim_start = sim_s
-        last_sim = sim_s
-        for p in gt.get("people") or []:
-            if p.get("id") == "crossing_person" and abs(float(p.get("y", 2.2)) - 2.2) > 1e-4:
-                if first_move is None:
-                    first_move = {
-                        "sim_s": sim_s,
-                        "robot_x": float(gt.get("x", 0.0)),
-                        "robot_y": float(gt.get("y", 0.0)),
-                        "person_y": float(p.get("y", 2.2)),
-                    }
-    if first_move is not None and last_sim >= first_move["sim_s"] + 1.0:
-        break
-    if sim_start is not None and (last_sim - sim_start) > 10.0:
-        break
-    time.sleep(0.02)
-sock.close()
+        if sim_start is not None and (last_sim - sim_start) > 12.0:
+            break
+        time.sleep(0.01)
 print(json.dumps({"first_move": first_move, "last_sim_s": round(last_sim, 3)}))
 """
     proc = subprocess.run(
-        ["docker", "run", "--rm", "--network", "host", "--entrypoint", "python3", image, "-c", code, str(slot)],
+        [
+            "docker", "run", "--rm", "--network", "host",
+            "-v", f"{SIM_ROOT / 'python'}:/sdk:ro",
+            "-e", "PYTHONPATH=/sdk",
+            "--entrypoint", "python3",
+            image, "-c", code, str(slot),
+        ],
         capture_output=True,
         text=True,
         timeout=75,
