@@ -1115,6 +1115,7 @@ def stage_profile(
     agent_drive_root: Path | None = None,
     allow_static_fallback: bool = False,
     slot: int = 0,
+    closed_web_network: bool = False,
 ) -> None:
     if profile_name == robot_stem:
         profile_name, robot_stem, note = resolve_profile_and_robot(gazebo_dir, profile_name)
@@ -1238,11 +1239,12 @@ def stage_profile(
         agent_drive_root=resolved_ad_root,
     )
 
-    # Under --can-lift-deck, agent_drive_web_live joins --network container:<sim_cid> (--network=none),
+    # Under --can-lift-deck or --closed-web-network, agent_drive_web_live joins --network container:<sim_cid> (--network=none),
     # where Gazebo and web_live share container-internal unshifted ports (26550..26590, 5610, 5611),
     # while run_gazebo_sim.sh shifts only the host-side loopback relay by +slot*100.
-    effective_client_slot = 0 if can_lift_deck else slot
-    _apply_slot_port_shift(out_dir, effective_client_slot, can_lift_deck=can_lift_deck)
+    in_closed_net = can_lift_deck or closed_web_network
+    effective_client_slot = 0 if in_closed_net else slot
+    _apply_slot_port_shift(out_dir, effective_client_slot, can_lift_deck=in_closed_net)
 
     source_main_str = ""
     if generated_from_agent_drive and resolved_ad_root is not None and generated_source_profile:
@@ -1338,6 +1340,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Parallel simulation slot 0..9 (default: $GAZEBO_SIM_SLOT / $BUILDPOOL_SIM_SLOT / 0; shifts staged GZS1 endpoints by slot*100)",
     )
     parser.add_argument(
+        "--closed-web-network",
+        action="store_true",
+        help="Keep staged client endpoints unshifted (slot 0) because web_live shares the simulator's closed container network",
+    )
+    parser.add_argument(
         "--fusion-mode",
         choices=_VALID_FUSION_MODES,
         default="lidar",
@@ -1379,6 +1386,7 @@ def main(argv: list[str] | None = None) -> int:
         agent_drive_root=Path(args.agent_drive_root).resolve() if args.agent_drive_root else None,
         allow_static_fallback=args.allow_static_fallback,
         slot=effective_slot,
+        closed_web_network=args.closed_web_network,
     )
     return 0
 

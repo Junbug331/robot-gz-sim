@@ -136,13 +136,12 @@ class MultiSlotCliTests(unittest.TestCase):
         self.assertRegex(p2.stdout, r"127\.0\.0\.1:5811=[^ ]+/5611\.sock")
         self.assertNotIn("127.0.0.1:5610=", p2.stdout)
 
-        # Requires --can-lift-deck, rejects invalid/duplicate/web-colliding ports
+        # Rejects invalid/duplicate/web-colliding ports (relay ports are also permitted without --can-lift-deck)
         for bad_args in (
-            ["--extra-relay-port", "5610"],
-            ["--can-lift-deck", "--extra-relay-port", "0"],
-            ["--can-lift-deck", "--extra-relay-port", "70000"],
-            ["--can-lift-deck", "--extra-relay-port", "5610", "--extra-relay-port", "5610"],
-            ["--can-lift-deck", "--web-relay-port", "19096", "--extra-relay-port", "19096"],
+            ["--extra-relay-port", "0"],
+            ["--extra-relay-port", "70000"],
+            ["--extra-relay-port", "5610", "--extra-relay-port", "5610"],
+            ["--web-relay-port", "19096", "--extra-relay-port", "19096"],
         ):
             bad = _dry_run(bad_args)
             self.assertEqual(bad.returncode, 2, msg=f"expected exit 2 for {bad_args}: {bad.stdout} {bad.stderr}")

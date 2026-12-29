@@ -196,6 +196,7 @@ WEB_IMAGE=""
 resolve_web_execution_mode() {
     local agent_container_arg="$1" web_image_arg="$2" web_image_explicit="$3"
     local can_lift_deck="$4" dry_run="$5" caller="${6:-run_gazebo_robot}"
+    local closed_net_mode="${7:-0}"  # 0=none, 1=prefer_closed (default slot>=1), 2=require_closed (explicit)
     WEB_LAUNCH_MODE="host"
     AGENT_CONTAINER=""
     WEB_IMAGE=""
@@ -203,18 +204,24 @@ resolve_web_execution_mode() {
     local has_docker=0
     command -v docker >/dev/null 2>&1 && has_docker=1 || true
 
-    if [ "$can_lift_deck" -eq 1 ]; then
+    if [ "$can_lift_deck" -eq 1 ] || [ "$closed_net_mode" -eq 2 ]; then
+        local _why_flag="--web-network closed"
+        local _why_detail="because web_live joins --network container:<sim_cid>"
+        if [ "$can_lift_deck" -eq 1 ]; then
+            _why_flag="--can-lift-deck"
+            _why_detail="because private can2 lives inside the simulator container"
+        fi
         if [ "$agent_container_arg" != "auto" ] && [ "$agent_container_arg" != "ephemeral" ]; then
-            echo "[${caller}] REFUSED: --can-lift-deck requires ephemeral --web-image in --network container:<sim_cid> (incompatible with --agent-container '${agent_container_arg}' because private can2 lives inside the simulator container)" >&2
+            echo "[${caller}] REFUSED: ${_why_flag} requires ephemeral --web-image in --network container:<sim_cid> (incompatible with --agent-container '${agent_container_arg}' ${_why_detail})" >&2
             return 2
         fi
         if [ -z "$web_image_arg" ] || [ "$web_image_arg" = "none" ]; then
-            echo "[${caller}] REFUSED: --can-lift-deck requires a local --web-image (got '${web_image_arg}') so agent_drive_web_live can join --network container:<sim_cid>" >&2
+            echo "[${caller}] REFUSED: ${_why_flag} requires a local --web-image (got '${web_image_arg}') so agent_drive_web_live can join --network container:<sim_cid>" >&2
             return 2
         fi
         if [ "$dry_run" -eq 0 ]; then
             if [ "$has_docker" -eq 0 ]; then
-                echo "[${caller}] REFUSED: docker command not found in PATH (required for --can-lift-deck ephemeral container)" >&2
+                echo "[${caller}] REFUSED: docker command not found in PATH (required for ${_why_flag} ephemeral container)" >&2
                 return 2
             fi
             if ! docker image inspect "$web_image_arg" >/dev/null 2>&1; then
@@ -223,6 +230,12 @@ resolve_web_execution_mode() {
             fi
         fi
         WEB_LAUNCH_MODE="ephemeral"; WEB_IMAGE="$web_image_arg"; return 0
+    fi
+
+    if [ "$closed_net_mode" -eq 1 ] && [ "$agent_container_arg" = "auto" ] && [ -n "$web_image_arg" ] && [ "$web_image_arg" != "none" ]; then
+        if [ "$dry_run" -eq 1 ] || { [ "$has_docker" -eq 1 ] && docker image inspect "$web_image_arg" >/dev/null 2>&1; }; then
+            WEB_LAUNCH_MODE="ephemeral"; WEB_IMAGE="$web_image_arg"; return 0
+        fi
     fi
 
     if [ "$agent_container_arg" = "ephemeral" ]; then

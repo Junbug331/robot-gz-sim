@@ -106,6 +106,7 @@ stage_profile_and_tools() {
     if [ "$ENABLE_ARM" -eq 1 ]; then stage_cmd+=(--enable-arm); fi
     if [ "$ENABLE_GRIPPER" -eq 1 ]; then stage_cmd+=(--enable-gripper); fi
     if [ "$CAN_LIFT_DECK" -eq 1 ]; then stage_cmd+=(--can-lift-deck); fi
+    if [ "${WEB_NETWORK:-host}" = "closed" ] && [ "$CAN_LIFT_DECK" -eq 0 ]; then stage_cmd+=(--closed-web-network); fi
     if [ "$ALLOW_LIFT_MOTION" -eq 1 ]; then stage_cmd+=(--allow-lift-motion); fi
     if [ "$ENABLE_IMU" -eq 1 ]; then stage_cmd+=(--enable-imu); fi
     if [ "$DISABLE_IMU" -eq 1 ]; then stage_cmd+=(--disable-imu); fi
@@ -139,7 +140,7 @@ PY
     if [ -d "${RUN_DIR}/profile/tools" ]; then
         cp -R "${RUN_DIR}/profile/tools/." "${RUN_DIR}/tools/"
     fi
-    if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+    if [ "$CAN_LIFT_DECK" -eq 1 ] || [ "${WEB_NETWORK:-host}" = "closed" ]; then
         GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:26590"
     else
         GAZEBO_CAMERA_CONTROL_ENDPOINT="tcp://127.0.0.1:$((26590 + ${SIM_SLOT:-0} * 100))"
@@ -508,6 +509,8 @@ assemble_sim_cmd() {
         if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then
             SIM_CMD+=(--web-relay-port "$WEB_PORT" --extra-relay-port 5610 --extra-relay-port 5611)
         fi
+    elif [ "${WEB_NETWORK:-host}" = "closed" ] && [ "$NEED_WEB" -eq 1 ]; then
+        SIM_CMD+=(--web-relay-port "$WEB_PORT")
     fi
     if [ "$ENABLE_JOYSTICK" -eq 1 ]; then SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE"); fi
     if [ "$DRY_RUN" -eq 1 ]; then

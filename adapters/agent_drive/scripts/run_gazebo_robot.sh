@@ -138,7 +138,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     fi
     echo "DRY_RUN_ROBOT: PASS robot=${ROBOT_STEM} world=${EFFECTIVE_WORLD} cart=${CART_PRESET} caster_z_offset=${CASTER_Z_OFFSET} cp=${CP_STATE} map_sha256=${MAP_SHA256} port=${WEB_PORT} container=${_container_label} web_mode=${WEB_LAUNCH_MODE} manual=${MANUAL_MODE} save_config_back=${SAVE_CONFIG_BACK} can_lift_deck=${CAN_LIFT_DECK} enable_depth=${ENABLE_DEPTH} depth_mode=${DEPTH_MODE} enable_sim_clock=${ENABLE_SIM_CLOCK} enable_worker_track=${ENABLE_WORKER_TRACK} enable_io_board=${ENABLE_IO_BOARD} slot=${SIM_SLOT} camera_endpoint=${GAZEBO_CAMERA_CONTROL_ENDPOINT} cpuset=${WEB_CPUSET_CPUS:-none} log_dir=${LOG_DIR:-auto} binary=${WEB_BIN:-none} ${ROBOT_JOYSTICK_SUMMARY} enable_blob_tracker=${ENABLE_BLOB_TRACKER} fusion_mode=${FUSION_MODE} build_blob_map=${BUILD_BLOB_MAP}"
     if [ "$NEED_WEB" -eq 1 ]; then
-        if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+        if [ "$CAN_LIFT_DECK" -eq 1 ] || [ "${WEB_NETWORK:-host}" = "closed" ]; then
             echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (loopback relay into isolated simulator container)"
         else
             echo "DRY_RUN_WEB_URL: http://127.0.0.1:${WEB_PORT} (note: web_live binds 0.0.0.0:${WEB_PORT})"
@@ -209,9 +209,9 @@ echo "[run_gazebo_robot] Starting agent_drive_web_live (hardware mode, mode=${WE
 if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
     parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
     WEB_NET_ARG=(--network host)
-    if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+    if [ "$CAN_LIFT_DECK" -eq 1 ] || [ "${WEB_NETWORK:-host}" = "closed" ]; then
         if ! [[ "$META_CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]; then
-            echo "[run_gazebo_robot] FATAL: missing simulator container_id in ${RUN_DIR}/gazebo.meta for --can-lift-deck" >&2
+            echo "[run_gazebo_robot] FATAL: missing simulator container_id in ${RUN_DIR}/gazebo.meta for closed web network" >&2
             exit 1
         fi
         WEB_NET_ARG=(--network "container:${META_CONTAINER_ID}")
@@ -339,6 +339,9 @@ fi
 if [ "$CAN_LIFT_DECK" -eq 1 ]; then
     WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (loopback relay into --network container:${META_CONTAINER_ID})"
     RGR_LINKS_LINE="  RGR Fleet Links:     node=127.0.0.1:$((5610 + SIM_SLOT * 100))  action=127.0.0.1:$((5611 + SIM_SLOT * 100)) (loopback relay)"
+elif [ "${WEB_NETWORK:-host}" = "closed" ]; then
+    WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (loopback relay into --network container:${META_CONTAINER_ID})"
+    RGR_LINKS_LINE="  RGR Fleet Links:     node=127.0.0.1:$((5610 + SIM_SLOT * 100))  action=127.0.0.1:$((5611 + SIM_SLOT * 100))"
 else
     WEB_UI_LINE="http://127.0.0.1:${WEB_PORT} (WARNING: web_live listens on 0.0.0.0:${WEB_PORT} on all host interfaces)"
     RGR_LINKS_LINE="  RGR Fleet Links:     node=127.0.0.1:$((5610 + SIM_SLOT * 100))  action=127.0.0.1:$((5611 + SIM_SLOT * 100))"

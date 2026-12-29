@@ -24,6 +24,8 @@ init_robot_defaults() {
     AGENT_CONTAINER_ARG="auto"
     WEB_IMAGE_ARG="rovifylab/agent_drive_dev:latest"
     WEB_IMAGE_EXPLICIT=0
+    WEB_NETWORK_ARG=""
+    WEB_NETWORK="host"
     IMAGE="${GAZEBO_SIM_IMAGE:-gazebo_sim:local}"
     IMAGE_EXPLICIT=0
     if [ -n "${GAZEBO_SIM_IMAGE:-}" ]; then
@@ -188,6 +190,7 @@ parse_robot_args() {
             --binary) require_val "$@"; WEB_BIN_ARG="$2"; shift 2 ;;
             --agent-container) require_val "$@"; AGENT_CONTAINER_ARG="$2"; shift 2 ;;
             --web-image) require_val "$@"; WEB_IMAGE_ARG="$2"; WEB_IMAGE_EXPLICIT=1; shift 2 ;;
+            --web-network) require_val "$@"; WEB_NETWORK_ARG="${2,,}"; shift 2 ;;
             --log-dir) require_val "$@"; LOG_DIR_ARG="$2"; shift 2 ;;
             --image) require_val "$@"; IMAGE="$2"; IMAGE_EXPLICIT=1; shift 2 ;;
             --timeout-s) require_val "$@"; TIMEOUT_S="$2"; shift 2 ;;
@@ -427,9 +430,43 @@ PY
         echo "[run_gazebo_robot] REFUSED: --port must be an integer in 1..65535 (got '${WEB_PORT}')" >&2; exit 2
     fi
 
+    if [ -n "$WEB_NETWORK_ARG" ] && [ "$WEB_NETWORK_ARG" != "host" ] && [ "$WEB_NETWORK_ARG" != "closed" ]; then
+        echo "[run_gazebo_robot] REFUSED: --web-network must be host or closed (got '${WEB_NETWORK_ARG}')" >&2; exit 2
+    fi
+    if [ "$CAN_LIFT_DECK" -eq 1 ] && [ "$WEB_NETWORK_ARG" = "host" ]; then
+        echo "[run_gazebo_robot] REFUSED: --web-network host is incompatible with --can-lift-deck (private can2 lives inside the simulator container)" >&2; exit 2
+    fi
+    if [ "$WEB_NETWORK_ARG" = "closed" ] && [ "$MANUAL_MODE" -eq 1 ]; then
+        echo "[run_gazebo_robot] REFUSED: --web-network closed is incompatible with --manual (only ephemeral web mode can join --network container:<sim_cid>)" >&2; exit 2
+    fi
+    if [ "$WEB_NETWORK_ARG" = "closed" ] && [ "$NEED_WEB" -eq 0 ]; then
+        echo "[run_gazebo_robot] REFUSED: --web-network closed requires ephemeral web mode (not --sim-only)" >&2; exit 2
+    fi
+
+    local _closed_net_mode=0
+    if [ "$CAN_LIFT_DECK" -eq 1 ] || [ "$WEB_NETWORK_ARG" = "closed" ]; then
+        _closed_net_mode=2
+    elif [ -z "$WEB_NETWORK_ARG" ] && [ "${SIM_SLOT:-0}" -gt 0 ]; then
+        _closed_net_mode=1
+    fi
+
     WEB_BIN=""
     if [ "$NEED_WEB" -eq 1 ]; then
-        resolve_web_execution_mode "$AGENT_CONTAINER_ARG" "$WEB_IMAGE_ARG" "$WEB_IMAGE_EXPLICIT" "$CAN_LIFT_DECK" "$DRY_RUN" "run_gazebo_robot" || exit $?
+        resolve_web_execution_mode "$AGENT_CONTAINER_ARG" "$WEB_IMAGE_ARG" "$WEB_IMAGE_EXPLICIT" "$CAN_LIFT_DECK" "$DRY_RUN" "run_gazebo_robot" "$_closed_net_mode" || exit $?
+        if [ "$CAN_LIFT_DECK" -eq 1 ] || [ "$WEB_NETWORK_ARG" = "closed" ]; then
+            WEB_NETWORK="closed"
+        elif [ "$WEB_NETWORK_ARG" = "host" ]; then
+            WEB_NETWORK="host"
+        elif [ "${SIM_SLOT:-0}" -gt 0 ]; then
+            if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
+                WEB_NETWORK="closed"
+            else
+                WEB_NETWORK="host"
+                echo "[run_gazebo_robot] NOTE: slot ${SIM_SLOT} keeps --web-network host because web_mode=${WEB_LAUNCH_MODE} (closed network requires ephemeral web mode)" >&2
+            fi
+        else
+            WEB_NETWORK="host"
+        fi
         if [ "$DRY_RUN" -eq 0 ] && [ -z "$WEB_BIN_ARG" ] && [ -z "${AGENT_DRIVE_WEB_LIVE_BIN:-}" ]; then
             adapter_require_agent_drive_root "run_gazebo_robot" || exit $?
         elif [ "$DRY_RUN" -eq 0 ] && [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
@@ -437,8 +474,18 @@ PY
         fi
         resolve_gazebo_web_binary "$AGENT_DRIVE_ROOT" "$AGENT_CONTAINER" "$WEB_BIN_ARG" "$DRY_RUN" "run_gazebo_robot" || exit $?
     elif [ "$MANUAL_MODE" -eq 1 ]; then
+        if [ "$CAN_LIFT_DECK" -eq 1 ]; then
+            WEB_NETWORK="closed"
+        else
+            WEB_NETWORK="host"
+            if [ -z "$WEB_NETWORK_ARG" ] && [ "${SIM_SLOT:-0}" -gt 0 ]; then
+                echo "[run_gazebo_robot] NOTE: slot ${SIM_SLOT} keeps --web-network host in --manual mode (closed network requires ephemeral web mode)" >&2
+            fi
+        fi
         # Best-effort detect running dev container for Terminal 2 banner & shared staging visibility.
         detect_manual_dev_container
+    else
+        WEB_NETWORK="host"
     fi
 
     local slot_offset=$((SIM_SLOT * 100))

@@ -483,13 +483,10 @@ validate_sim_args() {
             done
         fi
     fi
-    if [ -n "$WEB_RELAY_PORT" ] && { [ "$CAN_LIFT_DECK" != 1 ] || ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
-        echo "[Gazebo/OrgoDeck] invalid web relay port" >&2; exit 2
+    if [ -n "$WEB_RELAY_PORT" ] && { ! [[ "$WEB_RELAY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( WEB_RELAY_PORT > 65535 )); }; then
+        echo "[run_gazebo_sim] REFUSED: invalid --web-relay-port '${WEB_RELAY_PORT}' (expected integer 1..65535)" >&2; exit 2
     fi
     if [ "${#EXTRA_RELAY_PORTS[@]}" -gt 0 ]; then
-        if [ "$CAN_LIFT_DECK" != 1 ]; then
-            echo "[run_gazebo_sim] REFUSED: --extra-relay-port requires --can-lift-deck" >&2; exit 2
-        fi
         local _ep _seen_ep=","
         for _ep in "${EXTRA_RELAY_PORTS[@]}"; do
             if ! [[ "$_ep" =~ ^[1-9][0-9]{0,4}$ ]] || (( _ep > 65535 )); then
