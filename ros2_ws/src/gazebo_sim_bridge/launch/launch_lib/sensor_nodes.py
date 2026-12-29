@@ -6,7 +6,12 @@ import re
 
 import yaml
 
-from launch_lib.model_loader import camera_info_topic_for, resolve_d455_min_depth_m, xacro_declares_arg
+from launch_lib.model_loader import (
+    camera_info_topic_for,
+    resolve_d455_min_depth_m,
+    xacro_arg_default,
+    xacro_declares_arg,
+)
 from launch_lib.sensor_registry import (
     get_depth_camera_display_name,
     get_swappable_lidar_presets,
@@ -670,9 +675,9 @@ def build_gpu_lidar_actions(
         eff_wall_tex_corr = _lval("lidar_wall_texture_corr_len_m", "0.25")
         robot_dir = os.path.basename(os.path.dirname(str(xacro_path)))
         is_tb3_lidar = robot_dir.startswith("tb3_")
-        is_lifter_lidar = robot_dir == "lifter_amr"
+        default_edge_spot = xacro_arg_default(str(xacro_path), "lidar_edge_spot_enabled", "false").strip().lower() or "false"
         per_scanner_edge_spot = _lval(f"lidar_{sid}_edge_spot_enabled", "").strip().lower()
-        global_edge_spot = _lval("lidar_edge_spot_enabled", "true" if is_lifter_lidar else "false").strip().lower()
+        global_edge_spot = _lval("lidar_edge_spot_enabled", default_edge_spot).strip().lower()
         eff_edge_spot_on = (
             False
             if zero_lidar_noise

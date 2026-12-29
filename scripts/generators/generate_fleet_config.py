@@ -384,6 +384,23 @@ def _render_yaml(raw_fleet: dict) -> str:
     return header + yaml.safe_dump(raw_fleet, sort_keys=False)
 
 
+def _normalize_negative_value_args(argv: list[str]) -> list[str]:
+    """Bind negative coordinate strings after --poses / --origin with '=' for Python 3.12+ argparse."""
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ("--poses", "--origin") and i + 1 < len(argv):
+            nxt = argv[i + 1]
+            if len(nxt) >= 2 and nxt[0] == "-" and (nxt[1].isdigit() or nxt[1] == "."):
+                out.append(f"{tok}={nxt}")
+                i += 2
+                continue
+        out.append(tok)
+        i += 1
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--world", required=True, help="World name, category/name.sdf, or host SDF path.")
@@ -422,7 +439,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sim-dir", default=str(SIM_DIR), help="Path to simulator repository root.")
     parser.add_argument("--out", default="-", help="Output fleet YAML path ('-' for stdout).")
     parser.add_argument("--json", action="store_true", help="Print canonical resolved fleet JSON to stdout.")
-    args = parser.parse_args(argv)
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    args = parser.parse_args(_normalize_negative_value_args(raw_argv))
 
     try:
         if args.model is not None:

@@ -484,6 +484,23 @@ def xacro_declares_arg(xacro_path: str, arg_name: str) -> bool:
     return bool(re.search(rf"""<xacro:arg\s+[^>]*name=["']{re.escape(arg_name)}["']""", stripped))
 
 
+def xacro_arg_default(xacro_path: str, arg_name: str, default: str = "") -> str:
+    try:
+        with open(xacro_path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return default
+    stripped = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    for m in re.finditer(r"<xacro:arg\b([^/>]*)/?>", stripped):
+        attrs = m.group(1)
+        nm = re.search(r"""\bname=["']([^"']+)["']""", attrs)
+        if not nm or nm.group(1) != arg_name:
+            continue
+        dm = re.search(r"""\bdefault=["']([^"']*)["']""", attrs)
+        return dm.group(1) if dm else default
+    return default
+
+
 def resolve_d455_min_depth_m(
     model_min_depth_m: float,
     width: str,

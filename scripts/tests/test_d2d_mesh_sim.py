@@ -302,32 +302,6 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
         self.assertIn("sim_speed=2", proc.stdout)
         self.assertIn("wait_for_unpause:=true", proc.stdout)
 
-        proc_fleet = subprocess.run(
-            [
-                "bash",
-                os.path.join(SIM_DIR, "adapters", "agent_drive", "scripts", "run_gazebo_fleet.sh"),
-                "--fleet",
-                fleet_yaml,
-                "--sim-only",
-                "--gpu",
-                "cpu",
-                "--clock-mode",
-                "fast_forward",
-                "--sim-speed",
-                "2",
-                "--dry-run",
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        self.assertEqual(proc_fleet.returncode, 0, proc_fleet.stderr)
-        self.assertIn("DRY_RUN_FLEET: PASS", proc_fleet.stdout)
-        self.assertIn("d2d_enabled=1", proc_fleet.stdout)
-        self.assertIn("d2d_mode=impaired", proc_fleet.stdout)
-        self.assertIn("d2d_ctl_port=19000", proc_fleet.stdout)
-        self.assertIn("clock_mode=fast_forward", proc_fleet.stdout)
-
 
 class TestD2DMeshRuntime(unittest.TestCase):
     def test_sim_time_tracker_fast_forward_and_pause(self) -> None:

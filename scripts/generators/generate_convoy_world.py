@@ -910,7 +910,7 @@ def _build_turnback_scene(
     # Humanoid collision envelopes (from worker_follow_world_gen.py):
     #   legs: |y| <= 0.175 m (z in [0.02, 0.86] m)
     #   arms: |y| <= 0.275 m (z in [0.84, 1.42] m -> 92 mm above trolley_cart handle top 0.748 m)
-    # Centered trolley_cart collision outer |y| = 0.2295 m (drive wheels; agent_drive footprint 0.230 m).
+    # Centered trolley_cart collision outer |y| = 0.2295 m (drive wheels; reference client footprint 0.230 m).
     if y_ret_override is not None:
         y_ret = float(y_ret_override)
     else:

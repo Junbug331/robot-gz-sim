@@ -143,7 +143,7 @@ vision:
     kp_w: 4
   blob_tracker: {enabled: true, detect_scale: 0.5}
   fusion: {mode: vision_lidar, enabled: true, vision_only: false, lag_compensation: true,
-    lag_extra_ms: 70, w_cam_with_lidar: 0.1}
+    lag_extra_ms: 26, w_cam_with_lidar: 0.1}
 camera_enabled: false
 rgbd_enabled: false
 apriltag:

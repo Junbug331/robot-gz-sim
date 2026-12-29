@@ -92,7 +92,9 @@ gazebo_sim_add_plugin(Gzs1GripperPlugin
 )
 
 gazebo_sim_add_plugin(WalkingPersonPlugin
-    SOURCES walking_person/WalkingPersonPlugin.cpp
+    SOURCES
+        walking_person/WalkingPersonPlugin.cpp
+        walking_person/WalkingPersonPluginTracking.cpp
     LIBS
         gazebo_sim_policy::gazebo_sim_policy
         gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport

@@ -291,7 +291,8 @@ def resolve_agent_drive_root() -> Path:
     if env_root:
         candidates.append(Path(env_root))
     candidates.append(SIM_ROOT.parent / "agent_drive")
-    candidates.append(Path.home() / "agent_drive_ws" / "agent_drive")
+    candidates.extend(p / "agent_drive" for p in SIM_ROOT.parents[:4])
+    candidates.append(Path("/root/workspace/agent_drive"))
     for cand in candidates:
         if (cand / "config" / "Smart-Cart" / "main.yaml").is_file():
             return cand

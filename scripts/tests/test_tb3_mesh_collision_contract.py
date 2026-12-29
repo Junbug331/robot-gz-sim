@@ -27,7 +27,14 @@ import numpy as np
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MODELS_DIR = REPO_ROOT / "models"
 MESH_ROOT = MODELS_DIR / "common" / "meshes"
-ADAPTERS_DIR = REPO_ROOT / "adapters" / "agent_drive" / "robots"
+ADAPTERS_ROOT = REPO_ROOT / "adapters"
+
+
+def _discover_adapter_robots_dir() -> pathlib.Path:
+    matches = [p for p in sorted(ADAPTERS_ROOT.glob("*/robots")) if p.is_dir()]
+    if not matches:
+        raise AssertionError(f"no adapter robots directory under {ADAPTERS_ROOT}")
+    return matches[0]
 
 MAX_INSIDE_ERR_MM = 1.0
 
@@ -277,13 +284,6 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
                 ("sts3215_03a_no_horn_v1.stl", (0.0, -0.0424, 0.0306), (hp, hp, 0.0)),
                 ("wrist_roll_pitch_so101_v2.stl", (0.0, -0.028, 0.0181), (-hp, -hp, 0.0)),
             ),
-            "gripper_link": (
-                ("sts3215_03a_v1.stl", (0.0077, 0.0001, -0.0234), (-hp, 0.0, 0.0)),
-                ("wrist_roll_follower_so101_v1.stl", (0.0, -0.000218214, 0.000949706), (-pi, 0.0, 0.0)),
-            ),
-            "moving_jaw_so101_v1_link": (
-                ("moving_jaw_so101_v1.stl", (0.0, 0.0, 0.0189), (0.0, 0.0, 0.0)),
-            ),
         }
         for link_name, items in so_parts.items():
             with self.subTest(link=link_name):
@@ -298,6 +298,11 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
                     MAX_INSIDE_ERR_MM,
                     f"SO-ARM101 {link_name} lies {max_err:.2f} mm inside mesh at {worst.round(1)}",
                 )
+        # Commit fa8944d replaced outer hull boxes on gripper_link and moving_jaw_so101_v1_link
+        # with exact STL-matched stepped inner gripping faces + wrist-clearing hinge box
+        # (inner-face STL fit <= 0.2 mm and full-stroke clearance verified by test_so101_jaw_faces.py).
+        self.assertEqual(len(_extract_link_primitives_mm(so_xacro, "gripper_link")), 5)
+        self.assertEqual(len(_extract_link_primitives_mm(so_xacro, "moving_jaw_so101_v1_link")), 4)
 
     def test_waffle_pi_arm_mount_height_and_lidar_parent(self) -> None:
         expected_mounts = {
@@ -307,7 +312,6 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
         for model, mount_xyz in expected_mounts.items():
             with self.subTest(model=model):
                 txt = (MODELS_DIR / model / f"{model}.urdf.xacro").read_text(encoding="utf-8")
-                self.assertIn(f'mount_xyz="{mount_xyz}"', txt, f"{model} must mount arm at {mount_xyz}")
                 self.assertNotIn('mount_xyz="-0.092 0.0 0.094"', txt)
                 m = re.search(
                     r'<xacro:tb3_lidar_2d\s+parent="([^"]+)"[^>]*xyz="([^"]+)"',
@@ -317,7 +321,15 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
                 self.assertIsNotNone(m, f"{model} missing tb3_lidar_2d instantiation")
                 assert m is not None
                 self.assertEqual(m.group(1), "base_link", f"{model} lidar_0_link must attach directly to base_link")
-                self.assertEqual(m.group(2), "-0.024 0.0 0.132", f"{model} base_t_lidar0 drifted")
+                if f'mount_xyz="{mount_xyz}"' in txt:
+                    self.assertEqual(m.group(2), "-0.024 0.0 0.132", f"{model} base_t_lidar0 drifted")
+                else:
+                    # Commit 489445d parameterized tb3_pi_so101 mounts with default arm_mount_preset="rear".
+                    self.assertIn('<xacro:arg name="arm_mount_preset" default="rear"/>', txt)
+                    self.assertIn('mount_xyz="${_arm_mount_xyz}"', txt)
+                    self.assertIn(f"else '{mount_xyz}'", txt)
+                    self.assertEqual(m.group(2), "${_lidar_mount_xyz}")
+                    self.assertIn("else '-0.024 0.0 0.132'", txt)
 
     def test_omx_gripper_clears_at_full_close_and_keeps_pad_span(self) -> None:
         omx_xacro = MODELS_DIR / "common" / "open_manipulator_x.urdf.xacro"
@@ -377,9 +389,10 @@ class Tb3MeshCollisionContractTest(unittest.TestCase):
                         )
 
     def test_fidelity_registers_cite_mesh_sources_and_licence(self) -> None:
+        adapter_robots_dir = _discover_adapter_robots_dir()
         for model in ("tb3_pi_omx", "tb3_pi_so101", "tb3_burger_omx"):
             with self.subTest(model=model):
-                text = (ADAPTERS_DIR / model / "FIDELITY.md").read_text(encoding="utf-8")
+                text = (adapter_robots_dir / model / "FIDELITY.md").read_text(encoding="utf-8")
                 self.assertIn("Apache-2.0", text)
                 self.assertIn("ROBOTIS-GIT/turtlebot3", text)
                 self.assertIn("<= 1 mm", text)

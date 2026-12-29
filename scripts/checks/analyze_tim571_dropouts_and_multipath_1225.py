@@ -13,6 +13,7 @@ import collections
 import glob
 import json
 import math
+import os
 import struct
 import sys
 from pathlib import Path
@@ -63,7 +64,12 @@ COARSE_R_BINS = [
     ("15-25m", 15.0, 25.0),
 ]
 
-ROLLTAINER_ROOT = Path("/home/rovi/agent_drive_ws/orca_work/scratch/lead/sublead_rolltainer")
+ROLLTAINER_ROOT = Path(
+    os.environ.get(
+        "GAZEBO_SIM_ROLLTAINER_SCRATCH_DIR",
+        str(Path(__file__).resolve().parents[3] / "orca_work" / "scratch" / "lead" / "sublead_rolltainer"),
+    )
+)
 
 
 def rbin_name(val: float, bins: list[tuple[str, float, float]]) -> str | None:

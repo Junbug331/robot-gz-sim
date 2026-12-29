@@ -132,7 +132,7 @@ class Tb3ManipulatorProfilesTests(unittest.TestCase):
                 for line in fm_text.splitlines():
                     if not re.match(r"^\|\s*[A-Z]-[A-Z0-9]+(?:-[0-9]+)?\s*\|", line):
                         continue
-                    cols = [c.strip() for c in line.strip().strip("|").split("|")]
+                    cols = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
                     self.assertEqual(len(cols), 8, f"bad row in {fm}: {line}")
                     if cols[0] == "B-L1":
                         b_l1_line = line

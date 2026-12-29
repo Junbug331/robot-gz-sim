@@ -169,17 +169,25 @@ def measure_real_lidar(lidar_dir: Path, *, binned: bool) -> dict[str, Any]:
     if binned:
         n_bins = 2160
         rmat = np.zeros((len(scans), n_bins), dtype=np.float32)
+        visited = np.zeros((len(scans), n_bins), dtype=bool)
+        valid = np.zeros((len(scans), n_bins), dtype=bool)
         two_pi = 2.0 * math.pi
         for idx, (r, ang, ang_min, ang_inc) in enumerate(scans):
             angles = ang.astype(np.float64) if ang is not None else (ang_min + np.arange(len(r)) * ang_inc)
             bins = np.floor((np.mod(angles, two_pi) / two_pi) * n_bins).astype(np.int64) % n_bins
+            visited[idx, bins] = True
+            v_scan = np.isfinite(r) & (r > 0.05) & (r < 25.0)
             rmat[idx, bins] = r
+            rmat[idx, bins[v_scan]] = r[v_scan]
+            valid[idx, bins[v_scan]] = True
     else:
         rmat = np.stack([s[0] for s in scans], axis=0)
+        visited = np.ones(rmat.shape, dtype=bool)
+        valid = np.isfinite(rmat) & (rmat > 0.05) & (rmat < 25.0)
 
-    valid = np.isfinite(rmat) & (rmat > 0.05) & (rmat < 25.0)
-    bvf = np.mean(valid, axis=0)
-    stable = np.where(bvf >= 0.90)[0]
+    vis_counts = np.sum(visited, axis=0)
+    bvf = np.sum(valid, axis=0) / np.maximum(1, vis_counts)
+    stable = np.where((vis_counts >= len(scans) * 0.5) & (bvf >= 0.90))[0]
     med = np.array([float(np.median(rmat[valid[:, j], j])) if valid[:, j].any() else 0.0 for j in range(rmat.shape[1])])
     edge_mask = np.zeros(rmat.shape[1], dtype=bool)
     for j in stable:
@@ -190,14 +198,16 @@ def measure_real_lidar(lidar_dir: Path, *, binned: bool) -> dict[str, Any]:
 
     near_stds_mm: list[float] = []
     mid_stds_mm: list[float] = []
+    smooth_med_ranges_m: list[float] = []
     smooth_drop_num, smooth_drop_den = 0, 0
     for j in stable:
         if edge_mask[j]:
             continue
         vals = rmat[valid[:, j], j]
-        drops = int(np.sum(~valid[:, j]))
+        drops = int(np.sum(visited[:, j] & ~valid[:, j]))
         smooth_drop_num += drops
-        smooth_drop_den += len(vals) + drops
+        smooth_drop_den += int(vis_counts[j])
+        smooth_med_ranges_m.append(round(float(med[j]), 4))
         if len(vals) >= 10:
             s_mm = float(np.std(vals)) * 1000.0
             if 0.5 <= med[j] < 2.0:
@@ -214,6 +224,7 @@ def measure_real_lidar(lidar_dir: Path, *, binned: bool) -> dict[str, Any]:
         "range_scatter_2_5m_med_std_mm": round(float(np.median(mid_stds_mm)), 3) if mid_stds_mm else None,
         "smooth_dropout_rate": round(smooth_drop_num / max(1, smooth_drop_den), 6),
         "stable_beams": int(len(stable)),
+        "smooth_median_ranges_m": smooth_med_ranges_m,
     }
 
 
@@ -289,6 +300,12 @@ def simulate_stl27l_model(
     range_noise_per_m: float,
     baseline_dropout_prob: float,
     period_jitter_std_s: float,
+    signal_dropout_s0: float = 0.0,
+    signal_dropout_r_sat_m: float = 10.0,
+    signal_dropout_slope: float = 1.15,
+    signal_dropout_spatial_corr: float = 0.85,
+    signal_dropout_rest_corr: float = 0.97,
+    sample_ranges_m: list[float] | None = None,
     seed: int = 20261217,
 ) -> dict[str, Any]:
     rng = np.random.default_rng(seed)
@@ -302,7 +319,37 @@ def simulate_stl27l_model(
     sig_mid = math.hypot(range_noise_std_m, range_noise_per_m * 3.5)
     near_obs = 1.25 + rng.normal(0.0, sig_near, size=(n_scans, 64))
     mid_obs = 3.50 + rng.normal(0.0, sig_mid, size=(n_scans, 64))
-    drops = rng.random(size=(n_scans, 200)) < baseline_dropout_prob if baseline_dropout_prob > 0.0 else np.zeros((n_scans, 200), dtype=bool)
+    if signal_dropout_s0 > 0.0:
+        # Exact mirror of SweptLidarSignalDropout.h::applySignalMarginDropoutPass at rest.
+        r_vec = (
+            np.asarray(sample_ranges_m, dtype=np.float64)
+            if sample_ranges_m
+            else np.linspace(0.8, 5.0, 200, dtype=np.float64)
+        )
+        n_b = len(r_vec)
+        r_sat = max(signal_dropout_r_sat_m, 0.1)
+        s_marg = 1.0 / (1.0 + (r_vec / r_sat) ** 2)
+        p_drop = 1.0 / (1.0 + (np.maximum(s_marg, 1e-9) / signal_dropout_s0) ** signal_dropout_slope)
+        rho_s = max(0.0, min(0.99, signal_dropout_spatial_corr))
+        s_innov = math.sqrt(max(0.0, 1.0 - rho_s * rho_s))
+        rho_t = max(0.0, min(0.999, signal_dropout_rest_corr))
+        t_innov = math.sqrt(max(0.0, 1.0 - rho_t * rho_t))
+        inv_sqrt2 = 0.70710678118654752440
+        z = np.zeros(n_b, dtype=np.float64)
+        drops = np.zeros((n_scans, n_b), dtype=bool)
+        raw_norm = rng.normal(0.0, 1.0, size=(n_scans, n_b))
+        for k in range(n_scans):
+            eps = np.empty(n_b, dtype=np.float64)
+            eps[0] = raw_norm[k, 0]
+            for i in range(1, n_b):
+                eps[i] = rho_s * eps[i - 1] + s_innov * raw_norm[k, i]
+            z = eps if k == 0 else (rho_t * z + t_innov * eps)
+            u_cdf = np.fromiter((0.5 * math.erfc(-zi * inv_sqrt2) for zi in z), dtype=np.float64, count=n_b)
+            drops[k] = u_cdf < p_drop
+    elif baseline_dropout_prob > 0.0:
+        drops = rng.random(size=(n_scans, 200)) < baseline_dropout_prob
+    else:
+        drops = np.zeros((n_scans, 200), dtype=bool)
     return {
         "rate_hz": round(1000.0 / float(np.mean(periods_ms)), 3),
         "period_jitter_std_ms": round(float(np.std(periods_ms)), 4),
@@ -478,6 +525,12 @@ def run_validation(recordings_root: Path) -> dict[str, Any]:
         range_noise_per_m=0.001,
         baseline_dropout_prob=float(std_cart["lidar_baseline_dropout_prob"]),
         period_jitter_std_s=float(std_cart["lidar_period_jitter_std_s"]),
+        signal_dropout_s0=float(std_cart.get("lidar_signal_dropout_s0", "0.0")),
+        signal_dropout_r_sat_m=float(std_cart.get("lidar_signal_dropout_r_sat_m", "10.0")),
+        signal_dropout_slope=float(std_cart.get("lidar_signal_dropout_slope", "1.15")),
+        signal_dropout_spatial_corr=float(std_cart.get("lidar_signal_dropout_spatial_corr", "0.85")),
+        signal_dropout_rest_corr=float(std_cart.get("lidar_signal_dropout_rest_corr", "0.97")),
+        sample_ranges_m=real_cart_stl["smooth_median_ranges_m"],
     )
     sim_wt901_cart = simulate_imu_model(
         n_samples=6000,

@@ -94,7 +94,7 @@ For Smart-Cart camera-follow realism tests (off by default on every existing rob
   - `worlds/human_interaction/worker_follow_real_094225z_slow_0p8.sdf` (`0.80 m/s` straight, `0.65 m/s` 180-deg turns)
   - `worlds/human_interaction/worker_follow_real_094225z_normal_1p2.sdf` (`1.20 m/s` straight, `1.15 m/s` quick turns)
   - `worlds/human_interaction/worker_follow_real_094225z_brisk_1p6.sdf` (`1.60 m/s` straight, `1.45 m/s` quick turns)
-- Verified against real recording `sensor_recording_20261223T094225Z_follow_camera_back_and_forth` and live `agent_drive` release 412 (`follow_camera_servo` + `yolo26n_512.onnx`):
+- Verified against real recording `sensor_recording_20261223T094225Z_follow_camera_back_and_forth` and live client stack release 412 (`follow_camera_servo` + `yolo26n_512.onnx`):
   - Lamp-free warm stretch stays flat (`R/B = 1.166`, drift `0.55%`, `luma = 170.0`); uncovering the overhead LED panel shifts `R/B` down to `0.884` (`luma 127`) and smoothly recovers to `1.155` when turning away.
   - Release 412 triggers BOTH color-doubt stops (`d_color = 0.75` and `0.79 > 0.50` over `0.22–0.25 s`, `lock CONFIRMING` -> `AUTO-DISARM`) on the dark-gray worker (`human_actor_worker_dark_gray`).
   - Live YOLO box width on the un-widened `1.76 m` actor matches real `094225Z` across all distances (`260x590 px` at `1.25 m` vs real `263x648 px` at `1.12 m`; `189x431 px` at `1.78 m` vs real `187x447 px` at `1.82 m`; box-height range bias `-0.10 to -0.18 m` vs real `-0.11 m` straight / `-0.22 m` turning).

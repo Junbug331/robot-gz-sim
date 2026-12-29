@@ -861,7 +861,17 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
                     self.assertIn("--physical-intensity-scaling", cmd)
                     self.assertEqual(cmd[cmd.index("--beam-angle-jitter-rad") + 1], exp_beam_jit)
                     self.assertGreater(float(cmd[cmd.index("--edge-stray-prob") + 1]), 0.0)
-                    self.assertGreater(float(cmd[cmd.index("--multipath-behind-prob") + 1]), 0.0)
+                    if level == "standard":
+                        # Commit 67f64f5 moved lifter_amr standard from scalar multipath_behind_prob to a range table.
+                        self.assertEqual(float(cmd[cmd.index("--multipath-behind-prob") + 1]), 0.0)
+                        lib_dir = str(SIM_ROOT / "scripts" / "lib")
+                        if lib_dir not in sys.path:
+                            sys.path.insert(0, lib_dir)
+                        import realism_presets as rp
+                        std_ov = rp.resolve_realism_overrides("standard", "lifter_amr")
+                        self.assertTrue(std_ov.get("lidar_multipath_behind_range_table", "").strip())
+                    else:
+                        self.assertGreater(float(cmd[cmd.index("--multipath-behind-prob") + 1]), 0.0)
                     self.assertGreater(float(cmd[cmd.index("--grazing-noise-scale-m") + 1]), 0.0)
                     self.assertGreater(float(cmd[cmd.index("--period-jitter-std-s") + 1]), 0.0)
 

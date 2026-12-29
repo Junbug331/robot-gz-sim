@@ -67,8 +67,11 @@ esac
 exit 0
 """,
             )
+            egl_json = tmp_path / "10_nvidia.json"
+            egl_json.write_text('{"file_format_version":"1.0.0"}\n', encoding="utf-8")
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["SIM_GPU_EGL_VENDOR_JSON"] = str(egl_json)
             env["GAZEBO_SIM_DOCKER_TIMEOUT_S"] = "1"
             env["BUILDPOOL_SIM_RUN_ID"] = "lease-test-999"
 

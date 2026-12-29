@@ -32,8 +32,16 @@ from typing import Any
 
 import numpy as np
 
-REC_ROOT = Path("/home/rovi/agent_drive_ws/sensor_recordings/ulamr_a600_vesc")
-SIM_EDGE_LAW_ROOT = Path("/home/rovi/agent_drive_ws/orca_work/scratch/lead/sublead_rolltainer/edge_law")
+_WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
+REC_ROOT = Path(
+    os.environ.get("GAZEBO_SIM_ULAMR_RECORDINGS_DIR", str(_WORKSPACE_ROOT / "sensor_recordings" / "ulamr_a600_vesc"))
+)
+SIM_EDGE_LAW_ROOT = Path(
+    os.environ.get(
+        "GAZEBO_SIM_EDGE_LAW_DIR",
+        str(_WORKSPACE_ROOT / "orca_work" / "scratch" / "lead" / "sublead_rolltainer" / "edge_law"),
+    )
+)
 
 FIT_RECS_1218 = {
     "1218_A_pick_carry_drop": "sensor_recording_20261218T071643Z_rolltainer_pick_carry_drop",

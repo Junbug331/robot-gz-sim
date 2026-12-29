@@ -305,9 +305,11 @@ class Tim571PocketOcclusionTests(unittest.TestCase):
                     ("8.0", "$(arg lidar_low_remission_max_range_m)"),
                     f"{robot}/lidar_{idx}: TiM571 low_remission_max_range_m must be 8.0 or $(arg lidar_low_remission_max_range_m)",
                 )
+                # Commit 2473da1 removed 'tire' from lifter_amr so carried rolltainer tires are not attenuated.
+                expected_low_rem = "dark|black|rubber|mat" if robot == "lifter_amr" else "dark|black|rubber|tire|mat"
                 self.assertEqual(
                     plugin.findtext("low_remission_pattern"),
-                    "dark|black|rubber|tire|mat",
+                    expected_low_rem,
                     f"{robot}/lidar_{idx}: low_remission_pattern mismatch",
                 )
                 self.assertEqual(

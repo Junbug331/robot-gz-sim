@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -29,7 +30,22 @@ FOLLOW = (1.2, 1.6, "law", 2.5)
 T_GO = 15.0
 
 BASE_PATH_M = Path(
-    "/home/rovi/agent_drive_ws/orca_work/scratch/lead/sublead_smart_cart/true_outline_1224/joined/walk_fixed3/kit/scenes/path_m.sdf"
+    os.environ.get(
+        "GAZEBO_SIM_CROWD_BASE_SDF",
+        str(
+            Path(__file__).resolve().parents[3]
+            / "orca_work"
+            / "scratch"
+            / "lead"
+            / "sublead_smart_cart"
+            / "true_outline_1224"
+            / "joined"
+            / "walk_fixed3"
+            / "kit"
+            / "scenes"
+            / "path_m.sdf"
+        ),
+    )
 )
 
 # Stock actors already baked into gazebo_sim:latest (b491f03)

@@ -99,8 +99,8 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             self.assertIn(f'prefix="{corner}"', lifter_text)
         self.assertIn('wheel_radius="0.030"', lifter_text)
 
-        # When git history with baseline 34fcd31c04 is present, prove byte-identical hull/deck/wheel XML.
-        if (REPO_ROOT / ".git").exists():
+        # When git and history with baseline 34fcd31c04 are present, prove byte-identical hull/deck/wheel XML.
+        if shutil.which("git") and (REPO_ROOT / ".git").exists():
             proc = subprocess.run(
                 ["git", "-C", str(REPO_ROOT), "show", f"{BASELINE_COMMIT}:models/lifter_amr/lifter_amr.urdf.xacro"],
                 capture_output=True,
@@ -299,8 +299,9 @@ class RealsenseD455AndWt901Tests(unittest.TestCase):
             self.assertEqual(len(lasers), 2)
             seeds = [int(laser.findtext("noise_seed", "1398228304")) for laser in lasers]
             self.assertNotEqual(*seeds)
-            for name, xyz in (("lidar_0_link", (0.58, -0.29, 0.12)),
-                              ("lidar_1_link", (-0.58, 0.29, 0.12))):
+            # Calibrated rig-93 LiDAR mounts (commit 836885b, matching model.yaml & ULAMR-A600-VESC/main.yaml).
+            for name, xyz in (("lidar_0_link", (-0.592210, 0.313885, 0.12)),
+                              ("lidar_1_link", (0.589487, -0.290578, 0.12))):
                 joint = robot.find(f"./joint/child[@link='{name}']/..")
                 self.assertEqual(tuple(map(float, joint.find("origin").get("xyz").split())), xyz)
 

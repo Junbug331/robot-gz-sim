@@ -14,6 +14,7 @@ Verifies:
 from __future__ import annotations
 
 import math
+import os
 import pathlib
 import re
 import sys
@@ -27,7 +28,17 @@ COMMON_DIR = REPO_ROOT / "models" / "common"
 DEPTH_PLUGIN_DIR = REPO_ROOT / "plugins" / "depth_camera"
 CHECKS_DIR = REPO_ROOT / "scripts" / "checks"
 ADAPTERS_DIR = REPO_ROOT / "adapters"
-RECORDINGS_ROOT = REPO_ROOT.parent / "sensor_recordings"
+def _resolve_recordings_root() -> pathlib.Path:
+    env_dir = os.environ.get("GAZEBO_SIM_RECORDINGS_DIR", "").strip()
+    candidates = [pathlib.Path(env_dir)] if env_dir else []
+    candidates.extend(p / "sensor_recordings" for p in REPO_ROOT.parents[:4])
+    for cand in candidates:
+        if (cand / "smart_cart" / "sensor_recording_20261214T125816Z_idle_still" / "imu").is_dir():
+            return cand
+    return REPO_ROOT.parent / "sensor_recordings"
+
+
+RECORDINGS_ROOT = _resolve_recordings_root()
 
 if str(CHECKS_DIR) not in sys.path:
     sys.path.insert(0, str(CHECKS_DIR))

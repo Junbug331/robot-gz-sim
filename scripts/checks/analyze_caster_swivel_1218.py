@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import struct
 import sys
 from pathlib import Path
@@ -378,7 +379,13 @@ def evaluate_grid(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rec-root", default="/home/rovi/agent_drive_ws/sensor_recordings/ulamr_a600_vesc")
+    ap.add_argument(
+        "--rec-root",
+        default=os.environ.get(
+            "GAZEBO_SIM_ULAMR_RECORDINGS_DIR",
+            str(Path(__file__).resolve().parents[3] / "sensor_recordings" / "ulamr_a600_vesc"),
+        ),
+    )
     ap.add_argument("--out-json", required=True)
     args = ap.parse_args()
 

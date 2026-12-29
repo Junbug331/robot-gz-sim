@@ -33,7 +33,7 @@ def _find_agent_drive_root() -> Path | None:
     candidates = [Path(env)] if env else []
     candidates.extend([
         SIM_ROOT.parent / "agent_drive",
-        Path("/home/rovi/agent_drive_ws/agent_drive"),
+        *(p / "agent_drive" for p in SIM_ROOT.parents[:4]),
         Path("/root/workspace/agent_drive"),
     ])
     for cand in candidates:

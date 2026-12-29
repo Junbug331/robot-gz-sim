@@ -19,6 +19,7 @@ import argparse
 from dataclasses import dataclass
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import xml.etree.ElementTree as ET
@@ -718,7 +719,12 @@ def main() -> int:
     ap.add_argument(
         "--fuel-root",
         type=Path,
-        default=Path("/home/rovi/agent_drive_ws/orca_work/scratch/lead/gz_agy_lead/fuel_humans"),
+        default=Path(
+            os.environ.get(
+                "GAZEBO_SIM_FUEL_HUMANS_DIR",
+                str(Path(__file__).resolve().parents[3] / "orca_work" / "scratch" / "lead" / "gz_agy_lead" / "fuel_humans"),
+            )
+        ),
     )
     ap.add_argument("--manifest-out", type=Path, default=None)
     args = ap.parse_args()
