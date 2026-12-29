@@ -238,7 +238,7 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
                 with open(sdf_path, encoding="utf-8") as fh:
                     sdf_text = fh.read()
                 self.assertIn("<trigger_robot_model>cart_1</trigger_robot_model>", sdf_text)
-                self.assertIn("<trigger_line_xy>0.37 2.50 0.37 -2.50</trigger_line_xy>", sdf_text)
+                self.assertIn("<trigger_line_xy>0.17 2.50 0.17 -2.50</trigger_line_xy>", sdf_text)
                 self.assertIn("<trigger_line_crossing>true</trigger_line_crossing>", sdf_text)
                 self.assertIn("<trigger_line_side>positive</trigger_line_side>", sdf_text)
                 # Verify open 5.345 m gap behind cart_0 and west wall clear of cart_2 (-7.30).
@@ -248,13 +248,13 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
                 self.assertAlmostEqual(spawns_by_name["cart_2"]["x"], -7.30, places=2)
                 min_wall_x = min(v[0] for v in meta["outer_wall_verts_ccw"])
                 self.assertLessEqual(min_wall_x, -9.50)
-                # Verify cart_1 trigger nose is 3.40 m before cross_x=4.20, leaving >=2.0 m at 1.8 m/s
-                # when person's body enters strip (0.757 s), and cart_0 rear >= +0.50 m past cross_x.
+                # Verify cart_1 trigger nose is 3.60 m before cross_x=4.20, leaving >=2.0 m at 2.0 m/s
+                # when person's body enters strip (0.757 s).
                 cp = meta["crossing_person"]
-                self.assertAlmostEqual(cp["cross_x_m"] - (cp["trigger_line_x_m"] + 0.43), 3.40, places=2)
+                self.assertAlmostEqual(cp["cross_x_m"] - (cp["trigger_line_x_m"] + 0.43), 3.60, places=2)
                 t_enter = 0.757  # 0.62 m (y=-1.00 -> -0.38) at 1.20 m/s, 2.5 m/s^2 accel
-                cart1_margin_at_1p8 = (cp["cross_x_m"] - (cp["trigger_line_x_m"] + 0.43)) - 1.80 * t_enter
-                self.assertGreaterEqual(cart1_margin_at_1p8, 2.00)
+                cart1_margin_at_2p0 = (cp["cross_x_m"] - (cp["trigger_line_x_m"] + 0.43)) - 2.00 * t_enter
+                self.assertGreaterEqual(cart1_margin_at_2p0, 2.00)
                 dt_trig_1p8 = (cp["trigger_line_x_m"] - spawns_by_name["cart_1"]["x"]) / 1.80
                 cart0_rear_at_enter = 1.20 * (dt_trig_1p8 + t_enter) - 0.375
                 self.assertGreaterEqual(cart0_rear_at_enter - cp["cross_x_m"], 0.50)

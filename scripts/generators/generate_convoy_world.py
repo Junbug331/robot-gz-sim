@@ -7,7 +7,7 @@ Scenes generated (all share the 3-cart single-file spawn: cart_0 (0,0), cart_1 (
   - g2   (smart_cart_convoy_g2_corner90.sdf): one 90-deg left corner between racks at 1.2/0.95 m/s
   - g3   (smart_cart_convoy_g3_three_stops.sdf): straight at 1.2 m/s with three 3 s stops
   - g4   (smart_cart_convoy_g4_cutin.sdf): straight at 1.2 m/s with 5.3 m open gap (cart_1 at -6.15, cart_2 at -7.30);
-         visible second person triggered by cart_1 (nose 3.4 m before x=4.20) steps in at 1.2 m/s, stands 3 s, walks on
+         visible second person triggered by cart_1 (nose 3.6 m before x=4.20) steps in at 1.2 m/s, stands 3 s, walks on
   - g4_closed12 (smart_cart_convoy_g4_cutin_closed12.sdf): informational closed-line 1.2 m/s variant (cart_0 trigger)
   - g6   (smart_cart_convoy_g6_three_turns60.sdf): ~60 m corridor with three 90-deg turns (left, right, left)
   - g7a  (smart_cart_convoy_g7a_turnback_wide.sdf): 3.0 m clear aisle; worker walks 12 m at 1.2 m/s, turns left on the spot (~1.5 s), walks back 0.70 m beside own track to 4 m behind cart_2
@@ -581,9 +581,9 @@ def generate_g4_cutin() -> tuple[str, dict]:
         (27.55, 0.00, 0.0, 600.00, 1.20),
     ]
     # Crossing person waits visibly at (4.20, -1.00) (0.59 m body clearance outside cart_0 side -0.23).
-    # Triggered when cart_1 crosses x=+0.37 (cart_1 nose at +0.80 m, exact 3.40 m before x=4.20).
+    # Triggered when cart_1 crosses x=+0.17 (cart_1 nose at +0.60 m, exact 3.60 m before x=4.20).
     # Walks in at 1.20 m/s (2.5 m/s^2 accel): body enters strip (y_center=-0.38) in 0.757 s,
-    # leaving cart_1 >= 2.04 m at 1.8 m/s (2.49 m at 1.2 m/s) while cart_0 rear is >= +0.68 m past x=4.20.
+    # leaving cart_1 >= 2.09 m at 2.0 m/s (2.24 m at 1.8 m/s, 2.69 m at 1.2 m/s).
     bystander_wps = [
         (4.20, -1.00, round(math.pi / 2.0, 4), 0.00, 1.20),
         (4.20, 0.00, round(math.pi / 2.0, 4), 3.00, 1.20),
@@ -624,7 +624,7 @@ def generate_g4_cutin() -> tuple[str, dict]:
         bystander_xml,
         [
             "<trigger_robot_model>cart_1</trigger_robot_model>",
-            "<trigger_line_xy>0.37 2.50 0.37 -2.50</trigger_line_xy>",
+            "<trigger_line_xy>0.17 2.50 0.17 -2.50</trigger_line_xy>",
             "<trigger_line_crossing>true</trigger_line_crossing>",
             "<trigger_line_side>positive</trigger_line_side>",
             "<trigger_min_sim_s>1.0</trigger_min_sim_s>",
@@ -644,7 +644,7 @@ def generate_g4_cutin() -> tuple[str, dict]:
         "world": f"human_interaction/{wname}.sdf",
         "description": (
             "G4: straight aisle at 1.2 m/s with 5.345 m open gap behind cart_0 (cart_1 at -6.15, cart_2 at -7.30); "
-            "visible crossing_person at x=4.20 triggered by cart_1 (nose 3.40 m before x=4.20), stands 3 s, walks on."
+            "visible crossing_person at x=4.20 triggered by cart_1 (nose 3.60 m before x=4.20), stands 3 s, walks on."
         ),
         "convoy_spawns": list(g4_spawns),
         "open_gap_behind_cart0_m": 5.345,
@@ -659,9 +659,9 @@ def generate_g4_cutin() -> tuple[str, dict]:
             "truth_id": "convoy_cutin_bystander",
             "actor": "human_actor_worker_blue",
             "trigger_robot_model": "cart_1",
-            "trigger_line_x_m": 0.37,
-            "trigger_cart1_nose_x_m": 0.80,
-            "trigger_lead_distance_m": 3.40,
+            "trigger_line_x_m": 0.17,
+            "trigger_cart1_nose_x_m": 0.60,
+            "trigger_lead_distance_m": 3.60,
             "cross_x_m": 4.20,
             "start_y_m": -1.00,
             "stand_s": 3.0,

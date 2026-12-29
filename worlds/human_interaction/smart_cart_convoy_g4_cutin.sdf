@@ -856,7 +856,7 @@
         <waypoint>4.200 0.000 1.5708 3.00 1.200</waypoint>
         <waypoint>4.200 1.850 1.5708 600.00 1.200</waypoint>
         <trigger_robot_model>cart_1</trigger_robot_model>
-        <trigger_line_xy>0.37 2.50 0.37 -2.50</trigger_line_xy>
+        <trigger_line_xy>0.17 2.50 0.17 -2.50</trigger_line_xy>
         <trigger_line_crossing>true</trigger_line_crossing>
         <trigger_line_side>positive</trigger_line_side>
         <trigger_min_sim_s>1.0</trigger_min_sim_s>
