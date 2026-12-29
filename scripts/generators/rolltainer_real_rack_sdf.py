@@ -80,6 +80,15 @@ CASTER_SWIVEL_PROFILES: dict[str, tuple[tuple[float, float, float, float], tuple
         (0.012, 0.020, 0.035, 0.045),
         (0.004, 0.006, 0.012, 0.018),
     ),
+    "fitted_c_1229": (
+        (0.00975, 0.00975, 0.080, 0.080),
+        (0.00458, 0.00458, 0.080, 0.080),
+    ),
+}
+CASTER_SWIVEL_AXIS_CANT_DEG: dict[str, tuple[tuple[float, float], ...]] = {
+    "fitted_uniform": ((0.0, 0.0),) * 4,
+    "loose_spread_est": ((0.0, 0.0),) * 4,
+    "fitted_c_1229": ((0.80, 145.1), (0.61, 56.3), (0.0, 0.0), (0.0, 0.0)),
 }
 SWIVEL_DAMPING_PER_CASTER_NMS = CASTER_SWIVEL_PROFILES["loose_spread_est"][0]
 SWIVEL_FRICTION_PER_CASTER_NM = CASTER_SWIVEL_PROFILES["loose_spread_est"][1]
@@ -92,6 +101,23 @@ def caster_swivel_dynamics(idx: int, profile: str = CASTER_SWIVEL_PROFILE_DEFAUL
     damps, frics = CASTER_SWIVEL_PROFILES[profile]
     n = len(damps)
     return (damps[idx % n], frics[idx % n])
+
+
+def caster_swivel_axis_xyz(idx: int, profile: str = CASTER_SWIVEL_PROFILE_DEFAULT) -> tuple[float, float, float]:
+    """Return unit kingpin <axis><xyz> vector for swivel caster index idx and profile."""
+    if profile not in CASTER_SWIVEL_AXIS_CANT_DEG:
+        raise ValueError(f"unknown caster_swivel_profile {profile!r}; allowed: {', '.join(CASTER_SWIVEL_AXIS_CANT_DEG)}")
+    cants = CASTER_SWIVEL_AXIS_CANT_DEG[profile]
+    tilt_deg, dir_deg = cants[idx % len(cants)]
+    if tilt_deg <= 0.0:
+        return (0.0, 0.0, 1.0)
+    b = math.radians(tilt_deg)
+    d = math.radians(dir_deg)
+    return (
+        round(math.sin(b) * math.cos(d), 6),
+        round(math.sin(b) * math.sin(d), 6),
+        round(math.cos(b), 6),
+    )
 WHEEL_DAMPING_NMS = 0.01
 WHEEL_FRICTION_NM = 0.015
 WHEEL_CONTACT_MU = 0.85
@@ -491,9 +517,10 @@ def render_real_rack_model_xml(
         wh_y = cy - off * math.sin(syaw)
         wh_z = wr
         sw_damp, sw_fric = caster_swivel_dynamics(idx, profile=caster_swivel_profile)
+        ax_x, ax_y, ax_z = caster_swivel_axis_xyz(idx, profile=caster_swivel_profile)
         swivel_axis_xml = (
             f"""      <axis>
-        <xyz>0 0 1</xyz>
+        <xyz>{ax_x:g} {ax_y:g} {ax_z:g}</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
         <dynamics><damping>{sw_damp:g}</damping><friction>{sw_fric:g}</friction></dynamics>
       </axis>"""

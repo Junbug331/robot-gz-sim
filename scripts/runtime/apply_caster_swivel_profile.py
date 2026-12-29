@@ -1,28 +1,63 @@
 #!/usr/bin/env python3
 """Apply an opt-in rolltainer caster swivel bearing profile to a world SDF.
 
-Default profile (`fitted_uniform`) is a strict no-op (keeps the 1cb7cee fitted
-uniform 0.018 Nm / 0.040 Nms dynamics already baked into all 26 checked-in worlds).
-Opt-in profile (`loose_spread_est`) rewrites ONLY the <dynamics> block inside
-<joint name="caster_<idx>_swivel_joint"> elements to the estimated per-caster
-spread so two freer casters swing under turns without changing default baselines.
+Profiles:
+- `fitted_uniform` (default): strict no-op (keeps the 1cb7cee fitted uniform
+  0.018 Nm / 0.040 Nms dynamics and vertical (0, 0, 1) kingpin axes baked into
+  all 26 checked-in worlds).
+- `loose_spread_est`: opt-in estimated per-caster bearing spread on vertical axes.
+- `fitted_c_1229`: opt-in per-corner hanging-caster fit from real recording C
+  (`casters_raw_C.csv`, judged once on `HELD_BACK_casters_raw_A.csv`): two free
+  unloaded bearings (0.00458 Nm / 0.00975 Nms) with 0.80 deg and 0.61 deg kingpin
+  cant, plus two stiff bearings (0.080 Nm / 0.080 Nms) on vertical axes.
 """
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import sys
 from pathlib import Path
 
-PROFILES: dict[str, tuple[tuple[float, float, float, float], tuple[float, float, float, float]]] = {
-    # (damping_nms_per_caster, friction_nm_per_caster)
+
+def _cant_axis(tilt_deg: float, dir_deg: float) -> tuple[float, float, float]:
+    b = math.radians(tilt_deg)
+    d = math.radians(dir_deg)
+    return (
+        round(math.sin(b) * math.cos(d), 6),
+        round(math.sin(b) * math.sin(d), 6),
+        round(math.cos(b), 6),
+    )
+
+
+# Each profile maps to: (damping_nms[4], friction_nm[4], axis_xyz[4])
+PROFILES: dict[
+    str,
+    tuple[
+        tuple[float, float, float, float],
+        tuple[float, float, float, float],
+        tuple[tuple[float, float, float], ...],
+    ],
+] = {
     "fitted_uniform": (
         (0.040, 0.040, 0.040, 0.040),
         (0.018, 0.018, 0.018, 0.018),
+        ((0.0, 0.0, 1.0),) * 4,
     ),
     "loose_spread_est": (
         (0.012, 0.020, 0.035, 0.045),
         (0.004, 0.006, 0.012, 0.018),
+        ((0.0, 0.0, 1.0),) * 4,
+    ),
+    "fitted_c_1229": (
+        (0.00975, 0.00975, 0.080, 0.080),
+        (0.00458, 0.00458, 0.080, 0.080),
+        (
+            _cant_axis(0.80, 145.1),
+            _cant_axis(0.61, 56.3),
+            (0.0, 0.0, 1.0),
+            (0.0, 0.0, 1.0),
+        ),
     ),
 }
 
@@ -34,6 +69,7 @@ _DYN_RE = re.compile(
     r"(<dynamics>\s*<damping>)([^<]+)(</damping>\s*<friction>)([^<]+)(</friction>\s*</dynamics>)",
     re.S,
 )
+_XYZ_RE = re.compile(r"(<axis>\s*<xyz>)([^<]+)(</xyz>)", re.S)
 
 
 def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
@@ -42,7 +78,7 @@ def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
     if profile == "fitted_uniform":
         return sdf_text, 0
 
-    damps, frics = PROFILES[profile]
+    damps, frics, axes = PROFILES[profile]
     updated = 0
 
     def _replace_joint(m: re.Match[str]) -> str:
@@ -51,12 +87,11 @@ def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
         idx = int(idx_s) % len(damps)
         d_val = f"{damps[idx]:g}"
         f_val = f"{frics[idx]:g}"
-        new_body, n = _DYN_RE.subn(
-            rf"\g<1>{d_val}\g<3>{f_val}\g<5>",
-            body,
-            count=1,
-        )
-        updated += n
+        ax = axes[idx]
+        xyz_val = f"{ax[0]:g} {ax[1]:g} {ax[2]:g}"
+        new_body, n_d = _DYN_RE.subn(rf"\g<1>{d_val}\g<3>{f_val}\g<5>", body, count=1)
+        new_body, _ = _XYZ_RE.subn(rf"\g<1>{xyz_val}\g<3>", new_body, count=1)
+        updated += n_d
         return head + new_body + tail
 
     out_text = _JOINT_RE.sub(_replace_joint, sdf_text)

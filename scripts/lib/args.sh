@@ -127,7 +127,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
-  --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms) or loose_spread_est (opt-in estimate)
+  --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms), fitted_c_1229 (opt-in C-fitted per-corner + kingpin cant), or loose_spread_est (opt-in estimate)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
@@ -425,9 +425,9 @@ validate_sim_args() {
         fi
     fi
     case "${CASTER_SWIVEL_PROFILE}" in
-        fitted_uniform|loose_spread_est) ;;
+        fitted_uniform|loose_spread_est|fitted_c_1229) ;;
         *)
-            echo "[run_gazebo_sim] REFUSED: unsupported --caster-swivel-profile '${CASTER_SWIVEL_PROFILE}' (expected fitted_uniform|loose_spread_est)" >&2
+            echo "[run_gazebo_sim] REFUSED: unsupported --caster-swivel-profile '${CASTER_SWIVEL_PROFILE}' (expected fitted_uniform|fitted_c_1229|loose_spread_est)" >&2
             exit 2
             ;;
     esac

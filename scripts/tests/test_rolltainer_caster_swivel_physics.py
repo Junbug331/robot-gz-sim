@@ -441,6 +441,45 @@ def run_all_physics_checks() -> tuple[dict[str, dict], list[str]]:
     if max(r_hang["p99_speed_degps"]) > 95.0:
         failures.append(f"hanging_turn_loose: max p99 swivel speed {r_hang['p99_speed_degps']} > 95 deg/s")
 
+    # 10. Opt-in fitted_c_1229 (per-corner C fit: 2 free canted casters + 2 stiff casters):
+    #     verify both hanging turn swing (free corners swing dynamically while stiff corners stay quiet)
+    #     and floor-trailing stability under the 0.61-0.80 deg kingpin cant.
+    sdf_fc_hang = rr.render_real_rack_world_sdf(
+        "hang_turn_fitted_c",
+        "hanging caster turn opt-in verification (fitted_c_1229)",
+        0.0,
+        0.0,
+        math.pi / 2.0,
+        swivel_pattern="mixed",
+        caster_swivel_profile="fitted_c_1229",
+    )
+    r_hang_fc = _run_hanging_turn_trial("real_rack_hanging_turn_fitted_c_1229", sdf_fc_hang)
+    results[r_hang_fc["label"]] = r_hang_fc
+    if max(r_hang_fc["swivel_range_deg"][:2]) < 30.0:
+        failures.append(f"hanging_turn_fitted_c: free casters did not swing {r_hang_fc['swivel_range_deg']}")
+    if max(r_hang_fc["swivel_range_deg"][2:]) > 5.0:
+        failures.append(f"hanging_turn_fitted_c: stiff casters moved too much {r_hang_fc['swivel_range_deg']}")
+    if max(r_hang_fc["p99_speed_degps"]) > 220.0:
+        failures.append(f"hanging_turn_fitted_c: runaway speed {r_hang_fc['p99_speed_degps']}")
+
+    sdf_fc_floor = rr.render_real_rack_world_sdf(
+        "lat_free_fitted_c",
+        "floor trailing check under fitted_c_1229 kingpin cant",
+        1.500,
+        0.000,
+        math.pi / 2.0,
+        caster_swivel_profile="fitted_c_1229",
+    )
+    r_lat_fc = _run_gz_trial("real_rack_lateral_free_fitted_c_1229", sdf_fc_floor, (45.0, 0.0, 0.0), iters=2500)
+    results[r_lat_fc["label"]] = r_lat_fc
+    if r_lat_fc["travel_m"] < 0.8:
+        failures.append(f"lateral_free_fitted_c: travel {r_lat_fc['travel_m']} m < 0.8 m")
+    if r_lat_fc["max_abs_dz_mm"] >= 3.0:
+        failures.append(f"lateral_free_fitted_c: max_abs_dz={r_lat_fc['max_abs_dz_mm']} mm >= 3.0 mm")
+    for idx, err_deg in enumerate(r_lat_fc["swivel_align_err_deg"]):
+        if abs(err_deg) > 10.0:
+            failures.append(f"lateral_free_fitted_c: caster {idx} align_err={err_deg} deg > 10 deg")
+
     return results, failures
 
 
