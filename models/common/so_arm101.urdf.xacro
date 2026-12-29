@@ -295,14 +295,23 @@
         <geometry><mesh filename="${so101_mesh_root}/wrist_roll_follower_so101_v1.stl"/></geometry>
         <material name="so101_3d_printed"/>
       </visual>
-      <!-- Keep fixed-jaw pad collision unnamed so Gazebo reference friction/stiffness applies cleanly. -->
+      <!-- Stepped fixed-jaw finger faces matching wrist_roll_follower_so101_v1.stl (2 mm steps).
+           Keep pad collisions unnamed so Gazebo reference friction/stiffness applies cleanly. -->
       <collision>
-        <origin xyz="-0.0147 -0.0002 -0.0912" rpy="0 0 0"/>
-        <geometry><box size="0.0136 0.0156 0.0264"/></geometry>
+        <origin xyz="-0.01470 -0.00020 -0.09945" rpy="0 0 0"/>
+        <geometry><box size="0.0136 0.0156 0.0099"/></geometry>
       </collision>
-      <collision name="so101_gripper_root_col">
-        <origin xyz="-0.0218 -0.00025 -0.06485" rpy="0 0 0"/>
-        <geometry><box size="0.0204 0.0205 0.0263"/></geometry>
+      <collision>
+        <origin xyz="-0.01670 -0.00020 -0.08950" rpy="0 0 0"/>
+        <geometry><box size="0.0136 0.0156 0.0100"/></geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.01840 -0.00020 -0.07465" rpy="0 0 0"/>
+        <geometry><box size="0.0136 0.0156 0.0197"/></geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.02010 -0.00020 -0.05830" rpy="0 0 0"/>
+        <geometry><box size="0.0136 0.0156 0.0130"/></geometry>
       </collision>
       <collision name="so101_gripper_housing_col">
         <origin xyz="-0.0024 -0.0020 -0.02535" rpy="0 0 0"/>
@@ -354,14 +363,23 @@
         <geometry><mesh filename="${so101_mesh_root}/moving_jaw_so101_v1.stl"/></geometry>
         <material name="so101_3d_printed"/>
       </visual>
-      <!-- Inner pad face at x = -0.0123 m: at q=-0.1745 rad stays >= +1.75 mm clear of fixed jaw. -->
+      <!-- Stepped moving-jaw inner faces matching moving_jaw_so101_v1.stl (2 mm steps).
+           Hinge box ends 10 mm behind hinge so moving jaw clears arm_link_wrist_body_col across [-0.1745..1.7453] rad. -->
       <collision>
-        <origin xyz="-0.00305 -0.0586 0.0189" rpy="0 0 0"/>
-        <geometry><box size="0.0185 0.0468 0.0178"/></geometry>
+        <origin xyz="-0.00305 -0.07700 0.01890" rpy="0 0 0"/>
+        <geometry><box size="0.0185 0.0100 0.0178"/></geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.00205 -0.06700 0.01890" rpy="0 0 0"/>
+        <geometry><box size="0.0165 0.0100 0.0178"/></geometry>
+      </collision>
+      <collision>
+        <origin xyz="-0.00105 -0.04200 0.01890" rpy="0 0 0"/>
+        <geometry><box size="0.0145 0.0400 0.0178"/></geometry>
       </collision>
       <collision name="so101_moving_jaw_hinge_col">
-        <origin xyz="0.0 -0.0126 0.0189" rpy="0 0 0"/>
-        <geometry><box size="0.0200 0.0452 0.0480"/></geometry>
+        <origin xyz="0.00085 -0.00600 0.01890" rpy="0 0 0"/>
+        <geometry><box size="0.0183 0.0320 0.0480"/></geometry>
       </collision>
     </link>
     <xacro:if value="${_so_grp_act}">
