@@ -22,7 +22,7 @@
 
     <light type="directional" name="sun">
       <cast_shadows>false</cast_shadows>
-      <pose>6 4 14 0 0 0</pose>
+      <pose>10 8 16 0 0 0</pose>
       <diffuse>0.80 0.80 0.78 1</diffuse>
       <specular>0.15 0.15 0.15 1</specular>
       <direction>-0.30 0.25 -0.92</direction>
@@ -32,35 +32,35 @@
       <pose>0.00 0.00 3.65 0 0 0</pose>
       <diffuse>0.46 0.47 0.49 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
-      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <attenuation><range>24</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>
     <light type="point" name="bay_light_2">
       <cast_shadows>false</cast_shadows>
       <pose>6.50 0.00 3.65 0 0 0</pose>
       <diffuse>0.46 0.47 0.49 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
-      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <attenuation><range>24</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>
     <light type="point" name="bay_light_3">
       <cast_shadows>false</cast_shadows>
       <pose>10.00 2.00 3.65 0 0 0</pose>
       <diffuse>0.46 0.47 0.49 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
-      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <attenuation><range>24</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>
     <light type="point" name="bay_light_4">
       <cast_shadows>false</cast_shadows>
       <pose>10.00 8.50 3.65 0 0 0</pose>
       <diffuse>0.46 0.47 0.49 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
-      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <attenuation><range>24</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>
     <light type="point" name="bay_light_5">
       <cast_shadows>false</cast_shadows>
       <pose>10.00 13.50 3.65 0 0 0</pose>
       <diffuse>0.46 0.47 0.49 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
-      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <attenuation><range>24</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>
 
     <model name="ground_plane">

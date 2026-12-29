@@ -131,6 +131,61 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
             dy = max(0.0, abs(wp["y"] - rcy) - rsy / 2.0)
             self.assertGreater(math.hypot(dx, dy), 0.70, f"waypoint {wp} too close to inner_corner_rack")
 
+    def test_convoy_gate_worlds_g1_g2_g3_g4_g6_geometry_clearances_and_triggers(self) -> None:
+        gate_stems = (
+            "smart_cart_convoy_g1_straight25",
+            "smart_cart_convoy_g2_corner90",
+            "smart_cart_convoy_g3_three_stops",
+            "smart_cart_convoy_g4_cutin",
+            "smart_cart_convoy_g6_three_turns60",
+        )
+        for stem in gate_stems:
+            sdf_path = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{stem}.sdf")
+            route_path = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{stem}_route.json")
+            self.assertTrue(os.path.isfile(sdf_path), f"missing {sdf_path}")
+            self.assertTrue(os.path.isfile(route_path), f"missing {route_path}")
+            root = ET.parse(sdf_path).getroot()
+            world = root.find("world")
+            self.assertIsNotNone(world)
+            self.assertEqual(world.attrib.get("name"), stem)
+            model_names = {m.attrib.get("name") for m in world.findall("model")}
+            self.assertIn("walking_worker", model_names)
+            self.assertIn("convoy_warehouse_walls", model_names)
+            with open(route_path, encoding="utf-8") as fh:
+                meta = json.load(fh)
+            self.assertEqual(len(meta["convoy_spawns"]), 3)
+            self.assertAlmostEqual(meta["worker"]["straight_speed_mps"], 1.20, places=2)
+            # Every worker waypoint clears every recorded static obstacle by >= 0.70 m.
+            for wp in meta["worker"]["waypoints"]:
+                for obs in meta.get("obstacles", []):
+                    cx, cy = obs["center_xy"]
+                    sx, sy = obs["size_xy"]
+                    dx = max(0.0, abs(wp["x"] - cx) - sx / 2.0)
+                    dy = max(0.0, abs(wp["y"] - cy) - sy / 2.0)
+                    self.assertGreater(
+                        math.hypot(dx, dy),
+                        0.70,
+                        f"{stem}: worker waypoint {wp} too close to {obs['name']}",
+                    )
+            if stem == "smart_cart_convoy_g4_cutin":
+                self.assertIn("crossing_person", model_names)
+                with open(sdf_path, encoding="utf-8") as fh:
+                    sdf_text = fh.read()
+                self.assertIn("<trigger_robot_model>cart_0</trigger_robot_model>", sdf_text)
+                self.assertIn("<trigger_line_xy>11.50 2.50 11.50 -2.50</trigger_line_xy>", sdf_text)
+                self.assertIn("<trigger_line_crossing>true</trigger_line_crossing>", sdf_text)
+                self.assertIn("<trigger_line_side>positive</trigger_line_side>", sdf_text)
+                # Verify G4 crossing_person enters lane (y=-0.23) strictly behind cart_0 rear and ahead of cart_1 nose.
+                cp = meta["crossing_person"]
+                t_enter = 0.94  # 1.12 m at 1.40 m/s with 2.5 m/s^2 accel
+                cart0_rear_at_enter = cp["trigger_line_x_m"] - 0.375 + 1.20 * t_enter
+                cart1_nose_at_enter = (cp["trigger_line_x_m"] - 0.375 - 1.30) + 1.20 * t_enter
+                self.assertGreater(cart0_rear_at_enter - cp["cross_x_m"], 0.35)
+                self.assertGreater(cp["cross_x_m"] - cart1_nose_at_enter, 0.70)
+            if stem == "smart_cart_convoy_g6_three_turns60":
+                self.assertGreaterEqual(meta["worker"]["path_length_m"], 58.0)
+                self.assertEqual(meta["worker"]["turns"], ["left_90", "right_90", "left_90"])
+
     def test_dry_run_fleet_fast_forward_and_d2d_wiring(self) -> None:
         fleet_yaml = os.path.join(SIM_DIR, "fleets", "smart_cart_convoy_3_d2d.fleet.yaml")
         proc = subprocess.run(

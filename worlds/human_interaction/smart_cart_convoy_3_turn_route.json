@@ -165,5 +165,18 @@
       1.1,
       0.65
     ]
-  }
+  },
+  "obstacles": [
+    {
+      "name": "inner_corner_rack",
+      "center_xy": [
+        7.55,
+        1.55
+      ],
+      "size_xy": [
+        1.1,
+        0.65
+      ]
+    }
+  ]
 }

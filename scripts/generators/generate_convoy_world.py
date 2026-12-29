@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Generate the 3-cart Smart-Cart convoy 90-degree turn warehouse world and route metadata.
+"""Generate Smart-Cart 3-cart convoy warehouse worlds and route metadata.
 
-Matches the multi-cart ECO-Cart convoy scenario:
-  - 3 Smart-Carts (cart_0 lead, cart_1 middle, cart_2 rear) spawned in tight single-file
-    convoy formation (1.15 m center-to-center -> 34.5 cm bumper-to-bumper gap).
-  - Walking worker starts 1.12 m ahead of cart_0, holds 4.0 s for SLAM/D2D init, walks
-    straight +X, makes a smooth R=2.0 m 90-degree left turn around an inner-corner rack
-    (testing train-like path following without cutting corners), pauses 3.0 s (testing
-    accordion braking over D2D), and continues down the +Y aisle.
+Scenes generated (all share the 3-cart single-file spawn: cart_0 (0,0), cart_1 (-1.15,0), cart_2 (-2.30,0)):
+  - turn (smart_cart_convoy_3_turn.sdf): L-turn + mid-aisle pause at 0.85/0.75 m/s
+  - g1   (smart_cart_convoy_g1_straight25.sdf): 25 m straight at 1.2 m/s, worker stops (also used for G5 blackout)
+  - g2   (smart_cart_convoy_g2_corner90.sdf): one 90-deg left corner between racks at 1.2/0.95 m/s
+  - g3   (smart_cart_convoy_g3_three_stops.sdf): straight at 1.2 m/s with three 3 s stops
+  - g4   (smart_cart_convoy_g4_cutin.sdf): straight at 1.2 m/s; visible second person triggered by cart_0
+         steps into the open gap behind cart_0, stands 3 s on centerline, and walks on
+  - g6   (smart_cart_convoy_g6_three_turns60.sdf): ~60 m corridor with three 90-deg turns (left, right, left)
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import json
 import math
 import os
 import sys
+from typing import Any
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SIM_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -27,8 +29,9 @@ import worker_follow_realistic_scenes as wfrs  # noqa: E402
 
 
 WORLD_NAME = "smart_cart_convoy_3_turn"
-OUT_SDF = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{WORLD_NAME}.sdf")
-OUT_ROUTE_JSON = os.path.join(SIM_DIR, "worlds", "human_interaction", f"{WORLD_NAME}_route.json")
+OUT_DIR = os.path.join(SIM_DIR, "worlds", "human_interaction")
+OUT_SDF = os.path.join(OUT_DIR, f"{WORLD_NAME}.sdf")
+OUT_ROUTE_JSON = os.path.join(OUT_DIR, f"{WORLD_NAME}_route.json")
 
 CONVOY_SPAWNS = (
     {"name": "cart_0", "role": "lead", "x": 0.00, "y": 0.00, "z": 0.02, "yaw": 0.0},
@@ -36,9 +39,6 @@ CONVOY_SPAWNS = (
     {"name": "cart_2", "role": "follower", "x": -2.30, "y": 0.00, "z": 0.02, "yaw": 0.0},
 )
 
-# L-shaped warehouse aisle (CCW polygon):
-#   Leg 1 (+X): x in [-4.5, 12.2], y in [-2.0, 2.0]  (4.0 m wide)
-#   Leg 2 (+Y): x in [ 7.8, 12.2], y in [ 2.0, 15.5] (4.4 m wide)
 OUTER_WALL_VERTS_CCW = [
     (-4.50, -2.00),
     (12.20, -2.00),
@@ -81,11 +81,10 @@ def _box_model_xml(
 
 
 def _rack_bay_xml(name: str, x: float, y: float, sx: float, sy: float, height: float = 2.20) -> str:
-    """Simple multi-tier industrial rack bay with crisp 2D LiDAR uprights and colored shelf boxes."""
+    """Multi-tier industrial rack bay with crisp 2D LiDAR uprights and solid pallet base."""
     ux = max(0.08, sx / 2.0 - 0.05)
     uy = max(0.08, sy / 2.0 - 0.05)
     parts = []
-    # 4 corner steel uprights (visible to 2D LiDAR at scan height ~0.25-0.35 m)
     for idx, (dx, dy) in enumerate(((-ux, -uy), (ux, -uy), (ux, uy), (-ux, uy))):
         parts.append(
             f'        <collision name="post_{idx}_col"><pose>{dx:.3f} {dy:.3f} {height / 2.0:.3f} 0 0 0</pose>'
@@ -94,7 +93,6 @@ def _rack_bay_xml(name: str, x: float, y: float, sx: float, sy: float, height: f
             f'<geometry><box><size>0.090 0.090 {height:.3f}</size></box></geometry>'
             '<material><ambient>0.16 0.34 0.56 1</ambient><diffuse>0.16 0.34 0.56 1</diffuse></material></visual>'
         )
-    # Palletized lower cargo block (solid at LiDAR height + visual shelf)
     parts.append(
         f'        <collision name="cargo_low_col"><pose>0 0 0.380 0 0 0</pose>'
         f'<geometry><box><size>{sx - 0.10:.3f} {sy - 0.10:.3f} 0.760</size></box></geometry></collision>\n'
@@ -102,7 +100,6 @@ def _rack_bay_xml(name: str, x: float, y: float, sx: float, sy: float, height: f
         f'<geometry><box><size>{sx - 0.10:.3f} {sy - 0.10:.3f} 0.760</size></box></geometry>'
         '<material><ambient>0.64 0.48 0.30 1</ambient><diffuse>0.64 0.48 0.30 1</diffuse></material></visual>'
     )
-    # Upper shelf beam & boxes
     for tier_z in (1.15, 1.85):
         parts.append(
             f'        <visual name="beam_{int(tier_z*100)}"><pose>0 0 {tier_z:.3f} 0 0 0</pose>'
@@ -121,95 +118,83 @@ def _rack_bay_xml(name: str, x: float, y: float, sx: float, sy: float, height: f
     </model>"""
 
 
-def build_worker_waypoints() -> list[tuple[float, float, float, float, float]]:
-    """Build smooth L-turn trajectory with 4.0 s start hold and 3.0 s mid-aisle brake pause."""
-    wps: list[tuple[float, float, float, float, float]] = [
-        (1.55, 0.00, 0.0, 4.00, 0.85),
-        (8.00, 0.00, 0.0, 0.00, 0.85),
-    ]
-    # Smooth 90-degree left arc: center (8.00, 2.00), R = 2.00 m, theta from -pi/2 to 0.
-    cx, cy, radius = 8.00, 2.00, 2.00
-    steps = 8
+def _arc_waypoints(
+    cx: float,
+    cy: float,
+    radius: float,
+    theta_start: float,
+    theta_end: float,
+    speed_mps: float,
+    steps: int = 8,
+) -> list[tuple[float, float, float, float, float]]:
+    """Sample circular arc waypoints (excluding start, including end)."""
+    out: list[tuple[float, float, float, float, float]] = []
+    ccw = theta_end > theta_start
     for k in range(1, steps + 1):
-        theta = -math.pi / 2.0 + (math.pi / 2.0) * (k / steps)
-        wx = cx + radius * math.cos(theta)
-        wy = cy + radius * math.sin(theta)
-        wyaw = theta + math.pi / 2.0
-        wps.append((round(wx, 4), round(wy, 4), round(wyaw, 4), 0.00, 0.75))
-    # Straight +Y with a 3.0 s accordion-brake stop at y=6.00, then finish at y=12.50.
-    wps.append((10.00, 6.00, round(math.pi / 2.0, 4), 3.00, 0.85))
-    wps.append((10.00, 12.50, round(math.pi / 2.0, 4), 600.00, 0.85))
-    return wps
+        th = theta_start + (theta_end - theta_start) * (k / steps)
+        wx = cx + radius * math.cos(th)
+        wy = cy + radius * math.sin(th)
+        wyaw = th + (math.pi / 2.0 if ccw else -math.pi / 2.0)
+        wyaw = math.atan2(math.sin(wyaw), math.cos(wyaw))
+        out.append((round(wx, 4), round(wy, 4), round(wyaw, 4), 0.00, speed_mps))
+    return out
 
 
-def generate_convoy_world() -> tuple[str, dict]:
-    wps = build_worker_waypoints()
-    walls_xml = wfrs._polygon_walls_xml("convoy_warehouse_walls", OUTER_WALL_VERTS_CCW)
+def _inject_plugin_tags(person_xml: str, extra_tags: list[str]) -> str:
+    if not extra_tags:
+        return person_xml
+    anchor = "      </plugin>"
+    idx = person_xml.find(anchor)
+    if idx < 0:
+        raise RuntimeError("missing </plugin> anchor in rendered person XML")
+    block = "".join(f"        {t}\n" for t in extra_tags)
+    return person_xml[:idx] + block + person_xml[idx:]
 
-    # Props: inner-corner guard pillar/rack + aisle racks & pillars for crisp SLAM localization.
-    props = [
-        # Inner corner guard rack (closest face at x=8.25, y=1.65 -> 1.25 m clear of R=2.0 m arc,
-        # catches naive corner-cutting straight-line shortcuts!)
-        _rack_bay_xml("inner_corner_rack", 7.55, 1.55, 1.10, 0.65, 2.10),
-        # Leg 1 (+X) side racks (keep y in [-1.25, +1.25] completely clear -> 2.50 m navigable lane)
-        _rack_bay_xml("aisle1_south_rack_a", 0.50, -1.55, 2.20, 0.65, 2.20),
-        _rack_bay_xml("aisle1_south_rack_b", 4.50, -1.55, 2.20, 0.65, 2.20),
-        _rack_bay_xml("aisle1_north_rack_a", 0.50, 1.55, 2.20, 0.65, 2.20),
-        _rack_bay_xml("aisle1_north_rack_b", 4.50, 1.55, 2.20, 0.65, 2.20),
-        # Outer corner safety bollards / pillars for unmistakable LiDAR corner registration
-        _box_model_xml("outer_corner_pillar", 11.85, -1.65, 1.40, 0.45, 0.45, 2.80, (0.85, 0.65, 0.12, 1.0)),
-        # Leg 2 (+Y) side racks (keep x in [8.70, 11.30] completely clear -> 2.60 m navigable lane)
-        _rack_bay_xml("aisle2_west_rack_a", 8.20, 5.20, 0.65, 2.20, 2.20),
-        _rack_bay_xml("aisle2_west_rack_b", 8.20, 9.60, 0.65, 2.20, 2.20),
-        _rack_bay_xml("aisle2_east_rack_a", 11.75, 4.20, 0.65, 2.20, 2.20),
-        _rack_bay_xml("aisle2_east_rack_b", 11.75, 8.60, 0.65, 2.20, 2.20),
-        _rack_bay_xml("aisle2_east_rack_c", 11.75, 12.60, 0.65, 2.20, 2.20),
-    ]
 
-    person_xml = wfrs._render_realistic_person_xml(
-        "walking_worker",
-        (wps[0][0], wps[0][1], 0.0, wps[0][2]),
-        tuple(wps),
-        actor_model_dir="human_actor_worker_hivis",
-        speed_mps=0.85,
-        truth_id="convoy_worker",
-        truth_role="target",
-        corner_radius_m=0.0,
-        accel_mps2=1.5,
-        decel_mps2=1.8,
-        update_rate_hz=100.0,
-    )
-
-    # Overhead lights covering both legs of the L-aisle.
+def _wrap_convoy_world(
+    *,
+    world_name: str,
+    outer_verts_ccw: list[tuple[float, float]],
+    ceiling_slabs: list[tuple[str, float, float, float, float]],
+    light_xy: list[tuple[float, float]],
+    blob_xy: list[tuple[float, float]],
+    props_xml: list[str],
+    people_xml: list[str],
+    ground_size: float = 120.0,
+) -> str:
+    walls_xml = wfrs._polygon_walls_xml("convoy_warehouse_walls", outer_verts_ccw)
     lights = []
-    for idx, (lx, ly) in enumerate(((0.0, 0.0), (6.5, 0.0), (10.0, 2.0), (10.0, 8.5), (10.0, 13.5)), start=1):
+    for idx, (lx, ly) in enumerate(light_xy, start=1):
         lights.append(
             f"""    <light type="point" name="bay_light_{idx}">
       <cast_shadows>false</cast_shadows>
       <pose>{lx:.2f} {ly:.2f} 3.65 0 0 0</pose>
       <diffuse>0.46 0.47 0.49 1</diffuse>
       <specular>0.10 0.10 0.10 1</specular>
-      <attenuation><range>22</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
+      <attenuation><range>24</range><constant>0.45</constant><linear>0.04</linear><quadratic>0.002</quadratic></attenuation>
     </light>"""
         )
-
-    # Ceiling slabs over both aisles + emissive ceiling blobs for IR camera / vision localization.
-    blob_coords = [
-        (-2.0, -0.5), (-0.5, 0.6), (1.2, -0.4), (3.0, 0.5), (4.8, -0.6), (6.6, 0.4), (8.4, -0.5), (10.2, 0.4),
-        (9.4, 2.6), (10.6, 4.4), (9.3, 6.2), (10.7, 8.0), (9.4, 9.8), (10.6, 11.6), (9.5, 13.4),
-    ]
+    slab_lines = []
+    for sname, sx, sy, wx, wy in ceiling_slabs:
+        slab_lines.append(
+            f"""        <visual name="{sname}">
+          <pose>{sx:.3f} {sy:.3f} 3.910 0 0 0</pose>
+          <geometry><box><size>{wx:.3f} {wy:.3f} 0.120</size></box></geometry>
+          <material><ambient>0.52 0.54 0.57 1</ambient><diffuse>0.60 0.62 0.65 1</diffuse></material>
+        </visual>"""
+        )
     blob_lines = []
-    for idx, (bx, by) in enumerate(blob_coords):
+    for idx, (bx, by) in enumerate(blob_xy):
         blob_lines.append(
             f'        <visual name="ceiling_blob_{idx:03d}"><pose>{bx:.3f} {by:.3f} 3.848 0 0 0</pose>'
             '<geometry><cylinder><radius>0.012</radius><length>0.004</length></cylinder></geometry>'
             '<material><ambient>1 1 1 1</ambient><diffuse>1 1 1 1</diffuse><emissive>1 1 1 1</emissive></material></visual>'
         )
 
-    sdf = f"""<?xml version="1.0"?>
-<!-- Generated by scripts/generators/generate_convoy_world.py ({WORLD_NAME}); edit the generator, not this file. -->
+    return f"""<?xml version="1.0"?>
+<!-- Generated by scripts/generators/generate_convoy_world.py ({world_name}); edit the generator, not this file. -->
 <sdf version="1.9">
-  <world name="{WORLD_NAME}">
+  <world name="{world_name}">
     <physics name="1ms" type="dart">
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
@@ -230,7 +215,7 @@ def generate_convoy_world() -> tuple[str, dict]:
 
     <light type="directional" name="sun">
       <cast_shadows>false</cast_shadows>
-      <pose>6 4 14 0 0 0</pose>
+      <pose>10 8 16 0 0 0</pose>
       <diffuse>0.80 0.80 0.78 1</diffuse>
       <specular>0.15 0.15 0.15 1</specular>
       <direction>-0.30 0.25 -0.92</direction>
@@ -241,11 +226,11 @@ def generate_convoy_world() -> tuple[str, dict]:
       <static>true</static>
       <link name="link">
         <collision name="collision">
-          <geometry><plane><normal>0 0 1</normal><size>80 80</size></plane></geometry>
+          <geometry><plane><normal>0 0 1</normal><size>{ground_size:.0f} {ground_size:.0f}</size></plane></geometry>
           <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
         </collision>
         <visual name="visual">
-          <geometry><plane><normal>0 0 1</normal><size>80 80</size></plane></geometry>
+          <geometry><plane><normal>0 0 1</normal><size>{ground_size:.0f} {ground_size:.0f}</size></plane></geometry>
           <material><ambient>0.38 0.40 0.42 1</ambient><diffuse>0.42 0.44 0.46 1</diffuse><specular>0.08 0.08 0.08 1</specular></material>
         </visual>
       </link>
@@ -254,16 +239,7 @@ def generate_convoy_world() -> tuple[str, dict]:
     <model name="warehouse_ceiling">
       <static>true</static>
       <link name="ceiling">
-        <visual name="ceiling_leg1_vis">
-          <pose>3.850 0.000 3.910 0 0 0</pose>
-          <geometry><box><size>16.900 4.200 0.120</size></box></geometry>
-          <material><ambient>0.52 0.54 0.57 1</ambient><diffuse>0.60 0.62 0.65 1</diffuse></material>
-        </visual>
-        <visual name="ceiling_leg2_vis">
-          <pose>10.000 8.750 3.910 0 0 0</pose>
-          <geometry><box><size>4.600 13.700 0.120</size></box></geometry>
-          <material><ambient>0.52 0.54 0.57 1</ambient><diffuse>0.60 0.62 0.65 1</diffuse></material>
-        </visual>
+{chr(10).join(slab_lines)}
       </link>
     </model>
 
@@ -276,13 +252,98 @@ def generate_convoy_world() -> tuple[str, dict]:
 
 {walls_xml}
 
-{chr(10).join(props)}
+{chr(10).join(props_xml)}
 
-{person_xml}
+{chr(10).join(people_xml)}
   </world>
 </sdf>
 """
 
+
+def _straight_corridor_racks(
+    x_positions: list[float],
+    y_abs: float,
+    *,
+    skip_south_range: tuple[float, float] | None = None,
+    skip_north_range: tuple[float, float] | None = None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Generate asymmetric SLAM-friendly side racks and pillars along a straight +X aisle."""
+    props: list[str] = []
+    obs_meta: list[dict[str, Any]] = []
+    for idx, rx in enumerate(x_positions):
+        sx_s = 2.10 if (idx % 2 == 0) else 1.55
+        sx_n = 1.65 if (idx % 2 == 0) else 2.25
+        if not (skip_south_range and skip_south_range[0] <= rx <= skip_south_range[1]):
+            name = f"south_rack_{idx:02d}"
+            props.append(_rack_bay_xml(name, rx, -y_abs, sx_s, 0.65, 2.20))
+            obs_meta.append({"name": name, "center_xy": [rx, -y_abs], "size_xy": [sx_s, 0.65]})
+        if not (skip_north_range and skip_north_range[0] <= rx <= skip_north_range[1]):
+            name = f"north_rack_{idx:02d}"
+            props.append(_rack_bay_xml(name, rx + 0.45, y_abs, sx_n, 0.65, 2.20))
+            obs_meta.append({"name": name, "center_xy": [round(rx + 0.45, 3), y_abs], "size_xy": [sx_n, 0.65]})
+        if idx % 2 == 1:
+            px = rx + 1.85
+            if not (skip_south_range and skip_south_range[0] <= px <= skip_south_range[1]):
+                pname = f"pillar_s_{idx:02d}"
+                props.append(_box_model_xml(pname, px, -(y_abs + 0.12), 1.40, 0.36, 0.36, 2.80, (0.85, 0.65, 0.12, 1.0)))
+                obs_meta.append({"name": pname, "center_xy": [px, round(-(y_abs + 0.12), 3)], "size_xy": [0.36, 0.36]})
+    return props, obs_meta
+
+
+def build_worker_waypoints() -> list[tuple[float, float, float, float, float]]:
+    """Original 3-cart convoy turn trajectory (0.85 / 0.75 m/s)."""
+    wps: list[tuple[float, float, float, float, float]] = [
+        (1.55, 0.00, 0.0, 4.00, 0.85),
+        (8.00, 0.00, 0.0, 0.00, 0.85),
+    ]
+    wps.extend(_arc_waypoints(8.00, 2.00, 2.00, -math.pi / 2.0, 0.0, 0.75, steps=8))
+    wps.append((10.00, 6.00, round(math.pi / 2.0, 4), 3.00, 0.85))
+    wps.append((10.00, 12.50, round(math.pi / 2.0, 4), 600.00, 0.85))
+    return wps
+
+
+def generate_convoy_world() -> tuple[str, dict]:
+    """Generate the default smart_cart_convoy_3_turn world."""
+    wps = build_worker_waypoints()
+    props = [
+        _rack_bay_xml("inner_corner_rack", 7.55, 1.55, 1.10, 0.65, 2.10),
+        _rack_bay_xml("aisle1_south_rack_a", 0.50, -1.55, 2.20, 0.65, 2.20),
+        _rack_bay_xml("aisle1_south_rack_b", 4.50, -1.55, 2.20, 0.65, 2.20),
+        _rack_bay_xml("aisle1_north_rack_a", 0.50, 1.55, 2.20, 0.65, 2.20),
+        _rack_bay_xml("aisle1_north_rack_b", 4.50, 1.55, 2.20, 0.65, 2.20),
+        _box_model_xml("outer_corner_pillar", 11.85, -1.65, 1.40, 0.45, 0.45, 2.80, (0.85, 0.65, 0.12, 1.0)),
+        _rack_bay_xml("aisle2_west_rack_a", 8.20, 5.20, 0.65, 2.20, 2.20),
+        _rack_bay_xml("aisle2_west_rack_b", 8.20, 9.60, 0.65, 2.20, 2.20),
+        _rack_bay_xml("aisle2_east_rack_a", 11.75, 4.20, 0.65, 2.20, 2.20),
+        _rack_bay_xml("aisle2_east_rack_b", 11.75, 8.60, 0.65, 2.20, 2.20),
+        _rack_bay_xml("aisle2_east_rack_c", 11.75, 12.60, 0.65, 2.20, 2.20),
+    ]
+    person_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (wps[0][0], wps[0][1], 0.0, wps[0][2]),
+        tuple(wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=0.85,
+        truth_id="convoy_worker",
+        truth_role="target",
+        corner_radius_m=0.0,
+        accel_mps2=1.5,
+        decel_mps2=1.8,
+        update_rate_hz=100.0,
+    )
+    sdf = _wrap_convoy_world(
+        world_name=WORLD_NAME,
+        outer_verts_ccw=OUTER_WALL_VERTS_CCW,
+        ceiling_slabs=[("ceiling_leg1_vis", 3.85, 0.0, 16.9, 4.2), ("ceiling_leg2_vis", 10.0, 8.75, 4.6, 13.7)],
+        light_xy=[(0.0, 0.0), (6.5, 0.0), (10.0, 2.0), (10.0, 8.5), (10.0, 13.5)],
+        blob_xy=[
+            (-2.0, -0.5), (-0.5, 0.6), (1.2, -0.4), (3.0, 0.5), (4.8, -0.6), (6.6, 0.4), (8.4, -0.5), (10.2, 0.4),
+            (9.4, 2.6), (10.6, 4.4), (9.3, 6.2), (10.7, 8.0), (9.4, 9.8), (10.6, 11.6), (9.5, 13.4),
+        ],
+        props_xml=props,
+        people_xml=[person_xml],
+        ground_size=80.0,
+    )
     route_meta = {
         "world": f"human_interaction/{WORLD_NAME}.sdf",
         "description": "3-cart Smart-Cart convoy L-turn warehouse scene with walking worker and inner-corner rack.",
@@ -303,23 +364,458 @@ def generate_convoy_world() -> tuple[str, dict]:
         },
         "outer_wall_verts_ccw": [list(v) for v in OUTER_WALL_VERTS_CCW],
         "inner_corner_rack": {"center_xy": [7.55, 1.55], "size_xy": [1.10, 0.65]},
+        "obstacles": [{"name": "inner_corner_rack", "center_xy": [7.55, 1.55], "size_xy": [1.10, 0.65]}],
     }
     return sdf, route_meta
 
 
+def generate_g1_straight25() -> tuple[str, dict]:
+    """G1 (and G5 with HTTP blackout): 25 m straight aisle at 1.2 m/s, worker stops cleanly."""
+    wname = "smart_cart_convoy_g1_straight25"
+    verts = [(-4.50, -2.20), (31.50, -2.20), (31.50, 2.20), (-4.50, 2.20)]
+    wps = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (26.55, 0.00, 0.0, 600.00, 1.20),
+    ]
+    props, obs = _straight_corridor_racks([0.5, 4.5, 8.5, 12.5, 16.5, 20.5, 24.5, 28.5], y_abs=1.72)
+    person_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    sdf = _wrap_convoy_world(
+        world_name=wname,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[("ceiling_main_vis", 13.50, 0.0, 36.2, 4.6)],
+        light_xy=[(x, 0.0) for x in (-1.0, 6.0, 13.0, 20.0, 27.0)],
+        blob_xy=[(x, -0.5 if i % 2 == 0 else 0.5) for i, x in enumerate(range(-2, 30, 2))],
+        props_xml=props,
+        people_xml=[person_xml],
+    )
+    meta = {
+        "gate": "G1",
+        "also_used_for": ["G5_with_d2d_blackout_5s"],
+        "world": f"human_interaction/{wname}.sdf",
+        "description": "G1/G5: 25 m straight warehouse aisle, worker walks at 1.2 m/s and stops cleanly.",
+        "convoy_spawns": list(CONVOY_SPAWNS),
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "path_length_m": 25.0,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+def generate_g2_corner90() -> tuple[str, dict]:
+    """G2: one 90-degree left corner between racks, worker at 1.2 m/s on straights."""
+    wname = "smart_cart_convoy_g2_corner90"
+    verts = [
+        (-4.50, -2.20),
+        (14.20, -2.20),
+        (14.20, 18.50),
+        (9.80, 18.50),
+        (9.80, 2.20),
+        (-4.50, 2.20),
+    ]
+    wps: list[tuple[float, float, float, float, float]] = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (10.00, 0.00, 0.0, 0.00, 1.20),
+    ]
+    wps.extend(_arc_waypoints(10.00, 2.00, 2.00, -math.pi / 2.0, 0.0, 0.95, steps=8))
+    wps.append((12.00, 15.00, round(math.pi / 2.0, 4), 600.00, 1.20))
+
+    props = [
+        # Inner corner rack (closest corner at (9.90, 1.425), 1.22 m clear of R=2.0 m arc)
+        _rack_bay_xml("inner_corner_rack", 9.35, 1.75, 1.10, 0.65, 2.20),
+        # Outer corner racks flanking the 90-deg turn
+        _rack_bay_xml("outer_corner_south_rack", 12.20, -1.72, 2.20, 0.65, 2.20),
+        _rack_bay_xml("outer_corner_east_rack", 13.72, 0.90, 0.65, 2.20, 2.20),
+        # Leg 1 (+X) racks
+        _rack_bay_xml("leg1_south_a", 0.50, -1.72, 2.10, 0.65, 2.20),
+        _rack_bay_xml("leg1_south_b", 4.50, -1.72, 1.65, 0.65, 2.20),
+        _rack_bay_xml("leg1_south_c", 8.20, -1.72, 2.00, 0.65, 2.20),
+        _rack_bay_xml("leg1_north_a", 0.80, 1.72, 1.70, 0.65, 2.20),
+        _rack_bay_xml("leg1_north_b", 5.00, 1.72, 2.20, 0.65, 2.20),
+        # Leg 2 (+Y) racks
+        _rack_bay_xml("leg2_west_a", 10.28, 5.20, 0.65, 2.10, 2.20),
+        _rack_bay_xml("leg2_west_b", 10.28, 9.60, 0.65, 1.70, 2.20),
+        _rack_bay_xml("leg2_west_c", 10.28, 14.00, 0.65, 2.20, 2.20),
+        _rack_bay_xml("leg2_east_a", 13.72, 4.80, 0.65, 1.80, 2.20),
+        _rack_bay_xml("leg2_east_b", 13.72, 9.20, 0.65, 2.20, 2.20),
+        _rack_bay_xml("leg2_east_c", 13.72, 13.80, 0.65, 1.90, 2.20),
+    ]
+    obs = [
+        {"name": "inner_corner_rack", "center_xy": [9.35, 1.75], "size_xy": [1.10, 0.65]},
+        {"name": "outer_corner_south_rack", "center_xy": [12.20, -1.72], "size_xy": [2.20, 0.65]},
+        {"name": "outer_corner_east_rack", "center_xy": [13.72, 0.90], "size_xy": [0.65, 2.20]},
+        {"name": "leg1_south_a", "center_xy": [0.50, -1.72], "size_xy": [2.10, 0.65]},
+        {"name": "leg1_south_b", "center_xy": [4.50, -1.72], "size_xy": [1.65, 0.65]},
+        {"name": "leg1_south_c", "center_xy": [8.20, -1.72], "size_xy": [2.00, 0.65]},
+        {"name": "leg1_north_a", "center_xy": [0.80, 1.72], "size_xy": [1.70, 0.65]},
+        {"name": "leg1_north_b", "center_xy": [5.00, 1.72], "size_xy": [2.20, 0.65]},
+        {"name": "leg2_west_a", "center_xy": [10.28, 5.20], "size_xy": [0.65, 2.10]},
+        {"name": "leg2_west_b", "center_xy": [10.28, 9.60], "size_xy": [0.65, 1.70]},
+        {"name": "leg2_west_c", "center_xy": [10.28, 14.00], "size_xy": [0.65, 2.20]},
+        {"name": "leg2_east_a", "center_xy": [13.72, 4.80], "size_xy": [0.65, 1.80]},
+        {"name": "leg2_east_b", "center_xy": [13.72, 9.20], "size_xy": [0.65, 2.20]},
+        {"name": "leg2_east_c", "center_xy": [13.72, 13.80], "size_xy": [0.65, 1.90]},
+    ]
+    person_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    sdf = _wrap_convoy_world(
+        world_name=wname,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[("ceiling_leg1_vis", 4.85, 0.0, 18.9, 4.6), ("ceiling_leg2_vis", 12.0, 10.35, 4.6, 16.5)],
+        light_xy=[(0.0, 0.0), (6.5, 0.0), (12.0, 2.0), (12.0, 9.0), (12.0, 15.5)],
+        blob_xy=[(-2.0, -0.5), (1.0, 0.5), (4.0, -0.5), (7.0, 0.5), (10.5, -0.4), (11.5, 3.0), (12.5, 6.5), (11.5, 10.0), (12.5, 13.5), (11.5, 16.5)],
+        props_xml=props,
+        people_xml=[person_xml],
+    )
+    meta = {
+        "gate": "G2",
+        "world": f"human_interaction/{wname}.sdf",
+        "description": "G2: 90-degree left corner between inner and outer warehouse racks at 1.2 m/s straight / 0.95 m/s arc.",
+        "convoy_spawns": list(CONVOY_SPAWNS),
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "turn_speed_mps": 0.95,
+            "turn_radius_m": 2.0,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+def generate_g3_three_stops() -> tuple[str, dict]:
+    """G3: straight aisle at 1.2 m/s with three 3.0 s worker stops."""
+    wname = "smart_cart_convoy_g3_three_stops"
+    verts = [(-4.50, -2.20), (33.50, -2.20), (33.50, 2.20), (-4.50, 2.20)]
+    wps = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (8.55, 0.00, 0.0, 3.00, 1.20),
+        (16.55, 0.00, 0.0, 3.00, 1.20),
+        (24.55, 0.00, 0.0, 3.00, 1.20),
+        (29.55, 0.00, 0.0, 600.00, 1.20),
+    ]
+    props, obs = _straight_corridor_racks([0.5, 4.5, 8.5, 12.5, 16.5, 20.5, 24.5, 28.5, 31.5], y_abs=1.72)
+    person_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    sdf = _wrap_convoy_world(
+        world_name=wname,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[("ceiling_main_vis", 14.50, 0.0, 38.2, 4.6)],
+        light_xy=[(x, 0.0) for x in (-1.0, 6.5, 14.0, 21.5, 29.0)],
+        blob_xy=[(x, -0.5 if i % 2 == 0 else 0.5) for i, x in enumerate(range(-2, 32, 2))],
+        props_xml=props,
+        people_xml=[person_xml],
+    )
+    meta = {
+        "gate": "G3",
+        "world": f"human_interaction/{wname}.sdf",
+        "description": "G3: straight aisle at 1.2 m/s with three 3.0 s worker stops (at x=8.55, 16.55, 24.55).",
+        "convoy_spawns": list(CONVOY_SPAWNS),
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "stop_xs": [8.55, 16.55, 24.55],
+            "stop_duration_s": 3.0,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+def generate_g4_cutin() -> tuple[str, dict]:
+    """G4: straight aisle at 1.2 m/s; visible second person steps between cart_0 and cart_1, stands 3 s, walks on."""
+    wname = "smart_cart_convoy_g4_cutin"
+    verts = [(-4.50, -2.60), (32.50, -2.60), (32.50, 2.60), (-4.50, 2.60)]
+    worker_wps = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (27.55, 0.00, 0.0, 600.00, 1.20),
+    ]
+    # Crossing person waits visibly in open south bay at (11.80, -1.35), clear of lane by 1.12 m.
+    # Triggered when cart_0 crosses x=11.50 (+X): enters y=-0.23 at t=0.94 s when cart_0 rear is at 12.25 m
+    # (+0.45 m past x=11.80) and cart_1 nose (1.3 m gap) is at ~10.95 m (+0.85 m behind), stands 3.0 s on y=0.0,
+    # then walks on to (11.80, +1.85).
+    bystander_wps = [
+        (11.80, -1.35, round(math.pi / 2.0, 4), 0.00, 1.40),
+        (11.80, 0.00, round(math.pi / 2.0, 4), 3.00, 1.40),
+        (11.80, 1.85, round(math.pi / 2.0, 4), 600.00, 1.20),
+    ]
+    # Keep a wide rack alcove around x in [10.0, 13.6] so crossing_person starts and finishes in open space.
+    props, obs = _straight_corridor_racks(
+        [0.5, 4.5, 8.2, 15.5, 19.5, 23.5, 27.5],
+        y_abs=2.12,
+        skip_south_range=(9.8, 13.8),
+        skip_north_range=(9.8, 13.8),
+    )
+    worker_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(worker_wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    bystander_xml = wfrs._render_realistic_person_xml(
+        "crossing_person",
+        (11.80, -1.35, 0.0, round(math.pi / 2.0, 4)),
+        tuple(bystander_wps),
+        actor_model_dir="human_actor_worker_blue",
+        speed_mps=1.40,
+        truth_id="convoy_cutin_bystander",
+        truth_role="bystander",
+        accel_mps2=2.5,
+        decel_mps2=2.5,
+        update_rate_hz=100.0,
+    )
+    bystander_xml = _inject_plugin_tags(
+        bystander_xml,
+        [
+            "<trigger_robot_model>cart_0</trigger_robot_model>",
+            "<trigger_line_xy>11.50 2.50 11.50 -2.50</trigger_line_xy>",
+            "<trigger_line_crossing>true</trigger_line_crossing>",
+            "<trigger_line_side>positive</trigger_line_side>",
+            "<trigger_min_sim_s>5.0</trigger_min_sim_s>",
+        ],
+    )
+    sdf = _wrap_convoy_world(
+        world_name=wname,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[("ceiling_main_vis", 14.00, 0.0, 37.2, 5.4)],
+        light_xy=[(x, 0.0) for x in (-1.0, 6.0, 12.0, 19.0, 26.5)],
+        blob_xy=[(x, -0.6 if i % 2 == 0 else 0.6) for i, x in enumerate(range(-2, 31, 2))],
+        props_xml=props,
+        people_xml=[worker_xml, bystander_xml],
+    )
+    meta = {
+        "gate": "G4",
+        "world": f"human_interaction/{wname}.sdf",
+        "description": "G4: straight aisle at 1.2 m/s with visible crossing_person stepping into open gap between cart_0 and cart_1 for 3 s.",
+        "convoy_spawns": list(CONVOY_SPAWNS),
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in worker_wps],
+        },
+        "crossing_person": {
+            "model": "crossing_person",
+            "truth_id": "convoy_cutin_bystander",
+            "actor": "human_actor_worker_blue",
+            "trigger_robot_model": "cart_0",
+            "trigger_line_x_m": 11.50,
+            "cross_x_m": 11.80,
+            "start_y_m": -1.35,
+            "stand_s": 3.0,
+            "end_y_m": 1.85,
+            "speed_mps": 1.40,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in bystander_wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+def generate_g6_three_turns60() -> tuple[str, dict]:
+    """G6: ~60 m corridor with three 90-degree turns (left, right, left) flanked by walls and racks."""
+    wname = "smart_cart_convoy_g6_three_turns60"
+    verts = [
+        (-4.50, -2.20),
+        (20.75, -2.20),
+        (20.75, 13.80),
+        (36.75, 13.80),
+        (36.75, 33.50),
+        (32.35, 33.50),
+        (32.35, 18.20),
+        (16.35, 18.20),
+        (16.35, 2.20),
+        (-4.50, 2.20),
+    ]
+    wps: list[tuple[float, float, float, float, float]] = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (16.55, 0.00, 0.0, 0.00, 1.20),
+    ]
+    # Corner 1: 90-deg LEFT, center (16.55, 2.00), R=2.0 -> (18.55, 2.00, +pi/2)
+    wps.extend(_arc_waypoints(16.55, 2.00, 2.00, -math.pi / 2.0, 0.0, 0.95, steps=8))
+    # Leg 2 (+Y)
+    wps.append((18.55, 14.00, round(math.pi / 2.0, 4), 0.00, 1.20))
+    # Corner 2: 90-deg RIGHT, center (20.55, 14.00), R=2.0 -> (20.55, 16.00, 0.0)
+    wps.extend(_arc_waypoints(20.55, 14.00, 2.00, math.pi, math.pi / 2.0, 0.95, steps=8))
+    # Leg 3 (+X)
+    wps.append((32.55, 16.00, 0.0, 0.00, 1.20))
+    # Corner 3: 90-deg LEFT, center (32.55, 18.00), R=2.0 -> (34.55, 18.00, +pi/2)
+    wps.extend(_arc_waypoints(32.55, 18.00, 2.00, -math.pi / 2.0, 0.0, 0.95, steps=8))
+    # Leg 4 (+Y)
+    wps.append((34.55, 30.00, round(math.pi / 2.0, 4), 600.00, 1.20))
+
+    racks_spec = [
+        # Leg 1 (+X, y in [-2.2, 2.2])
+        ("l1_s0", 0.50, -1.72, 2.10, 0.65),
+        ("l1_s1", 4.80, -1.72, 1.65, 0.65),
+        ("l1_s2", 9.20, -1.72, 2.20, 0.65),
+        ("l1_s3", 13.60, -1.72, 1.80, 0.65),
+        ("l1_n0", 1.00, 1.72, 1.70, 0.65),
+        ("l1_n1", 5.50, 1.72, 2.20, 0.65),
+        ("l1_n2", 10.20, 1.72, 1.80, 0.65),
+        ("c1_inner", 15.90, 1.75, 1.10, 0.65),
+        # Leg 2 (+Y, x in [16.35, 20.75])
+        ("l2_w0", 16.83, 5.20, 0.65, 2.10),
+        ("l2_w1", 16.83, 9.80, 0.65, 1.75),
+        ("l2_w2", 16.83, 14.50, 0.65, 2.10),
+        ("l2_e0", 20.27, 4.40, 0.65, 1.85),
+        ("l2_e1", 20.27, 8.80, 0.65, 2.20),
+        ("c2_inner", 21.20, 14.25, 1.10, 0.65),
+        # Leg 3 (+X, y in [13.80, 18.20])
+        ("l3_s0", 24.80, 14.28, 2.10, 0.65),
+        ("l3_s1", 29.20, 14.28, 1.75, 0.65),
+        ("l3_n0", 23.20, 17.72, 1.85, 0.65),
+        ("l3_n1", 27.80, 17.72, 2.20, 0.65),
+        ("c3_inner", 31.90, 17.75, 1.10, 0.65),
+        # Leg 4 (+Y, x in [32.35, 36.75])
+        ("l4_w0", 32.83, 21.40, 0.65, 2.10),
+        ("l4_w1", 32.83, 26.00, 0.65, 1.75),
+        ("l4_w2", 32.83, 30.40, 0.65, 2.00),
+        ("l4_e0", 36.27, 20.50, 0.65, 1.85),
+        ("l4_e1", 36.27, 25.00, 0.65, 2.20),
+        ("l4_e2", 36.27, 29.60, 0.65, 1.80),
+    ]
+    props = [_rack_bay_xml(n, x, y, sx, sy, 2.20) for n, x, y, sx, sy in racks_spec]
+    obs = [{"name": n, "center_xy": [x, y], "size_xy": [sx, sy]} for n, x, y, sx, sy in racks_spec]
+
+    person_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    sdf = _wrap_convoy_world(
+        world_name=wname,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[
+            ("ceiling_l1_vis", 8.125, 0.0, 25.4, 4.6),
+            ("ceiling_l2_vis", 18.55, 8.0, 4.6, 20.6),
+            ("ceiling_l3_vis", 26.55, 16.0, 20.6, 4.6),
+            ("ceiling_l4_vis", 34.55, 23.65, 4.6, 19.9),
+        ],
+        light_xy=[
+            (0.0, 0.0), (8.0, 0.0), (16.5, 0.0),
+            (18.55, 7.0), (18.55, 14.5),
+            (26.0, 16.0), (33.5, 16.0),
+            (34.55, 23.0), (34.55, 30.0),
+        ],
+        blob_xy=[
+            (-1.0, -0.5), (3.0, 0.5), (7.0, -0.5), (11.0, 0.5), (15.0, -0.5),
+            (18.0, 3.0), (19.1, 7.0), (18.0, 11.0), (19.1, 15.0),
+            (23.0, 15.5), (27.0, 16.5), (31.0, 15.5),
+            (34.0, 19.5), (35.1, 23.5), (34.0, 27.5), (35.1, 31.0),
+        ],
+        props_xml=props,
+        people_xml=[person_xml],
+        ground_size=140.0,
+    )
+    path_len = sum(math.hypot(wps[i][0] - wps[i - 1][0], wps[i][1] - wps[i - 1][1]) for i in range(1, len(wps)))
+    meta = {
+        "gate": "G6",
+        "world": f"human_interaction/{wname}.sdf",
+        "description": "G6: ~60 m corridor with three 90-deg turns (left, right, left) at 1.2 m/s straight / 0.95 m/s arc.",
+        "convoy_spawns": list(CONVOY_SPAWNS),
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "turn_speed_mps": 0.95,
+            "path_length_m": round(path_len, 2),
+            "turns": ["left_90", "right_90", "left_90"],
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+SCENE_BUILDERS = {
+    "turn": ("smart_cart_convoy_3_turn", generate_convoy_world),
+    "g1": ("smart_cart_convoy_g1_straight25", generate_g1_straight25),
+    "g2": ("smart_cart_convoy_g2_corner90", generate_g2_corner90),
+    "g3": ("smart_cart_convoy_g3_three_stops", generate_g3_three_stops),
+    "g4": ("smart_cart_convoy_g4_cutin", generate_g4_cutin),
+    "g6": ("smart_cart_convoy_g6_three_turns60", generate_g6_three_turns60),
+}
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--out-sdf", default=OUT_SDF)
-    p.add_argument("--out-route", default=OUT_ROUTE_JSON)
+    p.add_argument("--scene", choices=("all", *SCENE_BUILDERS.keys()), default="all")
+    p.add_argument("--out-dir", default=OUT_DIR)
+    p.add_argument("--out-sdf", default="")
+    p.add_argument("--out-route", default="")
     args = p.parse_args(argv)
-    sdf, meta = generate_convoy_world()
-    os.makedirs(os.path.dirname(os.path.abspath(args.out_sdf)), exist_ok=True)
-    with open(args.out_sdf, "w", encoding="utf-8") as fh:
-        fh.write(sdf)
-    with open(args.out_route, "w", encoding="utf-8") as fh:
-        json.dump(meta, fh, indent=2)
-        fh.write("\n")
-    print(f"Wrote {args.out_sdf} and {args.out_route}")
+
+    os.makedirs(args.out_dir, exist_ok=True)
+    keys = list(SCENE_BUILDERS.keys()) if args.scene == "all" else [args.scene]
+    for key in keys:
+        stem, fn = SCENE_BUILDERS[key]
+        sdf, meta = fn()
+        out_sdf = args.out_sdf if (len(keys) == 1 and args.out_sdf) else os.path.join(args.out_dir, f"{stem}.sdf")
+        out_route = args.out_route if (len(keys) == 1 and args.out_route) else os.path.join(args.out_dir, f"{stem}_route.json")
+        with open(out_sdf, "w", encoding="utf-8") as fh:
+            fh.write(sdf)
+        with open(out_route, "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2)
+            fh.write("\n")
+        print(f"Wrote {out_sdf} and {out_route}")
     return 0
 
 
