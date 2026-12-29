@@ -31,6 +31,7 @@ from rolltainer_real_rack_sdf import (  # noqa: E402
     REAL_MEASURED_1350X490_RACK,
     SWIVEL_DAMPING_NMS,
     SWIVEL_FRICTION_NM,
+    caster_swivel_dynamics,
     SWIVEL_PATTERNS,
     WHEEL_DAMPING_NMS,
     WHEEL_FRICTION_NM,
@@ -486,7 +487,7 @@ def render_rolltainer_world_sdf(
         <axis>
           <xyz>0 0 1</xyz>
           <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-          <dynamics><damping>{SWIVEL_DAMPING_NMS:g}</damping><friction>{SWIVEL_FRICTION_NM:g}</friction></dynamics>
+          <dynamics><damping>{caster_swivel_dynamics(idx)[0]:g}</damping><friction>{caster_swivel_dynamics(idx)[1]:g}</friction></dynamics>
         </axis>
       </joint>
       <link name="caster_{idx}_wheel">

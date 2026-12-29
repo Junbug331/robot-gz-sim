@@ -30,6 +30,7 @@ from rolltainer_real_rack_sdf import (  # noqa: E402
     RACK_MESH_ROOT,
     SWIVEL_DAMPING_NMS,
     SWIVEL_FRICTION_NM,
+    caster_swivel_dynamics,
     WHEEL_DAMPING_NMS,
     WHEEL_FRICTION_NM,
     _box_inertia,
@@ -375,6 +376,7 @@ def _render_casters_xml(
         wh_x = c.x_m - c.trail_m * math.cos(syaw)
         wh_y = c.y_m - c.trail_m * math.sin(syaw)
 
+        sw_damp, sw_fric = caster_swivel_dynamics(idx)
         parts.append(
             f"""      <link name="caster_{idx}_swivel">
         <pose>{c.x_m:.4f} {c.y_m:.4f} {z_mount:.4f} 0 0 {syaw:.5f}</pose>
@@ -387,7 +389,7 @@ def _render_casters_xml(
       </link>
       <joint name="caster_{idx}_swivel_joint" type="revolute">
         <parent>rack_frame_link</parent><child>caster_{idx}_swivel</child>
-        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>{SWIVEL_DAMPING_NMS:g}</damping><friction>{SWIVEL_FRICTION_NM:g}</friction></dynamics></axis>
+        <axis><xyz>0 0 1</xyz><limit><lower>-1e16</lower><upper>1e16</upper></limit><dynamics><damping>{sw_damp:g}</damping><friction>{sw_fric:g}</friction></dynamics></axis>
       </joint>
       <link name="caster_{idx}_wheel">
         <pose>{wh_x:.4f} {wh_y:.4f} {wr:.4f} 0 0 {syaw:.5f}</pose>

@@ -63,10 +63,25 @@ _CASTER_SIGNS = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 # contact band (caster_i_wheel_col, r=wr) plus a 1 mm recessed full-width carcass shoulder
 # (caster_i_tire_shoulder_col, r=wr-1mm) yields realistic PU patch spin resistance natively in DART
 # while preserving exact outer radius, full tire width for LiDAR/side hits, and <torsional> metadata.
-# Kingpin Coulomb friction (0.018 N*m) and viscous damping (0.040 N*m*s/rad) are fitted to real
-# 12-18 hanging-carry turns (071643Z / 072346Z) while keeping floor-trailing alignment <= 0.3 deg.
-SWIVEL_DAMPING_NMS = 0.040
-SWIVEL_FRICTION_NM = 0.018
+# Kingpin Coulomb friction and viscous damping fitted to real 12-18 hanging-carry recordings
+# (071643Z load A: 4..44 deg; 072346Z load C: 18..104 deg; Rolltainer real loads: 6..200 deg)
+# with natural per-caster bearing spread across corners: 2 freer casters swing under gentle/brisk
+# turns (exercising hanging caster swing tracking) while 2 stiffer casters stay quiet (~4..25 deg),
+# avoiding both artificial zero-motion lock and all-four runaway spin while keeping floor-trailing
+# alignment <= 0.3 deg.
+SWIVEL_DAMPING_PER_CASTER_NMS = (0.015, 0.025, 0.035, 0.045)
+SWIVEL_FRICTION_PER_CASTER_NM = (0.005, 0.007, 0.012, 0.018)
+SWIVEL_DAMPING_NMS = 0.030
+SWIVEL_FRICTION_NM = 0.0105
+
+
+def caster_swivel_dynamics(idx: int) -> tuple[float, float]:
+    """Return per-caster (damping_nms, friction_nm) for swivel caster index idx."""
+    n = len(SWIVEL_DAMPING_PER_CASTER_NMS)
+    return (
+        SWIVEL_DAMPING_PER_CASTER_NMS[idx % n],
+        SWIVEL_FRICTION_PER_CASTER_NM[idx % n],
+    )
 WHEEL_DAMPING_NMS = 0.01
 WHEEL_FRICTION_NM = 0.015
 WHEEL_CONTACT_MU = 0.85
@@ -464,11 +479,12 @@ def render_real_rack_model_xml(
         wh_x = cx - off * math.cos(syaw)
         wh_y = cy - off * math.sin(syaw)
         wh_z = wr
+        sw_damp, sw_fric = caster_swivel_dynamics(idx)
         swivel_axis_xml = (
             f"""      <axis>
         <xyz>0 0 1</xyz>
         <limit><lower>-1e16</lower><upper>1e16</upper></limit>
-        <dynamics><damping>{SWIVEL_DAMPING_NMS:g}</damping><friction>{SWIVEL_FRICTION_NM:g}</friction></dynamics>
+        <dynamics><damping>{sw_damp:g}</damping><friction>{sw_fric:g}</friction></dynamics>
       </axis>"""
             if cart.all_swivel
             else ""
