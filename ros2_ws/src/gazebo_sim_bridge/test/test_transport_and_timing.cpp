@@ -850,6 +850,82 @@ TEST_F(Ros2Fixture, CameraCatalogAdvertisesSlotShiftedStreamEndpoints)
         }
         EXPECT_EQ(cur, rep_bytes.size());
     }
+
+    // Closed-network mode (client shares simulator container netns on slot >= 1):
+    // sim_slot stays 2 for telemetry/logging, while CAMERA_OP_LIST advertises unshifted
+    // container-internal ports (39886/39887) instead of host-relayed 40086/40087.
+    {
+        rclcpp::NodeOptions closed_opts;
+        closed_opts.parameter_overrides({
+            rclcpp::Parameter("bind_host", "127.0.0.1"),
+            rclcpp::Parameter("topic_prefix", "/test_cam_slot_closed"),
+            rclcpp::Parameter("sim_slot", 2),
+            rclcpp::Parameter("camera_advertise_host_slot_ports", false),
+            rclcpp::Parameter("wheel_state_port", 39850),
+            rclcpp::Parameter("wheel_cmd_port", 39851),
+            rclcpp::Parameter("lidar0_port", 39860),
+            rclcpp::Parameter("imu_port", 39870),
+            rclcpp::Parameter("ground_truth_port", 39895),
+            rclcpp::Parameter("camera_control_port", 39890),
+            rclcpp::Parameter("camera0_port", 39886),
+            rclcpp::Parameter("camera1_port", 39887),
+            rclcpp::Parameter("enable_cameras", true),
+            rclcpp::Parameter("enable_camera_0", true),
+            rclcpp::Parameter("enable_camera_1", true),
+            rclcpp::Parameter("camera0_device_id", 0),
+            rclcpp::Parameter("camera1_device_id", 4),
+        });
+        auto  bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(closed_opts);
+        void *zctx   = zmq_ctx_new();
+        ASSERT_NE(zctx, nullptr);
+        void *zreq = zmq_socket(zctx, ZMQ_REQ);
+        ASSERT_NE(zreq, nullptr);
+        const int linger = 0;
+        const int rcv_to = 2000;
+        zmq_setsockopt(zreq, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(zreq, ZMQ_RCVTIMEO, &rcv_to, sizeof(rcv_to));
+        ASSERT_EQ(zmq_connect(zreq, "tcp://127.0.0.1:39890"), 0);
+
+        std::vector<uint8_t> req_frame;
+        gazebo_sim_bridge::detail::writeExtHeader(
+            req_frame, {0u, 1u, 1}, gazebo_sim_bridge::kGzs1TypeCameraReq,
+            static_cast<uint32_t>(gazebo_sim_bridge::kGzs1CameraReqPayloadBytes));
+        req_frame.resize(req_frame.size() + gazebo_sim_bridge::kGzs1CameraReqPayloadBytes, 0u);
+        ASSERT_EQ(zmq_send(zreq, req_frame.data(), req_frame.size(), 0), static_cast<int>(req_frame.size()));
+
+        std::vector<uint8_t> rep_bytes;
+        zmq_msg_t            rep_msg;
+        zmq_msg_init(&rep_msg);
+        if (zmq_msg_recv(&rep_msg, zreq, 0) > 0)
+        {
+            const auto *ptr = static_cast<const uint8_t *>(zmq_msg_data(&rep_msg));
+            rep_bytes.assign(ptr, ptr + zmq_msg_size(&rep_msg));
+        }
+        zmq_msg_close(&rep_msg);
+        zmq_close(zreq);
+        zmq_ctx_term(zctx);
+
+        ASSERT_GE(rep_bytes.size(), gazebo_sim_bridge::kGzs1HeaderBytes + 16u);
+        const std::size_t off0      = gazebo_sim_bridge::kGzs1HeaderBytes;
+        uint32_t          text_len  = 0u;
+        uint32_t          cam_count = 0u;
+        std::memcpy(&text_len, rep_bytes.data() + off0 + 8u, 4u);
+        std::memcpy(&cam_count, rep_bytes.data() + off0 + 12u, 4u);
+        ASSERT_EQ(cam_count, 2u);
+        std::size_t cur               = off0 + 16u + text_len;
+        const int   expected_ports[2] = {39886, 39887};
+        for (int idx = 0; idx < 2; ++idx)
+        {
+            ASSERT_GE(rep_bytes.size(), cur + 32u);
+            uint32_t ep_len = 0u;
+            std::memcpy(&ep_len, rep_bytes.data() + cur + 28u, 4u);
+            ASSERT_GE(rep_bytes.size(), cur + 32u + ep_len);
+            const std::string cam_ep(reinterpret_cast<const char *>(rep_bytes.data() + cur + 32u), ep_len);
+            EXPECT_EQ(cam_ep, "tcp://127.0.0.1:" + std::to_string(expected_ports[idx]));
+            cur += 32u + ep_len;
+        }
+        EXPECT_EQ(cur, rep_bytes.size());
+    }
 }
 
 TEST_F(Ros2Fixture, SingleDepthAndSingleCameraSlotsDisableAbsentSlotAndRejectDuplicates)

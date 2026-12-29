@@ -924,6 +924,22 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 so_xacro = rsp_so.parameters[0]["robot_description"].args[0].args[0]
                 self.assertIn("so101_jaw_mu:=0.3", so_xacro)
 
+                # camera_advertise_host_slot_ports defaults True and forwards False for closed net on slot >= 1.
+                self.assertTrue(bp["camera_advertise_host_slot_ports"])
+                closed_actions = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "trolley_cart",
+                        world,
+                        transport_mode="gzs1",
+                        enable_cameras="true",
+                        sim_slot="2",
+                        camera_advertise_host_slot_ports="false",
+                    )
+                )
+                bp_closed = _nodes_by_exec(closed_actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertEqual(bp_closed["sim_slot"], 2)
+                self.assertFalse(bp_closed["camera_advertise_host_slot_ports"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,7 +146,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     {
         throw std::invalid_argument("GazeboSimLinkBridge: sim_slot must be in [0, 380]");
     }
-    const int slot_port_shift = static_cast<int>(sim_slot_) * 100;
+    const bool camera_advertise_host_slot_ports = declare_parameter<bool>("camera_advertise_host_slot_ports", true);
+    const int  slot_port_shift = camera_advertise_host_slot_ports ? (static_cast<int>(sim_slot_) * 100) : 0;
     wheel_cmd_trace_path_ = declare_parameter<std::string>("wheel_cmd_trace_path", "");
     if (!wheel_cmd_trace_path_.empty())
     {

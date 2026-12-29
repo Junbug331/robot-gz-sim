@@ -450,6 +450,10 @@ def resolve_sensor_options(
         "lidar0_ipc_endpoint": LaunchConfiguration("lidar0_ipc_endpoint").perform(context).strip(),
         "lidar1_ipc_endpoint": LaunchConfiguration("lidar1_ipc_endpoint").perform(context).strip(),
         "sim_slot": int(LaunchConfiguration("sim_slot").perform(context).strip() or "0"),
+        "camera_advertise_host_slot_ports": (
+            LaunchConfiguration("camera_advertise_host_slot_ports").perform(context).strip().lower()
+            not in ("false", "0", "no", "off")
+        ),
         "wheel_cmd_trace_path": LaunchConfiguration("wheel_cmd_trace_path").perform(context).strip(),
         "initial_lift_h": initial_lift_h,
         "body_visual_xacro": LaunchConfiguration("body_visual_xacro").perform(context).strip(),

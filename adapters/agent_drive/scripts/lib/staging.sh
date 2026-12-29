@@ -524,6 +524,17 @@ assemble_sim_cmd() {
     if [ -n "$CAMERA_WIDTH" ]; then cam_launch_args+=("camera_width:=${CAMERA_WIDTH}"); fi
     if [ -n "$CAMERA_HEIGHT" ]; then cam_launch_args+=("camera_height:=${CAMERA_HEIGHT}"); fi
     if [ -n "$CAMERA_FPS" ]; then cam_launch_args+=("camera_fps:=${CAMERA_FPS}"); fi
+    if [ "$CAN_LIFT_DECK" -eq 1 ] || { [ "${WEB_NETWORK:-host}" = "closed" ] && [ "$NEED_WEB" -eq 1 ]; }; then
+        local _has_cam_adv_arg=0 _ea_adv
+        for _ea_adv in "${EXTRA_SIM_ARGS[@]}"; do
+            case "$_ea_adv" in
+                camera_advertise_host_slot_ports:=*) _has_cam_adv_arg=1 ;;
+            esac
+        done
+        if [ "$_has_cam_adv_arg" -eq 0 ]; then
+            cam_launch_args+=("camera_advertise_host_slot_ports:=false")
+        fi
+    fi
     if [ "${#cam_launch_args[@]}" -gt 0 ]; then
         local _has_sep=0 _ea
         for _ea in "${EXTRA_SIM_ARGS[@]}"; do
