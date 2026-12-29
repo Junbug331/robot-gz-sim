@@ -79,6 +79,9 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     embed_imu_                  = declare_parameter<bool>("embed_imu", false);
     use_sim_time_clock_         = declare_parameter<bool>("use_sim_time_clock", false);
     lockstep_enabled_           = declare_parameter<bool>("lockstep_enabled", false);
+    wait_for_unpause_           = declare_parameter<bool>("wait_for_unpause", false);
+    const double target_rtf_p   = declare_parameter<double>("target_real_time_factor", use_sim_time_clock_ ? 0.0 : 1.0);
+    lidar_nominal_period_s_     = declare_parameter<double>("lidar_nominal_period_s", 0.10);
     world_name_                 = declare_parameter<std::string>("world_name", "default");
     const int64_t raw_step_dt   = declare_parameter<int64_t>("step_dt_ns", 1000000LL);
     step_dt_ns_                 = (raw_step_dt > 0 && raw_step_dt <= 100000000LL) ? raw_step_dt : 1000000LL;
@@ -88,9 +91,16 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         imu_uses_sim_time_stamp_  = true;
         imu_rate_scaled_upstream_ = true;  // Never rate-scale IMU under pure simulated time.
     }
+    {
+        gazebo_sim::SimRunHealthConfig hcfg{};
+        hcfg.target_rtf = (std::isfinite(target_rtf_p) && target_rtf_p >= 0.0) ? target_rtf_p : (use_sim_time_clock_ ? 0.0 : 1.0);
+        if (lockstep_enabled_) hcfg.target_rtf = 0.0;
+        std::lock_guard<std::mutex> hlock(health_mtx_);
+        run_health_.configure(hcfg);
+    }
     const bool enable_arm       = declare_parameter<bool>("enable_arm", false);
     const bool enable_gripper   = declare_parameter<bool>("enable_gripper", false);
-    const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false) || use_sim_time_clock_;
+    const bool enable_sim_clock = declare_parameter<bool>("enable_sim_clock", false) || use_sim_time_clock_ || wait_for_unpause_;
     const bool enable_depth     = declare_parameter<bool>("enable_depth", false);
     enable_depth_               = enable_depth;
     const bool enable_depth_0   = declare_parameter<bool>("enable_depth_0", true);
@@ -411,6 +421,24 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
 
 GazeboSimLinkBridge::~GazeboSimLinkBridge()
 {
+    // Emit one clean shutdown MSG_SIM_CLOCK frame (kGzs1HeaderFlagSimShutdown) before teardown so
+    // clients can distinguish normal simulator stop from a 2 s runtime stall.
+    if (clock_pub_enabled_.load(std::memory_order_acquire))
+    {
+        std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+        if (clock_pub_)
+        {
+            const int64_t  sim_ns = std::max<int64_t>(0LL, last_sim_clock_sim_ns_);
+            const uint16_t flags  = static_cast<uint16_t>(
+                (use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u) | kGzs1HeaderFlagSimShutdown);
+            const int64_t  stamp  = use_sim_time_clock_ ? sim_ns : steadyNowNs();
+            if (encodeSimClockExtInto({0u, ++clock_seq_, stamp, flags}, sim_ns, true, clock_send_buf_) &&
+                !clock_send_buf_.empty())
+            {
+                zmq_send(clock_pub_, clock_send_buf_.data(), clock_send_buf_.size(), ZMQ_DONTWAIT);
+            }
+        }
+    }
     shutting_down_.store(true, std::memory_order_release);
     clock_sync_stop_.store(true, std::memory_order_release);
     sim_clock_step_cv_.notify_all();
@@ -459,17 +487,23 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     RCLCPP_INFO(get_logger(),
                 "[GazeboSimLinkBridge] wall clock pause summary (>%.2fs): count=%" PRIu64 " max=%.3fs total=%.3fs",
                 wall_pause_tracker_.thresholdSec(), pause_sum.count, pause_sum.max_pause_s, pause_sum.total_pause_s);
+    gazebo_sim::SimRunHealthReport health_rep{};
+    {
+        std::lock_guard<std::mutex> hlock(health_mtx_);
+        health_rep = run_health_.evaluate();
+    }
+    RCLCPP_INFO(get_logger(), "%s", health_rep.formatLine().c_str());
 }
 
 void GazeboSimLinkBridge::closeZmqSockets()
 {
-    const auto close_sock = [](void *&s) {
+    const auto close_sock_linger = [](void *&s, int linger_ms) {
         if (!s) return;
-        const int linger = 0;
-        zmq_setsockopt(s, ZMQ_LINGER, &linger, sizeof(linger));
+        zmq_setsockopt(s, ZMQ_LINGER, &linger_ms, sizeof(linger_ms));
         zmq_close(s);
         s = nullptr;
     };
+    const auto close_sock = [&](void *&s) { close_sock_linger(s, 0); };
     const auto close_locked = [&](void *&s, std::mutex &mtx) {
         std::lock_guard<std::mutex> lock(mtx);
         close_sock(s);
@@ -497,7 +531,10 @@ void GazeboSimLinkBridge::closeZmqSockets()
     close_sock(gripper_cmd_sub_);
     close_locked(gt_pub_, gt_pub_mtx_);
     clock_pub_enabled_.store(false, std::memory_order_release);
-    close_locked(clock_pub_, clock_pub_mtx_);
+    {
+        std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+        close_sock_linger(clock_pub_, 50);  // Allow final kGzs1HeaderFlagSimShutdown frame to flush.
+    }
     close_sock(clock_sync_rep_);
     close_sock(cmd_wake_tx_);
     close_sock(cmd_wake_rx_);

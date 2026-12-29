@@ -5,6 +5,7 @@
 // playback, reactive yield/event triggers, and PostUpdate render-tick truth.
 
 #include <gazebo_sim_policy/RobotObbCache.h>
+#include <gazebo_sim_policy/WalkingPersonClearancePolicy.h>
 #include <gazebo_sim_policy/WalkingPersonTrajectory.h>
 
 #include <cstdint>
@@ -52,12 +53,7 @@ private:
             Cylinder = 1,
             Sphere = 2,
         };
-        enum class Part : uint8_t
-        {
-            Trunk = 0,
-            Legs  = 1,
-            Arms  = 2,
-        };
+        using Part = WalkingBodyPart;
         gz::sim::Entity  link_ent = gz::sim::kNullEntity;
         gz::math::Pose3d link_T_col{gz::math::Pose3d::Zero};
         Kind             kind     = Kind::Box;
@@ -67,14 +63,7 @@ private:
         double           dim2     = 0.0;  // Box hz | 0 | 0
     };
 
-    struct BodyPartClearances
-    {
-        bool   valid   = false;
-        double trunk_m = 0.0;
-        double legs_m  = 0.0;
-        double arms_m  = 0.0;
-        double min_m   = 0.0;
-    };
+    using BodyPartClearances = WalkingBodyClearances;
 
     struct CachedObbLink
     {

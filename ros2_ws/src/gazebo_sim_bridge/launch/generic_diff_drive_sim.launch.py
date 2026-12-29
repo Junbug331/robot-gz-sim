@@ -252,7 +252,11 @@ def _build_robot_nodes(context, *args, **kwargs):
     )
 
     orgo_deck_on = os.environ.get("GAZEBO_SIM_ORGO_DECK", "false").lower() == "true"
-    start_paused = sensor_opts["use_sim_time_clock"] or ((sensor_opts["initial_lift_h"] > 1e-6) and (not orgo_deck_on))
+    start_paused = (
+        sensor_opts["use_sim_time_clock"]
+        or sensor_opts.get("wait_for_unpause", False)
+        or ((sensor_opts["initial_lift_h"] > 1e-6) and (not orgo_deck_on))
+    )
     gz_actions = build_gz_sim_actions(
         sim_backend, headless, start_paused, world_path,
         IncludeLaunchDescription=IncludeLaunchDescription,
@@ -346,7 +350,9 @@ def _build_robot_nodes(context, *args, **kwargs):
     actions.extend(
         build_world_control_actions(
             start_paused, sensor_opts["initial_lift_h"], orgo_deck_on, world_name, spawn_entity,
-            SCRIPTS_ROOT, __file__, lockstep_enabled=sensor_opts["lockstep_enabled"],
+            SCRIPTS_ROOT, __file__,
+            lockstep_enabled=sensor_opts["lockstep_enabled"],
+            wait_for_unpause=sensor_opts.get("wait_for_unpause", False),
             ExecuteProcess=ExecuteProcess, RegisterEventHandler=RegisterEventHandler,
             OnProcessExit=OnProcessExit, EmitEvent=EmitEvent, Shutdown=Shutdown,
         )

@@ -114,6 +114,7 @@ def resolve_sensor_options(
 ) -> dict:
     """Resolve and validate depth, camera, LiDAR, IMU, and spawn-related launch arguments."""
     enable_sim_clock = LaunchConfiguration("enable_sim_clock").perform(context).strip().lower() == "true"
+    wait_for_unpause = _read_optional_arg(context, "wait_for_unpause", LaunchConfiguration).strip().lower() == "true"
     clock_mode = (_read_optional_arg(context, "clock_mode", LaunchConfiguration) or "wall").strip().lower()
     if clock_mode not in ("wall", "fast_forward", "lockstep"):
         raise RuntimeError(f"invalid clock_mode '{clock_mode}' (expected wall|fast_forward|lockstep)")
@@ -124,7 +125,7 @@ def resolve_sensor_options(
     step_dt_ns = int(step_dt_ns_raw, 10)
     use_sim_time_clock = clock_mode in ("fast_forward", "lockstep")
     lockstep_enabled = clock_mode == "lockstep"
-    if use_sim_time_clock:
+    if use_sim_time_clock or wait_for_unpause:
         enable_sim_clock = True
     target_real_time_factor: float | None = None
     if clock_mode == "lockstep":
@@ -283,6 +284,7 @@ def resolve_sensor_options(
         "realism_overrides": realism_ov,
         "wrist_camera_model": wrist_camera_model,
         "enable_sim_clock": enable_sim_clock,
+        "wait_for_unpause": wait_for_unpause,
         "clock_mode": clock_mode,
         "use_sim_time_clock": use_sim_time_clock,
         "lockstep_enabled": lockstep_enabled,

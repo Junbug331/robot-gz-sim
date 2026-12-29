@@ -31,6 +31,7 @@
 
 #include <gazebo_sim_policy/ContactMonitorPolicy.h>
 #include <gazebo_sim_policy/SimStepProtocol.h>
+#include <gazebo_sim_policy/SimRunHealth.h>
 #include <gazebo_sim_policy/WallClockPauseTracker.h>
 #include <gazebo_sim_policy/WheelCmdTracePolicy.h>
 
@@ -267,6 +268,8 @@ private:
         std::size_t                     read_idx     = 2u;
     };
     std::array<CameraMailbox, 2> camera_mailboxes_;
+    std::array<int64_t, 2>       last_cam_sim_ns_{0, 0};
+    std::array<int64_t, 2>       last_cam_stamp_ns_{0, 0};
     std::atomic<bool>            camera_encode_stop_{false};
     std::array<std::thread, 2>   camera_encode_threads_;
 
@@ -274,6 +277,10 @@ private:
     bool              enable_depth_{false};
     bool              use_sim_time_clock_{false};
     bool              lockstep_enabled_{false};
+    bool              wait_for_unpause_{false};
+    double            lidar_nominal_period_s_{0.10};
+    std::mutex        health_mtx_;
+    gazebo_sim::SimRunHealthTracker run_health_;
     std::string       world_name_;
     int64_t           step_dt_ns_{1000000LL};
     bool              expect_lidar0_{true};

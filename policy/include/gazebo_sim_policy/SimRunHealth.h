@@ -1,0 +1,290 @@
+#pragma once
+
+// Pure C++17, ROS-free and Gazebo-free simulator run-health tracker.
+// Tracks clock monotonicity, steady-state real-time factor vs asked target,
+// unpaused wall-clock stalls (separating startup Ogre2 warmup from steady-state stalls),
+// LiDAR dropped scans, backward sensor stamps, and camera/depth delivery age,
+// emitting a single deterministic "SIM_RUN_HEALTH: OK|VOID ..." verdict line at shutdown.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+namespace gazebo_sim
+{
+
+struct SimRunHealthConfig
+{
+    double   target_rtf                  = 1.0;    // 0.0 = unthrottled max speed (no RTF floor check)
+    double   min_rtf_ratio               = 0.90;   // VOID if steady_rtf < min_rtf_ratio * target_rtf
+    double   warmup_sim_s                = 1.0;    // skip initial sim second for steady-state RTF
+    double   stall_warmup_sim_s          = 2.0;    // separate startup shader stall from steady-state stall
+    double   max_steady_stall_wall_s     = 0.50;   // VOID if steady-state unpaused wall gap > threshold
+    double   lidar_drop_factor           = 2.2;    // VOID if gap between scans > factor * nominal_period
+    double   max_camera_age_sim_ms       = 120.0;  // VOID if camera frame age > threshold (sim-clock mode)
+    double   max_depth_age_sim_ms        = 150.0;  // VOID if depth frame age > threshold (sim-clock mode)
+    double   min_eval_sim_span_s         = 2.0;    // require at least this much sim span before RTF floor check
+};
+
+struct SimRunHealthReport
+{
+    bool        ok                       = true;
+    double      target_rtf               = 1.0;
+    double      achieved_rtf             = 0.0;
+    double      sim_span_s               = 0.0;
+    double      startup_max_wall_stall_s = 0.0;
+    double      steady_max_wall_stall_s  = 0.0;
+    uint64_t    backward_clock_jumps     = 0u;
+    uint64_t    backward_sensor_stamps   = 0u;
+    uint64_t    lidar_dropped_scans      = 0u;
+    uint64_t    late_camera_frames       = 0u;
+    uint64_t    late_depth_frames        = 0u;
+    std::string reasons;
+
+    std::string formatLine() const
+    {
+        char buf[512];
+        const int n = std::snprintf(
+            buf, sizeof(buf),
+            "SIM_RUN_HEALTH: %s target_rtf=%.2f achieved_rtf=%.3f sim_span_s=%.2f "
+            "steady_stall_s=%.3f startup_stall_s=%.3f clk_back=%llu sensor_back=%llu "
+            "lidar_drop=%llu late_cam=%llu late_depth=%llu%s%s",
+            ok ? "OK" : "VOID",
+            target_rtf, achieved_rtf, sim_span_s,
+            steady_max_wall_stall_s, startup_max_wall_stall_s,
+            static_cast<unsigned long long>(backward_clock_jumps),
+            static_cast<unsigned long long>(backward_sensor_stamps),
+            static_cast<unsigned long long>(lidar_dropped_scans),
+            static_cast<unsigned long long>(late_camera_frames),
+            static_cast<unsigned long long>(late_depth_frames),
+            reasons.empty() ? "" : " reasons=",
+            reasons.c_str());
+        if (n <= 0) return ok ? "SIM_RUN_HEALTH: OK" : "SIM_RUN_HEALTH: VOID";
+        return std::string(buf, std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(buf) - 1u));
+    }
+};
+
+class SimRunHealthTracker
+{
+public:
+    explicit SimRunHealthTracker(const SimRunHealthConfig &cfg = SimRunHealthConfig{}) noexcept
+        : cfg_(cfg)
+    {}
+
+    void configure(const SimRunHealthConfig &cfg) noexcept
+    {
+        cfg_ = cfg;
+        reset();
+    }
+
+    void reset() noexcept
+    {
+        has_first_clk_            = false;
+        first_sim_ns_             = 0;
+        last_sim_ns_              = 0;
+        last_wall_ns_             = 0;
+        paused_since_last_clk_    = false;
+        has_steady_anchor_        = false;
+        steady_sim0_ns_           = 0;
+        steady_wall0_ns_          = 0;
+        steady_paused_wall_ns_    = 0;
+        startup_max_wall_stall_s_ = 0.0;
+        steady_max_wall_stall_s_  = 0.0;
+        backward_clock_jumps_     = 0u;
+        backward_sensor_stamps_   = 0u;
+        lidar_dropped_scans_      = 0u;
+        late_camera_frames_       = 0u;
+        late_depth_frames_        = 0u;
+        last_lidar_ns_[0]         = 0;
+        last_lidar_ns_[1]         = 0;
+        last_lidar_period_ns_[0]  = 0;
+        last_lidar_period_ns_[1]  = 0;
+    }
+
+    // Call when a paused=1 heartbeat is emitted (or explicit pause RPC executes) so paused wall time
+    // is never counted as an unpaused simulator stall or RTF shortfall.
+    void onPaused(int64_t wall_ns) noexcept
+    {
+        if (!paused_since_last_clk_ && wall_ns > 0)
+        {
+            pause_start_wall_ns_ = wall_ns;
+        }
+        paused_since_last_clk_ = true;
+    }
+
+    void onClockTick(int64_t sim_ns, int64_t wall_ns) noexcept
+    {
+        if (sim_ns <= 0 || wall_ns <= 0) return;
+        if (!has_first_clk_)
+        {
+            has_first_clk_         = true;
+            first_sim_ns_          = sim_ns;
+            last_sim_ns_           = sim_ns;
+            last_wall_ns_          = wall_ns;
+            paused_since_last_clk_ = false;
+            return;
+        }
+        if (sim_ns < last_sim_ns_)
+        {
+            ++backward_clock_jumps_;
+            last_sim_ns_           = sim_ns;
+            last_wall_ns_          = wall_ns;
+            paused_since_last_clk_ = false;
+            return;
+        }
+        if (sim_ns == last_sim_ns_)
+        {
+            return;
+        }
+
+        const double rel_sim_s = static_cast<double>(sim_ns - first_sim_ns_) * 1e-9;
+        if (paused_since_last_clk_)
+        {
+            if (has_steady_anchor_ && pause_start_wall_ns_ > 0 && wall_ns > pause_start_wall_ns_)
+            {
+                steady_paused_wall_ns_ += (wall_ns - pause_start_wall_ns_);
+            }
+            paused_since_last_clk_ = false;
+            pause_start_wall_ns_   = 0;
+        }
+        else if (wall_ns > last_wall_ns_)
+        {
+            const double gap_s = static_cast<double>(wall_ns - last_wall_ns_) * 1e-9;
+            if (rel_sim_s < cfg_.stall_warmup_sim_s)
+            {
+                if (gap_s > startup_max_wall_stall_s_) startup_max_wall_stall_s_ = gap_s;
+            }
+            else
+            {
+                if (gap_s > steady_max_wall_stall_s_) steady_max_wall_stall_s_ = gap_s;
+            }
+        }
+
+        if (!has_steady_anchor_ && rel_sim_s >= cfg_.warmup_sim_s)
+        {
+            has_steady_anchor_     = true;
+            steady_sim0_ns_        = sim_ns;
+            steady_wall0_ns_       = wall_ns;
+            steady_paused_wall_ns_ = 0;
+        }
+        last_sim_ns_  = sim_ns;
+        last_wall_ns_ = wall_ns;
+    }
+
+    void onLidarScan(uint16_t sensor_id, int64_t stamp_ns, double nominal_period_s) noexcept
+    {
+        if (sensor_id >= 2u || stamp_ns <= 0) return;
+        const int64_t prev = last_lidar_ns_[sensor_id];
+        if (prev > 0)
+        {
+            if (stamp_ns < prev)
+            {
+                ++backward_sensor_stamps_;
+            }
+            else if (nominal_period_s > 0.0 && std::isfinite(nominal_period_s))
+            {
+                const double dt_s = static_cast<double>(stamp_ns - prev) * 1e-9;
+                if (dt_s > cfg_.lidar_drop_factor * nominal_period_s)
+                {
+                    ++lidar_dropped_scans_;
+                }
+            }
+        }
+        last_lidar_ns_[sensor_id] = stamp_ns;
+    }
+
+    void onSensorStamp(int64_t stamp_ns, int64_t prev_stamp_ns) noexcept
+    {
+        if (stamp_ns > 0 && prev_stamp_ns > 0 && stamp_ns < prev_stamp_ns)
+        {
+            ++backward_sensor_stamps_;
+        }
+    }
+
+    void onCameraFrame(int64_t sim_now_ns, int64_t frame_sim_ns, bool sim_clock_mode) noexcept
+    {
+        if (!sim_clock_mode || sim_now_ns <= 0 || frame_sim_ns <= 0) return;
+        const double age_ms = static_cast<double>(sim_now_ns - frame_sim_ns) * 1e-6;
+        if (age_ms > cfg_.max_camera_age_sim_ms)
+        {
+            ++late_camera_frames_;
+        }
+    }
+
+    void onDepthFrame(int64_t sim_now_ns, int64_t frame_sim_ns, bool sim_clock_mode) noexcept
+    {
+        if (!sim_clock_mode || sim_now_ns <= 0 || frame_sim_ns <= 0) return;
+        const double age_ms = static_cast<double>(sim_now_ns - frame_sim_ns) * 1e-6;
+        if (age_ms > cfg_.max_depth_age_sim_ms)
+        {
+            ++late_depth_frames_;
+        }
+    }
+
+    SimRunHealthReport evaluate() const
+    {
+        SimRunHealthReport r{};
+        r.target_rtf               = cfg_.target_rtf;
+        r.startup_max_wall_stall_s = startup_max_wall_stall_s_;
+        r.steady_max_wall_stall_s  = steady_max_wall_stall_s_;
+        r.backward_clock_jumps     = backward_clock_jumps_;
+        r.backward_sensor_stamps   = backward_sensor_stamps_;
+        r.lidar_dropped_scans      = lidar_dropped_scans_;
+        r.late_camera_frames       = late_camera_frames_;
+        r.late_depth_frames        = late_depth_frames_;
+        if (has_first_clk_ && last_sim_ns_ > first_sim_ns_)
+        {
+            r.sim_span_s = static_cast<double>(last_sim_ns_ - first_sim_ns_) * 1e-9;
+        }
+        if (has_steady_anchor_ && last_sim_ns_ > steady_sim0_ns_ && last_wall_ns_ > steady_wall0_ns_)
+        {
+            const int64_t active_wall_ns =
+                std::max<int64_t>(1LL, (last_wall_ns_ - steady_wall0_ns_) - steady_paused_wall_ns_);
+            r.achieved_rtf = static_cast<double>(last_sim_ns_ - steady_sim0_ns_) / static_cast<double>(active_wall_ns);
+        }
+
+        auto addReason = [&](const std::string &why) {
+            if (!r.reasons.empty()) r.reasons.push_back(',');
+            r.reasons.append(why);
+            r.ok = false;
+        };
+        if (r.backward_clock_jumps > 0u) addReason("backward_clock");
+        if (r.backward_sensor_stamps > 0u) addReason("backward_sensor");
+        if (r.lidar_dropped_scans > 0u) addReason("lidar_dropped");
+        if (r.steady_max_wall_stall_s > cfg_.max_steady_stall_wall_s) addReason("steady_clock_stall");
+        if (r.late_camera_frames > 0u) addReason("late_camera");
+        if (r.late_depth_frames > 0u) addReason("late_depth");
+        if (cfg_.target_rtf > 0.0 && r.sim_span_s >= cfg_.min_eval_sim_span_s && r.achieved_rtf > 0.0 &&
+            r.achieved_rtf < cfg_.min_rtf_ratio * cfg_.target_rtf)
+        {
+            addReason("rtf_below_target");
+        }
+        return r;
+    }
+
+private:
+    SimRunHealthConfig cfg_{};
+    bool               has_first_clk_            = false;
+    int64_t            first_sim_ns_             = 0;
+    int64_t            last_sim_ns_              = 0;
+    int64_t            last_wall_ns_             = 0;
+    bool               paused_since_last_clk_    = false;
+    int64_t            pause_start_wall_ns_      = 0;
+    bool               has_steady_anchor_        = false;
+    int64_t            steady_sim0_ns_           = 0;
+    int64_t            steady_wall0_ns_          = 0;
+    int64_t            steady_paused_wall_ns_    = 0;
+    double             startup_max_wall_stall_s_ = 0.0;
+    double             steady_max_wall_stall_s_  = 0.0;
+    uint64_t           backward_clock_jumps_     = 0u;
+    uint64_t           backward_sensor_stamps_   = 0u;
+    uint64_t           lidar_dropped_scans_      = 0u;
+    uint64_t           late_camera_frames_       = 0u;
+    uint64_t           late_depth_frames_        = 0u;
+    int64_t            last_lidar_ns_[2]{0, 0};
+    int64_t            last_lidar_period_ns_[2]{0, 0};
+};
+
+}  // namespace gazebo_sim

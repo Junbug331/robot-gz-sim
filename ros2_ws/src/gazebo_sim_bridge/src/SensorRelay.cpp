@@ -113,6 +113,13 @@ void GazeboSimLinkBridge::onGzSweptLidar(uint16_t sensor_id, const gz::msgs::Byt
             has_acq_trailer, acq_start_mono_ns, acq_end_mono_ns, recv_mono_ns, sim_start_ns, sim_end_ns, sim_rate);
     }
 
+    const int64_t eff_lidar_ns = timing.scan_end_ns > 0 ? timing.scan_end_ns : timing.stamp_mono_ns;
+    if (eff_lidar_ns > 0)
+    {
+        std::lock_guard<std::mutex> hlock(health_mtx_);
+        run_health_.onLidarScan(sensor_id, eff_lidar_ns, lidar_nominal_period_s_);
+    }
+
     void            *&pub_sock     = sensor_id == 0u ? lidar0_pub_ : lidar1_pub_;
     void            *&ipc_pub_sock = sensor_id == 0u ? lidar0_ipc_pub_ : lidar1_ipc_pub_;
     std::mutex       &pub_mtx      = sensor_id == 0u ? lidar0_pub_mtx_ : lidar1_pub_mtx_;
@@ -339,14 +346,20 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
     if (shutting_down_.load(std::memory_order_acquire)) return;
     const int64_t sim_ns = static_cast<int64_t>(msg.sim().sec()) * 1000000000LL +
                            static_cast<int64_t>(msg.sim().nsec());
+    const int64_t rx_mono_ns = steadyNowNs();
     {
         std::lock_guard<std::mutex> slock(sim_clock_step_mtx_);
         if (sim_ns >= 0) latest_sim_ns_.store(sim_ns, std::memory_order_release);
         if (sim_ns > 0 && sim_ns != last_gz_clock_rx_sim_ns_)
         {
             last_gz_clock_rx_sim_ns_ = sim_ns;
-            last_clock_advance_mono_ns_.store(steadyNowNs(), std::memory_order_release);
+            last_clock_advance_mono_ns_.store(rx_mono_ns, std::memory_order_release);
         }
+    }
+    if (sim_ns > 0)
+    {
+        std::lock_guard<std::mutex> hlock(health_mtx_);
+        run_health_.onClockTick(sim_ns, rx_mono_ns);
     }
     sim_clock_step_cv_.notify_all();
 
@@ -671,7 +684,8 @@ void GazeboSimLinkBridge::handleSimStepRequest(const uint8_t *bytes, std::size_t
 
 void GazeboSimLinkBridge::runClockSyncLoop()
 {
-    int64_t last_paused_hb_mono_ns = 0;
+    const int64_t loop_start_mono_ns   = steadyNowNs();
+    int64_t       last_paused_hb_mono_ns = 0;
     while (!clock_sync_stop_.load(std::memory_order_acquire))
     {
         zmq_pollitem_t item{clock_sync_rep_, 0, ZMQ_POLLIN, 0};
@@ -680,15 +694,23 @@ void GazeboSimLinkBridge::runClockSyncLoop()
         {
             const int64_t now_mono_ns = steadyNowNs();
             const int64_t last_adv_ns = last_clock_advance_mono_ns_.load(std::memory_order_acquire);
-            if (last_adv_ns > 0 && (now_mono_ns - last_adv_ns) >= 100000000LL &&
-                (now_mono_ns - last_paused_hb_mono_ns) >= 45000000LL)
+            const bool    paused_at_zero =
+                (last_adv_ns == 0) && (use_sim_time_clock_ || wait_for_unpause_) &&
+                (now_mono_ns - loop_start_mono_ns) >= 100000000LL;
+            const bool paused_mid_run = (last_adv_ns > 0) && (now_mono_ns - last_adv_ns) >= 100000000LL;
+            if ((paused_at_zero || paused_mid_run) && (now_mono_ns - last_paused_hb_mono_ns) >= 45000000LL)
             {
-                std::lock_guard<std::mutex> lock(clock_pub_mtx_);
-                if (clock_pub_ && !shutting_down_.load(std::memory_order_acquire) && last_sim_clock_sim_ns_ > 0)
                 {
-                    const uint16_t flags = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
-                    const int64_t  stamp = use_sim_time_clock_ ? last_sim_clock_sim_ns_ : now_mono_ns;
-                    if (encodeSimClockExtInto({0u, ++clock_seq_, stamp, flags}, last_sim_clock_sim_ns_, true,
+                    std::lock_guard<std::mutex> hlock(health_mtx_);
+                    run_health_.onPaused(now_mono_ns);
+                }
+                std::lock_guard<std::mutex> lock(clock_pub_mtx_);
+                if (clock_pub_ && !shutting_down_.load(std::memory_order_acquire))
+                {
+                    const int64_t  hb_sim_ns = std::max<int64_t>(0LL, last_sim_clock_sim_ns_);
+                    const uint16_t flags     = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
+                    const int64_t  stamp     = use_sim_time_clock_ ? hb_sim_ns : now_mono_ns;
+                    if (encodeSimClockExtInto({0u, ++clock_seq_, stamp, flags}, hb_sim_ns, true,
                                               clock_send_buf_) &&
                         !clock_send_buf_.empty())
                     {

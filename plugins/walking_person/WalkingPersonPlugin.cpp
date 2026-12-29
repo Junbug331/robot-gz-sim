@@ -483,16 +483,11 @@ void WalkingPersonPlugin::scanModelColliders(gz::sim::Entity model_ent,
 
             BodyPrimitive prim{};
             prim.link_ent = link_ent;
-            if (const auto *lname = ecm.Component<gz::sim::components::Name>(link_ent))
-            {
-                const std::string &ln = lname->Data();
-                if (ln.find("leg") != std::string::npos)
-                    prim.part = BodyPrimitive::Part::Legs;
-                else if (ln.find("arm") != std::string::npos)
-                    prim.part = BodyPrimitive::Part::Arms;
-                else
-                    prim.part = BodyPrimitive::Part::Trunk;
-            }
+            const auto *lname = ecm.Component<gz::sim::components::Name>(link_ent);
+            const auto *cname = ecm.Component<gz::sim::components::Name>(col_ent);
+            prim.part = classifyWalkingBodyPart(
+                lname ? std::string_view(lname->Data()) : std::string_view{},
+                cname ? std::string_view(cname->Data()) : std::string_view{});
             if (const auto *pose_comp = ecm.Component<gz::sim::components::Pose>(col_ent))
                 prim.link_T_col = pose_comp->Data();
 
@@ -817,15 +812,7 @@ WalkingPersonPlugin::BodyPartClearances WalkingPersonPlugin::computeBodyPartClea
         }
     }
 
-    if (std::isfinite(min_trunk) && std::isfinite(min_legs) && std::isfinite(min_arms))
-    {
-        out.valid   = true;
-        out.trunk_m = min_trunk;
-        out.legs_m  = min_legs;
-        out.arms_m  = min_arms;
-        out.min_m   = std::min(min_trunk, std::min(min_legs, min_arms));
-    }
-    return out;
+    return aggregateWalkingBodyClearances(min_trunk, min_legs, min_arms);
 }
 
 void WalkingPersonPlugin::tryTrackRobotModel(gz::sim::Entity model_ent,
@@ -1241,15 +1228,7 @@ void WalkingPersonPlugin::publishPersonTruth(const WalkingPersonSample &s,
     if (publish_body_clearance_)
     {
         const BodyPartClearances clr = computeBodyPartClearances(ecm);
-        if (clr.valid)
-        {
-            const int clen = std::snprintf(
-                buf, sizeof(buf),
-                ",\"clearance_trunk_m\":%.4f,\"clearance_legs_m\":%.4f,\"clearance_arms_m\":%.4f,\"clearance_min_m\":%.4f",
-                clr.trunk_m, clr.legs_m, clr.arms_m, clr.min_m);
-            if (clen > 0 && static_cast<std::size_t>(clen) < sizeof(buf))
-                truth_json_buf_.append(buf, static_cast<std::size_t>(clen));
-        }
+        appendWalkingClearanceJson(truth_json_buf_, clr);
     }
     if (s.posture != WalkingPosture::Stand)
     {

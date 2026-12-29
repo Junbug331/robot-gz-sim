@@ -1,3 +1,4 @@
+#include <gazebo_sim_policy/WalkingPersonClearancePolicy.h>
 #include <gazebo_sim_policy/WalkingPersonTrajectory.h>
 
 #include <cmath>
@@ -974,6 +975,56 @@ TEST(WalkingPersonYieldTest, ColliderPoseKeepsRigidLegsClearOfFloorDuringBendAnd
     crouch.left_hip_rad = -0.65;
     crouch.right_hip_rad = -0.65;
     EXPECT_GE(legBottomZ(crouch), 0.0449);
+}
+
+TEST(WalkingPersonClearancePolicyTest, SingleLinkTwoLegPersonPublishesLegsAndMinClearance)
+{
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+
+    // Gate 5 two-leg model: one link "body" with two leg collisions "left_leg" and "right_leg".
+    EXPECT_EQ(classifyWalkingBodyPart("body", "left_leg_col"), WalkingBodyPart::Legs);
+    EXPECT_EQ(classifyWalkingBodyPart("body", "right_leg"), WalkingBodyPart::Legs);
+    EXPECT_EQ(classifyWalkingBodyPart("left_leg", "col"), WalkingBodyPart::Legs);
+    EXPECT_EQ(classifyWalkingBodyPart("body", "left_arm_col"), WalkingBodyPart::Arms);
+    EXPECT_EQ(classifyWalkingBodyPart("body", "torso_col"), WalkingBodyPart::Trunk);
+
+    // Legs-only model (trunk=+inf, arms=+inf) MUST still emit valid clearance_min_m and clearance_legs_m.
+    const auto legs_only = aggregateWalkingBodyClearances(kInf, 0.1064, kInf);
+    ASSERT_TRUE(legs_only.valid);
+    EXPECT_FALSE(legs_only.has_trunk);
+    EXPECT_TRUE(legs_only.has_legs);
+    EXPECT_FALSE(legs_only.has_arms);
+    EXPECT_NEAR(legs_only.legs_m, 0.1064, 1e-9);
+    EXPECT_NEAR(legs_only.min_m, 0.1064, 1e-9);
+
+    std::string json_legs;
+    appendWalkingClearanceJson(json_legs, legs_only);
+    EXPECT_EQ(json_legs, ",\"clearance_legs_m\":0.1064,\"clearance_min_m\":0.1064");
+
+    // Trunk-only cylinder person (e.g. single link "body", single collision "cyl") MUST emit clearance_min_m.
+    const auto trunk_only = aggregateWalkingBodyClearances(0.4200, kInf, kInf);
+    ASSERT_TRUE(trunk_only.valid);
+    EXPECT_TRUE(trunk_only.has_trunk);
+    EXPECT_FALSE(trunk_only.has_legs);
+    EXPECT_FALSE(trunk_only.has_arms);
+    EXPECT_NEAR(trunk_only.min_m, 0.4200, 1e-9);
+
+    // Full 3-part humanoid MUST remain byte-identical to legacy 4-key JSON output.
+    const auto full = aggregateWalkingBodyClearances(0.5000, 0.2500, 0.3750);
+    ASSERT_TRUE(full.valid);
+    EXPECT_NEAR(full.min_m, 0.2500, 1e-9);
+    std::string json_full;
+    appendWalkingClearanceJson(json_full, full);
+    EXPECT_EQ(json_full,
+              ",\"clearance_trunk_m\":0.5000,\"clearance_legs_m\":0.2500,"
+              "\"clearance_arms_m\":0.3750,\"clearance_min_m\":0.2500");
+
+    // No finite colliders -> valid=false, emits nothing.
+    const auto empty = aggregateWalkingBodyClearances(kInf, kInf, kInf);
+    EXPECT_FALSE(empty.valid);
+    std::string json_empty;
+    appendWalkingClearanceJson(json_empty, empty);
+    EXPECT_TRUE(json_empty.empty());
 }
 
 }  // namespace

@@ -313,6 +313,11 @@ void GazeboSimLinkBridge::subscribeDepth(const std::string &prefix, bool enable_
                 }
                 if (frame_sim_ns > stamp_tracker->last_sim_ns) stamp_tracker->last_sim_ns = frame_sim_ns;
                 if (capture_ns > stamp_tracker->last_capture_ns) stamp_tracker->last_capture_ns = capture_ns;
+                if (use_sim_time_clock_ && frame_sim_ns > 0)
+                {
+                    std::lock_guard<std::mutex> hlock(health_mtx_);
+                    run_health_.onDepthFrame(latest_sim_ns_.load(std::memory_order_acquire), frame_sim_ns, true);
+                }
                 const Gzs1Origin origin{id, id == 0 ? ++depth0_seq_ : ++depth1_seq_, origin_ns, hdr_flags};
                 void           *&pub_sock = id == 0 ? depth0_pub_ : depth1_pub_;
                 std::mutex      &pub_mtx  = id == 0 ? depth0_pub_mtx_ : depth1_pub_mtx_;

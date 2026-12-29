@@ -53,9 +53,8 @@ export GAZEBO_SIM_IMAGE=ghcr.io/junbug331/gazebo_sim:latest
 # Smart-Cart with opt-in world-anchored wall-texture LiDAR scatter (1.2 mm white + 2.4 mm C1 wall profile)
 ./sim.sh --robot trolley --world cluttered_indoor_room --realism cart_wall_texture_1228
 
-# Fast-forward simulated clock (free-running as fast as CPU/GPU allows; preserves 1 ms physics & full sensor realism)
-# Note: for agent_drive in hardware mode, ONLY fast_forward is used — never lockstep (lockstep freezes sim time during compute).
-./sim.sh --sim-only --headless --robot trolley --world warehouse --realism realistic --clock-mode fast_forward --sim-speed 0
+# Fast-forward simulated clock (1 ms physics & full realism on sim time; --wait-for-unpause holds t=0 until client sends GZST_OP_UNPAUSE)
+./sim.sh --sim-only --headless --robot trolley --world warehouse --realism realistic --clock-mode fast_forward --sim-speed 2 --wait-for-unpause
 
 # Close-up human interaction start (reduce person-robot spawn clearance margin from default 0.20 m without disabling overlap checks)
 ./sim.sh --robot trolley --world human_interaction/worker_follow.sdf --actor-spawn-margin 0.05 --realism realistic
@@ -188,32 +187,32 @@ Also included: `straddle_trolley_amr` (tall dual-mast straddle carrier + lift + 
 
 ---
 
-## 4.1 Sensor Realism & Performance Highlights
+## 4.1 Fast-Forward Simulated Clock (`--clock-mode fast_forward`)
 
-- **Fast-Forward Simulated Clock (`--clock-mode fast_forward --sim-speed 0`):**
-  - Runs Gazebo physics (`1 ms` fixed step) and all CPU/GPU sensors at full CPU/GPU speed while keeping all sensor noise, motion distortion, IMU scaling, and physics on simulated time (`sim_time_ns`).
-  - Streams `MSG_SIM_CLOCK` at `500 Hz` of simulated time in `fast_forward` (`100 Hz` in `wall`) plus a `20 Hz` host-time `paused=1` heartbeat while paused (silence on shutdown).
-  - For `agent_drive` in hardware mode, only `fast_forward` is used — never `lockstep`, because lockstep pauses simulated time while the client computes.
-  - **1x `wall`-mode caveat (`RTF < 0.99`):** when a 1x `wall` run dips below `0.99` real-time factor, `SimRateScaler` scales IMU turn rate and LiDAR sweep duration by RTF (e.g. at `0.98×`, `0.537` vs `0.550 rad/s` and `203.6` vs `199.5 ms`), so a 1x run under `0.99` is not exact there; `fast_forward` keeps exact simulated-time rates (`0.5500 rad/s`, `199.47 ms`).
-  - **Verified parity & 32-core throughput (`23293cb`):**
-    - All-GPU `tb3_pi_so101` (`gpu_lidar` + GPU stereo depth + RGB camera, 3× each at exact `10.000 s` mid-turn): `1x vs 1x` spread `0.32 mm / 0.032°`, `lockstep vs lockstep` `0.00 mm / 0.000°`, `fast_forward` (`3.04–3.21×`) vs `1x` `0.70–2.91 mm / 0.16–0.38°`.
-    - 32-core whole-machine throughput (`lifter_amr`, swept LiDAR, `office-desktop-rtx4060`): `k=1` `4.78` vs `1.00` (`4.78×`), `k=4` `15.85` vs `4.00` (`3.96×`), `k=8` `25.25` vs `8.00` sim-s/wall-s (`3.16×`, `3.12–3.19×` per slot).
-- **Calibrated LiDAR, IMU & Camera Realism (`SweptLidarPlugin` / `policy/`):**
-  - **TiM571 (`lifter_amr`):** unified signal-loss & multipath-behind law, contrast-gated standing-edge rest-flip & neighbor-pair law, bounded crystal scan-period jitter, and calibrated wheel/caster geometry (default `fitted_uniform` `0.018 Nm / 0.040 Nms` from `1cb7cee`; opt-in `--caster-swivel-profile fitted_c_1229` per-corner C-fit with kingpin cant, or `loose_spread_est` estimate).
-  - **STL-27L, IMU & Camera (`trolley_cart`):** unified signal-loss law with `< 5 m` stray-point suppression, far multipath range table, opt-in world-anchored `C^1` wall-texture scatter (`cart_wall_texture_1228`), and opt-in `trolley_cart_corridor_1228` preset (3-axis AR(1) resonant moving IMU vibration, backlit corridor/glass-door camera AE/AWB/veiling glare + CMOS noise, 3-day STL-27L intensity/jitter).
-  - **LDS-01 (`tb3_*`) & Gemini 336 (`tb3_pi_so101`):** opt-in distance-dependent range-scatter hump (`k_r2 = 0.0033`), beam-correlated edge-spot law, raised swept-back ~30° downward-tilted Gemini 336 riser mount (`wrist_camera_mount:=gemini336_riser`), and configurable jaw contact friction (`so101_jaw_mu`, default `1.8`, e.g. `0.3` for bare printed plastic).
-- **Simulated-Time Pedestrian Triggers & Crowd Scenes (`WalkingPersonPlugin` / `make_crowd_gz_1228.py`):**
-  - SDF `<trigger_line_crossing>`, `<trigger_line_side>`, `<trigger_min_sim_s>`, `<trigger_arm_topic>`, and `<preserve_yaw>` latch pedestrian motion inside Gazebo's 1 ms `PreUpdate` loop on simulated time (identical trigger position at `1x` and `2x` fast-forward within 1 physics step).
-  - Single-camera Smart-Cart option (`--disable-camera-0`) plus `30 Hz` bystander updates keep dense 16-person crowd scenes (`crowd15`, `turn_among`) above `0.95` RTF alongside `agent_drive`; `make_crowd_gz_1228.py --lighting varied` generates opt-in varied-lighting corridor worlds for camera appearance-drift testing.
-- **IMU & Ground-Truth Contacts:** 0.5 s sustained-rest window before locking IMU sub-unity rate-scale reference gravity (`SimRateScaler.h`); carried and floor-standing rolltainer load contacts recorded as `load:<part>` alongside robot contacts (`ContactMonitorPlugin`).
-  - **Smart-Cart (`trolley_cart`) contact-body tolerance:** `models/trolley_cart/trolley_cart.urdf.xacro` uses two rectangular boxes (`deck_col` `0.750 × 0.450 m`, `front_module_col` `0.065 × 0.190 m` at `x = +0.4075 m`) plus four swivel casters rather than a tapered 6-corner prism. Against `config/Smart-Cart`'s 6-corner `robot_footprint` (`x -0.375..+0.430 m`, deck `x +0.380 m`, `y ±0.230 m`, nose `y ±0.090 m`), Gazebo contact geometry carries a **5 to 13 mm contact tolerance** (rear `0 mm`, deck front & sides `-5 mm`, front nose `+10 mm` longer and `+5 mm` wider per side, sideways-swiveled casters `+13 mm` past `±0.230 m`).
-- **Live Profile Staging & Boot Guards (`adapters/agent_drive/`):** `stage_robot_profile.py` generates real-backed profiles live from the active `agent_drive/config/<Robot>` tree plus the single declarative overlay list in `adapters/agent_drive/profile_overlays.yaml` (never silently falling back to another checkout from a worktree), logs the staged tree path and git commit into `staged_meta.json` / `staged_profile_meta*.json` / `READY_FILE`, and `check_boot_footprint.py` refuses any run whose `[Boot] robot_footprint` or `[BOOT]`/`[Build]` revision differs from the staged tree.
-- **Diverse Human Actor Catalog (`models/human_actor_*`):** 20 offline animated actors (`1.58–1.90 m`, 7 distinct low-poly CC0/CC-BY-4.0 rigs, woven cloth textures, coats/jackets/bags/backpacks/shorts, plus 2 exact-worker-clothes different-body look-alikes) for multi-person tracking and crossing benchmarks.
-- **Modular C++ Hot-Path Optimizations (zero realism loss):**
-  - Bounded RAII `ParallelRowPool` for bit-identical multi-threaded 1080p fisheye remapping (`FisheyeCameraRemap.h`) and fast deterministic 848×480 stereo depth noise (`StereoDepthNoiseModel.h`).
-  - Single-pass tagged LiDAR low-remission raycasting (`RayGrid2D`) with stationary 2D slice basis hoisting and scratch buffer reuse.
-  - Zero-allocation steady-state JSON & binary wire serialization (`JsonFastAppend.h`, `ContactMonitorCore.h`, `GroundTruthJsonMerge.h`, `PluginWireCodec.h`, `DiffDriveFidelityPlugin`).
-  - Cached per-robot 2D body OBB (`RobotObbCache.h`) in `WalkingPersonPlugin` with automatic invalidation on tilt, caster swivel, or arm motion.
+Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). Use `fast_forward` (never `lockstep`) with `agent_drive` in hardware mode.
+
+- **Clock stream (`26549`):** `500 Hz` in `fast_forward` (`100 Hz` in `wall`), `20 Hz` `paused=1` heartbeat while paused (including at `t = 0`), and a final `kGzs1HeaderFlagSimShutdown` (`1 << 2`) frame on clean stop.
+- **Zero-loss startup (`--wait-for-unpause`):** Holds Gazebo paused at `t = 0.000 s` until the client sends `GZST_OP_UNPAUSE` on `26594`.
+- **Automatic `OK` / `VOID` self-check:** Every run logs `SIM_RUN_HEALTH: OK|VOID ...` on exit (flags `VOID` on backward clock/sensor stamps, dropped LiDAR scans, steady wall stalls `> 0.50 s`, late camera/depth frames, or steady RTF `< 0.90 × target_rtf`).
+- **1× `wall` note:** Below `0.99` RTF, `wall` mode scales IMU turn rate and LiDAR sweep duration; `fast_forward` keeps exact sim-time rates.
+
+| Workload (RTX 4060, 8-core cell) | Reliable Speed | Limiter | Parity vs 1× (measured) |
+|---|---:|---|---|
+| Smart-Cart LiDAR + crossing people | **2×–3×** (`3.1×` max) | CPU physics + swept LiDAR | `0.0 mm` clearance diff, `0` dropped scans |
+| TB3 LiDAR + IMU alone | **2×–2.7×** (`2.76×` max) | CPU physics | `0.0–0.2 mm` / `0.00–0.02°` |
+| Lifter + load (depth OFF) | **2×–4×** (`4.8×` max; `k=8` → `3.16×`/slot) | CPU physics + dual TiM571 | Identical carry/lift/contacts (`k=2` at `2×` holds) |
+| Lifter + load + dual GPU D455 depth ON | **1.5×** (`1.67×` max) | Dual 848×480 OGRE2 depth | `0.2 mm` person dist, `2.8 mm` depth, `30.0 Hz` |
+| TB3 + SO-ARM101 + Gemini 336 RGB+Depth | **1.7×** (`1.79×` max; `1.9×` on 4070 Ti) | GPU RGB + stereo depth | `0.0–0.1 mm` pose, exact arm & jaw angles |
+| Smart-Cart 1080p camera follow (`--disable-camera-0`) | **1×** (`1.47×` 2 ppl, `1.05×` 16 ppl) | Single-thread 6-face cubemap render | `0.09/255` RGB match; keep camera follow at `1×` |
+
+## 4.2 Sensor Realism & Guard Highlights
+
+- **LiDAR (`SweptLidarPlugin`):** TiM571 (`lifter_amr`) signal-loss, multipath, standing-edge rest-flip & neighbor pairs; STL-27L (`trolley_cart`) signal-loss, `cart_wall_texture_1228`, `trolley_cart_corridor_1228`; LDS-01 (`tb3_*`) range-scatter hump & edge-spot.
+- **Rolltainer casters:** Default `fitted_uniform` (`0.018 Nm / 0.040 Nms`); opt-in `--caster-swivel-profile fitted_c_1229` (represents **one real rack C whose free wheels swing**, not racks in general) or `loose_spread_est`.
+- **IMU & contacts:** 0.5 s sustained-rest ref-gravity lock (`SimRateScaler.h`); carried & floor rolltainer contacts emitted as `load:<part>`; Smart-Cart Gazebo collision body carries `5–13 mm` tolerance vs 6-corner `config/Smart-Cart` footprint.
+- **Pedestrian triggers & crowds:** SDF `<trigger_line_xy>` (endpoints), `<trigger_line_crossing>` (bool switch), `<trigger_line_side>`, `<trigger_arm_topic>` run on 1 ms sim time; `clearance_min_m` works on full 3-part and two-leg/single-link actors; 20 offline actors (`models/human_actor_*`) + `--lighting varied`.
+- **TB3 arm & wrist camera:** Raised ~30° Gemini 336 mount (`wrist_camera_mount:=gemini336_riser`) and launch-configurable jaw friction (`so101_jaw_mu`, default `1.8`).
+- **Live profile staging:** `stage_robot_profile.py` stages live from the active `agent_drive/config/<Robot>` + `profile_overlays.yaml`; `check_boot_footprint.py` refuses footprint or revision mismatches.
 
 ---
 

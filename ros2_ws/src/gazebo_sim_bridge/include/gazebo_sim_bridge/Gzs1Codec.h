@@ -26,6 +26,7 @@ inline constexpr std::size_t kGzs1HeaderBytes             = 32u;
 inline constexpr uint32_t    kGzs1MaxScanBeams                   = 65535u;
 inline constexpr uint16_t    kGzs1HeaderFlagAcquisitionTimeValid = gazebo_sim::kGzs1HeaderFlagAcquisitionTimeValid;
 inline constexpr uint16_t    kGzs1HeaderFlagSimTime              = gazebo_sim::kGzs1HeaderFlagSimTime;
+inline constexpr uint16_t    kGzs1HeaderFlagSimShutdown          = gazebo_sim::kGzs1HeaderFlagSimShutdown;
 inline constexpr std::size_t kWheelStatePayloadBytes      = 64u;
 inline constexpr std::size_t kWheelCmdPayloadBytes        = 40u;
 inline constexpr std::size_t kLidarScanPayloadHeaderBytes = 48u;

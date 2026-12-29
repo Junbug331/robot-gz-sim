@@ -3169,4 +3169,93 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeMultiplexesGzstStepProtocolWithGzcsClockS
     zmq_ctx_term(ctx);
 }
 
+TEST_F(Ros2Fixture, GazeboSimLinkBridgeEmitsPausedAtZeroHeartbeatAndCleanShutdownClockFlag)
+{
+    const int base_port = 29900 + (static_cast<int>(getpid()) % 400);
+    rclcpp::NodeOptions opt;
+    opt.parameter_overrides({
+        rclcpp::Parameter("bind_host", "127.0.0.1"),
+        rclcpp::Parameter("wheel_cmd_port", base_port),
+        rclcpp::Parameter("wheel_state_port", base_port + 1),
+        rclcpp::Parameter("lidar0_port", base_port + 2),
+        rclcpp::Parameter("lidar1_port", base_port + 3),
+        rclcpp::Parameter("imu_port", base_port + 4),
+        rclcpp::Parameter("sim_clock_port", base_port + 5),
+        rclcpp::Parameter("clock_sync_port", base_port + 6),
+        rclcpp::Parameter("enable_lidar_0", false),
+        rclcpp::Parameter("enable_lidar_1", false),
+        rclcpp::Parameter("enable_sim_clock", true),
+        rclcpp::Parameter("use_sim_time_clock", true),
+        rclcpp::Parameter("wait_for_unpause", true),
+        rclcpp::Parameter("lockstep_enabled", false),
+    });
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(opt);
+
+    void *ctx = zmq_ctx_new();
+    ASSERT_NE(ctx, nullptr);
+    void *sub = zmq_socket(ctx, ZMQ_SUB);
+    ASSERT_NE(sub, nullptr);
+    const int linger_ms  = 0;
+    const int rcv_to_ms  = 150;
+    zmq_setsockopt(sub, ZMQ_LINGER, &linger_ms, sizeof(linger_ms));
+    zmq_setsockopt(sub, ZMQ_RCVTIMEO, &rcv_to_ms, sizeof(rcv_to_ms));
+    zmq_setsockopt(sub, ZMQ_SUBSCRIBE, "", 0);
+    const std::string ep = "tcp://127.0.0.1:" + std::to_string(base_port + 5);
+    ASSERT_EQ(zmq_connect(sub, ep.c_str()), 0);
+
+    // 1. Even with zero /clock ticks received (paused at t=0), bridge streams >= 2 paused=1 heartbeats.
+    int paused_hb_count = 0;
+    const auto t_hb0 = std::chrono::steady_clock::now();
+    uint8_t buf[128] = {};
+    while (paused_hb_count < 2 &&
+           std::chrono::steady_clock::now() - t_hb0 < std::chrono::milliseconds(800))
+    {
+        const int n = zmq_recv(sub, buf, sizeof(buf), 0);
+        if (n >= 48)
+        {
+            uint16_t flags = 0;
+            int64_t  sim_ns = -1;
+            uint32_t paused = 0;
+            std::memcpy(&flags, buf + 10, sizeof(flags));
+            std::memcpy(&sim_ns, buf + 32, sizeof(sim_ns));
+            std::memcpy(&paused, buf + 40, sizeof(paused));
+            if (paused == 1u && sim_ns == 0 && (flags & gazebo_sim_bridge::kGzs1HeaderFlagSimTime) != 0u &&
+                (flags & gazebo_sim_bridge::kGzs1HeaderFlagSimShutdown) == 0u)
+            {
+                ++paused_hb_count;
+            }
+        }
+    }
+    EXPECT_GE(paused_hb_count, 2);
+
+    // 2. Clean teardown emits a final MSG_SIM_CLOCK frame with kGzs1HeaderFlagSimShutdown set.
+    const auto t_d0 = std::chrono::steady_clock::now();
+    bridge.reset();
+    const double destroy_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_d0).count();
+    EXPECT_LT(destroy_ms, 500.0);
+
+    bool saw_shutdown = false;
+    const auto t_s0 = std::chrono::steady_clock::now();
+    while (!saw_shutdown && std::chrono::steady_clock::now() - t_s0 < std::chrono::milliseconds(500))
+    {
+        const int n = zmq_recv(sub, buf, sizeof(buf), 0);
+        if (n >= 48)
+        {
+            uint16_t flags  = 0;
+            uint32_t paused = 0;
+            std::memcpy(&flags, buf + 10, sizeof(flags));
+            std::memcpy(&paused, buf + 40, sizeof(paused));
+            if ((flags & gazebo_sim_bridge::kGzs1HeaderFlagSimShutdown) != 0u && paused == 1u)
+            {
+                saw_shutdown = true;
+            }
+        }
+    }
+    EXPECT_TRUE(saw_shutdown);
+
+    zmq_close(sub);
+    zmq_ctx_term(ctx);
+}
+
 }  // namespace

@@ -118,10 +118,30 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
         const int64_t frame_sim_ns =
             static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
             static_cast<int64_t>(msg.header().stamp().nsec());
-        const int64_t stamp_mono_ns =
+        int64_t stamp_mono_ns =
             use_sim_time_clock_
                 ? (frame_sim_ns > 0 ? frame_sim_ns : latest_sim_ns_.load(std::memory_order_acquire))
                 : mapSimStampToMonoNs(frame_sim_ns, recv_mono_ns);
+        if (frame_sim_ns > 0 && last_cam_sim_ns_[sensor_id] > 0 && frame_sim_ns < last_cam_sim_ns_[sensor_id])
+        {
+            last_cam_sim_ns_[sensor_id] = 0;
+            if (use_sim_time_clock_) last_cam_stamp_ns_[sensor_id] = 0;
+        }
+        const bool cam_sim_advanced = (frame_sim_ns == 0) || (frame_sim_ns > last_cam_sim_ns_[sensor_id]);
+        if (!use_sim_time_clock_ && cam_sim_advanced && last_cam_stamp_ns_[sensor_id] > 0 &&
+            stamp_mono_ns <= last_cam_stamp_ns_[sensor_id])
+        {
+            stamp_mono_ns = (last_cam_stamp_ns_[sensor_id] < recv_mono_ns)
+                                ? (last_cam_stamp_ns_[sensor_id] + 1)
+                                : recv_mono_ns;
+        }
+        if (frame_sim_ns > last_cam_sim_ns_[sensor_id]) last_cam_sim_ns_[sensor_id] = frame_sim_ns;
+        if (stamp_mono_ns > last_cam_stamp_ns_[sensor_id]) last_cam_stamp_ns_[sensor_id] = stamp_mono_ns;
+        if (use_sim_time_clock_ && frame_sim_ns > 0)
+        {
+            std::lock_guard<std::mutex> hlock(health_mtx_);
+            run_health_.onCameraFrame(latest_sim_ns_.load(std::memory_order_acquire), frame_sim_ns, true);
+        }
         const uint16_t hdr_flags = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
 
         const Gzs1Origin origin{sensor_id, sensor_id == 0u ? ++camera0_seq_ : ++camera1_seq_, stamp_mono_ns, hdr_flags};

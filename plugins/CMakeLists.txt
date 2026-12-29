@@ -552,6 +552,16 @@ if(BUILD_TESTING)
     target_compile_options(test_caster_cant_torque PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_caster_cant_torque COMMAND test_caster_cant_torque)
 
+    add_executable(test_sim_run_health
+        tests/test_sim_run_health.cpp
+    )
+    target_link_libraries(test_sim_run_health PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_sim_run_health PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_sim_run_health COMMAND test_sim_run_health)
+
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp
     )

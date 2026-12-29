@@ -43,6 +43,7 @@ init_sim_defaults() {
     DEPTH_MODE_EXPLICIT=0
     EXPLICIT_DEPTH_SOURCE=""
     ENABLE_SIM_CLOCK=0
+    WAIT_FOR_UNPAUSE=0
     CLOCK_MODE="${GAZEBO_SIM_CLOCK_MODE:-wall}"
     SIM_SPEED="${GAZEBO_SIM_SPEED:-}"
     CAN_LIFT_DECK=0
@@ -121,13 +122,14 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-gpu-depth         Enable full 848x480 OGRE2 GPU stereo depth + noisy stereo processor (requires GPU)
   --depth-mode <mode>        Depth camera backend: auto, cpu (analytic), or gpu (OGRE2 stereo depth)
   --enable-sim-clock         Relay the simulated clock in single-robot mode (26549)
+  --wait-for-unpause         Keep Gazebo paused at t=0 (streaming 20 Hz paused=1 heartbeats) until client sends GZST_OP_UNPAUSE on 26594 (implies --enable-sim-clock)
   --clock-mode <mode>        Clock pacing mode: wall (default 1x), fast_forward (pure sim-time), or lockstep (pure sim-time + GZST step RPC on 26594)
   --sim-speed <float>        Target real-time factor for --clock-mode fast_forward (0 = max CPU speed, default in fast_forward/lockstep)
   --enable-arm               Enable optional physics manipulator arm and relay ports 26582/26583
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
-  --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms), fitted_c_1229 (opt-in C-fitted per-corner + kingpin cant), or loose_spread_est (opt-in estimate)
+  --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms), fitted_c_1229 (opt-in: one real rack C whose free wheels swing, not racks in general), or loose_spread_est (opt-in estimate)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
@@ -215,6 +217,7 @@ parse_sim_args() {
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
             --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+            --wait-for-unpause) WAIT_FOR_UNPAUSE=1; ENABLE_SIM_CLOCK=1; shift ;;
             --clock-mode) require_arg "$1" "${2:-}"; CLOCK_MODE="${2,,}"; shift 2 ;;
             --sim-speed) require_arg "$1" "${2:-}"; SIM_SPEED="$2"; shift 2 ;;
             --enable-arm) ENABLE_ARM=1; shift ;;
@@ -357,7 +360,7 @@ validate_sim_args() {
         for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
             value="${arg#*:=}"
             case "${arg%%:=*}" in
-                enable_depth|enable_sim_clock|enable_gpu_depth)
+                enable_depth|enable_sim_clock|enable_gpu_depth|wait_for_unpause)
                     case "${value,,}" in
                         true) enabled=1 ;;
                         false) enabled=0 ;;
@@ -373,6 +376,9 @@ validate_sim_args() {
                             fi
                             ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; DEPTH_MODE="gpu"
                         fi
+                    elif [[ "$arg" == wait_for_unpause:=* ]]; then
+                        WAIT_FOR_UNPAUSE=$enabled
+                        [ "$enabled" -eq 1 ] && ENABLE_SIM_CLOCK=1
                     else
                         ENABLE_SIM_CLOCK=$enabled
                     fi ;;

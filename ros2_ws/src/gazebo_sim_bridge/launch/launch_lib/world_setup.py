@@ -214,6 +214,7 @@ def build_world_control_actions(
     launch_file: str,
     *,
     lockstep_enabled: bool = False,
+    wait_for_unpause: bool = False,
     ExecuteProcess,
     RegisterEventHandler,
     OnProcessExit,
@@ -222,7 +223,7 @@ def build_world_control_actions(
 ) -> list:
     """Create post-spawn world unpause or CAN lift auto-raise event handlers."""
     actions = []
-    if lockstep_enabled:
+    if lockstep_enabled or wait_for_unpause:
         return actions
     if start_paused:
         unpause_proc = ExecuteProcess(

@@ -93,6 +93,11 @@ def build_gzs1_link_bridge_node(
     back_depth_cfg = kinematics["back_depth"]
     use_sim_time_clock = bool(sensor_opts.get("use_sim_time_clock", False))
     lockstep_enabled = bool(sensor_opts.get("lockstep_enabled", False))
+    wait_for_unpause = bool(sensor_opts.get("wait_for_unpause", False))
+    target_rtf_val = sensor_opts.get("target_real_time_factor")
+    target_rtf_bridge = float(target_rtf_val) if target_rtf_val is not None else (0.0 if use_sim_time_clock else 1.0)
+    lidar_rate_hz = float(kinematics.get("lidar_scan_rate_hz") or (15.0 if robot == "lifter_amr" else (9.895 if robot == "trolley_cart" else 5.0)))
+    lidar_nom_period_s = 1.0 / max(1.0, lidar_rate_hz)
     default_sim_clock_hz = 500.0 if (use_sim_time_clock and not lockstep_enabled) else 100.0
     sim_clock_rate_hz = float(sensor_opts.get("sim_clock_rate_hz") or default_sim_clock_hz)
     en_c0_opt = sensor_opts.get("enable_camera_0", True)
@@ -115,11 +120,14 @@ def build_gzs1_link_bridge_node(
         "imu_rate_scaled_upstream": not (bool(sensor_opts.get("use_ros2", False)) or use_sim_time_clock),
         "use_sim_time_clock": use_sim_time_clock,
         "lockstep_enabled": lockstep_enabled,
+        "wait_for_unpause": wait_for_unpause,
+        "target_real_time_factor": target_rtf_bridge,
+        "lidar_nominal_period_s": lidar_nom_period_s,
         "world_name": str(sensor_opts.get("world_name", "default") or "default"),
         "step_dt_ns": int(sensor_opts.get("step_dt_ns", 1000000)),
         "enable_arm": sensor_opts["enable_arm"].lower() == "true",
         "enable_gripper": sensor_opts["enable_gripper"].lower() == "true",
-        "enable_sim_clock": sensor_opts["enable_sim_clock"] or use_sim_time_clock,
+        "enable_sim_clock": sensor_opts["enable_sim_clock"] or use_sim_time_clock or wait_for_unpause,
         "sim_clock_rate_hz": sim_clock_rate_hz,
         "enable_depth": sensor_opts["enable_depth"],
         "enable_depth_0": front_depth_cfg["present"],
@@ -234,6 +242,11 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("sim_backend", default_value="cli"),
         DeclareLaunchArgument("sim_seed", default_value="0"),
         DeclareLaunchArgument("enable_sim_clock", default_value="false"),
+        DeclareLaunchArgument(
+            "wait_for_unpause",
+            default_value="false",
+            description="Keep Gazebo paused at t=0 (streaming 20 Hz paused=1 heartbeats) until client sends GZST_OP_UNPAUSE.",
+        ),
         DeclareLaunchArgument(
             "clock_mode",
             default_value="wall",

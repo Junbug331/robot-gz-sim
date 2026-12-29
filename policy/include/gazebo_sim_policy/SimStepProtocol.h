@@ -16,9 +16,11 @@
 namespace gazebo_sim
 {
 
-// Additive GZS1 header flag bit (Header::flags bit 1): when set, header.stamp_mono_ns
-// (and scan_start_ns/scan_end_ns/capture_mono_ns) are Gazebo simulated nanoseconds.
-inline constexpr uint16_t kGzs1HeaderFlagSimTime = 1u << 1;
+// Additive GZS1 header flag bits:
+//   bit 1 (kGzs1HeaderFlagSimTime): header.stamp_mono_ns (and scan/capture stamps) are Gazebo sim nanoseconds.
+//   bit 2 (kGzs1HeaderFlagSimShutdown): final MSG_SIM_CLOCK emitted during clean simulator teardown.
+inline constexpr uint16_t kGzs1HeaderFlagSimTime     = 1u << 1;
+inline constexpr uint16_t kGzs1HeaderFlagSimShutdown = 1u << 2;
 
 // "GZST" little-endian magic for Lockstep Step Control REQ/REP on clock_sync_port (26594).
 inline constexpr uint32_t    kSimStepMagic      = 0x54535A47u;
