@@ -70,6 +70,21 @@ _DYN_RE = re.compile(
     re.S,
 )
 _XYZ_RE = re.compile(r"(<axis>\s*<xyz>)([^<]+)(</xyz>)", re.S)
+_WHEEL_COL_RE = re.compile(
+    r'(<collision\b[^>]*\bname="caster_\d+_wheel_col"[^>]*>)(.*?)(</collision>)',
+    re.S,
+)
+_KPKD_RE = re.compile(
+    r"(<kp>)([^<]+)(</kp>\s*<kd>)([^<]+)(</kd>)",
+    re.S,
+)
+
+# Opt-in canted kingpin profiles swing wheel height by L*sin(0.80 deg) = 0.63 mm;
+# realistic PU-tire + rack-frame vertical compliance (kp=65000 N/m -> ~1.7 mm under 110 N)
+# keeps all 4 wheels planted on a flat floor without tripod liftoff of the opposite corner.
+PROFILE_WHEEL_CONTACT_KPKD: dict[str, tuple[float, float]] = {
+    "fitted_c_1229": (65000.0, 500.0),
+}
 
 
 def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
@@ -95,6 +110,15 @@ def apply_profile_to_sdf_text(sdf_text: str, profile: str) -> tuple[str, int]:
         return head + new_body + tail
 
     out_text = _JOINT_RE.sub(_replace_joint, sdf_text)
+    if profile in PROFILE_WHEEL_CONTACT_KPKD:
+        kp_val, kd_val = PROFILE_WHEEL_CONTACT_KPKD[profile]
+
+        def _replace_wheel_col(m: re.Match[str]) -> str:
+            head, body, tail = m.group(1), m.group(2), m.group(3)
+            new_body, _ = _KPKD_RE.subn(rf"\g<1>{kp_val:g}\g<3>{kd_val:g}\g<5>", body, count=1)
+            return head + new_body + tail
+
+        out_text = _WHEEL_COL_RE.sub(_replace_wheel_col, out_text)
     return out_text, updated
 
 

@@ -141,6 +141,8 @@ def render_caster_wheel_collisions_xml(
     wheel_width_m: float,
     indent: str = "        ",
     hub_span_y_m: float | None = None,
+    kp: float = WHEEL_CONTACT_KP,
+    kd: float = WHEEL_CONTACT_KD,
 ) -> str:
     """Render crowned contact tread + 1 mm recessed tire-shoulder + inner-fork hub/spacer cylinder collisions."""
     w_crown = caster_crown_width_m(wheel_radius_m * 2.0, wheel_width_m)
@@ -166,7 +168,7 @@ def render_caster_wheel_collisions_xml(
         f'<use_patch_radius>true</use_patch_radius><patch_radius>{patch_r:.4f}</patch_radius>'
         f'<surface_radius>{wheel_radius_m:.4f}</surface_radius></torsional>\n'
         f'{indent}    </friction>\n'
-        f'{indent}    <contact><ode><kp>{WHEEL_CONTACT_KP:.1f}</kp><kd>{WHEEL_CONTACT_KD:.1f}</kd>'
+        f'{indent}    <contact><ode><kp>{kp:.1f}</kp><kd>{kd:.1f}</kd>'
         f'<min_depth>{WHEEL_CONTACT_MIN_DEPTH_M:.4f}</min_depth><max_vel>{WHEEL_CONTACT_MAX_VEL_MPS:.2f}</max_vel></ode></contact>\n'
         f'{indent}  </surface>\n'
         f'{indent}</collision>\n'
@@ -528,7 +530,9 @@ def render_real_rack_model_xml(
             else ""
         )
         wheel_cols_xml = render_caster_wheel_collisions_xml(
-            idx, wr, cart.wheel_tread_w_m, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4)
+            idx, wr, cart.wheel_tread_w_m, hub_span_y_m=round(2.0 * (leg_y - leg_thick_y * 0.5), 4),
+            kp=(65000.0 if caster_swivel_profile == "fitted_c_1229" else WHEEL_CONTACT_KP),
+            kd=(500.0 if caster_swivel_profile == "fitted_c_1229" else WHEEL_CONTACT_KD),
         )
         brake_lug_xml = (
             f"""
