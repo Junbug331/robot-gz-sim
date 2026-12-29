@@ -524,11 +524,11 @@ def _apply_capability_toggles(
     camera_calib_dir: Path | None = None,
     enable_io_board: bool = False,
     enable_blob_tracker: bool = False,
-    fusion_mode: str = "lidar",
+    fusion_mode: str | None = None,
     gazebo_dir: Path | None = None,
     agent_drive_root: Path | None = None,
 ) -> None:
-    if fusion_mode not in _VALID_FUSION_MODES:
+    if fusion_mode is not None and fusion_mode not in _VALID_FUSION_MODES:
         raise SystemExit(
             f"[stage_robot_profile] REFUSED: --fusion-mode must be one of {_VALID_FUSION_MODES} (got {fusion_mode!r})"
         )
@@ -546,7 +546,7 @@ def _apply_capability_toggles(
                 f"[stage_robot_profile] REFUSED: --worker-track-camera must be a non-negative integer (got {worker_track_camera!r})"
             )
 
-    effective_blob_tracker = enable_blob_tracker or (fusion_mode != "lidar")
+    effective_blob_tracker = enable_blob_tracker or (fusion_mode is not None and fusion_mode != "lidar")
     effective_cameras = enable_cameras or enable_worker_track or effective_blob_tracker
     main_path = out_dir / "main.yaml"
     if main_path.is_file():
@@ -635,17 +635,22 @@ def _apply_capability_toggles(
                 bt_blk = {}
                 vision_blk["blob_tracker"] = bt_blk
             bt_blk["enabled"] = True
-            bt_blk["detect_scale"] = 0.5
+            bt_blk.setdefault("detect_scale", 0.5)
             fusion_blk = vision_blk.get("fusion")
             if not isinstance(fusion_blk, dict):
                 fusion_blk = {}
                 vision_blk["fusion"] = fusion_blk
-            fusion_blk["mode"] = fusion_mode
-            fusion_blk["enabled"] = fusion_mode in ("vision_lidar", "vision_only")
-            fusion_blk["vision_only"] = fusion_mode == "vision_only"
-            fusion_blk["lag_compensation"] = True
-            fusion_blk["lag_extra_ms"] = 10
-            fusion_blk["w_cam_with_lidar"] = 0.1
+            if fusion_mode is not None:
+                fusion_blk["mode"] = fusion_mode
+                fusion_blk["enabled"] = fusion_mode in ("vision_lidar", "vision_only")
+                fusion_blk["vision_only"] = fusion_mode == "vision_only"
+            else:
+                fusion_blk.setdefault("mode", "lidar")
+                fusion_blk.setdefault("enabled", fusion_blk["mode"] in ("vision_lidar", "vision_only"))
+                fusion_blk.setdefault("vision_only", fusion_blk["mode"] == "vision_only")
+            fusion_blk.setdefault("lag_compensation", True)
+            fusion_blk.setdefault("lag_extra_ms", 10)
+            fusion_blk.setdefault("w_cam_with_lidar", 0.1)
 
             sensors = robot_cfg.get("sensors", {}) if isinstance(robot_cfg, dict) else {}
             l0_spec = sensors.get("lidar_0", {}) if isinstance(sensors, dict) else {}
@@ -659,8 +664,8 @@ def _apply_capability_toggles(
             if not isinstance(map_gen_blk, dict):
                 map_gen_blk = {}
                 main_cfg["map_generation"] = map_gen_blk
-            map_gen_blk["lidar_height_m"] = lidar_height_m
-            map_gen_blk["slice_half_thickness_m"] = 0.08
+            map_gen_blk.setdefault("lidar_height_m", lidar_height_m)
+            map_gen_blk.setdefault("slice_half_thickness_m", 0.08)
 
         if disable_imu:
             main_cfg["odom_mode"] = "wheel"
@@ -802,14 +807,19 @@ def _apply_capability_toggles(
     if can_lift_deck:
         orgo_dir = out_dir / "tools" / "orgo_lift"
         orgo_dir.mkdir(parents=True, exist_ok=True)
-        orgo_cfg = {
-            "interface": "can2",
-            "allow_motion": bool(allow_lift_motion),
-            "model": "ORGO-30",
-            "move_timeout_s": 30,
-            "start_at_boot": True,
-        }
-        (orgo_dir / "config.yaml").write_text(
+        orgo_cfg_path = orgo_dir / "config.yaml"
+        loaded_orgo = (
+            yaml.safe_load(orgo_cfg_path.read_text(encoding="utf-8"))
+            if orgo_cfg_path.is_file()
+            else None
+        )
+        orgo_cfg: dict = loaded_orgo if isinstance(loaded_orgo, dict) else {}
+        orgo_cfg["interface"] = "can2"
+        orgo_cfg["allow_motion"] = bool(allow_lift_motion)
+        orgo_cfg.setdefault("model", "ORGO-30")
+        orgo_cfg.setdefault("move_timeout_s", 30)
+        orgo_cfg["start_at_boot"] = True
+        orgo_cfg_path.write_text(
             "# Gazebo ORGO-30 physics lift controller over simulator-private SocketCAN can2.\n"
             + yaml.safe_dump(orgo_cfg, sort_keys=False),
             encoding="utf-8",
@@ -1121,7 +1131,7 @@ def stage_profile(
     camera_calib_dir: Path | None = None,
     enable_io_board: bool = False,
     enable_blob_tracker: bool = False,
-    fusion_mode: str = "lidar",
+    fusion_mode: str | None = None,
     agent_drive_root: Path | None = None,
     allow_static_fallback: bool = False,
     slot: int = 0,
@@ -1357,8 +1367,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--fusion-mode",
         choices=_VALID_FUSION_MODES,
-        default="lidar",
-        help="Vision/LiDAR localization fusion mode (default: lidar; no change when omitted without --enable-blob-tracker)",
+        default=None,
+        help="Vision/LiDAR localization fusion mode override (preserves real profile value when omitted)",
     )
     imu_grp = parser.add_mutually_exclusive_group()
     imu_grp.add_argument("--enable-imu", action="store_true", help="Ensure Gazebo IMU source and fuse odometry in staged main.yaml")

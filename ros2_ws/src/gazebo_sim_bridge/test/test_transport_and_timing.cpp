@@ -3303,4 +3303,117 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeEmitsPausedAtZeroHeartbeatAndCleanShutdow
     zmq_ctx_term(ctx);
 }
 
+TEST_F(Ros2Fixture, CameraDeliveryLatencyFloorEnforcesMinimumAgeAndWakesOnShutdown)
+{
+    const auto make_opts = [](double delay_s, int base_port, const std::string &prefix) {
+        rclcpp::NodeOptions opts;
+        opts.parameter_overrides({
+            rclcpp::Parameter("bind_host", "127.0.0.1"),
+            rclcpp::Parameter("topic_prefix", prefix),
+            rclcpp::Parameter("wheel_state_port", base_port + 0),
+            rclcpp::Parameter("wheel_cmd_port", base_port + 1),
+            rclcpp::Parameter("lidar0_port", base_port + 2),
+            rclcpp::Parameter("imu_port", base_port + 3),
+            rclcpp::Parameter("ground_truth_port", base_port + 4),
+            rclcpp::Parameter("camera_control_port", base_port + 5),
+            rclcpp::Parameter("camera0_port", base_port + 6),
+            rclcpp::Parameter("enable_cameras", true),
+            rclcpp::Parameter("enable_camera_0", true),
+            rclcpp::Parameter("enable_camera_1", false),
+            rclcpp::Parameter("camera0_device_id", 0),
+            rclcpp::Parameter("camera0_topic", "/cam_delay/image"),
+            rclcpp::Parameter("camera0_delivery_latency_s", delay_s),
+        });
+        return opts;
+    };
+
+    // 1. Out-of-range delivery_latency_s is refused fail-closed.
+    EXPECT_THROW(std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(-0.001, 41200, "/test_cam_lat_bad1")),
+                 std::invalid_argument);
+    EXPECT_THROW(std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(0.30, 41210, "/test_cam_lat_bad2")),
+                 std::invalid_argument);
+
+    // 2. Floor of 35 ms holds a fast 16x16 frame until elapsed >= 35 ms, and adds 0 ms to an already-old frame.
+    auto bridge = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(0.035, 41220, "/test_cam_lat"));
+    void *ctx   = zmq_ctx_new();
+    ASSERT_NE(ctx, nullptr);
+    void *sub = zmq_socket(ctx, ZMQ_SUB);
+    ASSERT_NE(sub, nullptr);
+    const int linger = 0;
+    const int rcv_to = 500;
+    zmq_setsockopt(sub, ZMQ_LINGER, &linger, sizeof(linger));
+    zmq_setsockopt(sub, ZMQ_RCVTIMEO, &rcv_to, sizeof(rcv_to));
+    zmq_setsockopt(sub, ZMQ_SUBSCRIBE, "", 0);
+    ASSERT_EQ(zmq_connect(sub, "tcp://127.0.0.1:41226"), 0);
+
+    gz::transport::Node gz_pub_node;
+    auto clk_pub = gz_pub_node.Advertise<gz::msgs::Clock>("/clock");
+    auto img_pub = gz_pub_node.Advertise<gz::msgs::Image>("/test_cam_lat/cam_delay/image");
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    // Anchor /clock at t=10.000 s.
+    gz::msgs::Clock clk;
+    clk.mutable_sim()->set_sec(10);
+    clk.mutable_sim()->set_nsec(0);
+    clk_pub.Publish(clk);
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+
+    // Send fresh frame stamped at t=10.000 s (elapsed ~15 ms -> must wait ~20 ms more to reach >=35 ms).
+    gz::msgs::Image img;
+    img.set_width(16u);
+    img.set_height(16u);
+    img.set_step(48u);
+    img.set_pixel_format_type(gz::msgs::PixelFormatType::RGB_INT8);
+    img.mutable_data()->assign(16u * 16u * 3u, '\x80');
+    img.mutable_header()->mutable_stamp()->set_sec(10);
+    img.mutable_header()->mutable_stamp()->set_nsec(0);
+    img_pub.Publish(img);
+
+    uint8_t buf[8192] = {};
+    const int n1 = zmq_recv(sub, buf, sizeof(buf), 0);
+    const int64_t recv1_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    ASSERT_GT(n1, static_cast<int>(gazebo_sim_bridge::kGzs1HeaderBytes));
+    int64_t stamp1_ns = 0;
+    std::memcpy(&stamp1_ns, buf + 16, sizeof(stamp1_ns));
+    const double age1_ms = static_cast<double>(recv1_ns - stamp1_ns) * 1e-6;
+    EXPECT_GE(age1_ms, 32.0);
+    EXPECT_LT(age1_ms, 120.0);
+
+    // Advance /clock to t=10.100 s and publish a frame already stamped 60 ms earlier (t=10.040 s).
+    // Floor is already exceeded -> must be emitted promptly with zero extra 35 ms sleep.
+    clk.mutable_sim()->set_sec(10);
+    clk.mutable_sim()->set_nsec(100000000);
+    clk_pub.Publish(clk);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+    img.mutable_header()->mutable_stamp()->set_sec(10);
+    img.mutable_header()->mutable_stamp()->set_nsec(40000000);
+    const auto t_pub2 = std::chrono::steady_clock::now();
+    img_pub.Publish(img);
+    const int n2 = zmq_recv(sub, buf, sizeof(buf), 0);
+    const double send2_wall_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_pub2).count();
+    ASSERT_GT(n2, static_cast<int>(gazebo_sim_bridge::kGzs1HeaderBytes));
+    EXPECT_LT(send2_wall_ms, 25.0);
+
+    bridge.reset();
+    zmq_close(sub);
+    zmq_ctx_term(ctx);
+
+    // 3. Teardown wakes an active 200 ms latency hold immediately (< 150 ms).
+    auto bridge2 = std::make_shared<gazebo_sim_bridge::GazeboSimLinkBridge>(make_opts(0.200, 41240, "/test_cam_lat2"));
+    auto img_pub2 = gz_pub_node.Advertise<gz::msgs::Image>("/test_cam_lat2/cam_delay/image");
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    img.mutable_header()->mutable_stamp()->set_sec(0);
+    img.mutable_header()->mutable_stamp()->set_nsec(0);
+    img_pub2.Publish(img);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const auto t_d0 = std::chrono::steady_clock::now();
+    bridge2.reset();
+    const double destroy_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_d0).count();
+    EXPECT_LT(destroy_ms, 150.0);
+}
+
 }  // namespace

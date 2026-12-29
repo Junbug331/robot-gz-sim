@@ -483,15 +483,18 @@ def _build_fleet_actions(context, *args, **kwargs):
                 link_params["camera1_port"] = int(ports["camera_1"])
                 link_params["camera_control_port"] = int(ports["camera_control"])
                 nom_map = kin.get("camera_nominal_exposure_absolute") or {}
+                lat_map = kin.get("camera_delivery_latency_s") or {}
                 cam0 = kin["cameras"][0]
                 link_params["camera0_device_id"] = int(cam0.device_id)
                 link_params["camera0_topic"] = cam0.topic
                 link_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
+                link_params["camera0_delivery_latency_s"] = float(lat_map.get(cam0.sensor_id, 0.0))
                 if len(kin["cameras"]) >= 2:
                     cam1 = kin["cameras"][1]
                     link_params["camera1_device_id"] = int(cam1.device_id)
                     link_params["camera1_topic"] = cam1.topic
                     link_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
+                    link_params["camera1_delivery_latency_s"] = float(lat_map.get(cam1.sensor_id, 0.0))
             if embed_imu_in_bridge:
                 link_params["embed_imu"] = True
                 link_params.update(imu_params)

@@ -155,15 +155,18 @@ def build_gzs1_link_bridge_node(
         link_bridge_params["depth1_gz_topic"] = back_depth_cfg["topic"]
     if any_cam:
         nom_map = kinematics.get("camera_nominal_exposure_absolute") or {}
+        lat_map = kinematics.get("camera_delivery_latency_s") or {}
         cam0 = kinematics["cameras"][0]
         link_bridge_params["camera0_device_id"] = cam0.device_id
         link_bridge_params["camera0_topic"] = cam0.topic
         link_bridge_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
+        link_bridge_params["camera0_delivery_latency_s"] = float(lat_map.get(cam0.sensor_id, 0.0))
         if len(kinematics["cameras"]) > 1:
             cam1 = kinematics["cameras"][1]
             link_bridge_params["camera1_device_id"] = cam1.device_id
             link_bridge_params["camera1_topic"] = cam1.topic
             link_bridge_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
+            link_bridge_params["camera1_delivery_latency_s"] = float(lat_map.get(cam1.sensor_id, 0.0))
     if embedded_imu_params is not None:
         link_bridge_params["embed_imu"] = True
         link_bridge_params.update(embedded_imu_params)

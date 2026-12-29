@@ -180,12 +180,12 @@
     <!-- Physical LiDAR shroud/cheek occluders strictly inside front_module_col (zero external DART contact).
          Rays in the rear arc hit these mount walls at 19.0-28.3 mm (< 0.03 m sensor min_range) and drop out. -->
     <collision name="lidar_0_shroud_left">
-      <origin xyz="0.396840 0.029367 0.135" rpy="0 0 0"/>
-      <geometry><box size="0.043680 0.024 0.019"/></geometry>
+      <origin xyz="0.396726 0.029367 0.135" rpy="0 0 0"/>
+      <geometry><box size="0.043451 0.024 0.019"/></geometry>
     </collision>
     <collision name="lidar_0_shroud_right">
-      <origin xyz="0.396906 -0.036633 0.135" rpy="0 0 0"/>
-      <geometry><box size="0.043813 0.024 0.019"/></geometry>
+      <origin xyz="0.397022 -0.036633 0.135" rpy="0 0 0"/>
+      <geometry><box size="0.044043 0.024 0.019"/></geometry>
     </collision>
     <collision name="lidar_0_shroud_rear">
       <origin xyz="0.388028 -0.003633 0.135" rpy="0 0 0"/>
@@ -284,7 +284,7 @@
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
                        hub_rgba="0.34 0.36 0.39 1.0" mu="0.10" torsional_coeff="0.02"/>
 
-  <!-- Upside-down STL-27L at calibrated b_T_l0 (0.416663, -0.003633, 0.135), yaw = -91.235 deg (release-364). -->
+  <!-- Upside-down STL-27L at calibrated b_T_l0 (0.416663, -0.003633, 0.135), yaw = -90.615 deg (d1d89cb9bb). -->
   <link name="lidar_0_link">
     <inertial>
       <mass value="0.15"/>
@@ -299,7 +299,7 @@
   <joint name="lidar_0_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_0_link"/>
-    <origin xyz="0.416663 -0.003633 0.135" rpy="0 0 -1.592355"/>
+    <origin xyz="0.416663 -0.003633 0.135" rpy="0 0 -1.581531"/>
   </joint>
   <gazebo reference="lidar_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
 
@@ -337,7 +337,7 @@
           name="camera_0"
           parent="base_link"
           xyz="0.410000 0.050000 0.162941"
-          rpy="0.038676 -0.820906 -0.043652"
+          rpy="0.040275 -0.831580 -0.044061"
           image_topic="${fleet_camera0_image_topic}"
           camera_info_topic="${fleet_camera0_info_topic}"
           raw_topic="${fleet_camera0_raw_topic}"

@@ -48,6 +48,18 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     const int camera1_device_id    = declare_parameter<int>("camera1_device_id", 4);
     const int camera0_nom_exp      = std::max(1, static_cast<int>(declare_parameter<int>("camera0_nominal_exposure_absolute", 157)));
     const int camera1_nom_exp      = std::max(1, static_cast<int>(declare_parameter<int>("camera1_nominal_exposure_absolute", 157)));
+    const double cam0_delay_s      = declare_parameter<double>("camera0_delivery_latency_s", 0.0);
+    const double cam1_delay_s      = declare_parameter<double>("camera1_delivery_latency_s", 0.0);
+    if (!std::isfinite(cam0_delay_s) || cam0_delay_s < 0.0 || cam0_delay_s > 0.25)
+    {
+        throw std::invalid_argument("GazeboSimLinkBridge: camera0_delivery_latency_s must be in [0.0, 0.25]");
+    }
+    if (!std::isfinite(cam1_delay_s) || cam1_delay_s < 0.0 || cam1_delay_s > 0.25)
+    {
+        throw std::invalid_argument("GazeboSimLinkBridge: camera1_delivery_latency_s must be in [0.0, 0.25]");
+    }
+    camera_delivery_latency_ns_[0] = static_cast<int64_t>(std::llround(cam0_delay_s * 1e9));
+    camera_delivery_latency_ns_[1] = static_cast<int64_t>(std::llround(cam1_delay_s * 1e9));
     const std::string camera0_topic = declare_parameter<std::string>("camera0_topic", "/camera_0/image");
     const std::string camera1_topic = declare_parameter<std::string>("camera1_topic", "/camera_4/image");
     const std::string contacts_topic = declare_parameter<std::string>("contacts_topic", "/gazebo_sim/contacts");

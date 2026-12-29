@@ -26,7 +26,7 @@ from robot_gz_sim import LidarScan, RobotSimClient, SimProcess
 def find_front_target_xy(
     scan: LidarScan,
     *,
-    lidar_yaw_rad: float = -1.592355,
+    lidar_yaw_rad: float = -1.581531,
     min_x: float = 0.45,
     max_x: float = 4.0,
     max_abs_y: float = 1.2,
@@ -59,7 +59,7 @@ def run_follow_loop(client: RobotSimClient, *, duration_s: float, target_gap_m: 
         require_ground_truth=True,
     )
     lidar_mount = client.kinematics.sensors.get("lidar_0")
-    lidar_yaw = lidar_mount.yaw_rad if lidar_mount is not None else -1.592355
+    lidar_yaw = lidar_mount.yaw_rad if lidar_mount is not None else -1.581531
 
     t0 = time.monotonic()
     ticks = 0

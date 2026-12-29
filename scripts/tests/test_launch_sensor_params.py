@@ -318,9 +318,11 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 self.assertEqual(cp["camera0_device_id"], 0)
                 self.assertEqual(cp["camera0_topic"], "/camera_0/image")
                 self.assertEqual(cp["camera0_nominal_exposure_absolute"], 60)
+                self.assertAlmostEqual(cp["camera0_delivery_latency_s"], 0.018, places=6)
                 self.assertEqual(cp["camera1_device_id"], 4)
                 self.assertEqual(cp["camera1_topic"], "/camera_4/image")
                 self.assertEqual(cp["camera1_nominal_exposure_absolute"], 157)
+                self.assertAlmostEqual(cp["camera1_delivery_latency_s"], 0.0, places=6)
                 self.assertEqual(cp["camera_width_px"], 640)
                 self.assertEqual(cp["camera_height_px"], 360)
 

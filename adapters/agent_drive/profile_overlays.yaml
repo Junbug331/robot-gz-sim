@@ -124,9 +124,6 @@ mixins:
         lidar.lidar_0.reconnect:
           value: true
           reason: "Allows agent_drive to reconnect to Gazebo LiDAR bridge across container startup timing."
-        sensor_extrinsics.b_T_l0:
-          value: [-0.021557, 0.999767, 0.0, 0.416663, -0.999767, -0.021557, 0.0, -0.003633, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-          reason: "Matches models/trolley_cart/trolley_cart.urdf.xacro lidar_0_joint mount yaw -1.592355 rad (until URDF lidar_0 + camera_0 are updated together to Smart-Cart d1d89cb9bb)."
         imu.vendor:
           value: "gazebo"
           reason: "Routes IMU to GazeboImuDriver over loopback GZS1 instead of physical WT901 serial port."

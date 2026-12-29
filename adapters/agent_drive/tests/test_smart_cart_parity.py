@@ -170,6 +170,72 @@ class TestSmartCartParity(unittest.TestCase):
                     self.assertAlmostEqual(float(dock[k]), v, places=6, msg=f"{profile} docking.{k}")
                 self.assertEqual(dock.get("predock_stop_rule"), "settle_both_directions", msg=f"{profile} docking.predock_stop_rule")
 
+    def test_smart_cart_all_slots_zero_extrinsics_diff_against_trolley_urdf(self) -> None:
+        import xml.etree.ElementTree as ET
+
+        overlays = yaml.safe_load((ADAPTER_ROOT / "profile_overlays.yaml").read_text(encoding="utf-8"))
+        sc_set = (overlays["mixins"]["smart_cart_common"]["main_yaml"]["set"])
+        self.assertNotIn(
+            "sensor_extrinsics.b_T_l0",
+            sc_set,
+            "smart_cart_common must inherit b_T_l0 directly from real config/Smart-Cart with zero overlay",
+        )
+
+        # Parse lidar_0_joint and camera_0 macro arguments directly from trolley_cart.urdf.xacro.
+        xacro_text = (SIM_ROOT / "models" / "trolley_cart" / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
+        root = ET.fromstring(xacro_text)
+        l0_joint = root.find("./joint[@name='lidar_0_joint']/origin")
+        self.assertIsNotNone(l0_joint)
+        urdf_l0_xyz = [float(v) for v in l0_joint.attrib["xyz"].split()]
+        urdf_l0_yaw = float(l0_joint.attrib["rpy"].split()[2])
+
+        cam0_elem = next(
+            e for e in root.iter()
+            if e.tag.endswith("fisheye_camera") and e.attrib.get("name") == "camera_0"
+        )
+        urdf_c0_xyz = [float(v) for v in cam0_elem.attrib["xyz"].split()]
+        urdf_c0_rpy = [float(v) for v in cam0_elem.attrib["rpy"].split()]
+
+        def _rpy_rot(r: float, p: float, y: float) -> list[list[float]]:
+            cr, sr = math.cos(r), math.sin(r)
+            cp, sp = math.cos(p), math.sin(p)
+            cy, sy = math.cos(y), math.sin(y)
+            return [
+                [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                [-sp, cp * sr, cp * cr],
+            ]
+
+        def _mm(a: list[list[float]], b: list[list[float]]) -> list[list[float]]:
+            return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+        # camera_0_optical_joint in fisheye_camera.urdf.xacro: rpy=(-pi/2, 0, -pi/2).
+        r_link_opt = _rpy_rot(-math.pi / 2.0, 0.0, -math.pi / 2.0)
+        r_urdf_opt = _mm(_rpy_rot(*urdf_c0_rpy), r_link_opt)
+
+        for profile in ("smart_cart", "smart_cart2", "smart_cart3"):
+            with self.subTest(profile=profile):
+                cfg_dir = ADAPTER_ROOT / "config" / profile
+                main_doc = yaml.safe_load((cfg_dir / "main.yaml").read_text(encoding="utf-8"))
+                b_t_l0 = [float(v) for v in main_doc["sensor_extrinsics"]["b_T_l0"]]
+                prof_l0_yaw = math.atan2(b_t_l0[4], b_t_l0[0])
+                self.assertAlmostEqual(b_t_l0[3], urdf_l0_xyz[0], delta=1e-6)
+                self.assertAlmostEqual(b_t_l0[7], urdf_l0_xyz[1], delta=1e-6)
+                self.assertAlmostEqual(prof_l0_yaw, urdf_l0_yaw, delta=1e-6)
+                self.assertEqual(int(main_doc["vision"]["fusion"]["lag_extra_ms"]), 26)
+
+                cam0_doc = json.loads((cfg_dir / "camera0_calibration.json").read_text(encoding="utf-8"))
+                b_t_c = [float(v) for v in cam0_doc["mount"]["b_T_c"]]
+                self.assertAlmostEqual(b_t_c[3], urdf_c0_xyz[0], delta=1e-6)
+                self.assertAlmostEqual(b_t_c[7], urdf_c0_xyz[1], delta=1e-6)
+                self.assertAlmostEqual(b_t_c[11], urdf_c0_xyz[2], delta=1e-6)
+                r_prof_opt = [b_t_c[0:3], b_t_c[4:7], b_t_c[8:11]]
+                max_rot_diff = max(
+                    abs(r_urdf_opt[i][j] - r_prof_opt[i][j])
+                    for i in range(3) for j in range(3)
+                )
+                self.assertLess(max_rot_diff, 2e-6, f"{profile} camera_0 rotation drift {max_rot_diff}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -283,6 +283,35 @@ def _parse_camera_nominal_exposures(sensors: dict, model_path: str) -> dict[int,
     return out
 
 
+def _parse_camera_delivery_latencies(sensors: dict, model_path: str) -> dict[int, float]:
+    out: dict[int, float] = {}
+    for key, raw in sensors.items():
+        key_str = str(key)
+        is_camera = key_str.startswith("camera_") or (
+            isinstance(raw, dict) and "device_id" in raw and "sensor_id" in raw
+        )
+        if not is_camera or not isinstance(raw, dict):
+            continue
+        sensor_id = _validate_non_negative_int(raw.get("sensor_id"), f"sensors.{key_str}.sensor_id", model_path)
+        raw_lat = raw.get("delivery_latency_s", 0.0)
+        if isinstance(raw_lat, bool):
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.delivery_latency_s={raw_lat!r} in '{model_path}': expected float in [0.0, 0.25]"
+            )
+        try:
+            lat_s = float(raw_lat)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.delivery_latency_s={raw_lat!r} in '{model_path}': expected float in [0.0, 0.25]"
+            ) from exc
+        if not math.isfinite(lat_s) or lat_s < 0.0 or lat_s > 0.25:
+            raise RuntimeError(
+                f"invalid sensors.{key_str}.delivery_latency_s={raw_lat!r} in '{model_path}': expected float in [0.0, 0.25]"
+            )
+        out[sensor_id] = lat_s
+    return out
+
+
 def _parse_camera_default_resolution(sensors: dict, model_path: str) -> tuple[int, int]:
     candidates: list[tuple[int, int, int]] = []
     for key, raw in sensors.items():
@@ -383,6 +412,7 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
             )
     cameras = _parse_camera_sensors(sensors, model_path)
     camera_nominal_exposures = _parse_camera_nominal_exposures(sensors, model_path)
+    camera_delivery_latencies = _parse_camera_delivery_latencies(sensors, model_path)
     default_cam_w, default_cam_h = _parse_camera_default_resolution(sensors, model_path)
 
     def _lidar_spec(key: str) -> dict:
@@ -455,6 +485,7 @@ def load_robot_kinematics(robot: str, models_root: str) -> dict:
         **arm_profile,
         "cameras": cameras,
         "camera_nominal_exposure_absolute": camera_nominal_exposures,
+        "camera_delivery_latency_s": camera_delivery_latencies,
         "default_camera_width": default_cam_w,
         "default_camera_height": default_cam_h,
         "lidar_0": _lidar_spec("lidar_0"),

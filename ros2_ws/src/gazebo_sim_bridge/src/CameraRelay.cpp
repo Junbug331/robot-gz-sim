@@ -5,6 +5,8 @@
 #include <zmq.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -137,6 +139,54 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
         }
         if (frame_sim_ns > last_cam_sim_ns_[sensor_id]) last_cam_sim_ns_[sensor_id] = frame_sim_ns;
         if (stamp_mono_ns > last_cam_stamp_ns_[sensor_id]) last_cam_stamp_ns_[sensor_id] = stamp_mono_ns;
+
+        // Enforce optional minimum capture-to-delivery latency floor matching physical camera
+        // readout + USB transfer without adding delay on top of slower hosts or holding any lock
+        // needed by safety, physics, or other sensors.
+        const int64_t target_delay_ns = camera_delivery_latency_ns_[sensor_id];
+        if (target_delay_ns > 0 && !world_paused_.load(std::memory_order_acquire))
+        {
+            int64_t wait_ns = 0;
+            if (use_sim_time_clock_)
+            {
+                const int64_t now_sim_ns = latest_sim_ns_.load(std::memory_order_acquire);
+                const int64_t elapsed_sim_ns =
+                    (frame_sim_ns > 0 && now_sim_ns > frame_sim_ns) ? (now_sim_ns - frame_sim_ns) : 0LL;
+                if (elapsed_sim_ns < target_delay_ns)
+                {
+                    const double rate = std::clamp(current_sim_rate_.load(std::memory_order_acquire), 0.1, 10.0);
+                    wait_ns = std::clamp<int64_t>(
+                        static_cast<int64_t>(std::llround(static_cast<double>(target_delay_ns - elapsed_sim_ns) / rate)),
+                        0LL, target_delay_ns);
+                }
+            }
+            else if (stamp_mono_ns > 0)
+            {
+                const int64_t now_mono_ns = steadyNowNs();
+                if (now_mono_ns < stamp_mono_ns + target_delay_ns)
+                {
+                    wait_ns = std::clamp<int64_t>((stamp_mono_ns + target_delay_ns) - now_mono_ns, 0LL, target_delay_ns);
+                }
+            }
+            if (wait_ns > 0)
+            {
+                std::unique_lock<std::mutex> wait_lock(box.mtx);
+                box.cv.wait_for(wait_lock, std::chrono::nanoseconds(wait_ns), [this, &box]() {
+                    return camera_encode_stop_.load(std::memory_order_acquire) ||
+                           shutting_down_.load(std::memory_order_acquire) ||
+                           box.has_frame ||
+                           world_paused_.load(std::memory_order_acquire);
+                });
+            }
+            if (camera_encode_stop_.load(std::memory_order_acquire) || shutting_down_.load(std::memory_order_acquire))
+            {
+                break;
+            }
+            const bool unplugged_after_wait = sensor_id == 0u ? unplug_camera0_.load(std::memory_order_acquire)
+                                                              : unplug_camera1_.load(std::memory_order_acquire);
+            if (unplugged_after_wait) continue;
+        }
+
         if (use_sim_time_clock_ && frame_sim_ns > 0)
         {
             std::lock_guard<std::mutex> hlock(health_mtx_);

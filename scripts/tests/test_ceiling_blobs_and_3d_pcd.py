@@ -574,7 +574,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                     "enabled": True,
                     "vision_only": True,
                     "lag_compensation": True,
-                    "lag_extra_ms": 10,
+                    "lag_extra_ms": 26,
                     "w_cam_with_lidar": 0.1,
                 },
             )
@@ -620,6 +620,39 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
             self.assertEqual(vl_cfg["vision"]["fusion"]["mode"], "vision_lidar")
             self.assertTrue(vl_cfg["vision"]["fusion"]["enabled"])
             self.assertFalse(vl_cfg["vision"]["fusion"]["vision_only"])
+
+            # 4. --enable-blob-tracker WITHOUT --fusion-mode preserves real Smart-Cart fusion/lag/map_generation.
+            out_preserve = tmp_dir / "preserve"
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(stager_py),
+                    "--gazebo-dir",
+                    str(adapter_dir),
+                    "--sim-dir",
+                    str(REPO_ROOT),
+                    "--profile",
+                    "smart_cart",
+                    "--robot",
+                    "smart_cart",
+                    "--out-dir",
+                    str(out_preserve),
+                    "--enable-cameras",
+                    "--enable-blob-tracker",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            pres_cfg = yaml.safe_load((out_preserve / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(pres_cfg["vision"]["fusion"]["mode"], "vision_lidar")
+            self.assertTrue(pres_cfg["vision"]["fusion"]["enabled"])
+            self.assertFalse(pres_cfg["vision"]["fusion"]["vision_only"])
+            self.assertEqual(pres_cfg["vision"]["fusion"]["lag_extra_ms"], 26)
+            self.assertEqual(pres_cfg["vision"]["blob_tracker"]["detect_scale"], 0.5)
+            self.assertEqual(pres_cfg["map_generation"]["lidar_height_m"], 0.135)
+            self.assertEqual(pres_cfg["map_generation"]["slice_half_thickness_m"], 0.08)
 
     def test_vision_lidar_benchmark_3zone_world_ir_lut_and_launcher_wiring(self) -> None:
         bench_sdf = WORLDS_DIR / "vision_lidar" / "vision_lidar_benchmark.sdf"

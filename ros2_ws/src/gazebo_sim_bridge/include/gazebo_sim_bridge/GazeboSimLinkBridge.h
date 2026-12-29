@@ -272,6 +272,7 @@ private:
     std::array<CameraMailbox, 2> camera_mailboxes_;
     std::array<int64_t, 2>       last_cam_sim_ns_{0, 0};
     std::array<int64_t, 2>       last_cam_stamp_ns_{0, 0};
+    std::array<int64_t, 2>       camera_delivery_latency_ns_{0, 0};
     std::atomic<bool>            camera_encode_stop_{false};
     std::array<std::thread, 2>   camera_encode_threads_;
 

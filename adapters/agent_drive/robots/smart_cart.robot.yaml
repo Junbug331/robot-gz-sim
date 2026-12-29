@@ -36,7 +36,7 @@ sensors:
     rate_hz: 9.895
     beams: 2160
     mount_xyz_m: [0.416663, -0.003633, 0.135]
-    mount_yaw_rad: -1.592355
+    mount_yaw_rad: -1.581531
   imu:
     model: wt901
     transport: pty_wt901_or_gazebo
@@ -49,9 +49,10 @@ sensors:
     transport: gazebo_gzs1_or_ros2
     opt_in: true
     mount_xyz_m: [0.410000, 0.050000, 0.162941]
-    mount_rpy_rad: [0.038676, -0.820906, -0.043652]
+    mount_rpy_rad: [0.040275, -0.831580, -0.044061]
     hfov_deg: 70.60
     native_resolution: [1920, 1080]
+    delivery_latency_s: 0.018
   camera_4:
     device_id: 4
     sensor_id: 1
