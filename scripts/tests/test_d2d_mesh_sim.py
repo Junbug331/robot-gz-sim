@@ -58,7 +58,7 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
             # All 3 carts expose ground truth for live inter-robot RF range calculation.
             for r in resolved["robots"]:
                 self.assertTrue(r["expose_ground_truth"])
-            # All D2D ports are disjoint from GZS1, web, and ZMQ ports.
+            # All D2D ports are disjoint from GZS1, web, ZMQ, and cart_peers link ports.
             d2d_ports = set(mesh["daemon_bind_ports"]) | {
                 rm["udp_rx_port"] for rm in mesh["robots"].values()
             }
@@ -66,9 +66,13 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
             other_ports = set(resolved["all_active_ports"]) | {
                 p
                 for r in resolved["robots"]
-                for p in (r["web_port"], r["d2d_pub_port"], r["d2d_sub_port"])
+                for p in (r["web_port"], r["d2d_pub_port"], r["d2d_sub_port"], r["d2d_link_port"])
             }
             self.assertTrue(d2d_ports.isdisjoint(other_ports))
+            self.assertEqual([r["d2d_link_port"] for r in resolved["robots"]], [5570, 5571, 5572])
+            self.assertEqual([r["cart_peers_name"] for r in resolved["robots"]], ["cart-0", "cart-1", "cart-2"])
+            self.assertEqual(resolved["d2d"]["time_base"], "wall")
+            self.assertTrue(resolved["d2d"]["stage_cart_peers"])
 
         vision_res = cfc.load_fleet_file(
             os.path.join(SIM_DIR, "fleets", "smart_cart_convoy_3_d2d_vision.fleet.yaml"), sim_dir=SIM_DIR
@@ -78,6 +82,67 @@ class TestConvoyFleetConfigAndWorld(unittest.TestCase):
         self.assertTrue(by_name["cart_0"]["disable_camera_0"])
         self.assertFalse(by_name["cart_1"]["enable_cameras"])
         self.assertFalse(by_name["cart_2"]["enable_cameras"])
+
+    def test_gz_gate_exact_yaml_opt_in_cart_peers_and_n10_disjoint_link_ports(self) -> None:
+        # Exact fleet schema used by D2D gz_gate.py (d2d: {mode: passthrough}, web_port 19091..19093).
+        gz_gate_raw = {
+            "fleet_schema_version": 1,
+            "world": "basic/calibration_room.sdf",
+            "fleet_seed": 20261229,
+            "transport_mode": "gzs1",
+            "d2d": {"mode": "passthrough"},
+            "robots": [
+                {"name": "smart_cart", "role": "lead", "model": "trolley_cart", "port_base": 28550, "web_port": 19091, "spawn": {"x": 0.0, "y": -1.8}},
+                {"name": "smart_cart2", "role": "peer", "model": "trolley_cart", "port_base": 28650, "web_port": 19092, "spawn": {"x": 0.0, "y": 0.0}},
+                {"name": "smart_cart3", "role": "peer", "model": "trolley_cart", "port_base": 28750, "web_port": 19093, "spawn": {"x": 0.0, "y": 1.8}},
+            ],
+        }
+        res = cfc.validate_and_resolve_fleet(gz_gate_raw, sim_dir=SIM_DIR)
+        self.assertFalse(res["d2d"]["stage_cart_peers"])  # Must stay False by default so gz_gate refusal test passes.
+        self.assertEqual(res["d2d"]["time_base"], "wall")
+        self.assertEqual([r["d2d_link_port"] for r in res["robots"]], [5570, 5571, 5572])
+        self.assertEqual([r["cart_peers_name"] for r in res["robots"]], ["smart-cart", "smart-cart2", "smart-cart3"])
+
+        plan = dms.build_mesh_plan_from_resolved_fleet(res)
+        cp_map = dms.build_cart_peers_config_map(plan)
+        self.assertEqual(cp_map["smart_cart"]["robots"], "")
+        self.assertEqual(cp_map["smart_cart"]["port"], 5570)
+        p2_to_1 = plan["robots"]["smart_cart2"]["peers"]["smart_cart"]["tcp_proxy_port"]
+        self.assertEqual(cp_map["smart_cart2"]["robots"], f"smart-cart 127.0.0.1:{p2_to_1}")
+        p3_to_1 = plan["robots"]["smart_cart3"]["peers"]["smart_cart"]["tcp_proxy_port"]
+        p3_to_2 = plan["robots"]["smart_cart3"]["peers"]["smart_cart2"]["tcp_proxy_port"]
+        self.assertEqual(
+            cp_map["smart_cart3"]["robots"],
+            f"smart-cart 127.0.0.1:{p3_to_1}, smart-cart2 127.0.0.1:{p3_to_2}",
+        )
+        for doc in cp_map.values():
+            self.assertNotIn("team_code", doc)
+            self.assertNotIn("_", doc["name"])
+
+        # Explicit cart_peers_name containing an underscore must be refused.
+        bad_cp = dict(gz_gate_raw)
+        bad_cp["robots"] = [dict(r) for r in gz_gate_raw["robots"]]
+        bad_cp["robots"][0]["cart_peers_name"] = "smart_cart_bad"
+        with self.assertRaises(ValueError):
+            cfc.validate_and_resolve_fleet(bad_cp, sim_dir=SIM_DIR)
+
+        # N=10 fleet must allocate strictly disjoint default d2d_link_port without colliding with d2d_pub/sub.
+        n10_raw = {
+            "fleet_schema_version": 1,
+            "world": "basic/calibration_room.sdf",
+            "d2d": {"enabled": True, "mode": "passthrough"},
+            "robots": [
+                {"name": f"cart_{i}", "model": "trolley_cart", "spawn": {"x": float(i * 2), "y": 0.0}}
+                for i in range(10)
+            ],
+        }
+        n10_res = cfc.validate_and_resolve_fleet(n10_raw, sim_dir=SIM_DIR)
+        n10_ports = [
+            p
+            for r in n10_res["robots"]
+            for p in (r["web_port"], r["d2d_pub_port"], r["d2d_sub_port"], r["d2d_link_port"])
+        ]
+        self.assertEqual(len(n10_ports), len(set(n10_ports)))
 
     def test_d2d_port_collision_and_fade_validation_refused(self) -> None:
         raw = {
@@ -275,11 +340,14 @@ class TestD2DMeshRuntime(unittest.TestCase):
                 },
                 "robots": [
                     {"name": "cart_0", "role": "lead", "model": "trolley_cart", "web_port": port_base + 150,
-                     "d2d_pub_port": pub_base, "d2d_sub_port": pub_base + 1, "spawn": {"x": 0.0, "y": 0.0}},
+                     "d2d_pub_port": pub_base, "d2d_sub_port": pub_base + 1, "d2d_link_port": pub_base + 6,
+                     "spawn": {"x": 0.0, "y": 0.0}},
                     {"name": "cart_1", "role": "follower", "model": "trolley_cart", "web_port": port_base + 151,
-                     "d2d_pub_port": pub_base + 2, "d2d_sub_port": pub_base + 3, "spawn": {"x": -1.15, "y": 0.0}},
+                     "d2d_pub_port": pub_base + 2, "d2d_sub_port": pub_base + 3, "d2d_link_port": pub_base + 7,
+                     "spawn": {"x": -1.15, "y": 0.0}},
                     {"name": "cart_2", "role": "follower", "model": "trolley_cart", "web_port": port_base + 152,
-                     "d2d_pub_port": pub_base + 4, "d2d_sub_port": pub_base + 5, "spawn": {"x": -2.30, "y": 0.0}},
+                     "d2d_pub_port": pub_base + 4, "d2d_sub_port": pub_base + 5, "d2d_link_port": pub_base + 8,
+                     "spawn": {"x": -2.30, "y": 0.0}},
                 ],
             }
             resolved = cfc.validate_and_resolve_fleet(raw, sim_dir=SIM_DIR)
@@ -373,27 +441,27 @@ class TestD2DMeshRuntime(unittest.TestCase):
                         self.assertEqual(rx_socks["cart_1"].recv(64), b"recovered")
                         self.assertEqual(rx_socks["cart_2"].recv(64), b"recovered")
 
-                        # 5. TCP/ZMQ peer proxy from cart_1 -> cart_0's d2d_pub_port delivers intact bytes.
-                        async def _echo_pub(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                        # 5. TCP peer proxy from cart_1 -> cart_0's dedicated d2d_link_port delivers intact bytes.
+                        async def _echo_link(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
                             data = await reader.readexactly(16)
-                            writer.write(b"PUB:" + data)
+                            writer.write(b"LINK:" + data)
                             await writer.drain()
                             writer.close()
                             await writer.wait_closed()
 
-                        pub_srv = await asyncio.start_server(_echo_pub, "127.0.0.1", pub_base, reuse_address=True)
+                        link_srv = await asyncio.start_server(_echo_link, "127.0.0.1", pub_base + 6, reuse_address=True)
                         try:
                             proxy_port = plan["robots"]["cart_1"]["peers"]["cart_0"]["tcp_proxy_port"]
                             r, w = await asyncio.open_connection("127.0.0.1", proxy_port)
                             w.write(b"0123456789abcdef")
                             await w.drain()
-                            reply = await asyncio.wait_for(r.readexactly(20), timeout=2.0)
-                            self.assertEqual(reply, b"PUB:0123456789abcdef")
+                            reply = await asyncio.wait_for(r.readexactly(21), timeout=2.0)
+                            self.assertEqual(reply, b"LINK:0123456789abcdef")
                             w.close()
                             await w.wait_closed()
                         finally:
-                            pub_srv.close()
-                            await pub_srv.wait_closed()
+                            link_srv.close()
+                            await link_srv.wait_closed()
 
                         # 6. Telemetry /status reports accurate distances and drop counters.
                         st = await asyncio.to_thread(_http, "GET", "/status")
@@ -411,6 +479,320 @@ class TestD2DMeshRuntime(unittest.TestCase):
                 self.assertFalse(os.path.exists(ready_path))
 
         asyncio.run(_scenario())
+
+    def test_tcp_silent_blackout_bidirectional_hold_new_connect_self_close_and_reset(self) -> None:
+        async def _scenario() -> None:
+            port_base = _find_free_port_block()
+            link_base = port_base + 140
+            raw = {
+                "fleet_schema_version": 1,
+                "world": "human_interaction/smart_cart_convoy_3_turn.sdf",
+                "fleet_seed": 88,
+                "d2d": {
+                    "enabled": True,
+                    "mode": "impaired",
+                    "time_base": "wall",
+                    "port_base": port_base,
+                    "latency_ms": 0.0,
+                    "jitter_ms": 0.0,
+                    "loss_prob": 0.0,
+                    "burst_prob": 0.0,
+                    "max_range_m": 10.0,
+                },
+                "robots": [
+                    {"name": "cart_0", "model": "trolley_cart", "web_port": port_base + 160,
+                     "d2d_pub_port": link_base + 10, "d2d_sub_port": link_base + 11, "d2d_link_port": link_base,
+                     "spawn": {"x": 0.0, "y": 0.0}},
+                    {"name": "cart_1", "model": "trolley_cart", "web_port": port_base + 161,
+                     "d2d_pub_port": link_base + 12, "d2d_sub_port": link_base + 13, "d2d_link_port": link_base + 1,
+                     "spawn": {"x": -1.15, "y": 0.0}},
+                ],
+            }
+            resolved = cfc.validate_and_resolve_fleet(raw, sim_dir=SIM_DIR)
+            plan = dms.build_mesh_plan_from_resolved_fleet(resolved)
+            plan["gt_endpoints"] = {}
+            plan["sim_clock_endpoint"] = None
+
+            server_received: list[bytes] = []
+            server_conn_count = 0
+
+            async def _echo_server(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                nonlocal server_conn_count
+                server_conn_count += 1
+                try:
+                    while True:
+                        data = await reader.read(1024)
+                        if not data:
+                            break
+                        server_received.append(data)
+                        writer.write(data)
+                        await writer.drain()
+                except (ConnectionError, OSError):
+                    pass
+                finally:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except OSError:
+                        pass
+
+            srv = await asyncio.start_server(_echo_server, "127.0.0.1", link_base, reuse_address=True)
+            daemon = dms.D2DMeshDaemon(plan)
+            await daemon.start()
+            w_handles: list[asyncio.StreamWriter] = []
+            try:
+                daemon.gt.set_pose("cart_0", 0.0, 0.0)
+                daemon.gt.set_pose("cart_1", -1.15, 0.0)
+                proxy_port = plan["robots"]["cart_1"]["peers"]["cart_0"]["tcp_proxy_port"]
+
+                # 1. Open connection works normally.
+                r1, w1 = await asyncio.open_connection("127.0.0.1", proxy_port)
+                w_handles.append(w1)
+                w1.write(b"MSG0")
+                await w1.drain()
+                self.assertEqual(await asyncio.wait_for(r1.readexactly(4), timeout=1.0), b"MSG0")
+
+                # 2. One-way blackout (cart_0 -> cart_1 ONLY) must stall BOTH directions silently without closing.
+                code, _ = daemon.apply_fault_request({"src": "cart_0", "dst": "cart_1", "action": "blackout"})
+                self.assertEqual(code, 200)
+                w1.write(b"HELD1_")
+                await w1.drain()
+                await asyncio.sleep(0.03)
+                w1.write(b"HELD2")
+                await w1.drain()
+                # Verify silent hold: no reply and NO EOF during blackout!
+                with self.assertRaises(asyncio.TimeoutError):
+                    await asyncio.wait_for(r1.read(64), timeout=0.15)
+                self.assertEqual(server_received, [b"MSG0"])  # Forward direction also stalled by reverse one-way fault!
+
+                # Clear blackout -> held bytes arrive in exact FIFO order ONCE on the same open socket.
+                daemon.apply_fault_request({"src": "cart_0", "dst": "cart_1", "action": "clear"})
+                rep_held = await asyncio.wait_for(r1.readexactly(len(b"HELD1_HELD2")), timeout=1.5)
+                self.assertEqual(rep_held, b"HELD1_HELD2")
+                self.assertEqual(b"".join(server_received[1:]), b"HELD1_HELD2")
+
+                # 3. Out-of-range silent hold (> 10 m) -> holds silently without closing, flushes on return in range.
+                daemon.gt.set_pose("cart_0", 25.0, 0.0)
+                w1.write(b"RANGE_MSG")
+                await w1.drain()
+                with self.assertRaises(asyncio.TimeoutError):
+                    await asyncio.wait_for(r1.read(64), timeout=0.15)
+                daemon.gt.set_pose("cart_0", 0.0, 0.0)
+                rep = await asyncio.wait_for(r1.readexactly(len(b"RANGE_MSG")), timeout=1.0)
+                self.assertEqual(rep, b"RANGE_MSG")
+
+                # 4. Separate action="reset" closes active TCP connection immediately.
+                code_rst, resp_rst = daemon.apply_fault_request({"src": "cart_0", "dst": "cart_1", "action": "reset"})
+                self.assertEqual(code_rst, 200)
+                self.assertGreaterEqual(resp_rst["reset_connections"], 1)
+                eof_bytes = await asyncio.wait_for(r1.read(64), timeout=1.0)
+                self.assertEqual(eof_bytes, b"")
+                w1.close()
+                await w1.wait_closed()
+
+                # 5. New connect during blackout:
+                #    - Client A connects, writes bytes, and closes itself during blackout -> held bytes DROPPED!
+                #    - Client B connects, writes bytes, stays open -> flushed once when blackout clears!
+                conns_before = server_conn_count
+                daemon.apply_fault_request({"src": "cart_1", "dst": "cart_0", "action": "blackout"})
+                r_a, w_a = await asyncio.open_connection("127.0.0.1", proxy_port)
+                w_handles.append(w_a)
+                w_a.write(b"STALE_DROPPED")
+                await w_a.drain()
+                await asyncio.sleep(0.05)
+                w_a.close()
+                await w_a.wait_closed()
+                await asyncio.sleep(0.05)
+                self.assertEqual(server_conn_count, conns_before)  # Never dialed upstream during blackout.
+
+                r_b, w_b = await asyncio.open_connection("127.0.0.1", proxy_port)
+                w_handles.append(w_b)
+                w_b.write(b"LIVE_HELD")
+                await w_b.drain()
+                await asyncio.sleep(0.08)
+                self.assertEqual(server_conn_count, conns_before)  # Still held silently.
+
+                daemon.apply_fault_request({"src": "cart_1", "dst": "cart_0", "action": "clear"})
+                rep_b = await asyncio.wait_for(r_b.readexactly(len(b"LIVE_HELD")), timeout=1.0)
+                self.assertEqual(rep_b, b"LIVE_HELD")
+                self.assertNotIn(b"STALE_DROPPED", b"".join(server_received))
+                self.assertGreater(daemon.channels[("cart_1", "cart_0")].tcp_dropped_on_close_bytes, 0)
+                w_b.close()
+                await w_b.wait_closed()
+            finally:
+                for wh in w_handles:
+                    if not wh.is_closing():
+                        wh.close()
+                        try:
+                            await wh.wait_closed()
+                        except OSError:
+                            pass
+                await daemon.close()
+                srv.close()
+                await srv.wait_closed()
+
+        asyncio.run(_scenario())
+
+    def test_tcp_pipelined_delay_no_clumping_and_exponential_rto_backoff(self) -> None:
+        # 1. Verify pipelined timestamped TCP delay queue (5 chunks spaced 20 ms apart with 120 ms one-way delay
+        #    must finish in ~200 ms, NOT 5*120 = 600 ms!).
+        async def _pipeline_check() -> None:
+            port_base = _find_free_port_block()
+            link_port = port_base + 140
+            raw = {
+                "fleet_schema_version": 1,
+                "world": "human_interaction/smart_cart_convoy_3_turn.sdf",
+                "fleet_seed": 99,
+                "d2d": {
+                    "enabled": True,
+                    "mode": "impaired",
+                    "time_base": "wall",
+                    "port_base": port_base,
+                    "latency_ms": 120.0,
+                    "jitter_ms": 0.0,
+                    "loss_prob": 0.0,
+                    "burst_prob": 0.0,
+                },
+                "robots": [
+                    {"name": "cart_0", "model": "trolley_cart", "web_port": port_base + 160,
+                     "d2d_pub_port": link_port + 10, "d2d_sub_port": link_port + 11, "d2d_link_port": link_port,
+                     "spawn": {"x": 0.0, "y": 0.0}},
+                    {"name": "cart_1", "model": "trolley_cart", "web_port": port_base + 161,
+                     "d2d_pub_port": link_port + 12, "d2d_sub_port": link_port + 13, "d2d_link_port": link_port + 1,
+                     "spawn": {"x": -1.15, "y": 0.0}},
+                ],
+            }
+            resolved = cfc.validate_and_resolve_fleet(raw, sim_dir=SIM_DIR)
+            plan = dms.build_mesh_plan_from_resolved_fleet(resolved)
+            plan["gt_endpoints"] = {}
+            plan["sim_clock_endpoint"] = None
+
+            loop = asyncio.get_running_loop()
+            arrivals: list[tuple[float, bytes]] = []
+            got_all = asyncio.Event()
+
+            async def _sink(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                total = 0
+                try:
+                    while total < 40:
+                        data = await reader.read(64)
+                        if not data:
+                            break
+                        arrivals.append((loop.time(), data))
+                        total += len(data)
+                    got_all.set()
+                finally:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except OSError:
+                        pass
+
+            srv = await asyncio.start_server(_sink, "127.0.0.1", link_port, reuse_address=True)
+            daemon = dms.D2DMeshDaemon(plan)
+            await daemon.start()
+            try:
+                proxy_port = plan["robots"]["cart_1"]["peers"]["cart_0"]["tcp_proxy_port"]
+                _, w = await asyncio.open_connection("127.0.0.1", proxy_port)
+                t0 = loop.time()
+                for k in range(5):
+                    w.write(f"CHUNK_{k:02d}".encode("ascii"))
+                    await w.drain()
+                    if k < 4:
+                        await asyncio.sleep(0.020)
+                await asyncio.wait_for(got_all.wait(), timeout=1.5)
+                t_first = arrivals[0][0] - t0
+                t_last = arrivals[-1][0] - t0
+                # First chunk arrives after ~120 ms; 5th chunk (sent at +80 ms) arrives after ~200 ms, NOT 600 ms.
+                self.assertGreaterEqual(t_first, 0.100)
+                self.assertLess(t_last, 0.360)
+                self.assertEqual(b"".join(d for _, d in arrivals), b"CHUNK_00CHUNK_01CHUNK_02CHUNK_03CHUNK_04")
+                w.close()
+                await w.wait_closed()
+            finally:
+                await daemon.close()
+                srv.close()
+                await srv.wait_closed()
+
+        asyncio.run(_pipeline_check())
+
+        # 2. Verify RFC 6298 exponential TCP RTO backoff on 5% (200 ms RTT) and 10% (1.2 s RTT) loss profiles.
+        ch_200 = dms.MeshLinkChannel(
+            "cart_1", "cart_0", mode="impaired", latency_ms=100.0, jitter_ms=0.0,
+            loss_prob=0.05, tcp_rto_base_ms=200.0, tcp_rto_max_ms=4000.0, seed=12345,
+        )
+        delays_clean = []
+        delays_retrans_1 = []
+        delays_retrans_2 = []
+        for k in range(1000):
+            d, rtx = ch_200.sample_tcp_delivery(float(k), 2.0, 64)
+            if rtx == 0:
+                delays_clean.append(d)
+            elif rtx == 1:
+                delays_retrans_1.append(d)
+            elif rtx == 2:
+                delays_retrans_2.append(d)
+        self.assertGreater(len(delays_clean), 850)
+        self.assertGreater(len(delays_retrans_1), 20)
+        self.assertAlmostEqual(delays_clean[0], 0.100, places=6)
+        # 1st retransmit adds RTO = max(0.200, 2*0.100) = 0.200 s -> total 0.300 s.
+        self.assertAlmostEqual(delays_retrans_1[0], 0.300, places=6)
+        if delays_retrans_2:
+            # 2nd retransmit doubles RTO (+0.400 s) -> total 0.100 + 0.200 + 0.400 = 0.700 s.
+            self.assertAlmostEqual(delays_retrans_2[0], 0.700, places=6)
+
+        ch_1200 = dms.MeshLinkChannel(
+            "cart_1", "cart_0", mode="impaired", latency_ms=600.0, jitter_ms=0.0,
+            loss_prob=0.10, tcp_rto_base_ms=200.0, tcp_rto_max_ms=4000.0, seed=54321,
+        )
+        rtx1_1200 = [d for k in range(400) for d, rtx in (ch_1200.sample_tcp_delivery(float(k), 2.0, 64),) if rtx == 1]
+        self.assertGreater(len(rtx1_1200), 10)
+        # At 600 ms one-way (1.2 s RTT), 1st retransmit adds max(0.200, 1.200) = 1.200 s -> 1.800 s total.
+        self.assertAlmostEqual(rtx1_1200[0], 1.800, places=6)
+
+    def test_min_1s_rtf_tracking_and_wall_vs_sim_time_base(self) -> None:
+        clk = dms.SimTimeTracker(None)
+        sim_ns = 0
+        wall_s = 100.0
+        clk.observe(sim_ns, paused=False, wall_s=wall_s)
+        # 1.2 s at 1.0x
+        for _ in range(12):
+            wall_s += 0.1
+            sim_ns += 100_000_000
+            clk.observe(sim_ns, paused=False, wall_s=wall_s)
+        # 1.2 s dip at 0.70x
+        for _ in range(12):
+            wall_s += 0.1
+            sim_ns += 70_000_000
+            clk.observe(sim_ns, paused=False, wall_s=wall_s)
+        # 1.2 s recovery at 1.0x
+        for _ in range(12):
+            wall_s += 0.1
+            sim_ns += 100_000_000
+            clk.observe(sim_ns, paused=False, wall_s=wall_s)
+        self.assertGreaterEqual(clk.rtf_1s_samples, 3)
+        self.assertIsNotNone(clk.min_1s_rtf)
+        self.assertAlmostEqual(clk.min_1s_rtf, 0.70, delta=0.05)
+        self.assertIsNotNone(clk.mean_rtf())
+        self.assertAlmostEqual(clk.mean_rtf(), 0.90, delta=0.05)
+
+        # Wall time_base keeps delay invariant to clock.rtf; sim time_base scales by 1/rtf.
+        dummy_plan = {
+            "mode": "impaired", "time_base": "wall", "control_port": 19999,
+            "robots": {
+                "cart_0": {"peers": {"cart_1": {"udp_tx_port": 1, "tcp_proxy_port": 2}}, "udp_rx_port": 3, "udp_bcast_tx_port": 4, "d2d_pub_port": 5, "d2d_link_port": 6},
+                "cart_1": {"peers": {"cart_0": {"udp_tx_port": 7, "tcp_proxy_port": 8}}, "udp_rx_port": 9, "udp_bcast_tx_port": 10, "d2d_pub_port": 11, "d2d_link_port": 12},
+            },
+        }
+        d_wall = dms.D2DMeshDaemon(dummy_plan, time_base_override="wall")
+        d_wall.clock.has_clock = True
+        d_wall.clock.rtf = 4.0
+        self.assertAlmostEqual(d_wall.delay_to_wall_s(0.200), 0.200, places=6)
+
+        d_sim = dms.D2DMeshDaemon(dummy_plan, time_base_override="sim")
+        d_sim.clock.has_clock = True
+        d_sim.clock.rtf = 4.0
+        self.assertAlmostEqual(d_sim.delay_to_wall_s(0.200), 0.050, places=6)
 
 
 if __name__ == "__main__":

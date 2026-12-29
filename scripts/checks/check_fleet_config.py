@@ -37,10 +37,24 @@ MAX_ALLOWED_PORT = 32767  # Stay strictly below Linux default ephemeral range 32
 DEFAULT_MIN_SPAWN_SEP_M = 0.80
 
 ROBOT_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+CART_PEERS_NAME_RE = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 RESERVED_ROBOT_NAMES = frozenset({"world", "clock", "tf", "tf_static", "gazebo_sim", "fleet"})
 ALLOWED_TRANSPORT_MODES = frozenset({"gzs1", "ros2", "both"})
 ALLOWED_D2D_MODES = frozenset({"passthrough", "impaired"})
+ALLOWED_D2D_TIME_BASES = frozenset({"wall", "sim"})
 ALLOWED_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "[::1]"})
+
+
+def _default_d2d_link_port(idx: int) -> int:
+    """Default per-robot cart_peers TCP listen port, disjoint from d2d_pub/sub and tool ports for N<=32."""
+    return (5570 + idx) if idx < 6 else (5970 + idx)
+
+
+def _default_cart_peers_name(robot_name: str) -> str:
+    sanitized = re.sub(r"[^A-Za-z0-9-]+", "-", robot_name).strip("-")[:32]
+    if not sanitized or not CART_PEERS_NAME_RE.match(sanitized):
+        raise ValueError(f"cannot derive valid cart_peers_name from robot name '{robot_name}'")
+    return sanitized
 
 RFC1918_NETWORKS = (
     ipaddress.IPv4Network("10.0.0.0/8"),
@@ -207,18 +221,28 @@ def validate_and_resolve_fleet(
     d2d_mode = str(d2d_raw.get("mode", "passthrough")).strip().lower()
     if d2d_mode not in ALLOWED_D2D_MODES:
         raise ValueError(f"d2d.mode must be passthrough|impaired, got '{d2d_mode}'")
+    d2d_time_base = str(d2d_raw.get("time_base", "wall")).strip().lower()
+    if d2d_time_base not in ALLOWED_D2D_TIME_BASES:
+        raise ValueError(f"d2d.time_base must be wall|sim, got '{d2d_time_base}'")
+    d2d_stage_cart_peers = _parse_bool_auto(
+        d2d_raw.get("stage_cart_peers", False), False, "d2d.stage_cart_peers"
+    )
     d2d_port_base = d2d_raw.get("port_base", 19000)
     if isinstance(d2d_port_base, bool) or not isinstance(d2d_port_base, int):
         raise ValueError(f"d2d.port_base must be an integer, got {d2d_port_base!r}")
     d2d_cfg = {
         "enabled": d2d_enabled,
         "mode": d2d_mode,
+        "time_base": d2d_time_base,
+        "stage_cart_peers": d2d_stage_cart_peers,
         "port_base": d2d_port_base,
         "latency_ms": float(d2d_raw.get("latency_ms", 15.0)),
         "jitter_ms": float(d2d_raw.get("jitter_ms", 5.0)),
         "loss_prob": float(d2d_raw.get("loss_prob", 0.0)),
         "burst_prob": float(d2d_raw.get("burst_prob", 0.0)),
         "burst_duration_ms": float(d2d_raw.get("burst_duration_ms", 250.0)),
+        "tcp_rto_base_ms": float(d2d_raw.get("tcp_rto_base_ms", 200.0)),
+        "tcp_rto_max_ms": float(d2d_raw.get("tcp_rto_max_ms", 4000.0)),
         "max_range_m": float(d2d_raw.get("max_range_m", 0.0)),
         "range_fade_start_m": float(d2d_raw.get("range_fade_start_m", 0.0)),
         "latency_ms_per_m": float(d2d_raw.get("latency_ms_per_m", 0.0)),
@@ -231,6 +255,10 @@ def validate_and_resolve_fleet(
         raise ValueError("d2d loss_prob and burst_prob must be in [0, 1]")
     if d2d_cfg["burst_duration_ms"] < 0.0 or d2d_cfg["max_range_m"] < 0.0 or d2d_cfg["range_fade_start_m"] < 0.0:
         raise ValueError("d2d burst_duration_ms, max_range_m, and range_fade_start_m must be >= 0")
+    if not math.isfinite(d2d_cfg["tcp_rto_base_ms"]) or not (0.0 <= d2d_cfg["tcp_rto_base_ms"] <= 10000.0):
+        raise ValueError("d2d.tcp_rto_base_ms must be finite and in [0, 10000]")
+    if not math.isfinite(d2d_cfg["tcp_rto_max_ms"]) or d2d_cfg["tcp_rto_max_ms"] < d2d_cfg["tcp_rto_base_ms"] or d2d_cfg["tcp_rto_max_ms"] > 30000.0:
+        raise ValueError("d2d.tcp_rto_max_ms must be finite, >= tcp_rto_base_ms, and <= 30000")
     if d2d_cfg["max_range_m"] > 0.0 and d2d_cfg["range_fade_start_m"] > d2d_cfg["max_range_m"]:
         raise ValueError("d2d.range_fade_start_m must be <= d2d.max_range_m")
 
@@ -244,6 +272,7 @@ def validate_and_resolve_fleet(
         raise ValueError(f"fleet exceeds max {MAX_FLEET_ROBOTS} robots (got {len(robots_raw)})")
 
     seen_names: set[str] = set()
+    seen_cart_peers_names: set[str] = set()
     seen_seeds: set[int] = set()
     reserved_intervals: list[tuple[int, int, str]] = []
     used_aux_ports: dict[int, str] = {}
@@ -260,6 +289,19 @@ def validate_and_resolve_fleet(
         if name in seen_names:
             raise ValueError(f"duplicate robot name '{name}'")
         seen_names.add(name)
+
+        raw_cp_name = entry.get("cart_peers_name")
+        if raw_cp_name is None or not str(raw_cp_name).strip():
+            cart_peers_name = _default_cart_peers_name(name)
+        else:
+            cart_peers_name = str(raw_cp_name).strip()
+            if not CART_PEERS_NAME_RE.match(cart_peers_name):
+                raise ValueError(
+                    f"robot '{name}' invalid cart_peers_name '{cart_peers_name}' (allowed: [A-Za-z0-9-]{{1,32}}, no underscore)"
+                )
+        if cart_peers_name in seen_cart_peers_names:
+            raise ValueError(f"duplicate cart_peers_name '{cart_peers_name}'")
+        seen_cart_peers_names.add(cart_peers_name)
 
         model = str(entry.get("model", "")).strip()
         spec, defaults = _load_model_info(sim_dir, model)
@@ -399,7 +441,16 @@ def validate_and_resolve_fleet(
         web_port = int(entry.get("web_port", 9090 + idx))
         d2d_pub_port = int(entry.get("d2d_pub_port", 5556 + idx * 10))
         d2d_sub_port = int(entry.get("d2d_sub_port", 5557 + idx * 10))
-        for label, aport in (("web_port", web_port), ("d2d_pub_port", d2d_pub_port), ("d2d_sub_port", d2d_sub_port)):
+        raw_link_port = entry.get("d2d_link_port", _default_d2d_link_port(idx))
+        if isinstance(raw_link_port, bool) or not isinstance(raw_link_port, int):
+            raise ValueError(f"robot '{name}' d2d_link_port must be an integer, got {raw_link_port!r}")
+        d2d_link_port = int(raw_link_port)
+        for label, aport in (
+            ("web_port", web_port),
+            ("d2d_pub_port", d2d_pub_port),
+            ("d2d_sub_port", d2d_sub_port),
+            ("d2d_link_port", d2d_link_port),
+        ):
             if aport < MIN_ALLOWED_PORT or aport > MAX_ALLOWED_PORT:
                 raise ValueError(f"robot '{name}' {label}={aport} outside [{MIN_ALLOWED_PORT}..{MAX_ALLOWED_PORT}]")
             if aport in used_aux_ports:
@@ -413,6 +464,7 @@ def validate_and_resolve_fleet(
             {
                 "index": idx,
                 "name": name,
+                "cart_peers_name": cart_peers_name,
                 "role": role,
                 "model": model,
                 "profile": profile,
@@ -439,6 +491,7 @@ def validate_and_resolve_fleet(
                 "web_port": web_port,
                 "d2d_pub_port": d2d_pub_port,
                 "d2d_sub_port": d2d_sub_port,
+                "d2d_link_port": d2d_link_port,
             }
         )
 

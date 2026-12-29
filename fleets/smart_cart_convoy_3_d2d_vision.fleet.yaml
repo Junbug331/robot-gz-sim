@@ -19,18 +19,22 @@ network:
 d2d:
   enabled: true
   mode: impaired
+  time_base: wall
+  stage_cart_peers: true
   port_base: 19000
   latency_ms: 12.0
   jitter_ms: 4.0
   loss_prob: 0.005
   burst_prob: 0.001
   burst_duration_ms: 200.0
+  tcp_rto_base_ms: 200.0
   max_range_m: 15.0
   range_fade_start_m: 10.0
   latency_ms_per_m: 0.3
 
 robots:
   - name: cart_0
+    cart_peers_name: cart-0
     role: lead
     model: trolley_cart
     profile: smart_cart
@@ -38,6 +42,7 @@ robots:
     web_port: 9091
     d2d_pub_port: 5556
     d2d_sub_port: 5557
+    d2d_link_port: 5570
     spawn: { x: 0.00, y: 0.00, z: 0.02, yaw: 0.0 }
     enable_cameras: true
     disable_camera_0: true
@@ -47,6 +52,7 @@ robots:
     expose_ground_truth: true
 
   - name: cart_1
+    cart_peers_name: cart-1
     role: follower
     model: trolley_cart
     profile: smart_cart
@@ -54,10 +60,12 @@ robots:
     web_port: 9092
     d2d_pub_port: 5566
     d2d_sub_port: 5567
+    d2d_link_port: 5571
     spawn: { x: -1.15, y: 0.00, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true
 
   - name: cart_2
+    cart_peers_name: cart-2
     role: follower
     model: trolley_cart
     profile: smart_cart
@@ -65,5 +73,6 @@ robots:
     web_port: 9093
     d2d_pub_port: 5576
     d2d_sub_port: 5577
+    d2d_link_port: 5572
     spawn: { x: -2.30, y: 0.00, z: 0.02, yaw: 0.0 }
     expose_ground_truth: true

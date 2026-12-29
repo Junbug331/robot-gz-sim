@@ -511,12 +511,20 @@ for idx, robot in enumerate(resolved["robots"]):
     shutil.copytree(dst_profile, cfg_mirror, dirs_exist_ok=True)
 
     if robot["host"] == "local" and not sim_only:
-        check_ports.extend([int(robot["web_port"]), int(robot["d2d_pub_port"]), int(robot["d2d_sub_port"])])
+        check_ports.extend(
+            [
+                int(robot["web_port"]),
+                int(robot["d2d_pub_port"]),
+                int(robot["d2d_sub_port"]),
+                int(robot["d2d_link_port"]),
+            ]
+        )
 
     print(
         f"[run_gazebo_fleet] STAGED robot={name} profile={profile} host={robot['host']} "
         f"wheels={ports['wheel_state']}/{ports['wheel_cmd']} lidar0={ports['lidar_0']} "
-        f"imu={ports['imu']} sim_clock={ports['sim_clock']} web={robot['web_port']} dir={dst_profile}",
+        f"imu={ports['imu']} sim_clock={ports['sim_clock']} web={robot['web_port']} "
+        f"d2d_link={robot['d2d_link_port']} dir={dst_profile}",
         file=sys.stderr,
     )
 
@@ -530,10 +538,19 @@ if isinstance(d2d_mesh, dict) and d2d_mesh.get("control_port"):
     }
     summary_out = os.path.join(log_dir, "d2d_topology.json") if (log_dir and os.path.isdir(log_dir)) else ""
     d2d_mesh_sim.write_robot_topology_files(plan, per_robot_paths, summary_path=summary_out)
+    if d2d_cfg.get("stage_cart_peers"):
+        cp_map = d2d_mesh_sim.build_cart_peers_config_map(plan)
+        for rname, cp_doc in cp_map.items():
+            cp_dir = os.path.join(run_dir, "robots", rname, "tools", "cart_peers")
+            os.makedirs(cp_dir, exist_ok=True)
+            with open(os.path.join(cp_dir, "config.yaml"), "w", encoding="utf-8") as cfh:
+                yaml.safe_dump(cp_doc, cfh, sort_keys=False)
     for p in d2d_mesh.get("daemon_bind_ports") or []:
         check_ports.append(int(p))
     print(
         f"[run_gazebo_fleet] STAGED_D2D mode={d2d_cfg.get('mode', 'passthrough')} "
+        f"time_base={d2d_cfg.get('time_base', 'wall')} "
+        f"stage_cart_peers={bool(d2d_cfg.get('stage_cart_peers', False))} "
         f"control=http://127.0.0.1:{int(d2d_mesh['control_port'])} "
         f"ports={len(d2d_mesh.get('daemon_bind_ports') or [])}",
         file=sys.stderr,

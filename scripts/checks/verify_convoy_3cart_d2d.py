@@ -167,48 +167,72 @@ def verify_live(topo_path: str, *, check_motion: bool = True) -> dict:
         for s in rx.values():
             s.close()
 
-    # 4. Verify live TCP/ZMQ peer proxy (cart_1 -> cart_0's d2d_pub_port).
-    # If cart_0's agent_drive already bound d2d_pub_port (ZMQ PUB enabled), verify ZMTP greeting;
-    # otherwise bind a temporary local echo server on cart_0's d2d_pub_port to verify live proxy forwarding.
+    # 4. Verify live TCP peer proxy (cart_1 -> cart_0's d2d_link_port), including silent blackout hold & reset.
+    # If cart_0's cart_peers Tool already bound d2d_link_port, verify ZMTP greeting; otherwise bind a local echo
+    # server on cart_0's d2d_link_port to test live forwarding, silent blackout hold, and reset disconnect.
     import threading
 
-    pub_port0 = int(robots["cart_0"]["d2d_pub_port"])
+    link_port0 = int(robots["cart_0"].get("d2d_link_port") or robots["cart_0"]["d2d_pub_port"])
     proxy_port = int(robots["cart_1"]["peers"]["cart_0"]["tcp_proxy_port"])
     echo_srv = None
     echo_thread = None
     probe_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     probe_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        probe_sock.bind(("127.0.0.1", pub_port0))
+        probe_sock.bind(("127.0.0.1", link_port0))
         probe_sock.listen(4)
-        probe_sock.settimeout(3.0)
+        probe_sock.settimeout(5.0)
         echo_srv = probe_sock
     except OSError:
         probe_sock.close()
 
     if echo_srv is not None:
-        def _serve_one() -> None:
+        def _serve_echo() -> None:
             try:
                 conn, _ = echo_srv.accept()
                 try:
-                    data = conn.recv(64)
-                    if data:
+                    conn.settimeout(5.0)
+                    while True:
+                        data = conn.recv(64)
+                        if not data:
+                            break
                         conn.sendall(b"ECHO:" + data)
                 finally:
                     conn.close()
             except OSError:
                 pass
 
-        echo_thread = threading.Thread(target=_serve_one, daemon=True)
+        echo_thread = threading.Thread(target=_serve_echo, daemon=True)
         echo_thread.start()
         try:
             s_tcp = socket.create_connection(("127.0.0.1", proxy_port), timeout=3.0)
             try:
+                s_tcp.settimeout(0.35)
                 s_tcp.sendall(b"convoy_tcp_check")
                 rep = s_tcp.recv(64)
                 if rep != b"ECHO:convoy_tcp_check":
                     raise AssertionError(f"unexpected TCP proxy reply: {rep!r}")
-                print(f"D2D_TCP_PROXY_OK proxy_port={proxy_port} target_port={pub_port0} reply={rep.decode()}", flush=True)
+                # Silent blackout hold: one-way blackout stalls TCP without closing, then flushes on clear.
+                _http_json(f"{ctl}/fault", "POST", {"src": "cart_0", "dst": "cart_1", "action": "blackout"})
+                s_tcp.sendall(b"held_msg")
+                try:
+                    leaked = s_tcp.recv(64)
+                    raise AssertionError(f"expected silent hold during blackout, got {leaked!r}")
+                except socket.timeout:
+                    pass
+                _http_json(f"{ctl}/fault", "POST", {"src": "cart_0", "dst": "cart_1", "action": "clear"})
+                s_tcp.settimeout(3.0)
+                rep2 = s_tcp.recv(64)
+                if rep2 != b"ECHO:held_msg":
+                    raise AssertionError(f"expected held TCP payload after blackout clear, got {rep2!r}")
+                # Separate reset action immediately closes the open TCP connection.
+                rr = _http_json(f"{ctl}/fault", "POST", {"src": "cart_0", "dst": "cart_1", "action": "reset"})
+                if not rr.get("ok") or int(rr.get("reset_connections", 0)) < 1:
+                    raise AssertionError(f"expected reset_connections >= 1, got {rr}")
+                after_rst = s_tcp.recv(64)
+                if after_rst != b"":
+                    raise AssertionError(f"expected EOF after TCP reset, got {after_rst!r}")
+                print(f"D2D_TCP_PROXY_OK proxy_port={proxy_port} target_link_port={link_port0} hold_and_reset=PASS", flush=True)
             finally:
                 s_tcp.close()
         finally:
@@ -222,7 +246,7 @@ def verify_live(topo_path: str, *, check_motion: bool = True) -> dict:
             peer_greet = s_tcp.recv(64)
             if len(peer_greet) < 10 or peer_greet[0] != 0xFF or peer_greet[9] != 0x7F:
                 raise AssertionError(f"unexpected ZMTP greeting over D2D TCP proxy: {peer_greet!r}")
-            print(f"D2D_TCP_ZMQ_PROXY_OK proxy_port={proxy_port} peer_zmtp_bytes={len(peer_greet)}", flush=True)
+            print(f"D2D_TCP_ZMQ_PROXY_OK proxy_port={proxy_port} target_link_port={link_port0} peer_zmtp_bytes={len(peer_greet)}", flush=True)
         finally:
             s_tcp.close()
 
