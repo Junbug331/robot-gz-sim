@@ -47,6 +47,7 @@ init_sim_defaults() {
     WAIT_FOR_UNPAUSE=0
     CLOCK_MODE="${GAZEBO_SIM_CLOCK_MODE:-wall}"
     SIM_SPEED="${GAZEBO_SIM_SPEED:-}"
+    MAX_PROVEN_SPEED="${GAZEBO_SIM_MAX_PROVEN_SPEED:-}"
     CAN_LIFT_DECK=0
     SIM_SLOT="${GAZEBO_SIM_SLOT:-${BUILDPOOL_SIM_SLOT:-0}}"
     CPUSET_CPUS="${GAZEBO_SIM_CPUSET_CPUS:-${GZ_SIM_CPUSET:-${BUILDPOOL_SIM_CPUSET:-}}}"
@@ -126,6 +127,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --wait-for-unpause         Keep Gazebo paused at t=0 (streaming 20 Hz paused=1 heartbeats) until client sends GZST_OP_UNPAUSE on 26594 (implies --enable-sim-clock)
   --clock-mode <mode>        Clock pacing mode: wall (default 1x), fast_forward (pure sim-time), or lockstep (pure sim-time + GZST step RPC on 26594)
   --sim-speed <float>        Target real-time factor for --clock-mode fast_forward (0 = max CPU speed, default in fast_forward/lockstep)
+  --max-proven-speed <float> Optional proven speed ceiling for SIM_RUN_HEALTH (0 = unset; > 0 voids runs faster than proven)
   --enable-arm               Enable optional physics manipulator arm and relay ports 26582/26583
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
@@ -221,6 +223,7 @@ parse_sim_args() {
             --wait-for-unpause) WAIT_FOR_UNPAUSE=1; shift ;;
             --clock-mode) require_arg "$1" "${2:-}"; CLOCK_MODE="${2,,}"; shift 2 ;;
             --sim-speed) require_arg "$1" "${2:-}"; SIM_SPEED="$2"; shift 2 ;;
+            --max-proven-speed) require_arg "$1" "${2:-}"; MAX_PROVEN_SPEED="$2"; shift 2 ;;
             --enable-arm) ENABLE_ARM=1; shift ;;
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
@@ -355,6 +358,9 @@ validate_sim_args() {
             echo "[run_gazebo_sim] REFUSED: --sim-speed '${SIM_SPEED}' requires --clock-mode fast_forward" >&2; exit 2
         fi
     fi
+    if [ -n "$MAX_PROVEN_SPEED" ] && ! [[ "$MAX_PROVEN_SPEED" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+        echo "[run_gazebo_sim] REFUSED: --max-proven-speed must be a finite non-negative number (got '${MAX_PROVEN_SPEED}')" >&2; exit 2
+    fi
 
     local transport_mode="$TRANSPORT_MODE" arg value enabled
     if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
@@ -423,6 +429,11 @@ validate_sim_args() {
                         echo "[run_gazebo_sim] REFUSED: sim_speed must be a finite non-negative number (got '${value}')" >&2; exit 2
                     fi
                     SIM_SPEED="$value" ;;
+                max_allowed_rtf)
+                    if [ -n "$value" ] && ! [[ "$value" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+                        echo "[run_gazebo_sim] REFUSED: max_allowed_rtf must be a finite non-negative number (got '${value}')" >&2; exit 2
+                    fi
+                    MAX_PROVEN_SPEED="$value" ;;
             esac
         done
     fi

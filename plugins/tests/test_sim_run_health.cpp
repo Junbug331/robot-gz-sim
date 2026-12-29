@@ -10,10 +10,12 @@ namespace
 TEST(SimRunHealthTest, CleanFastForwardRunPrintsOkAndExcludesPausedTime)
 {
     SimRunHealthConfig cfg{};
-    cfg.target_rtf = 2.0;
+    cfg.sim_clock_mode  = true;
+    cfg.target_rtf      = 2.0;
+    cfg.max_allowed_rtf = 2.0;
     SimRunHealthTracker tr(cfg);
 
-    // Paused for 5 s of wall time before start -> must not trigger stall or RTF shortfall.
+    // Paused for 5 s of wall time before start -> must not trigger stall or RTF fault.
     int64_t wall_ns = 1'000'000'000LL;
     tr.onPaused(wall_ns);
     wall_ns += 5'000'000'000LL;
@@ -30,7 +32,7 @@ TEST(SimRunHealthTest, CleanFastForwardRunPrintsOkAndExcludesPausedTime)
         wall_ns += 1'000'000LL;
     }
 
-    // Mid-run explicit pause of 3 s wall time -> must not trigger stall or RTF shortfall.
+    // Mid-run explicit pause of 3 s wall time -> must not trigger stall.
     tr.onPaused(wall_ns);
     wall_ns += 3'000'000'000LL;
     for (int i = 0; i < 500; ++i)
@@ -49,36 +51,187 @@ TEST(SimRunHealthTest, CleanFastForwardRunPrintsOkAndExcludesPausedTime)
     EXPECT_NE(rep.formatLine().find("SIM_RUN_HEALTH: OK "), std::string::npos);
 }
 
-TEST(SimRunHealthTest, SlowRtfDroppedScanOrSteadyStallTriggersVoid)
+TEST(SimRunHealthTest, FastForwardSlowerThanAskedIsReportedAndOk)
 {
+    // Lead rule (msg_6e0ee407801b): in fast_forward, running at 1.594x when 2.0x was asked
+    // (e.g. F1:55202 loaded rolltainer carry) gives the program MORE real time per sim second.
+    // achieved_rtf is REPORTED and never voids the run.
     SimRunHealthConfig cfg{};
-    cfg.target_rtf = 2.0;
+    cfg.sim_clock_mode  = true;
+    cfg.target_rtf      = 2.0;
+    cfg.max_allowed_rtf = 2.0;
     SimRunHealthTracker tr(cfg);
 
-    // Run at only 1.2x (< 0.90 * 2.0 = 1.8x), drop 1 LiDAR scan, and inject a 0.75 s steady stall.
+    int64_t sim_ns  = 10'000'000LL;
+    int64_t wall_ns = 1'000'000'000LL;
+    // 2 ms sim per 1.2547 ms wall -> exact 1.594x
+    for (int i = 0; i < 4000; ++i)
+    {
+        tr.onClockTick(sim_ns, wall_ns);
+        if (i % 33 == 0) tr.onLidarScan(0u, sim_ns, 0.0667);  // 15 Hz TiM571
+        sim_ns += 2'000'000LL;
+        wall_ns += 1'254'705LL;
+    }
+
+    const auto rep = tr.evaluate();
+    EXPECT_TRUE(rep.ok) << rep.formatLine();
+    EXPECT_NEAR(rep.achieved_rtf, 1.594, 0.01);
+    EXPECT_EQ(rep.reasons.find("rtf_below_target"), std::string::npos);
+    EXPECT_NE(rep.formatLine().find("SIM_RUN_HEALTH: OK target_rtf=2.00 achieved_rtf=1.594"), std::string::npos);
+}
+
+TEST(SimRunHealthTest, WallModeAt085TriggersVoidRtfBelowTarget)
+{
+    // Lead rule (msg_6e0ee407801b): 1x wall clock keeps the 0.90 floor unchanged.
+    SimRunHealthConfig cfg{};
+    cfg.sim_clock_mode = false;
+    cfg.target_rtf     = 1.0;
+    SimRunHealthTracker tr(cfg);
+
+    int64_t sim_ns  = 10'000'000LL;
+    int64_t wall_ns = 1'000'000'000LL;
+    // 2 ms sim per 2.3529 ms wall -> exact 0.85x (< 0.90)
+    for (int i = 0; i < 3000; ++i)
+    {
+        tr.onClockTick(sim_ns, wall_ns);
+        if (i % 50 == 0) tr.onLidarScan(0u, sim_ns, 0.10);
+        sim_ns += 2'000'000LL;
+        wall_ns += 2'352'941LL;
+    }
+
+    const auto rep = tr.evaluate();
+    EXPECT_FALSE(rep.ok);
+    EXPECT_NEAR(rep.achieved_rtf, 0.85, 0.01);
+    EXPECT_EQ(rep.reasons, "rtf_below_target");
+    EXPECT_NE(rep.formatLine().find("SIM_RUN_HEALTH: VOID "), std::string::npos);
+}
+
+TEST(SimRunHealthTest, FastForwardPlantedStallTriggersVoid)
+{
+    SimRunHealthConfig cfg{};
+    cfg.sim_clock_mode = true;
+    cfg.target_rtf     = 2.0;
+    SimRunHealthTracker tr(cfg);
+
     int64_t sim_ns  = 10'000'000LL;
     int64_t wall_ns = 1'000'000'000LL;
     for (int i = 0; i < 3000; ++i)
     {
         if (i == 2000) wall_ns += 750'000'000LL;  // 0.75 s steady stall at sim 4.0 s
         tr.onClockTick(sim_ns, wall_ns);
-        if (i % 50 == 0 && i != 1000 && i != 1050) tr.onLidarScan(0u, sim_ns, 0.10);
+        if (i % 50 == 0) tr.onLidarScan(0u, sim_ns, 0.10);
         sim_ns += 2'000'000LL;
-        wall_ns += 1'666'667LL;  // 1.2x
+        wall_ns += 1'250'000LL;  // 1.6x
     }
 
     const auto rep = tr.evaluate();
     EXPECT_FALSE(rep.ok);
-    EXPECT_NE(rep.reasons.find("rtf_below_target"), std::string::npos);
-    EXPECT_NE(rep.reasons.find("lidar_dropped"), std::string::npos);
-    EXPECT_NE(rep.reasons.find("steady_clock_stall"), std::string::npos);
-    EXPECT_NE(rep.formatLine().find("SIM_RUN_HEALTH: VOID "), std::string::npos);
+    EXPECT_EQ(rep.reasons, "steady_clock_stall");
+    EXPECT_GE(rep.steady_max_wall_stall_s, 0.74);
+}
+
+TEST(SimRunHealthTest, FastForwardPlantedDroppedScanTriggersVoid)
+{
+    SimRunHealthConfig cfg{};
+    cfg.sim_clock_mode = true;
+    cfg.target_rtf     = 2.0;
+    SimRunHealthTracker tr(cfg);
+
+    int64_t sim_ns  = 10'000'000LL;
+    int64_t wall_ns = 1'000'000'000LL;
+    for (int i = 0; i < 3000; ++i)
+    {
+        tr.onClockTick(sim_ns, wall_ns);
+        if (i % 50 == 0 && i != 1000 && i != 1050) tr.onLidarScan(0u, sim_ns, 0.10);  // 0.30 s gap > 2.2 * 0.10
+        sim_ns += 2'000'000LL;
+        wall_ns += 1'250'000LL;  // 1.6x
+    }
+
+    const auto rep = tr.evaluate();
+    EXPECT_FALSE(rep.ok);
+    EXPECT_EQ(rep.reasons, "lidar_dropped");
+    EXPECT_EQ(rep.lidar_dropped_scans, 1u);
+}
+
+TEST(SimRunHealthTest, FastForwardAboveProvenSpeedTriggersVoid)
+{
+    // Case A: asked target_rtf (2.5) exceeds proven ceiling (2.0) even if machine runs at 1.9x.
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode  = true;
+        cfg.target_rtf      = 2.5;
+        cfg.max_allowed_rtf = 2.0;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        for (int i = 0; i < 2000; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += 1'052'631LL;  // 1.9x
+        }
+        const auto rep = tr.evaluate();
+        EXPECT_FALSE(rep.ok);
+        EXPECT_EQ(rep.reasons, "rtf_above_proven");
+        EXPECT_NE(rep.formatLine().find("max_proven_rtf=2.00"), std::string::npos);
+    }
+
+    // Case B: unthrottled (target_rtf=0) achieving 2.6x exceeds proven ceiling (2.0 * 1.05 = 2.10).
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode  = true;
+        cfg.target_rtf      = 0.0;
+        cfg.max_allowed_rtf = 2.0;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        for (int i = 0; i < 2500; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += 769'231LL;  // 2.6x
+        }
+        const auto rep = tr.evaluate();
+        EXPECT_FALSE(rep.ok);
+        EXPECT_EQ(rep.reasons, "rtf_above_proven");
+    }
+}
+
+TEST(SimRunHealthTest, FastForwardBackwardClockSensorAndLateFramesStillVoid)
+{
+    SimRunHealthConfig cfg{};
+    cfg.sim_clock_mode = true;
+    cfg.target_rtf     = 2.0;
+    SimRunHealthTracker tr(cfg);
+
+    int64_t sim_ns  = 10'000'000LL;
+    int64_t wall_ns = 1'000'000'000LL;
+    for (int i = 0; i < 2000; ++i)
+    {
+        tr.onClockTick(sim_ns, wall_ns);
+        sim_ns += 2'000'000LL;
+        wall_ns += 1'000'000LL;
+    }
+    tr.onClockTick(sim_ns - 50'000'000LL, wall_ns + 1'000'000LL);
+    tr.onSensorStamp(1'000'000'000LL, 1'100'000'000LL);
+    tr.onCameraFrame(sim_ns, sim_ns - 200'000'000LL, true);
+    tr.onDepthFrame(sim_ns, sim_ns - 250'000'000LL, true);
+
+    const auto rep = tr.evaluate();
+    EXPECT_FALSE(rep.ok);
+    EXPECT_NE(rep.reasons.find("backward_clock"), std::string::npos);
+    EXPECT_NE(rep.reasons.find("backward_sensor"), std::string::npos);
+    EXPECT_NE(rep.reasons.find("late_camera"), std::string::npos);
+    EXPECT_NE(rep.reasons.find("late_depth"), std::string::npos);
 }
 
 TEST(SimRunHealthTest, StartupShaderStallIsSeparatedFromSteadyStall)
 {
     SimRunHealthConfig cfg{};
-    cfg.target_rtf = 0.0;  // unthrottled max speed
+    cfg.sim_clock_mode = true;
+    cfg.target_rtf     = 0.0;
     SimRunHealthTracker tr(cfg);
 
     int64_t sim_ns  = 10'000'000LL;

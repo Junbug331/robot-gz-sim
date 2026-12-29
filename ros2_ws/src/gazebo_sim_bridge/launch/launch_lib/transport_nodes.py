@@ -122,6 +122,7 @@ def build_gzs1_link_bridge_node(
         "lockstep_enabled": lockstep_enabled,
         "wait_for_unpause": wait_for_unpause,
         "target_real_time_factor": target_rtf_bridge,
+        "max_allowed_rtf": float(sensor_opts.get("max_allowed_rtf", 0.0) or 0.0),
         "lidar_nominal_period_s": lidar_nom_period_s,
         "world_name": str(sensor_opts.get("world_name", "default") or "default"),
         "step_dt_ns": int(sensor_opts.get("step_dt_ns", 1000000)),
@@ -256,6 +257,11 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
             "sim_speed",
             default_value="",
             description="Target real_time_factor for clock_mode:=fast_forward (0 = unthrottled max CPU speed; empty = 0 in fast_forward/lockstep).",
+        ),
+        DeclareLaunchArgument(
+            "max_allowed_rtf",
+            default_value="0.0",
+            description="Optional proven max speed ceiling for SIM_RUN_HEALTH (0 = unset; > 0 voids runs asking or achieving above proven).",
         ),
         DeclareLaunchArgument(
             "step_dt_ns",

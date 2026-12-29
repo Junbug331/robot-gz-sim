@@ -80,7 +80,8 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     use_sim_time_clock_         = declare_parameter<bool>("use_sim_time_clock", false);
     lockstep_enabled_           = declare_parameter<bool>("lockstep_enabled", false);
     wait_for_unpause_           = declare_parameter<bool>("wait_for_unpause", false);
-    const double target_rtf_p   = declare_parameter<double>("target_real_time_factor", use_sim_time_clock_ ? 0.0 : 1.0);
+    const double target_rtf_p      = declare_parameter<double>("target_real_time_factor", use_sim_time_clock_ ? 0.0 : 1.0);
+    const double max_allowed_rtf_p = declare_parameter<double>("max_allowed_rtf", 0.0);
     lidar_nominal_period_s_     = declare_parameter<double>("lidar_nominal_period_s", 0.10);
     world_name_                 = declare_parameter<std::string>("world_name", "default");
     const int64_t raw_step_dt   = declare_parameter<int64_t>("step_dt_ns", 1000000LL);
@@ -93,7 +94,9 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
     {
         gazebo_sim::SimRunHealthConfig hcfg{};
-        hcfg.target_rtf = (std::isfinite(target_rtf_p) && target_rtf_p >= 0.0) ? target_rtf_p : (use_sim_time_clock_ ? 0.0 : 1.0);
+        hcfg.sim_clock_mode  = use_sim_time_clock_;
+        hcfg.target_rtf      = (std::isfinite(target_rtf_p) && target_rtf_p >= 0.0) ? target_rtf_p : (use_sim_time_clock_ ? 0.0 : 1.0);
+        hcfg.max_allowed_rtf = (std::isfinite(max_allowed_rtf_p) && max_allowed_rtf_p > 0.0) ? max_allowed_rtf_p : 0.0;
         if (lockstep_enabled_) hcfg.target_rtf = 0.0;
         std::lock_guard<std::mutex> hlock(health_mtx_);
         run_health_.configure(hcfg);

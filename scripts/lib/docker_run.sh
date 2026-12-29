@@ -303,6 +303,9 @@ assemble_docker_run_args() {
         if [ "${WAIT_FOR_UNPAUSE:-0}" -eq 1 ] && ! _has_extra_launch_arg wait_for_unpause; then
             DOCKER_ARGS+=("wait_for_unpause:=true")
         fi
+        if [ -n "${MAX_PROVEN_SPEED:-}" ] && ! _has_extra_launch_arg max_allowed_rtf; then
+            DOCKER_ARGS+=("max_allowed_rtf:=${MAX_PROVEN_SPEED}")
+        fi
         if [ -z "$FLEET_YAML" ] && ! _has_extra_launch_arg sim_slot; then
             DOCKER_ARGS+=("sim_slot:=${SIM_SLOT}")
         fi
@@ -332,6 +335,9 @@ assemble_docker_run_args() {
         fi
         if [ "${WAIT_FOR_UNPAUSE:-0}" -eq 1 ] && ! _has_extra_launch_arg wait_for_unpause; then
             DOCKER_ARGS+=("wait_for_unpause:=true")
+        fi
+        if [ -n "${MAX_PROVEN_SPEED:-}" ] && ! _has_extra_launch_arg max_allowed_rtf; then
+            DOCKER_ARGS+=("max_allowed_rtf:=${MAX_PROVEN_SPEED}")
         fi
         if [ -z "$FLEET_YAML" ] && ! _has_extra_launch_arg sim_slot; then
             DOCKER_ARGS+=("sim_slot:=${SIM_SLOT}")
