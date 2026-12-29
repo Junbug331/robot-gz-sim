@@ -382,82 +382,131 @@ def occluder_rack_model_xml(cx: float, cy: float, length_x: float = 3.20, width_
 
 
 def varied_corridor_lighting_xml() -> tuple[str, str]:
-    """Spatially varied corridor lighting (warm lamps, cool daylight window spills, dark shadow bays).
+    """Aperiodic spatially varied corridor lighting (warm lamps, dark bays, bright cool daylight glass doors,
+    and cool shaded hall) calibrated against real 12-28 corridor recordings with delayed AE/AWB.
 
     Opt-in (--lighting varied) for testing camera AE/AWB and clothing appearance drift along a 14 m walk
     without modifying any default uniform-lighting scene.
     """
     scene_and_lights = """    <scene>
-      <ambient>0.14 0.14 0.16 1</ambient>
-      <background>0.26 0.29 0.33 1</background>
+      <ambient>0.04 0.04 0.05 1</ambient>
+      <background>0.20 0.23 0.28 1</background>
       <grid>false</grid>
     </scene>
 
     <light type="directional" name="sun">
-      <cast_shadows>true</cast_shadows>
+      <cast_shadows>false</cast_shadows>
       <pose>6 0 14 0 0 0</pose>
-      <diffuse>0.20 0.21 0.24 1</diffuse>
-      <specular>0.05 0.05 0.05 1</specular>
+      <diffuse>0.05 0.05 0.06 1</diffuse>
+      <specular>0.01 0.01 0.01 1</specular>
       <direction>-0.35 0.25 -0.90</direction>
     </light>
-    <light type="point" name="warm_lamp_1">
+    <!-- Zone 1 (x=0.8..5.2 m): crisp alternating warm-amber / dim-shadow / gold-yellow ceiling spots (~1.5 m scale) -->
+    <light type="spot" name="spot_warm_1">
       <cast_shadows>false</cast_shadows>
-      <pose>1.20 -0.40 3.10 0 0 0</pose>
-      <diffuse>1.25 0.90 0.46 1</diffuse>
-      <specular>0.12 0.10 0.06 1</specular>
-      <attenuation><range>6.5</range><constant>0.25</constant><linear>0.22</linear><quadratic>0.08</quadratic></attenuation>
+      <pose>1.30 0.00 2.75 0 0 0</pose>
+      <intensity>4.2</intensity>
+      <diffuse>1.00 0.42 0.08 1</diffuse>
+      <specular>0.12 0.05 0.02 1</specular>
+      <attenuation><range>4.5</range><constant>0.10</constant><linear>0.30</linear><quadratic>0.18</quadratic></attenuation>
+      <direction>0 0 -1</direction>
+      <spot><inner_angle>0.35</inner_angle><outer_angle>0.75</outer_angle><falloff>2.0</falloff></spot>
     </light>
-    <light type="point" name="cool_window_1">
+    <light type="spot" name="spot_cool_gap_1">
       <cast_shadows>false</cast_shadows>
-      <pose>5.80 3.60 2.20 0 0 0</pose>
-      <diffuse>0.85 1.15 1.55 1</diffuse>
-      <specular>0.14 0.16 0.20 1</specular>
-      <attenuation><range>8.5</range><constant>0.22</constant><linear>0.16</linear><quadratic>0.05</quadratic></attenuation>
+      <pose>2.95 0.90 2.40 0 0 0</pose>
+      <intensity>2.0</intensity>
+      <diffuse>0.40 0.58 0.95 1</diffuse>
+      <specular>0.06 0.08 0.12 1</specular>
+      <attenuation><range>3.6</range><constant>0.15</constant><linear>0.40</linear><quadratic>0.22</quadratic></attenuation>
+      <direction>0 -0.35 -0.94</direction>
+      <spot><inner_angle>0.30</inner_angle><outer_angle>0.70</outer_angle><falloff>2.0</falloff></spot>
     </light>
-    <light type="point" name="warm_lamp_2">
+    <light type="spot" name="spot_warm_2">
       <cast_shadows>false</cast_shadows>
-      <pose>9.20 -0.60 3.00 0 0 0</pose>
-      <diffuse>1.40 0.78 0.34 1</diffuse>
-      <specular>0.12 0.08 0.04 1</specular>
-      <attenuation><range>6.0</range><constant>0.25</constant><linear>0.24</linear><quadratic>0.09</quadratic></attenuation>
+      <pose>4.50 -0.20 2.70 0 0 0</pose>
+      <intensity>4.5</intensity>
+      <diffuse>1.00 0.68 0.18 1</diffuse>
+      <specular>0.12 0.08 0.03 1</specular>
+      <attenuation><range>4.2</range><constant>0.10</constant><linear>0.32</linear><quadratic>0.18</quadratic></attenuation>
+      <direction>0 0 -1</direction>
+      <spot><inner_angle>0.32</inner_angle><outer_angle>0.72</outer_angle><falloff>2.0</falloff></spot>
     </light>
-    <light type="point" name="cool_window_2">
+    <!-- Zone 2 (x=6.0..10.2 m): bright daylight glass-door beam (+Y) -> neutral shadow -> bright neutral-green spot -->
+    <light type="spot" name="spot_daylight_win_1">
       <cast_shadows>false</cast_shadows>
-      <pose>13.80 -3.60 2.20 0 0 0</pose>
-      <diffuse>0.80 1.18 1.60 1</diffuse>
-      <specular>0.14 0.16 0.20 1</specular>
-      <attenuation><range>8.5</range><constant>0.22</constant><linear>0.16</linear><quadratic>0.05</quadratic></attenuation>
+      <pose>6.50 1.80 2.30 0 0 0</pose>
+      <intensity>5.2</intensity>
+      <diffuse>0.32 0.72 1.00 1</diffuse>
+      <specular>0.18 0.22 0.28 1</specular>
+      <attenuation><range>5.2</range><constant>0.08</constant><linear>0.24</linear><quadratic>0.12</quadratic></attenuation>
+      <direction>0 -0.58 -0.81</direction>
+      <spot><inner_angle>0.38</inner_angle><outer_angle>0.78</outer_angle><falloff>1.8</falloff></spot>
     </light>
-    <light type="point" name="warm_lamp_3">
+    <light type="spot" name="spot_green_fl_2">
       <cast_shadows>false</cast_shadows>
-      <pose>17.20 0.40 3.10 0 0 0</pose>
-      <diffuse>1.30 0.85 0.42 1</diffuse>
-      <specular>0.10 0.08 0.05 1</specular>
-      <attenuation><range>6.5</range><constant>0.25</constant><linear>0.22</linear><quadratic>0.08</quadratic></attenuation>
+      <pose>8.60 0.00 2.70 0 0 0</pose>
+      <intensity>3.8</intensity>
+      <diffuse>0.55 1.00 0.62 1</diffuse>
+      <specular>0.10 0.14 0.10 1</specular>
+      <attenuation><range>4.0</range><constant>0.12</constant><linear>0.35</linear><quadratic>0.18</quadratic></attenuation>
+      <direction>0 0 -1</direction>
+      <spot><inner_angle>0.30</inner_angle><outer_angle>0.68</outer_angle><falloff>2.2</falloff></spot>
+    </light>
+    <!-- Zone 3 (x=10.4..16.5 m): dark rack shadow -> cyan daylight exit door -> cool violet shaded bay -->
+    <light type="spot" name="spot_cyan_exit">
+      <cast_shadows>false</cast_shadows>
+      <pose>11.60 -1.70 2.25 0 0 0</pose>
+      <intensity>4.6</intensity>
+      <diffuse>0.14 0.65 1.00 1</diffuse>
+      <specular>0.12 0.18 0.24 1</specular>
+      <attenuation><range>4.8</range><constant>0.09</constant><linear>0.28</linear><quadratic>0.14</quadratic></attenuation>
+      <direction>0 0.56 -0.83</direction>
+      <spot><inner_angle>0.34</inner_angle><outer_angle>0.74</outer_angle><falloff>2.0</falloff></spot>
+    </light>
+    <light type="spot" name="spot_violet_bay">
+      <cast_shadows>false</cast_shadows>
+      <pose>13.80 0.20 2.70 0 0 0</pose>
+      <intensity>3.4</intensity>
+      <diffuse>0.55 0.36 1.00 1</diffuse>
+      <specular>0.08 0.06 0.14 1</specular>
+      <attenuation><range>4.2</range><constant>0.12</constant><linear>0.34</linear><quadratic>0.18</quadratic></attenuation>
+      <direction>0 0 -1</direction>
+      <spot><inner_angle>0.32</inner_angle><outer_angle>0.72</outer_angle><falloff>2.0</falloff></spot>
+    </light>
+    <light type="spot" name="spot_dim_end">
+      <cast_shadows>false</cast_shadows>
+      <pose>15.90 -0.40 2.75 0 0 0</pose>
+      <intensity>2.6</intensity>
+      <diffuse>0.90 0.52 0.72 1</diffuse>
+      <specular>0.06 0.05 0.08 1</specular>
+      <attenuation><range>4.2</range><constant>0.14</constant><linear>0.35</linear><quadratic>0.18</quadratic></attenuation>
+      <direction>0 0 -1</direction>
+      <spot><inner_angle>0.34</inner_angle><outer_angle>0.74</outer_angle><falloff>2.0</falloff></spot>
     </light>"""
     window_and_baffles = """
     <model name="varied_corridor_windows_and_baffles">
       <static>true</static>
       <link name="fixtures">
         <visual name="glass_window_left_vis">
-          <pose>5.80 5.42 1.80 0 0 0</pose>
+          <pose>6.40 5.42 1.80 0 0 0</pose>
           <geometry><box><size>3.40 0.04 2.60</size></box></geometry>
-          <material><ambient>0.85 0.93 1.00 1</ambient><diffuse>0.90 0.96 1.00 1</diffuse><emissive>0.75 0.86 1.00 1</emissive></material>
+          <material><ambient>0.85 0.93 1.00 1</ambient><diffuse>0.90 0.96 1.00 1</diffuse><emissive>0.80 0.90 1.00 1</emissive></material>
         </visual>
         <visual name="glass_window_right_vis">
-          <pose>13.80 -5.42 1.80 0 0 0</pose>
+          <pose>12.80 -5.42 1.80 0 0 0</pose>
           <geometry><box><size>3.40 0.04 2.60</size></box></geometry>
-          <material><ambient>0.85 0.93 1.00 1</ambient><diffuse>0.90 0.96 1.00 1</diffuse><emissive>0.75 0.86 1.00 1</emissive></material>
+          <material><ambient>0.75 0.90 1.00 1</ambient><diffuse>0.80 0.94 1.00 1</diffuse><emissive>0.70 0.88 1.00 1</emissive></material>
         </visual>
         <visual name="shadow_baffle_1_vis">
-          <pose>3.60 0.0 2.95 0 0 0</pose>
-          <geometry><box><size>1.40 9.60 0.18</size></box></geometry>
-          <material><ambient>0.18 0.19 0.21 1</ambient><diffuse>0.22 0.23 0.26 1</diffuse></material>
+          <pose>2.50 0.0 2.95 0 0 0</pose>
+          <geometry><box><size>1.20 9.60 0.18</size></box></geometry>
+          <material><ambient>0.14 0.15 0.17 1</ambient><diffuse>0.18 0.19 0.22 1</diffuse></material>
         </visual>
         <visual name="shadow_baffle_2_vis">
-          <pose>11.50 0.0 2.95 0 0 0</pose>
+          <pose>11.00 0.0 2.95 0 0 0</pose>
           <geometry><box><size>1.60 9.60 0.18</size></box></geometry>
-          <material><ambient>0.18 0.19 0.21 1</ambient><diffuse>0.22 0.23 0.26 1</diffuse></material>
+          <material><ambient>0.14 0.15 0.17 1</ambient><diffuse>0.18 0.19 0.22 1</diffuse></material>
         </visual>
       </link>
     </model>
@@ -525,10 +574,11 @@ class SceneWriter:
             "<pose>%.4f %.4f 0.000 0 0 %.4f</pose>" % (x, y, yaw),
             m,
         )
-        # Reduce bystander truth/clearance CPU overhead (target_worker stays 50 Hz with full body clearances)
-        # and inject exact walk/stand period tags so diverse Fuel rigs animate at their native stride period.
+        # Reduce bystander DART/truth/clearance CPU overhead (target_worker stays 100 Hz / 50 Hz truth with
+        # full body clearances) while keeping bystander visual motion synchronized with the 30 Hz camera.
         bystander_opts = (
             "<truth_role>bystander</truth_role>\n"
+            "        <update_rate_hz>30.0</update_rate_hz>\n"
             "        <truth_rate_hz>20.0</truth_rate_hz>\n"
             "        <publish_body_clearance>false</publish_body_clearance>\n"
             f"        <actor_walk_period_s>{walk_p:.6f}</actor_walk_period_s>\n"
