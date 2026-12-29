@@ -132,6 +132,8 @@ private:
     void collectRobotObstacles(const gz::sim::EntityComponentManager &ecm);
     void onKinematicToggle(const gz::msgs::Boolean &msg);
     void applyPendingKinematicToggle(gz::sim::EntityComponentManager &ecm);
+    void onTriggerArm(const gz::msgs::Boolean &msg);
+    void applyPendingTriggerArm();
     void syncPairedActorLookup(const gz::sim::EntityComponentManager &ecm);
     void applyActorSync(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm, bool force);
     void applySample(const WalkingPersonSample &s, gz::sim::EntityComponentManager &ecm, bool force);
@@ -170,8 +172,9 @@ private:
     bool            has_last_actor_anim_          = false;
     std::string     last_actor_anim_;
 
-    bool                           publish_truth_          = false;
-    bool                           publish_body_clearance_ = true;
+    bool                           publish_truth_              = false;
+    bool                           publish_body_clearance_     = true;
+    double                         body_clearance_max_range_m_ = 0.0;
     std::string                    truth_id_;
     std::string                    truth_role_{"person"};
     std::string                    truth_topic_{"/gazebo_sim/person_truth"};
@@ -220,6 +223,11 @@ private:
     std::mutex                   toggle_mutex_;
     bool                         has_pending_kinematic_ = false;
     bool                         pending_kinematic_     = true;
+    std::string                  trigger_arm_topic_;
+    bool                         has_pending_arm_       = false;
+    bool                         pending_arm_           = true;
+    bool                         has_initial_yaw_       = false;
+    double                       initial_yaw_rad_       = 0.0;
     gz::transport::Node          node_;
 };
 

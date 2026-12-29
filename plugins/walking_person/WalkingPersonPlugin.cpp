@@ -106,6 +106,21 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     cfg.trigger_hold_s          = sdf->Get<double>("trigger_hold_s", cfg.trigger_hold_s).first;
     cfg.trigger_distance_m      = sdf->Get<double>("trigger_distance_m", cfg.trigger_distance_m).first;
     cfg.trigger_line_is_segment = sdf->Get<bool>("trigger_line_is_segment", cfg.trigger_line_is_segment).first;
+    cfg.trigger_line_crossing   = sdf->Get<bool>("trigger_line_crossing", cfg.trigger_line_crossing).first;
+    cfg.trigger_min_sim_s       = sdf->Get<double>("trigger_min_sim_s", cfg.trigger_min_sim_s).first;
+    cfg.preserve_yaw            = sdf->Get<bool>("preserve_yaw", cfg.preserve_yaw).first;
+    if (sdf->HasElement("trigger_line_side"))
+    {
+        std::string side_tok = sdf->Get<std::string>("trigger_line_side", "any").first;
+        std::transform(side_tok.begin(), side_tok.end(), side_tok.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (side_tok == "positive" || side_tok == "left" || side_tok == "+1")
+            cfg.trigger_line_cross_dir = 1;
+        else if (side_tok == "negative" || side_tok == "right" || side_tok == "-1")
+            cfg.trigger_line_cross_dir = -1;
+        else
+            cfg.trigger_line_cross_dir = 0;
+    }
     if (sdf->HasElement("trigger_point_xy"))
     {
         const std::string raw = sdf->Get<std::string>("trigger_point_xy", "").first;
@@ -213,8 +228,11 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
     has_last_actor_anim_     = false;
     last_actor_anim_.clear();
 
-    publish_truth_          = sdf->Get<bool>("publish_truth", cfg.stop_on_robot_ahead).first;
-    publish_body_clearance_ = sdf->Get<bool>("publish_body_clearance", true).first;
+    publish_truth_              = sdf->Get<bool>("publish_truth", cfg.stop_on_robot_ahead).first;
+    publish_body_clearance_     = sdf->Get<bool>("publish_body_clearance", true).first;
+    body_clearance_max_range_m_ = sdf->Get<double>("body_clearance_max_range_m", 0.0).first;
+    if (!std::isfinite(body_clearance_max_range_m_) || body_clearance_max_range_m_ < 0.0)
+        body_clearance_max_range_m_ = 0.0;
     truth_id_               = sdf->Get<std::string>("truth_id", model_name_).first;
     if (truth_id_.empty()) truth_id_ = model_name_;
     truth_role_             = sdf->Get<std::string>("truth_role", "person").first;
@@ -242,6 +260,18 @@ void WalkingPersonPlugin::Configure(const gz::sim::Entity &entity,
             initial_kinematic_ = initial.value_or(true);
         }
         node_.Subscribe(kinematic_toggle_topic_, &WalkingPersonPlugin::onKinematicToggle, this);
+    }
+    trigger_arm_topic_ = sdf->Get<std::string>("trigger_arm_topic", "").first;
+    if (!trigger_arm_topic_.empty())
+    {
+        yield_controller_.setInitialTriggerArmed(false);
+        node_.Subscribe(trigger_arm_topic_, &WalkingPersonPlugin::onTriggerArm, this);
+    }
+    if (cfg_.preserve_yaw)
+    {
+        const auto init_p = gz::sim::worldPose(model_.Entity(), ecm);
+        initial_yaw_rad_  = init_p.Rot().Yaw();
+        has_initial_yaw_  = std::isfinite(initial_yaw_rad_);
     }
 
     sim_time_s_              = 0.0;
@@ -334,6 +364,7 @@ void WalkingPersonPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::En
 {
     if (!configured_) return;
     applyPendingKinematicToggle(ecm);
+    applyPendingTriggerArm();
     syncPairedActorLookup(ecm);
     if (reactive_mode_ || (publish_truth_ && publish_body_clearance_)) syncTrackedRobots(ecm);
     if (info.paused) return;
@@ -358,6 +389,11 @@ void WalkingPersonPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::En
         last_step_sim_s_         = sim_time_s_;
         const bool was_triggered = yield_controller_.triggered();
         sample                   = yield_controller_.step(step_dt_s, robot_scratch_);
+        if (!was_triggered && yield_controller_.triggered())
+        {
+            // Publish person_truth on the exact 1 ms simulation tick the trigger latches.
+            force_next_truth_ = true;
+        }
         if (!was_triggered && yield_controller_.triggered() && !trigger_logged_)
         {
             trigger_logged_ = true;
@@ -721,9 +757,19 @@ WalkingPersonPlugin::BodyPartClearances WalkingPersonPlugin::computeBodyPartClea
     double min_legs  = std::numeric_limits<double>::infinity();
     double min_arms  = std::numeric_limits<double>::infinity();
 
+    const gz::math::Pose3d world_T_person = gz::sim::worldPose(model_.Entity(), ecm);
+    const double           max_range_sq   =
+        (body_clearance_max_range_m_ > 0.0) ? (body_clearance_max_range_m_ * body_clearance_max_range_m_) : 0.0;
+
     for (auto &tracked : tracked_robot_entities_)
     {
         const gz::math::Pose3d world_T_robot = gz::sim::worldPose(tracked.entity, ecm);
+        if (max_range_sq > 0.0)
+        {
+            const double dx = world_T_robot.Pos().X() - world_T_person.Pos().X();
+            const double dy = world_T_robot.Pos().Y() - world_T_person.Pos().Y();
+            if (dx * dx + dy * dy > max_range_sq) continue;
+        }
         RobotObstacle2D        obs{};
         obs.world_t_robot_x_m   = world_T_robot.Pos().X();
         obs.world_t_robot_y_m   = world_T_robot.Pos().Y();
@@ -925,6 +971,26 @@ void WalkingPersonPlugin::applyPendingKinematicToggle(gz::sim::EntityComponentMa
                  model_.Name(ecm), desired, model_links_.size());
 }
 
+void WalkingPersonPlugin::onTriggerArm(const gz::msgs::Boolean &msg)
+{
+    std::lock_guard<std::mutex> lock(toggle_mutex_);
+    pending_arm_     = msg.data();
+    has_pending_arm_ = true;
+}
+
+void WalkingPersonPlugin::applyPendingTriggerArm()
+{
+    bool desired = true;
+    {
+        std::lock_guard<std::mutex> lock(toggle_mutex_);
+        if (!has_pending_arm_) return;
+        desired          = pending_arm_;
+        has_pending_arm_ = false;
+    }
+    yield_controller_.setTriggerArmed(desired);
+    spdlog::info("[Gazebo/WalkingPerson] model={} trigger_armed={}", model_name_, desired);
+}
+
 void WalkingPersonPlugin::syncPairedActorLookup(const gz::sim::EntityComponentManager &ecm)
 {
     if (!sync_paired_actor_ || actor_name_.empty() || actor_resolved_) return;
@@ -1044,20 +1110,15 @@ void WalkingPersonPlugin::applySample(const WalkingPersonSample &s,
     last_sample_     = s;
     has_last_sample_ = true;
 
-    // Anchor waist pitch around hip height (0.86 m) so feet stay planted on the floor during bend/crouch.
-    double cmd_x_m = s.x_m;
-    double cmd_y_m = s.y_m;
-    double cmd_z_m = s.z_m - s.pelvis_drop_m;
-    if (std::abs(s.torso_pitch_rad) > 1e-6)
+    // Anchor waist pitch around hip height (0.86 m) and keep rigid leg colliders clear of ground_plane during Bend/Crouch.
+    WalkingPersonSample effective_s = s;
+    if (cfg_.preserve_yaw && has_initial_yaw_)
     {
-        constexpr double kHipHeightM = 0.86;
-        const double     dx_local_m  = -kHipHeightM * std::sin(s.torso_pitch_rad);
-        const double     dz_local_m  = kHipHeightM * (1.0 - std::cos(s.torso_pitch_rad));
-        cmd_x_m += dx_local_m * std::cos(s.yaw_rad);
-        cmd_y_m += dx_local_m * std::sin(s.yaw_rad);
-        cmd_z_m += dz_local_m;
+        effective_s.yaw_rad = initial_yaw_rad_;
     }
-    const gz::math::Pose3d world_T_cmd(cmd_x_m, cmd_y_m, cmd_z_m, 0.0, s.torso_pitch_rad, s.yaw_rad);
+    const WalkingColliderPose col_pose = computeWalkingColliderPose(effective_s);
+    const gz::math::Pose3d    world_T_cmd(col_pose.x_m, col_pose.y_m, col_pose.z_m,
+                                          0.0, col_pose.torso_pitch_rad, col_pose.yaw_rad);
     model_.SetWorldPoseCmd(ecm, world_T_cmd);
     if (drifted)
     {

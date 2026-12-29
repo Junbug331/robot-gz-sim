@@ -864,5 +864,114 @@ TEST(WalkingPersonYieldTest, ActorCommandPoseHelperMatchesWalkStandAndAppliesBen
     EXPECT_NEAR(p_crouch_full.z_m, 0.62, 1e-9);
 }
 
+TEST(WalkingPersonYieldTest, SignedLineCrossingTriggerFiresWithinOneStepAndHonorsDirectionAndArming)
+{
+    WalkingPersonConfig cfg{};
+    cfg.speed_mps              = 1.0;
+    cfg.loop                   = false;
+    cfg.has_trigger_line       = true;
+    cfg.trigger_line_crossing  = true;
+    cfg.trigger_line_cross_dir = -1;  // positive -> negative side of line (-10,-1.0)->(10,-1.0), i.e. moving -Y across y=-1.0
+    cfg.trigger_line_x1_m      = -10.0;
+    cfg.trigger_line_y1_m      = -1.0;
+    cfg.trigger_line_x2_m      = 10.0;
+    cfg.trigger_line_y2_m      = -1.0;
+    cfg.trigger_robot_models   = {"lifter_amr"};
+    cfg.waypoints              = {
+        WalkingWaypoint2D{2.6, -2.4, 0.0},
+        WalkingWaypoint2D{-2.9, -2.4, 0.0},
+    };
+
+    WalkingPersonYieldController ctrl;
+    ASSERT_TRUE(ctrl.configure(cfg));
+    EXPECT_FALSE(ctrl.triggered());
+
+    // Robot drives at 0.5 m/s in -Y from y=0.0 toward crossing at y=-2.4; mark is at y=-1.0 (1.40 m before crossing).
+    RobotObstacle2D robot{};
+    robot.model_name = "lifter_amr";
+    robot.world_t_robot_x_m = -0.3;
+    robot.world_t_robot_y_m = 0.0;
+    constexpr double kDt = 0.001;  // 1 ms simulator step
+    constexpr double kV  = 0.5;
+
+    // Test arming gate: disarm first, cross line -> must NOT fire; return, re-arm, cross -> MUST fire within 1 step (0.5 mm).
+    ctrl.setTriggerArmed(false);
+    for (int step = 0; step < 3000; ++step)
+    {
+        robot.world_t_robot_y_m = 0.0 - static_cast<double>(step) * kV * kDt;
+        const auto s = ctrl.step(kDt, {robot});
+        EXPECT_FALSE(ctrl.triggered());
+        EXPECT_DOUBLE_EQ(s.x_m, 2.6);
+    }
+
+    // Re-arm while robot moves +Y (wrong direction: negative -> positive) -> must NOT fire.
+    ctrl.setTriggerArmed(true);
+    for (int step = 0; step < 3000; ++step)
+    {
+        robot.world_t_robot_y_m = -1.5 + static_cast<double>(step) * kV * kDt;
+        ctrl.step(kDt, {robot});
+        EXPECT_FALSE(ctrl.triggered());
+    }
+
+    // Now drive -Y at 0.5 m/s across y=-1.0 -> must fire on the EXACT 1 ms step crossing y=-1.0.
+    double trig_robot_y = 999.0;
+    for (int step = 0; step < 3000; ++step)
+    {
+        robot.world_t_robot_y_m = 0.0 - static_cast<double>(step) * kV * kDt;
+        const auto s = ctrl.step(kDt, {robot});
+        if (ctrl.triggered())
+        {
+            trig_robot_y = robot.world_t_robot_y_m;
+            EXPECT_LT(s.x_m, 2.6);  // person already stepped on the trigger tick
+            break;
+        }
+    }
+    EXPECT_TRUE(ctrl.triggered());
+    EXPECT_NEAR(trig_robot_y, -1.0, kV * kDt + 1e-9);
+}
+
+TEST(WalkingPersonYieldTest, ColliderPoseKeepsRigidLegsClearOfFloorDuringBendAndCrouch)
+{
+    constexpr double kHipH = 0.86;
+    constexpr double kLegL = 0.84;
+    constexpr double kLegR = 0.065;
+
+    auto legBottomZ = [&](const WalkingPersonSample &s) {
+        const auto p = computeWalkingColliderPose(s, kHipH, kLegL, kLegR, 0.015);
+        // Hip world Z = root_z + hip_h * cos(torso_pitch)
+        const double hip_z = p.z_m + kHipH * std::cos(p.torso_pitch_rad);
+        const double tilt = std::max(std::abs(p.torso_pitch_rad + s.left_hip_rad),
+                                     std::abs(p.torso_pitch_rad + s.right_hip_rad));
+        return hip_z - (kLegL * std::cos(tilt) + kLegR * std::sin(tilt));
+    };
+
+    // Upright Stand: exact +0.020 m clearance (unmodified).
+    WalkingPersonSample stand{};
+    stand.z_m = 0.0;
+    EXPECT_NEAR(legBottomZ(stand), 0.020, 1e-6);
+
+    // Full Bend (pelvis_drop_m = 0.05, torso_pitch = +1.18, hip = -1.18): stays >= +0.015 m clear!
+    WalkingPersonSample bend{};
+    bend.z_m = 0.0;
+    bend.posture = WalkingPosture::Bend;
+    bend.posture_progress = 1.0;
+    bend.pelvis_drop_m = 0.05;
+    bend.torso_pitch_rad = 1.18;
+    bend.left_hip_rad = -1.18;
+    bend.right_hip_rad = -1.18;
+    EXPECT_GE(legBottomZ(bend), 0.0149);
+
+    // Full Crouch (pelvis_drop_m = 0.42, torso_pitch = +0.48, hip = -0.65): stays >= +0.015 m clear!
+    WalkingPersonSample crouch{};
+    crouch.z_m = 0.0;
+    crouch.posture = WalkingPosture::Crouch;
+    crouch.posture_progress = 1.0;
+    crouch.pelvis_drop_m = 0.42;
+    crouch.torso_pitch_rad = 0.48;
+    crouch.left_hip_rad = -0.65;
+    crouch.right_hip_rad = -0.65;
+    EXPECT_GE(legBottomZ(crouch), 0.0149);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

@@ -5,6 +5,8 @@
 
 #include "gazebo_sim_policy/WalkingPersonTrajectoryCore.h"
 
+#include <unordered_map>
+
 namespace gazebo_sim
 {
 
@@ -59,6 +61,8 @@ public:
     double totalPeriodSec() const { return trajectory_.totalPeriodSec(); }
     WalkingYieldState yieldState() const { return yield_state_; }
     bool triggered() const { return triggered_; }
+    bool triggerArmed() const { return trigger_armed_; }
+    void setTriggerArmed(bool armed) noexcept { trigger_armed_ = armed; }
     const WalkingPersonTriggerRecord &triggerRecord() const { return trigger_record_; }
     const WalkingPersonTriggerRecord &firstStepRecord() const { return first_step_record_; }
     double lateralOffsetMeters() const { return lateral_offset_m_; }
@@ -76,7 +80,9 @@ public:
         gait_dist_m_ = 0.0;
         yield_state_ = WalkingYieldState::Nominal;
         triggered_ = !hasWalkingPersonEventTrigger(cfg_);
+        trigger_armed_ = initial_trigger_armed_;
         trigger_hold_elapsed_s_ = 0.0;
+        prev_line_sides_.clear();
         trigger_record_ = WalkingPersonTriggerRecord{};
         first_step_record_ = WalkingPersonTriggerRecord{};
         last_sample_ = trajectory_.sample(0.0);
@@ -93,6 +99,12 @@ public:
             last_sample_.left_shoulder_rad = 0.0;
             last_sample_.right_shoulder_rad = 0.0;
         }
+    }
+
+    void setInitialTriggerArmed(bool armed) noexcept
+    {
+        initial_trigger_armed_ = armed;
+        trigger_armed_         = armed;
     }
 
     void setPersonBodyExtents(double front_extent_m, double half_width_m) noexcept
@@ -260,12 +272,60 @@ private:
 
     void stepSingle_(double dt_s, const std::vector<RobotObstacle2D> &robots)
     {
+        sim_time_s_ += dt_s;
         if (!triggered_)
         {
             const RobotObstacle2D *matched_obs = nullptr;
             double                 matched_dist_m = std::numeric_limits<double>::infinity();
+            const bool             min_sim_ok =
+                !(std::isfinite(cfg_.trigger_min_sim_s) && cfg_.trigger_min_sim_s > 0.0) ||
+                (sim_time_s_ + 1e-9 >= cfg_.trigger_min_sim_s);
+
             for (const auto &obs : robots)
             {
+                if (!isRobotObstacleValid(obs)) continue;
+                if (!cfg_.trigger_robot_models.empty() &&
+                    !matchesYieldRobotModelName(obs.model_name, cfg_.trigger_robot_models))
+                {
+                    continue;
+                }
+
+                bool line_crossed = true;
+                if (cfg_.trigger_line_crossing && cfg_.has_trigger_line)
+                {
+                    double seg_t = 0.0;
+                    const double cur_signed = pointToLineSignedDistance2D(
+                        obs.world_t_robot_x_m, obs.world_t_robot_y_m,
+                        cfg_.trigger_line_x1_m, cfg_.trigger_line_y1_m,
+                        cfg_.trigger_line_x2_m, cfg_.trigger_line_y2_m,
+                        &seg_t);
+                    line_crossed = false;
+                    if (std::isfinite(cur_signed))
+                    {
+                        const std::string key(obs.model_name.data(), obs.model_name.size());
+                        auto it = prev_line_sides_.find(key);
+                        if (it != prev_line_sides_.end())
+                        {
+                            const double prev_signed = it->second;
+                            const bool in_span = !cfg_.trigger_line_is_segment || (seg_t >= -1e-6 && seg_t <= 1.0 + 1e-6);
+                            const bool crossed_pos = (prev_signed < 0.0 && cur_signed >= 0.0);
+                            const bool crossed_neg = (prev_signed > 0.0 && cur_signed <= 0.0);
+                            if (in_span)
+                            {
+                                if (cfg_.trigger_line_cross_dir > 0)
+                                    line_crossed = crossed_pos;
+                                else if (cfg_.trigger_line_cross_dir < 0)
+                                    line_crossed = crossed_neg;
+                                else
+                                    line_crossed = crossed_pos || crossed_neg;
+                            }
+                        }
+                        prev_line_sides_[key] = cur_signed;
+                    }
+                }
+
+                if (!trigger_armed_ || !min_sim_ok || !line_crossed) continue;
+
                 if (robotMatchesWalkingTrigger(world_pt_person_x_m_, world_pt_person_y_m_, obs, cfg_))
                 {
                     const double d = robotTriggerTargetDistanceM(world_pt_person_x_m_, world_pt_person_y_m_, obs, cfg_);
@@ -788,7 +848,10 @@ private:
     double world_yaw_person_rad_ = 0.0;
     WalkingYieldState yield_state_ = WalkingYieldState::Nominal;
     bool triggered_ = true;
+    bool initial_trigger_armed_ = true;
+    bool trigger_armed_ = true;
     double trigger_hold_elapsed_s_ = 0.0;
+    std::unordered_map<std::string, double> prev_line_sides_;
     WalkingPersonTriggerRecord trigger_record_{};
     WalkingPersonTriggerRecord first_step_record_{};
     WalkingPersonSample last_sample_{};

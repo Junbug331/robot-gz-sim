@@ -189,6 +189,29 @@ inline double pointToLineDistance2D(double px_m,
     return std::hypot(px_m - (x1_m + t * vx), py_m - (y1_m + t * vy));
 }
 
+// Signed perpendicular distance from (px_m, py_m) to the directed line (x1, y1) -> (x2, y2).
+// Positive on the left of the directed line, negative on the right.
+inline double pointToLineSignedDistance2D(double px_m,
+                                          double py_m,
+                                          double x1_m,
+                                          double y1_m,
+                                          double x2_m,
+                                          double y2_m,
+                                          double *out_segment_t = nullptr) noexcept
+{
+    const double vx  = x2_m - x1_m;
+    const double vy  = y2_m - y1_m;
+    const double len = std::hypot(vx, vy);
+    if (!std::isfinite(len) || len <= 1e-9) return std::numeric_limits<double>::quiet_NaN();
+    const double dx = px_m - x1_m;
+    const double dy = py_m - y1_m;
+    if (out_segment_t != nullptr)
+    {
+        *out_segment_t = (dx * vx + dy * vy) / (len * len);
+    }
+    return (vx * dy - vy * dx) / len;
+}
+
 struct WalkingPersonConfig
 {
     double speed_mps         = 1.0;
@@ -247,6 +270,15 @@ struct WalkingPersonConfig
     double trigger_line_x2_m                    = 0.0;
     double trigger_line_y2_m                    = 0.0;
     bool   trigger_line_is_segment              = false;
+    // Opt-in exact 1-step line-crossing trigger (fires on the exact simulated step a robot
+    // crosses the directed line (x1,y1)->(x2,y2), with zero band-distance lead).
+    bool   trigger_line_crossing                = false;
+    // 0 = either direction, +1 = negative->positive (right->left), -1 = positive->negative (left->right).
+    int    trigger_line_cross_dir               = 0;
+    // Optional minimum simulated time [s] before any event trigger may latch.
+    double trigger_min_sim_s                    = 0.0;
+    // Optional fixed yaw: keep initial waypoint yaw while translating along waypoints.
+    bool   preserve_yaw                         = false;
     std::vector<std::string> trigger_robot_models;
     std::vector<std::string> yield_robot_models;
 };
@@ -286,6 +318,7 @@ inline bool hasDistanceTargetTrigger(const WalkingPersonConfig &cfg) noexcept
 inline bool hasWalkingPersonEventTrigger(const WalkingPersonConfig &cfg)
 {
     return hasDistanceTargetTrigger(cfg) ||
+           (cfg.trigger_line_crossing && cfg.has_trigger_line) ||
            (cfg.trigger_robot_within_m > 0.0) ||
            (cfg.trigger_robot_min_abs_yaw_rate_rad_s > 0.0) ||
            (cfg.trigger_robot_max_speed_mps > 0.0) ||
@@ -650,6 +683,54 @@ inline bool shouldRunWalkingPersonPreUpdate(double sim_time_s,
                             (sim_time_s - last_truth_pub_sim_s) >= (truth_period_s - 1e-9));
     if (truth_due) return true;
     return (sim_time_s - last_apply_sim_s) >= (min_update_dt_s - 1e-9);
+}
+
+struct WalkingColliderPose
+{
+    double x_m             = 0.0;
+    double y_m             = 0.0;
+    double z_m             = 0.0;
+    double torso_pitch_rad = 0.0;
+    double yaw_rad         = 0.0;
+};
+
+// Compute the kinematic collision-model root pose for a WalkingPersonSample while keeping rigid
+// leg cylinders (length leg_length_m, radius leg_radius_m, hung from hip_height_m) clear of
+// ground_plane (z >= s.z_m + min_leg_clearance_m) during Bend/Crouch dwells.
+// For Stand/Walk (pelvis_drop_m <= 0), returns the exact unmodified root pose.
+inline WalkingColliderPose computeWalkingColliderPose(const WalkingPersonSample &s,
+                                                      double hip_height_m        = 0.86,
+                                                      double leg_length_m        = 0.84,
+                                                      double leg_radius_m        = 0.065,
+                                                      double min_leg_clearance_m = 0.015) noexcept
+{
+    double eff_pelvis_drop_m = std::max(0.0, s.pelvis_drop_m);
+    if (eff_pelvis_drop_m > 0.0)
+    {
+        const double max_leg_tilt_rad =
+            std::max(std::abs(s.torso_pitch_rad + s.left_hip_rad),
+                     std::abs(s.torso_pitch_rad + s.right_hip_rad));
+        const double leg_reach_z_m =
+            leg_length_m * std::cos(max_leg_tilt_rad) + leg_radius_m * std::sin(max_leg_tilt_rad);
+        const double max_safe_drop_m = std::max(0.0, hip_height_m - leg_reach_z_m - min_leg_clearance_m);
+        eff_pelvis_drop_m            = std::min(eff_pelvis_drop_m, max_safe_drop_m);
+    }
+
+    WalkingColliderPose out{};
+    out.x_m             = s.x_m;
+    out.y_m             = s.y_m;
+    out.z_m             = s.z_m - eff_pelvis_drop_m;
+    out.torso_pitch_rad = s.torso_pitch_rad;
+    out.yaw_rad         = s.yaw_rad;
+    if (std::abs(s.torso_pitch_rad) > 1e-6)
+    {
+        const double dx_local_m = -hip_height_m * std::sin(s.torso_pitch_rad);
+        const double dz_local_m = hip_height_m * (1.0 - std::cos(s.torso_pitch_rad));
+        out.x_m += dx_local_m * std::cos(s.yaw_rad);
+        out.y_m += dx_local_m * std::sin(s.yaw_rad);
+        out.z_m += dz_local_m;
+    }
+    return out;
 }
 
 }  // namespace gazebo_sim
