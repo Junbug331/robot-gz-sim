@@ -593,7 +593,9 @@ void GazeboSimLinkBridge::handleSimStepRequest(const uint8_t *bytes, std::size_t
         zmq_send(clock_sync_rep_, rep_bytes.data(), rep_bytes.size(), ZMQ_DONTWAIT);
         return;
     }
-    if (!lockstep_enabled_ || !gz_node_.has_value())
+    const bool is_pause_op = (req.op == gazebo_sim::SimStepOp::Pause || req.op == gazebo_sim::SimStepOp::Unpause);
+    const bool op_allowed  = is_pause_op ? (lockstep_enabled_ || wait_for_unpause_) : lockstep_enabled_;
+    if (!op_allowed || !gz_node_.has_value())
     {
         const auto rep_bytes = gazebo_sim::encodeSimStepReply(
             buildSimStepReply(req.step_seq, gazebo_sim::SimStepStatus::NotEnabled, 0u,

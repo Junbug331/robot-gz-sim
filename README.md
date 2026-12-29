@@ -189,7 +189,7 @@ Also included: `straddle_trolley_amr` (tall dual-mast straddle carrier + lift + 
 
 ## 4.1 Fast-Forward Simulated Clock (`--clock-mode fast_forward`)
 
-Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). Use `fast_forward` (never `lockstep`) with `agent_drive` in hardware mode.
+Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). Use `fast_forward` (never `lockstep`) for real-time hardware-mode robot clients so compute latency still consumes simulated time.
 
 - **Clock stream (`26549`):** `500 Hz` in `fast_forward` (`100 Hz` in `wall`), `20 Hz` `paused=1` heartbeat while paused (including at `t = 0`), and a final `kGzs1HeaderFlagSimShutdown` (`1 << 2`) frame on clean stop.
 - **Zero-loss startup (`--wait-for-unpause`):** Holds Gazebo paused at `t = 0.000 s` until the client sends `GZST_OP_UNPAUSE` on `26594`.
@@ -212,7 +212,7 @@ Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). Use
 - **IMU & contacts:** 0.5 s sustained-rest ref-gravity lock (`SimRateScaler.h`); carried & floor rolltainer contacts emitted as `load:<part>`; Smart-Cart Gazebo collision body carries `5–13 mm` tolerance vs 6-corner `config/Smart-Cart` footprint.
 - **Pedestrian triggers & crowds:** SDF `<trigger_line_xy>` (endpoints), `<trigger_line_crossing>` (bool switch), `<trigger_line_side>`, `<trigger_arm_topic>` run on 1 ms sim time; `clearance_min_m` works on full 3-part and two-leg/single-link actors; 20 offline actors (`models/human_actor_*`) + `--lighting varied`.
 - **TB3 arm & wrist camera:** Raised ~30° Gemini 336 mount (`wrist_camera_mount:=gemini336_riser`) and launch-configurable jaw friction (`so101_jaw_mu`, default `1.8`).
-- **Live profile staging:** `stage_robot_profile.py` stages live from the active `agent_drive/config/<Robot>` + `profile_overlays.yaml`; `check_boot_footprint.py` refuses footprint or revision mismatches.
+- **Live profile staging:** `stage_robot_profile.py` stages live from the active client robot config + `profile_overlays.yaml`; `check_boot_footprint.py` refuses footprint or revision mismatches.
 
 ---
 

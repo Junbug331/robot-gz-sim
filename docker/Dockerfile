@@ -278,10 +278,12 @@ COPY --from=jetty_demo_assets /opt/jetty_demo_stage/worlds/ /opt/gazebo_sim/worl
 FROM ${RUNTIME_BASE_IMAGE} AS runtime
 
 ARG GAZEBO_SIM_GIT_SHA=unknown
+ARG GAZEBO_SIM_MODEL_FP=""
 LABEL org.opencontainers.image.source="https://github.com/Junbug331/robot-gz-sim" \
       org.opencontainers.image.version="1.0.0" \
       gazebo_sim.protocol_version="1" \
-      gazebo_sim.git_sha="${GAZEBO_SIM_GIT_SHA}"
+      gazebo_sim.git_sha="${GAZEBO_SIM_GIT_SHA}" \
+      gazebo_sim.model_fingerprints="${GAZEBO_SIM_MODEL_FP}"
 
 COPY --from=builder /opt/ros/lyrical/opt/gz_transport_vendor/lib/libgz-transport.so.15.2.0 /opt/ros/lyrical/opt/gz_transport_vendor/lib/
 COPY --from=builder /opt/gazebo_sim_install /opt/gazebo_sim_install
@@ -352,6 +354,13 @@ RUN chmod +x /usr/local/bin/gazebo_sim_entrypoint.sh \
             --write-map /opt/gazebo_sim/worlds/warehouse/jetty_demo.pcd; \
     fi \
     && (cd /opt/gazebo_sim && find models -maxdepth 2 -type f \( -name 'model.yaml' -o -name '*.urdf.xacro' \) | LC_ALL=C sort | xargs sha256sum > /opt/gazebo_sim/model_fingerprints.sha256) \
+    && if [ -n "${GAZEBO_SIM_MODEL_FP}" ]; then \
+        _actual_fp="$(awk '{printf "%s%s=%s", (NR>1?";":""), $2, $1}' /opt/gazebo_sim/model_fingerprints.sha256)"; \
+        if [ "${_actual_fp}" != "${GAZEBO_SIM_MODEL_FP}" ]; then \
+            echo "FATAL: GAZEBO_SIM_MODEL_FP build-arg mismatch against /opt/gazebo_sim/model_fingerprints.sha256" >&2; \
+            exit 1; \
+        fi; \
+    fi \
     && groupadd --gid 1234 gazebo \
     && useradd --uid 1234 --gid 1234 --create-home --shell /bin/bash gazebo \
     && chown -R 1234:1234 /opt/gazebo_sim_install /opt/gazebo_sim_ws /opt/gazebo_sim

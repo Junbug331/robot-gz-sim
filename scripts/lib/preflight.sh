@@ -116,9 +116,9 @@ check_docker_and_image() {
 run_bounded_docker_probe() {
     local phase="$1"
     shift
-    local timeout_s="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-20}"
+    local timeout_s="${GAZEBO_SIM_DOCKER_TIMEOUT_S:-45}"
     if ! [[ "$timeout_s" =~ ^[1-9][0-9]*$ ]]; then
-        timeout_s=20
+        timeout_s=45
     fi
     local probe_id="preflight_${$}_$(date +%s%N)"
     local -a extra_labels=(--label "gazebo_sim_probe_id=${probe_id}")
@@ -179,21 +179,47 @@ check_image_model_extrinsics_guard() {
     done
     [ "${#cont_files[@]}" -gt 0 ] || return 0
 
-    local img_hashes="" img_rc=0
-    set +e
-    img_hashes="$(run_bounded_docker_probe "image_model_mismatch_sha256" --entrypoint sha256sum "$IMAGE" "${cont_files[@]}")"
-    img_rc=$?
-    set -e
-    if [ "$img_rc" -eq 124 ]; then
-        exit 124
+    local img_hashes="" img_rc=0 img_fp_label=""
+    img_fp_label="$(docker image inspect --format '{{index .Config.Labels "gazebo_sim.model_fingerprints"}}' "$IMAGE" 2>/dev/null || true)"
+    if [ -n "$img_fp_label" ] && [ "$img_fp_label" != "<no value>" ]; then
+        img_hashes="$(printf '%s' "$img_fp_label" | tr ';' '\n' | awk -F= 'NF==2 && length($2)==64 {printf "%s  /opt/gazebo_sim/%s\n", $2, $1}')"
     fi
-    if [ "$img_rc" -ne 0 ]; then
-        local _err_one
-        _err_one="$(printf '%s' "$img_hashes" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
-        emit_sim_fail IMAGE_MODEL_MISMATCH "image '${IMAGE}' missing or unreadable model definition (${_err_one})"
-        echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' does not match local checkout model definitions (${_err_one})." >&2
-        echo "[run_gazebo_sim] ACTION: pass --local-assets to mount local models/ read-only, use the matching --image tag, or pass --allow-image-mismatch to bypass." >&2
-        exit 2
+    if [ -z "$img_hashes" ]; then
+        local img_id="" cache_dir="" cache_file="" tmp_cache=""
+        img_id="$(docker image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null | tr -cd '0-9a-fA-F' || true)"
+        if [ -n "$img_id" ]; then
+            local req_key=""
+            req_key="$(printf '%s\n' "${cont_files[@]}" | LC_ALL=C sort | sha256sum | cut -c1-12)"
+            cache_dir="/tmp/gazebo_sim_img_fp_cache_$(id -u)"
+            cache_file="${cache_dir}/${img_id}_${req_key}.sha256"
+            if [ -f "$cache_file" ]; then
+                img_hashes="$(cat "$cache_file" 2>/dev/null || true)"
+            fi
+        fi
+        if [ -z "$img_hashes" ]; then
+            set +e
+            img_hashes="$(run_bounded_docker_probe "image_model_mismatch_sha256" --entrypoint sha256sum "$IMAGE" "${cont_files[@]}")"
+            img_rc=$?
+            set -e
+            if [ "$img_rc" -eq 124 ]; then
+                exit 124
+            fi
+            if [ "$img_rc" -ne 0 ]; then
+                local _err_one
+                _err_one="$(printf '%s' "$img_hashes" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//')"
+                emit_sim_fail IMAGE_MODEL_MISMATCH "image '${IMAGE}' missing or unreadable model definition (${_err_one})"
+                echo "[run_gazebo_sim] REFUSED: image '${IMAGE}' does not match local checkout model definitions (${_err_one})." >&2
+                echo "[run_gazebo_sim] ACTION: pass --local-assets to mount local models/ read-only, use the matching --image tag, or pass --allow-image-mismatch to bypass." >&2
+                exit 2
+            fi
+            if [ -n "$cache_file" ]; then
+                mkdir -p "$cache_dir" 2>/dev/null || true
+                tmp_cache="${cache_file}.tmp.$$"
+                if printf '%s\n' "$img_hashes" > "$tmp_cache" 2>/dev/null; then
+                    mv -f "$tmp_cache" "$cache_file" 2>/dev/null || rm -f "$tmp_cache" 2>/dev/null || true
+                fi
+            fi
+        fi
     fi
 
     local mismatch_report="" cmp_rc=0

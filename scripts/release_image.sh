@@ -128,12 +128,15 @@ if [ "${NO_LATEST}" -eq 0 ]; then
     TAG_ARGS+=(-t "${LATEST_TAG}")
 fi
 
+MODEL_FP="$(cd "${SIM_DIR}" && find models -maxdepth 2 -type f \( -name 'model.yaml' -o -name '*.urdf.xacro' \) | LC_ALL=C sort | xargs sha256sum | awk '{printf "%s%s=%s", (NR>1?";":""), $2, $1}')"
+
 docker build --progress=plain \
     -f "${SIM_DIR}/docker/Dockerfile" \
     --build-arg "BUILDER_BASE_IMAGE=${BUILDER_BASE_TAG}" \
     --build-arg "RUNTIME_BASE_IMAGE=${RUNTIME_BASE_TAG}" \
     --build-arg "BUILD_JOBS=${BUILD_JOBS}" \
     --build-arg "GAZEBO_SIM_GIT_SHA=${GIT_SHA_FULL}" \
+    --build-arg "GAZEBO_SIM_MODEL_FP=${MODEL_FP}" \
     "${TAG_ARGS[@]}" \
     "${SIM_DIR}"
 

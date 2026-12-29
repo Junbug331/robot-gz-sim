@@ -3228,6 +3228,51 @@ TEST_F(Ros2Fixture, GazeboSimLinkBridgeEmitsPausedAtZeroHeartbeatAndCleanShutdow
     }
     EXPECT_GE(paused_hb_count, 2);
 
+    // 1b. With wait_for_unpause=true and lockstep_enabled=false:
+    //     - GZST Step must still return NotEnabled.
+    //     - GZST Unpause must pass the gate (not NotEnabled; without Gazebo running it returns GazeboCallFailed).
+    {
+        void *req_sock = zmq_socket(ctx, ZMQ_REQ);
+        ASSERT_NE(req_sock, nullptr);
+        const int req_to_ms = 2000;
+        zmq_setsockopt(req_sock, ZMQ_LINGER, &linger_ms, sizeof(linger_ms));
+        zmq_setsockopt(req_sock, ZMQ_RCVTIMEO, &req_to_ms, sizeof(req_to_ms));
+        zmq_setsockopt(req_sock, ZMQ_SNDTIMEO, &req_to_ms, sizeof(req_to_ms));
+        const std::string sync_ep = "tcp://127.0.0.1:" + std::to_string(base_port + 6);
+        ASSERT_EQ(zmq_connect(req_sock, sync_ep.c_str()), 0);
+
+        gazebo_sim::SimStepRequest sreq{};
+        sreq.op         = gazebo_sim::SimStepOp::Step;
+        sreq.step_seq   = 11u;
+        sreq.steps      = 1u;
+        sreq.timeout_ms = 200u;
+        const auto sbytes = gazebo_sim::encodeSimStepRequest(sreq);
+        ASSERT_EQ(zmq_send(req_sock, sbytes.data(), sbytes.size(), 0), static_cast<int>(sbytes.size()));
+        uint8_t srep_buf[128] = {};
+        const int sn = zmq_recv(req_sock, srep_buf, sizeof(srep_buf), 0);
+        ASSERT_EQ(sn, static_cast<int>(gazebo_sim::kSimStepRepBytes));
+        std::string why;
+        const auto srep = gazebo_sim::decodeSimStepReply(srep_buf, static_cast<std::size_t>(sn), why);
+        ASSERT_TRUE(srep.has_value()) << why;
+        EXPECT_EQ(srep->status, gazebo_sim::SimStepStatus::NotEnabled);
+
+        gazebo_sim::SimStepRequest ureq{};
+        ureq.op         = gazebo_sim::SimStepOp::Unpause;
+        ureq.step_seq   = 12u;
+        ureq.timeout_ms = 150u;
+        const auto ubytes = gazebo_sim::encodeSimStepRequest(ureq);
+        ASSERT_EQ(zmq_send(req_sock, ubytes.data(), ubytes.size(), 0), static_cast<int>(ubytes.size()));
+        uint8_t urep_buf[128] = {};
+        const int un = zmq_recv(req_sock, urep_buf, sizeof(urep_buf), 0);
+        ASSERT_EQ(un, static_cast<int>(gazebo_sim::kSimStepRepBytes));
+        const auto urep = gazebo_sim::decodeSimStepReply(urep_buf, static_cast<std::size_t>(un), why);
+        ASSERT_TRUE(urep.has_value()) << why;
+        EXPECT_NE(urep->status, gazebo_sim::SimStepStatus::NotEnabled);
+        EXPECT_EQ(urep->status, gazebo_sim::SimStepStatus::GazeboCallFailed);
+
+        zmq_close(req_sock);
+    }
+
     // 2. Clean teardown emits a final MSG_SIM_CLOCK frame with kGzs1HeaderFlagSimShutdown set.
     const auto t_d0 = std::chrono::steady_clock::now();
     bridge.reset();
