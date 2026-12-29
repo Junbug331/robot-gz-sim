@@ -1,33 +1,14 @@
 name: Release Gazebo Sim Image (GHCR)
 
+# Manual workflow_dispatch only: never auto-publish on push to main, so a commit
+# tag is never overwritten twice by CI and :latest never moves without approval.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "docker/**"
-      - "policy/**"
-      - "plugins/**"
-      - "cpp/**"
-      - "ros2_ws/**"
-      - "models/**"
-      - "worlds/**"
-      - "fleets/**"
-      - "scripts/runtime/**"
-      - "scripts/generators/**"
-      - "scripts/checks/**"
-      - "scripts/release_image.sh"
-      - "VERSION"
-      - ".github/workflows/release-image.yml"
-    tags:
-      - "release-*"
-      - "v*"
   workflow_dispatch:
     inputs:
       push_latest:
-        description: "Move the :latest tag to this build"
+        description: "Move the :latest tag to this build (default false)"
         type: boolean
-        default: true
+        default: false
       rebuild_base:
         description: "Force rebuild and push of frozen base-runtime/base-builder layers"
         type: boolean
