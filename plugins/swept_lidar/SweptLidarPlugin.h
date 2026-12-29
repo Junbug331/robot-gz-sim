@@ -11,6 +11,7 @@
 #include <gazebo_sim_policy/SweptLidarGhostModel.h>
 #include <gazebo_sim_policy/SweptLidarNoiseModel.h>
 #include <gazebo_sim_policy/SweptLidarPoseHistory.h>
+#include <gazebo_sim_policy/SweptLidarShortEcho.h>
 
 #include <atomic>
 #include <condition_variable>
@@ -118,6 +119,7 @@ private:
     RangeScatterHumpState    range_scatter_hump_state_{};
     FiniteSpotEdgeState      edge_spot_state_{};
     SignalMarginDropoutState signal_dropout_state_{};
+    ShortEchoState           short_echo_state_{};
     double                dropout_prob_           = 0.0;
     bool                  upside_down_            = false;
     bool                  has_sim_view_           = false;
@@ -157,6 +159,7 @@ private:
     std::vector<int32_t> offsets_us_buf_;
     std::vector<uint8_t> beam_inside_view_;
     std::vector<EdgeVeilingHit>    edge_hits_scratch_;
+    std::vector<ShortEchoHit>      short_echo_hits_scratch_;
     std::vector<LidarGhostCommand> cmds_this_scan_scratch_;
     std::vector<LidarGhostEvent>   ghost_events_scratch_;
     gz::msgs::Bytes                swept_wire_msg_scratch_;
@@ -164,6 +167,7 @@ private:
 
     std::mt19937                           rng_{};
     std::mt19937                           ghost_rng_{};
+    std::mt19937                           short_echo_rng_{};
     std::mt19937                           rotor_rng_{};
     std::normal_distribution<double>       noise_dist_{0.0, 1.0};
     std::normal_distribution<double>       rotor_dist_{0.0, 1.0};

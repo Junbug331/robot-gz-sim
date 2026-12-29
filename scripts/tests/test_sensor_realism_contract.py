@@ -405,10 +405,16 @@ class SensorRealismContractTests(unittest.TestCase):
         self.assertEqual(std_ov["lidar_period_jitter_std_s"], "0.00191")
         self.assertEqual(std_ov["imu_vib_accel_per_mps"], "0.38")
         self.assertNotIn("imu_gyro_bias_zupt_tau_s", std_ov)
-        # New 12-29 preset carries anisotropic + AR(1) motion/lift IMU vib, ZUPT, and TiM571/VESC calibration.
+        self.assertNotIn("lidar_short_echo_diffuse_prob", std_ov)
+        self.assertNotIn("lidar_short_echo_specular_prob", std_ov)
+        # New 12-29 preset carries anisotropic + AR(1) motion/lift IMU vib, ZUPT, TiM571 1.61 m short-echo ghosts, and VESC calibration.
         self.assertEqual(new_ov["lidar_normal_intensity"], "11300.0")
         self.assertEqual(new_ov["lidar_intensity_range_atten_k"], "0.0145")
         self.assertEqual(new_ov["lidar_period_jitter_std_s"], "0.00082")
+        self.assertEqual(new_ov["lidar_short_echo_offset_m"], "1.610")
+        self.assertEqual(new_ov["lidar_short_echo_diffuse_prob"], "0.0038")
+        self.assertEqual(new_ov["lidar_short_echo_specular_prob"], "0.985")
+        self.assertEqual(new_ov["lidar_short_echo_intensity_scale"], "1.075")
         self.assertEqual(new_ov["imu_vib_accel_axis_scale"], "0.58,0.31,1.00")
         self.assertEqual(new_ov["imu_vib_gyro_axis_scale"], "0.92,1.05,0.40")
         self.assertEqual(new_ov["imu_vib_lift_accel_axis_scale"], "0.35,0.42,1.00")
@@ -416,6 +422,23 @@ class SensorRealismContractTests(unittest.TestCase):
         self.assertEqual(new_ov["imu_gyro_bias_zupt_tau_s"], "9.0")
         self.assertEqual(new_ov["wheel_vel_filter_tau_s"], "0.052")
         self.assertEqual(new_ov["wheel_yaw_rate_slip_quad"], "0.05")
+        # Both lidar_0 and lidar_1 in lifter_amr.urdf.xacro wire short_echo tags.
+        lifter_xacro = (REPO_ROOT / "models" / "lifter_amr" / "lifter_amr.urdf.xacro").read_text(encoding="utf-8")
+        self.assertEqual(lifter_xacro.count("<short_echo_diffuse_prob>"), 2)
+        self.assertEqual(lifter_xacro.count("<short_echo_specular_prob>"), 2)
+        self.assertEqual(lifter_xacro.count("<short_echo_offset_m>"), 2)
+        # CLI launchers accept --realism lifter_rig_1229.
+        import subprocess  # noqa: E402
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "runtime"))
+        import sim_launcher  # noqa: E402
+        self.assertEqual(sim_launcher.REALISM_MAP.get("lifter_rig_1229"), "lifter_rig_1229")
+        dry = subprocess.run(
+            ["bash", str(REPO_ROOT / "scripts" / "run_gazebo_sim.sh"),
+             "--dry-run", "--robot", "lifter_amr", "--realism", "lifter_rig_1229"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(dry.returncode, 0, dry.stderr + dry.stdout)
+        self.assertIn("realism:=lifter_rig_1229", dry.stdout)
 
 
 if __name__ == "__main__":

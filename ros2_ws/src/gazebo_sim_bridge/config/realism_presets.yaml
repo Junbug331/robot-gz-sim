@@ -726,12 +726,13 @@ presets:
         imu_vib_gyro_axis_scale: "1.85,3.10,1.00"
 
   # Opt-in jetson-lifter-rig (ULAMR-A600-VESC) realism preset calibrated on 2026-12-29 recordings
-  # via scripts/checks/analyze_lifter_rig_1229.py:
-  #   FIT:     sensor_recording_20261229T055529Z (0..125 s) + sensor_recording_20261229T054558Z
-  #   HOLDOUT: sensor_recording_20261229T055529Z (125..250 s) + sensor_recording_20261229T060149Z
+  # via scripts/checks/analyze_lifter_rig_1229.py and analyze_tim571_short_echo_1229.py:
+  #   FIT:     12-24 + 12-29 054558Z, 055529Z, 104505Z
+  #   HOLDOUT: 12-29 060149Z, 105915Z, 110333Z
   # Upgrades anisotropic + AR(1) motion/lift IMU vibration, WT901C stationary gyro ZUPT relaxation
-  # (tau=9.0 s, +/-1.4 mrad/s excursion), TiM571 intensity attenuation (I0=11300, k=0.0145) & period
-  # jitter (0.82 ms), and VESC filter/yaw-slip calibration. Keeps ideal/standard/high bit-identical.
+  # (tau=9.0 s, +/-1.4 mrad/s excursion), TiM571 intensity attenuation (I0=11300, k=0.0145), period
+  # jitter (0.82 ms), TiM571 1.61 m short-echo ghosts (diffuse flickering + normal-incidence specular
+  # blocks, I_ghost=1.075*I_wall), and VESC filter/yaw-slip calibration. Keeps ideal/standard/high bit-identical.
   lifter_rig_1229:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -791,6 +792,19 @@ presets:
         lidar_1_extra_phase_offset_ns: "9600000"
         lidar_multipath_behind_prob: "0.0"
         lidar_multipath_behind_range_table: "1.2:0.0,1.5:0.00012,4.0:0.00015,6.0:0.00045,7.8:0.00060,8.5:0.0028,14.5:0.0028,15.5:0.0005"
+        lidar_short_echo_offset_m: "1.610"
+        lidar_short_echo_offset_std_m: "0.006"
+        lidar_short_echo_unit_offset_std_m: "0.008"
+        lidar_short_echo_min_range_m: "2.75"
+        lidar_short_echo_diffuse_prob: "0.0038"
+        lidar_short_echo_specular_prob: "0.985"
+        lidar_short_echo_specular_half_deg: "1.12"
+        lidar_short_echo_specular_slope_deg: "0.14"
+        lidar_short_echo_specular_min_range_m: "3.80"
+        lidar_short_echo_specular_max_range_m: "6.20"
+        lidar_short_echo_spatial_corr: "0.38"
+        lidar_short_echo_temporal_corr: "0.48"
+        lidar_short_echo_intensity_scale: "1.075"
         lidar_edge_spot_peak_prob: "0.80"
         lidar_edge_spot_sigma_u: "0.32"
         lidar_edge_spot_beam_corr: "0.995"

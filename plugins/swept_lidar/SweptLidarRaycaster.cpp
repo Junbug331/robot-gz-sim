@@ -100,7 +100,8 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
         ((cfg_.noise_cfg.low_remission_max_range_m > 0.0 &&
           cfg_.noise_cfg.low_remission_max_range_m < cfg_.max_range_m) ||
          cfg_.noise_cfg.low_remission_dropout_prob > 0.0 ||
-         cfg_.noise_cfg.signal_dropout_s0 > 0.0) &&
+         cfg_.noise_cfg.signal_dropout_s0 > 0.0 ||
+         cfg_.noise_cfg.shortEchoEnabled()) &&
         !cfg_.low_remission_tokens.empty();
 
     if (track_low_remission)
@@ -260,7 +261,7 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
     const bool need_hit_info =
         cfg_.noise_cfg.physical_intensity_scaling || slice_has_low_remission_ ||
         (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0 ||
-                         cfg_.noise_cfg.signal_dropout_s0 > 0.0));
+                         cfg_.noise_cfg.signal_dropout_s0 > 0.0 || cfg_.noise_cfg.shortEchoEnabled()));
     const double beam_jitter_rad = cfg_.noise_cfg.beam_angle_jitter_rad;
 
     // Hoist planar 2D sensor basis vectors once per slice to avoid redundant full 3D quaternion
@@ -691,6 +692,33 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.multipath_behind_max_m = noise_cfg.multipath_behind_min_m;
     if (sdf.HasElement("multipath_intensity_scale"))
         noise_cfg.multipath_intensity_scale = std::clamp(sdf.Get<double>("multipath_intensity_scale"), 0.01, 1.0);
+    if (sdf.HasElement("short_echo_offset_m"))
+        noise_cfg.short_echo_offset_m = std::max(0.05, sdf.Get<double>("short_echo_offset_m"));
+    if (sdf.HasElement("short_echo_offset_std_m"))
+        noise_cfg.short_echo_offset_std_m = std::max(0.0, sdf.Get<double>("short_echo_offset_std_m"));
+    if (sdf.HasElement("short_echo_unit_offset_std_m"))
+        noise_cfg.short_echo_unit_offset_std_m = std::max(0.0, sdf.Get<double>("short_echo_unit_offset_std_m"));
+    if (sdf.HasElement("short_echo_min_range_m"))
+        noise_cfg.short_echo_min_range_m = std::max(0.0, sdf.Get<double>("short_echo_min_range_m"));
+    if (sdf.HasElement("short_echo_diffuse_prob"))
+        noise_cfg.short_echo_diffuse_prob = std::clamp(sdf.Get<double>("short_echo_diffuse_prob"), 0.0, 1.0);
+    if (sdf.HasElement("short_echo_specular_prob"))
+        noise_cfg.short_echo_specular_prob = std::clamp(sdf.Get<double>("short_echo_specular_prob"), 0.0, 1.0);
+    if (sdf.HasElement("short_echo_specular_half_deg"))
+        noise_cfg.short_echo_specular_half_deg = std::clamp(sdf.Get<double>("short_echo_specular_half_deg"), 0.05, 45.0);
+    if (sdf.HasElement("short_echo_specular_slope_deg"))
+        noise_cfg.short_echo_specular_slope_deg = std::clamp(sdf.Get<double>("short_echo_specular_slope_deg"), 0.01, 20.0);
+    if (sdf.HasElement("short_echo_specular_min_range_m"))
+        noise_cfg.short_echo_specular_min_range_m = std::max(0.0, sdf.Get<double>("short_echo_specular_min_range_m"));
+    if (sdf.HasElement("short_echo_specular_max_range_m"))
+        noise_cfg.short_echo_specular_max_range_m =
+            std::max(noise_cfg.short_echo_specular_min_range_m + 0.1, sdf.Get<double>("short_echo_specular_max_range_m"));
+    if (sdf.HasElement("short_echo_spatial_corr"))
+        noise_cfg.short_echo_spatial_corr = std::clamp(sdf.Get<double>("short_echo_spatial_corr"), 0.0, 0.99);
+    if (sdf.HasElement("short_echo_temporal_corr"))
+        noise_cfg.short_echo_temporal_corr = std::clamp(sdf.Get<double>("short_echo_temporal_corr"), 0.0, 0.999);
+    if (sdf.HasElement("short_echo_intensity_scale"))
+        noise_cfg.short_echo_intensity_scale = std::clamp(sdf.Get<double>("short_echo_intensity_scale"), 0.1, 5.0);
     if (sdf.HasElement("period_jitter_std_s"))
         noise_cfg.period_jitter_std_s = std::clamp(sdf.Get<double>("period_jitter_std_s"), 0.0, 0.05);
     if (sdf.HasElement("bounded_period_jitter"))
