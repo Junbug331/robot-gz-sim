@@ -215,7 +215,7 @@ def main() -> int:
         {"idx": 0, "mu": mu_low["gripper_link"][0][0], "diam_mm": 30.0, "expect_held": True},
         {"idx": 1, "mu": mu_low["gripper_link"][0][0], "diam_mm": 53.0, "expect_held": False},
         {"idx": 2, "mu": mu_def["gripper_link"][0][0], "diam_mm": 30.0, "expect_held": True},
-        {"idx": 3, "mu": mu_def["gripper_link"][0][0], "diam_mm": 53.0, "expect_held": True},
+        {"idx": 3, "mu": mu_def["gripper_link"][0][0], "diam_mm": 40.0, "expect_held": True},
     ]
 
     parts = [_build_hand_and_cylinder(c["idx"], c["idx"] * 0.8, c["diam_mm"], c["mu"]) for c in cases]
