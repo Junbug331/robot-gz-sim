@@ -818,6 +818,49 @@ class TestD2DMeshRuntime(unittest.TestCase):
         d_sim.clock.rtf = 4.0
         self.assertAlmostEqual(d_sim.delay_to_wall_s(0.200), 0.050, places=6)
 
+    def test_convoy_g7a_and_g7b_turnback_scenes_geometry_and_clearances(self) -> None:
+        sys.path.insert(0, os.path.join(SIM_DIR, "scripts", "generators"))
+        import generate_convoy_world as gcw
+
+        # G7a: exact 3.00 m clear aisle, worker walks 12 m, turns left, returns at y=+0.70 m to x=-6.70 m.
+        sdf_a, meta_a = gcw.generate_g7a_turnback_wide()
+        self.assertEqual(meta_a["gate"], "G7a")
+        self.assertAlmostEqual(meta_a["aisle_clear_between_racks_m"], 3.00, places=4)
+        self.assertEqual([s["x"] for s in meta_a["convoy_spawns"]], [0.0, -1.15, -2.30])
+        wps_a = meta_a["worker"]["waypoints"]
+        self.assertEqual(len(wps_a), 4)
+        self.assertAlmostEqual(wps_a[1]["x"] - wps_a[0]["x"], 12.0, places=4)
+        self.assertGreater(wps_a[1]["hold_s"], 0.0)
+        self.assertAlmostEqual(wps_a[2]["y"], 0.70, places=4)
+        self.assertAlmostEqual(wps_a[3]["x"], -6.70, places=4)
+        self.assertAlmostEqual(wps_a[3]["y"], 0.70, places=4)
+        self.assertIn("<turn_180_duration_s>1.80</turn_180_duration_s>", sdf_a)
+        clr_a = meta_a["worker_return_clearances_m"]
+        self.assertGreater(clr_a["leg_to_centered_cart_wheel_m"], 0.25)
+        self.assertGreater(clr_a["arm_to_north_rack_post_col_m"], 0.50)
+
+        # G7b default (1.50 m clear): absorbs +-5 cm cart_0 drift and clears rack posts cleanly.
+        sdf_b, meta_b = gcw.generate_g7b_turnback_narrow()
+        self.assertEqual(meta_b["gate"], "G7b")
+        self.assertAlmostEqual(meta_b["aisle_clear_between_racks_m"], 1.50, places=4)
+        self.assertEqual([s["x"] for s in meta_b["convoy_spawns"]], [0.0, -1.15, -2.30])
+        clr_b = meta_b["worker_return_clearances_m"]
+        self.assertGreaterEqual(clr_b["leg_to_centered_cart_wheel_m"], 0.050)
+        self.assertGreaterEqual(clr_b["arm_to_north_rack_visual_m"], 0.020)
+        self.assertGreaterEqual(clr_b["arm_to_north_rack_post_col_m"], 0.025)
+        self.assertIn("<turn_180_duration_s>1.80</turn_180_duration_s>", sdf_b)
+        # Verify no rack or pillar encroaches inside +-0.75 m clear strip.
+        for ob in meta_b["obstacles"]:
+            cy = ob["center_xy"][1]
+            hy = ob["size_xy"][1] * 0.5
+            inner_y = abs(cy) - hy
+            self.assertGreaterEqual(inner_y, 0.750 - 1e-6, f"{ob['name']} encroaches aisle: {inner_y}")
+
+        # G7b at strict 1.40 m override still has positive 3D clearance (~10.5 mm leg-to-cart, 15 mm arm-to-post).
+        _, meta_b140 = gcw.generate_g7b_turnback_narrow(aisle_clear_m=1.40)
+        self.assertGreater(meta_b140["worker_return_clearances_m"]["leg_to_centered_cart_wheel_m"], 0.009)
+        self.assertGreater(meta_b140["worker_return_clearances_m"]["arm_to_north_rack_post_col_m"], 0.014)
+
 
 if __name__ == "__main__":
     unittest.main()

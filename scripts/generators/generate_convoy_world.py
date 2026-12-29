@@ -10,6 +10,8 @@ Scenes generated (all share the 3-cart single-file spawn: cart_0 (0,0), cart_1 (
          visible second person triggered by cart_1 (nose 3.4 m before x=4.20) steps in at 1.2 m/s, stands 3 s, walks on
   - g4_closed12 (smart_cart_convoy_g4_cutin_closed12.sdf): informational closed-line 1.2 m/s variant (cart_0 trigger)
   - g6   (smart_cart_convoy_g6_three_turns60.sdf): ~60 m corridor with three 90-deg turns (left, right, left)
+  - g7a  (smart_cart_convoy_g7a_turnback_wide.sdf): 3.0 m clear aisle; worker walks 12 m at 1.2 m/s, turns left on the spot (~1.5 s), walks back 0.70 m beside own track to 4 m behind cart_2
+  - g7b  (smart_cart_convoy_g7b_turnback_narrow.sdf): narrow aisle (1.50 m clear default, least practical width for our walking_worker; override via --g7b-aisle-width); worker squeezes past centered carts on north side
 """
 
 from __future__ import annotations
@@ -889,6 +891,134 @@ def generate_g6_three_turns60() -> tuple[str, dict]:
     return sdf, meta
 
 
+def _build_turnback_scene(
+    *,
+    gate: str,
+    world_name: str,
+    aisle_clear_m: float,
+    y_ret_override: float | None = None,
+) -> tuple[str, dict]:
+    """Build G7a (wide) or G7b (narrow) aisle turnaround scene with same 3 spawns as G1."""
+    if aisle_clear_m < 1.38:
+        raise ValueError(f"aisle_clear_m={aisle_clear_m:.3f} < 1.38 m leaves zero 3D fit for walking_worker beside centered carts")
+    half_aisle = aisle_clear_m * 0.5
+    rack_depth = 0.65
+    y_abs = round(half_aisle + rack_depth * 0.5, 4)
+    wall_y = round(half_aisle + rack_depth + 0.15, 4)
+    verts = [(-9.00, -wall_y), (16.50, -wall_y), (16.50, wall_y), (-9.00, wall_y)]
+
+    # Humanoid collision envelopes (from worker_follow_world_gen.py):
+    #   legs: |y| <= 0.175 m (z in [0.02, 0.86] m)
+    #   arms: |y| <= 0.275 m (z in [0.84, 1.42] m -> 92 mm above trolley_cart handle top 0.748 m)
+    # Centered trolley_cart collision outer |y| = 0.2295 m (drive wheels; agent_drive footprint 0.230 m).
+    if y_ret_override is not None:
+        y_ret = float(y_ret_override)
+    else:
+        y_min_cart = 0.230 + 0.175  # 0.405 m zero-margin leg vs cart
+        y_max_rack = half_aisle - 0.275  # zero-margin arm vs rack visual face
+        if y_max_rack - y_min_cart >= 0.040:
+            y_ret = min(0.700, round(y_max_rack - 0.020, 4))
+        else:
+            y_ret = round(0.5 * (y_min_cart + y_max_rack), 4)
+
+    turn_yaw = round(3.0 * math.pi / 4.0, 4)
+    ret_yaw = round(math.pi, 4)
+    corner_r = round(min(0.40, max(0.20, 0.75 * y_ret)), 3)
+    # 12.00 m outbound walk (1.55 -> 13.55), on-the-spot left (+CCW) pivot (0 -> +135 deg in 1.35 s,
+    # followed by smooth +45 deg left fillet onto y = +y_ret, total reversal ~1.6 s), walk back to
+    # x = -6.70 m (4.025 m behind cart_2 rear edge -2.675 m, 4.40 m behind cart_2 center -2.30 m).
+    wps = [
+        (1.55, 0.00, 0.0, 4.00, 1.20),
+        (13.55, 0.00, turn_yaw, 0.05, 1.20),
+        (round(13.55 - y_ret, 4), round(y_ret, 4), ret_yaw, 0.00, 1.20),
+        (-6.70, round(y_ret, 4), ret_yaw, 600.00, 1.20),
+    ]
+    props, obs = _straight_corridor_racks([-7.5, -3.5, 0.5, 4.5, 8.5, 12.5], y_abs=y_abs)
+    person_xml = wfrs._render_realistic_person_xml(
+        "walking_worker",
+        (1.55, 0.00, 0.0, 0.0),
+        tuple(wps),
+        actor_model_dir="human_actor_worker_hivis",
+        speed_mps=1.20,
+        truth_id="convoy_worker",
+        truth_role="target",
+        corner_radius_m=corner_r,
+        accel_mps2=1.8,
+        decel_mps2=2.0,
+        update_rate_hz=100.0,
+    )
+    person_xml = _inject_plugin_tags(person_xml, ["<turn_180_duration_s>1.80</turn_180_duration_s>"])
+
+    blob_y = min(0.50, round(half_aisle * 0.45, 3))
+    sdf = _wrap_convoy_world(
+        world_name=world_name,
+        outer_verts_ccw=verts,
+        ceiling_slabs=[("ceiling_main_vis", 3.75, 0.0, 25.7, round(wall_y * 2.0 + 0.2, 3))],
+        light_xy=[(x, 0.0) for x in (-6.0, 0.0, 6.0, 12.0)],
+        blob_xy=[(x, -blob_y if i % 2 == 0 else blob_y) for i, x in enumerate(range(-7, 16, 2))],
+        props_xml=props,
+        people_xml=[person_xml],
+    )
+    leg_cart_wheel_clear_m = round((y_ret - 0.175) - 0.2295, 4)
+    leg_cart_deck_clear_m = round((y_ret - 0.175) - 0.2250, 4)
+    arm_rack_visual_clear_m = round(half_aisle - (y_ret + 0.275), 4)
+    arm_rack_post_clear_m = round((half_aisle + 0.005) - (y_ret + 0.275), 4)
+    meta = {
+        "gate": gate,
+        "world": f"human_interaction/{world_name}.sdf",
+        "description": (
+            f"{gate}: {aisle_clear_m:.2f} m clear aisle between racks; worker walks 12 m at 1.2 m/s, "
+            f"turns left on the spot (~1.5 s), walks back along y=+{y_ret:.3f} m to x=-6.70 m (4.025 m behind cart_2 rear)."
+        ),
+        "convoy_spawns": list(CONVOY_SPAWNS),
+        "aisle_clear_between_racks_m": round(aisle_clear_m, 4),
+        "aisle_clear_between_rack_posts_m": round(aisle_clear_m + 0.010, 4),
+        "worker_return_clearances_m": {
+            "return_lane_y_m": round(y_ret, 4),
+            "leg_to_centered_cart_wheel_m": leg_cart_wheel_clear_m,
+            "leg_to_centered_cart_deck_m": leg_cart_deck_clear_m,
+            "arm_to_north_rack_visual_m": arm_rack_visual_clear_m,
+            "arm_to_north_rack_post_col_m": arm_rack_post_clear_m,
+            "arm_bottom_above_cart_handle_z_m": 0.092,
+        },
+        "worker": {
+            "model": "walking_worker",
+            "truth_id": "convoy_worker",
+            "straight_speed_mps": 1.20,
+            "outbound_distance_m": 12.0,
+            "turn_direction": "left_ccw",
+            "turn_on_spot_deg": 135.0,
+            "turn_on_spot_s": 1.35,
+            "return_lane_y_m": round(y_ret, 4),
+            "stop_x_m": -6.70,
+            "behind_cart2_rear_m": 4.025,
+            "waypoints": [{"x": w[0], "y": w[1], "yaw": w[2], "hold_s": w[3], "speed_mps": w[4]} for w in wps],
+        },
+        "outer_wall_verts_ccw": [list(v) for v in verts],
+        "obstacles": obs,
+    }
+    return sdf, meta
+
+
+def generate_g7a_turnback_wide() -> tuple[str, dict]:
+    """G7a: 3.0 m clear aisle; worker walks 12 m, turns left on the spot, walks back at y=+0.70 m."""
+    return _build_turnback_scene(
+        gate="G7a",
+        world_name="smart_cart_convoy_g7a_turnback_wide",
+        aisle_clear_m=3.00,
+        y_ret_override=0.700,
+    )
+
+
+def generate_g7b_turnback_narrow(aisle_clear_m: float = 1.50) -> tuple[str, dict]:
+    """G7b: narrow aisle (1.50 m default clear between racks) where worker squeezes past centered carts."""
+    return _build_turnback_scene(
+        gate="G7b",
+        world_name="smart_cart_convoy_g7b_turnback_narrow",
+        aisle_clear_m=aisle_clear_m,
+    )
+
+
 SCENE_BUILDERS = {
     "turn": ("smart_cart_convoy_3_turn", generate_convoy_world),
     "g1": ("smart_cart_convoy_g1_straight25", generate_g1_straight25),
@@ -897,6 +1027,8 @@ SCENE_BUILDERS = {
     "g4": ("smart_cart_convoy_g4_cutin", generate_g4_cutin),
     "g4_closed12": ("smart_cart_convoy_g4_cutin_closed12", generate_g4_cutin_closed12),
     "g6": ("smart_cart_convoy_g6_three_turns60", generate_g6_three_turns60),
+    "g7a": ("smart_cart_convoy_g7a_turnback_wide", generate_g7a_turnback_wide),
+    "g7b": ("smart_cart_convoy_g7b_turnback_narrow", generate_g7b_turnback_narrow),
 }
 
 
@@ -906,13 +1038,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out-dir", default=OUT_DIR)
     p.add_argument("--out-sdf", default="")
     p.add_argument("--out-route", default="")
+    p.add_argument("--g7b-aisle-width", type=float, default=1.50, help="Clear aisle width [m] between racks for G7b (default 1.50)")
     args = p.parse_args(argv)
 
     os.makedirs(args.out_dir, exist_ok=True)
     keys = list(SCENE_BUILDERS.keys()) if args.scene == "all" else [args.scene]
     for key in keys:
         stem, fn = SCENE_BUILDERS[key]
-        sdf, meta = fn()
+        sdf, meta = fn(args.g7b_aisle_width) if key == "g7b" else fn()
         out_sdf = args.out_sdf if (len(keys) == 1 and args.out_sdf) else os.path.join(args.out_dir, f"{stem}.sdf")
         out_route = args.out_route if (len(keys) == 1 and args.out_route) else os.path.join(args.out_dir, f"{stem}_route.json")
         with open(out_sdf, "w", encoding="utf-8") as fh:
