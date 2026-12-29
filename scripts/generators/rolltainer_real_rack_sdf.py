@@ -69,10 +69,10 @@ _CASTER_SIGNS = ((-1, -1), (-1, 1), (1, -1), (1, 1))
 # turns (exercising hanging caster swing tracking) while 2 stiffer casters stay quiet (~4..25 deg),
 # avoiding both artificial zero-motion lock and all-four runaway spin while keeping floor-trailing
 # alignment <= 0.3 deg.
-SWIVEL_DAMPING_PER_CASTER_NMS = (0.015, 0.025, 0.035, 0.045)
-SWIVEL_FRICTION_PER_CASTER_NM = (0.005, 0.007, 0.012, 0.018)
-SWIVEL_DAMPING_NMS = 0.030
-SWIVEL_FRICTION_NM = 0.0105
+SWIVEL_DAMPING_PER_CASTER_NMS = (0.012, 0.020, 0.035, 0.045)
+SWIVEL_FRICTION_PER_CASTER_NM = (0.004, 0.006, 0.012, 0.018)
+SWIVEL_DAMPING_NMS = 0.028
+SWIVEL_FRICTION_NM = 0.0100
 
 
 def caster_swivel_dynamics(idx: int) -> tuple[float, float]:
