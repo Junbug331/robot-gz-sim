@@ -1,6 +1,11 @@
 # Hardware-grounded sensor realism presets for SweptLidarPlugin and ImuNoiseDelayNode.
 # Values are grounded in real ADSR v1 captures (WT901 16-bit ADC LSB, Allan dev, host jitter;
 # SICK TiM571 and LDROBOT STL-27L rotor period jitter, dropouts, grazing and edge stray).
+# Note: lidar_multipath_behind_range_table is applied by the default CPU swept LiDAR backend
+# (SweptLidarPlugin) only. The optional OGRE2 --lidar-backend gpu_lidar composer
+# (gpu_lidar_swept_composer.py) reads only scalar lidar_multipath_behind_prob / min_m / max_m /
+# intensity_scale, so presets setting lidar_multipath_behind_prob: "0.0" with a range table emit
+# zero behind-wall multipath ghosts under gpu_lidar.
 schema_version: 1
 
 aliases:
