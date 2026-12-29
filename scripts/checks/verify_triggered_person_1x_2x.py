@@ -94,55 +94,134 @@ def make_crossing_world(dst: Path, *, mark_x: float = 1.60, cross_x: float = 3.0
     return dst
 
 
-def run_once(image: str, world: Path, *, mode: str, speed: float, slot: int, seed: int, tmp: Path) -> dict:
-    from robot_gz_sim import RobotSimClient
+def _drive_and_wait_via_container(image: str, slot: int) -> dict | None:
+    """Drive lifter_amr at 0.5 m/s over GZS1 and record first crossing_person move via GT.
 
+    Runs inside the simulator image (--network host) so host Python needs zero external packages.
+    """
+    code = r"""
+import json, socket, struct, sys, time, zmq
+slot = int(sys.argv[1])
+shift = slot * 100
+ctx = zmq.Context.instance()
+pub = ctx.socket(zmq.PUB)
+pub.connect(f"tcp://127.0.0.1:{26550 + shift}")
+sock = socket.create_connection(("127.0.0.1", 26595 + shift), timeout=15.0)
+sock.setblocking(False)
+buf = b""
+seq = 1
+sim_start = None
+last_sim = 0.0
+first_move = None
+t0 = time.monotonic()
+# lifter_amr wheel_r = 0.050 m -> 0.5 m/s = 10.0 rad/s
+wl = wr = 10.0
+while time.monotonic() - t0 < 45.0:
+    t_ns = time.monotonic_ns()
+    payload = struct.pack("<ddqII", wl, wr, t_ns, 500, 0)
+    hdr = struct.pack("<4sHHHHIq", b"GZS1", 1, 1, 0, seq, len(payload), t_ns)
+    pub.send(hdr + payload)
+    seq += 1
+    while True:
+        try:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        except BlockingIOError:
+            break
+    while b"\n" in buf:
+        line, buf = buf.split(b"\n", 1)
+        if not line.strip():
+            continue
+        try:
+            gt = json.loads(line.decode("utf-8"))
+        except Exception:
+            continue
+        sim_s = float(gt.get("sim_time_ns", 0)) * 1e-9
+        if sim_start is None and sim_s > 0.0:
+            sim_start = sim_s
+        last_sim = sim_s
+        for p in gt.get("people") or []:
+            if p.get("id") == "crossing_person" and abs(float(p.get("y", 2.2)) - 2.2) > 1e-4:
+                if first_move is None:
+                    first_move = {
+                        "sim_s": sim_s,
+                        "robot_x": float(gt.get("x", 0.0)),
+                        "robot_y": float(gt.get("y", 0.0)),
+                        "person_y": float(p.get("y", 2.2)),
+                    }
+    if first_move is not None and last_sim >= first_move["sim_s"] + 1.0:
+        break
+    if sim_start is not None and (last_sim - sim_start) > 10.0:
+        break
+    time.sleep(0.02)
+sock.close()
+print(json.dumps({"first_move": first_move, "last_sim_s": round(last_sim, 3)}))
+"""
+    proc = subprocess.run(
+        ["docker", "run", "--rm", "--network", "host", "--entrypoint", "python3", image, "-c", code, str(slot)],
+        capture_output=True,
+        text=True,
+        timeout=75,
+        check=True,
+    )
+    for line in reversed(proc.stdout.splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            return json.loads(line)
+    return None
+
+
+def run_once(image: str, world: Path, *, mode: str, speed: float, slot: int, seed: int, tmp: Path) -> dict:
     tag = f"{mode}_{speed:g}x_s{seed}"
     log_file = tmp / f"sim_{tag}.log"
-    extra_args = ["--clock-mode", mode]
+    ready_file = tmp / f"ready_{tag}"
+    cmd = [
+        "bash",
+        str(SIM_ROOT / "scripts" / "run_gazebo_sim.sh"),
+        "--headless",
+        "--gpu", "cpu",
+        "--robot", "lifter_amr",
+        "--world", str(world),
+        "--image", image,
+        "--slot", str(slot),
+        "--seed", str(seed),
+        "--realism", "nominal",
+        "--expose-ground-truth",
+        "--enable-sim-clock",
+        "--clock-mode", mode,
+        "--container-log", str(log_file),
+        "--ready-file", str(ready_file),
+        "--timeout-s", "60",
+    ]
     if mode == "fast_forward":
-        extra_args.extend(["--sim-speed", str(speed)])
+        cmd.extend(["--sim-speed", str(speed)])
 
-    with RobotSimClient(
-        robot="lifter_amr",
-        world=str(world),
-        image=image,
-        slot=slot,
-        seed=seed,
-        realism="nominal",
-        expose_ground_truth=True,
-        enable_sim_clock=True,
-        extra_sim_args=["--container-log", str(log_file), *extra_args],
-    ) as sim:
-        sim.wait_ready(timeout_s=60.0)
-        t_wall0 = time.monotonic()
-        sim_start_s = None
-        first_person_move = None
-        last_sim_s = 0.0
-        while time.monotonic() - t_wall0 < 60.0:
-            sim.send_twist(linear_mps=0.5, angular_rad_s=0.0, decel_mps2=2.0)
-            snap = sim.poll(timeout_s=0.02)
-            gt = snap.ground_truth
-            if gt and isinstance(gt, dict):
-                sim_s = float(gt.get("sim_time_ns", 0)) * 1e-9
-                if sim_start_s is None and sim_s > 0.0:
-                    sim_start_s = sim_s
-                last_sim_s = sim_s
-                people = gt.get("people") or []
-                for p in people:
-                    if p.get("id") == "crossing_person" and abs(float(p.get("y", 2.2)) - 2.2) > 1e-4:
-                        if first_person_move is None:
-                            first_person_move = {
-                                "sim_s": sim_s,
-                                "robot_x": float(gt.get("x", 0.0)),
-                                "robot_y": float(gt.get("y", 0.0)),
-                                "person_y": float(p.get("y", 2.2)),
-                            }
-                if first_person_move is not None and sim_s >= first_person_move["sim_s"] + 1.0:
-                    break
-                if sim_start_s is not None and (sim_s - sim_start_s) > 12.0:
-                    break
-            time.sleep(0.01)
+    sim_proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    first_person_move = None
+    last_sim_s = 0.0
+    try:
+        deadline = time.monotonic() + 65.0
+        while time.monotonic() < deadline:
+            if ready_file.is_file() and ready_file.stat().st_size > 0:
+                break
+            if sim_proc.poll() is not None:
+                raise RuntimeError(f"run_gazebo_sim.sh exited early ({sim_proc.returncode}) for {tag}")
+            time.sleep(0.1)
+        if not ready_file.is_file():
+            raise TimeoutError(f"sim did not become ready for {tag}")
+        res = _drive_and_wait_via_container(image, slot)
+        if res:
+            first_person_move = res.get("first_move")
+            last_sim_s = float(res.get("last_sim_s", 0.0))
+    finally:
+        sim_proc.terminate()
+        try:
+            sim_proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            sim_proc.kill()
+            sim_proc.wait(timeout=5)
 
     log_txt = log_file.read_text(encoding="utf-8", errors="replace") if log_file.is_file() else ""
     m_trig = TRIGGER_LINE_RE.search(log_txt)
