@@ -17,15 +17,18 @@ namespace gazebo_sim
 
 struct SimRunHealthConfig
 {
-    double   target_rtf                  = 1.0;    // 0.0 = unthrottled max speed (no RTF floor check)
-    double   min_rtf_ratio               = 0.90;   // VOID if steady_rtf < min_rtf_ratio * target_rtf
+    double   target_rtf                  = 1.0;    // 0.0 = unthrottled max speed (no wall RTF floor check)
+    bool     sim_clock_mode              = false;  // false = 1x wall clock (0.90 floor applies); true = fast_forward/lockstep (under-target reported, never void)
+    double   min_rtf_ratio               = 0.90;   // wall-clock mode only: VOID if steady_rtf < min_rtf_ratio * target_rtf
+    double   max_allowed_rtf             = 0.0;    // 0.0 = unset; > 0.0 -> VOID (rtf_above_proven) if target > max_allowed or steady_rtf > max_rtf_ratio * max_allowed
+    double   max_rtf_ratio               = 1.05;   // tolerance on achieved_rtf vs max_allowed_rtf
     double   warmup_sim_s                = 1.0;    // skip initial sim second for steady-state RTF
     double   stall_warmup_sim_s          = 2.0;    // separate startup shader stall from steady-state stall
     double   max_steady_stall_wall_s     = 0.50;   // VOID if steady-state unpaused wall gap > threshold
     double   lidar_drop_factor           = 2.2;    // VOID if gap between scans > factor * nominal_period
     double   max_camera_age_sim_ms       = 120.0;  // VOID if camera frame age > threshold (sim-clock mode)
     double   max_depth_age_sim_ms        = 150.0;  // VOID if depth frame age > threshold (sim-clock mode)
-    double   min_eval_sim_span_s         = 2.0;    // require at least this much sim span before RTF floor check
+    double   min_eval_sim_span_s         = 2.0;    // require at least this much sim span before RTF checks
 };
 
 struct SimRunHealthReport
@@ -33,6 +36,7 @@ struct SimRunHealthReport
     bool        ok                       = true;
     double      target_rtf               = 1.0;
     double      achieved_rtf             = 0.0;
+    double      max_allowed_rtf          = 0.0;
     double      sim_span_s               = 0.0;
     double      startup_max_wall_stall_s = 0.0;
     double      steady_max_wall_stall_s  = 0.0;
@@ -45,14 +49,19 @@ struct SimRunHealthReport
 
     std::string formatLine() const
     {
-        char buf[512];
+        char max_buf[48]{};
+        if (max_allowed_rtf > 0.0)
+        {
+            std::snprintf(max_buf, sizeof(max_buf), " max_proven_rtf=%.2f", max_allowed_rtf);
+        }
+        char buf[560];
         const int n = std::snprintf(
             buf, sizeof(buf),
-            "SIM_RUN_HEALTH: %s target_rtf=%.2f achieved_rtf=%.3f sim_span_s=%.2f "
+            "SIM_RUN_HEALTH: %s target_rtf=%.2f achieved_rtf=%.3f%s sim_span_s=%.2f "
             "steady_stall_s=%.3f startup_stall_s=%.3f clk_back=%llu sensor_back=%llu "
             "lidar_drop=%llu late_cam=%llu late_depth=%llu%s%s",
             ok ? "OK" : "VOID",
-            target_rtf, achieved_rtf, sim_span_s,
+            target_rtf, achieved_rtf, max_buf, sim_span_s,
             steady_max_wall_stall_s, startup_max_wall_stall_s,
             static_cast<unsigned long long>(backward_clock_jumps),
             static_cast<unsigned long long>(backward_sensor_stamps),
@@ -227,6 +236,7 @@ public:
     {
         SimRunHealthReport r{};
         r.target_rtf               = cfg_.target_rtf;
+        r.max_allowed_rtf          = cfg_.max_allowed_rtf;
         r.startup_max_wall_stall_s = startup_max_wall_stall_s_;
         r.steady_max_wall_stall_s  = steady_max_wall_stall_s_;
         r.backward_clock_jumps     = backward_clock_jumps_;
@@ -256,10 +266,20 @@ public:
         if (r.steady_max_wall_stall_s > cfg_.max_steady_stall_wall_s) addReason("steady_clock_stall");
         if (r.late_camera_frames > 0u) addReason("late_camera");
         if (r.late_depth_frames > 0u) addReason("late_depth");
-        if (cfg_.target_rtf > 0.0 && r.sim_span_s >= cfg_.min_eval_sim_span_s && r.achieved_rtf > 0.0 &&
-            r.achieved_rtf < cfg_.min_rtf_ratio * cfg_.target_rtf)
+        if (!cfg_.sim_clock_mode && cfg_.target_rtf > 0.0 && r.sim_span_s >= cfg_.min_eval_sim_span_s &&
+            r.achieved_rtf > 0.0 && r.achieved_rtf < cfg_.min_rtf_ratio * cfg_.target_rtf)
         {
             addReason("rtf_below_target");
+        }
+        if (cfg_.max_allowed_rtf > 0.0)
+        {
+            const bool target_over = (cfg_.target_rtf > cfg_.max_allowed_rtf + 1e-6);
+            const bool achieved_over = (r.sim_span_s >= cfg_.min_eval_sim_span_s &&
+                                        r.achieved_rtf > cfg_.max_allowed_rtf * cfg_.max_rtf_ratio);
+            if (target_over || achieved_over)
+            {
+                addReason("rtf_above_proven");
+            }
         }
         return r;
     }

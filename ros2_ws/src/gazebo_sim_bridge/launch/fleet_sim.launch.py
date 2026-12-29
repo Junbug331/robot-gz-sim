@@ -8,6 +8,7 @@ and per-robot bridge fault isolation (only gz sim exiting triggers fleet shutdow
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -69,6 +70,15 @@ def _build_fleet_actions(context, *args, **kwargs):
     if clock_mode not in ("wall", "fast_forward", "lockstep"):
         raise RuntimeError(f"invalid clock_mode '{clock_mode}' (expected wall|fast_forward|lockstep)")
     sim_speed_raw = LaunchConfiguration("sim_speed").perform(context).strip()
+    max_allowed_rtf_raw = LaunchConfiguration("max_allowed_rtf").perform(context).strip()
+    max_allowed_rtf = 0.0
+    if max_allowed_rtf_raw:
+        try:
+            max_allowed_rtf = float(max_allowed_rtf_raw)
+        except ValueError as exc:
+            raise RuntimeError(f"invalid max_allowed_rtf '{max_allowed_rtf_raw}' (must be >= 0)") from exc
+    if not math.isfinite(max_allowed_rtf) or max_allowed_rtf < 0.0:
+        raise RuntimeError(f"invalid max_allowed_rtf '{max_allowed_rtf_raw}' (must be >= 0)")
     wait_for_unpause = LaunchConfiguration("wait_for_unpause").perform(context).strip().lower() == "true"
     use_sim_time_clock = clock_mode != "wall"
     target_rtf: float | None = None
@@ -445,6 +455,7 @@ def _build_fleet_actions(context, *args, **kwargs):
                 "lockstep_enabled": (clock_mode == "lockstep") and (int(robot.get("index", 0)) == 0),
                 "wait_for_unpause": wait_for_unpause and (int(robot.get("index", 0)) == 0),
                 "target_real_time_factor": float(target_rtf) if target_rtf is not None else 1.0,
+                "max_allowed_rtf": max_allowed_rtf,
                 "world_name": world_name,
                 "enable_arm": bool(robot["enable_arm"]),
                 "enable_gripper": robot_gripper_on,
@@ -534,6 +545,7 @@ def generate_launch_description():
             DeclareLaunchArgument("gpu_lidar_sub_sweeps", default_value="10"),
             DeclareLaunchArgument("clock_mode", default_value="wall"),
             DeclareLaunchArgument("sim_speed", default_value=""),
+            DeclareLaunchArgument("max_allowed_rtf", default_value="0.0"),
             DeclareLaunchArgument("wait_for_unpause", default_value="false"),
             DeclareLaunchArgument("realism", default_value=""),
             OpaqueFunction(function=_build_fleet_actions),

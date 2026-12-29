@@ -22,6 +22,7 @@ LIDAR_BACKEND_ARG="swept"
 REALISM_ARG="${GAZEBO_SIM_REALISM:-}"
 CLOCK_MODE_ARG="${GAZEBO_SIM_CLOCK_MODE:-}"
 SIM_SPEED_ARG="${GAZEBO_SIM_SPEED:-}"
+MAX_PROVEN_SPEED_ARG="${GAZEBO_SIM_MAX_PROVEN_SPEED:-}"
 WAIT_FOR_UNPAUSE=0
 DISABLE_D2D=0
 SEED_ARG=""
@@ -60,6 +61,7 @@ Usage: run_gazebo_fleet.sh --fleet <fleet.yaml> [options]
   --realism <preset>            Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high, lifter_rig_1229
   --clock-mode <mode>           Clock pacing mode forwarded to run_gazebo_sim.sh: wall|fast_forward|lockstep
   --sim-speed <float>           Target real-time factor for --clock-mode fast_forward (0 = max CPU speed)
+  --max-proven-speed <float>    Optional proven max speed ceiling forwarded to SIM_RUN_HEALTH (0 = unset)
   --wait-for-unpause            Keep Gazebo paused at t=0 until client sends GZST_OP_UNPAUSE on robot 0's clock_sync port
   --no-d2d                      Disable automatic launch of the simulated D2D wireless mesh daemon
   --seed <uint32|random>        Master RNG seed passed to run_gazebo_sim.sh
@@ -104,6 +106,7 @@ while [ $# -gt 0 ]; do
         --realism) require_val "$@"; REALISM_ARG="${2,,}"; shift 2 ;;
         --clock-mode) require_val "$@"; CLOCK_MODE_ARG="${2,,}"; shift 2 ;;
         --sim-speed) require_val "$@"; SIM_SPEED_ARG="$2"; shift 2 ;;
+        --max-proven-speed) require_val "$@"; MAX_PROVEN_SPEED_ARG="$2"; shift 2 ;;
         --wait-for-unpause) WAIT_FOR_UNPAUSE=1; shift ;;
         --no-d2d) DISABLE_D2D=1; shift ;;
         --seed) require_val "$@"; SEED_ARG="$2"; shift 2 ;;
@@ -168,6 +171,10 @@ if [ -n "$CLOCK_MODE_ARG" ]; then
 fi
 if [ -n "$SIM_SPEED_ARG" ] && ! [[ "$SIM_SPEED_ARG" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
     echo "[run_gazebo_fleet] REFUSED: --sim-speed must be a finite non-negative number (got '${SIM_SPEED_ARG}')" >&2
+    exit 2
+fi
+if [ -n "$MAX_PROVEN_SPEED_ARG" ] && ! [[ "$MAX_PROVEN_SPEED_ARG" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+    echo "[run_gazebo_fleet] REFUSED: --max-proven-speed must be a finite non-negative number (got '${MAX_PROVEN_SPEED_ARG}')" >&2
     exit 2
 fi
 if [ -n "$CPUSET_CPUS" ] && ! [[ "$CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
@@ -580,6 +587,7 @@ SIM_CMD=(
 [ -n "$REALISM_ARG" ] && SIM_CMD+=(--realism "$REALISM_ARG")
 [ -n "$CLOCK_MODE_ARG" ] && SIM_CMD+=(--clock-mode "$CLOCK_MODE_ARG")
 [ -n "$SIM_SPEED_ARG" ] && SIM_CMD+=(--sim-speed "$SIM_SPEED_ARG")
+[ -n "$MAX_PROVEN_SPEED_ARG" ] && SIM_CMD+=(--max-proven-speed "$MAX_PROVEN_SPEED_ARG")
 [ "$WAIT_FOR_UNPAUSE" -eq 1 ] && SIM_CMD+=(--wait-for-unpause)
 [ -n "$SEED_ARG" ] && SIM_CMD+=(--seed "$SEED_ARG")
 [ -n "$CPUSET_CPUS" ] && SIM_CMD+=(--cpuset-cpus "$CPUSET_CPUS")

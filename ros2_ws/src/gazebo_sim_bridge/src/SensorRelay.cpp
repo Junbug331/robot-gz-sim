@@ -341,6 +341,12 @@ int64_t GazeboSimLinkBridge::mapSimStampToMonoNs(int64_t frame_sim_ns, int64_t n
     return mapSimTimeToHostMonoNs(frame_sim_ns, clock_sim_ns, clock_mono_ns, now_mono_ns, sim_rate);
 }
 
+void GazeboSimLinkBridge::onGzWorldStats(const gz::msgs::WorldStatistics &msg)
+{
+    if (shutting_down_.load(std::memory_order_acquire)) return;
+    world_paused_.store(msg.paused(), std::memory_order_release);
+}
+
 void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
 {
     if (shutting_down_.load(std::memory_order_acquire)) return;
@@ -352,6 +358,10 @@ void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)
         if (sim_ns >= 0) latest_sim_ns_.store(sim_ns, std::memory_order_release);
         if (sim_ns > 0 && sim_ns != last_gz_clock_rx_sim_ns_)
         {
+            if (!lockstep_enabled_ && last_gz_clock_rx_sim_ns_ > 0 && sim_ns > last_gz_clock_rx_sim_ns_)
+            {
+                world_paused_.store(false, std::memory_order_release);
+            }
             last_gz_clock_rx_sim_ns_ = sim_ns;
             last_clock_advance_mono_ns_.store(rx_mono_ns, std::memory_order_release);
         }
@@ -616,6 +626,10 @@ void GazeboSimLinkBridge::handleSimStepRequest(const uint8_t *bytes, std::size_t
         const bool        ok     = gz_node_->Request(ctrl_svc, wc, timeout_ms, wc_rep, result);
         const auto        st     = (ok && result && wc_rep.data()) ? gazebo_sim::SimStepStatus::Ok
                                                                    : gazebo_sim::SimStepStatus::GazeboCallFailed;
+        if (st == gazebo_sim::SimStepStatus::Ok)
+        {
+            world_paused_.store(req.op == gazebo_sim::SimStepOp::Pause, std::memory_order_release);
+        }
         const uint64_t    wall_us = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t_wall0).count());
         const auto rep_bytes = gazebo_sim::encodeSimStepReply(
@@ -661,6 +675,7 @@ void GazeboSimLinkBridge::handleSimStepRequest(const uint8_t *bytes, std::size_t
         });
     }
     const int64_t final_sim_ns = latest_sim_ns_.load(std::memory_order_acquire);
+    world_paused_.store(true, std::memory_order_release);
     // Flush any delayed simulated-time IMU samples due at or before final_sim_ns.
     {
         std::function<void(int64_t)> imu_clk_cb;
@@ -696,10 +711,12 @@ void GazeboSimLinkBridge::runClockSyncLoop()
         {
             const int64_t now_mono_ns = steadyNowNs();
             const int64_t last_adv_ns = last_clock_advance_mono_ns_.load(std::memory_order_acquire);
+            const bool    world_paused = world_paused_.load(std::memory_order_acquire);
             const bool    paused_at_zero =
-                (last_adv_ns == 0) && (use_sim_time_clock_ || wait_for_unpause_) &&
+                world_paused && (last_adv_ns == 0) && (use_sim_time_clock_ || wait_for_unpause_) &&
                 (now_mono_ns - loop_start_mono_ns) >= 100000000LL;
-            const bool paused_mid_run = (last_adv_ns > 0) && (now_mono_ns - last_adv_ns) >= 100000000LL;
+            const bool paused_mid_run =
+                world_paused && (last_adv_ns > 0) && (now_mono_ns - last_adv_ns) >= 100000000LL;
             if ((paused_at_zero || paused_mid_run) && (now_mono_ns - last_paused_hb_mono_ns) >= 45000000LL)
             {
                 {

@@ -196,6 +196,55 @@ class ClockModeCliAndWorldRtfTests(unittest.TestCase):
         self.assertEqual(p_bad_spd.returncode, 2)
         self.assertIn("requires --clock-mode fast_forward", p_bad_spd.stderr)
 
+        # --max-proven-speed forwarded as max_allowed_rtf:=<val> and invalid values refused.
+        p_max = subprocess.run(
+            [
+                "bash",
+                str(SIM_ROOT / "scripts" / "run_gazebo_sim.sh"),
+                "--dry-run",
+                "--headless",
+                "--robot",
+                "lifter_amr",
+                "--world",
+                "calibration_room.sdf",
+                "--realism",
+                "standard",
+                "--clock-mode",
+                "fast_forward",
+                "--sim-speed",
+                "2.0",
+                "--max-proven-speed",
+                "2.0",
+                "--image",
+                "gazebo_sim:local",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual(p_max.returncode, 0, p_max.stderr)
+        self.assertIn("max_allowed_rtf:=2.0", p_max.stdout)
+
+        p_bad_max = subprocess.run(
+            [
+                "bash",
+                str(SIM_ROOT / "scripts" / "run_gazebo_sim.sh"),
+                "--dry-run",
+                "--headless",
+                "--max-proven-speed",
+                "-1.0",
+                "--image",
+                "gazebo_sim:local",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        self.assertEqual(p_bad_max.returncode, 2)
+        self.assertIn("--max-proven-speed", p_bad_max.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

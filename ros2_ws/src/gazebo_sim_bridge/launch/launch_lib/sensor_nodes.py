@@ -119,6 +119,15 @@ def resolve_sensor_options(
     if clock_mode not in ("wall", "fast_forward", "lockstep"):
         raise RuntimeError(f"invalid clock_mode '{clock_mode}' (expected wall|fast_forward|lockstep)")
     sim_speed_raw = _read_optional_arg(context, "sim_speed", LaunchConfiguration).strip()
+    max_allowed_rtf_raw = _read_optional_arg(context, "max_allowed_rtf", LaunchConfiguration).strip()
+    max_allowed_rtf = 0.0
+    if max_allowed_rtf_raw:
+        try:
+            max_allowed_rtf = float(max_allowed_rtf_raw)
+        except ValueError as exc:
+            raise RuntimeError(f"invalid max_allowed_rtf '{max_allowed_rtf_raw}' (expected finite float >= 0)") from exc
+        if not math.isfinite(max_allowed_rtf) or max_allowed_rtf < 0.0:
+            raise RuntimeError(f"invalid max_allowed_rtf '{max_allowed_rtf_raw}' (expected finite float >= 0)")
     step_dt_ns_raw = _read_optional_arg(context, "step_dt_ns", LaunchConfiguration).strip() or "1000000"
     if not _ASCII_DIGITS_RE.fullmatch(step_dt_ns_raw) or int(step_dt_ns_raw, 10) <= 0:
         raise RuntimeError(f"invalid step_dt_ns '{step_dt_ns_raw}' (expected positive integer)")
@@ -289,6 +298,7 @@ def resolve_sensor_options(
         "use_sim_time_clock": use_sim_time_clock,
         "lockstep_enabled": lockstep_enabled,
         "target_real_time_factor": target_real_time_factor,
+        "max_allowed_rtf": max_allowed_rtf,
         "step_dt_ns": step_dt_ns,
         "enable_depth": enable_depth,
         "depth_source": depth_source,
