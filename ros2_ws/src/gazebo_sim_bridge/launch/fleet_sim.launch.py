@@ -298,6 +298,8 @@ def _build_fleet_actions(context, *args, **kwargs):
             "vib_accel_per_mps": defaults["imu_vib_accel_per_mps"],
             "vib_gyro_per_mps": defaults["imu_vib_gyro_per_mps"],
             "vib_lift_accel_mps2": defaults["imu_vib_lift_accel_mps2"],
+            "vib_lift_accel_ar1_rho": defaults["imu_vib_lift_accel_ar1_rho"],
+            "gyro_bias_zupt_tau_s": defaults["imu_gyro_bias_zupt_tau_s"],
             "wheel_state_gz_topic": f"{ns}/wheel_state",
             "wheel_radius_m": kin["wheel_radius_m"],
             "wheel_separation_m": kin["wheel_separation_m"],

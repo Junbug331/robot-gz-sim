@@ -102,6 +102,9 @@ def load_robot_defaults(robot: str, models_root: str) -> dict:
         "imu_vib_accel_per_mps": float(data.get("imu_vib_accel_per_mps", 0.0)),
         "imu_vib_gyro_per_mps": float(data.get("imu_vib_gyro_per_mps", 0.0)),
         "imu_vib_lift_accel_mps2": float(data.get("imu_vib_lift_accel_mps2", 0.0)),
+        "imu_vib_lift_accel_axis_scale": str(data.get("imu_vib_lift_accel_axis_scale", "1.0,1.0,1.0")),
+        "imu_vib_lift_accel_ar1_rho": float(data.get("imu_vib_lift_accel_ar1_rho", 0.0)),
+        "imu_gyro_bias_zupt_tau_s": float(data.get("imu_gyro_bias_zupt_tau_s", 0.0)),
     }
 
 

@@ -1064,4 +1064,123 @@ TEST(SweptLidarMultipathRangeTable, ZeroOnNearWheelsMatchesFarBandsAndPreservesF
     EXPECT_LT(r18, 0.09);
 }
 
+TEST(SensorFidelityUpgrades, ImuLiftAnisotropicAr1AndGyroZuptRelaxation)
+{
+    // 1. Validation rejects invalid lift AR(1) rho, negative lift axis scale, and negative ZUPT tau.
+    std::string why;
+    {
+        ImuNoiseConfig bad{};
+        bad.vib_lift_accel_ar1_rho = -0.99;
+        EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+    }
+    {
+        ImuNoiseConfig bad{};
+        bad.vib_lift_accel_axis_scale = {0.35, -0.1, 1.0};
+        EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+    }
+    {
+        ImuNoiseConfig bad{};
+        bad.gyro_bias_zupt_tau_s = -1.0;
+        EXPECT_FALSE(validateImuNoiseConfig(bad, why));
+    }
+
+    // 2. Anisotropic + resonant AR(1) lift vibration matches jetson-lifter-rig 12-29:
+    //    Z std ~0.029 m/s^2 with rho ~ -0.71, X/Y ~0.35x / 0.42x Z, and resets cleanly when lift stops.
+    ImuNoiseConfig lcfg{};
+    lcfg.accel_noise_std_mps2      = 0.0;
+    lcfg.gyro_noise_std_rad_s      = 0.0;
+    lcfg.accel_bias_rw_std         = 0.0;
+    lcfg.gyro_bias_rw_std          = 0.0;
+    lcfg.vib_lift_accel_mps2       = 0.029;
+    lcfg.vib_lift_accel_axis_scale = {0.35, 0.42, 1.00};
+    lcfg.vib_lift_accel_ar1_rho    = -0.71;
+
+    ImuNoiseModel lmodel;
+    ASSERT_TRUE(lmodel.configure(lcfg, why, 20261229u)) << why;
+
+    ImuSampleInput in{};
+    in.dt_s        = 0.01;
+    in.lift_moving = true;
+    constexpr int kN = 4000;
+    std::vector<double> ax, ay, az;
+    ax.reserve(kN);
+    ay.reserve(kN);
+    az.reserve(kN);
+    for (int i = 0; i < kN; ++i)
+    {
+        const auto out = lmodel.step(in);
+        ax.push_back(out.accel_mps2[0]);
+        ay.push_back(out.accel_mps2[1]);
+        az.push_back(out.accel_mps2[2] - 9.80665);
+    }
+    auto calc_std = [](const std::vector<double> &v) {
+        double m = 0.0;
+        for (double x : v) m += x;
+        m /= static_cast<double>(v.size());
+        double s2 = 0.0;
+        for (double x : v) s2 += (x - m) * (x - m);
+        return std::sqrt(s2 / static_cast<double>(v.size()));
+    };
+    const double sx = calc_std(ax);
+    const double sy = calc_std(ay);
+    const double sz = calc_std(az);
+    EXPECT_NEAR(sx, 0.029 * 0.35, 0.0025);
+    EXPECT_NEAR(sy, 0.029 * 0.42, 0.0025);
+    EXPECT_NEAR(sz, 0.029 * 1.00, 0.0040);
+
+    double num = 0.0, den = 0.0;
+    for (int i = 1; i < kN; ++i)
+    {
+        num += az[static_cast<std::size_t>(i - 1)] * az[static_cast<std::size_t>(i)];
+        den += az[static_cast<std::size_t>(i - 1)] * az[static_cast<std::size_t>(i - 1)];
+    }
+    EXPECT_NEAR(num / den, -0.71, 0.06);
+
+    // Stopping lift zeroes lift vibration immediately.
+    in.lift_moving = false;
+    const auto quiet_out = lmodel.step(in);
+    EXPECT_DOUBLE_EQ(quiet_out.accel_mps2[0], 0.0);
+    EXPECT_DOUBLE_EQ(quiet_out.accel_mps2[2], 9.80665);
+
+    // 3. WT901C stationary gyro ZUPT relaxation: walks during motion up to bound,
+    //    then decays exponentially with tau=9.0 s toward gyro_bias_origin_ at rest.
+    ImuNoiseConfig zcfg{};
+    zcfg.accel_noise_std_mps2     = 0.0;
+    zcfg.gyro_noise_std_rad_s     = 0.0;
+    zcfg.accel_bias_rw_std        = 0.0;
+    zcfg.gyro_bias_rw_std         = 0.0005;
+    zcfg.gyro_bias_rw_bound_rad_s = 0.0014;
+    zcfg.gyro_bias_zupt_tau_s     = 9.0;
+
+    ImuNoiseModel zmodel;
+    ASSERT_TRUE(zmodel.configure(zcfg, why, 777u)) << why;
+
+    ImuSampleInput move_in{};
+    move_in.dt_s             = 0.01;
+    move_in.linear_speed_mps = 0.45;
+    for (int i = 0; i < 3000; ++i)
+    {
+        (void)zmodel.step(move_in);
+    }
+    const double peak_gz_bias = zmodel.gyroBias()[2];
+    ASSERT_GT(std::abs(peak_gz_bias), 0.0002);
+    EXPECT_LE(std::abs(peak_gz_bias), 0.0014 + 1e-12);
+
+    // Stand still for 9.0 s (= 1 tau) -> bias decays by exp(-1) = 0.36788.
+    ImuSampleInput stop_in{};
+    stop_in.dt_s = 0.01;
+    for (int i = 0; i < 900; ++i)
+    {
+        (void)zmodel.step(stop_in);
+    }
+    EXPECT_NEAR(zmodel.gyroBias()[2], peak_gz_bias * std::exp(-1.0), 1e-6);
+
+    // Stand still for another 27.0 s (= 4 tau total) -> < 2% of peak remains.
+    for (int i = 0; i < 2700; ++i)
+    {
+        (void)zmodel.step(stop_in);
+    }
+    EXPECT_NEAR(zmodel.gyroBias()[2], peak_gz_bias * std::exp(-4.0), 1e-6);
+}
+
 }  // namespace

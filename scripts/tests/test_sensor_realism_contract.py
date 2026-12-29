@@ -394,6 +394,29 @@ class SensorRealismContractTests(unittest.TestCase):
         self.assertEqual(summary["verdict"], "PASS", summary["checks"])
         self.assertEqual(summary["passed"], summary["total"])
 
+    def test_lifter_rig_1229_preset_opt_in_and_standard_untouched(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
+        import realism_presets as rp  # noqa: E402
+
+        std_ov = rp.resolve_realism_overrides("standard", "lifter_amr")
+        new_ov = rp.resolve_realism_overrides("lifter_rig_1229", "lifter_amr")
+        # Standard remains untouched for ongoing baselines.
+        self.assertEqual(std_ov["lidar_normal_intensity"], "10755.0")
+        self.assertEqual(std_ov["lidar_period_jitter_std_s"], "0.00191")
+        self.assertEqual(std_ov["imu_vib_accel_per_mps"], "0.38")
+        self.assertNotIn("imu_gyro_bias_zupt_tau_s", std_ov)
+        # New 12-29 preset carries anisotropic + AR(1) motion/lift IMU vib, ZUPT, and TiM571/VESC calibration.
+        self.assertEqual(new_ov["lidar_normal_intensity"], "11300.0")
+        self.assertEqual(new_ov["lidar_intensity_range_atten_k"], "0.0145")
+        self.assertEqual(new_ov["lidar_period_jitter_std_s"], "0.00082")
+        self.assertEqual(new_ov["imu_vib_accel_axis_scale"], "0.58,0.31,1.00")
+        self.assertEqual(new_ov["imu_vib_gyro_axis_scale"], "0.92,1.05,0.40")
+        self.assertEqual(new_ov["imu_vib_lift_accel_axis_scale"], "0.35,0.42,1.00")
+        self.assertEqual(new_ov["imu_vib_lift_accel_ar1_rho"], "-0.71")
+        self.assertEqual(new_ov["imu_gyro_bias_zupt_tau_s"], "9.0")
+        self.assertEqual(new_ov["wheel_vel_filter_tau_s"], "0.052")
+        self.assertEqual(new_ov["wheel_yaw_rate_slip_quad"], "0.05")
+
 
 if __name__ == "__main__":
     unittest.main()

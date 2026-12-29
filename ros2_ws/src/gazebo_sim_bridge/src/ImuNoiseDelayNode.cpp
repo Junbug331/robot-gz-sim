@@ -107,6 +107,13 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options,
     }
     cfg.vib_accel_ar1_rho = std::clamp(declare_parameter<double>("vib_accel_ar1_rho", 0.0), -0.95, 0.95);
     cfg.vib_gyro_ar1_rho  = std::clamp(declare_parameter<double>("vib_gyro_ar1_rho", 0.0), -0.95, 0.95);
+    const auto vib_lift_axis = declare_parameter<std::vector<double>>("vib_lift_accel_axis_scale", {1.0, 1.0, 1.0});
+    if (vib_lift_axis.size() == 3u)
+    {
+        cfg.vib_lift_accel_axis_scale = {vib_lift_axis[0], vib_lift_axis[1], vib_lift_axis[2]};
+    }
+    cfg.vib_lift_accel_ar1_rho = std::clamp(declare_parameter<double>("vib_lift_accel_ar1_rho", 0.0), -0.95, 0.95);
+    cfg.gyro_bias_zupt_tau_s   = std::max(0.0, declare_parameter<double>("gyro_bias_zupt_tau_s", 0.0));
 
     const auto accel_init = declare_parameter<std::vector<double>>("accel_bias_init_mps2", {0.0, 0.0, 0.0});
     if (accel_init.size() == 3u) cfg.accel_bias_init_mps2 = {accel_init[0], accel_init[1], accel_init[2]};
