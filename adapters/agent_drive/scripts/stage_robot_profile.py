@@ -968,7 +968,9 @@ def _apply_slot_port_shift(out_dir: Path, slot: int, *, can_lift_deck: bool = Fa
 
 
 def _is_agent_drive_tree(path: Path) -> bool:
-    return path.is_dir() and (path / "CMakeLists.txt").is_file() and (path / "app").is_dir() and (path / "config").is_dir()
+    if not path.is_dir() or not (path / "config").is_dir():
+        return False
+    return ((path / "CMakeLists.txt").is_file() and (path / "app").is_dir()) or (path / "GIT_SHA.txt").is_file()
 
 
 def _has_any_profile_main_yaml(root: Path) -> bool:
@@ -1000,8 +1002,16 @@ def _path_in_non_sim_worktree(path: Path, sim_dir: Path) -> bool:
 
 
 def _git_tree_revision(root: Path | None) -> tuple[str, str, bool, str]:
-    """Return (full_sha, short_sha_10, is_dirty, display_label) for a git tree, or ('', '', False, 'no-git')."""
-    if root is None or not root.is_dir() or not (root / ".git").exists():
+    """Return (full_sha, short_sha_10, is_dirty, display_label) for a git tree or SDK bundle, or ('', '', False, 'no-git')."""
+    if root is None or not root.is_dir():
+        return "", "", False, "no-git"
+    if not (root / ".git").exists():
+        sha_file = root / "GIT_SHA.txt"
+        if sha_file.is_file():
+            raw_sha = sha_file.read_text(encoding="utf-8", errors="ignore").strip().splitlines()[0].strip() if sha_file.stat().st_size > 0 else ""
+            if re.fullmatch(r"[0-9a-fA-F]{7,40}", raw_sha):
+                full_sha = raw_sha.lower()
+                return full_sha, full_sha[:10], False, full_sha[:10]
         return "", "", False, "no-git"
     try:
         head = subprocess.run(

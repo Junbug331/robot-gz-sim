@@ -43,6 +43,7 @@ init_sim_defaults() {
     DEPTH_MODE_EXPLICIT=0
     EXPLICIT_DEPTH_SOURCE=""
     ENABLE_SIM_CLOCK=0
+    ENABLE_SIM_CLOCK_EXPLICIT=0
     WAIT_FOR_UNPAUSE=0
     CLOCK_MODE="${GAZEBO_SIM_CLOCK_MODE:-wall}"
     SIM_SPEED="${GAZEBO_SIM_SPEED:-}"
@@ -216,8 +217,8 @@ parse_sim_args() {
             --enable-depth) ENABLE_DEPTH=1; shift ;;
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_arg "$1" "${2:-}"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
-            --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
-            --wait-for-unpause) WAIT_FOR_UNPAUSE=1; ENABLE_SIM_CLOCK=1; shift ;;
+            --enable-sim-clock) ENABLE_SIM_CLOCK=1; ENABLE_SIM_CLOCK_EXPLICIT=1; shift ;;
+            --wait-for-unpause) WAIT_FOR_UNPAUSE=1; shift ;;
             --clock-mode) require_arg "$1" "${2:-}"; CLOCK_MODE="${2,,}"; shift 2 ;;
             --sim-speed) require_arg "$1" "${2:-}"; SIM_SPEED="$2"; shift 2 ;;
             --enable-arm) ENABLE_ARM=1; shift ;;
@@ -425,7 +426,7 @@ validate_sim_args() {
             esac
         done
     fi
-    if [ "$CLOCK_MODE" != "wall" ]; then
+    if [ -z "$FLEET_YAML" ] && { [ "$CLOCK_MODE" != "wall" ] || [ "$WAIT_FOR_UNPAUSE" -eq 1 ]; }; then
         if [ "$transport_mode" = "gzs1" ] || [ "$transport_mode" = "both" ]; then
             ENABLE_SIM_CLOCK=1
         fi
@@ -454,7 +455,7 @@ validate_sim_args() {
     if (( ENABLE_DEPTH )) && [ "$TRANSPORT_MODE" != "ros2" ] && [[ "$transport_mode" != gzs1 && "$transport_mode" != both ]]; then
         echo "[run_gazebo_sim] REFUSED: depth and clock relays require GZS1 (transport_mode:=gzs1 or both)" >&2; exit 2
     fi
-    if [ -n "$FLEET_YAML" ] && (( ENABLE_DEPTH || ENABLE_SIM_CLOCK )); then
+    if [ -n "$FLEET_YAML" ] && (( ENABLE_DEPTH || ENABLE_SIM_CLOCK_EXPLICIT )); then
         echo "[run_gazebo_sim] REFUSED: depth/clock relays require single-robot mode" >&2; exit 2
     fi
     if [ -n "$CLOCK_PEER_CONTAINER" ]; then

@@ -5,7 +5,10 @@
 
 adapter_is_agent_drive_root() {
     local cand="${1:-}"
-    [ -n "$cand" ] && [ -d "$cand" ] && [ -f "${cand}/CMakeLists.txt" ] && [ -d "${cand}/app" ]
+    [ -n "$cand" ] && [ -d "$cand" ] && {
+        { [ -f "${cand}/CMakeLists.txt" ] && [ -d "${cand}/app" ]; } ||
+        { [ -d "${cand}/config" ] && [ -f "${cand}/GIT_SHA.txt" ]; }
+    }
 }
 
 adapter_resolve_workspace() {

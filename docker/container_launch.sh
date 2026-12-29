@@ -415,13 +415,29 @@ echo "[gazebo_sim_container_launch] RMW=${SIM_RMW} (${RMW_IMPLEMENTATION}) seed=
 if [ -n "$FLEET_JSON" ]; then
     FLEET_LAUNCH_EXTRA=()
     HAS_FLEET_LIDAR_BACKEND_ARG=0
+    HAS_FLEET_CLOCK_MODE_ARG=0
+    HAS_FLEET_SIM_SPEED_ARG=0
+    HAS_FLEET_REALISM_ARG=0
     for _a in "$@"; do
         case "$_a" in
             lidar_backend:=*) HAS_FLEET_LIDAR_BACKEND_ARG=1 ;;
+            clock_mode:=*) HAS_FLEET_CLOCK_MODE_ARG=1 ;;
+            sim_speed:=*) HAS_FLEET_SIM_SPEED_ARG=1 ;;
+            realism:=*) HAS_FLEET_REALISM_ARG=1 ;;
         esac
     done
     if [ "$LIDAR_BACKEND" != "swept" ] && [ "$HAS_FLEET_LIDAR_BACKEND_ARG" -eq 0 ]; then
         FLEET_LAUNCH_EXTRA+=("lidar_backend:=${LIDAR_BACKEND}")
+    fi
+    if [ "$HAS_FLEET_CLOCK_MODE_ARG" -eq 0 ] && [ "$CLOCK_MODE" != "wall" ]; then
+        FLEET_LAUNCH_EXTRA+=("clock_mode:=${CLOCK_MODE}")
+    fi
+    if [ "$HAS_FLEET_SIM_SPEED_ARG" -eq 0 ] && [ -n "$SIM_SPEED" ]; then
+        FLEET_LAUNCH_EXTRA+=("sim_speed:=${SIM_SPEED}")
+    fi
+    SIM_REALISM="${GAZEBO_SIM_REALISM:-}"
+    if [ "$HAS_FLEET_REALISM_ARG" -eq 0 ] && [ -n "$SIM_REALISM" ] && [ "$SIM_REALISM" != "nominal" ] && [ "$SIM_REALISM" != "ideal" ]; then
+        FLEET_LAUNCH_EXTRA+=("realism:=${SIM_REALISM}")
     fi
     ros2 launch gazebo_sim_bridge fleet_sim.launch.py \
         "fleet_json:=${FLEET_JSON}" \

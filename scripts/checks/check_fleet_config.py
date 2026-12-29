@@ -198,28 +198,41 @@ def validate_and_resolve_fleet(
     if isinstance(port_stride, bool) or not isinstance(port_stride, int) or port_stride < MIN_PORT_STRIDE:
         raise ValueError(f"network.port_stride must be an integer >= {MIN_PORT_STRIDE}, got {port_stride!r}")
 
-    d2d_raw = raw.get("d2d", {}) or {}
+    d2d_raw_in = raw.get("d2d")
+    d2d_has_block = isinstance(d2d_raw_in, dict) and len(d2d_raw_in) > 0
+    d2d_raw = d2d_raw_in or {}
     if not isinstance(d2d_raw, dict):
         raise ValueError("d2d must be a mapping")
+    d2d_enabled = _parse_bool_auto(d2d_raw.get("enabled", d2d_has_block), d2d_has_block, "d2d.enabled")
     d2d_mode = str(d2d_raw.get("mode", "passthrough")).strip().lower()
     if d2d_mode not in ALLOWED_D2D_MODES:
         raise ValueError(f"d2d.mode must be passthrough|impaired, got '{d2d_mode}'")
+    d2d_port_base = d2d_raw.get("port_base", 19000)
+    if isinstance(d2d_port_base, bool) or not isinstance(d2d_port_base, int):
+        raise ValueError(f"d2d.port_base must be an integer, got {d2d_port_base!r}")
     d2d_cfg = {
+        "enabled": d2d_enabled,
         "mode": d2d_mode,
+        "port_base": d2d_port_base,
         "latency_ms": float(d2d_raw.get("latency_ms", 15.0)),
         "jitter_ms": float(d2d_raw.get("jitter_ms", 5.0)),
         "loss_prob": float(d2d_raw.get("loss_prob", 0.0)),
         "burst_prob": float(d2d_raw.get("burst_prob", 0.0)),
         "burst_duration_ms": float(d2d_raw.get("burst_duration_ms", 250.0)),
         "max_range_m": float(d2d_raw.get("max_range_m", 0.0)),
+        "range_fade_start_m": float(d2d_raw.get("range_fade_start_m", 0.0)),
+        "latency_ms_per_m": float(d2d_raw.get("latency_ms_per_m", 0.0)),
         "seed": derive_d2d_seed(fleet_seed),
+        "mesh": None,
     }
-    if d2d_cfg["latency_ms"] < 0.0 or d2d_cfg["jitter_ms"] < 0.0:
-        raise ValueError("d2d latency_ms and jitter_ms must be >= 0")
+    if d2d_cfg["latency_ms"] < 0.0 or d2d_cfg["jitter_ms"] < 0.0 or d2d_cfg["latency_ms_per_m"] < 0.0:
+        raise ValueError("d2d latency_ms, jitter_ms, and latency_ms_per_m must be >= 0")
     if not (0.0 <= d2d_cfg["loss_prob"] <= 1.0) or not (0.0 <= d2d_cfg["burst_prob"] <= 1.0):
         raise ValueError("d2d loss_prob and burst_prob must be in [0, 1]")
-    if d2d_cfg["burst_duration_ms"] < 0.0 or d2d_cfg["max_range_m"] < 0.0:
-        raise ValueError("d2d burst_duration_ms and max_range_m must be >= 0")
+    if d2d_cfg["burst_duration_ms"] < 0.0 or d2d_cfg["max_range_m"] < 0.0 or d2d_cfg["range_fade_start_m"] < 0.0:
+        raise ValueError("d2d burst_duration_ms, max_range_m, and range_fade_start_m must be >= 0")
+    if d2d_cfg["max_range_m"] > 0.0 and d2d_cfg["range_fade_start_m"] > d2d_cfg["max_range_m"]:
+        raise ValueError("d2d.range_fade_start_m must be <= d2d.max_range_m")
 
     robots_raw = raw.get("robots")
     if not isinstance(robots_raw, list) or not robots_raw:
@@ -307,6 +320,9 @@ def validate_and_resolve_fleet(
         en_cameras = _parse_bool_auto(
             entry.get("enable_cameras", False), False, f"{name}.enable_cameras"
         ) or en_blob_tracker
+        disable_cam0 = _parse_bool_auto(
+            entry.get("disable_camera_0", False), False, f"{name}.disable_camera_0"
+        )
         cam_entries = [
             (k, v)
             for k, v in sensors_spec.items()
@@ -327,7 +343,7 @@ def validate_and_resolve_fleet(
             if isinstance(cval, bool) or not isinstance(cval, int) or cval <= 0:
                 raise ValueError(f"robot '{name}' {cname} must be a positive integer, got {cval!r}")
         exp_gt = _parse_bool_auto(entry.get("expose_ground_truth", False), False, f"{name}.expose_ground_truth")
-        if d2d_mode == "impaired" and d2d_cfg["max_range_m"] > 0.0:
+        if (d2d_mode == "impaired" and d2d_cfg["max_range_m"] > 0.0) or (d2d_enabled and d2d_mode == "impaired"):
             exp_gt = True
 
         explicit_seed = entry.get("noise_seed", None)
@@ -413,6 +429,7 @@ def validate_and_resolve_fleet(
                 "enable_arm": en_arm,
                 "enable_depth": en_depth,
                 "enable_cameras": en_cameras,
+                "disable_camera_0": disable_cam0,
                 "camera_width": int(cam_w),
                 "camera_height": int(cam_h),
                 "camera_fps": int(cam_fps),
@@ -424,6 +441,55 @@ def validate_and_resolve_fleet(
                 "d2d_sub_port": d2d_sub_port,
             }
         )
+
+    if d2d_enabled and len(resolved_robots) >= 2:
+        def _reserve_d2d_port(port: int, label: str) -> int:
+            if port < MIN_ALLOWED_PORT or port > MAX_ALLOWED_PORT:
+                raise ValueError(f"d2d {label}={port} outside [{MIN_ALLOWED_PORT}..{MAX_ALLOWED_PORT}]")
+            if port in used_aux_ports:
+                raise ValueError(f"d2d {label}={port} collides with {used_aux_ports[port]}")
+            for rlo, rhi, rname in reserved_intervals:
+                if rlo <= port <= rhi:
+                    raise ValueError(f"d2d {label}={port} collides with GZS1 block of '{rname}'")
+            used_aux_ports[port] = f"d2d.{label}"
+            return port
+
+        ctl_port = _reserve_d2d_port(d2d_port_base, "control_port")
+        daemon_bind_ports = [ctl_port]
+        mesh_robots: dict[str, dict] = {}
+        for idx, r in enumerate(resolved_robots):
+            rname = r["name"]
+            rx_p = _reserve_d2d_port(d2d_port_base + 1 + 2 * idx, f"{rname}.udp_rx_port")
+            bcast_p = _reserve_d2d_port(d2d_port_base + 2 + 2 * idx, f"{rname}.udp_bcast_tx_port")
+            daemon_bind_ports.append(bcast_p)
+            mesh_robots[rname] = {
+                "udp_rx_port": rx_p,
+                "udp_bcast_tx_port": bcast_p,
+                "peers": {},
+            }
+        pair_count = n_robots * (n_robots - 1)
+        udp_pair_cursor = d2d_port_base + 100
+        tcp_pair_cursor = d2d_port_base + 100 + pair_count
+        for r_src in resolved_robots:
+            src_name = r_src["name"]
+            for r_dst in resolved_robots:
+                dst_name = r_dst["name"]
+                if src_name == dst_name:
+                    continue
+                u_port = _reserve_d2d_port(udp_pair_cursor, f"{src_name}->{dst_name}.udp_tx_port")
+                t_port = _reserve_d2d_port(tcp_pair_cursor, f"{src_name}->{dst_name}.tcp_proxy_port")
+                udp_pair_cursor += 1
+                tcp_pair_cursor += 1
+                daemon_bind_ports.extend([u_port, t_port])
+                mesh_robots[src_name]["peers"][dst_name] = {
+                    "udp_tx_port": u_port,
+                    "tcp_proxy_port": t_port,
+                }
+        d2d_cfg["mesh"] = {
+            "control_port": ctl_port,
+            "daemon_bind_ports": sorted(set(daemon_bind_ports)),
+            "robots": mesh_robots,
+        }
 
     all_active_ports = sorted({p for r in resolved_robots for p in r["active_ports"]})
     return {

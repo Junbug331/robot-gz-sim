@@ -1,0 +1,169 @@
+{
+  "world": "human_interaction/smart_cart_convoy_3_turn.sdf",
+  "description": "3-cart Smart-Cart convoy L-turn warehouse scene with walking worker and inner-corner rack.",
+  "convoy_spawns": [
+    {
+      "name": "cart_0",
+      "role": "lead",
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    },
+    {
+      "name": "cart_1",
+      "role": "follower",
+      "x": -1.15,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    },
+    {
+      "name": "cart_2",
+      "role": "follower",
+      "x": -2.3,
+      "y": 0.0,
+      "z": 0.02,
+      "yaw": 0.0
+    }
+  ],
+  "bumper_gap_m": 0.345,
+  "center_spacing_m": 1.15,
+  "worker": {
+    "model": "walking_worker",
+    "truth_id": "convoy_worker",
+    "start_hold_s": 4.0,
+    "turn_center_xy": [
+      8.0,
+      2.0
+    ],
+    "turn_radius_m": 2.0,
+    "mid_aisle_pause_xy": [
+      10.0,
+      6.0
+    ],
+    "mid_aisle_pause_s": 3.0,
+    "waypoints": [
+      {
+        "x": 1.55,
+        "y": 0.0,
+        "yaw": 0.0,
+        "hold_s": 4.0,
+        "speed_mps": 0.85
+      },
+      {
+        "x": 8.0,
+        "y": 0.0,
+        "yaw": 0.0,
+        "hold_s": 0.0,
+        "speed_mps": 0.85
+      },
+      {
+        "x": 8.3902,
+        "y": 0.0384,
+        "yaw": 0.1963,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 8.7654,
+        "y": 0.1522,
+        "yaw": 0.3927,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 9.1111,
+        "y": 0.3371,
+        "yaw": 0.589,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 9.4142,
+        "y": 0.5858,
+        "yaw": 0.7854,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 9.6629,
+        "y": 0.8889,
+        "yaw": 0.9817,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 9.8478,
+        "y": 1.2346,
+        "yaw": 1.1781,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 9.9616,
+        "y": 1.6098,
+        "yaw": 1.3744,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 10.0,
+        "y": 2.0,
+        "yaw": 1.5708,
+        "hold_s": 0.0,
+        "speed_mps": 0.75
+      },
+      {
+        "x": 10.0,
+        "y": 6.0,
+        "yaw": 1.5708,
+        "hold_s": 3.0,
+        "speed_mps": 0.85
+      },
+      {
+        "x": 10.0,
+        "y": 12.5,
+        "yaw": 1.5708,
+        "hold_s": 600.0,
+        "speed_mps": 0.85
+      }
+    ]
+  },
+  "outer_wall_verts_ccw": [
+    [
+      -4.5,
+      -2.0
+    ],
+    [
+      12.2,
+      -2.0
+    ],
+    [
+      12.2,
+      15.5
+    ],
+    [
+      7.8,
+      15.5
+    ],
+    [
+      7.8,
+      2.0
+    ],
+    [
+      -4.5,
+      2.0
+    ]
+  ],
+  "inner_corner_rack": {
+    "center_xy": [
+      7.55,
+      1.55
+    ],
+    "size_xy": [
+      1.1,
+      0.65
+    ]
+  }
+}

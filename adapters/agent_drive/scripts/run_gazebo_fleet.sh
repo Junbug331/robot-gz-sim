@@ -20,6 +20,10 @@ MODE="headless"
 GPU_ARG="auto"
 LIDAR_BACKEND_ARG="swept"
 REALISM_ARG="${GAZEBO_SIM_REALISM:-}"
+CLOCK_MODE_ARG="${GAZEBO_SIM_CLOCK_MODE:-}"
+SIM_SPEED_ARG="${GAZEBO_SIM_SPEED:-}"
+WAIT_FOR_UNPAUSE=0
+DISABLE_D2D=0
 SEED_ARG=""
 CPUSET_CPUS=""
 LOCAL_ASSETS=0
@@ -53,7 +57,11 @@ Usage: run_gazebo_fleet.sh --fleet <fleet.yaml> [options]
   --gpu cpu|nvidia|auto         GPU mode passed to run_gazebo_sim.sh (default: auto)
   --lidar-backend swept|gpu_lidar
                                 2D LiDAR backend passed to run_gazebo_sim.sh (default: swept)
-  --realism <preset>            Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high
+  --realism <preset>            Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high, lifter_rig_1229
+  --clock-mode <mode>           Clock pacing mode forwarded to run_gazebo_sim.sh: wall|fast_forward|lockstep
+  --sim-speed <float>           Target real-time factor for --clock-mode fast_forward (0 = max CPU speed)
+  --wait-for-unpause            Keep Gazebo paused at t=0 until client sends GZST_OP_UNPAUSE on robot 0's clock_sync port
+  --no-d2d                      Disable automatic launch of the simulated D2D wireless mesh daemon
   --seed <uint32|random>        Master RNG seed passed to run_gazebo_sim.sh
   --local-assets                Mount local models, worlds, and launch scripts read-only into simulator
   --cpuset-cpus <spec>          Optional Docker --cpuset-cpus pin forwarded to run_gazebo_sim.sh
@@ -94,6 +102,10 @@ while [ $# -gt 0 ]; do
         --gpu) require_val "$@"; GPU_ARG="$2"; shift 2 ;;
         --lidar-backend) require_val "$@"; LIDAR_BACKEND_ARG="$2"; shift 2 ;;
         --realism) require_val "$@"; REALISM_ARG="${2,,}"; shift 2 ;;
+        --clock-mode) require_val "$@"; CLOCK_MODE_ARG="${2,,}"; shift 2 ;;
+        --sim-speed) require_val "$@"; SIM_SPEED_ARG="$2"; shift 2 ;;
+        --wait-for-unpause) WAIT_FOR_UNPAUSE=1; shift ;;
+        --no-d2d) DISABLE_D2D=1; shift ;;
         --seed) require_val "$@"; SEED_ARG="$2"; shift 2 ;;
         --local-assets) LOCAL_ASSETS=1; shift ;;
         --cpuset-cpus) require_val "$@"; CPUSET_CPUS="$2"; shift 2 ;;
@@ -144,9 +156,19 @@ if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
 fi
 if [ -n "$REALISM_ARG" ]; then
     case "$REALISM_ARG" in
-        ideal|nominal|realistic|standard|harsh|field|high) ;;
-        *) echo "[run_gazebo_fleet] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field)" >&2; exit 2 ;;
+        ideal|nominal|realistic|standard|harsh|field|high|lifter_rig_1229) ;;
+        *) echo "[run_gazebo_fleet] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field|lifter_rig_1229)" >&2; exit 2 ;;
     esac
+fi
+if [ -n "$CLOCK_MODE_ARG" ]; then
+    case "$CLOCK_MODE_ARG" in
+        wall|fast_forward|lockstep) ;;
+        *) echo "[run_gazebo_fleet] REFUSED: unsupported --clock-mode '${CLOCK_MODE_ARG}' (expected wall|fast_forward|lockstep)" >&2; exit 2 ;;
+    esac
+fi
+if [ -n "$SIM_SPEED_ARG" ] && ! [[ "$SIM_SPEED_ARG" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+    echo "[run_gazebo_fleet] REFUSED: --sim-speed must be a finite non-negative number (got '${SIM_SPEED_ARG}')" >&2
+    exit 2
 fi
 if [ -n "$CPUSET_CPUS" ] && ! [[ "$CPUSET_CPUS" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
     echo "[run_gazebo_fleet] REFUSED: invalid --cpuset-cpus '${CPUSET_CPUS}' (expected e.g. 0-7 or 0,2,4-7)" >&2
@@ -251,6 +273,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
 fi
 
 SIM_PID=""
+D2D_PID=""
 SIGNAL_RC=0
 declare -A ROBOT_PIDS=()
 declare -A ROBOT_CIDS=()
@@ -280,6 +303,11 @@ cleanup() {
             wait "$wd_pid" 2>/dev/null || true
         fi
     done
+    if [ -n "$D2D_PID" ]; then
+        kill -TERM "$D2D_PID" 2>/dev/null || true
+        wait "$D2D_PID" 2>/dev/null || true
+        D2D_PID=""
+    fi
     stop_sim_process "$RUN_DIR" "$SIM_PID"
     SIM_PID=""
     [ -n "$RUN_DIR" ] && [ -d "$RUN_DIR" ] && rm -rf "$RUN_DIR"
@@ -299,7 +327,7 @@ RESOLVED_JSON="${RUN_DIR}/fleet_resolved.json"
 python3 -B "${SIM_SCRIPTS}/checks/check_fleet_config.py" "${CHECK_ARGS[@]}" > "$RESOLVED_JSON"
 
 # Stage per-robot profile copies with rewritten GZS1/ZMQ/tool ports (zero edits to adapters/agent_drive/config/).
-FLEET_LOCAL_PORTS="$(python3 -B - "$RESOLVED_JSON" "$GAZEBO_DIR" "$SIM_DIR" "$RUN_DIR" "$SIM_ONLY" "${LOG_DIR:-}" <<'PY'
+FLEET_LOCAL_PORTS="$(python3 -B - "$RESOLVED_JSON" "$GAZEBO_DIR" "$SIM_DIR" "$RUN_DIR" "$SIM_ONLY" "${LOG_DIR:-}" "$DISABLE_D2D" "${AGENT_DRIVE_ROOT:-}" <<'PY'
 import json
 import os
 import shutil
@@ -311,8 +339,14 @@ resolved = json.load(open(sys.argv[1], encoding="utf-8"))
 gazebo_dir, sim_dir, run_dir = sys.argv[2], sys.argv[3], sys.argv[4]
 sim_only = (sys.argv[5] == "1")
 log_dir = sys.argv[6] if len(sys.argv) > 6 else ""
+disable_d2d = (sys.argv[7] == "1") if len(sys.argv) > 7 else False
+explicit_ad_root = sys.argv[8].strip() if len(sys.argv) > 8 else ""
 bind_host = resolved["network"]["bind_host"]
 world_host = resolved.get("world_host_path") or ""
+runtime_dir = os.path.join(sim_dir, "scripts", "runtime")
+if runtime_dir not in sys.path:
+    sys.path.insert(0, runtime_dir)
+import d2d_mesh_sim  # noqa: E402
 
 shared_map_pcd = os.path.join(run_dir, "fleet_world.pcd")
 shared_map_3d_pcd = os.path.join(run_dir, "fleet_world_3d.pcd")
@@ -361,7 +395,7 @@ for idx, robot in enumerate(resolved["robots"]):
         stage_cmd.append("--enable-blob-tracker")
     if robot.get("fusion_mode") and robot.get("fusion_mode") != "lidar":
         stage_cmd.extend(["--fusion-mode", str(robot["fusion_mode"])])
-    ad_root_env = os.environ.get("AGENT_DRIVE_ROOT", "").strip()
+    ad_root_env = explicit_ad_root or os.environ.get("AGENT_DRIVE_ROOT", "").strip()
     if ad_root_env:
         stage_cmd.extend(["--agent-drive-root", ad_root_env])
     else:
@@ -369,7 +403,7 @@ for idx, robot in enumerate(resolved["robots"]):
         if rbin:
             from pathlib import Path as _P
             for anc in _P(rbin).resolve().parents:
-                if (anc / "CMakeLists.txt").is_file() and (anc / "app").is_dir() and (anc / "config").is_dir():
+                if (anc / "config").is_dir() and (((anc / "CMakeLists.txt").is_file() and (anc / "app").is_dir()) or (anc / "GIT_SHA.txt").is_file()):
                     stage_cmd.extend(["--agent-drive-root", str(anc)])
                     break
     subprocess.run(stage_cmd, check=True)
@@ -486,18 +520,34 @@ for idx, robot in enumerate(resolved["robots"]):
         file=sys.stderr,
     )
 
+d2d_cfg = resolved.get("d2d") or {}
+d2d_mesh = d2d_cfg.get("mesh") if (not disable_d2d and d2d_cfg.get("enabled")) else None
+if isinstance(d2d_mesh, dict) and d2d_mesh.get("control_port"):
+    plan = d2d_mesh_sim.build_mesh_plan_from_resolved_fleet(resolved)
+    per_robot_paths = {
+        r["name"]: os.path.join(run_dir, "robots", r["name"], "d2d_topology.json")
+        for r in resolved["robots"]
+    }
+    summary_out = os.path.join(log_dir, "d2d_topology.json") if (log_dir and os.path.isdir(log_dir)) else ""
+    d2d_mesh_sim.write_robot_topology_files(plan, per_robot_paths, summary_path=summary_out)
+    for p in d2d_mesh.get("daemon_bind_ports") or []:
+        check_ports.append(int(p))
+    print(
+        f"[run_gazebo_fleet] STAGED_D2D mode={d2d_cfg.get('mode', 'passthrough')} "
+        f"control=http://127.0.0.1:{int(d2d_mesh['control_port'])} "
+        f"ports={len(d2d_mesh.get('daemon_bind_ports') or [])}",
+        file=sys.stderr,
+    )
+
 print(",".join(str(p) for p in sorted(set(check_ports))))
 PY
 )"
 
-if [ "$SIM_ONLY" -eq 0 ] && [ -n "$FLEET_LOCAL_PORTS" ]; then
+if [ -n "$FLEET_LOCAL_PORTS" ]; then
     python3 -B "${SIM_SCRIPTS}/checks/check_loopback_ports.py" --ports "$FLEET_LOCAL_PORTS"
 fi
 
 SIM_READY_FILE="${RUN_DIR}/sim.ready"
-if [ "$SIM_ONLY" -eq 1 ] && [ -n "$READY_FILE" ]; then
-    SIM_READY_FILE="$READY_FILE"
-fi
 SIM_CMD=(
     bash "${SIM_SCRIPTS}/run_gazebo_sim.sh"
     "--${MODE}"
@@ -511,6 +561,9 @@ SIM_CMD=(
 )
 [ "$LOCAL_ASSETS" -eq 1 ] && SIM_CMD+=(--local-assets)
 [ -n "$REALISM_ARG" ] && SIM_CMD+=(--realism "$REALISM_ARG")
+[ -n "$CLOCK_MODE_ARG" ] && SIM_CMD+=(--clock-mode "$CLOCK_MODE_ARG")
+[ -n "$SIM_SPEED_ARG" ] && SIM_CMD+=(--sim-speed "$SIM_SPEED_ARG")
+[ "$WAIT_FOR_UNPAUSE" -eq 1 ] && SIM_CMD+=(--wait-for-unpause)
 [ -n "$SEED_ARG" ] && SIM_CMD+=(--seed "$SEED_ARG")
 [ -n "$CPUSET_CPUS" ] && SIM_CMD+=(--cpuset-cpus "$CPUSET_CPUS")
 [ "$ENABLE_GRIPPER" -eq 1 ] && SIM_CMD+=(--enable-gripper)
@@ -518,9 +571,14 @@ SIM_CMD=(
 [ -z "$BIND_IP" ] || SIM_CMD+=(--fleet-bind-ip "$BIND_IP")
 [ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
 
+D2D_ENABLED="$(python3 -B -c 'import json,sys; d=(json.load(open(sys.argv[1])).get("d2d") or {}); print("1" if d.get("enabled") and isinstance(d.get("mesh"), dict) else "0")' "$RESOLVED_JSON")"
+[ "$DISABLE_D2D" -eq 1 ] && D2D_ENABLED="0"
+D2D_MODE_STR="$(python3 -B -c 'import json,sys; print((json.load(open(sys.argv[1])).get("d2d") or {}).get("mode","passthrough"))' "$RESOLVED_JSON")"
+D2D_CTL_PORT="$(python3 -B -c 'import json,sys; m=((json.load(open(sys.argv[1])).get("d2d") or {}).get("mesh") or {}); print(m.get("control_port",""))' "$RESOLVED_JSON")"
+
 if [ "$DRY_RUN" -eq 1 ]; then
     "${SIM_CMD[@]}" --dry-run
-    echo "DRY_RUN_FLEET: PASS fleet=${FLEET_YAML} sim_only=${SIM_ONLY} web_mode=${WEB_LAUNCH_MODE} binary=${WEB_BIN:-none} local_ports=${FLEET_LOCAL_PORTS:-none} local_assets=${LOCAL_ASSETS} realism=${REALISM_ARG:-default} seed=${SEED_ARG:-default} cpuset=${CPUSET_CPUS:-none} enable_gripper=${ENABLE_GRIPPER} ready_file=${READY_FILE:-none}"
+    echo "DRY_RUN_FLEET: PASS fleet=${FLEET_YAML} sim_only=${SIM_ONLY} web_mode=${WEB_LAUNCH_MODE} binary=${WEB_BIN:-none} local_ports=${FLEET_LOCAL_PORTS:-none} d2d_enabled=${D2D_ENABLED} d2d_mode=${D2D_MODE_STR} d2d_ctl_port=${D2D_CTL_PORT:-none} local_assets=${LOCAL_ASSETS} realism=${REALISM_ARG:-default} clock_mode=${CLOCK_MODE_ARG:-wall} sim_speed=${SIM_SPEED_ARG:-auto} wait_for_unpause=${WAIT_FOR_UNPAUSE} seed=${SEED_ARG:-default} cpuset=${CPUSET_CPUS:-none} enable_gripper=${ENABLE_GRIPPER} ready_file=${READY_FILE:-none}"
     exit 0
 fi
 
@@ -545,13 +603,37 @@ done
 echo "[run_gazebo_fleet] SIM_READY: $(cat "$SIM_READY_FILE")"
 parse_gazebo_meta "${RUN_DIR}/gazebo.meta"
 
+if [ "$D2D_ENABLED" = "1" ]; then
+    D2D_READY_FILE="${RUN_DIR}/d2d_mesh.ready"
+    python3 -B "${SIM_SCRIPTS}/runtime/d2d_mesh_sim.py" \
+        --fleet-json "$RESOLVED_JSON" \
+        --ready-file "$D2D_READY_FILE" >"${LOG_DIR}/d2d_mesh.log" 2>&1 &
+    D2D_PID=$!
+    for _ in $(seq 1 100); do
+        [ -f "$D2D_READY_FILE" ] && break
+        if ! kill -0 "$D2D_PID" 2>/dev/null; then
+            echo "[run_gazebo_fleet] FATAL: d2d_mesh_sim exited early" >&2
+            cat "${LOG_DIR}/d2d_mesh.log" >&2 || true
+            exit 1
+        fi
+        sleep 0.1
+    done
+    [ -f "$D2D_READY_FILE" ] || { echo "[run_gazebo_fleet] FATAL: d2d_mesh_sim did not become ready within 10 s" >&2; exit 1; }
+    echo "[run_gazebo_fleet] D2D_MESH_READY: $(cat "$D2D_READY_FILE")"
+fi
+
 print_fleet_banner() {
     local sim_cid="${META_CONTAINER_ID:-<container_id>}"
+    local d2d_line="  D2D Wireless Mesh:   disabled"
+    if [ "$D2D_ENABLED" = "1" ]; then
+        d2d_line="  D2D Wireless Mesh:   mode=${D2D_MODE_STR} control=http://127.0.0.1:${D2D_CTL_PORT}/status (log: ${LOG_DIR}/d2d_mesh.log)"
+    fi
     cat <<EOF
 ========================================================================
 GAZEBO_FLEET_RUNNING
   Fleet Config:        ${FLEET_YAML}
   Simulator Container: ${sim_cid}
+${d2d_line}
   Surviving Logs:      ${LOG_DIR}/
   Fleet Control:
     python3 -B ${SIM_SCRIPTS}/runtime/fleet_ctl.py --fleet ${FLEET_YAML} --container ${sim_cid} status
@@ -564,19 +646,33 @@ EOF
 }
 
 if [ "$SIM_ONLY" -eq 1 ]; then
+    if [ -n "$READY_FILE" ]; then
+        printf 'READY fleet=%s container_id=%s d2d_enabled=%s d2d_ctl_port=%s log_dir=%s\n' \
+            "$FLEET_YAML" "${META_CONTAINER_ID:-unknown}" "$D2D_ENABLED" "${D2D_CTL_PORT:-none}" "$LOG_DIR" >"${READY_FILE}.tmp.$$"
+        mv "${READY_FILE}.tmp.$$" "$READY_FILE"
+    fi
     print_fleet_banner
     wait "$SIM_PID"
     exit $?
 fi
 
 # Launch local agent_drive_web_live instances with failure isolation (one dying never kills Gazebo or peers).
-while IFS=$'\t' read -r rname rprofile rweb rhost rbin rcam_ep; do
+while IFS='|' read -r rname rprofile rweb rhost rbin rcam_ep rd2d_rx rd2d_bcast; do
     [ "$rhost" = "local" ] || continue
     [ -n "$rprofile" ] || continue
     robot_bin="${rbin:-$WEB_BIN}"
     rdir="${RUN_DIR}/robots/${rname}"
     rlog="${LOG_DIR}/web_${rname}.log"
     mkdir -p "${LOG_DIR}/runtime_errors_${rname}"
+    D2D_ENV_ARGS=(-e "AGENT_DRIVE_ROBOT_ID=${rname}")
+    if [ "$D2D_ENABLED" = "1" ]; then
+        D2D_ENV_ARGS+=(
+            -e "AGENT_DRIVE_D2D_MODE=${D2D_MODE_STR}"
+            -e "AGENT_DRIVE_D2D_CONTROL_URL=http://127.0.0.1:${D2D_CTL_PORT}"
+            -e "AGENT_DRIVE_D2D_UDP_RX_PORT=${rd2d_rx}"
+            -e "AGENT_DRIVE_D2D_UDP_BCAST_TX_PORT=${rd2d_bcast}"
+        )
+    fi
     if [ "$WEB_LAUNCH_MODE" = "ephemeral" ]; then
         cid_file="${rdir}/web.cid"
         ROBOT_CIDS["$rname"]="$cid_file"
@@ -597,6 +693,10 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin rcam_ep; do
         if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
             append_joystick_docker_args WEB_JOYSTICK_ARGS "$JOYSTICK_DEVICE"
         fi
+        D2D_TOPO_ARG=()
+        if [ "$D2D_ENABLED" = "1" ]; then
+            D2D_TOPO_ARG=(-e "AGENT_DRIVE_D2D_TOPOLOGY=/run/gazebo_robot/d2d_topology.json")
+        fi
         ROBOT_WATCHDOG_PIDS["$rname"]="$(start_ephemeral_web_watchdog "$$" "$cid_file")"
         docker run --rm --pull=never --cidfile "$cid_file" \
             --network host \
@@ -606,6 +706,8 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin rcam_ep; do
             --mount "type=bind,src=${rdir},dst=/run/gazebo_robot" \
             --mount "type=bind,src=${LOG_DIR},dst=/run/gazebo_logs" \
             "${WEB_EXTRA_MOUNTS[@]}" \
+            "${D2D_ENV_ARGS[@]}" \
+            "${D2D_TOPO_ARG[@]}" \
             -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=/run/gazebo_logs/runtime_errors_${rname}" \
             -e "AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT=${rcam_ep}" \
             -e "ROBOT_MANIPULATOR_OBSERVE_ONLY=1" \
@@ -621,7 +723,13 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin rcam_ep; do
     elif [ "$WEB_LAUNCH_MODE" = "container" ] && [ -n "$AGENT_CONTAINER" ]; then
         c_rdir="${CONT_RUN_DIR}/robots/${rname}"
         ROBOT_CONT_DIRS["$rname"]="$c_rdir"
+        D2D_TOPO_ARG=()
+        if [ "$D2D_ENABLED" = "1" ]; then
+            D2D_TOPO_ARG=(-e "AGENT_DRIVE_D2D_TOPOLOGY=${c_rdir}/d2d_topology.json")
+        fi
         docker exec -i -u "$(id -u):$(id -g)" \
+            "${D2D_ENV_ARGS[@]}" \
+            "${D2D_TOPO_ARG[@]}" \
             -e "AGENT_DRIVE_RUNTIME_ERRORS_DIR=${CONT_LOG_DIR}/runtime_errors_${rname}" \
             -e "AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT=${rcam_ep}" \
             -e "ROBOT_MANIPULATOR_OBSERVE_ONLY=1" \
@@ -643,6 +751,14 @@ while IFS=$'\t' read -r rname rprofile rweb rhost rbin rcam_ep; do
             export AGENT_DRIVE_TOOLS_DIR="${rdir}/tools"
             export AGENT_DRIVE_RUNTIME_ERRORS_DIR="${LOG_DIR}/runtime_errors_${rname}"
             export AGENT_DRIVE_GAZEBO_CAMERA_ENDPOINT="${rcam_ep}"
+            export AGENT_DRIVE_ROBOT_ID="${rname}"
+            if [ "$D2D_ENABLED" = "1" ]; then
+                export AGENT_DRIVE_D2D_TOPOLOGY="${rdir}/d2d_topology.json"
+                export AGENT_DRIVE_D2D_MODE="${D2D_MODE_STR}"
+                export AGENT_DRIVE_D2D_CONTROL_URL="http://127.0.0.1:${D2D_CTL_PORT}"
+                export AGENT_DRIVE_D2D_UDP_RX_PORT="${rd2d_rx}"
+                export AGENT_DRIVE_D2D_UDP_BCAST_TX_PORT="${rd2d_bcast}"
+            fi
             export ROBOT_MANIPULATOR_OBSERVE_ONLY=1
             export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
             export OMP_WAIT_POLICY="${OMP_WAIT_POLICY:-passive}"
@@ -657,13 +773,15 @@ d = json.load(open(sys.argv[1], encoding="utf-8"))
 raw = yaml.safe_load(open(sys.argv[2], encoding="utf-8")) or {}
 bins = {str(r.get("name", "")): str(r.get("binary", "") or "").strip() for r in (raw.get("robots") or [])}
 bind_host = str(d.get("network", {}).get("bind_host", "127.0.0.1"))
+mesh_robots = ((d.get("d2d") or {}).get("mesh") or {}).get("robots") or {}
 for r in d["robots"]:
     name = str(r["name"])
     prof = str(r["profile"] or r["model"])
     target_ip = "127.0.0.1" if str(r["host"]) == "local" else bind_host
     cam_port = int(r["ports"]["camera_control"])
     cam_ep = f"tcp://{target_ip}:{cam_port}"
-    print("\t".join([name, prof, str(r["web_port"]), str(r["host"]), bins.get(name, ""), cam_ep]))
+    rm = mesh_robots.get(name) or {}
+    print("|".join([name, prof, str(r["web_port"]), str(r["host"]), bins.get(name, ""), cam_ep, str(rm.get("udp_rx_port", "")), str(rm.get("udp_bcast_tx_port", ""))]))
 ' "$RESOLVED_JSON" "$FLEET_YAML")
 
 print_fleet_banner

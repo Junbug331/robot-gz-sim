@@ -1,0 +1,69 @@
+# 3-Cart Smart-Cart Convoy with Simulated D2D Wireless Mesh + Lead Cart Forward Worker-Tracking Camera.
+# Same single-world 3-cart convoy and impaired D2D mesh as smart_cart_convoy_3_d2d.fleet.yaml,
+# with cart_0's forward fisheye camera (cam4) enabled and unused IR ceiling camera (cam0) disabled.
+fleet_schema_version: 1
+world: human_interaction/smart_cart_convoy_3_turn.sdf
+fleet_seed: 20261229
+transport_mode: gzs1
+min_spawn_separation_m: 0.80
+
+sim_clock:
+  enabled: true
+  rate_hz: 100.0
+  stale_timeout_ms: 100
+
+network:
+  bind_host: "127.0.0.1"
+  port_stride: 100
+
+d2d:
+  enabled: true
+  mode: impaired
+  port_base: 19000
+  latency_ms: 12.0
+  jitter_ms: 4.0
+  loss_prob: 0.005
+  burst_prob: 0.001
+  burst_duration_ms: 200.0
+  max_range_m: 15.0
+  range_fade_start_m: 10.0
+  latency_ms_per_m: 0.3
+
+robots:
+  - name: cart_0
+    role: lead
+    model: trolley_cart
+    profile: smart_cart
+    host: local
+    web_port: 9091
+    d2d_pub_port: 5556
+    d2d_sub_port: 5557
+    spawn: { x: 0.00, y: 0.00, z: 0.02, yaw: 0.0 }
+    enable_cameras: true
+    disable_camera_0: true
+    camera_width: 1920
+    camera_height: 1080
+    camera_fps: 30
+    expose_ground_truth: true
+
+  - name: cart_1
+    role: follower
+    model: trolley_cart
+    profile: smart_cart
+    host: local
+    web_port: 9092
+    d2d_pub_port: 5566
+    d2d_sub_port: 5567
+    spawn: { x: -1.15, y: 0.00, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true
+
+  - name: cart_2
+    role: follower
+    model: trolley_cart
+    profile: smart_cart
+    host: local
+    web_port: 9093
+    d2d_pub_port: 5576
+    d2d_sub_port: 5577
+    spawn: { x: -2.30, y: 0.00, z: 0.02, yaw: 0.0 }
+    expose_ground_truth: true

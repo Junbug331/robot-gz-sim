@@ -45,6 +45,7 @@ from launch_lib.xacro_spawn import build_rsp_shutdown_handler
 from launch_lib.world_setup import (
     ensure_world_plugins as _ensure_world_plugins,
     ensure_world_sensors_plugin as _ensure_world_sensors_plugin,
+    read_world_pose_meta as _read_world_pose_meta,
     resolve_bridge_script,
 )
 
@@ -64,6 +65,17 @@ def _build_fleet_actions(context, *args, **kwargs):
     world_override = LaunchConfiguration("world").perform(context).strip()
     headless = LaunchConfiguration("headless").perform(context).strip().lower() != "false"
     lidar_backend_override = LaunchConfiguration("lidar_backend").perform(context).strip().lower()
+    clock_mode = LaunchConfiguration("clock_mode").perform(context).strip().lower() or "wall"
+    if clock_mode not in ("wall", "fast_forward", "lockstep"):
+        raise RuntimeError(f"invalid clock_mode '{clock_mode}' (expected wall|fast_forward|lockstep)")
+    sim_speed_raw = LaunchConfiguration("sim_speed").perform(context).strip()
+    wait_for_unpause = LaunchConfiguration("wait_for_unpause").perform(context).strip().lower() == "true"
+    use_sim_time_clock = clock_mode != "wall"
+    target_rtf: float | None = None
+    if use_sim_time_clock:
+        target_rtf = float(sim_speed_raw) if sim_speed_raw else 0.0
+        if target_rtf < 0.0:
+            raise RuntimeError(f"invalid sim_speed '{sim_speed_raw}' (must be >= 0)")
     gpu_sub_sweeps_raw = LaunchConfiguration("gpu_lidar_sub_sweeps").perform(context).strip() or "10"
     if not gpu_sub_sweeps_raw.isdigit() or int(gpu_sub_sweeps_raw, 10) < 1:
         raise RuntimeError(f"invalid gpu_lidar_sub_sweeps '{gpu_sub_sweeps_raw}'")
@@ -89,15 +101,26 @@ def _build_fleet_actions(context, *args, **kwargs):
         bool(r.get("enable_cameras", False)) or (_robot_lidar_backend(r) == "gpu_lidar")
         for r in fleet.get("robots", [])
     )
-    world_path = _ensure_world_plugins(world_path, need_sensors=need_sensors, need_contact_monitor=True)
+    world_path = _ensure_world_plugins(
+        world_path,
+        need_sensors=need_sensors,
+        need_contact_monitor=True,
+        real_time_factor=target_rtf,
+    )
+    world_name, _ = _read_world_pose_meta(world_path)
     transport_mode = fleet.get("transport_mode", "gzs1")
     use_gzs1 = transport_mode in ("gzs1", "both")
     use_ros2 = transport_mode in ("ros2", "both")
     sim_clock_cfg = fleet.get("sim_clock", {}) or {}
-    sim_clock_enabled = bool(sim_clock_cfg.get("enabled", True))
-    sim_clock_rate_hz = float(sim_clock_cfg.get("rate_hz", 100.0))
+    sim_clock_enabled = bool(sim_clock_cfg.get("enabled", True)) or use_sim_time_clock or wait_for_unpause
+    sim_clock_rate_hz = float(sim_clock_cfg.get("rate_hz", 500.0 if (use_sim_time_clock and clock_mode == "fast_forward") else 100.0))
+    if use_sim_time_clock and clock_mode == "fast_forward" and "rate_hz" not in sim_clock_cfg:
+        sim_clock_rate_hz = 500.0
 
-    gz_cmd = ["stdbuf", "-oL", "-eL", "gz", "sim", "-v", "3", "-r"]
+    start_paused = wait_for_unpause or (clock_mode == "lockstep")
+    gz_cmd = ["stdbuf", "-oL", "-eL", "gz", "sim", "-v", "3"]
+    if not start_paused:
+        gz_cmd.append("-r")
     if headless:
         gz_cmd.extend(["-s", "--headless-rendering"])
     gz_cmd.append(world_path)
@@ -171,6 +194,7 @@ def _build_fleet_actions(context, *args, **kwargs):
             if _xacro_declares_arg(xacro_path, "gpu_lidar_sub_sweeps"):
                 xacro_args.append(f"gpu_lidar_sub_sweeps:={gpu_lidar_sub_sweeps}")
         robot_cameras_on = bool(robot.get("enable_cameras", False)) and kin["has_cameras"]
+        disable_cam0 = bool(robot.get("disable_camera_0", False))
         if robot_cameras_on:
             xacro_args.extend(
                 [
@@ -180,6 +204,8 @@ def _build_fleet_actions(context, *args, **kwargs):
                     f"camera_fps:={int(robot.get('camera_fps', 30))}",
                 ]
             )
+            if disable_cam0 and _xacro_declares_arg(xacro_path, "enable_camera_0"):
+                xacro_args.append("enable_camera_0:=false")
         if defaults["requires_body_visual_xacro"]:
             if model not in body_vis_cache:
                 gen_dir = os.path.join(tmp_vis_root, model)
@@ -274,8 +300,8 @@ def _build_fleet_actions(context, *args, **kwargs):
             "jitter_seed": int(seeds["imu_jitter"]),
             "stamp_latency_s": float(defaults["imu_latency_s"]),
             "latency_jitter_s": defaults["imu_latency_jitter_s"],
-            "use_sim_time_stamp": use_ros2,
-            "host_clock_rate_scale": not use_ros2,
+            "use_sim_time_stamp": use_ros2 or use_sim_time_clock,
+            "host_clock_rate_scale": not (use_ros2 or use_sim_time_clock),
             "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
             "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
             "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
@@ -413,8 +439,13 @@ def _build_fleet_actions(context, *args, **kwargs):
                 "ground_truth_port": int(ports["ground_truth"]),
                 "enable_lidar_0": not robot_use_gpu_lidar,
                 "enable_lidar_1": (not robot_use_gpu_lidar) and bool(robot["enable_lidar_1"]),
-                "imu_uses_sim_time_stamp": use_ros2,
-                "imu_rate_scaled_upstream": not use_ros2,
+                "imu_uses_sim_time_stamp": use_ros2 or use_sim_time_clock,
+                "imu_rate_scaled_upstream": not (use_ros2 or use_sim_time_clock),
+                "use_sim_time_clock": use_sim_time_clock,
+                "lockstep_enabled": (clock_mode == "lockstep") and (int(robot.get("index", 0)) == 0),
+                "wait_for_unpause": wait_for_unpause and (int(robot.get("index", 0)) == 0),
+                "target_real_time_factor": float(target_rtf) if target_rtf is not None else 1.0,
+                "world_name": world_name,
                 "enable_arm": bool(robot["enable_arm"]),
                 "enable_gripper": robot_gripper_on,
                 "enable_sim_clock": sim_clock_enabled,
@@ -423,7 +454,7 @@ def _build_fleet_actions(context, *args, **kwargs):
                 "enable_depth_0": kin["front_depth"]["present"],
                 "enable_depth_1": kin["back_depth"]["present"],
                 "enable_cameras": robot_cameras_on,
-                "enable_camera_0": robot_cameras_on and len(kin["cameras"]) >= 1,
+                "enable_camera_0": robot_cameras_on and len(kin["cameras"]) >= 1 and (not (disable_cam0 and int(kin["cameras"][0].device_id) == 0)),
                 "enable_camera_1": robot_cameras_on and len(kin["cameras"]) >= 2,
                 "camera_width_px": int(robot.get("camera_width", 1920)),
                 "camera_height_px": int(robot.get("camera_height", 1080)),
@@ -501,6 +532,10 @@ def generate_launch_description():
             DeclareLaunchArgument("headless", default_value="true"),
             DeclareLaunchArgument("lidar_backend", default_value=""),
             DeclareLaunchArgument("gpu_lidar_sub_sweeps", default_value="10"),
+            DeclareLaunchArgument("clock_mode", default_value="wall"),
+            DeclareLaunchArgument("sim_speed", default_value=""),
+            DeclareLaunchArgument("wait_for_unpause", default_value="false"),
+            DeclareLaunchArgument("realism", default_value=""),
             OpaqueFunction(function=_build_fleet_actions),
         ]
     )
