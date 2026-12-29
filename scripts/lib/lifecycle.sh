@@ -15,6 +15,30 @@ remove_own_container() {
     fi
 }
 
+graceful_stop_bridge_and_wait_health() {
+    [[ "$CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]] || return 0
+    [ "${TRANSPORT_MODE:-gzs1}" != "ros2" ] || return 0
+    local running
+    running="$(timeout 2 docker inspect -f '{{.State.Running}}' "$CONTAINER_ID" 2>/dev/null || echo false)"
+    [ "$running" = "true" ] || return 0
+    # Send SIGINT cleanly to gazebo_sim_link_bridge so its destructor emits the
+    # kGzs1HeaderFlagSimShutdown clock frame and flushes SIM_RUN_HEALTH: OK|VOID
+    # before container logs are captured and the container is removed.
+    timeout 2 docker exec "$CONTAINER_ID" pkill -INT -f gazebo_sim_link_bridge >/dev/null 2>&1 || return 0
+    local _i
+    for _i in $(seq 1 30); do
+        if timeout 2 docker logs --tail 25 "$CONTAINER_ID" 2>&1 | grep -q 'SIM_RUN_HEALTH:'; then
+            return 0
+        fi
+        if ! timeout 2 docker exec "$CONTAINER_ID" pgrep -f gazebo_sim_link_bridge >/dev/null 2>&1; then
+            sleep 0.1
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 0
+}
+
 cleanup() {
     local rc=$?
     trap - EXIT
@@ -29,6 +53,7 @@ cleanup() {
         kill "$DOCKER_WAIT_PID" 2>/dev/null || true
         wait "$DOCKER_WAIT_PID" 2>/dev/null || true
     fi
+    graceful_stop_bridge_and_wait_health
     if [ -n "$CONTAINER_LOG" ] && [[ "$CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]; then
         docker logs "$CONTAINER_ID" >"$CONTAINER_LOG" 2>&1 || {
             echo "[run_gazebo_sim] Failed to save container logs to $CONTAINER_LOG" >&2
