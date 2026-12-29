@@ -34,6 +34,7 @@ export GAZEBO_SIM_IMAGE=ghcr.io/junbug331/gazebo_sim:latest
 ./sim.sh --robot trolley --world cluttered_indoor_room --realism realistic
 
 # Smart-Cart with dual ceiling IR + fisheye cameras (vision + LiDAR SLAM / worker tracking; needs GPU)
+# Add --disable-camera-0 for single-camera cam4 worker-following (keeps >= 0.95 RTF in dense 16-person crowd scenes)
 ./sim.sh --robot trolley --world vision_lidar/vision_lidar_benchmark.sdf --enable-cameras --realism realistic
 
 # Lifter AMR (2× LiDAR + 2× D455 depth + IMU + CAN lift)
@@ -64,7 +65,7 @@ export GAZEBO_SIM_IMAGE=ghcr.io/junbug331/gazebo_sim:latest
 # Defaults: lifter_amr (TiM571) ON (auto-off when lidar_noise_std_m:=0.0), tb3_* (LDS-01) opt-in OFF, trolley_cart (STL-27L) OFF.
 # Override example: --launch-arg lidar_edge_spot_enabled:=false  (or lidar_0_edge_spot_enabled:=false)
 
-# TB3 Waffle Pi + arm + gripper + wrist camera (default D435, or --wrist-camera orbbec_gemini_336)
+# TB3 Waffle Pi + arm + gripper + wrist camera (default D435, or --wrist-camera orbbec_gemini_336; optional -- wrist_camera_mount:=gemini336_riser so101_jaw_mu:=0.3)
 ./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
 ./sim.sh --sim-only --gui --robot tb3_pi_omx --world calib --wrist-camera orbbec_gemini_336 --enable-arm --enable-gripper --enable-depth --enable-cameras
 ./sim.sh --sim-only --gui --robot tb3_pi_so101 --world calib --enable-arm --enable-gripper --enable-depth --enable-cameras
@@ -200,7 +201,10 @@ Also included: `straddle_trolley_amr` (tall dual-mast straddle carrier + lift + 
 - **Calibrated LiDAR, IMU & Camera Realism (`SweptLidarPlugin` / `policy/`):**
   - **TiM571 (`lifter_amr`):** unified signal-loss & multipath-behind law, contrast-gated standing-edge rest-flip & neighbor-pair law, bounded crystal scan-period jitter, and calibrated wheel/caster geometry + hanging caster swivel friction/damping.
   - **STL-27L, IMU & Camera (`trolley_cart`):** unified signal-loss law with `< 5 m` stray-point suppression, far multipath range table, opt-in world-anchored `C^1` wall-texture scatter (`cart_wall_texture_1228`), and opt-in `trolley_cart_corridor_1228` preset (3-axis AR(1) resonant moving IMU vibration, backlit corridor/glass-door camera AE/AWB/veiling glare + CMOS noise, 3-day STL-27L intensity/jitter).
-  - **LDS-01 (`tb3_*`) & Gemini 336 (`tb3_pi_so101`):** opt-in distance-dependent range-scatter hump (`k_r2 = 0.0033`), beam-correlated edge-spot law, and raised swept-back ~30° downward-tilted Gemini 336 riser mount on `tb3_pi_so101`.
+  - **LDS-01 (`tb3_*`) & Gemini 336 (`tb3_pi_so101`):** opt-in distance-dependent range-scatter hump (`k_r2 = 0.0033`), beam-correlated edge-spot law, raised swept-back ~30° downward-tilted Gemini 336 riser mount (`wrist_camera_mount:=gemini336_riser`), and configurable jaw contact friction (`so101_jaw_mu`, default `1.8`, e.g. `0.3` for bare printed plastic).
+- **Simulated-Time Pedestrian Triggers & Crowd Scenes (`WalkingPersonPlugin` / `make_crowd_gz_1228.py`):**
+  - SDF `<trigger_line_crossing>`, `<trigger_line_side>`, `<trigger_min_sim_s>`, `<trigger_arm_topic>`, and `<preserve_yaw>` latch pedestrian motion inside Gazebo's 1 ms `PreUpdate` loop on simulated time (identical trigger position at `1x` and `2x` fast-forward within 1 physics step).
+  - Single-camera Smart-Cart option (`--disable-camera-0`) plus `30 Hz` bystander updates keep dense 16-person crowd scenes (`crowd15`, `turn_among`) above `0.95` RTF alongside `agent_drive`; `make_crowd_gz_1228.py --lighting varied` generates opt-in varied-lighting corridor worlds for camera appearance-drift testing.
 - **IMU & Ground-Truth Contacts:** 0.5 s sustained-rest window before locking IMU sub-unity rate-scale reference gravity (`SimRateScaler.h`); carried and floor-standing rolltainer load contacts recorded as `load:<part>` alongside robot contacts (`ContactMonitorPlugin`).
   - **Smart-Cart (`trolley_cart`) contact-body tolerance:** `models/trolley_cart/trolley_cart.urdf.xacro` uses two rectangular boxes (`deck_col` `0.750 × 0.450 m`, `front_module_col` `0.065 × 0.190 m` at `x = +0.4075 m`) plus four swivel casters rather than a tapered 6-corner prism. Against `config/Smart-Cart`'s 6-corner `robot_footprint` (`x -0.375..+0.430 m`, deck `x +0.380 m`, `y ±0.230 m`, nose `y ±0.090 m`), Gazebo contact geometry carries a **5 to 13 mm contact tolerance** (rear `0 mm`, deck front & sides `-5 mm`, front nose `+10 mm` longer and `+5 mm` wider per side, sideways-swiveled casters `+13 mm` past `±0.230 m`).
 - **Live Profile Staging & Boot Guards (`adapters/agent_drive/`):** `stage_robot_profile.py` generates real-backed profiles live from the active `agent_drive/config/<Robot>` tree plus the single declarative overlay list in `adapters/agent_drive/profile_overlays.yaml` (never silently falling back to another checkout from a worktree), logs the staged tree path and git commit into `staged_meta.json` / `staged_profile_meta*.json` / `READY_FILE`, and `check_boot_footprint.py` refuses any run whose `[Boot] robot_footprint` or `[BOOT]`/`[Build]` revision differs from the staged tree.
