@@ -182,12 +182,14 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     }
     rng_.seed(noise_seed_);
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
+    short_echo_rng_.seed(deriveSensorSeed(noise_seed_, kLidarShortEchoSeedSalt));
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     rotor_dist_.reset();
     ghost_tracker_.reset();
     range_scatter_hump_state_.reset();
     edge_spot_state_.reset();
     signal_dropout_state_.reset();
+    short_echo_state_.reset();
     have_last_scan_pose_   = false;
     last_scan_pose_        = gz::math::Pose3d{};
     last_scan_pose_sim_ns_ = 0;
@@ -286,6 +288,10 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
           << " burst_drop=" << noise_cfg_.burst_dropout_prob
           << " mp_prob=" << noise_cfg_.multipath_behind_prob
           << " mp_tbl=" << noise_cfg_.multipath_behind_range_table.size()
+          << " short_echo=" << (noise_cfg_.shortEchoEnabled() ? 1 : 0)
+          << "(d=" << noise_cfg_.short_echo_diffuse_prob
+          << ",s=" << noise_cfg_.short_echo_specular_prob
+          << ",off=" << noise_cfg_.short_echo_offset_m << ")"
           << " edge_spot=" << (noise_cfg_.edge_spot_enabled ? 1 : 0)
           << "(peak=" << noise_cfg_.edge_spot_peak_prob
           << ",bcorr=" << noise_cfg_.edge_spot_beam_corr
@@ -427,11 +433,13 @@ void SweptLidarPlugin::resetState()
     current_active_sweep_ns_ = active_sweep_ns_;
     rng_.seed(noise_seed_);
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
+    short_echo_rng_.seed(deriveSensorSeed(noise_seed_, kLidarShortEchoSeedSalt));
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
     range_scatter_hump_state_.reset();
     edge_spot_state_.reset();
     signal_dropout_state_.reset();
+    short_echo_state_.reset();
     have_last_scan_pose_   = false;
     last_scan_pose_        = gz::math::Pose3d{};
     last_scan_pose_sim_ns_ = 0;
@@ -659,6 +667,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                                          &cos_incidences_buf_, &low_remission_buf_, scan_linear_speed_mps,
                                          scan_angular_speed_radps);
             applyMultipathBehindPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
+            short_echo_hits_scratch_.clear();
+            applyShortEchoPass(noise_cfg_, ranges_buf_, short_echo_state_, short_echo_rng_, &intensities_buf_,
+                               &cos_incidences_buf_, &low_remission_buf_, scan_linear_speed_mps,
+                               scan_angular_speed_radps,
+                               ghost_log_path_.empty() ? nullptr : &short_echo_hits_scratch_);
 
             cmds_this_scan_scratch_.clear();
             {
@@ -704,6 +717,38 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                     ev.range_m             = eh.mixed_range_m;
                     ev.true_range_m        = eh.orig_range_m;
                     ev.intensity           = intensities_buf_[eh.beam_idx];
+                    ev.world_pt_x_m        = wx;
+                    ev.world_pt_y_m        = wy;
+                    ev.world_t_lidar_x_m   = world_pose_2d.x_m;
+                    ev.world_t_lidar_y_m   = world_pose_2d.y_m;
+                    ev.world_yaw_lidar_rad = world_pose_2d.yaw_rad;
+                    ghost_events_scratch_.push_back(std::move(ev));
+                }
+            }
+            if (log_ghosts && !short_echo_hits_scratch_.empty())
+            {
+                ghost_events_scratch_.reserve(ghost_events_scratch_.size() + short_echo_hits_scratch_.size());
+                for (const ShortEchoHit &sh : short_echo_hits_scratch_)
+                {
+                    double wx = 0.0;
+                    double wy = 0.0;
+                    lidarPointToWorld2D(world_pose_2d, lidarBeamPhysBearingRad(scan_geom, sh.beam_idx),
+                                        sh.ghost_range_m, wx, wy);
+                    LidarGhostEvent ev{};
+                    ev.sim_ns              = sample_ns;
+                    ev.scan_seq            = next_scan_seq;
+                    ev.sensor_id           = sensor_id_;
+                    ev.link_name           = link_name_;
+                    ev.kind                = LidarGhostKind::ShortEcho;
+                    ev.tag                 = "short_echo";
+                    ev.ghost_id            = 0u;
+                    ev.sweep_k             = 1u;
+                    ev.lifetime_sweeps     = 1u;
+                    ev.beam_idx            = sh.beam_idx;
+                    ev.lidar_bearing_rad   = lidarBeamDeviceBearingRad(scan_geom, sh.beam_idx);
+                    ev.range_m             = sh.ghost_range_m;
+                    ev.true_range_m        = sh.true_range_m;
+                    ev.intensity           = intensities_buf_[sh.beam_idx];
                     ev.world_pt_x_m        = wx;
                     ev.world_pt_y_m        = wy;
                     ev.world_t_lidar_x_m   = world_pose_2d.x_m;

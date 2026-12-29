@@ -114,8 +114,26 @@ struct SweptLidarNoiseConfig
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
     double   multipath_behind_max_m    = 2.60;   // Maximum extra secondary-bounce path behind true hit [m]
     double   multipath_intensity_scale = 0.72;   // Remission scale factor for attenuated secondary-bounce echoes (0, 1]
+    double   short_echo_offset_m            = 1.610;  // TiM571 fixed-shortfall ghost offset delta_r [m]
+    double   short_echo_offset_std_m        = 0.006;  // Per-hit shortfall jitter std [m]
+    double   short_echo_unit_offset_std_m   = 0.008;  // Per-scanner unit offset spread std [m] (clamped +/-0.020 m)
+    double   short_echo_min_range_m         = 2.75;   // Minimum wall distance [m] for short echoes (0% below)
+    double   short_echo_diffuse_prob        = 0.0;    // Off-normal flickering probability (0.0 = disabled)
+    double   short_echo_specular_prob       = 0.0;    // Normal-incidence specular lobe peak probability (0.0 = disabled)
+    double   short_echo_specular_half_deg   = 1.12;   // Logistic half-angle [deg] of normal-incidence specular lobe
+    double   short_echo_specular_slope_deg  = 0.14;   // Logistic transition width [deg] of specular lobe
+    double   short_echo_specular_min_range_m = 3.80;  // Lower range [m] of normal-incidence specular window
+    double   short_echo_specular_max_range_m = 6.20;  // Upper range [m] of normal-incidence specular window
+    double   short_echo_spatial_corr        = 0.38;   // Beam-to-beam AR(1) correlation [0, 0.99]
+    double   short_echo_temporal_corr       = 0.48;   // Scan-to-scan AR(1) correlation [0, 0.999]
+    double   short_echo_intensity_scale     = 1.075;  // Reported intensity ratio I_ghost / I_wall
     double   period_jitter_std_s       = 0.0;    // Per-revolution rotor period jitter std [s] (0.0 = exact nominal)
     bool     bounded_period_jitter     = false;  // Crystal-locked phase jitter around fixed nominal grid (no random walk)
+
+    bool shortEchoEnabled() const noexcept
+    {
+        return short_echo_diffuse_prob > 0.0 || short_echo_specular_prob > 0.0;
+    }
 
     bool validate(std::string &error) const
     {
@@ -382,6 +400,23 @@ struct SweptLidarNoiseConfig
             multipath_intensity_scale > 1.0)
         {
             error = "multipath_intensity_scale must be finite in (0, 1]";
+            return false;
+        }
+        if (!std::isfinite(short_echo_offset_m) || short_echo_offset_m <= 0.0 ||
+            !std::isfinite(short_echo_offset_std_m) || short_echo_offset_std_m < 0.0 ||
+            !std::isfinite(short_echo_unit_offset_std_m) || short_echo_unit_offset_std_m < 0.0 ||
+            !std::isfinite(short_echo_min_range_m) || short_echo_min_range_m < 0.0 ||
+            !std::isfinite(short_echo_diffuse_prob) || short_echo_diffuse_prob < 0.0 || short_echo_diffuse_prob > 1.0 ||
+            !std::isfinite(short_echo_specular_prob) || short_echo_specular_prob < 0.0 || short_echo_specular_prob > 1.0 ||
+            !std::isfinite(short_echo_specular_half_deg) || short_echo_specular_half_deg <= 0.0 ||
+            !std::isfinite(short_echo_specular_slope_deg) || short_echo_specular_slope_deg <= 0.0 ||
+            !std::isfinite(short_echo_specular_min_range_m) || !std::isfinite(short_echo_specular_max_range_m) ||
+            short_echo_specular_min_range_m < 0.0 || short_echo_specular_max_range_m <= short_echo_specular_min_range_m ||
+            !std::isfinite(short_echo_spatial_corr) || short_echo_spatial_corr < 0.0 || short_echo_spatial_corr >= 1.0 ||
+            !std::isfinite(short_echo_temporal_corr) || short_echo_temporal_corr < 0.0 || short_echo_temporal_corr >= 1.0 ||
+            !std::isfinite(short_echo_intensity_scale) || short_echo_intensity_scale <= 0.0 || short_echo_intensity_scale > 5.0)
+        {
+            error = "short_echo parameters must be finite and in valid ranges";
             return false;
         }
         if (!std::isfinite(period_jitter_std_s) || period_jitter_std_s < 0.0 || period_jitter_std_s > 0.05)

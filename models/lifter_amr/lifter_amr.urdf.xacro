@@ -75,6 +75,19 @@
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
   <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
   <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
+  <xacro:arg name="lidar_short_echo_offset_m" default="1.610"/>
+  <xacro:arg name="lidar_short_echo_offset_std_m" default="0.006"/>
+  <xacro:arg name="lidar_short_echo_unit_offset_std_m" default="0.008"/>
+  <xacro:arg name="lidar_short_echo_min_range_m" default="2.75"/>
+  <xacro:arg name="lidar_short_echo_diffuse_prob" default="0.0"/>
+  <xacro:arg name="lidar_short_echo_specular_prob" default="0.0"/>
+  <xacro:arg name="lidar_short_echo_specular_half_deg" default="1.12"/>
+  <xacro:arg name="lidar_short_echo_specular_slope_deg" default="0.14"/>
+  <xacro:arg name="lidar_short_echo_specular_min_range_m" default="3.80"/>
+  <xacro:arg name="lidar_short_echo_specular_max_range_m" default="6.20"/>
+  <xacro:arg name="lidar_short_echo_spatial_corr" default="0.38"/>
+  <xacro:arg name="lidar_short_echo_temporal_corr" default="0.48"/>
+  <xacro:arg name="lidar_short_echo_intensity_scale" default="1.075"/>
   <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
   <xacro:arg name="lidar_bounded_period_jitter" default="false"/>
   <xacro:arg name="lidar_normal_intensity" default="200.0"/>
@@ -731,6 +744,19 @@
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
         <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
         <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
+        <short_echo_offset_m>$(arg lidar_short_echo_offset_m)</short_echo_offset_m>
+        <short_echo_offset_std_m>$(arg lidar_short_echo_offset_std_m)</short_echo_offset_std_m>
+        <short_echo_unit_offset_std_m>$(arg lidar_short_echo_unit_offset_std_m)</short_echo_unit_offset_std_m>
+        <short_echo_min_range_m>$(arg lidar_short_echo_min_range_m)</short_echo_min_range_m>
+        <short_echo_diffuse_prob>$(arg lidar_short_echo_diffuse_prob)</short_echo_diffuse_prob>
+        <short_echo_specular_prob>$(arg lidar_short_echo_specular_prob)</short_echo_specular_prob>
+        <short_echo_specular_half_deg>$(arg lidar_short_echo_specular_half_deg)</short_echo_specular_half_deg>
+        <short_echo_specular_slope_deg>$(arg lidar_short_echo_specular_slope_deg)</short_echo_specular_slope_deg>
+        <short_echo_specular_min_range_m>$(arg lidar_short_echo_specular_min_range_m)</short_echo_specular_min_range_m>
+        <short_echo_specular_max_range_m>$(arg lidar_short_echo_specular_max_range_m)</short_echo_specular_max_range_m>
+        <short_echo_spatial_corr>$(arg lidar_short_echo_spatial_corr)</short_echo_spatial_corr>
+        <short_echo_temporal_corr>$(arg lidar_short_echo_temporal_corr)</short_echo_temporal_corr>
+        <short_echo_intensity_scale>$(arg lidar_short_echo_intensity_scale)</short_echo_intensity_scale>
         <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <bounded_period_jitter>$(arg lidar_bounded_period_jitter)</bounded_period_jitter>
         <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
@@ -845,6 +871,19 @@
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
           <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
           <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
+          <short_echo_offset_m>$(arg lidar_short_echo_offset_m)</short_echo_offset_m>
+          <short_echo_offset_std_m>$(arg lidar_short_echo_offset_std_m)</short_echo_offset_std_m>
+          <short_echo_unit_offset_std_m>$(arg lidar_short_echo_unit_offset_std_m)</short_echo_unit_offset_std_m>
+          <short_echo_min_range_m>$(arg lidar_short_echo_min_range_m)</short_echo_min_range_m>
+          <short_echo_diffuse_prob>$(arg lidar_short_echo_diffuse_prob)</short_echo_diffuse_prob>
+          <short_echo_specular_prob>$(arg lidar_short_echo_specular_prob)</short_echo_specular_prob>
+          <short_echo_specular_half_deg>$(arg lidar_short_echo_specular_half_deg)</short_echo_specular_half_deg>
+          <short_echo_specular_slope_deg>$(arg lidar_short_echo_specular_slope_deg)</short_echo_specular_slope_deg>
+          <short_echo_specular_min_range_m>$(arg lidar_short_echo_specular_min_range_m)</short_echo_specular_min_range_m>
+          <short_echo_specular_max_range_m>$(arg lidar_short_echo_specular_max_range_m)</short_echo_specular_max_range_m>
+          <short_echo_spatial_corr>$(arg lidar_short_echo_spatial_corr)</short_echo_spatial_corr>
+          <short_echo_temporal_corr>$(arg lidar_short_echo_temporal_corr)</short_echo_temporal_corr>
+          <short_echo_intensity_scale>$(arg lidar_short_echo_intensity_scale)</short_echo_intensity_scale>
           <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
         <bounded_period_jitter>$(arg lidar_bounded_period_jitter)</bounded_period_jitter>
           <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>

@@ -80,6 +80,7 @@ enum class LidarGhostKind : uint8_t
     ScheduledWorld       = 2u,
     ScheduledRandomAhead = 3u,
     EdgeVeiling          = 4u,
+    ShortEcho            = 5u,
 };
 
 inline const char *lidarGhostKindName(LidarGhostKind kind)
@@ -91,6 +92,7 @@ inline const char *lidarGhostKindName(LidarGhostKind kind)
         case LidarGhostKind::ScheduledWorld: return "scheduled_world";
         case LidarGhostKind::ScheduledRandomAhead: return "scheduled_random_ahead";
         case LidarGhostKind::EdgeVeiling: return "edge_veiling";
+        case LidarGhostKind::ShortEcho: return "short_echo";
     }
     return "unknown";
 }
