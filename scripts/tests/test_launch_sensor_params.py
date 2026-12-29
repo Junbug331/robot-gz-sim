@@ -883,6 +883,45 @@ class LaunchSensorParamsTests(unittest.TestCase):
         self.assertNotIn('"baseline_m": 0.095', launch_src)
         self.assertNotIn('"/camera_4/image@sensor_msgs/msg/Image[gz.msgs.Image"', launch_src)
 
+    def test_trolley_cart_enable_camera_0_false_and_so101_jaw_mu(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            world = pathlib.Path(td) / "world.sdf"
+            world.write_text('<sdf version="1.9"><world name="w"/></sdf>', encoding="utf-8")
+            with _load_launch_module(MODELS_DIR) as mod:
+                # trolley_cart with enable_cameras=true and enable_camera_0=false disables only camera_0.
+                cart_actions = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "trolley_cart",
+                        world,
+                        transport_mode="gzs1",
+                        enable_cameras="true",
+                        enable_camera_0="false",
+                    )
+                )
+                bp = _nodes_by_exec(cart_actions, "gazebo_sim_link_bridge_node")[0].parameters[0]
+                self.assertTrue(bp["enable_cameras"])
+                self.assertFalse(bp["enable_camera_0"])
+                self.assertTrue(bp["enable_camera_1"])
+                rsp_cart = _nodes_by_exec(cart_actions, "robot_state_publisher")[0]
+                cart_xacro = rsp_cart.parameters[0]["robot_description"].args[0].args[0]
+                self.assertIn("enable_cameras:=true", cart_xacro)
+                self.assertIn("enable_camera_0:=false", cart_xacro)
+
+                # tb3_pi_so101 forwards so101_jaw_mu:=0.3 to xacro.
+                so_actions = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "tb3_pi_so101",
+                        world,
+                        transport_mode="gzs1",
+                        enable_arm="true",
+                        enable_gripper="true",
+                        so101_jaw_mu="0.3",
+                    )
+                )
+                rsp_so = _nodes_by_exec(so_actions, "robot_state_publisher")[0]
+                so_xacro = rsp_so.parameters[0]["robot_description"].args[0].args[0]
+                self.assertIn("so101_jaw_mu:=0.3", so_xacro)
+
 
 if __name__ == "__main__":
     unittest.main()

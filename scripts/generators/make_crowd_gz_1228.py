@@ -381,6 +381,90 @@ def occluder_rack_model_xml(cx: float, cy: float, length_x: float = 3.20, width_
 """
 
 
+def varied_corridor_lighting_xml() -> tuple[str, str]:
+    """Spatially varied corridor lighting (warm lamps, cool daylight window spills, dark shadow bays).
+
+    Opt-in (--lighting varied) for testing camera AE/AWB and clothing appearance drift along a 14 m walk
+    without modifying any default uniform-lighting scene.
+    """
+    scene_and_lights = """    <scene>
+      <ambient>0.14 0.14 0.16 1</ambient>
+      <background>0.26 0.29 0.33 1</background>
+      <grid>false</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>6 0 14 0 0 0</pose>
+      <diffuse>0.20 0.21 0.24 1</diffuse>
+      <specular>0.05 0.05 0.05 1</specular>
+      <direction>-0.35 0.25 -0.90</direction>
+    </light>
+    <light type="point" name="warm_lamp_1">
+      <cast_shadows>false</cast_shadows>
+      <pose>1.20 -0.40 3.10 0 0 0</pose>
+      <diffuse>1.25 0.90 0.46 1</diffuse>
+      <specular>0.12 0.10 0.06 1</specular>
+      <attenuation><range>6.5</range><constant>0.25</constant><linear>0.22</linear><quadratic>0.08</quadratic></attenuation>
+    </light>
+    <light type="point" name="cool_window_1">
+      <cast_shadows>false</cast_shadows>
+      <pose>5.80 3.60 2.20 0 0 0</pose>
+      <diffuse>0.85 1.15 1.55 1</diffuse>
+      <specular>0.14 0.16 0.20 1</specular>
+      <attenuation><range>8.5</range><constant>0.22</constant><linear>0.16</linear><quadratic>0.05</quadratic></attenuation>
+    </light>
+    <light type="point" name="warm_lamp_2">
+      <cast_shadows>false</cast_shadows>
+      <pose>9.20 -0.60 3.00 0 0 0</pose>
+      <diffuse>1.40 0.78 0.34 1</diffuse>
+      <specular>0.12 0.08 0.04 1</specular>
+      <attenuation><range>6.0</range><constant>0.25</constant><linear>0.24</linear><quadratic>0.09</quadratic></attenuation>
+    </light>
+    <light type="point" name="cool_window_2">
+      <cast_shadows>false</cast_shadows>
+      <pose>13.80 -3.60 2.20 0 0 0</pose>
+      <diffuse>0.80 1.18 1.60 1</diffuse>
+      <specular>0.14 0.16 0.20 1</specular>
+      <attenuation><range>8.5</range><constant>0.22</constant><linear>0.16</linear><quadratic>0.05</quadratic></attenuation>
+    </light>
+    <light type="point" name="warm_lamp_3">
+      <cast_shadows>false</cast_shadows>
+      <pose>17.20 0.40 3.10 0 0 0</pose>
+      <diffuse>1.30 0.85 0.42 1</diffuse>
+      <specular>0.10 0.08 0.05 1</specular>
+      <attenuation><range>6.5</range><constant>0.25</constant><linear>0.22</linear><quadratic>0.08</quadratic></attenuation>
+    </light>"""
+    window_and_baffles = """
+    <model name="varied_corridor_windows_and_baffles">
+      <static>true</static>
+      <link name="fixtures">
+        <visual name="glass_window_left_vis">
+          <pose>5.80 5.42 1.80 0 0 0</pose>
+          <geometry><box><size>3.40 0.04 2.60</size></box></geometry>
+          <material><ambient>0.85 0.93 1.00 1</ambient><diffuse>0.90 0.96 1.00 1</diffuse><emissive>0.75 0.86 1.00 1</emissive></material>
+        </visual>
+        <visual name="glass_window_right_vis">
+          <pose>13.80 -5.42 1.80 0 0 0</pose>
+          <geometry><box><size>3.40 0.04 2.60</size></box></geometry>
+          <material><ambient>0.85 0.93 1.00 1</ambient><diffuse>0.90 0.96 1.00 1</diffuse><emissive>0.75 0.86 1.00 1</emissive></material>
+        </visual>
+        <visual name="shadow_baffle_1_vis">
+          <pose>3.60 0.0 2.95 0 0 0</pose>
+          <geometry><box><size>1.40 9.60 0.18</size></box></geometry>
+          <material><ambient>0.18 0.19 0.21 1</ambient><diffuse>0.22 0.23 0.26 1</diffuse></material>
+        </visual>
+        <visual name="shadow_baffle_2_vis">
+          <pose>11.50 0.0 2.95 0 0 0</pose>
+          <geometry><box><size>1.60 9.60 0.18</size></box></geometry>
+          <material><ambient>0.18 0.19 0.21 1</ambient><diffuse>0.22 0.23 0.26 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+"""
+    return scene_and_lights, window_and_baffles
+
+
 # ------------------------------------------------------------------ SDF & Route JSON Writer
 def _extract_part(text: str, kind: str, name: str) -> str:
     a = text.index(f'<{kind} name="{name}">')
@@ -398,12 +482,20 @@ def _format_waypoints(rows) -> str:
 
 
 class SceneWriter:
-    def __init__(self, base_sdf: Path, out_dir: Path, actor_catalog: dict[str, dict]):
+    def __init__(self, base_sdf: Path, out_dir: Path, actor_catalog: dict[str, dict], lighting: str = "uniform"):
         self.base_text = base_sdf.read_text(encoding="utf-8")
         self.base_route = json.loads(base_sdf.with_name("path_m_route.json").read_text(encoding="utf-8"))
         self.out_dir = out_dir
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.actors = actor_catalog
+        self.lighting = lighting
+        self.lighting_fixtures_xml = ""
+
+        if lighting == "varied":
+            scene_lights_xml, self.lighting_fixtures_xml = varied_corridor_lighting_xml()
+            i_sc = self.base_text.index("    <scene>")
+            i_gp = self.base_text.index('    <model name="ground_plane">')
+            self.base_text = self.base_text[:i_sc] + scene_lights_xml + "\n\n" + self.base_text[i_gp:]
 
         # Widen aisle walls identically to make_crowd.py (wall at +-5.60 m)
         i = self.base_text.index('<model name="aisle_walls">')
@@ -433,11 +525,16 @@ class SceneWriter:
             "<pose>%.4f %.4f 0.000 0 0 %.4f</pose>" % (x, y, yaw),
             m,
         )
-        # Inject exact walk/stand period tags so diverse Fuel rigs animate at their native stride period
-        m = m.replace(
-            "<actor_z_offset_m>0.0000</actor_z_offset_m>",
-            f"<actor_z_offset_m>0.0000</actor_z_offset_m>\n        <actor_walk_period_s>{walk_p:.6f}</actor_walk_period_s>\n        <actor_stand_period_s>{stand_p:.6f}</actor_stand_period_s>",
+        # Reduce bystander truth/clearance CPU overhead (target_worker stays 50 Hz with full body clearances)
+        # and inject exact walk/stand period tags so diverse Fuel rigs animate at their native stride period.
+        bystander_opts = (
+            "<truth_role>bystander</truth_role>\n"
+            "        <truth_rate_hz>20.0</truth_rate_hz>\n"
+            "        <publish_body_clearance>false</publish_body_clearance>\n"
+            f"        <actor_walk_period_s>{walk_p:.6f}</actor_walk_period_s>\n"
+            f"        <actor_stand_period_s>{stand_p:.6f}</actor_stand_period_s>"
         )
+        m = m.replace("<truth_role>bystander</truth_role>", bystander_opts, 1)
         if with_backpack:
             m = m.replace("</link>", backpack_visual_xml() + "      </link>", 1)
 
@@ -486,7 +583,7 @@ class SceneWriter:
             idx_a = text.index(anchor, text.index('<actor name="walking_worker_actor">'))
             text = text[:idx_a] + bend_xml + text[idx_a:]
 
-        more = extra_models_xml + "".join(
+        more = self.lighting_fixtures_xml + extra_models_xml + "".join(
             self._build_bystander(
                 f"bystander_{i + 1}",
                 f"bystander_{i + 1}",
@@ -737,15 +834,20 @@ def build_swap_corner(seed: int, worker_v: float, pool: list[str], actors: dict[
     rng = np.random.default_rng(seed + 400)
     side = 1 if seed != 7 else -1
     # Solid warehouse rack beside the lane: x = 5.4..8.6, inner edge y = side * 0.85 (outer y = side * 1.85).
-    # Worker walks past the rack and turns behind its FAR corner (x = 9.1), staying ahead of the cart.
+    # Worker walks past the rack and turns cleanly around its FAR corner (>= 0.60 m clear of every rack face),
+    # then returns on the opposite side of the aisle (y = -side * 0.75) so a cart stopped mid-aisle before the
+    # corner is not hit head-on.
     rcx, rcy = 7.00, side * 1.35
     extra_xml = occluder_rack_model_xml(rcx, rcy, length_x=3.20, width_y=1.00, height_z=2.20)
 
-    corner_out = (9.10, 0.0)
-    corner_mid = (9.20, side * 1.35)
+    corner_out = (9.25, 0.0)
+    corner_outer = (9.25, side * 2.45)
     hidden_pt = (6.60, side * 2.45)
+    return_outer = (9.35, side * 2.45)
+    return_mid = (9.45, side * 1.20)
+    return_clear_aisle = (9.85, -side * 0.75)
     his = walk(
-        [(1.30, 0.0), corner_out, corner_mid, hidden_pt, corner_mid, corner_out, (15.00, 0.0)],
+        [(1.30, 0.0), corner_out, corner_outer, hidden_pt, return_outer, return_mid, return_clear_aisle, (15.00, -side * 0.75)],
         GO,
         speed=worker_v,
         stops={3: 4.0},
@@ -759,20 +861,24 @@ def build_swap_corner(seed: int, worker_v: float, pool: list[str], actors: dict[
             break
     assert t_hide is not None
 
-    # Decoy of ~worker height waits hidden further behind rack at (8.0, side*3.55) (>=1.1 m clear of worker),
-    # emerges at the SAME far corner (9.35, side*1.35) 0.1..0.5 s after worker disappears behind rack,
-    # and walks FORWARD down the aisle away from the cart (x=9.8 -> 17.5, well ahead of cart so C5 >= 1.0 m).
+    # Decoy of ~worker height waits hidden further behind rack at (8.05, side*3.55) (>=1.1 m clear of worker),
+    # emerges cleanly around the SAME far corner (>= 0.60 m clear of rack faces) 0.1..0.5 s after worker
+    # disappears behind rack, and walks FORWARD down the aisle away from the cart (well ahead so C5 >= 1.0 m).
     gap_s = {42: 0.30, 7: 0.20, 11: 0.45}[seed]
     v_decoy = float(rng.uniform(0.95, 1.40))
     decoy_wait = (8.05, side * 3.55)
-    decoy_corner = (9.45, side * 1.35)
-    lead_dist = math.hypot(decoy_wait[0] - decoy_corner[0], decoy_wait[1] - decoy_corner[1])
+    decoy_corner_outer = (10.05, side * 2.85)
+    decoy_corner = (10.05, side * 1.25)
+    lead_dist = (
+        math.hypot(decoy_corner_outer[0] - decoy_wait[0], decoy_corner_outer[1] - decoy_wait[1])
+        + math.hypot(decoy_corner[0] - decoy_corner_outer[0], decoy_corner[1] - decoy_corner_outer[1])
+    )
     decoy_start = max(1.0, t_hide + gap_s - lead_dist / v_decoy)
     decoy = walk(
-        [decoy_wait, decoy_corner, (10.10, 0.0), (17.50, -side * 0.45)],
+        [decoy_wait, decoy_corner_outer, decoy_corner, (10.65, 0.0), (17.50, -side * 0.45)],
         decoy_start,
         speed=v_decoy,
-        yaw0=math.atan2(decoy_corner[1] - decoy_wait[1], decoy_corner[0] - decoy_wait[0]),
+        yaw0=math.atan2(decoy_corner_outer[1] - decoy_wait[1], decoy_corner_outer[0] - decoy_wait[0]),
     )
     decoy_candidates = [a for a in pool if 1.70 <= actors[a]["height_m"] <= 1.84] or pool
     decoy_act = decoy_candidates[seed % len(decoy_candidates)]
@@ -786,17 +892,47 @@ def build_swap_corner(seed: int, worker_v: float, pool: list[str], actors: dict[
     }
 
 
-def check_scene(name: str, him, tracks, T, going, talls, *, strict_c1_him: float = 0.90, check_c2_c3: bool = True):
+def _min_dist_to_aabb_2d(pts: np.ndarray, cx: float, cy: float, sx: float, sy: float) -> float:
+    dx = np.maximum(np.abs(pts[:, 0] - cx) - 0.5 * sx, 0.0)
+    dy = np.maximum(np.abs(pts[:, 1] - cy) - 0.5 * sy, 0.0)
+    return float(np.hypot(dx, dy).min())
+
+
+def check_scene(
+    name: str,
+    him,
+    tracks,
+    T,
+    going,
+    talls,
+    *,
+    strict_c1_him: float = 0.90,
+    check_c2_c3: bool = True,
+    solids: list[tuple[str, float, float, float, float]] | None = None,
+):
     lines, bad = [f"== {name}"], []
     near = [float(np.hypot(*(p - him).T).min()) for p in tracks]
     pairs = [float(np.hypot(*(p - q).T).min()) for i, p in enumerate(tracks) for q in tracks[i + 1 :]]
-    wall = float(np.abs(np.concatenate(tracks + [him])[:, 1]).max())
+    all_pts = np.concatenate(tracks + [him])
+    wall = float(np.abs(all_pts[:, 1]).max())
     lines.append(
         "  C1 nearest to him %.2f m; two others nearest %.2f m; max |y| %.2f m (wall 5.60)"
         % (min(near), min(pairs + [9.0]), wall)
     )
     if min(near) < strict_c1_him or min(pairs + [9.0]) < 0.80 or wall > 5.10:
         bad.append("C1")
+
+    # C_SOLID: minimum 2D clearance from every figure's trajectory to every solid in the scene (walls + props).
+    wall_clear = 5.60 - wall
+    solid_dists: list[tuple[str, float]] = [("aisle_walls", wall_clear)]
+    for sname, cx, cy, sx, sy in (solids or []):
+        d_s = min(_min_dist_to_aabb_2d(pts, cx, cy, sx, sy) for pts in [him] + tracks)
+        solid_dists.append((sname, d_s))
+    worst_solid, worst_d = min(solid_dists, key=lambda kv: kv[1])
+    solid_desc = ", ".join(f"{sn}={sd:.2f} m" for sn, sd in solid_dists)
+    lines.append(f"  C_SOLID min figure-to-solid {worst_d:.2f} m ({worst_solid}; {solid_desc})")
+    if worst_d < 0.35:
+        bad.append("C_SOLID")
     for d in FOLLOW:
         L = [look(him, p, d, t) for p, t in zip(tracks, talls)]
         line = min(float(l["line"].min()) for l in L)
@@ -826,6 +962,7 @@ def main() -> int:
     ap.add_argument("out", type=Path)
     ap.add_argument("--base", type=Path, default=BASE_PATH_M)
     ap.add_argument("--actors", choices=("diverse", "latest"), default="diverse")
+    ap.add_argument("--lighting", choices=("uniform", "varied"), default="uniform")
     ap.add_argument("--only", default="", help="Optional comma-separated subset (e.g. crowd15)")
     args = ap.parse_args()
 
@@ -833,23 +970,28 @@ def main() -> int:
     pool = DIVERSE_OTHER_POOL if args.actors == "diverse" else STOCK_OTHER_POOL
     only = {s.strip() for s in args.only.split(",") if s.strip()}
 
-    writer = SceneWriter(args.base, args.out.resolve(), actors)
+    writer = SceneWriter(args.base, args.out.resolve(), actors, lighting=args.lighting)
     all_lines, all_bad = [], []
 
-    def emit(scene_name, his, others, what, extra, *, extra_xml="", bend=False, turn180=None, c1_him=0.90, c23=True):
+    def emit(scene_name, his, others, what, extra, *, extra_xml="", bend=False, turn180=None, c1_him=0.90, c23=True, solids=None):
         stop = timeline(his)[1]
         T = np.arange(0.0, stop + 8.0, DT)
         him = track(his, T)
         going = T >= GO
         tracks = [track(r, T) for r, _ in others]
         talls = [actors[a]["height_m"] for _, a in others]
-        lines, bad = check_scene(scene_name, him, tracks, T, going, talls, strict_c1_him=c1_him, check_c2_c3=c23)
+        lines, bad = check_scene(
+            scene_name, him, tracks, T, going, talls, strict_c1_him=c1_him, check_c2_c3=c23, solids=solids
+        )
+        ex_meta = dict(extra)
+        if args.lighting != "uniform":
+            ex_meta["lighting"] = args.lighting
         end_s = writer.write(
             scene_name,
             his,
             others,
             what,
-            extra,
+            ex_meta,
             extra_models_xml=extra_xml,
             enable_worker_bend=bend,
             worker_turn_180_s=turn180,
@@ -881,6 +1023,8 @@ def main() -> int:
             )
         if not only or "low_cover" in only:
             his, others, ex_xml, ex = build_low_cover(seed, v_w, pool, actors)
+            pcx, pcy = ex["low_cover_center_m"]
+            psx, psy, _ = ex["low_cover_size_m"]
             emit(
                 f"low_cover_s{seed}",
                 his,
@@ -889,6 +1033,7 @@ def main() -> int:
                 ex,
                 extra_xml=ex_xml,
                 bend=True,
+                solids=[("low_cover_pallet", pcx, pcy, psx, psy)],
             )
         if not only or "turn_among" in only:
             his, others, ex = build_turn_among(seed, v_w, pool, actors)
@@ -902,6 +1047,8 @@ def main() -> int:
             )
         if not only or "swap_corner" in only:
             his, others, ex_xml, ex = build_swap_corner(seed, v_w, pool, actors)
+            rcx, rcy = ex["rack_center_m"]
+            rsx, rsy, _ = ex["rack_size_m"]
             emit(
                 f"swap_corner_s{seed}",
                 his,
@@ -911,6 +1058,7 @@ def main() -> int:
                 extra_xml=ex_xml,
                 c1_him=0.50,  # intentional close swap around rack corner
                 c23=False,    # decoy intentionally emerges in front of rack while worker is hidden
+                solids=[("swap_corner_rack", rcx, rcy, rsx, rsy)],
             )
 
     report_txt = "\n".join(all_lines) + "\n" + ("ALL SCENES HOLD\n" if not all_bad else "BROKEN: " + ", ".join(all_bad) + "\n")

@@ -45,6 +45,7 @@ init_robot_defaults() {
     ENABLE_ARM=0
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
+    DISABLE_CAMERA_0=0
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
     DEPTH_MODE="auto"
@@ -127,6 +128,7 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --enable-arm, --moons-arm   Enable optional physics arm (26582,26583) and tool_capabilities.arm=true
   --enable-gripper            Enable optional physics gripper (26584,26585) and tool_capabilities.gripper=true
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU)
+  --disable-camera-0          Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active
   --camera-width <W>          Override simulator RGB/fisheye camera width
   --camera-height <H>         Override simulator RGB/fisheye camera height
   --camera-fps <N>            Override simulator RGB/fisheye camera frame rate
@@ -197,6 +199,7 @@ parse_robot_args() {
             --enable-arm|--moons-arm) ENABLE_ARM=1; shift ;;
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+            --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
             --camera-width) require_val "$@"; CAMERA_WIDTH="$2"; shift 2 ;;
             --camera-height) require_val "$@"; CAMERA_HEIGHT="$2"; shift 2 ;;
             --camera-fps) require_val "$@"; CAMERA_FPS="$2"; shift 2 ;;

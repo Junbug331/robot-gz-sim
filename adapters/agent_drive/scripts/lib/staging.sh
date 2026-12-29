@@ -492,6 +492,7 @@ assemble_sim_cmd() {
     if [ "$ENABLE_ARM" -eq 1 ]; then SIM_CMD+=(--enable-arm); fi
     if [ "$ENABLE_GRIPPER" -eq 1 ]; then SIM_CMD+=(--enable-gripper); fi
     if [ "$ENABLE_CAMERAS" -eq 1 ]; then SIM_CMD+=(--enable-cameras); fi
+    if [ "${DISABLE_CAMERA_0:-0}" -eq 1 ]; then SIM_CMD+=(--disable-camera-0); fi
     if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
         SIM_CMD+=(--enable-gpu-depth)
     elif [ "$ENABLE_DEPTH" -eq 1 ]; then

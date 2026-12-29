@@ -284,8 +284,14 @@ assemble_docker_run_args() {
         if [ "$ENABLE_CAMERAS" -eq 1 ] && ! _has_extra_launch_arg enable_cameras; then
             DOCKER_ARGS+=("enable_cameras:=true")
         fi
+        if [ "${DISABLE_CAMERA_0:-0}" -eq 1 ] && ! _has_extra_launch_arg enable_camera_0; then
+            DOCKER_ARGS+=("enable_camera_0:=false")
+        fi
         if [ -n "$WRIST_CAMERA_MODEL" ] && ! _has_extra_launch_arg wrist_camera_model; then
             DOCKER_ARGS+=("wrist_camera_model:=${WRIST_CAMERA_MODEL}")
+        fi
+        if [ "${DISABLE_CAMERA_0:-0}" -eq 1 ] && ! _has_extra_launch_arg enable_camera_0; then
+            DOCKER_ARGS+=("enable_camera_0:=false")
         fi
         if [ -z "$FLEET_YAML" ] && ! _has_extra_launch_arg sim_slot; then
             DOCKER_ARGS+=("sim_slot:=${SIM_SLOT}")
@@ -310,6 +316,9 @@ assemble_docker_run_args() {
         fi
         if [ -n "$WRIST_CAMERA_MODEL" ] && ! _has_extra_launch_arg wrist_camera_model; then
             DOCKER_ARGS+=("wrist_camera_model:=${WRIST_CAMERA_MODEL}")
+        fi
+        if [ "${DISABLE_CAMERA_0:-0}" -eq 1 ] && ! _has_extra_launch_arg enable_camera_0; then
+            DOCKER_ARGS+=("enable_camera_0:=false")
         fi
         if [ -z "$FLEET_YAML" ] && ! _has_extra_launch_arg sim_slot; then
             DOCKER_ARGS+=("sim_slot:=${SIM_SLOT}")

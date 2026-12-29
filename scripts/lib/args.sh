@@ -23,6 +23,7 @@ init_sim_defaults() {
     ENABLE_ARM=0
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
+    DISABLE_CAMERA_0=0
     WRIST_CAMERA_MODEL=""
     LIDAR_BACKEND="swept"
     NATIVE_LIDAR_IPC=0
@@ -124,6 +125,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-arm               Enable optional physics manipulator arm and relay ports 26582/26583
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
+  --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
@@ -216,6 +218,7 @@ parse_sim_args() {
             --enable-arm) ENABLE_ARM=1; shift ;;
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
+            --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
             --wrist-camera) require_arg "$1" "${2:-}"; WRIST_CAMERA_MODEL="${2,,}"; shift 2 ;;
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
             --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;

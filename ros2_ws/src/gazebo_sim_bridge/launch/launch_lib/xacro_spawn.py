@@ -129,6 +129,7 @@ OPTIONAL_XACRO_ARGS = (
     "arm_init_pose",
     "arm_realism_preset",
     "arm_use_torque_control",
+    "so101_jaw_mu",
     "enable_self_collision_guard",
     "camera_env_texture_size",
     "camera_0_ir_chromatic_key",
@@ -267,6 +268,10 @@ def build_xacro_and_spawn_actions(
             f"camera_height:={sensor_opts['camera_height']}",
             f"camera_fps:={sensor_opts['camera_fps']}",
         ])
+        if not sensor_opts.get("enable_camera_0", True) and xacro_declares_arg(xacro_path, "enable_camera_0"):
+            xacro_args.append("enable_camera_0:=false")
+        if not sensor_opts.get("enable_camera_4", True) and xacro_declares_arg(xacro_path, "enable_camera_4"):
+            xacro_args.append("enable_camera_4:=false")
     body_visual_xacro = sensor_opts["body_visual_xacro"]
     if defaults["requires_body_visual_xacro"]:
         body_visual_xacro = _ensure_body_visual_xacro(models_root, robot, defaults, body_visual_xacro)

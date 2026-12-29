@@ -160,6 +160,8 @@ def resolve_sensor_options(
         raise RuntimeError("enable_gpu_depth:=true conflicts with depth_mode:=cpu")
 
     enable_cameras = LaunchConfiguration("enable_cameras").perform(context).strip().lower() == "true"
+    enable_camera_0 = _read_optional_arg(context, "enable_camera_0", LaunchConfiguration).lower() != "false"
+    enable_camera_4 = _read_optional_arg(context, "enable_camera_4", LaunchConfiguration).lower() != "false"
     camera_width = resolve_arg(context, "camera_width", str(kinematics["default_camera_width"]), LaunchConfiguration)
     camera_height = resolve_arg(context, "camera_height", str(kinematics["default_camera_height"]), LaunchConfiguration)
     camera_fps = LaunchConfiguration("camera_fps").perform(context).strip() or "30"
@@ -264,7 +266,12 @@ def resolve_sensor_options(
         raise RuntimeError(f"invalid initial_lift_height_m '{lift_h_str}'")
 
     any_d455_gpu_stream = kinematics["has_depth"] and (f_color or f_depth or f_infra or b_color or b_depth or b_infra)
-    any_robot_camera_stream = kinematics["has_cameras"] and enable_cameras
+    enabled_robot_cameras = [
+        cam
+        for cam in kinematics["cameras"]
+        if (cam.device_id != 0 or enable_camera_0) and (cam.device_id != 4 or enable_camera_4)
+    ]
+    any_robot_camera_stream = kinematics["has_cameras"] and enable_cameras and bool(enabled_robot_cameras)
     use_gpu_lidar = lidar_backend == "gpu_lidar"
     enable_bumper_contact = LaunchConfiguration("enable_bumper_contact").perform(context).strip().lower() == "true"
     realism = LaunchConfiguration("realism").perform(context).strip().lower()
@@ -285,6 +292,8 @@ def resolve_sensor_options(
         "depth_source": depth_source,
         "is_rendered_depth": is_rendered_depth,
         "enable_cameras": enable_cameras,
+        "enable_camera_0": enable_camera_0,
+        "enable_camera_4": enable_camera_4,
         "camera_width": camera_width,
         "camera_height": camera_height,
         "camera_fps": camera_fps,
@@ -944,20 +953,25 @@ def build_depth_and_camera_actions(
             )
 
     if use_ros2 and sensor_opts["any_robot_camera_stream"]:
+        en_c0 = sensor_opts.get("enable_camera_0", True)
+        en_c4 = sensor_opts.get("enable_camera_4", True)
         cam_bridge_args = []
         for cam in kinematics["cameras"]:
+            if (cam.device_id == 0 and not en_c0) or (cam.device_id == 4 and not en_c4):
+                continue
             info_topic = camera_info_topic_for(cam.topic)
             cam_bridge_args.extend([
                 f"{cam.topic}@sensor_msgs/msg/Image[gz.msgs.Image",
                 f"{info_topic}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo",
             ])
-        actions.append(
-            Node(
-                package="ros_gz_bridge",
-                executable="parameter_bridge",
-                name="robot_camera_bridge",
-                arguments=cam_bridge_args,
-                output="screen",
+        if cam_bridge_args:
+            actions.append(
+                Node(
+                    package="ros_gz_bridge",
+                    executable="parameter_bridge",
+                    name="robot_camera_bridge",
+                    arguments=cam_bridge_args,
+                    output="screen",
+                )
             )
-        )
     return actions

@@ -95,6 +95,16 @@ def build_gzs1_link_bridge_node(
     lockstep_enabled = bool(sensor_opts.get("lockstep_enabled", False))
     default_sim_clock_hz = 500.0 if (use_sim_time_clock and not lockstep_enabled) else 100.0
     sim_clock_rate_hz = float(sensor_opts.get("sim_clock_rate_hz") or default_sim_clock_hz)
+    en_c0_opt = sensor_opts.get("enable_camera_0", True)
+    en_c4_opt = sensor_opts.get("enable_camera_4", True)
+    cam0_enabled = False
+    cam1_enabled = False
+    if any_cam and len(kinematics["cameras"]) >= 1:
+        c0 = kinematics["cameras"][0]
+        cam0_enabled = (c0.device_id != 0 or en_c0_opt) and (c0.device_id != 4 or en_c4_opt)
+    if any_cam and len(kinematics["cameras"]) >= 2:
+        c1 = kinematics["cameras"][1]
+        cam1_enabled = (c1.device_id != 0 or en_c0_opt) and (c1.device_id != 4 or en_c4_opt)
     link_bridge_params = {
         "bind_host": sensor_opts["bind_host"],
         "enable_lidar_0": not sensor_opts["use_gpu_lidar"],
@@ -119,8 +129,8 @@ def build_gzs1_link_bridge_node(
         "depth_height": sensor_opts["d455_depth_h_int"],
         "require_depth_stamp": kinematics["has_depth"] and sensor_opts["depth_source"] == "analytic",
         "enable_cameras": any_cam,
-        "enable_camera_0": any_cam and len(kinematics["cameras"]) >= 1,
-        "enable_camera_1": any_cam and len(kinematics["cameras"]) >= 2,
+        "enable_camera_0": cam0_enabled,
+        "enable_camera_1": cam1_enabled,
         "camera_width_px": int(sensor_opts["camera_width"]),
         "camera_height_px": int(sensor_opts["camera_height"]),
         "camera_rate_hz": float(sensor_opts["camera_fps"]),
@@ -244,6 +254,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("enable_gpu_depth", default_value="false"),
         DeclareLaunchArgument("depth_mode", default_value="auto"),
         DeclareLaunchArgument("enable_cameras", default_value="false"),
+        DeclareLaunchArgument("enable_camera_0", default_value="true"),
+        DeclareLaunchArgument("enable_camera_4", default_value="true"),
         DeclareLaunchArgument("camera_width", default_value="auto"),
         DeclareLaunchArgument("camera_height", default_value="auto"),
         DeclareLaunchArgument("camera_fps", default_value="30"),
@@ -441,6 +453,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("arm_init_pose", default_value=""),
         DeclareLaunchArgument("arm_realism_preset", default_value=""),
         DeclareLaunchArgument("arm_use_torque_control", default_value=""),
+        DeclareLaunchArgument("so101_jaw_mu", default_value=""),
         DeclareLaunchArgument("enable_self_collision_guard", default_value=""),
         DeclareLaunchArgument("camera_env_texture_size", default_value=""),
         DeclareLaunchArgument("camera_0_ir_chromatic_key", default_value=""),
