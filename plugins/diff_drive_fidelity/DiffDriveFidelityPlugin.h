@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <random>
 #include <string>
 
 #include <gz/math/Pose3.hh>
@@ -143,6 +144,12 @@ private:
     double last_torque_right_nm_         = 0.0;
     double last_published_bus_voltage_v_ = 48.0;
     bool   battery_undervoltage_         = false;
+
+    std::mt19937                     turn_slip_rng_;
+    std::normal_distribution<double> turn_slip_norm_{0.0, 1.0};
+    bool                             turn_slip_ou_init_         = false;
+    double                           turn_slip_ou_m_per_rad_    = 0.0;
+    double                           turn_slip_total_wheel_rad_ = 0.0;
 
     DiffDriveEncoderModel      encoder_model_;
     GroundTruthJsonFormatter   gt_formatter_;

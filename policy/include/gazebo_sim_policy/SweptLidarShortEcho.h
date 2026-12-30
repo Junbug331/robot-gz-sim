@@ -99,6 +99,7 @@ inline void applyShortEchoPass(const SweptLidarNoiseConfig &cfg,
 
         const double r = static_cast<double>(ranges_m[i]);
         if (!std::isfinite(r) || r <= cfg.short_echo_min_range_m) continue;
+        if (sync_int && (*intensities)[i] >= 32768.0f) continue;
         if (has_low && (*low_remission)[i] != 0u) continue;
 
         // Without true surface incidence geometry, default to 60 deg (cos=0.5) so specular

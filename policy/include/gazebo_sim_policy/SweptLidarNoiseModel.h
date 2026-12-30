@@ -539,35 +539,79 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                 if (st == 1) z_edge_val = z_eff;
 
                 const double q = 0.5 * std::erfc(-z_eff * inv_sqrt2);
-                double       p_sh =
-                    cfg.edge_spot_short_prob_near *
-                    std::exp(-std::max(0.0, rn - 0.35) / cfg.edge_spot_short_decay_r_m);
-                if (cfg.edge_spot_short_step_peak_m > 0.0 && cfg.edge_spot_short_step_sigma_m > 0.0)
+                double       r_new           = rf;
+                bool         set_phasor_mark = false;
+                bool         set_unmarked_short = false;
+                if (cfg.edge_spot_phasor_period_m > 0.0)
                 {
-                    const double z_step =
-                        ((rf - rn) - cfg.edge_spot_short_step_peak_m) / cfg.edge_spot_short_step_sigma_m;
-                    p_sh *= std::exp(-0.5 * z_step * z_step);
-                }
+                    // Single physical CW-AM two-echo phasor sum on modulation circle P (e.g. TiM571 P = 1.594 m):
+                    //   Z = w_fg + w_bg * exp(i * (2*pi*gap/P + phi0)),  r_new = r_n + (P / 2*pi) * arg(Z).
+                    // Reproduces behind-near mixing (gap mod P < P/2), unmarked short returns at 0.5*P (0.85..1.50 m),
+                    // quiet valley (1.65..2.10 m), and marked destructive-interference short returns at 1.5*P (2.125..2.645 m).
+                    constexpr double kTwoPi    = 6.28318530717958647692;
+                    const double     P         = cfg.edge_spot_phasor_period_m;
+                    const double     gap       = rf - rn;
+                    const double     alpha     = 0.5 * std::erfc(u * inv_sqrt2);
+                    const double     z_clamped = std::clamp(z_eff, -3.0, 3.0);
+                    const double     log_beta  = cfg.edge_spot_refl_log_mean + cfg.edge_spot_refl_log_std * z_clamped;
+                    const double     beta      = std::exp(log_beta);
+                    const double     p_exp     = cfg.edge_spot_range_power;
+                    const double     w_fg      = (p_exp == 2.0) ? (beta * alpha / (rn * rn))
+                                                                : (beta * alpha * std::pow(rn, -p_exp));
+                    const double     w_bg      = (p_exp == 2.0) ? ((1.0 - alpha) / (rf * rf))
+                                                                : ((1.0 - alpha) * std::pow(rf, -p_exp));
+                    const double     dphi      = (kTwoPi / P) * gap + cfg.edge_spot_phasor_phase_offset_rad;
+                    const double     re        = w_fg + w_bg * std::cos(dphi);
+                    const double     im        = w_bg * std::sin(dphi);
+                    const double     delta_phi = std::atan2(im, re);
+                    const double     cand_r    = rn + (P / kTwoPi) * delta_phi;
+                    const double     short_by  = rn - cand_r;
+                    const double     amp_ratio = std::hypot(re, im) / std::max(w_fg + w_bg, 1e-12);
+                    const bool       in_1p5_band = (gap >= 1.30 * P && gap <= 1.70 * P);
 
-                double r_new = rf;
-                if (p_sh > 0.0 && q < p_sh)
-                {
-                    const double v = q / std::max(p_sh, 1e-6);
-                    const double dr_walk =
-                        cfg.edge_spot_short_walk_min_m +
-                        (cfg.edge_spot_short_walk_max_m - cfg.edge_spot_short_walk_min_m) * v;
-                    r_new = std::max(cfg.min_range_m, rn - dr_walk);
+                    // Real TiM571 emits 0 adjacent marked pairs at a single edge (st == 1 only).
+                    if (in_1p5_band && short_by >= 0.08 && st > 1) continue;
+                    r_new = cand_r;
+                    if (in_1p5_band && st == 1 && short_by >= 0.08 && amp_ratio < 0.85)
+                    {
+                        set_phasor_mark = true;
+                    }
+                    else if (short_by >= 0.08)
+                    {
+                        set_unmarked_short = true;
+                    }
                 }
                 else
                 {
-                    const double alpha    = 0.5 * std::erfc(u * inv_sqrt2);
-                    const double v        = (q - p_sh) / std::max(1.0 - p_sh, 1e-6);
-                    const double log_beta = cfg.edge_spot_refl_log_mean + cfg.edge_spot_refl_log_std * (1.0 - 2.0 * v);
-                    const double beta     = std::exp(log_beta);
-                    const double p_exp    = cfg.edge_spot_range_power;
-                    const double w_fg     = (p_exp == 2.0) ? (beta * alpha / (rn * rn)) : (beta * alpha * std::pow(rn, -p_exp));
-                    const double w_bg     = (p_exp == 2.0) ? ((1.0 - alpha) / (rf * rf)) : ((1.0 - alpha) * std::pow(rf, -p_exp));
-                    r_new                 = (w_fg * rn + w_bg * rf) / (w_fg + w_bg);
+                    double p_sh =
+                        cfg.edge_spot_short_prob_near *
+                        std::exp(-std::max(0.0, rn - 0.35) / cfg.edge_spot_short_decay_r_m);
+                    if (cfg.edge_spot_short_step_peak_m > 0.0 && cfg.edge_spot_short_step_sigma_m > 0.0)
+                    {
+                        const double z_step =
+                            ((rf - rn) - cfg.edge_spot_short_step_peak_m) / cfg.edge_spot_short_step_sigma_m;
+                        p_sh *= std::exp(-0.5 * z_step * z_step);
+                    }
+
+                    if (p_sh > 0.0 && q < p_sh)
+                    {
+                        const double v = q / std::max(p_sh, 1e-6);
+                        const double dr_walk =
+                            cfg.edge_spot_short_walk_min_m +
+                            (cfg.edge_spot_short_walk_max_m - cfg.edge_spot_short_walk_min_m) * v;
+                        r_new = std::max(cfg.min_range_m, rn - dr_walk);
+                    }
+                    else
+                    {
+                        const double alpha    = 0.5 * std::erfc(u * inv_sqrt2);
+                        const double v        = (q - p_sh) / std::max(1.0 - p_sh, 1e-6);
+                        const double log_beta = cfg.edge_spot_refl_log_mean + cfg.edge_spot_refl_log_std * (1.0 - 2.0 * v);
+                        const double beta     = std::exp(log_beta);
+                        const double p_exp    = cfg.edge_spot_range_power;
+                        const double w_fg     = (p_exp == 2.0) ? (beta * alpha / (rn * rn)) : (beta * alpha * std::pow(rn, -p_exp));
+                        const double w_bg     = (p_exp == 2.0) ? ((1.0 - alpha) / (rf * rf)) : ((1.0 - alpha) * std::pow(rf, -p_exp));
+                        r_new                 = (w_fg * rn + w_bg * rf) / (w_fg + w_bg);
+                    }
                 }
                 r_new = std::clamp(r_new, cfg.min_range_m, cfg.max_range_m);
 
@@ -575,7 +619,29 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                 if (ranges_m[j] == orig[j] || r_new_f < ranges_m[j])
                 {
                     ranges_m[j] = r_new_f;
-                    if (sync_int && (*intensities)[j] <= 0.0f) (*intensities)[j] = cfg.normal_intensity;
+                    if (sync_int)
+                    {
+                        if (set_phasor_mark)
+                        {
+                            const double below_mark = std::clamp(
+                                cfg.edge_spot_phasor_mark_rssi_mean +
+                                    cfg.edge_spot_phasor_mark_rssi_std * std::clamp(z_eff, -2.5, 2.5),
+                                7800.0, 15200.0);
+                            (*intensities)[j] = static_cast<float>(32768.0 + below_mark);
+                        }
+                        else if (set_unmarked_short)
+                        {
+                            const double base_i =
+                                ((*intensities)[j] > 0.0f && (*intensities)[j] < 32768.0f)
+                                    ? static_cast<double>((*intensities)[j])
+                                    : static_cast<double>(cfg.normal_intensity);
+                            (*intensities)[j] = static_cast<float>(std::clamp(base_i * 0.60, 1800.0, 11000.0));
+                        }
+                        else if ((*intensities)[j] <= 0.0f)
+                        {
+                            (*intensities)[j] = cfg.normal_intensity;
+                        }
+                    }
                 }
             }
         }

@@ -109,6 +109,10 @@ struct SweptLidarNoiseConfig
     double   edge_spot_range_power           = 2.0; // Optical mix exponent p in w_fg/w_bg ~ (rf/rn)^p (2.0 = legacy 1/r^2; TiM571 ~ 0.85)
     double   edge_spot_short_step_peak_m     = 0.0; // Gaussian step-size peak [m] for SHORT pulse overlap (0 = disabled / legacy)
     double   edge_spot_short_step_sigma_m    = 0.65; // Gaussian step-size sigma [m] for SHORT pulse overlap
+    double   edge_spot_phasor_period_m       = 0.0; // CW-AM two-echo phasor ambiguity period P [m] (0 = disabled / legacy; SICK TiM571: 1.594 m)
+    double   edge_spot_phasor_phase_offset_rad = 0.55; // Receiver dispersion phase offset [rad] in phasor sum
+    double   edge_spot_phasor_mark_rssi_mean = 11500.0; // Below-bit-15 RSSI mean for 1.5*P marked destructive-interference returns
+    double   edge_spot_phasor_mark_rssi_std  = 1400.0; // Below-bit-15 RSSI std for 1.5*P marked returns (clamped [7800, 15200])
     double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
     std::vector<MultipathRangeKnot> multipath_behind_range_table; // Optional sorted range_m:prob knots overriding flat prob
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
@@ -365,7 +369,12 @@ struct SweptLidarNoiseConfig
             !std::isfinite(edge_spot_beam_corr_ratio_width) || edge_spot_beam_corr_ratio_width <= 0.0 ||
             !std::isfinite(edge_spot_range_power) || edge_spot_range_power < 0.0 || edge_spot_range_power > 4.0 ||
             !std::isfinite(edge_spot_short_step_peak_m) || edge_spot_short_step_peak_m < 0.0 ||
-            !std::isfinite(edge_spot_short_step_sigma_m) || edge_spot_short_step_sigma_m <= 0.0)
+            !std::isfinite(edge_spot_short_step_sigma_m) || edge_spot_short_step_sigma_m <= 0.0 ||
+            !std::isfinite(edge_spot_phasor_period_m) || edge_spot_phasor_period_m < 0.0 ||
+            !std::isfinite(edge_spot_phasor_phase_offset_rad) || std::abs(edge_spot_phasor_phase_offset_rad) > 3.15 ||
+            !std::isfinite(edge_spot_phasor_mark_rssi_mean) || edge_spot_phasor_mark_rssi_mean < 0.0 ||
+            edge_spot_phasor_mark_rssi_mean >= 32768.0 ||
+            !std::isfinite(edge_spot_phasor_mark_rssi_std) || edge_spot_phasor_mark_rssi_std < 0.0)
         {
             error = "edge_spot range-mixing parameters must be finite and valid";
             return false;

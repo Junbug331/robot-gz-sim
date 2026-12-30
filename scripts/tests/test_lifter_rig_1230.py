@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Unit & contract tests for Batch 1 (lifter_rig_1230 preset, turning-point offset, and 5-node demo worlds)."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "generators"))
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "runtime"))
+
+import realism_presets as rp  # noqa: E402
+import rolltainer_demo_1230_gen as demo_gen  # noqa: E402
+import sim_launcher  # noqa: E402
+
+
+class TestLifterRig1230Contract(unittest.TestCase):
+    def test_preset_opt_in_and_1229_untouched(self) -> None:
+        ov_1229 = rp.resolve_realism_overrides("lifter_rig_1229", "lifter_amr")
+        ov_1230 = rp.resolve_realism_overrides("lifter_rig_1230", "lifter_amr")
+        self.assertNotIn("lidar_edge_spot_phasor_period_m", ov_1229)
+        self.assertNotIn("drive_axle_offset_x_m", ov_1229)
+        self.assertNotIn("turn_slip_drift_m_per_rev", ov_1229)
+
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_period_m"]), 1.594, places=4)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_mark_rssi_mean"]), 11500.0, places=1)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_beam_corr"]), 0.72, places=3)
+        self.assertAlmostEqual(float(ov_1230["drive_axle_offset_x_m"]), -0.0034, places=5)
+        self.assertAlmostEqual(float(ov_1230["drive_axle_offset_y_m"]), 0.012, places=5)
+        self.assertAlmostEqual(float(ov_1230["turn_slip_drift_m_per_rev"]), 0.010, places=5)
+
+    def test_cli_launchers_accept_lifter_rig_1230(self) -> None:
+        self.assertEqual(sim_launcher.REALISM_MAP.get("lifter_rig_1230"), "lifter_rig_1230")
+        args_sh = (REPO_ROOT / "scripts" / "lib" / "args.sh").read_text(encoding="utf-8")
+        self.assertIn("lifter_rig_1230", args_sh)
+        fleet_sh = (REPO_ROOT / "adapters" / "agent_drive" / "scripts" / "run_gazebo_fleet.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("lifter_rig_1230", fleet_sh)
+
+    def test_lifter_xacro_declares_phasor_and_axle_args_with_safe_defaults(self) -> None:
+        xacro_text = (REPO_ROOT / "models" / "lifter_amr" / "lifter_amr.urdf.xacro").read_text(encoding="utf-8")
+        for token in (
+            'name="lidar_edge_spot_phasor_period_m" default="0.0"',
+            'name="drive_axle_offset_x_m" default="0.0"',
+            'name="drive_axle_offset_y_m" default="0.0"',
+            'name="turn_slip_drift_m_per_rev" default="0.0"',
+            "<edge_spot_phasor_period_m>",
+            "<turn_slip_drift_m_per_rev>",
+        ):
+            self.assertIn(token, xacro_text)
+        self.assertEqual(xacro_text.count("<edge_spot_phasor_period_m>"), 2)
+
+    def test_generated_demo_1230_worlds_exist_valid_and_match_measured_geometry(self) -> None:
+        worlds_dir = REPO_ROOT / "worlds" / "rolltainer"
+        for stem, exp_cx, exp_cy, exp_tilt in (
+            ("rolltainer_demo_1230_straight", -4.952, 21.716, 0.0),
+            ("rolltainer_demo_1230_tilted16", -5.510, 21.810, 16.0),
+        ):
+            sdf_path = worlds_dir / f"{stem}.sdf"
+            nodes_path = worlds_dir / f"{stem}_nodes.json"
+            meta_path = worlds_dir / f"{stem}_meta.json"
+            self.assertTrue(sdf_path.is_file(), f"missing {sdf_path}")
+            self.assertTrue(nodes_path.is_file(), f"missing {nodes_path}")
+            self.assertTrue(meta_path.is_file(), f"missing {meta_path}")
+
+            root = ET.fromstring(sdf_path.read_text(encoding="utf-8"))
+            self.assertEqual(root.find("world").attrib["name"], stem)
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.assertAlmostEqual(meta["rolltainer"]["x"], exp_cx, places=3)
+            self.assertAlmostEqual(meta["rolltainer"]["y"], exp_cy, places=3)
+            self.assertAlmostEqual(meta["rolltainer"]["tilt_deg"], exp_tilt, places=2)
+            self.assertAlmostEqual(meta["rolltainer"]["length_nom_m"], 1.430, places=3)
+            self.assertAlmostEqual(meta["rolltainer"]["width_m"], 0.490, places=3)
+            self.assertAlmostEqual(meta["edge_beam_gate"]["wheel_to_wall_gap_m"], 2.40, places=2)
+
+            nodes = json.loads(nodes_path.read_text(encoding="utf-8"))["nodes"]
+            self.assertEqual([n["id"] for n in nodes], [1, 2, 3, 4, 5])
+
+        # Verify custom placement & tilt CLI works cleanly into a temp dir.
+        with tempfile.TemporaryDirectory() as td:
+            sdf_p, _, meta_p = demo_gen.write_preset_files(
+                Path(td), "straight", rolltainer_xy=(-5.10, 21.90), rolltainer_tilt_deg=-12.5, check_meshes=False
+            )
+            self.assertTrue(sdf_p.is_file())
+            m = json.loads(meta_p.read_text(encoding="utf-8"))
+            self.assertAlmostEqual(m["rolltainer"]["x"], -5.10, places=3)
+            self.assertAlmostEqual(m["rolltainer"]["tilt_deg"], -12.5, places=2)
+
+        # Verify primitive-only compliance via check_world_primitives.py on both new SDFs.
+        for stem in ("rolltainer_demo_1230_straight", "rolltainer_demo_1230_tilted16"):
+            res = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "scripts" / "checks" / "check_world_primitives.py"),
+                 str(worlds_dir / f"{stem}.sdf")],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

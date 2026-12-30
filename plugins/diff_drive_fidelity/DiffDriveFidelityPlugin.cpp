@@ -164,6 +164,11 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     }
 
     encoder_model_.reset(cfg_.noise_seed, buildAsyncClockConfig());
+    turn_slip_rng_.seed(cfg_.noise_seed ^ 0x54534C50u);
+    turn_slip_norm_.reset();
+    turn_slip_ou_init_         = false;
+    turn_slip_ou_m_per_rad_    = 0.0;
+    turn_slip_total_wheel_rad_ = 0.0;
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
@@ -208,6 +213,7 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " cmd_delay_s=" << cfg_.cmd_delay_s
           << " tau_current_s=" << cfg_.tau_current_s
           << " vel_quant=" << cfg_.vel_quant_rad_s
+          << " turn_slip_drift_m_per_rev=" << cfg_.turn_slip_drift_m_per_rev
           << " async_dual_clock_hz=" << cfg_.wheel_async_dual_clock_hz
           << " fault_topics=[" << sag_topic << "," << enc_topic << "," << ot_topic << "]"
           << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
@@ -534,6 +540,35 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         applied_right_rad_s_ = std::clamp(applied_right_rad_s_, -cfg_.max_wheel_radps, cfg_.max_wheel_radps);
     }
 
+    double wheel_scrub_rad_s = 0.0;
+    if (cfg_.turn_slip_drift_m_per_rev > 0.0)
+    {
+        const double body_w =
+            (applied_right_rad_s_ - applied_left_rad_s_) * cfg_.wheel_radius_m /
+            std::max(0.05, cfg_.wheel_separation_m);
+        const double abs_w = std::abs(body_w);
+        if (abs_w > 0.05)
+        {
+            constexpr double kLTheta           = 1.5707963267948966;  // pi/2 rad OU correlation angle
+            constexpr double kMeanPerUnitSigma = 2.2260;              // Rayleigh 2D mean displacement per 2*pi
+            const double     sigma_c           = cfg_.turn_slip_drift_m_per_rev / kMeanPerUnitSigma;
+            if (!turn_slip_ou_init_)
+            {
+                turn_slip_ou_m_per_rad_ = sigma_c * turn_slip_norm_(turn_slip_rng_);
+                turn_slip_ou_init_      = true;
+            }
+            const double dtheta     = abs_w * dt_s;
+            const double alpha      = std::exp(-dtheta / kLTheta);
+            const double gain       = sigma_c * std::sqrt(std::max(0.0, 1.0 - alpha * alpha));
+            turn_slip_ou_m_per_rad_ = alpha * turn_slip_ou_m_per_rad_ + gain * turn_slip_norm_(turn_slip_rng_);
+            const double v_scrub    = turn_slip_ou_m_per_rad_ * abs_w;
+            wheel_scrub_rad_s       = std::clamp(v_scrub / std::max(0.01, cfg_.wheel_radius_m), -1.5, 1.5);
+            turn_slip_total_wheel_rad_ += wheel_scrub_rad_s * dt_s;
+        }
+    }
+    const double cmd_l = applied_left_rad_s_ + wheel_scrub_rad_s;
+    const double cmd_r = applied_right_rad_s_ + wheel_scrub_rad_s;
+
     if (cfg_.use_torque_control)
     {
         const auto *lv = ecm.Component<gz::sim::components::JointVelocity>(left_joint_);
@@ -542,7 +577,7 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
         const double vel_r = (rv && !rv->Data().empty() && std::isfinite(rv->Data()[0])) ? rv->Data()[0] : 0.0;
         const WheelDriveMode mode = eff_active ? WheelDriveMode::Driven : WheelDriveMode::ActiveBrake;
         const WheelTorqueControlOutput torque =
-            wheel_torque_ctrl_.step(mode, applied_left_rad_s_, applied_right_rad_s_, vel_l, vel_r, dt_s);
+            wheel_torque_ctrl_.step(mode, cmd_l, cmd_r, vel_l, vel_r, dt_s);
         last_torque_left_nm_  = torque.left_torque_nm;
         last_torque_right_nm_ = torque.right_torque_nm;
         clearVelocityCmds(ecm);
@@ -551,8 +586,8 @@ void DiffDriveFidelityPlugin::PreUpdate(const gz::sim::UpdateInfo &info,
     }
     else
     {
-        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {applied_left_rad_s_});
-        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {applied_right_rad_s_});
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(left_joint_, {cmd_l});
+        ecm.SetComponentData<gz::sim::components::JointVelocityCmd>(right_joint_, {cmd_r});
     }
 }
 
@@ -585,6 +620,11 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     fault_encoder_dropout_.store(cfg_.fault_encoder_dropout, std::memory_order_release);
     fault_overtemp_stop_.store(cfg_.fault_overtemp_stop, std::memory_order_release);
     encoder_model_.reset(cfg_.noise_seed, buildAsyncClockConfig());
+    turn_slip_rng_.seed(cfg_.noise_seed ^ 0x54534C50u);
+    turn_slip_norm_.reset();
+    turn_slip_ou_init_         = false;
+    turn_slip_ou_m_per_rad_    = 0.0;
+    turn_slip_total_wheel_rad_ = 0.0;
     battery_model_.reset(buildBatteryConfig());
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
@@ -697,7 +737,8 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         f_snap.encoder_dropout || fault_encoder_dropout_.load(std::memory_order_acquire);
     const bool overtemp_stop = fault_overtemp_stop_.load(std::memory_order_acquire);
 
-    encoder_model_.step(cfg_, lp->Data()[0], rp->Data()[0], dt_s, f_snap.slip_multiplier, effective_enc_dropout, sim_ns);
+    encoder_model_.step(cfg_, lp->Data()[0] - turn_slip_total_wheel_rad_, rp->Data()[0] - turn_slip_total_wheel_rad_,
+                        dt_s, f_snap.slip_multiplier, effective_enc_dropout, sim_ns);
 
     if (cfg_.enable_battery_discharge)
     {

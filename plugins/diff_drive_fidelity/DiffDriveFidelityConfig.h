@@ -55,6 +55,8 @@ struct DiffDriveFidelityConfig
     double   start_stop_lurch_bias_rad        = 0.0;
     double   yaw_rate_slip_onset_rad_s        = 0.35;
     double   yaw_rate_slip_quad               = 0.0;
+    // Opt-in physical rotational floor-scrub drift [m per 360-deg turn] (Rayleigh std ~ 0.54 * mean; 0 = disabled).
+    double   turn_slip_drift_m_per_rev        = 0.0;
     double   bus_voltage_v                    = 48.0;
     double   state_rate_hz                    = 100.0;
 

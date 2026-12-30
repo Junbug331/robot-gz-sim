@@ -295,7 +295,8 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
           << " edge_spot=" << (noise_cfg_.edge_spot_enabled ? 1 : 0)
           << "(peak=" << noise_cfg_.edge_spot_peak_prob
           << ",bcorr=" << noise_cfg_.edge_spot_beam_corr
-          << ",brmid=" << noise_cfg_.edge_spot_beam_corr_ratio_mid << ")"
+          << ",brmid=" << noise_cfg_.edge_spot_beam_corr_ratio_mid
+          << ",phasor_P=" << noise_cfg_.edge_spot_phasor_period_m << ")"
           << " topic=" << gz_topic_ << " swept=" << swept_topic_ << std::endl;
 }
 

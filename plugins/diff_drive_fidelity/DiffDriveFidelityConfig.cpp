@@ -146,6 +146,12 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
         const double raw_quad = sdf->Get<double>("yaw_rate_slip_quad");
         if (std::isfinite(raw_quad) && raw_quad >= 0.0) cfg.yaw_rate_slip_quad = raw_quad;
     }
+    if (sdf->HasElement("turn_slip_drift_m_per_rev"))
+    {
+        const double raw_drift = sdf->Get<double>("turn_slip_drift_m_per_rev");
+        if (std::isfinite(raw_drift) && raw_drift >= 0.0)
+            cfg.turn_slip_drift_m_per_rev = std::clamp(raw_drift, 0.0, 0.10);
+    }
     if (sdf->HasElement("bus_voltage_v")) cfg.bus_voltage_v = sdf->Get<double>("bus_voltage_v");
     if (sdf->HasElement("state_rate_hz"))
         cfg.state_rate_hz = std::clamp(sdf->Get<double>("state_rate_hz"), 10.0, 250.0);

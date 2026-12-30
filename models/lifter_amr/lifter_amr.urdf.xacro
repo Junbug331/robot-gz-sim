@@ -70,6 +70,10 @@
   <xacro:arg name="lidar_edge_spot_short_motion_v_mps" default="0.0"/>
   <xacro:arg name="lidar_edge_spot_short_motion_w_radps" default="0.0"/>
   <xacro:arg name="lidar_edge_spot_stationary_prob_scale" default="1.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_period_m" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_phase_offset_rad" default="0.55"/>
+  <xacro:arg name="lidar_edge_spot_phasor_mark_rssi_mean" default="11500.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_mark_rssi_std" default="1400.0"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
@@ -95,6 +99,9 @@
   <xacro:arg name="lidar_intensity_range_atten_k" default="0.04"/>
   <xacro:arg name="lidar_1_extra_phase_offset_ns" default="0"/>
   <xacro:arg name="wheel_yaw_rate_slip_quad" default="0.0"/>
+  <xacro:arg name="drive_axle_offset_x_m" default="0.0"/>
+  <xacro:arg name="drive_axle_offset_y_m" default="0.0"/>
+  <xacro:arg name="turn_slip_drift_m_per_rev" default="0.0"/>
   <xacro:arg name="lidar_lone_ghost_rate_per_scan" default="0.0"/>
   <xacro:arg name="lidar_lone_ghost_min_range_m" default="0.25"/>
   <xacro:arg name="lidar_lone_ghost_max_range_m" default="4.0"/>
@@ -173,6 +180,8 @@
 
   <xacro:property name="wb" value="0.617"/>
   <xacro:property name="wr" value="0.050"/>
+  <xacro:property name="axle_ox" value="${0.0 if zs else float('$(arg drive_axle_offset_x_m)')}"/>
+  <xacro:property name="axle_oy" value="${0.0 if zs else float('$(arg drive_axle_offset_y_m)')}"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${15.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
@@ -420,7 +429,7 @@
     <joint name="${prefix}_wheel_joint" type="continuous">
       <parent link="base_link"/>
       <child link="${prefix}_wheel_link"/>
-      <origin xyz="0 ${y_sign * wb * 0.5} ${wr}" rpy="0 0 0"/>
+      <origin xyz="${axle_ox} ${axle_oy + y_sign * wb * 0.5} ${wr}" rpy="0 0 0"/>
       <axis xyz="0 1 0"/>
       <dynamics damping="0.05" friction="0.02"/>
     </joint>
@@ -664,6 +673,7 @@
       <fault_encoder_dropout>$(arg fault_encoder_dropout)</fault_encoder_dropout>
       <fault_overtemp_stop>$(arg fault_overtemp_stop)</fault_overtemp_stop>
       <yaw_rate_slip_quad>${0.0 if zs else float('$(arg wheel_yaw_rate_slip_quad)')}</yaw_rate_slip_quad>
+      <turn_slip_drift_m_per_rev>${0.0 if zs else float('$(arg turn_slip_drift_m_per_rev)')}</turn_slip_drift_m_per_rev>
       <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
       <vel_filter_tau_s>${0.0 if zs else float('$(arg wheel_vel_filter_tau_s)')}</vel_filter_tau_s>
       <wheel_async_dual_clock_hz>${0.0 if zs else float('$(arg wheel_async_dual_clock_hz)')}</wheel_async_dual_clock_hz>
@@ -739,6 +749,10 @@
         <edge_spot_short_motion_v_mps>$(arg lidar_edge_spot_short_motion_v_mps)</edge_spot_short_motion_v_mps>
         <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
         <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
+        <edge_spot_phasor_period_m>$(arg lidar_edge_spot_phasor_period_m)</edge_spot_phasor_period_m>
+        <edge_spot_phasor_phase_offset_rad>$(arg lidar_edge_spot_phasor_phase_offset_rad)</edge_spot_phasor_phase_offset_rad>
+        <edge_spot_phasor_mark_rssi_mean>$(arg lidar_edge_spot_phasor_mark_rssi_mean)</edge_spot_phasor_mark_rssi_mean>
+        <edge_spot_phasor_mark_rssi_std>$(arg lidar_edge_spot_phasor_mark_rssi_std)</edge_spot_phasor_mark_rssi_std>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
@@ -866,6 +880,10 @@
           <edge_spot_short_motion_v_mps>$(arg lidar_edge_spot_short_motion_v_mps)</edge_spot_short_motion_v_mps>
           <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
           <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
+          <edge_spot_phasor_period_m>$(arg lidar_edge_spot_phasor_period_m)</edge_spot_phasor_period_m>
+          <edge_spot_phasor_phase_offset_rad>$(arg lidar_edge_spot_phasor_phase_offset_rad)</edge_spot_phasor_phase_offset_rad>
+          <edge_spot_phasor_mark_rssi_mean>$(arg lidar_edge_spot_phasor_mark_rssi_mean)</edge_spot_phasor_mark_rssi_mean>
+          <edge_spot_phasor_mark_rssi_std>$(arg lidar_edge_spot_phasor_mark_rssi_std)</edge_spot_phasor_mark_rssi_std>
           <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>

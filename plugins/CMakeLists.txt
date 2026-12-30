@@ -574,6 +574,16 @@ if(BUILD_TESTING)
     target_compile_options(test_short_echo_model PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_short_echo_model COMMAND test_short_echo_model)
 
+    add_executable(test_tim571_phasor_edge_model
+        tests/test_tim571_phasor_edge_model.cpp
+    )
+    target_link_libraries(test_tim571_phasor_edge_model PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_tim571_phasor_edge_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_tim571_phasor_edge_model COMMAND test_tim571_phasor_edge_model)
+
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp
     )
