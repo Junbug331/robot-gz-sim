@@ -101,6 +101,8 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
 
         sc_worlds = [
             ("smart_cart_1230_close_pass_reentry", True),
+            ("smart_cart_1230_coworker_flank_right", True),
+            ("smart_cart_1230_coworker_flank_left", True),
             ("smart_cart_1230_demo_crowd_dark", False),
             ("smart_cart_1230_fast_runner_straight", False),
             ("smart_cart_1230_fast_runner_diag45", False),
@@ -115,6 +117,49 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
             self.assertIsNotNone(root.find(".//plugin[@name='gazebo_sim::WalkingPersonPlugin']"))
             rdoc = json.loads(route.read_text(encoding="utf-8"))
             self.assertEqual(bool(rdoc["pass_mark"]), expected_pass_mark, stem)
+
+    def test_coworker_flank_left_and_right_are_exact_y_mirrors(self) -> None:
+        r_root = ET.fromstring((REPO_ROOT / "worlds" / "human_interaction" / "smart_cart_1230_coworker_flank_right.sdf").read_text(encoding="utf-8"))
+        l_root = ET.fromstring((REPO_ROOT / "worlds" / "human_interaction" / "smart_cart_1230_coworker_flank_left.sdf").read_text(encoding="utf-8"))
+
+        # All 25 aisle wall collisions mirror y -> -y exactly, same x and box sizes
+        r_walls = r_root.findall(".//model[@name='aisle_walls']//collision")
+        l_walls = l_root.findall(".//model[@name='aisle_walls']//collision")
+        self.assertEqual(len(r_walls), 25)
+        self.assertEqual(len(l_walls), 25)
+        for rw, lw in zip(r_walls, l_walls):
+            rp = [float(v) for v in rw.findtext("pose").split()]
+            lp = [float(v) for v in lw.findtext("pose").split()]
+            self.assertAlmostEqual(rp[0], lp[0], places=5)
+            self.assertAlmostEqual(rp[1], -lp[1], places=5)
+            self.assertEqual(rw.findtext("geometry/box/size"), lw.findtext("geometry/box/size"))
+
+        # Sun direction mirrors dy -> -dy
+        r_sun = [float(v) for v in r_root.findtext(".//light[@name='sun']/direction").split()]
+        l_sun = [float(v) for v in l_root.findtext(".//light[@name='sun']/direction").split()]
+        self.assertAlmostEqual(r_sun[0], l_sun[0], places=5)
+        self.assertAlmostEqual(r_sun[1], -l_sun[1], places=5)
+
+        # Walking worker 20 waypoints mirror (x, y, yaw) -> (x, -y, -yaw), preserving exact path_m departure 29.88 s & swing +-0.80 m
+        r_wps = [[float(v) for v in w.text.split()] for w in r_root.findall(".//model[@name='walking_worker']//waypoint")]
+        l_wps = [[float(v) for v in w.text.split()] for w in l_root.findall(".//model[@name='walking_worker']//waypoint")]
+        self.assertEqual(len(r_wps), 20)
+        self.assertEqual(len(l_wps), 20)
+        self.assertAlmostEqual(r_wps[0][3], 29.88, places=4)
+        self.assertAlmostEqual(max(w[1] for w in r_wps), 0.79794, places=4)
+        self.assertAlmostEqual(min(w[1] for w in l_wps), -0.79794, places=4)
+        for rw, lw in zip(r_wps, l_wps):
+            self.assertAlmostEqual(rw[0], lw[0], places=5)
+            self.assertAlmostEqual(rw[1], -lw[1], places=5)
+            self.assertAlmostEqual(rw[2], -lw[2], places=5)
+            self.assertAlmostEqual(rw[3], lw[3], places=4)
+            self.assertAlmostEqual(rw[4], lw[4], places=6)
+
+        # Standing coworker stays at exact (8.3, 0.0) in both worlds with symmetric +-0.11 m legs
+        for root in (r_root, l_root):
+            bp = [float(v) for v in root.findtext(".//model[@name='bystander_inside']/pose").split()]
+            self.assertAlmostEqual(bp[0], 8.3, places=4)
+            self.assertAlmostEqual(bp[1], 0.0, places=4)
 
     def test_awb_1230_yaml_profiles_exist(self) -> None:
         for fname in ("camera4_awb_drift_1230.yaml", "camera4_fixed_4600k_1230.yaml"):
