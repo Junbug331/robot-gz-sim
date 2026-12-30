@@ -29,9 +29,13 @@ class TestLifterRig1230Contract(unittest.TestCase):
         self.assertNotIn("lidar_edge_spot_phasor_period_m", ov_1229)
         self.assertNotIn("drive_axle_offset_x_m", ov_1229)
         self.assertNotIn("turn_slip_drift_m_per_rev", ov_1229)
+        self.assertAlmostEqual(float(ov_1229["lidar_short_echo_spatial_corr"]), 0.38, places=3)
+        self.assertAlmostEqual(float(ov_1229["lidar_short_echo_temporal_corr"]), 0.48, places=3)
 
+        self.assertAlmostEqual(float(ov_1230["lidar_short_echo_spatial_corr"]), 0.86, places=3)
+        self.assertAlmostEqual(float(ov_1230["lidar_short_echo_temporal_corr"]), 0.82, places=3)
         self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_period_m"]), 1.594, places=4)
-        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_mark_rssi_mean"]), 11500.0, places=1)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_mark_rssi_mean"]), 12300.0, places=1)
         self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_beam_corr"]), 0.72, places=3)
         self.assertAlmostEqual(float(ov_1230["drive_axle_offset_x_m"]), -0.0034, places=5)
         self.assertAlmostEqual(float(ov_1230["drive_axle_offset_y_m"]), 0.012, places=5)
@@ -41,10 +45,10 @@ class TestLifterRig1230Contract(unittest.TestCase):
         self.assertEqual(sim_launcher.REALISM_MAP.get("lifter_rig_1230"), "lifter_rig_1230")
         args_sh = (REPO_ROOT / "scripts" / "lib" / "args.sh").read_text(encoding="utf-8")
         self.assertIn("lifter_rig_1230", args_sh)
-        fleet_sh = (REPO_ROOT / "adapters" / "agent_drive" / "scripts" / "run_gazebo_fleet.sh").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("lifter_rig_1230", fleet_sh)
+        fleet_scripts = sorted((REPO_ROOT / "adapters").glob("*/scripts/run_gazebo_fleet.sh"))
+        self.assertTrue(fleet_scripts, "missing adapter run_gazebo_fleet.sh")
+        for fleet_path in fleet_scripts:
+            self.assertIn("lifter_rig_1230", fleet_path.read_text(encoding="utf-8"))
 
     def test_lifter_xacro_declares_phasor_and_axle_args_with_safe_defaults(self) -> None:
         xacro_text = (REPO_ROOT / "models" / "lifter_amr" / "lifter_amr.urdf.xacro").read_text(encoding="utf-8")

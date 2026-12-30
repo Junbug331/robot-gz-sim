@@ -30,10 +30,32 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
         self.assertAlmostEqual(float(sc["lidar_floor_tilt_rad"]), 0.1279, places=4)
         self.assertAlmostEqual(float(sc["lidar_floor_hit_prob"]), 0.57, places=2)
         self.assertAlmostEqual(float(sc["lidar_floor_intensity"]), 18.0, places=1)
+        self.assertAlmostEqual(float(sc["lidar_period_jitter_std_s"]), 0.00080, places=6)
+        self.assertAlmostEqual(float(sc["imu_gyro_bias_rw_std"]), 0.000020, places=7)
+        self.assertAlmostEqual(float(sc["imu_gyro_bias_rw_bound_rad_s"]), 0.00020, places=6)
+        self.assertAlmostEqual(float(sc["imu_delivery_jitter_std_s"]), 0.00075, places=6)
+        self.assertAlmostEqual(float(sc["imu_vib_accel_per_mps"]), 1.54, places=3)
+        self.assertEqual(sc["imu_vib_accel_axis_scale"], "0.55,0.41,1.00")
+        self.assertAlmostEqual(float(sc["imu_vib_accel_ar1_rho"]), -0.40, places=3)
+        self.assertAlmostEqual(float(sc["imu_vib_gyro_per_mps"]), 0.047, places=4)
+        self.assertEqual(sc["imu_vib_gyro_axis_scale"], "0.81,1.00,0.22")
+        self.assertAlmostEqual(float(sc["imu_vib_gyro_ar1_rho"]), 0.17, places=3)
+        self.assertAlmostEqual(float(sc["camera_0_ir_background_gain"]), 0.20, places=3)
+        self.assertAlmostEqual(float(sc["camera_0_ir_coaxial_led_falloff_power"]), 4.0, places=2)
+        self.assertAlmostEqual(float(sc["camera_0_ir_glare_bloom_strength"]), 0.45, places=3)
+        self.assertAlmostEqual(float(sc["camera_0_ir_glare_bloom_radius_px"]), 48.0, places=1)
+        self.assertEqual(int(sc["camera_0_ir_glare_bloom_threshold"]), 160)
+        self.assertAlmostEqual(float(sc["camera0_extra_latency_min_s"]), 0.012, places=4)
+        self.assertAlmostEqual(float(sc["camera0_extra_latency_max_s"]), 0.020, places=4)
         self.assertAlmostEqual(float(sc["camera1_rate_min_hz"]), 6.0, places=1)
         self.assertAlmostEqual(float(sc["camera1_rate_max_hz"]), 19.0, places=1)
         self.assertAlmostEqual(float(sc["camera1_extra_latency_min_s"]), 0.020, places=3)
         self.assertAlmostEqual(float(sc["camera1_extra_latency_max_s"]), 0.050, places=3)
+        self.assertAlmostEqual(float(sc["effective_wheelbase_scale"]), 0.975, places=4)
+        self.assertAlmostEqual(float(sc["cmd_delay_s"]), 0.045, places=4)
+        self.assertAlmostEqual(float(sc["vel_filter_tau_s"]), 0.018, places=4)
+        self.assertAlmostEqual(float(sc["drive_wheel_mu1"]), 0.42, places=3)
+        self.assertAlmostEqual(float(sc["drive_wheel_mu2"]), 0.45, places=3)
         self.assertIn("camera4_awb_drift_1230.yaml", sc["camera_4_ae_awb_config"])
         # Named November even-spacing baseline (15.3 Hz exact, clean standard LiDAR/IMU, fixed 4600K)
         self.assertIn("smart_cart_nov_15hz", presets)
@@ -41,11 +63,161 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
         self.assertAlmostEqual(float(nov["camera1_rate_min_hz"]), 15.3, places=2)
         self.assertAlmostEqual(float(nov["camera1_rate_max_hz"]), 15.3, places=2)
         self.assertNotIn("lidar_floor_tilt_rad", nov)
+        self.assertNotIn("camera_0_ir_glare_bloom_strength", nov)
+        self.assertNotIn("effective_wheelbase_scale", nov)
         self.assertIn("camera4_fixed_4600k_1230.yaml", nov["camera_4_ae_awb_config"])
-        # Existing standard baseline must NOT contain floor tilt or camera throttling
+        # Existing standard baseline must NOT contain 12-30 overrides
         std_tc = presets["standard"]["robot_overrides"].get("trolley_cart") or {}
         self.assertNotIn("lidar_floor_tilt_rad", std_tc)
         self.assertNotIn("camera1_rate_min_hz", std_tc)
+        self.assertNotIn("camera_0_ir_background_gain", std_tc)
+        self.assertNotIn("camera_0_ir_glare_bloom_strength", std_tc)
+        self.assertNotIn("effective_wheelbase_scale", std_tc)
+        self.assertNotIn("cmd_delay_s", std_tc)
+
+    def test_smart_cart_1230_launch_wiring_forwards_imu_camera0_and_demo_floor_params(self) -> None:
+        import contextlib
+        import importlib.util
+        import tempfile
+        import types
+
+        launch_py = REPO_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch" / "generic_diff_drive_sim.launch.py"
+        models_dir = REPO_ROOT / "models"
+
+        class _FakeNode:
+            def __init__(self, **kwargs):
+                self.executable = kwargs.get("executable")
+                self.parameters = kwargs.get("parameters", [])
+
+        class _FakeAction:
+            def __init__(self, *args, **kwargs):
+                self.args = args
+                self.kwargs = kwargs
+
+        class _FakeLC:
+            def __init__(self, name: str):
+                self.name = name
+
+            def perform(self, context: dict[str, str]) -> str:
+                return str(context.get(self.name, ""))
+
+        stub_names = (
+            "ament_index_python",
+            "ament_index_python.packages",
+            "launch",
+            "launch.actions",
+            "launch.event_handlers",
+            "launch.events",
+            "launch.launch_description_sources",
+            "launch.substitutions",
+            "launch_ros",
+            "launch_ros.actions",
+            "launch_ros.parameter_descriptions",
+        )
+        saved = {n: sys.modules.get(n) for n in stub_names}
+        try:
+            for n in stub_names:
+                mod = types.ModuleType(n)
+                if n == "launch_ros.actions":
+                    mod.Node = _FakeNode  # type: ignore[attr-defined]
+                elif n == "launch.substitutions":
+                    mod.LaunchConfiguration = _FakeLC  # type: ignore[attr-defined]
+                    mod.Command = _FakeAction  # type: ignore[attr-defined]
+                else:
+                    mod.__getattr__ = lambda _a: _FakeAction  # type: ignore[method-assign]
+                sys.modules[n] = mod
+
+            spec = importlib.util.spec_from_file_location("launch_sc1230_test_mod", launch_py)
+            assert spec and spec.loader
+            lmod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(lmod)
+            lmod.MODELS_ROOT = str(models_dir)
+
+            with tempfile.TemporaryDirectory(prefix="sc1230_launch_") as td:
+                world = Path(td) / "world.sdf"
+                world.write_text(
+                    '<sdf version="1.9"><world name="default">'
+                    '<plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"/>'
+                    "</world></sdf>\n",
+                    encoding="utf-8",
+                )
+                body_vis = Path(td) / "body_visual.xacro"
+                body_vis.write_text('<robot xmlns:xacro="http://www.ros.org/wiki/xacro"/>\n', encoding="utf-8")
+
+                def _ctx(realism: str) -> dict[str, str]:
+                    return {
+                        "world": str(world), "headless": "true", "robot": "trolley_cart", "sim_seed": "42",
+                        "transport_mode": "gzs1", "sim_backend": "cli", "enable_sim_clock": "false",
+                        "enable_depth": "false", "enable_cameras": "true", "camera_width": "1920",
+                        "camera_height": "1080", "camera_fps": "30", "publish_odom_tf": "true",
+                        "enable_wt901_imu": "true", "d455_depth_width": "848", "d455_depth_height": "480",
+                        "d455_depth_fps": "30", "d455_color_width": "848", "d455_color_height": "480",
+                        "d455_color_fps": "30", "depth_source": "analytic", "enable_lidar_1": "auto",
+                        "enable_arm": "auto", "enable_gripper": "auto", "imu_latency_s": "auto",
+                        "watchdog_ms": "auto", "lidar_noise_std_m": "auto", "lidar_scan_z_m": "auto",
+                        "slices_per_rev": "20", "zero_slip": "false", "use_slip_map": "false",
+                        "slip_map_uri": "", "unsafe_disable_watchdog_for_red_test": "false",
+                        "bind_host": "127.0.0.1", "spawn_x": "auto", "spawn_y": "auto",
+                        "spawn_z": "auto", "spawn_yaw": "auto", "initial_lift_height_m": "auto",
+                        "body_visual_xacro": str(body_vis), "rig93_calibrated_lidar_mounts": "false",
+                        "realism": realism,
+                    }
+
+                def _xacro_toks(actions: list) -> list[str]:
+                    rsp = [a for a in actions if isinstance(a, _FakeNode) and a.executable == "robot_state_publisher"][0]
+                    return [str(t) for t in rsp.parameters[0]["robot_description"].args[0].args[0] if str(t).strip()]
+
+                def _bridge_p(actions: list) -> dict:
+                    return [a for a in actions if isinstance(a, _FakeNode) and a.executable == "gazebo_sim_link_bridge_node"][0].parameters[0]
+
+                act_sc = lmod._build_robot_nodes(_ctx("smart_cart_1230"))
+                toks_sc = _xacro_toks(act_sc)
+                bp_sc = _bridge_p(act_sc)
+
+                for exp_tok in (
+                    "camera_0_ir_background_gain:=0.20",
+                    "camera_0_ir_coaxial_led_falloff_power:=4.0",
+                    "camera_0_ir_glare_bloom_strength:=0.45",
+                    "camera_0_ir_glare_bloom_radius_px:=48.0",
+                    "camera_0_ir_glare_bloom_threshold:=160",
+                    "effective_wheelbase_scale:=0.975",
+                    "cmd_delay_s:=0.045",
+                    "vel_filter_tau_s:=0.018",
+                    "drive_wheel_mu1:=0.42",
+                    "drive_wheel_mu2:=0.45",
+                    "lidar_period_jitter_std_s:=0.00080",
+                ):
+                    self.assertIn(exp_tok, toks_sc)
+
+                self.assertAlmostEqual(bp_sc["vib_accel_per_mps"], 1.54, places=3)
+                self.assertEqual(bp_sc["vib_accel_axis_scale"], [0.55, 0.41, 1.0])
+                self.assertAlmostEqual(bp_sc["vib_accel_ar1_rho"], -0.40, places=3)
+                self.assertAlmostEqual(bp_sc["vib_gyro_per_mps"], 0.047, places=4)
+                self.assertEqual(bp_sc["vib_gyro_axis_scale"], [0.81, 1.0, 0.22])
+                self.assertAlmostEqual(bp_sc["vib_gyro_ar1_rho"], 0.17, places=3)
+                self.assertAlmostEqual(bp_sc["gyro_bias_rw_std"], 0.000020, places=7)
+                self.assertAlmostEqual(bp_sc["delivery_jitter_std_s"], 0.00075, places=6)
+                self.assertAlmostEqual(bp_sc["camera0_extra_latency_min_s"], 0.012, places=4)
+                self.assertAlmostEqual(bp_sc["camera0_extra_latency_max_s"], 0.020, places=4)
+
+                # Standard preset must NOT leak any smart_cart_1230 xacro args.
+                act_std = lmod._build_robot_nodes(_ctx("standard"))
+                toks_std = _xacro_toks(act_std)
+                for forbidden_key in (
+                    "camera_0_ir_background_gain",
+                    "camera_0_ir_glare_bloom_strength",
+                    "effective_wheelbase_scale",
+                    "cmd_delay_s",
+                    "vel_filter_tau_s",
+                    "drive_wheel_mu1",
+                ):
+                    self.assertFalse(any(t.startswith(f"{forbidden_key}:=") for t in toks_std), f"standard leaked {forbidden_key}")
+        finally:
+            for n, orig in saved.items():
+                if orig is None:
+                    sys.modules.pop(n, None)
+                else:
+                    sys.modules[n] = orig
 
     def test_camera0_physical_place_consistent_across_urdf_model_robots_and_overlay(self) -> None:
         expected_xyz = [0.409627, 0.050000, 0.168602]
@@ -58,13 +230,16 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
         for a, b in zip(myaml["sensors"]["camera_0"]["mount_xyz_m"], expected_xyz):
             self.assertAlmostEqual(float(a), b, places=6)
 
+        adapter_roots = [p for p in sorted((REPO_ROOT / "adapters").iterdir()) if p.is_dir()]
+        self.assertTrue(adapter_roots, "missing adapter directory under adapters/")
+        adapter_dir = adapter_roots[0]
         for rname in ("smart_cart.robot.yaml", "kt_cart.robot.yaml"):
-            ry = yaml.safe_load((REPO_ROOT / "adapters" / "agent_drive" / "robots" / rname).read_text(encoding="utf-8"))
+            ry = yaml.safe_load((adapter_dir / "robots" / rname).read_text(encoding="utf-8"))
             for a, b in zip(ry["sensors"]["camera_0"]["mount_xyz_m"], expected_xyz):
                 self.assertAlmostEqual(float(a), b, places=6)
 
         for cname in ("smart_cart", "smart_cart2", "smart_cart3"):
-            cal = json.loads((REPO_ROOT / "adapters" / "agent_drive" / "config" / cname / "camera0_calibration.json").read_text(encoding="utf-8"))
+            cal = json.loads((adapter_dir / "config" / cname / "camera0_calibration.json").read_text(encoding="utf-8"))
             b_t_c = cal["mount"]["b_T_c"]
             self.assertAlmostEqual(b_t_c[3], expected_xyz[0], places=6)
             self.assertAlmostEqual(b_t_c[7], expected_xyz[1], places=6)

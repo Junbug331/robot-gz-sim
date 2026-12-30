@@ -171,6 +171,21 @@ void loadDiffDriveFidelityConfig(const std::shared_ptr<const sdf::Element> &sdf,
         const double raw = sdf->Get<double>("wheel_async_clock_drift_ppm");
         if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_async_clock_drift_ppm = std::clamp(raw, 0.0, 2000.0);
     }
+    if (sdf->HasElement("wheel_dropout_rate_hz"))
+    {
+        const double raw = sdf->Get<double>("wheel_dropout_rate_hz");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_dropout_rate_hz = std::clamp(raw, 0.0, 100.0);
+    }
+    if (sdf->HasElement("wheel_dropout_min_s"))
+    {
+        const double raw = sdf->Get<double>("wheel_dropout_min_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_dropout_min_s = std::clamp(raw, 0.0, 60.0);
+    }
+    if (sdf->HasElement("wheel_dropout_max_s"))
+    {
+        const double raw = sdf->Get<double>("wheel_dropout_max_s");
+        if (std::isfinite(raw) && raw >= 0.0) cfg.wheel_dropout_max_s = std::clamp(raw, 0.0, 60.0);
+    }
 
     if (sdf->HasElement("enable_battery_discharge"))
         cfg.enable_battery_discharge = sdf->Get<bool>("enable_battery_discharge");

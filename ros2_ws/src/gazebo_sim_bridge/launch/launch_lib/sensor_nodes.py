@@ -440,6 +440,15 @@ def resolve_sensor_options(
         "imu_delivery_jitter_std_s": float(
             _resolve_with_realism(context, "imu_delivery_jitter_std_s", str(defaults.get("imu_delivery_jitter_std_s", 0.0)), realism_ov, LaunchConfiguration)
         ),
+        "imu_dropout_rate_hz": float(
+            _resolve_with_realism(context, "imu_dropout_rate_hz", str(defaults.get("imu_dropout_rate_hz", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_dropout_min_s": float(
+            _resolve_with_realism(context, "imu_dropout_min_s", str(defaults.get("imu_dropout_min_s", 0.0)), realism_ov, LaunchConfiguration)
+        ),
+        "imu_dropout_max_s": float(
+            _resolve_with_realism(context, "imu_dropout_max_s", str(defaults.get("imu_dropout_max_s", 0.0)), realism_ov, LaunchConfiguration)
+        ),
         "imu_accel_noise_std_mps2": float(
             _resolve_with_realism(context, "imu_accel_noise_std_mps2", str(defaults["imu_accel_noise_std_mps2"]), realism_ov, LaunchConfiguration)
         ),
@@ -519,6 +528,9 @@ def build_imu_params(
     accel_bias_init_std = _opt_float("imu_accel_bias_init_std_mps2", defaults["imu_accel_bias_init_std_mps2"])
     gyro_bias_init_std = _opt_float("imu_gyro_bias_init_std_rad_s", defaults["imu_gyro_bias_init_std_rad_s"])
     delivery_jitter = _opt_float("imu_delivery_jitter_std_s", 0.0)
+    dropout_rate_hz = _opt_float("imu_dropout_rate_hz", 0.0)
+    dropout_min_s = _opt_float("imu_dropout_min_s", 0.0)
+    dropout_max_s = _opt_float("imu_dropout_max_s", 0.0)
     wheel_radius_m = float(kinematics["wheel_radius_m"]) if kinematics else 0.08
     wheel_separation_m = float(kinematics["wheel_separation_m"]) if kinematics else 0.50
     lift_topic = str(kinematics.get("gz_lift_state_topic", "")) if kinematics else ""
@@ -529,6 +541,9 @@ def build_imu_params(
         "stamp_latency_s": float(imu_latency_s),
         "latency_jitter_s": defaults["imu_latency_jitter_s"],
         "delivery_jitter_std_s": delivery_jitter,
+        "dropout_rate_hz": dropout_rate_hz,
+        "dropout_min_s": dropout_min_s,
+        "dropout_max_s": dropout_max_s,
         "use_sim_time_stamp": eff_sim_stamp,
         "use_sim_time_clock": bool(use_sim_time_clock),
         "host_clock_rate_scale": not eff_sim_stamp,

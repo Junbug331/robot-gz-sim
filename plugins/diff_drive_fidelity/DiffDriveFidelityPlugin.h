@@ -23,6 +23,7 @@
 #include "DiffDriveFidelityConfig.h"
 #include "gazebo_sim_policy/BatteryDischargeModel.h"
 #include "gazebo_sim_policy/MotorCommandDelayLine.h"
+#include "gazebo_sim_policy/SporadicDropoutModel.h"
 #include "gazebo_sim_policy/WheelCommandPolicy.h"
 #include "gazebo_sim_policy/WheelSpeedTorqueController.h"
 
@@ -95,6 +96,7 @@ private:
     StandstillHoldConfig     buildHoldConfig() const;
     WheelTorqueControlConfig buildTorqueControlConfig() const;
     AsyncWheelClockConfig    buildAsyncClockConfig() const;
+    SporadicDropoutConfig    buildWheelDropoutConfig() const;
     void   clearHoldForceCmds(gz::sim::EntityComponentManager &ecm);
     void   clearVelocityCmds(gz::sim::EntityComponentManager &ecm);
     void   resetState(gz::sim::EntityComponentManager *ecm);
@@ -157,6 +159,7 @@ private:
     StandstillHoldController   standstill_hold_;
     WheelSpeedTorqueController wheel_torque_ctrl_;
     MotorCommandDelayLine      cmd_delay_line_;
+    SporadicDropoutModel       wheel_dropout_;
 
     std::mutex      cmd_mutex_;
     CommandState    pending_cmd_;

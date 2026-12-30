@@ -178,6 +178,28 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options,
         throw std::invalid_argument("ImuNoiseDelayNode: " + timing_why);
     }
 
+    const double dropout_rate_hz = declare_parameter<double>("dropout_rate_hz", 0.0);
+    const double dropout_min_s   = declare_parameter<double>("dropout_min_s", 0.0);
+    const double dropout_max_s   = declare_parameter<double>("dropout_max_s", 0.0);
+    dropout_cfg_.rate_hz         = dropout_rate_hz;
+    if (dropout_rate_hz > 0.0 && dropout_max_s <= 0.0)
+    {
+        dropout_cfg_.min_duration_s = 0.15;
+        dropout_cfg_.max_duration_s = 0.27;
+    }
+    else
+    {
+        dropout_cfg_.min_duration_s = dropout_min_s;
+        dropout_cfg_.max_duration_s = dropout_max_s;
+    }
+    dropout_cfg_.seed = noise_seed_ ^ 0x49445250u;
+    std::string dropout_why;
+    if (!sporadic_dropout_.configure(dropout_cfg_, dropout_why))
+    {
+        RCLCPP_FATAL(get_logger(), "[ImuNoiseDelay] refused dropout config: %s", dropout_why.c_str());
+        throw std::invalid_argument("ImuNoiseDelayNode: " + dropout_why);
+    }
+
     // Publish RELIABLE so both BEST_EFFORT (SensorDataQoS: GazeboSimLinkBridge, EKF)
     // and RELIABLE (default ros2 topic echo / Nav2 consumers) match under DDS/Zenoh RxO rules.
     out_pub_ = create_publisher<sensor_msgs::msg::Imu>(out_topic, rclcpp::QoS(20));
@@ -275,14 +297,15 @@ ImuNoiseDelayNode::ImuNoiseDelayNode(const rclcpp::NodeOptions &options,
                 "[ImuNoiseDelay] raw=%s raw_gz=%s out=%s direct=%s accel_std=%.5f gyro_std=%.6f accel_scale=%.4f gyro_scale=%.4f "
                 "bias_rw=(%.5f,%.6f) init_std=(%.5f,%.6f) quant=(%.6f,%.7f) reports_orient=%s "
                 "vib=(%.4f,%.5f,%.4f) mount_rpy=(%.4f,%.4f,%.4f) "
-                "latency=%.4fs jitter=%.5fs sim_time_stamp=%s host_clock_rate_scale=%s noise_seed=%u(%s) jitter_seed=%u(%s)",
+                "latency=%.4fs jitter=%.5fs dropout=(%.4fHz,%.2f..%.2fs) sim_time_stamp=%s host_clock_rate_scale=%s noise_seed=%u(%s) jitter_seed=%u(%s)",
                 raw_topic.c_str(), use_gz_raw_imu ? raw_gz_topic.c_str() : "-", out_topic.c_str(),
                 direct_imu_cb_ ? "true" : "false", cfg.accel_noise_std_mps2, cfg.gyro_noise_std_rad_s,
                 cfg.accel_scale, cfg.gyro_scale, cfg.accel_bias_rw_std, cfg.gyro_bias_rw_std,
                 cfg.accel_bias_init_std_mps2, cfg.gyro_bias_init_std_rad_s, cfg.accel_quant_mps2, cfg.gyro_quant_rad_s,
                 cfg.reports_orientation ? "true" : "false", cfg.vib_accel_per_mps, cfg.vib_gyro_per_mps,
                 cfg.vib_lift_accel_mps2, cfg.mount_rpy_rad[0], cfg.mount_rpy_rad[1], cfg.mount_rpy_rad[2],
-                stamp_latency_s_, latency_jitter_s_,
+                stamp_latency_s_, latency_jitter_s_, dropout_cfg_.rate_hz, dropout_cfg_.min_duration_s,
+                dropout_cfg_.max_duration_s,
                 use_sim_time_stamp_ ? "true" : "false",
                 host_clock_rate_scale_ ? "true" : "false",
                 noise_seed_, noise_from_entropy ? "entropy" : "explicit", jitter_seed_, jitter_src);
@@ -504,6 +527,7 @@ void ImuNoiseDelayNode::onReset(const std_msgs::msg::Empty::SharedPtr)
         std::string cfg_why;
         model_.configure(cfg_, cfg_why, noise_seed_);
         delivery_timing_.reset();
+        sporadic_dropout_.reset();
         last_sample_mono_ns_    = 0;
         last_raw_sim_ns_        = 0;
         last_out_stamp_ns_      = 0;
@@ -603,6 +627,7 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
             pending_fault_dur_s_    = 0.0;
             fault_expire_sim_ns_    = 0;
             ref_gravity_state_.reset();
+            sporadic_dropout_.reset();
         }
         if (raw_sim_ns > 0) last_raw_sim_ns_ = raw_sim_ns;
 
@@ -697,22 +722,29 @@ void ImuNoiseDelayNode::processRawImuSample(int64_t raw_sim_ns,
             }
             sample_out                   = model_.step(sample_in);
 
-            // Enforce strict monotonic capture timestamp (Gazebo sim time when requested, else CLOCK_MONOTONIC)
-            // and FIFO serial wire release order.
-            const int64_t base_stamp_ns = (use_sim_time_stamp_ && raw_sim_ns > 0) ? raw_sim_ns : now_ns;
-            stamp_ns = (last_out_stamp_ns_ > 0 && base_stamp_ns <= last_out_stamp_ns_) ? (last_out_stamp_ns_ + 1)
-                                                                                        : base_stamp_ns;
-            last_out_stamp_ns_ = stamp_ns;
-
-            if (use_sim_time_clock_)
+            if (sporadic_dropout_.stepDt(dt_s))
             {
-                const int64_t sim_now_ns = raw_sim_ns > 0 ? raw_sim_ns : stamp_ns;
-                release_sim_ns           = delivery_timing_.computeReleaseNs(sim_now_ns);
+                silenced = true;
             }
             else
             {
-                const int64_t release_ns = delivery_timing_.computeReleaseNs(now_ns);
-                release                  = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(release_ns));
+                // Enforce strict monotonic capture timestamp (Gazebo sim time when requested, else CLOCK_MONOTONIC)
+                // and FIFO serial wire release order.
+                const int64_t base_stamp_ns = (use_sim_time_stamp_ && raw_sim_ns > 0) ? raw_sim_ns : now_ns;
+                stamp_ns = (last_out_stamp_ns_ > 0 && base_stamp_ns <= last_out_stamp_ns_) ? (last_out_stamp_ns_ + 1)
+                                                                                            : base_stamp_ns;
+                last_out_stamp_ns_ = stamp_ns;
+
+                if (use_sim_time_clock_)
+                {
+                    const int64_t sim_now_ns = raw_sim_ns > 0 ? raw_sim_ns : stamp_ns;
+                    release_sim_ns           = delivery_timing_.computeReleaseNs(sim_now_ns);
+                }
+                else
+                {
+                    const int64_t release_ns = delivery_timing_.computeReleaseNs(now_ns);
+                    release = std::chrono::steady_clock::time_point(std::chrono::nanoseconds(release_ns));
+                }
             }
         }
     }

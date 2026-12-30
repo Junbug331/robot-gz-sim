@@ -43,6 +43,9 @@
       ir_highlight_gamma:=0.75
       ir_chromatic_key:=false
       ir_coaxial_led_falloff_power:=0.0
+      ir_glare_bloom_strength:=0.0
+      ir_glare_bloom_radius_px:=48.0
+      ir_glare_bloom_threshold:=160
       raw_cutoff_rad:=1.56
       raw_size:=0
       raw_width:=0
@@ -57,6 +60,8 @@
       barrel_rim_gain:=0.0
       natural_vignette_strength:=0.20
       noise_stddev:=0.005
+      motion_blur_shutter_s:=0.0
+      motion_blur_max_px:=48.0
       ae_awb_config_file:=''
       sensor_id:=0
       noise_seed:=0
@@ -195,6 +200,9 @@
         <ir_highlight_gamma>${ir_highlight_gamma}</ir_highlight_gamma>
         <ir_chromatic_key>${str(ir_chromatic_key).lower()}</ir_chromatic_key>
         <ir_coaxial_led_falloff_power>${ir_coaxial_led_falloff_power}</ir_coaxial_led_falloff_power>
+        <ir_glare_bloom_strength>${ir_glare_bloom_strength}</ir_glare_bloom_strength>
+        <ir_glare_bloom_radius_px>${ir_glare_bloom_radius_px}</ir_glare_bloom_radius_px>
+        <ir_glare_bloom_threshold>${ir_glare_bloom_threshold}</ir_glare_bloom_threshold>
         <raw_width>${_eff_raw_w}</raw_width>
         <raw_height>${_eff_raw_h}</raw_height>
         <raw_f>${_raw_f}</raw_f>
@@ -206,6 +214,10 @@
         <barrel_rim_gain>${barrel_rim_gain}</barrel_rim_gain>
         <natural_vignette_strength>${natural_vignette_strength}</natural_vignette_strength>
         <noise_stddev>${noise_stddev}</noise_stddev>
+        <xacro:if value="${float(motion_blur_shutter_s) &gt; 0.0}">
+          <motion_blur_shutter_s>${motion_blur_shutter_s}</motion_blur_shutter_s>
+          <motion_blur_max_px>${motion_blur_max_px}</motion_blur_max_px>
+        </xacro:if>
         <ae_awb_config_file>${ae_awb_config_file}</ae_awb_config_file>
         <sensor_id>${sensor_id}</sensor_id>
         <noise_seed>${noise_seed}</noise_seed>

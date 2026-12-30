@@ -79,6 +79,8 @@ public:
         buildLut(cfg_.src_width, cfg_.src_height);
         buildNoiseTable();
         buildIrLut();
+        buildBloomState();
+        buildMotionBlurState();
         return true;
     }
 
@@ -101,8 +103,118 @@ public:
         return true;
     }
 
+    // Compute horizontal motion-blur span [px] for a given body yaw rate (0 when disabled or still).
+    double computeMotionBlurSpanPx(double yaw_rate_radps) const noexcept
+    {
+        if (!configured_ || cfg_.motion_blur_shutter_s <= 0.0 || !std::isfinite(yaw_rate_radps)) return 0.0;
+        const double abs_w = std::abs(yaw_rate_radps);
+        if (abs_w <= 1e-4) return 0.0;
+        return std::clamp(abs_w * cfg_.motion_blur_shutter_s * scaled_.fx, 0.0, cfg_.motion_blur_max_px);
+    }
+
+    // Apply O(W*H) zero-allocation deterministic 1D horizontal box blur in-place to active pixels.
+    void applyHorizontalMotionBlur(uint8_t *dst_rgb, double yaw_rate_radps)
+    {
+        if (!configured_ || !dst_rgb) return;
+        const double blur_px = computeMotionBlurSpanPx(yaw_rate_radps);
+        if (blur_px <= 1e-4) return;
+
+        const double half_span = 0.5 * blur_px;
+        int          rad       = static_cast<int>(std::floor(half_span));
+        uint32_t     frac_q8   = static_cast<uint32_t>(
+            std::clamp(std::lround((half_span - static_cast<double>(rad)) * 256.0), 0L, 256L));
+        if (frac_q8 == 256u)
+        {
+            ++rad;
+            frac_q8 = 0u;
+        }
+        if (rad == 0 && frac_q8 == 0u) return;
+
+        const uint32_t    total_w_q8 = static_cast<uint32_t>(2 * rad + 1) * 256u + 2u * frac_q8;
+        const uint32_t    half_w_q8  = total_w_q8 >> 1;
+        const uint32_t    out_w      = cfg_.output_width;
+        const uint32_t    out_h      = cfg_.output_height;
+        const std::size_t out_str    = static_cast<std::size_t>(out_w) * 3u;
+        const bool        use_heap   = (out_w > kMotionBlurStackMaxW);
+        const bool        use_par    = (max_threads_ != 1u && out_h >= 64u && active_pixels_ >= 16384u);
+
+        auto blurRows = [&](uint32_t y_begin, uint32_t y_end) {
+            std::array<uint8_t, kMotionBlurStackMaxW * 3u> stack_row;
+            for (uint32_t y = y_begin; y < y_end; ++y)
+            {
+                const RowSpan span = row_spans_[y];
+                if (span.x_begin >= span.x_end) continue;
+                const uint32_t count = span.x_end - span.x_begin;
+                if (count <= 1u) continue;
+
+                uint8_t *dst_span = dst_rgb + static_cast<std::size_t>(y) * out_str +
+                                    static_cast<std::size_t>(span.x_begin) * 3u;
+                uint8_t *row_src = use_heap
+                                       ? (blur_scratch_.data() + static_cast<std::size_t>(y) * out_str +
+                                          static_cast<std::size_t>(span.x_begin) * 3u)
+                                       : stack_row.data();
+                std::memcpy(row_src, dst_span, static_cast<std::size_t>(count) * 3u);
+
+                const LutEntry *lut_row = &lut_[span.lut_offset];
+                const int       n_i     = static_cast<int>(count);
+                uint32_t        sum0    = 0u;
+                uint32_t        sum1    = 0u;
+                uint32_t        sum2    = 0u;
+                for (int k = -rad; k <= rad; ++k)
+                {
+                    const int      idx = std::clamp(k, 0, n_i - 1);
+                    const uint8_t *p   = row_src + static_cast<std::size_t>(idx) * 3u;
+                    sum0 += p[0];
+                    sum1 += p[1];
+                    sum2 += p[2];
+                }
+
+                uint8_t *dst_px = dst_span;
+                for (int i = 0; i < n_i; ++i, dst_px += 3u)
+                {
+                    if (lut_row[i].gain() != 0u)
+                    {
+                        uint32_t acc0 = sum0 << 8;
+                        uint32_t acc1 = sum1 << 8;
+                        uint32_t acc2 = sum2 << 8;
+                        if (frac_q8 > 0u)
+                        {
+                            const int      lo  = std::max(0, i - rad - 1);
+                            const int      hi  = std::min(n_i - 1, i + rad + 1);
+                            const uint8_t *plo = row_src + static_cast<std::size_t>(lo) * 3u;
+                            const uint8_t *phi = row_src + static_cast<std::size_t>(hi) * 3u;
+                            acc0 += frac_q8 * (static_cast<uint32_t>(plo[0]) + static_cast<uint32_t>(phi[0]));
+                            acc1 += frac_q8 * (static_cast<uint32_t>(plo[1]) + static_cast<uint32_t>(phi[1]));
+                            acc2 += frac_q8 * (static_cast<uint32_t>(plo[2]) + static_cast<uint32_t>(phi[2]));
+                        }
+                        dst_px[0] = static_cast<uint8_t>((acc0 + half_w_q8) / total_w_q8);
+                        dst_px[1] = static_cast<uint8_t>((acc1 + half_w_q8) / total_w_q8);
+                        dst_px[2] = static_cast<uint8_t>((acc2 + half_w_q8) / total_w_q8);
+                    }
+
+                    if (i + 1 < n_i)
+                    {
+                        const int      rem_idx = std::clamp(i - rad, 0, n_i - 1);
+                        const int      add_idx = std::clamp(i + rad + 1, 0, n_i - 1);
+                        const uint8_t *prem    = row_src + static_cast<std::size_t>(rem_idx) * 3u;
+                        const uint8_t *padd    = row_src + static_cast<std::size_t>(add_idx) * 3u;
+                        sum0                   = sum0 - prem[0] + padd[0];
+                        sum1                   = sum1 - prem[1] + padd[1];
+                        sum2                   = sum2 - prem[2] + padd[2];
+                    }
+                }
+            }
+        };
+
+        if (use_par)
+            sharedParallelRowPool().parallelFor(out_h, 16u, blurRows);
+        else
+            blurRows(0u, out_h);
+    }
+
     // Remap an RGB8 (3 bytes/pixel) raw GPU buffer into a calibrated RGB8 output buffer.
-    bool remapRgb8(const uint8_t *src_rgb, uint32_t src_w, uint32_t src_h, uint8_t *dst_rgb)
+    bool remapRgb8(const uint8_t *src_rgb, uint32_t src_w, uint32_t src_h, uint8_t *dst_rgb,
+                   double yaw_rate_radps = 0.0)
     {
         if (!configured_ || !src_rgb || !dst_rgb) return false;
         if (!ensureSourceSize(src_w, src_h)) return false;
@@ -138,6 +250,14 @@ public:
                 dispatchRemap<IrMode::LegacyLuma, false, true>(src_rgb, src_w, dst_rgb);
             else
                 dispatchRemap<IrMode::LegacyLuma, false, false>(src_rgb, src_w, dst_rgb);
+        }
+        if (cfg_.motion_blur_shutter_s > 0.0 && std::isfinite(yaw_rate_radps) && std::abs(yaw_rate_radps) > 1e-4)
+        {
+            applyHorizontalMotionBlur(dst_rgb, yaw_rate_radps);
+        }
+        if (!bloom_a_.empty())
+        {
+            applyIrGlareBloom(dst_rgb);
         }
         return true;
     }
@@ -278,7 +398,25 @@ private:
                         }
                         else
                         {
-                            val = static_cast<int32_t>(ir_lut_[std::max(lum, ir_key_sig)]);
+                            const uint8_t hi_out = ir_lut_[std::max(lum, ir_key_sig)];
+                            if constexpr (kHasLedGain)
+                            {
+                                const uint8_t bg_out = ir_bg_lut_[lum];
+                                if (hi_out > bg_out)
+                                {
+                                    const uint32_t diff = static_cast<uint32_t>(hi_out - bg_out);
+                                    val = static_cast<int32_t>(bg_out) +
+                                          static_cast<int32_t>((diff * static_cast<uint32_t>(led_row[i]) + 128u) >> 8);
+                                }
+                                else
+                                {
+                                    val = static_cast<int32_t>(hi_out);
+                                }
+                            }
+                            else
+                            {
+                                val = static_cast<int32_t>(hi_out);
+                            }
                         }
                         if constexpr (kAddNoise)
                         {
@@ -561,6 +699,178 @@ private:
         }
     }
 
+    void buildBloomState()
+    {
+        bloom_a_.clear();
+        bloom_b_.clear();
+        bloom_kernel_.clear();
+        bloom_w_     = 0u;
+        bloom_h_     = 0u;
+        bloom_k_rad_ = 0;
+        bloom_gain_  = 0.0f;
+        if (!cfg_.ir_bandpass_enabled || cfg_.ir_glare_bloom_strength <= 0.0) return;
+
+        bloom_w_               = std::max<uint32_t>(1u, (cfg_.output_width + kBloomScale - 1u) / kBloomScale);
+        bloom_h_               = std::max<uint32_t>(1u, (cfg_.output_height + kBloomScale - 1u) / kBloomScale);
+        const std::size_t n_ds = static_cast<std::size_t>(bloom_w_) * static_cast<std::size_t>(bloom_h_);
+        bloom_a_.assign(n_ds, 0.0f);
+        bloom_b_.assign(n_ds, 0.0f);
+
+        const double sx       = static_cast<double>(cfg_.output_width) / static_cast<double>(cfg_.calib_width);
+        const double sy       = static_cast<double>(cfg_.output_height) / static_cast<double>(cfg_.calib_height);
+        const double sigma_ds = std::max(
+            0.5, cfg_.ir_glare_bloom_radius_px * 0.5 * (sx + sy) / static_cast<double>(kBloomScale));
+        bloom_k_rad_ = static_cast<int>(std::clamp(std::lround(2.5 * sigma_ds), 1L, 32L));
+        bloom_kernel_.resize(static_cast<std::size_t>(2 * bloom_k_rad_ + 1));
+        double       wsum    = 0.0;
+        const double inv_2s2 = 0.5 / (sigma_ds * sigma_ds);
+        for (int k = -bloom_k_rad_; k <= bloom_k_rad_; ++k)
+        {
+            const double w                                            = std::exp(-static_cast<double>(k * k) * inv_2s2);
+            bloom_kernel_[static_cast<std::size_t>(k + bloom_k_rad_)] = static_cast<float>(w);
+            wsum += w;
+        }
+        const float inv_wsum = static_cast<float>(1.0 / wsum);
+        for (float &w : bloom_kernel_) w *= inv_wsum;
+        bloom_gain_ = static_cast<float>(
+            cfg_.ir_glare_bloom_strength * 255.0 /
+            std::max(1.0, 255.0 - static_cast<double>(cfg_.ir_glare_bloom_threshold)));
+    }
+
+    void applyIrGlareBloom(uint8_t *dst_rgb)
+    {
+        const uint32_t    out_w   = cfg_.output_width;
+        const uint32_t    out_h   = cfg_.output_height;
+        const uint32_t    bw      = bloom_w_;
+        const uint32_t    bh      = bloom_h_;
+        const uint8_t     thr     = cfg_.ir_glare_bloom_threshold;
+        const std::size_t out_str = static_cast<std::size_t>(out_w) * 3u;
+        const bool        use_par = (max_threads_ != 1u && out_h >= 64u && active_pixels_ >= 16384u);
+
+        auto downsampleRows = [&](uint32_t by_begin, uint32_t by_end) {
+            for (uint32_t by = by_begin; by < by_end; ++by)
+            {
+                const uint32_t y0      = by * kBloomScale;
+                const uint32_t y1      = std::min(out_h, y0 + kBloomScale);
+                float         *out_row = bloom_a_.data() + static_cast<std::size_t>(by) * bw;
+                for (uint32_t bx = 0u; bx < bw; ++bx)
+                {
+                    const uint32_t x0  = bx * kBloomScale;
+                    const uint32_t x1  = std::min(out_w, x0 + kBloomScale);
+                    uint32_t       acc = 0u;
+                    const uint32_t cnt = (y1 - y0) * (x1 - x0);
+                    for (uint32_t y = y0; y < y1; ++y)
+                    {
+                        const uint8_t *p =
+                            dst_rgb + static_cast<std::size_t>(y) * out_str + static_cast<std::size_t>(x0) * 3u;
+                        for (uint32_t x = x0; x < x1; ++x, p += 3u)
+                        {
+                            if (p[0] > thr) acc += static_cast<uint32_t>(p[0] - thr);
+                        }
+                    }
+                    out_row[bx] = static_cast<float>(acc) / static_cast<float>(cnt);
+                }
+            }
+        };
+        if (use_par && bh >= 16u)
+            sharedParallelRowPool().parallelFor(bh, 4u, downsampleRows);
+        else
+            downsampleRows(0u, bh);
+
+        const int    krad = bloom_k_rad_;
+        const float *kern = bloom_kernel_.data() + krad;
+        const int    bwi  = static_cast<int>(bw);
+        const int    bhi  = static_cast<int>(bh);
+        for (int by = 0; by < bhi; ++by)
+        {
+            const float *src_r = bloom_a_.data() + static_cast<std::size_t>(by) * bw;
+            float       *dst_r = bloom_b_.data() + static_cast<std::size_t>(by) * bw;
+            for (int bx = 0; bx < bwi; ++bx)
+            {
+                float sum = 0.0f;
+                for (int k = -krad; k <= krad; ++k)
+                {
+                    const int sx = std::clamp(bx + k, 0, bwi - 1);
+                    sum += src_r[sx] * kern[k];
+                }
+                dst_r[bx] = sum;
+            }
+        }
+        for (int by = 0; by < bhi; ++by)
+        {
+            float *dst_r = bloom_a_.data() + static_cast<std::size_t>(by) * bw;
+            for (int bx = 0; bx < bwi; ++bx)
+            {
+                float sum = 0.0f;
+                for (int k = -krad; k <= krad; ++k)
+                {
+                    const int sy = std::clamp(by + k, 0, bhi - 1);
+                    sum += bloom_b_[static_cast<std::size_t>(sy) * bw + static_cast<std::size_t>(bx)] * kern[k];
+                }
+                dst_r[bx] = sum * bloom_gain_;
+            }
+        }
+
+        const float inv_scale = 1.0f / static_cast<float>(kBloomScale);
+        const float max_fx    = static_cast<float>(bw - 1u);
+        const float max_fy    = static_cast<float>(bh - 1u);
+        auto        addBloomRows = [&](uint32_t y_begin, uint32_t y_end) {
+            for (uint32_t y = y_begin; y < y_end; ++y)
+            {
+                const RowSpan span = row_spans_[y];
+                if (span.x_begin >= span.x_end) continue;
+                const float     fy      = std::clamp((static_cast<float>(y) + 0.5f) * inv_scale - 0.5f, 0.0f, max_fy);
+                const uint32_t  by0     = static_cast<uint32_t>(fy);
+                const uint32_t  by1     = std::min(by0 + 1u, bh - 1u);
+                const float     wy      = fy - static_cast<float>(by0);
+                const float     wy0     = 1.0f - wy;
+                const float    *br0     = bloom_a_.data() + static_cast<std::size_t>(by0) * bw;
+                const float    *br1     = bloom_a_.data() + static_cast<std::size_t>(by1) * bw;
+                const LutEntry *lut_row = &lut_[span.lut_offset];
+                uint8_t        *dst_px  = dst_rgb + static_cast<std::size_t>(y) * out_str +
+                                          static_cast<std::size_t>(span.x_begin) * 3u;
+                const uint32_t  count   = span.x_end - span.x_begin;
+                for (uint32_t i = 0u; i < count; ++i, dst_px += 3u)
+                {
+                    if (lut_row[i].gain() == 0u) continue;
+                    const uint32_t x   = span.x_begin + i;
+                    const float    fx  = std::clamp((static_cast<float>(x) + 0.5f) * inv_scale - 0.5f, 0.0f, max_fx);
+                    const uint32_t bx0 = static_cast<uint32_t>(fx);
+                    const uint32_t bx1 = std::min(bx0 + 1u, bw - 1u);
+                    const float    wx  = fx - static_cast<float>(bx0);
+                    const float    v0  = br0[bx0] * (1.0f - wx) + br0[bx1] * wx;
+                    const float    v1  = br1[bx0] * (1.0f - wx) + br1[bx1] * wx;
+                    const int32_t  add = static_cast<int32_t>(std::lround(v0 * wy0 + v1 * wy));
+                    if (add > 0)
+                    {
+                        const uint8_t out_v =
+                            static_cast<uint8_t>(std::min<int32_t>(255, static_cast<int32_t>(dst_px[0]) + add));
+                        dst_px[0] = out_v;
+                        dst_px[1] = out_v;
+                        dst_px[2] = out_v;
+                    }
+                }
+            }
+        };
+        if (use_par)
+            sharedParallelRowPool().parallelFor(out_h, 16u, addBloomRows);
+        else
+            addBloomRows(0u, out_h);
+    }
+
+    void buildMotionBlurState()
+    {
+        blur_scratch_.clear();
+        if (cfg_.motion_blur_shutter_s > 0.0 && cfg_.output_width > kMotionBlurStackMaxW)
+        {
+            blur_scratch_.resize(
+                static_cast<std::size_t>(cfg_.output_width) * static_cast<std::size_t>(cfg_.output_height) * 3u);
+        }
+    }
+
+    static constexpr uint32_t kBloomScale          = 8u;
+    static constexpr uint32_t kMotionBlurStackMaxW = 2048u;
+
     FisheyeRemapConfig       cfg_{};
     ScaledCameraIntrinsics   scaled_{};
     CameraLensModel          lens_{};
@@ -571,6 +881,14 @@ private:
     std::vector<LutEntry>    lut_;
     std::vector<uint16_t>    ir_led_gains_;
     std::vector<int16_t>     noise_table_;
+    std::vector<uint8_t>     blur_scratch_;
+    std::vector<float>       bloom_a_;
+    std::vector<float>       bloom_b_;
+    std::vector<float>       bloom_kernel_;
+    uint32_t                 bloom_w_       = 0u;
+    uint32_t                 bloom_h_       = 0u;
+    int                      bloom_k_rad_   = 0;
+    float                    bloom_gain_    = 0.0f;
     std::array<uint8_t, 256> ir_lut_{};
     std::array<uint8_t, 256> ir_bg_lut_{};
     uint32_t                 noise_state_   = 0x9E3779B9u;

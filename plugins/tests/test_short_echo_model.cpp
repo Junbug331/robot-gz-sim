@@ -249,6 +249,109 @@ TEST(ShortEchoModelTest, UnitOffsetSpreadAndResetRepeatability)
     EXPECT_EQ(std::string(lidarGhostKindName(LidarGhostKind::ShortEcho)), "short_echo");
 }
 
+TEST(ShortEchoModelTest, Lifter1230CopulaMatchesRealAdjacencyAndStillPersistence)
+{
+    auto cfg = makeLifter1229ShortEchoCfg();
+    cfg.short_echo_spatial_corr  = 0.86;
+    cfg.short_echo_temporal_corr = 0.82;
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    std::mt19937 rng(20261230u);
+    ShortEchoState st{};
+    constexpr std::size_t kBeams = 200u;
+    constexpr int kScans         = 800;
+    const float cos10            = static_cast<float>(std::cos(10.0 * 3.14159265358979323846 / 180.0));
+    std::vector<float> cos_inc(kBeams, cos10);
+    std::vector<uint8_t> low_rem(kBeams, 0u);
+    std::vector<ShortEchoHit> hits;
+
+    std::size_t total_hits = 0u;
+    std::size_t adj_beams  = 0u;
+    std::size_t total_runs = 0u;
+    std::size_t multi_runs = 0u;
+    std::size_t stay_hits  = 0u;
+    std::vector<uint8_t> prev_mask(kBeams, 0u);
+
+    for (int s = 0; s < kScans; ++s)
+    {
+        std::vector<float> ranges(kBeams, 3.30f);
+        std::vector<float> inten(kBeams, 7500.0f);
+        applyShortEchoPass(cfg, ranges, st, rng, &inten, &cos_inc, &low_rem, 0.0, 0.0, &hits);
+
+        std::vector<uint8_t> cur_mask(kBeams, 0u);
+        for (const auto &h : hits)
+        {
+            cur_mask[h.beam_idx] = 1u;
+            if (prev_mask[h.beam_idx]) ++stay_hits;
+        }
+        total_hits += hits.size();
+        for (std::size_t i = 0; i < kBeams; ++i)
+        {
+            if (!cur_mask[i]) continue;
+            const bool has_nb = (i > 0u && cur_mask[i - 1u]) || (i + 1u < kBeams && cur_mask[i + 1u]);
+            if (has_nb) ++adj_beams;
+            if (i == 0u || !cur_mask[i - 1u])
+            {
+                std::size_t w = 1u;
+                while (i + w < kBeams && cur_mask[i + w]) ++w;
+                ++total_runs;
+                if (w >= 2u) ++multi_runs;
+            }
+        }
+        prev_mask.swap(cur_mask);
+    }
+
+    const double rate       = static_cast<double>(total_hits) / static_cast<double>(kBeams * kScans);
+    const double p_adj_beam = static_cast<double>(adj_beams) / static_cast<double>(total_hits);
+    const double p_stay     = static_cast<double>(stay_hits) / static_cast<double>(total_hits);
+    const double p_multi    = static_cast<double>(multi_runs) / static_cast<double>(total_runs);
+
+    EXPECT_GT(rate, 0.0020);
+    EXPECT_LT(rate, 0.0065);
+    EXPECT_GE(p_adj_beam, 0.48);
+    EXPECT_LE(p_adj_beam, 0.74);
+    EXPECT_GE(p_stay, 0.30);
+    EXPECT_LE(p_stay, 0.56);
+    EXPECT_GE(p_multi, 0.20);
+    EXPECT_LE(p_multi, 0.55);
+
+    // Normal-incidence specular flat wall must still produce steady 5+ beam blocks.
+    std::mt19937 rng_spec(777u);
+    ShortEchoState st_spec{};
+    constexpr std::size_t kSpecBeams = 101u;
+    constexpr double kStepRad        = (1.0 / 3.0) * 3.14159265358979323846 / 180.0;
+    std::vector<float> base_r(kSpecBeams), spec_cos(kSpecBeams);
+    for (std::size_t i = 0; i < kSpecBeams; ++i)
+    {
+        const double th = (static_cast<double>(i) - 50.0) * kStepRad;
+        spec_cos[i]     = static_cast<float>(std::cos(th));
+        base_r[i]       = static_cast<float>(4.50 / std::cos(th));
+    }
+    std::vector<uint8_t> spec_low(kSpecBeams, 0u);
+    std::size_t wide_scans = 0u;
+    for (int s = 0; s < 100; ++s)
+    {
+        auto ranges = base_r;
+        std::vector<float> inten(kSpecBeams, 9400.0f);
+        applyShortEchoPass(cfg, ranges, st_spec, rng_spec, &inten, &spec_cos, &spec_low, 0.0, 0.0, &hits);
+        std::size_t cur = 0u, mx = 0u;
+        for (std::size_t i = 0; i < kSpecBeams; ++i)
+        {
+            if ((base_r[i] - ranges[i]) > 1.50f)
+            {
+                if (++cur > mx) mx = cur;
+            }
+            else
+            {
+                cur = 0u;
+            }
+        }
+        if (mx >= 5u) ++wide_scans;
+    }
+    EXPECT_GE(wide_scans, 85u);
+}
+
 TEST(ShortEchoModelTest, ValidateRejectsOutOfRangeConfig)
 {
     std::string err;

@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 #include <gz/math/Inertial.hh>
 #include <gz/math/MassMatrix3.hh>
+#include <gz/math/Pose3.hh>
 #include <gz/msgs/bytes.pb.h>
 #include <gz/msgs/camera_info.pb.h>
 #include <gz/msgs/image.pb.h>
@@ -38,6 +39,7 @@
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Pose.hh>
 #include <gz/sim/components/World.hh>
 #include <gz/transport/Node.hh>
 #include <gz/transport/Uuid.hh>
@@ -432,6 +434,78 @@ TEST(FisheyeCameraPluginDistortionTest, EmitsRationalPolynomial8TermsWhenK4K5K6N
     runCase("rational_k4", 0.15, 0.0, 0.0, gz::msgs::CameraInfo::Distortion::RATIONAL_POLYNOMIAL, 8);
     runCase("rational_k5", 0.0, -0.04, 0.0, gz::msgs::CameraInfo::Distortion::RATIONAL_POLYNOMIAL, 8);
     runCase("rational_k6", 0.0, 0.0, 0.007, gz::msgs::CameraInfo::Distortion::RATIONAL_POLYNOMIAL, 8);
+}
+
+TEST(FisheyeCameraPluginMotionBlurTest, TracksBaseLinkYawRateAndClearsOnPauseAndReset)
+{
+    gz::sim::EntityComponentManager ecm;
+    gz::sim::EventManager           event_mgr;
+    const auto                      model_ent = ecm.CreateEntity();
+    ecm.CreateComponent(model_ent, gz::sim::components::Model());
+    ecm.CreateComponent(model_ent, gz::sim::components::Name("cart_blur"));
+    ecm.CreateComponent(model_ent, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+
+    const auto base_link = ecm.CreateEntity();
+    ecm.CreateComponent(base_link, gz::sim::components::Link());
+    ecm.CreateComponent(base_link, gz::sim::components::Name("base_link"));
+    ecm.CreateComponent(base_link, gz::sim::components::ParentEntity(model_ent));
+    ecm.CreateComponent(base_link, gz::sim::components::Pose(gz::math::Pose3d::Zero));
+
+    FisheyeCameraPlugin plugin_on;
+    plugin_on.Configure(
+        model_ent,
+        parsePluginElement(
+            "<plugin filename='libFisheyeCameraPlugin.so' name='gazebo_sim::FisheyeCameraPlugin'>"
+            "<input_topic>/test/fisheye_blur/on/raw</input_topic>"
+            "<output_topic>/test/fisheye_blur/on/img</output_topic>"
+            "<output_camera_info_topic>/test/fisheye_blur/on/info</output_camera_info_topic>"
+            "<width>8</width><height>8</height>"
+            "<calib_width>8</calib_width><calib_height>8</calib_height>"
+            "<raw_width>8</raw_width><raw_height>8</raw_height>"
+            "<fx>6.0</fx><fy>6.0</fy><cx>4.0</cx><cy>4.0</cy>"
+            "<motion_blur_shutter_s>0.008</motion_blur_shutter_s>"
+            "</plugin>"),
+        ecm, event_mgr);
+
+    FisheyeCameraPlugin plugin_off;
+    plugin_off.Configure(
+        model_ent,
+        parsePluginElement(
+            "<plugin filename='libFisheyeCameraPlugin.so' name='gazebo_sim::FisheyeCameraPlugin'>"
+            "<input_topic>/test/fisheye_blur/off/raw</input_topic>"
+            "<output_topic>/test/fisheye_blur/off/img</output_topic>"
+            "<output_camera_info_topic>/test/fisheye_blur/off/info</output_camera_info_topic>"
+            "<width>8</width><height>8</height>"
+            "<calib_width>8</calib_width><calib_height>8</calib_height>"
+            "<raw_width>8</raw_width><raw_height>8</raw_height>"
+            "<fx>6.0</fx><fy>6.0</fy><cx>4.0</cx><cy>4.0</cy>"
+            "</plugin>"),
+        ecm, event_mgr);
+
+    // Rotate base_link at +1.0 rad/s (0.01 rad per 10 ms step).
+    for (int step = 1; step <= 5; ++step)
+    {
+        const double yaw = 0.01 * static_cast<double>(step);
+        ecm.SetComponentData<gz::sim::components::Pose>(base_link, gz::math::Pose3d(0, 0, 0, 0, 0, yaw));
+        plugin_on.PostUpdate(makeStep(step * 10, 10, false), ecm);
+        plugin_off.PostUpdate(makeStep(step * 10, 10, false), ecm);
+    }
+    EXPECT_NEAR(plugin_on.latestYawRateRadps(), 1.0, 1e-3);
+    EXPECT_DOUBLE_EQ(plugin_off.latestYawRateRadps(), 0.0);
+
+    // Pause clears stored yaw rate immediately.
+    plugin_on.PostUpdate(makeStep(60, 10, true), ecm);
+    EXPECT_DOUBLE_EQ(plugin_on.latestYawRateRadps(), 0.0);
+
+    // Resume rotating, then Reset clears stored yaw rate cleanly.
+    ecm.SetComponentData<gz::sim::components::Pose>(base_link, gz::math::Pose3d(0, 0, 0, 0, 0, 0.10));
+    plugin_on.PostUpdate(makeStep(70, 10, false), ecm);
+    ecm.SetComponentData<gz::sim::components::Pose>(base_link, gz::math::Pose3d(0, 0, 0, 0, 0, 0.11));
+    plugin_on.PostUpdate(makeStep(80, 10, false), ecm);
+    EXPECT_NEAR(plugin_on.latestYawRateRadps(), 1.0, 1e-3);
+
+    plugin_on.Reset(makeStep(0, 0, false), ecm);
+    EXPECT_DOUBLE_EQ(plugin_on.latestYawRateRadps(), 0.0);
 }
 
 TEST(OrgoDeckMassLookupTest, RecursivelySumsNestedChildModelsAndGuardsCyclesAndDepth)

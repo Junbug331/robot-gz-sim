@@ -2111,6 +2111,62 @@ TEST(DiffDriveFidelityPluginTest, SimTimeClockAndLockstepPreserveCommandAcrossPa
     EXPECT_NEAR(rig.jointCmd(rig.right_joint), 0.0, 1e-3);
 }
 
+TEST(DiffDriveFidelityPluginTest, SporadicWheelDropoutPausesPublishWhileKeepingMotorPhysicsRunning)
+{
+    auto runScenario = [](double drop_rate_hz) {
+        RigFixture rig;
+        const std::string tag = (drop_rate_hz > 0.0) ? "wheel_drop_on" : "wheel_drop_off";
+        const std::string drop_xml =
+            (drop_rate_hz > 0.0)
+                ? ("<wheel_dropout_rate_hz>" + std::to_string(drop_rate_hz) + "</wheel_dropout_rate_hz>"
+                   "<wheel_dropout_min_s>0.17</wheel_dropout_min_s>"
+                   "<wheel_dropout_max_s>0.40</wheel_dropout_max_s>")
+                : std::string();
+        auto elem = parsePluginElement(
+            "<plugin filename='libDiffDriveFidelityPlugin.so' name='gazebo_sim::DiffDriveFidelityPlugin'>"
+            "  <cmd_topic>/test/" + tag + "/cmd</cmd_topic>"
+            "  <state_topic>/test/" + tag + "/state</state_topic>"
+            "  <ground_truth_topic>/test/" + tag + "/gt</ground_truth_topic>"
+            "  <fault_topic>/test/" + tag + "/fault</fault_topic>"
+            "  <accel_limit_rad_s2>40.0</accel_limit_rad_s2>"
+            "  <decel_limit_rad_s2>40.0</decel_limit_rad_s2>"
+            "  <max_wheel_speed_rad_s>25.0</max_wheel_speed_rad_s>"
+            "  <tau_motor_s>0.01</tau_motor_s>"
+            "  <default_watchdog_ms>400</default_watchdog_ms>"
+            "  <state_rate_hz>50.0</state_rate_hz>"
+            "  <noise_seed>4242</noise_seed>" +
+            drop_xml +
+            "</plugin>");
+        DiffDriveFidelityPlugin plugin;
+        plugin.Configure(rig.model_ent, elem, rig.ecm, rig.event_mgr);
+
+        double min_cmd_after_ramp = 1e9;
+        for (int ms = 1; ms <= 4000; ++ms)
+        {
+            if (ms % 50 == 1)
+            {
+                PluginTestAccess::handleWheelCmd(plugin, makeCmdMsg(1u, 400u, 6.0, 6.0, 40.0, 40.0, steadyNowNs()));
+            }
+            plugin.PreUpdate(makeStep(ms, 1, false), rig.ecm);
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.left_joint, {0.006 * ms});
+            rig.ecm.SetComponentData<gz::sim::components::JointPosition>(rig.right_joint, {0.006 * ms});
+            plugin.PostUpdate(makeStep(ms, 1, false), rig.ecm);
+            if (ms >= 500)
+            {
+                min_cmd_after_ramp = std::min(min_cmd_after_ramp, rig.jointCmd(rig.left_joint));
+            }
+        }
+        EXPECT_GT(min_cmd_after_ramp, 5.5) << "wheel motor command must keep running during readout dropout";
+        return plugin.publishedWheelStateCount();
+    };
+
+    const uint64_t pub_off = runScenario(0.0);
+    const uint64_t pub_on  = runScenario(2.0);
+    EXPECT_GE(pub_off, 195u);
+    EXPECT_GT(pub_on, 40u);
+    EXPECT_LT(pub_on, pub_off - 15u);
+}
+
 TEST(GroundTruthJsonMergeTest, RoundTripsBodyClearanceAndPostureFields)
 {
     const std::string raw =

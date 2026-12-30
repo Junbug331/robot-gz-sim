@@ -77,6 +77,24 @@ AsyncWheelClockConfig DiffDriveFidelityPlugin::buildAsyncClockConfig() const
     return ac;
 }
 
+SporadicDropoutConfig DiffDriveFidelityPlugin::buildWheelDropoutConfig() const
+{
+    SporadicDropoutConfig d;
+    d.rate_hz = cfg_.wheel_dropout_rate_hz;
+    if (d.rate_hz > 0.0 && cfg_.wheel_dropout_max_s <= 0.0)
+    {
+        d.min_duration_s = 0.17;
+        d.max_duration_s = 0.40;
+    }
+    else
+    {
+        d.min_duration_s = cfg_.wheel_dropout_min_s;
+        d.max_duration_s = std::max(cfg_.wheel_dropout_min_s, cfg_.wheel_dropout_max_s);
+    }
+    d.seed = cfg_.noise_seed ^ 0x57445250u;
+    return d;
+}
+
 void DiffDriveFidelityPlugin::clearHoldForceCmds(gz::sim::EntityComponentManager &ecm)
 {
     if (left_joint_ != gz::sim::kNullEntity &&
@@ -173,6 +191,16 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
     cmd_delay_line_.configure(cfg_.cmd_delay_s);
+    {
+        std::string drop_why;
+        if (!wheel_dropout_.configure(buildWheelDropoutConfig(), drop_why))
+        {
+            gzwarn << "[DiffDriveFidelityPlugin] invalid wheel dropout config (" << drop_why
+                   << "); disabling sporadic wheel dropouts" << std::endl;
+            std::string fallback_why;
+            wheel_dropout_.configure(SporadicDropoutConfig{}, fallback_why);
+        }
+    }
     fault_voltage_sag_v_.store(cfg_.fault_voltage_sag_v, std::memory_order_release);
     fault_encoder_dropout_.store(cfg_.fault_encoder_dropout, std::memory_order_release);
     fault_overtemp_stop_.store(cfg_.fault_overtemp_stop, std::memory_order_release);
@@ -215,6 +243,7 @@ void DiffDriveFidelityPlugin::Configure(const gz::sim::Entity &entity,
           << " vel_quant=" << cfg_.vel_quant_rad_s
           << " turn_slip_drift_m_per_rev=" << cfg_.turn_slip_drift_m_per_rev
           << " async_dual_clock_hz=" << cfg_.wheel_async_dual_clock_hz
+          << " wheel_dropout_rate_hz=" << cfg_.wheel_dropout_rate_hz
           << " fault_topics=[" << sag_topic << "," << enc_topic << "," << ot_topic << "]"
           << " noise_seed=" << cfg_.noise_seed << "(" << seed_source << ")" << std::endl;
 }
@@ -629,6 +658,7 @@ void DiffDriveFidelityPlugin::resetState(gz::sim::EntityComponentManager *ecm)
     standstill_hold_.reset(buildHoldConfig());
     wheel_torque_ctrl_.reset(buildTorqueControlConfig());
     cmd_delay_line_.configure(cfg_.cmd_delay_s);
+    wheel_dropout_.reset();
     last_published_bus_voltage_v_ =
         (cfg_.fault_voltage_sag_v > 0.0) ? cfg_.fault_voltage_sag_v : battery_model_.state().bus_voltage_v;
     battery_undervoltage_         = battery_model_.state().undervoltage;
@@ -679,6 +709,7 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     {
         resetState(nullptr);
     }
+    const bool wheel_dropout_active = wheel_dropout_.stepDt(dt_s);
 
     WheelFaultState f_snap;
     bool            fault_expired        = false;
@@ -767,7 +798,7 @@ void DiffDriveFidelityPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
     if (battery_undervoltage_) fault_mask |= kNativeFaultUndervoltBit;
     if (overtemp_stop) fault_mask |= kNativeFaultOvertempBit;
 
-    if (!f_snap.stream_silence)
+    if (!f_snap.stream_silence && !wheel_dropout_active)
         publishWheelState(sim_ns, pub_dt_s, last_applied_enabled_, fault_mask, pub_left_vel_rad_s, pub_right_vel_rad_s);
     publishGroundTruth(sim_ns, gz::sim::worldPose(base_link_, ecm), pub_dt_s);
 }
