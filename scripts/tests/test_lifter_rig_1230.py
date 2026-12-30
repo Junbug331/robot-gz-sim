@@ -34,9 +34,11 @@ class TestLifterRig1230Contract(unittest.TestCase):
 
         self.assertAlmostEqual(float(ov_1230["lidar_short_echo_spatial_corr"]), 0.86, places=3)
         self.assertAlmostEqual(float(ov_1230["lidar_short_echo_temporal_corr"]), 0.82, places=3)
-        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_period_m"]), 1.594, places=4)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_period_m"]), 1.605, places=4)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_phase_offset_rad"]), 0.0, places=4)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_range_power"]), 2.0, places=3)
         self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_phasor_mark_rssi_mean"]), 12300.0, places=1)
-        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_beam_corr"]), 0.72, places=3)
+        self.assertAlmostEqual(float(ov_1230["lidar_edge_spot_beam_corr"]), 0.9985, places=4)
         self.assertAlmostEqual(float(ov_1230["drive_axle_offset_x_m"]), -0.0034, places=5)
         self.assertAlmostEqual(float(ov_1230["drive_axle_offset_y_m"]), 0.012, places=5)
         self.assertAlmostEqual(float(ov_1230["turn_slip_drift_m_per_rev"]), 0.010, places=5)

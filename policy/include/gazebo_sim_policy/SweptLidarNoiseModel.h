@@ -527,8 +527,9 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
 
         const double half_spot =
             cfg.edge_spot_half_div_rad + cfg.edge_spot_half_aperture_m / std::max(rn, cfg.min_range_m);
-        const int max_steps =
-            std::min(8, static_cast<int>(std::floor(cfg.edge_spot_u_cutoff * half_spot / dtheta)));
+        const bool phasor_mode = (cfg.edge_spot_phasor_period_m > 0.0);
+        const int  raw_steps   = static_cast<int>(std::floor(cfg.edge_spot_u_cutoff * half_spot / dtheta));
+        const int  max_steps   = std::min(8, phasor_mode ? std::max(1, raw_steps) : raw_steps);
         if (max_steps < 1) continue;
 
         for (int dir_out : {-1, 1})
@@ -548,24 +549,8 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                 if (!std::isfinite(rf) || rf < rn + cfg.edge_spot_jump_m) break;
 
                 const double u = (static_cast<double>(st) * dtheta) / half_spot;
-                if (u > cfg.edge_spot_u_cutoff) break;
+                if (!phasor_mode && u > cfg.edge_spot_u_cutoff) break;
 
-                double p_fire =
-                    prob_scale * cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
-                if (cfg.edge_spot_phasor_period_m > 0.0 && st == 1)
-                {
-                    // Near the center of the 1.5*P destructive-interference band (2.40..2.47 m for P=1.594 m),
-                    // phase opposition occurs deterministically on almost every scan when the beam grazes the edge,
-                    // tapering smoothly toward the ends of the band.
-                    const double P_band  = cfg.edge_spot_phasor_period_m;
-                    const double gap_b   = rf - rn;
-                    const double z_band  = (gap_b - 1.528 * P_band) / (0.075 * P_band);
-                    const double res_b   = std::exp(-0.5 * z_band * z_band);
-                    const double u_exc   = std::max(0.0, u - 0.55) / 0.30;
-                    const double u_core  = std::exp(-0.5 * u_exc * u_exc);
-                    const double p_res   = prob_scale * 0.992 * res_b * u_core;
-                    if (p_res > p_fire) p_fire = p_res;
-                }
                 double z_fire_j = static_cast<double>(state.z_fire[j]);
                 if (rho_beam > 0.0 && cfg.edge_spot_beam_corr_ratio_mid > 0.0 &&
                     cfg.edge_spot_beam_corr_ratio_width > 0.0)
@@ -579,57 +564,129 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                                std::sqrt(std::max(0.0, 1.0 - rho_eff)) * static_cast<double>(state.e_fire[j]);
                 }
                 const double u_fire = 0.5 * std::erfc(-z_fire_j * inv_sqrt2);
-                if (u_fire >= p_fire) break;
 
                 const double z_raw = static_cast<double>(state.z_val[j]);
                 const double z_eff = (st == 1) ? z_raw : (sc * z_edge_val + sc_comp * z_raw);
                 if (st == 1) z_edge_val = z_eff;
-
                 const double q = 0.5 * std::erfc(-z_eff * inv_sqrt2);
-                double       r_new           = rf;
-                bool         set_phasor_mark = false;
-                bool         set_unmarked_short = false;
-                if (cfg.edge_spot_phasor_period_m > 0.0)
+
+                double r_new              = rf;
+                bool   set_phasor_mark    = false;
+                bool   set_unmarked_short = false;
+                double phasor_str_scale   = 1.0;
+                if (phasor_mode)
                 {
-                    // Single physical CW-AM two-echo phasor sum on modulation circle P (e.g. TiM571 P = 1.594 m):
-                    //   Z = w_fg + w_bg * exp(i * (2*pi*gap/P + phi0)),  r_new = r_n + (P / 2*pi) * arg(Z).
-                    // Reproduces behind-near mixing (gap mod P < P/2), unmarked short returns at 0.5*P (0.85..1.50 m),
-                    // quiet valley (1.65..2.10 m), and marked destructive-interference short returns at 1.5*P (2.125..2.645 m).
+                    // Physical CW-AM two-echo arrow-sum law on modulation circle P (TiM571: P=1.605 m,
+                    // triangular light spot WAIST=4 mm + SPREAD=9 mrad/m, 1/r^2 return attenuation,
+                    // strength^2 = 0.63 * |Z|^2 + 0.37 * (w_fg + w_bg)^2).
+                    // Sub-beam edge offset e_sub in [0, 1] is held by u_fire (locked at rest via beam_corr,
+                    // uniform across independent moving edges).
+                    const double P   = cfg.edge_spot_phasor_period_m;
+                    const double gap = rf - rn;
+                    // Past 1 cycle, only st == 1 grazes the edge (0 adjacent marked pairs).
+                    if (gap > P && st > 1) break;
+
+                    const double e_sub = std::clamp(u_fire, 0.0, 1.0);
+                    const double x_sp  = ((static_cast<double>(st) - e_sub) * dtheta) / std::max(half_spot, 1e-6);
+                    double       f_far = 1.0;
+                    if (x_sp <= -1.0)
+                    {
+                        f_far = 0.0;
+                    }
+                    else if (x_sp < 0.0)
+                    {
+                        const double t = 1.0 + x_sp;
+                        f_far          = 0.5 * t * t;
+                    }
+                    else if (x_sp < 1.0)
+                    {
+                        const double t = 1.0 - x_sp;
+                        f_far          = 1.0 - 0.5 * t * t;
+                    }
+                    const double f_near = 1.0 - f_far;
+                    if (f_near <= 1e-4 || f_far <= 1e-4) continue;
+
                     constexpr double kTwoPi    = 6.28318530717958647692;
-                    const double     P         = cfg.edge_spot_phasor_period_m;
-                    const double     gap       = rf - rn;
-                    const double     alpha     = 0.5 * std::erfc(u * inv_sqrt2);
                     const double     z_clamped = std::clamp(z_eff, -3.0, 3.0);
-                    const double     log_beta  = cfg.edge_spot_refl_log_mean + cfg.edge_spot_refl_log_std * z_clamped;
-                    const double     beta      = std::exp(log_beta);
+                    const double     beta      = std::exp(cfg.edge_spot_refl_log_mean +
+                                                          cfg.edge_spot_refl_log_std * z_clamped);
                     const double     p_exp     = cfg.edge_spot_range_power;
-                    const double     w_fg      = (p_exp == 2.0) ? (beta * alpha / (rn * rn))
-                                                                : (beta * alpha * std::pow(rn, -p_exp));
-                    const double     w_bg      = (p_exp == 2.0) ? ((1.0 - alpha) / (rf * rf))
-                                                                : ((1.0 - alpha) * std::pow(rf, -p_exp));
+                    const double     w_fg      = (p_exp == 2.0) ? (beta * f_near / (rn * rn))
+                                                                : (beta * f_near * std::pow(rn, -p_exp));
+                    const double     w_bg      = (p_exp == 2.0) ? (f_far / (rf * rf))
+                                                                : (f_far * std::pow(rf, -p_exp));
+                    const double     w_sum     = std::max(w_fg + w_bg, 1e-12);
+                    const double     fg_frac   = w_fg / w_sum;
                     const double     dphi      = (kTwoPi / P) * gap + cfg.edge_spot_phasor_phase_offset_rad;
-                    const double     re        = w_fg + w_bg * std::cos(dphi);
-                    const double     im        = w_bg * std::sin(dphi);
+                    // Small physical multi-pulse electronic I/Q shot noise (~1.2% of sum amplitude -> ~3 mm on full echo).
+                    constexpr double kIqSigma  = 0.012;
+                    const double     re        = w_fg + w_bg * std::cos(dphi) + kIqSigma * w_sum * norm(rng);
+                    const double     im        = w_bg * std::sin(dphi) + kIqSigma * w_sum * norm(rng);
+                    const double     amp_ratio = std::hypot(re, im) / w_sum;
                     const double     delta_phi = std::atan2(im, re);
                     const double     cand_r    = rn + (P / kTwoPi) * delta_phi;
                     const double     short_by  = rn - cand_r;
-                    const double     amp_ratio = std::hypot(re, im) / std::max(w_fg + w_bg, 1e-12);
-                    const bool       in_1p5_band = (gap >= 1.30 * P && gap <= 1.70 * P);
+                    phasor_str_scale           = std::sqrt(0.63 * amp_ratio * amp_ratio + 0.37);
 
-                    // Real TiM571 emits 0 adjacent marked pairs at a single edge (st == 1 only).
-                    if (in_1p5_band && short_by >= 0.08 && st > 1) continue;
-                    r_new = cand_r;
-                    if (in_1p5_band && st == 1 && short_by >= 0.08 && amp_ratio < 0.85)
+                    const bool in_1p5_band = (gap >= 1.32 * P && gap <= 1.65 * P);
+                    if (gap <= 1.00 * P)
                     {
-                        set_phasor_mark = true;
+                        // Within 1 modulation cycle: coarse turn stays on rn; gap < 0.5*P mixes behind rn,
+                        // gap in (0.5*P, P) pulls unmarked short before rn when near echo anchors the turn.
+                        if (short_by >= 0.08)
+                        {
+                            if (fg_frac < 0.50) continue;
+                            r_new              = cand_r;
+                            set_unmarked_short = true;
+                        }
+                        else
+                        {
+                            r_new = cand_r;
+                        }
                     }
-                    else if (short_by >= 0.08)
+                    else if (in_1p5_band)
                     {
+                        // 1.5*P destructive-interference band (2.12..2.65 m): opposing arrows cancel sharply,
+                        // flagging bit 15 when amp_ratio < 0.265 (with narrow unmarked shoulder up to 0.300).
+                        if (short_by < 0.10 || short_by > 0.62) continue;
+                        if (amp_ratio < 0.265)
+                        {
+                            r_new           = cand_r;
+                            set_phasor_mark = true;
+                        }
+                        else if (amp_ratio < 0.300 && fg_frac >= 0.35)
+                        {
+                            r_new              = cand_r;
+                            set_unmarked_short = true;
+                        }
+                        else
+                        {
+                            continue;
+                        }
+                    }
+                    else if (gap <= 1.98 * P)
+                    {
+                        // Post-1.5*P transition (2.65..3.18 m): coarse range almost always locks to rf;
+                        // only a tiny residual (~4/1,000 edges) wraps short when both echoes balance.
+                        if (short_by < 0.10 || short_by > 0.60) continue;
+                        if (fg_frac < 0.32 || fg_frac > 0.68) continue;
+                        const double tail_gate = 1.0 - std::abs(2.0 * q - 1.0);
+                        if (tail_gate >= 0.025) continue;
+                        r_new              = cand_r;
                         set_unmarked_short = true;
+                    }
+                    else
+                    {
+                        // >= 2.0*P (> 3.18 m, including 3.5*P = 5.6..5.8 m): coarse range locks cleanly to rf.
+                        continue;
                     }
                 }
                 else
                 {
+                    const double p_fire =
+                        prob_scale * cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
+                    if (u_fire >= p_fire) break;
+
                     double p_sh =
                         cfg.edge_spot_short_prob_near *
                         std::exp(-std::max(0.0, rn - 0.35) / cfg.edge_spot_short_decay_r_m);
@@ -675,6 +732,14 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                                     cfg.edge_spot_phasor_mark_rssi_std * std::clamp(z_eff, -2.5, 2.5),
                                 7800.0, 15200.0);
                             (*intensities)[j] = static_cast<float>(32768.0 + below_mark);
+                        }
+                        else if (phasor_mode && (set_unmarked_short || phasor_str_scale < 0.999))
+                        {
+                            const double base_i =
+                                ((*intensities)[j] > 0.0f && (*intensities)[j] < 32768.0f)
+                                    ? static_cast<double>((*intensities)[j])
+                                    : static_cast<double>(cfg.normal_intensity);
+                            (*intensities)[j] = static_cast<float>(std::clamp(base_i * phasor_str_scale, 1500.0, 15000.0));
                         }
                         else if (set_unmarked_short)
                         {
