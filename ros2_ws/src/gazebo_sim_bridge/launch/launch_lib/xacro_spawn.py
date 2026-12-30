@@ -175,6 +175,17 @@ OPTIONAL_XACRO_ARGS = (
     "camera_4_barrel_rim_outer_px",
     "camera_4_barrel_rim_gain",
     "camera_4_natural_vignette_strength",
+    "camera_4_motion_blur_shutter_s",
+    "lidar_1_mount_offset_x_m",
+    "lidar_1_mount_offset_y_m",
+    "lidar_1_mount_offset_yaw_rad",
+    "wheel_dropout_rate_hz",
+    "wheel_dropout_min_s",
+    "wheel_dropout_max_s",
+    "payload_mass_kg",
+    "payload_x_m",
+    "payload_y_m",
+    "payload_z_m",
     "effective_wheelbase_scale",
     "drive_wheel_mu1",
     "drive_wheel_mu2",
@@ -342,6 +353,13 @@ def build_xacro_and_spawn_actions(
             opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
         if not opt_val:
             opt_val = str(realism_ov.get(opt_arg, "")).strip()
+        if opt_arg == "payload_mass_kg" and opt_val:
+            try:
+                payload_kg = float(opt_val)
+            except ValueError as exc:
+                raise RuntimeError(f"payload_mass_kg must be a finite float in [0, 500], got '{opt_val}'") from exc
+            if not math.isfinite(payload_kg) or payload_kg < 0.0 or payload_kg > 500.0:
+                raise RuntimeError(f"payload_mass_kg must be a finite float in [0, 500], got '{opt_val}'")
         if opt_arg == "camera_0_mount_rpy" and abs(cam0_tilt_err_rad) > 1e-9 and xacro_declares_arg(xacro_path, opt_arg):
             base_rpy_str = opt_val or xacro_arg_default(xacro_path, "camera_0_mount_rpy") or "0.0 0.0 0.0"
             rpy_parts = [float(p) for p in base_rpy_str.split()]

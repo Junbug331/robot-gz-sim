@@ -204,6 +204,16 @@ if(GAZEBO_SIM_BUILD_TESTS)
     target_link_libraries(test_fisheye_camera_remap PRIVATE GTest::gtest_main)
     add_test(NAME gazebo_sim_fisheye_camera_remap_test COMMAND test_fisheye_camera_remap)
 
+    add_executable(test_sporadic_dropout_model
+        tests/test_sporadic_dropout_model.cpp
+    )
+    target_compile_features(test_sporadic_dropout_model PRIVATE cxx_std_17)
+    target_include_directories(test_sporadic_dropout_model PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../policy/include"
+    )
+    target_link_libraries(test_sporadic_dropout_model PRIVATE GTest::gtest_main)
+    add_test(NAME gazebo_sim_sporadic_dropout_model_test COMMAND test_sporadic_dropout_model)
+
     add_executable(test_arm_kinematics_and_encoder
         tests/test_arm_kinematics_and_encoder.cpp
     )

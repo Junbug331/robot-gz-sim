@@ -25,6 +25,7 @@ init_sim_defaults() {
     ENABLE_CAMERAS=0
     DISABLE_CAMERA_0=0
     CASTER_SWIVEL_PROFILE="${GAZEBO_SIM_CASTER_SWIVEL_PROFILE:-fitted_uniform}"
+    PAYLOAD_MASS_KG="${GAZEBO_SIM_PAYLOAD_MASS_KG:-}"
     WRIST_CAMERA_MODEL=""
     LIDAR_BACKEND="swept"
     NATIVE_LIDAR_IPC=0
@@ -133,6 +134,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
   --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms), fitted_c_1229 (opt-in: one real rack C whose free wheels swing, not racks in general), or loose_spread_est (opt-in estimate)
+  --payload-mass-kg <kg>     Optional static payload mass mounted on cargo deck in kg (default: 0 = disabled; finite float in 0..500)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
@@ -229,6 +231,7 @@ parse_sim_args() {
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
             --caster-swivel-profile) require_arg "$1" "${2:-}"; CASTER_SWIVEL_PROFILE="${2,,}"; shift 2 ;;
+            --payload-mass-kg) require_arg "$1" "${2:-}"; PAYLOAD_MASS_KG="$2"; shift 2 ;;
             --wrist-camera) require_arg "$1" "${2:-}"; WRIST_CAMERA_MODEL="${2,,}"; shift 2 ;;
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
             --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;
@@ -361,8 +364,13 @@ validate_sim_args() {
     if [ -n "$MAX_PROVEN_SPEED" ] && ! [[ "$MAX_PROVEN_SPEED" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
         echo "[run_gazebo_sim] REFUSED: --max-proven-speed must be a finite non-negative number (got '${MAX_PROVEN_SPEED}')" >&2; exit 2
     fi
+    if [ -n "$PAYLOAD_MASS_KG" ]; then
+        if ! [[ "$PAYLOAD_MASS_KG" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]] || ! awk -v v="$PAYLOAD_MASS_KG" 'BEGIN { exit !(v >= 0.0 && v <= 500.0) }'; then
+            echo "[run_gazebo_sim] REFUSED: --payload-mass-kg must be a finite number in [0, 500] kg (got '${PAYLOAD_MASS_KG}')" >&2; exit 2
+        fi
+    fi
 
-    local transport_mode="$TRANSPORT_MODE" arg value enabled
+    local transport_mode="$TRANSPORT_MODE" arg value enabled _has_extra_payload_mass=0
     if [ "${#EXTRA_LAUNCH_ARGS[@]}" -gt 0 ]; then
         for arg in "${EXTRA_LAUNCH_ARGS[@]}"; do
             value="${arg#*:=}"
@@ -434,8 +442,23 @@ validate_sim_args() {
                         echo "[run_gazebo_sim] REFUSED: max_allowed_rtf must be a finite non-negative number (got '${value}')" >&2; exit 2
                     fi
                     MAX_PROVEN_SPEED="$value" ;;
+                payload_mass_kg)
+                    if [ -n "$value" ]; then
+                        if ! [[ "$value" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]] || ! awk -v v="$value" 'BEGIN { exit !(v >= 0.0 && v <= 500.0) }'; then
+                            echo "[run_gazebo_sim] REFUSED: payload_mass_kg must be a finite number in [0, 500] kg (got '${value}')" >&2; exit 2
+                        fi
+                    fi
+                    _has_extra_payload_mass=1 ;;
             esac
         done
+    fi
+    if [ -n "$PAYLOAD_MASS_KG" ]; then
+        if [ -n "$FLEET_YAML" ]; then
+            echo "[run_gazebo_sim] REFUSED: --payload-mass-kg requires single-robot mode (not --fleet)" >&2; exit 2
+        fi
+        if [ "$_has_extra_payload_mass" -eq 0 ]; then
+            EXTRA_LAUNCH_ARGS+=("payload_mass_kg:=${PAYLOAD_MASS_KG}")
+        fi
     fi
     if [ -z "$FLEET_YAML" ] && { [ "$CLOCK_MODE" != "wall" ] || [ "$WAIT_FOR_UNPAUSE" -eq 1 ]; }; then
         if [ "$transport_mode" = "gzs1" ] || [ "$transport_mode" = "both" ]; then

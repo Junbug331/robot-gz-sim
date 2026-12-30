@@ -27,6 +27,7 @@
 #include "gazebo_sim_policy/ImuNoiseModel.h"
 #include "gazebo_sim_policy/SimRateScaler.h"
 #include "gazebo_sim_policy/SimTimedReleaseQueue.h"
+#include "gazebo_sim_policy/SporadicDropoutModel.h"
 #include "gazebo_sim_policy/TimedReleaseQueue.h"
 
 namespace gazebo_sim_bridge
@@ -71,6 +72,8 @@ private:
     gazebo_sim::ImuNoiseModel           model_{};
     gazebo_sim::ImuDeliveryTimingConfig delivery_cfg_{};
     gazebo_sim::ImuDeliveryTimingModel  delivery_timing_{};
+    gazebo_sim::SporadicDropoutConfig   dropout_cfg_{};
+    gazebo_sim::SporadicDropoutModel    sporadic_dropout_{};
     uint32_t                            noise_seed_          = 0u;
     uint32_t                            jitter_seed_         = 0u;
     double                              stamp_latency_s_     = 0.011;

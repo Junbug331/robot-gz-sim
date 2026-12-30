@@ -65,6 +65,11 @@ struct DiffDriveFidelityConfig
     double   wheel_async_right_phase_s        = -1.0;
     double   wheel_async_clock_drift_ppm      = 100.0;
 
+    // Opt-in sporadic brief wheel-readout hiccups (<= 0 disables with zero RNG draws).
+    double   wheel_dropout_rate_hz            = 0.0;
+    double   wheel_dropout_min_s              = 0.0;
+    double   wheel_dropout_max_s              = 0.0;
+
     // Opt-in battery discharge & internal-resistance voltage sag model (false preserves exact bus_voltage_v).
     bool   enable_battery_discharge         = false;
     double battery_capacity_ah              = 40.0;

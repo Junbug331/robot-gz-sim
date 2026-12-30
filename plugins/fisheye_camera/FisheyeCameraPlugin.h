@@ -9,7 +9,9 @@
 #include <gazebo_sim_policy/FisheyeCameraRemap.h>
 
 #include <array>
+#include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -24,7 +26,9 @@ namespace gazebo_sim
 {
 
 class FisheyeCameraPlugin final : public gz::sim::System,
-                                  public gz::sim::ISystemConfigure
+                                  public gz::sim::ISystemConfigure,
+                                  public gz::sim::ISystemPostUpdate,
+                                  public gz::sim::ISystemReset
 {
 public:
     ~FisheyeCameraPlugin() override;
@@ -33,6 +37,14 @@ public:
                    const std::shared_ptr<const sdf::Element> &sdf,
                    gz::sim::EntityComponentManager &ecm,
                    gz::sim::EventManager &event_mgr) override;
+
+    void PostUpdate(const gz::sim::UpdateInfo &info,
+                    const gz::sim::EntityComponentManager &ecm) override;
+
+    void Reset(const gz::sim::UpdateInfo &info,
+               gz::sim::EntityComponentManager &ecm) override;
+
+    double latestYawRateRadps() const noexcept { return latest_yaw_rate_radps_.load(std::memory_order_relaxed); }
 
 private:
     void onRawImage(const gz::msgs::Image &msg);
@@ -62,6 +74,14 @@ private:
     CameraAutoExposureAwb          ae_awb_;
     gz::msgs::Image                out_img_;
     gz::msgs::CameraInfo           out_info_;
+
+    gz::sim::Entity                model_entity_{gz::sim::kNullEntity};
+    gz::sim::Entity                track_link_{gz::sim::kNullEntity};
+    bool                           motion_blur_enabled_ = false;
+    bool                           has_prev_yaw_        = false;
+    double                         prev_yaw_rad_        = 0.0;
+    int64_t                        last_yaw_sim_ns_     = 0;
+    std::atomic<double>            latest_yaw_rate_radps_{0.0};
 };
 
 }  // namespace gazebo_sim

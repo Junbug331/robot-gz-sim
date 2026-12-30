@@ -60,6 +60,8 @@
       barrel_rim_gain:=0.0
       natural_vignette_strength:=0.20
       noise_stddev:=0.005
+      motion_blur_shutter_s:=0.0
+      motion_blur_max_px:=48.0
       ae_awb_config_file:=''
       sensor_id:=0
       noise_seed:=0
@@ -212,6 +214,10 @@
         <barrel_rim_gain>${barrel_rim_gain}</barrel_rim_gain>
         <natural_vignette_strength>${natural_vignette_strength}</natural_vignette_strength>
         <noise_stddev>${noise_stddev}</noise_stddev>
+        <xacro:if value="${float(motion_blur_shutter_s) &gt; 0.0}">
+          <motion_blur_shutter_s>${motion_blur_shutter_s}</motion_blur_shutter_s>
+          <motion_blur_max_px>${motion_blur_max_px}</motion_blur_max_px>
+        </xacro:if>
         <ae_awb_config_file>${ae_awb_config_file}</ae_awb_config_file>
         <sensor_id>${sensor_id}</sensor_id>
         <noise_seed>${noise_seed}</noise_seed>

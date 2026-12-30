@@ -4,8 +4,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1003,6 +1005,270 @@ TEST(FisheyeCameraRemapTest, IrGlareBloomLiftsHaloAroundLargeFixtureWithoutBloom
     expectBadBloom([](auto &c) { c.ir_glare_bloom_radius_px = 2.0; });
     expectBadBloom([](auto &c) { c.ir_glare_bloom_radius_px = 250.0; });
     expectBadBloom([](auto &c) { c.ir_glare_bloom_threshold = 255u; });
+}
+
+double computeActiveLaplacianVariance(const std::vector<uint8_t> &rgb, uint32_t w, uint32_t h,
+                                      double cx, double cy, double inner_radius_px)
+{
+    std::vector<double> gray(static_cast<std::size_t>(w) * h, 0.0);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(w) * h; ++i)
+    {
+        gray[i] = 0.299 * static_cast<double>(rgb[i * 3u]) +
+                  0.587 * static_cast<double>(rgb[i * 3u + 1u]) +
+                  0.114 * static_cast<double>(rgb[i * 3u + 2u]);
+    }
+    const double r2_max = inner_radius_px * inner_radius_px;
+    double       sum    = 0.0;
+    double       sum_sq = 0.0;
+    std::size_t  n      = 0u;
+    for (uint32_t y = 1u; y + 1u < h; ++y)
+    {
+        for (uint32_t x = 1u; x + 1u < w; ++x)
+        {
+            const double dx = static_cast<double>(x) - cx;
+            const double dy = static_cast<double>(y) - cy;
+            if (dx * dx + dy * dy > r2_max) continue;
+            const std::size_t idx = static_cast<std::size_t>(y) * w + x;
+            const double      lap = gray[idx - 1u] + gray[idx + 1u] + gray[idx - w] + gray[idx + w] - 4.0 * gray[idx];
+            sum += lap;
+            sum_sq += lap * lap;
+            ++n;
+        }
+    }
+    if (n == 0u) return 0.0;
+    const double mean = sum / static_cast<double>(n);
+    return std::max(0.0, sum_sq / static_cast<double>(n) - mean * mean);
+}
+
+// Render a textured synthetic corridor + person-like target in equidistant source space so that
+// Kannala-Brandt remapping produces realistic vertical, horizontal, and diagonal edges inside the aperture.
+std::vector<uint8_t> renderTexturedCorridorPersonSource(uint32_t src_w, uint32_t src_h)
+{
+    std::vector<uint8_t> src(static_cast<std::size_t>(src_w) * src_h * 3u, 0u);
+    const double         cx = 0.5 * static_cast<double>(src_w) - 0.5;
+    const double         cy = 0.5 * static_cast<double>(src_h) - 0.5;
+    const double         sw = static_cast<double>(src_w);
+    const double         sh = static_cast<double>(src_h);
+    for (uint32_t y = 0u; y < src_h; ++y)
+    {
+        const double ny = (static_cast<double>(y) - cy) / (0.5 * sh);
+        for (uint32_t x = 0u; x < src_w; ++x)
+        {
+            const double nx = (static_cast<double>(x) - cx) / (0.5 * sw);
+            // Smooth warehouse wall/floor background with vertical rack uprights & horizontal shelf beams.
+            double r = 110.0 + 35.0 * std::sin(26.0 * nx) + 28.0 * std::sin(22.0 * ny) +
+                       18.0 * std::sin(38.0 * nx + 14.0 * ny);
+            double g = 108.0 + 32.0 * std::sin(26.0 * nx + 0.3) + 28.0 * std::sin(22.0 * ny) +
+                       16.0 * std::cos(34.0 * nx - 18.0 * ny);
+            double b = 104.0 + 30.0 * std::sin(26.0 * nx + 0.6) + 26.0 * std::sin(22.0 * ny) +
+                       14.0 * std::sin(30.0 * nx + 24.0 * ny);
+
+            // Person-like torso + head silhouette near center with high-contrast vertical & horizontal edges.
+            const bool in_torso = (std::abs(nx - 0.05) < 0.14) && (ny > -0.18 && ny < 0.32);
+            const bool in_head  = ((nx - 0.05) * (nx - 0.05) + (ny + 0.28) * (ny + 0.28)) < (0.075 * 0.075);
+            const bool in_legs  = (std::abs(nx - 0.05) < 0.11 && std::abs(nx - 0.05) > 0.025) &&
+                                  (ny >= 0.32 && ny < 0.62);
+            if (in_torso)
+            {
+                const double vest = (std::abs(ny - 0.08) < 0.045) ? 235.0 : 52.0;
+                const double fold = 25.0 * std::sin(90.0 * nx);
+                r                 = vest + fold;
+                g                 = (std::abs(ny - 0.08) < 0.045) ? 220.0 : (70.0 + fold);
+                b                 = (std::abs(ny - 0.08) < 0.045) ? 45.0 : (145.0 + fold);
+            }
+            else if (in_head)
+            {
+                r = 205.0 + 18.0 * std::sin(70.0 * nx);
+                g = 170.0 + 14.0 * std::sin(70.0 * nx);
+                b = 145.0 + 12.0 * std::sin(70.0 * nx);
+            }
+            else if (in_legs)
+            {
+                r = 42.0 + 15.0 * std::cos(80.0 * nx);
+                g = 46.0 + 15.0 * std::cos(80.0 * nx);
+                b = 58.0 + 15.0 * std::cos(80.0 * nx);
+            }
+
+            // Sharp vertical rack posts flanking the corridor.
+            if (std::abs(std::abs(nx) - 0.42) < 0.025 || std::abs(std::abs(nx) - 0.72) < 0.02)
+            {
+                r = 215.0;
+                g = 120.0;
+                b = 35.0;
+            }
+            // Crisp horizontal shelf rail across upper corridor.
+            if (std::abs(ny + 0.46) < 0.022)
+            {
+                r = 225.0;
+                g = 225.0;
+                b = 225.0;
+            }
+
+            const std::size_t off = (static_cast<std::size_t>(y) * src_w + x) * 3u;
+            src[off]              = static_cast<uint8_t>(std::clamp(std::lround(r), 0L, 255L));
+            src[off + 1u]         = static_cast<uint8_t>(std::clamp(std::lround(g), 0L, 255L));
+            src[off + 2u]         = static_cast<uint8_t>(std::clamp(std::lround(b), 0L, 255L));
+        }
+    }
+    return src;
+}
+
+TEST(FisheyeCameraRemapTest, MotionBlurValidationSpanAndParallelDeterminism)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.output_width              = 640u;
+    cfg.output_height             = 360u;
+    cfg.calib_width               = 1920u;
+    cfg.calib_height              = 1080u;
+    cfg.fx                        = 450.015;
+    cfg.fy                        = 450.202;
+    cfg.cx                        = 1003.161;
+    cfg.cy                        = 595.683;
+    cfg.fisheye_k                 = {-0.028212, 0.010529, -0.016584, 0.007508};
+    cfg.src_width                 = 512u;
+    cfg.src_height                = 512u;
+    cfg.src_cutoff_rad            = 1.56;
+    cfg.src_f                     = 1.0 / cfg.src_cutoff_rad;
+    cfg.image_circle_radius_px    = 558.0;
+    cfg.vignette_feather_px       = 24.0;
+    cfg.barrel_rim_outer_px       = 640.0;
+    cfg.barrel_rim_feather_px     = 20.0;
+    cfg.barrel_rim_gain           = 0.25;
+    cfg.natural_vignette_strength = 0.0;
+    cfg.noise_stddev              = 0.0;
+    cfg.motion_blur_shutter_s     = 0.0;
+    cfg.motion_blur_max_px        = 48.0;
+
+    // 1. Validation rejects out-of-range / non-finite blur parameters.
+    auto expectBadBlur = [&](auto mutate) {
+        FisheyeRemapConfig bad = cfg;
+        mutate(bad);
+        std::string err;
+        EXPECT_FALSE(validateFisheyeRemapConfig(bad, err));
+        EXPECT_FALSE(err.empty());
+    };
+    expectBadBlur([](auto &c) { c.motion_blur_shutter_s = -0.001; });
+    expectBadBlur([](auto &c) { c.motion_blur_shutter_s = 0.25; });
+    expectBadBlur([](auto &c) { c.motion_blur_shutter_s = std::numeric_limits<double>::quiet_NaN(); });
+    expectBadBlur([](auto &c) { c.motion_blur_max_px = 0.5; });
+    expectBadBlur([](auto &c) { c.motion_blur_max_px = 300.0; });
+    expectBadBlur([](auto &c) { c.motion_blur_max_px = std::numeric_limits<double>::infinity(); });
+
+    // 2. Default OFF (shutter_s == 0.0) produces bit-identical output even at large yaw_rate.
+    const auto src = renderTexturedCorridorPersonSource(cfg.src_width, cfg.src_height);
+    FisheyeCameraRemap r_off;
+    std::string        why;
+    ASSERT_TRUE(r_off.configure(cfg, why)) << why;
+    EXPECT_DOUBLE_EQ(r_off.computeMotionBlurSpanPx(1.5), 0.0);
+
+    std::vector<uint8_t> dst_off_0(640u * 360u * 3u), dst_off_spin(640u * 360u * 3u);
+    ASSERT_TRUE(r_off.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_off_0.data(), 0.0));
+    ASSERT_TRUE(r_off.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_off_spin.data(), 2.0));
+    EXPECT_EQ(dst_off_0, dst_off_spin);
+
+    // 3. Enabled shutter_s > 0.0: yaw_rate=0 and |yaw_rate| <= 1e-4 are bit-identical to disabled,
+    //    and non-zero yaw_rate produces exact bit-identical parallel == sequential output with black corners preserved.
+    FisheyeRemapConfig blur_cfg    = cfg;
+    blur_cfg.motion_blur_shutter_s = 0.014;
+    blur_cfg.motion_blur_max_px    = 48.0;
+
+    FisheyeCameraRemap r_seq, r_par;
+    ASSERT_TRUE(r_seq.configure(blur_cfg, why)) << why;
+    ASSERT_TRUE(r_par.configure(blur_cfg, why)) << why;
+    r_seq.setMaxThreads(1u);
+    r_par.setMaxThreads(0u);
+
+    EXPECT_DOUBLE_EQ(r_seq.computeMotionBlurSpanPx(0.0), 0.0);
+    EXPECT_DOUBLE_EQ(r_seq.computeMotionBlurSpanPx(5e-5), 0.0);
+    EXPECT_DOUBLE_EQ(r_seq.computeMotionBlurSpanPx(std::numeric_limits<double>::quiet_NaN()), 0.0);
+    EXPECT_NEAR(r_seq.computeMotionBlurSpanPx(1.0), 0.014 * (450.015 / 3.0), 1e-9);
+    EXPECT_NEAR(r_seq.computeMotionBlurSpanPx(-1.0), r_seq.computeMotionBlurSpanPx(1.0), 1e-12);
+    EXPECT_DOUBLE_EQ(r_seq.computeMotionBlurSpanPx(100.0), 48.0);
+
+    std::vector<uint8_t> dst_still(640u * 360u * 3u), dst_tiny(640u * 360u * 3u);
+    ASSERT_TRUE(r_seq.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_still.data(), 0.0));
+    ASSERT_TRUE(r_seq.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_tiny.data(), 5e-5));
+    EXPECT_EQ(dst_still, dst_off_0);
+    EXPECT_EQ(dst_tiny, dst_off_0);
+
+    std::vector<uint8_t> dst_seq(640u * 360u * 3u), dst_par(640u * 360u * 3u), dst_neg(640u * 360u * 3u);
+    ASSERT_TRUE(r_seq.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_seq.data(), 1.0));
+    ASSERT_TRUE(r_par.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_par.data(), 1.0));
+    ASSERT_TRUE(r_seq.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst_neg.data(), -1.0));
+    EXPECT_EQ(dst_seq, dst_par) << "motion blur parallel vs sequential must be bit-identical";
+    EXPECT_EQ(dst_seq, dst_neg) << "symmetric horizontal blur must be invariant to yaw sign";
+    EXPECT_NE(dst_seq, dst_still);
+
+    // Out-of-aperture corners must stay pure black (0) even with motion blur active.
+    EXPECT_EQ(dst_seq[0], 0u);
+    EXPECT_EQ(dst_seq[(180u * 640u + 0u) * 3u], 0u);
+    EXPECT_EQ(dst_seq[(180u * 640u + 639u) * 3u], 0u);
+    EXPECT_EQ(dst_seq[(10u * 640u + 10u) * 3u], 0u);
+}
+
+TEST(FisheyeCameraRemapTest, MotionBlurYawTurnSharpnessDropMatchesHardwareBand)
+{
+    // Calibrate smart_cart_1230 front camera_4 rotational motion blur at 1.0 rad/s against
+    // the measured hardware -23%..-49% Laplacian sharpness drop band (target -25%..-45%).
+    constexpr double kCalibratedShutterS = 0.0080;
+
+    for (const auto [out_w, out_h, src_n] :
+         {std::tuple<uint32_t, uint32_t, uint32_t>{640u, 360u, 512u},
+          std::tuple<uint32_t, uint32_t, uint32_t>{1920u, 1080u, 1024u}})
+    {
+        FisheyeRemapConfig cfg{};
+        cfg.output_width              = out_w;
+        cfg.output_height             = out_h;
+        cfg.calib_width               = 1920u;
+        cfg.calib_height              = 1080u;
+        cfg.fx                        = 450.015;
+        cfg.fy                        = 450.202;
+        cfg.cx                        = 1003.161;
+        cfg.cy                        = 595.683;
+        cfg.fisheye_k                 = {-0.028212, 0.010529, -0.016584, 0.007508};
+        cfg.src_width                 = src_n;
+        cfg.src_height                = src_n;
+        cfg.src_cutoff_rad            = 1.56;
+        cfg.src_f                     = 1.0 / cfg.src_cutoff_rad;
+        cfg.image_circle_radius_px    = 558.0;
+        cfg.vignette_feather_px       = 24.0;
+        cfg.barrel_rim_outer_px       = 640.0;
+        cfg.barrel_rim_feather_px     = 20.0;
+        cfg.barrel_rim_gain           = 0.25;
+        cfg.natural_vignette_strength = 0.0;
+        cfg.noise_stddev              = 0.0;
+        cfg.motion_blur_shutter_s     = kCalibratedShutterS;
+        cfg.motion_blur_max_px        = 48.0;
+
+        FisheyeCameraRemap r_seq, r_par;
+        std::string        why;
+        ASSERT_TRUE(r_seq.configure(cfg, why)) << why;
+        ASSERT_TRUE(r_par.configure(cfg, why)) << why;
+        r_seq.setMaxThreads(1u);
+        r_par.setMaxThreads(0u);
+
+        const auto           src = renderTexturedCorridorPersonSource(src_n, src_n);
+        const std::size_t    n_b = static_cast<std::size_t>(out_w) * out_h * 3u;
+        std::vector<uint8_t> dst_still(n_b), dst_turn_seq(n_b), dst_turn_par(n_b);
+
+        ASSERT_TRUE(r_seq.remapRgb8(src.data(), src_n, src_n, dst_still.data(), 0.0));
+        ASSERT_TRUE(r_seq.remapRgb8(src.data(), src_n, src_n, dst_turn_seq.data(), 1.0));
+        ASSERT_TRUE(r_par.remapRgb8(src.data(), src_n, src_n, dst_turn_par.data(), 1.0));
+        EXPECT_EQ(dst_turn_seq, dst_turn_par) << out_w << "x" << out_h << " parallel != sequential";
+
+        const double scale_x  = static_cast<double>(out_w) / 1920.0;
+        const double inner_r  = 500.0 * scale_x;
+        const double var_0    = computeActiveLaplacianVariance(
+            dst_still, out_w, out_h, r_seq.scaledIntrinsics().cx, r_seq.scaledIntrinsics().cy, inner_r);
+        const double var_turn = computeActiveLaplacianVariance(
+            dst_turn_seq, out_w, out_h, r_seq.scaledIntrinsics().cx, r_seq.scaledIntrinsics().cy, inner_r);
+        ASSERT_GT(var_0, 1.0);
+        const double drop_pct = 100.0 * (var_turn - var_0) / var_0;
+        std::printf("[MOTION_BLUR_CAL] %ux%u shutter=%.4fs blur_px=%.2f lap_var_still=%.3f lap_var_turn=%.3f drop=%.2f%%\n",
+                    out_w, out_h, kCalibratedShutterS, r_seq.computeMotionBlurSpanPx(1.0), var_0, var_turn, drop_pct);
+        EXPECT_LE(drop_pct, -25.0) << out_w << "x" << out_h << " drop_pct=" << drop_pct;
+        EXPECT_GE(drop_pct, -45.0) << out_w << "x" << out_h << " drop_pct=" << drop_pct;
+    }
 }
 
 }  // namespace

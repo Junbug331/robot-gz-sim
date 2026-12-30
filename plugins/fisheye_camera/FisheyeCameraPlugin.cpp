@@ -3,10 +3,16 @@
 #include <gazebo_sim_policy/RngSeedPolicy.h>
 
 #include <array>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 
 #include <gz/plugin/Register.hh>
+#include <gz/sim/Link.hh>
+#include <gz/sim/Model.hh>
+#include <gz/sim/Util.hh>
+#include <gz/sim/components/Pose.hh>
 #include <spdlog/spdlog.h>
 
 namespace gazebo_sim
@@ -29,9 +35,9 @@ FisheyeCameraPlugin::~FisheyeCameraPlugin()
     }
 }
 
-void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
+void FisheyeCameraPlugin::Configure(const gz::sim::Entity &entity,
                                     const std::shared_ptr<const sdf::Element> &sdf,
-                                    gz::sim::EntityComponentManager &,
+                                    gz::sim::EntityComponentManager &ecm,
                                     gz::sim::EventManager &)
 {
         if (!sdf)
@@ -118,6 +124,8 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         cfg.ir_glare_bloom_threshold =
             (bloom_thr < 0 || bloom_thr > 254) ? static_cast<uint8_t>(255u) : static_cast<uint8_t>(bloom_thr);
         cfg.noise_stddev              = sdf->Get<double>("noise_stddev", 0.0).first;
+        cfg.motion_blur_shutter_s     = sdf->Get<double>("motion_blur_shutter_s", 0.0).first;
+        cfg.motion_blur_max_px        = sdf->Get<double>("motion_blur_max_px", 48.0).first;
         const unsigned int sensor_id  = sdf->Get<unsigned int>("sensor_id", 0u).first;
         uint32_t           seed       = static_cast<uint32_t>(sdf->Get<unsigned int>("noise_seed", 0u).first);
         const char        *seed_src   = "sdf";
@@ -141,6 +149,31 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         {
             spdlog::error("[Gazebo/FisheyeCamera] invalid config for '{}': {}", output_topic_, why);
             return;
+        }
+
+        model_entity_        = entity;
+        track_link_          = gz::sim::kNullEntity;
+        motion_blur_enabled_ = (cfg.motion_blur_shutter_s > 0.0);
+        has_prev_yaw_        = false;
+        prev_yaw_rad_        = 0.0;
+        last_yaw_sim_ns_     = 0;
+        latest_yaw_rate_radps_.store(0.0, std::memory_order_relaxed);
+        if (motion_blur_enabled_)
+        {
+            gz::sim::Model model(entity);
+            if (model.Valid(ecm))
+            {
+                track_link_ = model.LinkByName(ecm, "base_link");
+                if (track_link_ == gz::sim::kNullEntity)
+                {
+                    const auto links = model.Links(ecm);
+                    if (!links.empty()) track_link_ = links.front();
+                }
+                if (track_link_ != gz::sim::kNullEntity)
+                {
+                    gz::sim::Link(track_link_).EnableVelocityChecks(ecm, true);
+                }
+            }
         }
 
         const std::string ae_awb_cfg_path = sdf->Get<std::string>("ae_awb_config_file", "").first;
@@ -233,12 +266,81 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         }
 
         spdlog::info(
-            "[Gazebo/FisheyeCamera] active id={} model={} src_proj={} ir={} ae_awb={} in='{}' -> out='{}' info='{}' {}x{} "
+            "[Gazebo/FisheyeCamera] active id={} model={} src_proj={} ir={} ae_awb={} blur_s={:.4f} in='{}' -> out='{}' info='{}' {}x{} "
             "(fx={:.2f} fy={:.2f} cx={:.2f} cy={:.2f}, active_px={}, noise_seed={}({}))",
             sensor_id, lens_model, src_proj, cfg.ir_bandpass_enabled ? "on" : "off",
-            ae_awb_.enabled() ? "on" : "off",
+            ae_awb_.enabled() ? "on" : "off", cfg.motion_blur_shutter_s,
             input_topic_, output_topic_, info_topic_, sc.width, sc.height,
             sc.fx, sc.fy, sc.cx, sc.cy, remap_.activePixelCount(), cfg.noise_seed, seed_src);
+}
+
+void FisheyeCameraPlugin::Reset(const gz::sim::UpdateInfo &, gz::sim::EntityComponentManager &)
+{
+    has_prev_yaw_    = false;
+    prev_yaw_rad_    = 0.0;
+    last_yaw_sim_ns_ = 0;
+    latest_yaw_rate_radps_.store(0.0, std::memory_order_relaxed);
+}
+
+void FisheyeCameraPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
+                                     const gz::sim::EntityComponentManager &ecm)
+{
+    if (!motion_blur_enabled_) return;
+    if (info.paused)
+    {
+        has_prev_yaw_ = false;
+        latest_yaw_rate_radps_.store(0.0, std::memory_order_relaxed);
+        return;
+    }
+
+    const int64_t sim_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
+    if (last_yaw_sim_ns_ > 0 && sim_ns < last_yaw_sim_ns_)
+    {
+        has_prev_yaw_ = false;
+        latest_yaw_rate_radps_.store(0.0, std::memory_order_relaxed);
+    }
+
+    if (track_link_ != gz::sim::kNullEntity)
+    {
+        const auto ang_v = gz::sim::Link(track_link_).WorldAngularVelocity(ecm);
+        if (ang_v.has_value() && std::isfinite(ang_v->Z()) && std::abs(ang_v->Z()) > 1e-6)
+        {
+            has_prev_yaw_    = false;
+            last_yaw_sim_ns_ = sim_ns;
+            latest_yaw_rate_radps_.store(ang_v->Z(), std::memory_order_relaxed);
+            return;
+        }
+    }
+
+    const gz::sim::Entity pose_ent = (track_link_ != gz::sim::kNullEntity) ? track_link_ : model_entity_;
+    if (pose_ent != gz::sim::kNullEntity && ecm.EntityHasComponentType(pose_ent, gz::sim::components::Pose::typeId))
+    {
+        const double yaw = gz::sim::worldPose(pose_ent, ecm).Rot().Yaw();
+        if (std::isfinite(yaw))
+        {
+            double wz = 0.0;
+            if (has_prev_yaw_ && sim_ns > last_yaw_sim_ns_)
+            {
+                const double dt_s = static_cast<double>(sim_ns - last_yaw_sim_ns_) * 1e-9;
+                if (dt_s > 1e-6 && dt_s <= 0.5)
+                {
+                    constexpr double kPi    = 3.14159265358979323846;
+                    constexpr double kTwoPi = 6.28318530717958647692;
+                    double           dyaw   = std::fmod(yaw - prev_yaw_rad_ + kPi, kTwoPi);
+                    if (dyaw < 0.0) dyaw += kTwoPi;
+                    dyaw -= kPi;
+                    wz = dyaw / dt_s;
+                }
+            }
+            prev_yaw_rad_    = yaw;
+            has_prev_yaw_    = true;
+            last_yaw_sim_ns_ = sim_ns;
+            latest_yaw_rate_radps_.store(std::isfinite(wz) ? wz : 0.0, std::memory_order_relaxed);
+            return;
+        }
+    }
+
+    latest_yaw_rate_radps_.store(0.0, std::memory_order_relaxed);
 }
 
 void FisheyeCameraPlugin::onRawImage(const gz::msgs::Image &msg)
@@ -281,8 +383,9 @@ void FisheyeCameraPlugin::runWorkerLoop()
 
         const gz::msgs::Image &msg = frame_slots_[read_idx_];
         auto *dst_bytes = reinterpret_cast<uint8_t *>(out_img_.mutable_data()->data());
+        const double yaw_rate = latest_yaw_rate_radps_.load(std::memory_order_relaxed);
         if (!remap_.remapRgb8(reinterpret_cast<const uint8_t *>(msg.data().data()),
-                              msg.width(), msg.height(), dst_bytes))
+                              msg.width(), msg.height(), dst_bytes, yaw_rate))
         {
             continue;
         }
@@ -318,5 +421,7 @@ void FisheyeCameraPlugin::runWorkerLoop()
 
 GZ_ADD_PLUGIN(gazebo_sim::FisheyeCameraPlugin,
               gz::sim::System,
-              gazebo_sim::FisheyeCameraPlugin::ISystemConfigure)
+              gazebo_sim::FisheyeCameraPlugin::ISystemConfigure,
+              gazebo_sim::FisheyeCameraPlugin::ISystemPostUpdate,
+              gazebo_sim::FisheyeCameraPlugin::ISystemReset)
 GZ_ADD_PLUGIN_ALIAS(gazebo_sim::FisheyeCameraPlugin, "gazebo_sim::FisheyeCameraPlugin")

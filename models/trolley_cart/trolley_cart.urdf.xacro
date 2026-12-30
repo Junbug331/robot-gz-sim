@@ -96,6 +96,14 @@
   <xacro:arg name="camera_4_barrel_rim_outer_px" default="644.0"/>
   <xacro:arg name="camera_4_barrel_rim_gain" default="0.28"/>
   <xacro:arg name="camera_4_natural_vignette_strength" default="0.20"/>
+  <xacro:arg name="camera_4_motion_blur_shutter_s" default="0.0"/>
+  <xacro:arg name="wheel_dropout_rate_hz" default="0.0"/>
+  <xacro:arg name="wheel_dropout_min_s" default="0.0"/>
+  <xacro:arg name="wheel_dropout_max_s" default="0.0"/>
+  <xacro:arg name="payload_mass_kg" default="0.0"/>
+  <xacro:arg name="payload_x_m" default="-0.02"/>
+  <xacro:arg name="payload_y_m" default="0.0"/>
+  <xacro:arg name="payload_z_m" default="0.291"/>
   <xacro:arg name="delta_r_left" default="0.0005"/>
   <xacro:arg name="delta_r_right" default="-0.0005"/>
   <xacro:arg name="effective_wheelbase_scale" default="1.025"/>
@@ -180,6 +188,7 @@
   <xacro:property name="w_drag_r" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_right_nm)')}"/>
   <xacro:property name="dw_mu1" value="${1.4 if zs else float('$(arg drive_wheel_mu1)')}"/>
   <xacro:property name="dw_mu2" value="${1.2 if zs else float('$(arg drive_wheel_mu2)')}"/>
+  <xacro:property name="payload_kg" value="${max(0.0, float('$(arg payload_mass_kg)'))}"/>
 
   <xacro:include filename="../common/fleet_ns_props.xacro"/>
   <xacro:include filename="../common/swivel_caster.urdf.xacro"/>
@@ -226,6 +235,24 @@
       <geometry><box size="0.050 0.415 0.576"/></geometry>
     </collision>
   </link>
+
+  <!-- Opt-in rigid deck payload mass (default 0.0 emits nothing so baseline URDF is bit-identical). -->
+  <xacro:if value="${payload_kg &gt; 1e-6}">
+    <link name="payload_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${payload_kg}"/>
+        <inertia ixx="${payload_kg * (0.32 * 0.32 + 0.24 * 0.24) / 12.0}" ixy="0.0" ixz="0.0"
+                 iyy="${payload_kg * (0.45 * 0.45 + 0.24 * 0.24) / 12.0}" iyz="0.0"
+                 izz="${payload_kg * (0.45 * 0.45 + 0.32 * 0.32) / 12.0}"/>
+      </inertial>
+    </link>
+    <joint name="payload_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="payload_link"/>
+      <origin xyz="$(arg payload_x_m) $(arg payload_y_m) $(arg payload_z_m)" rpy="0 0 0"/>
+    </joint>
+  </xacro:if>
 
   <xacro:macro name="drive_wheel" params="prefix y_sign">
     <link name="${prefix}_wheel_link">
@@ -442,6 +469,7 @@
           barrel_rim_gain="$(arg camera_4_barrel_rim_gain)"
           natural_vignette_strength="$(arg camera_4_natural_vignette_strength)"
           noise_stddev="0.005"
+          motion_blur_shutter_s="$(arg camera_4_motion_blur_shutter_s)"
           ae_awb_config_file="$(arg camera_4_ae_awb_config)"
           sensor_id="1"
           noise_seed="$(arg camera_1_noise_seed)"/>
@@ -498,6 +526,11 @@
       <enable_battery_discharge>$(arg enable_battery_discharge)</enable_battery_discharge>
       <hold_at_dock_torque_nm>$(arg hold_at_dock_torque_nm)</hold_at_dock_torque_nm>
       <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
+      <xacro:if value="${(not zs) and float('$(arg wheel_dropout_rate_hz)') &gt; 0.0}">
+        <wheel_dropout_rate_hz>$(arg wheel_dropout_rate_hz)</wheel_dropout_rate_hz>
+        <wheel_dropout_min_s>$(arg wheel_dropout_min_s)</wheel_dropout_min_s>
+        <wheel_dropout_max_s>$(arg wheel_dropout_max_s)</wheel_dropout_max_s>
+      </xacro:if>
     </plugin>
 
     <plugin filename="libBodyDisturbancePlugin.so" name="gazebo_sim::BodyDisturbancePlugin">

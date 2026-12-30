@@ -67,6 +67,10 @@ struct FisheyeRemapConfig
     // Normalized [0, 1] per-channel Gaussian pixel noise stddev (0.0 disables noise).
     double                noise_stddev              = 0.0;
     uint32_t              noise_seed                = 0u;
+
+    // Opt-in rotational horizontal motion blur during yaw turns (<= 0 disables with zero cost).
+    double                motion_blur_shutter_s     = 0.0;
+    double                motion_blur_max_px        = 48.0;
 };
 
 struct ScaledCameraIntrinsics
@@ -211,6 +215,18 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
     if (!std::isfinite(cfg.noise_stddev) || cfg.noise_stddev < 0.0 || cfg.noise_stddev > 0.5)
     {
         why = "noise_stddev must be in [0, 0.5]";
+        return false;
+    }
+    if (!std::isfinite(cfg.motion_blur_shutter_s) || cfg.motion_blur_shutter_s < 0.0 ||
+        cfg.motion_blur_shutter_s > 0.2)
+    {
+        why = "motion_blur_shutter_s must be in [0, 0.2]";
+        return false;
+    }
+    if (!std::isfinite(cfg.motion_blur_max_px) || cfg.motion_blur_max_px < 1.0 ||
+        cfg.motion_blur_max_px > 256.0)
+    {
+        why = "motion_blur_max_px must be in [1, 256]";
         return false;
     }
     return true;
