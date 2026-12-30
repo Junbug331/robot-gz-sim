@@ -9,6 +9,13 @@
 
 schema_version: 1
 
+# Real agent_drive/config/<Robot> profiles that are intentionally NOT simulated in Gazebo
+# (for example, fixed-base bench arms without a mobile chassis or Gazebo URDF model).
+# Checked by test_full_profile_parity.py so real mobile robot profiles can never be silently missed.
+unsimulated_profiles:
+  config/reBot-B601-Bench:
+    reason: "Fixed-base Seeed reBot Arm B601-DM clamped to a table (no wheels, no LiDAR, no cameras, no Gazebo model)."
+
 mixins:
   common_sim_main:
     set:

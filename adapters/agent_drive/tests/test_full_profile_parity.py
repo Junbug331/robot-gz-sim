@@ -47,6 +47,17 @@ class TestFullProfileParity(unittest.TestCase):
         registry = gsp.load_overlay_registry(ADAPTER_DIR)
         profiles = registry["profiles"]
         self.assertGreaterEqual(len(profiles), 15)
+        simulated_sources = {str(pspec["source_profile"]) for pspec in profiles.values()}
+        unsimulated = registry.get("unsimulated_profiles") or {}
+        self.assertIsInstance(unsimulated, dict)
+        for src, meta in unsimulated.items():
+            self.assertIsInstance(meta, dict, f"unsimulated_profiles.{src} must be a mapping")
+            self.assertTrue(str(meta.get("reason", "")).strip(), f"unsimulated_profiles.{src} needs a non-empty reason")
+            self.assertNotIn(
+                src,
+                simulated_sources,
+                f"unsimulated_profiles.{src} must not duplicate a simulated profile in profiles",
+            )
         for pname in profiles:
             spec = gsp.resolve_profile_overlay(registry, pname)
             # Every non-slam_only motor overlay must enforce false wheel polarity in Gazebo.
@@ -155,16 +166,28 @@ class TestFullProfileParity(unittest.TestCase):
         for pname, pspec in registry["profiles"].items():
             source_to_profiles.setdefault(str(pspec["source_profile"]), []).append(pname)
 
-        # Every real agent_drive/config/<Robot>/tools/*/config.yaml must be covered by at least one overlay profile.
+        # Every real agent_drive/config/<Robot>/tools/*/config.yaml must be covered by at least one overlay profile,
+        # unless explicitly declared under unsimulated_profiles with a non-empty reason.
+        unsimulated = registry.get("unsimulated_profiles") or {}
+        for src in sorted(unsimulated):
+            self.assertTrue(
+                (ad_root / src).is_dir(),
+                msg=f"unsimulated_profiles entry '{src}' does not exist in {ad_root}",
+            )
+
         real_tool_cfgs = sorted((ad_root / "config").glob("*/tools/*/config.yaml"))
         self.assertGreaterEqual(len(real_tool_cfgs), 10)
-        covered_sources = sorted({f"config/{p.parents[2].name}" for p in real_tool_cfgs})
-        for src in covered_sources:
+        all_real_tool_sources = sorted({f"config/{p.parents[2].name}" for p in real_tool_cfgs})
+        covered_sources = []
+        for src in all_real_tool_sources:
+            if src in unsimulated:
+                continue
             self.assertIn(
                 src,
                 source_to_profiles,
-                msg=f"Real arm/tool profile '{src}' has tools/*/config.yaml but no entry in profile_overlays.yaml",
+                msg=f"Real arm/tool profile '{src}' has tools/*/config.yaml but no entry in profile_overlays.yaml (neither profiles nor unsimulated_profiles)",
             )
+            covered_sources.append(src)
 
         # Verify generated + staged (--enable-arm --enable-gripper) copies match real tools/*/config.yaml + overlay.
         with tempfile.TemporaryDirectory(prefix="tools_parity_") as tmp:
