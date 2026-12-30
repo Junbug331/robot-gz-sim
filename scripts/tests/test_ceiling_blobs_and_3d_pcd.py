@@ -526,12 +526,13 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                 text=True,
             )
             default_cfg = yaml.safe_load((out_default / "main.yaml").read_text(encoding="utf-8"))
-            # Since live Smart-Cart staging (999cbce), real Smart-Cart/main.yaml natively defines
-            # vision and map_generation; default staging keeps cameras disabled and leaves vision.camera unset.
+            # Since live Smart-Cart staging (999cbce / 8ad2f10e4c), real Smart-Cart/main.yaml natively defines
+            # vision (including vision.camera.calibration) and map_generation; default staging keeps cameras
+            # disabled and leaves vision.camera.device unset.
             self.assertEqual(default_cfg.get("camera_devices"), [])
             self.assertNotIn("camera_source", default_cfg)
             self.assertFalse(default_cfg.get("tool_capabilities", {}).get("camera", True))
-            self.assertNotIn("camera", default_cfg.get("vision") or {})
+            self.assertNotIn("device", (default_cfg.get("vision") or {}).get("camera") or {})
             self.assertFalse((default_cfg.get("vision") or {}).get("fusion", {}).get("vision_only", False))
 
             # 2. vision_only staging writes full blob_tracker, fusion, map_generation, and camera0_calibration.json.

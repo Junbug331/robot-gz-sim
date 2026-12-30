@@ -660,53 +660,85 @@
       </link>
     </model>
 
-    <model name="glass_partitions_and_doors_visual">
+    <model name="glass_partitions_and_doors">
       <static>true</static>
       <link name="glass_panes">
-        <visual name="glass_pane_n_1_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_n_1_col">
+          <pose>5.0000 2.0000 1.5250 0 0 0.000000</pose>
+          <geometry><box><size>1.9200 0.0160 3.0500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_n_1_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>5.0000 2.0000 1.5250 0 0 0.000000</pose>
           <geometry><box><size>1.9200 0.0160 3.0500</size></box></geometry>
           <material><ambient>0.66 0.84 0.90 0.28</ambient><diffuse>0.66 0.84 0.90 0.28</diffuse><specular>0.88 0.94 0.98 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.12</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_pane_n_2_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_n_2_col">
+          <pose>7.1500 2.0000 1.5250 0 0 0.000000</pose>
+          <geometry><box><size>2.2200 0.0160 3.0500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_n_2_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>7.1500 2.0000 1.5250 0 0 0.000000</pose>
           <geometry><box><size>2.2200 0.0160 3.0500</size></box></geometry>
           <material><ambient>0.66 0.84 0.90 0.28</ambient><diffuse>0.66 0.84 0.90 0.28</diffuse><specular>0.88 0.94 0.98 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.12</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_pane_n_3_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_n_3_col">
+          <pose>9.2000 2.0000 1.5250 0 0 0.000000</pose>
+          <geometry><box><size>1.7200 0.0160 3.0500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_n_3_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>9.2000 2.0000 1.5250 0 0 0.000000</pose>
           <geometry><box><size>1.7200 0.0160 3.0500</size></box></geometry>
           <material><ambient>0.66 0.84 0.90 0.28</ambient><diffuse>0.66 0.84 0.90 0.28</diffuse><specular>0.88 0.94 0.98 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.12</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_pane_n_4_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_n_4_col">
+          <pose>11.3000 2.0000 1.5250 0 0 0.000000</pose>
+          <geometry><box><size>2.3200 0.0160 3.0500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_n_4_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>11.3000 2.0000 1.5250 0 0 0.000000</pose>
           <geometry><box><size>2.3200 0.0160 3.0500</size></box></geometry>
           <material><ambient>0.66 0.84 0.90 0.28</ambient><diffuse>0.66 0.84 0.90 0.28</diffuse><specular>0.88 0.94 0.98 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.12</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_door_sidelite_w_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_door_sidelite_w_col">
+          <pose>6.4500 -2.0000 1.4750 0 0 0.000000</pose>
+          <geometry><box><size>1.6200 0.0160 2.9500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_door_sidelite_w_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>6.4500 -2.0000 1.4750 0 0 0.000000</pose>
           <geometry><box><size>1.6200 0.0160 2.9500</size></box></geometry>
           <material><ambient>0.72 0.88 0.94 0.30</ambient><diffuse>0.72 0.88 0.94 0.30</diffuse><specular>0.90 0.95 1.00 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.14</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_door_sliding_leaf_w_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_door_sliding_leaf_w_col">
+          <pose>7.9200 -2.0150 1.4750 0 0 0.000000</pose>
+          <geometry><box><size>1.1600 0.0160 2.9500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_door_sliding_leaf_w_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>7.9200 -2.0150 1.4750 0 0 0.000000</pose>
           <geometry><box><size>1.1600 0.0160 2.9500</size></box></geometry>
           <material><ambient>0.72 0.88 0.94 0.30</ambient><diffuse>0.72 0.88 0.94 0.30</diffuse><specular>0.90 0.95 1.00 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.14</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_door_sliding_leaf_e_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_door_sliding_leaf_e_col">
+          <pose>9.0800 -1.9850 1.4750 0 0 0.000000</pose>
+          <geometry><box><size>1.1600 0.0160 2.9500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_door_sliding_leaf_e_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>9.0800 -1.9850 1.4750 0 0 0.000000</pose>
           <geometry><box><size>1.1600 0.0160 2.9500</size></box></geometry>
           <material><ambient>0.72 0.88 0.94 0.30</ambient><diffuse>0.72 0.88 0.94 0.30</diffuse><specular>0.90 0.95 1.00 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.14</metalness></metal></pbr></material>
         </visual>
-        <visual name="glass_door_sidelite_e_vis">
-          <cast_shadows>false</cast_shadows>
+        <collision name="glass_pane_door_sidelite_e_col">
+          <pose>10.6500 -2.0000 1.4750 0 0 0.000000</pose>
+          <geometry><box><size>1.8200 0.0160 2.9500</size></box></geometry>
+        </collision>
+        <visual name="glass_pane_door_sidelite_e_vis"><cast_shadows>false</cast_shadows>
+          <cast_shadows>true</cast_shadows>
           <pose>10.6500 -2.0000 1.4750 0 0 0.000000</pose>
           <geometry><box><size>1.8200 0.0160 2.9500</size></box></geometry>
           <material><ambient>0.72 0.88 0.94 0.30</ambient><diffuse>0.72 0.88 0.94 0.30</diffuse><specular>0.90 0.95 1.00 0.35</specular><pbr><metal><roughness>0.05</roughness><metalness>0.14</metalness></metal></pbr></material>

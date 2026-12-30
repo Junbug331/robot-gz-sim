@@ -48,9 +48,9 @@
   "blob_cleared_upper_cells": 2,
   "glass_panes": {
     "enabled": true,
-    "count": 19,
-    "doorway_count": 11,
-    "partition_count": 8,
+    "count": 21,
+    "doorway_count": 10,
+    "partition_count": 11,
     "panes": [
       {
         "name": "glass_doorway_001",
@@ -68,19 +68,6 @@
       {
         "name": "glass_doorway_002",
         "kind": "doorway",
-        "cx": -0.5109,
-        "cy": 1.376,
-        "cz": 1.06,
-        "sx": 1.7,
-        "sy": 0.014,
-        "sz": 2.08,
-        "yaw": -0.048,
-        "z_bot": 0.02,
-        "z_top": 2.1
-      },
-      {
-        "name": "glass_doorway_003",
-        "kind": "doorway",
         "cx": -1.5896,
         "cy": 3.9307,
         "cz": 1.06,
@@ -92,7 +79,7 @@
         "z_top": 2.1
       },
       {
-        "name": "glass_doorway_004",
+        "name": "glass_doorway_003",
         "kind": "doorway",
         "cx": -11.4466,
         "cy": 6.1061,
@@ -105,7 +92,7 @@
         "z_top": 2.1
       },
       {
-        "name": "glass_doorway_005",
+        "name": "glass_doorway_004",
         "kind": "doorway",
         "cx": -1.5096,
         "cy": 7.6811,
@@ -118,7 +105,7 @@
         "z_top": 1.7
       },
       {
-        "name": "glass_doorway_006",
+        "name": "glass_doorway_005",
         "kind": "doorway",
         "cx": -12.5229,
         "cy": 8.7107,
@@ -131,7 +118,7 @@
         "z_top": 2.1
       },
       {
-        "name": "glass_doorway_007",
+        "name": "glass_doorway_006",
         "kind": "doorway",
         "cx": -1.1617,
         "cy": 14.9228,
@@ -144,7 +131,7 @@
         "z_top": 1.65
       },
       {
-        "name": "glass_doorway_008",
+        "name": "glass_doorway_007",
         "kind": "doorway",
         "cx": -0.9371,
         "cy": 17.515,
@@ -157,7 +144,7 @@
         "z_top": 2.1
       },
       {
-        "name": "glass_doorway_009",
+        "name": "glass_doorway_008",
         "kind": "doorway",
         "cx": -15.0172,
         "cy": 21.395,
@@ -170,7 +157,7 @@
         "z_top": 2.1
       },
       {
-        "name": "glass_doorway_010",
+        "name": "glass_doorway_009",
         "kind": "doorway",
         "cx": -11.8124,
         "cy": 24.5449,
@@ -183,7 +170,7 @@
         "z_top": 2.3
       },
       {
-        "name": "glass_doorway_011",
+        "name": "glass_doorway_010",
         "kind": "doorway",
         "cx": -5.9,
         "cy": 24.6613,
@@ -196,10 +183,75 @@
         "z_top": 2.25
       },
       {
+        "name": "glass_partition_011",
+        "kind": "partition",
+        "cx": 0.9472,
+        "cy": 7.7634,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 2.4,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
         "name": "glass_partition_012",
         "kind": "partition",
-        "cx": 0.9616,
-        "cy": 8.063,
+        "cx": 1.0623,
+        "cy": 10.1606,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 2.4,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_013",
+        "kind": "partition",
+        "cx": 1.1775,
+        "cy": 12.5578,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 2.4,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_014",
+        "kind": "partition",
+        "cx": 1.2926,
+        "cy": 14.9551,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 2.4,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_015",
+        "kind": "partition",
+        "cx": 1.4078,
+        "cy": 17.3523,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 2.4,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_016",
+        "kind": "partition",
+        "cx": 3.0212,
+        "cy": 19.6776,
         "cz": 1.3701,
         "sx": 0.014,
         "sy": 2.0,
@@ -209,65 +261,13 @@
         "z_top": 2.7202
       },
       {
-        "name": "glass_partition_013",
-        "kind": "partition",
-        "cx": 1.0695,
-        "cy": 10.3104,
-        "cz": 1.3701,
-        "sx": 0.014,
-        "sy": 1.7,
-        "sz": 2.7002,
-        "yaw": -0.048,
-        "z_bot": 0.02,
-        "z_top": 2.7202
-      },
-      {
-        "name": "glass_partition_014",
-        "kind": "partition",
-        "cx": 1.1535,
-        "cy": 12.0584,
-        "cz": 1.3701,
-        "sx": 0.014,
-        "sy": 1.8,
-        "sz": 2.7002,
-        "yaw": -0.048,
-        "z_bot": 0.02,
-        "z_top": 2.7202
-      },
-      {
-        "name": "glass_partition_015",
-        "kind": "partition",
-        "cx": 1.2375,
-        "cy": 13.8064,
-        "cz": 1.3701,
-        "sx": 0.014,
-        "sy": 1.7,
-        "sz": 2.7002,
-        "yaw": -0.048,
-        "z_bot": 0.02,
-        "z_top": 2.7202
-      },
-      {
-        "name": "glass_partition_016",
-        "kind": "partition",
-        "cx": 1.3382,
-        "cy": 15.904,
-        "cz": 1.3701,
-        "sx": 0.014,
-        "sy": 1.1,
-        "sz": 2.7002,
-        "yaw": -0.048,
-        "z_bot": 0.02,
-        "z_top": 2.7202
-      },
-      {
         "name": "glass_partition_017",
         "kind": "partition",
-        "cx": 1.4366,
-        "cy": 17.9516,
+        "cx": 3.1148,
+        "cy": 21.6253,
         "cz": 1.3701,
         "sx": 0.014,
-        "sy": 0.8,
+        "sy": 1.9,
         "sz": 2.7002,
         "yaw": -0.048,
         "z_bot": 0.02,
@@ -276,11 +276,11 @@
       {
         "name": "glass_partition_018",
         "kind": "partition",
-        "cx": 3.0764,
-        "cy": 20.8262,
+        "cx": -15.3177,
+        "cy": 19.307,
         "cz": 1.3701,
         "sx": 0.014,
-        "sy": 0.9,
+        "sy": 1.7,
         "sz": 2.7002,
         "yaw": -0.048,
         "z_bot": 0.02,
@@ -289,11 +289,37 @@
       {
         "name": "glass_partition_019",
         "kind": "partition",
-        "cx": 3.2977,
-        "cy": 21.2661,
+        "cx": -15.1594,
+        "cy": 22.6032,
         "cz": 1.3701,
         "sx": 0.014,
-        "sy": 1.8,
+        "sy": 1.7,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_020",
+        "kind": "partition",
+        "cx": 2.2193,
+        "cy": 18.6148,
+        "cz": 1.3701,
+        "sx": 1.3,
+        "sy": 0.014,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_021",
+        "kind": "partition",
+        "cx": -0.4697,
+        "cy": -8.187,
+        "cz": 1.3701,
+        "sx": 1.1,
+        "sy": 0.014,
         "sz": 2.7002,
         "yaw": -0.048,
         "z_bot": 0.02,

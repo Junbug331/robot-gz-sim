@@ -2,7 +2,7 @@
   "world": "smart_cart_1230_glass_corridor",
   "category": "ordinary_pass_mark",
   "pass_mark": true,
-  "provenance": "Wave-2 realism corridor: visual-only translucent glass partitions & sliding doors with solid metal mullions + dark/black low-remission cabinets",
+  "provenance": "Wave-2 realism corridor: physically solid, LiDAR-transparent translucent glass partitions & sliding doors (`glass_pane` colliders) with solid metal mullions + dark/black low-remission cabinets",
   "spawn": {
     "x": 0.0,
     "y": 0.0,
@@ -51,7 +51,7 @@
       ],
       "y_m": 2.0,
       "alpha": 0.28,
-      "collision_free_glass": true,
+      "lidar_transparent_solid_glass": true,
       "mullion_xs_m": [
         4.0,
         6.0,
@@ -73,7 +73,7 @@
       ],
       "y_m": -2.0,
       "alpha": 0.3,
-      "collision_free_glass": true,
+      "lidar_transparent_solid_glass": true,
       "mullion_xs_m": [
         5.6,
         7.3,

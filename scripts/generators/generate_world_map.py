@@ -253,6 +253,12 @@ def _is_dynamic_worker_model(model: ET.Element, name: str, exclude_prefixes: tup
     return is_movable_or_excluded_model(model, name, exclude_prefixes)
 
 
+def _is_lidar_transparent_collision_name(name: str) -> bool:
+    """Return True for physically solid clear-glass colliders that 2D/3D LiDAR passes through."""
+    low = (name or "").lower()
+    return ("glass_pane" in low) or ("lidar_transparent" in low)
+
+
 def _sample_model_into(
     model: ET.Element,
     model_world_pose: tuple[float, float, float, float, float, float],
@@ -266,6 +272,8 @@ def _sample_model_into(
         l_pose = _compose_planar(model_world_pose, _parse_pose(link))
         for col in link:
             if _local_tag(col.tag) != "collision":
+                continue
+            if _is_lidar_transparent_collision_name(col.attrib.get("name") or ""):
                 continue
             c_pose = _compose_planar(l_pose, _parse_pose(col))
             geom = next((g for g in col if _local_tag(g.tag) == "geometry"), None)
@@ -573,6 +581,8 @@ def _collect_3d_static_primitives(
             l_pose = _compose_planar(m_pose, _parse_pose(link))
             for col in link:
                 if _local_tag(col.tag) != "collision":
+                    continue
+                if _is_lidar_transparent_collision_name(col.attrib.get("name") or ""):
                     continue
                 c_pose = _compose_planar(l_pose, _parse_pose(col))
                 geom = next((g for g in col if _local_tag(g.tag) == "geometry"), None)

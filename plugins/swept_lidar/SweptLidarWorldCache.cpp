@@ -1,5 +1,7 @@
 #include "SweptLidarWorldCache.h"
 
+#include <gazebo_sim_policy/SweptLidarNoiseModel.h>
+
 #include <atomic>
 #include <mutex>
 #include <unordered_set>
@@ -186,6 +188,7 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
             }
             const std::string full_name =
                 owner_name.empty() ? col_name : (col_name.empty() ? owner_name : (owner_name + "/" + col_name));
+            if (isLidarTransparentCollisionName(full_name)) return true;
 
             const auto *static_comp = ecm.Component<gz::sim::components::Static>(owner);
             if (static_comp && static_comp->Data())

@@ -136,10 +136,12 @@ vision:
     detect_every: 1
     frame_every: 2
     rotate_deg: 0
+    calibration: camera4_calibration.json
     speed_pct: 100
     tracking_mode_at_start: true
     kp_v: 2
     kp_w: 4
+  camera: {calibration: camera0_calibration.json}
   blob_tracker: {enabled: true, detect_scale: 0.5}
   fusion: {mode: vision_lidar, enabled: true, vision_only: false, lag_compensation: true,
     lag_extra_ms: 26, w_cam_with_lidar: 0.1}

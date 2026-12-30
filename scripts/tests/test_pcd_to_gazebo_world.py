@@ -367,7 +367,13 @@ class TestPcdToGazeboWorldGen(unittest.TestCase):
             self.assertGreaterEqual(meta["glass_panes"]["count"], 1)
             glass_model = root.find("./world/model[@name='site_glass_partitions']")
             self.assertIsNotNone(glass_model)
-            self.assertEqual(len(glass_model.findall(".//collision")), 0)
+            # partition glass panes carry physically solid `*_glass_pane_col` collisions (blocking
+            # robot chassis & triggering ContactMonitor while SweptLidar & generate_world_map skip them);
+            # doorway openings stay visual-only.
+            glass_cols = glass_model.findall(".//collision")
+            self.assertEqual(len(glass_cols), meta["glass_panes"]["partition_count"])
+            for gc in glass_cols:
+                self.assertIn("glass_pane", gc.attrib.get("name", "").lower())
             pane_vis = [v for v in glass_model.findall(".//visual") if v.attrib.get("name", "").endswith("_pane")]
             self.assertEqual(len(pane_vis), meta["glass_panes"]["count"])
             for pv in pane_vis:
@@ -487,16 +493,20 @@ class TestPcdToGazeboWorldGen(unittest.TestCase):
             self.assertGreaterEqual(sp["clearance_m"], 0.65)
             self.assertAlmostEqual(sp["z"], 0.02, places=4)
 
-        # Clean baseline keeps flat floor, 0 glare panels, and enables visual-only glass + dark surface tagging
+        # Clean baseline keeps flat floor, 0 glare panels, and enables solid LiDAR-transparent glass + dark tagging
         self.assertFalse(meta["floor_slope"]["preserved"])
         self.assertEqual(meta["ceiling_glare_panels"]["count"], 0)
         self.assertTrue(meta["glass_panes"]["enabled"])
-        self.assertGreaterEqual(meta["glass_panes"]["count"], 10)
+        self.assertGreaterEqual(meta["glass_panes"]["count"], 15)
+        self.assertGreaterEqual(meta["glass_panes"]["partition_count"], 8)
         self.assertGreaterEqual(meta["low_remission_surfaces"]["tagged_boxes"], 50)
         root_base = ET.parse(KUMKANG_SDF).getroot()
         glass_m = root_base.find("./world/model[@name='site_glass_partitions']")
         self.assertIsNotNone(glass_m)
-        self.assertEqual(len(glass_m.findall(".//collision")), 0)
+        glass_cols_base = glass_m.findall(".//collision")
+        self.assertEqual(len(glass_cols_base), meta["glass_panes"]["partition_count"])
+        for gc in glass_cols_base:
+            self.assertIn("glass_pane", gc.attrib.get("name", "").lower())
         self.assertIsNone(root_base.find("./world/model[@name='ceiling_glare_panels']"))
 
         # generate_world_map.py 2D & 3D PCD compatibility
@@ -589,11 +599,15 @@ class TestPcdToGazeboWorldGen(unittest.TestCase):
             self.assertAlmostEqual(sp["z"], fz_sp + 0.02, delta=0.001)
             self.assertGreaterEqual(sp["clearance_m"], 0.65)
 
-        # 3. Translucent visual-only glass panes + dark low-remission tags
-        self.assertGreaterEqual(meta["glass_panes"]["count"], 10)
+        # 3. Physically solid, LiDAR-transparent glass partition panes + dark low-remission tags
+        self.assertGreaterEqual(meta["glass_panes"]["count"], 15)
+        self.assertGreaterEqual(meta["glass_panes"]["partition_count"], 8)
         glass_model = root.find("./world/model[@name='site_glass_partitions']")
         self.assertIsNotNone(glass_model)
-        self.assertEqual(len(glass_model.findall(".//collision")), 0)
+        glass_cols = glass_model.findall(".//collision")
+        self.assertEqual(len(glass_cols), meta["glass_panes"]["partition_count"])
+        for gc in glass_cols:
+            self.assertIn("glass_pane", gc.attrib.get("name", "").lower())
         dark_cols = [c for c in root.findall(".//collision") if "dark" in c.attrib.get("name", "").lower()]
         self.assertEqual(len(dark_cols), meta["low_remission_surfaces"]["tagged_boxes"])
         self.assertGreaterEqual(len(dark_cols), 50)

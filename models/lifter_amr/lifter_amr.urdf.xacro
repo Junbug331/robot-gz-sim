@@ -190,6 +190,7 @@
 
   <xacro:property name="wb" value="0.617"/>
   <xacro:property name="wr" value="0.050"/>
+  <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="axle_ox" value="${0.0 if zs else float('$(arg drive_axle_offset_x_m)')}"/>
   <xacro:property name="axle_oy" value="${0.0 if zs else float('$(arg drive_axle_offset_y_m)')}"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
@@ -197,7 +198,6 @@
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
   <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0004}"/>
   <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.000018}"/>
-  <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="rig93_cal" value="${str('$(arg rig93_calibrated_lidar_mounts)').lower() == 'true'}"/>
   <xacro:property name="l0_x" value="-0.592210"/>
   <xacro:property name="l0_y" value="0.313885"/>

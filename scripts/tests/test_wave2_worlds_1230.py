@@ -17,6 +17,7 @@ import math
 from pathlib import Path
 import re
 import sys
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -301,17 +302,41 @@ class Wave2RealismWorlds1230Tests(unittest.TestCase):
         route = json.loads(self.GLASS_ROUTE.read_text(encoding="utf-8"))
         models = {m.attrib["name"]: m for m in root.findall(".//world/model")}
 
-        # 1. Translucent glass panes have ZERO collisions and alpha in [0.25, 0.35].
-        glass_mod = models["glass_partitions_and_doors_visual"]
-        self.assertEqual(glass_mod.findall(".//collision"), [], "glass panes MUST have 0 collisions for LiDAR pass-through")
-        glass_panes = [v for v in glass_mod.findall(".//visual") if "glass_" in v.attrib.get("name", "")]
-        self.assertGreaterEqual(len(glass_panes), 8)
+        # 1. Translucent glass panes have solid `glass_pane` physics collisions (blocks robot & triggers
+        #    ContactMonitor, while SweptLidar & generate_world_map skip them!) and alpha in [0.25, 0.35].
+        glass_mod = models["glass_partitions_and_doors"]
+        glass_cols = glass_mod.findall(".//collision")
+        self.assertEqual(len(glass_cols), 8, "all 8 glass panes must have solid physics collisions")
+        for col in glass_cols:
+            cname = col.attrib.get("name", "")
+            self.assertIn("glass_pane", cname.lower(), f"glass collision must carry glass_pane token: {cname}")
+        glass_panes = [v for v in glass_mod.findall(".//visual") if "glass_pane_" in v.attrib.get("name", "")]
+        self.assertEqual(len(glass_panes), 8)
         for pane in glass_panes:
             diff = [float(v) for v in (pane.findtext("./material/diffuse") or "").split()]
             self.assertEqual(len(diff), 4)
             self.assertGreaterEqual(diff[3], 0.25)
             self.assertLessEqual(diff[3], 0.35)
             self.assertEqual((pane.findtext("./cast_shadows") or "").strip().lower(), "false")
+
+        # Verify generate_world_map 2D LiDAR slice excludes glass_pane colliders (glass span midpoint
+        # between north mullions at x in [4.5, 5.5], y=2.0 has ZERO map points, while mullions & room behind do).
+        with tempfile.TemporaryDirectory() as td:
+            out_2d = Path(td) / "glass_2d.pcd"
+            n2d = gwm.generate_map_pcd_from_world(str(self.GLASS_SDF), str(out_2d), slice_z_m=0.120, step_m=0.05)
+            self.assertGreater(n2d, 500)
+            pts_2d: list[tuple[float, float]] = []
+            in_data = False
+            for line in out_2d.read_text(encoding="ascii").splitlines():
+                if in_data and line.strip():
+                    parts = line.split()
+                    pts_2d.append((float(parts[0]), float(parts[1])))
+                elif line.strip().startswith("DATA "):
+                    in_data = True
+        glass_mid_hits = [p for p in pts_2d if 4.30 <= p[0] <= 5.70 and abs(p[1] - 2.00) <= 0.08]
+        self.assertEqual(glass_mid_hits, [], f"2D LiDAR map must pass through glass_pane: {glass_mid_hits[:5]}")
+        mullion_hits = [p for p in pts_2d if abs(p[0] - 6.00) <= 0.08 and abs(p[1] - 2.00) <= 0.08]
+        self.assertGreater(len(mullion_hits), 0, "solid metal mullions MUST remain visible in 2D LiDAR map")
 
         # 2. Metal frames/mullions have solid 0.06..0.10 m box collisions at documented X stations.
         mullion_mod = models["glass_metal_mullions"]

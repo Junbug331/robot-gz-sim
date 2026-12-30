@@ -1391,10 +1391,26 @@ def detect_glass_panes(
             continue
         if b.low_remission and max(back_lo, back_hi) >= 0.30:
             continue
+        # Skip open pass-through corridor archways whose footprint crosses main_drivable.
+        if float(main_drivable[y0:y1, x0:x1].mean()) >= 0.15:
+            continue
+        if b.sx >= b.sy:
+            in_lo = float(main_drivable[max(0, y0 - 3) : y0, x0:x1].mean()) if y0 > 0 else 0.0
+            in_hi = float(main_drivable[y1 : min(h_grid, y1 + 3), x0:x1].mean()) if y1 < h_grid else 0.0
+            if in_lo >= 0.25 and in_hi >= 0.25:
+                continue
+        else:
+            in_lo = float(main_drivable[y0:y1, max(0, x0 - 3) : x0].mean()) if x0 > 0 else 0.0
+            in_hi = float(main_drivable[y0:y1, x1 : min(w_grid, x1 + 3)].mean()) if x1 < w_grid else 0.0
+            if in_lo >= 0.25 and in_hi >= 0.25:
+                continue
         _emit_pane("doorway", bu_b, bv_b, su, sv, fz_b + 0.02, b.z_bot)
         pane_occupancy[y0:y1, x0:x1] = True
 
-    # Pass 2: Full-height glass partition walls where corridor meets attenuated beyond-glass ceiling returns.
+    # Pass 2: Full-height glass partition walls from ceiling-intensity attenuation frontier.
+    # Direct-view interior ceiling has high LiDAR intensity; ceiling points seen through clear glass
+    # are strongly attenuated (<= att_thr). Even when MID360 sees floor points through glass, the
+    # ceiling intensity discontinuity traces the exact continuous glass-wall boundary cleanly.
     if intensity is not None and len(xyz) > 0 and on_byte_intensity_scale(float(intensity.max())):
         cm = (haf >= 2.45) & (haf <= 2.95)
         if int(cm.sum()) >= 500:
@@ -1406,38 +1422,83 @@ def detect_glass_panes(
             cisum = np.zeros((h_grid, w_grid), dtype=np.float64)
             np.add.at(ccnt, (ivc, iuc), 1)
             np.add.at(cisum, (ivc, iuc), intensity[cm])
-            cmean = np.where(ccnt >= 4, cisum / np.maximum(ccnt, 1), np.nan)
+            cmean = np.where(ccnt >= 3, cisum / np.maximum(ccnt, 1), np.nan)
 
             int_vals = cmean[(ccnt >= 4) & main_drivable]
             if len(int_vals) > 0:
-                att_thr = min(11.5, max(8.0, 0.55 * float(np.median(int_vals))))
-                outside_drive = ~binary_dilation(main_drivable, iterations=max(2, int(round(0.30 / cell_m))))
-                raw_bg = (ccnt >= 4) & np.isfinite(cmean) & (cmean <= att_thr) & outside_drive
-                lbl_bg, n_bg = label(raw_bg, structure=np.ones((3, 3), dtype=np.int8))
+                att_thr = min(13.5, max(8.5, 0.52 * float(np.median(int_vals))))
+                has_ceil = (ccnt >= 3) & np.isfinite(cmean)
+                # Interior direct-view ceiling: bright cells connected to the corridor interior.
+                raw_bright = has_ceil & (cmean > att_thr)
+                bright_closed = binary_closing(raw_bright, structure=np.ones((5, 5), dtype=np.int8))
+                lbl_br, n_br = label(bright_closed, structure=np.ones((3, 3), dtype=np.int8))
+                bright_clean = np.zeros_like(raw_bright)
+                if n_br > 0:
+                    sz_br = np.bincount(lbl_br.ravel())
+                    sz_br[0] = 0
+                    min_br = max(30, int(round(0.60 / (cell_m * cell_m))))
+                    for cid in range(1, n_br + 1):
+                        if sz_br[cid] >= min_br and np.any((lbl_br == cid) & main_drivable):
+                            bright_clean |= lbl_br == cid
+                bright_clean = binary_closing(bright_clean, structure=np.ones((5, 5), dtype=np.int8))
+
+                # Beyond-glass attenuated ceiling: large connected dim regions outside bright_clean.
+                # Require area >= 1.2 m^2 so small indoor dark ceiling patches are never mistaken for rooms.
+                raw_bg = has_ceil & (cmean <= att_thr) & (~bright_clean)
+                raw_bg_closed = binary_closing(raw_bg, structure=np.ones((5, 5), dtype=np.int8)) & (~bright_clean)
+                lbl_bg, n_bg = label(raw_bg_closed, structure=np.ones((3, 3), dtype=np.int8))
+                bg_clean = np.zeros_like(raw_bg)
                 if n_bg > 0:
                     sz_bg = np.bincount(lbl_bg.ravel())
-                    min_bg_cells = max(16, int(round(0.25 / (cell_m * cell_m))))
+                    sz_bg[0] = 0
+                    min_bg_cells = max(120, int(round(1.20 / (cell_m * cell_m))))
                     keep_bg = sz_bg >= min_bg_cells
                     keep_bg[0] = False
-                    bg_clean = binary_closing(keep_bg[lbl_bg], structure=np.ones((3, 3), dtype=np.int8))
-                    corr_side = binary_dilation(main_drivable, iterations=max(4, int(round(0.50 / cell_m)))) & (~bg_clean)
-                    wall_or_pane = m_full | binary_dilation(pane_occupancy, iterations=2)
+                    bg_clean = keep_bg[lbl_bg]
 
-                    # Directed 1-cell frontiers between corridor and beyond-glass space (axis-aligned in U/V).
-                    def _extract_runs_along_v(frontier_mask: np.ndarray, u_shift_cells: float) -> None:
-                        min_run = max(6, int(round(0.80 / cell_m)))
+                if np.any(bright_clean) and np.any(bg_clean):
+                    # Ensure bright_clean and bg_clean are strictly disjoint and closed cleanly.
+                    bg_clean = binary_closing(bg_clean, structure=np.ones((5, 5), dtype=np.int8)) & (~bright_clean)
+                    # Do not let a glass partition cut through a verified open corridor interior
+                    # where bright direct-view ceiling exists on BOTH sides.
+                    wall_or_pane = m_full | binary_dilation(pane_occupancy, iterations=2)
+                    dedup_band = max(4, int(round(0.60 / cell_m)))
+
+                    def _extract_runs_along_v(frontier_mask: np.ndarray, u_shift_cells: float, bg_dir: int) -> None:
+                        min_run = max(7, int(round(0.80 / cell_m)))
                         max_bay = max(min_run, int(round(2.40 / cell_m)))
-                        for col in range(w_grid):
-                            rows = np.nonzero(frontier_mask[:, col])[0]
+                        max_bridge = max(6, int(round(2.50 / cell_m)))
+                        probe = max(4, int(round(0.80 / cell_m)))
+                        col_counts = frontier_mask.sum(axis=0)
+                        used_cols = np.zeros(w_grid, dtype=bool)
+                        for col in np.argsort(-col_counts):
+                            col = int(col)
+                            if col_counts[col] < 4 or used_cols[col]:
+                                continue
+                            c_lo = max(0, col - 2)
+                            c_hi = min(w_grid, col + 3)
+                            band = frontier_mask[:, c_lo:c_hi].any(axis=1)
+                            rows = np.nonzero(band)[0]
                             if len(rows) < min_run:
                                 continue
-                            # Group contiguous runs allowing <= 2-cell mullion gaps.
+                            # Dedup nearby parallel wall lines within +-0.60 m so a glass wall is never doubled.
+                            used_cols[max(0, col - dedup_band) : min(w_grid, col + dedup_band + 1)] = True
                             start = int(rows[0])
                             prev = start
                             groups: list[tuple[int, int]] = []
                             for r in rows[1:]:
                                 ri = int(r)
-                                if ri - prev <= 3:
+                                gap = ri - prev
+                                can_bridge = gap <= 3
+                                if not can_bridge and gap <= max_bridge:
+                                    b0 = max(0, min(w_grid, col + (1 if bg_dir > 0 else -probe)))
+                                    b1 = max(0, min(w_grid, col + (probe + 1 if bg_dir > 0 else 0)))
+                                    i0 = max(0, min(w_grid, col + (-probe if bg_dir > 0 else 1)))
+                                    i1 = max(0, min(w_grid, col + (0 if bg_dir > 0 else probe + 1)))
+                                    has_bg = (b1 > b0) and float(bg_clean[prev + 1 : ri, b0:b1].any(axis=1).mean()) >= 0.45
+                                    has_in = (i1 > i0) and float(bright_clean[prev + 1 : ri, i0:i1].any(axis=1).mean()) >= 0.45
+                                    can_bridge = has_bg and has_in
+                                if can_bridge:
                                     prev = ri
                                 else:
                                     groups.append((start, prev + 1))
@@ -1448,20 +1509,24 @@ def detect_glass_panes(
                                 span_cells = r1 - r0
                                 if span_cells < min_run:
                                     continue
-                                # Require collinearity with an adjacent full_wall within +/- 3 cells in U.
-                                col_lo = max(0, col - 3)
-                                col_hi = min(w_grid, col + 4)
-                                if not np.any(m_full[max(0, r0 - 15) : min(h_grid, r1 + 15), col_lo:col_hi]):
-                                    continue
-                                # Subdivide long glass walls into clean architectural bays (<= 2.4 m).
                                 n_bays = max(1, int(math.ceil(span_cells / float(max_bay))))
                                 for k in range(n_bays):
                                     br0 = r0 + int(round(k * span_cells / float(n_bays)))
                                     br1 = r0 + int(round((k + 1) * span_cells / float(n_bays)))
                                     if br1 - br0 < 4:
                                         continue
-                                    # Skip sub-bay if solid full_wall already covers >= 50% of this bay.
-                                    if float(wall_or_pane[br0:br1, max(0, col - 1) : min(w_grid, col + 2)].any(axis=1).mean()) >= 0.50:
+                                    if float(wall_or_pane[br0:br1, max(0, col - 1) : min(w_grid, col + 2)].any(axis=1).mean()) >= 0.55:
+                                        continue
+                                    # Verify beyond-glass side is genuinely dim and interior side is genuinely bright.
+                                    b0 = max(0, min(w_grid, col + (1 if bg_dir > 0 else -probe)))
+                                    b1 = max(0, min(w_grid, col + (probe + 1 if bg_dir > 0 else 0)))
+                                    i0 = max(0, min(w_grid, col + (-probe if bg_dir > 0 else 1)))
+                                    i1 = max(0, min(w_grid, col + (0 if bg_dir > 0 else probe + 1)))
+                                    if (b1 <= b0) or (i1 <= i0):
+                                        continue
+                                    if float(bg_clean[br0:br1, b0:b1].any(axis=1).mean()) < 0.45:
+                                        continue
+                                    if float(bright_clean[br0:br1, i0:i1].any(axis=1).mean()) < 0.45:
                                         continue
                                     cu_g = u0 + (col + u_shift_cells) * cell_m
                                     cv_g = v0 + 0.5 * (br0 + br1) * cell_m
@@ -1478,20 +1543,42 @@ def detect_glass_panes(
                                         ceiling_slab_z_m - 0.02,
                                     )
                                     pane_occupancy[br0:br1, col] = True
+                                    wall_or_pane[br0:br1, col] = True
 
-                    def _extract_runs_along_u(frontier_mask: np.ndarray, v_shift_cells: float) -> None:
-                        min_run = max(6, int(round(0.80 / cell_m)))
+                    def _extract_runs_along_u(frontier_mask: np.ndarray, v_shift_cells: float, bg_dir: int) -> None:
+                        min_run = max(7, int(round(0.80 / cell_m)))
                         max_bay = max(min_run, int(round(2.40 / cell_m)))
-                        for row in range(h_grid):
-                            cols = np.nonzero(frontier_mask[row, :])[0]
+                        max_bridge = max(6, int(round(2.50 / cell_m)))
+                        probe = max(4, int(round(0.80 / cell_m)))
+                        row_counts = frontier_mask.sum(axis=1)
+                        used_rows = np.zeros(h_grid, dtype=bool)
+                        for row in np.argsort(-row_counts):
+                            row = int(row)
+                            if row_counts[row] < 4 or used_rows[row]:
+                                continue
+                            r_lo = max(0, row - 2)
+                            r_hi = min(h_grid, row + 3)
+                            band = frontier_mask[r_lo:r_hi, :].any(axis=0)
+                            cols = np.nonzero(band)[0]
                             if len(cols) < min_run:
                                 continue
+                            used_rows[max(0, row - dedup_band) : min(h_grid, row + dedup_band + 1)] = True
                             start = int(cols[0])
                             prev = start
                             groups: list[tuple[int, int]] = []
                             for col_v in cols[1:]:
                                 ci_v = int(col_v)
-                                if ci_v - prev <= 3:
+                                gap = ci_v - prev
+                                can_bridge = gap <= 3
+                                if not can_bridge and gap <= max_bridge:
+                                    b0 = max(0, min(h_grid, row + (1 if bg_dir > 0 else -probe)))
+                                    b1 = max(0, min(h_grid, row + (probe + 1 if bg_dir > 0 else 0)))
+                                    i0 = max(0, min(h_grid, row + (-probe if bg_dir > 0 else 1)))
+                                    i1 = max(0, min(h_grid, row + (0 if bg_dir > 0 else probe + 1)))
+                                    has_bg = (b1 > b0) and float(bg_clean[b0:b1, prev + 1 : ci_v].any(axis=0).mean()) >= 0.45
+                                    has_in = (i1 > i0) and float(bright_clean[i0:i1, prev + 1 : ci_v].any(axis=0).mean()) >= 0.45
+                                    can_bridge = has_bg and has_in
+                                if can_bridge:
                                     prev = ci_v
                                 else:
                                     groups.append((start, prev + 1))
@@ -1502,17 +1589,23 @@ def detect_glass_panes(
                                 span_cells = c1 - c0
                                 if span_cells < min_run:
                                     continue
-                                row_lo = max(0, row - 3)
-                                row_hi = min(h_grid, row + 4)
-                                if not np.any(m_full[row_lo:row_hi, max(0, c0 - 15) : min(w_grid, c1 + 15)]):
-                                    continue
                                 n_bays = max(1, int(math.ceil(span_cells / float(max_bay))))
                                 for k in range(n_bays):
                                     bc0 = c0 + int(round(k * span_cells / float(n_bays)))
                                     bc1 = c0 + int(round((k + 1) * span_cells / float(n_bays)))
                                     if bc1 - bc0 < 4:
                                         continue
-                                    if float(wall_or_pane[max(0, row - 1) : min(h_grid, row + 2), bc0:bc1].any(axis=0).mean()) >= 0.50:
+                                    if float(wall_or_pane[max(0, row - 1) : min(h_grid, row + 2), bc0:bc1].any(axis=0).mean()) >= 0.55:
+                                        continue
+                                    b0 = max(0, min(h_grid, row + (1 if bg_dir > 0 else -probe)))
+                                    b1 = max(0, min(h_grid, row + (probe + 1 if bg_dir > 0 else 0)))
+                                    i0 = max(0, min(h_grid, row + (-probe if bg_dir > 0 else 1)))
+                                    i1 = max(0, min(h_grid, row + (0 if bg_dir > 0 else probe + 1)))
+                                    if (b1 <= b0) or (i1 <= i0):
+                                        continue
+                                    if float(bg_clean[b0:b1, bc0:bc1].any(axis=0).mean()) < 0.45:
+                                        continue
+                                    if float(bright_clean[i0:i1, bc0:bc1].any(axis=0).mean()) < 0.45:
                                         continue
                                     cu_g = u0 + 0.5 * (bc0 + bc1) * cell_m
                                     cv_g = v0 + (row + v_shift_cells) * cell_m
@@ -1529,21 +1622,23 @@ def detect_glass_panes(
                                         ceiling_slab_z_m - 0.02,
                                     )
                                     pane_occupancy[row, bc0:bc1] = True
+                                    wall_or_pane[row, bc0:bc1] = True
 
-                    # Frontier where bg_clean lies on +U / -U / +V / -V side of corridor_side
+                    # Frontier where bg_clean directly borders bright_clean along +U / -U / +V / -V
+                    # (ignoring solid walls).
                     f_up = np.zeros((h_grid, w_grid), dtype=bool)
-                    f_up[:, 1:] = bg_clean[:, 1:] & corr_side[:, :-1] & (~m_full[:, 1:]) & (~m_full[:, :-1])
+                    f_up[:, 1:] = bg_clean[:, 1:] & bright_clean[:, :-1] & (~m_full[:, 1:]) & (~m_full[:, :-1])
                     f_un = np.zeros((h_grid, w_grid), dtype=bool)
-                    f_un[:, :-1] = bg_clean[:, :-1] & corr_side[:, 1:] & (~m_full[:, :-1]) & (~m_full[:, 1:])
+                    f_un[:, :-1] = bg_clean[:, :-1] & bright_clean[:, 1:] & (~m_full[:, :-1]) & (~m_full[:, 1:])
                     f_vp = np.zeros((h_grid, w_grid), dtype=bool)
-                    f_vp[1:, :] = bg_clean[1:, :] & corr_side[:-1, :] & (~m_full[1:, :]) & (~m_full[:-1, :])
+                    f_vp[1:, :] = bg_clean[1:, :] & bright_clean[:-1, :] & (~m_full[1:, :]) & (~m_full[:-1, :])
                     f_vn = np.zeros((h_grid, w_grid), dtype=bool)
-                    f_vn[:-1, :] = bg_clean[:-1, :] & corr_side[1:, :] & (~m_full[:-1, :]) & (~m_full[1:, :])
+                    f_vn[:-1, :] = bg_clean[:-1, :] & bright_clean[1:, :] & (~m_full[:-1, :]) & (~m_full[1:, :])
 
-                    _extract_runs_along_v(f_up, 0.0)
-                    _extract_runs_along_v(f_un, 1.0)
-                    _extract_runs_along_u(f_vp, 0.0)
-                    _extract_runs_along_u(f_vn, 1.0)
+                    _extract_runs_along_v(f_up, 0.0, +1)
+                    _extract_runs_along_v(f_un, 1.0, -1)
+                    _extract_runs_along_u(f_vp, 0.0, +1)
+                    _extract_runs_along_u(f_vn, 1.0, -1)
 
     return panes
 
@@ -2176,7 +2271,14 @@ def _render_tier_model_xml(
 
 
 def _render_glass_panes_xml(glass_panes: Sequence[GlassPane]) -> str:
-    """Visual-only translucent tinted glass panes + anodized mullions (ZERO collision for LiDAR pass-through)."""
+    """Translucent tinted glass panes + anodized mullions.
+
+    Full-height `partition` glass walls carry a physically solid `<collision name="*_glass_pane_col">`
+    box so robots physically collide with glass (triggering ContactMonitor) while SweptLidarWorldCache
+    and generate_world_map.py skip `glass_pane` colliders so 2D LiDAR rays pass straight through —
+    matching real MID360 / 2D-LiDAR physics where glass is invisible to lasers yet physically solid.
+    Side `doorway` openings stay visual-only.
+    """
     if not glass_panes:
         return ""
     glass_amb = "0.36 0.50 0.56 0.30"
@@ -2185,6 +2287,13 @@ def _render_glass_panes_xml(glass_panes: Sequence[GlassPane]) -> str:
     mullion_rgba = "0.34 0.37 0.40 1"
     parts: list[str] = []
     for gp in glass_panes:
+        if gp.kind == "partition":
+            parts.append(
+                f'        <collision name="{gp.name}_glass_pane_col">'
+                f"<pose>{gp.cx:.4f} {gp.cy:.4f} {gp.cz:.4f} 0 0 {gp.yaw:.5f}</pose>"
+                f"<geometry><box><size>{gp.sx:.4f} {gp.sy:.4f} {gp.sz:.4f}</size></box></geometry>"
+                f"</collision>"
+            )
         parts.append(
             f'        <visual name="{gp.name}_pane">'
             f"<cast_shadows>false</cast_shadows>"

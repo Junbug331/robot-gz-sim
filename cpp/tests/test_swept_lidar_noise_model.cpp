@@ -2253,5 +2253,24 @@ TEST(SweptLidarNoiseModel, TiltedFloorPlaneRespectsOcclusionAndShroudCover)
     EXPECT_EQ(leaked, 0);
 }
 
+TEST(SweptLidarNoiseModelTest, LidarTransparentGlassPaneCollisionMatch)
+{
+    // Physically solid clear-glass panes are skipped by SweptLidarWorldCache so 2D LiDAR rays
+    // pass straight through while Gazebo physics & ContactMonitor still enforce solid collisions.
+    EXPECT_TRUE(isLidarTransparentCollisionName("site_glass_partitions/glass_partition_012_glass_pane_col"));
+    EXPECT_TRUE(isLidarTransparentCollisionName("glass_partitions_and_doors/glass_pane_n_1_col"));
+    EXPECT_TRUE(isLidarTransparentCollisionName("GLASS_PANE_EAST_COL"));
+    EXPECT_TRUE(isLidarTransparentCollisionName("custom_wall/lidar_transparent_window_col"));
+    EXPECT_TRUE(isLidarTransparentCollisionName("Lidar_Transparent"));
+
+    // Solid framing, mullions, dark surfaces, and regular walls MUST stay visible to LiDAR.
+    EXPECT_FALSE(isLidarTransparentCollisionName(""));
+    EXPECT_FALSE(isLidarTransparentCollisionName("glass_metal_mullions/glass_mullion_n_1_col"));
+    EXPECT_FALSE(isLidarTransparentCollisionName("glass_metal_mullions/glass_jamb_s_2_col"));
+    EXPECT_FALSE(isLidarTransparentCollisionName("glass_metal_mullions/glass_header_n_col"));
+    EXPECT_FALSE(isLidarTransparentCollisionName("dark_low_remission_panels_and_cabinets/dark_black_wall_panel_n1_col"));
+    EXPECT_FALSE(isLidarTransparentCollisionName("corridor_walls/wall_001_col"));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

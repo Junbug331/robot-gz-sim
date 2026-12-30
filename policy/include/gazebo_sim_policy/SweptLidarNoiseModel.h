@@ -5,8 +5,41 @@
 
 #include "gazebo_sim_policy/SweptLidarTiming.h"
 
+#include <string_view>
+
 namespace gazebo_sim
 {
+
+// Returns true for collision names tagged as physically solid but optically transparent to
+// 2D/3D LiDAR rays (clear glass panes: robots physically collide and ContactMonitor triggers,
+// while SweptLidar rays pass straight through to solid mullions/columns/rooms behind the glass).
+// Matches case-insensitive tokens "glass_pane" or "lidar_transparent"; intentionally does NOT
+// match solid metal framing collisions such as "glass_mullion_*" or "glass_jamb_*".
+inline bool isLidarTransparentCollisionName(std::string_view scoped_name) noexcept
+{
+    if (scoped_name.empty()) return false;
+    auto contains_ci = [&](std::string_view needle) noexcept -> bool {
+        if (needle.empty() || scoped_name.size() < needle.size()) return false;
+        const std::size_t last = scoped_name.size() - needle.size();
+        for (std::size_t i = 0u; i <= last; ++i)
+        {
+            bool match = true;
+            for (std::size_t j = 0u; j < needle.size(); ++j)
+            {
+                unsigned char a = static_cast<unsigned char>(scoped_name[i + j]);
+                if (a >= 'A' && a <= 'Z') a = static_cast<unsigned char>(a + ('a' - 'A'));
+                if (static_cast<char>(a) != needle[j])
+                {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    };
+    return contains_ci("glass_pane") || contains_ci("lidar_transparent");
+}
 
 inline float computeScaledRemissionIntensity(const SweptLidarNoiseConfig &cfg,
                                              double range_m,

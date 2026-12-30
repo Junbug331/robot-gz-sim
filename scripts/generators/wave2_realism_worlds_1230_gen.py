@@ -292,7 +292,10 @@ def build_glass_corridor_world() -> tuple[str, dict[str, Any]]:
         _solid_box_parts("glass_header_s", 8.60, -2.00, 3.40, 6.08, 0.12, 0.90, frame_rgba, roughness=0.35, metalness=0.65)
     )
 
-    # Visual-only translucent tinted glass panes (ZERO collisions -> LiDAR passes straight through!)
+    # Physically solid, LiDAR-transparent translucent tinted glass panes:
+    # `<collision name="*glass_pane*">` blocks robot chassis & triggers ContactMonitor on impact,
+    # while SweptLidarWorldCache and generate_world_map.py treat `glass_pane` colliders as
+    # optically transparent so 2D LiDAR rays pass straight through to solid mullions & rooms behind.
     north_glass_bays = ((4.04, 5.96), (6.04, 8.26), (8.34, 10.06), (10.14, 12.46))
     south_glass_bays = (
         ("sidelite_w", 5.64, 7.26, -2.00),
@@ -303,16 +306,24 @@ def build_glass_corridor_world() -> tuple[str, dict[str, Any]]:
     glass_vis_parts: list[str] = []
     for idx, (xa, xb) in enumerate(north_glass_bays, start=1):
         glass_vis_parts.append(
-            _visual_box_part(
-                f"glass_pane_n_{idx}_vis", 0.5 * (xa + xb), 2.00, 1.525, xb - xa, 0.016, 3.05,
-                glass_north_rgba, specular="0.88 0.94 0.98 0.35", roughness=0.05, metalness=0.12, cast_shadows=False,
+            _solid_box_parts(
+                f"glass_pane_n_{idx}", 0.5 * (xa + xb), 2.00, 1.525, xb - xa, 0.016, 3.05,
+                glass_north_rgba, specular="0.88 0.94 0.98 0.35", roughness=0.05, metalness=0.12,
+                col_name=f"glass_pane_n_{idx}_col",
+            ).replace(
+                f'<visual name="glass_pane_n_{idx}_vis">',
+                f'<visual name="glass_pane_n_{idx}_vis"><cast_shadows>false</cast_shadows>',
             )
         )
     for tag, xa, xb, gy in south_glass_bays:
         glass_vis_parts.append(
-            _visual_box_part(
-                f"glass_door_{tag}_vis", 0.5 * (xa + xb), gy, 1.475, xb - xa, 0.016, 2.95,
-                glass_south_rgba, specular="0.90 0.95 1.00 0.35", roughness=0.05, metalness=0.14, cast_shadows=False,
+            _solid_box_parts(
+                f"glass_pane_door_{tag}", 0.5 * (xa + xb), gy, 1.475, xb - xa, 0.016, 2.95,
+                glass_south_rgba, specular="0.90 0.95 1.00 0.35", roughness=0.05, metalness=0.14,
+                col_name=f"glass_pane_door_{tag}_col",
+            ).replace(
+                f'<visual name="glass_pane_door_{tag}_vis">',
+                f'<visual name="glass_pane_door_{tag}_vis"><cast_shadows>false</cast_shadows>',
             )
         )
     # Visual-only chrome sliding door handles on the two center door leaves
@@ -401,7 +412,7 @@ def build_glass_corridor_world() -> tuple[str, dict[str, Any]]:
             _static_model("north_office_behind_glass", "office", office_parts),
             _static_model("south_lobby_behind_glass", "lobby", lobby_parts),
             _static_model("glass_metal_mullions", "mullions", mullion_parts),
-            _static_model("glass_partitions_and_doors_visual", "glass_panes", glass_vis_parts),
+            _static_model("glass_partitions_and_doors", "glass_panes", glass_vis_parts),
             _static_model("dark_low_remission_panels_and_cabinets", "dark_panels", low_rem_parts),
             worker_xml,
         ]
@@ -474,7 +485,7 @@ def build_glass_corridor_world() -> tuple[str, dict[str, Any]]:
         "world": world_name,
         "category": "ordinary_pass_mark",
         "pass_mark": True,
-        "provenance": "Wave-2 realism corridor: visual-only translucent glass partitions & sliding doors with solid metal mullions + dark/black low-remission cabinets",
+        "provenance": "Wave-2 realism corridor: physically solid, LiDAR-transparent translucent glass partitions & sliding doors (`glass_pane` colliders) with solid metal mullions + dark/black low-remission cabinets",
         "spawn": {"x": 0.0, "y": 0.0, "z": 0.02, "yaw": 0.0},
         "clear_aisle_min_width_m": 3.16,
         "worker_start_xy": [1.8, 0.0],
@@ -487,7 +498,7 @@ def build_glass_corridor_world() -> tuple[str, dict[str, Any]]:
                 "x_range_m": [4.0, 12.5],
                 "y_m": 2.0,
                 "alpha": 0.28,
-                "collision_free_glass": True,
+                "lidar_transparent_solid_glass": True,
                 "mullion_xs_m": list(north_mullion_xs),
                 "mullion_width_m": 0.08,
                 "backdrop_room_y_range_m": [2.0, 6.0],
@@ -497,7 +508,7 @@ def build_glass_corridor_world() -> tuple[str, dict[str, Any]]:
                 "x_range_m": [5.6, 11.6],
                 "y_m": -2.0,
                 "alpha": 0.30,
-                "collision_free_glass": True,
+                "lidar_transparent_solid_glass": True,
                 "mullion_xs_m": list(south_mullion_xs),
                 "mullion_width_m": 0.08,
                 "backdrop_room_y_range_m": [-6.0, -2.0],
