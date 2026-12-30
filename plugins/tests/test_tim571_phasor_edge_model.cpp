@@ -38,8 +38,8 @@ SweptLidarNoiseConfig makeTim571PhasorCfg()
     cfg.edge_spot_refl_log_std              = 1.10;
     cfg.edge_spot_phasor_period_m           = 1.594;
     cfg.edge_spot_phasor_phase_offset_rad   = 0.55;
-    cfg.edge_spot_phasor_mark_rssi_mean     = 11500.0;
-    cfg.edge_spot_phasor_mark_rssi_std      = 1400.0;
+    cfg.edge_spot_phasor_mark_rssi_mean     = 12300.0;
+    cfg.edge_spot_phasor_mark_rssi_std      = 900.0;
     return cfg;
 }
 
@@ -187,6 +187,57 @@ TEST(Tim571PhasorEdgeModelTest, AtRestMarkedEdgePersistsPartiallyNot100Percent)
     }
     EXPECT_GT(edges_with_persistent_marks, 3);
     EXPECT_GT(edges_strictly_partial, 2);
+}
+
+TEST(Tim571PhasorEdgeModelTest, BandCenterHighDutyTapersTowardEdgesAndMatchesRssi)
+{
+    const auto cfg = makeTim571PhasorCfg();
+
+    auto measureBandDuty = [&](float gap_m, double &max_edge_duty, double &mean_rssi) -> double {
+        double sum_duty = 0.0;
+        max_edge_duty   = 0.0;
+        double sum_rssi = 0.0;
+        int    n_rssi   = 0;
+        constexpr int kSeeds = 40;
+        constexpr int kScans = 120;
+        for (int s_idx = 0; s_idx < kSeeds; ++s_idx)
+        {
+            std::mt19937        rng(500u + static_cast<uint32_t>(s_idx));
+            FiniteSpotEdgeState state{};
+            std::vector<float>  ranges, inten;
+            int                 marked = 0;
+            for (int k = 0; k < kScans; ++k)
+            {
+                makeStepScan(60u, 30u, 0.68f, gap_m, ranges, inten);
+                applyFiniteSpotEdgePass(cfg, kTim571StepRad, ranges, state, rng, &inten, 0.0, 0.0);
+                if (inten[31] >= 32768.0f && ranges[31] <= 0.58f)
+                {
+                    ++marked;
+                    sum_rssi += static_cast<double>(inten[31]) - 32768.0;
+                    ++n_rssi;
+                }
+            }
+            const double d = static_cast<double>(marked) / static_cast<double>(kScans);
+            sum_duty += d;
+            if (d > max_edge_duty) max_edge_duty = d;
+        }
+        mean_rssi = (n_rssi > 0) ? (sum_rssi / static_cast<double>(n_rssi)) : 0.0;
+        return sum_duty / static_cast<double>(kSeeds);
+    };
+
+    double max_center = 0.0, rssi_center = 0.0;
+    double max_lo = 0.0, rssi_lo = 0.0;
+    double max_hi = 0.0, rssi_hi = 0.0;
+    const double mean_center = measureBandDuty(2.44f, max_center, rssi_center);
+    const double mean_lo     = measureBandDuty(2.22f, max_lo, rssi_lo);
+    const double mean_hi     = measureBandDuty(2.62f, max_hi, rssi_hi);
+
+    // Band center (2.40..2.47 m) reaches near-100% duty on active standing edges and tapers toward band ends.
+    EXPECT_GT(max_center, 0.90);
+    EXPECT_GT(mean_center, mean_lo);
+    EXPECT_GT(mean_center, mean_hi);
+    EXPECT_GT(rssi_center, 11300.0);
+    EXPECT_LT(rssi_center, 13300.0);
 }
 
 TEST(Tim571PhasorEdgeModelTest, ShortEchoPassPreservesMarkedPhasorBeam)

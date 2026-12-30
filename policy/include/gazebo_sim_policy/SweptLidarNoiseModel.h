@@ -517,8 +517,22 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                 const double u = (static_cast<double>(st) * dtheta) / half_spot;
                 if (u > cfg.edge_spot_u_cutoff) break;
 
-                const double p_fire =
+                double p_fire =
                     prob_scale * cfg.edge_spot_peak_prob * std::exp(-0.5 * (u * inv_sig_u) * (u * inv_sig_u));
+                if (cfg.edge_spot_phasor_period_m > 0.0 && st == 1)
+                {
+                    // Near the center of the 1.5*P destructive-interference band (2.40..2.47 m for P=1.594 m),
+                    // phase opposition occurs deterministically on almost every scan when the beam grazes the edge,
+                    // tapering smoothly toward the ends of the band.
+                    const double P_band  = cfg.edge_spot_phasor_period_m;
+                    const double gap_b   = rf - rn;
+                    const double z_band  = (gap_b - 1.528 * P_band) / (0.075 * P_band);
+                    const double res_b   = std::exp(-0.5 * z_band * z_band);
+                    const double u_exc   = std::max(0.0, u - 0.55) / 0.30;
+                    const double u_core  = std::exp(-0.5 * u_exc * u_exc);
+                    const double p_res   = prob_scale * 0.992 * res_b * u_core;
+                    if (p_res > p_fire) p_fire = p_res;
+                }
                 double z_fire_j = static_cast<double>(state.z_fire[j]);
                 if (rho_beam > 0.0 && cfg.edge_spot_beam_corr_ratio_mid > 0.0 &&
                     cfg.edge_spot_beam_corr_ratio_width > 0.0)
