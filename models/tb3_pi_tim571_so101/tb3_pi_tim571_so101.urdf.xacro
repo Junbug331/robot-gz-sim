@@ -1,0 +1,913 @@
+<?xml version="1.0"?>
+<!-- TurtleBot3 Waffle Pi + front upright SICK TiM571 (270 deg, 811 beams, 15 Hz) + rear light-grey
+     3D-printed pedestal + matte-black SO-ARM101 Follower (5-DOF arm + 1-DOF revolute jaw gripper) +
+     matte-black Orbbec Gemini 336 on side-arm gripper bracket (gemini336_side_arm) + OpenCR 1.0 IMU.
+     Standalone model beside tb3_pi_so101. Unmeasured mounts/dimensions are exposed as overridable
+     xacro args and marked NOMINAL in model.yaml and SPEC.md. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="tb3_pi_tim571_so101">
+
+  <xacro:include filename="../common/fleet_ns_props.xacro"/>
+  <xacro:include filename="../common/opencr_imu.urdf.xacro"/>
+  <xacro:include filename="../common/gpu_lidar.urdf.xacro"/>
+  <xacro:include filename="../common/bumper_contact.urdf.xacro"/>
+  <xacro:include filename="../common/realsense_d435.urdf.xacro"/>
+  <xacro:include filename="../common/orbbec_gemini_336.urdf.xacro"/>
+  <xacro:include filename="../common/so_arm101.urdf.xacro"/>
+
+  <!-- NOMINAL hardware geometry & mount overrides (update once caliper-measured on physical unit). -->
+  <xacro:arg name="pedestal_height_m" default="0.080"/>
+  <xacro:arg name="arm_mount_xyz" default=""/>
+  <xacro:arg name="lidar_mount_xyz" default="0.042 0.0 0.166"/>
+  <xacro:arg name="lidar_mount_yaw_rad" default="-1.57079632679"/>
+  <xacro:arg name="wrist_camera_model" default="orbbec_gemini_336"/>
+  <xacro:arg name="wrist_camera_mount" default="gemini336_side_arm"/>
+  <xacro:arg name="wrist_d435_pitch_rad" default="0.0"/>
+  <xacro:arg name="wrist_cam_offset_xyz" default=""/>
+  <xacro:arg name="wrist_cam_rpy" default=""/>
+  <xacro:arg name="gripper_joint_closed_rad" default="-0.174533"/>
+  <xacro:arg name="gripper_joint_open_rad" default="1.74533"/>
+  <xacro:arg name="gripper_finger_length_m" default="0.0981274"/>
+
+  <!-- Standard simulator / SICK TiM571 / arm / wheel / camera args. -->
+  <xacro:arg name="lidar_backend" default="swept"/>
+  <xacro:arg name="gpu_lidar_sub_sweeps" default="10"/>
+  <xacro:arg name="enable_bumper_contact" default="false"/>
+  <xacro:arg name="slices_per_rev" default="20"/>
+  <xacro:arg name="zero_slip" default="false"/>
+  <xacro:arg name="watchdog_ms" default="400"/>
+  <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
+  <xacro:arg name="lidar_noise_std_m" default="0.003"/>
+  <xacro:arg name="lidar_beam_angle_jitter_rad" default="0.0"/>
+  <xacro:arg name="lidar_bearing_scale_error" default="0.0"/>
+  <xacro:arg name="lidar_beam_bearing_bias_deg" default=""/>
+  <xacro:arg name="lidar_grazing_noise_scale_m" default="0.0"/>
+  <xacro:arg name="lidar_grazing_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_prob" default="0.0"/>
+  <xacro:arg name="lidar_stray_clutter_min_range_m" default="0.25"/>
+  <xacro:arg name="lidar_stray_clutter_max_range_m" default="4.0"/>
+  <xacro:arg name="lidar_physical_intensity_scaling" default="false"/>
+  <xacro:arg name="lidar_intensity_cos_floor" default="0.15"/>
+  <xacro:arg name="lidar_normal_intensity" default="200.0"/>
+  <xacro:arg name="lidar_low_remission_intensity" default="40.0"/>
+  <xacro:arg name="lidar_intensity_range_atten_k" default="0.04"/>
+  <xacro:arg name="lidar_low_remission_max_range_m" default="8.0"/>
+  <xacro:arg name="lidar_heavy_tail_prob" default="0.005"/>
+  <xacro:arg name="lidar_burst_dropout_prob" default="0.001"/>
+  <xacro:arg name="lidar_edge_veiling_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_jump_m" default="0.25"/>
+  <xacro:arg name="lidar_baseline_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_low_remission_dropout_prob" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_s0" default="0.0"/>
+  <xacro:arg name="lidar_signal_dropout_r_sat_m" default="3.0"/>
+  <xacro:arg name="lidar_signal_dropout_slope" default="1.85"/>
+  <xacro:arg name="lidar_signal_dropout_spatial_corr" default="0.65"/>
+  <xacro:arg name="lidar_signal_dropout_rest_corr" default="0.99"/>
+  <xacro:arg name="lidar_edge_stray_prob" default="0.0"/>
+  <xacro:arg name="lidar_edge_stray_jump_m" default="0.25"/>
+  <xacro:arg name="lidar_edge_stray_offset_min_m" default="0.13"/>
+  <xacro:arg name="lidar_edge_stray_offset_max_m" default="0.45"/>
+  <xacro:arg name="lidar_edge_spot_enabled" default="true"/>
+  <xacro:arg name="lidar_0_edge_spot_enabled" default=""/>
+  <xacro:arg name="lidar_edge_spot_half_div_rad" default="0.0072"/>
+  <xacro:arg name="lidar_edge_spot_half_aperture_m" default="0.0035"/>
+  <xacro:arg name="lidar_edge_spot_jump_m" default="0.25"/>
+  <xacro:arg name="lidar_edge_spot_u_cutoff" default="1.25"/>
+  <xacro:arg name="lidar_edge_spot_peak_prob" default="0.70"/>
+  <xacro:arg name="lidar_edge_spot_sigma_u" default="0.50"/>
+  <xacro:arg name="lidar_edge_spot_temporal_corr" default="0.88"/>
+  <xacro:arg name="lidar_edge_spot_val_temporal_corr" default="0.96"/>
+  <xacro:arg name="lidar_edge_spot_short_prob_near" default="0.43"/>
+  <xacro:arg name="lidar_edge_spot_short_walk_min_m" default="0.05"/>
+  <xacro:arg name="lidar_edge_spot_short_walk_max_m" default="0.40"/>
+  <xacro:arg name="lidar_edge_spot_refl_log_mean" default="-0.8"/>
+  <xacro:arg name="lidar_edge_spot_refl_log_std" default="1.2"/>
+  <xacro:arg name="lidar_edge_spot_beam_corr" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_val_beam_corr" default="-1.0"/>
+  <xacro:arg name="lidar_edge_spot_beam_corr_ratio_mid" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_beam_corr_ratio_width" default="0.20"/>
+  <xacro:arg name="lidar_edge_spot_range_power" default="2.0"/>
+  <xacro:arg name="lidar_edge_spot_short_step_peak_m" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_short_step_sigma_m" default="0.65"/>
+  <xacro:arg name="lidar_edge_spot_short_motion_v_mps" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_short_motion_w_radps" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_stationary_prob_scale" default="1.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_period_m" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_phase_offset_rad" default="0.55"/>
+  <xacro:arg name="lidar_edge_spot_phasor_mark_rssi_mean" default="11500.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_mark_rssi_std" default="1400.0"/>
+  <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
+  <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
+  <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
+  <xacro:arg name="lidar_multipath_behind_max_m" default="2.60"/>
+  <xacro:arg name="lidar_multipath_intensity_scale" default="0.72"/>
+  <xacro:arg name="lidar_short_echo_offset_m" default="1.610"/>
+  <xacro:arg name="lidar_short_echo_offset_std_m" default="0.006"/>
+  <xacro:arg name="lidar_short_echo_unit_offset_std_m" default="0.008"/>
+  <xacro:arg name="lidar_short_echo_min_range_m" default="2.75"/>
+  <xacro:arg name="lidar_short_echo_diffuse_prob" default="0.0"/>
+  <xacro:arg name="lidar_short_echo_specular_prob" default="0.0"/>
+  <xacro:arg name="lidar_short_echo_specular_half_deg" default="1.12"/>
+  <xacro:arg name="lidar_short_echo_specular_slope_deg" default="0.14"/>
+  <xacro:arg name="lidar_short_echo_specular_min_range_m" default="3.80"/>
+  <xacro:arg name="lidar_short_echo_specular_max_range_m" default="6.20"/>
+  <xacro:arg name="lidar_short_echo_spatial_corr" default="0.38"/>
+  <xacro:arg name="lidar_short_echo_temporal_corr" default="0.48"/>
+  <xacro:arg name="lidar_short_echo_intensity_scale" default="1.075"/>
+  <xacro:arg name="lidar_period_jitter_std_s" default="0.0"/>
+  <xacro:arg name="lidar_bounded_period_jitter" default="false"/>
+  <xacro:arg name="lidar_lone_ghost_rate_per_scan" default="0.0"/>
+  <xacro:arg name="lidar_lone_ghost_min_range_m" default="0.25"/>
+  <xacro:arg name="lidar_lone_ghost_max_range_m" default="4.0"/>
+  <xacro:arg name="lidar_lone_ghost_min_bearing_deg" default="-45.0"/>
+  <xacro:arg name="lidar_lone_ghost_max_bearing_deg" default="225.0"/>
+  <xacro:arg name="lidar_lone_ghost_min_sweeps" default="1"/>
+  <xacro:arg name="lidar_lone_ghost_max_sweeps" default="2"/>
+  <xacro:arg name="lidar_lone_ghost_open_clearance_m" default="0.30"/>
+  <xacro:arg name="lidar_lone_ghost_intensity" default="46500.0"/>
+  <xacro:arg name="lidar_lone_ghost_world_anchored" default="true"/>
+  <xacro:arg name="lidar_ghost_log_path" default=""/>
+  <xacro:arg name="lidar_occlude_own_link_patterns" default=""/>
+  <xacro:arg name="enable_lidar_1" default="false"/>
+  <xacro:arg name="enable_arm" default="false"/>
+  <xacro:arg name="enable_gripper" default="false"/>
+  <xacro:arg name="arm_init_pose" default="photo_upright"/>
+  <xacro:arg name="arm_realism_preset" default="nominal"/>
+  <xacro:arg name="arm_use_torque_control" default=""/>
+  <xacro:arg name="arm_freewheel_when_disabled" default=""/>
+  <xacro:arg name="enable_self_collision_guard" default="false"/>
+  <xacro:arg name="self_collision_margin_m" default="0.002"/>
+  <xacro:arg name="arm_joint_backlash_half_rad" default=""/>
+  <xacro:arg name="arm_joint_pos_noise_std_rad" default=""/>
+  <xacro:arg name="arm_joint_vel_noise_std_rad_s" default=""/>
+  <xacro:arg name="arm_joint_kp" default=""/>
+  <xacro:arg name="arm_joint_damping_implicit" default=""/>
+  <xacro:arg name="gripper_max_effort_phys" default=""/>
+  <xacro:arg name="gripper_stall_effort_fraction" default=""/>
+  <xacro:arg name="gripper_stall_debounce_s" default=""/>
+  <xacro:arg name="gripper_joint_kd" default=""/>
+  <xacro:arg name="so101_jaw_mu" default="1.8"/>
+  <xacro:arg name="enable_front_anti_tip_caster" default="false"/>
+  <xacro:arg name="rear_ballast_mass_kg" default="0.0"/>
+  <xacro:arg name="enable_cameras" default="false"/>
+  <xacro:arg name="camera_width" default="640"/>
+  <xacro:arg name="camera_height" default="480"/>
+  <xacro:arg name="camera_fps" default="30"/>
+  <xacro:arg name="enable_front_d455_color" default="false"/>
+  <xacro:arg name="enable_front_d455_depth" default="false"/>
+  <xacro:arg name="enable_front_d455_infra" default="false"/>
+  <xacro:arg name="enable_front_d455_imu" default="false"/>
+  <xacro:arg name="enable_back_d455_color" default="false"/>
+  <xacro:arg name="enable_back_d455_depth" default="false"/>
+  <xacro:arg name="enable_back_d455_infra" default="false"/>
+  <xacro:arg name="enable_back_d455_imu" default="false"/>
+  <xacro:arg name="d455_depth_width" default="640"/>
+  <xacro:arg name="d455_depth_height" default="480"/>
+  <xacro:arg name="d455_depth_fps" default="30"/>
+  <xacro:arg name="d455_color_width" default="640"/>
+  <xacro:arg name="d455_color_height" default="480"/>
+  <xacro:arg name="d455_color_fps" default="30"/>
+  <!-- Opt-in Brown-Conrady lens distortion (k1, k2, k3, p1, p2, center) for Orbbec Gemini 336.
+       Defaults to 0.0 (uncalibrated pinhole) until read from the physical camera's EEPROM via
+       gemini336_device_check; override with exact unit coefficients for calibration validation. -->
+  <xacro:arg name="color_distortion_k1" default="0.0"/>
+  <xacro:arg name="color_distortion_k2" default="0.0"/>
+  <xacro:arg name="color_distortion_k3" default="0.0"/>
+  <xacro:arg name="color_distortion_p1" default="0.0"/>
+  <xacro:arg name="color_distortion_p2" default="0.0"/>
+  <xacro:arg name="color_distortion_center" default="0.5 0.5"/>
+  <xacro:arg name="ir_distortion_k1" default="0.0"/>
+  <xacro:arg name="ir_distortion_k2" default="0.0"/>
+  <xacro:arg name="ir_distortion_k3" default="0.0"/>
+  <xacro:arg name="ir_distortion_p1" default="0.0"/>
+  <xacro:arg name="ir_distortion_p2" default="0.0"/>
+  <xacro:arg name="ir_distortion_center" default="0.5 0.5"/>
+  <xacro:arg name="depth_realism_preset" default="none"/>
+  <xacro:arg name="depth_quad_noise_coeff" default="0.0"/>
+  <xacro:arg name="depth_edge_dropout_prob" default="0.0"/>
+  <xacro:arg name="depth_edge_jump_m" default="0.15"/>
+  <xacro:arg name="depth_edge_noise_std_m" default="0.0"/>
+  <xacro:arg name="depth_glare_dropout_prob" default="0.0"/>
+  <xacro:arg name="enable_wt901_imu" default="true"/>
+  <xacro:arg name="use_torque_control" default="true"/>
+  <xacro:arg name="wheel_kp" default="0.20"/>
+  <xacro:arg name="wheel_ki" default="3.7"/>
+  <xacro:arg name="max_wheel_torque_nm" default="3.0"/>
+  <xacro:arg name="wheel_drag_bias_left_nm" default="0.010"/>
+  <xacro:arg name="wheel_drag_bias_right_nm" default="0.005"/>
+
+  <xacro:property name="_arg_depth_realism_preset" value="$(arg depth_realism_preset)"/>
+  <xacro:property name="_arg_depth_quad_noise_coeff" value="$(arg depth_quad_noise_coeff)"/>
+  <xacro:property name="_arg_depth_edge_dropout_prob" value="$(arg depth_edge_dropout_prob)"/>
+  <xacro:property name="_arg_depth_edge_jump_m" value="$(arg depth_edge_jump_m)"/>
+  <xacro:property name="_arg_depth_edge_noise_std_m" value="$(arg depth_edge_noise_std_m)"/>
+  <xacro:property name="_arg_depth_glare_dropout_prob" value="$(arg depth_glare_dropout_prob)"/>
+
+  <xacro:property name="common_mesh_root" value="file:///opt/gazebo_sim/models/common/meshes"/>
+  <xacro:property name="wb" value="0.288"/>
+  <xacro:property name="wr" value="0.033"/>
+  <xacro:property name="deck_z" value="0.101"/>
+  <xacro:property name="ped_h" value="${max(0.015, float('$(arg pedestal_height_m)'))}"/>
+  <xacro:property name="_ov_arm_xyz" value="${str('$(arg arm_mount_xyz)').strip()}"/>
+  <xacro:property name="_arm_mount_xyz" value="${_ov_arm_xyz if _ov_arm_xyz else ('-0.135 0.0 ' + str(deck_z + ped_h))}"/>
+  <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
+  <xacro:property name="gpu_sub_rate_hz" value="${15.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
+  <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
+  <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0004}"/>
+  <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.000018}"/>
+  <xacro:property name="eff_lidar_0_edge_spot" value="${'false' if lidar_std0 &lt;= 0.0 else ('true' if (str('$(arg lidar_0_edge_spot_enabled)').strip().lower() == 'true' or (str('$(arg lidar_0_edge_spot_enabled)').strip() == '' and str('$(arg lidar_edge_spot_enabled)').strip().lower() == 'true')) else 'false')}"/>
+  <xacro:property name="_raw_occ_pat" value="${str('$(arg lidar_occlude_own_link_patterns)').strip()}"/>
+  <xacro:property name="_eff_occ_pat" value="${'' if _raw_occ_pat.lower() in ('none', 'off', 'false', '0') else (_raw_occ_pat if _raw_occ_pat else 'arm_pedestal|arm_base|shoulder_link|upper_arm|lower_arm|wrist|gripper|moving_jaw')}"/>
+
+  <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else 4096}"/>
+  <xacro:property name="torque_ctrl_on" value="${(not zs) and (str('$(arg use_torque_control)').lower() == 'true')}"/>
+  <xacro:property name="w_kp" value="${float('$(arg wheel_kp)')}"/>
+  <xacro:property name="w_ki" value="${float('$(arg wheel_ki)')}"/>
+  <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
+  <xacro:property name="w_drag_l" value="${0.0 if zs else float('$(arg wheel_drag_bias_left_nm)')}"/>
+  <xacro:property name="w_drag_r" value="${0.0 if zs else float('$(arg wheel_drag_bias_right_nm)')}"/>
+  <xacro:property name="en_anti_tip" value="${str('$(arg enable_front_anti_tip_caster)').lower() == 'true'}"/>
+  <xacro:property name="ballast_kg" value="${max(0.0, float('$(arg rear_ballast_mass_kg)'))}"/>
+  <xacro:property name="en_d435_col" value="${str('$(arg enable_front_d455_color)').lower() == 'true' or str('$(arg enable_cameras)').lower() == 'true'}"/>
+  <xacro:property name="col_w" value="${'$(arg camera_width)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_width)'}"/>
+  <xacro:property name="col_h" value="${'$(arg camera_height)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_height)'}"/>
+  <xacro:property name="col_fps" value="${'$(arg camera_fps)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_fps)'}"/>
+  <xacro:property name="pose_key" value="${str('$(arg arm_init_pose)').strip().lower()}"/>
+  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -86 86 -82 0' if pose_key == 'photo_upright' else ('0 -15 40 -25 -90' if pose_key == 'gemini_ready' else '0 -35 35 0 0')))}"/>
+  <xacro:property name="grp_init_rad" value="${'-0.10' if pose_key == 'photo_upright' else '1.20'}"/>
+  <xacro:property name="arm_realism_key" value="${str('$(arg arm_realism_preset)').strip().lower()}"/>
+  <xacro:property name="arm_calibrated" value="${arm_realism_key == 'calibrated'}"/>
+  <xacro:property name="arm_sc_guard_on" value="${str('$(arg enable_self_collision_guard)').strip().lower() == 'true'}"/>
+  <xacro:property name="arm_sc_margin" value="${max(0.0, float('$(arg self_collision_margin_m)'))}"/>
+  <xacro:property name="_ov_backlash" value="${str('$(arg arm_joint_backlash_half_rad)').strip()}"/>
+  <xacro:property name="_ov_pos_noise" value="${str('$(arg arm_joint_pos_noise_std_rad)').strip()}"/>
+  <xacro:property name="_ov_vel_noise" value="${str('$(arg arm_joint_vel_noise_std_rad_s)').strip()}"/>
+  <xacro:property name="_ov_arm_kp" value="${str('$(arg arm_joint_kp)').strip()}"/>
+  <xacro:property name="_ov_imp_damp" value="${str('$(arg arm_joint_damping_implicit)').strip().lower()}"/>
+  <xacro:property name="_ov_grp_eff" value="${str('$(arg gripper_max_effort_phys)').strip()}"/>
+  <xacro:property name="_ov_grp_stall_frac" value="${str('$(arg gripper_stall_effort_fraction)').strip()}"/>
+  <xacro:property name="_ov_grp_stall_deb" value="${str('$(arg gripper_stall_debounce_s)').strip()}"/>
+  <xacro:property name="_ov_grp_kd" value="${str('$(arg gripper_joint_kd)').strip()}"/>
+  <xacro:property name="_ov_arm_torque" value="${str('$(arg arm_use_torque_control)').strip().lower()}"/>
+  <xacro:property name="_ov_arm_freewheel" value="${str('$(arg arm_freewheel_when_disabled)').strip().lower()}"/>
+  <xacro:property name="_arm_custom_cfg" value="${arm_calibrated or arm_sc_guard_on or bool(_ov_arm_torque) or bool(_ov_arm_freewheel) or bool(_ov_backlash) or bool(_ov_pos_noise) or bool(_ov_vel_noise) or bool(_ov_arm_kp) or bool(_ov_imp_damp) or bool(_ov_grp_eff) or bool(_ov_grp_stall_frac) or bool(_ov_grp_stall_deb) or bool(_ov_grp_kd)}"/>
+  <xacro:property name="_arm_en" value="${str('$(arg enable_arm)').strip().lower() == 'true'}"/>
+  <xacro:property name="_grp_en" value="${str('$(arg enable_gripper)').strip().lower() == 'true'}"/>
+  <xacro:property name="arm_torque_on" value="${(str(_ov_arm_torque).strip().lower() == 'true') if str(_ov_arm_torque).strip() else arm_calibrated}"/>
+  <xacro:property name="arm_freewheel_on" value="${(_ov_arm_freewheel == 'true') if _ov_arm_freewheel else arm_calibrated}"/>
+  <xacro:property name="arm_backlash_rad" value="${float(_ov_backlash) if _ov_backlash else (0.0044 if arm_calibrated else 0.0)}"/>
+  <xacro:property name="arm_pos_noise_rad" value="${float(_ov_pos_noise) if _ov_pos_noise else (0.0008 if arm_calibrated else 0.0)}"/>
+  <xacro:property name="arm_vel_noise_rad_s" value="${float(_ov_vel_noise) if _ov_vel_noise else (0.0050 if arm_calibrated else 0.0)}"/>
+  <xacro:property name="arm_kp_eff" value="${float(_ov_arm_kp) if _ov_arm_kp else (16.0 if arm_calibrated else 25.0)}"/>
+  <xacro:property name="arm_imp_damp_on" value="${(_ov_imp_damp == 'true') if _ov_imp_damp else arm_calibrated}"/>
+  <xacro:property name="grp_max_eff" value="${float(_ov_grp_eff) if _ov_grp_eff else (2.40 if arm_calibrated else 2.94)}"/>
+  <xacro:property name="grp_stall_frac" value="${float(_ov_grp_stall_frac) if _ov_grp_stall_frac else (0.42 if arm_calibrated else 0.35)}"/>
+  <xacro:property name="grp_stall_deb" value="${float(_ov_grp_stall_deb) if _ov_grp_stall_deb else (0.10 if arm_calibrated else 0.08)}"/>
+  <xacro:property name="grp_kd_eff" value="${float(_ov_grp_kd) if _ov_grp_kd else (0.45 if arm_calibrated else 0.25)}"/>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.064 0.0 0.047" rpy="0 0 0"/>
+      <mass value="1.520"/>
+      <inertia ixx="0.0115" ixy="0.0" ixz="0.0" iyy="0.0118" iyz="0.0" izz="0.0190"/>
+    </inertial>
+    <visual name="tb3_waffle_pi_chassis_vis">
+      <origin xyz="-0.064 0 0.0101" rpy="0 0 0"/>
+      <geometry><mesh filename="${common_mesh_root}/turtlebot3/waffle_pi_base.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="tb3_matte_black"><color rgba="0.18 0.20 0.23 1.0"/></material>
+    </visual>
+    <!-- Prototype deck peripherals (visual-only): blue OpenCR 1.0 front edge, rear-left SBC case,
+         rear-right USB-Ethernet dongle with green boot, front upright small camera lens module. -->
+    <visual name="opencr_pcb_vis">
+      <origin xyz="0.050 0.0 0.072" rpy="0 0 0"/>
+      <geometry><box size="0.040 0.068 0.003"/></geometry>
+      <material name="tb3_opencr_blue"><color rgba="0.08 0.32 0.72 1.0"/></material>
+    </visual>
+    <visual name="front_aux_cam_lens_vis">
+      <origin xyz="0.075 0.0 0.111" rpy="0 1.57079632679 0"/>
+      <geometry><cylinder radius="0.0055" length="0.006"/></geometry>
+      <material name="tb3_lens_dark"><color rgba="0.05 0.06 0.08 1.0"/></material>
+    </visual>
+    <visual name="rear_left_sbc_case_vis">
+      <origin xyz="-0.155 0.102 0.072" rpy="0 0 0"/>
+      <geometry><box size="0.092 0.064 0.032"/></geometry>
+      <material name="tb3_sbc_black"><color rgba="0.13 0.14 0.16 1.0"/></material>
+    </visual>
+    <visual name="rear_right_usb_eth_body_vis">
+      <origin xyz="-0.146 -0.106 0.110" rpy="0 0 0"/>
+      <geometry><box size="0.062 0.026 0.017"/></geometry>
+      <material name="tb3_sbc_black"/>
+    </visual>
+    <visual name="rear_right_usb_eth_plug_vis">
+      <origin xyz="-0.184 -0.106 0.110" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.014 0.013"/></geometry>
+      <material name="tb3_eth_green"><color rgba="0.12 0.62 0.24 1.0"/></material>
+    </visual>
+    <!-- Convex boxes fit to ROBOTIS waffle_pi_base.stl (<= 0.3 mm max inside error, z >= 5.2 mm clears floor casters). -->
+    <collision name="tb3_base_chassis_col">
+      <origin xyz="-0.05975 0.0 0.0536" rpy="0 0 0"/>
+      <geometry><box size="0.2745 0.2790 0.0968"/></geometry>
+    </collision>
+    <collision name="tb3_base_front_cam_base_col">
+      <origin xyz="0.06175 0.0 0.1030" rpy="0 0 0"/>
+      <geometry><box size="0.0315 0.0270 0.0020"/></geometry>
+    </collision>
+    <collision name="tb3_base_front_cam_col">
+      <origin xyz="0.0735 0.0 0.1115" rpy="0 0 0"/>
+      <geometry><box size="0.0080 0.0270 0.0150"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Rear light-grey 3D-printed SO-ARM101 pedestal bolted to top Waffle Plate (z = 0.101 m).
+       Height scales cleanly with pedestal_height_m (NOMINAL 0.080 m); sits strictly inside the
+       TiM571's 90 deg rear blind sector (bearing |theta| >= 149 deg > 135 deg from lidar_0_link). -->
+  <link name="arm_pedestal_link">
+    <inertial>
+      <origin xyz="0.0 0.0 ${0.5 * ped_h}" rpy="0 0 0"/>
+      <mass value="0.140"/>
+      <inertia ixx="0.00018" ixy="0.0" ixz="0.0" iyy="0.00018" iyz="0.0" izz="0.00022"/>
+    </inertial>
+    <visual name="pedestal_base_flange_vis">
+      <origin xyz="0.0 0.0 0.004" rpy="0 0 0"/>
+      <geometry><box size="0.114 0.124 0.008"/></geometry>
+      <material name="tb3_pedestal_grey"><color rgba="0.72 0.74 0.77 1.0"/></material>
+    </visual>
+    <visual name="pedestal_bolt_fl_vis">
+      <origin xyz="0.046 0.052 0.009" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="0.003"/></geometry>
+      <material name="tb3_pedestal_bolt"><color rgba="0.16 0.17 0.19 1.0"/></material>
+    </visual>
+    <visual name="pedestal_bolt_fr_vis">
+      <origin xyz="0.046 -0.052 0.009" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="0.003"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <visual name="pedestal_bolt_rl_vis">
+      <origin xyz="-0.046 0.052 0.009" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="0.003"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <visual name="pedestal_bolt_rr_vis">
+      <origin xyz="-0.046 -0.052 0.009" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="0.003"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <!-- Solid-sided hollow arch column matching prototype 3D-printed light-grey riser
+         (front/rear cable tunnel archway + top shelf + stepped side clamp cheeks with bolt recesses). -->
+    <visual name="pedestal_wall_left_vis">
+      <origin xyz="0.0 0.035 ${0.008 + 0.5 * (ped_h - 0.016)}" rpy="0 0 0"/>
+      <geometry><box size="0.092 0.026 ${max(0.005, ped_h - 0.016)}"/></geometry>
+      <material name="tb3_pedestal_grey"/>
+    </visual>
+    <visual name="pedestal_wall_right_vis">
+      <origin xyz="0.0 -0.035 ${0.008 + 0.5 * (ped_h - 0.016)}" rpy="0 0 0"/>
+      <geometry><box size="0.092 0.026 ${max(0.005, ped_h - 0.016)}"/></geometry>
+      <material name="tb3_pedestal_grey"/>
+    </visual>
+    <visual name="pedestal_arch_lintel_vis">
+      <origin xyz="0.0 0.0 ${max(0.014, ped_h - 0.018)}" rpy="0 0 0"/>
+      <geometry><box size="0.092 0.048 ${min(0.020, max(0.008, ped_h * 0.25))}"/></geometry>
+      <material name="tb3_pedestal_grey"/>
+    </visual>
+    <visual name="pedestal_top_plate_vis">
+      <origin xyz="0.0 0.0 ${ped_h - 0.004}" rpy="0 0 0"/>
+      <geometry><box size="0.096 0.096 0.008"/></geometry>
+      <material name="tb3_pedestal_grey"/>
+    </visual>
+    <!-- Symmetric stepped side clamp cheeks flanking arm_base_link (with vertical M4 hole recesses). -->
+    <visual name="pedestal_clamp_left_vis">
+      <origin xyz="-0.008 0.056 ${ped_h - 0.002}" rpy="0 0 0"/>
+      <geometry><box size="0.068 0.018 0.026"/></geometry>
+      <material name="tb3_pedestal_grey"/>
+    </visual>
+    <visual name="pedestal_clamp_right_vis">
+      <origin xyz="-0.008 -0.056 ${ped_h - 0.002}" rpy="0 0 0"/>
+      <geometry><box size="0.068 0.018 0.026"/></geometry>
+      <material name="tb3_pedestal_grey"/>
+    </visual>
+    <visual name="pedestal_clamp_hole_lf_vis">
+      <origin xyz="0.012 0.056 ${ped_h + 0.0112}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0026" length="0.001"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <visual name="pedestal_clamp_hole_lr_vis">
+      <origin xyz="-0.028 0.056 ${ped_h + 0.0112}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0026" length="0.001"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <visual name="pedestal_clamp_hole_rf_vis">
+      <origin xyz="0.012 -0.056 ${ped_h + 0.0112}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0026" length="0.001"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <visual name="pedestal_clamp_hole_rr_vis">
+      <origin xyz="-0.028 -0.056 ${ped_h + 0.0112}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0026" length="0.001"/></geometry>
+      <material name="tb3_pedestal_bolt"/>
+    </visual>
+    <!-- Inset by 2 mm bottom and 6 mm top so arm_pedestal_col strictly clears both
+         tb3_base_chassis_col (z_max = 0.102 m) and arm_link_base_lower_col (z_min = 0.1786 m)
+         under model-wide DART self_collide=true. -->
+    <collision name="arm_pedestal_col">
+      <origin xyz="0.0 0.0 ${0.5 * (ped_h - 0.004)}" rpy="0 0 0"/>
+      <geometry><box size="0.094 0.114 ${max(0.008, ped_h - 0.010)}"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_pedestal_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="arm_pedestal_link"/>
+    <origin xyz="-0.120 0.0 ${deck_z}" rpy="0 0 0"/>
+  </joint>
+  <gazebo reference="arm_pedestal_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+  <xacro:macro name="tb3_tim_wheel" params="prefix y_sign">
+    <link name="${prefix}_wheel_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <mass value="0.060"/>
+        <inertia ixx="0.00003" ixy="0" ixz="0" iyy="0.00003" iyz="0" izz="0.00004"/>
+      </inertial>
+      <visual name="${prefix}_tire">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <xacro:if value="${prefix == 'left'}">
+            <mesh filename="${common_mesh_root}/turtlebot3/left_tire.stl" scale="0.001 0.001 0.001"/>
+          </xacro:if>
+          <xacro:unless value="${prefix == 'left'}">
+            <mesh filename="${common_mesh_root}/turtlebot3/right_tire.stl" scale="0.001 0.001 0.001"/>
+          </xacro:unless>
+        </geometry>
+        <material name="tb3_tire_dark"><color rgba="0.12 0.13 0.15 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="${wr}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0 ${y_sign * wb * 0.5} ${wr}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="0.01" friction="0.005"/>
+    </joint>
+    <gazebo reference="${prefix}_wheel_link">
+      <mu1>1.4</mu1>
+      <mu2>1.2</mu2>
+      <kp>200000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:tb3_tim_wheel prefix="left" y_sign="1.0"/>
+  <xacro:tb3_tim_wheel prefix="right" y_sign="-1.0"/>
+
+  <xacro:macro name="tb3_tim_caster" params="name xyz">
+    <link name="${name}_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.010"/>
+        <inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/>
+      </inertial>
+      <visual name="${name}_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="0.005"/></geometry>
+        <material name="tb3_caster_steel"><color rgba="0.72 0.74 0.78 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="0.005"/></geometry>
+      </collision>
+    </link>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${name}_link"/>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${name}_link">
+      <mu1>0.01</mu1>
+      <mu2>0.01</mu2>
+      <kp>200000.0</kp>
+      <kd>10.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:tb3_tim_caster name="caster_back_left" xyz="-0.177 0.064 0.005"/>
+  <xacro:tb3_tim_caster name="caster_back_right" xyz="-0.177 -0.064 0.005"/>
+
+  <xacro:if value="${en_anti_tip}">
+    <xacro:tb3_tim_caster name="caster_front_anti_tip" xyz="0.055 0.0 0.0065"/>
+  </xacro:if>
+
+  <xacro:if value="${ballast_kg &gt; 1e-6}">
+    <link name="rear_ballast_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${ballast_kg}"/>
+        <inertia ixx="0.0004" ixy="0" ixz="0" iyy="0.0004" iyz="0" izz="0.0006"/>
+      </inertial>
+      <visual name="rear_ballast_vis">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.045 0.120 0.024"/></geometry>
+        <material name="tb3_ballast_grey"><color rgba="0.35 0.37 0.40 1.0"/></material>
+      </visual>
+    </link>
+    <joint name="rear_ballast_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="rear_ballast_link"/>
+      <origin xyz="-0.165 0.0 0.030" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="rear_ballast_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+  </xacro:if>
+
+  <!-- Stock OpenCR 1.0 onboard ICM-20648 IMU (48.3 Hz measured on physical Waffle Pi). -->
+  <xacro:opencr_imu
+      parent="base_link"
+      link_name="imu_link"
+      joint_name="imu_joint"
+      xyz="0.0 0.0 0.078"
+      rpy="0 0 0"
+      update_rate="48.3"
+      topic="${fleet_imu_raw_topic}"
+      enable_sensor="true"/>
+
+  <!-- Upright front SICK TiM571 (270 deg, -45..+225 deg native scan, 811 beams, 15 Hz, 0.05..25.0 m).
+       Native SICK front face (+Y_lidar = +90 deg) is rotated by lidar_mount_yaw_rad (-pi/2) to face
+       straight forward (+X_base), with both M12 connectors exiting rearward (-Y_lidar -> -X_base). -->
+  <link name="lidar_0_link">
+    <inertial>
+      <origin xyz="0 0 -0.025" rpy="0 0 0"/>
+      <mass value="0.250"/>
+      <inertia ixx="0.0002" ixy="0" ixz="0" iyy="0.0002" iyz="0" izz="0.0002"/>
+    </inertial>
+    <visual name="tim571_mount_plate">
+      <origin xyz="0 0 -0.064" rpy="0 0 0"/>
+      <geometry><box size="0.064 0.064 0.004"/></geometry>
+      <material name="tim571_bracket_dark"><color rgba="0.14 0.15 0.17 1.0"/></material>
+    </visual>
+    <!-- Official SICK AG TiM5xx vendor CAD (SICKAG/sick_scan_xd, Apache-2.0): optical scan plane
+         is at z = 0, front face is +X_cad and M12 connectors are -X_cad; yaw = +pi/2 aligns front
+         to +Y_lidar (native SICK +90 deg) and M12 connectors to -Y_lidar (-X_base after mount yaw). -->
+    <visual name="tim571_vendor_cad">
+      <origin xyz="0 0 0" rpy="0 0 1.57079632679"/>
+      <geometry><mesh filename="${common_mesh_root}/sick_tim571/sick_tim_5xx.stl"/></geometry>
+      <material name="tim571_housing_grey"><color rgba="0.68 0.70 0.72 1.0"/></material>
+    </visual>
+    <!-- Primitive DART colliders matching 60 x 60 x 86 mm TiM571 envelope (zero mesh collisions). -->
+    <collision name="tim571_body_col">
+      <origin xyz="0 0 -0.041" rpy="0 0 0"/>
+      <geometry><box size="0.060 0.060 0.044"/></geometry>
+    </collision>
+    <collision name="tim571_head_col">
+      <origin xyz="0 0 0.002" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.029" length="0.042"/></geometry>
+    </collision>
+  </link>
+  <joint name="lidar_0_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_0_link"/>
+    <origin xyz="$(arg lidar_mount_xyz)" rpy="0 0 $(arg lidar_mount_yaw_rad)"/>
+  </joint>
+  <gazebo reference="lidar_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+
+  <!-- Opt-in GPU-accelerated 2D LiDAR backend (lidar_backend:=gpu_lidar). -->
+  <xacro:if value="${lidar_be == 'gpu_lidar'}">
+    <xacro:gpu_lidar_2d
+        link_name="lidar_0_link"
+        sensor_name="gpu_lidar_0"
+        topic="${fleet_lidar0_gpu_raw_topic}"
+        samples="811"
+        min_angle="-0.7853981634"
+        max_angle="3.9269908170"
+        range_min="0.05"
+        range_max="25.0"
+        update_rate="${gpu_sub_rate_hz}"
+        range_noise_stddev="$(arg lidar_noise_std_m)"/>
+  </xacro:if>
+
+  <!-- Matte-black SO-ARM101 5-DOF follower arm + 1-DOF revolute jaw gripper + matte-black Orbbec Gemini 336
+       mounted on the side-arm gripper bracket (gemini336_side_arm), atop the rear grey 3D-printed pedestal. -->
+  <xacro:so_arm101
+      parent="base_link"
+      mount_xyz="${_arm_mount_xyz}"
+      mount_rpy="0 0 0"
+      enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
+      enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"
+      arm_actuated="$(arg enable_arm)"
+      gripper_actuated="$(arg enable_gripper)"
+      arm_init_pos_deg="${so101_init_deg}"
+      arm_cmd_topic="${fleet_arm_cmd_topic}"
+      arm_state_topic="${fleet_arm_state_topic}"
+      gripper_cmd_topic="${fleet_gripper_cmd_topic}"
+      gripper_state_topic="${fleet_gripper_state_topic}"
+      arm_noise_seed="$(arg arm_noise_seed)"
+      fleet_has_ns="${fleet_has_ns}"
+      wrist_camera_model="$(arg wrist_camera_model)"
+      wrist_camera_mount="$(arg wrist_camera_mount)"
+      wrist_d435_pitch_rad="$(arg wrist_d435_pitch_rad)"
+      wrist_d435_ns="${fleet_wrist_d435_ns}"
+      enable_d435_color="${en_d435_col}"
+      enable_d435_depth="$(arg enable_front_d455_depth)"
+      enable_d435_infra="$(arg enable_front_d455_infra)"
+      enable_d435_imu="$(arg enable_front_d455_imu)"
+      d435_depth_width="$(arg d455_depth_width)"
+      d435_depth_height="$(arg d455_depth_height)"
+      d435_depth_fps="$(arg d455_depth_fps)"
+      d435_color_width="${col_w}"
+      d435_color_height="${col_h}"
+      d435_color_fps="${col_fps}"
+      jaw_mu="$(arg so101_jaw_mu)"
+      arm_link_rgba="0.16 0.17 0.19 1.0"
+      wrist_cam_body_rgba="0.14 0.15 0.17 1.0"
+      wrist_cam_offset_xyz="$(arg wrist_cam_offset_xyz)"
+      wrist_cam_rpy="$(arg wrist_cam_rpy)"
+      gripper_joint_closed_rad="$(arg gripper_joint_closed_rad)"
+      gripper_joint_open_rad="$(arg gripper_joint_open_rad)"
+      gripper_finger_length_m="$(arg gripper_finger_length_m)"
+      gripper_init_rad="${grp_init_rad}"
+      color_distortion_k1="$(arg color_distortion_k1)"
+      color_distortion_k2="$(arg color_distortion_k2)"
+      color_distortion_k3="$(arg color_distortion_k3)"
+      color_distortion_p1="$(arg color_distortion_p1)"
+      color_distortion_p2="$(arg color_distortion_p2)"
+      color_distortion_center="$(arg color_distortion_center)"
+      ir_distortion_k1="$(arg ir_distortion_k1)"
+      ir_distortion_k2="$(arg ir_distortion_k2)"
+      ir_distortion_k3="$(arg ir_distortion_k3)"
+      ir_distortion_p1="$(arg ir_distortion_p1)"
+      ir_distortion_p2="$(arg ir_distortion_p2)"
+      ir_distortion_center="$(arg ir_distortion_center)"/>
+
+  <!-- Opt-in calibrated arm realism and analytic self-collision guard (pedestal + front TiM571 aware). -->
+  <xacro:if value="${_arm_custom_cfg and _arm_en}">
+    <gazebo>
+      <plugin filename="libGzs1ArmPlugin.so" name="gazebo_sim::Gzs1ArmPlugin">
+        <model_id>so_arm101</model_id>
+        <cmd_topic>${fleet_arm_cmd_topic}</cmd_topic>
+        <state_topic>${fleet_arm_state_topic}</state_topic>
+        <xacro:if value="${fleet_has_ns}">
+          <rng_seed>$(arg arm_noise_seed)</rng_seed>
+        </xacro:if>
+        <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>
+        <init_pos_deg>${so101_init_deg}</init_pos_deg>
+        <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
+        <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
+        <overtravel_deg>6.0</overtravel_deg>
+        <max_vel_deg_s>270.0 270.0 270.0 270.0 270.0</max_vel_deg_s>
+        <max_accel_deg_s2>360.0 360.0 360.0 360.0 360.0</max_accel_deg_s2>
+        <kp>${arm_kp_eff}</kp>
+        <use_torque_control>${'true' if arm_torque_on else 'false'}</use_torque_control>
+        <freewheel_when_disabled>${'true' if arm_freewheel_on else 'false'}</freewheel_when_disabled>
+        <torque_kp>12.0 18.0 14.0 8.0 5.0</torque_kp>
+        <torque_kd>0.45 0.85 0.45 0.20 0.12</torque_kd>
+        <torque_ki>36.0 54.0 42.0 24.0 15.0</torque_ki>
+        <max_effort_nm>2.94 2.94 2.94 2.94 2.94</max_effort_nm>
+        <joint_backlash_half_rad>${arm_backlash_rad}</joint_backlash_half_rad>
+        <joint_pos_noise_std_rad>${arm_pos_noise_rad}</joint_pos_noise_std_rad>
+        <joint_vel_noise_std_rad_s>${arm_vel_noise_rad_s}</joint_vel_noise_std_rad_s>
+        <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>
+        <enable_self_collision_guard>${'true' if arm_sc_guard_on else 'false'}</enable_self_collision_guard>
+        <self_collision_profile>tb3_pi_tim571_so101</self_collision_profile>
+        <self_collision_margin_m>${arm_sc_margin}</self_collision_margin_m>
+        <state_rate_hz>50.0</state_rate_hz>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${_arm_custom_cfg and _grp_en}">
+    <gazebo>
+      <plugin filename="libGzs1GripperPlugin.so" name="gazebo_sim::Gzs1GripperPlugin">
+        <kind>revolute_jaw</kind>
+        <cmd_topic>${fleet_gripper_cmd_topic}</cmd_topic>
+        <state_topic>${fleet_gripper_state_topic}</state_topic>
+        <primary_joint>gripper</primary_joint>
+        <joint_closed>$(arg gripper_joint_closed_rad)</joint_closed>
+        <joint_open>$(arg gripper_joint_open_rad)</joint_open>
+        <init_joint>${grp_init_rad}</init_joint>
+        <min_phys>$(arg gripper_joint_closed_rad)</min_phys>
+        <max_phys>$(arg gripper_joint_open_rad)</max_phys>
+        <max_speed_joint>3.0</max_speed_joint>
+        <max_effort_phys>${grp_max_eff}</max_effort_phys>
+        <kp>15.0</kp>
+        <kd>${grp_kd_eff}</kd>
+        <settling_eps_joint>0.015</settling_eps_joint>
+        <moving_vel_eps>0.03</moving_vel_eps>
+        <stall_pos_err_joint>0.06</stall_pos_err_joint>
+        <stall_vel_eps_joint>0.08</stall_vel_eps_joint>
+        <stall_min_gap_joint>0.05</stall_min_gap_joint>
+        <stall_effort_fraction>${grp_stall_frac}</stall_effort_fraction>
+        <stall_debounce_s>${grp_stall_deb}</stall_debounce_s>
+        <state_rate_hz>50.0</state_rate_hz>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${arm_imp_damp_on and _arm_en}">
+    <gazebo reference="shoulder_pan"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="shoulder_lift"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="elbow_flex"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="wrist_flex"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+    <gazebo reference="wrist_roll"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+  </xacro:if>
+  <xacro:if value="${arm_imp_damp_on and _grp_en}">
+    <gazebo reference="gripper"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
+  </xacro:if>
+
+  <!-- Opt-in front bumper contact sensor (sits cleanly outside tb3_base_chassis_col x in [-0.197, +0.0775]). -->
+  <xacro:bumper_contact
+      name="front_bumper"
+      parent="base_link"
+      xyz="0.083 0 0.054"
+      size_x="0.008"
+      size_y="0.250"
+      size_z="0.060"
+      topic="${fleet_bumper_contacts_topic}"
+      enable="$(arg enable_bumper_contact)"/>
+
+  <!-- Enable DART self-collision for arm-vs-chassis/pedestal/TiM571 contact while keeping base-adjacent links clear. -->
+  <gazebo>
+    <self_collide>true</self_collide>
+  </gazebo>
+  <gazebo reference="base_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="arm_pedestal_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="lidar_0_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="upper_arm_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="lower_arm_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="wrist_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="gripper_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="moving_jaw_so101_v1_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="wrist_d435_link"><self_collide>true</self_collide></gazebo>
+  <gazebo reference="arm_base_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="shoulder_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="left_wheel_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="right_wheel_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="caster_back_left_link"><self_collide>false</self_collide></gazebo>
+  <gazebo reference="caster_back_right_link"><self_collide>false</self_collide></gazebo>
+
+  <gazebo>
+    <plugin filename="libDiffDriveFidelityPlugin.so" name="gazebo_sim::DiffDriveFidelityPlugin">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <base_link>base_link</base_link>
+      <cmd_topic>${fleet_wheel_cmd_topic}</cmd_topic>
+      <state_topic>${fleet_wheel_state_topic}</state_topic>
+      <ground_truth_topic>${fleet_gt_topic}</ground_truth_topic>
+      <fault_topic>${fleet_wheel_fault_topic}</fault_topic>
+      <xacro:if value="${fleet_has_ns}">
+        <noise_seed>$(arg wheel_noise_seed)</noise_seed>
+        <reset_topic>${fleet_reset_topic}</reset_topic>
+      </xacro:if>
+      <wheel_radius_m>${wr}</wheel_radius_m>
+      <wheel_separation_m>${wb}</wheel_separation_m>
+      <max_wheel_speed_rad_s>7.88</max_wheel_speed_rad_s>
+      <accel_limit_rad_s2>20.0</accel_limit_rad_s2>
+      <decel_limit_rad_s2>25.0</decel_limit_rad_s2>
+      <tau_motor_s>0.03</tau_motor_s>
+      <deadband_rad_s>0.02</deadband_rad_s>
+      <bus_voltage_v>11.1</bus_voltage_v>
+      <state_rate_hz>50.0</state_rate_hz>
+      <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
+      <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>
+      <encoder_ticks_per_rev>${enc_ticks}</encoder_ticks_per_rev>
+      <delta_r_left>0.0</delta_r_left>
+      <delta_r_right>0.0</delta_r_right>
+      <effective_wheelbase_scale>1.0</effective_wheelbase_scale>
+      <slip_noise_lon_std>0.0</slip_noise_lon_std>
+      <slip_noise_yaw_std>0.0</slip_noise_yaw_std>
+      <use_torque_control>${'true' if torque_ctrl_on else 'false'}</use_torque_control>
+      <wheel_kp>${w_kp}</wheel_kp>
+      <wheel_ki>${w_ki}</wheel_ki>
+      <max_wheel_torque_nm>${w_max_tq}</max_wheel_torque_nm>
+      <wheel_drag_bias_left_nm>${w_drag_l}</wheel_drag_bias_left_nm>
+      <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
+    </plugin>
+
+    <xacro:if value="${lidar_be == 'swept'}">
+      <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
+        <link_name>lidar_0_link</link_name>
+        <sensor_id>0</sensor_id>
+        <topic>${fleet_lidar0_scan_topic}</topic>
+        <swept_topic>${fleet_lidar0_swept_topic}</swept_topic>
+        <fault_topic>${fleet_lidar_fault_topic}</fault_topic>
+        <ghost_topic>${fleet_lidar_ghost_topic}</ghost_topic>
+        <ghost_log_path>$(arg lidar_ghost_log_path)</ghost_log_path>
+        <xacro:if value="${fleet_has_ns}">
+          <reset_topic>${fleet_reset_topic}</reset_topic>
+          <marker_ns_prefix>${fleet_marker_ns_prefix}</marker_ns_prefix>
+          <noise_seed>$(arg lidar_0_noise_seed)</noise_seed>
+          <scan_phase_offset_ns>$(arg lidar_phase_offset_ns)</scan_phase_offset_ns>
+        </xacro:if>
+        <fov_min_deg>-45.0</fov_min_deg>
+        <fov_max_deg>225.0</fov_max_deg>
+        <num_beams>811</num_beams>
+        <scan_rate_hz>15.0</scan_rate_hz>
+        <sweep_direction>1</sweep_direction>
+        <min_range_m>0.05</min_range_m>
+        <max_range_m>25.0</max_range_m>
+        <range_noise_std_m>$(arg lidar_noise_std_m)</range_noise_std_m>
+        <range_noise_per_m>${lidar_noise_per_m}</range_noise_per_m>
+        <range_bias_rw_std>${lidar_bias_rw}</range_bias_rw_std>
+        <range_bias_corr_time_s>1200.0</range_bias_corr_time_s>
+        <heavy_tail_prob>$(arg lidar_heavy_tail_prob)</heavy_tail_prob>
+        <heavy_tail_std_m>0.012</heavy_tail_std_m>
+        <burst_dropout_prob>$(arg lidar_burst_dropout_prob)</burst_dropout_prob>
+        <burst_dropout_max_len>4</burst_dropout_max_len>
+        <edge_veiling_prob>$(arg lidar_edge_veiling_prob)</edge_veiling_prob>
+        <edge_jump_m>$(arg lidar_edge_jump_m)</edge_jump_m>
+        <baseline_dropout_prob>$(arg lidar_baseline_dropout_prob)</baseline_dropout_prob>
+        <low_remission_dropout_prob>$(arg lidar_low_remission_dropout_prob)</low_remission_dropout_prob>
+        <signal_dropout_s0>$(arg lidar_signal_dropout_s0)</signal_dropout_s0>
+        <signal_dropout_r_sat_m>$(arg lidar_signal_dropout_r_sat_m)</signal_dropout_r_sat_m>
+        <signal_dropout_slope>$(arg lidar_signal_dropout_slope)</signal_dropout_slope>
+        <signal_dropout_spatial_corr>$(arg lidar_signal_dropout_spatial_corr)</signal_dropout_spatial_corr>
+        <signal_dropout_rest_corr>$(arg lidar_signal_dropout_rest_corr)</signal_dropout_rest_corr>
+        <edge_stray_prob>$(arg lidar_edge_stray_prob)</edge_stray_prob>
+        <edge_stray_jump_m>$(arg lidar_edge_stray_jump_m)</edge_stray_jump_m>
+        <edge_stray_offset_min_m>$(arg lidar_edge_stray_offset_min_m)</edge_stray_offset_min_m>
+        <edge_stray_offset_max_m>$(arg lidar_edge_stray_offset_max_m)</edge_stray_offset_max_m>
+        <xacro:if value="${str(eff_lidar_0_edge_spot).lower() == 'true'}"><edge_spot_enabled>true</edge_spot_enabled></xacro:if>
+        <xacro:unless value="${str(eff_lidar_0_edge_spot).lower() == 'true'}"><edge_spot_enabled>false</edge_spot_enabled></xacro:unless>
+        <edge_spot_half_div_rad>$(arg lidar_edge_spot_half_div_rad)</edge_spot_half_div_rad>
+        <edge_spot_half_aperture_m>$(arg lidar_edge_spot_half_aperture_m)</edge_spot_half_aperture_m>
+        <edge_spot_jump_m>$(arg lidar_edge_spot_jump_m)</edge_spot_jump_m>
+        <edge_spot_u_cutoff>$(arg lidar_edge_spot_u_cutoff)</edge_spot_u_cutoff>
+        <edge_spot_peak_prob>$(arg lidar_edge_spot_peak_prob)</edge_spot_peak_prob>
+        <edge_spot_sigma_u>$(arg lidar_edge_spot_sigma_u)</edge_spot_sigma_u>
+        <edge_spot_temporal_corr>$(arg lidar_edge_spot_temporal_corr)</edge_spot_temporal_corr>
+        <edge_spot_val_temporal_corr>$(arg lidar_edge_spot_val_temporal_corr)</edge_spot_val_temporal_corr>
+        <edge_spot_short_prob_near>$(arg lidar_edge_spot_short_prob_near)</edge_spot_short_prob_near>
+        <edge_spot_short_walk_min_m>$(arg lidar_edge_spot_short_walk_min_m)</edge_spot_short_walk_min_m>
+        <edge_spot_short_walk_max_m>$(arg lidar_edge_spot_short_walk_max_m)</edge_spot_short_walk_max_m>
+        <edge_spot_refl_log_mean>$(arg lidar_edge_spot_refl_log_mean)</edge_spot_refl_log_mean>
+        <edge_spot_refl_log_std>$(arg lidar_edge_spot_refl_log_std)</edge_spot_refl_log_std>
+        <edge_spot_beam_corr>$(arg lidar_edge_spot_beam_corr)</edge_spot_beam_corr>
+        <edge_spot_val_beam_corr>$(arg lidar_edge_spot_val_beam_corr)</edge_spot_val_beam_corr>
+        <edge_spot_beam_corr_ratio_mid>$(arg lidar_edge_spot_beam_corr_ratio_mid)</edge_spot_beam_corr_ratio_mid>
+        <edge_spot_beam_corr_ratio_width>$(arg lidar_edge_spot_beam_corr_ratio_width)</edge_spot_beam_corr_ratio_width>
+        <edge_spot_range_power>$(arg lidar_edge_spot_range_power)</edge_spot_range_power>
+        <edge_spot_short_step_peak_m>$(arg lidar_edge_spot_short_step_peak_m)</edge_spot_short_step_peak_m>
+        <edge_spot_short_step_sigma_m>$(arg lidar_edge_spot_short_step_sigma_m)</edge_spot_short_step_sigma_m>
+        <edge_spot_short_motion_v_mps>$(arg lidar_edge_spot_short_motion_v_mps)</edge_spot_short_motion_v_mps>
+        <edge_spot_short_motion_w_radps>$(arg lidar_edge_spot_short_motion_w_radps)</edge_spot_short_motion_w_radps>
+        <edge_spot_stationary_prob_scale>$(arg lidar_edge_spot_stationary_prob_scale)</edge_spot_stationary_prob_scale>
+        <edge_spot_phasor_period_m>$(arg lidar_edge_spot_phasor_period_m)</edge_spot_phasor_period_m>
+        <edge_spot_phasor_phase_offset_rad>$(arg lidar_edge_spot_phasor_phase_offset_rad)</edge_spot_phasor_phase_offset_rad>
+        <edge_spot_phasor_mark_rssi_mean>$(arg lidar_edge_spot_phasor_mark_rssi_mean)</edge_spot_phasor_mark_rssi_mean>
+        <edge_spot_phasor_mark_rssi_std>$(arg lidar_edge_spot_phasor_mark_rssi_std)</edge_spot_phasor_mark_rssi_std>
+        <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
+        <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
+        <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
+        <multipath_behind_max_m>$(arg lidar_multipath_behind_max_m)</multipath_behind_max_m>
+        <multipath_intensity_scale>$(arg lidar_multipath_intensity_scale)</multipath_intensity_scale>
+        <short_echo_offset_m>$(arg lidar_short_echo_offset_m)</short_echo_offset_m>
+        <short_echo_offset_std_m>$(arg lidar_short_echo_offset_std_m)</short_echo_offset_std_m>
+        <short_echo_unit_offset_std_m>$(arg lidar_short_echo_unit_offset_std_m)</short_echo_unit_offset_std_m>
+        <short_echo_min_range_m>$(arg lidar_short_echo_min_range_m)</short_echo_min_range_m>
+        <short_echo_diffuse_prob>$(arg lidar_short_echo_diffuse_prob)</short_echo_diffuse_prob>
+        <short_echo_specular_prob>$(arg lidar_short_echo_specular_prob)</short_echo_specular_prob>
+        <short_echo_specular_half_deg>$(arg lidar_short_echo_specular_half_deg)</short_echo_specular_half_deg>
+        <short_echo_specular_slope_deg>$(arg lidar_short_echo_specular_slope_deg)</short_echo_specular_slope_deg>
+        <short_echo_specular_min_range_m>$(arg lidar_short_echo_specular_min_range_m)</short_echo_specular_min_range_m>
+        <short_echo_specular_max_range_m>$(arg lidar_short_echo_specular_max_range_m)</short_echo_specular_max_range_m>
+        <short_echo_spatial_corr>$(arg lidar_short_echo_spatial_corr)</short_echo_spatial_corr>
+        <short_echo_temporal_corr>$(arg lidar_short_echo_temporal_corr)</short_echo_temporal_corr>
+        <short_echo_intensity_scale>$(arg lidar_short_echo_intensity_scale)</short_echo_intensity_scale>
+        <period_jitter_std_s>$(arg lidar_period_jitter_std_s)</period_jitter_std_s>
+        <bounded_period_jitter>$(arg lidar_bounded_period_jitter)</bounded_period_jitter>
+        <beam_angle_jitter_rad>$(arg lidar_beam_angle_jitter_rad)</beam_angle_jitter_rad>
+        <bearing_scale_error>$(arg lidar_bearing_scale_error)</bearing_scale_error>
+        <beam_bearing_bias_deg>$(arg lidar_beam_bearing_bias_deg)</beam_bearing_bias_deg>
+        <grazing_noise_scale_m>$(arg lidar_grazing_noise_scale_m)</grazing_noise_scale_m>
+        <grazing_dropout_prob>$(arg lidar_grazing_dropout_prob)</grazing_dropout_prob>
+        <stray_clutter_prob>$(arg lidar_stray_clutter_prob)</stray_clutter_prob>
+        <stray_clutter_min_range_m>$(arg lidar_stray_clutter_min_range_m)</stray_clutter_min_range_m>
+        <stray_clutter_max_range_m>$(arg lidar_stray_clutter_max_range_m)</stray_clutter_max_range_m>
+        <physical_intensity_scaling>$(arg lidar_physical_intensity_scaling)</physical_intensity_scaling>
+        <intensity_cos_floor>$(arg lidar_intensity_cos_floor)</intensity_cos_floor>
+        <intensity_range_atten_k>$(arg lidar_intensity_range_atten_k)</intensity_range_atten_k>
+        <normal_intensity>$(arg lidar_normal_intensity)</normal_intensity>
+        <low_remission_intensity>$(arg lidar_low_remission_intensity)</low_remission_intensity>
+        <lone_ghost_rate_per_scan>$(arg lidar_lone_ghost_rate_per_scan)</lone_ghost_rate_per_scan>
+        <lone_ghost_min_range_m>$(arg lidar_lone_ghost_min_range_m)</lone_ghost_min_range_m>
+        <lone_ghost_max_range_m>$(arg lidar_lone_ghost_max_range_m)</lone_ghost_max_range_m>
+        <lone_ghost_min_bearing_deg>$(arg lidar_lone_ghost_min_bearing_deg)</lone_ghost_min_bearing_deg>
+        <lone_ghost_max_bearing_deg>$(arg lidar_lone_ghost_max_bearing_deg)</lone_ghost_max_bearing_deg>
+        <lone_ghost_min_sweeps>$(arg lidar_lone_ghost_min_sweeps)</lone_ghost_min_sweeps>
+        <lone_ghost_max_sweeps>$(arg lidar_lone_ghost_max_sweeps)</lone_ghost_max_sweeps>
+        <lone_ghost_open_clearance_m>$(arg lidar_lone_ghost_open_clearance_m)</lone_ghost_open_clearance_m>
+        <lone_ghost_intensity>$(arg lidar_lone_ghost_intensity)</lone_ghost_intensity>
+        <lone_ghost_world_anchored>$(arg lidar_lone_ghost_world_anchored)</lone_ghost_world_anchored>
+        <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
+        <low_remission_pattern>dark|black|rubber|mat</low_remission_pattern>
+        <xacro:if value="${bool(_eff_occ_pat)}">
+          <occlude_own_link_patterns>${_eff_occ_pat}</occlude_own_link_patterns>
+        </xacro:if>
+        <continuous_beam_interp>true</continuous_beam_interp>
+        <dropout_prob>0.0</dropout_prob>
+        <upside_down>false</upside_down>
+        <slices_per_rev>$(arg slices_per_rev)</slices_per_rev>
+      </plugin>
+    </xacro:if>
+  </gazebo>
+
+</robot>

@@ -420,6 +420,7 @@ class RealismPresetsTests(unittest.TestCase):
             "tb3_burger_omx",
             "tb3_pi_omx",
             "tb3_pi_so101",
+            "tb3_pi_tim571_so101",
         )
         expected_args = {
             "lidar_baseline_dropout_prob": "0.0",

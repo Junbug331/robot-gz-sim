@@ -96,7 +96,11 @@ def build_gzs1_link_bridge_node(
     wait_for_unpause = bool(sensor_opts.get("wait_for_unpause", False))
     target_rtf_val = sensor_opts.get("target_real_time_factor")
     target_rtf_bridge = float(target_rtf_val) if target_rtf_val is not None else (0.0 if use_sim_time_clock else 1.0)
-    lidar_rate_hz = float(kinematics.get("lidar_scan_rate_hz") or (15.0 if robot == "lifter_amr" else (9.895 if robot == "trolley_cart" else 5.0)))
+    lidar_rate_hz = float(
+        kinematics.get("lidar_scan_rate_hz")
+        or (kinematics.get("lidar_0") or {}).get("rate_hz")
+        or (15.0 if robot == "lifter_amr" else (9.895 if robot == "trolley_cart" else 5.0))
+    )
     lidar_nom_period_s = 1.0 / max(1.0, lidar_rate_hz)
     default_sim_clock_hz = 500.0 if (use_sim_time_clock and not lockstep_enabled) else 100.0
     sim_clock_rate_hz = float(sensor_opts.get("sim_clock_rate_hz") or default_sim_clock_hz)
@@ -503,12 +507,35 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("wrist_camera_model", default_value=""),
         DeclareLaunchArgument("wrist_camera_mount", default_value=""),
         DeclareLaunchArgument("wrist_d435_pitch_rad", default_value=""),
+        DeclareLaunchArgument("wrist_cam_offset_xyz", default_value=""),
+        DeclareLaunchArgument("wrist_cam_rpy", default_value=""),
+        DeclareLaunchArgument("color_distortion_k1", default_value=""),
+        DeclareLaunchArgument("color_distortion_k2", default_value=""),
+        DeclareLaunchArgument("color_distortion_k3", default_value=""),
+        DeclareLaunchArgument("color_distortion_p1", default_value=""),
+        DeclareLaunchArgument("color_distortion_p2", default_value=""),
+        DeclareLaunchArgument("color_distortion_center", default_value=""),
+        DeclareLaunchArgument("ir_distortion_k1", default_value=""),
+        DeclareLaunchArgument("ir_distortion_k2", default_value=""),
+        DeclareLaunchArgument("ir_distortion_k3", default_value=""),
+        DeclareLaunchArgument("ir_distortion_p1", default_value=""),
+        DeclareLaunchArgument("ir_distortion_p2", default_value=""),
+        DeclareLaunchArgument("ir_distortion_center", default_value=""),
+        DeclareLaunchArgument("pedestal_height_m", default_value=""),
         DeclareLaunchArgument("arm_mount_preset", default_value=""),
         DeclareLaunchArgument("arm_mount_xyz", default_value=""),
         DeclareLaunchArgument("lidar_mount_xyz", default_value=""),
+        DeclareLaunchArgument("lidar_mount_yaw_rad", default_value=""),
+        DeclareLaunchArgument("gripper_joint_closed_rad", default_value=""),
+        DeclareLaunchArgument("gripper_joint_open_rad", default_value=""),
+        DeclareLaunchArgument("gripper_finger_length_m", default_value=""),
         DeclareLaunchArgument("arm_init_pose", default_value=""),
         DeclareLaunchArgument("arm_realism_preset", default_value=""),
         DeclareLaunchArgument("arm_use_torque_control", default_value=""),
+        DeclareLaunchArgument("arm_freewheel_when_disabled", default_value=""),
+        DeclareLaunchArgument("arm_joint_backlash_half_rad", default_value=""),
+        DeclareLaunchArgument("arm_joint_pos_noise_std_rad", default_value=""),
+        DeclareLaunchArgument("gripper_max_effort_phys", default_value=""),
         DeclareLaunchArgument("so101_jaw_mu", default_value=""),
         DeclareLaunchArgument("enable_self_collision_guard", default_value=""),
         DeclareLaunchArgument("camera_env_texture_size", default_value=""),

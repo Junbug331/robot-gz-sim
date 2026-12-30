@@ -122,6 +122,30 @@ TEST(ArmSelfCollisionGuardTest, Tb3SoArm101PosesClearAndFoldDetected)
     EXPECT_LT(res.min_clearance_m, 0.0);
 }
 
+TEST(ArmSelfCollisionGuardTest, Tb3Tim571SoArm101PosesClearAndFoldDetected)
+{
+    ArmSelfCollisionGuard guard;
+    guard.configureByName("tb3_pi_tim571_so101", 0.002);
+    EXPECT_EQ(guard.profile(), ArmCollisionProfile::SoArm101OnWafflePiTim571);
+
+    ArmSelfCollisionResult res{};
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -35, 35, 0, 0}), res))
+        << "ready: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -55, 60, 30, 0}), res))
+        << "stowed: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, 35, -35, 0, 0}), res))
+        << "reach: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -15, 40, -25, -90}), res))
+        << "gemini_ready: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -86, 86, -86, 0}), res))
+        << "photo_upright: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+
+    // Folding forward down into the front TiM571/chassis must be detected.
+    EXPECT_FALSE(guard.checkJointPositions(degVec({0, 85, 60, 30, 0}), res));
+    EXPECT_TRUE(res.collision);
+    EXPECT_LT(res.min_clearance_m, 0.0);
+}
+
 TEST(ArmSelfCollisionGuardTest, PhysicalContactBlockLatchesProtectiveStopViaFollowingError)
 {
     // Simulate arm_amr moving from home toward chassis fold [0, +60, 0, 0, 0, 0]:

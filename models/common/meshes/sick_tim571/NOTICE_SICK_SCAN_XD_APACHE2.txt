@@ -1,0 +1,5 @@
+Official SICK TiM5xx 3D STL CAD mesh (sick_tim_5xx.stl) sourced from
+SICKAG/sick_scan_xd (branch: develop, meshes/sick_tim_5xx.stl).
+
+License: Apache License 2.0
+Source: https://github.com/SICKAG/sick_scan_xd/blob/develop/LICENSE

@@ -56,6 +56,7 @@ class TestModelCapabilitiesNoHardcoding(unittest.TestCase):
             "generic_diff_drive": (False, False, 720, 1, 0.05, ""),
             "tb3_pi_omx": (False, True, 360, 1, 0.16, ""),
             "tb3_pi_so101": (False, True, 360, 1, 0.16, ""),
+            "tb3_pi_tim571_so101": (False, True, 811, 1, 0.05, ""),
             "tb3_burger_omx": (False, True, 360, 1, 0.16, ""),
         }
         for robot, (can_lift, gpu_only, beams, sweep_dir, min_r, lift_topic) in expected.items():

@@ -1,0 +1,105 @@
+model_schema_version: 1
+model: tb3_pi_tim571_so101
+kind: mobile_manipulator
+capabilities:
+  can_lift_deck: false
+  has_arm: true
+  has_gripper: true
+  gpu_only_depth: true
+# NOMINAL hardware parameters (visual estimates from prototype photos until caliper-measured;
+# every item below is an overridable xacro/launch arg in tb3_pi_tim571_so101.urdf.xacro).
+nominal_parameters:
+  pedestal_height_m: 0.080
+  arm_mount_xyz_m: [-0.135, 0.0, 0.181]
+  shoulder_pan_in_base_xyz_m: [-0.0962, 0.0, 0.2434]
+  lidar_mount_xyz_m: [0.042, 0.0, 0.166]
+  lidar_mount_yaw_rad: -1.57079632679
+  wrist_camera_mount: gemini336_side_arm
+  wrist_cam_offset_xyz_m: [-0.0310, 0.0966, -0.0174]
+  wrist_cam_rpy_rad: [-3.14159265359, 0.52359877560, -1.57079632679]
+  gripper_joint_closed_rad: -0.174533
+  gripper_joint_open_rad: 1.74533
+  gripper_finger_length_m: 0.0981274
+arm:
+  model: so_arm101
+  wire_model_id: so_arm101
+  dof: 5
+  gripper_kind: revolute_jaw
+  gripper_min_phys_rad: -0.174533
+  gripper_max_phys_rad: 1.74533
+geometry:
+  wheel_base_m: 0.288
+  wheel_radius_m: 0.033
+  gear_ratio: 1.0
+  chassis_length_m: 0.281
+  chassis_width_m: 0.306
+  chassis_height_m: 0.189
+limits:
+  max_wheel_speed_rad_s: 7.88
+  default_stop_decel_rad_s2: 25.0
+  max_watchdog_stop_s: 0.515
+sensors:
+  lidar_0:
+    model: sick_tim571
+    upside_down: false
+    fov_deg: 270.0
+    angular_resolution_deg: 0.3333
+    rate_hz: 15.0
+    beams: 811
+    sweep_direction: 1
+    min_range_m: 0.05
+    max_range_m: 25.0
+    range_noise_std_m: 0.003
+    range_noise_per_m: 0.0004
+    range_bias_rw_std: 0.000018
+    range_bias_corr_time_s: 1200.0
+    # NOMINAL: upright on top Waffle Plate front edge, SICK front (+Y_lidar, +90 deg) rotated
+    # by -90 deg so the [-45, +225] deg scan covers [-135, +135] deg centered on +X_base.
+    mount_xyz_m: [0.042, 0.0, 0.166]
+    mount_yaw_rad: -1.57079632679
+  imu:
+    model: opencr_icm20648
+    rate_hz: 48.3
+    stamp_latency_s: 0.010
+    mount_xyz_m: [0.0, 0.0, 0.078]
+    mount_rpy_rad: [0.0, 0.0, 0.0]
+  front_depth:
+    model: orbbec_gemini_336
+    swappable_models: [orbbec_gemini_336, realsense_d435]
+    ros_ns: wrist_d435
+    topic: /depth_0/image
+    baseline_m: 0.050
+    t_color_from_depth_opt_m: [-0.014005, 0.000005, -0.001663]
+    min_depth_m: 0.10
+    max_depth_m: 20.0
+    rate_hz: 30.0
+    mount_parent_link: gripper_link
+    # NOMINAL: gemini336_side_arm bracket on +Y_gripper side (housing center (-0.006, +0.106, -0.012) m, 60 deg inward tilt looking down at the gripper jaws).
+    mount_xyz_m: [-0.0310, 0.0966, -0.0174]
+    mount_rpy_rad: [-3.14159265359, 0.52359877560, -1.57079632679]
+  camera_0:
+    sensor_id: 0
+    device_id: 0
+    topic: /wrist_d435/color/image_raw
+    nominal_exposure_absolute: 157
+meshes:
+  - ../common/meshes/turtlebot3/waffle_pi_base.stl
+  - ../common/meshes/turtlebot3/left_tire.stl
+  - ../common/meshes/turtlebot3/right_tire.stl
+  - ../common/meshes/sick_tim571/sick_tim_5xx.stl
+  - ../common/meshes/realsense/d435_housing.stl
+  - ../common/meshes/realsense/d435_optics.stl
+  - ../common/meshes/orbbec/gemini_336_housing.stl
+  - ../common/meshes/so101/base_motor_holder_so101_v1.stl
+  - ../common/meshes/so101/base_so101_v2.stl
+  - ../common/meshes/so101/motor_holder_so101_base_v1.stl
+  - ../common/meshes/so101/motor_holder_so101_wrist_v1.stl
+  - ../common/meshes/so101/moving_jaw_so101_v1.stl
+  - ../common/meshes/so101/rotation_pitch_so101_v1.stl
+  - ../common/meshes/so101/sts3215_03a_no_horn_v1.stl
+  - ../common/meshes/so101/sts3215_03a_v1.stl
+  - ../common/meshes/so101/under_arm_so101_v1.stl
+  - ../common/meshes/so101/upper_arm_so101_v1.stl
+  - ../common/meshes/so101/waveshare_mounting_plate_so101_v2.stl
+  - ../common/meshes/so101/wrist_roll_follower_so101_v1.stl
+  - ../common/meshes/so101/wrist_roll_pitch_so101_v2.stl

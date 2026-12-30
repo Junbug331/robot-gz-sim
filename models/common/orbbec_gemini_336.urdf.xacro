@@ -55,7 +55,20 @@
       cpu_depth_rows:=48
       cpu_depth_vfov_deg:=65.0
       cpu_depth_noise_std_m:=0.0
-      cpu_depth_rng_seed:=101">
+      cpu_depth_rng_seed:=101
+      body_rgba:='0.82 0.84 0.87 1.0'
+      color_distortion_k1:=0.0
+      color_distortion_k2:=0.0
+      color_distortion_k3:=0.0
+      color_distortion_p1:=0.0
+      color_distortion_p2:=0.0
+      color_distortion_center:='0.5 0.5'
+      ir_distortion_k1:=0.0
+      ir_distortion_k2:=0.0
+      ir_distortion_k3:=0.0
+      ir_distortion_p1:=0.0
+      ir_distortion_p2:=0.0
+      ir_distortion_center:='0.5 0.5'">
 
     <xacro:property name="_rlink" value="${name + '_link' if root_link == '__default__' else root_link}"/>
     <xacro:property name="_rjoint" value="${name + '_joint' if root_joint == '__default__' else root_joint}"/>
@@ -84,6 +97,8 @@
     <xacro:property name="_en_gz_depth_noise" value="${str(enable_gz_depth_noise).lower() == 'true'}"/>
     <xacro:property name="_en_cpu_depth_plugin" value="${str(enable_cpu_depth_plugin).lower() == 'true'}"/>
     <xacro:property name="_cpu_depth_topic" value="${_ns + '/depth/image' if cpu_depth_topic == '__default__' else cpu_depth_topic}"/>
+    <xacro:property name="_g336_has_color_dist" value="${float(color_distortion_k1) != 0.0 or float(color_distortion_k2) != 0.0 or float(color_distortion_k3) != 0.0 or float(color_distortion_p1) != 0.0 or float(color_distortion_p2) != 0.0}"/>
+    <xacro:property name="_g336_has_ir_dist" value="${float(ir_distortion_k1) != 0.0 or float(ir_distortion_k2) != 0.0 or float(ir_distortion_k3) != 0.0 or float(ir_distortion_p1) != 0.0 or float(ir_distortion_p2) != 0.0}"/>
 
     <link name="${_rlink}">
       <inertial>
@@ -94,7 +109,7 @@
       <visual name="${name}_body">
         <origin xyz="-0.01587 -0.025 -0.0125" rpy="0 0 0"/>
         <geometry><mesh filename="${g336_common_mesh_root}/orbbec/gemini_336_housing.stl"/></geometry>
-        <material name="g336_aluminum"><color rgba="0.82 0.84 0.87 1.0"/></material>
+        <material name="g336_aluminum"><color rgba="${body_rgba}"/></material>
       </visual>
       <visual name="${name}_glass">
         <origin xyz="0.0043 -0.025 0.0" rpy="0 0 0"/>
@@ -227,6 +242,16 @@
               <near>0.03</near>
               <far>25.0</far>
             </clip>
+            <xacro:if value="${_g336_has_color_dist}">
+              <distortion>
+                <k1>${color_distortion_k1}</k1>
+                <k2>${color_distortion_k2}</k2>
+                <k3>${color_distortion_k3}</k3>
+                <p1>${color_distortion_p1}</p1>
+                <p2>${color_distortion_p2}</p2>
+                <center>${color_distortion_center}</center>
+              </distortion>
+            </xacro:if>
             <noise>
               <type>gaussian</type>
               <mean>0.0</mean>
@@ -315,6 +340,16 @@
               <format>L_INT8</format>
             </image>
             <clip><near>0.03</near><far>25.0</far></clip>
+            <xacro:if value="${_g336_has_ir_dist}">
+              <distortion>
+                <k1>${ir_distortion_k1}</k1>
+                <k2>${ir_distortion_k2}</k2>
+                <k3>${ir_distortion_k3}</k3>
+                <p1>${ir_distortion_p1}</p1>
+                <p2>${ir_distortion_p2}</p2>
+                <center>${ir_distortion_center}</center>
+              </distortion>
+            </xacro:if>
             <noise><type>gaussian</type><mean>0.0</mean><stddev>${infra_noise_stddev}</stddev></noise>
           </camera>
         </sensor>
@@ -340,6 +375,16 @@
               <format>L_INT8</format>
             </image>
             <clip><near>0.03</near><far>25.0</far></clip>
+            <xacro:if value="${_g336_has_ir_dist}">
+              <distortion>
+                <k1>${ir_distortion_k1}</k1>
+                <k2>${ir_distortion_k2}</k2>
+                <k3>${ir_distortion_k3}</k3>
+                <p1>${ir_distortion_p1}</p1>
+                <p2>${ir_distortion_p2}</p2>
+                <center>${ir_distortion_center}</center>
+              </distortion>
+            </xacro:if>
             <noise><type>gaussian</type><mean>0.0</mean><stddev>${infra_noise_stddev}</stddev></noise>
           </camera>
         </sensor>

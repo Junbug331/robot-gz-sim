@@ -22,6 +22,7 @@ enum class ArmCollisionProfile
     OpenManipXOnBurger,
     OpenManipXOnWafflePi,
     SoArm101OnWafflePi,
+    SoArm101OnWafflePiTim571,
 };
 
 struct ArmSelfCollisionResult
@@ -411,6 +412,8 @@ public:
             configure(ArmCollisionProfile::OpenManipXOnWafflePi, margin_m);
         else if (name == "so_arm101" || name == "tb3_pi_so101")
             configure(ArmCollisionProfile::SoArm101OnWafflePi, margin_m);
+        else if (name == "tb3_pi_tim571_so101")
+            configure(ArmCollisionProfile::SoArm101OnWafflePiTim571, margin_m);
         else
             configure(ArmCollisionProfile::None, margin_m);
     }
@@ -442,6 +445,8 @@ public:
             return checkOmx(q_rad, /*is_burger=*/false, out);
         case ArmCollisionProfile::SoArm101OnWafflePi:
             return checkSoArm101(q_rad, out);
+        case ArmCollisionProfile::SoArm101OnWafflePiTim571:
+            return checkSoArm101Tim571(q_rad, out);
         case ArmCollisionProfile::None:
             return true;
         }
@@ -586,6 +591,56 @@ private:
         };
         const std::vector<BaseVerticalCylinder> static_cyls = {
             {"lidar_0_link", base_t_lidar.x, base_t_lidar.y, base_t_lidar.z, base_t_lidar.z + 0.0090, 0.0320},
+        };
+
+        const std::vector<BaseCapsule> arm_capsules = {
+            {"upper_arm_link", 2, base_T_upper.transformPoint({-0.020, -0.005, 0.018}),
+             base_T_upper.transformPoint({-0.108, -0.005, 0.018}), 0.018},
+            {"lower_arm_link", 3, base_T_lower.transformPoint({-0.022, 0.004, 0.018}),
+             base_T_lower.transformPoint({-0.122, 0.004, 0.018}), 0.018},
+            {"wrist_link", 4, base_T_wrist.transformPoint({0.0, -0.026, 0.024}),
+             base_T_wrist.transformPoint({0.0, -0.046, 0.024}), 0.020},
+            {"gripper_link", 5, base_T_gripper.transformPoint({-0.006, 0.0, -0.022}),
+             base_T_gripper.transformPoint({-0.012, 0.0, -0.088}), 0.016},
+        };
+
+        out = evaluateScene(arm_capsules, static_aabbs, static_cyls, margin_m_);
+        return !out.collision;
+    }
+
+    bool checkSoArm101Tim571(const std::vector<double> &q_rad, ArmSelfCollisionResult &out) const
+    {
+        using namespace arm_col_detail;
+        if (q_rad.size() != 5u) return true;
+        constexpr double kPi     = 3.141592653590;
+        constexpr double kHalfPi = 1.570796326795;
+
+        // Matches models/tb3_pi_tim571_so101/tb3_pi_tim571_so101.urdf.xacro NOMINAL pedestal & TiM571 mounts.
+        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.135, 0.0, 0.181, 0.0, 0.0, 0.0);
+        const Se3 base_T_shoulder = base_T_armbase *
+                                    Se3::fromXyzRpy(0.0388353, -8.97657e-9, 0.0624, kPi, 0.0, -kPi) *
+                                    Se3::rotZ(q_rad[0]);
+        const Se3 base_T_upper = base_T_shoulder *
+                                 Se3::fromXyzRpy(-0.0303992, -0.0182778, -0.0542, -kHalfPi, -kHalfPi, 0.0) *
+                                 Se3::rotZ(q_rad[1]);
+        const Se3 base_T_lower = base_T_upper * Se3::fromXyzRpy(-0.11257, -0.028, 0.0, 0.0, 0.0, kHalfPi) *
+                                 Se3::rotZ(q_rad[2]);
+        const Se3 base_T_wrist = base_T_lower * Se3::fromXyzRpy(-0.1349, 0.0052, 0.0, 0.0, 0.0, -kHalfPi) *
+                                 Se3::rotZ(q_rad[3]);
+        const Se3 base_T_gripper = base_T_wrist *
+                                   Se3::fromXyzRpy(0.0, -0.0611, 0.0181, kHalfPi, 0.0486795, kPi) *
+                                   Se3::rotZ(q_rad[4]);
+
+        const Vec3 base_t_lidar = {0.042, 0.0, 0.166};
+        const std::vector<BaseAabb> static_aabbs = {
+            {"base_link", {-0.1970, -0.1395, 0.0052}, {0.0775, 0.1395, 0.1020}},
+            {"base_link", {0.0460, -0.0135, 0.1020}, {0.0775, 0.0135, 0.1040}},
+            {"base_link", {0.0695, -0.0135, 0.1040}, {0.0775, 0.0135, 0.1190}},
+            {"arm_pedestal_link", {-0.1670, -0.0570, 0.1010}, {-0.0730, 0.0570, 0.1810}},
+            {"lidar_0_link", base_t_lidar + Vec3{-0.0300, -0.0300, -0.0630}, base_t_lidar + Vec3{0.0300, 0.0300, -0.0190}},
+        };
+        const std::vector<BaseVerticalCylinder> static_cyls = {
+            {"lidar_0_link", base_t_lidar.x, base_t_lidar.y, base_t_lidar.z - 0.0190, base_t_lidar.z + 0.0230, 0.0290},
         };
 
         const std::vector<BaseCapsule> arm_capsules = {

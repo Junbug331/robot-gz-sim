@@ -24,7 +24,20 @@
       depth_fps:=30
       color_width:=640
       color_height:=480
-      color_fps:=30">
+      color_fps:=30
+      body_rgba:='0.82 0.84 0.87 1.0'
+      color_distortion_k1:=0.0
+      color_distortion_k2:=0.0
+      color_distortion_k3:=0.0
+      color_distortion_p1:=0.0
+      color_distortion_p2:=0.0
+      color_distortion_center:='0.5 0.5'
+      ir_distortion_k1:=0.0
+      ir_distortion_k2:=0.0
+      ir_distortion_k3:=0.0
+      ir_distortion_p1:=0.0
+      ir_distortion_p2:=0.0
+      ir_distortion_center:='0.5 0.5'">
 
     <xacro:property name="_wcam_tok" value="${str(camera_model).strip().lower()}"/>
     <xacro:property name="_wcam_use_g336" value="${_wcam_tok in ('orbbec_gemini_336', 'gemini_336', 'gemini336')}"/>
@@ -49,7 +62,20 @@
           depth_clip_far_m="20.0"
           color_width="${color_width}"
           color_height="${color_height}"
-          color_fps="${color_fps}"/>
+          color_fps="${color_fps}"
+          body_rgba="${body_rgba}"
+          color_distortion_k1="${color_distortion_k1}"
+          color_distortion_k2="${color_distortion_k2}"
+          color_distortion_k3="${color_distortion_k3}"
+          color_distortion_p1="${color_distortion_p1}"
+          color_distortion_p2="${color_distortion_p2}"
+          color_distortion_center="${color_distortion_center}"
+          ir_distortion_k1="${ir_distortion_k1}"
+          ir_distortion_k2="${ir_distortion_k2}"
+          ir_distortion_k3="${ir_distortion_k3}"
+          ir_distortion_p1="${ir_distortion_p1}"
+          ir_distortion_p2="${ir_distortion_p2}"
+          ir_distortion_center="${ir_distortion_center}"/>
     </xacro:if>
     <xacro:unless value="${_wcam_use_g336}">
       <xacro:realsense_d435

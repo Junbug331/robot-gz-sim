@@ -335,7 +335,7 @@ inline std::vector<std::string> defaultYieldRobotModelNames()
         "generic_diff_drive","ulamr_a600_vesc",   "smart_cart",     "kt_cart",
         "leadshine2",        "leadshine3",        "arm_amr",        "dual_lidar_amr",
         "compact_amr_wb474", "compact_amr_wb461", "tb3_burger_omx", "tb3_pi_omx",
-        "tb3_pi_so101",
+        "tb3_pi_so101",      "tb3_pi_tim571_so101",
     };
 }
 

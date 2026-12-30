@@ -38,7 +38,27 @@
       d435_color_width:=640
       d435_color_height:=480
       d435_color_fps:=30
-      jaw_mu:=1.8">
+      jaw_mu:=1.8
+      arm_link_rgba:='1.0 0.82 0.12 1.0'
+      wrist_cam_body_rgba:='0.82 0.84 0.87 1.0'
+      wrist_cam_offset_xyz:=''
+      wrist_cam_rpy:=''
+      gripper_joint_closed_rad:='-0.174533'
+      gripper_joint_open_rad:='1.74533'
+      gripper_finger_length_m:='0.0981274'
+      gripper_init_rad:='1.20'
+      color_distortion_k1:=0.0
+      color_distortion_k2:=0.0
+      color_distortion_k3:=0.0
+      color_distortion_p1:=0.0
+      color_distortion_p2:=0.0
+      color_distortion_center:='0.5 0.5'
+      ir_distortion_k1:=0.0
+      ir_distortion_k2:=0.0
+      ir_distortion_k3:=0.0
+      ir_distortion_p1:=0.0
+      ir_distortion_p2:=0.0
+      ir_distortion_center:='0.5 0.5'">
 
     <xacro:property name="_so_en_arm" value="${str(enable_arm).lower() == 'true'}"/>
     <xacro:property name="_so_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
@@ -60,7 +80,7 @@
       <visual name="so101_base_motor_holder">
         <origin xyz="-0.00636471 -9.94414e-05 -0.0024" rpy="1.57079632679 0 1.57079632679"/>
         <geometry><mesh filename="${so101_mesh_root}/base_motor_holder_so101_v1.stl"/></geometry>
-        <material name="so101_3d_printed"><color rgba="1.0 0.82 0.12 1.0"/></material>
+        <material name="so101_3d_printed"><color rgba="${arm_link_rgba}"/></material>
       </visual>
       <visual name="so101_base_body">
         <origin xyz="-0.00636471 -8.97657e-09 -0.0024" rpy="1.57079632679 0 1.57079632679"/>
@@ -347,7 +367,7 @@
     <joint name="gripper_frame_joint" type="fixed">
       <parent link="gripper_link"/>
       <child link="gripper_frame_link"/>
-      <origin xyz="-0.0079 -0.000218121 -0.0981274" rpy="0 3.14159265359 0"/>
+      <origin xyz="-0.0079 -0.000218121 ${-float(gripper_finger_length_m)}" rpy="0 3.14159265359 0"/>
     </joint>
 
     <!-- Moving revolute jaw: reflected STS3215 1:345 gearbox armature I_zz=0.002 kg*m^2 ensures
@@ -388,7 +408,7 @@
         <child link="moving_jaw_so101_v1_link"/>
         <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 0 0"/>
         <axis xyz="0 0 1"/>
-        <limit lower="-0.174533" upper="1.74533" effort="2.94" velocity="4.71"/>
+        <limit lower="${gripper_joint_closed_rad}" upper="${gripper_joint_open_rad}" effort="2.94" velocity="4.71"/>
         <dynamics damping="0.06" friction="0.01"/>
       </joint>
     </xacro:if>
@@ -396,7 +416,7 @@
       <joint name="gripper" type="fixed">
         <parent link="gripper_link"/>
         <child link="moving_jaw_so101_v1_link"/>
-        <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 -1.20 0"/>
+        <origin xyz="0.0202 0.0188 -0.0234" rpy="1.57079632679 ${'-1.20' if str(gripper_init_rad) == '1.20' else str(-float(gripper_init_rad))} 0"/>
       </joint>
       <gazebo reference="gripper"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
     </xacro:unless>
@@ -409,7 +429,37 @@
 
     <xacro:property name="_so_cam_mount" value="${str(wrist_camera_mount).strip().lower()}"/>
     <xacro:property name="_so_is_riser" value="${_so_cam_mount == 'gemini336_riser'}"/>
+    <xacro:property name="_so_is_side_arm" value="${_so_cam_mount == 'gemini336_side_arm'}"/>
     <xacro:property name="_so_is_gemini_cam" value="${str(wrist_camera_model).strip().lower() in ('orbbec_gemini_336', 'gemini_336', 'gemini336')}"/>
+    <xacro:property name="_so_ov_cam_xyz" value="${str(wrist_cam_offset_xyz).strip()}"/>
+    <xacro:property name="_so_ov_cam_rpy" value="${str(wrist_cam_rpy).strip()}"/>
+    <!-- Side-arm gripper bracket (gemini336_side_arm, NOMINAL): bolted with 2 M2 screws to the +Y_gripper
+         side of gripper_link, extending laterally ~20 mm then angling ~27 deg along a dog-leg stalk
+         to a bottom-mounted L-cradle holding the Gemini 336 housing centered at (-0.006, +0.106, -0.012) m.
+         Camera looks inward along -Y_gripper and toward fingertips (-Z_gripper) at 60 deg from -Z_gripper
+         (optical axis hits gripper centerline y=0 at z=-73.2 mm, middle of the jaws, so when the arm reaches
+         out at wrist_roll=-90 deg the camera looks down 60 deg directly at the gripper and grasp zone). -->
+    <xacro:property name="_so_side_tilt" value="${1.0471975512 + float(wrist_d435_pitch_rad)}"/>
+    <xacro:property name="_so_side_sin_t" value="${sin(_so_side_tilt)}"/>
+    <xacro:property name="_so_side_cos_t" value="${cos(_so_side_tilt)}"/>
+    <xacro:property name="_so_side_cx" value="-0.006"/>
+    <xacro:property name="_so_side_cy" value="0.106"/>
+    <xacro:property name="_so_side_cz" value="-0.012"/>
+    <xacro:property name="_so_side_cam_x" value="${_so_side_cx - (0.0250 if _so_is_gemini_cam else 0.0)}"/>
+    <xacro:property name="_so_side_cam_y" value="${_so_side_cy - 0.0108 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_cam_z" value="${_so_side_cz - 0.0108 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_cam_xyz" value="${_so_ov_cam_xyz if _so_ov_cam_xyz else (str(_so_side_cam_x) + ' ' + str(_so_side_cam_y) + ' ' + str(_so_side_cam_z))}"/>
+    <xacro:property name="_so_side_cam_rpy" value="${_so_ov_cam_rpy if _so_ov_cam_rpy else ('-3.14159265359 ' + str(1.57079632679 - _so_side_tilt) + ' -1.57079632679')}"/>
+    <xacro:property name="_so_side_bot_y" value="${_so_side_cy - 0.0155 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_bot_z" value="${_so_side_cz + 0.0155 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_bot_col_y" value="${_so_side_cy - 0.0168 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_bot_col_z" value="${_so_side_cz + 0.0168 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_back_y" value="${_so_side_cy + 0.0180 * _so_side_sin_t - 0.0055 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_back_z" value="${_so_side_cz + 0.0180 * _so_side_cos_t + 0.0055 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_dy" value="${_so_side_bot_y - 0.046}"/>
+    <xacro:property name="_so_side_dz" value="${_so_side_bot_z + 0.025}"/>
+    <xacro:property name="_so_side_stalk_len" value="${sqrt(_so_side_dy * _so_side_dy + _so_side_dz * _so_side_dz)}"/>
+    <xacro:property name="_so_side_stalk_rx" value="${atan2(_so_side_dz, _so_side_dy)}"/>
     <!-- Real riser bracket (arm_cam_pic4..pic7): bolted to the -X back face of the fixed jaw,
          extending out along -X and swept back along +Z behind the wrist, holding the Gemini 336
          centered in Y (long 90 mm axis along Y_gripper), optical axis tilted 28 deg from -Z toward +X. -->
@@ -505,10 +555,122 @@
           depth_fps="${d435_depth_fps}"
           color_width="${d435_color_width}"
           color_height="${d435_color_height}"
-          color_fps="${d435_color_fps}"/>
+          color_fps="${d435_color_fps}"
+          body_rgba="${wrist_cam_body_rgba}"
+          color_distortion_k1="${color_distortion_k1}"
+          color_distortion_k2="${color_distortion_k2}"
+          color_distortion_k3="${color_distortion_k3}"
+          color_distortion_p1="${color_distortion_p1}"
+          color_distortion_p2="${color_distortion_p2}"
+          color_distortion_center="${color_distortion_center}"
+          ir_distortion_k1="${ir_distortion_k1}"
+          ir_distortion_k2="${ir_distortion_k2}"
+          ir_distortion_k3="${ir_distortion_k3}"
+          ir_distortion_p1="${ir_distortion_p1}"
+          ir_distortion_p2="${ir_distortion_p2}"
+          ir_distortion_center="${ir_distortion_center}"/>
     </xacro:if>
 
-    <xacro:unless value="${_so_is_riser}">
+    <xacro:if value="${_so_is_side_arm}">
+      <!-- Matte-black 3D-printed side-arm bracket bolted to the +Y_gripper housing face of gripper_link,
+           lumped rigidly into gripper_link (no preserveFixedJoint) for DART stability. -->
+      <link name="wrist_camera_side_arm_link">
+        <inertial>
+          <origin xyz="-0.006 0.072 0.002" rpy="0 0 0"/>
+          <mass value="0.028"/>
+          <inertia ixx="2.8e-5" ixy="0.0" ixz="0.0" iyy="1.2e-5" iyz="0.0" izz="2.6e-5"/>
+        </inertial>
+        <visual name="wrist_camera_side_clamp_vis">
+          <origin xyz="-0.006 0.028 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.028 0.008 0.024"/></geometry>
+          <material name="so101_side_arm_black"><color rgba="0.14 0.15 0.17 1.0"/></material>
+        </visual>
+        <visual name="wrist_camera_side_bolt_a_vis">
+          <origin xyz="-0.012 0.0325 -0.025" rpy="1.57079632679 0 0"/>
+          <geometry><cylinder radius="0.0022" length="0.002"/></geometry>
+          <material name="so101_side_arm_bolt"><color rgba="0.82 0.84 0.87 1.0"/></material>
+        </visual>
+        <visual name="wrist_camera_side_bolt_b_vis">
+          <origin xyz="0.000 0.0325 -0.025" rpy="1.57079632679 0 0"/>
+          <geometry><cylinder radius="0.0022" length="0.002"/></geometry>
+          <material name="so101_side_arm_bolt"/>
+        </visual>
+        <visual name="wrist_camera_side_inner_arm_vis">
+          <origin xyz="-0.006 0.039 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.018 0.018 0.012"/></geometry>
+          <material name="so101_side_arm_black"/>
+        </visual>
+        <visual name="wrist_camera_side_stalk_vis">
+          <origin xyz="${_so_side_cx} ${0.5 * (0.046 + _so_side_bot_y)} ${0.5 * (-0.025 + _so_side_bot_z)}" rpy="${_so_side_stalk_rx} 0 0"/>
+          <geometry><box size="0.016 ${_so_side_stalk_len} 0.012"/></geometry>
+          <material name="so101_side_arm_black"/>
+        </visual>
+        <visual name="wrist_camera_side_cradle_bot_vis">
+          <origin xyz="${_so_side_cx} ${_so_side_bot_y} ${_so_side_bot_z}" rpy="-3.14159265359 ${1.57079632679 - _so_side_tilt} -1.57079632679"/>
+          <geometry><box size="0.030 0.056 0.006"/></geometry>
+          <material name="so101_side_arm_black"/>
+        </visual>
+        <visual name="wrist_camera_side_cradle_back_vis">
+          <origin xyz="${_so_side_cx} ${_so_side_back_y} ${_so_side_back_z}" rpy="-3.14159265359 ${1.57079632679 - _so_side_tilt} -1.57079632679"/>
+          <geometry><box size="0.006 0.056 0.014"/></geometry>
+          <material name="so101_side_arm_black"/>
+        </visual>
+        <collision name="wrist_camera_side_clamp_col">
+          <origin xyz="-0.006 0.029 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.026 0.006 0.022"/></geometry>
+        </collision>
+        <collision name="wrist_camera_side_inner_arm_col">
+          <origin xyz="-0.006 0.039 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.018 0.016 0.011"/></geometry>
+        </collision>
+        <collision name="wrist_camera_side_stalk_col">
+          <origin xyz="${_so_side_cx} ${0.5 * (0.048 + _so_side_bot_col_y) - 0.004} ${0.5 * (-0.025 + _so_side_bot_col_z)}" rpy="${_so_side_stalk_rx} 0 0"/>
+          <geometry><box size="0.016 ${max(0.015, _so_side_stalk_len - 0.020)} 0.010"/></geometry>
+        </collision>
+        <collision name="wrist_camera_side_cradle_col">
+          <origin xyz="${_so_side_cx} ${_so_side_bot_col_y} ${_so_side_bot_col_z}" rpy="-3.14159265359 ${1.57079632679 - _so_side_tilt} -1.57079632679"/>
+          <geometry><box size="0.024 0.052 0.005"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_side_arm_joint" type="fixed">
+        <parent link="gripper_link"/>
+        <child link="wrist_camera_side_arm_link"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+
+      <xacro:wrist_rgbd_camera
+          camera_model="${wrist_camera_model}"
+          name="wrist_d435"
+          parent="gripper_link"
+          xyz="${_so_side_cam_xyz}"
+          rpy="${_so_side_cam_rpy}"
+          topic_ns="${wrist_d435_ns}"
+          enable_color="${enable_d435_color}"
+          enable_depth="${enable_d435_depth}"
+          enable_infra="${enable_d435_infra}"
+          enable_imu="${enable_d435_imu}"
+          depth_width="${d435_depth_width}"
+          depth_height="${d435_depth_height}"
+          depth_fps="${d435_depth_fps}"
+          color_width="${d435_color_width}"
+          color_height="${d435_color_height}"
+          color_fps="${d435_color_fps}"
+          body_rgba="${wrist_cam_body_rgba}"
+          color_distortion_k1="${color_distortion_k1}"
+          color_distortion_k2="${color_distortion_k2}"
+          color_distortion_k3="${color_distortion_k3}"
+          color_distortion_p1="${color_distortion_p1}"
+          color_distortion_p2="${color_distortion_p2}"
+          color_distortion_center="${color_distortion_center}"
+          ir_distortion_k1="${ir_distortion_k1}"
+          ir_distortion_k2="${ir_distortion_k2}"
+          ir_distortion_k3="${ir_distortion_k3}"
+          ir_distortion_p1="${ir_distortion_p1}"
+          ir_distortion_p2="${ir_distortion_p2}"
+          ir_distortion_center="${ir_distortion_center}"/>
+    </xacro:if>
+
+    <xacro:if value="${(not _so_is_riser) and (not _so_is_side_arm)}">
       <!-- Zero-occlusion gripper-mounted RGB-D camera on back (-X) of gripper_link pointing along -Z approach axis
            (dispatched via wrist_rgbd_camera.urdf.xacro). -->
       <xacro:wrist_rgbd_camera
@@ -527,8 +689,21 @@
           depth_fps="${d435_depth_fps}"
           color_width="${d435_color_width}"
           color_height="${d435_color_height}"
-          color_fps="${d435_color_fps}"/>
-    </xacro:unless>
+          color_fps="${d435_color_fps}"
+          body_rgba="${wrist_cam_body_rgba}"
+          color_distortion_k1="${color_distortion_k1}"
+          color_distortion_k2="${color_distortion_k2}"
+          color_distortion_k3="${color_distortion_k3}"
+          color_distortion_p1="${color_distortion_p1}"
+          color_distortion_p2="${color_distortion_p2}"
+          color_distortion_center="${color_distortion_center}"
+          ir_distortion_k1="${ir_distortion_k1}"
+          ir_distortion_k2="${ir_distortion_k2}"
+          ir_distortion_k3="${ir_distortion_k3}"
+          ir_distortion_p1="${ir_distortion_p1}"
+          ir_distortion_p2="${ir_distortion_p2}"
+          ir_distortion_center="${ir_distortion_center}"/>
+    </xacro:if>
 
     <xacro:if value="${_so_en_arm}">
       <gazebo>
@@ -560,11 +735,11 @@
           <cmd_topic>${gripper_cmd_topic}</cmd_topic>
           <state_topic>${gripper_state_topic}</state_topic>
           <primary_joint>gripper</primary_joint>
-          <joint_closed>-0.174533</joint_closed>
-          <joint_open>1.74533</joint_open>
-          <init_joint>1.20</init_joint>
-          <min_phys>-0.174533</min_phys>
-          <max_phys>1.74533</max_phys>
+          <joint_closed>${gripper_joint_closed_rad}</joint_closed>
+          <joint_open>${gripper_joint_open_rad}</joint_open>
+          <init_joint>${gripper_init_rad}</init_joint>
+          <min_phys>${gripper_joint_closed_rad}</min_phys>
+          <max_phys>${gripper_joint_open_rad}</max_phys>
           <max_speed_joint>3.0</max_speed_joint>
           <max_effort_phys>2.94</max_effort_phys>
           <kp>15.0</kp>
