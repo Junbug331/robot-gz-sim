@@ -574,6 +574,27 @@ def _apply_capability_toggles(
             main_cfg["camera_source"] = "gazebo"
             main_cfg["camera_devices"] = cam_ids
             tool_caps["camera"] = True
+
+            # Under camera_source: gazebo, agent_drive refuses text USB paths in
+            # vision.camera.device and vision.worker_track.camera even when blob
+            # tracking or worker tracking is not explicitly enabled.
+            vision_blk_existing = main_cfg.get("vision")
+            if isinstance(vision_blk_existing, dict):
+                rgb_ids_for_paths = [cid for cid in cam_ids if cid >= 0]
+                slam_cam_id = 0 if 0 in rgb_ids_for_paths else (rgb_ids_for_paths[0] if rgb_ids_for_paths else 0)
+                cam_blk_existing = vision_blk_existing.get("camera")
+                if isinstance(cam_blk_existing, dict) and isinstance(cam_blk_existing.get("device"), str):
+                    cam_blk_existing["device"] = slam_cam_id
+                wt_blk_existing = vision_blk_existing.get("worker_track")
+                if isinstance(wt_blk_existing, dict) and isinstance(wt_blk_existing.get("camera"), str):
+                    if worker_track_camera is not None:
+                        wt_blk_existing["camera"] = worker_track_camera
+                    elif 4 in rgb_ids_for_paths:
+                        wt_blk_existing["camera"] = 4
+                    elif rgb_ids_for_paths:
+                        wt_blk_existing["camera"] = rgb_ids_for_paths[0]
+                    else:
+                        wt_blk_existing["camera"] = 0
         else:
             main_cfg["camera_devices"] = []
             main_cfg.pop("camera_source", None)

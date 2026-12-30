@@ -558,6 +558,73 @@ class RunGazeboRobotWorkerTrackAndDepthForwardingTests(unittest.TestCase):
         })
         self.assertFalse(ev_wait["ready_and_locked"])
 
+    def test_stage_rewrites_usb_camera_paths_under_gazebo_without_blob_tracker(self) -> None:
+        usb_c0 = "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:2:1.0-video-index0"
+        usb_c4 = "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:4:1.0-video-index0"
+
+        with tempfile.TemporaryDirectory(prefix="stage_usb_path_") as tmp:
+            tmp_path = pathlib.Path(tmp)
+
+            # Case A: live agent_drive profile through overlay generator strips USB paths cleanly.
+            fake_ad = tmp_path / "agent_drive"
+            prof_src = fake_ad / "config" / "Smart-Cart"
+            shutil.copytree(ADAPTER_DIR / "config" / "smart_cart", prof_src)
+            main_p = prof_src / "main.yaml"
+            cfg = yaml.safe_load(main_p.read_text(encoding="utf-8"))
+            cfg.setdefault("vision", {}).setdefault("camera", {})["device"] = usb_c0
+            cfg.setdefault("vision", {}).setdefault("worker_track", {})["camera"] = usb_c4
+            main_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+            out_overlay = tmp_path / "out_overlay"
+            stager.stage_profile(
+                ADAPTER_DIR,
+                SIM_ROOT,
+                "smart_cart",
+                "smart_cart",
+                out_overlay,
+                enable_worker_track=True,
+                agent_drive_root=fake_ad,
+            )
+            staged_ov = yaml.safe_load((out_overlay / "main.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(staged_ov["camera_source"], "gazebo")
+            cam_dev_ov = (staged_ov.get("vision") or {}).get("camera", {}).get("device")
+            self.assertFalse(isinstance(cam_dev_ov, str), f"USB path leaked through overlay: {cam_dev_ov!r}")
+            self.assertEqual(staged_ov["vision"]["worker_track"]["camera"], 4)
+
+            # Case B: fallback / custom profile without overlay stripping rewrites text USB paths to int IDs.
+            fake_adapter = tmp_path / "adapter"
+            shutil.copytree(ADAPTER_DIR / "robots", fake_adapter / "robots")
+            shutil.copytree(ADAPTER_DIR / "config" / "smart_cart", fake_adapter / "config" / "smart_cart")
+            fb_main = fake_adapter / "config" / "smart_cart" / "main.yaml"
+            fb_cfg = yaml.safe_load(fb_main.read_text(encoding="utf-8"))
+            fb_cfg.setdefault("vision", {}).setdefault("camera", {})["device"] = usb_c0
+            fb_cfg.setdefault("vision", {}).setdefault("worker_track", {})["camera"] = usb_c4
+            fb_main.write_text(yaml.safe_dump(fb_cfg, sort_keys=False), encoding="utf-8")
+
+            for mode_name, kwargs in (
+                ("worker_track_only", {"enable_worker_track": True}),
+                ("cameras_only", {"enable_cameras": True}),
+                ("depth_only", {"enable_depth": True}),
+            ):
+                out_dir = tmp_path / f"out_{mode_name}"
+                stager.stage_profile(
+                    fake_adapter,
+                    SIM_ROOT,
+                    "smart_cart",
+                    "smart_cart",
+                    out_dir,
+                    **kwargs,
+                )
+                staged = yaml.safe_load((out_dir / "main.yaml").read_text(encoding="utf-8"))
+                self.assertEqual(staged["camera_source"], "gazebo", mode_name)
+                cam_dev = staged["vision"]["camera"]["device"]
+                wt_cam = staged["vision"]["worker_track"]["camera"]
+                self.assertIsInstance(cam_dev, int, f"{mode_name}: vision.camera.device={cam_dev!r}")
+                self.assertEqual(cam_dev, 0, mode_name)
+                self.assertIsInstance(wt_cam, int, f"{mode_name}: vision.worker_track.camera={wt_cam!r}")
+                if mode_name != "depth_only":
+                    self.assertEqual(wt_cam, 4, mode_name)
+
 
 if __name__ == "__main__":
     unittest.main()
