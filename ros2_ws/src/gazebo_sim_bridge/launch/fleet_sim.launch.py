@@ -236,6 +236,15 @@ def _build_fleet_actions(context, *args, **kwargs):
                 if c4_lens.lower() not in ("default", "measured_1230"):
                     raise ValueError(f"unsupported camera_4_lens {c4_lens!r} for robot {rname!r} (expected default|measured_1230)")
                 xacro_args.append(f"camera_4_lens:={c4_lens.lower()}")
+            c4_tilt = str(robot.get("camera_4_tilt_deg", "")).strip()
+            if c4_tilt and _xacro_declares_arg(xacro_path, "camera_4_tilt_deg"):
+                try:
+                    c4_tilt_val = float(c4_tilt)
+                except ValueError as exc:
+                    raise ValueError(f"invalid camera_4_tilt_deg {c4_tilt!r} for robot {rname!r}") from exc
+                if not math.isfinite(c4_tilt_val) or c4_tilt_val < -10.0 or c4_tilt_val > 85.0:
+                    raise ValueError(f"camera_4_tilt_deg {c4_tilt!r} out of range [-10, 85] for robot {rname!r}")
+                xacro_args.append(f"camera_4_tilt_deg:={c4_tilt}")
         if defaults["requires_body_visual_xacro"]:
             if model not in body_vis_cache:
                 gen_dir = os.path.join(tmp_vis_root, model)

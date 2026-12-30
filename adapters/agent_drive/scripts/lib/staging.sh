@@ -495,6 +495,7 @@ assemble_sim_cmd() {
     if [ "$ENABLE_CAMERAS" -eq 1 ]; then SIM_CMD+=(--enable-cameras); fi
     if [ "${DISABLE_CAMERA_0:-0}" -eq 1 ]; then SIM_CMD+=(--disable-camera-0); fi
     if [ -n "${CAMERA_4_LENS:-}" ]; then SIM_CMD+=(--camera-4-lens "$CAMERA_4_LENS"); fi
+    if [ -n "${CAMERA_4_TILT_DEG:-}" ]; then SIM_CMD+=(--camera-4-tilt-deg "$CAMERA_4_TILT_DEG"); fi
     if [ -n "${CASTER_SWIVEL_PROFILE:-}" ]; then SIM_CMD+=(--caster-swivel-profile "$CASTER_SWIVEL_PROFILE"); fi
     if [ "$ENABLE_GPU_DEPTH" -eq 1 ]; then
         SIM_CMD+=(--enable-gpu-depth)

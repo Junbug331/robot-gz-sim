@@ -68,7 +68,9 @@ class TestCamera4LensMeasured1230(unittest.TestCase):
     def test_declared_in_xacro_launch_and_cli(self) -> None:
         xacro_path = REPO_ROOT / "models" / "trolley_cart" / "trolley_cart.urdf.xacro"
         self.assertTrue(model_loader.xacro_declares_arg(str(xacro_path), "camera_4_lens"))
+        self.assertTrue(model_loader.xacro_declares_arg(str(xacro_path), "camera_4_tilt_deg"))
         self.assertIn("camera_4_lens", xacro_spawn.OPTIONAL_XACRO_ARGS)
+        self.assertIn("camera_4_tilt_deg", xacro_spawn.OPTIONAL_XACRO_ARGS)
 
         declared = []
 
@@ -78,17 +80,18 @@ class TestCamera4LensMeasured1230(unittest.TestCase):
 
         transport_nodes.declare_extra_launch_arguments("/tmp", DeclareLaunchArgument=_FakeDecl)
         self.assertIn("camera_4_lens", declared)
+        self.assertIn("camera_4_tilt_deg", declared)
 
-        # CLI accepts --camera-4-lens measured_1230 and refuses invalid values.
+        # CLI accepts --camera-4-lens measured_1230 --camera-4-tilt-deg 36.0 and refuses invalid values.
         args_sh = REPO_ROOT / "scripts" / "lib" / "args.sh"
         good = subprocess.run(
-            ["bash", "-c", f'source "{args_sh}" && init_sim_defaults && parse_sim_args --camera-4-lens measured_1230 && echo "$CAMERA_4_LENS"'],
+            ["bash", "-c", f'source "{args_sh}" && init_sim_defaults && parse_sim_args --camera-4-lens measured_1230 --camera-4-tilt-deg 36.0 && validate_sim_args && echo "$CAMERA_4_LENS|$CAMERA_4_TILT_DEG"'],
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(good.returncode, 0, good.stderr)
-        self.assertEqual(good.stdout.strip(), "measured_1230")
+        self.assertEqual(good.stdout.strip(), "measured_1230|36.0")
 
         bad = subprocess.run(
             ["bash", "-c", f'source "{args_sh}" && init_sim_defaults && parse_sim_args --camera-4-lens bad_lens && validate_sim_args'],
@@ -98,6 +101,15 @@ class TestCamera4LensMeasured1230(unittest.TestCase):
         )
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("unsupported --camera-4-lens", bad.stderr)
+
+        bad_tilt = subprocess.run(
+            ["bash", "-c", f'source "{args_sh}" && init_sim_defaults && parse_sim_args --camera-4-tilt-deg 99.0 && validate_sim_args'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(bad_tilt.returncode, 0)
+        self.assertIn("invalid --camera-4-tilt-deg", bad_tilt.stderr)
 
     def test_xacro_expansion_and_exact_row_predictions_when_xacro_installed(self) -> None:
         xacro_bin = shutil.which("xacro")
@@ -192,6 +204,36 @@ class TestCamera4LensMeasured1230(unittest.TestCase):
             self.assertGreater(vf_new, 1080.0, f"feet must be outside picture at {dist} m in measured_1230")
         _, vf_34 = _project_kb(np.array([3.4, 0.0, 0.00]), t_cam, R_new_opt, c_new["fx"], c_new["fy"], c_new["cx"], c_new["cy"], c_new["k"])
         self.assertLess(vf_34, 1080.0)
+
+        # measured_1230 + camera_4_tilt_deg:=36.0: exact Ry(+14 deg) about cart +Y axis,
+        # same intrinsics/circle/xyz, lower rim ~-17.3 deg, head & feet inside at 1.0/2.0/4.0/6.0 m.
+        c_t36 = read_cam4(expand(["camera_4_lens:=measured_1230", "camera_4_tilt_deg:=36.0"]))
+        self.assertEqual(c_t36["xyz"], c_new["xyz"])
+        self.assertAlmostEqual(c_t36["fx"], 564.662, places=3)
+        self.assertAlmostEqual(c_t36["img_r"], 760.0, places=3)
+        self.assertAlmostEqual(float(c_t36["img_cx"]), 1025.0, places=3)
+        self.assertAlmostEqual(float(c_t36["img_cy"]), 579.0, places=3)
+        dy = math.radians(14.0)
+        Ry14 = np.array([
+            [math.cos(dy), 0.0, math.sin(dy)],
+            [0.0, 1.0, 0.0],
+            [-math.sin(dy), 0.0, math.cos(dy)],
+        ])
+        R_t36_opt = _rpy_mat(*c_t36["rpy"]) @ R_link_opt
+        self.assertLess(float(np.max(np.abs(R_t36_opt - (Ry14 @ R_new_opt)))), 1e-5)
+        expected_t36 = {
+            1.0: (260.4, 1066.1),
+            2.0: (501.1, 981.2),
+            4.0: (706.3, 951.3),
+            6.0: (782.1, 942.6),
+        }
+        for dist, (exp_h, exp_f) in expected_t36.items():
+            _, vh = _project_kb(np.array([dist, 0.0, 1.70]), t_cam, R_t36_opt, c_t36["fx"], c_t36["fy"], c_t36["cx"], c_t36["cy"], c_t36["k"])
+            _, vf = _project_kb(np.array([dist, 0.0, 0.00]), t_cam, R_t36_opt, c_t36["fx"], c_t36["fy"], c_t36["cx"], c_t36["cy"], c_t36["k"])
+            self.assertAlmostEqual(vh, exp_h, delta=1.5)
+            self.assertAlmostEqual(vf, exp_f, delta=1.5)
+            self.assertGreater(vh, 0.0)
+            self.assertLess(vf, 1080.0)
 
 
 if __name__ == "__main__":

@@ -547,6 +547,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("camera_0_ir_glare_bloom_threshold", default_value=""),
         DeclareLaunchArgument("camera_4_ae_awb_config", default_value=""),
         DeclareLaunchArgument("camera_4_lens", default_value=""),
+        DeclareLaunchArgument("camera_4_tilt_deg", default_value=""),
         DeclareLaunchArgument("camera_4_image_circle_radius_px", default_value=""),
         DeclareLaunchArgument("camera_4_barrel_rim_outer_px", default_value=""),
         DeclareLaunchArgument("camera_4_barrel_rim_gain", default_value=""),

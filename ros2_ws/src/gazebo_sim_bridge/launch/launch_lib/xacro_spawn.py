@@ -195,6 +195,7 @@ OPTIONAL_XACRO_ARGS = (
     "camera_0_ir_glare_bloom_threshold",
     "camera_4_ae_awb_config",
     "camera_4_lens",
+    "camera_4_tilt_deg",
     "camera_4_image_circle_radius_px",
     "camera_4_barrel_rim_outer_px",
     "camera_4_barrel_rim_gain",
@@ -381,6 +382,13 @@ def build_xacro_and_spawn_actions(
             opt_val = opt_val.lower()
             if opt_val not in ("default", "measured_1230"):
                 raise RuntimeError(f"unsupported camera_4_lens '{opt_val}' (expected default|measured_1230)")
+        if opt_arg == "camera_4_tilt_deg" and opt_val:
+            try:
+                tilt_deg = float(opt_val)
+            except ValueError as exc:
+                raise RuntimeError(f"camera_4_tilt_deg must be a finite float in [-10, 85], got '{opt_val}'") from exc
+            if not math.isfinite(tilt_deg) or tilt_deg < -10.0 or tilt_deg > 85.0:
+                raise RuntimeError(f"camera_4_tilt_deg must be a finite float in [-10, 85], got '{opt_val}'")
         if opt_arg == "payload_mass_kg" and opt_val:
             try:
                 payload_kg = float(opt_val)

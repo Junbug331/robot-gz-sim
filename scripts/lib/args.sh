@@ -25,6 +25,7 @@ init_sim_defaults() {
     ENABLE_CAMERAS=0
     DISABLE_CAMERA_0=0
     CAMERA_4_LENS=""
+    CAMERA_4_TILT_DEG=""
     CASTER_SWIVEL_PROFILE="${GAZEBO_SIM_CASTER_SWIVEL_PROFILE:-fitted_uniform}"
     PAYLOAD_MASS_KG="${GAZEBO_SIM_PAYLOAD_MASS_KG:-}"
     WRIST_CAMERA_MODEL=""
@@ -135,6 +136,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
   --camera-4-lens <profile>  Opt-in Smart-Cart camera_4 lens/tilt profile: default (calibrated) or measured_1230 (post-upgrade 564.66 px / 50 deg pitch / 760 px circle)
+  --camera-4-tilt-deg <deg>  Optional Smart-Cart camera_4 upward tilt override in degrees (finite float in [-10, 85], rotates camera_4 about cart +Y axis; e.g. 36.0 beside measured_1230)
   --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms), fitted_c_1229 (opt-in: one real rack C whose free wheels swing, not racks in general), or loose_spread_est (opt-in estimate)
   --payload-mass-kg <kg>     Optional static payload mass mounted on cargo deck in kg (default: 0 = disabled; finite float in 0..500)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
@@ -233,6 +235,7 @@ parse_sim_args() {
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
             --camera-4-lens) require_arg "$1" "${2:-}"; CAMERA_4_LENS="${2,,}"; shift 2 ;;
+            --camera-4-tilt-deg) require_arg "$1" "${2:-}"; CAMERA_4_TILT_DEG="$2"; shift 2 ;;
             --caster-swivel-profile) require_arg "$1" "${2:-}"; CASTER_SWIVEL_PROFILE="${2,,}"; shift 2 ;;
             --payload-mass-kg) require_arg "$1" "${2:-}"; PAYLOAD_MASS_KG="$2"; shift 2 ;;
             --wrist-camera) require_arg "$1" "${2:-}"; WRIST_CAMERA_MODEL="${2,,}"; shift 2 ;;
@@ -475,6 +478,12 @@ validate_sim_args() {
             exit 2
             ;;
     esac
+    if [ -n "${CAMERA_4_TILT_DEG}" ]; then
+        if ! [[ "${CAMERA_4_TILT_DEG}" =~ ^-?[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="${CAMERA_4_TILT_DEG}" 'BEGIN { exit !(v >= -10.0 && v <= 85.0) }'; then
+            echo "[run_gazebo_sim] REFUSED: invalid --camera-4-tilt-deg '${CAMERA_4_TILT_DEG}' (expected finite float in [-10, 85])" >&2
+            exit 2
+        fi
+    fi
     case "${CASTER_SWIVEL_PROFILE}" in
         fitted_uniform|loose_spread_est|fitted_c_1229) ;;
         *)

@@ -93,6 +93,7 @@
   <xacro:arg name="camera_0_ir_glare_bloom_threshold" default="160"/>
   <xacro:arg name="camera_4_ae_awb_config" default=""/>
   <xacro:arg name="camera_4_lens" default="default"/>
+  <xacro:arg name="camera_4_tilt_deg" default=""/>
   <xacro:arg name="camera_4_image_circle_radius_px" default="558.0"/>
   <xacro:arg name="camera_4_barrel_rim_outer_px" default="644.0"/>
   <xacro:arg name="camera_4_barrel_rim_gain" default="0.28"/>
@@ -444,7 +445,28 @@
            camera_4 lens & tilt while leaving the client calibration profile unchanged. -->
       <xacro:property name="_c4_lens_key" value="${str('$(arg camera_4_lens)').strip().lower()}"/>
       <xacro:property name="_c4_is_m1230" value="${_c4_lens_key == 'measured_1230'}"/>
-      <xacro:property name="_c4_rpy" value="${'0.032655 -0.872612 -0.034139' if _c4_is_m1230 else '-0.002689 -0.805118 0.001758'}"/>
+      <xacro:property name="_c4_rpy_base" value="${'0.032655 -0.872612 -0.034139' if _c4_is_m1230 else '-0.002689 -0.805118 0.001758'}"/>
+      <xacro:property name="_c4_tilt_str" value="${str('$(arg camera_4_tilt_deg)').strip()}"/>
+      <xacro:property name="_c4_bparts" value="${_c4_rpy_base.split()}"/>
+      <xacro:property name="_c4_r0" value="${float(_c4_bparts[0])}"/>
+      <xacro:property name="_c4_p0" value="${float(_c4_bparts[1])}"/>
+      <xacro:property name="_c4_y0" value="${float(_c4_bparts[2])}"/>
+      <xacro:property name="_c4_base_elev_deg" value="${50.0 if _c4_is_m1230 else degrees(-_c4_p0)}"/>
+      <xacro:property name="_c4_dy" value="${radians(_c4_base_elev_deg - float(_c4_tilt_str)) if _c4_tilt_str else 0.0}"/>
+      <xacro:property name="_c4_cd" value="${cos(_c4_dy)}"/>
+      <xacro:property name="_c4_sd" value="${sin(_c4_dy)}"/>
+      <xacro:property name="_c4_cr0" value="${cos(_c4_r0)}"/>
+      <xacro:property name="_c4_sr0" value="${sin(_c4_r0)}"/>
+      <xacro:property name="_c4_cp0" value="${cos(_c4_p0)}"/>
+      <xacro:property name="_c4_sp0" value="${sin(_c4_p0)}"/>
+      <xacro:property name="_c4_cy0" value="${cos(_c4_y0)}"/>
+      <xacro:property name="_c4_sy0" value="${sin(_c4_y0)}"/>
+      <xacro:property name="_c4_r1_00" value="${_c4_cd * (_c4_cy0 * _c4_cp0) + _c4_sd * (-_c4_sp0)}"/>
+      <xacro:property name="_c4_r1_10" value="${_c4_sy0 * _c4_cp0}"/>
+      <xacro:property name="_c4_r1_20" value="${-_c4_sd * (_c4_cy0 * _c4_cp0) + _c4_cd * (-_c4_sp0)}"/>
+      <xacro:property name="_c4_r1_21" value="${-_c4_sd * (_c4_cy0 * _c4_sp0 * _c4_sr0 - _c4_sy0 * _c4_cr0) + _c4_cd * (_c4_cp0 * _c4_sr0)}"/>
+      <xacro:property name="_c4_r1_22" value="${-_c4_sd * (_c4_cy0 * _c4_sp0 * _c4_cr0 + _c4_sy0 * _c4_sr0) + _c4_cd * (_c4_cp0 * _c4_cr0)}"/>
+      <xacro:property name="_c4_rpy" value="${('%.6f %.6f %.6f' % (atan2(_c4_r1_21, _c4_r1_22), asin(max(-1.0, min(1.0, -_c4_r1_20))), atan2(_c4_r1_10, _c4_r1_00))) if _c4_tilt_str else _c4_rpy_base}"/>
       <xacro:property name="_c4_fx" value="${'564.662' if _c4_is_m1230 else '450.014993'}"/>
       <xacro:property name="_c4_fy" value="${'564.662' if _c4_is_m1230 else '450.201607'}"/>
       <xacro:property name="_c4_cx" value="${'1032.432' if _c4_is_m1230 else '1003.160698'}"/>
