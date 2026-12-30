@@ -87,6 +87,8 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_edge_spot_phasor_fg_far_lock",
     "lidar_edge_spot_phasor_cancel_drop_amp",
     "lidar_edge_spot_motion_linear_s",
+    "lidar_edge_spot_beam_spatial_corr",
+    "lidar_edge_spot_val_beam_spatial_corr",
     "lidar_range_scatter_hump_enabled",
     "lidar_range_scatter_hump_peak_std_m",
     "lidar_range_scatter_hump_peak_range_m",

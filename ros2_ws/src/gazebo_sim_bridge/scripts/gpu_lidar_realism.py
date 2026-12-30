@@ -564,6 +564,8 @@ def apply_finite_spot_edge_pass(
     edge_spot_short_step_peak_m: float = 0.0,
     edge_spot_short_step_sigma_m: float = 0.65,
     edge_spot_motion_linear_s: bool = False,
+    edge_spot_beam_spatial_corr: float = 0.0,
+    edge_spot_val_beam_spatial_corr: float = -1.0,
     linear_speed_mps: float = 0.0,
     angular_speed_radps: float = 0.0,
 ) -> None:
@@ -586,6 +588,7 @@ def apply_finite_spot_edge_pass(
         else 0.0
     )
     motion_scale = 1.0
+    motion_excess = 0.0
     if motion_gated or rho_beam > 0.0:
         v = float(linear_speed_mps) if (math.isfinite(linear_speed_mps) and linear_speed_mps > 0.0) else 0.0
         w = float(angular_speed_radps) if (math.isfinite(angular_speed_radps) and angular_speed_radps > 0.0) else 0.0
@@ -597,10 +600,8 @@ def apply_finite_spot_edge_pass(
         if w_eff > 0.0:
             m = max(m, w / w_eff)
         standstill_deadband = 0.05
-        if m <= standstill_deadband:
-            motion_scale = 0.0
-        else:
-            motion_scale = max(0.0, min(1.0, (m - standstill_deadband) / (1.0 - standstill_deadband)))
+        motion_excess = 0.0 if m <= standstill_deadband else (m - standstill_deadband)
+        motion_scale = 0.0 if motion_excess <= 0.0 else max(0.0, min(1.0, motion_excess / (1.0 - standstill_deadband)))
     stat_scale = max(0.0, min(1.0, float(edge_spot_stationary_prob_scale)))
     prob_scale = (stat_scale + (1.0 - stat_scale) * motion_scale) if motion_gated else 1.0
 
@@ -615,6 +616,23 @@ def apply_finite_spot_edge_pass(
         s_1mrhof = math.sqrt(max(0.0, 1.0 - rho_beam))
         s_rhov = math.sqrt(rho_val)
         s_1mrhov = math.sqrt(max(0.0, 1.0 - rho_val))
+        rho_sf = max(0.0, min(0.999, float(edge_spot_beam_spatial_corr))) if math.isfinite(edge_spot_beam_spatial_corr) else 0.0
+        rho_sv = (
+            max(0.0, min(0.999, float(edge_spot_val_beam_spatial_corr)))
+            if (math.isfinite(edge_spot_val_beam_spatial_corr) and edge_spot_val_beam_spatial_corr >= 0.0)
+            else rho_sf
+        )
+        def _draw_beam_field(rho_s: float) -> np.ndarray:
+            eps = rng.standard_normal(n)
+            if rho_s <= 0.0:
+                return eps.astype(np.float32)
+            s = math.sqrt(max(0.0, 1.0 - rho_s * rho_s))
+            arr = np.empty(n, dtype=np.float64)
+            arr[0] = eps[0]
+            for idx in range(1, n):
+                arr[idx] = rho_s * arr[idx - 1] + s * eps[idx]
+            return arr.astype(np.float32)
+
         if (
             state.z_fire is None
             or state.z_val is None
@@ -624,15 +642,15 @@ def apply_finite_spot_edge_pass(
             or state.e_val is None
             or state.z_fire.size != n
         ):
-            state.u_beam_fire = rng.standard_normal(n).astype(np.float32)
-            state.u_beam_val = rng.standard_normal(n).astype(np.float32)
+            state.u_beam_fire = _draw_beam_field(rho_sf)
+            state.u_beam_val = _draw_beam_field(rho_sv)
             state.e_fire = rng.standard_normal(n).astype(np.float32)
             state.e_val = rng.standard_normal(n).astype(np.float32)
             state.z_fire = (s_rhof * state.u_beam_fire + s_1mrhof * state.e_fire).astype(np.float32)
             state.z_val = (s_rhov * state.u_beam_val + s_1mrhov * state.e_val).astype(np.float32)
         else:
             if edge_spot_motion_linear_s:
-                s_beam = max(0.0, min(1.0, motion_scale))
+                s_beam = motion_excess / (1.0 + motion_excess)
                 a_beam = math.sqrt(max(0.0, 1.0 - s_beam * s_beam))
             else:
                 a_beam = max(0.0, min(1.0, 1.0 - motion_scale))
@@ -642,8 +660,8 @@ def apply_finite_spot_edge_pass(
             sf = math.sqrt(max(0.0, 1.0 - rf * rf))
             sv = math.sqrt(max(0.0, 1.0 - rv * rv))
             if a_beam < 1.0:
-                state.u_beam_fire = (a_beam * state.u_beam_fire + s_beam * rng.standard_normal(n)).astype(np.float32)
-                state.u_beam_val = (a_beam * state.u_beam_val + s_beam * rng.standard_normal(n)).astype(np.float32)
+                state.u_beam_fire = (a_beam * state.u_beam_fire + s_beam * _draw_beam_field(rho_sf)).astype(np.float32)
+                state.u_beam_val = (a_beam * state.u_beam_val + s_beam * _draw_beam_field(rho_sv)).astype(np.float32)
             state.e_fire = (rf * state.e_fire + sf * rng.standard_normal(n)).astype(np.float32)
             state.e_val = (rv * state.e_val + sv * rng.standard_normal(n)).astype(np.float32)
             state.z_fire = (s_rhof * state.u_beam_fire + s_1mrhof * state.e_fire).astype(np.float32)

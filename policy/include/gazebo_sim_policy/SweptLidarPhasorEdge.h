@@ -16,6 +16,167 @@
 namespace gazebo_sim
 {
 
+// Stationary unit-variance spatial AR(1) draw along beam index j using caller-owned scratch buffer.
+// Zero heap allocations once scratch has capacity >= n.
+inline void sampleSpatialAr1BeamNoise(std::size_t n,
+                                      double rho_s,
+                                      std::mt19937 &rng,
+                                      std::vector<double> &scratch)
+{
+    scratch.resize(n);
+    if (n == 0u) return;
+    std::normal_distribution<double> norm(0.0, 1.0);
+    if (rho_s <= 0.0)
+    {
+        for (std::size_t j = 0; j < n; ++j) scratch[j] = norm(rng);
+        return;
+    }
+    const double rho = std::clamp(rho_s, 0.0, 0.999);
+    const double s   = std::sqrt(std::max(0.0, 1.0 - rho * rho));
+    double       cur = norm(rng);
+    scratch[0]       = cur;
+    for (std::size_t j = 1; j < n; ++j)
+    {
+        cur        = rho * cur + s * norm(rng);
+        scratch[j] = cur;
+    }
+}
+
+// Advance latent finite-spot beam fields (exact legacy white-noise RNG order when spatial corr == 0,
+// or opt-in stationary spatial AR(1) along beam index j when spatial corr > 0).
+inline void advanceFiniteSpotBeamFields(const SweptLidarNoiseConfig &cfg,
+                                        std::size_t n,
+                                        double s_rhof,
+                                        double s_1mrhof,
+                                        double s_rhov,
+                                        double s_1mrhov,
+                                        double a_beam,
+                                        double s_beam,
+                                        bool init_needed,
+                                        std::vector<float> &z_fire,
+                                        std::vector<float> &z_val,
+                                        std::vector<float> &u_beam_fire,
+                                        std::vector<float> &u_beam_val,
+                                        std::vector<float> &e_fire,
+                                        std::vector<float> &e_val,
+                                        std::vector<double> &fire_scratch,
+                                        std::vector<double> &val_scratch,
+                                        std::mt19937 &rng)
+{
+    const bool use_spatial =
+        (cfg.edge_spot_beam_spatial_corr > 0.0 || cfg.edge_spot_val_beam_spatial_corr > 0.0);
+    std::normal_distribution<double> norm(0.0, 1.0);
+
+    if (!use_spatial)
+    {
+        if (init_needed)
+        {
+            z_fire.resize(n);
+            z_val.resize(n);
+            u_beam_fire.resize(n);
+            u_beam_val.resize(n);
+            e_fire.resize(n);
+            e_val.resize(n);
+            for (std::size_t j = 0; j < n; ++j)
+            {
+                const double uf = norm(rng);
+                const double uv = norm(rng);
+                const double ef = norm(rng);
+                const double ev = norm(rng);
+                u_beam_fire[j]  = static_cast<float>(uf);
+                u_beam_val[j]   = static_cast<float>(uv);
+                e_fire[j]       = static_cast<float>(ef);
+                e_val[j]        = static_cast<float>(ev);
+                z_fire[j]       = static_cast<float>(s_rhof * uf + s_1mrhof * ef);
+                z_val[j]        = static_cast<float>(s_rhov * uv + s_1mrhov * ev);
+            }
+            return;
+        }
+        const double rf = cfg.edge_spot_temporal_corr;
+        const double rv = cfg.edge_spot_val_temporal_corr;
+        const double sf = std::sqrt(std::max(0.0, 1.0 - rf * rf));
+        const double sv = std::sqrt(std::max(0.0, 1.0 - rv * rv));
+        for (std::size_t j = 0; j < n; ++j)
+        {
+            double uf = static_cast<double>(u_beam_fire[j]);
+            double uv = static_cast<double>(u_beam_val[j]);
+            if (a_beam < 1.0)
+            {
+                uf             = a_beam * uf + s_beam * norm(rng);
+                uv             = a_beam * uv + s_beam * norm(rng);
+                u_beam_fire[j] = static_cast<float>(uf);
+                u_beam_val[j]  = static_cast<float>(uv);
+            }
+            const double ef = rf * static_cast<double>(e_fire[j]) + sf * norm(rng);
+            const double ev = rv * static_cast<double>(e_val[j]) + sv * norm(rng);
+            e_fire[j]       = static_cast<float>(ef);
+            e_val[j]        = static_cast<float>(ev);
+            z_fire[j]       = static_cast<float>(s_rhof * uf + s_1mrhof * ef);
+            z_val[j]        = static_cast<float>(s_rhov * uv + s_1mrhov * ev);
+        }
+        return;
+    }
+
+    const double rho_sf = std::clamp(cfg.edge_spot_beam_spatial_corr, 0.0, 0.999);
+    const double rho_sv = (cfg.edge_spot_val_beam_spatial_corr >= 0.0)
+                              ? std::clamp(cfg.edge_spot_val_beam_spatial_corr, 0.0, 0.999)
+                              : rho_sf;
+
+    if (init_needed)
+    {
+        z_fire.resize(n);
+        z_val.resize(n);
+        u_beam_fire.resize(n);
+        u_beam_val.resize(n);
+        e_fire.resize(n);
+        e_val.resize(n);
+        sampleSpatialAr1BeamNoise(n, rho_sf, rng, fire_scratch);
+        sampleSpatialAr1BeamNoise(n, rho_sv, rng, val_scratch);
+        for (std::size_t j = 0; j < n; ++j)
+        {
+            const double uf = fire_scratch[j];
+            const double uv = val_scratch[j];
+            const double ef = norm(rng);
+            const double ev = norm(rng);
+            u_beam_fire[j]  = static_cast<float>(uf);
+            u_beam_val[j]   = static_cast<float>(uv);
+            e_fire[j]       = static_cast<float>(ef);
+            e_val[j]        = static_cast<float>(ev);
+            z_fire[j]       = static_cast<float>(s_rhof * uf + s_1mrhof * ef);
+            z_val[j]        = static_cast<float>(s_rhov * uv + s_1mrhov * ev);
+        }
+        return;
+    }
+
+    if (a_beam < 1.0)
+    {
+        sampleSpatialAr1BeamNoise(n, rho_sf, rng, fire_scratch);
+        sampleSpatialAr1BeamNoise(n, rho_sv, rng, val_scratch);
+    }
+    const double rf = cfg.edge_spot_temporal_corr;
+    const double rv = cfg.edge_spot_val_temporal_corr;
+    const double sf = std::sqrt(std::max(0.0, 1.0 - rf * rf));
+    const double sv = std::sqrt(std::max(0.0, 1.0 - rv * rv));
+    for (std::size_t j = 0; j < n; ++j)
+    {
+        double uf = static_cast<double>(u_beam_fire[j]);
+        double uv = static_cast<double>(u_beam_val[j]);
+        if (a_beam < 1.0)
+        {
+            uf             = a_beam * uf + s_beam * fire_scratch[j];
+            uv             = a_beam * uv + s_beam * val_scratch[j];
+            u_beam_fire[j] = static_cast<float>(uf);
+            u_beam_val[j]  = static_cast<float>(uv);
+        }
+        const double ef = rf * static_cast<double>(e_fire[j]) + sf * norm(rng);
+        const double ev = rv * static_cast<double>(e_val[j]) + sv * norm(rng);
+        e_fire[j]       = static_cast<float>(ef);
+        e_val[j]        = static_cast<float>(ev);
+        z_fire[j]       = static_cast<float>(s_rhof * uf + s_1mrhof * ef);
+        z_val[j]        = static_cast<float>(s_rhov * uv + s_1mrhov * ev);
+    }
+}
+
 inline double sweptLidarTriangularSpotFarFraction(double x_sp) noexcept
 {
     if (x_sp <= -1.0) return 0.0;

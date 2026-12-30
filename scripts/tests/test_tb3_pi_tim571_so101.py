@@ -207,6 +207,8 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_fg_far_lock"]), 0.37, places=4)
         self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_cancel_drop_amp"]), 0.14, places=4)
         self.assertEqual(std["lidar_edge_spot_motion_linear_s"], "true")
+        self.assertAlmostEqual(float(std["lidar_edge_spot_beam_spatial_corr"]), 0.69, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_val_beam_spatial_corr"]), 0.97, places=4)
         # Ensure all other robots/presets remain untouched by tb3_pi_tim571_so101 unified edge & crawl law.
         l1230 = sensor_nodes._load_realism_overrides("lifter_rig_1230", "lifter_amr")
         self.assertAlmostEqual(float(l1230["lidar_edge_spot_beam_corr"]), 0.9985, places=4)
@@ -221,6 +223,8 @@ class TestTb3PiTim571So101(unittest.TestCase):
             ov = sensor_nodes._load_realism_overrides(preset_name, rob_name)
             self.assertNotIn("lidar_edge_spot_phasor_coarse_overlap_m", ov)
             self.assertNotIn("lidar_edge_spot_motion_linear_s", ov)
+            self.assertNotIn("lidar_edge_spot_beam_spatial_corr", ov)
+            self.assertNotIn("lidar_edge_spot_val_beam_spatial_corr", ov)
 
         high = sensor_nodes._load_realism_overrides("high", "tb3_pi_tim571_so101")
         self.assertEqual(high["arm_joint_backlash_half_rad"], "0.0087")

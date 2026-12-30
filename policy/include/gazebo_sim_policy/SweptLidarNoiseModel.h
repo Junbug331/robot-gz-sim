@@ -363,8 +363,10 @@ struct FiniteSpotEdgeState
     std::vector<float> u_beam_val;
     std::vector<float> e_fire;
     std::vector<float> e_val;
-    std::vector<float> orig_ranges;
-    bool               initialized = false;
+    std::vector<float>  orig_ranges;
+    std::vector<double> spatial_fire_scratch;
+    std::vector<double> spatial_val_scratch;
+    bool                initialized = false;
 
     void reset()
     {
@@ -375,6 +377,8 @@ struct FiniteSpotEdgeState
         e_fire.clear();
         e_val.clear();
         orig_ranges.clear();
+        spatial_fire_scratch.clear();
+        spatial_val_scratch.clear();
         initialized = false;
     }
 };
@@ -402,7 +406,8 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
     const double rho_beam = (std::isfinite(cfg.edge_spot_beam_corr) && cfg.edge_spot_beam_corr > 0.0)
                                 ? std::clamp(cfg.edge_spot_beam_corr, 0.0, 0.9999)
                                 : 0.0;
-    double motion_scale = 1.0;
+    double motion_scale  = 1.0;
+    double motion_excess = 0.0;
     if (motion_gated || rho_beam > 0.0)
     {
         const double v     = (std::isfinite(linear_speed_mps) && linear_speed_mps > 0.0) ? linear_speed_mps : 0.0;
@@ -413,9 +418,10 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
         if (v_ref > 0.0) m = std::max(m, v / v_ref);
         if (w_ref > 0.0) m = std::max(m, w / w_ref);
         constexpr double kStandstillDeadband = 0.05;
-        motion_scale = (m <= kStandstillDeadband)
-                           ? 0.0
-                           : std::clamp((m - kStandstillDeadband) / (1.0 - kStandstillDeadband), 0.0, 1.0);
+        motion_excess = (m <= kStandstillDeadband) ? 0.0 : (m - kStandstillDeadband);
+        motion_scale  = (motion_excess <= 0.0)
+                            ? 0.0
+                            : std::clamp(motion_excess / (1.0 - kStandstillDeadband), 0.0, 1.0);
     }
     const double prob_scale =
         motion_gated
@@ -435,60 +441,21 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
         const double s_1mrhof = std::sqrt(std::max(0.0, 1.0 - rho_beam));
         const double s_rhov   = std::sqrt(rho_val);
         const double s_1mrhov = std::sqrt(std::max(0.0, 1.0 - rho_val));
-        if (!state.initialized || state.z_fire.size() != n || state.z_val.size() != n ||
+        const bool init_needed =
+            !state.initialized || state.z_fire.size() != n || state.z_val.size() != n ||
             state.u_beam_fire.size() != n || state.u_beam_val.size() != n || state.e_fire.size() != n ||
-            state.e_val.size() != n)
-        {
-            state.z_fire.resize(n);
-            state.z_val.resize(n);
-            state.u_beam_fire.resize(n);
-            state.u_beam_val.resize(n);
-            state.e_fire.resize(n);
-            state.e_val.resize(n);
-            for (std::size_t j = 0; j < n; ++j)
-            {
-                const double uf      = norm(rng);
-                const double uv      = norm(rng);
-                const double ef      = norm(rng);
-                const double ev      = norm(rng);
-                state.u_beam_fire[j] = static_cast<float>(uf);
-                state.u_beam_val[j]  = static_cast<float>(uv);
-                state.e_fire[j]      = static_cast<float>(ef);
-                state.e_val[j]       = static_cast<float>(ev);
-                state.z_fire[j]      = static_cast<float>(s_rhof * uf + s_1mrhof * ef);
-                state.z_val[j]       = static_cast<float>(s_rhov * uv + s_1mrhov * ev);
-            }
-            state.initialized = true;
-        }
-        else
-        {
-            const double a_raw  = std::clamp(1.0 - motion_scale, 0.0, 1.0);
-            const double s_beam = cfg.edge_spot_motion_linear_s ? std::clamp(motion_scale, 0.0, 1.0)
-                                                                : std::sqrt(std::max(0.0, 1.0 - a_raw * a_raw));
-            const double a_beam = cfg.edge_spot_motion_linear_s ? std::sqrt(std::max(0.0, 1.0 - s_beam * s_beam)) : a_raw;
-            const double rf     = cfg.edge_spot_temporal_corr;
-            const double rv     = cfg.edge_spot_val_temporal_corr;
-            const double sf     = std::sqrt(std::max(0.0, 1.0 - rf * rf));
-            const double sv     = std::sqrt(std::max(0.0, 1.0 - rv * rv));
-            for (std::size_t j = 0; j < n; ++j)
-            {
-                double uf = static_cast<double>(state.u_beam_fire[j]);
-                double uv = static_cast<double>(state.u_beam_val[j]);
-                if (a_beam < 1.0)
-                {
-                    uf                   = a_beam * uf + s_beam * norm(rng);
-                    uv                   = a_beam * uv + s_beam * norm(rng);
-                    state.u_beam_fire[j] = static_cast<float>(uf);
-                    state.u_beam_val[j]  = static_cast<float>(uv);
-                }
-                const double ef = rf * static_cast<double>(state.e_fire[j]) + sf * norm(rng);
-                const double ev = rv * static_cast<double>(state.e_val[j]) + sv * norm(rng);
-                state.e_fire[j] = static_cast<float>(ef);
-                state.e_val[j]  = static_cast<float>(ev);
-                state.z_fire[j] = static_cast<float>(s_rhof * uf + s_1mrhof * ef);
-                state.z_val[j]  = static_cast<float>(s_rhov * uv + s_1mrhov * ev);
-            }
-        }
+            state.e_val.size() != n;
+        const double a_raw  = std::clamp(1.0 - motion_scale, 0.0, 1.0);
+        const double s_beam = cfg.edge_spot_motion_linear_s
+                                  ? (motion_excess / (1.0 + motion_excess))
+                                  : std::sqrt(std::max(0.0, 1.0 - a_raw * a_raw));
+        const double a_beam = cfg.edge_spot_motion_linear_s
+                                  ? std::sqrt(std::max(0.0, 1.0 - s_beam * s_beam))
+                                  : a_raw;
+        advanceFiniteSpotBeamFields(cfg, n, s_rhof, s_1mrhof, s_rhov, s_1mrhov, a_beam, s_beam, init_needed,
+                                    state.z_fire, state.z_val, state.u_beam_fire, state.u_beam_val, state.e_fire,
+                                    state.e_val, state.spatial_fire_scratch, state.spatial_val_scratch, rng);
+        state.initialized = true;
     }
     else if (!state.initialized || state.z_fire.size() != n || state.z_val.size() != n)
     {

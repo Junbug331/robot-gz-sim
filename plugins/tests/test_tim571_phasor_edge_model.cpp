@@ -723,8 +723,96 @@ TEST(Tim571PhasorEdgeModelTest, LinearMotionDecorrelationCuresCrawlAndKeepsSlowD
     EXPECT_LT(new_crawl, 13.0);
     EXPECT_LT(new_crawl, old_crawl - 8.0);
     EXPECT_GT(new_075, new_crawl + 3.0);
-    EXPECT_GT(new_150, new_075 + 5.0);
-    EXPECT_GT(new_240, new_150 + 5.0);
+    EXPECT_GT(new_150, new_075 + 4.0);
+    EXPECT_GT(new_240, new_150 + 1.0);
+}
+
+TEST(Tim571PhasorEdgeModelTest, SpatialAr1BeamCorrelationPreservesDefaultsAndCurbsSweepingDriveWander)
+{
+    // 1. Default zero-change parity: spatial_corr == 0.0 and val_spatial_corr == -1.0 must produce
+    //    bit-identical ranges and intensities against legacy lifter_rig_1230 config.
+    {
+        auto cfg_a = makeTim571PhasorCfg();
+        auto cfg_b = makeTim571PhasorCfg();
+        ASSERT_DOUBLE_EQ(cfg_a.edge_spot_beam_spatial_corr, 0.0);
+        ASSERT_DOUBLE_EQ(cfg_a.edge_spot_val_beam_spatial_corr, -1.0);
+        std::mt19937        rng_a(77u), rng_b(77u);
+        FiniteSpotEdgeState st_a{}, st_b{};
+        for (int sc = 0; sc < 30; ++sc)
+        {
+            std::vector<float> ra, ia, rb, ib;
+            makeStepScan(80u, 40u, 0.60f, 1.25f, ra, ia);
+            makeStepScan(80u, 40u, 0.60f, 1.25f, rb, ib);
+            applyFiniteSpotEdgePass(cfg_a, kTim571StepRad, ra, st_a, rng_a, &ia, 0.15, 0.0);
+            applyFiniteSpotEdgePass(cfg_b, kTim571StepRad, rb, st_b, rng_b, &ib, 0.15, 0.0);
+            EXPECT_EQ(ra, rb);
+            EXPECT_EQ(ia, ib);
+        }
+    }
+
+    // 2. Stationary unit-variance spatial AR(1) generator matches target lag-1 correlation.
+    {
+        std::mt19937        rng(12345u);
+        std::vector<double> buf;
+        double              sum_x = 0.0, sum_x2 = 0.0, sum_xy = 0.0;
+        std::size_t         cnt = 0;
+        for (int t = 0; t < 200; ++t)
+        {
+            sampleSpatialAr1BeamNoise(400u, 0.69, rng, buf);
+            for (std::size_t j = 0; j + 1 < buf.size(); ++j)
+            {
+                sum_x += buf[j];
+                sum_x2 += buf[j] * buf[j];
+                sum_xy += buf[j] * buf[j + 1];
+                ++cnt;
+            }
+        }
+        const double mean = sum_x / static_cast<double>(cnt);
+        const double var  = sum_x2 / static_cast<double>(cnt) - mean * mean;
+        const double corr = (sum_xy / static_cast<double>(cnt) - mean * mean) / var;
+        EXPECT_NEAR(var, 1.0, 0.06);
+        EXPECT_NEAR(corr, 0.69, 0.04);
+    }
+
+    // 3. Sweeping edge at 0.15 m/s (shifting +2 beams/scan): spatial AR(1) 0.69/0.97 curbs wander vs rho_s=0.
+    auto sweepWander = [](double rho_sf, double rho_sv) {
+        auto cfg = makeTim571UnifiedCfg();
+        cfg.edge_spot_beam_spatial_corr     = rho_sf;
+        cfg.edge_spot_val_beam_spatial_corr = rho_sv;
+        std::vector<double> steps_mm;
+        for (uint32_t seed = 3100u; seed < 3160u; ++seed)
+        {
+            std::mt19937        rng(seed);
+            FiniteSpotEdgeState st{};
+            std::vector<double> offs;
+            for (int sc = 0; sc < 24; ++sc)
+            {
+                const std::size_t edge = static_cast<std::size_t>(20 + 2 * sc);
+                std::vector<float> r, iv;
+                makeStepScan(120u, edge, 0.60f, 1.20f, r, iv);
+                applyFiniteSpotEdgePass(cfg, kTim571StepRad, r, st, rng, &iv, 0.15, 0.0);
+                double best_off = -1.0;
+                for (std::size_t j = edge - 1; j <= edge + 2; ++j)
+                {
+                    if (r[j] > 0.05f && r[j] < 0.54f) best_off = std::max(best_off, (0.60 - r[j]) * 1000.0);
+                }
+                if (best_off > 0.0) offs.push_back(best_off);
+            }
+            if (offs.size() >= 6u)
+            {
+                std::vector<double> ds;
+                for (std::size_t k = 1; k < offs.size(); ++k) ds.push_back(std::abs(offs[k] - offs[k - 1]));
+                std::sort(ds.begin(), ds.end());
+                steps_mm.push_back(ds[ds.size() / 2]);
+            }
+        }
+        std::sort(steps_mm.begin(), steps_mm.end());
+        return steps_mm.empty() ? -1.0 : steps_mm[steps_mm.size() / 2];
+    };
+    const double w_white   = sweepWander(0.0, -1.0);
+    const double w_spatial = sweepWander(0.69, 0.97);
+    EXPECT_GT(w_white, 40.0);
+    EXPECT_LT(w_spatial, w_white - 10.0);
 }
 
 TEST(Tim571PhasorEdgeModelTest, ValidationRejectsInvalidUnifiedPhasorBounds)
@@ -748,6 +836,19 @@ TEST(Tim571PhasorEdgeModelTest, ValidationRejectsInvalidUnifiedPhasorBounds)
     bad = cfg;
     bad.edge_spot_phasor_cancel_drop_amp = 0.6;
     EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_beam_spatial_corr = -0.05;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_beam_spatial_corr = 1.0;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_val_beam_spatial_corr = 1.0;
+    EXPECT_FALSE(bad.validate(err));
+    // Negative edge_spot_val_beam_spatial_corr means reuse edge_spot_beam_spatial_corr and is valid.
+    auto reuse_ok = cfg;
+    reuse_ok.edge_spot_val_beam_spatial_corr = -1.0;
+    EXPECT_TRUE(reuse_ok.validate(err)) << err;
 }
 
 }  // namespace

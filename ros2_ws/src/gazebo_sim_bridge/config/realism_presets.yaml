@@ -179,17 +179,18 @@ presets:
         lidar_edge_spot_val_temporal_corr: "0.40"
         lidar_edge_spot_short_motion_v_mps: "0.24"
         lidar_edge_spot_short_motion_w_radps: "0.25"
-        # Unified symmetric-spot CW-AM + coarse-turn unwrap law & linear crawl decorrelation:
+        # Unified symmetric-spot CW-AM + coarse-turn unwrap law & spatio-temporal motion decorrelation:
         # - AGC-flat range exponent p=0.11 and refl_log_std=0.35 match real TiM571 I_near/I_far
         #   and reproduce both SHORT and BETWEEN edge mixes across all six gap bands.
-        # - edge_spot_motion_linear_s=true removes the sqrt(v) innovation spike at crawl speeds
-        #   (0.02..0.05 m/s) while keeping 0.075..0.24 m/s decorrelation active.
-        # - Known limits (no per-band hack added): (1) gap 2.65..3.21 m over-predicts SHORT on
-        #   holdout (24.7% vs 4.1% real holdout; 21.4% FIT, 17.8% overall) because smooth
-        #   pulse_overlap_m=2.85 m keeps leading-edge k=0 lock partially active across 2.65..2.85 m
-        #   while holdout edges in that band cluster near 3.0..3.2 m where pulses already separate;
-        #   (2) at rest, real TiM571 has a heavier upper wander tail (holdout Q3 ~33 mm IQR vs ~7.7 mm)
-        #   on occasional near-cancellation edges.
+        # - edge_spot_motion_linear_s=true uses smooth rational s_beam=m_ex/(1+m_ex) with 12 mm/s
+        #   deadband, paired with at-rest FIT spatial AR(1) correlations (0.69 adjacent SHORT,
+        #   0.97 smooth-surface log-remission; zero driving-row fit) to curb driving wander without
+        #   overshooting crawl or 0.075 m/s approach speeds.
+        # - Known limits (no per-band or speed-band hack added): (1) gap 2.65..3.21 m over-predicts
+        #   SHORT on holdout (24.7% vs 4.1% real holdout; 21.4% FIT) because pulse_overlap_m=2.85 m
+        #   keeps k=0 lock active across 2.65..2.85 m; (2) at rest, real TiM571 has a heavier upper
+        #   wander tail (holdout Q3 ~33 mm IQR vs ~7.7 mm); (3) at 0.15..0.24 m/s broadside sweeps
+        #   still show residual excess from the discontinuous r_lead coarse-turn step.
         lidar_edge_spot_range_power: "0.11"
         lidar_edge_spot_refl_log_mean: "0.0"
         lidar_edge_spot_refl_log_std: "0.35"
@@ -203,6 +204,8 @@ presets:
         lidar_edge_spot_phasor_fg_far_lock: "0.37"
         lidar_edge_spot_phasor_cancel_drop_amp: "0.14"
         lidar_edge_spot_motion_linear_s: "true"
+        lidar_edge_spot_beam_spatial_corr: "0.69"
+        lidar_edge_spot_val_beam_spatial_corr: "0.97"
         # OpenCR 1.0 ICM-20648 IMU + calibrated STS3215 12V 1:345 arm/PLA gripper + Orbbec Gemini 336 depth.
         imu_accel_bias_init_std_mps2: "0.12"
         arm_realism_preset: "calibrated"
