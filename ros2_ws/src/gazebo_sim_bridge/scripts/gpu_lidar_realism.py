@@ -563,6 +563,7 @@ def apply_finite_spot_edge_pass(
     edge_spot_range_power: float = 2.0,
     edge_spot_short_step_peak_m: float = 0.0,
     edge_spot_short_step_sigma_m: float = 0.65,
+    edge_spot_motion_linear_s: bool = False,
     linear_speed_mps: float = 0.0,
     angular_speed_radps: float = 0.0,
 ) -> None:
@@ -630,8 +631,12 @@ def apply_finite_spot_edge_pass(
             state.z_fire = (s_rhof * state.u_beam_fire + s_1mrhof * state.e_fire).astype(np.float32)
             state.z_val = (s_rhov * state.u_beam_val + s_1mrhov * state.e_val).astype(np.float32)
         else:
-            a_beam = max(0.0, min(1.0, 1.0 - motion_scale))
-            s_beam = math.sqrt(max(0.0, 1.0 - a_beam * a_beam))
+            if edge_spot_motion_linear_s:
+                s_beam = max(0.0, min(1.0, motion_scale))
+                a_beam = math.sqrt(max(0.0, 1.0 - s_beam * s_beam))
+            else:
+                a_beam = max(0.0, min(1.0, 1.0 - motion_scale))
+                s_beam = math.sqrt(max(0.0, 1.0 - a_beam * a_beam))
             rf = float(edge_spot_temporal_corr)
             rv = float(edge_spot_val_temporal_corr)
             sf = math.sqrt(max(0.0, 1.0 - rf * rf))

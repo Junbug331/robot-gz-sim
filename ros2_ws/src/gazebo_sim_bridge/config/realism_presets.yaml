@@ -179,13 +179,30 @@ presets:
         lidar_edge_spot_val_temporal_corr: "0.40"
         lidar_edge_spot_short_motion_v_mps: "0.24"
         lidar_edge_spot_short_motion_w_radps: "0.25"
-        lidar_edge_spot_range_power: "2.0"
+        # Unified symmetric-spot CW-AM + coarse-turn unwrap law & linear crawl decorrelation:
+        # - AGC-flat range exponent p=0.11 and refl_log_std=0.35 match real TiM571 I_near/I_far
+        #   and reproduce both SHORT and BETWEEN edge mixes across all six gap bands.
+        # - edge_spot_motion_linear_s=true removes the sqrt(v) innovation spike at crawl speeds
+        #   (0.02..0.05 m/s) while keeping 0.075..0.24 m/s decorrelation active.
+        # - Known limits (no per-band hack added): (1) gap 2.65..3.21 m over-predicts SHORT on
+        #   holdout (24.7% vs 4.1% real holdout; 21.4% FIT, 17.8% overall) because smooth
+        #   pulse_overlap_m=2.85 m keeps leading-edge k=0 lock partially active across 2.65..2.85 m
+        #   while holdout edges in that band cluster near 3.0..3.2 m where pulses already separate;
+        #   (2) at rest, real TiM571 has a heavier upper wander tail (holdout Q3 ~33 mm IQR vs ~7.7 mm)
+        #   on occasional near-cancellation edges.
+        lidar_edge_spot_range_power: "0.11"
         lidar_edge_spot_refl_log_mean: "0.0"
-        lidar_edge_spot_refl_log_std: "0.65"
+        lidar_edge_spot_refl_log_std: "0.35"
         lidar_edge_spot_phasor_period_m: "1.605"
         lidar_edge_spot_phasor_phase_offset_rad: "0.0"
         lidar_edge_spot_phasor_mark_rssi_mean: "12300.0"
         lidar_edge_spot_phasor_mark_rssi_std: "900.0"
+        lidar_edge_spot_phasor_coarse_overlap_m: "2.85"
+        lidar_edge_spot_phasor_coarse_width_m: "0.25"
+        lidar_edge_spot_phasor_fg_near_lock: "0.25"
+        lidar_edge_spot_phasor_fg_far_lock: "0.37"
+        lidar_edge_spot_phasor_cancel_drop_amp: "0.14"
+        lidar_edge_spot_motion_linear_s: "true"
         # OpenCR 1.0 ICM-20648 IMU + calibrated STS3215 12V 1:345 arm/PLA gripper + Orbbec Gemini 336 depth.
         imu_accel_bias_init_std_mps2: "0.12"
         arm_realism_preset: "calibrated"

@@ -113,6 +113,12 @@ struct SweptLidarNoiseConfig
     double   edge_spot_phasor_phase_offset_rad = 0.55; // Receiver dispersion phase offset [rad] in phasor sum
     double   edge_spot_phasor_mark_rssi_mean = 11500.0; // Below-bit-15 RSSI mean for 1.5*P marked destructive-interference returns
     double   edge_spot_phasor_mark_rssi_std  = 1400.0; // Below-bit-15 RSSI std for 1.5*P marked returns (clamped [7800, 15200])
+    double   edge_spot_phasor_coarse_overlap_m = 0.0;  // Pulse-overlap midpoint [m] enabling unified symmetric CW-AM + coarse-turn law (0 = legacy phasor)
+    double   edge_spot_phasor_coarse_width_m   = 0.25; // Logistic pulse-separation transition width [m] (> 0)
+    double   edge_spot_phasor_fg_near_lock     = 0.25; // Min near-echo share locking overlapping-pulse coarse turn to near surface [0, 1]
+    double   edge_spot_phasor_fg_far_lock      = 0.37; // Weak-echo rejection threshold [0, 0.5) once pulses separate
+    double   edge_spot_phasor_cancel_drop_amp  = 0.14; // Destructive-cancellation amp_ratio below which beam drops to 0.0 [0, 0.5]
+    bool     edge_spot_motion_linear_s         = false; // Linear innovation s_beam = motion_scale (a_beam = sqrt(1 - s^2)) vs legacy a_beam = 1 - m
     double   multipath_behind_prob     = 0.0;    // Probability per valid beam of behind-obstacle secondary bounce (0.0 = disabled)
     std::vector<MultipathRangeKnot> multipath_behind_range_table; // Optional sorted range_m:prob knots overriding flat prob
     double   multipath_behind_min_m    = 0.60;   // Minimum extra secondary-bounce path behind true hit [m]
@@ -385,7 +391,15 @@ struct SweptLidarNoiseConfig
             !std::isfinite(edge_spot_phasor_phase_offset_rad) || std::abs(edge_spot_phasor_phase_offset_rad) > 3.15 ||
             !std::isfinite(edge_spot_phasor_mark_rssi_mean) || edge_spot_phasor_mark_rssi_mean < 0.0 ||
             edge_spot_phasor_mark_rssi_mean >= 32768.0 ||
-            !std::isfinite(edge_spot_phasor_mark_rssi_std) || edge_spot_phasor_mark_rssi_std < 0.0)
+            !std::isfinite(edge_spot_phasor_mark_rssi_std) || edge_spot_phasor_mark_rssi_std < 0.0 ||
+            !std::isfinite(edge_spot_phasor_coarse_overlap_m) || edge_spot_phasor_coarse_overlap_m < 0.0 ||
+            !std::isfinite(edge_spot_phasor_coarse_width_m) || edge_spot_phasor_coarse_width_m <= 0.0 ||
+            !std::isfinite(edge_spot_phasor_fg_near_lock) || edge_spot_phasor_fg_near_lock < 0.0 ||
+            edge_spot_phasor_fg_near_lock > 1.0 ||
+            !std::isfinite(edge_spot_phasor_fg_far_lock) || edge_spot_phasor_fg_far_lock < 0.0 ||
+            edge_spot_phasor_fg_far_lock >= 0.5 ||
+            !std::isfinite(edge_spot_phasor_cancel_drop_amp) || edge_spot_phasor_cancel_drop_amp < 0.0 ||
+            edge_spot_phasor_cancel_drop_amp > 0.5)
         {
             error = "edge_spot range-mixing parameters must be finite and valid";
             return false;

@@ -4,6 +4,7 @@
 // and bearing-bias noise passes for SweptLidarPlugin (includes SweptLidarTiming.h).
 
 #include "gazebo_sim_policy/SweptLidarTiming.h"
+#include "gazebo_sim_policy/SweptLidarPhasorEdge.h"
 
 #include <string_view>
 
@@ -461,10 +462,10 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
         }
         else
         {
-            // One continuous law: beam-tied latent (u_beam_*) stays locked at standstill (a_beam = 1)
-            // and decays smoothly to fresh draws (a_beam = 0) as robot motion rises.
-            const double a_beam = std::clamp(1.0 - motion_scale, 0.0, 1.0);
-            const double s_beam = std::sqrt(std::max(0.0, 1.0 - a_beam * a_beam));
+            const double a_raw  = std::clamp(1.0 - motion_scale, 0.0, 1.0);
+            const double s_beam = cfg.edge_spot_motion_linear_s ? std::clamp(motion_scale, 0.0, 1.0)
+                                                                : std::sqrt(std::max(0.0, 1.0 - a_raw * a_raw));
+            const double a_beam = cfg.edge_spot_motion_linear_s ? std::sqrt(std::max(0.0, 1.0 - s_beam * s_beam)) : a_raw;
             const double rf     = cfg.edge_spot_temporal_corr;
             const double rv     = cfg.edge_spot_val_temporal_corr;
             const double sf     = std::sqrt(std::max(0.0, 1.0 - rf * rf));
@@ -515,6 +516,11 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
 
     state.orig_ranges.assign(ranges_m.begin(), ranges_m.end());
     const auto  &orig      = state.orig_ranges;
+    if (cfg.edge_spot_phasor_period_m > 0.0 && cfg.edge_spot_phasor_coarse_overlap_m > 0.0) {
+        applyUnifiedPhasorEdgePass(cfg, dtheta, ranges_m, orig, state.z_fire, state.z_val, state.u_beam_fire,
+                                   state.e_fire, rho_beam, rng, intensities, sync_int);
+        return;
+    }
     const double inv_sqrt2 = 0.70710678118654752440;
     const double sc        = cfg.edge_spot_spatial_val_corr;
     const double sc_comp   = std::sqrt(std::max(0.0, 1.0 - sc * sc));
@@ -589,20 +595,9 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
                     const double e_sub = std::clamp(u_fire, 0.0, 1.0);
                     const double x_sp  = ((static_cast<double>(st) - e_sub) * dtheta) / std::max(half_spot, 1e-6);
                     double       f_far = 1.0;
-                    if (x_sp <= -1.0)
-                    {
-                        f_far = 0.0;
-                    }
-                    else if (x_sp < 0.0)
-                    {
-                        const double t = 1.0 + x_sp;
-                        f_far          = 0.5 * t * t;
-                    }
-                    else if (x_sp < 1.0)
-                    {
-                        const double t = 1.0 - x_sp;
-                        f_far          = 1.0 - 0.5 * t * t;
-                    }
+                    if (x_sp <= -1.0) f_far = 0.0;
+                    else if (x_sp < 0.0) { const double t = 1.0 + x_sp; f_far = 0.5 * t * t; }
+                    else if (x_sp < 1.0) { const double t = 1.0 - x_sp; f_far = 1.0 - 0.5 * t * t; }
                     const double f_near = 1.0 - f_far;
                     if (f_near <= 1e-4 || f_far <= 1e-4) continue;
 

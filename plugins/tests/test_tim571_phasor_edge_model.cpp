@@ -439,5 +439,316 @@ TEST(Tim571PhasorEdgeModelTest, StandstillShortWanderCuredAndSlowDriveStaysActiv
     EXPECT_GT(slow_iqr, 25.0);
 }
 
+SweptLidarNoiseConfig makeTim571UnifiedCfg()
+{
+    SweptLidarNoiseConfig cfg = makeTim571PhasorCfg();
+    cfg.edge_spot_beam_corr                   = 0.9999;
+    cfg.edge_spot_val_beam_corr               = 0.99998;
+    cfg.edge_spot_short_motion_v_mps          = 0.24;
+    cfg.edge_spot_short_motion_w_radps        = 0.25;
+    cfg.edge_spot_range_power                 = 0.11;
+    cfg.edge_spot_refl_log_std                = 0.35;
+    cfg.edge_spot_phasor_coarse_overlap_m     = 2.85;
+    cfg.edge_spot_phasor_coarse_width_m       = 0.25;
+    cfg.edge_spot_phasor_fg_near_lock         = 0.25;
+    cfg.edge_spot_phasor_fg_far_lock          = 0.37;
+    cfg.edge_spot_phasor_cancel_drop_amp      = 0.14;
+    cfg.edge_spot_motion_linear_s             = true;
+    return cfg;
+}
+
+TEST(Tim571PhasorEdgeModelTest, UnifiedDisabledPreservesLegacyPhasorBitIdentically)
+{
+    SweptLidarNoiseConfig cfg_a = makeTim571PhasorCfg();
+    SweptLidarNoiseConfig cfg_b = cfg_a;
+    ASSERT_DOUBLE_EQ(cfg_a.edge_spot_phasor_coarse_overlap_m, 0.0);
+    ASSERT_FALSE(cfg_a.edge_spot_motion_linear_s);
+    std::string err;
+    ASSERT_TRUE(cfg_a.validate(err)) << err;
+
+    std::mt19937        rng_a(20261231u), rng_b(20261231u);
+    FiniteSpotEdgeState st_a{}, st_b{};
+    std::vector<float>  ra, ia, rb, ib;
+    for (int s = 0; s < 40; ++s)
+    {
+        makeStepScan(60u, 30u, 0.55f, 2.44f, ra, ia);
+        makeStepScan(60u, 30u, 0.55f, 2.44f, rb, ib);
+        applyFiniteSpotEdgePass(cfg_a, kTim571StepRad, ra, st_a, rng_a, &ia, 0.05, 0.0);
+        applyFiniteSpotEdgePass(cfg_b, kTim571StepRad, rb, st_b, rng_b, &ib, 0.05, 0.0);
+        EXPECT_EQ(ra, rb);
+        EXPECT_EQ(ia, ib);
+    }
+    EXPECT_EQ(rng_a(), rng_b());
+}
+
+TEST(Tim571PhasorEdgeModelTest, UnifiedPhasorMatchesSixBandShortBetweenBit15AndThinPoleSafety)
+{
+    const auto cfg = makeTim571UnifiedCfg();
+    std::string err;
+    ASSERT_TRUE(cfg.validate(err)) << err;
+
+    // 1) Thin 1-beam pole guard: st <= 0 must not erase a 1-beam foreground return.
+    {
+        std::mt19937        rng(31415u);
+        FiniteSpotEdgeState st{};
+        for (int s = 0; s < 60; ++s)
+        {
+            std::vector<float> ranges(60u, 3.0f);
+            std::vector<float> inten(60u, 10000.0f);
+            ranges[30] = 0.50f;
+            applyFiniteSpotEdgePass(cfg, kTim571StepRad, ranges, st, rng, &inten, 0.0, 0.0);
+            EXPECT_FLOAT_EQ(ranges[30], 0.50f);
+        }
+    }
+
+    // 2) Score all 6 real TiM571 gap bands using the exact lone_both.py neighbor-consistency rule.
+    auto isLike = [](const std::vector<float> &r, std::size_t a, std::size_t b) {
+        if (r[a] <= 0.0f || r[b] <= 0.0f) return false;
+        const double da = static_cast<double>(a > b ? a - b : b - a);
+        const double mn = static_cast<double>(std::min(r[a], r[b]));
+        return std::abs(static_cast<double>(r[a] - r[b])) <= 2.0 * kTim571StepRad * da * mn + 3.0 * std::hypot(0.006, 0.006);
+    };
+
+    struct BandRes
+    {
+        double short_pct     = 0.0;
+        double between_pct   = 0.0;
+        double short_mrk_pct = 0.0;
+        double betw_mrk_pct  = 0.0;
+    };
+
+    std::vector<double> stand_short_steps_mm, stand_short_iqrs_mm;
+    std::vector<double> stand_betw_steps_mm, stand_betw_iqrs_mm;
+
+    auto evalBand = [&](double lo_gap, double hi_gap) -> BandRes {
+        std::mt19937 rng(20261231u);
+        constexpr int kEdges = 120;
+        constexpr int kScans = 32;
+        double sum_s = 0.0, sum_b = 0.0;
+        int s_tot = 0, s_mrk = 0, b_tot = 0, b_mrk = 0;
+        for (int e = 0; e < kEdges; ++e)
+        {
+            const float rn  = static_cast<float>(0.25 + 0.50 * ((e % 17) + 0.5) / 17.0);
+            const float gap = static_cast<float>(lo_gap + (hi_gap - lo_gap) * (((e * 7) % 19) + 0.5) / 19.0);
+            FiniteSpotEdgeState st{};
+            std::vector<std::vector<float>> R(kScans), I(kScans);
+            for (int sc = 0; sc < kScans; ++sc)
+            {
+                makeStepScan(60u, 30u, rn, gap, R[sc], I[sc]);
+                applyFiniteSpotEdgePass(cfg, kTim571StepRad, R[sc], st, rng, &I[sc], 0.0, 0.0);
+            }
+            // Median scan to find edge e_det (just like lone_both.py).
+            std::vector<float> med(60u, 0.0f);
+            for (std::size_t k = 0; k < 60u; ++k)
+            {
+                std::vector<float> col;
+                for (int sc = 0; sc < kScans; ++sc)
+                    if (R[sc][k] > 0.0f) col.push_back(R[sc][k]);
+                if (!col.empty())
+                {
+                    std::sort(col.begin(), col.end());
+                    med[k] = col[col.size() / 2];
+                }
+            }
+            std::size_t e_det = 30u;
+            for (std::size_t c = 26u; c <= 32u; ++c)
+            {
+                float lo4 = med[c - 3], hi4 = med[c - 3];
+                bool ok4 = true;
+                for (std::size_t q = c - 3; q <= c; ++q)
+                {
+                    if (med[q] <= 0.0f) ok4 = false;
+                    lo4 = std::min(lo4, med[q]);
+                    hi4 = std::max(hi4, med[q]);
+                }
+                if (ok4 && (hi4 - lo4) <= 0.035f && med[c + 1] > 0.0f && std::abs(med[c + 1] - med[c]) >= 0.035f &&
+                    med[c + 4] > hi4 + 0.30f && med[c + 5] > hi4 + 0.30f)
+                {
+                    e_det = c;
+                    break;
+                }
+            }
+            const float nm = 0.25f * (med[e_det - 3] + med[e_det - 2] + med[e_det - 1] + med[e_det]);
+            int sc_cnt = 0, bc_cnt = 0, n_v = 0;
+            std::vector<double> sv, bv;
+            for (int sc = 0; sc < kScans; ++sc)
+            {
+                const auto &r  = R[sc];
+                const auto &iv = I[sc];
+                if (r[e_det] <= 0.0f || std::abs(r[e_det] - nm) > 0.06f) continue;
+                ++n_v;
+                std::size_t before = e_det, idx = e_det + 1;
+                bool hs = false, hb = false;
+                while (idx - e_det <= 3u && idx + 1u < 60u)
+                {
+                    std::size_t nxt = idx + 1u;
+                    while (nxt < 59u && r[nxt] <= 0.0f) ++nxt;
+                    if (r[idx] <= 0.0f) { ++idx; continue; }
+                    if (r[nxt] <= 0.0f || isLike(r, idx, nxt)) break;
+                    if (!isLike(r, before, idx))
+                    {
+                        if (r[idx] < nm - 0.06f)
+                        {
+                            if (!hs) sv.push_back(static_cast<double>(r[idx]));
+                            hs = true;
+                            ++s_tot;
+                            if (iv[idx] >= 32768.0f) ++s_mrk;
+                        }
+                        if (r[idx] > nm + 0.06f)
+                        {
+                            if (!hb) bv.push_back(static_cast<double>(r[idx]));
+                            hb = true;
+                            ++b_tot;
+                            if (iv[idx] >= 32768.0f) ++b_mrk;
+                        }
+                    }
+                    before = idx;
+                    idx    = nxt;
+                }
+                sc_cnt += hs ? 1 : 0;
+                bc_cnt += hb ? 1 : 0;
+            }
+            if (n_v >= 10)
+            {
+                sum_s += static_cast<double>(sc_cnt) / static_cast<double>(n_v);
+                sum_b += static_cast<double>(bc_cnt) / static_cast<double>(n_v);
+                auto pushStats = [](std::vector<double> &vals, std::vector<double> &steps, std::vector<double> &iqrs) {
+                    std::vector<double> diffs;
+                    for (std::size_t k = 1; k < vals.size(); ++k)
+                        diffs.push_back(std::abs(vals[k] - vals[k - 1]) * 1000.0);
+                    std::sort(diffs.begin(), diffs.end());
+                    std::sort(vals.begin(), vals.end());
+                    steps.push_back(diffs[diffs.size() / 2]);
+                    iqrs.push_back((vals[(3 * vals.size()) / 4] - vals[vals.size() / 4]) * 1000.0);
+                };
+                if (sv.size() >= 12u && static_cast<double>(sc_cnt) / static_cast<double>(n_v) >= 0.36)
+                    pushStats(sv, stand_short_steps_mm, stand_short_iqrs_mm);
+                if (bv.size() >= 12u && static_cast<double>(bc_cnt) / static_cast<double>(n_v) >= 0.36)
+                    pushStats(bv, stand_betw_steps_mm, stand_betw_iqrs_mm);
+            }
+        }
+        return {
+            100.0 * sum_s / static_cast<double>(kEdges),
+            100.0 * sum_b / static_cast<double>(kEdges),
+            s_tot > 0 ? 100.0 * static_cast<double>(s_mrk) / static_cast<double>(s_tot) : 0.0,
+            b_tot > 0 ? 100.0 * static_cast<double>(b_mrk) / static_cast<double>(b_tot) : 0.0,
+        };
+    };
+
+    const auto b0 = evalBand(0.30, 0.8025);
+    const auto b1 = evalBand(0.8025, 1.605);
+    const auto b2 = evalBand(1.605, 2.12);
+    const auto b3 = evalBand(2.12, 2.65);
+    const auto b4 = evalBand(2.65, 3.21);
+    const auto b5 = evalBand(3.21, 5.50);
+
+    // Every previously-zero BETWEEN band now matches real TiM571 shares.
+    EXPECT_LE(b0.short_pct, 2.0);
+    EXPECT_GE(b0.between_pct, 75.0);
+    EXPECT_GE(b1.short_pct, 55.0);
+    EXPECT_GE(b1.between_pct, 6.0);
+    EXPECT_DOUBLE_EQ(b1.short_mrk_pct, 0.0);  // Real TiM571: 0% marked SHORT in 0.80..1.60 m.
+    EXPECT_LE(b2.short_pct, 2.0);
+    EXPECT_GE(b2.between_pct, 65.0);
+    EXPECT_GE(b3.short_pct, 4.0);
+    EXPECT_LE(b3.short_pct, 25.0);
+    EXPECT_GE(b3.between_pct, 50.0);
+    EXPECT_GE(b3.short_mrk_pct, 55.0);        // Real TiM571: ~75% marked SHORT in 2.12..2.65 m.
+    EXPECT_GE(b3.betw_mrk_pct, 70.0);         // Real TiM571: ~94% marked BETWEEN in 2.12..2.65 m.
+    EXPECT_GE(b4.between_pct, 15.0);
+    EXPECT_DOUBLE_EQ(b4.short_mrk_pct, 0.0);  // Real TiM571: 0% marked SHORT in 2.65..3.21 m.
+    EXPECT_LE(b5.short_pct, 2.0);
+    EXPECT_GE(b5.between_pct, 25.0);
+    EXPECT_LE(b5.between_pct, 55.0);
+
+    // Standstill wander remains locked (~3..7 mm step, ~4..10 mm IQR) for both SHORT and BETWEEN.
+    ASSERT_FALSE(stand_short_steps_mm.empty());
+    ASSERT_FALSE(stand_betw_steps_mm.empty());
+    std::sort(stand_short_steps_mm.begin(), stand_short_steps_mm.end());
+    std::sort(stand_short_iqrs_mm.begin(), stand_short_iqrs_mm.end());
+    std::sort(stand_betw_steps_mm.begin(), stand_betw_steps_mm.end());
+    std::sort(stand_betw_iqrs_mm.begin(), stand_betw_iqrs_mm.end());
+    EXPECT_LT(stand_short_steps_mm[stand_short_steps_mm.size() / 2], 7.0);
+    EXPECT_LT(stand_short_iqrs_mm[stand_short_iqrs_mm.size() / 2], 10.0);
+    EXPECT_LT(stand_betw_steps_mm[stand_betw_steps_mm.size() / 2], 7.0);
+    EXPECT_LT(stand_betw_iqrs_mm[stand_betw_iqrs_mm.size() / 2], 10.0);
+}
+
+TEST(Tim571PhasorEdgeModelTest, LinearMotionDecorrelationCuresCrawlAndKeepsSlowDriveActive)
+{
+    auto measureSpeed = [](bool linear_s, double v_mps) {
+        SweptLidarNoiseConfig cfg = makeTim571UnifiedCfg();
+        cfg.edge_spot_motion_linear_s = linear_s;
+        std::vector<double> step15_mm;
+        for (uint32_t seed = 2000u; seed < 2100u; ++seed)
+        {
+            std::mt19937        rng(seed);
+            FiniteSpotEdgeState st{};
+            std::vector<double> vals;
+            for (int sc = 0; sc < 150; ++sc)
+            {
+                std::vector<float> ranges, inten;
+                makeStepScan(60u, 30u, 0.55f, 1.15f, ranges, inten);
+                applyFiniteSpotEdgePass(cfg, kTim571StepRad, ranges, st, rng, &inten, v_mps, 0.0);
+                // Track whichever edge beam (30 or 31) reads SHORT.
+                if (ranges[30] > 0.0f && ranges[30] < 0.49f)
+                    vals.push_back(static_cast<double>(ranges[30]));
+                else if (ranges[31] > 0.0f && ranges[31] < 0.49f)
+                    vals.push_back(static_cast<double>(ranges[31]));
+            }
+            if (vals.size() >= 15u)
+            {
+                std::vector<double> diffs;
+                for (std::size_t k = 1; k < vals.size(); ++k)
+                    diffs.push_back(std::abs(vals[k] - vals[k - 1]) * 1000.0);
+                std::sort(diffs.begin(), diffs.end());
+                step15_mm.push_back(diffs[diffs.size() / 2]);
+            }
+        }
+        std::sort(step15_mm.begin(), step15_mm.end());
+        return step15_mm.empty() ? -1.0 : step15_mm[step15_mm.size() / 2];
+    };
+
+    const double old_crawl = measureSpeed(false, 0.035);
+    const double new_rest  = measureSpeed(true, 0.000);
+    const double new_kick  = measureSpeed(true, 0.011);
+    const double new_crawl = measureSpeed(true, 0.035);
+    const double new_075   = measureSpeed(true, 0.075);
+    const double new_150   = measureSpeed(true, 0.150);
+    const double new_240   = measureSpeed(true, 0.240);
+
+    EXPECT_LT(new_rest, 6.0);
+    EXPECT_NEAR(new_kick, new_rest, 1.0);
+    EXPECT_GT(old_crawl, 18.0);
+    EXPECT_LT(new_crawl, 13.0);
+    EXPECT_LT(new_crawl, old_crawl - 8.0);
+    EXPECT_GT(new_075, new_crawl + 3.0);
+    EXPECT_GT(new_150, new_075 + 5.0);
+    EXPECT_GT(new_240, new_150 + 5.0);
+}
+
+TEST(Tim571PhasorEdgeModelTest, ValidationRejectsInvalidUnifiedPhasorBounds)
+{
+    std::string err;
+    auto        cfg = makeTim571UnifiedCfg();
+    EXPECT_TRUE(cfg.validate(err)) << err;
+
+    auto bad = cfg;
+    bad.edge_spot_phasor_coarse_overlap_m = -0.1;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_phasor_coarse_width_m = 0.0;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_phasor_fg_near_lock = 1.2;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_phasor_fg_far_lock = 0.5;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_phasor_cancel_drop_amp = 0.6;
+    EXPECT_FALSE(bad.validate(err));
+}
+
 }  // namespace
 }  // namespace gazebo_sim

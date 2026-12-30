@@ -199,10 +199,28 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertAlmostEqual(float(std["lidar_edge_spot_val_beam_corr"]), 0.99998, places=5)
         self.assertAlmostEqual(float(std["lidar_edge_spot_short_motion_v_mps"]), 0.24, places=3)
         self.assertAlmostEqual(float(std["lidar_edge_spot_short_motion_w_radps"]), 0.25, places=3)
-        # Ensure lifter_rig_1230 remains untouched by tb3_pi_tim571_so101 standstill cure.
+        self.assertAlmostEqual(float(std["lidar_edge_spot_range_power"]), 0.11, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_refl_log_std"]), 0.35, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_coarse_overlap_m"]), 2.85, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_coarse_width_m"]), 0.25, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_fg_near_lock"]), 0.25, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_fg_far_lock"]), 0.37, places=4)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_phasor_cancel_drop_amp"]), 0.14, places=4)
+        self.assertEqual(std["lidar_edge_spot_motion_linear_s"], "true")
+        # Ensure all other robots/presets remain untouched by tb3_pi_tim571_so101 unified edge & crawl law.
         l1230 = sensor_nodes._load_realism_overrides("lifter_rig_1230", "lifter_amr")
         self.assertAlmostEqual(float(l1230["lidar_edge_spot_beam_corr"]), 0.9985, places=4)
         self.assertAlmostEqual(float(l1230["lidar_edge_spot_val_beam_corr"]), 0.985, places=4)
+        for preset_name, rob_name in (
+            ("lifter_rig_1230", "lifter_amr"),
+            ("standard", "lifter_amr"),
+            ("standard", "trolley_cart"),
+            ("standard", "tb3_pi_omx"),
+            ("standard", "tb3_pi_so101"),
+        ):
+            ov = sensor_nodes._load_realism_overrides(preset_name, rob_name)
+            self.assertNotIn("lidar_edge_spot_phasor_coarse_overlap_m", ov)
+            self.assertNotIn("lidar_edge_spot_motion_linear_s", ov)
 
         high = sensor_nodes._load_realism_overrides("high", "tb3_pi_tim571_so101")
         self.assertEqual(high["arm_joint_backlash_half_rad"], "0.0087")

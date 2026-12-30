@@ -702,6 +702,23 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("edge_spot_phasor_mark_rssi_std"))
         noise_cfg.edge_spot_phasor_mark_rssi_std =
             std::clamp(sdf.Get<double>("edge_spot_phasor_mark_rssi_std"), 0.0, 16000.0);
+    if (sdf.HasElement("edge_spot_phasor_coarse_overlap_m"))
+        noise_cfg.edge_spot_phasor_coarse_overlap_m =
+            std::max(0.0, sdf.Get<double>("edge_spot_phasor_coarse_overlap_m"));
+    if (sdf.HasElement("edge_spot_phasor_coarse_width_m"))
+        noise_cfg.edge_spot_phasor_coarse_width_m =
+            std::max(0.01, sdf.Get<double>("edge_spot_phasor_coarse_width_m"));
+    if (sdf.HasElement("edge_spot_phasor_fg_near_lock"))
+        noise_cfg.edge_spot_phasor_fg_near_lock =
+            std::clamp(sdf.Get<double>("edge_spot_phasor_fg_near_lock"), 0.0, 1.0);
+    if (sdf.HasElement("edge_spot_phasor_fg_far_lock"))
+        noise_cfg.edge_spot_phasor_fg_far_lock =
+            std::clamp(sdf.Get<double>("edge_spot_phasor_fg_far_lock"), 0.0, 0.49);
+    if (sdf.HasElement("edge_spot_phasor_cancel_drop_amp"))
+        noise_cfg.edge_spot_phasor_cancel_drop_amp =
+            std::clamp(sdf.Get<double>("edge_spot_phasor_cancel_drop_amp"), 0.0, 0.5);
+    if (sdf.HasElement("edge_spot_motion_linear_s"))
+        noise_cfg.edge_spot_motion_linear_s = sdf.Get<bool>("edge_spot_motion_linear_s");
     if (sdf.HasElement("multipath_behind_prob"))
         noise_cfg.multipath_behind_prob = std::clamp(sdf.Get<double>("multipath_behind_prob"), 0.0, 1.0);
     if (sdf.HasElement("multipath_behind_range_table"))
