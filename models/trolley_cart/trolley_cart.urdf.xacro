@@ -85,8 +85,12 @@
   <xacro:arg name="camera_height" default="1080"/>
   <xacro:arg name="camera_fps" default="30"/>
   <xacro:arg name="camera_env_texture_size" default="0"/>
+  <xacro:arg name="camera_0_ir_background_gain" default="0.06"/>
   <xacro:arg name="camera_0_ir_chromatic_key" default="false"/>
   <xacro:arg name="camera_0_ir_coaxial_led_falloff_power" default="0.0"/>
+  <xacro:arg name="camera_0_ir_glare_bloom_strength" default="0.0"/>
+  <xacro:arg name="camera_0_ir_glare_bloom_radius_px" default="48.0"/>
+  <xacro:arg name="camera_0_ir_glare_bloom_threshold" default="160"/>
   <xacro:arg name="camera_4_ae_awb_config" default=""/>
   <xacro:arg name="camera_4_image_circle_radius_px" default="558.0"/>
   <xacro:arg name="camera_4_barrel_rim_outer_px" default="644.0"/>
@@ -394,11 +398,14 @@
           barrel_rim_gain="0.0"
           natural_vignette_strength="0.0"
           ir_bandpass="true"
-          ir_background_gain="0.06"
+          ir_background_gain="$(arg camera_0_ir_background_gain)"
           ir_highlight_knee="175.0"
           ir_highlight_gamma="0.75"
           ir_chromatic_key="$(arg camera_0_ir_chromatic_key)"
           ir_coaxial_led_falloff_power="$(arg camera_0_ir_coaxial_led_falloff_power)"
+          ir_glare_bloom_strength="$(arg camera_0_ir_glare_bloom_strength)"
+          ir_glare_bloom_radius_px="$(arg camera_0_ir_glare_bloom_radius_px)"
+          ir_glare_bloom_threshold="$(arg camera_0_ir_glare_bloom_threshold)"
           noise_stddev="0.005"
           sensor_id="0"
           noise_seed="$(arg camera_0_noise_seed)"/>

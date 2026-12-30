@@ -73,7 +73,8 @@ namespace gazebo_sim
 namespace
 {
 
-FisheyeRemapConfig makeFullHdFisheyeConfig(bool ir_enabled, bool chromatic_key, bool led_falloff, double noise_std)
+FisheyeRemapConfig makeFullHdFisheyeConfig(bool ir_enabled, bool chromatic_key, bool led_falloff, double noise_std,
+                                           double glare_bloom_strength = 0.0)
 {
     FisheyeRemapConfig cfg{};
     cfg.output_width               = 1920u;
@@ -98,6 +99,7 @@ FisheyeRemapConfig makeFullHdFisheyeConfig(bool ir_enabled, bool chromatic_key, 
     cfg.ir_bandpass_enabled        = ir_enabled;
     cfg.ir_chromatic_key_enabled   = chromatic_key;
     cfg.ir_coaxial_led_falloff_power = led_falloff ? 2.5 : 0.0;
+    cfg.ir_glare_bloom_strength    = glare_bloom_strength;
     cfg.noise_stddev               = noise_std;
     cfg.noise_seed                 = 424242u;
     return cfg;
@@ -178,21 +180,23 @@ TEST(PerfWave2Test, FisheyeParallelMatchesSequentialBitForBitAndSpeedsUp)
         bool        chroma;
         bool        led;
         double      noise;
+        double      bloom;
     };
     const ModeCase cases[] = {
-        {"rgb_clean", false, false, false, 0.0},
-        {"rgb_noise", false, false, false, 0.015},
-        {"ir_legacy_clean", true, false, false, 0.0},
-        {"ir_legacy_noise_led", true, false, true, 0.015},
-        {"ir_chroma_clean", true, true, false, 0.0},
-        {"ir_chroma_noise_led", true, true, true, 0.015},
+        {"rgb_clean", false, false, false, 0.0, 0.0},
+        {"rgb_noise", false, false, false, 0.015, 0.0},
+        {"ir_legacy_clean", true, false, false, 0.0, 0.0},
+        {"ir_legacy_noise_led", true, false, true, 0.015, 0.0},
+        {"ir_legacy_bloom_led", true, false, true, 0.015, 0.45},
+        {"ir_chroma_clean", true, true, false, 0.0, 0.0},
+        {"ir_chroma_noise_led", true, true, true, 0.015, 0.0},
     };
 
     std::vector<uint8_t> dst_seq(1920u * 1080u * 3u);
     std::vector<uint8_t> dst_par(1920u * 1080u * 3u);
     for (const auto &mc : cases)
     {
-        const auto cfg = makeFullHdFisheyeConfig(mc.ir, mc.chroma, mc.led, mc.noise);
+        const auto cfg = makeFullHdFisheyeConfig(mc.ir, mc.chroma, mc.led, mc.noise, mc.bloom);
         FisheyeCameraRemap r_seq, r_par;
         std::string        why;
         ASSERT_TRUE(r_seq.configure(cfg, why)) << mc.name << ": " << why;
@@ -200,10 +204,17 @@ TEST(PerfWave2Test, FisheyeParallelMatchesSequentialBitForBitAndSpeedsUp)
         r_seq.setMaxThreads(1u);
         r_par.setMaxThreads(0u);
 
-        // Verify 2 consecutive frames stay bit-for-bit identical (noise_state_ advances identically).
+        // Verify 2 consecutive frames stay bit-for-bit identical (noise_state_ advances identically)
+        // and perform zero steady-state heap allocations.
         for (int f = 0; f < 2; ++f)
         {
-            ASSERT_TRUE(r_seq.remapRgb8(src.data(), 704u, 704u, dst_seq.data()));
+            uint64_t allocs = 0u;
+            {
+                ScopedAllocCounter counter;
+                ASSERT_TRUE(r_seq.remapRgb8(src.data(), 704u, 704u, dst_seq.data()));
+                allocs = counter.count();
+            }
+            EXPECT_EQ(allocs, 0u) << "steady-state alloc in mode=" << mc.name;
             ASSERT_TRUE(r_par.remapRgb8(src.data(), 704u, 704u, dst_par.data()));
             EXPECT_EQ(dst_par, dst_seq) << "bit mismatch in mode=" << mc.name << " frame=" << f;
         }

@@ -814,5 +814,196 @@ TEST(FisheyeCameraRemapTest, RectilinearValidationAndOutOfBoundsMarginZeroing)
     EXPECT_EQ(dst[last_off], 0u);
 }
 
+TEST(FisheyeCameraRemapTest, LegacyLumaCoaxialLedFalloffDimsOffAxisWhiteMarkersAndKeepsAmbientFlat)
+{
+    FisheyeRemapConfig base_cfg{};
+    base_cfg.lens_kind                    = CameraLensKind::Standard;
+    base_cfg.src_projection               = SourceProjection::Rectilinear;
+    base_cfg.src_hfov_rad                 = 1.72;
+    base_cfg.src_width                    = 640u;
+    base_cfg.src_height                   = 360u;
+    base_cfg.output_width                 = 640u;
+    base_cfg.output_height                = 360u;
+    base_cfg.calib_width                  = 1920u;
+    base_cfg.calib_height                 = 1080u;
+    base_cfg.fx                           = 1355.851630;
+    base_cfg.fy                           = 1357.700469;
+    base_cfg.cx                           = 1015.200457;
+    base_cfg.cy                           = 563.307101;
+    base_cfg.standard_dist                = {-0.417129, 0.144704, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    base_cfg.ir_bandpass_enabled          = true;
+    base_cfg.ir_background_gain           = 0.20;
+    base_cfg.ir_highlight_knee            = 175.0;
+    base_cfg.ir_highlight_gamma           = 0.75;
+    base_cfg.ir_chromatic_key_enabled     = false;
+    base_cfg.ir_coaxial_led_falloff_power = 0.0;
+    base_cfg.ir_glare_bloom_strength      = 0.0;
+    base_cfg.noise_stddev                 = 0.0;
+
+    FisheyeRemapConfig led_cfg = base_cfg;
+    led_cfg.ir_coaxial_led_falloff_power = 4.0;
+
+    FisheyeCameraRemap r_base, r_led;
+    std::string        why;
+    ASSERT_TRUE(r_base.configure(base_cfg, why)) << why;
+    ASSERT_TRUE(r_led.configure(led_cfg, why)) << why;
+
+    const std::size_t n_bytes = 640u * 360u * 3u;
+    std::vector<uint8_t> dst_base(n_bytes), dst_led(n_bytes);
+
+    // 1. Ambient ceiling (140, below knee 175) must stay completely flat across center & edge even with power=4.0.
+    std::vector<uint8_t> src_amb(n_bytes, 140u);
+    ASSERT_TRUE(r_base.remapRgb8(src_amb.data(), 640u, 360u, dst_base.data()));
+    ASSERT_TRUE(r_led.remapRgb8(src_amb.data(), 640u, 360u, dst_led.data()));
+    EXPECT_EQ(dst_base, dst_led) << "ambient ceiling below highlight knee must be unaffected by coaxial LED falloff";
+    const uint32_t cx_i = static_cast<uint32_t>(std::lround(r_led.scaledIntrinsics().cx));
+    const uint32_t cy_i = static_cast<uint32_t>(std::lround(r_led.scaledIntrinsics().cy));
+    EXPECT_EQ(dst_led[(cy_i * 640u + cx_i) * 3u], 28u);
+    EXPECT_EQ(dst_led[(cy_i * 640u + 50u) * 3u], 28u);
+
+    // 2. White retroreflector field (255): power=0 keeps 255 everywhere; power=4.0 keeps center at 255 and dims
+    //    outer field (dx_cal ~= -750 px -> dx = -250 px, theta ~= 29 deg) down to ~160..190 matching real IR data.
+    std::vector<uint8_t> src_white(n_bytes, 255u);
+    ASSERT_TRUE(r_base.remapRgb8(src_white.data(), 640u, 360u, dst_base.data()));
+    ASSERT_TRUE(r_led.remapRgb8(src_white.data(), 640u, 360u, dst_led.data()));
+
+    const uint8_t base_ctr  = dst_base[(cy_i * 640u + cx_i) * 3u];
+    const uint8_t base_edge = dst_base[(cy_i * 640u + (cx_i - 250u)) * 3u];
+    const uint8_t led_ctr   = dst_led[(cy_i * 640u + cx_i) * 3u];
+    const uint8_t led_edge  = dst_led[(cy_i * 640u + (cx_i - 250u)) * 3u];
+    EXPECT_EQ(base_ctr, 255u);
+    EXPECT_EQ(base_edge, 255u);
+    EXPECT_EQ(led_ctr, 255u);
+    EXPECT_GE(led_edge, 145u);
+    EXPECT_LE(led_edge, 195u);
+    EXPECT_LT(led_edge, led_ctr);
+}
+
+TEST(FisheyeCameraRemapTest, IrGlareBloomLiftsHaloAroundLargeFixtureWithoutBloomingSmallMarker)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.lens_kind                    = CameraLensKind::Standard;
+    cfg.src_projection               = SourceProjection::Rectilinear;
+    cfg.src_hfov_rad                 = 1.72;
+    cfg.src_width                    = 640u;
+    cfg.src_height                   = 360u;
+    cfg.output_width                 = 640u;
+    cfg.output_height                = 360u;
+    cfg.calib_width                  = 1920u;
+    cfg.calib_height                 = 1080u;
+    cfg.fx                           = 1355.851630;
+    cfg.fy                           = 1357.700469;
+    cfg.cx                           = 1015.200457;
+    cfg.cy                           = 563.307101;
+    cfg.standard_dist                = {-0.417129, 0.144704, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+    cfg.ir_bandpass_enabled          = true;
+    cfg.ir_background_gain           = 0.20;
+    cfg.ir_highlight_knee            = 175.0;
+    cfg.ir_highlight_gamma           = 0.75;
+    cfg.ir_coaxial_led_falloff_power = 4.0;
+    cfg.ir_glare_bloom_strength      = 0.45;
+    cfg.ir_glare_bloom_radius_px     = 48.0;
+    cfg.ir_glare_bloom_threshold     = 160u;
+    cfg.noise_stddev                 = 0.0;
+
+    FisheyeCameraRemap r_seq, r_par;
+    std::string        why;
+    ASSERT_TRUE(r_seq.configure(cfg, why)) << why;
+    ASSERT_TRUE(r_par.configure(cfg, why)) << why;
+    r_seq.setMaxThreads(1u);
+    r_par.setMaxThreads(0u);
+
+    auto pxAt = [](const std::vector<uint8_t> &img, uint32_t w, uint32_t x, uint32_t y) -> uint8_t {
+        return img[(static_cast<std::size_t>(y) * w + x) * 3u];
+    };
+
+    const uint32_t cx_i = static_cast<uint32_t>(std::lround(r_seq.scaledIntrinsics().cx));
+    const uint32_t cy_i = static_cast<uint32_t>(std::lround(r_seq.scaledIntrinsics().cy));
+
+    // Scene A: Small ceiling retroreflector (3x3 px at 640x360 ~= 9x9 px at 1080p) on ambient 120 ceiling (bg=24).
+    std::vector<uint8_t> src_small(640u * 360u * 3u, 120u);
+    for (uint32_t y = 179u; y <= 181u; ++y)
+    {
+        for (uint32_t x = 319u; x <= 321u; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * 640u + x) * 3u;
+            src_small[off] = src_small[off + 1u] = src_small[off + 2u] = 255u;
+        }
+    }
+    std::vector<uint8_t> dst_small_seq(640u * 360u * 3u), dst_small_par(640u * 360u * 3u);
+    ASSERT_TRUE(r_seq.remapRgb8(src_small.data(), 640u, 360u, dst_small_seq.data()));
+    ASSERT_TRUE(r_par.remapRgb8(src_small.data(), 640u, 360u, dst_small_par.data()));
+    EXPECT_EQ(dst_small_seq, dst_small_par) << "bloom parallel vs sequential must be bit-identical";
+    // Halo 10 px away from small marker must be <= 2 luma above ambient bg=24.
+    const uint8_t small_halo = pxAt(dst_small_seq, 640u, cx_i + 12u, cy_i);
+    EXPECT_LE(small_halo, 26u);
+
+    // Scene B: Large ceiling lamp panel (50x50 px in src -> ~82x82 px in 640x360 output) on ambient 120 ceiling.
+    std::vector<uint8_t> src_lamp(640u * 360u * 3u, 120u);
+    for (uint32_t y = 155u; y < 205u; ++y)
+    {
+        for (uint32_t x = 295u; x < 345u; ++x)
+        {
+            const std::size_t off = (static_cast<std::size_t>(y) * 640u + x) * 3u;
+            src_lamp[off] = src_lamp[off + 1u] = src_lamp[off + 2u] = 255u;
+        }
+    }
+    // Verify unbloomed reference at dx = +52 px is strictly outside the lamp (pure ambient bg=24).
+    FisheyeRemapConfig nobloom_cfg       = cfg;
+    nobloom_cfg.ir_glare_bloom_strength  = 0.0;
+    FisheyeCameraRemap r_nobloom;
+    ASSERT_TRUE(r_nobloom.configure(nobloom_cfg, why)) << why;
+    std::vector<uint8_t> dst_lamp_nobloom(640u * 360u * 3u);
+    ASSERT_TRUE(r_nobloom.remapRgb8(src_lamp.data(), 640u, 360u, dst_lamp_nobloom.data()));
+    EXPECT_LE(pxAt(dst_lamp_nobloom, 640u, cx_i + 52u, cy_i), 26u);
+
+    std::vector<uint8_t> dst_lamp_seq(640u * 360u * 3u), dst_lamp_par(640u * 360u * 3u);
+    ASSERT_TRUE(r_seq.remapRgb8(src_lamp.data(), 640u, 360u, dst_lamp_seq.data()));
+    ASSERT_TRUE(r_par.remapRgb8(src_lamp.data(), 640u, 360u, dst_lamp_par.data()));
+    EXPECT_EQ(dst_lamp_seq, dst_lamp_par) << "bloom parallel vs sequential must be bit-identical on glare frame";
+
+    // Outside the lamp edge (dx = +52 px from center, ~11 px outside mapped lamp) halo lifts ambient 24 substantially.
+    const uint8_t lamp_halo = pxAt(dst_lamp_seq, 640u, cx_i + 52u, cy_i);
+    const uint8_t far_bg    = pxAt(dst_lamp_seq, 640u, 16u, 16u);
+    EXPECT_GE(lamp_halo, 40u);
+    EXPECT_LE(lamp_halo, 140u);
+    EXPECT_LE(far_bg, 26u);
+
+    // Out-of-aperture black margin stays strictly 0 with bloom enabled, and tiny 8x8 output stays bounds-safe.
+    FisheyeRemapConfig tiny = cfg;
+    tiny.output_width  = 8u;
+    tiny.output_height = 8u;
+    tiny.calib_width   = 8u;
+    tiny.calib_height  = 8u;
+    tiny.fx            = 6.0;
+    tiny.fy            = 6.0;
+    tiny.cx            = 4.0;
+    tiny.cy            = 4.0;
+    tiny.src_width     = 8u;
+    tiny.src_height    = 8u;
+    tiny.image_circle_radius_px = 3.0;
+    tiny.vignette_feather_px    = 0.5;
+    FisheyeCameraRemap r_tiny;
+    ASSERT_TRUE(r_tiny.configure(tiny, why)) << why;
+    std::vector<uint8_t> src_tiny(8u * 8u * 3u, 255u), dst_tiny(8u * 8u * 3u, 99u);
+    ASSERT_TRUE(r_tiny.remapRgb8(src_tiny.data(), 8u, 8u, dst_tiny.data()));
+    EXPECT_EQ(dst_tiny[0], 0u);  // Out-of-circle corner stays black even under full-white bloom.
+
+    // Invalid bloom parameter checks fail closed.
+    auto expectBadBloom = [&](auto mutate) {
+        FisheyeRemapConfig bad = cfg;
+        mutate(bad);
+        std::string err;
+        EXPECT_FALSE(validateFisheyeRemapConfig(bad, err));
+        EXPECT_FALSE(err.empty());
+    };
+    expectBadBloom([](auto &c) { c.ir_glare_bloom_strength = -0.1; });
+    expectBadBloom([](auto &c) { c.ir_glare_bloom_strength = 2.5; });
+    expectBadBloom([](auto &c) { c.ir_glare_bloom_strength = std::numeric_limits<double>::quiet_NaN(); });
+    expectBadBloom([](auto &c) { c.ir_glare_bloom_radius_px = 2.0; });
+    expectBadBloom([](auto &c) { c.ir_glare_bloom_radius_px = 250.0; });
+    expectBadBloom([](auto &c) { c.ir_glare_bloom_threshold = 255u; });
+}
+
 }  // namespace
 }  // namespace gazebo_sim

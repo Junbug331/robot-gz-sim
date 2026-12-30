@@ -112,6 +112,11 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &,
         cfg.ir_highlight_gamma           = sdf->Get<double>("ir_highlight_gamma", 0.75).first;
         cfg.ir_chromatic_key_enabled     = sdf->Get<bool>("ir_chromatic_key", false).first;
         cfg.ir_coaxial_led_falloff_power = sdf->Get<double>("ir_coaxial_led_falloff_power", 0.0).first;
+        cfg.ir_glare_bloom_strength      = sdf->Get<double>("ir_glare_bloom_strength", 0.0).first;
+        cfg.ir_glare_bloom_radius_px     = sdf->Get<double>("ir_glare_bloom_radius_px", 48.0).first;
+        const int bloom_thr              = sdf->Get<int>("ir_glare_bloom_threshold", 160).first;
+        cfg.ir_glare_bloom_threshold =
+            (bloom_thr < 0 || bloom_thr > 254) ? static_cast<uint8_t>(255u) : static_cast<uint8_t>(bloom_thr);
         cfg.noise_stddev              = sdf->Get<double>("noise_stddev", 0.0).first;
         const unsigned int sensor_id  = sdf->Get<unsigned int>("sensor_id", 0u).first;
         uint32_t           seed       = static_cast<uint32_t>(sdf->Get<unsigned int>("noise_seed", 0u).first);

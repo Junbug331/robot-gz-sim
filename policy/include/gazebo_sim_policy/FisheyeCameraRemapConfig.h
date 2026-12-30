@@ -53,13 +53,16 @@ struct FisheyeRemapConfig
     double                barrel_rim_gain           = 0.0;
     double                natural_vignette_strength = 0.0;
 
-    // Optional 850 nm IR-bandpass + coaxial LED ring response.
+    // Optional 850 nm IR-bandpass + coaxial LED ring response + optical veiling-glare bloom.
     bool                  ir_bandpass_enabled          = false;
     double                ir_background_gain           = 0.06;
     double                ir_highlight_knee            = 175.0;
     double                ir_highlight_gamma           = 0.75;
     bool                  ir_chromatic_key_enabled     = false;
     double                ir_coaxial_led_falloff_power = 0.0;
+    double                ir_glare_bloom_strength      = 0.0;
+    double                ir_glare_bloom_radius_px     = 48.0;
+    uint8_t               ir_glare_bloom_threshold     = 160u;
 
     // Normalized [0, 1] per-channel Gaussian pixel noise stddev (0.0 disables noise).
     double                noise_stddev              = 0.0;
@@ -141,6 +144,23 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
         cfg.ir_coaxial_led_falloff_power > 6.0)
     {
         why = "ir_coaxial_led_falloff_power must be in [0, 6]";
+        return false;
+    }
+    if (!std::isfinite(cfg.ir_glare_bloom_strength) || cfg.ir_glare_bloom_strength < 0.0 ||
+        cfg.ir_glare_bloom_strength > 2.0)
+    {
+        why = "ir_glare_bloom_strength must be in [0, 2]";
+        return false;
+    }
+    if (!std::isfinite(cfg.ir_glare_bloom_radius_px) || cfg.ir_glare_bloom_radius_px < 4.0 ||
+        cfg.ir_glare_bloom_radius_px > 200.0)
+    {
+        why = "ir_glare_bloom_radius_px must be in [4, 200]";
+        return false;
+    }
+    if (cfg.ir_glare_bloom_threshold > 254u)
+    {
+        why = "ir_glare_bloom_threshold must be in [0, 254]";
         return false;
     }
     if (cfg.src_projection == SourceProjection::Rectilinear)

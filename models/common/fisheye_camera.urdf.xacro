@@ -43,6 +43,9 @@
       ir_highlight_gamma:=0.75
       ir_chromatic_key:=false
       ir_coaxial_led_falloff_power:=0.0
+      ir_glare_bloom_strength:=0.0
+      ir_glare_bloom_radius_px:=48.0
+      ir_glare_bloom_threshold:=160
       raw_cutoff_rad:=1.56
       raw_size:=0
       raw_width:=0
@@ -195,6 +198,9 @@
         <ir_highlight_gamma>${ir_highlight_gamma}</ir_highlight_gamma>
         <ir_chromatic_key>${str(ir_chromatic_key).lower()}</ir_chromatic_key>
         <ir_coaxial_led_falloff_power>${ir_coaxial_led_falloff_power}</ir_coaxial_led_falloff_power>
+        <ir_glare_bloom_strength>${ir_glare_bloom_strength}</ir_glare_bloom_strength>
+        <ir_glare_bloom_radius_px>${ir_glare_bloom_radius_px}</ir_glare_bloom_radius_px>
+        <ir_glare_bloom_threshold>${ir_glare_bloom_threshold}</ir_glare_bloom_threshold>
         <raw_width>${_eff_raw_w}</raw_width>
         <raw_height>${_eff_raw_h}</raw_height>
         <raw_f>${_raw_f}</raw_f>
