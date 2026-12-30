@@ -24,6 +24,7 @@ Real-robot optical fidelity evidence (hardware measurement 2026-12-14 & 2026-12-
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 import random
 from typing import Iterable, Sequence
@@ -35,6 +36,14 @@ DEFAULT_OUTER_GLOW_DIAMETER_M = 0.068
 DEFAULT_BLOOM_EMISSIVE = 0.90
 DEFAULT_OUTER_GLOW_EMISSIVE = 0.45
 
+# Realistic overhead linear LED / fluorescent ceiling glare panel defaults (metres / RGBA).
+DEFAULT_GLARE_PANEL_LENGTH_M = 1.20
+DEFAULT_GLARE_PANEL_WIDTH_M = 0.30
+DEFAULT_GLARE_PANEL_THICKNESS_M = 0.020
+DEFAULT_GLARE_PANEL_EMISSIVE_RGBA = "0.95 0.95 0.95 1"
+DEFAULT_GLARE_PANEL_FRAME_RGBA = "0.70 0.72 0.75 1"
+DEFAULT_GLARE_PANEL_CLEARANCE_M = 0.25
+
 # Legacy dark ceiling material (preserves byte-for-byte parity on existing worlds).
 LEGACY_DARK_CEILING_AMBIENT = "0.07 0.07 0.08 1"
 LEGACY_DARK_CEILING_DIFFUSE = "0.09 0.09 0.10 1"
@@ -45,6 +54,169 @@ LEGACY_DARK_CEILING_DIFFUSE = "0.09 0.09 0.10 1"
 # so ir_background_gain=0.06 maps it to ~9/255 (real kt-cart-85 IR median 4, p95 19).
 REALISTIC_LIT_CEILING_AMBIENT = "0.52 0.54 0.57 1"
 REALISTIC_LIT_CEILING_DIFFUSE = "0.60 0.62 0.65 1"
+
+
+def _rect_union_area_2d(rects: Sequence[tuple[float, float, float, float]]) -> float:
+    """Exact 2D union area of axis-aligned `(x0, x1, y0, y1)` rectangles via X sweep-line."""
+    valid = [(x0, x1, y0, y1) for x0, x1, y0, y1 in rects if x1 > x0 and y1 > y0]
+    if not valid:
+        return 0.0
+    xs = sorted({x for x0, x1, _, _ in valid for x in (x0, x1)})
+    total = 0.0
+    for i in range(len(xs) - 1):
+        xa, xb = xs[i], xs[i + 1]
+        if xb <= xa:
+            continue
+        xm = 0.5 * (xa + xb)
+        y_segs = sorted((y0, y1) for x0, x1, y0, y1 in valid if x0 <= xm <= x1)
+        if not y_segs:
+            continue
+        cur0, cur1 = y_segs[0]
+        y_span = 0.0
+        for ya, yb in y_segs[1:]:
+            if ya <= cur1:
+                if yb > cur1:
+                    cur1 = yb
+            else:
+                y_span += cur1 - cur0
+                cur0, cur1 = ya, yb
+        y_span += cur1 - cur0
+        total += (xb - xa) * y_span
+    return total
+
+
+@dataclass(frozen=True)
+class CeilingGlarePanel:
+    """Visual-only overhead ceiling LED/fluorescent glare panel (troffer) specification."""
+
+    cx_m: float
+    cy_m: float
+    length_x_m: float = DEFAULT_GLARE_PANEL_LENGTH_M
+    width_y_m: float = DEFAULT_GLARE_PANEL_WIDTH_M
+    yaw_rad: float = 0.0
+    thickness_m: float = DEFAULT_GLARE_PANEL_THICKNESS_M
+    emissive_rgba: str = DEFAULT_GLARE_PANEL_EMISSIVE_RGBA
+    name: str = ""
+
+    def __post_init__(self) -> None:
+        for attr in ("cx_m", "cy_m", "length_x_m", "width_y_m", "yaw_rad", "thickness_m"):
+            val = getattr(self, attr)
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                raise ValueError(f"CeilingGlarePanel.{attr} must be finite (got {val!r})")
+        if self.length_x_m <= 0.0 or self.width_y_m <= 0.0 or self.thickness_m <= 0.0:
+            raise ValueError(
+                f"CeilingGlarePanel dimensions must be > 0 "
+                f"(got {self.length_x_m} x {self.width_y_m} x {self.thickness_m})"
+            )
+
+
+def _normalize_glare_panel(
+    panel: CeilingGlarePanel | Sequence[float],
+    *,
+    default_thickness_m: float,
+    default_emissive_rgba: str,
+    idx: int,
+) -> CeilingGlarePanel:
+    if isinstance(panel, CeilingGlarePanel):
+        return CeilingGlarePanel(
+            cx_m=float(panel.cx_m),
+            cy_m=float(panel.cy_m),
+            length_x_m=float(panel.length_x_m),
+            width_y_m=float(panel.width_y_m),
+            yaw_rad=float(panel.yaw_rad),
+            thickness_m=float(panel.thickness_m),
+            emissive_rgba=panel.emissive_rgba,
+            name=panel.name or f"ceiling_glare_panel_{idx:02d}",
+        )
+    vals = tuple(float(v) for v in panel)
+    if len(vals) == 2:
+        cx, cy = vals
+        lx, wy, yaw = DEFAULT_GLARE_PANEL_LENGTH_M, DEFAULT_GLARE_PANEL_WIDTH_M, 0.0
+    elif len(vals) == 4:
+        cx, cy, lx, wy = vals
+        yaw = 0.0
+    elif len(vals) == 5:
+        cx, cy, lx, wy, yaw = vals
+    else:
+        raise ValueError(
+            "glare panel tuple must have length 2 (cx, cy), 4 (cx, cy, lx, wy), "
+            f"or 5 (cx, cy, lx, wy, yaw_rad); got {len(vals)}"
+        )
+    return CeilingGlarePanel(
+        cx_m=cx,
+        cy_m=cy,
+        length_x_m=lx,
+        width_y_m=wy,
+        yaw_rad=yaw,
+        thickness_m=float(default_thickness_m),
+        emissive_rgba=default_emissive_rgba,
+        name=f"ceiling_glare_panel_{idx:02d}",
+    )
+
+
+def glare_panel_exclude_boxes(
+    panels: Iterable[CeilingGlarePanel | Sequence[float]],
+    *,
+    clearance_m: float = DEFAULT_GLARE_PANEL_CLEARANCE_M,
+) -> list[tuple[float, float, float, float]]:
+    """Compute world-frame `(x_min, x_max, y_min, y_max)` exclusion AABBs around glare panels.
+
+    Passing the returned boxes into `generate_sparse_ceiling_blobs(..., exclude_zones=...)`
+    keeps retro-reflective ceiling blobs strictly disjoint from overhead light troffers.
+    """
+    if isinstance(clearance_m, bool) or not math.isfinite(clearance_m) or clearance_m < 0.0:
+        raise ValueError(f"clearance_m must be finite and >= 0 (got {clearance_m!r})")
+    boxes: list[tuple[float, float, float, float]] = []
+    for idx, raw in enumerate(panels):
+        p = _normalize_glare_panel(
+            raw,
+            default_thickness_m=DEFAULT_GLARE_PANEL_THICKNESS_M,
+            default_emissive_rgba=DEFAULT_GLARE_PANEL_EMISSIVE_RGBA,
+            idx=idx,
+        )
+        c = abs(math.cos(p.yaw_rad))
+        s = abs(math.sin(p.yaw_rad))
+        half_x = 0.5 * (p.length_x_m * c + p.width_y_m * s) + float(clearance_m)
+        half_y = 0.5 * (p.length_x_m * s + p.width_y_m * c) + float(clearance_m)
+        boxes.append((round(p.cx_m - half_x, 4), round(p.cx_m + half_x, 4), round(p.cy_m - half_y, 4), round(p.cy_m + half_y, 4)))
+    return boxes
+
+
+def apply_sparse_marker_dead_zone(
+    blobs: Iterable[tuple[float, float, float]],
+    dead_zone_box: tuple[float, float, float, float],
+    *,
+    max_markers_in_zone: int = 0,
+    seed: int = 0,
+) -> list[tuple[float, float, float]]:
+    """Thin ceiling markers inside `dead_zone_box` to at most `max_markers_in_zone`.
+
+    Useful for creating controlled sparse-marker dead zones (`< 3` visible ceiling markers
+    across a bounded aisle segment) to test vision-LiDAR localization handover.
+    """
+    if isinstance(max_markers_in_zone, bool) or not isinstance(max_markers_in_zone, int) or max_markers_in_zone < 0:
+        raise ValueError(f"max_markers_in_zone must be an int >= 0 (got {max_markers_in_zone!r})")
+    x0, x1 = min(float(dead_zone_box[0]), float(dead_zone_box[1])), max(float(dead_zone_box[0]), float(dead_zone_box[1]))
+    y0, y1 = min(float(dead_zone_box[2]), float(dead_zone_box[3])), max(float(dead_zone_box[2]), float(dead_zone_box[3]))
+    inside: list[tuple[float, float, float]] = []
+    outside: list[tuple[float, float, float]] = []
+    for bx, by, bz in blobs:
+        pt = (float(bx), float(by), float(bz))
+        if x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1:
+            inside.append(pt)
+        else:
+            outside.append(pt)
+    if len(inside) > max_markers_in_zone:
+        if max_markers_in_zone == 0:
+            kept_inside: list[tuple[float, float, float]] = []
+        else:
+            rng = random.Random(int(seed))
+            kept_inside = rng.sample(sorted(inside, key=lambda p: (p[0], p[1])), max_markers_in_zone)
+    else:
+        kept_inside = inside
+    result = outside + kept_inside
+    result.sort(key=lambda p: (p[0], p[1]))
+    return result
 
 
 def generate_sparse_ceiling_blobs(
@@ -59,6 +231,7 @@ def generate_sparse_ceiling_blobs(
     margin_m: float = 0.75,
     fill_ratio: float = 0.35,
     exclude_boxes: Sequence[tuple[float, float, float, float]] = (),
+    exclude_zones: Sequence[tuple[float, float, float, float]] | None = None,
 ) -> list[tuple[float, float, float]]:
     """Deterministic seeded sparse hard-core spatial-Poisson 2D sampler for irregular ceiling blobs.
 
@@ -69,7 +242,8 @@ def generate_sparse_ceiling_blobs(
       so 4-point canonical quads remain unique for vision place recognition.
     - Strict pairwise separation `>= min_dist_m`.
     - Strict wall margin `margin_m` inside `[x_min, x_max] x [y_min, y_max]`.
-    - Exclusion of any `(bx_min, bx_max, by_min, by_max)` regions in `exclude_boxes`.
+    - Exclusion of any `(bx_min, bx_max, by_min, by_max)` regions in `exclude_boxes` and
+      optional `exclude_zones` (omitting `exclude_zones` preserves bit-identical legacy output).
     """
     if min_dist_m <= 0.0 or not math.isfinite(min_dist_m):
         raise ValueError(f"min_dist_m must be finite and > 0 (got {min_dist_m})")
@@ -96,9 +270,10 @@ def generate_sparse_ceiling_blobs(
     grid: dict[tuple[int, int], tuple[float, float]] = {}
     pts: list[tuple[float, float]] = []
 
+    raw_excludes = tuple(exclude_boxes) if exclude_zones is None else (tuple(exclude_boxes) + tuple(exclude_zones))
     norm_excludes = [
         (min(float(b[0]), float(b[1])), max(float(b[0]), float(b[1])), min(float(b[2]), float(b[3])), max(float(b[2]), float(b[3])))
-        for b in exclude_boxes
+        for b in raw_excludes
     ]
 
     def _is_excluded(x: float, y: float) -> bool:
@@ -132,10 +307,17 @@ def generate_sparse_ceiling_blobs(
         grid[(gx, gy)] = (rx, ry)
         pts.append((rx, ry))
 
-    ex_area = sum(
-        max(0.0, min(hi_x, bx1) - max(lo_x, bx0)) * max(0.0, min(hi_y, by1) - max(lo_y, by0))
-        for bx0, bx1, by0, by1 in norm_excludes
-    )
+    if exclude_zones is None:
+        ex_area = sum(
+            max(0.0, min(hi_x, bx1) - max(lo_x, bx0)) * max(0.0, min(hi_y, by1) - max(lo_y, by0))
+            for bx0, bx1, by0, by1 in norm_excludes
+        )
+    else:
+        clipped_excludes = [
+            (max(lo_x, bx0), min(hi_x, bx1), max(lo_y, by0), min(hi_y, by1))
+            for bx0, bx1, by0, by1 in norm_excludes
+        ]
+        ex_area = _rect_union_area_2d(clipped_excludes)
     usable_area = max(0.0, (hi_x - lo_x) * (hi_y - lo_y) - ex_area)
     if usable_area <= 0.0:
         return []
@@ -303,6 +485,77 @@ def render_ceiling_blobs_xml(
         f'    <model name="{model_name}">\n'
         f"      <static>true</static>\n"
         f'      <link name="blobs">\n'
+        f"{body}\n"
+        f"      </link>\n"
+        f"    </model>"
+    )
+
+
+def render_ceiling_glare_panels_xml(
+    panels: Iterable[CeilingGlarePanel | Sequence[float]],
+    ceiling_z: float,
+    *,
+    thickness_m: float = DEFAULT_GLARE_PANEL_THICKNESS_M,
+    emissive_rgba: str = DEFAULT_GLARE_PANEL_EMISSIVE_RGBA,
+    frame_rgba: str = DEFAULT_GLARE_PANEL_FRAME_RGBA,
+    include_frame: bool = True,
+    model_name: str = "warehouse_ceiling_glare_panels",
+) -> str:
+    """Render standalone visual-only overhead ceiling LED/fluorescent glare panels (zero collisions).
+
+    Each panel is a flush linear troffer (`1.20 m x 0.30 m` or `1.20 m x 0.60 m` typical,
+    thickness `0.02 m`, bright emissive white `0.95 0.95 0.95 1`, `cast_shadows=false`)
+    producing realistic large glare blooms (`1,000..4,000+ px^2`) in upward-facing ceiling
+    cameras without altering LiDAR geometry or 3D ceiling-blob extraction.
+    """
+    if isinstance(ceiling_z, bool) or not math.isfinite(ceiling_z):
+        raise ValueError(f"ceiling_z must be finite (got {ceiling_z!r})")
+    if isinstance(thickness_m, bool) or not math.isfinite(thickness_m) or thickness_m <= 0.0:
+        raise ValueError(f"thickness_m must be finite and > 0 (got {thickness_m!r})")
+
+    visuals: list[str] = []
+    for idx, raw in enumerate(panels):
+        p = _normalize_glare_panel(
+            raw,
+            default_thickness_m=float(thickness_m),
+            default_emissive_rgba=emissive_rgba,
+            idx=idx,
+        )
+        if include_frame:
+            frame_t = round(0.60 * p.thickness_m, 4)
+            frame_cz = float(ceiling_z) - 0.5 * frame_t
+            visuals.append(
+                f'        <visual name="{p.name}_frame">\n'
+                f"          <cast_shadows>false</cast_shadows>\n"
+                f"          <pose>{p.cx_m:.4f} {p.cy_m:.4f} {frame_cz:.4f} 0 0 {p.yaw_rad:.6f}</pose>\n"
+                f"          <geometry><box><size>{p.length_x_m + 0.05:.4f} {p.width_y_m + 0.05:.4f} {frame_t:.4f}</size></box></geometry>\n"
+                f"          <material>"
+                f"<ambient>{frame_rgba}</ambient>"
+                f"<diffuse>{frame_rgba}</diffuse>"
+                f"<specular>0.05 0.05 0.05 1</specular>"
+                f"</material>\n"
+                f"        </visual>"
+            )
+        diffuser_cz = float(ceiling_z) - 0.5 * p.thickness_m
+        visuals.append(
+            f'        <visual name="{p.name}_diffuser">\n'
+            f"          <cast_shadows>false</cast_shadows>\n"
+            f"          <pose>{p.cx_m:.4f} {p.cy_m:.4f} {diffuser_cz:.4f} 0 0 {p.yaw_rad:.6f}</pose>\n"
+            f"          <geometry><box><size>{p.length_x_m:.4f} {p.width_y_m:.4f} {p.thickness_m:.4f}</size></box></geometry>\n"
+            f"          <material>"
+            f"<ambient>{p.emissive_rgba}</ambient>"
+            f"<diffuse>{p.emissive_rgba}</diffuse>"
+            f"<emissive>{p.emissive_rgba}</emissive>"
+            f"<specular>0.02 0.02 0.02 1</specular>"
+            f"</material>\n"
+            f"        </visual>"
+        )
+
+    body = "\n".join(visuals)
+    return (
+        f'    <model name="{model_name}">\n'
+        f"      <static>true</static>\n"
+        f'      <link name="glare_panels">\n'
         f"{body}\n"
         f"      </link>\n"
         f"    </model>"

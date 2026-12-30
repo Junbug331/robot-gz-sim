@@ -1,0 +1,209 @@
+{
+  "world": "smart_cart_1230_glare_and_doorway_light",
+  "category": "ordinary_pass_mark",
+  "pass_mark": true,
+  "provenance": "Wave-2 ceiling glare panels + controlled sparse-marker dead zone + dark-to-bright sunlit doorway/window glare transition + floor expansion seams",
+  "spawn": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.02,
+    "yaw": 0.0
+  },
+  "clear_aisle_min_width_m": 3.48,
+  "worker_start_xy": [
+    1.8,
+    0.0
+  ],
+  "worker_speed_mps": 1.2,
+  "worker_waypoints_xy": [
+    [
+      1.8,
+      0.0
+    ],
+    [
+      6.5,
+      -0.35
+    ],
+    [
+      11.0,
+      0.3
+    ],
+    [
+      14.5,
+      -0.25
+    ],
+    [
+      18.5,
+      0.25
+    ],
+    [
+      23.5,
+      0.0
+    ]
+  ],
+  "ceiling_blobs": 33,
+  "glare_panels": [
+    {
+      "name": "glare_troffer_01",
+      "cx_m": 6.8,
+      "cy_m": -0.75,
+      "length_x_m": 1.2,
+      "width_y_m": 0.3,
+      "thickness_m": 0.02,
+      "ceiling_z_m": 3.85,
+      "exclude_box_m": [
+        5.95,
+        7.65,
+        -1.15,
+        -0.35
+      ]
+    },
+    {
+      "name": "glare_troffer_02",
+      "cx_m": 8.2,
+      "cy_m": 0.7,
+      "length_x_m": 1.2,
+      "width_y_m": 0.3,
+      "thickness_m": 0.02,
+      "ceiling_z_m": 3.85,
+      "exclude_box_m": [
+        7.35,
+        9.05,
+        0.3,
+        1.1
+      ]
+    },
+    {
+      "name": "glare_troffer_03",
+      "cx_m": 10.6,
+      "cy_m": 0.0,
+      "length_x_m": 1.2,
+      "width_y_m": 0.6,
+      "thickness_m": 0.02,
+      "ceiling_z_m": 3.85,
+      "exclude_box_m": [
+        9.75,
+        11.45,
+        -0.55,
+        0.55
+      ]
+    },
+    {
+      "name": "glare_troffer_04",
+      "cx_m": 13.0,
+      "cy_m": -0.55,
+      "length_x_m": 1.2,
+      "width_y_m": 0.6,
+      "thickness_m": 0.02,
+      "ceiling_z_m": 3.85,
+      "exclude_box_m": [
+        12.15,
+        13.85,
+        -1.1,
+        0.0
+      ]
+    },
+    {
+      "name": "glare_troffer_05",
+      "cx_m": 14.8,
+      "cy_m": 0.55,
+      "length_x_m": 1.2,
+      "width_y_m": 0.3,
+      "thickness_m": 0.02,
+      "ceiling_z_m": 3.85,
+      "exclude_box_m": [
+        13.95,
+        15.65,
+        0.15,
+        0.95
+      ]
+    },
+    {
+      "name": "glare_troffer_06",
+      "cx_m": 17.6,
+      "cy_m": 0.0,
+      "length_x_m": 1.2,
+      "width_y_m": 0.3,
+      "thickness_m": 0.02,
+      "ceiling_z_m": 3.85,
+      "exclude_box_m": [
+        16.75,
+        18.45,
+        -0.4,
+        0.4
+      ]
+    }
+  ],
+  "sparse_marker_dead_zone": {
+    "ceiling_exclude_box_m": [
+      8.8,
+      18.6,
+      -2.5,
+      2.5
+    ],
+    "lone_marker_xyz_m": [
+      13.8,
+      1.25,
+      3.85
+    ],
+    "robot_aisle_x_range_m": [
+      7.0,
+      12.5
+    ],
+    "expected_max_visible_blobs_in_camera0_fov": 2,
+    "start_lock_robot_x_range_m": [
+      0.0,
+      4.5
+    ],
+    "recovery_relock_robot_x_range_m": [
+      14.5,
+      21.0
+    ]
+  },
+  "sunlit_doorway_zone": {
+    "indoor_ambient_rgb": [
+      0.28,
+      0.29,
+      0.31
+    ],
+    "open_doorway_south": {
+      "x_range_m": [
+        12.0,
+        15.8
+      ],
+      "y_m": -2.2,
+      "height_m": 3.2
+    },
+    "bright_window_north": {
+      "x_range_m": [
+        12.4,
+        16.6
+      ],
+      "y_m": 2.2,
+      "z_range_m": [
+        0.95,
+        3.15
+      ]
+    },
+    "sunlit_exterior_apron": {
+      "x_range_m": [
+        9.2,
+        18.6
+      ],
+      "y_range_m": [
+        -8.6,
+        -2.2
+      ]
+    },
+    "transition_robot_x_range_m": [
+      10.0,
+      17.5
+    ]
+  },
+  "expansion_seams_x_m": [
+    5.5,
+    11.8,
+    18.2
+  ],
+  "truth_note": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input."
+}
