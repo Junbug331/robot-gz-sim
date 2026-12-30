@@ -1,0 +1,231 @@
+{
+  "world": "floor_slope_and_seams_1230",
+  "provenance": "Wave-2 floor slope (0.5 deg longitudinal ramp, 0.8 deg cross-slope) & beveled 3.5..4.5 mm expansion-joint seams for Smart-Cart and Lifter",
+  "suitable_robots": [
+    "trolley_cart",
+    "lifter_amr"
+  ],
+  "hall_bounds_m": {
+    "x_min": -16.0,
+    "x_max": 22.0,
+    "y_min": -9.0,
+    "y_max": 9.0,
+    "ceiling_z": 3.85
+  },
+  "spawn": {
+    "x": -12.5,
+    "y": -4.5,
+    "z": 0.02,
+    "yaw": 0.0,
+    "floor_z_m": 0.0
+  },
+  "robot_spawns": {
+    "trolley_cart": {
+      "x": -12.5,
+      "y": -4.5,
+      "z": 0.02,
+      "yaw": 0.0,
+      "floor_z_m": 0.0
+    },
+    "lifter_amr": {
+      "x": -12.5,
+      "y": -4.5,
+      "z": 0.02,
+      "yaw": 0.0,
+      "floor_z_m": 0.0
+    },
+    "upper_deck_start": {
+      "x": -3.75,
+      "y": -4.5,
+      "z": 0.068,
+      "yaw": 0.0,
+      "floor_z_m": 0.047998
+    },
+    "north_return_lane": {
+      "x": 18.0,
+      "y": 4.5,
+      "z": 0.02,
+      "yaw": 3.141593,
+      "floor_z_m": 0.0
+    }
+  },
+  "floor_sections": {
+    "flat_start_zone": {
+      "x_range_m": [
+        -15.5,
+        -10.0
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "z_top_m": 0.0
+    },
+    "longitudinal_ramp_up": {
+      "x_range_m": [
+        -10.0,
+        -4.5
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "slope_deg": 0.5,
+      "z_start_m": 0.0,
+      "z_end_m": 0.047998
+    },
+    "flat_upper_deck": {
+      "x_range_m": [
+        -4.5,
+        1.5
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "z_top_m": 0.047998
+    },
+    "cross_slope_twist_in": {
+      "x_range_m": [
+        1.5,
+        3.6
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "roll_start_deg": 0.0,
+      "roll_end_deg": 0.8,
+      "max_edge_step_m": 0.00085
+    },
+    "cross_slope_steady": {
+      "x_range_m": [
+        3.6,
+        7.4
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "roll_deg": 0.8,
+      "center_z_m": 0.047998,
+      "z_min_m": 0.013089,
+      "z_max_m": 0.082907
+    },
+    "cross_slope_twist_out": {
+      "x_range_m": [
+        7.4,
+        9.5
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "roll_start_deg": 0.8,
+      "roll_end_deg": 0.0,
+      "max_edge_step_m": 0.00085
+    },
+    "longitudinal_ramp_down": {
+      "x_range_m": [
+        9.5,
+        15.0
+      ],
+      "y_range_m": [
+        -7.0,
+        -2.0
+      ],
+      "slope_deg": -0.5,
+      "z_start_m": 0.047998,
+      "z_end_m": 0.0
+    },
+    "flat_return_loop": {
+      "north_lane_y_range_m": [
+        2.5,
+        6.5
+      ],
+      "east_apron_x_range_m": [
+        15.0,
+        21.5
+      ],
+      "west_apron_x_range_m": [
+        -15.5,
+        -10.0
+      ],
+      "z_top_m": 0.0
+    }
+  },
+  "expansion_seams": [
+    {
+      "name": "floor_seam_1",
+      "x_m": -3.0,
+      "y_center_m": -4.5,
+      "span_m": 4.8,
+      "base_z_m": 0.047998,
+      "height_m": 0.0035,
+      "total_width_m": 0.06,
+      "crown_width_m": 0.024,
+      "mu": 0.65
+    },
+    {
+      "name": "floor_seam_2",
+      "x_m": -1.5,
+      "y_center_m": -4.5,
+      "span_m": 4.8,
+      "base_z_m": 0.047998,
+      "height_m": 0.004,
+      "total_width_m": 0.06,
+      "crown_width_m": 0.024,
+      "mu": 0.65
+    },
+    {
+      "name": "floor_seam_3",
+      "x_m": 0.0,
+      "y_center_m": -4.5,
+      "span_m": 4.8,
+      "base_z_m": 0.047998,
+      "height_m": 0.0045,
+      "total_width_m": 0.06,
+      "crown_width_m": 0.024,
+      "mu": 0.65
+    }
+  ],
+  "loop_waypoints_xy": [
+    [
+      -12.5,
+      -4.5
+    ],
+    [
+      -4.5,
+      -4.5
+    ],
+    [
+      1.5,
+      -4.5
+    ],
+    [
+      7.4,
+      -4.5
+    ],
+    [
+      15.0,
+      -4.5
+    ],
+    [
+      18.5,
+      -4.5
+    ],
+    [
+      18.5,
+      4.5
+    ],
+    [
+      -12.5,
+      4.5
+    ],
+    [
+      -12.5,
+      -4.5
+    ]
+  ],
+  "ceiling_blobs": 139
+}

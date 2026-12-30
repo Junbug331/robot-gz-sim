@@ -1,0 +1,124 @@
+{
+  "world": "smart_cart_1230_glass_corridor",
+  "category": "ordinary_pass_mark",
+  "pass_mark": true,
+  "provenance": "Wave-2 realism corridor: visual-only translucent glass partitions & sliding doors with solid metal mullions + dark/black low-remission cabinets",
+  "spawn": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.02,
+    "yaw": 0.0
+  },
+  "clear_aisle_min_width_m": 3.16,
+  "worker_start_xy": [
+    1.8,
+    0.0
+  ],
+  "worker_speed_mps": 1.2,
+  "worker_waypoints_xy": [
+    [
+      1.8,
+      0.0
+    ],
+    [
+      5.5,
+      0.35
+    ],
+    [
+      9.5,
+      -0.35
+    ],
+    [
+      14.5,
+      0.3
+    ],
+    [
+      18.5,
+      -0.2
+    ],
+    [
+      20.5,
+      0.0
+    ]
+  ],
+  "ceiling_blobs": 37,
+  "glass_zones": [
+    {
+      "name": "north_office_glass_partition",
+      "x_range_m": [
+        4.0,
+        12.5
+      ],
+      "y_m": 2.0,
+      "alpha": 0.28,
+      "collision_free_glass": true,
+      "mullion_xs_m": [
+        4.0,
+        6.0,
+        8.3,
+        10.1,
+        12.5
+      ],
+      "mullion_width_m": 0.08,
+      "backdrop_room_y_range_m": [
+        2.0,
+        6.0
+      ]
+    },
+    {
+      "name": "south_glass_sliding_doors",
+      "x_range_m": [
+        5.6,
+        11.6
+      ],
+      "y_m": -2.0,
+      "alpha": 0.3,
+      "collision_free_glass": true,
+      "mullion_xs_m": [
+        5.6,
+        7.3,
+        9.7,
+        11.6
+      ],
+      "mullion_width_m": 0.08,
+      "backdrop_room_y_range_m": [
+        -6.0,
+        -2.0
+      ]
+    }
+  ],
+  "low_remission_zones": [
+    {
+      "name": "north_dark_panels_and_cabinets",
+      "x_range_m": [
+        12.5,
+        19.5
+      ],
+      "y_range_m": [
+        1.58,
+        2.2
+      ],
+      "swept_lidar_pattern_tokens": [
+        "dark",
+        "black"
+      ]
+    },
+    {
+      "name": "south_dark_rubber_and_switchgear",
+      "x_range_m": [
+        11.6,
+        19.5
+      ],
+      "y_range_m": [
+        -2.2,
+        -1.58
+      ],
+      "swept_lidar_pattern_tokens": [
+        "dark",
+        "black",
+        "rubber"
+      ]
+    }
+  ],
+  "truth_note": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input."
+}
