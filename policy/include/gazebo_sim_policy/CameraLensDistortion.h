@@ -88,8 +88,9 @@ inline bool validateCameraLensConfig(const CameraLensConfig &cfg, std::string &w
 class CameraLensModel
 {
 public:
-    static constexpr double kMaxFisheyeAngleRad = 89.0 * 3.14159265358979323846 / 180.0;
-    static constexpr double kMaxStandardRn      = 3.0;  // atan(3.0) ~= 71.57 deg
+    static constexpr double kMaxFisheyeAngleRad    = 89.0 * 3.14159265358979323846 / 180.0;
+    static constexpr double kMaxFisheyeRayAngleRad = 110.0 * 3.14159265358979323846 / 180.0;
+    static constexpr double kMaxStandardRn         = 3.0;  // atan(3.0) ~= 71.57 deg
 
     CameraLensModel() = default;
 
@@ -250,8 +251,48 @@ public:
     }
 
     // Unit ray in optical frame (+X right, +Y down, +Z forward) for pixel (u, v).
+    // For fisheye lenses, solves directly for incidence angle theta (avoiding tan(theta)
+    // singularity at 90 deg so wide fisheye circles up to ray_angle_rad_ work smoothly).
     bool pixelToOpticalRay(double u_px, double v_px, double &rx, double &ry, double &rz) const
     {
+        if (!configured_ || !std::isfinite(u_px) || !std::isfinite(v_px)) return false;
+        if (cfg_.kind == CameraLensKind::Fisheye)
+        {
+            const double xd = (u_px - cfg_.cx) / cfg_.fx;
+            const double yd = (v_px - cfg_.cy) / cfg_.fy;
+            const double rd = std::hypot(xd, yd);
+            if (rd > valid_ray_rd_ + 1e-12) return false;
+            if (rd < 1e-12)
+            {
+                rx = 0.0;
+                ry = 0.0;
+                rz = 1.0;
+                return true;
+            }
+            double lo    = 0.0;
+            double hi    = ray_angle_rad_;
+            double theta = std::min(rd, hi);
+            for (int iter = 0; iter < 30; ++iter)
+            {
+                const double f = evalFisheyeThetaD(theta) - rd;
+                if (std::abs(f) < 1e-12) break;
+                if (f < 0.0)
+                    lo = theta;
+                else
+                    hi = theta;
+                const double df   = evalFisheyeSlope(theta);
+                double       next = (df > 1e-9) ? (theta - f / df) : (0.5 * (lo + hi));
+                if (next <= lo || next >= hi) next = 0.5 * (lo + hi);
+                theta = next;
+            }
+            if (theta < 0.0 || theta > ray_angle_rad_ + 1e-9) return false;
+            const double sin_t = std::sin(theta);
+            rx                 = (xd / rd) * sin_t;
+            ry                 = (yd / rd) * sin_t;
+            rz                 = std::cos(theta);
+            return std::isfinite(rx) && std::isfinite(ry) && std::isfinite(rz);
+        }
+
         double xn = 0.0;
         double yn = 0.0;
         if (!undistort(u_px, v_px, xn, yn)) return false;
@@ -288,10 +329,10 @@ private:
         if (cfg_.kind == CameraLensKind::Fisheye)
         {
             // Scan slope d(theta_d)/d(theta) with fine 0.001 rad steps, then bisect first root if folding.
-            constexpr double kStep = 0.001;
+            constexpr double kStep  = 0.001;
             double           prev_t = 0.0;
-            double           max_t  = kMaxFisheyeAngleRad;
-            for (double t = kStep; t <= kMaxFisheyeAngleRad; t += kStep)
+            double           max_rt = kMaxFisheyeRayAngleRad;
+            for (double t = kStep; t <= kMaxFisheyeRayAngleRad; t += kStep)
             {
                 if (evalFisheyeSlope(t) <= 0.0)
                 {
@@ -305,14 +346,16 @@ private:
                         else
                             hi = mid;
                     }
-                    max_t = lo;
+                    max_rt = lo;
                     break;
                 }
                 prev_t = t;
             }
-            field_angle_rad_ = max_t;
-            field_rn_        = std::tan(max_t);
-            valid_rd_        = evalFisheyeThetaD(max_t);
+            ray_angle_rad_   = max_rt;
+            valid_ray_rd_    = evalFisheyeThetaD(max_rt);
+            field_angle_rad_ = std::min(max_rt, kMaxFisheyeAngleRad);
+            field_rn_        = std::tan(field_angle_rad_);
+            valid_rd_        = evalFisheyeThetaD(field_angle_rad_);
             return;
         }
 
@@ -356,6 +399,8 @@ private:
     double           field_angle_rad_ = 0.0;
     double           field_rn_        = 0.0;
     double           valid_rd_        = 0.0;
+    double           ray_angle_rad_   = 0.0;
+    double           valid_ray_rd_    = 0.0;
     bool             configured_      = false;
 };
 

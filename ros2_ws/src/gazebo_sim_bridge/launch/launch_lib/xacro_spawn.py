@@ -194,6 +194,7 @@ OPTIONAL_XACRO_ARGS = (
     "camera_0_ir_glare_bloom_radius_px",
     "camera_0_ir_glare_bloom_threshold",
     "camera_4_ae_awb_config",
+    "camera_4_lens",
     "camera_4_image_circle_radius_px",
     "camera_4_barrel_rim_outer_px",
     "camera_4_barrel_rim_gain",
@@ -376,6 +377,10 @@ def build_xacro_and_spawn_actions(
             opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
         if not opt_val:
             opt_val = str(realism_ov.get(opt_arg, "")).strip()
+        if opt_arg == "camera_4_lens" and opt_val:
+            opt_val = opt_val.lower()
+            if opt_val not in ("default", "measured_1230"):
+                raise RuntimeError(f"unsupported camera_4_lens '{opt_val}' (expected default|measured_1230)")
         if opt_arg == "payload_mass_kg" and opt_val:
             try:
                 payload_kg = float(opt_val)

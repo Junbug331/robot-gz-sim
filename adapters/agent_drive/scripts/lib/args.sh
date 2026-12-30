@@ -48,6 +48,7 @@ init_robot_defaults() {
     ENABLE_GRIPPER=0
     ENABLE_CAMERAS=0
     DISABLE_CAMERA_0=0
+    CAMERA_4_LENS=""
     CASTER_SWIVEL_PROFILE=""
     ENABLE_DEPTH=0
     ENABLE_GPU_DEPTH=0
@@ -132,6 +133,7 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --enable-gripper            Enable optional physics gripper (26584,26585) and tool_capabilities.gripper=true
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU)
   --disable-camera-0          Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active
+  --camera-4-lens <profile>   Opt-in Smart-Cart camera_4 lens/tilt profile (default|measured_1230)
   --camera-width <W>          Override simulator RGB/fisheye camera width
   --camera-height <H>         Override simulator RGB/fisheye camera height
   --camera-fps <N>            Override simulator RGB/fisheye camera frame rate
@@ -204,6 +206,7 @@ parse_robot_args() {
             --enable-gripper) ENABLE_GRIPPER=1; shift ;;
             --enable-cameras) ENABLE_CAMERAS=1; shift ;;
             --disable-camera-0) DISABLE_CAMERA_0=1; shift ;;
+            --camera-4-lens) require_val "$@"; CAMERA_4_LENS="${2,,}"; shift 2 ;;
             --caster-swivel-profile) require_val "$@"; CASTER_SWIVEL_PROFILE="${2,,}"; shift 2 ;;
             --camera-width) require_val "$@"; CAMERA_WIDTH="$2"; shift 2 ;;
             --camera-height) require_val "$@"; CAMERA_HEIGHT="$2"; shift 2 ;;

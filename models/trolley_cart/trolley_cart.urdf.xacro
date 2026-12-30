@@ -92,6 +92,7 @@
   <xacro:arg name="camera_0_ir_glare_bloom_radius_px" default="48.0"/>
   <xacro:arg name="camera_0_ir_glare_bloom_threshold" default="160"/>
   <xacro:arg name="camera_4_ae_awb_config" default=""/>
+  <xacro:arg name="camera_4_lens" default="default"/>
   <xacro:arg name="camera_4_image_circle_radius_px" default="558.0"/>
   <xacro:arg name="camera_4_barrel_rim_outer_px" default="644.0"/>
   <xacro:arg name="camera_4_barrel_rim_gain" default="0.28"/>
@@ -439,11 +440,30 @@
     </xacro:if>
 
     <xacro:if value="$(arg enable_camera_4)">
+      <!-- Opt-in camera_4_lens:=measured_1230 reproduces the upgraded physical cart's uncalibrated
+           camera_4 lens & tilt while leaving the client calibration profile unchanged. -->
+      <xacro:property name="_c4_lens_key" value="${str('$(arg camera_4_lens)').strip().lower()}"/>
+      <xacro:property name="_c4_is_m1230" value="${_c4_lens_key == 'measured_1230'}"/>
+      <xacro:property name="_c4_rpy" value="${'0.032655 -0.872612 -0.034139' if _c4_is_m1230 else '-0.002689 -0.805118 0.001758'}"/>
+      <xacro:property name="_c4_fx" value="${'564.662' if _c4_is_m1230 else '450.014993'}"/>
+      <xacro:property name="_c4_fy" value="${'564.662' if _c4_is_m1230 else '450.201607'}"/>
+      <xacro:property name="_c4_cx" value="${'1032.432' if _c4_is_m1230 else '1003.160698'}"/>
+      <xacro:property name="_c4_cy" value="${'579.88' if _c4_is_m1230 else '595.683251'}"/>
+      <xacro:property name="_c4_k1" value="${'-0.056' if _c4_is_m1230 else '-0.02821158'}"/>
+      <xacro:property name="_c4_k2" value="${'0.0' if _c4_is_m1230 else '0.01052916'}"/>
+      <xacro:property name="_c4_k3" value="${'0.0' if _c4_is_m1230 else '-0.01658444'}"/>
+      <xacro:property name="_c4_k4" value="${'0.0' if _c4_is_m1230 else '0.00750827'}"/>
+      <xacro:property name="_c4_raw_cutoff" value="${'1.66' if _c4_is_m1230 else '1.56'}"/>
+      <xacro:property name="_c4_img_r" value="${'760.0' if (_c4_is_m1230 and str('$(arg camera_4_image_circle_radius_px)') == '558.0') else '$(arg camera_4_image_circle_radius_px)'}"/>
+      <xacro:property name="_c4_img_cx" value="${'1025.0' if _c4_is_m1230 else '-1.0'}"/>
+      <xacro:property name="_c4_img_cy" value="${'579.0' if _c4_is_m1230 else '-1.0'}"/>
+      <xacro:property name="_c4_rim_outer" value="${'0.0' if (_c4_is_m1230 and str('$(arg camera_4_barrel_rim_outer_px)') == '644.0') else '$(arg camera_4_barrel_rim_outer_px)'}"/>
+      <xacro:property name="_c4_rim_gain" value="${'0.0' if (_c4_is_m1230 and str('$(arg camera_4_barrel_rim_gain)') == '0.28') else '$(arg camera_4_barrel_rim_gain)'}"/>
       <xacro:fisheye_camera
           name="camera_4"
           parent="base_link"
           xyz="0.413114 -0.049176 0.165668"
-          rpy="-0.002689 -0.805118 0.001758"
+          rpy="${_c4_rpy}"
           image_topic="${fleet_camera4_image_topic}"
           camera_info_topic="${fleet_camera4_info_topic}"
           raw_topic="${fleet_camera4_raw_topic}"
@@ -452,21 +472,23 @@
           fps="$(arg camera_fps)"
           calib_width="1920"
           calib_height="1080"
-          fx="450.014993"
-          fy="450.201607"
-          cx="1003.160698"
-          cy="595.683251"
-          k1="-0.02821158"
-          k2="0.01052916"
-          k3="-0.01658444"
-          k4="0.00750827"
-          raw_cutoff_rad="1.56"
+          fx="${_c4_fx}"
+          fy="${_c4_fy}"
+          cx="${_c4_cx}"
+          cy="${_c4_cy}"
+          k1="${_c4_k1}"
+          k2="${_c4_k2}"
+          k3="${_c4_k3}"
+          k4="${_c4_k4}"
+          raw_cutoff_rad="${_c4_raw_cutoff}"
           env_texture_size="$(arg camera_env_texture_size)"
-          image_circle_radius_px="$(arg camera_4_image_circle_radius_px)"
+          image_circle_radius_px="${_c4_img_r}"
+          image_circle_cx_px="${_c4_img_cx}"
+          image_circle_cy_px="${_c4_img_cy}"
           vignette_feather_px="26.0"
-          barrel_rim_outer_px="$(arg camera_4_barrel_rim_outer_px)"
+          barrel_rim_outer_px="${_c4_rim_outer}"
           barrel_rim_feather_px="22.0"
-          barrel_rim_gain="$(arg camera_4_barrel_rim_gain)"
+          barrel_rim_gain="${_c4_rim_gain}"
           natural_vignette_strength="$(arg camera_4_natural_vignette_strength)"
           noise_stddev="0.005"
           motion_blur_shutter_s="$(arg camera_4_motion_blur_shutter_s)"

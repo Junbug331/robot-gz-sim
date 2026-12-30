@@ -1288,7 +1288,8 @@ class GpuSensorsAndNoiseTests(unittest.TestCase):
         self.assertIn('src_projection="rectilinear"', cam0_block)
         self.assertIn('src_hfov_rad="1.72"', cam0_block)
         self.assertNotIn('lens_model="standard"', cam4_block)
-        self.assertIn('raw_cutoff_rad="1.56"', cam4_block)
+        self.assertIn('raw_cutoff_rad="${_c4_raw_cutoff}"', cam4_block)
+        self.assertIn("else '1.56'", cart_xml)
         self.assertNotIn('src_projection="rectilinear"', cam4_block)
 
     def test_gzs1_wire_flags_and_gpu_lidar_unknown_provenance(self) -> None:

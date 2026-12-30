@@ -44,9 +44,12 @@ struct FisheyeRemapConfig
     double                src_cutoff_rad            = 1.56;
     double                src_hfov_rad              = 0.0;
 
-    // Circular aperture & optical shading (pixel radii in calib_width x calib_height coordinates).
+    // Circular aperture & optical shading (pixel radii & optional center in calib_width x calib_height coordinates).
     // Set image_circle_radius_px <= 0.0 to disable circular aperture masking.
+    // Set image_circle_cx_px / image_circle_cy_px < 0.0 to center the circle on (cx, cy).
     double                image_circle_radius_px    = 0.0;
+    double                image_circle_cx_px        = -1.0;
+    double                image_circle_cy_px        = -1.0;
     double                vignette_feather_px       = 24.0;
     double                barrel_rim_outer_px       = 0.0;
     double                barrel_rim_feather_px     = 20.0;
@@ -108,9 +111,10 @@ inline bool validateFisheyeRemapConfig(const FisheyeRemapConfig &cfg, std::strin
         why = "fx and fy must be finite and > 0";
         return false;
     }
-    if (!std::isfinite(cfg.cx) || !std::isfinite(cfg.cy))
+    if (!std::isfinite(cfg.cx) || !std::isfinite(cfg.cy) || !std::isfinite(cfg.image_circle_cx_px) ||
+        !std::isfinite(cfg.image_circle_cy_px))
     {
-        why = "cx and cy must be finite";
+        why = "cx, cy, and image_circle center must be finite";
         return false;
     }
     for (double k : cfg.fisheye_k)

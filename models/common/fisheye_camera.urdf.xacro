@@ -54,6 +54,8 @@
       clip_near:=0.05
       clip_far:=30.0
       image_circle_radius_px:=0.0
+      image_circle_cx_px:=-1.0
+      image_circle_cy_px:=-1.0
       vignette_feather_px:=24.0
       barrel_rim_outer_px:=0.0
       barrel_rim_feather_px:=20.0
@@ -208,6 +210,12 @@
         <raw_f>${_raw_f}</raw_f>
         <raw_cutoff_rad>${raw_cutoff_rad}</raw_cutoff_rad>
         <image_circle_radius_px>${image_circle_radius_px}</image_circle_radius_px>
+        <xacro:if value="${float(image_circle_cx_px) &gt;= 0.0}">
+          <image_circle_cx_px>${image_circle_cx_px}</image_circle_cx_px>
+        </xacro:if>
+        <xacro:if value="${float(image_circle_cy_px) &gt;= 0.0}">
+          <image_circle_cy_px>${image_circle_cy_px}</image_circle_cy_px>
+        </xacro:if>
         <vignette_feather_px>${vignette_feather_px}</vignette_feather_px>
         <barrel_rim_outer_px>${barrel_rim_outer_px}</barrel_rim_outer_px>
         <barrel_rim_feather_px>${barrel_rim_feather_px}</barrel_rim_feather_px>

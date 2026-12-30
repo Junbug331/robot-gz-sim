@@ -1271,5 +1271,85 @@ TEST(FisheyeCameraRemapTest, MotionBlurYawTurnSharpnessDropMatchesHardwareBand)
     }
 }
 
+TEST(FisheyeCameraRemapTest, Measured1230LensShifted760PxCircleAndExactRowProjection)
+{
+    FisheyeRemapConfig cfg{};
+    cfg.lens_kind                 = CameraLensKind::Fisheye;
+    cfg.src_projection            = SourceProjection::Equidistant;
+    cfg.output_width              = 1920u;
+    cfg.output_height             = 1080u;
+    cfg.calib_width               = 1920u;
+    cfg.calib_height              = 1080u;
+    cfg.fx                        = 564.662;
+    cfg.fy                        = 564.662;
+    cfg.cx                        = 1032.432;
+    cfg.cy                        = 579.88;
+    cfg.fisheye_k                 = {-0.056, 0.0, 0.0, 0.0};
+    cfg.src_width                 = 1408u;
+    cfg.src_height                = 1408u;
+    cfg.src_cutoff_rad            = 1.66;
+    cfg.src_f                     = 1.0 / cfg.src_cutoff_rad;
+    cfg.image_circle_radius_px    = 760.0;
+    cfg.image_circle_cx_px        = 1025.0;
+    cfg.image_circle_cy_px        = 579.0;
+    cfg.vignette_feather_px       = 26.0;
+    cfg.barrel_rim_outer_px       = 0.0;
+    cfg.barrel_rim_gain           = 0.0;
+    cfg.natural_vignette_strength = 0.0;
+    cfg.noise_stddev              = 0.0;
+
+    FisheyeCameraRemap remap;
+    std::string        why;
+    ASSERT_TRUE(remap.configure(cfg, why)) << why;
+
+    // Remap a uniform bright source (RGB=200) to verify the exact shifted 760 px picture circle
+    // centered at (1025, 579) with no barrel ring inside and no hard clip past 89 deg on the left.
+    const std::vector<uint8_t> src(static_cast<std::size_t>(cfg.src_width) * cfg.src_height * 3u, 200u);
+    std::vector<uint8_t>       dst(static_cast<std::size_t>(cfg.output_width) * cfg.output_height * 3u, 0u);
+    ASSERT_TRUE(remap.remapRgb8(src.data(), cfg.src_width, cfg.src_height, dst.data()));
+
+    auto pxR = [&](int u, int v) -> uint8_t {
+        return dst[(static_cast<std::size_t>(v) * cfg.output_width + static_cast<std::size_t>(u)) * 3u];
+    };
+
+    // Inside 760 px circle on left and right of circle center (1025, 579): full 200 (no barrel dip!).
+    // Left edge at u = 1025 - 740 = 285 is 747.4 px from optical center (1032.432) and > 87.5 deg;
+    // at u = 1025 - 758 = 267 (r_opt = 765.4 px -> theta = 90.1 deg!) it is still active and smooth!
+    EXPECT_EQ(pxR(1025, 579), 200u);
+    EXPECT_EQ(pxR(1025 - 740, 579), 200u);
+    EXPECT_EQ(pxR(1025 + 740, 579), 200u);
+    EXPECT_GT(pxR(1025 - 758, 579), 80u);
+    EXPECT_GT(pxR(1025 + 758, 579), 80u);
+    // Outside 760 + 13 = 773 px on both left and right of (1025, 579): masked to 0.
+    EXPECT_EQ(pxR(1025 - 780, 579), 0u);
+    EXPECT_EQ(pxR(1025 + 780, 579), 0u);
+
+    // Verify Smart-Cart's exact 1.70 m person head/feet pixel rows (base_R_opt & t_cam).
+    const double R[3][3] = {
+        {-0.009119, 0.766271, 0.642459},
+        {-0.999738, 0.006499, -0.021941},
+        {-0.020988, -0.642479, 0.766011},
+    };
+    const double t[3] = {0.413114, -0.049176, 0.165668};
+    auto         projV = [&](double x_b, double z_b) -> double {
+        const double dx = x_b - t[0];
+        const double dy = 0.0 - t[1];
+        const double dz = z_b - t[2];
+        const double xo = R[0][0] * dx + R[1][0] * dy + R[2][0] * dz;
+        const double yo = R[0][1] * dx + R[1][1] * dy + R[2][1] * dz;
+        const double zo = R[0][2] * dx + R[1][2] * dy + R[2][2] * dz;
+        double       u = 0.0, v = 0.0;
+        EXPECT_TRUE(remap.lensModel().project(xo, yo, zo, u, v));
+        return v;
+    };
+    EXPECT_NEAR(projV(1.0, 1.70), 393.0, 1.5);
+    EXPECT_NEAR(projV(2.0, 1.70), 639.0, 1.5);
+    EXPECT_NEAR(projV(2.5, 1.70), 714.0, 1.5);
+    EXPECT_GT(projV(1.0, 0.0), 1080.0);
+    EXPECT_GT(projV(2.0, 0.0), 1080.0);
+    EXPECT_GT(projV(2.5, 0.0), 1080.0);
+    EXPECT_LT(projV(3.4, 0.0), 1080.0);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

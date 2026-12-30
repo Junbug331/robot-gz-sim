@@ -539,8 +539,14 @@ private:
         const double   max_u     = static_cast<double>(src_w - 1u) - 1e-4;
         const double   max_v     = static_cast<double>(src_h - 1u) - 1e-4;
 
-        const bool   use_circle  = (cfg_.image_circle_radius_px > 0.0);
-        const double half_f      = 0.5 * cfg_.vignette_feather_px;
+        const bool   use_circle       = (cfg_.image_circle_radius_px > 0.0);
+        const double circle_cx_scaled = (cfg_.image_circle_cx_px >= 0.0)
+                                            ? ((cfg_.image_circle_cx_px + 0.5) * sx - 0.5)
+                                            : scaled_.cx;
+        const double circle_cy_scaled = (cfg_.image_circle_cy_px >= 0.0)
+                                            ? ((cfg_.image_circle_cy_px + 0.5) * sy - 0.5)
+                                            : scaled_.cy;
+        const double half_f           = 0.5 * cfg_.vignette_feather_px;
         const double r_inner     = std::max(0.0, cfg_.image_circle_radius_px - half_f);
         const double r_outer     = cfg_.image_circle_radius_px + half_f;
         const bool   use_barrel  = use_circle && (cfg_.barrel_rim_gain > 0.0) && (cfg_.barrel_rim_outer_px > r_outer);
@@ -571,7 +577,7 @@ private:
         for (uint32_t y = 0u; y < out_h; ++y)
         {
             const double   v_out             = static_cast<double>(y);
-            const double   dy_cal            = (v_out - scaled_.cy) / sy;
+            const double   dy_cal            = (v_out - circle_cy_scaled) / sy;
             const uint32_t row_active_prefix = static_cast<uint32_t>(active_pixels_);
             uint32_t       x_first           = out_w;
             uint32_t       x_last            = 0u;
@@ -582,7 +588,7 @@ private:
                 if (need_led) row_led[x] = 256u;
 
                 const double u_out  = static_cast<double>(x);
-                const double dx_cal = (u_out - scaled_.cx) / sx;
+                const double dx_cal = (u_out - circle_cx_scaled) / sx;
                 const double r_cal  = std::hypot(dx_cal, dy_cal);
 
                 double ap_gain        = 1.0;

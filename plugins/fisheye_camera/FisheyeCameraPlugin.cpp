@@ -107,6 +107,8 @@ void FisheyeCameraPlugin::Configure(const gz::sim::Entity &entity,
         cfg.src_f                     = sdf->Get<double>("raw_f", 1.0 / cfg.src_cutoff_rad).first;
         cfg.src_hfov_rad              = sdf->Get<double>("src_hfov_rad", 0.0).first;
         cfg.image_circle_radius_px    = sdf->Get<double>("image_circle_radius_px", 0.0).first;
+        cfg.image_circle_cx_px        = sdf->Get<double>("image_circle_cx_px", -1.0).first;
+        cfg.image_circle_cy_px        = sdf->Get<double>("image_circle_cy_px", -1.0).first;
         cfg.vignette_feather_px       = sdf->Get<double>("vignette_feather_px", 24.0).first;
         cfg.barrel_rim_outer_px       = sdf->Get<double>("barrel_rim_outer_px", 0.0).first;
         cfg.barrel_rim_feather_px     = sdf->Get<double>("barrel_rim_feather_px", 20.0).first;
