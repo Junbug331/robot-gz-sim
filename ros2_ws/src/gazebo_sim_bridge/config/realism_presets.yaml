@@ -986,8 +986,8 @@ presets:
   #     1.55..2.70 m straight line, tilt 7.33 deg = 0.1279 rad, az 135.09 deg, ~57% hit, I~18, 32 mm std;
   #     naturally vanishes when obstacle or hand cover stands nearer than r_floor).
   #   - Chassis IMU tilt: 20261229T223251Z (resting 2.78 deg tilt, acc=(-0.427, -0.170, -9.475) m/s^2).
-  #   - Camera 4 variable delivery cadence (11..15 Hz) & extra age (+20..50 ms) + slow gray-world AWB drift
-  #     (1.8 s tau, fixed exposure, R/B span 0.27..0.38 from 223251Z/224554Z/234725Z).
+  #   - Camera 4 variable delivery cadence (demo logs: 12.5 Hz middle, 8.0 Hz worst tenth via NCO [6.0, 19.0] Hz,
+  #     tau=0.6 s) & extra age (+20..50 ms) + slow gray-world AWB drift (1.8 s tau, fixed exposure, R/B span 0.27..0.38).
   smart_cart_1230:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1065,7 +1065,81 @@ presets:
         imu_accel_bias_rw_std: "0.00010"
         imu_accel_bias_rw_bound_mps2: "0.005"
         camera_4_ae_awb_config: "/opt/gazebo_sim/models/trolley_cart/camera4_awb_drift_1230.yaml"
-        camera1_rate_min_hz: "11.0"
-        camera1_rate_max_hz: "15.0"
+        camera1_rate_min_hz: "6.0"
+        camera1_rate_max_hz: "19.0"
         camera1_extra_latency_min_s: "0.020"
         camera1_extra_latency_max_s: "0.050"
+
+  # Opt-in Smart-Cart November clean even-spacing follow-camera baseline (15.3 Hz exact NCO cadence,
+  # standard/realistic LiDAR & IMU without 2026-12-30 tilted floor line or AWB drift).
+  smart_cart_nov_15hz:
+    lidar:
+      lidar_baseline_dropout_prob: "0.0003"
+      lidar_low_remission_dropout_prob: "0.02"
+      lidar_grazing_noise_scale_m: "0.002"
+      lidar_grazing_dropout_prob: "0.05"
+      lidar_edge_veiling_prob: "0.10"
+      lidar_edge_stray_prob: "0.015"
+      lidar_edge_stray_jump_m: "0.25"
+      lidar_edge_stray_offset_min_m: "0.13"
+      lidar_edge_stray_offset_max_m: "0.45"
+      lidar_multipath_behind_prob: "0.002"
+      lidar_multipath_behind_min_m: "0.60"
+      lidar_multipath_behind_max_m: "2.60"
+      lidar_multipath_intensity_scale: "0.72"
+      lidar_period_jitter_std_s: "0.00025"
+      lidar_beam_angle_jitter_rad: "0.00087"
+      lidar_physical_intensity_scaling: "true"
+    imu:
+      imu_accel_quant_mps2: "0.004789"
+      imu_gyro_quant_rad_s: "0.0010653"
+      imu_accel_bias_init_std_mps2: "0.20"
+      imu_accel_bias_rw_std: "0.0005"
+      imu_gyro_bias_rw_std: "0.00016"
+      imu_accel_bias_rw_bound_mps2: "0.049"
+      imu_gyro_bias_rw_bound_rad_s: "0.00087"
+      imu_delivery_jitter_std_s: "0.00025"
+      imu_vib_accel_per_mps: "0.06"
+      imu_vib_gyro_per_mps: "0.006"
+      imu_vib_lift_accel_mps2: "0.05"
+    depth:
+      depth_realism_preset: "d435i_typical"
+      d455_subpixel_rms_px: "0.08"
+      d455_edge_dropout_prob: "0.15"
+      d455_edge_flying_pixel_prob: "0.03"
+      d455_edge_jump_m: "0.15"
+      d455_edge_noise_std_m: "0.015"
+      d455_glare_dropout_prob: "0.015"
+      d455_far_dropout_prob: "0.05"
+    robot_overrides:
+      trolley_cart:
+        lidar_normal_intensity: "235.0"
+        lidar_low_remission_intensity: "42.0"
+        lidar_intensity_range_atten_k: "0.06"
+        lidar_noise_std_m: "0.0030"
+        lidar_noise_per_m: "0.0008"
+        lidar_dropout_prob: "0.0"
+        lidar_burst_dropout_prob: "0.0"
+        lidar_baseline_dropout_prob: "0.0"
+        lidar_low_remission_dropout_prob: "0.0"
+        lidar_grazing_dropout_prob: "0.0"
+        lidar_signal_dropout_s0: "0.0020"
+        lidar_signal_dropout_r_sat_m: "10.0"
+        lidar_signal_dropout_slope: "1.15"
+        lidar_signal_dropout_spatial_corr: "0.85"
+        lidar_signal_dropout_rest_corr: "0.97"
+        lidar_edge_stray_prob: "0.02"
+        lidar_stray_min_range_m: "5.0"
+        lidar_multipath_behind_prob: "0.0"
+        lidar_multipath_behind_range_table: "3.8:0.0,4.2:0.00008,7.8:0.00010,8.5:0.00045,15.0:0.00045"
+        lidar_period_jitter_std_s: "0.00040"
+        imu_accel_bias_rw_std: "0.00010"
+        imu_accel_bias_rw_bound_mps2: "0.005"
+        imu_gyro_bias_rw_std: "0.000020"
+        imu_gyro_bias_rw_bound_rad_s: "0.00020"
+        imu_delivery_jitter_std_s: "0.00018"
+        imu_vib_accel_per_mps: "0.44"
+        imu_vib_gyro_per_mps: "0.012"
+        camera_4_ae_awb_config: "/opt/gazebo_sim/models/trolley_cart/camera4_fixed_4600k_1230.yaml"
+        camera1_rate_min_hz: "15.3"
+        camera1_rate_max_hz: "15.3"

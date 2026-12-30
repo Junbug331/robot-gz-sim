@@ -67,6 +67,7 @@ REALISM_MAP: dict[str, str] = {
     "lifter_rig_1229": "lifter_rig_1229",
     "lifter_rig_1230": "lifter_rig_1230",
     "smart_cart_1230": "smart_cart_1230",
+    "smart_cart_nov_15hz": "smart_cart_nov_15hz",
 }
 
 IMAGE_BAKED_WORLDS = frozenset({"jetty_demo.sdf", "warehouse/jetty_demo.sdf"})

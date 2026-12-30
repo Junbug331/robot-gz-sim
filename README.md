@@ -188,7 +188,8 @@ World families (`./sim.sh --list-worlds`): `basic/`, `warehouse/` (incl. `wareho
 ### Opt-in Hardware-Gap Presets & Fault Tools (`--realism <preset>`)
 
 - `lifter_rig_1230`: TiM571 two-echo phasor edge model (`P=1.594 m`, bit-15 marked strong returns in `1.5*P`, unmarked in `0.5*P`, partial at-rest persistence) + turning-point offset `(-3.4, +12 mm)` & turn slip. *(A green run does not prove short-echo/edge filtering is sufficient; real recordings do.)*
-- `smart_cart_1230`: tilted left-edge LiDAR floor line (`1.55–2.70 m`), `2.8 deg` chassis IMU tilt, `11–15 Hz` + `20–50 ms` variable camera 4 cadence, and slow gray-world AWB drift (`1.8 s` tau).
+- `smart_cart_1230`: tilted left-edge LiDAR floor line (`1.55–2.70 m`), `2.8 deg` chassis IMU tilt, variable camera 4 cadence (`12.5 Hz` middle, `8.0 Hz` worst tenth, `+20–50 ms` extra age), and slow gray-world AWB drift (`1.8 s` tau).
+- `smart_cart_nov_15hz`: clean November Smart-Cart baseline with even `15.3 Hz` camera 4 spacing and fixed `4600 K` white balance.
 - Physical body push/lean (with IMU accel/gyro): `scripts/runtime/body_disturbance_ctl.py shove-disp|shove|lean|clear` (wheels stay locked; assumed magnitudes until recorded).
 - I/O board lamp-1 bounce fault: `scripts/runtime/virtual_io_board.py --lamp-bounce` (or control cmd `lamp-bounce on|off`).
 - Camera 0 mount tilt injection: `camera_0_tilt_error_deg:=2.9`.

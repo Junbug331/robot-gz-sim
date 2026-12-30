@@ -69,9 +69,13 @@ public:
         const uint64_t base_seed = (cfg_.seed != 0u) ? static_cast<uint64_t>(cfg_.seed) : 0x51A7C4A7ULL;
         rng_state_ = splitmix64(base_seed ^ (static_cast<uint64_t>(sensor_id_ + 1u) * 0x9E3779B97F4A7C15ULL));
         if (rng_state_ == 0u) rng_state_ = 0x6D2B79F5B5AD4ECDuLL;
-        has_next_emit_  = false;
-        next_emit_ns_   = 0;
-        dropped_frames_ = 0u;
+        lat_rng_state_ = splitmix64(rng_state_ ^ 0xD1B54A32D192ED03ULL);
+        if (lat_rng_state_ == 0u) lat_rng_state_ = 0x94D049BB133111EBuLL;
+        has_prev_sim_    = false;
+        prev_sim_ns_     = 0;
+        phase_           = 0.0;
+        ou_z_            = 0.0;
+        dropped_frames_  = 0u;
         accepted_frames_ = 0u;
     }
 
@@ -80,8 +84,12 @@ public:
     uint64_t droppedFrames() const noexcept { return dropped_frames_; }
     uint64_t acceptedFrames() const noexcept { return accepted_frames_; }
 
-    // Decide whether a rendered frame at frame_sim_ns should be emitted under the variable-FPS gate.
-    // Returns true if frame should be encoded/published, false if dropped by rate throttle.
+    // Decide whether a rendered frame at frame_sim_ns should be emitted under the continuous-time
+    // phase-accumulator (NCO) rate gate:
+    //   - When rate_min == rate_max: exact constant-rate even Bresenham spacing (zero tick bias).
+    //   - When rate_max > rate_min: correlated OU-mapped uniform rate in [rate_min, rate_max]
+    //     (tau = 1.5 s) integrated in simulated time so E[FPS] == median == (min + max) / 2
+    //     with realistic multi-second slow windows (e.g. [6, 19] -> 12.5 Hz middle, 8.0 Hz p10).
     bool shouldAcceptFrame(int64_t frame_sim_ns) noexcept
     {
         if (!rateThrottleEnabled() || frame_sim_ns <= 0)
@@ -90,24 +98,46 @@ public:
             return true;
         }
         // Reset cleanly if simulation time jumped backward (world reset).
-        if (has_next_emit_ && frame_sim_ns + 2000000000LL < next_emit_ns_)
+        if (has_prev_sim_ && frame_sim_ns < prev_sim_ns_)
         {
-            has_next_emit_ = false;
+            has_prev_sim_ = false;
+            phase_        = 0.0;
+            ou_z_         = 0.0;
         }
-        if (!has_next_emit_)
+        if (!has_prev_sim_)
         {
-            has_next_emit_ = true;
-            next_emit_ns_  = frame_sim_ns + samplePeriodNs();
+            has_prev_sim_ = true;
+            prev_sim_ns_  = frame_sim_ns;
+            phase_        = 0.0;
             ++accepted_frames_;
             return true;
         }
-        if (frame_sim_ns + 1000000LL < next_emit_ns_)  // 1 ms tolerance against quantization
+
+        // Clamp large pause gaps so resuming never triggers a catch-up burst.
+        const double raw_dt_s = static_cast<double>(frame_sim_ns - prev_sim_ns_) * 1e-9;
+        prev_sim_ns_          = frame_sim_ns;
+        const double dt_s     = std::clamp(raw_dt_s, 0.0, 0.25);
+
+        double rate_hz = cfg_.rate_min_hz;
+        if (cfg_.rate_max_hz > cfg_.rate_min_hz + 1e-9 && dt_s > 0.0)
+        {
+            constexpr double kCorrTauS = 0.6;
+            const double     a         = std::exp(-dt_s / kCorrTauS);
+            const double     innov_sd  = std::sqrt(std::max(0.0, 1.0 - a * a));
+            ou_z_                      = a * ou_z_ + innov_sd * nextNormal01();
+            const double u             = 0.5 * (1.0 + std::erf(ou_z_ * 0.7071067811865475244));
+            rate_hz                    = cfg_.rate_min_hz + u * (cfg_.rate_max_hz - cfg_.rate_min_hz);
+        }
+
+        phase_ += rate_hz * dt_s;
+        if (phase_ + 1e-9 < 1.0)
         {
             ++dropped_frames_;
             return false;
         }
-        // Advance from actual frame timestamp to prevent burst catch-up after pauses.
-        next_emit_ns_ = frame_sim_ns + samplePeriodNs();
+        phase_ -= 1.0;
+        if (phase_ >= 1.0) phase_ = std::fmod(phase_, 1.0);
+        if (phase_ < 0.0) phase_ = 0.0;
         ++accepted_frames_;
         return true;
     }
@@ -117,7 +147,7 @@ public:
     {
         const int64_t base = std::max<int64_t>(0LL, base_latency_ns);
         if (!extraLatencyEnabled()) return base;
-        const double u = nextUniform01();
+        const double u = nextUniform01(lat_rng_state_);
         const double extra_s =
             cfg_.extra_latency_min_s + u * (cfg_.extra_latency_max_s - cfg_.extra_latency_min_s);
         const int64_t extra_ns = static_cast<int64_t>(std::llround(extra_s * 1e9));
@@ -133,31 +163,33 @@ private:
         return x ^ (x >> 31u);
     }
 
-    double nextUniform01() noexcept
+    static double nextUniform01(uint64_t &state) noexcept
     {
-        uint64_t x = rng_state_;
+        uint64_t x = state;
         x ^= x >> 12u;
         x ^= x << 25u;
         x ^= x >> 27u;
-        rng_state_ = x;
+        state            = x;
         const uint64_t r = x * 0x2545F4914F6CDD1DULL;
         return static_cast<double>(r >> 11u) * (1.0 / 9007199254740992.0);
     }
 
-    int64_t samplePeriodNs() noexcept
+    double nextNormal01() noexcept
     {
-        const double u      = nextUniform01();
-        const double min_dt = 1.0 / cfg_.rate_max_hz;
-        const double max_dt = 1.0 / cfg_.rate_min_hz;
-        const double dt_s   = min_dt + u * (max_dt - min_dt);
-        return std::max<int64_t>(1000000LL, static_cast<int64_t>(std::llround(dt_s * 1e9)));
+        constexpr double kTwoPi = 6.28318530717958647692;
+        const double     u1     = std::max(1e-12, nextUniform01(rng_state_));
+        const double     u2     = nextUniform01(rng_state_);
+        return std::sqrt(-2.0 * std::log(u1)) * std::cos(kTwoPi * u2);
     }
 
     CameraDeliveryConfig cfg_{};
     uint16_t             sensor_id_       = 0u;
     uint64_t             rng_state_       = 0x6D2B79F5B5AD4ECDULL;
-    bool                 has_next_emit_   = false;
-    int64_t              next_emit_ns_    = 0;
+    uint64_t             lat_rng_state_   = 0x94D049BB133111EBULL;
+    bool                 has_prev_sim_    = false;
+    int64_t              prev_sim_ns_     = 0;
+    double               phase_           = 0.0;
+    double               ou_z_            = 0.0;
     uint64_t             dropped_frames_  = 0u;
     uint64_t             accepted_frames_ = 0u;
 };

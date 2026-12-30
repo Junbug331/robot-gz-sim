@@ -30,11 +30,18 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
         self.assertAlmostEqual(float(sc["lidar_floor_tilt_rad"]), 0.1279, places=4)
         self.assertAlmostEqual(float(sc["lidar_floor_hit_prob"]), 0.57, places=2)
         self.assertAlmostEqual(float(sc["lidar_floor_intensity"]), 18.0, places=1)
-        self.assertAlmostEqual(float(sc["camera1_rate_min_hz"]), 11.0, places=1)
-        self.assertAlmostEqual(float(sc["camera1_rate_max_hz"]), 15.0, places=1)
+        self.assertAlmostEqual(float(sc["camera1_rate_min_hz"]), 6.0, places=1)
+        self.assertAlmostEqual(float(sc["camera1_rate_max_hz"]), 19.0, places=1)
         self.assertAlmostEqual(float(sc["camera1_extra_latency_min_s"]), 0.020, places=3)
         self.assertAlmostEqual(float(sc["camera1_extra_latency_max_s"]), 0.050, places=3)
         self.assertIn("camera4_awb_drift_1230.yaml", sc["camera_4_ae_awb_config"])
+        # Named November even-spacing baseline (15.3 Hz exact, clean standard LiDAR/IMU, fixed 4600K)
+        self.assertIn("smart_cart_nov_15hz", presets)
+        nov = presets["smart_cart_nov_15hz"]["robot_overrides"]["trolley_cart"]
+        self.assertAlmostEqual(float(nov["camera1_rate_min_hz"]), 15.3, places=2)
+        self.assertAlmostEqual(float(nov["camera1_rate_max_hz"]), 15.3, places=2)
+        self.assertNotIn("lidar_floor_tilt_rad", nov)
+        self.assertIn("camera4_fixed_4600k_1230.yaml", nov["camera_4_ae_awb_config"])
         # Existing standard baseline must NOT contain floor tilt or camera throttling
         std_tc = presets["standard"]["robot_overrides"].get("trolley_cart") or {}
         self.assertNotIn("lidar_floor_tilt_rad", std_tc)
