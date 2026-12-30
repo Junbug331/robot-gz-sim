@@ -19,7 +19,7 @@ import numpy as np
 
 # Gazebo's own 2D LiDAR device constant (2160 beams across 360 deg -> half beam = 1/12 deg).
 STL27L_HALF_BEAM_DEG = 360.0 / 2160.0 / 2.0
-TROLLEY_SCANNER_POSE = (0.416663, -0.003633, -1.581531)
+TROLLEY_SCANNER_POSE = (0.395847, 0.015285, -1.564128)
 TROLLEY_SCAN_Z_M = 0.135
 
 
@@ -303,13 +303,13 @@ def export_trolley_model_stl(out_path: Path) -> int:
                 (float(tri[1, 0]), float(tri[1, 1]), float(tri[1, 2])),
                 (float(tri[2, 0]), float(tri[2, 1]), float(tri[2, 2])),
             ))
-    # Drive wheels & hubs (wb=0.284 m, wr=0.0855 m) and upside-down 2D LiDAR housing.
+    # Drive wheels & hubs (wb=0.264 m, wr=0.0855 m) and upside-down 2D LiDAR housing.
     for y_sign in (1.0, -1.0):
-        yc = y_sign * 0.142
+        yc = y_sign * 0.132
         tris.extend(cylinder_axis((0.0, yc - 0.021, 0.0855), (0.0, yc + 0.021, 0.0855), 0.0855, segs=24))
         tris.extend(cylinder_axis((0.0, yc - 0.022, 0.0855), (0.0, yc + 0.022, 0.0855), 0.068, segs=20))
     stl_local = list(cylinder_axis((0.000186, -0.012184, -0.0093), (0.000186, -0.012184, 0.0067), 0.017645, segs=16))
-    tris.extend(transform_tris(stl_local, (0.416663, -0.003633, 0.135), (0.0, 0.0, -1.581531)))
+    tris.extend(transform_tris(stl_local, (TROLLEY_SCANNER_POSE[0], TROLLEY_SCANNER_POSE[1], TROLLEY_SCAN_Z_M), (0.0, 0.0, TROLLEY_SCANNER_POSE[2])))
     return write_binary_stl(out_path.resolve(), tris, "trolley_cart_model")
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -1197,6 +1198,21 @@ def stage_profile(
                     )
                     generated_from_agent_drive = True
                     generated_source_profile = src_rel
+                    # Keep staged motor.yaml gear_ratio in lockstep with main.yaml when main.yaml changes.
+                    _m_main_p = out_dir / "main.yaml"
+                    _m_mot_p = out_dir / "motor.yaml"
+                    if _m_main_p.is_file() and _m_mot_p.is_file():
+                        _m_main = yaml.safe_load(_m_main_p.read_text(encoding="utf-8")) or {}
+                        _m_mot = yaml.safe_load(_m_mot_p.read_text(encoding="utf-8")) or {}
+                        if (
+                            isinstance(_m_main, dict)
+                            and isinstance(_m_mot, dict)
+                            and "gear_ratio" in _m_main
+                            and "gear_ratio" in _m_mot
+                            and not math.isclose(float(_m_main["gear_ratio"]), float(_m_mot["gear_ratio"]), abs_tol=1e-9)
+                        ):
+                            _m_mot["gear_ratio"] = float(_m_main["gear_ratio"])
+                            _m_mot_p.write_text(yaml.safe_dump(_m_mot, sort_keys=False), encoding="utf-8")
                 elif not allow_static_fallback:
                     wt_hint = (
                         " (refused fallback to another checkout from inside a worktree)"
@@ -1310,6 +1326,86 @@ def stage_profile(
     stl_src = sim_dir / stl_rel
     if stl_src.is_file():
         shutil.copy2(stl_src, out_dir / "model.stl")
+
+
+def extract_sim_mount_launch_args(profile_dir: Path, sim_dir: Path, sim_model: str) -> list[str]:
+    """Extract launch-time mount/wheel overrides from a staged profile for models that declare them.
+
+    Returns key:=value launch arguments (wheel_base_m, gear_ratio, lidar_0_mount_xyz,
+    lidar_0_mount_yaw_rad, camera_0_mount_xyz, camera_0_mount_rpy). Returns [] for models whose
+    xacro does not declare lidar_0_mount_xyz (non-trolley models stay untouched).
+    """
+    xacro_path = sim_dir / "models" / sim_model / f"{sim_model}.urdf.xacro"
+    if not xacro_path.is_file():
+        return []
+    xacro_text = xacro_path.read_text(encoding="utf-8")
+    if 'name="lidar_0_mount_xyz"' not in xacro_text and "name='lidar_0_mount_xyz'" not in xacro_text:
+        return []
+
+    main_path = profile_dir / "main.yaml"
+    if not main_path.is_file():
+        return []
+    main_cfg = yaml.safe_load(main_path.read_text(encoding="utf-8")) or {}
+    if not isinstance(main_cfg, dict):
+        return []
+
+    default_l0_z = 0.135
+    model_yaml_path = sim_dir / "models" / sim_model / "model.yaml"
+    if model_yaml_path.is_file():
+        try:
+            mdata = yaml.safe_load(model_yaml_path.read_text(encoding="utf-8")) or {}
+            mxyz = (((mdata.get("sensors") or {}).get("lidar_0") or {}).get("mount_xyz_m"))
+            if isinstance(mxyz, (list, tuple)) and len(mxyz) == 3:
+                default_l0_z = float(mxyz[2])
+        except Exception:
+            pass
+
+    out: list[str] = []
+    wb = main_cfg.get("wheel_base")
+    if isinstance(wb, (int, float)) and not isinstance(wb, bool) and math.isfinite(float(wb)) and float(wb) > 0.0:
+        out.append(f"wheel_base_m:={float(wb):.6f}")
+    gr = main_cfg.get("gear_ratio")
+    if isinstance(gr, (int, float)) and not isinstance(gr, bool) and math.isfinite(float(gr)) and float(gr) > 0.0:
+        out.append(f"gear_ratio:={float(gr):.6f}")
+
+    b_t_l0 = (main_cfg.get("sensor_extrinsics") or {}).get("b_T_l0")
+    if isinstance(b_t_l0, (list, tuple)) and len(b_t_l0) == 16:
+        try:
+            vals = [float(v) for v in b_t_l0]
+            if all(math.isfinite(v) for v in vals):
+                tx, ty, tz = vals[3], vals[7], vals[11]
+                eff_z = default_l0_z if abs(tz) <= 1e-6 else tz
+                yaw = math.atan2(vals[4], vals[0])
+                out.append(f"lidar_0_mount_xyz:={tx:.6f} {ty:.6f} {eff_z:.6f}")
+                out.append(f"lidar_0_mount_yaw_rad:={yaw:.6f}")
+        except (TypeError, ValueError):
+            pass
+
+    cam0_path = profile_dir / "camera0_calibration.json"
+    if cam0_path.is_file():
+        try:
+            cam0_doc = json.loads(cam0_path.read_text(encoding="utf-8"))
+            b_t_c = ((cam0_doc.get("mount") or {}).get("b_T_c")) if isinstance(cam0_doc, dict) else None
+            if isinstance(b_t_c, (list, tuple)) and len(b_t_c) == 16:
+                vals = [float(v) for v in b_t_c]
+                if all(math.isfinite(v) for v in vals):
+                    # Convert optical frame R_opt to URDF link frame R_link = R_opt * R_link_opt^T.
+                    # camera_0_optical_joint has rpy=(-pi/2, 0, -pi/2), so R_link_opt = [[0,0,1],[-1,0,0],[0,-1,0]],
+                    # and R_link = [[r02, -r00, -r01], [r12, -r10, -r11], [r22, -r20, -r21]].
+                    r00, r01, r02, cx = vals[0], vals[1], vals[2], vals[3]
+                    r10, r11, r12, cy = vals[4], vals[5], vals[6], vals[7]
+                    r20, r21, r22, cz = vals[8], vals[9], vals[10], vals[11]
+                    rl00, rl10, rl20 = r02, r12, r22
+                    rl21, rl22 = -r20, -r21
+                    pitch = math.asin(max(-1.0, min(1.0, -rl20)))
+                    roll = math.atan2(rl21, rl22)
+                    yaw = math.atan2(rl10, rl00)
+                    out.append(f"camera_0_mount_xyz:={cx:.6f} {cy:.6f} {cz:.6f}")
+                    out.append(f"camera_0_mount_rpy:={roll:.6f} {pitch:.6f} {yaw:.6f}")
+        except Exception:
+            pass
+
+    return out
 
 
 def _default_slot_from_env() -> int:

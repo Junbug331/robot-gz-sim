@@ -82,6 +82,77 @@ def _ray_seg_2d(o: np.ndarray, d: np.ndarray, p0: np.ndarray, p1: np.ndarray) ->
     return None
 
 
+def _eval_xacro_trolley_collisions(
+    root: ET.Element,
+    *,
+    l0_xyz: tuple[float, float, float] | None = None,
+    l0_yaw: float | None = None,
+) -> tuple[tuple[float, float, float], float, dict[str, tuple[float, float, float, float, float, float]]]:
+    """Evaluate base_link collision boxes and lidar_0 pose using trolley_cart.urdf.xacro defaults/overrides."""
+    xacro_ns = "{http://www.ros.org/wiki/xacro}"
+    args = {
+        el.attrib["name"]: el.attrib.get("default", "")
+        for el in root.findall(f"{xacro_ns}arg")
+    }
+    if l0_xyz is not None:
+        args["lidar_0_mount_xyz"] = f"{l0_xyz[0]} {l0_xyz[1]} {l0_xyz[2]}"
+    if l0_yaw is not None:
+        args["lidar_0_mount_yaw_rad"] = f"{l0_yaw}"
+
+    env: dict[str, object] = {
+        "float": float,
+        "int": int,
+        "str": str,
+        "min": min,
+        "max": max,
+        "round": round,
+        "tan": math.tan,
+        "sin": math.sin,
+        "cos": math.cos,
+        "radians": math.radians,
+        "pi": math.pi,
+    }
+
+    def _subst(expr: str) -> str:
+        s = re.sub(r"\$\(arg\s+([^)]+)\)", lambda m: args[m.group(1).strip()], expr)
+        return re.sub(r"\$\{([^}]+)\}", lambda m: str(eval(m.group(1), {"__builtins__": {}}, env)), s)
+
+    _eval_props = {
+        "wb", "wr", "gr", "_l0_parts", "l0_x", "l0_y", "l0_z", "l0_yaw",
+        "_l0_lip_dx_l", "_l0_lip_dx_r", "_l0_shroud_back", "_l0_shroud_rear_face",
+    }
+    for prop in root.findall(f"{xacro_ns}property"):
+        pname = prop.attrib["name"]
+        pval = prop.attrib.get("value", "")
+        if pname not in _eval_props:
+            continue
+        sub = re.sub(r"\$\(arg\s+([^)]+)\)", lambda m: args[m.group(1).strip()], pval)
+        if sub.startswith("${") and sub.endswith("}"):
+            env[pname] = eval(sub[2:-1], {"__builtins__": {}}, env)
+        else:
+            try:
+                env[pname] = float(sub)
+            except ValueError:
+                env[pname] = sub
+
+    collisions: dict[str, tuple[float, float, float, float, float, float]] = {}
+    for col in root.findall(".//link[@name='base_link']/collision"):
+        name = col.attrib.get("name", "")
+        origin = col.find("origin")
+        box = col.find("geometry/box")
+        if origin is None or box is None:
+            continue
+        cx, cy, cz = (float(v) for v in _subst(origin.attrib["xyz"]).split())
+        sx, sy, sz = (float(v) for v in _subst(box.attrib["size"]).split())
+        collisions[name] = (cx - 0.5 * sx, cx + 0.5 * sx, cy - 0.5 * sy, cy + 0.5 * sy, cz - 0.5 * sz, cz + 0.5 * sz)
+
+    l0_origin = root.find("./joint[@name='lidar_0_joint']/origin")
+    assert l0_origin is not None
+    ox, oy, oz = (float(v) for v in _subst(l0_origin.attrib["xyz"]).split())
+    oyaw = float(_subst(l0_origin.attrib["rpy"]).split()[2])
+    return (ox, oy, oz), oyaw, collisions
+
+
 class TrolleyStl27lOcclusionTests(unittest.TestCase):
     def test_model_yaml_and_xacro_keep_full_360_without_software_fov_crop(self) -> None:
         model_cfg = yaml.safe_load((TROLLEY_DIR / "model.yaml").read_text(encoding="utf-8"))
@@ -130,16 +201,11 @@ class TrolleyStl27lOcclusionTests(unittest.TestCase):
         yaw = float(l0["mount_yaw_rad"])
 
         root = ET.fromstring((TROLLEY_DIR / "trolley_cart.urdf.xacro").read_text(encoding="utf-8"))
-        collisions: dict[str, tuple[float, float, float, float, float, float]] = {}
-        for col in root.findall(".//link[@name='base_link']/collision"):
-            name = col.attrib.get("name", "")
-            origin = col.find("origin")
-            box = col.find("geometry/box")
-            if origin is None or box is None:
-                continue
-            cx, cy, cz = (float(v) for v in origin.attrib["xyz"].split())
-            sx, sy, sz = (float(v) for v in box.attrib["size"].split())
-            collisions[name] = (cx - 0.5 * sx, cx + 0.5 * sx, cy - 0.5 * sy, cy + 0.5 * sy, cz - 0.5 * sz, cz + 0.5 * sz)
+        (ux, uy, uz), uyaw, collisions = _eval_xacro_trolley_collisions(root)
+        self.assertAlmostEqual(ux, ox, places=6)
+        self.assertAlmostEqual(uy, oy, places=6)
+        self.assertAlmostEqual(uz, oz, places=6)
+        self.assertAlmostEqual(uyaw, yaw, places=6)
 
         self.assertIn("front_module_col", collisions)
         fm = collisions["front_module_col"]
@@ -160,27 +226,35 @@ class TrolleyStl27lOcclusionTests(unittest.TestCase):
             self.assertLess(b[4], oz)
             self.assertGreater(b[5], oz)
 
-        clear_degs = []
-        blocked_dists = []
-        for i in range(2160):
-            deg = i * (360.0 / 2160.0)
-            ang = math.radians(deg) + yaw
-            dx, dy = math.cos(ang), math.sin(ang)
-            best_t = None
-            for x0, x1, y0, y1, _, _ in shroud_boxes:
-                t = _ray_box_2d(ox, oy, dx, dy, x0, x1, y0, y1)
-                if t is not None and (best_t is None or t < best_t):
-                    best_t = t
-            if best_t is None:
-                clear_degs.append(deg)
-            else:
-                blocked_dists.append(best_t)
+        # Verify clear window & blind-zone hit distance both at default 8ad2f10e4c pose and shifted legacy 231bebbf85 pose.
+        for label, pose_xyz, pose_yaw in (
+            ("default_8ad2f10e4c", None, None),
+            ("override_231bebbf85", (0.416663, -0.003633, 0.135), -1.581531),
+        ):
+            with self.subTest(pose=label):
+                (px, py, _pz), pyaw, cols = _eval_xacro_trolley_collisions(root, l0_xyz=pose_xyz, l0_yaw=pose_yaw)
+                sboxes = [cols[n] for n in shroud_names]
+                clear_degs = []
+                blocked_dists = []
+                for i in range(2160):
+                    deg = i * (360.0 / 2160.0)
+                    ang = math.radians(deg) + pyaw
+                    dx, dy = math.cos(ang), math.sin(ang)
+                    best_t = None
+                    for x0, x1, y0, y1, _, _ in sboxes:
+                        t = _ray_box_2d(px, py, dx, dy, x0, x1, y0, y1)
+                        if t is not None and (best_t is None or t < best_t):
+                            best_t = t
+                    if best_t is None:
+                        clear_degs.append(deg)
+                    else:
+                        blocked_dists.append(best_t)
 
-        self.assertEqual(len(clear_degs), 1012)
-        self.assertAlmostEqual(min(clear_degs), 7.167, delta=0.25)
-        self.assertAlmostEqual(max(clear_degs), 175.667, delta=0.25)
-        self.assertGreater(min(blocked_dists), 0.015, "shroud hits must stay > 0.015 m OGRE2 near clip")
-        self.assertLess(max(blocked_dists), 0.030, "shroud hits must stay < 0.030 m STL-27L min_range")
+                self.assertEqual(len(clear_degs), 1012)
+                self.assertAlmostEqual(min(clear_degs), 7.167, delta=0.25)
+                self.assertAlmostEqual(max(clear_degs), 175.667, delta=0.25)
+                self.assertGreater(min(blocked_dists), 0.015, "shroud hits must stay > 0.015 m OGRE2 near clip")
+                self.assertLess(max(blocked_dists), 0.030, "shroud hits must stay < 0.030 m STL-27L min_range")
 
     def test_visual_stl_meshes_occlude_rear_and_composer_drops_blind_zone_without_sim_view(self) -> None:
         model_cfg = yaml.safe_load((TROLLEY_DIR / "model.yaml").read_text(encoding="utf-8"))

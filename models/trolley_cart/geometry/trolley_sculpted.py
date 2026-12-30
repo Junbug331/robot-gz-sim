@@ -657,16 +657,15 @@ def build_front_pod_bezel(plate_point_fn, mid_u: float) -> list[Tri]:
     return tris
 
 
-def build_lidar_shroud(sy: float, scan_z_m: float) -> list[Tri]:
+def build_lidar_shroud(sx: float, sy: float, scan_z_m: float) -> list[Tri]:
     """Flush light-grey rounded vertical LiDAR shroud dropping from the lower bezel edge.
 
-    Sits strictly below/behind the 44.5 deg tilted faceplate plane (front wall x = 0.4240 m
-    flush with front_pod_bezel lower edge x = 0.4242 m, top z = 0.1490 m) and terminates at
+    Sits strictly below/behind the 44.5 deg tilted faceplate plane and terminates at
     z = scan_z_m + 0.0028 m so the horizontal optical scan plane remains unobstructed.
-    Rear cradle side posts (x <= 0.400 m, well behind the scanner axis) tie down cleanly to
-    the bottom U-cradle.
+    Rear cradle side posts and solid rear pocket wrap the scanner axis (sx, sy) at
+    16.4-22.2 mm (> 10 mm OGRE2 near clip, < 30 mm STL-27L min_range_m).
     """
-    x0, x1 = 0.3820, 0.4240
+    x0, x1 = 0.3750, max(0.4020, sx + 0.0073)
     half_w = 0.0225
     y0, y1 = sy - half_w, sy + half_w
     z0 = scan_z_m + 0.0028
@@ -705,7 +704,9 @@ def build_lidar_shroud(sy: float, scan_z_m: float) -> list[Tri]:
     post_z1 = z0 + 0.0006
     post_h = post_z1 - post_z0
     post_cz = 0.5 * (post_z0 + post_z1)
-    post_x0, post_x1 = 0.3750, 0.4000
+    back_x0 = 0.3750
+    back_x1 = max(back_x0 + 0.0030, sx - 0.0164)
+    post_x0, post_x1 = back_x0, back_x1
     post_cx = 0.5 * (post_x0 + post_x1)
     post_dx = post_x1 - post_x0
     post_thick = 0.0032
@@ -715,19 +716,17 @@ def build_lidar_shroud(sy: float, scan_z_m: float) -> list[Tri]:
     # Solid rear housing wall and rounded rear inner pocket wrapping the rear half of the turret.
     # Every rear ray hits the solid mount at 16.4-22.2 mm (> 10 mm OGRE2 near clip, > 5.5 sigma
     # below the 30 mm STL-27L min_range_m so Gaussian sensor noise never leaks a close self-hit).
-    back_x0, back_x1 = 0.3750, 0.4003
     tris.extend(box_tris(0.5 * (back_x0 + back_x1), sy, post_cz, back_x1 - back_x0, 2.0 * half_w, post_h))
-    # Curved concave pocket ribs in the two rear inner corners so diagonal rear rays also hit <= 22.2 mm.
-    sx_origin = 0.416663
+    # Curved concave pocket ribs in the two rear inner corners so diagonal rear rays also hit <= 22.5 mm.
     pocket_r = 0.0215
     for sign in (1.0, -1.0):
-        # Corner blocks stepping around the rear pocket so diagonal rear rays also hit <= 22.5 mm.
-        for x_step, y_in in ((0.4033, 0.0150), (0.4073, 0.0180)):
+        for dx_back, y_in in ((0.0130, 0.0145), (0.0090, 0.0175)):
+            x_step = sx - dx_back
             y_out = half_w
             cy = sy + sign * 0.5 * (y_in + y_out)
             dy = y_out - y_in
             cx = 0.5 * (back_x0 + x_step)
             dx = x_step - back_x0
-            if dx > 0.0 and dy > 0.0 and math.hypot(sx_origin - x_step, y_in) <= pocket_r + 0.002:
+            if dx > 0.0 and dy > 0.0 and math.hypot(dx_back, y_in) <= pocket_r + 0.002:
                 tris.extend(box_tris(cx, cy, post_cz, dx, dy, post_h))
     return tris

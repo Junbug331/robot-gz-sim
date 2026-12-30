@@ -169,7 +169,7 @@ def front_module_parts(scanner_pose, scan_z_m, half_beam_deg):
 
     # Curved bottom scanner guard U-cradle flush with the vertical LiDAR shroud and lower bezel edge.
     guard_radius = .0225
-    arc_x = .4242 - guard_radius
+    arc_x = max(DECK_FACE_X_M + .005, (sx + .0075) - guard_radius)
     guard = [(DECK_FACE_X_M, sy - guard_radius)]
     for degrees in range(-90, 91, 10):
         angle = math.radians(degrees)

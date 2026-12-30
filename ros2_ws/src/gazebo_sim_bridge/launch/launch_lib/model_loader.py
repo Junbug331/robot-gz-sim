@@ -552,3 +552,77 @@ def resolve_d455_min_depth_m(
         return max(min_m, 0.35)
     return min_m
 
+
+PROFILE_MOUNT_OVERRIDE_ARGS = (
+    "wheel_base_m",
+    "gear_ratio",
+    "lidar_0_mount_xyz",
+    "lidar_0_mount_yaw_rad",
+    "camera_0_mount_xyz",
+    "camera_0_mount_rpy",
+)
+
+
+def _parse_finite_floats(raw: str, expected_len: int, label: str) -> list[float]:
+    parts = raw.strip().split()
+    if len(parts) != expected_len:
+        raise RuntimeError(f"invalid {label}={raw!r}: expected {expected_len} space-separated floats")
+    out: list[float] = []
+    for tok in parts:
+        try:
+            fv = float(tok)
+        except ValueError as exc:
+            raise RuntimeError(f"invalid {label}={raw!r}: non-numeric token {tok!r}") from exc
+        if not math.isfinite(fv):
+            raise RuntimeError(f"invalid {label}={raw!r}: non-finite value")
+        out.append(fv)
+    return out
+
+
+def apply_profile_mount_overrides(kinematics: dict, raw_overrides: dict[str, str]) -> dict[str, str]:
+    """Validate optional launch-time mount/wheel overrides and update kinematics in place.
+
+    Returns a mapping of normalized non-empty override strings suitable for forwarding to xacro.
+    """
+    normalized: dict[str, str] = {}
+    wb_raw = str(raw_overrides.get("wheel_base_m", "") or "").strip()
+    if wb_raw:
+        wb = _parse_finite_floats(wb_raw, 1, "wheel_base_m")[0]
+        if not (0.05 <= wb <= 3.0):
+            raise RuntimeError(f"invalid wheel_base_m={wb}: expected in [0.05, 3.0]")
+        kinematics["wheel_separation_m"] = wb
+        normalized["wheel_base_m"] = f"{wb:.6f}"
+
+    gr_raw = str(raw_overrides.get("gear_ratio", "") or "").strip()
+    if gr_raw:
+        gr = _parse_finite_floats(gr_raw, 1, "gear_ratio")[0]
+        if not (0.05 <= gr <= 100.0):
+            raise RuntimeError(f"invalid gear_ratio={gr}: expected in [0.05, 100.0]")
+        normalized["gear_ratio"] = f"{gr:.6f}"
+
+    l0_xyz_raw = str(raw_overrides.get("lidar_0_mount_xyz", "") or "").strip()
+    if l0_xyz_raw:
+        xyz = _parse_finite_floats(l0_xyz_raw, 3, "lidar_0_mount_xyz")
+        if isinstance(kinematics.get("lidar_0"), dict):
+            kinematics["lidar_0"]["mount_xyz_m"] = xyz
+        normalized["lidar_0_mount_xyz"] = f"{xyz[0]:.6f} {xyz[1]:.6f} {xyz[2]:.6f}"
+
+    l0_yaw_raw = str(raw_overrides.get("lidar_0_mount_yaw_rad", "") or "").strip()
+    if l0_yaw_raw:
+        yaw = _parse_finite_floats(l0_yaw_raw, 1, "lidar_0_mount_yaw_rad")[0]
+        if isinstance(kinematics.get("lidar_0"), dict):
+            kinematics["lidar_0"]["mount_yaw_rad"] = yaw
+        normalized["lidar_0_mount_yaw_rad"] = f"{yaw:.6f}"
+
+    c0_xyz_raw = str(raw_overrides.get("camera_0_mount_xyz", "") or "").strip()
+    if c0_xyz_raw:
+        cxyz = _parse_finite_floats(c0_xyz_raw, 3, "camera_0_mount_xyz")
+        normalized["camera_0_mount_xyz"] = f"{cxyz[0]:.6f} {cxyz[1]:.6f} {cxyz[2]:.6f}"
+
+    c0_rpy_raw = str(raw_overrides.get("camera_0_mount_rpy", "") or "").strip()
+    if c0_rpy_raw:
+        crpy = _parse_finite_floats(c0_rpy_raw, 3, "camera_0_mount_rpy")
+        normalized["camera_0_mount_rpy"] = f"{crpy[0]:.6f} {crpy[1]:.6f} {crpy[2]:.6f}"
+
+    return normalized
+

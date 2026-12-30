@@ -163,7 +163,7 @@ _BUILTIN_KINEMATICS: Mapping[str, tuple[float, float, float, float]] = {
     "tb3_burger_omx": (0.160, 0.033, 6.67, 22.0),
     "tb3_pi_omx": (0.288, 0.033, 7.88, 25.0),
     "tb3_pi_so101": (0.288, 0.033, 7.88, 25.0),
-    "trolley_cart": (0.288, 0.0855, 37.638, 130.0),
+    "trolley_cart": (0.264, 0.0855, 37.638, 130.0),
 }
 
 

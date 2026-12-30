@@ -181,20 +181,25 @@ class TestSmartCartParity(unittest.TestCase):
             "smart_cart_common must inherit b_T_l0 directly from real config/Smart-Cart with zero overlay",
         )
 
-        # Parse lidar_0_joint and camera_0 macro arguments directly from trolley_cart.urdf.xacro.
+        # Parse lidar_0, camera_0, wheel_base, and gear_ratio defaults from trolley_cart.urdf.xacro.
         xacro_text = (SIM_ROOT / "models" / "trolley_cart" / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
         root = ET.fromstring(xacro_text)
-        l0_joint = root.find("./joint[@name='lidar_0_joint']/origin")
-        self.assertIsNotNone(l0_joint)
-        urdf_l0_xyz = [float(v) for v in l0_joint.attrib["xyz"].split()]
-        urdf_l0_yaw = float(l0_joint.attrib["rpy"].split()[2])
+        xacro_ns = "{http://www.ros.org/wiki/xacro}"
+        xargs = {el.attrib["name"]: el.attrib.get("default", "") for el in root.findall(f"{xacro_ns}arg")}
+        urdf_l0_xyz = [float(v) for v in xargs["lidar_0_mount_xyz"].split()]
+        urdf_l0_yaw = float(xargs["lidar_0_mount_yaw_rad"])
+        urdf_c0_xyz = [float(v) for v in xargs["camera_0_mount_xyz"].split()]
+        urdf_c0_rpy = [float(v) for v in xargs["camera_0_mount_rpy"].split()]
+        urdf_wb = float(xargs["wheel_base_m"])
+        urdf_gr = float(xargs["gear_ratio"])
 
         cam0_elem = next(
             e for e in root.iter()
             if e.tag.endswith("fisheye_camera") and e.attrib.get("name") == "camera_0"
         )
-        urdf_c0_xyz = [float(v) for v in cam0_elem.attrib["xyz"].split()]
-        urdf_c0_rpy = [float(v) for v in cam0_elem.attrib["rpy"].split()]
+        self.assertEqual(cam0_elem.attrib["xyz"], "$(arg camera_0_mount_xyz)")
+        self.assertEqual(cam0_elem.attrib["rpy"], "$(arg camera_0_mount_rpy)")
+        self.assertGreaterEqual(float(cam0_elem.attrib.get("clip_near", "0.05")), 0.14)
 
         def _rpy_rot(r: float, p: float, y: float) -> list[list[float]]:
             cr, sr = math.cos(r), math.sin(r)
@@ -217,6 +222,8 @@ class TestSmartCartParity(unittest.TestCase):
             with self.subTest(profile=profile):
                 cfg_dir = ADAPTER_ROOT / "config" / profile
                 main_doc = yaml.safe_load((cfg_dir / "main.yaml").read_text(encoding="utf-8"))
+                self.assertAlmostEqual(float(main_doc["wheel_base"]), urdf_wb, delta=1e-6)
+                self.assertAlmostEqual(float(main_doc["gear_ratio"]), urdf_gr, delta=1e-6)
                 b_t_l0 = [float(v) for v in main_doc["sensor_extrinsics"]["b_T_l0"]]
                 prof_l0_yaw = math.atan2(b_t_l0[4], b_t_l0[0])
                 self.assertAlmostEqual(b_t_l0[3], urdf_l0_xyz[0], delta=1e-6)
@@ -235,6 +242,71 @@ class TestSmartCartParity(unittest.TestCase):
                     for i in range(3) for j in range(3)
                 )
                 self.assertLess(max_rot_diff, 2e-6, f"{profile} camera_0 rotation drift {max_rot_diff}")
+
+    def test_extract_sim_mount_launch_args_and_model_loader_overrides(self) -> None:
+        launch_dir = SIM_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "launch"
+        sys.path.insert(0, str(launch_dir))
+        from launch_lib import model_loader  # noqa: E402
+
+        # 1. Checked-in smart_cart profile emits exact 8ad2f10e4c launch overrides.
+        args = stager.extract_sim_mount_launch_args(ADAPTER_ROOT / "config" / "smart_cart", SIM_ROOT, "trolley_cart")
+        kv = dict(item.split(":=", 1) for item in args)
+        self.assertAlmostEqual(float(kv["wheel_base_m"]), 0.264, places=6)
+        self.assertAlmostEqual(float(kv["gear_ratio"]), 1.3464, places=6)
+        l0_xyz = [float(v) for v in kv["lidar_0_mount_xyz"].split()]
+        self.assertAlmostEqual(l0_xyz[0], 0.395847, places=6)
+        self.assertAlmostEqual(l0_xyz[1], 0.015285, places=6)
+        self.assertAlmostEqual(l0_xyz[2], 0.135, places=6)
+        self.assertAlmostEqual(float(kv["lidar_0_mount_yaw_rad"]), -1.564128, places=5)
+        c0_xyz = [float(v) for v in kv["camera_0_mount_xyz"].split()]
+        self.assertAlmostEqual(c0_xyz[0], 0.364156, places=5)
+        self.assertAlmostEqual(c0_xyz[1], 0.047983, places=5)
+        self.assertAlmostEqual(c0_xyz[2], 0.087642, places=5)
+        c0_rpy = [float(v) for v in kv["camera_0_mount_rpy"].split()]
+        self.assertAlmostEqual(c0_rpy[0], 0.047444, places=5)
+        self.assertAlmostEqual(c0_rpy[1], -0.877718, places=5)
+        self.assertAlmostEqual(c0_rpy[2], -0.056230, places=5)
+
+        # 2. Non-trolley models return [] so they stay completely untouched.
+        self.assertEqual(
+            stager.extract_sim_mount_launch_args(ADAPTER_ROOT / "config" / "smart_cart", SIM_ROOT, "lifter_amr"),
+            [],
+        )
+
+        # 3. Legacy/alternate profile values (231bebbf85) and mock camera0 JSON without mount work cleanly.
+        with tempfile.TemporaryDirectory(prefix="cart_mount_override_") as tmp:
+            pdir = Path(tmp)
+            (pdir / "main.yaml").write_text(
+                yaml.safe_dump({
+                    "wheel_base": 0.288,
+                    "gear_ratio": 1.3462,
+                    "sensor_extrinsics": {
+                        "b_T_l0": [-0.010734, 0.999942, 0.0, 0.416663, -0.999942, -0.010734, 0.0, -0.003633,
+                                   0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                    },
+                }),
+                encoding="utf-8",
+            )
+            (pdir / "camera0_calibration.json").write_text('{"id": 0}\n', encoding="utf-8")
+            old_kv = dict(
+                item.split(":=", 1)
+                for item in stager.extract_sim_mount_launch_args(pdir, SIM_ROOT, "trolley_cart")
+            )
+            self.assertAlmostEqual(float(old_kv["wheel_base_m"]), 0.288, places=6)
+            self.assertAlmostEqual(float(old_kv["lidar_0_mount_yaw_rad"]), -1.581531, places=5)
+            self.assertNotIn("camera_0_mount_xyz", old_kv)
+
+            # 4. model_loader.apply_profile_mount_overrides updates kinematics and rejects malformed tokens.
+            kin = model_loader.load_robot_kinematics("trolley_cart", str(SIM_ROOT / "models"))
+            norm = model_loader.apply_profile_mount_overrides(kin, old_kv)
+            self.assertAlmostEqual(kin["wheel_separation_m"], 0.288, places=6)
+            self.assertAlmostEqual(kin["lidar_0"]["mount_xyz_m"][0], 0.416663, places=6)
+            self.assertAlmostEqual(kin["lidar_0"]["mount_yaw_rad"], -1.581531, places=5)
+            self.assertIn("wheel_base_m", norm)
+            with self.assertRaises(RuntimeError):
+                model_loader.apply_profile_mount_overrides(kin, {"wheel_base_m": "-0.1"})
+            with self.assertRaises(RuntimeError):
+                model_loader.apply_profile_mount_overrides(kin, {"lidar_0_mount_xyz": "0.4 0.0"})
 
 
 if __name__ == "__main__":

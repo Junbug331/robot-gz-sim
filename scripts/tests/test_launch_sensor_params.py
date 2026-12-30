@@ -940,6 +940,29 @@ class LaunchSensorParamsTests(unittest.TestCase):
                 self.assertEqual(bp_closed["sim_slot"], 2)
                 self.assertFalse(bp_closed["camera_advertise_host_slot_ports"])
 
+                # Profile mount overrides containing spaces and negative floats must stay quoted as one xacro argv token.
+                import shlex
+                ov_actions = mod._build_robot_nodes(
+                    _base_launch_context(
+                        "trolley_cart",
+                        world,
+                        transport_mode="gzs1",
+                        wheel_base_m="0.288",
+                        gear_ratio="1.3462",
+                        lidar_0_mount_xyz="0.416663 -0.003633 0.135",
+                        lidar_0_mount_yaw_rad="-1.581531",
+                        camera_0_mount_xyz="0.410000 0.050000 0.162941",
+                        camera_0_mount_rpy="0.040275 -0.831580 -0.044061",
+                    )
+                )
+                rsp_ov = _nodes_by_exec(ov_actions, "robot_state_publisher")[0]
+                ov_xacro_cmd = rsp_ov.parameters[0]["robot_description"].args[0].args[0]
+                ov_argv = shlex.split("".join(ov_xacro_cmd))
+                self.assertIn("wheel_base_m:=0.288", ov_argv)
+                self.assertIn("lidar_0_mount_xyz:=0.416663 -0.003633 0.135", ov_argv)
+                self.assertIn("camera_0_mount_rpy:=0.040275 -0.831580 -0.044061", ov_argv)
+                self.assertNotIn("-0.003633", ov_argv)
+
 
 if __name__ == "__main__":
     unittest.main()

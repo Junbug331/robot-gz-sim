@@ -1,6 +1,7 @@
 """Robot xacro expansion, robot_state_publisher, and ros_gz_sim entity spawn actions."""
 
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -152,6 +153,12 @@ OPTIONAL_XACRO_ARGS = (
     "camera_4_barrel_rim_outer_px",
     "camera_4_barrel_rim_gain",
     "camera_4_natural_vignette_strength",
+    "wheel_base_m",
+    "gear_ratio",
+    "lidar_0_mount_xyz",
+    "lidar_0_mount_yaw_rad",
+    "camera_0_mount_xyz",
+    "camera_0_mount_rpy",
 )
 
 
@@ -303,7 +310,7 @@ def build_xacro_and_spawn_actions(
 
     xacro_cmd = ["xacro", " ", xacro_path]
     for item in xacro_args:
-        xacro_cmd.extend([" ", item])
+        xacro_cmd.extend([" ", shlex.quote(item) if any(c.isspace() for c in item) else item])
     robot_description = ParameterValue(Command(xacro_cmd), value_type=str)
 
     rsp_node = Node(

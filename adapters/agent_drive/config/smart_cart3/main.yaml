@@ -16,9 +16,9 @@ robot_footprint:
 robot_number: A01
 motor_type: zlac_can
 motor_config: motor.yaml
-wheel_base: 0.288
+wheel_base: 0.264
 wheel_radius: 0.0855
-gear_ratio: 1.3462
+gear_ratio: 1.3464
 calibration_run_end: review
 joystick_type: none
 joystick_axis_throttle: 1
@@ -45,7 +45,7 @@ min_range_m: 0.15
 max_range_m: 25.0
 secondary_scan_stale_threshold_ms: 100.0
 sensor_extrinsics:
-  b_T_l0: [-0.010734, 0.999942, 0.0, 0.416663, -0.999942, -0.010734, 0.0, -0.003633,
+  b_T_l0: [0.006668, 0.999977, 0.0, 0.395847, -0.999977, 0.006668, 0.0, 0.015285,
     0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
   l0_T_l1: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
     0.0, 1.0]

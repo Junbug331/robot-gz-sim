@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,8 @@ from launch_ros.actions import Node, PushRosNamespace
 from launch_ros.parameter_descriptions import ParameterValue
 
 from launch_lib.model_loader import (
+    PROFILE_MOUNT_OVERRIDE_ARGS,
+    apply_profile_mount_overrides,
     camera_info_topic_for as _camera_info_topic_for,
     load_robot_defaults as _load_model_defaults_from_root,
     load_robot_kinematics as _load_model_kinematics_from_root,
@@ -165,6 +168,10 @@ def _build_fleet_actions(context, *args, **kwargs):
     # Cache generated body_visual_xacro per model stem (e.g. trolley_cart) once for the whole fleet.
     body_vis_cache: dict[str, str] = {}
     tmp_vis_root = tempfile.mkdtemp(prefix="gz_fleet_vis_", dir="/tmp")
+    raw_mount_overrides = {
+        k: LaunchConfiguration(k).perform(context).strip()
+        for k in PROFILE_MOUNT_OVERRIDE_ARGS
+    }
 
     for robot in fleet["robots"]:
         rname = robot["name"]
@@ -172,11 +179,19 @@ def _build_fleet_actions(context, *args, **kwargs):
         ns = f"/{rname}"
         defaults = _load_robot_defaults(model)
         kin = _load_robot_kinematics(model)
+        xacro_path = os.path.join(MODELS_ROOT, model, f"{model}.urdf.xacro")
+        robot_mount_raw = {
+            k: v for k, v in raw_mount_overrides.items()
+            if v and _xacro_declares_arg(xacro_path, k)
+        }
+        applied_mounts = apply_profile_mount_overrides(kin, robot_mount_raw)
+        if applied_mounts:
+            summary = " ".join(f"{k}={v}" for k, v in applied_mounts.items())
+            print(f"[gazebo_sim_fleet] {rname} profile_mounts: {summary}", flush=True)
         seeds = robot["sensor_seeds"]
         ports = robot["ports"]
         spawn = robot["spawn"]
 
-        xacro_path = os.path.join(MODELS_ROOT, model, f"{model}.urdf.xacro")
         xacro_args = [
             f"robot_ns:={rname}",
             f"slices_per_rev:={robot['slices_per_rev']}",
@@ -226,10 +241,12 @@ def _build_fleet_actions(context, *args, **kwargs):
                 )
                 body_vis_cache[model] = os.path.join(gen_dir, defaults["body_visual_output"])
             xacro_args.append(f"body_visual_xacro:={body_vis_cache[model]}")
+        for k, v in applied_mounts.items():
+            xacro_args.append(f"{k}:={v}")
 
         xacro_cmd = ["xacro", " ", xacro_path]
         for item in xacro_args:
-            xacro_cmd.extend([" ", item])
+            xacro_cmd.extend([" ", shlex.quote(item) if any(c.isspace() for c in item) else item])
         robot_description = ParameterValue(Command(xacro_cmd), value_type=str)
 
         rsp_node = Node(
@@ -551,6 +568,7 @@ def generate_launch_description():
             DeclareLaunchArgument("max_allowed_rtf", default_value="0.0"),
             DeclareLaunchArgument("wait_for_unpause", default_value="false"),
             DeclareLaunchArgument("realism", default_value=""),
+            *(DeclareLaunchArgument(k, default_value="") for k in PROFILE_MOUNT_OVERRIDE_ARGS),
             OpaqueFunction(function=_build_fleet_actions),
         ]
     )

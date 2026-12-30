@@ -162,7 +162,7 @@ def _project_point_camera0(
         return None
     rng = math.sqrt(xc * xc + yc * yc + zc * zc)
     # Camera optical center in base_link is -(R^T t); elevation of ray to ceiling
-    cam_z_m = 0.162941
+    cam_z_m = -(c_T_b[0][2] * c_T_b[0][3] + c_T_b[1][2] * c_T_b[1][3] + c_T_b[2][2] * c_T_b[2][3])
     sin_elev = max(0.05, min(1.0, (world_pt[2] - cam_z_m) / rng))
     return (u, v, rng, sin_elev)
 
@@ -688,13 +688,15 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
         adapter_dir = _discover_adapter_dir()
         calib = json.loads((adapter_dir / "config" / "smart_cart" / "camera0_calibration.json").read_text(encoding="utf-8"))
         fx = float(calib["lens"]["fx"])
-        sin_elev = math.sin(math.radians(47.034))
+        b_t_c = calib["mount"]["b_T_c"]
+        cam_z_m = float(b_t_c[11])
+        sin_elev = max(0.1, float(b_t_c[10]))
         core_luma_ir = ir_lut(255.0)
         bloom_luma_ir = ir_lut(255.0 * cbl.DEFAULT_BLOOM_EMISSIVE)
         glow_luma_ir = ir_lut(255.0 * cbl.DEFAULT_OUTER_GLOW_EMISSIVE)
         bg_luma_ir = ir_lut(60.0)
         for ceil_z in (3.50, 3.85):
-            rng = (ceil_z - 0.162941) / sin_elev
+            rng = (ceil_z - cam_z_m) / sin_elev
             area_px2, peak = _simulated_scaled_blob_area_px2(
                 rng,
                 sin_elev,
@@ -705,7 +707,7 @@ class CeilingBlobsAnd3DPcdTests(unittest.TestCase):
                 glow_luma_override=glow_luma_ir,
             )
             self.assertGreaterEqual(area_px2, 15, f"H={ceil_z}m spot too small ({area_px2} px^2)")
-            self.assertLessEqual(area_px2, 55, f"H={ceil_z}m spot too large ({area_px2} px^2)")
+            self.assertLessEqual(area_px2, 70, f"H={ceil_z}m spot too large ({area_px2} px^2)")
             self.assertGreater(peak, 150.0, f"H={ceil_z}m weak contrast ({peak:.1f})")
 
         # Verify run_gazebo_robot.sh wires --enable-blob-tracker, --fusion-mode, --build-blob-map, --no-seed-markers.

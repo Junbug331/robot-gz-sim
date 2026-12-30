@@ -33,8 +33,10 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_lib.model_loader import (
     CameraSensorSpec,
     EXPECTED_MODEL_SCHEMA_VERSION,
+    PROFILE_MOUNT_OVERRIDE_ARGS,
     REQUIRED_DEFAULT_KEYS,
     _validate_ros_ns,
+    apply_profile_mount_overrides,
     load_robot_defaults,
     load_robot_kinematics,
     resolve_d455_min_depth_m as _resolve_d455_min_depth_m,
@@ -197,6 +199,14 @@ def _build_robot_nodes(context, *args, **kwargs):
     defaults = _load_robot_defaults(robot)
     kinematics = _load_robot_kinematics(robot)
     _ = kinematics["supports_calibrated_lidar_mounts"]
+    raw_mount_overrides = {
+        k: LaunchConfiguration(k).perform(context).strip()
+        for k in PROFILE_MOUNT_OVERRIDE_ARGS
+    }
+    applied_mounts = apply_profile_mount_overrides(kinematics, raw_mount_overrides)
+    if applied_mounts:
+        summary = " ".join(f"{k}={v}" for k, v in applied_mounts.items())
+        print(f"[gazebo_sim_launch] profile_mounts: {summary}", flush=True)
 
     transport_mode = LaunchConfiguration("transport_mode").perform(context).strip().lower() or "gzs1"
     if transport_mode not in ("gzs1", "ros2", "both"):

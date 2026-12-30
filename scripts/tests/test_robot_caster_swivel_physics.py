@@ -33,7 +33,7 @@ CORNERS = ("front_left", "front_right", "rear_left", "rear_right")
 
 ROBOT_SPECS = {
     "trolley_cart": {
-        "wb": 0.288,
+        "wb": 0.264,
         "wr": 0.0855,
         "r_caster": 0.045,
         "corners": {

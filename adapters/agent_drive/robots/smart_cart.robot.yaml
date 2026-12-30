@@ -15,9 +15,9 @@ link:
   camera_4_endpoint: "tcp://127.0.0.1:26587"
   ground_truth_endpoint: "tcp://127.0.0.1:26595"
 geometry:
-  wheel_base_m: 0.288
+  wheel_base_m: 0.264
   wheel_radius_m: 0.0855
-  gear_ratio: 1.3462
+  gear_ratio: 1.3464
   deck_length_m: 0.750
   deck_width_m: 0.450
   deck_top_z_m: 0.171
@@ -35,8 +35,8 @@ sensors:
     physical_clear_window_deg: [7.1, 175.8]
     rate_hz: 9.895
     beams: 2160
-    mount_xyz_m: [0.416663, -0.003633, 0.135]
-    mount_yaw_rad: -1.581531
+    mount_xyz_m: [0.395847, 0.015285, 0.135]
+    mount_yaw_rad: -1.564128
   imu:
     model: wt901
     transport: pty_wt901_or_gazebo
@@ -48,8 +48,8 @@ sensors:
     model: usb_standard_pinhole
     transport: gazebo_gzs1_or_ros2
     opt_in: true
-    mount_xyz_m: [0.410000, 0.050000, 0.162941]
-    mount_rpy_rad: [0.040275, -0.831580, -0.044061]
+    mount_xyz_m: [0.364156, 0.047983, 0.087642]
+    mount_rpy_rad: [0.047444, -0.877718, -0.056230]
     hfov_deg: 70.60
     native_resolution: [1920, 1080]
     delivery_latency_s: 0.018

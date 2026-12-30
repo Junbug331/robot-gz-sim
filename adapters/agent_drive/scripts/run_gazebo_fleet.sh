@@ -595,6 +595,31 @@ SIM_CMD=(
 [ "$IMAGE_EXPLICIT" -eq 1 ] && SIM_CMD+=(--image "$IMAGE")
 [ -z "$BIND_IP" ] || SIM_CMD+=(--fleet-bind-ip "$BIND_IP")
 [ "$ENABLE_JOYSTICK" -eq 1 ] && SIM_CMD+=(--joystick --joystick-device "$JOYSTICK_DEVICE")
+[ "$DRY_RUN" -eq 1 ] && SIM_CMD+=(--dry-run)
+
+FLEET_MOUNT_ARGS=()
+while IFS= read -r _fm_line; do
+    [ -n "$_fm_line" ] && FLEET_MOUNT_ARGS+=("$_fm_line")
+done < <(python3 -B - "${SCRIPT_DIR}" "$RESOLVED_JSON" "$RUN_DIR" "$SIM_DIR" <<'PY' 2>/dev/null || true
+import json, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import stage_robot_profile as stager
+resolved = json.load(open(sys.argv[2], encoding="utf-8"))
+run_dir = pathlib.Path(sys.argv[3])
+sim_dir = pathlib.Path(sys.argv[4])
+for r in resolved.get("robots") or []:
+    model = str(r.get("model", "")).strip()
+    pdir = run_dir / "robots" / str(r.get("name", "")) / "profile"
+    args = stager.extract_sim_mount_launch_args(pdir, sim_dir, model)
+    if args:
+        for a in args:
+            print(a)
+        break
+PY
+)
+if [ "${#FLEET_MOUNT_ARGS[@]}" -gt 0 ]; then
+    SIM_CMD+=(-- "${FLEET_MOUNT_ARGS[@]}")
+fi
 
 D2D_ENABLED="$(python3 -B -c 'import json,sys; d=(json.load(open(sys.argv[1])).get("d2d") or {}); print("1" if d.get("enabled") and isinstance(d.get("mesh"), dict) else "0")' "$RESOLVED_JSON")"
 [ "$DISABLE_D2D" -eq 1 ] && D2D_ENABLED="0"
@@ -602,7 +627,7 @@ D2D_MODE_STR="$(python3 -B -c 'import json,sys; print((json.load(open(sys.argv[1
 D2D_CTL_PORT="$(python3 -B -c 'import json,sys; m=((json.load(open(sys.argv[1])).get("d2d") or {}).get("mesh") or {}); print(m.get("control_port",""))' "$RESOLVED_JSON")"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    "${SIM_CMD[@]}" --dry-run
+    "${SIM_CMD[@]}"
     echo "DRY_RUN_FLEET: PASS fleet=${FLEET_YAML} sim_only=${SIM_ONLY} web_mode=${WEB_LAUNCH_MODE} binary=${WEB_BIN:-none} local_ports=${FLEET_LOCAL_PORTS:-none} d2d_enabled=${D2D_ENABLED} d2d_mode=${D2D_MODE_STR} d2d_ctl_port=${D2D_CTL_PORT:-none} local_assets=${LOCAL_ASSETS} realism=${REALISM_ARG:-default} clock_mode=${CLOCK_MODE_ARG:-wall} sim_speed=${SIM_SPEED_ARG:-auto} wait_for_unpause=${WAIT_FOR_UNPAUSE} seed=${SEED_ARG:-default} cpuset=${CPUSET_CPUS:-none} enable_gripper=${ENABLE_GRIPPER} ready_file=${READY_FILE:-none}"
     exit 0
 fi

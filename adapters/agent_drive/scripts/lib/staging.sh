@@ -535,6 +535,29 @@ assemble_sim_cmd() {
             cam_launch_args+=("camera_advertise_host_slot_ports:=false")
         fi
     fi
+    if [ -d "${RUN_DIR}/profile" ]; then
+        local _mount_line _mount_key _has_mount_override _ea_m
+        while IFS= read -r _mount_line; do
+            [ -n "$_mount_line" ] || continue
+            _mount_key="${_mount_line%%:=*}"
+            _has_mount_override=0
+            for _ea_m in "${EXTRA_SIM_ARGS[@]}"; do
+                case "$_ea_m" in
+                    "${_mount_key}:="*) _has_mount_override=1 ;;
+                esac
+            done
+            if [ "$_has_mount_override" -eq 0 ]; then
+                cam_launch_args+=("$_mount_line")
+            fi
+        done < <(python3 -B - "${SCRIPT_DIR}" "${RUN_DIR}/profile" "$SIM_DIR" "$SIM_MODEL" <<'PY' 2>/dev/null || true
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import stage_robot_profile as stager
+for arg in stager.extract_sim_mount_launch_args(pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4]):
+    print(arg)
+PY
+        )
+    fi
     if [ "${#cam_launch_args[@]}" -gt 0 ]; then
         local _has_sep=0 _ea
         for _ea in "${EXTRA_SIM_ARGS[@]}"; do

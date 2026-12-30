@@ -149,7 +149,7 @@ mixins:
     motor_yaml:
       set:
         gear_ratio:
-          value: 1.3462
+          value: 1.3464
           reason: "Supplied in motor.yaml so gazeboMotorConfigRefusal validates ZLAC wheel scaling identically to main.yaml."
         gazebo.drive_bus_voltage_v:
           value: 31.62

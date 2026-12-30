@@ -244,11 +244,11 @@ def build_robot_geometry_spec(robot: str) -> RobotGeometrySpec:
             RobotBox2D("front_module_col", 0.4075, 0.0, 0.0325, 0.095),
             RobotBox2D("handle_frame_col", 0.352, 0.0, 0.025, 0.2075),
         )
-        # Drive-wheel sphere collisions (r=0.0855 at y=+-0.144) + 360-deg swivel caster sweep disks
+        # Drive-wheel sphere collisions (r=0.0855 at y=+-0.132) + 360-deg swivel caster sweep disks
         # (kingpins at (+-0.302, +-0.170), trail_offset=0.028 + wheel_radius=0.045 = 0.073).
         disks = (
-            RobotDisk2D("left_wheel_col", 0.0, 0.144, 0.0855),
-            RobotDisk2D("right_wheel_col", 0.0, -0.144, 0.0855),
+            RobotDisk2D("left_wheel_col", 0.0, 0.132, 0.0855),
+            RobotDisk2D("right_wheel_col", 0.0, -0.132, 0.0855),
             RobotDisk2D("front_left_caster_sweep", 0.302, 0.170, 0.073),
             RobotDisk2D("front_right_caster_sweep", 0.302, -0.170, 0.073),
             RobotDisk2D("rear_left_caster_sweep", -0.302, 0.170, 0.073),
@@ -258,7 +258,7 @@ def build_robot_geometry_spec(robot: str) -> RobotGeometrySpec:
         return RobotGeometrySpec(
             robot="trolley_cart",
             description="Smart-Cart with front STL-27L module, handle, drive-wheel spheres, and swivel casters",
-            wheel_base_m=0.288,
+            wheel_base_m=0.264,
             wheel_radius_m=0.0855,
             max_wheel_speed_rad_s=37.638,
             accel_limit_rad_s2=59.064,

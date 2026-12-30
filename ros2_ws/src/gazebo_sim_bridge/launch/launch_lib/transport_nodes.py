@@ -503,4 +503,10 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("camera_4_barrel_rim_outer_px", default_value=""),
         DeclareLaunchArgument("camera_4_barrel_rim_gain", default_value=""),
         DeclareLaunchArgument("camera_4_natural_vignette_strength", default_value=""),
+        DeclareLaunchArgument("wheel_base_m", default_value=""),
+        DeclareLaunchArgument("gear_ratio", default_value=""),
+        DeclareLaunchArgument("lidar_0_mount_xyz", default_value=""),
+        DeclareLaunchArgument("lidar_0_mount_yaw_rad", default_value=""),
+        DeclareLaunchArgument("camera_0_mount_xyz", default_value=""),
+        DeclareLaunchArgument("camera_0_mount_rpy", default_value=""),
     ]

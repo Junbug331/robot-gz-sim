@@ -109,9 +109,25 @@
   <xacro:arg name="wheel_drag_bias_right_nm" default="0.03"/>
   <xacro:arg name="drive_wheel_mu1" default="0.64"/>
   <xacro:arg name="drive_wheel_mu2" default="0.68"/>
+  <xacro:arg name="wheel_base_m" default="0.264"/>
+  <xacro:arg name="gear_ratio" default="1.3464"/>
+  <xacro:arg name="lidar_0_mount_xyz" default="0.395847 0.015285 0.135"/>
+  <xacro:arg name="lidar_0_mount_yaw_rad" default="-1.564128"/>
+  <xacro:arg name="camera_0_mount_xyz" default="0.364156 0.047983 0.087642"/>
+  <xacro:arg name="camera_0_mount_rpy" default="0.047444 -0.877718 -0.056230"/>
 
-  <xacro:property name="wb" value="0.288"/>
+  <xacro:property name="wb" value="${float('$(arg wheel_base_m)')}"/>
   <xacro:property name="wr" value="0.0855"/>
+  <xacro:property name="gr" value="${float('$(arg gear_ratio)')}"/>
+  <xacro:property name="_l0_parts" value="${str('$(arg lidar_0_mount_xyz)').split()}"/>
+  <xacro:property name="l0_x" value="${float(_l0_parts[0])}"/>
+  <xacro:property name="l0_y" value="${float(_l0_parts[1])}"/>
+  <xacro:property name="l0_z" value="${float(_l0_parts[2])}"/>
+  <xacro:property name="l0_yaw" value="${float('$(arg lidar_0_mount_yaw_rad)')}"/>
+  <xacro:property name="_l0_lip_dx_l" value="${min(0.015, max(0.0, 0.021 / tan(radians(175.75) + l0_yaw)))}"/>
+  <xacro:property name="_l0_lip_dx_r" value="${min(0.015, max(0.0, -0.021 / tan(radians(7.1 - 1.0 / 12.0) + l0_yaw)))}"/>
+  <xacro:property name="_l0_shroud_back" value="0.0205"/>
+  <xacro:property name="_l0_shroud_rear_face" value="0.016385"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${float('$(arg lidar_scan_rate_hz)') * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
@@ -123,7 +139,7 @@
   <xacro:property name="lidar_heavy_tail" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_heavy_tail_prob)')}"/>
   <xacro:property name="lidar_burst_drop" value="${0.0 if lidar_std0 &lt;= 0.0 else float('$(arg lidar_burst_dropout_prob)')}"/>
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
-  <xacro:property name="enc_ticks" value="${0 if zs else 5514}"/>
+  <xacro:property name="enc_ticks" value="${0 if zs else int(round(4096.0 * gr))}"/>
   <xacro:property name="dr_l" value="${0.0 if zs else float('$(arg delta_r_left)')}"/>
   <xacro:property name="dr_r" value="${0.0 if zs else float('$(arg delta_r_right)')}"/>
   <xacro:property name="wb_scale" value="${1.0 if zs else float('$(arg effective_wheelbase_scale)')}"/>
@@ -178,18 +194,18 @@
       <geometry><box size="0.065 0.190 0.072"/></geometry>
     </collision>
     <!-- Physical LiDAR shroud/cheek occluders strictly inside front_module_col (zero external DART contact).
-         Rays in the rear arc hit these mount walls at 19.0-28.3 mm (< 0.03 m sensor min_range) and drop out. -->
+         Positioned parametrically around (l0_x, l0_y, l0_z, l0_yaw) so rear rays hit at 16.4-26.6 mm (< 0.03 m min_range). -->
     <collision name="lidar_0_shroud_left">
-      <origin xyz="0.396726 0.029367 0.135" rpy="0 0 0"/>
-      <geometry><box size="0.043451 0.024 0.019"/></geometry>
+      <origin xyz="${l0_x + 0.5 * (_l0_lip_dx_l - _l0_shroud_back)} ${l0_y + 0.033} ${l0_z}" rpy="0 0 0"/>
+      <geometry><box size="${_l0_shroud_back + _l0_lip_dx_l} 0.024 0.019"/></geometry>
     </collision>
     <collision name="lidar_0_shroud_right">
-      <origin xyz="0.397022 -0.036633 0.135" rpy="0 0 0"/>
-      <geometry><box size="0.044043 0.024 0.019"/></geometry>
+      <origin xyz="${l0_x + 0.5 * (_l0_lip_dx_r - _l0_shroud_back)} ${l0_y - 0.033} ${l0_z}" rpy="0 0 0"/>
+      <geometry><box size="${_l0_shroud_back + _l0_lip_dx_r} 0.024 0.019"/></geometry>
     </collision>
     <collision name="lidar_0_shroud_rear">
-      <origin xyz="0.388028 -0.003633 0.135" rpy="0 0 0"/>
-      <geometry><box size="0.024500 0.045 0.019"/></geometry>
+      <origin xyz="${l0_x - 0.5 * (_l0_shroud_back + _l0_shroud_rear_face)} ${l0_y} ${l0_z}" rpy="0 0 0"/>
+      <geometry><box size="${_l0_shroud_back - _l0_shroud_rear_face} 0.045 0.019"/></geometry>
     </collision>
     <collision name="handle_frame_col">
       <origin xyz="0.352 0 0.460" rpy="0 0 0"/>
@@ -284,7 +300,7 @@
                        tire_rgba="0.58 0.54 0.38 1.0" fork_rgba="0.025 0.028 0.032 1.0"
                        hub_rgba="0.34 0.36 0.39 1.0" mu="0.10" torsional_coeff="0.02"/>
 
-  <!-- Upside-down STL-27L at calibrated b_T_l0 (0.416663, -0.003633, 0.135), yaw = -90.615 deg (d1d89cb9bb). -->
+  <!-- Upside-down STL-27L at calibrated b_T_l0 (0.395847, 0.015285, 0.135), yaw = -89.618 deg (8ad2f10e4c; z kept). -->
   <link name="lidar_0_link">
     <inertial>
       <mass value="0.15"/>
@@ -299,7 +315,7 @@
   <joint name="lidar_0_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_0_link"/>
-    <origin xyz="0.416663 -0.003633 0.135" rpy="0 0 -1.581531"/>
+    <origin xyz="${l0_x} ${l0_y} ${l0_z}" rpy="0 0 ${l0_yaw}"/>
   </joint>
   <gazebo reference="lidar_0_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
 
@@ -336,8 +352,8 @@
       <xacro:fisheye_camera
           name="camera_0"
           parent="base_link"
-          xyz="0.410000 0.050000 0.162941"
-          rpy="0.040275 -0.831580 -0.044061"
+          xyz="$(arg camera_0_mount_xyz)"
+          rpy="$(arg camera_0_mount_rpy)"
           image_topic="${fleet_camera0_image_topic}"
           camera_info_topic="${fleet_camera0_info_topic}"
           raw_topic="${fleet_camera0_raw_topic}"
@@ -361,6 +377,8 @@
           p2="0.0"
           raw_cutoff_rad="1.20"
           env_texture_size="$(arg camera_env_texture_size)"
+          clip_near="0.16"
+          add_lens_visual="false"
           image_circle_radius_px="0.0"
           barrel_rim_outer_px="0.0"
           barrel_rim_gain="0.0"
