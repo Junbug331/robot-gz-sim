@@ -399,7 +399,7 @@ inline void applyFiniteSpotEdgePass(const SweptLidarNoiseConfig &cfg,
     const bool motion_gated =
         (cfg.edge_spot_short_motion_v_mps > 0.0 || cfg.edge_spot_short_motion_w_radps > 0.0);
     const double rho_beam = (std::isfinite(cfg.edge_spot_beam_corr) && cfg.edge_spot_beam_corr > 0.0)
-                                ? std::clamp(cfg.edge_spot_beam_corr, 0.0, 0.999)
+                                ? std::clamp(cfg.edge_spot_beam_corr, 0.0, 0.9999)
                                 : 0.0;
     double motion_scale = 1.0;
     if (motion_gated || rho_beam > 0.0)

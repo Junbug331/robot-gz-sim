@@ -102,7 +102,7 @@ struct SweptLidarNoiseConfig
     double   edge_spot_short_motion_v_mps    = 0.0; // Reference linear speed [m/s] for motion-gated SHORT/BETWEEN (0 = ungated)
     double   edge_spot_short_motion_w_radps  = 0.0; // Reference angular speed [rad/s] for motion-gated SHORT/BETWEEN (0 = ungated)
     double   edge_spot_stationary_prob_scale = 1.0; // Multiplier on edge_spot_peak_prob at standstill when motion-gated [0, 1]
-    double   edge_spot_beam_corr             = 0.0; // Motion-coupled static beam share at standstill [0, 0.999] (0 = legacy AR(1))
+    double   edge_spot_beam_corr             = 0.0; // Motion-coupled static beam share at standstill [0, 0.9999] (0 = legacy AR(1))
     double   edge_spot_val_beam_corr         = -1.0; // Static value share at standstill (< 0 = reuse edge_spot_beam_corr; [0, 0.99999])
     double   edge_spot_beam_corr_ratio_mid   = 0.0; // Two-echo range-ratio rf/rn midpoint where standing beam lock transitions to flipping (0 = disabled / constant beam_corr)
     double   edge_spot_beam_corr_ratio_width = 0.20; // Logistic transition width in rf/rn (> 0)

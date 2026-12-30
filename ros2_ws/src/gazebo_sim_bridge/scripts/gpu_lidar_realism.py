@@ -580,7 +580,7 @@ def apply_finite_spot_edge_pass(
     w_ref = float(edge_spot_short_motion_w_radps)
     motion_gated = (v_ref > 0.0) or (w_ref > 0.0)
     rho_beam = (
-        max(0.0, min(0.999, float(edge_spot_beam_corr)))
+        max(0.0, min(0.9999, float(edge_spot_beam_corr)))
         if (math.isfinite(edge_spot_beam_corr) and edge_spot_beam_corr > 0.0)
         else 0.0
     )

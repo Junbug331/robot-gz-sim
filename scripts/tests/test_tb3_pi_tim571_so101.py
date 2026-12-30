@@ -195,6 +195,14 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertEqual(std["d455_subpixel_rms_px"], "0.06")
         self.assertEqual(std["lidar_edge_spot_phasor_period_m"], "1.605")
         self.assertEqual(std["lidar_edge_spot_half_div_rad"], "0.0045")
+        self.assertAlmostEqual(float(std["lidar_edge_spot_beam_corr"]), 0.9999, places=5)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_val_beam_corr"]), 0.99998, places=5)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_motion_v_mps"]), 0.24, places=3)
+        self.assertAlmostEqual(float(std["lidar_edge_spot_short_motion_w_radps"]), 0.25, places=3)
+        # Ensure lifter_rig_1230 remains untouched by tb3_pi_tim571_so101 standstill cure.
+        l1230 = sensor_nodes._load_realism_overrides("lifter_rig_1230", "lifter_amr")
+        self.assertAlmostEqual(float(l1230["lidar_edge_spot_beam_corr"]), 0.9985, places=4)
+        self.assertAlmostEqual(float(l1230["lidar_edge_spot_val_beam_corr"]), 0.985, places=4)
 
         high = sensor_nodes._load_realism_overrides("high", "tb3_pi_tim571_so101")
         self.assertEqual(high["arm_joint_backlash_half_rad"], "0.0087")

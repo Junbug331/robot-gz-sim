@@ -3,9 +3,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gazebo_sim
@@ -369,6 +371,72 @@ TEST(Tim571PhasorEdgeModelTest, ShortEchoPassPreservesMarkedPhasorBeam)
     applyShortEchoPass(cfg, ranges, st, rng, &inten, &cos_inc, &low_rem, 0.0, 0.0);
     EXPECT_FLOAT_EQ(ranges[10], 0.35f);
     EXPECT_FLOAT_EQ(inten[10], 32768.0f + 11500.0f);
+}
+
+TEST(Tim571PhasorEdgeModelTest, StandstillShortWanderCuredAndSlowDriveStaysActive)
+{
+    auto measureWander = [](double beam_corr, double val_beam_corr, double v_mps, double v_ref) {
+        SweptLidarNoiseConfig cfg = makeTim571PhasorCfg();
+        cfg.edge_spot_beam_corr          = beam_corr;
+        cfg.edge_spot_val_beam_corr      = val_beam_corr;
+        cfg.edge_spot_short_motion_v_mps = v_ref;
+        cfg.edge_spot_short_motion_w_radps = 0.25;
+        std::vector<double> step_medians_mm;
+        std::vector<double> iqrs_mm;
+        for (uint32_t seed = 1000u; seed < 1180u; ++seed)
+        {
+            std::mt19937        rng(seed);
+            FiniteSpotEdgeState st{};
+            const float         rn  = 0.45f + 0.002f * static_cast<float>(seed - 1000u);
+            const float         gap = 0.90f + 0.0085f * static_cast<float>(seed - 1000u);
+            std::vector<double> short_vals;
+            constexpr int       kScans = 240;
+            for (int sc = 0; sc < kScans; ++sc)
+            {
+                std::vector<float> ranges, inten;
+                makeStepScan(60u, 30u, rn, gap, ranges, inten);
+                applyFiniteSpotEdgePass(cfg, kTim571StepRad, ranges, st, rng, &inten, v_mps, 0.0);
+                if (sc % 4 == 0 && ranges[31] < rn - 0.06f)
+                {
+                    short_vals.push_back(static_cast<double>(ranges[31]));
+                }
+            }
+            if (short_vals.size() >= 22u)
+            {
+                std::vector<double> diffs;
+                for (std::size_t i = 1; i < short_vals.size(); ++i)
+                    diffs.push_back(std::abs(short_vals[i] - short_vals[i - 1]) * 1000.0);
+                std::sort(diffs.begin(), diffs.end());
+                std::sort(short_vals.begin(), short_vals.end());
+                step_medians_mm.push_back(diffs[diffs.size() / 2]);
+                const double q25 = short_vals[short_vals.size() / 4];
+                const double q75 = short_vals[(3 * short_vals.size()) / 4];
+                iqrs_mm.push_back((q75 - q25) * 1000.0);
+            }
+        }
+        std::sort(step_medians_mm.begin(), step_medians_mm.end());
+        std::sort(iqrs_mm.begin(), iqrs_mm.end());
+        return std::pair<double, double>{
+            step_medians_mm.empty() ? -1.0 : step_medians_mm[step_medians_mm.size() / 2],
+            iqrs_mm.empty() ? -1.0 : iqrs_mm[iqrs_mm.size() / 2],
+        };
+    };
+
+    const auto [old_step, old_iqr]   = measureWander(0.9985, 0.985, 0.0, 0.0);
+    const auto [new_step, new_iqr]   = measureWander(0.9999, 0.99998, 0.0, 0.24);
+    const auto [kick_step, kick_iqr] = measureWander(0.9999, 0.99998, 0.011, 0.24);
+    const auto [slow_step, slow_iqr] = measureWander(0.9999, 0.99998, 0.08, 0.24);
+
+    // Old 0.9985/0.985 wanders ~10+ mm; cured 0.9999/0.99998 holds ~3-6 mm step and ~5-10 mm IQR.
+    EXPECT_GT(old_step, 8.0);
+    EXPECT_LT(new_step, 6.5);
+    EXPECT_LT(new_iqr, 10.5);
+    // 11 mm/s arm-reaction kick stays inside the 12 mm/s deadband (no false decorrelation).
+    EXPECT_NEAR(kick_step, new_step, 1.0);
+    EXPECT_NEAR(kick_iqr, new_iqr, 1.5);
+    // Slow driving at 0.08 m/s (approach speed < 0.1 m/s) stays fully active, NOT frozen.
+    EXPECT_GT(slow_step, 18.0);
+    EXPECT_GT(slow_iqr, 25.0);
 }
 
 }  // namespace
