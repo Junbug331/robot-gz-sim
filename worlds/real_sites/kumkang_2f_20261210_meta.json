@@ -9,6 +9,21 @@
     27.4819
   ],
   "floor_global_z_m": -0.0151,
+  "floor_slope": {
+    "preserved": false,
+    "a": 0.0016137,
+    "b": 0.0020948,
+    "c": -0.00708,
+    "slope_deg": 0.1515,
+    "roll_rad": 0.002095,
+    "pitch_rad": -0.001614,
+    "min_z_obs_m": -0.0284,
+    "max_z_obs_m": 0.0497,
+    "span_obs_m": 0.0781,
+    "rms_resid_m": 0.0128,
+    "inlier_fraction": 0.9628,
+    "wall_floor_anchor_z_m": 0.0
+  },
   "detected_ceiling_raw_z_m": 2.7065,
   "detected_ceiling_haf_m": 2.6903,
   "ceiling_slab_z_m": 2.7402,
@@ -31,6 +46,284 @@
     "upper_header": 174
   },
   "blob_cleared_upper_cells": 2,
+  "glass_panes": {
+    "enabled": true,
+    "count": 19,
+    "doorway_count": 11,
+    "partition_count": 8,
+    "panes": [
+      {
+        "name": "glass_doorway_001",
+        "kind": "doorway",
+        "cx": -1.7983,
+        "cy": -0.4143,
+        "cz": 0.835,
+        "sx": 0.014,
+        "sy": 0.6,
+        "sz": 1.63,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 1.65
+      },
+      {
+        "name": "glass_doorway_002",
+        "kind": "doorway",
+        "cx": -0.5109,
+        "cy": 1.376,
+        "cz": 1.06,
+        "sx": 1.7,
+        "sy": 0.014,
+        "sz": 2.08,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.1
+      },
+      {
+        "name": "glass_doorway_003",
+        "kind": "doorway",
+        "cx": -1.5896,
+        "cy": 3.9307,
+        "cz": 1.06,
+        "sx": 0.014,
+        "sy": 0.9,
+        "sz": 2.08,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.1
+      },
+      {
+        "name": "glass_doorway_004",
+        "kind": "doorway",
+        "cx": -11.4466,
+        "cy": 6.1061,
+        "cz": 1.06,
+        "sx": 0.8,
+        "sy": 0.014,
+        "sz": 2.08,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.1
+      },
+      {
+        "name": "glass_doorway_005",
+        "kind": "doorway",
+        "cx": -1.5096,
+        "cy": 7.6811,
+        "cz": 0.86,
+        "sx": 0.014,
+        "sy": 0.6,
+        "sz": 1.68,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 1.7
+      },
+      {
+        "name": "glass_doorway_006",
+        "kind": "doorway",
+        "cx": -12.5229,
+        "cy": 8.7107,
+        "cz": 1.06,
+        "sx": 0.014,
+        "sy": 0.8,
+        "sz": 2.08,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.1
+      },
+      {
+        "name": "glass_doorway_007",
+        "kind": "doorway",
+        "cx": -1.1617,
+        "cy": 14.9228,
+        "cz": 0.835,
+        "sx": 0.014,
+        "sy": 0.5,
+        "sz": 1.63,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 1.65
+      },
+      {
+        "name": "glass_doorway_008",
+        "kind": "doorway",
+        "cx": -0.9371,
+        "cy": 17.515,
+        "cz": 1.06,
+        "sx": 0.014,
+        "sy": 0.7,
+        "sz": 2.08,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.1
+      },
+      {
+        "name": "glass_doorway_009",
+        "kind": "doorway",
+        "cx": -15.0172,
+        "cy": 21.395,
+        "cz": 1.06,
+        "sx": 0.014,
+        "sy": 0.5,
+        "sz": 2.08,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.1
+      },
+      {
+        "name": "glass_doorway_010",
+        "kind": "doorway",
+        "cx": -11.8124,
+        "cy": 24.5449,
+        "cz": 1.16,
+        "sx": 0.5,
+        "sy": 0.014,
+        "sz": 2.28,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.3
+      },
+      {
+        "name": "glass_doorway_011",
+        "kind": "doorway",
+        "cx": -5.9,
+        "cy": 24.6613,
+        "cz": 1.135,
+        "sx": 0.7,
+        "sy": 0.014,
+        "sz": 2.23,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.25
+      },
+      {
+        "name": "glass_partition_012",
+        "kind": "partition",
+        "cx": 0.9616,
+        "cy": 8.063,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 2.0,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_013",
+        "kind": "partition",
+        "cx": 1.0695,
+        "cy": 10.3104,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 1.7,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_014",
+        "kind": "partition",
+        "cx": 1.1535,
+        "cy": 12.0584,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 1.8,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_015",
+        "kind": "partition",
+        "cx": 1.2375,
+        "cy": 13.8064,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 1.7,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_016",
+        "kind": "partition",
+        "cx": 1.3382,
+        "cy": 15.904,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 1.1,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_017",
+        "kind": "partition",
+        "cx": 1.4366,
+        "cy": 17.9516,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 0.8,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_018",
+        "kind": "partition",
+        "cx": 3.0764,
+        "cy": 20.8262,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 0.9,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      },
+      {
+        "name": "glass_partition_019",
+        "kind": "partition",
+        "cx": 3.2977,
+        "cy": 21.2661,
+        "cz": 1.3701,
+        "sx": 0.014,
+        "sy": 1.8,
+        "sz": 2.7002,
+        "yaw": -0.048,
+        "z_bot": 0.02,
+        "z_top": 2.7202
+      }
+    ]
+  },
+  "low_remission_surfaces": {
+    "enabled": true,
+    "swept_lidar_token": "dark",
+    "threshold_used": 5.0,
+    "min_points": 15,
+    "tagged_boxes": 216,
+    "by_tier": {
+      "full_wall": 36,
+      "floor_furniture": 27,
+      "low_obstacle": 24,
+      "low_elevated": 4,
+      "mid_overhang": 41,
+      "upper_wall_hang": 43,
+      "upper_header": 41
+    }
+  },
+  "ceiling_glare_panels": {
+    "enabled": false,
+    "count": 0,
+    "min_blob_clearance_m": 0.25,
+    "measured_min_blob_dist_m": null,
+    "panels": []
+  },
   "lidar_fidelity_primary": {
     "lidar_height_m": 0.135,
     "half_slab_m": 0.1,
@@ -80,7 +373,8 @@
       "z": 0.02,
       "yaw": 1.5228,
       "clearance_m": 1.185,
-      "visible_ceiling_blobs_10m": 28
+      "visible_ceiling_blobs_10m": 28,
+      "floor_z_m": 0.0
     },
     {
       "name": "corridor_spawn_1",
@@ -89,7 +383,8 @@
       "z": 0.02,
       "yaw": -0.048,
       "clearance_m": 2.45,
-      "visible_ceiling_blobs_10m": 19
+      "visible_ceiling_blobs_10m": 19,
+      "floor_z_m": 0.0
     },
     {
       "name": "corridor_spawn_2",
@@ -98,7 +393,8 @@
       "z": 0.02,
       "yaw": -0.048,
       "clearance_m": 2.122,
-      "visible_ceiling_blobs_10m": 22
+      "visible_ceiling_blobs_10m": 22,
+      "floor_z_m": 0.0
     },
     {
       "name": "corridor_spawn_3",
@@ -107,7 +403,8 @@
       "z": 0.02,
       "yaw": -0.048,
       "clearance_m": 1.93,
-      "visible_ceiling_blobs_10m": 3
+      "visible_ceiling_blobs_10m": 3,
+      "floor_z_m": 0.0
     },
     {
       "name": "corridor_spawn_4",
@@ -116,7 +413,8 @@
       "z": 0.02,
       "yaw": -0.048,
       "clearance_m": 1.551,
-      "visible_ceiling_blobs_10m": 29
+      "visible_ceiling_blobs_10m": 29,
+      "floor_z_m": 0.0
     }
   ],
   "marker_extraction": {
