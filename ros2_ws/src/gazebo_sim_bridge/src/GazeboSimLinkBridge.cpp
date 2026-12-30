@@ -60,6 +60,22 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
     }
     camera_delivery_latency_ns_[0] = static_cast<int64_t>(std::llround(cam0_delay_s * 1e9));
     camera_delivery_latency_ns_[1] = static_cast<int64_t>(std::llround(cam1_delay_s * 1e9));
+    const int64_t cam_deliv_seed   = declare_parameter<int64_t>("camera_delivery_seed", 0LL);
+    for (uint16_t sid = 0u; sid < 2u; ++sid)
+    {
+        const std::string pfx = "camera" + std::to_string(sid) + "_";
+        gazebo_sim::CameraDeliveryConfig dcfg{};
+        dcfg.rate_min_hz         = declare_parameter<double>(pfx + "rate_min_hz", 0.0);
+        dcfg.rate_max_hz         = declare_parameter<double>(pfx + "rate_max_hz", 0.0);
+        dcfg.extra_latency_min_s = declare_parameter<double>(pfx + "extra_latency_min_s", 0.0);
+        dcfg.extra_latency_max_s = declare_parameter<double>(pfx + "extra_latency_max_s", 0.0);
+        dcfg.seed                = static_cast<uint32_t>(std::max<int64_t>(0LL, cam_deliv_seed) & 0xFFFFFFFFLL);
+        std::string dwhy;
+        if (!camera_delivery_policy_[sid].configure(dcfg, sid, dwhy))
+        {
+            throw std::invalid_argument("GazeboSimLinkBridge camera" + std::to_string(sid) + " delivery policy: " + dwhy);
+        }
+    }
     const std::string camera0_topic = declare_parameter<std::string>("camera0_topic", "/camera_0/image");
     const std::string camera1_topic = declare_parameter<std::string>("camera1_topic", "/camera_4/image");
     const std::string contacts_topic = declare_parameter<std::string>("contacts_topic", "/gazebo_sim/contacts");

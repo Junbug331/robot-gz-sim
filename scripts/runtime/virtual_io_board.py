@@ -114,6 +114,14 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-file", type=Path, default=None, help="Optional JSON snapshot file updated at runtime.")
     parser.add_argument("--uid", default=DEFAULT_UID_HEX, help="24-hex-char (96-bit) board unique ID.")
     parser.add_argument(
+        "--lamp-bounce",
+        action="store_true",
+        help="Opt-in Smart-Cart 2026-12-30 fault: inject sw 0 (<0.1 s) & sw 1 (0.5-0.6 s) bounces on LED 1 rising edge.",
+    )
+    parser.add_argument("--lamp-bounce-sw0-delay-ms", type=int, default=60, help="Delay [ms] from LED 1 on to sw 0 bounce.")
+    parser.add_argument("--lamp-bounce-sw1-delay-ms", type=int, default=550, help="Delay [ms] from LED 1 on to sw 1 bounce.")
+    parser.add_argument("--lamp-bounce-pulse-ms", type=int, default=40, help="Glitch pulse width [ms] for lamp-bounce fault.")
+    parser.add_argument(
         "--control",
         type=Path,
         default=None,
@@ -122,7 +130,7 @@ def _build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "action",
         nargs="*",
-        help="Client action: status | press <0|1> [ms] | toggle <0|1> | set-switch <0|1> <0|1> | disconnect | reconnect | reboot | shutdown",
+        help="Client action: status | press <0|1> [ms] | toggle <0|1> | set-switch <0|1> <0|1> | lamp-bounce <on|off> [sw0_ms sw1_ms] | disconnect | reconnect | reboot | shutdown",
     )
     return parser
 
@@ -148,6 +156,17 @@ def _dispatch_cli_client(sock_path: Path, action: List[str]) -> int:
         if len(action) < 3:
             raise SystemExit("set-switch requires switch index (0 or 1) and state (0 or 1)")
         req = {"cmd": "set_switch", "sw": int(action[1]), "pressed": action[2].lower() in ("1", "true", "on", "pressed")}
+    elif verb in ("lamp-bounce", "lamp_bounce"):
+        if len(action) < 2:
+            raise SystemExit("lamp-bounce requires on|off [sw0_delay_ms] [sw1_delay_ms]")
+        req = {
+            "cmd": "lamp_bounce",
+            "enabled": action[1].lower() in ("1", "true", "on", "enable"),
+        }
+        if len(action) >= 3:
+            req["sw0_delay_ms"] = int(action[2])
+        if len(action) >= 4:
+            req["sw1_delay_ms"] = int(action[3])
     elif verb in ("disconnect", "reconnect", "reboot", "shutdown"):
         req = {"cmd": verb}
     else:
@@ -173,6 +192,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         control_socket=args.control_socket,
         state_file=args.state_file,
         uid_hex=args.uid,
+        lamp_bounce_enabled=args.lamp_bounce,
+        lamp_bounce_sw0_delay_ms=args.lamp_bounce_sw0_delay_ms,
+        lamp_bounce_sw1_delay_ms=args.lamp_bounce_sw1_delay_ms,
+        lamp_bounce_pulse_ms=args.lamp_bounce_pulse_ms,
     )
 
     def _on_signal(_signum: int, _frame: Any) -> None:

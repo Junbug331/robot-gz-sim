@@ -50,12 +50,23 @@ class VirtualIoBoardDaemon:
         state_file: Optional[Path] = None,
         uid_hex: str = DEFAULT_UID_HEX,
         clock_ms: Callable[[], int] = _now_ms,
+        lamp_bounce_enabled: bool = False,
+        lamp_bounce_sw0_delay_ms: int = 60,
+        lamp_bounce_sw1_delay_ms: int = 550,
+        lamp_bounce_pulse_ms: int = 40,
     ) -> None:
         self.pty_link = Path(pty_link)
         self.control_socket = Path(control_socket) if control_socket is not None else None
         self.state_file = Path(state_file) if state_file is not None else None
         self._clock_ms = clock_ms
-        self.model = VirtualIoBoardModel(uid=parse_uid_hex(uid_hex), now_ms=self._clock_ms())
+        self.model = VirtualIoBoardModel(
+            uid=parse_uid_hex(uid_hex),
+            now_ms=self._clock_ms(),
+            lamp_bounce_enabled=lamp_bounce_enabled,
+            lamp_bounce_sw0_delay_ms=lamp_bounce_sw0_delay_ms,
+            lamp_bounce_sw1_delay_ms=lamp_bounce_sw1_delay_ms,
+            lamp_bounce_pulse_ms=lamp_bounce_pulse_ms,
+        )
 
         self._master_fd: Optional[int] = None
         self._slave_fd: Optional[int] = None
@@ -194,6 +205,14 @@ class VirtualIoBoardDaemon:
                 self._attach_pty()
             elif cmd == "reboot":
                 self.model.reboot(now)
+            elif cmd in ("lamp_bounce", "lamp-bounce"):
+                self.model.set_lamp_bounce(
+                    bool(req.get("enabled", True)),
+                    led=req.get("led"),
+                    sw0_delay_ms=req.get("sw0_delay_ms"),
+                    sw1_delay_ms=req.get("sw1_delay_ms"),
+                    pulse_ms=req.get("pulse_ms"),
+                )
             elif cmd == "shutdown":
                 self._stop_event.set()
             else:

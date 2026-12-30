@@ -209,7 +209,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                                     std::vector<float> &ranges_buf, std::vector<float> &intensities_buf,
                                     std::vector<int32_t> &offsets_us_buf,
                                     std::vector<float> *cos_incidences_buf,
-                                    std::vector<uint8_t> *low_remission_buf)
+                                    std::vector<uint8_t> *low_remission_buf,
+                                    std::vector<uint8_t> *close_occluded_buf)
 {
     const bool     interp  = cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u;
     const uint32_t i_begin = (static_cast<uint64_t>(slice) * cfg_.num_beams) / cfg_.slices_per_rev;
@@ -258,6 +259,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         cos_incidences_buf != nullptr && cos_incidences_buf->size() >= cfg_.num_beams;
     const bool has_low_buf =
         low_remission_buf != nullptr && low_remission_buf->size() >= cfg_.num_beams;
+    const bool has_close_occ_buf =
+        close_occluded_buf != nullptr && close_occluded_buf->size() >= cfg_.num_beams;
     const bool need_hit_info =
         cfg_.noise_cfg.physical_intensity_scaling || slice_has_low_remission_ ||
         (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0 ||
@@ -290,6 +293,7 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
             intensities_buf[i] = 0.0f;
             if (has_cos_buf) (*cos_incidences_buf)[i] = -1.0f;
             if (has_low_buf) (*low_remission_buf)[i] = 0u;
+            if (has_close_occ_buf) (*close_occluded_buf)[i] = beam_inside_view_[i] ? 0u : 1u;
             continue;
         }
         double lidar_dir_x = beam_cos_[i];
@@ -343,10 +347,12 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         }
         double     range             = 0.0;
         bool       hit_self_occluder = false;
+        bool       close_occluded    = false;
         RayHitInfo hit_info{};
         if (self_hit > 0.0 && self_hit < cfg_.min_range_m)
         {
-            range = 0.0;
+            range          = 0.0;
+            close_occluded = true;
         }
         else
         {
@@ -360,6 +366,14 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                 range             = self_hit;
                 hit_self_occluder = true;
                 hit_info          = self_hit_info;
+            }
+            if (has_close_occ_buf && cfg_.noise_cfg.floor_tilt_rad > 0.0 && range <= 0.0)
+            {
+                const double near_hit = static_grid.castRayFast(
+                    world_origin_pt, {world_dir_arr[0], world_dir_arr[1], world_dir_arr[2]},
+                    1e-4, cfg_.min_range_m, dynamic_colliders_scratch_, cfg_.self_owner_id,
+                    shared_origin, grid_scratch_, nullptr);
+                if (near_hit > 0.0) close_occluded = true;
             }
         }
         bool hit_low_remission = false;
@@ -406,6 +420,10 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         if (has_low_buf)
         {
             (*low_remission_buf)[i] = hit_low_remission ? 1u : 0u;
+        }
+        if (has_close_occ_buf)
+        {
+            (*close_occluded_buf)[i] = close_occluded ? 1u : 0u;
         }
         ranges_buf[i]      = static_cast<float>(range);
         intensities_buf[i] = computeScaledRemissionIntensity(cfg_.noise_cfg, range, hit_cos_inc, hit_low_remission);
@@ -734,6 +752,24 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.period_jitter_std_s = std::clamp(sdf.Get<double>("period_jitter_std_s"), 0.0, 0.05);
     if (sdf.HasElement("bounded_period_jitter"))
         noise_cfg.bounded_period_jitter = sdf.Get<bool>("bounded_period_jitter");
+    if (sdf.HasElement("floor_tilt_rad"))
+        noise_cfg.floor_tilt_rad = std::clamp(sdf.Get<double>("floor_tilt_rad"), 0.0, 0.35);
+    if (sdf.HasElement("floor_tilt_az_deg"))
+        noise_cfg.floor_tilt_az_deg = sdf.Get<double>("floor_tilt_az_deg");
+    if (sdf.HasElement("floor_height_m"))
+        noise_cfg.floor_height_m = std::clamp(sdf.Get<double>("floor_height_m"), 0.01, 2.0);
+    if (sdf.HasElement("floor_max_range_m"))
+        noise_cfg.floor_max_range_m = std::clamp(sdf.Get<double>("floor_max_range_m"), 0.2, 25.0);
+    if (sdf.HasElement("floor_hit_prob"))
+        noise_cfg.floor_hit_prob = std::clamp(sdf.Get<double>("floor_hit_prob"), 0.0, 1.0);
+    if (sdf.HasElement("floor_intensity"))
+        noise_cfg.floor_intensity = static_cast<float>(std::max(0.0, sdf.Get<double>("floor_intensity")));
+    if (sdf.HasElement("floor_range_noise_m"))
+        noise_cfg.floor_range_noise_m = std::clamp(sdf.Get<double>("floor_range_noise_m"), 0.0, 0.25);
+    if (sdf.HasElement("floor_min_bearing_deg"))
+        noise_cfg.floor_min_bearing_deg = sdf.Get<double>("floor_min_bearing_deg");
+    if (sdf.HasElement("floor_max_bearing_deg"))
+        noise_cfg.floor_max_bearing_deg = sdf.Get<double>("floor_max_bearing_deg");
 }
 
 void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg)

@@ -162,12 +162,21 @@ def build_gzs1_link_bridge_node(
         link_bridge_params["camera0_topic"] = cam0.topic
         link_bridge_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
         link_bridge_params["camera0_delivery_latency_s"] = float(lat_map.get(cam0.sensor_id, 0.0))
+        link_bridge_params["camera0_rate_min_hz"] = float(sensor_opts.get("camera0_rate_min_hz", 0.0) or 0.0)
+        link_bridge_params["camera0_rate_max_hz"] = float(sensor_opts.get("camera0_rate_max_hz", 0.0) or 0.0)
+        link_bridge_params["camera0_extra_latency_min_s"] = float(sensor_opts.get("camera0_extra_latency_min_s", 0.0) or 0.0)
+        link_bridge_params["camera0_extra_latency_max_s"] = float(sensor_opts.get("camera0_extra_latency_max_s", 0.0) or 0.0)
+        link_bridge_params["camera_delivery_seed"] = int(sensor_opts.get("camera_delivery_seed", 0) or 0)
         if len(kinematics["cameras"]) > 1:
             cam1 = kinematics["cameras"][1]
             link_bridge_params["camera1_device_id"] = cam1.device_id
             link_bridge_params["camera1_topic"] = cam1.topic
             link_bridge_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
             link_bridge_params["camera1_delivery_latency_s"] = float(lat_map.get(cam1.sensor_id, 0.0))
+            link_bridge_params["camera1_rate_min_hz"] = float(sensor_opts.get("camera1_rate_min_hz", 0.0) or 0.0)
+            link_bridge_params["camera1_rate_max_hz"] = float(sensor_opts.get("camera1_rate_max_hz", 0.0) or 0.0)
+            link_bridge_params["camera1_extra_latency_min_s"] = float(sensor_opts.get("camera1_extra_latency_min_s", 0.0) or 0.0)
+            link_bridge_params["camera1_extra_latency_max_s"] = float(sensor_opts.get("camera1_extra_latency_max_s", 0.0) or 0.0)
     if embedded_imu_params is not None:
         link_bridge_params["embed_imu"] = True
         link_bridge_params.update(embedded_imu_params)
@@ -516,4 +525,23 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("lidar_0_mount_yaw_rad", default_value=""),
         DeclareLaunchArgument("camera_0_mount_xyz", default_value=""),
         DeclareLaunchArgument("camera_0_mount_rpy", default_value=""),
+        DeclareLaunchArgument("camera_0_tilt_error_deg", default_value=""),
+        DeclareLaunchArgument("imu_mount_rpy", default_value=""),
+        DeclareLaunchArgument("lidar_floor_tilt_rad", default_value=""),
+        DeclareLaunchArgument("lidar_floor_tilt_az_deg", default_value=""),
+        DeclareLaunchArgument("lidar_floor_height_m", default_value=""),
+        DeclareLaunchArgument("lidar_floor_max_range_m", default_value=""),
+        DeclareLaunchArgument("lidar_floor_hit_prob", default_value=""),
+        DeclareLaunchArgument("lidar_floor_intensity", default_value=""),
+        DeclareLaunchArgument("lidar_floor_range_noise_m", default_value=""),
+        DeclareLaunchArgument("lidar_floor_min_bearing_deg", default_value=""),
+        DeclareLaunchArgument("lidar_floor_max_bearing_deg", default_value=""),
+        DeclareLaunchArgument("camera0_rate_min_hz", default_value=""),
+        DeclareLaunchArgument("camera0_rate_max_hz", default_value=""),
+        DeclareLaunchArgument("camera0_extra_latency_min_s", default_value=""),
+        DeclareLaunchArgument("camera0_extra_latency_max_s", default_value=""),
+        DeclareLaunchArgument("camera1_rate_min_hz", default_value=""),
+        DeclareLaunchArgument("camera1_rate_max_hz", default_value=""),
+        DeclareLaunchArgument("camera1_extra_latency_min_s", default_value=""),
+        DeclareLaunchArgument("camera1_extra_latency_max_s", default_value=""),
     ]

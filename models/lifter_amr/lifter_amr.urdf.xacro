@@ -681,6 +681,11 @@
       <wheel_async_clock_drift_ppm>$(arg wheel_async_clock_drift_ppm)</wheel_async_clock_drift_ppm>
     </plugin>
 
+    <plugin filename="libBodyDisturbancePlugin.so" name="gazebo_sim::BodyDisturbancePlugin">
+      <base_link>base_link</base_link>
+      <topic>${fleet_disturbance_topic}</topic>
+    </plugin>
+
     <xacro:if value="${lidar_be == 'swept'}">
       <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
         <link_name>lidar_0_link</link_name>

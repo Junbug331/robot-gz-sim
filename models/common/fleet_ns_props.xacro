@@ -31,6 +31,7 @@
   <xacro:property name="fleet_wheel_state_topic" value="${fleet_ns_prefix + '/wheel_state' if fleet_has_ns else '/gazebo_sim/wheel_state'}"/>
   <xacro:property name="fleet_gt_topic" value="${fleet_ns_prefix + '/ground_truth' if fleet_has_ns else '/gazebo_sim/ground_truth'}"/>
   <xacro:property name="fleet_wheel_fault_topic" value="${fleet_ns_prefix + '/fault/wheel' if fleet_has_ns else '/gazebo_sim/fault/wheel'}"/>
+  <xacro:property name="fleet_disturbance_topic" value="${fleet_ns_prefix + '/disturbance' if fleet_has_ns else '/gazebo_sim/disturbance'}"/>
   <xacro:property name="fleet_reset_topic" value="${fleet_ns_prefix + '/reset' if fleet_has_ns else ''}"/>
   <xacro:property name="fleet_marker_ns_prefix" value="${_rns_raw if fleet_has_ns else ''}"/>
   <xacro:property name="fleet_depth0_topic" value="${fleet_ns_prefix + '/depth_0/image'}"/>

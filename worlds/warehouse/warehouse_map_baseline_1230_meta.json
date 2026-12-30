@@ -1,0 +1,22 @@
+{
+  "world": "warehouse_map_baseline_1230",
+  "changed_variant": false,
+  "provenance": "ASSUMED (~35% movable pallet/crate churn vs identical permanent walls/pillars)",
+  "spawn": {
+    "x": -9.0,
+    "y": 0.0,
+    "z": 0.02,
+    "yaw": 0.0
+  },
+  "clear_corridor_y_m": [
+    -2.0,
+    2.0
+  ],
+  "movable_objects": [
+    "crate_base_1",
+    "crate_base_2",
+    "crate_base_3",
+    "crate_base_4",
+    "crate_base_5"
+  ]
+}

@@ -199,7 +199,7 @@ class TestSmartCartParity(unittest.TestCase):
         )
         self.assertEqual(cam0_elem.attrib["xyz"], "$(arg camera_0_mount_xyz)")
         self.assertEqual(cam0_elem.attrib["rpy"], "$(arg camera_0_mount_rpy)")
-        self.assertGreaterEqual(float(cam0_elem.attrib.get("clip_near", "0.05")), 0.14)
+        self.assertAlmostEqual(float(cam0_elem.attrib.get("clip_near", "0.05")), 0.05, places=4)
 
         def _rpy_rot(r: float, p: float, y: float) -> list[list[float]]:
             cr, sr = math.cos(r), math.sin(r)
@@ -259,9 +259,9 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertAlmostEqual(l0_xyz[2], 0.135, places=6)
         self.assertAlmostEqual(float(kv["lidar_0_mount_yaw_rad"]), -1.564128, places=5)
         c0_xyz = [float(v) for v in kv["camera_0_mount_xyz"].split()]
-        self.assertAlmostEqual(c0_xyz[0], 0.364156, places=5)
-        self.assertAlmostEqual(c0_xyz[1], 0.047983, places=5)
-        self.assertAlmostEqual(c0_xyz[2], 0.087642, places=5)
+        self.assertAlmostEqual(c0_xyz[0], 0.409627, places=5)
+        self.assertAlmostEqual(c0_xyz[1], 0.050000, places=5)
+        self.assertAlmostEqual(c0_xyz[2], 0.168602, places=5)
         c0_rpy = [float(v) for v in kv["camera_0_mount_rpy"].split()]
         self.assertAlmostEqual(c0_rpy[0], 0.047444, places=5)
         self.assertAlmostEqual(c0_rpy[1], -0.877718, places=5)

@@ -60,11 +60,25 @@ from .protocol import (
 class VirtualIoBoardModel:
     """Pure state machine for the KTP v1 2-switch / 2-LED I/O board."""
 
-    def __init__(self, uid: Optional[bytes] = None, now_ms: int = 0) -> None:
+    def __init__(
+        self,
+        uid: Optional[bytes] = None,
+        now_ms: int = 0,
+        lamp_bounce_enabled: bool = False,
+        lamp_bounce_led: int = 1,
+        lamp_bounce_sw0_delay_ms: int = 60,
+        lamp_bounce_sw1_delay_ms: int = 550,
+        lamp_bounce_pulse_ms: int = 40,
+    ) -> None:
         self.uid = uid if uid is not None else parse_uid_hex(DEFAULT_UID_HEX)
         if len(self.uid) != KTP_UID_LEN:
             raise ValueError(f"UID must be {KTP_UID_LEN} bytes")
         self.sw_pressed: List[bool] = [False] * KTP_NUM_SW
+        self.lamp_bounce_enabled: bool = bool(lamp_bounce_enabled)
+        self.lamp_bounce_led: int = int(lamp_bounce_led)
+        self.lamp_bounce_sw0_delay_ms: int = max(0, int(lamp_bounce_sw0_delay_ms))
+        self.lamp_bounce_sw1_delay_ms: int = max(0, int(lamp_bounce_sw1_delay_ms))
+        self.lamp_bounce_pulse_ms: int = max(1, int(lamp_bounce_pulse_ms))
         self._init_boot_state(now_ms=now_ms, reset_flags=KTP_RST_POWER)
 
     def _init_boot_state(self, now_ms: int, reset_flags: int) -> None:
@@ -77,6 +91,8 @@ class VirtualIoBoardModel:
         self.tx_seq = 0
         self.sw_count: List[int] = [0] * KTP_NUM_SW
         self._auto_release_ms: List[Optional[int]] = [None] * KTP_NUM_SW
+        self._lamp_prev_on: bool = False
+        self._scheduled_bounce_press_ms: List[Optional[int]] = [None] * KTP_NUM_SW
         self.host_leds: List[LedCmd] = [
             LedCmd(led=i, mode=KTP_LED_OFF, brightness=255, t1=0, t2=0) for i in range(KTP_NUM_LED)
         ]
@@ -238,10 +254,50 @@ class VirtualIoBoardModel:
         """Simulate a firmware reboot (resets uptime, counters, LEDs, and host_control)."""
         self._init_boot_state(now_ms=now_ms, reset_flags=KTP_RST_SOFTWARE)
 
+    def set_lamp_bounce(
+        self,
+        enabled: bool,
+        *,
+        led: Optional[int] = None,
+        sw0_delay_ms: Optional[int] = None,
+        sw1_delay_ms: Optional[int] = None,
+        pulse_ms: Optional[int] = None,
+    ) -> None:
+        """Enable/disable opt-in Smart-Cart lamp-1 synchronized switch bounce fault (~143/min on blink)."""
+        self.lamp_bounce_enabled = bool(enabled)
+        if led is not None:
+            if not (0 <= int(led) < KTP_NUM_LED):
+                raise ValueError(f"lamp_bounce led must be 0..{KTP_NUM_LED - 1}, got {led}")
+            self.lamp_bounce_led = int(led)
+        if sw0_delay_ms is not None:
+            self.lamp_bounce_sw0_delay_ms = max(0, int(sw0_delay_ms))
+        if sw1_delay_ms is not None:
+            self.lamp_bounce_sw1_delay_ms = max(0, int(sw1_delay_ms))
+        if pulse_ms is not None:
+            self.lamp_bounce_pulse_ms = max(1, int(pulse_ms))
+        if not self.lamp_bounce_enabled:
+            self._scheduled_bounce_press_ms = [None] * KTP_NUM_SW
+
     def tick(self, now_ms: int) -> List[bytes]:
-        """Advance scheduled switch auto-releases, link watchdog, and periodic STATUS_STREAM."""
+        """Advance scheduled switch auto-releases, optional lamp-bounce glitches, link watchdog, and STATUS_STREAM."""
         out: List[bytes] = []
         up_ms = self.uptime_ms(now_ms)
+
+        if self.lamp_bounce_enabled and 0 <= self.lamp_bounce_led < KTP_NUM_LED:
+            led_i = self.lamp_bounce_led
+            elapsed = max(0, up_ms - self._phase_start_ms[led_i])
+            is_on = pattern_level(self.shown_leds[led_i], elapsed) >= 0.5
+            if is_on and not self._lamp_prev_on:
+                self._scheduled_bounce_press_ms[0] = now_ms + self.lamp_bounce_sw0_delay_ms
+                self._scheduled_bounce_press_ms[1] = now_ms + self.lamp_bounce_sw1_delay_ms
+            self._lamp_prev_on = is_on
+            for sw_i in range(KTP_NUM_SW):
+                due_p = self._scheduled_bounce_press_ms[sw_i]
+                if due_p is not None and now_ms >= due_p:
+                    self._scheduled_bounce_press_ms[sw_i] = None
+                    ev = self.press_switch(sw_i, now_ms, duration_ms=self.lamp_bounce_pulse_ms)
+                    if ev is not None:
+                        out.append(ev)
 
         for i in range(KTP_NUM_SW):
             due = self._auto_release_ms[i]
@@ -303,5 +359,12 @@ class VirtualIoBoardModel:
                 "err_frame": self.err_frame,
                 "err_request": self.err_request,
                 "tx_dropped": self.tx_dropped,
+            },
+            "faults": {
+                "lamp_bounce_enabled": self.lamp_bounce_enabled,
+                "lamp_bounce_led": self.lamp_bounce_led,
+                "lamp_bounce_sw0_delay_ms": self.lamp_bounce_sw0_delay_ms,
+                "lamp_bounce_sw1_delay_ms": self.lamp_bounce_sw1_delay_ms,
+                "lamp_bounce_pulse_ms": self.lamp_bounce_pulse_ms,
             },
         }

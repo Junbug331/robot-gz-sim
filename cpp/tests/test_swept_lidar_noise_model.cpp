@@ -2199,5 +2199,59 @@ TEST(SweptLidarNoiseModelTest, RangeScatterHumpMatchesRealLds01DistanceProfileAn
     EXPECT_LT(std::abs(dot / std::sqrt(std::max(1e-12, na * nb))), 0.35);
 }
 
+TEST(SweptLidarNoiseModel, TiltedFloorPlaneRespectsOcclusionAndShroudCover)
+{
+    SweptLidarNoiseConfig cfg{};
+    cfg.min_range_m           = 0.03;
+    cfg.max_range_m           = 25.0;
+    cfg.floor_tilt_rad        = 0.1279;
+    cfg.floor_tilt_az_deg     = 135.09;
+    cfg.floor_height_m        = 0.135;
+    cfg.floor_max_range_m     = 2.75;
+    cfg.floor_hit_prob        = 1.0;
+    cfg.floor_intensity       = 18.0f;
+    cfg.floor_range_noise_m   = 0.0;
+    cfg.floor_min_bearing_deg = -178.5;
+    cfg.floor_max_bearing_deg = -157.5;
+
+    constexpr int n = 2160;
+    const double  a_min = 3.14159265358979323846;
+    const double  a_inc = (2.0 * 3.14159265358979323846) / static_cast<double>(n);
+
+    // 1. Open space (far 6 m wall): beams in [-178.5, -157.5] deg hit the floor at 1.54..2.75 m.
+    std::vector<float>   r_open(n, 6.0f);
+    std::vector<float>   i_open(n, 200.0f);
+    std::vector<float>   orig_open = r_open;
+    std::vector<uint8_t> occ_none(n, 0u);
+    std::mt19937         rng1(42u);
+    applyTiltedFloorPlanePass(cfg, a_min, a_inc, -1, r_open, rng1, &i_open, &orig_open, &occ_none);
+    int open_hits = 0;
+    for (int k = 0; k < n; ++k)
+    {
+        if (i_open[k] == 18.0f && r_open[k] >= 1.45f && r_open[k] <= 2.76f) ++open_hits;
+    }
+    EXPECT_GT(open_hits, 100);
+
+    // 2. Shroud / hand cover (< min_range_m -> close_occluded=1) + post-dropout near wall (orig=0.9 m, r=0.0):
+    //    ZERO floor hits may leak through either!
+    std::vector<float>   r_blk(n, 0.0f);
+    std::vector<float>   i_blk(n, 0.0f);
+    std::vector<float>   orig_blk(n, 0.90f);
+    std::vector<uint8_t> occ_shroud(n, 0u);
+    for (int k = 0; k < n / 2; ++k)
+    {
+        orig_blk[k]   = 0.0f;
+        occ_shroud[k] = 1u;
+    }
+    std::mt19937 rng2(42u);
+    applyTiltedFloorPlanePass(cfg, a_min, a_inc, -1, r_blk, rng2, &i_blk, &orig_blk, &occ_shroud);
+    int leaked = 0;
+    for (int k = 0; k < n; ++k)
+    {
+        if (r_blk[k] > 0.0f || i_blk[k] > 0.0f) ++leaked;
+    }
+    EXPECT_EQ(leaked, 0);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

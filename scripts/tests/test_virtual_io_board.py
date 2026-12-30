@@ -359,6 +359,50 @@ class TestVirtualIoBoardPtyDaemon(unittest.TestCase):
         self.assertFalse(self.pty_link.exists())
         self.assertFalse(self.ctrl_sock.exists())
 
+    def test_lamp_bounce_fault_off_by_default_and_syncs_with_led1_blink(self) -> None:
+        # Pure model test: default OFF produces zero false switch events on LED 1 blink.
+        m_off = vib.VirtualIoBoardModel(now_ms=0)
+        self.assertFalse(m_off.lamp_bounce_enabled)
+        blink_led1 = vib.LedCmd(led=1, mode=vib.KTP_LED_BLINK, brightness=255, t1=420, t2=420)
+        m_off.feed_bytes(vib.ktp_build(vib.KTP_SET_LED, 1, blink_led1.encode()), now_ms=0)
+        for t in range(0, 5000, 10):
+            m_off.tick(t)
+        self.assertEqual(m_off.sw_count, [0, 0])
+
+        # Opt-in lamp bounce: ~143/min rate (2 events per 840 ms LED 1 cycle: sw0 @ +60ms, sw1 @ +550ms)
+        m_on = vib.VirtualIoBoardModel(now_ms=0, lamp_bounce_enabled=True)
+        m_on.feed_bytes(vib.ktp_build(vib.KTP_SET_LED, 1, blink_led1.encode()), now_ms=0)
+        sw_events = []
+        for t in range(0, 10000, 10):
+            # Keep link alive
+            if t % 500 == 0:
+                m_on.feed_bytes(vib.ktp_build(vib.KTP_PING, (t // 500) & 0xFF), now_ms=t)
+            for frame in m_on.tick(t):
+                rx = vib.KtpRx()
+                for b in frame:
+                    rc, pkt = rx.feed(b)
+                    if rc == vib.KTP_RX_PACKET and pkt and pkt.msg_type == vib.KTP_SW_EVENT:
+                        ev = vib.decode_sw_event(pkt.payload)
+                        if ev and ev["pressed"]:
+                            sw_events.append((t, ev["sw"]))
+        sw0_times = [t for t, sw in sw_events if sw == 0]
+        sw1_times = [t for t, sw in sw_events if sw == 1]
+        self.assertGreaterEqual(len(sw0_times), 10)
+        self.assertGreaterEqual(len(sw1_times), 10)
+        # First rising edge of LED 1 is at t=0 -> sw0 at 60 ms (<100 ms), sw1 at 550 ms (500..600 ms)
+        self.assertLess(sw0_times[0], 100)
+        self.assertTrue(500 <= sw1_times[0] <= 600, f"sw1_times[0]={sw1_times[0]}")
+        rate_per_min = (len(sw0_times) + len(sw1_times)) * 6.0
+        self.assertTrue(120.0 <= rate_per_min <= 170.0, f"rate_per_min={rate_per_min}")
+
+        # Control socket toggle on live daemon
+        resp = vib.send_control_command(self.ctrl_sock, {"cmd": "lamp_bounce", "enabled": True})
+        self.assertTrue(resp["ok"])
+        self.assertTrue(resp["state"]["faults"]["lamp_bounce_enabled"])
+        resp_off = vib.send_control_command(self.ctrl_sock, {"cmd": "lamp_bounce", "enabled": False})
+        self.assertTrue(resp_off["ok"])
+        self.assertFalse(resp_off["state"]["faults"]["lamp_bounce_enabled"])
+
     def test_error_counters_and_cli_client_dispatch(self) -> None:
         with PtyKtpClient(self.pty_link) as cli:
             # Bad version -> KTP_E_VERSION

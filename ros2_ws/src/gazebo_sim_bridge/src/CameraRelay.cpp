@@ -112,6 +112,14 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
             }
         }
 
+        const int64_t raw_frame_sim_ns =
+            static_cast<int64_t>(msg.header().stamp().sec()) * 1000000000LL +
+            static_cast<int64_t>(msg.header().stamp().nsec());
+        if (!camera_delivery_policy_[sensor_id].shouldAcceptFrame(raw_frame_sim_ns))
+        {
+            continue;
+        }
+
         const bool encoded = BaselineJpegEncoder::encodeInto(
             reinterpret_cast<const uint8_t *>(msg.data().data()), msg.width(), msg.height(), jpeg_scratch, layout,
             camera_jpeg_quality_, gain);
@@ -143,7 +151,8 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
         // Enforce optional minimum capture-to-delivery latency floor matching physical camera
         // readout + USB transfer without adding delay on top of slower hosts or holding any lock
         // needed by safety, physics, or other sensors.
-        const int64_t target_delay_ns = camera_delivery_latency_ns_[sensor_id];
+        const int64_t target_delay_ns =
+            camera_delivery_policy_[sensor_id].sampleTotalLatencyNs(camera_delivery_latency_ns_[sensor_id]);
         if (target_delay_ns > 0 && !world_paused_.load(std::memory_order_acquire))
         {
             int64_t wait_ns = 0;

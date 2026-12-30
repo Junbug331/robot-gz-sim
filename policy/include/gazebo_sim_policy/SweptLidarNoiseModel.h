@@ -809,6 +809,73 @@ inline void applyGrazingAndClutterPass(const SweptLidarNoiseConfig &cfg,
     }
 }
 
+// Applies opt-in physical floor-plane intersection for a tilted 2D LiDAR mount (floor_tilt_rad > 0).
+// A scan plane tilted downward by floor_tilt_rad toward device-frame azimuth floor_tilt_az_deg
+// intersects the flat floor z=0 at r_floor(theta) = floor_height_m / (sin(tilt) * cos(theta - az)),
+// forming a straight Cartesian floor line. Only fires where r_floor < r_existing so nearer walls or
+// covering the scanner naturally block the floor return. Zero RNG draws when disabled.
+inline void applyTiltedFloorPlanePass(const SweptLidarNoiseConfig &cfg,
+                                      double angle_min_rad,
+                                      double angle_increment_rad,
+                                      int32_t sweep_direction,
+                                      std::vector<float> &ranges_m,
+                                      std::mt19937 &rng,
+                                      std::vector<float> *intensities = nullptr,
+                                      const std::vector<float> *orig_ranges = nullptr,
+                                      const std::vector<uint8_t> *close_occluded = nullptr)
+{
+    if (ranges_m.empty() || cfg.floor_tilt_rad <= 0.0 || cfg.floor_hit_prob <= 0.0 || cfg.floor_height_m <= 0.0)
+        return;
+    const double sin_tilt = std::sin(std::clamp(cfg.floor_tilt_rad, 0.0, 0.35));
+    if (sin_tilt <= 1e-6) return;
+    constexpr double kPi      = 3.14159265358979323846;
+    constexpr double kTwoPi   = 6.28318530717958647692;
+    constexpr double kDeg2Rad = 0.017453292519943295;
+    constexpr double kRad2Deg = 57.29577951308232;
+    const double     az_rad   = cfg.floor_tilt_az_deg * kDeg2Rad;
+    const double     step_rad = static_cast<double>(sweep_direction) * angle_increment_rad;
+    const double     r_max    = std::min(cfg.max_range_m, cfg.floor_max_range_m);
+    const bool       sync_int = intensities != nullptr && intensities->size() == ranges_m.size();
+
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    std::normal_distribution<double>       norm(0.0, 1.0);
+
+    for (std::size_t i = 0; i < ranges_m.size(); ++i)
+    {
+        if (close_occluded != nullptr && i < close_occluded->size() && (*close_occluded)[i] != 0u) continue;
+        double dev_rad = angle_min_rad + static_cast<double>(i) * step_rad;
+        dev_rad        = std::fmod(dev_rad + kPi, kTwoPi);
+        if (dev_rad < 0.0) dev_rad += kTwoPi;
+        dev_rad -= kPi;
+        const double dev_deg = dev_rad * kRad2Deg;
+        if (dev_deg < cfg.floor_min_bearing_deg || dev_deg > cfg.floor_max_bearing_deg) continue;
+
+        const double cos_d = std::cos(dev_rad - az_rad);
+        if (cos_d <= 1e-3) continue;
+        const double r_plane = cfg.floor_height_m / (sin_tilt * cos_d);
+        if (!std::isfinite(r_plane) || r_plane < cfg.min_range_m || r_plane > r_max) continue;
+
+        const double r_existing = static_cast<double>(ranges_m[i]);
+        const double r_pre      = (orig_ranges != nullptr && i < orig_ranges->size())
+                                      ? static_cast<double>((*orig_ranges)[i])
+                                      : 0.0;
+        const double r_occ      = (r_pre > 0.0) ? ((r_existing > 0.0) ? std::min(r_pre, r_existing) : r_pre)
+                                                : r_existing;
+        if (r_occ > 0.0 && r_occ < r_plane) continue;
+
+        if (u01(rng) < cfg.floor_hit_prob)
+        {
+            const double r_noisy = r_plane + cfg.floor_range_noise_m * norm(rng);
+            if (std::isfinite(r_noisy) && r_noisy >= cfg.min_range_m && r_noisy <= cfg.max_range_m &&
+                (r_occ <= 0.0 || r_noisy < r_occ))
+            {
+                ranges_m[i] = static_cast<float>(r_noisy);
+                if (sync_int) (*intensities)[i] = cfg.floor_intensity;
+            }
+        }
+    }
+}
+
 }  // namespace gazebo_sim
 
 #include "gazebo_sim_policy/SweptLidarSignalDropout.h"

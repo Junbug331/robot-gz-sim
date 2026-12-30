@@ -61,6 +61,15 @@
   <xacro:arg name="lidar_lone_ghost_intensity" default="200.0"/>
   <xacro:arg name="lidar_lone_ghost_world_anchored" default="true"/>
   <xacro:arg name="lidar_ghost_log_path" default=""/>
+  <xacro:arg name="lidar_floor_tilt_rad" default="0.0"/>
+  <xacro:arg name="lidar_floor_tilt_az_deg" default="135.09"/>
+  <xacro:arg name="lidar_floor_height_m" default="0.135"/>
+  <xacro:arg name="lidar_floor_max_range_m" default="2.75"/>
+  <xacro:arg name="lidar_floor_hit_prob" default="0.57"/>
+  <xacro:arg name="lidar_floor_intensity" default="18.0"/>
+  <xacro:arg name="lidar_floor_range_noise_m" default="0.032"/>
+  <xacro:arg name="lidar_floor_min_bearing_deg" default="-178.5"/>
+  <xacro:arg name="lidar_floor_max_bearing_deg" default="-157.5"/>
   <xacro:arg name="wheel_state_rate_hz" default="50.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
@@ -113,8 +122,9 @@
   <xacro:arg name="gear_ratio" default="1.3464"/>
   <xacro:arg name="lidar_0_mount_xyz" default="0.395847 0.015285 0.135"/>
   <xacro:arg name="lidar_0_mount_yaw_rad" default="-1.564128"/>
-  <xacro:arg name="camera_0_mount_xyz" default="0.364156 0.047983 0.087642"/>
+  <xacro:arg name="camera_0_mount_xyz" default="0.409627 0.050000 0.168602"/>
   <xacro:arg name="camera_0_mount_rpy" default="0.047444 -0.877718 -0.056230"/>
+  <xacro:arg name="imu_mount_rpy" default="-3.113311 0.035447 0.000501"/>
 
   <xacro:property name="wb" value="${float('$(arg wheel_base_m)')}"/>
   <xacro:property name="wr" value="0.0855"/>
@@ -330,7 +340,7 @@
   <joint name="imu_joint" type="fixed">
     <parent link="base_link"/>
     <child link="imu_link"/>
-    <origin xyz="0.0 0.0 0.0" rpy="-3.113311 0.035447 0.000501"/>
+    <origin xyz="0.0 0.0 0.0" rpy="$(arg imu_mount_rpy)"/>
   </joint>
   <gazebo reference="imu_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
   <gazebo reference="imu_link">
@@ -377,7 +387,7 @@
           p2="0.0"
           raw_cutoff_rad="1.20"
           env_texture_size="$(arg camera_env_texture_size)"
-          clip_near="0.16"
+          clip_near="0.05"
           add_lens_visual="false"
           image_circle_radius_px="0.0"
           barrel_rim_outer_px="0.0"
@@ -483,6 +493,11 @@
       <state_rate_hz>$(arg wheel_state_rate_hz)</state_rate_hz>
     </plugin>
 
+    <plugin filename="libBodyDisturbancePlugin.so" name="gazebo_sim::BodyDisturbancePlugin">
+      <base_link>base_link</base_link>
+      <topic>${fleet_disturbance_topic}</topic>
+    </plugin>
+
     <xacro:if value="${lidar_be == 'swept'}">
       <plugin filename="libSweptLidarPlugin.so" name="gazebo_sim::SweptLidarPlugin">
         <link_name>lidar_0_link</link_name>
@@ -560,6 +575,15 @@
         <lone_ghost_open_clearance_m>$(arg lidar_lone_ghost_open_clearance_m)</lone_ghost_open_clearance_m>
         <lone_ghost_intensity>$(arg lidar_lone_ghost_intensity)</lone_ghost_intensity>
         <lone_ghost_world_anchored>$(arg lidar_lone_ghost_world_anchored)</lone_ghost_world_anchored>
+        <floor_tilt_rad>$(arg lidar_floor_tilt_rad)</floor_tilt_rad>
+        <floor_tilt_az_deg>$(arg lidar_floor_tilt_az_deg)</floor_tilt_az_deg>
+        <floor_height_m>$(arg lidar_floor_height_m)</floor_height_m>
+        <floor_max_range_m>$(arg lidar_floor_max_range_m)</floor_max_range_m>
+        <floor_hit_prob>$(arg lidar_floor_hit_prob)</floor_hit_prob>
+        <floor_intensity>$(arg lidar_floor_intensity)</floor_intensity>
+        <floor_range_noise_m>$(arg lidar_floor_range_noise_m)</floor_range_noise_m>
+        <floor_min_bearing_deg>$(arg lidar_floor_min_bearing_deg)</floor_min_bearing_deg>
+        <floor_max_bearing_deg>$(arg lidar_floor_max_bearing_deg)</floor_max_bearing_deg>
         <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
         <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <dropout_prob>${lidar_dropout_prob}</dropout_prob>

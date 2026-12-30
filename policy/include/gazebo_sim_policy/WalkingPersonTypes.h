@@ -580,7 +580,7 @@ inline double computeActorWalkAnimScale(double speed_mps, double nominal_walk_sp
 {
     if (!std::isfinite(nominal_walk_speed_mps) || nominal_walk_speed_mps <= 1e-6) return 1.0;
     if (!std::isfinite(speed_mps) || speed_mps <= 0.0) return 0.0;
-    return std::clamp(speed_mps / nominal_walk_speed_mps, 0.15, 3.0);
+    return std::clamp(speed_mps / nominal_walk_speed_mps, 0.15, 4.5);
 }
 
 struct WalkingPersonSample

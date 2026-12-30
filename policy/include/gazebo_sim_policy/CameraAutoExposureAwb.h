@@ -29,6 +29,9 @@ struct CameraAutoExposureAwbConfig
     double   highlight_baseline_frac = 0.006;  ///< Highlight fraction below which AWB stays at base room balance
     double   highlight_full_frac     = 0.035;  ///< Highlight fraction at which AWB reaches full cool highlight balance
     double   awb_tau_s               = 0.09;   ///< First-order AWB/glare time constant [s]
+    double   awb_gray_world_weight   = 0.0;    ///< Opt-in gray-world scene-color AWB blend [0..1] (0 = off/legacy)
+    double   awb_gain_min            = 0.65;   ///< Lower clamp for gray-world per-channel AWB gain
+    double   awb_gain_max            = 1.45;   ///< Upper clamp for gray-world per-channel AWB gain
     double   base_r_gain             = 1.0;    ///< Warm-neutral room R gain (no bright highlight glare)
     double   base_g_gain             = 1.0;    ///< Warm-neutral room G gain
     double   base_b_gain             = 1.0;    ///< Warm-neutral room B gain
@@ -88,6 +91,18 @@ inline bool validateCameraAutoExposureAwbConfig(const CameraAutoExposureAwbConfi
             why = "AWB channel gains must be in (0, 4]";
             return false;
         }
+    }
+    if (!std::isfinite(cfg.awb_gray_world_weight) || cfg.awb_gray_world_weight < 0.0 ||
+        cfg.awb_gray_world_weight > 1.0)
+    {
+        why = "awb_gray_world_weight must be in [0, 1]";
+        return false;
+    }
+    if (!std::isfinite(cfg.awb_gain_min) || !std::isfinite(cfg.awb_gain_max) ||
+        cfg.awb_gain_min <= 0.0 || cfg.awb_gain_max < cfg.awb_gain_min || cfg.awb_gain_max > 4.0)
+    {
+        why = "invalid [awb_gain_min, awb_gain_max]";
+        return false;
     }
     if (!std::isfinite(cfg.veiling_glare_max_lift) || cfg.veiling_glare_max_lift < 0.0 ||
         cfg.veiling_glare_max_lift > 60.0)
@@ -155,6 +170,9 @@ inline bool loadCameraAutoExposureAwbConfigFile(const std::string &path,
             else if (key == "highlight_baseline_frac") parsed.highlight_baseline_frac = std::stod(val);
             else if (key == "highlight_full_frac") parsed.highlight_full_frac = std::stod(val);
             else if (key == "awb_tau_s") parsed.awb_tau_s = std::stod(val);
+            else if (key == "awb_gray_world_weight") parsed.awb_gray_world_weight = std::stod(val);
+            else if (key == "awb_gain_min") parsed.awb_gain_min = std::stod(val);
+            else if (key == "awb_gain_max") parsed.awb_gain_max = std::stod(val);
             else if (key == "base_r_gain") parsed.base_r_gain = std::stod(val);
             else if (key == "base_g_gain") parsed.base_g_gain = std::stod(val);
             else if (key == "base_b_gain") parsed.base_b_gain = std::stod(val);
@@ -230,6 +248,9 @@ public:
         uint64_t       active = 0u;
         uint64_t       bright = 0u;
         double         sum_y  = 0.0;
+        double         sum_r  = 0.0;
+        double         sum_g  = 0.0;
+        double         sum_b  = 0.0;
 
         for (uint32_t y = 0u; y < height; y += stride)
         {
@@ -242,6 +263,9 @@ public:
                 const uint32_t    b   = row[off + 2u];
                 if (r + g + b <= 12u) continue;  // Skip black circular fisheye mask border.
                 ++active;
+                sum_r += static_cast<double>(r);
+                sum_g += static_cast<double>(g);
+                sum_b += static_cast<double>(b);
                 sum_y += 0.299 * static_cast<double>(r) + 0.587 * static_cast<double>(g) +
                          0.114 * static_cast<double>(b);
                 if (std::max({r, g, b}) >= h_thr) ++bright;
@@ -259,9 +283,24 @@ public:
 
         const double eff_luma  = std::max(10.0, mean_y * (1.0 + cfg_.ae_highlight_weight * h));
         const double ae_target = std::clamp(cfg_.target_luma / eff_luma, cfg_.ae_min_gain, cfg_.ae_max_gain);
-        const double r_target  = cfg_.base_r_gain + h * (cfg_.cool_r_gain - cfg_.base_r_gain);
-        const double g_target  = cfg_.base_g_gain + h * (cfg_.cool_g_gain - cfg_.base_g_gain);
-        const double b_target  = cfg_.base_b_gain + h * (cfg_.cool_b_gain - cfg_.base_b_gain);
+        double       r_target  = cfg_.base_r_gain + h * (cfg_.cool_r_gain - cfg_.base_r_gain);
+        double       g_target  = cfg_.base_g_gain + h * (cfg_.cool_g_gain - cfg_.base_g_gain);
+        double       b_target  = cfg_.base_b_gain + h * (cfg_.cool_b_gain - cfg_.base_b_gain);
+        if (cfg_.awb_gray_world_weight > 0.0)
+        {
+            const double inv_n   = 1.0 / static_cast<double>(active);
+            const double mean_r  = std::max(10.0, sum_r * inv_n);
+            const double mean_g  = std::max(10.0, sum_g * inv_n);
+            const double mean_b  = std::max(10.0, sum_b * inv_n);
+            const double gray    = (mean_r + mean_g + mean_b) / 3.0;
+            const double gw_r    = std::clamp(gray / mean_r, cfg_.awb_gain_min, cfg_.awb_gain_max);
+            const double gw_g    = std::clamp(gray / mean_g, cfg_.awb_gain_min, cfg_.awb_gain_max);
+            const double gw_b    = std::clamp(gray / mean_b, cfg_.awb_gain_min, cfg_.awb_gain_max);
+            const double w       = cfg_.awb_gray_world_weight;
+            r_target             = (1.0 - w) * r_target + w * (r_target * gw_r);
+            g_target             = (1.0 - w) * g_target + w * (g_target * gw_g);
+            b_target             = (1.0 - w) * b_target + w * (b_target * gw_b);
+        }
         const double gl_target = cfg_.veiling_glare_max_lift * h;
 
         const bool time_valid = std::isfinite(sim_time_s);

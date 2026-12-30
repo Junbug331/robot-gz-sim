@@ -204,6 +204,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     intensities_buf_.assign(num_beams_, 0.0f);
     cos_incidences_buf_.assign(num_beams_, -1.0f);
     low_remission_buf_.assign(num_beams_, 0u);
+    close_occluded_buf_.assign(num_beams_, 0u);
     offsets_us_buf_.assign(num_beams_, 0);
 
     std::vector<double> beam_cos(num_beams_);
@@ -458,6 +459,7 @@ void SweptLidarPlugin::resetState()
     intensities_buf_.assign(num_beams_, 0.0f);
     cos_incidences_buf_.assign(num_beams_, -1.0f);
     low_remission_buf_.assign(num_beams_, 0u);
+    close_occluded_buf_.assign(num_beams_, 0u);
     offsets_us_buf_.assign(num_beams_, 0);
     {
         std::lock_guard<std::mutex> lock(marker_mutex_);
@@ -599,7 +601,8 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         raycaster_.castSlice(next_slice_idx_, offset_us, scan_start_sim_ns_, world_T_lidar,
                              use_causal_se3 ? &pose_history_ : nullptr, active_dropout, scan_shared_bias_m,
                              *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
-                             ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_, &low_remission_buf_);
+                             ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_, &low_remission_buf_,
+                             &close_occluded_buf_);
         if (++next_slice_idx_ == slices_per_rev_)
         {
             const double applied_range_bias_m = noise_cfg_.range_bias_m + scan_shared_bias_m;
@@ -648,6 +651,10 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
             last_scan_pose_        = world_T_scan_end;
             last_scan_pose_sim_ns_ = sample_ns;
 
+            if (noise_cfg_.floor_tilt_rad > 0.0)
+            {
+                pre_dropout_ranges_scratch_ = ranges_buf_;
+            }
             applyRangeScatterHumpPass(noise_cfg_, ranges_buf_, range_scatter_hump_state_, rng_, &intensities_buf_,
                                       scan_linear_speed_mps, scan_angular_speed_radps, scan_pose_dt_s);
             applyBaselineDropoutPass(noise_cfg_, ranges_buf_, rng_, &intensities_buf_);
@@ -673,6 +680,11 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
                                &cos_incidences_buf_, &low_remission_buf_, scan_linear_speed_mps,
                                scan_angular_speed_radps,
                                ghost_log_path_.empty() ? nullptr : &short_echo_hits_scratch_);
+            applyTiltedFloorPlanePass(noise_cfg_, static_cast<double>(angle_min_rad_),
+                                      static_cast<double>(angle_increment_rad_), sweep_direction_,
+                                      ranges_buf_, rng_, &intensities_buf_,
+                                      noise_cfg_.floor_tilt_rad > 0.0 ? &pre_dropout_ranges_scratch_ : nullptr,
+                                      &close_occluded_buf_);
 
             cmds_this_scan_scratch_.clear();
             {

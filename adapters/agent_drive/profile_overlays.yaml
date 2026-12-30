@@ -167,6 +167,11 @@ mixins:
         gazebo.watchdog_ms:
           value: 300
           reason: "Gazebo GZS1 wheel command watchdog timeout matching Smart-Cart control cadence."
+    camera_calibration_overrides:
+      camera0_calibration.json:
+        mount_translation_m:
+          value: [0.409627, 0.050000, 0.168602]
+          reason: "Real camera0_calibration.json b_T_c.z (0.088 m) is relative to the map ceiling-marker plane rather than floor height; place simulated camera_0 at physical aperture plate_point(0,0,+2 mm) outside front plate while keeping calibrated rotation R and intrinsics verbatim so URDF, staged profile, and simulator ceiling markers agree to <1e-6 m."
 
   tb3_common:
     main_yaml:

@@ -1,0 +1,21 @@
+{
+  "world": "smart_cart_1230_fast_runner_sideways",
+  "category": "informative_not_pass_mark",
+  "pass_mark": false,
+  "provenance": "ASSUMED fast runner speed (3.5 m/s reached in 1.0 s; no real runner recording yet; informative per User 12-27 & Lead msg_04e444fae073)",
+  "spawn": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.02,
+    "yaw": 0.0
+  },
+  "worker_start_xy": [
+    1.5,
+    0.0
+  ],
+  "sprint_speed_mps": 3.5,
+  "sprint_accel_mps2": 3.5,
+  "bystander_count": 3,
+  "ceiling_blobs": 140,
+  "truth_note": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input."
+}

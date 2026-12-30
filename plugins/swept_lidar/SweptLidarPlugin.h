@@ -153,9 +153,11 @@ private:
     int64_t              last_scan_pose_sim_ns_  = 0;
     std::vector<float>   ranges_buf_;
     std::vector<float>   orig_ranges_scratch_;
+    std::vector<float>   pre_dropout_ranges_scratch_;
     std::vector<float>   intensities_buf_;
     std::vector<float>   cos_incidences_buf_;
     std::vector<uint8_t> low_remission_buf_;
+    std::vector<uint8_t> close_occluded_buf_;
     std::vector<int32_t> offsets_us_buf_;
     std::vector<uint8_t> beam_inside_view_;
     std::vector<EdgeVeilingHit>    edge_hits_scratch_;

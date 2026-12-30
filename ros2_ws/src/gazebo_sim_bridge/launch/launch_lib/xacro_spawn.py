@@ -1,12 +1,13 @@
 """Robot xacro expansion, robot_state_publisher, and ros_gz_sim entity spawn actions."""
 
+import math
 import os
 import shlex
 import subprocess
 import sys
 import tempfile
 
-from launch_lib.model_loader import xacro_declares_arg
+from launch_lib.model_loader import xacro_arg_default, xacro_declares_arg
 
 OPTIONAL_XACRO_ARGS = (
     "wheel_state_rate_hz",
@@ -137,6 +138,16 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_lone_ghost_intensity",
     "lidar_lone_ghost_world_anchored",
     "lidar_ghost_log_path",
+    "lidar_floor_tilt_rad",
+    "lidar_floor_tilt_az_deg",
+    "lidar_floor_height_m",
+    "lidar_floor_max_range_m",
+    "lidar_floor_hit_prob",
+    "lidar_floor_intensity",
+    "lidar_floor_range_noise_m",
+    "lidar_floor_min_bearing_deg",
+    "lidar_floor_max_bearing_deg",
+    "imu_mount_rpy",
     "lidar_model",
     "stock_unballasted",
     "enable_front_anti_tip_caster",
@@ -305,6 +316,16 @@ def build_xacro_and_spawn_actions(
         xacro_args.append(f"body_visual_xacro:={body_visual_xacro}")
 
     realism_ov = sensor_opts.get("realism_overrides") or {}
+    cam0_tilt_err_raw = LaunchConfiguration("camera_0_tilt_error_deg").perform(context).strip()
+    if not cam0_tilt_err_raw:
+        cam0_tilt_err_raw = str(realism_ov.get("camera_0_tilt_error_deg", "")).strip()
+    cam0_tilt_err_rad = 0.0
+    if cam0_tilt_err_raw:
+        cam0_tilt_err_deg = float(cam0_tilt_err_raw)
+        if not math.isfinite(cam0_tilt_err_deg) or abs(cam0_tilt_err_deg) > 20.0:
+            raise RuntimeError(f"camera_0_tilt_error_deg must be finite in [-20, 20], got '{cam0_tilt_err_raw}'")
+        cam0_tilt_err_rad = math.radians(cam0_tilt_err_deg)
+
     for opt_arg in OPTIONAL_XACRO_ARGS:
         if opt_arg == "wrist_camera_model":
             opt_val = str(sensor_opts.get("wrist_camera_model", "")).strip()
@@ -312,6 +333,12 @@ def build_xacro_and_spawn_actions(
             opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
         if not opt_val:
             opt_val = str(realism_ov.get(opt_arg, "")).strip()
+        if opt_arg == "camera_0_mount_rpy" and abs(cam0_tilt_err_rad) > 1e-9 and xacro_declares_arg(xacro_path, opt_arg):
+            base_rpy_str = opt_val or xacro_arg_default(xacro_path, "camera_0_mount_rpy") or "0.0 0.0 0.0"
+            rpy_parts = [float(p) for p in base_rpy_str.split()]
+            if len(rpy_parts) != 3 or not all(math.isfinite(v) for v in rpy_parts):
+                raise RuntimeError(f"invalid camera_0_mount_rpy '{base_rpy_str}'")
+            opt_val = f"{rpy_parts[0]:.6f} {rpy_parts[1] + cam0_tilt_err_rad:.6f} {rpy_parts[2]:.6f}"
         if opt_val and xacro_declares_arg(xacro_path, opt_arg):
             xacro_args.append(f"{opt_arg}:={opt_val}")
 

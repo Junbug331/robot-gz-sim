@@ -63,6 +63,17 @@ gazebo_sim_add_plugin(DiffDriveFidelityPlugin
         gz-msgs::gz-msgs gz-math::gz-math gz-common::gz-common sdformat::sdformat
 )
 
+gazebo_sim_add_plugin(BodyDisturbancePlugin
+    SOURCES
+        body_disturbance/BodyDisturbancePlugin.cpp
+    INCLUDES
+        ${CMAKE_CURRENT_SOURCE_DIR}/body_disturbance
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-transport::gz-transport
+        gz-msgs::gz-msgs gz-math::gz-math gz-common::gz-common sdformat::sdformat
+)
+
 gazebo_sim_add_plugin(OrgoDeckPlugin
     SOURCES
         orgo_lift/OrgoDeckPlugin.cpp
@@ -583,6 +594,24 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_tim571_phasor_edge_model PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_tim571_phasor_edge_model COMMAND test_tim571_phasor_edge_model)
+
+    add_executable(test_body_disturbance_policy
+        ../cpp/tests/test_body_disturbance_policy.cpp
+    )
+    target_link_libraries(test_body_disturbance_policy PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+    )
+    target_compile_options(test_body_disturbance_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_body_disturbance_policy COMMAND test_body_disturbance_policy)
+
+    add_executable(test_camera_delivery_policy
+        ../cpp/tests/test_camera_delivery_policy.cpp
+    )
+    target_link_libraries(test_camera_delivery_policy PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+    )
+    target_compile_options(test_camera_delivery_policy PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_camera_delivery_policy COMMAND test_camera_delivery_policy)
 
     add_executable(gazebo_stop_bound_oracle
         ../cpp/tests/gazebo_stop_bound_oracle.cpp

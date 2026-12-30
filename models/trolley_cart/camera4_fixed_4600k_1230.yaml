@@ -1,0 +1,26 @@
+# Smart-Cart camera4 fixed 4600 K white balance + fixed exposure reference (2026-12-30).
+# Companion control profile for A/B testing against camera4_awb_drift_1230.yaml.
+# Provenance: fixed 4600 K neutral balance requested by Smart-Cart team (2026-12-30).
+
+enabled: true
+target_luma: 111.0
+ae_tau_s: 0.25
+ae_min_gain: 1.00
+ae_max_gain: 1.00
+ae_highlight_weight: 0.0
+highlight_threshold: 235
+highlight_baseline_frac: 0.005
+highlight_full_frac: 0.030
+awb_tau_s: 1.80
+awb_gray_world_weight: 0.0
+awb_gain_min: 0.72
+awb_gain_max: 1.32
+base_r_gain: 1.000
+base_g_gain: 1.000
+base_b_gain: 1.000
+cool_r_gain: 1.000
+cool_g_gain: 1.000
+cool_b_gain: 1.000
+veiling_glare_max_lift: 0.0
+sensor_noise_std_luma: 1.8
+sample_stride_px: 8

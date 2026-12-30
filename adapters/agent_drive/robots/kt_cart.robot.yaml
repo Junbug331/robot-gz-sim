@@ -62,7 +62,7 @@ sensors:
     model: usb_standard_pinhole
     transport: gazebo_gzs1_or_ros2
     opt_in: true
-    mount_xyz_m: [0.364156, 0.047983, 0.087642]
+    mount_xyz_m: [0.409627, 0.050000, 0.168602]
     mount_rpy_rad: [0.047444, -0.877718, -0.056230]
     hfov_deg: 70.60
     native_resolution: [1920, 1080]

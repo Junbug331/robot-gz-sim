@@ -227,5 +227,65 @@ TEST(CameraAutoExposureAwbTest, CorridorGlassDoor1228PresetLoadsAndReproducesCoo
     EXPECT_LT(std_g, 3.2);
 }
 
+TEST(CameraAutoExposureAwbTest, GrayWorldAwbDrift1230DriftsAcrossWarmCoolScenesAtFixedExposure)
+{
+    std::string drift_path(CAMERA4_AE_AWB_YAML_PATH);
+    const auto  slash = drift_path.find_last_of('/');
+    ASSERT_NE(slash, std::string::npos);
+    drift_path.replace(slash + 1u, std::string::npos, "camera4_awb_drift_1230.yaml");
+
+    CameraAutoExposureAwbConfig cfg{};
+    std::string                 why;
+    ASSERT_TRUE(loadCameraAutoExposureAwbConfigFile(drift_path, cfg, why)) << why;
+    EXPECT_TRUE(cfg.enabled);
+    EXPECT_NEAR(cfg.ae_min_gain, 1.0, 1e-6);
+    EXPECT_NEAR(cfg.ae_max_gain, 1.0, 1e-6);
+    EXPECT_GT(cfg.awb_gray_world_weight, 0.5);
+    EXPECT_GE(cfg.awb_tau_s, 1.0);
+    EXPECT_LE(cfg.awb_tau_s, 3.0);
+
+    CameraAutoExposureAwb mod;
+    ASSERT_TRUE(mod.configure(cfg, why)) << why;
+    // Cool blueish scene -> gray-world boosts R/B above 1.0
+    for (int f = 0; f < 90; ++f)
+    {
+        auto img = makeSyntheticFrame(120u, 80u, 85u, 110u, 150u, false, true);
+        ASSERT_TRUE(mod.processRgb8(img.data(), 120u, 80u, f / 30.0));
+    }
+    const double rb_cool_scene = mod.rGain() / mod.bGain();
+    EXPECT_NEAR(mod.aeGain(), 1.0, 1e-6);
+    EXPECT_GT(rb_cool_scene, 1.15);
+
+    // Warm brownish scene -> gray-world drifts smoothly down over ~1.8 s to R/B < 0.88
+    double rb_mid = 0.0;
+    for (int f = 90; f < 240; ++f)
+    {
+        auto img = makeSyntheticFrame(120u, 80u, 150u, 110u, 85u, false, true);
+        ASSERT_TRUE(mod.processRgb8(img.data(), 120u, 80u, f / 30.0));
+        if (f == 120) rb_mid = mod.rGain() / mod.bGain();
+    }
+    const double rb_warm_scene = mod.rGain() / mod.bGain();
+    EXPECT_NEAR(mod.aeGain(), 1.0, 1e-6);
+    EXPECT_LT(rb_warm_scene, 0.88);
+    EXPECT_GT(rb_cool_scene - rb_warm_scene, 0.30);
+    EXPECT_GT(rb_mid, rb_warm_scene + 0.05);  // Slow tau=1.8 s drift, not instant snap
+    EXPECT_LT(rb_mid, rb_cool_scene - 0.05);
+
+    // Companion fixed 4600K preset keeps R/B constant at 1.00 across identical warm/cool scenes
+    std::string fixed_path(CAMERA4_AE_AWB_YAML_PATH);
+    fixed_path.replace(slash + 1u, std::string::npos, "camera4_fixed_4600k_1230.yaml");
+    CameraAutoExposureAwbConfig fcfg{};
+    ASSERT_TRUE(loadCameraAutoExposureAwbConfigFile(fixed_path, fcfg, why)) << why;
+    EXPECT_NEAR(fcfg.awb_gray_world_weight, 0.0, 1e-9);
+    CameraAutoExposureAwb fmod;
+    ASSERT_TRUE(fmod.configure(fcfg, why)) << why;
+    for (int f = 0; f < 60; ++f)
+    {
+        auto img = makeSyntheticFrame(120u, 80u, 150u, 110u, 85u, false, true);
+        ASSERT_TRUE(fmod.processRgb8(img.data(), 120u, 80u, f / 30.0));
+    }
+    EXPECT_NEAR(fmod.rGain() / fmod.bGain(), 1.0, 1e-6);
+}
+
 }  // namespace
 }  // namespace gazebo_sim

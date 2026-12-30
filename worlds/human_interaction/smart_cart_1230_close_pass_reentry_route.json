@@ -1,0 +1,18 @@
+{
+  "world": "smart_cart_1230_close_pass_reentry",
+  "category": "ordinary_pass_mark",
+  "pass_mark": true,
+  "provenance": "MEASURED 2026-12-30 Smart-Cart close-pass (<=0.5 m), 2.5 s exit, 1.0 m cropped re-entry",
+  "spawn": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.02,
+    "yaw": 0.0
+  },
+  "worker_start_xy": [
+    1.5,
+    0.0
+  ],
+  "ceiling_blobs": 51,
+  "truth_note": "GZ_GROUND_TRUTH tcp://127.0.0.1:(26595+100*slot) (--expose-ground-truth) people[] + sim_ready + contact_monitor_hb_seq / wc_monitor_hb_seq; scoring only, never tracker input."
+}

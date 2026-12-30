@@ -133,6 +133,17 @@ struct SweptLidarNoiseConfig
     double   short_echo_intensity_scale     = 1.075;  // Reported intensity ratio I_ghost / I_wall
     double   period_jitter_std_s       = 0.0;    // Per-revolution rotor period jitter std [s] (0.0 = exact nominal)
     bool     bounded_period_jitter     = false;  // Crystal-locked phase jitter around fixed nominal grid (no random walk)
+    // Opt-in tilted-scanner floor-plane intersection (OFF by default: floor_tilt_rad == 0.0).
+    // Models a tilted LiDAR hitting the flat floor plane z=0 along a straight Cartesian line when unoccluded.
+    double   floor_tilt_rad            = 0.0;    // Downward tilt angle [rad] of scan plane (0.0 = disabled)
+    double   floor_tilt_az_deg         = 135.09; // Device-frame azimuth [deg] of maximum downward tilt
+    double   floor_height_m            = 0.135;  // Sensor height above floor plane [m]
+    double   floor_max_range_m         = 2.75;   // Max range [m] where grazing floor return stays above photodiode threshold
+    double   floor_hit_prob            = 0.57;   // Grazing floor return probability per beam [0, 1]
+    float    floor_intensity           = 18.0f;  // Grazing floor return intensity
+    double   floor_range_noise_m       = 0.032;  // Range scatter std [m] on grazing floor hits
+    double   floor_min_bearing_deg     = -180.0; // Optional device-frame bearing window lower bound [deg]
+    double   floor_max_bearing_deg     = 180.0;  // Optional device-frame bearing window upper bound [deg]
 
     bool shortEchoEnabled() const noexcept
     {

@@ -30,6 +30,7 @@
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
 
+#include <gazebo_sim_policy/CameraDeliveryPolicy.h>
 #include <gazebo_sim_policy/ContactMonitorPolicy.h>
 #include <gazebo_sim_policy/SimStepProtocol.h>
 #include <gazebo_sim_policy/SimRunHealth.h>
@@ -273,6 +274,7 @@ private:
     std::array<int64_t, 2>       last_cam_sim_ns_{0, 0};
     std::array<int64_t, 2>       last_cam_stamp_ns_{0, 0};
     std::array<int64_t, 2>       camera_delivery_latency_ns_{0, 0};
+    std::array<gazebo_sim::CameraDeliveryPolicy, 2> camera_delivery_policy_;
     std::atomic<bool>            camera_encode_stop_{false};
     std::array<std::thread, 2>   camera_encode_threads_;
 

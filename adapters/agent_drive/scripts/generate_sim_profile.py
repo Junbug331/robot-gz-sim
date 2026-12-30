@@ -82,6 +82,7 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
     motor_set: dict[str, dict[str, Any]] = {}
     motor_remove: dict[str, str] = {}
     tools_overlays: dict[str, dict[str, Any]] = {}
+    cam_calib_overrides: dict[str, dict[str, Any]] = {}
 
     def _merge_tools(tools_blk: dict[str, Any] | None, origin: str) -> None:
         if not isinstance(tools_blk, dict):
@@ -91,14 +92,38 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
             bucket = tools_overlays.setdefault(rel_key, {"set": {}, "remove": {}})
             _merge_section(bucket["set"], bucket["remove"], section, f"{origin}.tools_yaml[{rel_key}]")
 
+    def _merge_cam_calibs(blk: dict[str, Any] | None, origin: str) -> None:
+        if not isinstance(blk, dict):
+            return
+        for fname, entry in blk.items():
+            if not isinstance(entry, dict):
+                raise ValueError(f"{origin}.camera_calibration_overrides[{fname}] must be a mapping")
+            t_spec = entry.get("mount_translation_m")
+            if not isinstance(t_spec, dict) or "value" not in t_spec or not str(t_spec.get("reason", "")).strip():
+                raise ValueError(
+                    f"{origin}.camera_calibration_overrides[{fname}].mount_translation_m requires value and reason"
+                )
+            vals = t_spec["value"]
+            if not isinstance(vals, list) or len(vals) != 3 or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)) for v in vals
+            ):
+                raise ValueError(
+                    f"{origin}.camera_calibration_overrides[{fname}].mount_translation_m.value must be 3 finite floats"
+                )
+            cam_calib_overrides[str(fname)] = {
+                "mount_translation_m": [float(v) for v in vals],
+                "reason": str(t_spec["reason"]).strip(),
+            }
+
     for mname in p.get("mixins") or []:
         if mname not in mixins:
             raise KeyError(f"profile '{profile_name}' references unknown mixin '{mname}'")
         m = mixins[mname]
-        if "main_yaml" in m or "motor_yaml" in m or "tools_yaml" in m:
+        if "main_yaml" in m or "motor_yaml" in m or "tools_yaml" in m or "camera_calibration_overrides" in m:
             _merge_section(main_set, main_remove, m.get("main_yaml"), f"mixin:{mname}.main_yaml")
             _merge_section(motor_set, motor_remove, m.get("motor_yaml"), f"mixin:{mname}.motor_yaml")
             _merge_tools(m.get("tools_yaml"), f"mixin:{mname}")
+            _merge_cam_calibs(m.get("camera_calibration_overrides"), f"mixin:{mname}")
         elif mname.endswith("_motor"):
             _merge_section(motor_set, motor_remove, m, f"mixin:{mname}")
         else:
@@ -107,6 +132,7 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
     _merge_section(main_set, main_remove, p.get("main_yaml"), f"profile:{profile_name}.main_yaml")
     _merge_section(motor_set, motor_remove, p.get("motor_yaml"), f"profile:{profile_name}.motor_yaml")
     _merge_tools(p.get("tools_yaml"), f"profile:{profile_name}")
+    _merge_cam_calibs(p.get("camera_calibration_overrides"), f"profile:{profile_name}")
 
     return {
         "profile_name": profile_name,
@@ -120,6 +146,7 @@ def resolve_profile_overlay(registry: dict[str, Any], profile_name: str) -> dict
         "main_yaml": {"set": main_set, "remove": main_remove},
         "motor_yaml": {"set": motor_set, "remove": motor_remove},
         "tools_yaml": tools_overlays,
+        "camera_calibration_overrides": cam_calib_overrides,
     }
 
 
@@ -329,9 +356,20 @@ def generate_profile(
                 shutil.copy2(src_dir / pname_file, out_dir / pname_file)
     if (src_dir / "collision_prevention.json").is_file():
         shutil.copy2(src_dir / "collision_prevention.json", out_dir / "collision_prevention.json")
+    cam_ov = spec.get("camera_calibration_overrides") or {}
     for entry in sorted(src_dir.iterdir(), key=lambda p: p.name):
         if entry.is_file() and _CALIB_JSON_RE.fullmatch(entry.name):
-            shutil.copy2(entry, out_dir / entry.name)
+            if entry.name in cam_ov:
+                doc = json.loads(entry.read_text(encoding="utf-8"))
+                t_xyz = cam_ov[entry.name]["mount_translation_m"]
+                b_t_c = ((doc.get("mount") or {}).get("b_T_c")) if isinstance(doc, dict) else None
+                if isinstance(b_t_c, list) and len(b_t_c) == 16:
+                    b_t_c[3] = round(float(t_xyz[0]), 6)
+                    b_t_c[7] = round(float(t_xyz[1]), 6)
+                    b_t_c[11] = round(float(t_xyz[2]), 6)
+                (out_dir / entry.name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+            else:
+                shutil.copy2(entry, out_dir / entry.name)
 
     # 3. Write generated main.yaml, motor.yaml, and tools/*/config.yaml.
     (out_dir / "main.yaml").write_text(main_text, encoding="utf-8")
@@ -495,6 +533,26 @@ def compare_profile_against_real(
             )
         )
         violations.extend(check_hygiene_text(sim_tool_text, f"{profile_name}/tools/{rel_tool}", sim_tool_doc))
+
+    # 6. camera*_calibration.json — exact JSON equality except documented camera_calibration_overrides.
+    cam_ov = spec.get("camera_calibration_overrides") or {}
+    for entry in sorted(real_dir.iterdir(), key=lambda p: p.name):
+        if entry.is_file() and _CALIB_JSON_RE.fullmatch(entry.name):
+            sim_calib = sim_profile_dir / entry.name
+            if not sim_calib.is_file():
+                violations.append(f"{profile_name}/{entry.name}: MISSING in sim")
+                continue
+            exp_doc = json.loads(entry.read_text(encoding="utf-8"))
+            if entry.name in cam_ov:
+                t_xyz = cam_ov[entry.name]["mount_translation_m"]
+                b_t_c = ((exp_doc.get("mount") or {}).get("b_T_c")) if isinstance(exp_doc, dict) else None
+                if isinstance(b_t_c, list) and len(b_t_c) == 16:
+                    b_t_c[3] = round(float(t_xyz[0]), 6)
+                    b_t_c[7] = round(float(t_xyz[1]), 6)
+                    b_t_c[11] = round(float(t_xyz[2]), 6)
+            sim_doc = json.loads(sim_calib.read_text(encoding="utf-8"))
+            if not values_equal(exp_doc, sim_doc, tol=1e-6):
+                violations.append(f"{profile_name}/{entry.name}: DIFFERS from expected calibration + overlay")
 
     return violations
 
