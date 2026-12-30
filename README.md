@@ -183,7 +183,7 @@ Also included: `straddle_trolley_amr`, `tb3_burger_omx`, `generic_diff_drive`, a
 | :---: | :---: |
 | <img src="docs/images/world_rolltainer_pick.jpg" width="340" alt="Rolltainer pick" /> | <img src="docs/images/world_worker_follow.jpg" width="340" alt="Worker follow" /> |
 
-World families (`./sim.sh --list-worlds`): `basic/`, `warehouse/` (incl. `warehouse_map_{baseline,changed}_1230`), `factory/`, `docking/`, `rolltainer/` (incl. `rolltainer_demo_1230_{straight,tilted16}`), `human_interaction/` (worker-follow, `smart_cart_1230_*`, and 3-cart convoy `G1–G7`), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
+World families (`./sim.sh --list-worlds`): `basic/`, `warehouse/` (incl. `warehouse_map_{baseline,changed}_1230`), `factory/`, `docking/`, `rolltainer/` (incl. `rolltainer_demo_1230_{straight,tilted16}`), `human_interaction/` (worker-follow, `smart_cart_1230_*` incl. exact-mirror `coworker_flank_{right,left}`, and 3-cart convoy `G1–G7`), `narrow_passage/`, `passable_shapes/`, `cp_on_cells/`, `vision_lidar/`.
 
 ### Opt-in Hardware-Gap Presets & Fault Tools (`--realism <preset>`)
 
