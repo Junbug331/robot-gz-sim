@@ -117,6 +117,7 @@ class TestLifterRig1230Contract(unittest.TestCase):
         for k in (
             "lidar_edge_spot_phasor_coarse_overlap_m",
             "lidar_edge_spot_phasor_iq_sigma",
+            "lidar_edge_spot_phasor_coarse_centroid_fallback",
             "lidar_edge_spot_motion_linear_s",
             "lidar_edge_spot_beam_spatial_corr",
             "lidar_edge_spot_val_beam_spatial_corr",
@@ -128,8 +129,10 @@ class TestLifterRig1230Contract(unittest.TestCase):
             self.assertEqual(ov_1231[k], ov_1230[k])
         self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_coarse_overlap_m"]), 2.66, places=4)
         self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_coarse_width_m"]), 0.08, places=4)
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_fg_near_lock"]), 0.50, places=4)
         self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_cancel_drop_amp"]), 0.03, places=4)
         self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_iq_sigma"]), 0.003, places=5)
+        self.assertEqual(ov_1231["lidar_edge_spot_phasor_coarse_centroid_fallback"], "true")
         self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_beam_spatial_corr"]), 0.69, places=4)
         self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_val_beam_spatial_corr"]), 0.97, places=4)
         self.assertEqual(ov_1231["lidar_edge_spot_motion_linear_s"], "true")
@@ -146,11 +149,13 @@ class TestLifterRig1230Contract(unittest.TestCase):
         for tok in (
             'name="lidar_edge_spot_phasor_coarse_overlap_m" default="0.0"',
             'name="lidar_edge_spot_phasor_iq_sigma" default="0.012"',
+            'name="lidar_edge_spot_phasor_coarse_centroid_fallback" default="false"',
             'name="lidar_edge_spot_beam_spatial_corr" default="0.0"',
         ):
             self.assertIn(tok, xacro_text)
         self.assertEqual(xacro_text.count("<edge_spot_phasor_coarse_overlap_m>"), 2)
         self.assertEqual(xacro_text.count("<edge_spot_phasor_iq_sigma>"), 2)
+        self.assertEqual(xacro_text.count("<edge_spot_phasor_coarse_centroid_fallback>"), 2)
         self.assertEqual(xacro_text.count("<edge_spot_beam_spatial_corr>"), 2)
 
 

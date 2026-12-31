@@ -1089,20 +1089,25 @@ presets:
   # Opt-in lifter 2026-12-31 realism preset (leaves lifter_rig_1230 and all earlier presets untouched).
   # Carries all lifter_rig_1230 IMU, VESC, turning-point offset, turn slip, bracket offset, 1.61 m
   # short-echo, dropout, multipath, and dual-LiDAR phase settings, replacing only the legacy phasor
-  # edge pass with the unified symmetric CW-AM + coarse-turn unwrap law and at-rest FIT spatial AR(1)
+  # edge pass with the unified symmetric CW-AM + equal-echo coarse-turn unwrap law (fg_near_lock=0.50,
+  # coarse_centroid_fallback=true, bounding pull to <= P/4 = 0.401 m) and at-rest FIT spatial AR(1)
   # beam correlation (0.69 adjacent SHORT, 0.97 smooth remission; zero driving-row fit).
   # Physical pulse separation (coarse_overlap_m=2.66, width=0.08) eliminates 2.70..3.15 m (2.87 m)
-  # unmarked SHORT false holds (0.00%), while cancel_drop_amp=0.03 and iq_sigma=0.003 restore steady
-  # marked 0.35..0.41 m short returns at 2.445 m (>=90% scans at standing beam phase).
+  # unmarked SHORT false holds (0.00%).
   # KNOWN LIMITS (measured against unseen lifter holdout recordings):
   #   1. Edge dropouts per band (real holdout 12-24..30 vs model): 0.30-0.80 m 5.3% vs 0.0%;
-  #      0.80-1.60 m 0.1% vs 5.6%; 1.60-2.12 m 0.2% vs 0.0%; 2.12-2.65 m 16.0% (19.7% 12-29PM..30)
-  #      vs 4.9%; 2.65-3.21 m 8.1% vs 0.0%; 3.21-6.50 m 0.3% vs 0.0%. Real edges fall silent more
+  #      0.80-1.60 m 0.1% vs ~0.5%; 1.60-2.12 m 0.2% vs 0.0%; 2.12-2.65 m 16.0% (19.7% 12-29PM..30)
+  #      vs ~0-1%; 2.65-3.21 m 8.1% vs 0.0%; 3.21-6.50 m 0.3% vs ~0.5%. Real edges fall silent more
   #      often than this preset in 2.12-2.65 m, 2.65-3.21 m, and 0.30-0.80 m because cancel_drop_amp
-  #      is lowered to 0.03 to retain the 2.445 m marked hold.
-  #   2. Band 2.12-2.65 m standing SHORT share is ~19-21% vs 10.8% real holdout (BETWEEN ~44-52% vs 67%).
-  #   3. Driving 0.10-0.20 m/s broadside wheels read ~47/67 mm (~39/55 mm real replay) vs real 21/33 mm
-  #      under Tracker B due to the discontinuous near/far r_lead flip across the spot.
+  #      is lowered to 0.03.
+  #   2. Standing 2.445 m marked hold: under exact equal-echo fg_near_lock=0.50 (no single-wheel fit),
+  #      the 0.35..0.41 m marked pull window straddles fg_frac=0.50, so the best standing phase holds
+  #      in ~70 of 100 scans rather than >= 90% in the single recorded wheel; if a >= 90% hold at
+  #      2.445 m is required for a run, configure it in the scene rather than bending the law.
+  #   3. MILD SHORT rate: as on tb3_pi_tim571_so101, exact fg_near_lock=0.50 errs to the mild side in
+  #      SHORT frequency (~half of real holdout) while matching pull depth (<= P/4 = 0.401 m).
+  #      Band 2.12-2.65 m standing SHORT reads ~8-13% vs 10.8% real holdout (BETWEEN ~47-55% vs 67%).
+  #   4. Driving 0.10-0.20 m/s broadside wheels carry residual ~25-30 mm near/far flip wander.
   lifter_rig_1231:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1200,10 +1205,11 @@ presets:
         lidar_edge_spot_phasor_mark_rssi_std: "900.0"
         lidar_edge_spot_phasor_coarse_overlap_m: "2.66"
         lidar_edge_spot_phasor_coarse_width_m: "0.08"
-        lidar_edge_spot_phasor_fg_near_lock: "0.25"
+        lidar_edge_spot_phasor_fg_near_lock: "0.50"
         lidar_edge_spot_phasor_fg_far_lock: "0.37"
         lidar_edge_spot_phasor_cancel_drop_amp: "0.03"
         lidar_edge_spot_phasor_iq_sigma: "0.003"
+        lidar_edge_spot_phasor_coarse_centroid_fallback: "true"
         lidar_edge_spot_motion_linear_s: "true"
         lidar_edge_spot_beam_spatial_corr: "0.69"
         lidar_edge_spot_val_beam_spatial_corr: "0.97"

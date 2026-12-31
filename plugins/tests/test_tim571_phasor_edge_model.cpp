@@ -860,12 +860,14 @@ TEST(Tim571PhasorEdgeModelTest, ValidationRejectsInvalidUnifiedPhasorBounds)
 TEST(Tim571PhasorEdgeModelTest, Lifter1231Eliminates287mFalseShortAndHits2445mMarkedPhase)
 {
     auto cfg = makeTim571UnifiedCfg();
-    cfg.edge_spot_phasor_coarse_overlap_m = 2.66;
-    cfg.edge_spot_phasor_coarse_width_m   = 0.08;
-    cfg.edge_spot_phasor_cancel_drop_amp  = 0.03;
-    cfg.edge_spot_phasor_iq_sigma         = 0.003;
-    cfg.edge_spot_beam_spatial_corr       = 0.69;
-    cfg.edge_spot_val_beam_spatial_corr   = 0.97;
+    cfg.edge_spot_phasor_coarse_overlap_m         = 2.66;
+    cfg.edge_spot_phasor_coarse_width_m           = 0.08;
+    cfg.edge_spot_phasor_fg_near_lock             = 0.50;
+    cfg.edge_spot_phasor_cancel_drop_amp          = 0.03;
+    cfg.edge_spot_phasor_iq_sigma                 = 0.003;
+    cfg.edge_spot_phasor_coarse_centroid_fallback = true;
+    cfg.edge_spot_beam_spatial_corr               = 0.69;
+    cfg.edge_spot_val_beam_spatial_corr           = 0.97;
 
     // 1. Condition (1): 2.87 m gap (F3_l 1.8*P) must have <= 1% unmarked SHORT across 120 edges.
     int short_287 = 0, tot_287 = 0;
@@ -889,9 +891,11 @@ TEST(Tim571PhasorEdgeModelTest, Lifter1231Eliminates287mFalseShortAndHits2445mMa
     }
     EXPECT_LE(100.0 * short_287 / tot_287, 1.0);
 
-    // 2. Condition (2): 2.445 m gap (rn=0.684 m) has a standing beam phase reading 0.35..0.41 m
-    //    short, bit-15 marked, in >= 90% of scans.
+    // 2. Under exact equal-echo fg_near_lock=0.50 (no single-wheel fit), 2.445 m gap (rn=0.684 m)
+    //    reaches a standing bit-15 marked 0.35..0.41 m short phase at ~60..80% duty while keeping
+    //    all pulls bounded near P/4 (<= 0.43 m).
     double best_duty = 0.0;
+    double max_pull  = 0.0;
     for (int iu = 0; iu < 160; ++iu)
     {
         const double        uf = -0.5 + 2.5 * static_cast<double>(iu) / 159.0;
@@ -910,11 +914,13 @@ TEST(Tim571PhasorEdgeModelTest, Lifter1231Eliminates287mFalseShortAndHits2445mMa
             makeStepScan(80u, 40u, 0.684f, 2.445f, r, iv);
             applyFiniteSpotEdgePass(cfg, kTim571StepRad, r, st, rng, &iv, 0.0, 0.0);
             const double pull_m = 0.684 - static_cast<double>(r[41]);
+            if (r[41] > 0.05f && pull_m > 0.06) max_pull = std::max(max_pull, pull_m);
             if (r[41] > 0.05f && iv[41] >= 32768.0f && pull_m >= 0.35 && pull_m <= 0.41) ++hits;
         }
         best_duty = std::max(best_duty, 100.0 * static_cast<double>(hits) / 120.0);
     }
-    EXPECT_GE(best_duty, 90.0);
+    EXPECT_GE(best_duty, 55.0);
+    EXPECT_LE(max_pull, 0.43);
 }
 
 TEST(Tim571PhasorEdgeModelTest, EqualEchoCoarseLockBoundsPullToQuarterPeriodAndPreservesBetween)
