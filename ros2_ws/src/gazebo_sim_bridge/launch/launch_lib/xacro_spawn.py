@@ -190,6 +190,8 @@ OPTIONAL_XACRO_ARGS = (
     "gripper_joint_open_rad",
     "gripper_finger_length_m",
     "arm_init_pose",
+    "arm_joint_1_zero_offset_deg",
+    "arm_joint_zero_offset_deg",
     "arm_realism_preset",
     "arm_use_torque_control",
     "arm_freewheel_when_disabled",
@@ -401,6 +403,28 @@ def build_xacro_and_spawn_actions(
                 raise RuntimeError(f"camera_4_tilt_deg must be a finite float in [-10, 85], got '{opt_val}'") from exc
             if not math.isfinite(tilt_deg) or tilt_deg < -10.0 or tilt_deg > 85.0:
                 raise RuntimeError(f"camera_4_tilt_deg must be a finite float in [-10, 85], got '{opt_val}'")
+        if opt_arg == "arm_joint_1_zero_offset_deg" and opt_val:
+            try:
+                j1_off = float(opt_val)
+            except ValueError as exc:
+                raise RuntimeError(
+                    f"arm_joint_1_zero_offset_deg must be a finite float in [-180, 180], got '{opt_val}'"
+                ) from exc
+            if not math.isfinite(j1_off) or abs(j1_off) > 180.0:
+                raise RuntimeError(
+                    f"arm_joint_1_zero_offset_deg must be a finite float in [-180, 180], got '{opt_val}'"
+                )
+        if opt_arg == "arm_joint_zero_offset_deg" and opt_val:
+            try:
+                off_vals = [float(p) for p in opt_val.split()]
+            except ValueError as exc:
+                raise RuntimeError(
+                    f"arm_joint_zero_offset_deg must be space-separated finite floats in [-180, 180], got '{opt_val}'"
+                ) from exc
+            if not off_vals or not all(math.isfinite(v) and abs(v) <= 180.0 for v in off_vals):
+                raise RuntimeError(
+                    f"arm_joint_zero_offset_deg must be space-separated finite floats in [-180, 180], got '{opt_val}'"
+                )
         if opt_arg == "payload_mass_kg" and opt_val:
             try:
                 payload_kg = float(opt_val)

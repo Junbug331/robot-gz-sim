@@ -542,6 +542,8 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("gripper_joint_open_rad", default_value=""),
         DeclareLaunchArgument("gripper_finger_length_m", default_value=""),
         DeclareLaunchArgument("arm_init_pose", default_value=""),
+        DeclareLaunchArgument("arm_joint_1_zero_offset_deg", default_value=""),
+        DeclareLaunchArgument("arm_joint_zero_offset_deg", default_value=""),
         DeclareLaunchArgument("arm_realism_preset", default_value=""),
         DeclareLaunchArgument("arm_use_torque_control", default_value=""),
         DeclareLaunchArgument("arm_freewheel_when_disabled", default_value=""),

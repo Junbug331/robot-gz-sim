@@ -144,6 +144,11 @@
   <xacro:arg name="enable_arm" default="false"/>
   <xacro:arg name="enable_gripper" default="false"/>
   <xacro:arg name="arm_init_pose" default="photo_upright"/>
+  <!-- Opt-in wire joint-zero offset (q_wire = q_phys + offset, q_phys = q_wire - offset; pedestal stays square).
+       arm_joint_1_zero_offset_deg is a single-scalar shortcut for shoulder_pan (+24.2 turns q_wire=0 by +24.2 deg CCW
+       about +Z_base while ARM_STATE reports 0 deg); arm_joint_zero_offset_deg accepts all 5 joints in deg. -->
+  <xacro:arg name="arm_joint_1_zero_offset_deg" default="0.0"/>
+  <xacro:arg name="arm_joint_zero_offset_deg" default=""/>
   <xacro:arg name="arm_realism_preset" default="nominal"/>
   <xacro:arg name="arm_use_torque_control" default=""/>
   <xacro:arg name="arm_freewheel_when_disabled" default=""/>
@@ -248,6 +253,9 @@
   <xacro:property name="col_h" value="${'$(arg camera_height)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_height)'}"/>
   <xacro:property name="col_fps" value="${'$(arg camera_fps)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_fps)'}"/>
   <xacro:property name="pose_key" value="${str('$(arg arm_init_pose)').strip().lower()}"/>
+  <xacro:property name="_ov_arm_zero_all" value="${str('$(arg arm_joint_zero_offset_deg)').strip()}"/>
+  <xacro:property name="_ov_arm_j1_zero" value="${float('$(arg arm_joint_1_zero_offset_deg)')}"/>
+  <xacro:property name="_arm_zero_off_str" value="${_ov_arm_zero_all if _ov_arm_zero_all else ((str(_ov_arm_j1_zero) + ' 0 0 0 0') if (_ov_arm_j1_zero &gt; 1e-9 or _ov_arm_j1_zero &lt; -1e-9) else '')}"/>
   <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -86 86 -82 0' if pose_key == 'photo_upright' else ('0 -85 0 70 0' if pose_key == 'fold' else ('0 -85 30 70 0' if pose_key == 'ready' else ('0 -90 0 70 0' if pose_key == 'carry_loaded' else ('0 -15 40 -25 -90' if pose_key == 'gemini_ready' else '0 -35 35 0 0'))))))}"/>
   <xacro:property name="grp_init_rad" value="${'-0.10' if pose_key in ('photo_upright', 'fold', 'ready', 'carry_loaded') else '1.20'}"/>
   <xacro:property name="arm_realism_key" value="${str('$(arg arm_realism_preset)').strip().lower()}"/>
@@ -611,6 +619,7 @@
       arm_actuated="$(arg enable_arm)"
       gripper_actuated="$(arg enable_gripper)"
       arm_init_pos_deg="${so101_init_deg}"
+      arm_joint_zero_offset_deg="${_arm_zero_off_str}"
       arm_cmd_topic="${fleet_arm_cmd_topic}"
       arm_state_topic="${fleet_arm_state_topic}"
       gripper_cmd_topic="${fleet_gripper_cmd_topic}"
@@ -669,6 +678,9 @@
         </xacro:if>
         <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>
         <init_pos_deg>${so101_init_deg}</init_pos_deg>
+        <xacro:if value="${bool(_arm_zero_off_str)}">
+          <joint_zero_offset_deg>${_arm_zero_off_str}</joint_zero_offset_deg>
+        </xacro:if>
         <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
         <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
         <overtravel_deg>6.0</overtravel_deg>

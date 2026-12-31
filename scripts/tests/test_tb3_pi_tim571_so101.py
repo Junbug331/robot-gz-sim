@@ -113,6 +113,8 @@ class TestTb3PiTim571So101(unittest.TestCase):
             "wrist_cam_offset_xyz",
             "wrist_cam_rpy",
             "camera_cable",
+            "arm_joint_1_zero_offset_deg",
+            "arm_joint_zero_offset_deg",
             "gripper_joint_closed_rad",
             "gripper_joint_open_rad",
             "gripper_finger_length_m",
@@ -367,8 +369,50 @@ class TestTb3PiTim571So101(unittest.TestCase):
         # Default camera_cable:=none emits zero cable links and zero CameraCablePlugin.
         self.assertNotIn("wrist_camera_cable_black", proc.stdout)
         self.assertNotIn("libCameraCablePlugin.so", proc.stdout)
+        self.assertNotIn("<joint_zero_offset_deg>", proc.stdout)
         self.assertIn("so101_waveshare_ctrl_box", proc.stdout)
         self.assertIn("so101_upper_arm_mat", proc.stdout)
+
+        # Verify opt-in arm_joint_1_zero_offset_deg / arm_joint_zero_offset_deg in nominal, calibrated, and static modes.
+        for extra_args, expect_tag in (
+            (["enable_arm:=true", "arm_joint_1_zero_offset_deg:=24.2"], "24.2 0 0 0 0"),
+            (
+                ["enable_arm:=true", "arm_realism_preset:=calibrated", "arm_joint_1_zero_offset_deg:=24.2"],
+                "24.2 0 0 0 0",
+            ),
+            (["enable_arm:=true", "arm_joint_zero_offset_deg:=24.2 -1.5 0 0 0"], "24.2 -1.5 0 0 0"),
+        ):
+            proc_off = subprocess.run(
+                [xacro_bin, str(xacro_path), *extra_args],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_off.returncode, 0, proc_off.stderr)
+            root_off = ET.fromstring(proc_off.stdout)
+            arm_p = root_off.find(".//plugin[@filename='libGzs1ArmPlugin.so']")
+            self.assertIsNotNone(arm_p)
+            assert arm_p is not None
+            self.assertEqual(arm_p.findtext("joint_zero_offset_deg"), expect_tag)
+            # Physical pedestal and arm_base_link stay strictly square (rpy="0 0 0").
+            base_j = root_off.find("./joint[@name='so101_base_joint']/origin")
+            self.assertIsNotNone(base_j)
+            assert base_j is not None
+            self.assertEqual(base_j.attrib["rpy"], "0 0 0")
+
+        proc_static_off = subprocess.run(
+            [xacro_bin, str(xacro_path), "enable_arm:=false", "arm_joint_1_zero_offset_deg:=24.2"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_static_off.returncode, 0, proc_static_off.stderr)
+        root_so = ET.fromstring(proc_static_off.stdout)
+        sp_origin = root_so.find("./joint[@name='shoulder_pan']/origin")
+        self.assertIsNotNone(sp_origin)
+        assert sp_origin is not None
+        sp_yaw = float(sp_origin.attrib["rpy"].split()[2])
+        self.assertAlmostEqual(sp_yaw, -math.pi + math.radians(24.2), places=5)
 
         # Verify opt-in camera_cable modes: clipped, loose, loose_contact.
         for mode, expect_plugin, expect_link, forbid_plugin in (
@@ -411,6 +455,7 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertNotIn("so101_upper_arm_mat", proc_so.stdout)
         self.assertNotIn("wrist_camera_cable_black", proc_so.stdout)
         self.assertNotIn("libCameraCablePlugin.so", proc_so.stdout)
+        self.assertNotIn("<joint_zero_offset_deg>", proc_so.stdout)
 
 
 if __name__ == "__main__":

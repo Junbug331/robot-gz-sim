@@ -34,6 +34,7 @@ Every dimension below is grounded in physical measurements / hand-eye calibratio
 | `gripper_joint_open_rad` | `1.74533` rad | Revolute moving-jaw open stop. |
 | `gripper_finger_length_m` | `0.0981274` m | Distance along `-Z_gripper` to `gripper_frame_link` tip frame. |
 | `arm_init_pose` | `photo_upright` | Default compact Z-folded upright pose matching prototype photos (`0 -86 86 -82 0`, closed jaws `-0.10 rad`); also supports `fold` (`0 -85 0 70 0`), `ready` (`0 -85 30 70 0`), `carry_loaded` (`0 -90 0 70 0`), `stowed`, `reach`, `gemini_ready`. |
+| `arm_joint_1_zero_offset_deg`, `arm_joint_zero_offset_deg` | `0.0` / `""` | Opt-in wire zero-offset (`q_wire = q_phys + offset`, `q_phys = q_wire - offset`; physical pedestal stays square and physical limits/self-collision guard stay in physical joint space). Passing `arm_joint_1_zero_offset_deg:=24.2` shifts `shoulder_pan` so `q_wire=0` stands rotated `+24.2°` CCW about `+Z_base` (`q_phys=-24.2°`) while `ARM_STATE` reports `0.0°`. |
 | `color_distortion_k1..p2`, `ir_distortion_k1..p2` | `0.0` (`ideal`); measured Gemini 336 values under `standard`/`high` | Brown-Conrady lens distortion coefficients for the Gemini 336 color and IR streams (`standard`/`high` apply factory unit calibration `k1=0.00871729, k2=-0.04967361, k3=0.03339719, p1=0.00049548, p2=0.00053866, center="0.504331 0.501393"`). |
 
 ## Known Remaining Hardware Differences (Not Modeled in `standard`)

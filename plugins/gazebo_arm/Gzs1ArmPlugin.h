@@ -63,6 +63,8 @@ private:
     ArmJointSensorConfig         sensor_cfg_;
     ArmJointSensorModel          sensor_model_{};
     uint32_t                     rng_seed_ = 0u;
+    std::vector<double>          joint_zero_offset_rad_;
+    bool                         has_joint_zero_offset_        = false;
     bool                         enable_self_collision_guard_  = false;
     bool                         self_collision_protective_stop_ = false;
     ArmSelfCollisionGuard        self_collision_guard_{};

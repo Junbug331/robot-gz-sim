@@ -18,6 +18,7 @@
       arm_actuated:=''
       gripper_actuated:=''
       arm_init_pos_deg:='0.0 -35.0 35.0 0.0 0.0'
+      arm_joint_zero_offset_deg:=''
       arm_cmd_topic:=/gazebo_sim/arm_cmd
       arm_state_topic:=/gazebo_sim/arm_state
       gripper_cmd_topic:=/gazebo_sim/gripper_cmd
@@ -72,11 +73,13 @@
     <xacro:property name="_so_en_waveshare" value="${str(enable_waveshare_box).strip().lower() == 'true'}"/>
     <xacro:property name="_so_cable_clipped" value="${str(camera_cable).strip().lower() == 'clipped'}"/>
     <xacro:property name="_so_init_deg" value="${[float(v) for v in str(arm_init_pos_deg).split()]}"/>
-    <xacro:property name="_so_q0" value="${_so_init_deg[0] * pi / 180.0}"/>
-    <xacro:property name="_so_q1" value="${_so_init_deg[1] * pi / 180.0}"/>
-    <xacro:property name="_so_q2" value="${_so_init_deg[2] * pi / 180.0}"/>
-    <xacro:property name="_so_q3" value="${_so_init_deg[3] * pi / 180.0}"/>
-    <xacro:property name="_so_q4" value="${_so_init_deg[4] * pi / 180.0}"/>
+    <xacro:property name="_so_zero_off_str" value="${str(arm_joint_zero_offset_deg).strip()}"/>
+    <xacro:property name="_so_zero_off_deg" value="${[float(v) for v in _so_zero_off_str.split()] if _so_zero_off_str else [0.0, 0.0, 0.0, 0.0, 0.0]}"/>
+    <xacro:property name="_so_q0" value="${(_so_init_deg[0] - _so_zero_off_deg[0]) * pi / 180.0}"/>
+    <xacro:property name="_so_q1" value="${(_so_init_deg[1] - _so_zero_off_deg[1]) * pi / 180.0}"/>
+    <xacro:property name="_so_q2" value="${(_so_init_deg[2] - _so_zero_off_deg[2]) * pi / 180.0}"/>
+    <xacro:property name="_so_q3" value="${(_so_init_deg[3] - _so_zero_off_deg[3]) * pi / 180.0}"/>
+    <xacro:property name="_so_q4" value="${(_so_init_deg[4] - _so_zero_off_deg[4]) * pi / 180.0}"/>
 
     <link name="arm_base_link">
       <inertial>
@@ -876,6 +879,9 @@
           </xacro:if>
           <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>
           <init_pos_deg>${arm_init_pos_deg}</init_pos_deg>
+          <xacro:if value="${bool(_so_zero_off_str)}">
+            <joint_zero_offset_deg>${_so_zero_off_str}</joint_zero_offset_deg>
+          </xacro:if>
           <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
           <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
           <overtravel_deg>6.0</overtravel_deg>

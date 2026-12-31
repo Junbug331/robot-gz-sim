@@ -14,18 +14,25 @@
 
 #ifdef GAZEBO_SIM_TEST_WITH_GZ_PLUGIN
 #include "Gzs1ArmPlugin.h"
+#include "gazebo_sim_policy/ArmKinematicsAndEncoderModel.h"
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <gz/msgs/bytes.pb.h>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/EventManager.hh>
 #include <gz/sim/components/Joint.hh>
 #include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
+#include <gz/sim/components/JointPositionReset.hh>
 #include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/JointVelocityCmd.hh>
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
 #include <gz/sim/components/World.hh>
+#include <gz/transport/Node.hh>
 #include <sdf/Root.hh>
 #endif
 
@@ -330,6 +337,254 @@ TEST(Gzs1ArmPluginSelfCollisionTest, TorqueControlModeWritesJointForceCmdAndPubl
     ASSERT_FALSE(fc->Data().empty());
     EXPECT_GT(fc->Data()[0], 2.0);
     EXPECT_LE(fc->Data()[0], 4.1 + 1e-9);
+}
+
+TEST(Gzs1ArmPluginSelfCollisionTest, JointZeroOffsetShiftsWireAndPhysicalSpacesCleanly)
+{
+    using namespace std::chrono_literals;
+
+    // Verify exact geometric equivalence: on SO-ARM101 (shoulder_pan axis = -Z_base),
+    // q_phys[0] = q_wire[0] - 24.2 deg turns the arm +24.2 deg CCW about +Z_base while keeping
+    // the pedestal square, producing apparent arm_base_link yaw=+24.2 deg and y=-38.835*sin(24.2)=-15.92 mm.
+    {
+        const double               off_rad = 24.2 * kDeg;
+        const std::array<double, 5> q_wire = {0.0, -35.0 * kDeg, 35.0 * kDeg, 0.0, 0.0};
+        const std::array<double, 5> q_phys = {-off_rad, -35.0 * kDeg, 35.0 * kDeg, 0.0, 0.0};
+        const ArmMat4 T_phys = computeSoArm101FkInArmBase(q_phys);
+        const ArmMat4 T_j1   = ArmMat4::fromXyzRpy(0.0388353, -8.97657e-9, 0.0624, 0.0, 0.0, 0.0);
+        const ArmMat4 T_nj1  = ArmMat4::fromXyzRpy(-0.0388353, 8.97657e-9, -0.0624, 0.0, 0.0, 0.0);
+        const ArmMat4 T_app  = T_j1 * ArmMat4::rotZ(off_rad) * T_nj1;
+        const ArmMat4 T_exp  = T_app * computeSoArm101FkInArmBase(q_wire);
+        EXPECT_NEAR(T_app.m[1][3], -0.0388353 * std::sin(off_rad), 1e-6);
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                EXPECT_NEAR(T_phys.m[r][c], T_exp.m[r][c], 1e-9);
+    }
+
+    gz::sim::EntityComponentManager ecm;
+    gz::sim::EventManager           event_mgr;
+    const auto                      world_ent = ecm.CreateEntity();
+    ecm.CreateComponent(world_ent, gz::sim::components::World());
+    const auto model_ent = ecm.CreateEntity();
+    ecm.CreateComponent(model_ent, gz::sim::components::Model());
+    ecm.CreateComponent(model_ent, gz::sim::components::Name("so101_zero_off_test"));
+    ecm.CreateComponent(model_ent, gz::sim::components::ParentEntity(world_ent));
+
+    const std::vector<std::string> jnames = {"shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"};
+    std::vector<gz::sim::Entity>   jents;
+    for (const auto &jname : jnames)
+    {
+        const auto je = ecm.CreateEntity();
+        ecm.CreateComponent(je, gz::sim::components::Joint());
+        ecm.CreateComponent(je, gz::sim::components::Name(jname));
+        ecm.CreateComponent(je, gz::sim::components::ParentEntity(model_ent));
+        jents.push_back(je);
+    }
+
+    const std::string                 cmd_topic   = "/test/arm_zero_off/cmd";
+    const std::string                 state_topic = "/test/arm_zero_off/state";
+    std::mutex                        mtx;
+    std::condition_variable           cv;
+    std::vector<PluginArmStatePacket> states;
+    gz::transport::Node               node;
+    node.Subscribe(state_topic, std::function<void(const gz::msgs::Bytes &)>([&](const gz::msgs::Bytes &msg) {
+                       PluginArmStatePacket pkt;
+                       if (decodePluginArmState(msg.data(), pkt))
+                       {
+                           std::lock_guard<std::mutex> lock(mtx);
+                           states.push_back(std::move(pkt));
+                           cv.notify_all();
+                       }
+                   }));
+    auto cmd_pub = node.Advertise<gz::msgs::Bytes>(cmd_topic);
+
+    const std::string doc =
+        "<sdf version='1.9'><world name='w'><model name='so101_zero_off_test'><link name='base_link'/>"
+        "<plugin filename='libGzs1ArmPlugin.so' name='gazebo_sim::Gzs1ArmPlugin'>"
+        "  <model_id>so_arm101</model_id>"
+        "  <cmd_topic>" + cmd_topic + "</cmd_topic>"
+        "  <state_topic>" + state_topic + "</state_topic>"
+        "  <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>"
+        "  <init_pos_deg>0 -85 0 70 0</init_pos_deg>"
+        "  <joint_zero_offset_deg>24.2 0 0 0 0</joint_zero_offset_deg>"
+        "  <min_deg>-110 -100 -96.8 -95 -157.2</min_deg>"
+        "  <max_deg>110 100 96.8 95 162.8</max_deg>"
+        "  <overtravel_deg>6.0</overtravel_deg>"
+        "  <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>"
+        "  <enable_self_collision_guard>true</enable_self_collision_guard>"
+        "  <self_collision_profile>tb3_pi_tim571_so101</self_collision_profile>"
+        "  <state_rate_hz>50.0</state_rate_hz>"
+        "</plugin></model></world></sdf>";
+    sdf::Root         root;
+    const sdf::Errors errs = root.LoadSdfString(doc);
+    ASSERT_TRUE(errs.empty()) << (errs.empty() ? "" : errs.front().Message());
+    auto plugin_sdf = root.Element()->GetElement("world")->GetElement("model")->GetElement("plugin");
+
+    Gzs1ArmPlugin plugin;
+    plugin.Configure(model_ent, plugin_sdf, ecm, event_mgr);
+    std::this_thread::sleep_for(50ms);
+
+    // 1. Initial physical position on shoulder_pan must be -24.2 deg while ARM_STATE reports 0.0 deg.
+    const auto *pos0 = ecm.Component<gz::sim::components::JointPosition>(jents[0]);
+    ASSERT_NE(pos0, nullptr);
+    ASSERT_FALSE(pos0->Data().empty());
+    EXPECT_NEAR(pos0->Data()[0], -24.2 * kDeg, 1e-9);
+
+    auto makeStep = [](int64_t t_ms) {
+        gz::sim::UpdateInfo info;
+        info.dt      = std::chrono::milliseconds(1);
+        info.simTime = std::chrono::milliseconds(t_ms);
+        info.paused  = false;
+        return info;
+    };
+    auto steadyNow = []() {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    };
+
+    plugin.PreUpdate(makeStep(20), ecm);
+    plugin.PostUpdate(makeStep(20), ecm);
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return !states.empty(); }));
+        ASSERT_EQ(states.back().pos_rad.size(), 5u);
+        EXPECT_NEAR(states.back().pos_rad[0], 0.0, 1e-6);
+        EXPECT_NEAR(states.back().pos_rad[1], -85.0 * kDeg, 2e-3);
+    }
+
+    // 2. Enable and command q_wire = [+24.2, -85, 0, 70, 0] -> physical shoulder_pan moves to 0.0 deg.
+    PluginArmCmdPacket en_cmd;
+    en_cmd.kind          = kPluginArmCmdEnable;
+    en_cmd.stamp_mono_ns = steadyNow();
+    gz::msgs::Bytes msg;
+    msg.set_data(encodePluginArmCmd(en_cmd));
+    for (int i = 0; i < 4; ++i)
+    {
+        cmd_pub.Publish(msg);
+        std::this_thread::sleep_for(10ms);
+    }
+    plugin.PreUpdate(makeStep(40), ecm);
+    plugin.PostUpdate(makeStep(40), ecm);
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.back().sim_ns == 40000000LL; }));
+        EXPECT_NE(states.back().status_bits & kPluginArmStatusEnabled, 0u);
+    }
+
+    PluginArmCmdPacket mv_cmd;
+    mv_cmd.kind          = kPluginArmCmdMoveJoints;
+    mv_cmd.scalar        = 0.8;
+    mv_cmd.target_rad    = degVec({24.2, -85.0, 0.0, 70.0, 0.0});
+    mv_cmd.stamp_mono_ns = steadyNow();
+    msg.set_data(encodePluginArmCmd(mv_cmd));
+    for (int i = 0; i < 4; ++i)
+    {
+        cmd_pub.Publish(msg);
+        std::this_thread::sleep_for(10ms);
+    }
+
+    int64_t t_ms = 41;
+    for (int step = 0; step < 1500; ++step, ++t_ms)
+    {
+        plugin.PreUpdate(makeStep(t_ms), ecm);
+        for (std::size_t j = 0; j < 5u; ++j)
+        {
+            const double q  = ecm.Component<gz::sim::components::JointPosition>(jents[j])->Data()[0];
+            const double vc = ecm.Component<gz::sim::components::JointVelocityCmd>(jents[j])->Data()[0];
+            ecm.SetComponentData<gz::sim::components::JointPosition>(jents[j], {q + vc * 0.001});
+            ecm.SetComponentData<gz::sim::components::JointVelocity>(jents[j], {vc});
+        }
+        plugin.PostUpdate(makeStep(t_ms), ecm);
+    }
+    const double phys_j0_after = ecm.Component<gz::sim::components::JointPosition>(jents[0])->Data()[0];
+    EXPECT_NEAR(phys_j0_after, 0.0, 2e-3);
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.back().sim_ns >= (t_ms - 25) * 1000000LL; }));
+        EXPECT_NEAR(states.back().pos_rad[0], 24.2 * kDeg, 3e-3);
+        EXPECT_EQ(states.back().status_bits & kPluginArmStatusFault, 0u);
+    }
+
+    // 3. Commanding q_wire = -95 deg pushes q_phys to -119.2 deg (< -110 physical stop) -> must latch FAULT.
+    PluginArmCmdPacket over_cmd;
+    over_cmd.kind          = kPluginArmCmdMoveJoints;
+    over_cmd.scalar        = 0.5;
+    over_cmd.target_rad    = degVec({-95.0, -85.0, 0.0, 70.0, 0.0});
+    over_cmd.stamp_mono_ns = steadyNow();
+    msg.set_data(encodePluginArmCmd(over_cmd));
+    for (int i = 0; i < 4; ++i)
+    {
+        cmd_pub.Publish(msg);
+        std::this_thread::sleep_for(10ms);
+    }
+    t_ms += 20;
+    plugin.PreUpdate(makeStep(t_ms), ecm);
+    plugin.PostUpdate(makeStep(t_ms), ecm);
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.back().sim_ns >= t_ms * 1000000LL; }));
+        EXPECT_NE(states.back().status_bits & kPluginArmStatusFault, 0u);
+    }
+
+    // 4. Reset restores physical shoulder_pan to -24.2 deg (q_wire = 0.0 deg).
+    plugin.Reset(makeStep(0), ecm);
+    const auto *rst = ecm.Component<gz::sim::components::JointPositionReset>(jents[0]);
+    ASSERT_NE(rst, nullptr);
+    ASSERT_FALSE(rst->Data().empty());
+    EXPECT_NEAR(rst->Data()[0], -24.2 * kDeg, 1e-9);
+}
+
+TEST(Gzs1ArmPluginSelfCollisionTest, MalformedJointZeroOffsetRefusesConfigure)
+{
+    for (const char *bad_off : {"24.2", "nan 0 0 0 0", "200 0 0 0 0", "130 0 0 0 0"})
+    {
+        gz::sim::EntityComponentManager ecm;
+        gz::sim::EventManager           event_mgr;
+        const auto                      world_ent = ecm.CreateEntity();
+        ecm.CreateComponent(world_ent, gz::sim::components::World());
+        const auto model_ent = ecm.CreateEntity();
+        ecm.CreateComponent(model_ent, gz::sim::components::Model());
+        ecm.CreateComponent(model_ent, gz::sim::components::Name("so101_bad_off"));
+        ecm.CreateComponent(model_ent, gz::sim::components::ParentEntity(world_ent));
+
+        gz::sim::Entity j0 = gz::sim::kNullEntity;
+        for (const char *jname : {"shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"})
+        {
+            const auto je = ecm.CreateEntity();
+            ecm.CreateComponent(je, gz::sim::components::Joint());
+            ecm.CreateComponent(je, gz::sim::components::Name(jname));
+            ecm.CreateComponent(je, gz::sim::components::ParentEntity(model_ent));
+            if (j0 == gz::sim::kNullEntity) j0 = je;
+        }
+
+        const std::string doc =
+            std::string("<sdf version='1.9'><world name='w'><model name='so101_bad_off'><link name='base_link'/>"
+                        "<plugin filename='libGzs1ArmPlugin.so' name='gazebo_sim::Gzs1ArmPlugin'>"
+                        "  <model_id>so_arm101</model_id>"
+                        "  <cmd_topic>/test/bad_off/cmd</cmd_topic>"
+                        "  <state_topic>/test/bad_off/state</state_topic>"
+                        "  <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>"
+                        "  <init_pos_deg>0 -85 0 70 0</init_pos_deg>"
+                        "  <min_deg>-110 -100 -96.8 -95 -157.2</min_deg>"
+                        "  <max_deg>110 100 96.8 95 162.8</max_deg>"
+                        "  <overtravel_deg>6.0</overtravel_deg>"
+                        "  <joint_zero_offset_deg>") +
+            bad_off +
+            "</joint_zero_offset_deg></plugin></model></world></sdf>";
+        sdf::Root root;
+        ASSERT_TRUE(root.LoadSdfString(doc).empty());
+        auto plugin_sdf = root.Element()->GetElement("world")->GetElement("model")->GetElement("plugin");
+
+        Gzs1ArmPlugin plugin;
+        plugin.Configure(model_ent, plugin_sdf, ecm, event_mgr);
+        gz::sim::UpdateInfo info;
+        info.dt      = std::chrono::milliseconds(1);
+        info.simTime = std::chrono::milliseconds(1);
+        info.paused  = false;
+        plugin.PreUpdate(info, ecm);
+        EXPECT_EQ(ecm.Component<gz::sim::components::JointVelocityCmd>(j0), nullptr) << "bad_off=" << bad_off;
+    }
 }
 #endif
 

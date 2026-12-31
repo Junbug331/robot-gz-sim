@@ -51,6 +51,32 @@ std::vector<double> parseDoubleList(const std::string &s, std::size_t n, double 
     return out;
 }
 
+bool parseStrictDegList(const std::string &s, std::size_t n, double max_abs_deg, std::vector<double> &out,
+                        std::string &why)
+{
+    std::istringstream iss(s);
+    out.clear();
+    std::string tok;
+    while (iss >> tok)
+    {
+        char  *end = nullptr;
+        double v   = std::strtod(tok.c_str(), &end);
+        if (end == tok.c_str() || *end != '\0' || !std::isfinite(v) || std::abs(v) > max_abs_deg)
+        {
+            why = "invalid angle token '" + tok + "' (must be finite in [-" + std::to_string(max_abs_deg) + ", " +
+                  std::to_string(max_abs_deg) + "] deg)";
+            return false;
+        }
+        out.push_back(v * kDegToRad);
+    }
+    if (out.size() != n)
+    {
+        why = "expected " + std::to_string(n) + " values, got " + std::to_string(out.size());
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 int64_t Gzs1ArmPlugin::steadyNowNs()
@@ -83,6 +109,7 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     std::string torque_kd_str;
     std::string torque_ki_str;
     std::string max_effort_str;
+    std::string joint_zero_offset_deg_str;
     if (sdf)
     {
         if (sdf->HasElement("model_id")) model_id_ = sdf->Get<std::string>("model_id");
@@ -94,6 +121,8 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
             if (!parsed.empty()) joint_names = parsed;
         }
         if (sdf->HasElement("init_pos_deg")) init_deg_str = sdf->Get<std::string>("init_pos_deg");
+        if (sdf->HasElement("joint_zero_offset_deg"))
+            joint_zero_offset_deg_str = sdf->Get<std::string>("joint_zero_offset_deg");
         if (sdf->HasElement("min_deg")) min_deg_str = sdf->Get<std::string>("min_deg");
         if (sdf->HasElement("max_deg")) max_deg_str = sdf->Get<std::string>("max_deg");
         if (sdf->HasElement("max_vel_deg_s")) vel_deg_str = sdf->Get<std::string>("max_vel_deg_s");
@@ -152,6 +181,37 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     cfg_.max_rad          = parseDegList(max_deg_str, n, 175.0);
     cfg_.max_vel_rad_s    = parseDegList(vel_deg_str, n, 180.0);
     cfg_.max_accel_rad_s2 = parseDegList(acc_deg_str, n, 180.0);
+    joint_zero_offset_rad_.assign(n, 0.0);
+    has_joint_zero_offset_ = false;
+    if (!joint_zero_offset_deg_str.empty())
+    {
+        std::string off_why;
+        if (!parseStrictDegList(joint_zero_offset_deg_str, n, 180.0, joint_zero_offset_rad_, off_why))
+        {
+            gzerr << "[Gzs1ArmPlugin] invalid joint_zero_offset_deg: " << off_why << std::endl;
+            return;
+        }
+        for (double v : joint_zero_offset_rad_)
+        {
+            if (std::abs(v) > 1e-12) has_joint_zero_offset_ = true;
+        }
+        if (has_joint_zero_offset_)
+        {
+            const double over = std::max(0.0, cfg_.overtravel_rad);
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                cfg_.init_pos_rad[i] -= joint_zero_offset_rad_[i];
+                if (cfg_.init_pos_rad[i] < cfg_.min_rad[i] - over - 1e-6 ||
+                    cfg_.init_pos_rad[i] > cfg_.max_rad[i] + over + 1e-6)
+                {
+                    gzerr << "[Gzs1ArmPlugin] init_pos_deg minus joint_zero_offset_deg places joint " << i
+                          << " outside physical limits [" << (cfg_.min_rad[i] - over) / kDegToRad << ", "
+                          << (cfg_.max_rad[i] + over) / kDegToRad << "] deg" << std::endl;
+                    return;
+                }
+            }
+        }
+    }
     controller_.configure(cfg_);
     prev_freewheel_   = false;
     prev_safety_stop_ = false;
@@ -241,6 +301,7 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     gzmsg << "[Gzs1ArmPlugin] configured model=" << model_.Name(ecm) << " model_id=" << model_id_
           << " joints=" << n << " mode=" << (use_torque_control_ ? "torque" : "velocity") << " kp=" << cfg_.kp
           << " state_rate_hz=" << state_rate_hz_ << " rng_seed=" << rng_seed_ << "(" << seed_source << ")"
+          << (has_joint_zero_offset_ ? (" joint_zero_offset_deg=\"" + joint_zero_offset_deg_str + "\"") : "")
           << std::endl;
 }
 
@@ -358,7 +419,17 @@ void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityCo
     }
     for (const auto &pkt : cmds)
     {
-        std::string why;
+        std::string         why;
+        std::vector<double> target_phys;
+        const auto         &target_for_ctrl = [&]() -> const std::vector<double> & {
+            if (has_joint_zero_offset_ && pkt.kind == kPluginArmCmdMoveJoints && pkt.target_rad.size() == n)
+            {
+                target_phys.resize(n);
+                for (std::size_t i = 0; i < n; ++i) target_phys[i] = pkt.target_rad[i] - joint_zero_offset_rad_[i];
+                return target_phys;
+            }
+            return pkt.target_rad;
+        }();
         if (enable_self_collision_guard_ && pkt.kind == kPluginArmCmdClearFault)
         {
             self_collision_protective_stop_ = false;
@@ -373,14 +444,14 @@ void Gzs1ArmPlugin::PreUpdate(const gz::sim::UpdateInfo &info, gz::sim::EntityCo
         if (enable_self_collision_guard_ && pkt.kind == kPluginArmCmdMoveJoints)
         {
             ArmSelfCollisionResult col_res;
-            if (!self_collision_guard_.checkJointPath(q_meas, pkt.target_rad, 16u, col_res))
+            if (!self_collision_guard_.checkJointPath(q_meas, target_for_ctrl, 16u, col_res))
             {
                 gzwarn << "[Gzs1ArmPlugin] rejected self-colliding arm target: " << col_res.link_a << " <-> "
                        << col_res.link_b << " clearance=" << col_res.min_clearance_m << " m" << std::endl;
                 continue;
             }
         }
-        if (!controller_.applyCommand(pkt.kind, pkt.scalar, pkt.target_rad, q_meas, why))
+        if (!controller_.applyCommand(pkt.kind, pkt.scalar, target_for_ctrl, q_meas, why))
         {
             gzwarn << "[Gzs1ArmPlugin] rejected arm command kind=" << pkt.kind << ": " << why << std::endl;
         }
@@ -479,6 +550,7 @@ void Gzs1ArmPlugin::PostUpdate(const gz::sim::UpdateInfo &info, const gz::sim::E
         if (const auto *pos = ecm.Component<gz::sim::components::JointPosition>(joints_[i]);
             pos && !pos->Data().empty())
             phys_pos[i] = pos->Data()[0];
+        if (has_joint_zero_offset_) phys_pos[i] += joint_zero_offset_rad_[i];
         if (const auto *vel = ecm.Component<gz::sim::components::JointVelocity>(joints_[i]);
             vel && !vel->Data().empty())
             phys_vel[i] = vel->Data()[0];
