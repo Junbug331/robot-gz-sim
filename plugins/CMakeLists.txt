@@ -612,6 +612,24 @@ if(BUILD_TESTING)
     target_compile_options(test_tim571_phasor_edge_model PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_tim571_phasor_edge_model COMMAND test_tim571_phasor_edge_model)
 
+    add_executable(test_glass_specular_model
+        tests/test_glass_specular_model.cpp
+    )
+    target_include_directories(test_glass_specular_model PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/swept_lidar
+    )
+    target_link_libraries(test_glass_specular_model PRIVATE
+        SweptLidarPlugin
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim
+        gz-msgs::gz-msgs
+        gz-transport::gz-transport
+        sdformat::sdformat
+        GTest::gtest_main
+    )
+    target_compile_options(test_glass_specular_model PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_glass_specular_model COMMAND test_glass_specular_model)
+
     add_executable(test_body_disturbance_policy
         ../cpp/tests/test_body_disturbance_policy.cpp
     )

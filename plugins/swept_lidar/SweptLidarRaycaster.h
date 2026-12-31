@@ -69,7 +69,9 @@ public:
                    std::vector<int32_t> &offsets_us_buf,
                    std::vector<float> *cos_incidences_buf = nullptr,
                    std::vector<uint8_t> *low_remission_buf = nullptr,
-                   std::vector<uint8_t> *close_occluded_buf = nullptr);
+                   std::vector<uint8_t> *close_occluded_buf = nullptr,
+                   double glass_log_thresh = 0.0,
+                   std::mt19937 *glass_rng = nullptr);
 
     int64_t sliceOffsetNs(uint32_t slice) const;
     int64_t sliceDueOffsetNs(uint32_t slice) const;
@@ -90,6 +92,7 @@ private:
     std::vector<uint8_t>     cached_dyn_is_low_remission_;
     std::vector<RayCollider> dynamic_colliders_scratch_;
     std::vector<RayCollider> self_occluders_scratch_;
+    std::vector<RayCollider> glass_colliders_scratch_;
     RayGrid2DScratch         grid_scratch_;
 };
 

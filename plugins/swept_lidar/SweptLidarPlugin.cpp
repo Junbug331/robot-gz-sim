@@ -183,6 +183,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     rng_.seed(noise_seed_);
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
     short_echo_rng_.seed(deriveSensorSeed(noise_seed_, kLidarShortEchoSeedSalt));
+    glass_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGlassSpecularSeedSalt));
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     rotor_dist_.reset();
     ghost_tracker_.reset();
@@ -190,9 +191,13 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     edge_spot_state_.reset();
     signal_dropout_state_.reset();
     short_echo_state_.reset();
-    have_last_scan_pose_   = false;
-    last_scan_pose_        = gz::math::Pose3d{};
-    last_scan_pose_sim_ns_ = 0;
+    glass_specular_state_.reset();
+    have_last_scan_pose_    = false;
+    last_scan_pose_         = gz::math::Pose3d{};
+    last_scan_pose_sim_ns_  = 0;
+    have_glass_last_pose_   = false;
+    glass_last_pose_        = gz::math::Pose3d{};
+    glass_last_pose_sim_ns_ = 0;
     if (ghost_log_path_.empty())
     {
         if (const char *env_log = std::getenv("GAZEBO_SIM_LIDAR_GHOST_LOG"); env_log && *env_log)
@@ -298,6 +303,7 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
           << ",bcorr=" << noise_cfg_.edge_spot_beam_corr
           << ",brmid=" << noise_cfg_.edge_spot_beam_corr_ratio_mid
           << ",phasor_P=" << noise_cfg_.edge_spot_phasor_period_m << ")"
+          << " glass_r0=" << noise_cfg_.glass_specular_r0_m
           << " topic=" << gz_topic_ << " swept=" << swept_topic_ << std::endl;
 }
 
@@ -436,15 +442,20 @@ void SweptLidarPlugin::resetState()
     rng_.seed(noise_seed_);
     ghost_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGhostSeedSalt));
     short_echo_rng_.seed(deriveSensorSeed(noise_seed_, kLidarShortEchoSeedSalt));
+    glass_rng_.seed(deriveSensorSeed(noise_seed_, kLidarGlassSpecularSeedSalt));
     rotor_rng_.seed(deriveSensorSeed(noise_seed_, kLidarRotorJitterSeedSalt));
     ghost_tracker_.reset();
     range_scatter_hump_state_.reset();
     edge_spot_state_.reset();
     signal_dropout_state_.reset();
     short_echo_state_.reset();
-    have_last_scan_pose_   = false;
-    last_scan_pose_        = gz::math::Pose3d{};
-    last_scan_pose_sim_ns_ = 0;
+    glass_specular_state_.reset();
+    have_last_scan_pose_    = false;
+    last_scan_pose_         = gz::math::Pose3d{};
+    last_scan_pose_sim_ns_  = 0;
+    have_glass_last_pose_   = false;
+    glass_last_pose_        = gz::math::Pose3d{};
+    glass_last_pose_sim_ns_ = 0;
     {
         std::lock_guard<std::mutex> lock(ghost_cmd_mutex_);
         pending_ghost_cmds_.clear();
@@ -598,11 +609,36 @@ void SweptLidarPlugin::PostUpdate(const gz::sim::UpdateInfo &info,
         const double scan_shared_bias_m =
             (std::isfinite(active_range_bias_m_) ? active_range_bias_m_ : 0.0) +
             (std::isfinite(active_sweep_jitter_m_) ? active_sweep_jitter_m_ : 0.0);
+        if (next_slice_idx_ == 0u && noise_cfg_.glassSpecularEnabled())
+        {
+            double g_v_mps  = 0.0;
+            double g_w_rad  = 0.0;
+            double g_dt_s   = 0.0;
+            if (have_glass_last_pose_ && sample_ns > glass_last_pose_sim_ns_)
+            {
+                const double dt_s = static_cast<double>(sample_ns - glass_last_pose_sim_ns_) * 1e-9;
+                if (dt_s > 1e-4 && dt_s < 5.0)
+                {
+                    const double dx   = world_T_lidar.Pos().X() - glass_last_pose_.Pos().X();
+                    const double dy   = world_T_lidar.Pos().Y() - glass_last_pose_.Pos().Y();
+                    const double dyaw = wrapPiSwept(world_T_lidar.Rot().Yaw() - glass_last_pose_.Rot().Yaw());
+                    g_v_mps           = std::hypot(dx, dy) / dt_s;
+                    g_w_rad           = std::abs(dyaw) / dt_s;
+                    g_dt_s            = dt_s;
+                }
+            }
+            have_glass_last_pose_   = true;
+            glass_last_pose_        = world_T_lidar;
+            glass_last_pose_sim_ns_ = sample_ns;
+            stepGlassSpecularScan(noise_cfg_, glass_specular_state_, glass_rng_, g_v_mps, g_w_rad, g_dt_s);
+        }
         raycaster_.castSlice(next_slice_idx_, offset_us, scan_start_sim_ns_, world_T_lidar,
                              use_causal_se3 ? &pose_history_ : nullptr, active_dropout, scan_shared_bias_m,
                              *snapshot.static_grid, rng_, noise_dist_, unit_dist_,
                              ranges_buf_, intensities_buf_, offsets_us_buf_, &cos_incidences_buf_, &low_remission_buf_,
-                             &close_occluded_buf_);
+                             &close_occluded_buf_,
+                             noise_cfg_.glassSpecularEnabled() ? glass_specular_state_.log_thresh : 0.0,
+                             noise_cfg_.glassSpecularEnabled() ? &glass_rng_ : nullptr);
         if (++next_slice_idx_ == slices_per_rev_)
         {
             const double applied_range_bias_m = noise_cfg_.range_bias_m + scan_shared_bias_m;

@@ -157,6 +157,11 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_floor_range_noise_m",
     "lidar_floor_min_bearing_deg",
     "lidar_floor_max_bearing_deg",
+    "lidar_glass_specular_r0_m",
+    "lidar_glass_specular_sigma_deg",
+    "lidar_glass_specular_threshold_std",
+    "lidar_glass_specular_thru_dropout",
+    "lidar_glass_specular_peak_intensity",
     "imu_mount_rpy",
     "lidar_model",
     "stock_unballasted",
@@ -207,6 +212,7 @@ OPTIONAL_XACRO_ARGS = (
     "camera_0_ir_glare_bloom_strength",
     "camera_0_ir_glare_bloom_radius_px",
     "camera_0_ir_glare_bloom_threshold",
+    "camera_0_clip_near_m",
     "camera_4_ae_awb_config",
     "camera_4_lens",
     "camera_4_tilt_deg",
@@ -236,6 +242,12 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_0_mount_yaw_rad",
     "camera_0_mount_xyz",
     "camera_0_mount_rpy",
+    "camera_0_fx",
+    "camera_0_fy",
+    "camera_0_cx",
+    "camera_0_cy",
+    "camera_0_k1",
+    "camera_0_k2",
 )
 
 

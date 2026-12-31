@@ -952,4 +952,5 @@ inline void applyTiltedFloorPlanePass(const SweptLidarNoiseConfig &cfg,
 
 }  // namespace gazebo_sim
 
+#include "gazebo_sim_policy/SweptLidarGlassSpecular.h"
 #include "gazebo_sim_policy/SweptLidarSignalDropout.h"

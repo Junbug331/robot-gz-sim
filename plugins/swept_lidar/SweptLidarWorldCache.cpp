@@ -121,6 +121,7 @@ struct SharedWorldCache
     std::shared_ptr<const RayGrid2D>                static_grid;
     std::shared_ptr<const std::vector<RayCollider>> static_colliders;
     std::shared_ptr<const std::vector<std::string>> static_names;
+    std::shared_ptr<const std::vector<RayCollider>> static_glass_colliders;
     uint64_t                                        static_build_seq     = 0u;
     uint64_t                                        dynamic_topology_seq = 0u;
     std::vector<DynamicEntry>                       dynamic_entries;
@@ -157,9 +158,10 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
             return true;
         });
 
-    auto static_cols    = std::make_shared<std::vector<RayCollider>>();
-    auto static_names   = std::make_shared<std::vector<std::string>>();
-    auto dyn_names      = std::make_shared<std::vector<std::string>>();
+    auto static_cols       = std::make_shared<std::vector<RayCollider>>();
+    auto static_names      = std::make_shared<std::vector<std::string>>();
+    auto static_glass_cols = std::make_shared<std::vector<RayCollider>>();
+    auto dyn_names         = std::make_shared<std::vector<std::string>>();
     auto dyn_full_names = std::make_shared<std::vector<std::string>>();
     auto dyn_link_names = std::make_shared<std::vector<std::string>>();
     cache.dynamic_entries.clear();
@@ -188,9 +190,17 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
             }
             const std::string full_name =
                 owner_name.empty() ? col_name : (col_name.empty() ? owner_name : (owner_name + "/" + col_name));
-            if (isLidarTransparentCollisionName(full_name)) return true;
-
             const auto *static_comp = ecm.Component<gz::sim::components::Static>(owner);
+            if (isLidarTransparentCollisionName(full_name))
+            {
+                if (static_comp && static_comp->Data())
+                {
+                    const gz::math::Pose3d world_T_col = gz::sim::worldPose(col_ent, ecm);
+                    static_glass_cols->push_back(buildColliderFromWorldPose(kind, world_T_col, dims, owner));
+                }
+                return true;
+            }
+
             if (static_comp && static_comp->Data())
             {
                 const gz::math::Pose3d world_T_col = gz::sim::worldPose(col_ent, ecm);
@@ -239,10 +249,11 @@ void rebuildStaticAndDynamicTopology(SharedWorldCache &cache, const gz::sim::Ent
 
     auto grid = std::make_shared<RayGrid2D>();
     grid->build(*static_cols, 2.0);
-    cache.static_grid        = std::move(grid);
-    cache.static_colliders   = std::move(static_cols);
-    cache.static_names       = std::move(static_names);
-    cache.dynamic_names      = std::move(dyn_names);
+    cache.static_grid            = std::move(grid);
+    cache.static_colliders       = std::move(static_cols);
+    cache.static_names           = std::move(static_names);
+    cache.static_glass_colliders = std::move(static_glass_cols);
+    cache.dynamic_names          = std::move(dyn_names);
     cache.dynamic_full_names = std::move(dyn_full_names);
     cache.dynamic_link_names = std::move(dyn_link_names);
     ++cache.static_build_seq;
@@ -421,9 +432,9 @@ SweptWorldSnapshot acquireSweptWorldSnapshot(const gz::sim::EntityComponentManag
         refreshDynamicColliders(cache, ecm, sim_ns, caller_tag);
     }
 
-    return {cache.static_grid, cache.static_colliders, cache.static_names, cache.static_build_seq,
-            cache.dynamic_colliders, cache.dynamic_names, cache.dynamic_full_names, cache.dynamic_link_names,
-            cache.dynamic_topology_seq};
+    return {cache.static_grid, cache.static_colliders, cache.static_names, cache.static_glass_colliders,
+            cache.static_build_seq, cache.dynamic_colliders, cache.dynamic_names, cache.dynamic_full_names,
+            cache.dynamic_link_names, cache.dynamic_topology_seq};
 }
 
 }  // namespace gazebo_sim

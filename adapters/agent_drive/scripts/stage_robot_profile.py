@@ -1423,6 +1423,26 @@ def extract_sim_mount_launch_args(profile_dir: Path, sim_dir: Path, sim_model: s
                     yaw = math.atan2(rl10, rl00)
                     out.append(f"camera_0_mount_xyz:={cx:.6f} {cy:.6f} {cz:.6f}")
                     out.append(f"camera_0_mount_rpy:={roll:.6f} {pitch:.6f} {yaw:.6f}")
+            lens = cam0_doc.get("lens") if isinstance(cam0_doc, dict) else None
+            if (
+                isinstance(lens, dict)
+                and str(lens.get("model", "")).strip().lower() == "standard"
+                and ('name="camera_0_fx"' in xacro_text or "name='camera_0_fx'" in xacro_text)
+            ):
+                fx = float(lens["fx"])
+                fy = float(lens["fy"])
+                lcx = float(lens["cx"])
+                lcy = float(lens["cy"])
+                dist = lens.get("dist") or []
+                k1 = float(dist[0]) if len(dist) > 0 else 0.0
+                k2 = float(dist[1]) if len(dist) > 1 else 0.0
+                if all(math.isfinite(v) for v in (fx, fy, lcx, lcy, k1, k2)) and fx > 0.0 and fy > 0.0:
+                    out.append(f"camera_0_fx:={fx:.6f}")
+                    out.append(f"camera_0_fy:={fy:.6f}")
+                    out.append(f"camera_0_cx:={lcx:.6f}")
+                    out.append(f"camera_0_cy:={lcy:.6f}")
+                    out.append(f"camera_0_k1:={k1:.6f}")
+                    out.append(f"camera_0_k2:={k2:.6f}")
         except Exception:
             pass
 

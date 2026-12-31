@@ -17,6 +17,7 @@ struct SweptWorldSnapshot
     std::shared_ptr<const RayGrid2D>                static_grid;
     std::shared_ptr<const std::vector<RayCollider>> static_colliders;
     std::shared_ptr<const std::vector<std::string>> static_names;
+    std::shared_ptr<const std::vector<RayCollider>> static_glass_colliders;
     uint64_t                                        static_build_seq = 0u;
     std::shared_ptr<const std::vector<RayCollider>> dynamic_colliders;
     std::shared_ptr<const std::vector<std::string>> dynamic_names;

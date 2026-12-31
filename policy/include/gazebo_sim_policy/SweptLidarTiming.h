@@ -154,6 +154,19 @@ struct SweptLidarNoiseConfig
     double   floor_range_noise_m       = 0.032;  // Range scatter std [m] on grazing floor hits
     double   floor_min_bearing_deg     = -180.0; // Optional device-frame bearing window lower bound [deg]
     double   floor_max_bearing_deg     = 180.0;  // Optional device-frame bearing window upper bound [deg]
+    // Opt-in clear-glass specular LiDAR reflection (OFF by default: glass_specular_r0_m == 0.0).
+    // Models static glass_pane/lidar_transparent panes returning one solid specular stretch around
+    // the normal that slides smoothly with the robot while outside rays drop or pass through.
+    double   glass_specular_r0_m           = 0.0;    // 50%-hit normal-incidence range R0 [m] (0.0 = disabled; zero RNG draws)
+    double   glass_specular_sigma_deg      = 17.0;   // Specular Gaussian angular width sigma [deg] (> 0)
+    double   glass_specular_threshold_std  = 0.20;   // Per-scan scalar log-threshold std (motion-correlated AR(1))
+    double   glass_specular_thru_dropout   = 0.80;   // Outside-stretch non-returning (no-echo) probability [0, 1]
+    float    glass_specular_peak_intensity = 185.0f; // Specular reflection peak intensity at normal incidence
+
+    bool glassSpecularEnabled() const noexcept
+    {
+        return glass_specular_r0_m > 0.0;
+    }
 
     bool shortEchoEnabled() const noexcept
     {
@@ -466,6 +479,18 @@ struct SweptLidarNoiseConfig
         if (!std::isfinite(period_jitter_std_s) || period_jitter_std_s < 0.0 || period_jitter_std_s > 0.05)
         {
             error = "period_jitter_std_s must be finite in [0, 0.05]";
+            return false;
+        }
+        if (!std::isfinite(glass_specular_r0_m) || glass_specular_r0_m < 0.0 || glass_specular_r0_m > 25.0 ||
+            !std::isfinite(glass_specular_sigma_deg) || glass_specular_sigma_deg <= 0.0 ||
+            glass_specular_sigma_deg > 90.0 ||
+            !std::isfinite(glass_specular_threshold_std) || glass_specular_threshold_std < 0.0 ||
+            glass_specular_threshold_std > 5.0 ||
+            !std::isfinite(glass_specular_thru_dropout) || glass_specular_thru_dropout < 0.0 ||
+            glass_specular_thru_dropout > 1.0 ||
+            !std::isfinite(glass_specular_peak_intensity) || glass_specular_peak_intensity < 0.0f)
+        {
+            error = "glass_specular parameters must be finite and in valid ranges";
             return false;
         }
         return true;

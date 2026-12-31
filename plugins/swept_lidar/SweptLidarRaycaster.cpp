@@ -37,6 +37,7 @@ void SweptLidarRaycaster::reset()
     cached_dyn_is_low_remission_.clear();
     dynamic_colliders_scratch_.clear();
     self_occluders_scratch_.clear();
+    glass_colliders_scratch_.clear();
     grid_scratch_.reset();
 }
 
@@ -194,6 +195,17 @@ void SweptLidarRaycaster::prepareSliceColliders(const SweptWorldSnapshot &snapsh
         }
     }
     slice_has_low_remission_ = track_low_remission && (cached_static_has_low_remission_ || any_dyn_low_remission);
+    glass_colliders_scratch_.clear();
+    if (cfg_.noise_cfg.glassSpecularEnabled() && snapshot.static_glass_colliders &&
+        !snapshot.static_glass_colliders->empty())
+    {
+        for (const RayCollider &col : *snapshot.static_glass_colliders)
+        {
+            if (col.max_z < z_lo || col.min_z > z_hi) continue;
+            if (cfg_.self_owner_id != 0u && col.owner_id == cfg_.self_owner_id) continue;
+            glass_colliders_scratch_.push_back(col);
+        }
+    }
     if (snapshot.static_grid)
     {
         snapshot.static_grid->prepareDynamicScratch(dynamic_colliders_scratch_, cfg_.self_owner_id, grid_scratch_);
@@ -210,7 +222,9 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                                     std::vector<int32_t> &offsets_us_buf,
                                     std::vector<float> *cos_incidences_buf,
                                     std::vector<uint8_t> *low_remission_buf,
-                                    std::vector<uint8_t> *close_occluded_buf)
+                                    std::vector<uint8_t> *close_occluded_buf,
+                                    double glass_log_thresh,
+                                    std::mt19937 *glass_rng)
 {
     const bool     interp  = cfg_.continuous_beam_interp && cfg_.slices_per_rev > 1u;
     const uint32_t i_begin = (static_cast<uint64_t>(slice) * cfg_.num_beams) / cfg_.slices_per_rev;
@@ -261,6 +275,8 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
         low_remission_buf != nullptr && low_remission_buf->size() >= cfg_.num_beams;
     const bool has_close_occ_buf =
         close_occluded_buf != nullptr && close_occluded_buf->size() >= cfg_.num_beams;
+    const bool do_glass_specular = cfg_.noise_cfg.glassSpecularEnabled() && !glass_colliders_scratch_.empty();
+    std::uniform_real_distribution<double> glass_unit_dist(0.0, 1.0);
     const bool need_hit_info =
         cfg_.noise_cfg.physical_intensity_scaling || slice_has_low_remission_ ||
         (has_cos_buf && (cfg_.noise_cfg.grazing_noise_scale_m > 0.0 || cfg_.noise_cfg.grazing_dropout_prob > 0.0 ||
@@ -376,8 +392,45 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
                 if (near_hit > 0.0) close_occluded = true;
             }
         }
+        bool  hit_glass_specular       = false;
+        float glass_specular_intensity = 0.0f;
+        if (do_glass_specular && !close_occluded)
+        {
+            const RayVec3 world_dir_pt{world_dir_arr[0], world_dir_arr[1], world_dir_arr[2]};
+            const double  glass_max = (range > 0.0) ? range : cfg_.max_range_m;
+            RayHitInfo    glass_hit_info{};
+            const double  glass_hit = castRayCulled(
+                world_origin_pt, world_dir_pt, cfg_.min_range_m, glass_max, glass_colliders_scratch_, &glass_hit_info);
+            if (glass_hit > 0.0 && (range <= 0.0 || glass_hit < range) && glass_hit_info.has_normal &&
+                glass_hit_info.hit_collider_idx < glass_colliders_scratch_.size())
+            {
+                const double cos_broad = computeGlassPaneBroadFaceCosIncidence(
+                    glass_colliders_scratch_[glass_hit_info.hit_collider_idx], world_dir_pt,
+                    glass_hit_info.cos_incidence);
+                const double u01_glass = (glass_rng != nullptr && cfg_.noise_cfg.glass_specular_thru_dropout > 0.0)
+                                             ? glass_unit_dist(*glass_rng)
+                                             : 1.0;
+                const GlassSpecularResult gres =
+                    evaluateGlassSpecularHit(cfg_.noise_cfg, glass_hit, cos_broad, glass_log_thresh, u01_glass);
+                if (gres.decision == GlassSpecularDecision::Reflect)
+                {
+                    range                    = glass_hit;
+                    hit_self_occluder        = false;
+                    hit_info                 = glass_hit_info;
+                    hit_info.cos_incidence   = cos_broad;
+                    hit_glass_specular       = true;
+                    glass_specular_intensity = gres.intensity;
+                }
+                else if (gres.decision == GlassSpecularDecision::Drop && range > 0.0)
+                {
+                    range             = 0.0;
+                    hit_self_occluder = false;
+                    hit_info          = RayHitInfo{};
+                }
+            }
+        }
         bool hit_low_remission = false;
-        if (range > 0.0 && !hit_self_occluder && slice_has_low_remission_)
+        if (range > 0.0 && !hit_self_occluder && !hit_glass_specular && slice_has_low_remission_)
         {
             hit_low_remission = hit_info.hit_is_dynamic
                                     ? ((hit_info.hit_flags & kRayColliderFlagLowRemission) != 0u)
@@ -426,7 +479,10 @@ void SweptLidarRaycaster::castSlice(uint32_t slice, int32_t offset_us, int64_t s
             (*close_occluded_buf)[i] = close_occluded ? 1u : 0u;
         }
         ranges_buf[i]      = static_cast<float>(range);
-        intensities_buf[i] = computeScaledRemissionIntensity(cfg_.noise_cfg, range, hit_cos_inc, hit_low_remission);
+        intensities_buf[i] =
+            (hit_glass_specular && range > 0.0)
+                ? glass_specular_intensity
+                : computeScaledRemissionIntensity(cfg_.noise_cfg, range, hit_cos_inc, hit_low_remission);
     }
 }
 
@@ -801,6 +857,19 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
         noise_cfg.floor_min_bearing_deg = sdf.Get<double>("floor_min_bearing_deg");
     if (sdf.HasElement("floor_max_bearing_deg"))
         noise_cfg.floor_max_bearing_deg = sdf.Get<double>("floor_max_bearing_deg");
+    if (sdf.HasElement("glass_specular_r0_m"))
+        noise_cfg.glass_specular_r0_m = std::clamp(sdf.Get<double>("glass_specular_r0_m"), 0.0, 25.0);
+    if (sdf.HasElement("glass_specular_sigma_deg"))
+        noise_cfg.glass_specular_sigma_deg = std::clamp(sdf.Get<double>("glass_specular_sigma_deg"), 0.5, 90.0);
+    if (sdf.HasElement("glass_specular_threshold_std"))
+        noise_cfg.glass_specular_threshold_std =
+            std::clamp(sdf.Get<double>("glass_specular_threshold_std"), 0.0, 5.0);
+    if (sdf.HasElement("glass_specular_thru_dropout"))
+        noise_cfg.glass_specular_thru_dropout =
+            std::clamp(sdf.Get<double>("glass_specular_thru_dropout"), 0.0, 1.0);
+    if (sdf.HasElement("glass_specular_peak_intensity"))
+        noise_cfg.glass_specular_peak_intensity =
+            static_cast<float>(std::clamp(sdf.Get<double>("glass_specular_peak_intensity"), 0.0, 255.0));
 }
 
 void parseSweptLidarGhostFromSdf(const sdf::Element &sdf, SweptLidarGhostConfig &ghost_cfg)

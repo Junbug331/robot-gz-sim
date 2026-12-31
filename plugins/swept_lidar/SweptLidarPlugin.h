@@ -120,6 +120,7 @@ private:
     FiniteSpotEdgeState      edge_spot_state_{};
     SignalMarginDropoutState signal_dropout_state_{};
     ShortEchoState           short_echo_state_{};
+    GlassSpecularState       glass_specular_state_{};
     double                dropout_prob_           = 0.0;
     bool                  upside_down_            = false;
     bool                  has_sim_view_           = false;
@@ -151,6 +152,9 @@ private:
     bool                 have_last_scan_pose_    = false;
     gz::math::Pose3d     last_scan_pose_{};
     int64_t              last_scan_pose_sim_ns_  = 0;
+    bool                 have_glass_last_pose_   = false;
+    gz::math::Pose3d     glass_last_pose_{};
+    int64_t              glass_last_pose_sim_ns_ = 0;
     std::vector<float>   ranges_buf_;
     std::vector<float>   orig_ranges_scratch_;
     std::vector<float>   pre_dropout_ranges_scratch_;
@@ -170,6 +174,7 @@ private:
     std::mt19937                           rng_{};
     std::mt19937                           ghost_rng_{};
     std::mt19937                           short_echo_rng_{};
+    std::mt19937                           glass_rng_{};
     std::mt19937                           rotor_rng_{};
     std::normal_distribution<double>       noise_dist_{0.0, 1.0};
     std::normal_distribution<double>       rotor_dist_{0.0, 1.0};

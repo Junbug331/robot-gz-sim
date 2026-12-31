@@ -560,6 +560,12 @@ PROFILE_MOUNT_OVERRIDE_ARGS = (
     "lidar_0_mount_yaw_rad",
     "camera_0_mount_xyz",
     "camera_0_mount_rpy",
+    "camera_0_fx",
+    "camera_0_fy",
+    "camera_0_cx",
+    "camera_0_cy",
+    "camera_0_k1",
+    "camera_0_k2",
 )
 
 
@@ -623,6 +629,21 @@ def apply_profile_mount_overrides(kinematics: dict, raw_overrides: dict[str, str
     if c0_rpy_raw:
         crpy = _parse_finite_floats(c0_rpy_raw, 3, "camera_0_mount_rpy")
         normalized["camera_0_mount_rpy"] = f"{crpy[0]:.6f} {crpy[1]:.6f} {crpy[2]:.6f}"
+
+    for key, lo, hi in (
+        ("camera_0_fx", 10.0, 20000.0),
+        ("camera_0_fy", 10.0, 20000.0),
+        ("camera_0_cx", 0.0, 10000.0),
+        ("camera_0_cy", 0.0, 10000.0),
+        ("camera_0_k1", -5.0, 5.0),
+        ("camera_0_k2", -5.0, 5.0),
+    ):
+        raw_v = str(raw_overrides.get(key, "") or "").strip()
+        if raw_v:
+            fv = _parse_finite_floats(raw_v, 1, key)[0]
+            if not (lo <= fv <= hi):
+                raise RuntimeError(f"invalid {key}={fv}: expected in [{lo}, {hi}]")
+            normalized[key] = f"{fv:.6f}"
 
     return normalized
 

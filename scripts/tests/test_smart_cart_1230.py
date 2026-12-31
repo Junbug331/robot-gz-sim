@@ -69,11 +69,24 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
         # Existing standard baseline must NOT contain 12-30 overrides
         std_tc = presets["standard"]["robot_overrides"].get("trolley_cart") or {}
         self.assertNotIn("lidar_floor_tilt_rad", std_tc)
+        self.assertNotIn("lidar_glass_specular_r0_m", std_tc)
+        self.assertNotIn("lidar_glass_specular_r0_m", sc)
         self.assertNotIn("camera1_rate_min_hz", std_tc)
         self.assertNotIn("camera_0_ir_background_gain", std_tc)
         self.assertNotIn("camera_0_ir_glare_bloom_strength", std_tc)
         self.assertNotIn("effective_wheelbase_scale", std_tc)
         self.assertNotIn("cmd_delay_s", std_tc)
+        # Opt-in smart_cart_1231 preset carries measured KumKang 2F glass specular reflection
+        self.assertIn("smart_cart_1231", presets)
+        sc31 = presets["smart_cart_1231"]["robot_overrides"]["trolley_cart"]
+        self.assertAlmostEqual(float(sc31["lidar_glass_specular_r0_m"]), 1.30, places=3)
+        self.assertAlmostEqual(float(sc31["lidar_glass_specular_sigma_deg"]), 17.0, places=2)
+        self.assertAlmostEqual(float(sc31["lidar_glass_specular_threshold_std"]), 0.20, places=4)
+        self.assertAlmostEqual(float(sc31["lidar_glass_specular_thru_dropout"]), 0.80, places=3)
+        self.assertAlmostEqual(float(sc31["lidar_glass_specular_peak_intensity"]), 185.0, places=1)
+        self.assertAlmostEqual(float(sc31["camera_0_clip_near_m"]), 0.25, places=3)
+        self.assertAlmostEqual(float(sc31["cmd_delay_s"]), 0.055, places=4)
+        self.assertAlmostEqual(float(sc31["effective_wheelbase_scale"]), 1.058, places=4)
 
     def test_smart_cart_1230_launch_wiring_forwards_imu_camera0_and_demo_floor_params(self) -> None:
         import contextlib
@@ -200,7 +213,7 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
                 self.assertAlmostEqual(bp_sc["camera0_extra_latency_min_s"], 0.012, places=4)
                 self.assertAlmostEqual(bp_sc["camera0_extra_latency_max_s"], 0.020, places=4)
 
-                # Standard preset must NOT leak any smart_cart_1230 xacro args.
+                # Standard preset must NOT leak any smart_cart_1230/1231 xacro args.
                 act_std = lmod._build_robot_nodes(_ctx("standard"))
                 toks_std = _xacro_toks(act_std)
                 for forbidden_key in (
@@ -210,8 +223,25 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
                     "cmd_delay_s",
                     "vel_filter_tau_s",
                     "drive_wheel_mu1",
+                    "lidar_glass_specular_r0_m",
                 ):
                     self.assertFalse(any(t.startswith(f"{forbidden_key}:=") for t in toks_std), f"standard leaked {forbidden_key}")
+                self.assertFalse(any(t.startswith("lidar_glass_specular_r0_m:=") for t in toks_sc))
+
+                # Opt-in smart_cart_1231 preset forwards measured glass specular, camera_0, and 12-31 drivetrain args.
+                act_sc31 = lmod._build_robot_nodes(_ctx("smart_cart_1231"))
+                toks_sc31 = _xacro_toks(act_sc31)
+                for exp_tok in (
+                    "lidar_glass_specular_r0_m:=1.30",
+                    "lidar_glass_specular_sigma_deg:=17.0",
+                    "lidar_glass_specular_threshold_std:=0.20",
+                    "lidar_glass_specular_thru_dropout:=0.80",
+                    "lidar_glass_specular_peak_intensity:=185.0",
+                    "camera_0_clip_near_m:=0.25",
+                    "cmd_delay_s:=0.055",
+                    "effective_wheelbase_scale:=1.058",
+                ):
+                    self.assertIn(exp_tok, toks_sc31)
         finally:
             for n, orig in saved.items():
                 if orig is None:
@@ -223,7 +253,8 @@ class Batch2SmartCartAndSlam1230Tests(unittest.TestCase):
         expected_xyz = [0.409627, 0.050000, 0.168602]
         xacro = (REPO_ROOT / "models" / "trolley_cart" / "trolley_cart.urdf.xacro").read_text(encoding="utf-8")
         self.assertIn('name="camera_0_mount_xyz" default="0.409627 0.050000 0.168602"', xacro)
-        self.assertIn('clip_near="0.05"', xacro)
+        self.assertIn('name="camera_0_clip_near_m" default="0.05"', xacro)
+        self.assertIn('clip_near="$(arg camera_0_clip_near_m)"', xacro)
         self.assertIn("libBodyDisturbancePlugin.so", xacro)
 
         myaml = yaml.safe_load((REPO_ROOT / "models" / "trolley_cart" / "model.yaml").read_text(encoding="utf-8"))

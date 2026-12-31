@@ -70,6 +70,11 @@
   <xacro:arg name="lidar_floor_range_noise_m" default="0.032"/>
   <xacro:arg name="lidar_floor_min_bearing_deg" default="-178.5"/>
   <xacro:arg name="lidar_floor_max_bearing_deg" default="-157.5"/>
+  <xacro:arg name="lidar_glass_specular_r0_m" default="0.0"/>
+  <xacro:arg name="lidar_glass_specular_sigma_deg" default="17.0"/>
+  <xacro:arg name="lidar_glass_specular_threshold_std" default="0.20"/>
+  <xacro:arg name="lidar_glass_specular_thru_dropout" default="0.80"/>
+  <xacro:arg name="lidar_glass_specular_peak_intensity" default="185.0"/>
   <xacro:arg name="wheel_state_rate_hz" default="50.0"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
@@ -91,6 +96,7 @@
   <xacro:arg name="camera_0_ir_glare_bloom_strength" default="0.0"/>
   <xacro:arg name="camera_0_ir_glare_bloom_radius_px" default="48.0"/>
   <xacro:arg name="camera_0_ir_glare_bloom_threshold" default="160"/>
+  <xacro:arg name="camera_0_clip_near_m" default="0.05"/>
   <xacro:arg name="camera_4_ae_awb_config" default=""/>
   <xacro:arg name="camera_4_lens" default="default"/>
   <xacro:arg name="camera_4_tilt_deg" default=""/>
@@ -138,6 +144,12 @@
   <xacro:arg name="lidar_0_mount_yaw_rad" default="-1.564128"/>
   <xacro:arg name="camera_0_mount_xyz" default="0.409627 0.050000 0.168602"/>
   <xacro:arg name="camera_0_mount_rpy" default="0.047444 -0.877718 -0.056230"/>
+  <xacro:arg name="camera_0_fx" default="1355.851630"/>
+  <xacro:arg name="camera_0_fy" default="1357.700469"/>
+  <xacro:arg name="camera_0_cx" default="1015.200457"/>
+  <xacro:arg name="camera_0_cy" default="563.307101"/>
+  <xacro:arg name="camera_0_k1" default="-0.417129"/>
+  <xacro:arg name="camera_0_k2" default="0.144704"/>
   <xacro:arg name="imu_mount_rpy" default="-3.113311 0.035447 0.000501"/>
 
   <xacro:property name="wb" value="${float('$(arg wheel_base_m)')}"/>
@@ -408,19 +420,19 @@
           lens_model="standard"
           src_projection="rectilinear"
           src_hfov_rad="1.72"
-          fx="1355.851630"
-          fy="1357.700469"
-          cx="1015.200457"
-          cy="563.307101"
-          k1="-0.417129"
-          k2="0.144704"
+          fx="$(arg camera_0_fx)"
+          fy="$(arg camera_0_fy)"
+          cx="$(arg camera_0_cx)"
+          cy="$(arg camera_0_cy)"
+          k1="$(arg camera_0_k1)"
+          k2="$(arg camera_0_k2)"
           k3="0.0"
           k4="0.0"
           p1="0.0"
           p2="0.0"
           raw_cutoff_rad="1.20"
           env_texture_size="$(arg camera_env_texture_size)"
-          clip_near="0.05"
+          clip_near="$(arg camera_0_clip_near_m)"
           add_lens_visual="false"
           image_circle_radius_px="0.0"
           barrel_rim_outer_px="0.0"
@@ -668,6 +680,11 @@
         <floor_range_noise_m>$(arg lidar_floor_range_noise_m)</floor_range_noise_m>
         <floor_min_bearing_deg>$(arg lidar_floor_min_bearing_deg)</floor_min_bearing_deg>
         <floor_max_bearing_deg>$(arg lidar_floor_max_bearing_deg)</floor_max_bearing_deg>
+        <glass_specular_r0_m>$(arg lidar_glass_specular_r0_m)</glass_specular_r0_m>
+        <glass_specular_sigma_deg>$(arg lidar_glass_specular_sigma_deg)</glass_specular_sigma_deg>
+        <glass_specular_threshold_std>$(arg lidar_glass_specular_threshold_std)</glass_specular_threshold_std>
+        <glass_specular_thru_dropout>$(arg lidar_glass_specular_thru_dropout)</glass_specular_thru_dropout>
+        <glass_specular_peak_intensity>$(arg lidar_glass_specular_peak_intensity)</glass_specular_peak_intensity>
         <low_remission_max_range_m>$(arg lidar_low_remission_max_range_m)</low_remission_max_range_m>
         <low_remission_pattern>dark|black|rubber|tire|mat</low_remission_pattern>
         <dropout_prob>${lidar_dropout_prob}</dropout_prob>

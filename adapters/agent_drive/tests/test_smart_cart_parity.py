@@ -199,7 +199,8 @@ class TestSmartCartParity(unittest.TestCase):
         )
         self.assertEqual(cam0_elem.attrib["xyz"], "$(arg camera_0_mount_xyz)")
         self.assertEqual(cam0_elem.attrib["rpy"], "$(arg camera_0_mount_rpy)")
-        self.assertAlmostEqual(float(cam0_elem.attrib.get("clip_near", "0.05")), 0.05, places=4)
+        self.assertEqual(cam0_elem.attrib["clip_near"], "$(arg camera_0_clip_near_m)")
+        self.assertAlmostEqual(float(xargs["camera_0_clip_near_m"]), 0.05, places=4)
 
         def _rpy_rot(r: float, p: float, y: float) -> list[list[float]]:
             cr, sr = math.cos(r), math.sin(r)
@@ -266,6 +267,12 @@ class TestSmartCartParity(unittest.TestCase):
         self.assertAlmostEqual(c0_rpy[0], 0.047444, places=5)
         self.assertAlmostEqual(c0_rpy[1], -0.877718, places=5)
         self.assertAlmostEqual(c0_rpy[2], -0.056230, places=5)
+        self.assertAlmostEqual(float(kv["camera_0_fx"]), 1355.851630, places=4)
+        self.assertAlmostEqual(float(kv["camera_0_fy"]), 1357.700469, places=4)
+        self.assertAlmostEqual(float(kv["camera_0_cx"]), 1015.200457, places=4)
+        self.assertAlmostEqual(float(kv["camera_0_cy"]), 563.307101, places=4)
+        self.assertAlmostEqual(float(kv["camera_0_k1"]), -0.417129, places=5)
+        self.assertAlmostEqual(float(kv["camera_0_k2"]), 0.144704, places=5)
 
         # 2. Non-trolley models return [] so they stay completely untouched.
         self.assertEqual(
