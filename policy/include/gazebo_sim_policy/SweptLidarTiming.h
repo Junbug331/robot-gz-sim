@@ -119,6 +119,7 @@ struct SweptLidarNoiseConfig
     double   edge_spot_phasor_fg_far_lock      = 0.37; // Weak-echo rejection threshold [0, 0.5) once pulses separate
     double   edge_spot_phasor_cancel_drop_amp  = 0.14; // Destructive-cancellation amp_ratio below which beam drops to 0.0 [0, 0.5]
     double   edge_spot_phasor_iq_sigma         = 0.012; // Normalized I/Q phasor noise std before atan2 [0, 0.25] (default 0.012)
+    bool     edge_spot_phasor_coarse_centroid_fallback = false; // When fg_frac < fg_near_lock, unwrap via energy centroid r_mean instead of binary rf (false = legacy)
     bool     edge_spot_motion_linear_s         = false; // Smooth rational innovation s_beam = m_ex / (1 + m_ex) (a_beam = sqrt(1 - s^2)) vs legacy a_beam = 1 - m
     double   edge_spot_beam_spatial_corr       = 0.0;   // Adjacent-beam spatial AR(1) corr [0, 0.999] for u_beam_fire (0 = legacy white noise)
     double   edge_spot_val_beam_spatial_corr   = -1.0;  // Adjacent-beam spatial AR(1) corr for u_beam_val (< 0 = reuse edge_spot_beam_spatial_corr; [0, 0.999])

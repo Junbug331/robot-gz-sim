@@ -344,8 +344,10 @@ inline void applyUnifiedPhasorEdgePass(const SweptLidarNoiseConfig &cfg,
                 }
 
                 const double    r_fine   = rn + (P / kTwoPi) * std::atan2(im, re);
-                const double    r_lead   = (fg_frac >= fg_near) ? rn : rf;
                 const double    r_mean   = fg_frac * rn + (1.0 - fg_frac) * rf;
+                const double    r_lead   = (fg_frac >= fg_near)
+                                               ? rn
+                                               : (cfg.edge_spot_phasor_coarse_centroid_fallback ? r_mean : rf);
                 const double    r_coarse = w_ov * r_lead + (1.0 - w_ov) * r_mean;
                 const long long k_turn   = std::max<long long>(0LL, std::llround((r_coarse - r_fine) / P));
                 const double    cand_r =

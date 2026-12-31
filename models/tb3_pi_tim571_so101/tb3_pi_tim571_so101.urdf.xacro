@@ -100,6 +100,7 @@
   <xacro:arg name="lidar_edge_spot_phasor_fg_near_lock" default="0.25"/>
   <xacro:arg name="lidar_edge_spot_phasor_fg_far_lock" default="0.37"/>
   <xacro:arg name="lidar_edge_spot_phasor_cancel_drop_amp" default="0.14"/>
+  <xacro:arg name="lidar_edge_spot_phasor_coarse_centroid_fallback" default="false"/>
   <xacro:arg name="lidar_edge_spot_motion_linear_s" default="false"/>
   <xacro:arg name="lidar_edge_spot_beam_spatial_corr" default="0.0"/>
   <xacro:arg name="lidar_edge_spot_val_beam_spatial_corr" default="-1.0"/>
@@ -867,6 +868,7 @@
         <edge_spot_phasor_fg_near_lock>$(arg lidar_edge_spot_phasor_fg_near_lock)</edge_spot_phasor_fg_near_lock>
         <edge_spot_phasor_fg_far_lock>$(arg lidar_edge_spot_phasor_fg_far_lock)</edge_spot_phasor_fg_far_lock>
         <edge_spot_phasor_cancel_drop_amp>$(arg lidar_edge_spot_phasor_cancel_drop_amp)</edge_spot_phasor_cancel_drop_amp>
+        <edge_spot_phasor_coarse_centroid_fallback>$(arg lidar_edge_spot_phasor_coarse_centroid_fallback)</edge_spot_phasor_coarse_centroid_fallback>
         <edge_spot_motion_linear_s>$(arg lidar_edge_spot_motion_linear_s)</edge_spot_motion_linear_s>
         <edge_spot_beam_spatial_corr>$(arg lidar_edge_spot_beam_spatial_corr)</edge_spot_beam_spatial_corr>
         <edge_spot_val_beam_spatial_corr>$(arg lidar_edge_spot_val_beam_spatial_corr)</edge_spot_val_beam_spatial_corr>

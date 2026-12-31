@@ -182,16 +182,24 @@ presets:
         # Unified symmetric-spot CW-AM + coarse-turn unwrap law & spatio-temporal motion decorrelation:
         # - AGC-flat range exponent p=0.11 and refl_log_std=0.35 match real TiM571 I_near/I_far
         #   and reproduce both SHORT and BETWEEN edge mixes across all six gap bands.
+        # - Exact equal-echo coarse lock (fg_near_lock=0.50: w_fg >= w_bg => Re(z) >= 0) bounds
+        #   SHORT pull mathematically to <= P/4 = 0.401 m (~0.39 m after cancel_drop_amp=0.14),
+        #   independent of surface range and gap, eliminating unphysical 0.45..0.80 m deep pulls.
+        #   Coarse centroid fallback (r_mean when fg_frac < 0.50) preserves k=1 BETWEEN unwraps in
+        #   2.12..2.65 m, and pulse overlap 2.66 m (width 0.12 m) cures the 2.65..3.21 m SHORT excess.
         # - edge_spot_motion_linear_s=true uses smooth rational s_beam=m_ex/(1+m_ex) with 12 mm/s
         #   deadband, paired with at-rest FIT spatial AR(1) correlations (0.69 adjacent SHORT,
         #   0.97 smooth-surface log-remission; zero driving-row fit) to curb driving wander without
         #   overshooting crawl or 0.075 m/s approach speeds.
-        # - Known limits (no per-band or speed-band hack added): (1) gap 2.65..3.21 m over-predicts
-        #   SHORT on holdout (24.7% vs 4.1% real holdout; 21.4% FIT) because pulse_overlap_m=2.85 m
-        #   keeps k=0 lock active across 2.65..2.85 m; (2) at rest, real TiM571 has a heavier upper
-        #   wander tail (holdout Q3 ~33 mm IQR vs ~7.7 mm); (3) driving 0.10..0.20 m/s reads
-        #   44/60 mm live corridor (38/48 mm real trajectory replay) vs 21/33 mm real holdout under
-        #   Tracker B because of the discontinuous near/far r_lead flip across the spot.
+        # - Known limits (stated openly; no fitted rate knob added):
+        #   (1) MILD SHORT RATE: this preset errs to the mild side in how OFTEN a SHORT reading
+        #       appears — on unseen holdout recordings, persistent short_near comes at ~0.012/end
+        #       vs 0.025/end real, and lone_both SHORT comes at ~2.2% vs 4.4..5.1% real (d3baa3a
+        #       7.7%). Rounds on this preset are kinder than the real scanner by roughly half in
+        #       rate, while right in depth (<= P/4 = 0.401 m vs real single-beam max 0.46 m), so
+        #       pass results here are a floor, not a proof.
+        #   (2) At rest, real TiM571 has a heavier upper wander tail (holdout Q3 ~33 mm IQR vs ~7 mm).
+        #   (3) Driving 0.10..0.20 m/s broadside edges still carry small near/far flip wander (~25..30 mm).
         lidar_edge_spot_range_power: "0.11"
         lidar_edge_spot_refl_log_mean: "0.0"
         lidar_edge_spot_refl_log_std: "0.35"
@@ -199,11 +207,12 @@ presets:
         lidar_edge_spot_phasor_phase_offset_rad: "0.0"
         lidar_edge_spot_phasor_mark_rssi_mean: "12300.0"
         lidar_edge_spot_phasor_mark_rssi_std: "900.0"
-        lidar_edge_spot_phasor_coarse_overlap_m: "2.85"
-        lidar_edge_spot_phasor_coarse_width_m: "0.25"
-        lidar_edge_spot_phasor_fg_near_lock: "0.25"
+        lidar_edge_spot_phasor_coarse_overlap_m: "2.66"
+        lidar_edge_spot_phasor_coarse_width_m: "0.12"
+        lidar_edge_spot_phasor_fg_near_lock: "0.50"
         lidar_edge_spot_phasor_fg_far_lock: "0.37"
         lidar_edge_spot_phasor_cancel_drop_amp: "0.14"
+        lidar_edge_spot_phasor_coarse_centroid_fallback: "true"
         lidar_edge_spot_motion_linear_s: "true"
         lidar_edge_spot_beam_spatial_corr: "0.69"
         lidar_edge_spot_val_beam_spatial_corr: "0.97"

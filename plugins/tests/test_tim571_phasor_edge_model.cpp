@@ -917,5 +917,67 @@ TEST(Tim571PhasorEdgeModelTest, Lifter1231Eliminates287mFalseShortAndHits2445mMa
     EXPECT_GE(best_duty, 90.0);
 }
 
+TEST(Tim571PhasorEdgeModelTest, EqualEchoCoarseLockBoundsPullToQuarterPeriodAndPreservesBetween)
+{
+    auto cfg = makeTim571UnifiedCfg();
+    cfg.edge_spot_phasor_coarse_overlap_m         = 2.66;
+    cfg.edge_spot_phasor_coarse_width_m           = 0.12;
+    cfg.edge_spot_phasor_fg_near_lock             = 0.50;
+    cfg.edge_spot_phasor_coarse_centroid_fallback = true;
+    cfg.edge_spot_beam_spatial_corr               = 0.69;
+    cfg.edge_spot_val_beam_spatial_corr           = 0.97;
+
+    // 1. Cabinet at rn = 0.93 m across all critical gaps (0.82..0.98 and 2.45..2.87 m):
+    //    equal-echo lock (Re(z) >= 0) bounds SHORT pull to <= P/4 + noise (< 0.43 m) -> 0 readings < 0.50 m.
+    const double gaps[] = {0.82, 0.88, 0.92, 0.98, 1.20, 2.45, 2.50, 2.60, 2.75, 2.87};
+    double       max_pull = 0.0;
+    int          lt05_cnt = 0;
+    for (double gap : gaps)
+    {
+        for (uint32_t s = 0u; s < 150u; ++s)
+        {
+            std::mt19937        rng(61000u + static_cast<uint32_t>(gap * 100.0) * 500u + s);
+            FiniteSpotEdgeState st{};
+            std::vector<float>  r, iv;
+            makeStepScan(80u, 40u, 0.93f, static_cast<float>(gap), r, iv);
+            applyFiniteSpotEdgePass(cfg, kTim571StepRad, r, st, rng, &iv, 0.0, 0.0);
+            for (std::size_t j = 39u; j <= 43u; ++j)
+            {
+                if (r[j] > 0.05f && r[j] < 0.93f - 0.06f)
+                {
+                    max_pull = std::max(max_pull, 0.93 - static_cast<double>(r[j]));
+                    if (r[j] < 0.50f) ++lt05_cnt;
+                }
+            }
+        }
+    }
+    EXPECT_EQ(lt05_cnt, 0);
+    EXPECT_LE(max_pull, 0.43);
+
+    // 2. Centroid fallback (r_mean) preserves k=1 BETWEEN unwraps at 2.48 m compared to binary rf.
+    auto cfg_rf                                   = cfg;
+    cfg_rf.edge_spot_phasor_coarse_centroid_fallback = false;
+    int betw_rmean = 0, betw_rf = 0;
+    for (uint32_t s = 0u; s < 250u; ++s)
+    {
+        std::mt19937        rng1(71000u + s), rng2(71000u + s);
+        FiniteSpotEdgeState st1{}, st2{};
+        std::vector<float>  r1, i1, r2, i2;
+        makeStepScan(80u, 40u, 0.65f, 2.48f, r1, i1);
+        makeStepScan(80u, 40u, 0.65f, 2.48f, r2, i2);
+        applyFiniteSpotEdgePass(cfg, kTim571StepRad, r1, st1, rng1, &i1, 0.0, 0.0);
+        applyFiniteSpotEdgePass(cfg_rf, kTim571StepRad, r2, st2, rng2, &i2, 0.0, 0.0);
+        for (std::size_t j = 40u; j <= 42u; ++j)
+        {
+            if (r1[j] > 0.65f + 0.06f && r1[j] < 0.65f + 2.48f - 0.06f) { ++betw_rmean; break; }
+        }
+        for (std::size_t j = 40u; j <= 42u; ++j)
+        {
+            if (r2[j] > 0.65f + 0.06f && r2[j] < 0.65f + 2.48f - 0.06f) { ++betw_rf; break; }
+        }
+    }
+    EXPECT_GT(betw_rmean, betw_rf + 20);
+}
+
 }  // namespace
 }  // namespace gazebo_sim
