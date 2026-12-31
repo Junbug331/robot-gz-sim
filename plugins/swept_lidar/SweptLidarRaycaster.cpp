@@ -717,6 +717,9 @@ void parseSweptLidarNoiseFromSdf(const sdf::Element &sdf, double min_range_m, Sw
     if (sdf.HasElement("edge_spot_phasor_cancel_drop_amp"))
         noise_cfg.edge_spot_phasor_cancel_drop_amp =
             std::clamp(sdf.Get<double>("edge_spot_phasor_cancel_drop_amp"), 0.0, 0.5);
+    if (sdf.HasElement("edge_spot_phasor_iq_sigma"))
+        noise_cfg.edge_spot_phasor_iq_sigma =
+            std::clamp(sdf.Get<double>("edge_spot_phasor_iq_sigma"), 0.0, 0.25);
     if (sdf.HasElement("edge_spot_motion_linear_s"))
         noise_cfg.edge_spot_motion_linear_s = sdf.Get<bool>("edge_spot_motion_linear_s");
     if (sdf.HasElement("edge_spot_beam_spatial_corr"))

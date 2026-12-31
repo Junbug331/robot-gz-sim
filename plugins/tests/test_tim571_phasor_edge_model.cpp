@@ -845,10 +845,76 @@ TEST(Tim571PhasorEdgeModelTest, ValidationRejectsInvalidUnifiedPhasorBounds)
     bad = cfg;
     bad.edge_spot_val_beam_spatial_corr = 1.0;
     EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_phasor_iq_sigma = -0.001;
+    EXPECT_FALSE(bad.validate(err));
+    bad = cfg;
+    bad.edge_spot_phasor_iq_sigma = 0.30;
+    EXPECT_FALSE(bad.validate(err));
     // Negative edge_spot_val_beam_spatial_corr means reuse edge_spot_beam_spatial_corr and is valid.
     auto reuse_ok = cfg;
     reuse_ok.edge_spot_val_beam_spatial_corr = -1.0;
     EXPECT_TRUE(reuse_ok.validate(err)) << err;
+}
+
+TEST(Tim571PhasorEdgeModelTest, Lifter1231Eliminates287mFalseShortAndHits2445mMarkedPhase)
+{
+    auto cfg = makeTim571UnifiedCfg();
+    cfg.edge_spot_phasor_coarse_overlap_m = 2.66;
+    cfg.edge_spot_phasor_coarse_width_m   = 0.08;
+    cfg.edge_spot_phasor_cancel_drop_amp  = 0.03;
+    cfg.edge_spot_phasor_iq_sigma         = 0.003;
+    cfg.edge_spot_beam_spatial_corr       = 0.69;
+    cfg.edge_spot_val_beam_spatial_corr   = 0.97;
+
+    // 1. Condition (1): 2.87 m gap (F3_l 1.8*P) must have <= 1% unmarked SHORT across 120 edges.
+    int short_287 = 0, tot_287 = 0;
+    for (uint32_t seed = 8100u; seed < 8220u; ++seed)
+    {
+        std::mt19937        rng(seed);
+        FiniteSpotEdgeState st{};
+        for (int k = 0; k < 20; ++k)
+        {
+            std::vector<float> r, iv;
+            makeStepScan(80u, 40u, 0.43f, 2.87f, r, iv);
+            applyFiniteSpotEdgePass(cfg, kTim571StepRad, r, st, rng, &iv, 0.0, 0.0);
+            bool gs = false;
+            for (std::size_t j = 39u; j <= 42u; ++j)
+            {
+                if (r[j] > 0.05f && r[j] < 0.43f - 0.06f) gs = true;
+            }
+            if (gs) ++short_287;
+            ++tot_287;
+        }
+    }
+    EXPECT_LE(100.0 * short_287 / tot_287, 1.0);
+
+    // 2. Condition (2): 2.445 m gap (rn=0.684 m) has a standing beam phase reading 0.35..0.41 m
+    //    short, bit-15 marked, in >= 90% of scans.
+    double best_duty = 0.0;
+    for (int iu = 0; iu < 160; ++iu)
+    {
+        const double        uf = -0.5 + 2.5 * static_cast<double>(iu) / 159.0;
+        std::mt19937        rng(9000u + static_cast<uint32_t>(iu));
+        FiniteSpotEdgeState st{};
+        std::vector<float>  r0, i0;
+        makeStepScan(80u, 40u, 0.684f, 2.445f, r0, i0);
+        applyFiniteSpotEdgePass(cfg, kTim571StepRad, r0, st, rng, &i0, 0.0, 0.0);
+        // Pin standing edge phase uf and nominal remission uv=0 at beam 41 (j1 = edge + 1).
+        st.u_beam_fire[41] = static_cast<float>(uf);
+        st.u_beam_val[41]  = 0.0f;
+        int hits = 0;
+        for (int k = 0; k < 120; ++k)
+        {
+            std::vector<float> r, iv;
+            makeStepScan(80u, 40u, 0.684f, 2.445f, r, iv);
+            applyFiniteSpotEdgePass(cfg, kTim571StepRad, r, st, rng, &iv, 0.0, 0.0);
+            const double pull_m = 0.684 - static_cast<double>(r[41]);
+            if (r[41] > 0.05f && iv[41] >= 32768.0f && pull_m >= 0.35 && pull_m <= 0.41) ++hits;
+        }
+        best_duty = std::max(best_duty, 100.0 * static_cast<double>(hits) / 120.0);
+    }
+    EXPECT_GE(best_duty, 90.0);
 }
 
 }  // namespace

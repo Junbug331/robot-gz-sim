@@ -189,8 +189,9 @@ presets:
         # - Known limits (no per-band or speed-band hack added): (1) gap 2.65..3.21 m over-predicts
         #   SHORT on holdout (24.7% vs 4.1% real holdout; 21.4% FIT) because pulse_overlap_m=2.85 m
         #   keeps k=0 lock active across 2.65..2.85 m; (2) at rest, real TiM571 has a heavier upper
-        #   wander tail (holdout Q3 ~33 mm IQR vs ~7.7 mm); (3) at 0.15..0.24 m/s broadside sweeps
-        #   still show residual excess from the discontinuous r_lead coarse-turn step.
+        #   wander tail (holdout Q3 ~33 mm IQR vs ~7.7 mm); (3) driving 0.10..0.20 m/s reads
+        #   44/60 mm live corridor (38/48 mm real trajectory replay) vs 21/33 mm real holdout under
+        #   Tracker B because of the discontinuous near/far r_lead flip across the spot.
         lidar_edge_spot_range_power: "0.11"
         lidar_edge_spot_refl_log_mean: "0.0"
         lidar_edge_spot_refl_log_std: "0.35"
@@ -1050,6 +1051,153 @@ presets:
         lidar_edge_spot_phasor_phase_offset_rad: "0.0"
         lidar_edge_spot_phasor_mark_rssi_mean: "12300.0"
         lidar_edge_spot_phasor_mark_rssi_std: "900.0"
+        imu_accel_noise_std_mps2: "0.0052"
+        imu_gyro_noise_std_rad_s: "0.00050"
+        imu_gyro_bias_rw_std: "0.00018"
+        imu_gyro_bias_rw_bound_rad_s: "0.00140"
+        imu_gyro_bias_zupt_tau_s: "9.0"
+        imu_vib_accel_per_mps: "0.40"
+        imu_vib_accel_axis_scale: "0.58,0.31,1.00"
+        imu_vib_accel_ar1_rho: "0.15"
+        imu_vib_gyro_per_mps: "0.0098"
+        imu_vib_gyro_axis_scale: "0.92,1.05,0.40"
+        imu_vib_gyro_ar1_rho: "0.58"
+        imu_vib_lift_accel_mps2: "0.029"
+        imu_vib_lift_accel_axis_scale: "0.35,0.42,1.00"
+        imu_vib_lift_accel_ar1_rho: "-0.71"
+        imu_delivery_jitter_std_s: "0.00020"
+        wheel_yaw_rate_slip_quad: "0.05"
+        drive_axle_offset_x_m: "-0.0034"
+        drive_axle_offset_y_m: "0.012"
+        turn_slip_drift_m_per_rev: "0.010"
+        wheel_state_rate_hz: "50.0"
+        wheel_vel_filter_tau_s: "0.052"
+        wheel_async_dual_clock_hz: "50.0"
+        lidar_1_mount_offset_x_m: "0.0067"
+        lidar_1_mount_offset_y_m: "-0.0067"
+        lidar_1_mount_offset_yaw_rad: "0.0"
+
+  # Opt-in lifter 2026-12-31 realism preset (leaves lifter_rig_1230 and all earlier presets untouched).
+  # Carries all lifter_rig_1230 IMU, VESC, turning-point offset, turn slip, bracket offset, 1.61 m
+  # short-echo, dropout, multipath, and dual-LiDAR phase settings, replacing only the legacy phasor
+  # edge pass with the unified symmetric CW-AM + coarse-turn unwrap law and at-rest FIT spatial AR(1)
+  # beam correlation (0.69 adjacent SHORT, 0.97 smooth remission; zero driving-row fit).
+  # Physical pulse separation (coarse_overlap_m=2.66, width=0.08) eliminates 2.70..3.15 m (2.87 m)
+  # unmarked SHORT false holds (0.00%), while cancel_drop_amp=0.03 and iq_sigma=0.003 restore steady
+  # marked 0.35..0.41 m short returns at 2.445 m (>=90% scans at standing beam phase).
+  # KNOWN LIMITS (measured against unseen lifter holdout recordings):
+  #   1. Edge dropouts per band (real holdout 12-24..30 vs model): 0.30-0.80 m 5.3% vs 0.0%;
+  #      0.80-1.60 m 0.1% vs 5.6%; 1.60-2.12 m 0.2% vs 0.0%; 2.12-2.65 m 16.0% (19.7% 12-29PM..30)
+  #      vs 4.9%; 2.65-3.21 m 8.1% vs 0.0%; 3.21-6.50 m 0.3% vs 0.0%. Real edges fall silent more
+  #      often than this preset in 2.12-2.65 m, 2.65-3.21 m, and 0.30-0.80 m because cancel_drop_amp
+  #      is lowered to 0.03 to retain the 2.445 m marked hold.
+  #   2. Band 2.12-2.65 m standing SHORT share is ~19-21% vs 10.8% real holdout (BETWEEN ~44-52% vs 67%).
+  #   3. Driving 0.10-0.20 m/s broadside wheels read ~47/67 mm (~39/55 mm real replay) vs real 21/33 mm
+  #      under Tracker B due to the discontinuous near/far r_lead flip across the spot.
+  lifter_rig_1231:
+    lidar:
+      lidar_baseline_dropout_prob: "0.0003"
+      lidar_low_remission_dropout_prob: "0.02"
+      lidar_grazing_noise_scale_m: "0.002"
+      lidar_grazing_dropout_prob: "0.05"
+      lidar_edge_veiling_prob: "0.10"
+      lidar_edge_stray_prob: "0.015"
+      lidar_edge_stray_jump_m: "0.25"
+      lidar_edge_stray_offset_min_m: "0.13"
+      lidar_edge_stray_offset_max_m: "0.45"
+      lidar_multipath_behind_prob: "0.002"
+      lidar_multipath_behind_min_m: "0.60"
+      lidar_multipath_behind_max_m: "2.60"
+      lidar_multipath_intensity_scale: "0.72"
+      lidar_period_jitter_std_s: "0.00025"
+      lidar_beam_angle_jitter_rad: "0.00087"
+      lidar_physical_intensity_scaling: "true"
+    imu:
+      imu_accel_quant_mps2: "0.004789"
+      imu_gyro_quant_rad_s: "0.0010653"
+      imu_accel_bias_init_std_mps2: "0.20"
+      imu_accel_bias_rw_std: "0.0005"
+      imu_gyro_bias_rw_std: "0.00016"
+      imu_accel_bias_rw_bound_mps2: "0.049"
+      imu_gyro_bias_rw_bound_rad_s: "0.00087"
+      imu_delivery_jitter_std_s: "0.00025"
+      imu_vib_accel_per_mps: "0.06"
+      imu_vib_gyro_per_mps: "0.006"
+      imu_vib_lift_accel_mps2: "0.05"
+    depth:
+      depth_realism_preset: "d435i_typical"
+      d455_subpixel_rms_px: "0.08"
+      d455_edge_dropout_prob: "0.15"
+      d455_edge_flying_pixel_prob: "0.03"
+      d455_edge_jump_m: "0.15"
+      d455_edge_noise_std_m: "0.015"
+      d455_glare_dropout_prob: "0.015"
+      d455_far_dropout_prob: "0.05"
+    robot_overrides:
+      lifter_amr:
+        lidar_normal_intensity: "11300.0"
+        lidar_low_remission_intensity: "2400.0"
+        lidar_intensity_range_atten_k: "0.0145"
+        lidar_heavy_tail_prob: "0.022"
+        lidar_baseline_dropout_prob: "0.0"
+        lidar_burst_dropout_prob: "0.0"
+        lidar_low_remission_dropout_prob: "0.0"
+        lidar_grazing_dropout_prob: "0.0"
+        lidar_signal_dropout_s0: "0.0115"
+        lidar_signal_dropout_r_sat_m: "3.0"
+        lidar_signal_dropout_slope: "1.85"
+        lidar_signal_dropout_spatial_corr: "0.70"
+        lidar_signal_dropout_rest_corr: "0.96"
+        lidar_period_jitter_std_s: "0.00082"
+        lidar_bounded_period_jitter: "true"
+        lidar_1_extra_phase_offset_ns: "9600000"
+        lidar_multipath_behind_prob: "0.0"
+        lidar_multipath_behind_range_table: "1.2:0.0,1.5:0.00012,4.0:0.00015,6.0:0.00045,7.8:0.00060,8.5:0.0028,14.5:0.0028,15.5:0.0005"
+        lidar_short_echo_offset_m: "1.610"
+        lidar_short_echo_offset_std_m: "0.006"
+        lidar_short_echo_unit_offset_std_m: "0.008"
+        lidar_short_echo_min_range_m: "2.75"
+        lidar_short_echo_diffuse_prob: "0.0038"
+        lidar_short_echo_specular_prob: "0.985"
+        lidar_short_echo_specular_half_deg: "1.12"
+        lidar_short_echo_specular_slope_deg: "0.14"
+        lidar_short_echo_specular_min_range_m: "3.80"
+        lidar_short_echo_specular_max_range_m: "6.20"
+        lidar_short_echo_spatial_corr: "0.86"
+        lidar_short_echo_temporal_corr: "0.82"
+        lidar_short_echo_intensity_scale: "1.075"
+        lidar_edge_spot_enabled: "true"
+        lidar_edge_spot_half_div_rad: "0.0045"
+        lidar_edge_spot_half_aperture_m: "0.0020"
+        lidar_edge_spot_jump_m: "0.25"
+        lidar_edge_spot_u_cutoff: "1.25"
+        lidar_edge_spot_peak_prob: "0.60"
+        lidar_edge_spot_sigma_u: "0.42"
+        lidar_edge_spot_beam_corr: "0.9999"
+        lidar_edge_spot_val_beam_corr: "0.99998"
+        lidar_edge_spot_beam_corr_ratio_mid: "0.0"
+        lidar_edge_spot_beam_corr_ratio_width: "0.20"
+        lidar_edge_spot_temporal_corr: "0.50"
+        lidar_edge_spot_val_temporal_corr: "0.40"
+        lidar_edge_spot_range_power: "0.11"
+        lidar_edge_spot_refl_log_mean: "0.0"
+        lidar_edge_spot_refl_log_std: "0.35"
+        lidar_edge_spot_short_motion_v_mps: "0.24"
+        lidar_edge_spot_short_motion_w_radps: "0.25"
+        lidar_edge_spot_stationary_prob_scale: "1.0"
+        lidar_edge_spot_phasor_period_m: "1.605"
+        lidar_edge_spot_phasor_phase_offset_rad: "0.0"
+        lidar_edge_spot_phasor_mark_rssi_mean: "12300.0"
+        lidar_edge_spot_phasor_mark_rssi_std: "900.0"
+        lidar_edge_spot_phasor_coarse_overlap_m: "2.66"
+        lidar_edge_spot_phasor_coarse_width_m: "0.08"
+        lidar_edge_spot_phasor_fg_near_lock: "0.25"
+        lidar_edge_spot_phasor_fg_far_lock: "0.37"
+        lidar_edge_spot_phasor_cancel_drop_amp: "0.03"
+        lidar_edge_spot_phasor_iq_sigma: "0.003"
+        lidar_edge_spot_motion_linear_s: "true"
+        lidar_edge_spot_beam_spatial_corr: "0.69"
+        lidar_edge_spot_val_beam_spatial_corr: "0.97"
         imu_accel_noise_std_mps2: "0.0052"
         imu_gyro_noise_std_rad_s: "0.00050"
         imu_gyro_bias_rw_std: "0.00018"

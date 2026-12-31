@@ -74,6 +74,15 @@
   <xacro:arg name="lidar_edge_spot_phasor_phase_offset_rad" default="0.55"/>
   <xacro:arg name="lidar_edge_spot_phasor_mark_rssi_mean" default="11500.0"/>
   <xacro:arg name="lidar_edge_spot_phasor_mark_rssi_std" default="1400.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_coarse_overlap_m" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_phasor_coarse_width_m" default="0.25"/>
+  <xacro:arg name="lidar_edge_spot_phasor_fg_near_lock" default="0.25"/>
+  <xacro:arg name="lidar_edge_spot_phasor_fg_far_lock" default="0.37"/>
+  <xacro:arg name="lidar_edge_spot_phasor_cancel_drop_amp" default="0.14"/>
+  <xacro:arg name="lidar_edge_spot_phasor_iq_sigma" default="0.012"/>
+  <xacro:arg name="lidar_edge_spot_motion_linear_s" default="false"/>
+  <xacro:arg name="lidar_edge_spot_beam_spatial_corr" default="0.0"/>
+  <xacro:arg name="lidar_edge_spot_val_beam_spatial_corr" default="-1.0"/>
   <xacro:arg name="lidar_multipath_behind_prob" default="0.0"/>
   <xacro:arg name="lidar_multipath_behind_range_table" default=""/>
   <xacro:arg name="lidar_multipath_behind_min_m" default="0.60"/>
@@ -798,6 +807,15 @@
         <edge_spot_phasor_phase_offset_rad>$(arg lidar_edge_spot_phasor_phase_offset_rad)</edge_spot_phasor_phase_offset_rad>
         <edge_spot_phasor_mark_rssi_mean>$(arg lidar_edge_spot_phasor_mark_rssi_mean)</edge_spot_phasor_mark_rssi_mean>
         <edge_spot_phasor_mark_rssi_std>$(arg lidar_edge_spot_phasor_mark_rssi_std)</edge_spot_phasor_mark_rssi_std>
+        <edge_spot_phasor_coarse_overlap_m>$(arg lidar_edge_spot_phasor_coarse_overlap_m)</edge_spot_phasor_coarse_overlap_m>
+        <edge_spot_phasor_coarse_width_m>$(arg lidar_edge_spot_phasor_coarse_width_m)</edge_spot_phasor_coarse_width_m>
+        <edge_spot_phasor_fg_near_lock>$(arg lidar_edge_spot_phasor_fg_near_lock)</edge_spot_phasor_fg_near_lock>
+        <edge_spot_phasor_fg_far_lock>$(arg lidar_edge_spot_phasor_fg_far_lock)</edge_spot_phasor_fg_far_lock>
+        <edge_spot_phasor_cancel_drop_amp>$(arg lidar_edge_spot_phasor_cancel_drop_amp)</edge_spot_phasor_cancel_drop_amp>
+        <edge_spot_phasor_iq_sigma>$(arg lidar_edge_spot_phasor_iq_sigma)</edge_spot_phasor_iq_sigma>
+        <edge_spot_motion_linear_s>$(arg lidar_edge_spot_motion_linear_s)</edge_spot_motion_linear_s>
+        <edge_spot_beam_spatial_corr>$(arg lidar_edge_spot_beam_spatial_corr)</edge_spot_beam_spatial_corr>
+        <edge_spot_val_beam_spatial_corr>$(arg lidar_edge_spot_val_beam_spatial_corr)</edge_spot_val_beam_spatial_corr>
         <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
         <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>
@@ -929,6 +947,15 @@
           <edge_spot_phasor_phase_offset_rad>$(arg lidar_edge_spot_phasor_phase_offset_rad)</edge_spot_phasor_phase_offset_rad>
           <edge_spot_phasor_mark_rssi_mean>$(arg lidar_edge_spot_phasor_mark_rssi_mean)</edge_spot_phasor_mark_rssi_mean>
           <edge_spot_phasor_mark_rssi_std>$(arg lidar_edge_spot_phasor_mark_rssi_std)</edge_spot_phasor_mark_rssi_std>
+          <edge_spot_phasor_coarse_overlap_m>$(arg lidar_edge_spot_phasor_coarse_overlap_m)</edge_spot_phasor_coarse_overlap_m>
+          <edge_spot_phasor_coarse_width_m>$(arg lidar_edge_spot_phasor_coarse_width_m)</edge_spot_phasor_coarse_width_m>
+          <edge_spot_phasor_fg_near_lock>$(arg lidar_edge_spot_phasor_fg_near_lock)</edge_spot_phasor_fg_near_lock>
+          <edge_spot_phasor_fg_far_lock>$(arg lidar_edge_spot_phasor_fg_far_lock)</edge_spot_phasor_fg_far_lock>
+          <edge_spot_phasor_cancel_drop_amp>$(arg lidar_edge_spot_phasor_cancel_drop_amp)</edge_spot_phasor_cancel_drop_amp>
+          <edge_spot_phasor_iq_sigma>$(arg lidar_edge_spot_phasor_iq_sigma)</edge_spot_phasor_iq_sigma>
+          <edge_spot_motion_linear_s>$(arg lidar_edge_spot_motion_linear_s)</edge_spot_motion_linear_s>
+          <edge_spot_beam_spatial_corr>$(arg lidar_edge_spot_beam_spatial_corr)</edge_spot_beam_spatial_corr>
+          <edge_spot_val_beam_spatial_corr>$(arg lidar_edge_spot_val_beam_spatial_corr)</edge_spot_val_beam_spatial_corr>
           <multipath_behind_prob>$(arg lidar_multipath_behind_prob)</multipath_behind_prob>
         <multipath_behind_range_table>$(arg lidar_multipath_behind_range_table)</multipath_behind_range_table>
           <multipath_behind_min_m>$(arg lidar_multipath_behind_min_m)</multipath_behind_min_m>

@@ -110,6 +110,49 @@ class TestLifterRig1230Contract(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
 
+    def test_lifter_rig_1231_opt_in_and_1230_untouched(self) -> None:
+        ov_1230 = rp.resolve_realism_overrides("lifter_rig_1230", "lifter_amr")
+        ov_1231 = rp.resolve_realism_overrides("lifter_rig_1231", "lifter_amr")
+        # lifter_rig_1230 stays free of unified coarse-turn / spatial / iq_sigma keys.
+        for k in (
+            "lidar_edge_spot_phasor_coarse_overlap_m",
+            "lidar_edge_spot_phasor_iq_sigma",
+            "lidar_edge_spot_motion_linear_s",
+            "lidar_edge_spot_beam_spatial_corr",
+            "lidar_edge_spot_val_beam_spatial_corr",
+        ):
+            self.assertNotIn(k, ov_1230)
+        # lifter_rig_1231 keeps all non-edge lifter_rig_1230 mechanics (axle offset, slip, bracket offset).
+        for k in ("drive_axle_offset_x_m", "drive_axle_offset_y_m", "turn_slip_drift_m_per_rev",
+                  "lidar_1_mount_offset_x_m", "lidar_1_mount_offset_y_m", "lidar_1_extra_phase_offset_ns"):
+            self.assertEqual(ov_1231[k], ov_1230[k])
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_coarse_overlap_m"]), 2.66, places=4)
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_coarse_width_m"]), 0.08, places=4)
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_cancel_drop_amp"]), 0.03, places=4)
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_phasor_iq_sigma"]), 0.003, places=5)
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_beam_spatial_corr"]), 0.69, places=4)
+        self.assertAlmostEqual(float(ov_1231["lidar_edge_spot_val_beam_spatial_corr"]), 0.97, places=4)
+        self.assertEqual(ov_1231["lidar_edge_spot_motion_linear_s"], "true")
+
+        # CLI launchers accept --realism lifter_rig_1231.
+        self.assertEqual(sim_launcher.REALISM_MAP.get("lifter_rig_1231"), "lifter_rig_1231")
+        args_sh = (REPO_ROOT / "scripts" / "lib" / "args.sh").read_text(encoding="utf-8")
+        self.assertIn("lifter_rig_1231", args_sh)
+        for fleet_path in sorted((REPO_ROOT / "adapters").glob("*/scripts/run_gazebo_fleet.sh")):
+            self.assertIn("lifter_rig_1231", fleet_path.read_text(encoding="utf-8"))
+
+        # lifter_amr.urdf.xacro declares safe defaults and emits tags for both lidar_0 and lidar_1.
+        xacro_text = (REPO_ROOT / "models" / "lifter_amr" / "lifter_amr.urdf.xacro").read_text(encoding="utf-8")
+        for tok in (
+            'name="lidar_edge_spot_phasor_coarse_overlap_m" default="0.0"',
+            'name="lidar_edge_spot_phasor_iq_sigma" default="0.012"',
+            'name="lidar_edge_spot_beam_spatial_corr" default="0.0"',
+        ):
+            self.assertIn(tok, xacro_text)
+        self.assertEqual(xacro_text.count("<edge_spot_phasor_coarse_overlap_m>"), 2)
+        self.assertEqual(xacro_text.count("<edge_spot_phasor_iq_sigma>"), 2)
+        self.assertEqual(xacro_text.count("<edge_spot_beam_spatial_corr>"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

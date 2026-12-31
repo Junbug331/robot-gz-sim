@@ -211,7 +211,7 @@ inline void applyUnifiedPhasorEdgePass(const SweptLidarNoiseConfig &cfg,
 
     constexpr double kInvSqrt2 = 0.70710678118654752440;
     constexpr double kTwoPi    = 6.28318530717958647692;
-    constexpr double kIqSigma  = 0.012;
+    const double     iq_sigma  = std::clamp(cfg.edge_spot_phasor_iq_sigma, 0.0, 0.25);
     const double     P         = cfg.edge_spot_phasor_period_m;
     const double     ov_mid    = cfg.edge_spot_phasor_coarse_overlap_m;
     const double     ov_w      = std::max(cfg.edge_spot_phasor_coarse_width_m, 1e-3);
@@ -328,8 +328,8 @@ inline void applyUnifiedPhasorEdgePass(const SweptLidarNoiseConfig &cfg,
                 }
 
                 const double dphi      = (kTwoPi / P) * gap + cfg.edge_spot_phasor_phase_offset_rad;
-                const double re        = w_fg + w_bg * std::cos(dphi) + kIqSigma * w_sum * norm(rng);
-                const double im        = w_bg * std::sin(dphi) + kIqSigma * w_sum * norm(rng);
+                const double re        = w_fg + w_bg * std::cos(dphi) + iq_sigma * w_sum * norm(rng);
+                const double im        = w_bg * std::sin(dphi) + iq_sigma * w_sum * norm(rng);
                 const double amp_ratio = std::hypot(re, im) / w_sum;
 
                 // Deep destructive cancellation drops the beam cleanly (0.0f range and intensity).

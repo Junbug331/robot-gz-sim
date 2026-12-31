@@ -66,6 +66,7 @@ REALISM_MAP: dict[str, str] = {
     "trolley_cart_corridor_1228": "trolley_cart_corridor_1228",
     "lifter_rig_1229": "lifter_rig_1229",
     "lifter_rig_1230": "lifter_rig_1230",
+    "lifter_rig_1231": "lifter_rig_1231",
     "smart_cart_1230": "smart_cart_1230",
     "smart_cart_nov_15hz": "smart_cart_nov_15hz",
 }
