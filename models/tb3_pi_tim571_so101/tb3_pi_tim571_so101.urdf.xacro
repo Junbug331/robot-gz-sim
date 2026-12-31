@@ -566,12 +566,7 @@
     <visual name="tim571_vendor_cad">
       <origin xyz="0 0 0" rpy="0 0 1.57079632679"/>
       <geometry><mesh filename="${common_mesh_root}/sick_tim571/sick_tim_5xx.stl"/></geometry>
-      <material name="tim571_housing_grey"><color rgba="0.78 0.80 0.82 1.0"/></material>
-    </visual>
-    <visual name="tim571_optic_hood_vis">
-      <origin xyz="0 0 0.002" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.0285" length="0.036"/></geometry>
-      <material name="tim571_hood_black"><color rgba="0.08 0.09 0.11 1.0"/></material>
+      <material name="tim571_housing_grey"><color rgba="0.68 0.70 0.72 1.0"/></material>
     </visual>
     <!-- Primitive DART colliders matching 60 x 60 x 86 mm TiM571 envelope (zero mesh collisions). -->
     <collision name="tim571_body_col">
