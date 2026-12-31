@@ -38,8 +38,12 @@
       d435_color_width:=640
       d435_color_height:=480
       d435_color_fps:=30
+      wrist_color_hfov_deg:='86.0'
       jaw_mu:=1.8
       arm_link_rgba:='1.0 0.82 0.12 1.0'
+      upper_arm_rgba:=''
+      enable_waveshare_box:=false
+      camera_cable:='none'
       wrist_cam_body_rgba:='0.82 0.84 0.87 1.0'
       wrist_cam_offset_xyz:=''
       wrist_cam_rpy:=''
@@ -64,6 +68,9 @@
     <xacro:property name="_so_en_grp" value="${str(enable_gripper).lower() == 'true'}"/>
     <xacro:property name="_so_arm_act" value="${(str(arm_actuated).lower() == 'true') if str(arm_actuated).strip() else _so_en_arm}"/>
     <xacro:property name="_so_grp_act" value="${(str(gripper_actuated).lower() == 'true') if str(gripper_actuated).strip() else _so_en_grp}"/>
+    <xacro:property name="_so_upper_rgba" value="${str(upper_arm_rgba).strip() if str(upper_arm_rgba).strip() else arm_link_rgba}"/>
+    <xacro:property name="_so_en_waveshare" value="${str(enable_waveshare_box).strip().lower() == 'true'}"/>
+    <xacro:property name="_so_cable_clipped" value="${str(camera_cable).strip().lower() == 'clipped'}"/>
     <xacro:property name="_so_init_deg" value="${[float(v) for v in str(arm_init_pos_deg).split()]}"/>
     <xacro:property name="_so_q0" value="${_so_init_deg[0] * pi / 180.0}"/>
     <xacro:property name="_so_q1" value="${_so_init_deg[1] * pi / 180.0}"/>
@@ -97,6 +104,23 @@
         <geometry><mesh filename="${so101_mesh_root}/waveshare_mounting_plate_so101_v2.stl"/></geometry>
         <material name="so101_3d_printed"/>
       </visual>
+      <xacro:if value="${_so_en_waveshare}">
+        <visual name="so101_waveshare_ctrl_box">
+          <origin xyz="-0.042 0.0 0.048" rpy="0 0 0"/>
+          <geometry><box size="0.016 0.036 0.044"/></geometry>
+          <material name="so101_waveshare_black"><color rgba="0.10 0.11 0.13 1.0"/></material>
+        </visual>
+        <visual name="so101_waveshare_pcb_window">
+          <origin xyz="-0.0505 0.0 0.056" rpy="0 0 0"/>
+          <geometry><box size="0.002 0.026 0.010"/></geometry>
+          <material name="so101_waveshare_pcb"><color rgba="0.45 0.16 0.12 1.0"/></material>
+        </visual>
+        <visual name="so101_waveshare_term_green">
+          <origin xyz="-0.044 0.0 0.024" rpy="0 0 0"/>
+          <geometry><box size="0.008 0.016 0.008"/></geometry>
+          <material name="so101_waveshare_green"><color rgba="0.14 0.56 0.24 1.0"/></material>
+        </visual>
+      </xacro:if>
       <collision name="arm_link_base_lower_col">
         <origin xyz="0.0168 0.0 0.00655" rpy="0 0 0"/>
         <geometry><box size="0.0956 0.1110 0.0179"/></geometry>
@@ -176,7 +200,12 @@
       <visual name="so101_upper_arm">
         <origin xyz="-0.065085 0.012 0.0182" rpy="3.14159265359 0 0"/>
         <geometry><mesh filename="${so101_mesh_root}/upper_arm_so101_v1.stl"/></geometry>
-        <material name="so101_3d_printed"/>
+        <xacro:if value="${_so_upper_rgba != arm_link_rgba}">
+          <material name="so101_upper_arm_mat"><color rgba="${_so_upper_rgba}"/></material>
+        </xacro:if>
+        <xacro:unless value="${_so_upper_rgba != arm_link_rgba}">
+          <material name="so101_3d_printed"/>
+        </xacro:unless>
       </visual>
       <collision name="arm_link_upper_elbow_col">
         <origin xyz="-0.11235 -0.0131 0.0182" rpy="0 0 0"/>
@@ -433,30 +462,32 @@
     <xacro:property name="_so_is_gemini_cam" value="${str(wrist_camera_model).strip().lower() in ('orbbec_gemini_336', 'gemini_336', 'gemini336')}"/>
     <xacro:property name="_so_ov_cam_xyz" value="${str(wrist_cam_offset_xyz).strip()}"/>
     <xacro:property name="_so_ov_cam_rpy" value="${str(wrist_cam_rpy).strip()}"/>
-    <!-- Side-arm gripper bracket (gemini336_side_arm, NOMINAL): bolted with 2 M2 screws to the +Y_gripper
-         side of gripper_link, extending laterally ~20 mm then angling ~27 deg along a dog-leg stalk
-         to a bottom-mounted L-cradle holding the Gemini 336 housing centered at (-0.006, +0.106, -0.012) m.
-         Camera looks inward along -Y_gripper and toward fingertips (-Z_gripper) at 60 deg from -Z_gripper
-         (optical axis hits gripper centerline y=0 at z=-73.2 mm, middle of the jaws, so when the arm reaches
-         out at wrist_roll=-90 deg the camera looks down 60 deg directly at the gripper and grasp zone). -->
-    <xacro:property name="_so_side_tilt" value="${1.0471975512 + float(wrist_d435_pitch_rad)}"/>
+    <!-- Side-arm gripper bracket (gemini336_side_arm): bolted with 2 M2 screws to the +Y_gripper
+         side of gripper_link, extending laterally ~18 mm then sweeping outward (+Y_gripper) along
+         a stepped dog-leg stalk to a rear U-cradle holding the Gemini 336 housing centered at
+         (-0.002, +0.114, 0.000) m (matching physical hand-eye calibration and CAD envelope).
+         Camera looks inward along -Y_gripper and toward fingertips (-Z_gripper) at 41.2 deg from
+         -Z_gripper (color optical center at (-0.013, +0.106, -0.009) m, optical ray crosses y=0 at
+         z=-130.3 mm just past the -98.1 mm fingertips, placing both jaws in lower-center of 640x480
+         with USB-C port on the -X_gripper / +Y_camera end). -->
+    <xacro:property name="_so_side_tilt" value="${0.7190756520 + float(wrist_d435_pitch_rad)}"/>
     <xacro:property name="_so_side_sin_t" value="${sin(_so_side_tilt)}"/>
     <xacro:property name="_so_side_cos_t" value="${cos(_so_side_tilt)}"/>
-    <xacro:property name="_so_side_cx" value="-0.006"/>
-    <xacro:property name="_so_side_cy" value="0.106"/>
-    <xacro:property name="_so_side_cz" value="-0.012"/>
+    <xacro:property name="_so_side_cx" value="-0.002"/>
+    <xacro:property name="_so_side_cy" value="0.114"/>
+    <xacro:property name="_so_side_cz" value="0.000"/>
     <xacro:property name="_so_side_cam_x" value="${_so_side_cx - (0.0250 if _so_is_gemini_cam else 0.0)}"/>
     <xacro:property name="_so_side_cam_y" value="${_so_side_cy - 0.0108 * _so_side_sin_t}"/>
     <xacro:property name="_so_side_cam_z" value="${_so_side_cz - 0.0108 * _so_side_cos_t}"/>
     <xacro:property name="_so_side_cam_xyz" value="${_so_ov_cam_xyz if _so_ov_cam_xyz else (str(_so_side_cam_x) + ' ' + str(_so_side_cam_y) + ' ' + str(_so_side_cam_z))}"/>
     <xacro:property name="_so_side_cam_rpy" value="${_so_ov_cam_rpy if _so_ov_cam_rpy else ('-3.14159265359 ' + str(1.57079632679 - _so_side_tilt) + ' -1.57079632679')}"/>
-    <xacro:property name="_so_side_bot_y" value="${_so_side_cy - 0.0155 * _so_side_cos_t}"/>
-    <xacro:property name="_so_side_bot_z" value="${_so_side_cz + 0.0155 * _so_side_sin_t}"/>
-    <xacro:property name="_so_side_bot_col_y" value="${_so_side_cy - 0.0168 * _so_side_cos_t}"/>
-    <xacro:property name="_so_side_bot_col_z" value="${_so_side_cz + 0.0168 * _so_side_sin_t}"/>
-    <xacro:property name="_so_side_back_y" value="${_so_side_cy + 0.0180 * _so_side_sin_t - 0.0055 * _so_side_cos_t}"/>
-    <xacro:property name="_so_side_back_z" value="${_so_side_cz + 0.0180 * _so_side_cos_t + 0.0055 * _so_side_sin_t}"/>
-    <xacro:property name="_so_side_dy" value="${_so_side_bot_y - 0.046}"/>
+    <xacro:property name="_so_side_bot_y" value="${_so_side_cy - 0.0155 * _so_side_cos_t + 0.003 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_bot_z" value="${_so_side_cz + 0.0155 * _so_side_sin_t + 0.003 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_bot_col_y" value="${_so_side_cy - 0.0168 * _so_side_cos_t + 0.003 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_bot_col_z" value="${_so_side_cz + 0.0168 * _so_side_sin_t + 0.003 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_back_y" value="${_so_side_cy + 0.0185 * _so_side_sin_t}"/>
+    <xacro:property name="_so_side_back_z" value="${_so_side_cz + 0.0185 * _so_side_cos_t}"/>
+    <xacro:property name="_so_side_dy" value="${_so_side_bot_y - 0.044}"/>
     <xacro:property name="_so_side_dz" value="${_so_side_bot_z + 0.025}"/>
     <xacro:property name="_so_side_stalk_len" value="${sqrt(_so_side_dy * _so_side_dy + _so_side_dz * _so_side_dz)}"/>
     <xacro:property name="_so_side_stalk_rx" value="${atan2(_so_side_dz, _so_side_dy)}"/>
@@ -556,6 +587,7 @@
           color_width="${d435_color_width}"
           color_height="${d435_color_height}"
           color_fps="${d435_color_fps}"
+          color_hfov_deg="${wrist_color_hfov_deg}"
           body_rgba="${wrist_cam_body_rgba}"
           color_distortion_k1="${color_distortion_k1}"
           color_distortion_k2="${color_distortion_k2}"
@@ -573,63 +605,69 @@
 
     <xacro:if value="${_so_is_side_arm}">
       <!-- Matte-black 3D-printed side-arm bracket bolted to the +Y_gripper housing face of gripper_link,
-           lumped rigidly into gripper_link (no preserveFixedJoint) for DART stability. -->
+           lumped rigidly into gripper_link (no preserveFixedJoint) for DART stability.
+           Combined bracket (0.017 kg) + wrist_rgbd_camera (0.129 kg) = 0.146 kg measured wrist assembly. -->
       <link name="wrist_camera_side_arm_link">
         <inertial>
-          <origin xyz="-0.006 0.072 0.002" rpy="0 0 0"/>
-          <mass value="0.028"/>
-          <inertia ixx="2.8e-5" ixy="0.0" ixz="0.0" iyy="1.2e-5" iyz="0.0" izz="2.6e-5"/>
+          <origin xyz="-0.002 0.078 -0.004" rpy="0 0 0"/>
+          <mass value="0.017"/>
+          <inertia ixx="2.2e-5" ixy="0.0" ixz="0.0" iyy="1.0e-5" iyz="0.0" izz="2.0e-5"/>
         </inertial>
         <visual name="wrist_camera_side_clamp_vis">
-          <origin xyz="-0.006 0.028 -0.025" rpy="0 0 0"/>
-          <geometry><box size="0.028 0.008 0.024"/></geometry>
+          <origin xyz="-0.002 0.028 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.026 0.008 0.024"/></geometry>
           <material name="so101_side_arm_black"><color rgba="0.14 0.15 0.17 1.0"/></material>
         </visual>
         <visual name="wrist_camera_side_bolt_a_vis">
-          <origin xyz="-0.012 0.0325 -0.025" rpy="1.57079632679 0 0"/>
+          <origin xyz="-0.008 0.0325 -0.025" rpy="1.57079632679 0 0"/>
           <geometry><cylinder radius="0.0022" length="0.002"/></geometry>
           <material name="so101_side_arm_bolt"><color rgba="0.82 0.84 0.87 1.0"/></material>
         </visual>
         <visual name="wrist_camera_side_bolt_b_vis">
-          <origin xyz="0.000 0.0325 -0.025" rpy="1.57079632679 0 0"/>
+          <origin xyz="0.004 0.0325 -0.025" rpy="1.57079632679 0 0"/>
           <geometry><cylinder radius="0.0022" length="0.002"/></geometry>
           <material name="so101_side_arm_bolt"/>
         </visual>
         <visual name="wrist_camera_side_inner_arm_vis">
-          <origin xyz="-0.006 0.039 -0.025" rpy="0 0 0"/>
-          <geometry><box size="0.018 0.018 0.012"/></geometry>
+          <origin xyz="-0.002 0.0385 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.018 0.016 0.014"/></geometry>
           <material name="so101_side_arm_black"/>
         </visual>
         <visual name="wrist_camera_side_stalk_vis">
-          <origin xyz="${_so_side_cx} ${0.5 * (0.046 + _so_side_bot_y)} ${0.5 * (-0.025 + _so_side_bot_z)}" rpy="${_so_side_stalk_rx} 0 0"/>
-          <geometry><box size="0.016 ${_so_side_stalk_len} 0.012"/></geometry>
+          <origin xyz="${_so_side_cx} ${0.5 * (0.044 + _so_side_bot_y)} ${0.5 * (-0.025 + _so_side_bot_z)}" rpy="${_so_side_stalk_rx} 0 0"/>
+          <geometry><box size="0.018 ${_so_side_stalk_len} 0.013"/></geometry>
           <material name="so101_side_arm_black"/>
+        </visual>
+        <visual name="wrist_camera_side_ziptie_vis">
+          <origin xyz="${_so_side_cx} ${0.35 * 0.044 + 0.65 * _so_side_bot_y} ${0.35 * (-0.025) + 0.65 * _so_side_bot_z}" rpy="${_so_side_stalk_rx} 0 0"/>
+          <geometry><box size="0.022 0.005 0.018"/></geometry>
+          <material name="so101_side_arm_ziptie"><color rgba="0.06 0.06 0.07 1.0"/></material>
         </visual>
         <visual name="wrist_camera_side_cradle_bot_vis">
           <origin xyz="${_so_side_cx} ${_so_side_bot_y} ${_so_side_bot_z}" rpy="-3.14159265359 ${1.57079632679 - _so_side_tilt} -1.57079632679"/>
-          <geometry><box size="0.030 0.056 0.006"/></geometry>
+          <geometry><box size="0.028 0.058 0.006"/></geometry>
           <material name="so101_side_arm_black"/>
         </visual>
         <visual name="wrist_camera_side_cradle_back_vis">
           <origin xyz="${_so_side_cx} ${_so_side_back_y} ${_so_side_back_z}" rpy="-3.14159265359 ${1.57079632679 - _so_side_tilt} -1.57079632679"/>
-          <geometry><box size="0.006 0.056 0.014"/></geometry>
+          <geometry><box size="0.006 0.060 0.024"/></geometry>
           <material name="so101_side_arm_black"/>
         </visual>
         <collision name="wrist_camera_side_clamp_col">
-          <origin xyz="-0.006 0.029 -0.025" rpy="0 0 0"/>
-          <geometry><box size="0.026 0.006 0.022"/></geometry>
+          <origin xyz="-0.002 0.029 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.024 0.006 0.022"/></geometry>
         </collision>
         <collision name="wrist_camera_side_inner_arm_col">
-          <origin xyz="-0.006 0.039 -0.025" rpy="0 0 0"/>
-          <geometry><box size="0.018 0.016 0.011"/></geometry>
+          <origin xyz="-0.002 0.0385 -0.025" rpy="0 0 0"/>
+          <geometry><box size="0.018 0.015 0.012"/></geometry>
         </collision>
         <collision name="wrist_camera_side_stalk_col">
-          <origin xyz="${_so_side_cx} ${0.5 * (0.048 + _so_side_bot_col_y) - 0.004} ${0.5 * (-0.025 + _so_side_bot_col_z)}" rpy="${_so_side_stalk_rx} 0 0"/>
-          <geometry><box size="0.016 ${max(0.015, _so_side_stalk_len - 0.020)} 0.010"/></geometry>
+          <origin xyz="${_so_side_cx} ${0.5 * (0.046 + _so_side_bot_col_y) - 0.003} ${0.5 * (-0.025 + _so_side_bot_col_z)}" rpy="${_so_side_stalk_rx} 0 0"/>
+          <geometry><box size="0.017 ${max(0.015, _so_side_stalk_len - 0.018)} 0.011"/></geometry>
         </collision>
         <collision name="wrist_camera_side_cradle_col">
           <origin xyz="${_so_side_cx} ${_so_side_bot_col_y} ${_so_side_bot_col_z}" rpy="-3.14159265359 ${1.57079632679 - _so_side_tilt} -1.57079632679"/>
-          <geometry><box size="0.024 0.052 0.005"/></geometry>
+          <geometry><box size="0.024 0.056 0.005"/></geometry>
         </collision>
       </link>
       <joint name="wrist_camera_side_arm_joint" type="fixed">
@@ -655,6 +693,7 @@
           color_width="${d435_color_width}"
           color_height="${d435_color_height}"
           color_fps="${d435_color_fps}"
+          color_hfov_deg="${wrist_color_hfov_deg}"
           body_rgba="${wrist_cam_body_rgba}"
           color_distortion_k1="${color_distortion_k1}"
           color_distortion_k2="${color_distortion_k2}"
@@ -690,6 +729,7 @@
           color_width="${d435_color_width}"
           color_height="${d435_color_height}"
           color_fps="${d435_color_fps}"
+          color_hfov_deg="${wrist_color_hfov_deg}"
           body_rgba="${wrist_cam_body_rgba}"
           color_distortion_k1="${color_distortion_k1}"
           color_distortion_k2="${color_distortion_k2}"
@@ -703,6 +743,126 @@
           ir_distortion_p1="${ir_distortion_p1}"
           ir_distortion_p2="${ir_distortion_p2}"
           ir_distortion_center="${ir_distortion_center}"/>
+    </xacro:if>
+
+    <xacro:if value="${_so_cable_clipped}">
+      <!-- Opt-in clipped camera USB-C cable (5 mm black) routed along each arm link with small
+           joint slack bends so it stays tucked inside the arm profile and out of the LiDAR plane.
+           collide_bitmask=0x00 keeps zero contact while remaining visible to camera and SweptLidarPlugin. -->
+      <link name="wrist_camera_cable_black_clip_gripper">
+        <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.004"/><inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></inertial>
+        <visual name="clip_cam_exit_vis">
+          <origin xyz="-0.052 0.114 0.000" rpy="0 1.57079632679 0"/>
+          <geometry><cylinder radius="0.0025" length="0.018"/></geometry>
+          <material name="so101_cable_black"><color rgba="0.05 0.05 0.06 1.0"/></material>
+        </visual>
+        <visual name="clip_cam_bend_vis">
+          <origin xyz="-0.028 0.106 0.004" rpy="0 1.40 -0.28"/>
+          <geometry><cylinder radius="0.0025" length="0.052"/></geometry>
+          <material name="so101_cable_black"/>
+        </visual>
+        <visual name="clip_stalk_run_vis">
+          <origin xyz="-0.002 0.074 -0.008" rpy="-1.05 0 0"/>
+          <geometry><cylinder radius="0.0025" length="0.074"/></geometry>
+          <material name="so101_cable_black"/>
+        </visual>
+        <collision>
+          <origin xyz="-0.002 0.074 -0.008" rpy="-1.05 0 0"/>
+          <geometry><cylinder radius="0.0025" length="0.074"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_cable_clip_gripper_j" type="fixed">
+        <parent link="gripper_link"/><child link="wrist_camera_cable_black_clip_gripper"/><origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+      <gazebo reference="wrist_camera_cable_clip_gripper_j"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+      <gazebo reference="wrist_camera_cable_black_clip_gripper">
+        <self_collide>false</self_collide>
+        <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+      </gazebo>
+
+      <link name="wrist_camera_cable_black_clip_wrist">
+        <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.004"/><inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></inertial>
+        <visual name="clip_wrist_run_vis">
+          <origin xyz="0.018 -0.026 0.024" rpy="1.57079632679 0 0"/>
+          <geometry><cylinder radius="0.0025" length="0.068"/></geometry>
+          <material name="so101_cable_black"/>
+        </visual>
+        <collision>
+          <origin xyz="0.018 -0.026 0.024" rpy="1.57079632679 0 0"/>
+          <geometry><cylinder radius="0.0025" length="0.068"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_cable_clip_wrist_j" type="fixed">
+        <parent link="wrist_link"/><child link="wrist_camera_cable_black_clip_wrist"/><origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+      <gazebo reference="wrist_camera_cable_clip_wrist_j"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+      <gazebo reference="wrist_camera_cable_black_clip_wrist">
+        <self_collide>false</self_collide>
+        <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+      </gazebo>
+
+      <link name="wrist_camera_cable_black_clip_lower">
+        <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.006"/><inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></inertial>
+        <visual name="clip_lower_run_vis">
+          <origin xyz="-0.068 -0.016 0.020" rpy="0 1.57079632679 0"/>
+          <geometry><cylinder radius="0.0025" length="0.132"/></geometry>
+          <material name="so101_cable_black"/>
+        </visual>
+        <collision>
+          <origin xyz="-0.068 -0.016 0.020" rpy="0 1.57079632679 0"/>
+          <geometry><cylinder radius="0.0025" length="0.132"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_cable_clip_lower_j" type="fixed">
+        <parent link="lower_arm_link"/><child link="wrist_camera_cable_black_clip_lower"/><origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+      <gazebo reference="wrist_camera_cable_clip_lower_j"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+      <gazebo reference="wrist_camera_cable_black_clip_lower">
+        <self_collide>false</self_collide>
+        <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+      </gazebo>
+
+      <link name="wrist_camera_cable_black_clip_upper">
+        <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.006"/><inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></inertial>
+        <visual name="clip_upper_run_vis">
+          <origin xyz="-0.058 -0.016 0.020" rpy="0 1.57079632679 0"/>
+          <geometry><cylinder radius="0.0025" length="0.118"/></geometry>
+          <material name="so101_cable_black"/>
+        </visual>
+        <collision>
+          <origin xyz="-0.058 -0.016 0.020" rpy="0 1.57079632679 0"/>
+          <geometry><cylinder radius="0.0025" length="0.118"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_cable_clip_upper_j" type="fixed">
+        <parent link="upper_arm_link"/><child link="wrist_camera_cable_black_clip_upper"/><origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+      <gazebo reference="wrist_camera_cable_clip_upper_j"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+      <gazebo reference="wrist_camera_cable_black_clip_upper">
+        <self_collide>false</self_collide>
+        <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+      </gazebo>
+
+      <link name="wrist_camera_cable_black_clip_base">
+        <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.004"/><inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></inertial>
+        <visual name="clip_base_drop_vis">
+          <origin xyz="-0.036 0.028 0.034" rpy="0.18 0 0"/>
+          <geometry><cylinder radius="0.0025" length="0.072"/></geometry>
+          <material name="so101_cable_black"/>
+        </visual>
+        <collision>
+          <origin xyz="-0.036 0.028 0.034" rpy="0.18 0 0"/>
+          <geometry><cylinder radius="0.0025" length="0.072"/></geometry>
+        </collision>
+      </link>
+      <joint name="wrist_camera_cable_clip_base_j" type="fixed">
+        <parent link="arm_base_link"/><child link="wrist_camera_cable_black_clip_base"/><origin xyz="0 0 0" rpy="0 0 0"/>
+      </joint>
+      <gazebo reference="wrist_camera_cable_clip_base_j"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+      <gazebo reference="wrist_camera_cable_black_clip_base">
+        <self_collide>false</self_collide>
+        <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+      </gazebo>
     </xacro:if>
 
     <xacro:if value="${_so_en_arm}">

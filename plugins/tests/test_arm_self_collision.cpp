@@ -139,6 +139,12 @@ TEST(ArmSelfCollisionGuardTest, Tb3Tim571SoArm101PosesClearAndFoldDetected)
         << "gemini_ready: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
     EXPECT_TRUE(guard.checkJointPositions(degVec({0, -86, 86, -86, 0}), res))
         << "photo_upright: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -85, 0, 70, 0}), res))
+        << "fold: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -85, 30, 70, 0}), res))
+        << "ready: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
+    EXPECT_TRUE(guard.checkJointPositions(degVec({0, -90, 0, 70, 0}), res))
+        << "carry_loaded: " << res.link_a << " <-> " << res.link_b << " d=" << res.min_clearance_m;
 
     // Folding forward down into the front TiM571/chassis must be detected.
     EXPECT_FALSE(guard.checkJointPositions(degVec({0, 85, 60, 30, 0}), res));

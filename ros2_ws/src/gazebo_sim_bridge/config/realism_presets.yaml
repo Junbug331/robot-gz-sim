@@ -229,6 +229,13 @@ presets:
         d455_edge_noise_std_m: "0.012"
         d455_glare_dropout_prob: "0.010"
         d455_far_dropout_prob: "0.03"
+        # Factory Orbbec Gemini 336 640x480 color Brown-Conrady distortion (model 4).
+        color_distortion_k1: "0.00871729"
+        color_distortion_k2: "-0.04967361"
+        color_distortion_k3: "0.03339719"
+        color_distortion_p1: "0.00049548"
+        color_distortion_p2: "0.00053866"
+        color_distortion_center: "0.504331 0.501393"
       arm_amr:
         arm_use_torque_control: "true"
 
@@ -342,6 +349,12 @@ presets:
         d455_edge_noise_std_m: "0.024"
         d455_glare_dropout_prob: "0.035"
         d455_far_dropout_prob: "0.08"
+        color_distortion_k1: "0.00871729"
+        color_distortion_k2: "-0.04967361"
+        color_distortion_k3: "0.03339719"
+        color_distortion_p1: "0.00049548"
+        color_distortion_p2: "0.00053866"
+        color_distortion_center: "0.504331 0.501393"
       arm_amr:
         arm_use_torque_control: "true"
 

@@ -136,6 +136,13 @@ gazebo_sim_add_plugin(CasterCantTorquePlugin
         gz-sim::gz-sim gz-plugin::register sdformat::sdformat
 )
 
+gazebo_sim_add_plugin(CameraCablePlugin
+    SOURCES camera_cable/CameraCablePlugin.cpp
+    LIBS
+        gazebo_sim_policy::gazebo_sim_policy
+        gz-sim::gz-sim gz-plugin::register gz-math::gz-math gz-common::gz-common sdformat::sdformat
+)
+
 gazebo_sim_add_plugin(ContactMonitorPlugin
     SOURCES contact_monitor/ContactMonitorPlugin.cpp
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/contact_monitor
@@ -165,6 +172,16 @@ if(BUILD_TESTING)
     )
     target_compile_options(test_watchdog_policy PRIVATE -Wall -Wextra -Werror=switch)
     add_test(NAME test_watchdog_policy COMMAND test_watchdog_policy)
+
+    add_executable(test_camera_cable
+        tests/test_camera_cable.cpp
+    )
+    target_link_libraries(test_camera_cable PRIVATE
+        gazebo_sim_policy::gazebo_sim_policy
+        GTest::gtest_main
+    )
+    target_compile_options(test_camera_cable PRIVATE -Wall -Wextra -Werror=switch)
+    add_test(NAME test_camera_cable COMMAND test_camera_cable)
 
     add_executable(test_arm_trajectory_policy
         tests/test_arm_trajectory_policy.cpp

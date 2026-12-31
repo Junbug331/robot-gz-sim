@@ -6,17 +6,19 @@ capabilities:
   has_arm: true
   has_gripper: true
   gpu_only_depth: true
-# NOMINAL hardware parameters (visual estimates from prototype photos until caliper-measured;
-# every item below is an overridable xacro/launch arg in tb3_pi_tim571_so101.urdf.xacro).
+# Measured & nominal hardware parameters (every item below is an overridable xacro/launch arg
+# in tb3_pi_tim571_so101.urdf.xacro).
 nominal_parameters:
-  pedestal_height_m: 0.080
-  arm_mount_xyz_m: [-0.135, 0.0, 0.181]
-  shoulder_pan_in_base_xyz_m: [-0.0962, 0.0, 0.2434]
-  lidar_mount_xyz_m: [0.042, 0.0, 0.166]
+  pedestal_height_m: 0.085
+  arm_mount_xyz_m: [-0.144, 0.0, 0.186]
+  shoulder_pan_in_base_xyz_m: [-0.1052, 0.0, 0.2484]
+  lidar_mount_xyz_m: [0.040, 0.0, 0.1635]
   lidar_mount_yaw_rad: -1.57079632679
   wrist_camera_mount: gemini336_side_arm
-  wrist_cam_offset_xyz_m: [-0.0310, 0.0966, -0.0174]
-  wrist_cam_rpy_rad: [-3.14159265359, 0.52359877560, -1.57079632679]
+  wrist_color_hfov_deg: auto
+  wrist_cam_offset_xyz_m: [-0.0270, 0.1069, -0.0081]
+  wrist_cam_rpy_rad: [-3.14159265359, 0.8517206748, -1.57079632679]
+  camera_cable: none
   gripper_joint_closed_rad: -0.174533
   gripper_joint_open_rad: 1.74533
   gripper_finger_length_m: 0.0981274
@@ -35,9 +37,9 @@ geometry:
   chassis_width_m: 0.306
   chassis_height_m: 0.189
 limits:
-  max_wheel_speed_rad_s: 7.88
+  max_wheel_speed_rad_s: 7.6814
   default_stop_decel_rad_s2: 25.0
-  max_watchdog_stop_s: 0.515
+  max_watchdog_stop_s: 0.507
 sensors:
   lidar_0:
     model: sick_tim571
@@ -53,13 +55,13 @@ sensors:
     range_noise_per_m: 0.0004
     range_bias_rw_std: 0.000018
     range_bias_corr_time_s: 1200.0
-    # NOMINAL: upright on top Waffle Plate front edge, SICK front (+Y_lidar, +90 deg) rotated
+    # Upright on top Waffle Plate front edge, SICK front (+Y_lidar, +90 deg) rotated
     # by -90 deg so the [-45, +225] deg scan covers [-135, +135] deg centered on +X_base.
-    mount_xyz_m: [0.042, 0.0, 0.166]
+    mount_xyz_m: [0.040, 0.0, 0.1635]
     mount_yaw_rad: -1.57079632679
   imu:
     model: opencr_icm20648
-    rate_hz: 48.3
+    rate_hz: 45.5
     stamp_latency_s: 0.010
     mount_xyz_m: [0.0, 0.0, 0.078]
     mount_rpy_rad: [0.0, 0.0, 0.0]
@@ -74,9 +76,10 @@ sensors:
     max_depth_m: 20.0
     rate_hz: 30.0
     mount_parent_link: gripper_link
-    # NOMINAL: gemini336_side_arm bracket on +Y_gripper side (housing center (-0.006, +0.106, -0.012) m, 60 deg inward tilt looking down at the gripper jaws).
-    mount_xyz_m: [-0.0310, 0.0966, -0.0174]
-    mount_rpy_rad: [-3.14159265359, 0.52359877560, -1.57079632679]
+    # gemini336_side_arm bracket on +Y_gripper side (housing center (-0.002, +0.114, 0.000) m,
+    # 41.2 deg inward tilt; color optical center at (-0.013, +0.106, -0.009) m).
+    mount_xyz_m: [-0.0270, 0.1069, -0.0081]
+    mount_rpy_rad: [-3.14159265359, 0.8517206748, -1.57079632679]
   camera_0:
     sensor_id: 0
     device_id: 0

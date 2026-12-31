@@ -14,19 +14,23 @@
   <xacro:include filename="../common/orbbec_gemini_336.urdf.xacro"/>
   <xacro:include filename="../common/so_arm101.urdf.xacro"/>
 
-  <!-- NOMINAL hardware geometry & mount overrides (update once caliper-measured on physical unit). -->
-  <xacro:arg name="pedestal_height_m" default="0.080"/>
+  <!-- Measured hardware geometry & mount overrides (every item remains overridable via launch args). -->
+  <xacro:arg name="pedestal_height_m" default="0.085"/>
   <xacro:arg name="arm_mount_xyz" default=""/>
-  <xacro:arg name="lidar_mount_xyz" default="0.042 0.0 0.166"/>
+  <xacro:arg name="lidar_mount_xyz" default="0.040 0.0 0.1635"/>
   <xacro:arg name="lidar_mount_yaw_rad" default="-1.57079632679"/>
   <xacro:arg name="wrist_camera_model" default="orbbec_gemini_336"/>
   <xacro:arg name="wrist_camera_mount" default="gemini336_side_arm"/>
+  <xacro:arg name="wrist_color_hfov_deg" default="auto"/>
   <xacro:arg name="wrist_d435_pitch_rad" default="0.0"/>
   <xacro:arg name="wrist_cam_offset_xyz" default=""/>
   <xacro:arg name="wrist_cam_rpy" default=""/>
   <xacro:arg name="gripper_joint_closed_rad" default="-0.174533"/>
   <xacro:arg name="gripper_joint_open_rad" default="1.74533"/>
   <xacro:arg name="gripper_finger_length_m" default="0.0981274"/>
+  <!-- Opt-in wrist camera USB-C cable: none (default), loose (no contact, LiDAR + camera visible),
+       loose_contact (physical DART chain that can push a 30 g bottle), or clipped (along arm links). -->
+  <xacro:arg name="camera_cable" default="none"/>
 
   <!-- Standard simulator / SICK TiM571 / arm / wheel / camera args. -->
   <xacro:arg name="lidar_backend" default="swept"/>
@@ -217,15 +221,17 @@
   <xacro:property name="deck_z" value="0.101"/>
   <xacro:property name="ped_h" value="${max(0.015, float('$(arg pedestal_height_m)'))}"/>
   <xacro:property name="_ov_arm_xyz" value="${str('$(arg arm_mount_xyz)').strip()}"/>
-  <xacro:property name="_arm_mount_xyz" value="${_ov_arm_xyz if _ov_arm_xyz else ('-0.135 0.0 ' + str(deck_z + ped_h))}"/>
+  <xacro:property name="_arm_mount_xyz" value="${_ov_arm_xyz if _ov_arm_xyz else ('-0.144 0.0 ' + str(deck_z + ped_h))}"/>
   <xacro:property name="lidar_be" value="${str('$(arg lidar_backend)').strip().lower()}"/>
   <xacro:property name="gpu_sub_rate_hz" value="${15.0 * max(1, int('$(arg gpu_lidar_sub_sweeps)'))}"/>
   <xacro:property name="lidar_std0" value="${float('$(arg lidar_noise_std_m)')}"/>
   <xacro:property name="lidar_noise_per_m" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.0004}"/>
   <xacro:property name="lidar_bias_rw" value="${0.0 if lidar_std0 &lt;= 0.0 else 0.000018}"/>
   <xacro:property name="eff_lidar_0_edge_spot" value="${'false' if lidar_std0 &lt;= 0.0 else ('true' if (str('$(arg lidar_0_edge_spot_enabled)').strip().lower() == 'true' or (str('$(arg lidar_0_edge_spot_enabled)').strip() == '' and str('$(arg lidar_edge_spot_enabled)').strip().lower() == 'true')) else 'false')}"/>
+  <xacro:property name="_cam_cable" value="${str('$(arg camera_cable)').strip().lower()}"/>
   <xacro:property name="_raw_occ_pat" value="${str('$(arg lidar_occlude_own_link_patterns)').strip()}"/>
-  <xacro:property name="_eff_occ_pat" value="${'' if _raw_occ_pat.lower() in ('none', 'off', 'false', '0') else (_raw_occ_pat if _raw_occ_pat else 'arm_pedestal|arm_base|shoulder_link|upper_arm|lower_arm|wrist|gripper|moving_jaw')}"/>
+  <xacro:property name="_default_occ_pat" value="${'arm_pedestal|arm_base|shoulder_link|upper_arm|lower_arm|wrist|gripper|moving_jaw' if _cam_cable == 'none' else 'arm_pedestal|arm_base|shoulder_link|upper_arm|lower_arm|wrist|gripper|moving_jaw|camera_cable'}"/>
+  <xacro:property name="_eff_occ_pat" value="${'' if _raw_occ_pat.lower() in ('none', 'off', 'false', '0') else (_raw_occ_pat if _raw_occ_pat else _default_occ_pat)}"/>
 
   <xacro:property name="zs" value="${str('$(arg zero_slip)').lower() == 'true'}"/>
   <xacro:property name="enc_ticks" value="${0 if zs else 4096}"/>
@@ -242,8 +248,8 @@
   <xacro:property name="col_h" value="${'$(arg camera_height)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_height)'}"/>
   <xacro:property name="col_fps" value="${'$(arg camera_fps)' if (str('$(arg enable_cameras)').lower() == 'true' and str('$(arg enable_front_d455_color)').lower() != 'true') else '$(arg d455_color_fps)'}"/>
   <xacro:property name="pose_key" value="${str('$(arg arm_init_pose)').strip().lower()}"/>
-  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -86 86 -82 0' if pose_key == 'photo_upright' else ('0 -15 40 -25 -90' if pose_key == 'gemini_ready' else '0 -35 35 0 0')))}"/>
-  <xacro:property name="grp_init_rad" value="${'-0.10' if pose_key == 'photo_upright' else '1.20'}"/>
+  <xacro:property name="so101_init_deg" value="${'0 -55 60 30 0' if pose_key == 'stowed' else ('0 35 -35 0 0' if pose_key == 'reach' else ('0 -86 86 -82 0' if pose_key == 'photo_upright' else ('0 -85 0 70 0' if pose_key == 'fold' else ('0 -85 30 70 0' if pose_key == 'ready' else ('0 -90 0 70 0' if pose_key == 'carry_loaded' else ('0 -15 40 -25 -90' if pose_key == 'gemini_ready' else '0 -35 35 0 0'))))))}"/>
+  <xacro:property name="grp_init_rad" value="${'-0.10' if pose_key in ('photo_upright', 'fold', 'ready', 'carry_loaded') else '1.20'}"/>
   <xacro:property name="arm_realism_key" value="${str('$(arg arm_realism_preset)').strip().lower()}"/>
   <xacro:property name="arm_calibrated" value="${arm_realism_key == 'calibrated'}"/>
   <xacro:property name="arm_sc_guard_on" value="${str('$(arg enable_self_collision_guard)').strip().lower() == 'true'}"/>
@@ -277,8 +283,8 @@
   <link name="base_link">
     <inertial>
       <origin xyz="-0.064 0.0 0.047" rpy="0 0 0"/>
-      <mass value="1.520"/>
-      <inertia ixx="0.0115" ixy="0.0" ixz="0.0" iyy="0.0118" iyz="0.0" izz="0.0190"/>
+      <mass value="1.800"/>
+      <inertia ixx="0.0136" ixy="0.0" ixz="0.0" iyy="0.0140" iyz="0.0" izz="0.0225"/>
     </inertial>
     <visual name="tb3_waffle_pi_chassis_vis">
       <origin xyz="-0.064 0 0.0101" rpy="0 0 0"/>
@@ -425,7 +431,7 @@
   <joint name="arm_pedestal_joint" type="fixed">
     <parent link="base_link"/>
     <child link="arm_pedestal_link"/>
-    <origin xyz="-0.120 0.0 ${deck_z}" rpy="0 0 0"/>
+    <origin xyz="-0.129 0.0 ${deck_z}" rpy="0 0 0"/>
   </joint>
   <gazebo reference="arm_pedestal_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
 
@@ -529,14 +535,14 @@
     <gazebo reference="rear_ballast_joint"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
   </xacro:if>
 
-  <!-- Stock OpenCR 1.0 onboard ICM-20648 IMU (48.3 Hz measured on physical Waffle Pi). -->
+  <!-- Stock OpenCR 1.0 onboard ICM-20648 IMU (45.5 Hz measured live on physical Waffle Pi). -->
   <xacro:opencr_imu
       parent="base_link"
       link_name="imu_link"
       joint_name="imu_joint"
       xyz="0.0 0.0 0.078"
       rpy="0 0 0"
-      update_rate="48.3"
+      update_rate="45.5"
       topic="${fleet_imu_raw_topic}"
       enable_sensor="true"/>
 
@@ -560,7 +566,12 @@
     <visual name="tim571_vendor_cad">
       <origin xyz="0 0 0" rpy="0 0 1.57079632679"/>
       <geometry><mesh filename="${common_mesh_root}/sick_tim571/sick_tim_5xx.stl"/></geometry>
-      <material name="tim571_housing_grey"><color rgba="0.68 0.70 0.72 1.0"/></material>
+      <material name="tim571_housing_grey"><color rgba="0.78 0.80 0.82 1.0"/></material>
+    </visual>
+    <visual name="tim571_optic_hood_vis">
+      <origin xyz="0 0 0.002" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0285" length="0.036"/></geometry>
+      <material name="tim571_hood_black"><color rgba="0.08 0.09 0.11 1.0"/></material>
     </visual>
     <!-- Primitive DART colliders matching 60 x 60 x 86 mm TiM571 envelope (zero mesh collisions). -->
     <collision name="tim571_body_col">
@@ -625,8 +636,12 @@
       d435_color_width="${col_w}"
       d435_color_height="${col_h}"
       d435_color_fps="${col_fps}"
+      wrist_color_hfov_deg="$(arg wrist_color_hfov_deg)"
       jaw_mu="$(arg so101_jaw_mu)"
       arm_link_rgba="0.16 0.17 0.19 1.0"
+      upper_arm_rgba="0.28 0.29 0.32 1.0"
+      enable_waveshare_box="true"
+      camera_cable="${_cam_cable}"
       wrist_cam_body_rgba="0.14 0.15 0.17 1.0"
       wrist_cam_offset_xyz="$(arg wrist_cam_offset_xyz)"
       wrist_cam_rpy="$(arg wrist_cam_rpy)"
@@ -722,6 +737,170 @@
     <gazebo reference="gripper"><implicitSpringDamper>true</implicitSpringDamper></gazebo>
   </xacro:if>
 
+  <!-- Opt-in wrist camera USB-C cable (default none: zero extra links/joints/plugins). -->
+  <xacro:if value="${_cam_cable == 'clipped'}">
+    <!-- Rear pedestal tunnel run to the rear-left SBC USB port (inside TiM571 rear blind sector). -->
+    <link name="wrist_camera_cable_black_clip_pedestal">
+      <inertial><origin xyz="0 0 0" rpy="0 0 0"/><mass value="0.005"/><inertia ixx="1e-6" ixy="0" ixz="0" iyy="1e-6" iyz="0" izz="1e-6"/></inertial>
+      <visual name="clip_pedestal_run_vis">
+        <origin xyz="-0.183 0.068 0.120" rpy="0.62 0.25 0"/>
+        <geometry><cylinder radius="0.0025" length="0.128"/></geometry>
+        <material name="tb3_cable_black"><color rgba="0.05 0.05 0.06 1.0"/></material>
+      </visual>
+      <collision>
+        <origin xyz="-0.183 0.068 0.120" rpy="0.62 0.25 0"/>
+        <geometry><cylinder radius="0.0025" length="0.128"/></geometry>
+      </collision>
+    </link>
+    <joint name="wrist_camera_cable_clip_pedestal_j" type="fixed">
+      <parent link="base_link"/><child link="wrist_camera_cable_black_clip_pedestal"/><origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="wrist_camera_cable_clip_pedestal_j"><preserveFixedJoint>true</preserveFixedJoint></gazebo>
+    <gazebo reference="wrist_camera_cable_black_clip_pedestal">
+      <self_collide>false</self_collide>
+      <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:macro name="tb3_cable_seg_chain" params="idx count parent_link joint_xyz seg_len mass_kg ixx_val damping_val friction_val no_contact">
+    <link name="wrist_camera_cable_black_yaw_${idx}">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="${0.0001 if no_contact else 0.004}"/>
+        <inertia ixx="${ixx_val if no_contact else 4e-5}" ixy="0" ixz="0" iyy="${ixx_val if no_contact else 4e-5}" iyz="0" izz="${ixx_val if no_contact else 4e-5}"/>
+      </inertial>
+    </link>
+    <joint name="camera_cable_yaw_${idx}" type="continuous">
+      <parent link="${parent_link}"/>
+      <child link="wrist_camera_cable_black_yaw_${idx}"/>
+      <origin xyz="${joint_xyz}" rpy="0 0 0"/>
+      <axis xyz="0 0 1"/>
+      <dynamics damping="${damping_val}" friction="${friction_val}"/>
+    </joint>
+    <gazebo reference="wrist_camera_cable_black_yaw_${idx}"><self_collide>false</self_collide></gazebo>
+
+    <link name="wrist_camera_cable_black_seg_${idx}">
+      <inertial>
+        <origin xyz="${0.5 * seg_len} 0 0" rpy="0 0 0"/>
+        <mass value="${mass_kg}"/>
+        <inertia ixx="${ixx_val}" ixy="0" ixz="0" iyy="${ixx_val}" iyz="0" izz="${ixx_val}"/>
+      </inertial>
+      <visual name="cable_seg_vis_${idx}">
+        <origin xyz="${0.5 * seg_len} 0 0" rpy="0 1.57079632679 0"/>
+        <geometry><cylinder radius="0.0025" length="${seg_len}"/></geometry>
+        <material name="tb3_cable_black"><color rgba="0.05 0.05 0.06 1.0"/></material>
+      </visual>
+      <visual name="cable_joint_vis_${idx}">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><sphere radius="0.0025"/></geometry>
+        <material name="tb3_cable_black"/>
+      </visual>
+      <!-- In loose_contact mode shorten each collision cylinder by 18 mm (9 mm end-gap at both
+           gimbal joints) so consecutive segments separated by 2 revolute joints never overlap
+           under model-wide DART self_collide=true while still colliding with bottles & floor. -->
+      <collision>
+        <origin xyz="${0.5 * seg_len} 0 0" rpy="0 1.57079632679 0"/>
+        <geometry><cylinder radius="0.0025" length="${seg_len if no_contact else max(0.02, float(seg_len) - 0.018)}"/></geometry>
+      </collision>
+    </link>
+    <joint name="camera_cable_pitch_${idx}" type="continuous">
+      <parent link="wrist_camera_cable_black_yaw_${idx}"/>
+      <child link="wrist_camera_cable_black_seg_${idx}"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+      <dynamics damping="${damping_val}" friction="${friction_val}"/>
+    </joint>
+    <gazebo reference="wrist_camera_cable_black_seg_${idx}">
+      <self_collide>false</self_collide>
+      <xacro:if value="${no_contact}">
+        <collision><surface><contact><collide_bitmask>0x00</collide_bitmask></contact></surface></collision>
+      </xacro:if>
+      <xacro:unless value="${no_contact}">
+        <mu1>0.45</mu1>
+        <mu2>0.45</mu2>
+        <kp>5000.0</kp>
+        <kd>25.0</kd>
+      </xacro:unless>
+    </gazebo>
+
+    <xacro:if value="${idx + 1 &lt; count}">
+      <xacro:tb3_cable_seg_chain
+          idx="${idx + 1}"
+          count="${count}"
+          parent_link="wrist_camera_cable_black_seg_${idx}"
+          joint_xyz="${seg_len} 0 0"
+          seg_len="${seg_len}"
+          mass_kg="${mass_kg}"
+          ixx_val="${ixx_val}"
+          damping_val="${damping_val}"
+          friction_val="${friction_val}"
+          no_contact="${no_contact}"/>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:if value="${_cam_cable == 'loose'}">
+    <xacro:tb3_cable_seg_chain
+        idx="0"
+        count="8"
+        parent_link="base_link"
+        joint_xyz="-0.195 0.105 0.065"
+        seg_len="0.115"
+        mass_kg="0.0001"
+        ixx_val="1e-7"
+        damping_val="0.0001"
+        friction_val="0.0"
+        no_contact="true"/>
+    <gazebo>
+      <plugin filename="libCameraCablePlugin.so" name="gazebo_sim::CameraCablePlugin">
+        <mode>loose</mode>
+        <base_link>base_link</base_link>
+        <camera_link>wrist_d435_link</camera_link>
+        <joint_prefix>camera_cable</joint_prefix>
+        <link_prefix>wrist_camera_cable_black_seg</link_prefix>
+        <num_segments>8</num_segments>
+        <seg_length_m>0.115</seg_length_m>
+        <anchor_in_base>-0.195 0.105 0.065</anchor_in_base>
+        <cam_port_in_camera>-0.011 0.025 0.0</cam_port_in_camera>
+        <cam_exit_dir_in_camera>0.0 1.0 0.0</cam_exit_dir_in_camera>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
+  <xacro:if value="${_cam_cable == 'loose_contact'}">
+    <!-- Start seg_0 24 mm clear of wrist_d435_col (ends at y=+0.020 m, real USB-C plug side) so
+         DART never detects initial camera-vs-seg_0 overlap. -->
+    <xacro:tb3_cable_seg_chain
+        idx="0"
+        count="6"
+        parent_link="wrist_d435_link"
+        joint_xyz="-0.011 0.044 0.0"
+        seg_len="0.105"
+        mass_kg="0.008"
+        ixx_val="8e-5"
+        damping_val="0.025"
+        friction_val="0.002"
+        no_contact="false"/>
+    <gazebo>
+      <plugin filename="libCameraCablePlugin.so" name="gazebo_sim::CameraCablePlugin">
+        <mode>loose_contact</mode>
+        <base_link>base_link</base_link>
+        <camera_link>wrist_d435_link</camera_link>
+        <joint_prefix>camera_cable</joint_prefix>
+        <link_prefix>wrist_camera_cable_black_seg</link_prefix>
+        <num_segments>6</num_segments>
+        <seg_length_m>0.105</seg_length_m>
+        <anchor_in_base>-0.195 0.105 0.065</anchor_in_base>
+        <cam_port_in_camera>-0.011 0.044 0.0</cam_port_in_camera>
+        <cam_exit_dir_in_camera>0.0 1.0 0.0</cam_exit_dir_in_camera>
+        <tether_rest_slack_m>0.28</tether_rest_slack_m>
+        <tether_stiffness_n_per_m>3.5</tether_stiffness_n_per_m>
+        <tether_damping_n_s_per_m>0.25</tether_damping_n_s_per_m>
+        <tether_max_force_n>0.35</tether_max_force_n>
+        <keepout_force_n>0.25</keepout_force_n>
+      </plugin>
+    </gazebo>
+  </xacro:if>
+
   <!-- Opt-in front bumper contact sensor (sits cleanly outside tb3_base_chassis_col x in [-0.197, +0.0775]). -->
   <xacro:bumper_contact
       name="front_bumper"
@@ -768,12 +947,12 @@
       </xacro:if>
       <wheel_radius_m>${wr}</wheel_radius_m>
       <wheel_separation_m>${wb}</wheel_separation_m>
-      <max_wheel_speed_rad_s>7.88</max_wheel_speed_rad_s>
+      <max_wheel_speed_rad_s>7.6814</max_wheel_speed_rad_s>
       <accel_limit_rad_s2>20.0</accel_limit_rad_s2>
       <decel_limit_rad_s2>25.0</decel_limit_rad_s2>
       <tau_motor_s>0.03</tau_motor_s>
       <deadband_rad_s>0.02</deadband_rad_s>
-      <bus_voltage_v>11.1</bus_voltage_v>
+      <bus_voltage_v>11.85</bus_voltage_v>
       <state_rate_hz>50.0</state_rate_hz>
       <default_watchdog_ms>$(arg watchdog_ms)</default_watchdog_ms>
       <unsafe_disable_watchdog_for_red_test>$(arg unsafe_disable_watchdog_for_red_test)</unsafe_disable_watchdog_for_red_test>

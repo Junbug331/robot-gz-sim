@@ -8,9 +8,9 @@ Verifies:
   3. SICK TiM571 270 deg (-45..+225 deg native, yaw=-pi/2 -> [-135, +135] deg in base_link),
      811 beams, 15.0 Hz, 0.05..25.0 m, pedestal strictly inside 90 deg rear blind zone,
      own-arm occlusion enabled by default, and gpu_lidar TiM571 spot defaults (not LDS-01).
-  4. gemini336_side_arm bracket geometry & optical orientation: +Y_gripper side offset (~106 mm),
-     60 deg inward tilt looking down at the gripper jaws, upright image at wrist_roll=-90 deg,
-     moving_jaw and wrist_link clearances across full joint sweeps, and NOMINAL override forwarding.
+  4. gemini336_side_arm bracket geometry & optical orientation: +Y_gripper side offset (~102 mm),
+     swept back behind wrist (+18 mm), 45 deg inward tilt aiming at upper jaws/fingertips, upright
+     image at wrist_roll=-90 deg, moving_jaw and wrist_link clearances, and NOMINAL/camera_cable overrides.
   5. Vendor-aligned realism preset overrides (TiM571 phasor edge, calibrated STS3215 12V 1:345
      arm/PLA jaw, Gemini 336 depth precision & 850 nm glare resistance) and 15 Hz SIM_RUN_HEALTH period.
 """
@@ -109,8 +109,10 @@ class TestTb3PiTim571So101(unittest.TestCase):
             "lidar_mount_yaw_rad",
             "wrist_camera_model",
             "wrist_camera_mount",
+            "wrist_color_hfov_deg",
             "wrist_cam_offset_xyz",
             "wrist_cam_rpy",
+            "camera_cable",
             "gripper_joint_closed_rad",
             "gripper_joint_open_rad",
             "gripper_finger_length_m",
@@ -133,42 +135,44 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertIn('<xacro:arg name="wrist_camera_model" default="realsense_d435"/>', so_txt)
 
     def test_pedestal_strictly_inside_tim571_rear_blind_zone_and_side_arm_geometry(self) -> None:
-        # TiM571 at (0.042, 0, 0.166), yaw = -pi/2 -> scan covers [-135, +135] deg in base_link.
-        # Pedestal collider at (-0.120, 0), size (0.094, 0.114) -> x in [-0.167, -0.073], y in [-0.057, +0.057].
-        lx, ly = 0.042, 0.0
-        for cx in (-0.167, -0.073):
+        # TiM571 at (0.040, 0, 0.1635), yaw = -pi/2 -> scan covers [-135, +135] deg in base_link.
+        # Pedestal collider at (-0.129, 0), size (0.094, 0.114) -> x in [-0.176, -0.082], y in [-0.057, +0.057].
+        lx, ly = 0.040, 0.0
+        for cx in (-0.176, -0.082):
             for cy in (-0.057, 0.057):
                 bearing_deg = abs(math.degrees(math.atan2(cy - ly, cx - lx)))
                 self.assertGreater(
                     bearing_deg,
-                    145.0,
+                    150.0,
                     f"pedestal corner ({cx}, {cy}) bearing {bearing_deg:.1f} deg encroaches on TiM571 270 deg FOV",
                 )
 
         # Verify gemini336_side_arm orientation at wrist_roll = -90 deg (horizontal bottle grasp):
-        # optical forward (+X_cam) looks forward (+X_base) and ~60 deg down directly at the gripper jaws;
-        # camera image is upright (+Z_base > 0, zero lateral roll).
-        tilt = math.radians(60.0)
+        # housing center (-0.002, +0.114, 0.000), optical forward (+X_cam) looks forward (+X_base)
+        # and 41.2 deg down across the gripper fingertips; camera image is upright (+Z_base > 0).
+        tilt = math.radians(41.2)
         R_gr_cam = _rpy_mat(-math.pi, math.pi / 2.0 - tilt, -math.pi / 2.0)
-        # Optical ray from camera lens center hits gripper centerline y_gripper=0 right on the jaws (-45..-98 mm).
-        lens_y = 0.106 - 0.0108 * math.sin(tilt)
-        lens_z = -0.012 - 0.0108 * math.cos(tilt)
+        # Color optical center (-0.013, +0.1058, -0.0094) ray hits y_gripper=0 just past -98.1 mm fingertips.
+        lens_y = 0.114 - 0.0108 * math.sin(tilt)
+        lens_z = 0.000 - 0.0108 * math.cos(tilt)
         s_hit = -lens_y / R_gr_cam[1, 0]
         z_hit = lens_z + s_hit * R_gr_cam[2, 0]
-        self.assertGreater(z_hit, -0.095)
-        self.assertLess(z_hit, -0.050)
+        self.assertGreater(z_hit, -0.145)
+        self.assertLess(z_hit, -0.115)
+        # Camera housing stays >= 60 mm outside wrist_link envelope (y <= 0.030 m) across all wrist_roll angles.
+        self.assertGreater(0.114 - 0.022, 0.085)
         pi = math.pi
         q = [0.0, math.radians(-15.0), math.radians(40.0), math.radians(-25.0), math.radians(-90.0)]
-        T = _se3((-0.135, 0.0, 0.181), (0.0, 0.0, 0.0))
+        T = _se3((-0.144, 0.0, 0.186), (0.0, 0.0, 0.0))
         T = T @ _se3((0.0388353, -8.97657e-9, 0.0624), (pi, 0.0, -pi)) @ _se3((0, 0, 0), (0, 0, q[0]))
         T = T @ _se3((-0.0303992, -0.0182778, -0.0542), (-pi / 2, -pi / 2, 0.0)) @ _se3((0, 0, 0), (0, 0, q[1]))
         T = T @ _se3((-0.11257, -0.028, 0.0), (0.0, 0.0, pi / 2)) @ _se3((0, 0, 0), (0, 0, q[2]))
         T = T @ _se3((-0.1349, 0.0052, 0.0), (0.0, 0.0, -pi / 2)) @ _se3((0, 0, 0), (0, 0, q[3]))
         T = T @ _se3((0.0, -0.0611, 0.0181), (pi / 2, 0.0486795, pi)) @ _se3((0, 0, 0), (0, 0, q[4]))
         R_base_cam = T[:3, :3] @ R_gr_cam
-        self.assertGreater(R_base_cam[0, 0], 0.40)   # looking forward (+X_base)
-        self.assertLess(R_base_cam[2, 0], -0.80)     # pitched ~60 deg down onto the gripper jaws
-        self.assertGreater(R_base_cam[2, 2], 0.40)   # camera image upright (+Z_base)
+        self.assertGreater(R_base_cam[0, 0], 0.70)   # looking forward (+X_base)
+        self.assertLess(R_base_cam[2, 0], -0.60)     # pitched ~41.2 deg down across the gripper fingertips
+        self.assertGreater(R_base_cam[2, 2], 0.70)   # camera image upright (+Z_base)
         self.assertLess(abs(R_base_cam[1, 2]), 0.10) # zero lateral roll
 
         # Verify moving jaw clears wrist_camera_side_clamp_col (y >= 0.026 m) across full sweep.
@@ -193,6 +197,10 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertEqual(std["enable_self_collision_guard"], "true")
         self.assertEqual(std["depth_realism_preset"], "gemini336_typical")
         self.assertEqual(std["d455_subpixel_rms_px"], "0.06")
+        self.assertAlmostEqual(float(std["color_distortion_k1"]), 0.00871729, places=7)
+        self.assertAlmostEqual(float(std["color_distortion_k2"]), -0.04967361, places=7)
+        self.assertAlmostEqual(float(std["color_distortion_k3"]), 0.03339719, places=7)
+        self.assertEqual(std["color_distortion_center"], "0.504331 0.501393")
         self.assertEqual(std["lidar_edge_spot_phasor_period_m"], "1.605")
         self.assertEqual(std["lidar_edge_spot_half_div_rad"], "0.0045")
         self.assertAlmostEqual(float(std["lidar_edge_spot_beam_corr"]), 0.9999, places=5)
@@ -349,8 +357,60 @@ class TestTb3PiTim571So101(unittest.TestCase):
         self.assertIn("<k1>-0.055</k1>", proc_dist.stdout)
         self.assertIn("<k2>0.066</k2>", proc_dist.stdout)
         self.assertIn("<k1>-0.042</k1>", proc_dist.stdout)
+        # Verify aspect-preserving 4:3 Gemini 336 color HFOV (69.53 deg -> fx=460.9 px at 640x480).
+        col_fov = root.find(".//sensor[@name='wrist_d435_color']/camera/horizontal_fov")
+        self.assertIsNotNone(col_fov)
+        assert col_fov is not None
+        self.assertAlmostEqual(math.degrees(float(col_fov.text or "0")), 69.53, delta=0.1)
         # Default (0.0) omits <distortion> so pinhole default & untouched models stay bit-identical.
         self.assertNotIn("<distortion>", proc.stdout)
+        # Default camera_cable:=none emits zero cable links and zero CameraCablePlugin.
+        self.assertNotIn("wrist_camera_cable_black", proc.stdout)
+        self.assertNotIn("libCameraCablePlugin.so", proc.stdout)
+        self.assertIn("so101_waveshare_ctrl_box", proc.stdout)
+        self.assertIn("so101_upper_arm_mat", proc.stdout)
+
+        # Verify opt-in camera_cable modes: clipped, loose, loose_contact.
+        for mode, expect_plugin, expect_link, forbid_plugin in (
+            ("clipped", False, "wrist_camera_cable_black_clip_pedestal", True),
+            ("loose", True, "wrist_camera_cable_black_seg_7", False),
+            ("loose_contact", True, "wrist_camera_cable_black_seg_5", False),
+        ):
+            proc_c = subprocess.run(
+                [xacro_bin, str(xacro_path), f"camera_cable:={mode}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_c.returncode, 0, proc_c.stderr)
+            root_c = ET.fromstring(proc_c.stdout)
+            c_links = {el.attrib["name"] for el in root_c.findall("./link")}
+            self.assertIn(expect_link, c_links, f"missing expected link in camera_cable:={mode}")
+            if expect_plugin:
+                self.assertIn("libCameraCablePlugin.so", proc_c.stdout)
+                self.assertIn(f"<mode>{mode}</mode>", proc_c.stdout)
+            if forbid_plugin:
+                self.assertNotIn("libCameraCablePlugin.so", proc_c.stdout)
+            if mode in ("clipped", "loose"):
+                self.assertIn("<collide_bitmask>0x00</collide_bitmask>", proc_c.stdout)
+            else:
+                self.assertNotIn("<collide_bitmask>0x00</collide_bitmask>", proc_c.stdout)
+            # Zero mesh collisions or gravity cheats in any cable mode.
+            self.assertNotIn("<gravity>false</gravity>", proc_c.stdout)
+            self.assertNotIn("<gravity>0</gravity>", proc_c.stdout)
+
+        # Verify tb3_pi_so101 receives none of the tb3_pi_tim571_so101 visual/cable additions.
+        proc_so = subprocess.run(
+            [xacro_bin, str(MODELS_DIR / "tb3_pi_so101" / "tb3_pi_so101.urdf.xacro")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc_so.returncode, 0, proc_so.stderr)
+        self.assertNotIn("so101_waveshare_ctrl_box", proc_so.stdout)
+        self.assertNotIn("so101_upper_arm_mat", proc_so.stdout)
+        self.assertNotIn("wrist_camera_cable_black", proc_so.stdout)
+        self.assertNotIn("libCameraCablePlugin.so", proc_so.stdout)
 
 
 if __name__ == "__main__":

@@ -615,8 +615,8 @@ private:
         constexpr double kPi     = 3.141592653590;
         constexpr double kHalfPi = 1.570796326795;
 
-        // Matches models/tb3_pi_tim571_so101/tb3_pi_tim571_so101.urdf.xacro NOMINAL pedestal & TiM571 mounts.
-        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.135, 0.0, 0.181, 0.0, 0.0, 0.0);
+        // Matches models/tb3_pi_tim571_so101/tb3_pi_tim571_so101.urdf.xacro measured pedestal & TiM571 mounts.
+        const Se3 base_T_armbase  = Se3::fromXyzRpy(-0.144, 0.0, 0.186, 0.0, 0.0, 0.0);
         const Se3 base_T_shoulder = base_T_armbase *
                                     Se3::fromXyzRpy(0.0388353, -8.97657e-9, 0.0624, kPi, 0.0, -kPi) *
                                     Se3::rotZ(q_rad[0]);
@@ -631,12 +631,12 @@ private:
                                    Se3::fromXyzRpy(0.0, -0.0611, 0.0181, kHalfPi, 0.0486795, kPi) *
                                    Se3::rotZ(q_rad[4]);
 
-        const Vec3 base_t_lidar = {0.042, 0.0, 0.166};
+        const Vec3 base_t_lidar = {0.040, 0.0, 0.1635};
         const std::vector<BaseAabb> static_aabbs = {
             {"base_link", {-0.1970, -0.1395, 0.0052}, {0.0775, 0.1395, 0.1020}},
             {"base_link", {0.0460, -0.0135, 0.1020}, {0.0775, 0.0135, 0.1040}},
             {"base_link", {0.0695, -0.0135, 0.1040}, {0.0775, 0.0135, 0.1190}},
-            {"arm_pedestal_link", {-0.1670, -0.0570, 0.1010}, {-0.0730, 0.0570, 0.1810}},
+            {"arm_pedestal_link", {-0.1760, -0.0570, 0.1010}, {-0.0820, 0.0570, 0.1860}},
             {"lidar_0_link", base_t_lidar + Vec3{-0.0300, -0.0300, -0.0630}, base_t_lidar + Vec3{0.0300, 0.0300, -0.0190}},
         };
         const std::vector<BaseVerticalCylinder> static_cyls = {
