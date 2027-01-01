@@ -20,6 +20,7 @@ class ComposerConfig:
     num_beams: int = 811
     fov_min_deg: float = -45.0
     fov_max_deg: float = 225.0
+    scan_start_device_deg: Optional[float] = None
     scan_rate_hz: float = 15.0
     sweep_direction: int = 1
     upside_down: bool = False
@@ -505,6 +506,7 @@ def build_composer_arg_parser(description: str | None = None) -> argparse.Argume
     parser.add_argument("--num-beams", type=int, default=811)
     parser.add_argument("--fov-min-deg", type=float, default=-45.0)
     parser.add_argument("--fov-max-deg", type=float, default=225.0)
+    parser.add_argument("--scan-start-device-deg", type=float, default=None)
     parser.add_argument("--scan-rate-hz", type=float, default=15.0)
     parser.add_argument("--sweep-direction", type=int, default=1)
     parser.add_argument("--upside-down", action="store_true")

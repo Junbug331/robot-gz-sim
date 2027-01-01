@@ -249,6 +249,7 @@ OPTIONAL_XACRO_ARGS = (
     "gear_ratio",
     "lidar_0_mount_xyz",
     "lidar_0_mount_yaw_rad",
+    "lidar_0_turn_seam_deg",
     "camera_0_mount_xyz",
     "camera_0_mount_rpy",
     "camera_0_fx",
@@ -258,6 +259,80 @@ OPTIONAL_XACRO_ARGS = (
     "camera_0_k1",
     "camera_0_k2",
 )
+
+
+def resolve_lidar_turn_seam_deg(
+    mode_or_deg: str,
+    *,
+    preset_seam_deg: str = "",
+    cut_left_deg: float = 24.0,
+    cut_right_deg: float = 0.0,
+    upside_down: bool = True,
+    num_beams: int = 2160,
+) -> tuple[str, str]:
+    """Resolve opt-in STL-27L scan-turn seam into (scan_start_device_deg_str, human_label).
+
+    Matches the blind-arc view-end seam rule for clockwise full-circle scanners:
+      seam = (180 - (cut_left if upside_down else cut_right) + min(20*360/N, 0.5*(cut_left+cut_right))) % 360.
+    For view_end with a non-zero cut, rounds up to 0.01 deg + 0.01 deg wire margin (e.g. 159.333 -> 159.35 deg)
+    so hundredth-degree serial wire rounding never places the trailing placeholder below the sweep seam.
+    """
+    raw = str(mode_or_deg or "").strip()
+    if not raw:
+        p = str(preset_seam_deg or "").strip()
+        if not p:
+            return "", "default(180.00deg)"
+        try:
+            pv = float(p)
+        except ValueError as exc:
+            raise RuntimeError(f"lidar_0_turn_seam_deg preset must be a finite float in [0, 360), got '{p}'") from exc
+        if not math.isfinite(pv) or pv < 0.0 or pv >= 360.0:
+            raise RuntimeError(f"lidar_0_turn_seam_deg preset must be a finite float in [0, 360), got '{p}'")
+        if abs(pv) < 1e-6:
+            return "0.0", "device_zero(0.00deg,source=preset)"
+        return p, f"preset({pv:.2f}deg)"
+
+    low = raw.lower()
+    if low == "default":
+        return "", "default(180.00deg,source=explicit)"
+    if low == "device_zero":
+        return "0.0", "device_zero(0.00deg,source=explicit)"
+    if low == "view_end":
+        if not (math.isfinite(cut_left_deg) and math.isfinite(cut_right_deg)) or cut_left_deg < 0.0 or cut_right_deg < 0.0:
+            raise RuntimeError(
+                f"lidar_cut_left_deg/lidar_cut_right_deg must be finite >= 0, got {cut_left_deg}/{cut_right_deg}"
+            )
+        if num_beams < 2:
+            raise RuntimeError(f"num_beams must be >= 2, got {num_beams}")
+        min_cut_deg = math.degrees(0.001)
+        cut_sum = cut_left_deg + cut_right_deg
+        if max(cut_left_deg, cut_right_deg) <= min_cut_deg or cut_sum >= 360.0:
+            return "0.0", f"view_end(0.00deg,no_cut,cut_left={cut_left_deg:.1f},cut_right={cut_right_deg:.1f},source=explicit)"
+        blind_from = 180.0 - (cut_left_deg if upside_down else cut_right_deg)
+        off_line_deg = 20.0 * 360.0 / float(num_beams)
+        raw_seam = (blind_from + min(off_line_deg, 0.5 * cut_sum)) % 360.0
+        wire_seam = raw_seam
+        if 0.5 * cut_sum > 0.02:
+            wire_seam = (math.ceil(raw_seam * 100.0 - 1e-9) / 100.0 + 0.01) % 360.0
+        return (
+            f"{wire_seam:.2f}",
+            f"view_end({wire_seam:.2f}deg,raw={raw_seam:.3f}deg,cut_left={cut_left_deg:.1f},cut_right={cut_right_deg:.1f},source=explicit)",
+        )
+
+    try:
+        v = float(raw)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"lidar_turn_seam must be default|device_zero|view_end or a finite float in [0, 360), got '{raw}'"
+        ) from exc
+    if not math.isfinite(v) or v < 0.0 or v >= 360.0:
+        raise RuntimeError(
+            f"lidar_turn_seam must be default|device_zero|view_end or a finite float in [0, 360), got '{raw}'"
+        )
+    if abs(v) < 1e-9:
+        return "0.0", "custom(0.00deg,source=explicit)"
+    val_str = f"{v:.4f}".rstrip("0").rstrip(".")
+    return val_str, f"custom({v:.2f}deg,source=explicit)"
 
 
 def _ensure_body_visual_xacro(models_root: str, robot: str, defaults: dict, explicit_path: str) -> str:
@@ -406,12 +481,35 @@ def build_xacro_and_spawn_actions(
             raise RuntimeError(f"camera_0_tilt_error_deg must be finite in [-20, 20], got '{cam0_tilt_err_raw}'")
         cam0_tilt_err_rad = math.radians(cam0_tilt_err_deg)
 
+    if xacro_declares_arg(xacro_path, "lidar_0_turn_seam_deg"):
+        seam_mode = LaunchConfiguration("lidar_turn_seam").perform(context).strip()
+        cut_l_raw = LaunchConfiguration("lidar_cut_left_deg").perform(context).strip()
+        cut_r_raw = LaunchConfiguration("lidar_cut_right_deg").perform(context).strip()
+        cut_l = float(cut_l_raw) if cut_l_raw else 24.0
+        cut_r = float(cut_r_raw) if cut_r_raw else 0.0
+        explicit_seam_deg = LaunchConfiguration("lidar_0_turn_seam_deg").perform(context).strip()
+        effective_mode = seam_mode or explicit_seam_deg
+        preset_seam = str(realism_ov.get("lidar_0_turn_seam_deg", "")).strip()
+        resolved_seam_deg, resolved_seam_label = resolve_lidar_turn_seam_deg(
+            effective_mode,
+            preset_seam_deg=preset_seam,
+            cut_left_deg=cut_l,
+            cut_right_deg=cut_r,
+            upside_down=True,
+            num_beams=2160,
+        )
+        print(f"[gazebo_sim_launch] lidar_0_turn_seam={resolved_seam_label}", flush=True)
+    else:
+        resolved_seam_deg = ""
+
     for opt_arg in OPTIONAL_XACRO_ARGS:
         if opt_arg == "wrist_camera_model":
             opt_val = str(sensor_opts.get("wrist_camera_model", "")).strip()
+        elif opt_arg == "lidar_0_turn_seam_deg":
+            opt_val = resolved_seam_deg
         else:
             opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
-        if not opt_val:
+        if not opt_val and opt_arg != "lidar_0_turn_seam_deg":
             opt_val = str(realism_ov.get(opt_arg, "")).strip()
         if opt_arg == "camera_4_lens" and opt_val:
             opt_val = opt_val.lower()

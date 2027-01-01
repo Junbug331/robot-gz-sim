@@ -808,4 +808,105 @@ TEST(SweptLidarSharedCache, DynamicRefreshReusesBufferInPlaceAndPreservesHeldSna
     EXPECT_NEAR(snap3_x, 3.50, 1e-6);
 }
 
+TEST(SweptLidarSharedCache, ScanStartDeviceDegShiftsTurnSeamAndBeamAges)
+{
+    CacheRig rig;
+    // Place one distinct box along physical +90 deg (+Y at y=1.5 m) so we verify the physical hit
+    // lands on the exact expected beam index and timestamp offset under every seam!
+    rig.addBoxModel("north_box", 0.0, 1.5, 0.3, 0.2, /*is_static=*/true);
+    rig.addBoxModel("outer_n", 0.0, 6.0, 14.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("outer_s", 0.0, -6.0, 14.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("outer_e", 6.0, 0.0, 0.2, 14.0, /*is_static=*/true);
+    rig.addBoxModel("outer_w", -6.0, 0.0, 0.2, 14.0, /*is_static=*/true);
+    rig.finishStep();
+
+    auto run_seam = [&](const std::string &seam_tag, const std::string &topic_suffix,
+                        float &out_angle_min, std::vector<float> &out_ranges, std::vector<int32_t> &out_offsets_us) {
+        gz::transport::Node sub_node;
+        std::mutex          mtx;
+        std::string         swpt_bytes;
+        std::function<void(const gz::msgs::Bytes &)> on_swpt = [&](const gz::msgs::Bytes &m) {
+            std::lock_guard<std::mutex> lock(mtx);
+            swpt_bytes = m.data();
+        };
+        const std::string swpt_topic = "/test/seam_" + topic_suffix + "/swept";
+        ASSERT_TRUE(sub_node.Subscribe(swpt_topic, on_swpt));
+
+        gazebo_sim::SweptLidarPlugin lidar;
+        lidar.Configure(
+            rig.robot_ent,
+            parsePluginElement(
+                "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+                "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+                "<topic>/test/seam_" + topic_suffix + "/scan</topic><swept_topic>" + swpt_topic + "</swept_topic>"
+                "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>" + seam_tag +
+                "<num_beams>2160</num_beams><scan_rate_hz>10.0</scan_rate_hz><slices_per_rev>20</slices_per_rev>"
+                "<sweep_direction>-1</sweep_direction><upside_down>true</upside_down>"
+                "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m></plugin>"),
+            rig.ecm, rig.event_mgr);
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        for (int ms = 1; ms <= 105; ++ms)
+        {
+            lidar.PostUpdate(makeStep(ms), rig.ecm);
+            if (lidar.publishedScanCount() >= 1u) break;
+        }
+        ASSERT_GE(lidar.publishedScanCount(), 1u);
+        for (int wait_i = 0; wait_i < 50; ++wait_i)
+        {
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                if (!swpt_bytes.empty()) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        std::lock_guard<std::mutex> lock(mtx);
+        ASSERT_GE(swpt_bytes.size(), 48u);
+        std::memcpy(&out_angle_min, &swpt_bytes[24], sizeof(out_angle_min));
+        out_ranges     = lidar.lastRangesM();
+        out_offsets_us = lidar.lastOffsetsUs();
+    };
+
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    float            amin_def = 0.0f, amin_zero = 0.0f, amin_view = 0.0f;
+    std::vector<float>   r_def, r_zero, r_view;
+    std::vector<int32_t> o_def, o_zero, o_view;
+
+    run_seam("", "def", amin_def, r_def, o_def);
+    run_seam("<scan_start_device_deg>0.0</scan_start_device_deg>", "zero", amin_zero, r_zero, o_zero);
+    run_seam("<scan_start_device_deg>159.35</scan_start_device_deg>", "view", amin_view, r_view, o_view);
+    ASSERT_EQ(r_def.size(), 2160u);
+    ASSERT_EQ(r_zero.size(), 2160u);
+    ASSERT_EQ(r_view.size(), 2160u);
+    ASSERT_EQ(o_zero.size(), 2160u);
+    ASSERT_EQ(o_view.size(), 2160u);
+
+    EXPECT_NEAR(amin_def, static_cast<float>(180.0 * kDeg), 1e-4f);
+    EXPECT_NEAR(amin_zero, 0.0f, 1e-5f);
+    EXPECT_NEAR(amin_view, static_cast<float>(-159.35 * kDeg), 1e-4f);
+
+    // Physical +90 deg (north_box at y=1.5 m -> range ~1.40 m) must appear at:
+    // - default (180 -> 0 -> -180): beam 1620 (75% of turn -> age ~25 ms)
+    // - device_zero (0 -> -360):    beam 540  (25% of turn -> age ~75 ms)
+    // - view_end (159.35 -> ...):   beam 1744 (~80.7% of turn -> age ~19.3 ms)
+    EXPECT_NEAR(r_def[1620], 1.40f, 0.05f);
+    EXPECT_NEAR(r_zero[540], 1.40f, 0.05f);
+    EXPECT_NEAR(r_view[1744], 1.40f, 0.05f);
+
+    // Check age of +156 deg (end of cut_left=24 view) before scan end (100 ms):
+    // - device_zero: beam 936 -> offset ~43.3 ms -> age before 100 ms end ~56.7 ms
+    // - view_end:    beam 2140 -> offset ~99.1 ms -> age before 100 ms end ~0.9 ms
+    const double age_156_zero_ms = static_cast<double>(o_zero.back() - o_zero[936]) * 1e-3;
+    const double age_156_view_ms = static_cast<double>(o_view.back() - o_view[2140]) * 1e-3;
+    EXPECT_NEAR(age_156_zero_ms, 56.7, 3.0);
+    EXPECT_LT(age_156_view_ms, 5.0);
+
+    // Check evaluateBeamBearingBiasRad wraps bearings below -180 deg identically to (-180, +180].
+    gazebo_sim::SweptLidarNoiseConfig ncfg{};
+    ncfg.beam_bearing_bias_knots = {{-180.0, 0.1}, {0.0, 0.5}, {180.0, 0.1}};
+    const double b1 = gazebo_sim::evaluateBeamBearingBiasRad(ncfg, -90.0 * kDeg, 0.0);
+    const double b2 = gazebo_sim::evaluateBeamBearingBiasRad(ncfg, -450.0 * kDeg, 0.0);
+    EXPECT_NEAR(b1, b2, 1e-12);
+}
+
 }  // namespace

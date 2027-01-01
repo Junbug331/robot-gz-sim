@@ -26,6 +26,9 @@ init_sim_defaults() {
     DISABLE_CAMERA_0=0
     CAMERA_4_LENS=""
     CAMERA_4_TILT_DEG=""
+    LIDAR_TURN_SEAM=""
+    LIDAR_CUT_LEFT_DEG=""
+    LIDAR_CUT_RIGHT_DEG=""
     CASTER_SWIVEL_PROFILE="${GAZEBO_SIM_CASTER_SWIVEL_PROFILE:-fitted_uniform}"
     PAYLOAD_MASS_KG="${GAZEBO_SIM_PAYLOAD_MASS_KG:-}"
     WRIST_CAMERA_MODEL=""
@@ -141,6 +144,9 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --payload-mass-kg <kg>     Optional static payload mass mounted on cargo deck in kg (default: 0 = disabled; finite float in 0..500)
   --wrist-camera <model>     Swappable TB3 wrist camera: realsense_d435 (default) or orbbec_gemini_336 (aliases: d435, gemini_336)
   --lidar-backend <mode>     2D LiDAR backend: swept (default, CPU rolling-sweep), gpu_lidar (OGRE2 GPU LiDAR), or auto (gpu_lidar on GPU, swept on CPU)
+  --lidar-turn-seam <mode>   Opt-in STL-27L scan-turn seam: default (legacy 180 deg), device_zero (0.0 deg, real 448/452), view_end (159.35 deg for feat/scan-turn-from-view-end-0102), or explicit float in [0, 360)
+  --lidar-cut-left-deg <d>   Optional left FoV cut [deg] used with --lidar-turn-seam view_end (default: 24.0)
+  --lidar-cut-right-deg <d>  Optional right FoV cut [deg] used with --lidar-turn-seam view_end (default: 0.0)
   --native-lidar-ipc         Opt-in private native ZeroMQ ipc:// LiDAR publisher + pre-startup kernel boot_id and /proc/self/ns/time check (swept/gzs1 single-robot only; no new host ports)
   --clock-peer-container <c> Optional receiver container name/ID to verify same boot_id & time namespace against at launch (requires --native-lidar-ipc)
   --enable-bumper-contact    Enable opt-in front bumper contact sensor (<sensor type="contact"> + gz-sim-contact-system)
@@ -240,6 +246,9 @@ parse_sim_args() {
             --payload-mass-kg) require_arg "$1" "${2:-}"; PAYLOAD_MASS_KG="$2"; shift 2 ;;
             --wrist-camera) require_arg "$1" "${2:-}"; WRIST_CAMERA_MODEL="${2,,}"; shift 2 ;;
             --lidar-backend) require_arg "$1" "${2:-}"; LIDAR_BACKEND="${2,,}"; shift 2 ;;
+            --lidar-turn-seam) require_arg "$1" "${2:-}"; LIDAR_TURN_SEAM="$2"; shift 2 ;;
+            --lidar-cut-left-deg) require_arg "$1" "${2:-}"; LIDAR_CUT_LEFT_DEG="$2"; shift 2 ;;
+            --lidar-cut-right-deg) require_arg "$1" "${2:-}"; LIDAR_CUT_RIGHT_DEG="$2"; shift 2 ;;
             --native-lidar-ipc) NATIVE_LIDAR_IPC=1; shift ;;
             --clock-peer-container) require_arg "$1" "${2:-}"; CLOCK_PEER_CONTAINER="$2"; shift 2 ;;
             --wheel-cmd-trace) require_arg "$1" "${2:-}"; WHEEL_CMD_TRACE_HOST_PATH="$2"; shift 2 ;;
@@ -481,6 +490,29 @@ validate_sim_args() {
     if [ -n "${CAMERA_4_TILT_DEG}" ]; then
         if ! [[ "${CAMERA_4_TILT_DEG}" =~ ^-?[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="${CAMERA_4_TILT_DEG}" 'BEGIN { exit !(v >= -10.0 && v <= 85.0) }'; then
             echo "[run_gazebo_sim] REFUSED: invalid --camera-4-tilt-deg '${CAMERA_4_TILT_DEG}' (expected finite float in [-10, 85])" >&2
+            exit 2
+        fi
+    fi
+    if [ -n "${LIDAR_TURN_SEAM}" ]; then
+        case "${LIDAR_TURN_SEAM,,}" in
+            default|device_zero|view_end) LIDAR_TURN_SEAM="${LIDAR_TURN_SEAM,,}" ;;
+            *)
+                if ! [[ "${LIDAR_TURN_SEAM}" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="${LIDAR_TURN_SEAM}" 'BEGIN { exit !(v >= 0.0 && v < 360.0) }'; then
+                    echo "[run_gazebo_sim] REFUSED: invalid --lidar-turn-seam '${LIDAR_TURN_SEAM}' (expected default|device_zero|view_end or finite float in [0, 360))" >&2
+                    exit 2
+                fi
+                ;;
+        esac
+    fi
+    if [ -n "${LIDAR_CUT_LEFT_DEG}" ]; then
+        if ! [[ "${LIDAR_CUT_LEFT_DEG}" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="${LIDAR_CUT_LEFT_DEG}" 'BEGIN { exit !(v >= 0.0 && v < 360.0) }'; then
+            echo "[run_gazebo_sim] REFUSED: invalid --lidar-cut-left-deg '${LIDAR_CUT_LEFT_DEG}' (expected finite float in [0, 360))" >&2
+            exit 2
+        fi
+    fi
+    if [ -n "${LIDAR_CUT_RIGHT_DEG}" ]; then
+        if ! [[ "${LIDAR_CUT_RIGHT_DEG}" =~ ^[0-9]+([.][0-9]+)?$ ]] || ! awk -v v="${LIDAR_CUT_RIGHT_DEG}" 'BEGIN { exit !(v >= 0.0 && v < 360.0) }'; then
+            echo "[run_gazebo_sim] REFUSED: invalid --lidar-cut-right-deg '${LIDAR_CUT_RIGHT_DEG}' (expected finite float in [0, 360))" >&2
             exit 2
         fi
     fi

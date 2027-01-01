@@ -106,6 +106,8 @@ private:
 
     double                fov_min_deg_            = -180.0;
     double                fov_max_deg_            = 180.0;
+    bool                  has_scan_start_device_deg_ = false;
+    double                scan_start_device_deg_     = 0.0;
     uint32_t              num_beams_              = 720;
     double                scan_rate_hz_           = 10.0;
     int32_t               sweep_direction_        = 1;

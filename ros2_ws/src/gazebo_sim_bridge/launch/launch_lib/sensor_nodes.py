@@ -21,6 +21,7 @@ from launch_lib.sensor_registry import (
     resolve_depth_camera,
 )
 from launch_lib.world_setup import resolve_bridge_script
+from launch_lib.xacro_spawn import resolve_lidar_turn_seam_deg
 
 _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 _MAX_DEPTH_WIDTH = 4096
@@ -888,6 +889,24 @@ def build_gpu_lidar_actions(
             "--lone-ghost-intensity", str(eff_ghost_int),
             "--seed", str(lseed),
         ]
+        if sid == 0 and int(lspec.get("sweep_direction", 1)) < 0 and abs(float(lspec["fov_max_deg"]) - float(lspec["fov_min_deg"])) >= 359.5:
+            seam_mode = _read_optional_arg(context, "lidar_turn_seam", LaunchConfiguration)
+            explicit_seam = _read_optional_arg(context, "lidar_0_turn_seam_deg", LaunchConfiguration)
+            cut_l_raw = _read_optional_arg(context, "lidar_cut_left_deg", LaunchConfiguration)
+            cut_r_raw = _read_optional_arg(context, "lidar_cut_right_deg", LaunchConfiguration)
+            cut_l = float(cut_l_raw) if cut_l_raw else 24.0
+            cut_r = float(cut_r_raw) if cut_r_raw else 0.0
+            preset_seam = str(realism_ov.get("lidar_0_turn_seam_deg", "")).strip()
+            resolved_seam, _ = resolve_lidar_turn_seam_deg(
+                seam_mode or explicit_seam,
+                preset_seam_deg=preset_seam,
+                cut_left_deg=cut_l,
+                cut_right_deg=cut_r,
+                upside_down=bool(lspec.get("upside_down", False)),
+                num_beams=int(lspec["beams"]),
+            )
+            if resolved_seam:
+                cmd.extend(["--scan-start-device-deg", resolved_seam])
         if eff_phys_int:
             cmd.append("--physical-intensity-scaling")
         if eff_bounded_jitter:

@@ -79,6 +79,7 @@
   <xacro:arg name="enable_battery_discharge" default="false"/>
   <xacro:arg name="hold_at_dock_torque_nm" default="0.0"/>
   <xacro:arg name="lidar_scan_rate_hz" default="9.895"/>
+  <xacro:arg name="lidar_0_turn_seam_deg" default=""/>
   <xacro:arg name="lidar_low_remission_max_range_m" default="10.0"/>
   <xacro:arg name="lidar_heavy_tail_prob" default="0.015"/>
   <xacro:arg name="lidar_burst_dropout_prob" default="0.0025"/>
@@ -613,6 +614,9 @@
         </xacro:if>
         <fov_min_deg>-180.0</fov_min_deg>
         <fov_max_deg>180.0</fov_max_deg>
+        <xacro:if value="${str('$(arg lidar_0_turn_seam_deg)').strip() != ''}">
+          <scan_start_device_deg>$(arg lidar_0_turn_seam_deg)</scan_start_device_deg>
+        </xacro:if>
         <num_beams>2160</num_beams>
         <scan_rate_hz>$(arg lidar_scan_rate_hz)</scan_rate_hz>
         <sweep_direction>-1</sweep_direction>

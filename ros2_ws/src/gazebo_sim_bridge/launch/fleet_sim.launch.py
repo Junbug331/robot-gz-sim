@@ -52,6 +52,7 @@ from launch_lib.transport_nodes import build_ros2_adapter_params
 from launch_lib.xacro_spawn import (
     OPTIONAL_XACRO_ARGS,
     build_rsp_shutdown_handler,
+    resolve_lidar_turn_seam_deg,
 )
 from launch_lib.world_setup import (
     ensure_world_plugins as _ensure_world_plugins,
@@ -283,6 +284,25 @@ def _build_fleet_actions(context, *args, **kwargs):
             xacro_args.append(f"body_visual_xacro:={body_vis_cache[model]}")
         for k, v in applied_mounts.items():
             xacro_args.append(f"{k}:={v}")
+        if _xacro_declares_arg(xacro_path, "lidar_0_turn_seam_deg"):
+            r_seam_mode = str(robot.get("lidar_turn_seam", robot.get("lidar_0_turn_seam_deg", ""))).strip()
+            r_cut_l = float(robot.get("lidar_cut_left_deg", 24.0))
+            r_cut_r = float(robot.get("lidar_cut_right_deg", 0.0))
+            r_preset_seam = str(realism_ov.get("lidar_0_turn_seam_deg", "")).strip()
+            r_seam_deg, r_seam_label = resolve_lidar_turn_seam_deg(
+                r_seam_mode,
+                preset_seam_deg=r_preset_seam,
+                cut_left_deg=r_cut_l,
+                cut_right_deg=r_cut_r,
+                upside_down=True,
+                num_beams=2160,
+            )
+            print(f"[gazebo_sim_fleet] {rname} lidar_0_turn_seam={r_seam_label}", flush=True)
+            if r_seam_deg:
+                xacro_args = [a for a in xacro_args if not a.startswith("lidar_0_turn_seam_deg:=")]
+                xacro_args.append(f"lidar_0_turn_seam_deg:={r_seam_deg}")
+            else:
+                xacro_args = [a for a in xacro_args if not a.startswith("lidar_0_turn_seam_deg:=")]
 
         xacro_cmd = ["xacro", " ", xacro_path]
         for item in xacro_args:

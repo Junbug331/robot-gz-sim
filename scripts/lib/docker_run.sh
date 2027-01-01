@@ -297,6 +297,15 @@ assemble_docker_run_args() {
         if [ -n "${CAMERA_4_TILT_DEG:-}" ] && ! _has_extra_launch_arg camera_4_tilt_deg; then
             DOCKER_ARGS+=("camera_4_tilt_deg:=${CAMERA_4_TILT_DEG}")
         fi
+        if [ -n "${LIDAR_TURN_SEAM:-}" ] && ! _has_extra_launch_arg lidar_turn_seam; then
+            DOCKER_ARGS+=("lidar_turn_seam:=${LIDAR_TURN_SEAM}")
+        fi
+        if [ -n "${LIDAR_CUT_LEFT_DEG:-}" ] && ! _has_extra_launch_arg lidar_cut_left_deg; then
+            DOCKER_ARGS+=("lidar_cut_left_deg:=${LIDAR_CUT_LEFT_DEG}")
+        fi
+        if [ -n "${LIDAR_CUT_RIGHT_DEG:-}" ] && ! _has_extra_launch_arg lidar_cut_right_deg; then
+            DOCKER_ARGS+=("lidar_cut_right_deg:=${LIDAR_CUT_RIGHT_DEG}")
+        fi
         if [ "${WAIT_FOR_UNPAUSE:-0}" -eq 1 ] && ! _has_extra_launch_arg wait_for_unpause; then
             DOCKER_ARGS+=("wait_for_unpause:=true")
         fi
@@ -311,6 +320,15 @@ assemble_docker_run_args() {
         fi
         if [ -n "${CAMERA_4_TILT_DEG:-}" ] && ! _has_extra_launch_arg camera_4_tilt_deg; then
             DOCKER_ARGS+=("camera_4_tilt_deg:=${CAMERA_4_TILT_DEG}")
+        fi
+        if [ -n "${LIDAR_TURN_SEAM:-}" ] && ! _has_extra_launch_arg lidar_turn_seam; then
+            DOCKER_ARGS+=("lidar_turn_seam:=${LIDAR_TURN_SEAM}")
+        fi
+        if [ -n "${LIDAR_CUT_LEFT_DEG:-}" ] && ! _has_extra_launch_arg lidar_cut_left_deg; then
+            DOCKER_ARGS+=("lidar_cut_left_deg:=${LIDAR_CUT_LEFT_DEG}")
+        fi
+        if [ -n "${LIDAR_CUT_RIGHT_DEG:-}" ] && ! _has_extra_launch_arg lidar_cut_right_deg; then
+            DOCKER_ARGS+=("lidar_cut_right_deg:=${LIDAR_CUT_RIGHT_DEG}")
         fi
         if [ "${WAIT_FOR_UNPAUSE:-0}" -eq 1 ] && ! _has_extra_launch_arg wait_for_unpause; then
             DOCKER_ARGS+=("wait_for_unpause:=true")
@@ -350,6 +368,15 @@ assemble_docker_run_args() {
         fi
         if [ -n "${CAMERA_4_TILT_DEG:-}" ] && ! _has_extra_launch_arg camera_4_tilt_deg; then
             DOCKER_ARGS+=("camera_4_tilt_deg:=${CAMERA_4_TILT_DEG}")
+        fi
+        if [ -n "${LIDAR_TURN_SEAM:-}" ] && ! _has_extra_launch_arg lidar_turn_seam; then
+            DOCKER_ARGS+=("lidar_turn_seam:=${LIDAR_TURN_SEAM}")
+        fi
+        if [ -n "${LIDAR_CUT_LEFT_DEG:-}" ] && ! _has_extra_launch_arg lidar_cut_left_deg; then
+            DOCKER_ARGS+=("lidar_cut_left_deg:=${LIDAR_CUT_LEFT_DEG}")
+        fi
+        if [ -n "${LIDAR_CUT_RIGHT_DEG:-}" ] && ! _has_extra_launch_arg lidar_cut_right_deg; then
+            DOCKER_ARGS+=("lidar_cut_right_deg:=${LIDAR_CUT_RIGHT_DEG}")
         fi
         if [ "${WAIT_FOR_UNPAUSE:-0}" -eq 1 ] && ! _has_extra_launch_arg wait_for_unpause; then
             DOCKER_ARGS+=("wait_for_unpause:=true")

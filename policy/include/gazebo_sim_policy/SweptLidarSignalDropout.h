@@ -281,9 +281,16 @@ inline double evaluateBeamBearingBiasRad(const SweptLidarNoiseConfig &cfg,
     }
     if (!cfg.beam_bearing_bias_knots.empty())
     {
-        const auto  &knots   = cfg.beam_bearing_bias_knots;
-        const double dev_deg = dev_bearing_rad * kRadToDeg;
-        double       bias_deg = 0.0;
+        const auto &knots   = cfg.beam_bearing_bias_knots;
+        double      dev_deg = dev_bearing_rad * kRadToDeg;
+        if (dev_deg < -180.0 || dev_deg > 180.0)
+        {
+            dev_deg = std::fmod(dev_deg + 180.0, 360.0);
+            if (dev_deg < 0.0) dev_deg += 360.0;
+            dev_deg -= 180.0;
+            if (dev_deg <= -180.0) dev_deg = 180.0;
+        }
+        double      bias_deg = 0.0;
         if (dev_deg <= knots.front().angle_deg)
         {
             bias_deg = knots.front().bias_deg;

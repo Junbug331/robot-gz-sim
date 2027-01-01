@@ -96,6 +96,7 @@ write_run_meta() {
         printf 'run_id=%s\ncontainer=%s\ncontainer_id=%s\nuds_dir=%s\nxauth_file=%s\nxauth_dir=%s\nhost_relay_pid=%s\nx11_relay_pid=%s\n' \
             "$RUN_ID" "$CONTAINER_NAME" "$CONTAINER_ID" "$UDS_DIR" "$XAUTH_FILE" "$XAUTH_DIR" \
             "$HOST_RELAY_PID" "$X11_RELAY_PID"
+        printf 'realism=%s\nlidar_turn_seam=%s\n' "${REALISM_PRESET:-}" "${LIDAR_TURN_SEAM:-auto}"
         if [ -n "${NATIVE_LIDAR0_IPC:-}" ]; then
             printf 'native_lidar0_ipc=%s\n' "$NATIVE_LIDAR0_IPC"
         fi

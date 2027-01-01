@@ -1717,12 +1717,16 @@ presets:
         lidar_1_mount_offset_y_m: "-0.0067"
         lidar_1_mount_offset_yaw_rad: "0.0"
 
-  # Opt-in Smart-Cart 2027-01-02 glossy-floor sudden-stop traction preset (leaves smart_cart_1230/1231
-  # and standard untouched). Extends smart_cart_1231 with measured smooth-floor drive-wheel friction
-  # (drive_wheel_mu1=0.56, drive_wheel_mu2=0.60, max_brake_torque_nm=24.0; live DART 4-caster load-share
-  # law a_body=3.80*mu1 -> ~2.13 m/s^2, ~17.5 cm slide from 1.0 m/s, zero slip at <= 1.5 m/s^2 follow
-  # braking, matching 15 real 2026-12-30 recordings in wheels_short_1230/FINDING.md) plus camera_4_fps=20
-  # matching camera1_rate_max_hz=19.0 so GPU cubemap rendering stays fast-forward capable at 2x.
+  # Opt-in Smart-Cart 2027-01-02 glossy-floor sudden-stop traction + real STL-27L device-zero turn seam preset
+  # (leaves smart_cart_1230/1231 and standard untouched). Extends smart_cart_1231 with:
+  # - measured smooth-floor drive-wheel friction (drive_wheel_mu1=0.56, drive_wheel_mu2=0.60,
+  #   max_brake_torque_nm=24.0; live DART 4-caster load-share law a_body=3.80*mu1 -> ~2.13 m/s^2, ~17.5 cm slide
+  #   from 1.0 m/s, zero slip at <= 1.5 m/s^2 follow braking, matching 15 real 2026-12-30 recordings in
+  #   wheels_short_1230/FINDING.md),
+  # - camera_4_fps=20 matching camera1_rate_max_hz=19.0,
+  # - lidar_0_turn_seam_deg=0.0 matching real STL-27L on image 448/452 (turn closes at device zero 0 deg: newest
+  #   kept return at +156 deg is ~57 ms old at hand-over, oldest at +2.8 deg ~100 ms; override with opt-in
+  #   --lidar-turn-seam view_end (159.35 deg) only when testing feat/scan-turn-from-view-end-0102).
   smart_cart_0102:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1840,3 +1844,4 @@ presets:
         drive_wheel_mu2: "0.60"
         max_brake_torque_nm: "24.0"
         camera_4_fps: "20"
+        lidar_0_turn_seam_deg: "0.0"

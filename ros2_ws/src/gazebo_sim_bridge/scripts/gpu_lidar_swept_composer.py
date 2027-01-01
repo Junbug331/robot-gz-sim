@@ -88,7 +88,23 @@ class RollingShutterLidarComposer:
         fov_span_rad = math.radians(fov_span_deg)
         self.full_circle = abs(fov_span_deg) >= 359.5
         self.sweep_dir = -1 if cfg.sweep_direction < 0 else 1
-        self.angle_min_rad = math.radians(cfg.fov_min_deg if self.sweep_dir > 0 else cfg.fov_max_deg)
+        if (
+            cfg.scan_start_device_deg is not None
+            and math.isfinite(float(cfg.scan_start_device_deg))
+            and 0.0 <= float(cfg.scan_start_device_deg) < 360.0
+            and self.full_circle
+            and self.sweep_dir < 0
+        ):
+            dev_deg = -(float(cfg.scan_start_device_deg) % 360.0)
+            if dev_deg <= -180.0:
+                dev_deg += 360.0
+            if dev_deg > 180.0:
+                dev_deg -= 360.0
+            if abs(dev_deg) < 1e-12:
+                dev_deg = 0.0
+            self.angle_min_rad = math.radians(dev_deg)
+        else:
+            self.angle_min_rad = math.radians(cfg.fov_min_deg if self.sweep_dir > 0 else cfg.fov_max_deg)
         denom = cfg.num_beams if self.full_circle else max(1, cfg.num_beams - 1)
         self.angle_inc_rad = abs(fov_span_rad) / float(denom)
         self.scan_period_s = 1.0 / max(0.5, float(cfg.scan_rate_hz))

@@ -44,6 +44,7 @@ def build_composer_config_from_args(args: argparse.Namespace) -> ComposerConfig:
         num_beams=args.num_beams,
         fov_min_deg=args.fov_min_deg,
         fov_max_deg=args.fov_max_deg,
+        scan_start_device_deg=args.scan_start_device_deg,
         scan_rate_hz=args.scan_rate_hz,
         sweep_direction=args.sweep_direction,
         upside_down=args.upside_down,

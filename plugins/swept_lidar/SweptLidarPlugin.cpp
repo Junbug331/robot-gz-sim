@@ -101,6 +101,20 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
             scan_phase_offset_ns_ = static_cast<int64_t>(sdf->Get<uint64_t>("scan_phase_offset_ns"));
         if (sdf->HasElement("fov_min_deg")) fov_min_deg_ = sdf->Get<double>("fov_min_deg");
         if (sdf->HasElement("fov_max_deg")) fov_max_deg_ = sdf->Get<double>("fov_max_deg");
+        if (sdf->HasElement("scan_start_device_deg"))
+        {
+            const double seam = sdf->Get<double>("scan_start_device_deg");
+            if (std::isfinite(seam) && seam >= 0.0 && seam < 360.0)
+            {
+                has_scan_start_device_deg_ = true;
+                scan_start_device_deg_     = seam;
+            }
+            else
+            {
+                gzerr << "[SweptLidarPlugin] ignoring invalid scan_start_device_deg=" << seam
+                      << " (expected finite value in [0, 360))" << std::endl;
+            }
+        }
         if (sdf->HasElement("num_beams")) num_beams_ = std::max<uint32_t>(2u, sdf->Get<unsigned int>("num_beams"));
         if (sdf->HasElement("scan_rate_hz")) scan_rate_hz_ = std::max(0.5, sdf->Get<double>("scan_rate_hz"));
         if (sdf->HasElement("sweep_direction")) sweep_direction_ = sdf->Get<int>("sweep_direction") < 0 ? -1 : 1;
@@ -144,7 +158,18 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     fov_span_deg_        = fov_max_deg_ - fov_min_deg_;
     const double fov_span_rad = fov_span_deg_ * kDegToRad;
     full_circle_              = std::abs(fov_span_deg_) >= 359.5;
-    angle_min_rad_            = static_cast<float>((sweep_direction_ > 0 ? fov_min_deg_ : fov_max_deg_) * kDegToRad);
+    if (has_scan_start_device_deg_ && full_circle_ && sweep_direction_ < 0)
+    {
+        double dev_deg = -std::fmod(scan_start_device_deg_, 360.0);
+        if (dev_deg <= -180.0) dev_deg += 360.0;
+        if (dev_deg > 180.0) dev_deg -= 360.0;
+        if (std::abs(dev_deg) < 1e-12) dev_deg = 0.0;
+        angle_min_rad_ = static_cast<float>(dev_deg * kDegToRad);
+    }
+    else
+    {
+        angle_min_rad_ = static_cast<float>((sweep_direction_ > 0 ? fov_min_deg_ : fov_max_deg_) * kDegToRad);
+    }
     angle_increment_rad_      = static_cast<float>(
         std::abs(fov_span_rad) / static_cast<double>(full_circle_ ? num_beams_ : (num_beams_ - 1u)));
     scan_period_ns_          = static_cast<int64_t>(std::llround(1e9 / scan_rate_hz_));
@@ -289,6 +314,9 @@ void SweptLidarPlugin::Configure(const gz::sim::Entity &entity,
     gzmsg << "[SweptLidarPlugin] id=" << sensor_id_ << " link=" << link_name_
           << " beams=" << num_beams_ << " rate=" << scan_rate_hz_ << "Hz slices=" << slices_per_rev_
           << " sweep=" << sweep_direction_ << " upside_down=" << upside_down_
+          << " scan_start_device_deg="
+          << (has_scan_start_device_deg_ ? std::to_string(scan_start_device_deg_) : std::string("default"))
+          << " angle_min_deg=" << (static_cast<double>(angle_min_rad_) * kRadToDeg)
           << " noise_seed=" << noise_seed_ << "(" << seed_source << ")"
           << " sig_drop_s0=" << noise_cfg_.signal_dropout_s0
           << " burst_drop=" << noise_cfg_.burst_dropout_prob

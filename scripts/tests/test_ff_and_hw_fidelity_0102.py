@@ -353,10 +353,12 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
         self.assertEqual(c1231["drive_wheel_mu1"], "0.42")
         self.assertEqual(c1231["drive_wheel_mu2"], "0.45")
         self.assertNotIn("max_brake_torque_nm", c1231)
+        self.assertNotIn("lidar_0_turn_seam_deg", c1231)
         self.assertEqual(c0102["drive_wheel_mu1"], "0.56")
         self.assertEqual(c0102["drive_wheel_mu2"], "0.60")
         self.assertEqual(c0102["max_brake_torque_nm"], "24.0")
         self.assertEqual(c0102["camera_4_fps"], "20")
+        self.assertEqual(c0102["lidar_0_turn_seam_deg"], "0.0")
         for k, v in c1231.items():
             if k in ("drive_wheel_mu1", "drive_wheel_mu2"):
                 continue

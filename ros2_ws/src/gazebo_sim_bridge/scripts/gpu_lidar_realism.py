@@ -74,6 +74,12 @@ def evaluate_beam_bearing_bias_rad(
         assert knots is not None
         knot_angles_deg, knot_biases_deg = knots
         dev_deg = np.degrees(dev_bearings_rad)
+        out_of_range = (dev_deg < -180.0) | (dev_deg > 180.0)
+        if np.any(out_of_range):
+            dev_deg = np.array(dev_deg, dtype=np.float64, copy=True)
+            wrapped = ((dev_deg[out_of_range] + 180.0) % 360.0) - 180.0
+            wrapped[wrapped <= -180.0] = 180.0
+            dev_deg[out_of_range] = wrapped
         bias_deg = np.interp(dev_deg, knot_angles_deg, knot_biases_deg)
         delta_rad = delta_rad + np.radians(bias_deg)
     return delta_rad
