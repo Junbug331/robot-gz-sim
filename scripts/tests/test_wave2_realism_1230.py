@@ -450,12 +450,20 @@ class Wave2Realism1230Tests(unittest.TestCase):
                 # Evaluate mass and box inertia tensor expressions at payload_mass_kg = 35.0.
                 mass_expr = pl_link.find("inertial/mass").attrib["value"]
                 inertia_el = pl_link.find("inertial/inertia")
+                lx, ly, lz = box_dims
                 env = {"payload_kg": 35.0}
+                for arg_name, prop_name, fallback in (
+                    ("payload_length_m", "payload_len_m", lx),
+                    ("payload_width_m", "payload_wid_m", ly),
+                    ("payload_height_m", "payload_h_m", lz),
+                ):
+                    arg_el = root.find(f"./{XACRO_NS}arg[@name='{arg_name}']")
+                    if arg_el is not None:
+                        env[prop_name] = float(arg_el.attrib["default"])
                 mass_val = float(eval(mass_expr[2:-1], {"__builtins__": {}}, env))
                 ixx = float(eval(inertia_el.attrib["ixx"][2:-1], {"__builtins__": {}}, env))
                 iyy = float(eval(inertia_el.attrib["iyy"][2:-1], {"__builtins__": {}}, env))
                 izz = float(eval(inertia_el.attrib["izz"][2:-1], {"__builtins__": {}}, env))
-                lx, ly, lz = box_dims
                 self.assertAlmostEqual(mass_val, 35.0, places=9)
                 self.assertAlmostEqual(ixx, 35.0 * (ly * ly + lz * lz) / 12.0, places=9)
                 self.assertAlmostEqual(iyy, 35.0 * (lx * lx + lz * lz) / 12.0, places=9)

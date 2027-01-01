@@ -237,6 +237,9 @@ OPTIONAL_XACRO_ARGS = (
     "payload_x_m",
     "payload_y_m",
     "payload_z_m",
+    "payload_length_m",
+    "payload_width_m",
+    "payload_height_m",
     "effective_wheelbase_scale",
     "drive_wheel_mu1",
     "drive_wheel_mu2",
@@ -450,6 +453,13 @@ def build_xacro_and_spawn_actions(
                 raise RuntimeError(f"payload_mass_kg must be a finite float in [0, 500], got '{opt_val}'") from exc
             if not math.isfinite(payload_kg) or payload_kg < 0.0 or payload_kg > 500.0:
                 raise RuntimeError(f"payload_mass_kg must be a finite float in [0, 500], got '{opt_val}'")
+        if opt_arg in ("payload_length_m", "payload_width_m", "payload_height_m") and opt_val:
+            try:
+                dim_m = float(opt_val)
+            except ValueError as exc:
+                raise RuntimeError(f"{opt_arg} must be a finite float in (0.05, 5.0], got '{opt_val}'") from exc
+            if not math.isfinite(dim_m) or dim_m <= 0.05 or dim_m > 5.0:
+                raise RuntimeError(f"{opt_arg} must be a finite float in (0.05, 5.0], got '{opt_val}'")
         if opt_arg == "camera_0_mount_rpy" and abs(cam0_tilt_err_rad) > 1e-9 and xacro_declares_arg(xacro_path, opt_arg):
             base_rpy_str = opt_val or xacro_arg_default(xacro_path, "camera_0_mount_rpy") or "0.0 0.0 0.0"
             rpy_parts = [float(p) for p in base_rpy_str.split()]

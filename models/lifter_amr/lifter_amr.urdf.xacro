@@ -139,6 +139,9 @@
   <xacro:arg name="payload_x_m" default="0.150"/>
   <xacro:arg name="payload_y_m" default="0.0"/>
   <xacro:arg name="payload_z_m" default="0.350"/>
+  <xacro:arg name="payload_length_m" default="0.70"/>
+  <xacro:arg name="payload_width_m" default="0.50"/>
+  <xacro:arg name="payload_height_m" default="0.40"/>
   <xacro:arg name="enable_battery_discharge" default="false"/>
   <xacro:arg name="max_wheel_radps" default="58.958"/>
   <xacro:arg name="hold_at_dock_enabled" default="false"/>
@@ -224,6 +227,9 @@
   <xacro:property name="l1_y_eff" value="${l1_y if l1_oy == 0.0 else (float(l1_y) + l1_oy)}"/>
   <xacro:property name="l1_yaw_eff" value="${l1_yaw if l1_oyaw == 0.0 else (float(l1_yaw) + l1_oyaw)}"/>
   <xacro:property name="payload_kg" value="${max(0.0, float('$(arg payload_mass_kg)'))}"/>
+  <xacro:property name="payload_len_m" value="${max(0.05, float('$(arg payload_length_m)'))}"/>
+  <xacro:property name="payload_wid_m" value="${max(0.05, float('$(arg payload_width_m)'))}"/>
+  <xacro:property name="payload_h_m" value="${max(0.05, float('$(arg payload_height_m)'))}"/>
   <xacro:property name="orgo_deck_on" value="${str('$(optenv GAZEBO_SIM_ORGO_DECK false)').lower() == 'true'}"/>
   <xacro:property name="init_lift_h" value="${float('$(arg initial_lift_height_m)')}"/>
   <xacro:property name="static_lift_z" value="${0.0 if orgo_deck_on else init_lift_h}"/>
@@ -386,9 +392,9 @@
       <inertial>
         <origin xyz="0 0 0" rpy="0 0 0"/>
         <mass value="${payload_kg}"/>
-        <inertia ixx="${payload_kg * (0.50 * 0.50 + 0.40 * 0.40) / 12.0}" ixy="0.0" ixz="0.0"
-                 iyy="${payload_kg * (0.70 * 0.70 + 0.40 * 0.40) / 12.0}" iyz="0.0"
-                 izz="${payload_kg * (0.70 * 0.70 + 0.50 * 0.50) / 12.0}"/>
+        <inertia ixx="${payload_kg * (payload_wid_m * payload_wid_m + payload_h_m * payload_h_m) / 12.0}" ixy="0.0" ixz="0.0"
+                 iyy="${payload_kg * (payload_len_m * payload_len_m + payload_h_m * payload_h_m) / 12.0}" iyz="0.0"
+                 izz="${payload_kg * (payload_len_m * payload_len_m + payload_wid_m * payload_wid_m) / 12.0}"/>
       </inertial>
     </link>
     <joint name="payload_joint" type="fixed">

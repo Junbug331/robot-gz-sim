@@ -258,6 +258,9 @@ def generate_launch_description():
         DeclareLaunchArgument("payload_x_m", default_value=""),
         DeclareLaunchArgument("payload_y_m", default_value=""),
         DeclareLaunchArgument("payload_z_m", default_value=""),
+        DeclareLaunchArgument("payload_length_m", default_value=""),
+        DeclareLaunchArgument("payload_width_m", default_value=""),
+        DeclareLaunchArgument("payload_height_m", default_value=""),
         DeclareLaunchArgument("lidar_ghost_log_path", default_value=""),
     ]
 
@@ -498,6 +501,9 @@ def generate_launch_description():
             "payload_x_m": LaunchConfiguration("payload_x_m"),
             "payload_y_m": LaunchConfiguration("payload_y_m"),
             "payload_z_m": LaunchConfiguration("payload_z_m"),
+            "payload_length_m": LaunchConfiguration("payload_length_m"),
+            "payload_width_m": LaunchConfiguration("payload_width_m"),
+            "payload_height_m": LaunchConfiguration("payload_height_m"),
         }.items(),
     )
 

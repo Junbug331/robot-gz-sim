@@ -321,8 +321,8 @@ class FastForwardCliAndFleetWiringTests(unittest.TestCase):
                     rsps = [n for n in g.actions if isinstance(n, _FakeNode) and n.executable == "robot_state_publisher"]
                     self.assertEqual(len(rsps), 1)
                     toks = [str(t) for t in rsps[0].parameters[0]["robot_description"].args[0].args[0] if str(t).strip()]
-                    self.assertIn("drive_wheel_mu1:=0.31", toks)
-                    self.assertIn("drive_wheel_mu2:=0.36", toks)
+                    self.assertIn("drive_wheel_mu1:=0.56", toks)
+                    self.assertIn("drive_wheel_mu2:=0.60", toks)
         finally:
             for n, orig in saved.items():
                 if orig is None:
@@ -337,8 +337,14 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
         l0102 = rp.resolve_realism_overrides("lifter_rig_0102", "lifter_amr")
         self.assertNotIn("max_brake_torque_nm", l1231)
         self.assertNotIn("decel_limit_rad_s2", l1231)
+        self.assertNotIn("payload_length_m", l1231)
+        self.assertNotIn("payload_width_m", l1231)
+        self.assertNotIn("payload_height_m", l1231)
         self.assertEqual(l0102["max_brake_torque_nm"], "1.75")
         self.assertEqual(l0102["decel_limit_rad_s2"], "20.0")
+        self.assertEqual(l0102["payload_length_m"], "0.600")
+        self.assertEqual(l0102["payload_width_m"], "1.400")
+        self.assertEqual(l0102["payload_height_m"], "0.900")
         for k, v in l1231.items():
             self.assertEqual(l0102[k], v, f"lifter_rig_0102 drifted from lifter_rig_1231 on {k}")
 
@@ -369,12 +375,24 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
         self.assertIn("<decel_limit_rad_s2>10.0</decel_limit_rad_s2>", p_def.stdout)
 
         p_brk = subprocess.run(
-            [xacro_bin, str(lifter_xacro), "max_brake_torque_nm:=1.75", "decel_limit_rad_s2:=20.0"],
+            [
+                xacro_bin, str(lifter_xacro),
+                "max_brake_torque_nm:=1.75", "decel_limit_rad_s2:=20.0",
+                "payload_mass_kg:=80.0",
+                "payload_length_m:=0.600", "payload_width_m:=1.400", "payload_height_m:=0.900",
+            ],
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(p_brk.returncode, 0, p_brk.stderr)
         self.assertIn("<max_brake_torque_nm>1.75</max_brake_torque_nm>", p_brk.stdout)
         self.assertIn("<decel_limit_rad_s2>20.0</decel_limit_rad_s2>", p_brk.stdout)
+        r_brk = ET.fromstring(p_brk.stdout)
+        pl_in = r_brk.find("./link[@name='payload_link']/inertial/inertia")
+        self.assertIsNotNone(pl_in)
+        assert pl_in is not None
+        self.assertAlmostEqual(float(pl_in.attrib["izz"]), 80.0 * (0.600**2 + 1.400**2) / 12.0, places=4)
+        self.assertAlmostEqual(float(pl_in.attrib["ixx"]), 80.0 * (1.400**2 + 0.900**2) / 12.0, places=4)
+        self.assertAlmostEqual(float(pl_in.attrib["iyy"]), 80.0 * (0.600**2 + 0.900**2) / 12.0, places=4)
 
         # 2. TB3 TiM571 SO-ARM101 shifts URDF DART hard stops + emits reported-frame & stationary encoder tags.
         tb3_xacro = MODELS_DIR / "tb3_pi_tim571_so101" / "tb3_pi_tim571_so101.urdf.xacro"

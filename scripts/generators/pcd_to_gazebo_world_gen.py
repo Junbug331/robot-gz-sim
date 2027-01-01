@@ -818,12 +818,20 @@ def _rect_to_world_box(
     theta_align_rad: float,
     z_bot: float,
     z_top: float,
+    uv_bounds: tuple[float, float, float, float] | None = None,
 ) -> ArchBox:
     x0, x1, y0, y1 = rect
-    sx = (x1 - x0) * cell_m
-    sy = (y1 - y0) * cell_m
-    cu = u0 + 0.5 * (x0 + x1) * cell_m
-    cv = v0 + 0.5 * (y0 + y1) * cell_m
+    if uv_bounds is not None:
+        u_lo, u_hi, v_lo, v_hi = uv_bounds
+    else:
+        u_lo = u0 + x0 * cell_m
+        u_hi = u0 + x1 * cell_m
+        v_lo = v0 + y0 * cell_m
+        v_hi = v0 + y1 * cell_m
+    sx = max(0.02, u_hi - u_lo)
+    sy = max(0.02, v_hi - v_lo)
+    cu = 0.5 * (u_lo + u_hi)
+    cv = 0.5 * (v_lo + v_hi)
     c = math.cos(theta_align_rad)
     s = math.sin(theta_align_rad)
     cx = c * cu + s * cv
@@ -843,6 +851,197 @@ def _rect_to_world_box(
         z_bot=z_bot,
         z_top=z_top,
     )
+
+
+def _build_cell_point_index(
+    iu: np.ndarray,
+    iv: np.ndarray,
+    u: np.ndarray,
+    v: np.ndarray,
+    pm: np.ndarray,
+    w_grid: int,
+    h_grid: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Index (u, v) points into flat cell CSR offsets for O(1) per-cell boundary-strip queries."""
+    n_cells = h_grid * w_grid
+    sel = np.nonzero(pm)[0]
+    if len(sel) == 0:
+        empty = np.zeros(0, dtype=np.float32)
+        return np.zeros(n_cells + 1, dtype=np.int64), empty, empty
+    keys = iv[sel].astype(np.int64) * w_grid + iu[sel].astype(np.int64)
+    order = np.argsort(keys, kind="mergesort")
+    sorted_keys = keys[order]
+    sel_ord = sel[order]
+    sorted_u = u[sel_ord].astype(np.float32, copy=False)
+    sorted_v = v[sel_ord].astype(np.float32, copy=False)
+    counts = np.bincount(sorted_keys, minlength=n_cells)
+    offs = np.zeros(n_cells + 1, dtype=np.int64)
+    np.cumsum(counts, out=offs[1:])
+    return offs, sorted_u, sorted_v
+
+
+def _gather_free_strip_coords(
+    index: tuple[np.ndarray, np.ndarray, np.ndarray],
+    w_grid: int,
+    axis: int,
+    x0: int,
+    x1: int,
+    y0: int,
+    y1: int,
+    keep_mask_1d: np.ndarray | None = None,
+) -> np.ndarray:
+    """Gather u (axis=0) or v (axis=1) point coords in [x0:x1, y0:y1], optionally filtered along the strip."""
+    offs, su, sv = index
+    coords = su if axis == 0 else sv
+    parts: list[np.ndarray] = []
+    if axis == 0:
+        for idx_r, row in enumerate(range(y0, y1)):
+            if keep_mask_1d is not None and not keep_mask_1d[idx_r]:
+                continue
+            base = row * w_grid
+            a = int(offs[base + x0])
+            b = int(offs[base + x1])
+            if b > a:
+                parts.append(coords[a:b])
+    else:
+        for row in range(y0, y1):
+            base = row * w_grid
+            if keep_mask_1d is None:
+                a = int(offs[base + x0])
+                b = int(offs[base + x1])
+                if b > a:
+                    parts.append(coords[a:b])
+            else:
+                for idx_c, col in enumerate(range(x0, x1)):
+                    if not keep_mask_1d[idx_c]:
+                        continue
+                    a = int(offs[base + col])
+                    b = int(offs[base + col + 1])
+                    if b > a:
+                        parts.append(coords[a:b])
+    if not parts:
+        return np.zeros(0, dtype=np.float32)
+    return parts[0] if len(parts) == 1 else np.concatenate(parts)
+
+
+def _trim_axis_subcell(
+    c0: int,
+    c1: int,
+    o0: int,
+    o1: int,
+    origin_m: float,
+    cell_m: float,
+    axis: int,
+    w_grid: int,
+    limit_cells: int,
+    m_neighbor: np.ndarray,
+    on_floor: np.ndarray | None,
+    primary_idx: tuple[np.ndarray, np.ndarray, np.ndarray],
+    fallback_idx: tuple[np.ndarray, np.ndarray, np.ndarray],
+    min_thick_m: float,
+    max_adj_frac_free: float = 0.35,
+) -> tuple[float, float, bool, bool]:
+    """Fit free-space-facing box faces to real sub-cell point surfaces.
+
+    Returns (lo, hi, is_butt_lo, is_butt_hi) where is_butt_* marks faces that stayed locked to
+    an adjacent occupied neighbor (for Pass-2 T-junction sealing).
+    """
+    lo = origin_m + c0 * cell_m
+    hi = origin_m + c1 * cell_m
+    span_o = max(1, o1 - o0)
+    if axis == 0:
+        nb_lo = m_neighbor[o0:o1, c0 - 1] if c0 > 0 else np.zeros(span_o, dtype=bool)
+        nb_hi = m_neighbor[o0:o1, c1] if c1 < limit_cells else np.zeros(span_o, dtype=bool)
+        fl_lo = on_floor[o0:o1, c0 - 1] if (on_floor is not None and c0 > 0) else None
+        fl_hi = on_floor[o0:o1, c1] if (on_floor is not None and c1 < limit_cells) else None
+    else:
+        nb_lo = m_neighbor[c0 - 1, o0:o1] if c0 > 0 else np.zeros(span_o, dtype=bool)
+        nb_hi = m_neighbor[c1, o0:o1] if c1 < limit_cells else np.zeros(span_o, dtype=bool)
+        fl_lo = on_floor[c0 - 1, o0:o1] if (on_floor is not None and c0 > 0) else None
+        fl_hi = on_floor[c1, o0:o1] if (on_floor is not None and c1 < limit_cells) else None
+
+    adj_lo = float(nb_lo.mean()) >= max_adj_frac_free
+    adj_hi = float(nb_hi.mean()) >= max_adj_frac_free
+    free_lo = ~nb_lo
+    free_hi = ~nb_hi
+
+    obs_lo = (fl_lo is not None) and bool(np.any(free_lo)) and (float(fl_lo[free_lo].mean()) >= 0.4)
+    obs_hi = (fl_hi is not None) and bool(np.any(free_hi)) and (float(fl_hi[free_hi].mean()) >= 0.4)
+
+    if adj_lo and adj_hi:
+        return lo, hi, True, True
+
+    def _strip(s0: int, s1: int, keep_1d: np.ndarray | None = None) -> np.ndarray:
+        if axis == 0:
+            pts = _gather_free_strip_coords(primary_idx, w_grid, 0, s0, s1, o0, o1, keep_1d)
+            if len(pts) < 4:
+                pts = _gather_free_strip_coords(fallback_idx, w_grid, 0, s0, s1, o0, o1, keep_1d)
+            if len(pts) < 4 and keep_1d is not None:
+                pts = _gather_free_strip_coords(primary_idx, w_grid, 0, s0, s1, o0, o1, None)
+        else:
+            pts = _gather_free_strip_coords(primary_idx, w_grid, 1, o0, o1, s0, s1, keep_1d)
+            if len(pts) < 4:
+                pts = _gather_free_strip_coords(fallback_idx, w_grid, 1, o0, o1, s0, s1, keep_1d)
+            if len(pts) < 4 and keep_1d is not None:
+                pts = _gather_free_strip_coords(primary_idx, w_grid, 1, o0, o1, s0, s1, None)
+        return pts
+
+    if c1 - c0 >= 2:
+        if not adj_lo:
+            pts_lo = _strip(c0, c0 + 1, free_lo if np.any(free_lo) else None)
+            if len(pts_lo) >= 4:
+                lo = float(np.clip(np.median(pts_lo), lo, lo + cell_m))
+        if not adj_hi:
+            pts_hi = _strip(c1 - 1, c1, free_hi if np.any(free_hi) else None)
+            if len(pts_hi) >= 4:
+                hi = float(np.clip(np.median(pts_hi), hi - cell_m, hi))
+        if hi - lo < min_thick_m:
+            mid = 0.5 * (lo + hi)
+            lo = mid - 0.5 * min_thick_m
+            hi = mid + 0.5 * min_thick_m
+        return lo, hi, adj_lo, adj_hi
+
+    # Single-cell strip (c1 - c0 == 1): place free corridor-facing face directly on p50 while
+    # keeping solid thickness >= min_thick_m extending away from observed free space / into backed wall.
+    if adj_lo and not adj_hi:
+        pts = _strip(c0, c1, free_hi if np.any(free_hi) else None)
+    elif adj_hi and not adj_lo:
+        pts = _strip(c0, c1, free_lo if np.any(free_lo) else None)
+    elif obs_hi and not obs_lo:
+        pts = _strip(c0, c1, free_hi if np.any(free_hi) else None)
+    elif obs_lo and not obs_hi:
+        pts = _strip(c0, c1, free_lo if np.any(free_lo) else None)
+    else:
+        both_free = free_lo & free_hi
+        pts = _strip(c0, c1, both_free if np.any(both_free) else None)
+
+    if len(pts) < 4:
+        return lo, hi, adj_lo, adj_hi
+    p15, p50, p85 = (float(v) for v in np.percentile(pts, [15.0, 50.0, 85.0]))
+    p15 = float(np.clip(p15, lo, hi))
+    p50 = float(np.clip(p50, lo, hi))
+    p85 = float(np.clip(p85, lo, hi))
+
+    if adj_lo and not adj_hi:
+        new_hi = p50
+        new_lo = min(lo, new_hi - min_thick_m)
+        return new_lo, new_hi, True, False
+    if adj_hi and not adj_lo:
+        new_lo = p50
+        new_hi = max(hi, new_lo + min_thick_m)
+        return new_lo, new_hi, False, True
+
+    if obs_hi and not obs_lo:
+        new_hi = p50
+        new_lo = min(p15, new_hi - min_thick_m)
+        return new_lo, new_hi, False, False
+    if obs_lo and not obs_hi:
+        new_lo = p50
+        new_hi = max(p85, new_lo + min_thick_m)
+        return new_lo, new_hi, False, False
+    if p85 - p15 >= min_thick_m:
+        return p15, p85, False, False
+    return p50 - 0.5 * min_thick_m, p50 + 0.5 * min_thick_m, False, False
 
 
 def _cell_height_stats(
@@ -886,6 +1085,10 @@ def reconstruct_multiheight_boxes(
     ceiling_blobs_xy: Sequence[tuple[float, float]] = (),
     blob_clearance_m: float = 0.14,
     floor_plane: FloorPlaneFit | None = None,
+    subcell_trim: bool = True,
+    min_box_thick_m: float = 0.030,
+    floor_observed: np.ndarray | None = None,
+    floor_meta: tuple[float, float, float, float, float] | None = None,
 ) -> tuple[list[ArchBox], dict[str, object]]:
     """Build disjoint multi-height architectural boxes in rotated Manhattan frame."""
     if cell_m <= 0.0:
@@ -1036,30 +1239,84 @@ def reconstruct_multiheight_boxes(
         wy_r = -s * cu + c * cv
         return floor_plane.z_at(wx_r, wy_r)
 
+    # Sub-cell surface-face indices so free-space-facing walls match the actual 3D point cloud
+    # within ~1 cm instead of bulging inward to the 10 cm voxel cell boundary.
+    on_floor_uv: np.ndarray | None = None
+    if subcell_trim and floor_observed is not None and floor_meta is not None:
+        on_floor_uv, _, _ = _grid_on_floor_mask(
+            u0, v0, w_grid, h_grid, cell_m, theta_align_rad, floor_observed, floor_meta
+        )
+    idx_lidar = _build_cell_point_index(iu, iv, u, v, pm_lidar, w_grid, h_grid) if subcell_trim else None
+    idx_low_all = _build_cell_point_index(iu, iv, u, v, pm_lidar | pm_low2, w_grid, h_grid) if subcell_trim else None
+    idx_mid = _build_cell_point_index(iu, iv, u, v, pm_mid, w_grid, h_grid) if subcell_trim else None
+    idx_upp = _build_cell_point_index(iu, iv, u, v, pm_upp, w_grid, h_grid) if subcell_trim else None
+    idx_any = (
+        _build_cell_point_index(iu, iv, u, v, pm_lidar | pm_low2 | pm_mid | pm_upp, w_grid, h_grid)
+        if subcell_trim
+        else None
+    )
+
+    m_nb_lidar = m_full | m_floor_furn | m_low_lidar
+    m_nb_low_elev = m_full | m_floor_furn | m_low_elev
+    m_nb_mid = m_full | m_floor_furn | m_mid_only | m_upp_mid
+    m_nb_upp = m_full | m_upp_mid | m_upp_pure
+
+    # Pass 1: collect rectangles across tiers & compute per-face sub-cell bounds + cell-face maps.
+    # Pass 2: seal any internal butt-joint / T-junction face flush onto its trimmed neighbor wall.
+    pending_boxes: list[tuple[str, str, tuple[int, int, int, int], float, float, str, float, float, float, float, bool, bool, bool, bool]] = []
+    band_cell_faces: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+
+    def _get_band_maps(band_key: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        maps = band_cell_faces.get(band_key)
+        if maps is None:
+            maps = (
+                np.full((h_grid, w_grid), np.nan, dtype=np.float64),
+                np.full((h_grid, w_grid), np.nan, dtype=np.float64),
+                np.full((h_grid, w_grid), np.nan, dtype=np.float64),
+                np.full((h_grid, w_grid), np.nan, dtype=np.float64),
+            )
+            band_cell_faces[band_key] = maps
+        return maps
+
     def emit_tier(
         tier_name: str,
         mask: np.ndarray,
         z_bounds_fn,
+        band_key: str,
+        m_neighbor: np.ndarray,
+        primary_idx: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+        fallback_idx: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
     ) -> None:
         rects = decompose_mask_largest_rects(mask)
         tier_counts[tier_name] = len(rects)
+        c_ulo, c_uhi, c_vlo, c_vhi = _get_band_maps(band_key)
         for idx, rect in enumerate(rects, start=1):
             z_bot, z_top = z_bounds_fn(rect)
-            boxes.append(
-                _rect_to_world_box(
-                    name=f"{tier_name}_{idx:04d}",
-                    tier=tier_name,
-                    rect=rect,
-                    u0=u0,
-                    v0=v0,
-                    cell_m=cell_m,
-                    theta_align_rad=theta_align_rad,
-                    z_bot=z_bot,
-                    z_top=z_top,
+            x0, x1, y0, y1 = rect
+            if subcell_trim and primary_idx is not None and fallback_idx is not None:
+                u_lo, u_hi, bu_lo, bu_hi = _trim_axis_subcell(
+                    x0, x1, y0, y1, u0, cell_m, 0, w_grid, w_grid,
+                    m_neighbor, on_floor_uv, primary_idx, fallback_idx, min_box_thick_m,
                 )
+                v_lo, v_hi, bv_lo, bv_hi = _trim_axis_subcell(
+                    y0, y1, x0, x1, v0, cell_m, 1, w_grid, h_grid,
+                    m_neighbor, on_floor_uv, primary_idx, fallback_idx, min_box_thick_m,
+                )
+                c_ulo[y0:y1, x0:x1] = u_lo
+                c_uhi[y0:y1, x0:x1] = u_hi
+                c_vlo[y0:y1, x0:x1] = v_lo
+                c_vhi[y0:y1, x0:x1] = v_hi
+            else:
+                u_lo = u0 + x0 * cell_m
+                u_hi = u0 + x1 * cell_m
+                v_lo = v0 + y0 * cell_m
+                v_hi = v0 + y1 * cell_m
+                bu_lo = bu_hi = bv_lo = bv_hi = False
+            pending_boxes.append(
+                (f"{tier_name}_{idx:04d}", tier_name, rect, z_bot, z_top, band_key, u_lo, u_hi, v_lo, v_hi, bu_lo, bu_hi, bv_lo, bv_hi)
             )
 
-    emit_tier("full_wall", m_full, lambda _r: (wall_floor_anchor_z, ceiling_slab_z_m))
+    emit_tier("full_wall", m_full, lambda _r: (wall_floor_anchor_z, ceiling_slab_z_m), "lidar", m_nb_lidar, idx_lidar, idx_any)
 
     def _ceil_4(val: float) -> float:
         return math.ceil(val * 10000.0) / 10000.0
@@ -1073,7 +1330,7 @@ def reconstruct_multiheight_boxes(
         fz = _rect_floor_z(r)
         return (wall_floor_anchor_z, _ceil_4(fz + top_q))
 
-    emit_tier("floor_furniture", m_floor_furn, _bounds_floor_furn)
+    emit_tier("floor_furniture", m_floor_furn, _bounds_floor_furn, "lidar", m_nb_lidar, idx_lidar, idx_low_all)
 
     def _bounds_low_lidar(r: tuple[int, int, int, int]) -> tuple[float, float]:
         x0, x1, y0, y1 = r
@@ -1085,13 +1342,13 @@ def reconstruct_multiheight_boxes(
         zb = wall_floor_anchor_z if floor_plane is not None else 0.02
         return (zb, _ceil_4(fz + top_q))
 
-    emit_tier("low_obstacle", m_low_lidar, _bounds_low_lidar)
+    emit_tier("low_obstacle", m_low_lidar, _bounds_low_lidar, "lidar", m_nb_lidar, idx_lidar, idx_low_all)
 
     def _bounds_low_elev(r: tuple[int, int, int, int]) -> tuple[float, float]:
         fz = _rect_floor_z(r)
         return (round(fz + lidar_hi + 0.005, 4), _ceil_4(fz + low_hi))
 
-    emit_tier("low_elevated", m_low_elev, _bounds_low_elev)
+    emit_tier("low_elevated", m_low_elev, _bounds_low_elev, "low_elev", m_nb_low_elev, idx_low_all, idx_any)
 
     def _bounds_mid_overhang(r: tuple[int, int, int, int]) -> tuple[float, float]:
         x0, x1, y0, y1 = r
@@ -1106,7 +1363,7 @@ def reconstruct_multiheight_boxes(
         fz = _rect_floor_z(r)
         return (round(fz + zb, 4), round(fz + zt, 4))
 
-    emit_tier("mid_overhang", m_mid_only, _bounds_mid_overhang)
+    emit_tier("mid_overhang", m_mid_only, _bounds_mid_overhang, "mid", m_nb_mid, idx_mid, idx_any)
 
     def _bounds_upp_mid(r: tuple[int, int, int, int]) -> tuple[float, float]:
         x0, x1, y0, y1 = r
@@ -1117,7 +1374,7 @@ def reconstruct_multiheight_boxes(
         fz = _rect_floor_z(r)
         return (min(ceiling_slab_z_m - 0.10, round(fz + zb, 4)), ceiling_slab_z_m)
 
-    emit_tier("upper_wall_hang", m_upp_mid, _bounds_upp_mid)
+    emit_tier("upper_wall_hang", m_upp_mid, _bounds_upp_mid, "upp", m_nb_upp, idx_upp, idx_any)
 
     def _bounds_upp_pure(r: tuple[int, int, int, int]) -> tuple[float, float]:
         x0, x1, y0, y1 = r
@@ -1128,7 +1385,50 @@ def reconstruct_multiheight_boxes(
         fz = _rect_floor_z(r)
         return (min(ceiling_slab_z_m - 0.12, round(fz + zb, 4)), ceiling_slab_z_m)
 
-    emit_tier("upper_header", m_upp_pure, _bounds_upp_pure)
+    emit_tier("upper_header", m_upp_pure, _bounds_upp_pure, "upp", m_nb_upp, idx_upp, idx_any)
+
+    # Pass 2: seal internal butt-joints flush onto trimmed adjacent wall faces (zero T-junction gaps).
+    for name, tier_name, rect, z_bot, z_top, band_key, u_lo, u_hi, v_lo, v_hi, bu_lo, bu_hi, bv_lo, bv_hi in pending_boxes:
+        if subcell_trim:
+            x0, x1, y0, y1 = rect
+            c_ulo, c_uhi, c_vlo, c_vhi = band_cell_faces[band_key]
+            if bu_lo and x0 > 0:
+                nb = c_uhi[y0:y1, x0 - 1]
+                fin = nb[np.isfinite(nb)]
+                if len(fin) and float(fin.max()) < u_lo:
+                    u_lo = max(u_lo - cell_m, float(fin.min()))
+            if bu_hi and x1 < w_grid:
+                nb = c_ulo[y0:y1, x1]
+                fin = nb[np.isfinite(nb)]
+                if len(fin) and float(fin.min()) > u_hi:
+                    u_hi = min(u_hi + cell_m, float(fin.max()))
+            if bv_lo and y0 > 0:
+                nb = c_vhi[y0 - 1, x0:x1]
+                fin = nb[np.isfinite(nb)]
+                if len(fin) and float(fin.max()) < v_lo:
+                    v_lo = max(v_lo - cell_m, float(fin.min()))
+            if bv_hi and y1 < h_grid:
+                nb = c_vlo[y1, x0:x1]
+                fin = nb[np.isfinite(nb)]
+                if len(fin) and float(fin.min()) > v_hi:
+                    v_hi = min(v_hi + cell_m, float(fin.max()))
+            uv_bounds: tuple[float, float, float, float] | None = (u_lo, u_hi, v_lo, v_hi)
+        else:
+            uv_bounds = None
+        boxes.append(
+            _rect_to_world_box(
+                name=name,
+                tier=tier_name,
+                rect=rect,
+                u0=u0,
+                v0=v0,
+                cell_m=cell_m,
+                theta_align_rad=theta_align_rad,
+                z_bot=z_bot,
+                z_top=z_top,
+                uv_bounds=uv_bounds,
+            )
+        )
 
     grid_info = {
         "u0": u0,
@@ -1363,10 +1663,10 @@ def detect_glass_panes(
             continue
         bu_b = ct * b.cx - st * b.cy
         bv_b = st * b.cx + ct * b.cy
-        x0 = max(0, int(round((bu_b - 0.5 * b.sx - u0) / cell_m)))
-        x1 = min(w_grid, int(round((bu_b + 0.5 * b.sx - u0) / cell_m)))
-        y0 = max(0, int(round((bv_b - 0.5 * b.sy - v0) / cell_m)))
-        y1 = min(h_grid, int(round((bv_b + 0.5 * b.sy - v0) / cell_m)))
+        x0 = max(0, int(math.floor((bu_b - 0.5 * b.sx - u0) / cell_m)))
+        x1 = min(w_grid, max(x0 + 1, int(math.ceil((bu_b + 0.5 * b.sx - u0) / cell_m))))
+        y0 = max(0, int(math.floor((bv_b - 0.5 * b.sy - v0) / cell_m)))
+        y1 = min(h_grid, max(y0 + 1, int(math.ceil((bv_b + 0.5 * b.sy - v0) / cell_m))))
         if x1 <= x0 or y1 <= y0:
             continue
         if not np.any(corridor_near[max(0, y0 - 2) : min(h_grid, y1 + 2), max(0, x0 - 2) : min(w_grid, x1 + 2)]):
@@ -2747,6 +3047,7 @@ def build_world_from_pcd(
     preserve_floor_slope: bool = False,
     low_remission_intensity_max: float = 5.0,
     glare_min_blob_clearance_m: float = 0.25,
+    subcell_trim: bool = True,
 ) -> tuple[str, dict[str, object], list[ArchBox], MarkerExtractionSummary]:
     """Full end-to-end 3D PCD -> Gazebo SDF reconstruction and quantitative evaluation."""
     xyz, intensity, intensity_field = load_pcd_xyzi(pcd_path)
@@ -2821,6 +3122,9 @@ def build_world_from_pcd(
         min_cc_mid_upper=min_cc_mid_upper,
         ceiling_blobs_xy=[(m.x, m.y) for m in ceiling_markers],
         floor_plane=active_floor_plane,
+        subcell_trim=subcell_trim,
+        floor_observed=floor_obs,
+        floor_meta=floor_meta,
     )
 
     low_remission_info: dict[str, object] = {"enabled": False, "tagged_boxes": 0}
@@ -2942,6 +3246,7 @@ def build_world_from_pcd(
         "manhattan_align_deg": round(math.degrees(theta_align), 3),
         "building_yaw_deg": round(-math.degrees(theta_align), 3),
         "grid_cell_m": cell_m,
+        "subcell_trim": bool(subcell_trim),
         "lidar_slice_params": {"lidar_height_m": lidar_height_m, "half_slab_m": half_slab_m},
         "collision_box_count": len(boxes),
         "total_collision_count": len(boxes) + 1 + (1 if ceiling_slab_z_m is not None else 0),
@@ -3023,6 +3328,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fit and preserve the real planar floor slope as a primitive tilted <box> ground slab with updated sloped spawn Z heights",
     )
+    ap.add_argument(
+        "--no-subcell-trim",
+        action="store_true",
+        help="Disable sub-cell free-space wall surface fitting (revert to quantized cell-grid extents)",
+    )
     args = ap.parse_args(argv)
 
     sdf_text, meta, _, _ = build_world_from_pcd(
@@ -3046,6 +3356,7 @@ def main(argv: list[str] | None = None) -> int:
         add_glass_panes=args.add_glass_panes,
         add_ceiling_glare_panels=args.add_ceiling_glare_panels,
         preserve_floor_slope=args.preserve_floor_slope,
+        subcell_trim=not args.no_subcell_trim,
     )
 
     args.out_sdf.parent.mkdir(parents=True, exist_ok=True)

@@ -663,6 +663,46 @@ class TestPcdToGazeboWorldGen(unittest.TestCase):
             self.assertEqual(info_3d["blob_count"], 67)
             self.assertLess(info_3d["floor_fraction"], 0.25)
 
+    def test_subcell_trim_removes_corridor_wall_quantization_bias(self) -> None:
+        """Corridor walls offset near a 10 cm cell edge must land within < 1.5 cm of true PCD surface."""
+        pts: list[tuple[float, float, float, float]] = []
+        # 6 m long corridor with walls at x = -1.185 m and x = +1.115 m (both off-grid on 0.10 m cells)
+        # plus a short T-junction stub at y = 0.0 on the left wall.
+        for x in np.linspace(-1.15, 1.08, 46):
+            for y in np.linspace(-3.0, 3.0, 121):
+                pts.append((float(x), float(y), 0.0, 40.0))
+                pts.append((float(x), float(y), 2.70, 50.0))
+        for z in np.linspace(0.05, 2.65, 53):
+            for y in np.linspace(-3.0, 3.0, 121):
+                pts.append((-1.185, float(y), float(z), 70.0))
+                pts.append((+1.115, float(y), float(z), 70.0))
+            for x in np.linspace(-1.185, -0.95, 11):
+                pts.append((float(x), 0.0, float(z), 70.0))
+        arr = np.asarray(pts, dtype=np.float32)
+        with tempfile.TemporaryDirectory() as td:
+            pcd = Path(td) / "corridor.pcd"
+            _write_binary_xyzi_pcd(pcd, arr)
+            _, _, boxes_trim, _ = gen.build_world_from_pcd(
+                pcd, world_name="trim_on", auto_align_manhattan=False, subcell_trim=True
+            )
+            _, _, boxes_raw, _ = gen.build_world_from_pcd(
+                pcd, world_name="trim_off", auto_align_manhattan=False, subcell_trim=False
+            )
+
+        def inner_faces(bxs: list[gen.ArchBox]) -> tuple[float, float]:
+            l_faces = [b.cx + 0.5 * b.sx for b in bxs if b.tier == "full_wall" and b.cx < -0.5 and b.sy >= 2.0]
+            r_faces = [b.cx - 0.5 * b.sx for b in bxs if b.tier == "full_wall" and b.cx > +0.5 and b.sy >= 2.0]
+            return max(l_faces), min(r_faces)
+
+        l_trim, r_trim = inner_faces(boxes_trim)
+        l_raw, r_raw = inner_faces(boxes_raw)
+        self.assertLess(abs(l_trim - (-1.185)), 0.015, f"trimmed left wall {l_trim:.4f} vs -1.185")
+        self.assertLess(abs(r_trim - (+1.115)), 0.015, f"trimmed right wall {r_trim:.4f} vs +1.115")
+        raw_width_err = abs((r_raw - l_raw) - 2.300)
+        trim_width_err = abs((r_trim - l_trim) - 2.300)
+        self.assertLess(trim_width_err, 0.020)
+        self.assertLess(trim_width_err, raw_width_err)
+
 
 if __name__ == "__main__":
     unittest.main()
