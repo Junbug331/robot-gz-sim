@@ -286,7 +286,9 @@ def _build_fleet_actions(context, *args, **kwargs):
             xacro_args.append(f"{k}:={v}")
         if _xacro_declares_arg(xacro_path, "lidar_0_turn_seam_deg"):
             r_seam_mode = str(robot.get("lidar_turn_seam", robot.get("lidar_0_turn_seam_deg", ""))).strip()
-            r_cut_l = float(robot.get("lidar_cut_left_deg", 24.0))
+            r_is_cart = model == "trolley_cart"
+            r_l0 = kin.get("lidar_0") or {}
+            r_cut_l = float(robot.get("lidar_cut_left_deg", 24.0 if r_is_cart else 0.0))
             r_cut_r = float(robot.get("lidar_cut_right_deg", 0.0))
             r_preset_seam = str(realism_ov.get("lidar_0_turn_seam_deg", "")).strip()
             r_seam_deg, r_seam_label = resolve_lidar_turn_seam_deg(
@@ -294,9 +296,11 @@ def _build_fleet_actions(context, *args, **kwargs):
                 preset_seam_deg=r_preset_seam,
                 cut_left_deg=r_cut_l,
                 cut_right_deg=r_cut_r,
-                upside_down=True,
-                num_beams=2160,
+                upside_down=bool(r_l0.get("upside_down", r_is_cart)),
+                num_beams=int(r_l0.get("beams", 2160 if r_is_cart else 360)),
             )
+            if not r_is_cart and not r_seam_deg:
+                r_seam_label = "default"
             print(f"[gazebo_sim_fleet] {rname} lidar_0_turn_seam={r_seam_label}", flush=True)
             if r_seam_deg:
                 xacro_args = [a for a in xacro_args if not a.startswith("lidar_0_turn_seam_deg:=")]

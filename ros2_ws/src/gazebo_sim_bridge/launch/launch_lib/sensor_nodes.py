@@ -669,8 +669,8 @@ def build_gpu_lidar_actions(
         )
     )
     composer_script = resolve_bridge_script("gpu_lidar_swept_composer.py", launch_file, get_package_share_directory)
-    lidar_model_val = LaunchConfiguration("lidar_model").perform(context).strip().lower()
     realism_ov = sensor_opts.get("realism_overrides") or {}
+    lidar_model_val = _resolve_with_realism(context, "lidar_model", "", realism_ov, LaunchConfiguration).strip().lower()
     lidar_slots = [(0, "lidar_0", 26560, "/scan", derived_seeds["lidar_0"])]
     if enable_lidar_1:
         lidar_slots.append((1, "lidar_1", 26561, "/scan_1", derived_seeds["lidar_1"]))
@@ -685,6 +685,9 @@ def build_gpu_lidar_actions(
         if sid == 0 and lidar_model_val in swappable_lidars and xacro_declares_arg(xacro_path, "lidar_model"):
             lspec.update(swappable_lidars[lidar_model_val])
         eff_rate_hz = _lval("lidar_scan_rate_hz", str(lspec["rate_hz"]))
+        eff_sweep_dir = _lval("lidar_sweep_direction", str(lspec["sweep_direction"])) if sid == 0 else str(lspec["sweep_direction"])
+        if eff_sweep_dir not in ("1", "-1"):
+            raise RuntimeError(f"lidar_sweep_direction must be 1 or -1, got '{eff_sweep_dir}'")
         eff_noise_per_m = "0.0" if zero_lidar_noise else _lval("lidar_noise_per_m", str(lspec["range_noise_per_m"]))
         eff_sweep_jitter = "0.0" if zero_lidar_noise else str(lspec.get("range_sweep_jitter_std_m", 0.0))
         eff_bias_rw = "0.0" if zero_lidar_noise else str(lspec["range_bias_rw_std"])
@@ -802,7 +805,7 @@ def build_gpu_lidar_actions(
             "--fov-min-deg", str(lspec["fov_min_deg"]),
             "--fov-max-deg", str(lspec["fov_max_deg"]),
             "--scan-rate-hz", str(eff_rate_hz),
-            "--sweep-direction", str(lspec["sweep_direction"]),
+            "--sweep-direction", str(eff_sweep_dir),
             "--min-range-m", str(lspec["min_range_m"]),
             "--max-range-m", str(lspec["max_range_m"]),
             "--sub-sweeps-per-rev", str(sensor_opts["gpu_lidar_sub_sweeps"]),
@@ -889,12 +892,13 @@ def build_gpu_lidar_actions(
             "--lone-ghost-intensity", str(eff_ghost_int),
             "--seed", str(lseed),
         ]
-        if sid == 0 and int(lspec.get("sweep_direction", 1)) < 0 and abs(float(lspec["fov_max_deg"]) - float(lspec["fov_min_deg"])) >= 359.5:
+        if sid == 0 and int(eff_sweep_dir) < 0 and abs(float(lspec["fov_max_deg"]) - float(lspec["fov_min_deg"])) >= 359.5:
             seam_mode = _read_optional_arg(context, "lidar_turn_seam", LaunchConfiguration)
             explicit_seam = _read_optional_arg(context, "lidar_0_turn_seam_deg", LaunchConfiguration)
             cut_l_raw = _read_optional_arg(context, "lidar_cut_left_deg", LaunchConfiguration)
             cut_r_raw = _read_optional_arg(context, "lidar_cut_right_deg", LaunchConfiguration)
-            cut_l = float(cut_l_raw) if cut_l_raw else 24.0
+            is_upside_down = bool(lspec.get("upside_down", False))
+            cut_l = float(cut_l_raw) if cut_l_raw else (24.0 if is_upside_down else 0.0)
             cut_r = float(cut_r_raw) if cut_r_raw else 0.0
             preset_seam = str(realism_ov.get("lidar_0_turn_seam_deg", "")).strip()
             resolved_seam, _ = resolve_lidar_turn_seam_deg(
@@ -902,7 +906,7 @@ def build_gpu_lidar_actions(
                 preset_seam_deg=preset_seam,
                 cut_left_deg=cut_l,
                 cut_right_deg=cut_r,
-                upside_down=bool(lspec.get("upside_down", False)),
+                upside_down=is_upside_down,
                 num_beams=int(lspec["beams"]),
             )
             if resolved_seam:

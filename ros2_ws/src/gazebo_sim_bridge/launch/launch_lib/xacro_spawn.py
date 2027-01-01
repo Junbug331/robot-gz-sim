@@ -34,6 +34,7 @@ OPTIONAL_XACRO_ARGS = (
     "lidar_wall_texture_std_m",
     "lidar_wall_texture_corr_len_m",
     "lidar_scan_rate_hz",
+    "lidar_sweep_direction",
     "lidar_occlude_own_link_patterns",
     "lidar_dropout_prob",
     "lidar_baseline_dropout_prob",
@@ -485,7 +486,9 @@ def build_xacro_and_spawn_actions(
         seam_mode = LaunchConfiguration("lidar_turn_seam").perform(context).strip()
         cut_l_raw = LaunchConfiguration("lidar_cut_left_deg").perform(context).strip()
         cut_r_raw = LaunchConfiguration("lidar_cut_right_deg").perform(context).strip()
-        cut_l = float(cut_l_raw) if cut_l_raw else 24.0
+        is_cart = robot == "trolley_cart"
+        l0_spec = kinematics.get("lidar_0") or {}
+        cut_l = float(cut_l_raw) if cut_l_raw else (24.0 if is_cart else 0.0)
         cut_r = float(cut_r_raw) if cut_r_raw else 0.0
         explicit_seam_deg = LaunchConfiguration("lidar_0_turn_seam_deg").perform(context).strip()
         effective_mode = seam_mode or explicit_seam_deg
@@ -495,9 +498,11 @@ def build_xacro_and_spawn_actions(
             preset_seam_deg=preset_seam,
             cut_left_deg=cut_l,
             cut_right_deg=cut_r,
-            upside_down=True,
-            num_beams=2160,
+            upside_down=bool(l0_spec.get("upside_down", is_cart)),
+            num_beams=int(l0_spec.get("beams", 2160 if is_cart else 360)),
         )
+        if not is_cart and not resolved_seam_deg:
+            resolved_seam_label = "default"
         print(f"[gazebo_sim_launch] lidar_0_turn_seam={resolved_seam_label}", flush=True)
     else:
         resolved_seam_deg = ""
@@ -511,6 +516,9 @@ def build_xacro_and_spawn_actions(
             opt_val = LaunchConfiguration(opt_arg).perform(context).strip()
         if not opt_val and opt_arg != "lidar_0_turn_seam_deg":
             opt_val = str(realism_ov.get(opt_arg, "")).strip()
+        if opt_arg == "lidar_sweep_direction" and opt_val:
+            if opt_val not in ("1", "-1"):
+                raise RuntimeError(f"lidar_sweep_direction must be 1 or -1, got '{opt_val}'")
         if opt_arg == "camera_4_lens" and opt_val:
             opt_val = opt_val.lower()
             if opt_val not in ("default", "measured_1230"):

@@ -389,6 +389,7 @@ def declare_extra_launch_arguments(worlds_root: str, *, DeclareLaunchArgument) -
         DeclareLaunchArgument("depth_glare_dropout_prob", default_value=""),
         DeclareLaunchArgument("lidar_noise_per_m", default_value=""),
         DeclareLaunchArgument("lidar_scan_rate_hz", default_value=""),
+        DeclareLaunchArgument("lidar_sweep_direction", default_value=""),
         DeclareLaunchArgument("lidar_occlude_own_link_patterns", default_value=""),
         DeclareLaunchArgument("lidar_dropout_prob", default_value=""),
         DeclareLaunchArgument("lidar_baseline_dropout_prob", default_value=""),

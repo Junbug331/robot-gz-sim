@@ -22,6 +22,8 @@
   <xacro:arg name="unsafe_disable_watchdog_for_red_test" default="false"/>
   <xacro:arg name="lidar_noise_std_m" default="0.005"/>
   <xacro:arg name="lidar_scan_rate_hz" default=""/>
+  <xacro:arg name="lidar_sweep_direction" default="1"/>
+  <xacro:arg name="lidar_0_turn_seam_deg" default=""/>
   <xacro:arg name="lidar_low_remission_max_range_m" default=""/>
   <xacro:arg name="lidar_heavy_tail_prob" default="0.0"/>
   <xacro:arg name="lidar_burst_dropout_prob" default="0.0"/>
@@ -431,6 +433,8 @@
       slices_per_rev="$(arg slices_per_rev)"
       lidar_noise_std_m="$(arg lidar_noise_std_m)"
       lidar_scan_rate_hz="$(arg lidar_scan_rate_hz)"
+      lidar_sweep_direction="$(arg lidar_sweep_direction)"
+      lidar_0_turn_seam_deg="$(arg lidar_0_turn_seam_deg)"
       lidar_low_remission_max_range_m="$(arg lidar_low_remission_max_range_m)"
       lidar_heavy_tail_prob="$(arg lidar_heavy_tail_prob)"
       lidar_burst_dropout_prob="$(arg lidar_burst_dropout_prob)"

@@ -58,7 +58,7 @@ Usage: run_gazebo_fleet.sh --fleet <fleet.yaml> [options]
   --gpu cpu|nvidia|auto         GPU mode passed to run_gazebo_sim.sh (default: auto)
   --lidar-backend swept|gpu_lidar
                                 2D LiDAR backend passed to run_gazebo_sim.sh (default: swept)
-  --realism <preset>            Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high, lifter_rig_1229, lifter_rig_1230, lifter_rig_1231, lifter_rig_0102, smart_cart_1230, smart_cart_1231, smart_cart_0102, smart_cart_nov_15hz
+  --realism <preset>            Physics/sensor realism preset: ideal/nominal, realistic/standard, harsh/field/high, lifter_rig_1229, lifter_rig_1230, lifter_rig_1231, lifter_rig_0102, smart_cart_1230, smart_cart_1231, smart_cart_0102, tb3_lds01_0102, smart_cart_nov_15hz
   --clock-mode <mode>           Clock pacing mode forwarded to run_gazebo_sim.sh: wall|fast_forward|lockstep
   --sim-speed <float>           Target real-time factor for --clock-mode fast_forward (0 = max CPU speed)
   --max-proven-speed <float>    Optional proven max speed ceiling forwarded to SIM_RUN_HEALTH (0 = unset)
@@ -159,8 +159,8 @@ if [ "$ENABLE_JOYSTICK" -eq 1 ]; then
 fi
 if [ -n "$REALISM_ARG" ]; then
     case "$REALISM_ARG" in
-        ideal|nominal|realistic|standard|harsh|field|high|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz) ;;
-        *) echo "[run_gazebo_fleet] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz)" >&2; exit 2 ;;
+        ideal|nominal|realistic|standard|harsh|field|high|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|tb3_lds01_0102|smart_cart_nov_15hz) ;;
+        *) echo "[run_gazebo_fleet] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|tb3_lds01_0102|smart_cart_nov_15hz)" >&2; exit 2 ;;
     esac
 fi
 if [ -n "$CLOCK_MODE_ARG" ]; then

@@ -23,6 +23,8 @@
       slices_per_rev:=20
       lidar_noise_std_m:=0.005
       lidar_scan_rate_hz:=''
+      lidar_sweep_direction:=1
+      lidar_0_turn_seam_deg:=''
       lidar_low_remission_max_range_m:=''
       lidar_heavy_tail_prob:=0.0
       lidar_burst_dropout_prob:=0.0
@@ -201,9 +203,12 @@
           <scan_phase_offset_ns>${phase_offset_ns}</scan_phase_offset_ns>
           <fov_min_deg>-180.0</fov_min_deg>
           <fov_max_deg>180.0</fov_max_deg>
+          <xacro:if value="${str(lidar_0_turn_seam_deg).strip() != ''}">
+            <scan_start_device_deg>${lidar_0_turn_seam_deg}</scan_start_device_deg>
+          </xacro:if>
           <num_beams>${_beams}</num_beams>
           <scan_rate_hz>${_rate_hz}</scan_rate_hz>
-          <sweep_direction>1</sweep_direction>
+          <sweep_direction>${lidar_sweep_direction}</sweep_direction>
           <min_range_m>${_min_range}</min_range_m>
           <max_range_m>${_max_range}</max_range_m>
           <range_noise_std_m>${_std0}</range_noise_std_m>

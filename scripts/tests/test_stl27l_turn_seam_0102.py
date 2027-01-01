@@ -176,6 +176,57 @@ class Stl27lTurnSeamTests(unittest.TestCase):
             finally:
                 dummy.unlink(missing_ok=True)
 
+    def test_tb3_lds01_0102_opt_in_preset_cw_geometry_and_parity(self) -> None:
+        """Verify opt-in tb3_lds01_0102 gives CW LDS-01 (-1 deg -> 0 deg forward) while defaults stay unchanged."""
+        for robot in ("tb3_pi_so101", "tb3_pi_omx", "tb3_burger_omx"):
+            ov_new = rp.resolve_realism_overrides("tb3_lds01_0102", robot)
+            self.assertEqual(ov_new.get("lidar_model"), "lds_01")
+            self.assertEqual(ov_new.get("lidar_sweep_direction"), "-1")
+            self.assertEqual(ov_new.get("lidar_0_turn_seam_deg"), "1.0")
+            self.assertEqual(ov_new.get("lidar_signal_dropout_s0"), "0.022")
+
+            # Existing presets must NOT carry CW direction or seam override.
+            for legacy in ("standard", "ideal", "tb3_lds01_loss_1225"):
+                ov_old = rp.resolve_realism_overrides(legacy, robot)
+                self.assertNotIn("lidar_sweep_direction", ov_old)
+                self.assertNotIn("lidar_0_turn_seam_deg", ov_old)
+
+        # RollingShutterLidarComposer CW LDS-01 geometry matches real Lds01::begin()/finish():
+        # beam 0 = -1 deg (oldest ~199.44 ms), beam 179 = -180/+180 deg, beam 359 = 0 deg forward (newest 0.0 ms).
+        comp = RollingShutterLidarComposer(
+            ComposerConfig(
+                num_beams=360,
+                fov_min_deg=-180.0,
+                fov_max_deg=180.0,
+                scan_rate_hz=5.0,
+                sweep_direction=-1,
+                upside_down=False,
+                scan_start_device_deg=1.0,
+            )
+        )
+        self.assertAlmostEqual(math.degrees(comp.angle_min_rad), -1.0, places=6)
+        phys_deg = np.degrees(comp.phys_bearings)
+        wrapped = ((phys_deg + 180.0) % 360.0) - 180.0
+        self.assertAlmostEqual(float(wrapped[0]), -1.0, places=6)
+        self.assertAlmostEqual(float(wrapped[89]), -90.0, places=6)
+        self.assertAlmostEqual(float(wrapped[269]), 90.0, places=6)
+        self.assertAlmostEqual(float(wrapped[359]), 0.0, places=6)
+
+        xacro_bin = shutil.which("xacro")
+        if xacro_bin:
+            xacro_path = MODELS_DIR / "tb3_pi_so101" / "tb3_pi_so101.urdf.xacro"
+            p_def = subprocess.run([xacro_bin, str(xacro_path)], capture_output=True, text=True, check=True)
+            self.assertIn("<sweep_direction>1</sweep_direction>", p_def.stdout)
+            self.assertNotIn("<scan_start_device_deg>", p_def.stdout)
+            p_new = subprocess.run(
+                [xacro_bin, str(xacro_path), "lidar_model:=lds_01", "lidar_sweep_direction:=-1", "lidar_0_turn_seam_deg:=1.0"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn("<sweep_direction>-1</sweep_direction>", p_new.stdout)
+            self.assertIn("<scan_start_device_deg>1.0</scan_start_device_deg>", p_new.stdout)
+            self.assertIn("<min_range_m>0.12</min_range_m>", p_new.stdout)
+            self.assertIn("<max_range_m>3.5</max_range_m>", p_new.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

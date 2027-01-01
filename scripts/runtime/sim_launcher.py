@@ -62,13 +62,16 @@ REALISM_MAP: dict[str, str] = {
     "lifter_rig_1224": "lifter_rig_1224",
     "lifter_tim571_edge_1225": "lifter_tim571_edge_1225",
     "tb3_lds01_loss_1225": "tb3_lds01_loss_1225",
+    "tb3_lds01_0102": "tb3_lds01_0102",
     "cart_wall_texture_1228": "cart_wall_texture_1228",
     "trolley_cart_corridor_1228": "trolley_cart_corridor_1228",
     "lifter_rig_1229": "lifter_rig_1229",
     "lifter_rig_1230": "lifter_rig_1230",
     "lifter_rig_1231": "lifter_rig_1231",
+    "lifter_rig_0102": "lifter_rig_0102",
     "smart_cart_1230": "smart_cart_1230",
     "smart_cart_1231": "smart_cart_1231",
+    "smart_cart_0102": "smart_cart_0102",
     "smart_cart_nov_15hz": "smart_cart_nov_15hz",
 }
 

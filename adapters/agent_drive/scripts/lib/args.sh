@@ -277,8 +277,8 @@ validate_robot_args() {
     fi
     if [ -n "$REALISM_ARG" ]; then
         case "$REALISM_ARG" in
-            ideal|nominal|realistic|standard|harsh|field|high|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|cart_wall_texture_1228|trolley_cart_corridor_1228|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz) ;;
-            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|cart_wall_texture_1228|trolley_cart_corridor_1228|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz)" >&2; exit 2 ;;
+            ideal|nominal|realistic|standard|harsh|field|high|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|tb3_lds01_0102|cart_wall_texture_1228|trolley_cart_corridor_1228|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz) ;;
+            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|tb3_lds01_0102|cart_wall_texture_1228|trolley_cart_corridor_1228|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz)" >&2; exit 2 ;;
         esac
     fi
     if [ -n "$CLOCK_MODE_ARG" ]; then

@@ -909,4 +909,85 @@ TEST(SweptLidarSharedCache, ScanStartDeviceDegShiftsTurnSeamAndBeamAges)
     EXPECT_NEAR(b1, b2, 1e-12);
 }
 
+TEST(SweptLidarSharedCache, Lds01ClockwiseStart1DegEndsAtForwardZero)
+{
+    CacheRig rig;
+    // Distinct front (+X at 1.2 m), right (-Y at 1.8 m), and left (+Y at 2.4 m) boxes inside outer walls.
+    rig.addBoxModel("front_box", 1.2, 0.0, 0.2, 0.3, /*is_static=*/true);
+    rig.addBoxModel("right_box", 0.0, -1.8, 0.3, 0.2, /*is_static=*/true);
+    rig.addBoxModel("left_box", 0.0, 2.4, 0.3, 0.2, /*is_static=*/true);
+    rig.addBoxModel("outer_n", 0.0, 3.2, 8.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("outer_s", 0.0, -3.2, 8.0, 0.2, /*is_static=*/true);
+    rig.addBoxModel("outer_e", 3.2, 0.0, 0.2, 8.0, /*is_static=*/true);
+    rig.addBoxModel("outer_w", -3.2, 0.0, 0.2, 8.0, /*is_static=*/true);
+    rig.finishStep();
+
+    gz::transport::Node sub_node;
+    std::mutex          mtx;
+    std::string         swpt_bytes;
+    std::function<void(const gz::msgs::Bytes &)> on_swpt = [&](const gz::msgs::Bytes &m) {
+        std::lock_guard<std::mutex> lock(mtx);
+        swpt_bytes = m.data();
+    };
+    const std::string swpt_topic = "/test/lds01_cw/swept";
+    ASSERT_TRUE(sub_node.Subscribe(swpt_topic, on_swpt));
+
+    gazebo_sim::SweptLidarPlugin lidar;
+    lidar.Configure(
+        rig.robot_ent,
+        parsePluginElement(
+            "<plugin filename='libSweptLidarPlugin.so' name='gazebo_sim::SweptLidarPlugin'>"
+            "<sensor_id>0</sensor_id><link_name>lidar_0_link</link_name>"
+            "<topic>/test/lds01_cw/scan</topic><swept_topic>" + swpt_topic + "</swept_topic>"
+            "<fov_min_deg>-180.0</fov_min_deg><fov_max_deg>180.0</fov_max_deg>"
+            "<scan_start_device_deg>1.0</scan_start_device_deg>"
+            "<num_beams>360</num_beams><scan_rate_hz>5.0</scan_rate_hz><slices_per_rev>20</slices_per_rev>"
+            "<sweep_direction>-1</sweep_direction><upside_down>false</upside_down>"
+            "<min_range_m>0.12</min_range_m><max_range_m>3.5</max_range_m>"
+            "<range_noise_std_m>0.0</range_noise_std_m><range_noise_per_m>0.0</range_noise_per_m></plugin>"),
+        rig.ecm, rig.event_mgr);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    for (int ms = 1; ms <= 210; ++ms)
+    {
+        lidar.PostUpdate(makeStep(ms), rig.ecm);
+        if (lidar.publishedScanCount() >= 1u) break;
+    }
+    ASSERT_GE(lidar.publishedScanCount(), 1u);
+    for (int wait_i = 0; wait_i < 50; ++wait_i)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            if (!swpt_bytes.empty()) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::lock_guard<std::mutex> lock(mtx);
+    ASSERT_GE(swpt_bytes.size(), 48u);
+
+    constexpr double kDeg = 3.14159265358979323846 / 180.0;
+    float            angle_min = 0.0f;
+    int32_t          sweep_dir = 0;
+    std::memcpy(&angle_min, &swpt_bytes[24], sizeof(angle_min));
+    std::memcpy(&sweep_dir, &swpt_bytes[40], sizeof(sweep_dir));
+    EXPECT_NEAR(angle_min, static_cast<float>(-1.0 * kDeg), 1e-5f);
+    EXPECT_EQ(sweep_dir, -1);
+
+    const auto &r = lidar.lastRangesM();
+    const auto &o = lidar.lastOffsetsUs();
+    ASSERT_EQ(r.size(), 360u);
+    ASSERT_EQ(o.size(), 360u);
+    // Physical bearing(i) = -1 - i deg (CW):
+    // i=0 -> -1 deg (front_box face 1.10 m, age 199.44 ms),
+    // i=89 -> -90 deg (right_box face 1.70 m),
+    // i=269 -> -270 == +90 deg (left_box face 2.30 m),
+    // i=359 -> -360 == 0 deg forward (front_box face 1.10 m, age 0.0 ms).
+    EXPECT_NEAR(r[0], 1.10f, 0.05f);
+    EXPECT_NEAR(r[89], 1.70f, 0.05f);
+    EXPECT_NEAR(r[269], 2.30f, 0.05f);
+    EXPECT_NEAR(r[359], 1.10f, 0.05f);
+    EXPECT_EQ(o[0], 0);
+    EXPECT_NEAR(static_cast<double>(o[359]) * 1e-3, 199.444, 0.2);
+}
+
 }  // namespace
