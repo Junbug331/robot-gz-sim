@@ -41,8 +41,10 @@ void GazeboSimLinkBridge::onGzCameraImage(uint16_t sensor_id, const gz::msgs::Im
         box.recv_mono_ns = recv_mono_ns;
         std::swap(box.write_idx, box.ready_idx);
         box.has_frame    = true;
+        box.frame_gen.fetch_add(1u, std::memory_order_release);
     }
     box.cv.notify_one();
+    if (use_sim_time_clock_) sim_clock_step_cv_.notify_all();
 }
 
 void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
@@ -51,7 +53,8 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
     std::vector<uint8_t> jpeg_scratch;
     while (true)
     {
-        int64_t recv_mono_ns = 0;
+        int64_t  recv_mono_ns = 0;
+        uint64_t frame_gen    = 0u;
         {
             std::unique_lock<std::mutex> lock(box.mtx);
             box.cv.wait(lock, [this, &box]() {
@@ -60,6 +63,7 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
             if (camera_encode_stop_.load(std::memory_order_acquire)) break;
             std::swap(box.read_idx, box.ready_idx);
             recv_mono_ns  = box.recv_mono_ns;
+            frame_gen     = box.frame_gen.load(std::memory_order_acquire);
             box.has_frame = false;
         }
         const gz::msgs::Image &msg = box.slots[box.read_idx];
@@ -155,37 +159,53 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
             camera_delivery_policy_[sensor_id].sampleTotalLatencyNs(camera_delivery_latency_ns_[sensor_id]);
         if (target_delay_ns > 0 && !world_paused_.load(std::memory_order_acquire))
         {
-            int64_t wait_ns = 0;
             if (use_sim_time_clock_)
             {
-                const int64_t now_sim_ns = latest_sim_ns_.load(std::memory_order_acquire);
-                const int64_t elapsed_sim_ns =
-                    (frame_sim_ns > 0 && now_sim_ns > frame_sim_ns) ? (now_sim_ns - frame_sim_ns) : 0LL;
-                if (elapsed_sim_ns < target_delay_ns)
+                // Under simulated time (fast-forward / lockstep), pace directly on /clock ticks
+                // so simulated capture-to-delivery age stays invariant across 1x, 2x, 3x, or any RTF.
+                if (frame_sim_ns > 0)
                 {
-                    const double rate = std::clamp(current_sim_rate_.load(std::memory_order_acquire), 0.1, 10.0);
-                    wait_ns = std::clamp<int64_t>(
-                        static_cast<int64_t>(std::llround(static_cast<double>(target_delay_ns - elapsed_sim_ns) / rate)),
-                        0LL, target_delay_ns);
+                    const int64_t release_sim_ns = frame_sim_ns + target_delay_ns;
+                    while (latest_sim_ns_.load(std::memory_order_acquire) < release_sim_ns)
+                    {
+                        const int64_t before_sim_ns = latest_sim_ns_.load(std::memory_order_acquire);
+                        std::unique_lock<std::mutex> slock(sim_clock_step_mtx_);
+                        const bool woke = sim_clock_step_cv_.wait_for(
+                            slock, std::chrono::milliseconds(50), [this, &box, frame_gen, frame_sim_ns, release_sim_ns]() {
+                                if (camera_encode_stop_.load(std::memory_order_acquire) ||
+                                    shutting_down_.load(std::memory_order_acquire) ||
+                                    world_paused_.load(std::memory_order_acquire) ||
+                                    box.frame_gen.load(std::memory_order_acquire) != frame_gen)
+                                {
+                                    return true;
+                                }
+                                const int64_t cur = latest_sim_ns_.load(std::memory_order_acquire);
+                                return (cur >= release_sim_ns) || (cur > 0 && cur < frame_sim_ns);
+                            });
+                        if (woke) break;
+                        // Guard against a stalled /clock stream: stop waiting if sim time did not move.
+                        if (latest_sim_ns_.load(std::memory_order_acquire) <= before_sim_ns) break;
+                    }
                 }
             }
             else if (stamp_mono_ns > 0)
             {
                 const int64_t now_mono_ns = steadyNowNs();
+                int64_t       wait_ns     = 0;
                 if (now_mono_ns < stamp_mono_ns + target_delay_ns)
                 {
                     wait_ns = std::clamp<int64_t>((stamp_mono_ns + target_delay_ns) - now_mono_ns, 0LL, target_delay_ns);
                 }
-            }
-            if (wait_ns > 0)
-            {
-                std::unique_lock<std::mutex> wait_lock(box.mtx);
-                box.cv.wait_for(wait_lock, std::chrono::nanoseconds(wait_ns), [this, &box]() {
-                    return camera_encode_stop_.load(std::memory_order_acquire) ||
-                           shutting_down_.load(std::memory_order_acquire) ||
-                           box.has_frame ||
-                           world_paused_.load(std::memory_order_acquire);
-                });
+                if (wait_ns > 0)
+                {
+                    std::unique_lock<std::mutex> wait_lock(box.mtx);
+                    box.cv.wait_for(wait_lock, std::chrono::nanoseconds(wait_ns), [this, &box]() {
+                        return camera_encode_stop_.load(std::memory_order_acquire) ||
+                               shutting_down_.load(std::memory_order_acquire) ||
+                               box.has_frame ||
+                               world_paused_.load(std::memory_order_acquire);
+                    });
+                }
             }
             if (camera_encode_stop_.load(std::memory_order_acquire) || shutting_down_.load(std::memory_order_acquire))
             {
@@ -198,8 +218,9 @@ void GazeboSimLinkBridge::runCameraEncodeLoop(uint16_t sensor_id)
 
         if (use_sim_time_clock_ && frame_sim_ns > 0)
         {
+            const int64_t expected_ready_sim_ns = frame_sim_ns + std::max<int64_t>(0LL, target_delay_ns);
             std::lock_guard<std::mutex> hlock(health_mtx_);
-            run_health_.onCameraFrame(latest_sim_ns_.load(std::memory_order_acquire), frame_sim_ns, true);
+            run_health_.onCameraFrame(latest_sim_ns_.load(std::memory_order_acquire), expected_ready_sim_ns, true);
         }
         const uint16_t hdr_flags = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
 

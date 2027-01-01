@@ -192,6 +192,8 @@
   <xacro:arg name="wheel_kp" default="24.0"/>
   <xacro:arg name="wheel_ki" default="32.0"/>
   <xacro:arg name="max_wheel_torque_nm" default="35.0"/>
+  <xacro:arg name="max_brake_torque_nm" default="0.0"/>
+  <xacro:arg name="decel_limit_rad_s2" default="10.0"/>
   <xacro:arg name="wheel_drag_bias_left_nm" default="0.12"/>
   <xacro:arg name="wheel_drag_bias_right_nm" default="0.06"/>
   <xacro:arg name="orgo_load_speed_drop_per_100kg" default="0.15"/>
@@ -240,6 +242,7 @@
   <xacro:property name="w_kp" value="${float('$(arg wheel_kp)')}"/>
   <xacro:property name="w_ki" value="${float('$(arg wheel_ki)')}"/>
   <xacro:property name="w_max_tq" value="${float('$(arg max_wheel_torque_nm)')}"/>
+  <xacro:property name="w_max_brk_tq" value="${float('$(arg max_brake_torque_nm)')}"/>
   <xacro:property name="w_drag_l" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_left_nm)')}"/>
   <xacro:property name="w_drag_r" value="${0.0 if (zs or not caster_asym_on) else float('$(arg wheel_drag_bias_right_nm)')}"/>
   <xacro:property name="hold_dock_on" value="${str('$(arg hold_at_dock_enabled)').lower() == 'true'}"/>
@@ -687,7 +690,7 @@
       <delta_r_right>${dr_r}</delta_r_right>
       <effective_wheelbase_scale>${wb_scale}</effective_wheelbase_scale>
       <accel_limit_rad_s2>18.0</accel_limit_rad_s2>
-      <decel_limit_rad_s2>10.0</decel_limit_rad_s2>
+      <decel_limit_rad_s2>$(arg decel_limit_rad_s2)</decel_limit_rad_s2>
       <!-- Capped at WheelCommandPolicy::kMaxWheelSpeedRadS (40.0 rad/s = 2.00 m/s; covers rgr 0.8 & joystick 1.5 m/s). -->
       <max_wheel_speed_rad_s>40.0</max_wheel_speed_rad_s>
       <!-- Electrical VESC speed ceiling (max_erpm=84000, 10 pole pairs, gear_ratio=14.92 -> 58.958 rad/s ~ 2.948 m/s). -->
@@ -707,6 +710,9 @@
       <wheel_kp>${w_kp}</wheel_kp>
       <wheel_ki>${w_ki}</wheel_ki>
       <max_wheel_torque_nm>${w_max_tq}</max_wheel_torque_nm>
+      <xacro:if value="${w_max_brk_tq &gt; 0.0}">
+        <max_brake_torque_nm>${w_max_brk_tq}</max_brake_torque_nm>
+      </xacro:if>
       <wheel_drag_bias_left_nm>${w_drag_l}</wheel_drag_bias_left_nm>
       <wheel_drag_bias_right_nm>${w_drag_r}</wheel_drag_bias_right_nm>
       <bus_voltage_v>56.9</bus_voltage_v>

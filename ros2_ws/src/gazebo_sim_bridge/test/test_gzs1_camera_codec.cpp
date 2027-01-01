@@ -161,4 +161,42 @@ TEST(Gzs1CameraCodecTest, CameraFrameAndCatalogReplyWireLayoutMatchesClientContr
     EXPECT_EQ(decoded->value, 250);
 }
 
+TEST(BaselineJpegEncoderTest, SessionReuseAcrossResolutionsAndLayoutsIsBitIdentical)
+{
+    auto makeRgb = [](uint32_t w, uint32_t h) {
+        std::vector<uint8_t> buf(w * h * 3u);
+        for (uint32_t y = 0; y < h; ++y)
+        {
+            for (uint32_t x = 0; x < w; ++x)
+            {
+                const std::size_t idx = (y * w + x) * 3u;
+                buf[idx + 0u]         = static_cast<uint8_t>((x * 7u + y) & 0xFFu);
+                buf[idx + 1u]         = static_cast<uint8_t>((y * 3u + 19u) & 0xFFu);
+                buf[idx + 2u]         = static_cast<uint8_t>(((x ^ y) * 5u) & 0xFFu);
+            }
+        }
+        return buf;
+    };
+
+    const auto small_rgb = makeRgb(64u, 48u);
+    const auto large_rgb = makeRgb(160u, 120u);
+    const auto first_small =
+        BaselineJpegEncoder::encode(small_rgb.data(), 64u, 48u, BaselineJpegEncoder::PixelLayout::Rgb8, 82, 1.0);
+    const auto first_large =
+        BaselineJpegEncoder::encode(large_rgb.data(), 160u, 120u, BaselineJpegEncoder::PixelLayout::Rgb8, 75, 1.0);
+    ASSERT_GT(first_small.size(), 100u);
+    ASSERT_GT(first_large.size(), 200u);
+
+    std::vector<uint8_t> out;
+    for (int iter = 0; iter < 5; ++iter)
+    {
+        ASSERT_TRUE(BaselineJpegEncoder::encodeInto(small_rgb.data(), 64u, 48u, out,
+                                                    BaselineJpegEncoder::PixelLayout::Rgb8, 82, 1.0));
+        EXPECT_EQ(out, first_small);
+        ASSERT_TRUE(BaselineJpegEncoder::encodeInto(large_rgb.data(), 160u, 120u, out,
+                                                    BaselineJpegEncoder::PixelLayout::Rgb8, 75, 1.0));
+        EXPECT_EQ(out, first_large);
+    }
+}
+
 }  // namespace

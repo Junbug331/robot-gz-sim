@@ -17,6 +17,7 @@
   <!-- Measured hardware geometry & mount overrides (every item remains overridable via launch args). -->
   <xacro:arg name="pedestal_height_m" default="0.085"/>
   <xacro:arg name="arm_mount_xyz" default=""/>
+  <xacro:arg name="arm_mount_rpy" default="0 0 0"/>
   <xacro:arg name="lidar_mount_xyz" default="0.040 0.0 0.1635"/>
   <xacro:arg name="lidar_mount_yaw_rad" default="-1.57079632679"/>
   <xacro:arg name="wrist_camera_model" default="orbbec_gemini_336"/>
@@ -149,6 +150,7 @@
        about +Z_base while ARM_STATE reports 0 deg); arm_joint_zero_offset_deg accepts all 5 joints in deg. -->
   <xacro:arg name="arm_joint_1_zero_offset_deg" default="0.0"/>
   <xacro:arg name="arm_joint_zero_offset_deg" default=""/>
+  <xacro:arg name="arm_limits_in_reported_frame" default="true"/>
   <xacro:arg name="arm_realism_preset" default="nominal"/>
   <xacro:arg name="arm_use_torque_control" default=""/>
   <xacro:arg name="arm_freewheel_when_disabled" default=""/>
@@ -157,6 +159,7 @@
   <xacro:arg name="arm_joint_backlash_half_rad" default=""/>
   <xacro:arg name="arm_joint_pos_noise_std_rad" default=""/>
   <xacro:arg name="arm_joint_vel_noise_std_rad_s" default=""/>
+  <xacro:arg name="arm_joint_stationary_vel_eps_rad_s" default=""/>
   <xacro:arg name="arm_joint_kp" default=""/>
   <xacro:arg name="arm_joint_damping_implicit" default=""/>
   <xacro:arg name="gripper_max_effort_phys" default=""/>
@@ -265,6 +268,10 @@
   <xacro:property name="_ov_backlash" value="${str('$(arg arm_joint_backlash_half_rad)').strip()}"/>
   <xacro:property name="_ov_pos_noise" value="${str('$(arg arm_joint_pos_noise_std_rad)').strip()}"/>
   <xacro:property name="_ov_vel_noise" value="${str('$(arg arm_joint_vel_noise_std_rad_s)').strip()}"/>
+  <xacro:property name="_ov_stat_vel_eps" value="${str('$(arg arm_joint_stationary_vel_eps_rad_s)').strip()}"/>
+  <xacro:property name="_arm_lim_rep" value="${str('$(arg arm_limits_in_reported_frame)').strip().lower() == 'true'}"/>
+  <xacro:property name="so101_min_deg" value="-110.0 -100.0 -96.8 -95.0 -157.2"/>
+  <xacro:property name="so101_max_deg" value="110.0 100.0 96.8 95.0 162.8"/>
   <xacro:property name="_ov_arm_kp" value="${str('$(arg arm_joint_kp)').strip()}"/>
   <xacro:property name="_ov_imp_damp" value="${str('$(arg arm_joint_damping_implicit)').strip().lower()}"/>
   <xacro:property name="_ov_grp_eff" value="${str('$(arg gripper_max_effort_phys)').strip()}"/>
@@ -281,6 +288,9 @@
   <xacro:property name="arm_backlash_rad" value="${float(_ov_backlash) if _ov_backlash else (0.0044 if arm_calibrated else 0.0)}"/>
   <xacro:property name="arm_pos_noise_rad" value="${float(_ov_pos_noise) if _ov_pos_noise else (0.0008 if arm_calibrated else 0.0)}"/>
   <xacro:property name="arm_vel_noise_rad_s" value="${float(_ov_vel_noise) if _ov_vel_noise else (0.0050 if arm_calibrated else 0.0)}"/>
+  <!-- STS3215 magnetic encoder holds steady at rest (190 real captures < 0.05 deg / 0 steps); 0.005 rad/s band
+       eliminates artificial standstill angle flicker while preserving full noise + backlash during motion. -->
+  <xacro:property name="arm_stat_vel_eps" value="${max(0.0, float(_ov_stat_vel_eps)) if _ov_stat_vel_eps else (0.005 if arm_calibrated else 0.0)}"/>
   <xacro:property name="arm_kp_eff" value="${float(_ov_arm_kp) if _ov_arm_kp else (16.0 if arm_calibrated else 25.0)}"/>
   <xacro:property name="arm_imp_damp_on" value="${(_ov_imp_damp == 'true') if _ov_imp_damp else arm_calibrated}"/>
   <xacro:property name="grp_max_eff" value="${float(_ov_grp_eff) if _ov_grp_eff else (2.40 if arm_calibrated else 2.94)}"/>
@@ -613,13 +623,17 @@
   <xacro:so_arm101
       parent="base_link"
       mount_xyz="${_arm_mount_xyz}"
-      mount_rpy="0 0 0"
+      mount_rpy="$(arg arm_mount_rpy)"
       enable_arm="${'false' if _arm_custom_cfg else '$(arg enable_arm)'}"
       enable_gripper="${'false' if _arm_custom_cfg else '$(arg enable_gripper)'}"
       arm_actuated="$(arg enable_arm)"
       gripper_actuated="$(arg enable_gripper)"
       arm_init_pos_deg="${so101_init_deg}"
       arm_joint_zero_offset_deg="${_arm_zero_off_str}"
+      arm_limits_in_reported_frame="${'true' if _arm_lim_rep else 'false'}"
+      arm_min_deg="${so101_min_deg}"
+      arm_max_deg="${so101_max_deg}"
+      arm_joint_stationary_vel_eps_rad_s="${arm_stat_vel_eps}"
       arm_cmd_topic="${fleet_arm_cmd_topic}"
       arm_state_topic="${fleet_arm_state_topic}"
       gripper_cmd_topic="${fleet_gripper_cmd_topic}"
@@ -681,8 +695,11 @@
         <xacro:if value="${bool(_arm_zero_off_str)}">
           <joint_zero_offset_deg>${_arm_zero_off_str}</joint_zero_offset_deg>
         </xacro:if>
-        <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
-        <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
+        <xacro:if value="${_arm_lim_rep}">
+          <joint_limits_in_reported_frame>true</joint_limits_in_reported_frame>
+        </xacro:if>
+        <min_deg>${so101_min_deg}</min_deg>
+        <max_deg>${so101_max_deg}</max_deg>
         <overtravel_deg>6.0</overtravel_deg>
         <max_vel_deg_s>270.0 270.0 270.0 270.0 270.0</max_vel_deg_s>
         <max_accel_deg_s2>360.0 360.0 360.0 360.0 360.0</max_accel_deg_s2>
@@ -697,6 +714,9 @@
         <joint_pos_noise_std_rad>${arm_pos_noise_rad}</joint_pos_noise_std_rad>
         <joint_vel_noise_std_rad_s>${arm_vel_noise_rad_s}</joint_vel_noise_std_rad_s>
         <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>
+        <xacro:if value="${arm_stat_vel_eps &gt; 0.0}">
+          <joint_stationary_vel_eps_rad_s>${arm_stat_vel_eps}</joint_stationary_vel_eps_rad_s>
+        </xacro:if>
         <enable_self_collision_guard>${'true' if arm_sc_guard_on else 'false'}</enable_self_collision_guard>
         <self_collision_profile>tb3_pi_tim571_so101</self_collision_profile>
         <self_collision_margin_m>${arm_sc_margin}</self_collision_margin_m>

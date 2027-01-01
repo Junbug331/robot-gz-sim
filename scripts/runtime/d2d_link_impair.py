@@ -19,6 +19,15 @@ import struct
 import sys
 import time
 
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+try:
+    from sim_clock_client import AsyncSimClockClient  # noqa: E402
+except ImportError:
+    AsyncSimClockClient = None  # type: ignore[assignment,misc]
+
 ZMTP_GREETING = (
     b"\xff\x00\x00\x00\x00\x00\x00\x00\x00\x7f"
     + b"\x03\x00"
@@ -163,8 +172,10 @@ async def _run_udp_proxy(
     tracker: GroundTruthDistanceTracker,
     stop: asyncio.Event,
     ready_file: str,
+    sim_clock: AsyncSimClockClient | None = None,
 ) -> None:
     loop = asyncio.get_running_loop()
+    delayed_tasks: set[asyncio.Task] = set()
 
     class UdpImpairProtocol(asyncio.DatagramProtocol):
         def __init__(self) -> None:
@@ -174,7 +185,8 @@ async def _run_udp_proxy(
             self.transport = transport  # type: ignore[assignment]
 
         def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
-            deliver, delay_s, _ = model.decide(time.monotonic(), tracker.distance_m())
+            now_s = sim_clock.now_s() if sim_clock is not None else time.monotonic()
+            deliver, delay_s, _ = model.decide(now_s, tracker.distance_m())
             if not deliver or self.transport is None:
                 return
             if delay_s <= 0.0:
@@ -185,7 +197,12 @@ async def _run_udp_proxy(
                     if self.transport is not None and not self.transport.is_closing():
                         self.transport.sendto(d, target_hp)
 
-                loop.call_later(delay_s, _send_delayed)
+                if sim_clock is not None:
+                    task = sim_clock.schedule_later(delay_s, _send_delayed, stop=stop)
+                    delayed_tasks.add(task)
+                    task.add_done_callback(delayed_tasks.discard)
+                else:
+                    loop.call_later(delay_s, _send_delayed)
 
     transport, _ = await loop.create_datagram_endpoint(UdpImpairProtocol, local_addr=listen_hp)
     if ready_file:
@@ -196,6 +213,10 @@ async def _run_udp_proxy(
     try:
         await stop.wait()
     finally:
+        for t in list(delayed_tasks):
+            t.cancel()
+        if delayed_tasks:
+            await asyncio.gather(*list(delayed_tasks), return_exceptions=True)
         transport.close()
 
 
@@ -206,6 +227,7 @@ async def _run_tcp_proxy(
     tracker: GroundTruthDistanceTracker,
     stop: asyncio.Event,
     ready_file: str,
+    sim_clock: AsyncSimClockClient | None = None,
 ) -> None:
     active_handlers: set[asyncio.Task] = set()
 
@@ -231,7 +253,8 @@ async def _run_tcp_proxy(
                                 except OSError:
                                     pass
                             return False
-                        deliver, delay_s, reason = model.decide(time.monotonic(), tracker.distance_m())
+                        now_s = sim_clock.now_s() if sim_clock is not None else time.monotonic()
+                        deliver, delay_s, reason = model.decide(now_s, tracker.distance_m())
                         if not deliver:
                             # On TCP/ZMQ byte streams, dropping payload bytes would corrupt framing;
                             # disconnect cleanly on range cutoff, or sleep to emulate retransmit stall then forward intact.
@@ -243,9 +266,15 @@ async def _run_tcp_proxy(
                                         pass
                                 return True
                             stall_s = max(delay_s, model.burst_duration_s if model.burst_duration_s > 0.0 else 0.05)
-                            await asyncio.sleep(stall_s)
+                            if sim_clock is not None:
+                                await sim_clock.sleep_s(stall_s, stop=stop)
+                            else:
+                                await asyncio.sleep(stall_s)
                         elif delay_s > 0.0:
-                            await asyncio.sleep(delay_s)
+                            if sim_clock is not None:
+                                await sim_clock.sleep_s(delay_s, stop=stop)
+                            else:
+                                await asyncio.sleep(delay_s)
                         dst.write(chunk)
                         await dst.drain()
                 except (ConnectionError, OSError, asyncio.CancelledError):
@@ -311,7 +340,11 @@ async def run_main(args: argparse.Namespace) -> int:
     )
     ep_a = _parse_hp(args.gt_a) if args.gt_a else None
     ep_b = _parse_hp(args.gt_b) if args.gt_b else None
+    ep_clk = _parse_hp(args.sim_clock_endpoint) if args.sim_clock_endpoint else None
     tracker = GroundTruthDistanceTracker(ep_a, ep_b)
+    if ep_clk is not None and AsyncSimClockClient is None:
+        raise RuntimeError("--sim-clock-endpoint requires sim_clock_client.py beside d2d_link_impair.py")
+    sim_clock = AsyncSimClockClient(ep_clk) if ep_clk is not None else None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -320,13 +353,15 @@ async def run_main(args: argparse.Namespace) -> int:
         except NotImplementedError:
             pass
     gt_tasks = tracker.start(stop)
+    if sim_clock is not None:
+        gt_tasks.extend(sim_clock.start(stop))
     try:
         listen_hp = _parse_hp(args.listen)
         target_hp = _parse_hp(args.target)
         if args.mode == "udp":
-            await _run_udp_proxy(listen_hp, target_hp, model, tracker, stop, args.ready_file)
+            await _run_udp_proxy(listen_hp, target_hp, model, tracker, stop, args.ready_file, sim_clock=sim_clock)
         else:
-            await _run_tcp_proxy(listen_hp, target_hp, model, tracker, stop, args.ready_file)
+            await _run_tcp_proxy(listen_hp, target_hp, model, tracker, stop, args.ready_file, sim_clock=sim_clock)
     finally:
         stop.set()
         for t in gt_tasks:
@@ -349,6 +384,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-range-m", type=float, default=0.0)
     p.add_argument("--gt-a", default="", help="Optional Gazebo GT host:port for robot A.")
     p.add_argument("--gt-b", default="", help="Optional Gazebo GT host:port for robot B.")
+    p.add_argument("--sim-clock-endpoint", default="", help="Optional GZS1 SimClock host:port for fast-forward pacing.")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--ready-file", default="")
     return p

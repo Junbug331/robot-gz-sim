@@ -56,6 +56,10 @@ init_robot_defaults() {
     DEPTH_MODE="auto"
     DEPTH_MODE_EXPLICIT=0
     ENABLE_SIM_CLOCK=0
+    CLOCK_MODE_ARG="${GAZEBO_SIM_CLOCK_MODE:-}"
+    SIM_SPEED_ARG="${GAZEBO_SIM_SPEED:-}"
+    MAX_PROVEN_SPEED_ARG="${GAZEBO_SIM_MAX_PROVEN_SPEED:-}"
+    WAIT_FOR_UNPAUSE=0
     ENABLE_IMU=0
     DISABLE_IMU=0
     ENABLE_WORKER_TRACK=0
@@ -130,6 +134,10 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --enable-gpu-depth          Enable full 848x480 OGRE2 GPU stereo depth (implies --enable-depth --depth-mode gpu)
   --depth-mode <cpu|gpu|auto> Depth camera backend forwarded to run_gazebo_sim.sh
   --enable-sim-clock          Enable simulated clock relay (26549) in single-robot mode
+  --clock-mode <mode>         Clock pacing mode forwarded to run_gazebo_sim.sh: wall|fast_forward|lockstep
+  --sim-speed <float>         Target real-time factor for --clock-mode fast_forward (0 = max CPU speed)
+  --max-proven-speed <float>  Optional proven max speed ceiling forwarded to SIM_RUN_HEALTH (0 = unset)
+  --wait-for-unpause          Keep Gazebo paused at t=0 until client sends GZST_OP_UNPAUSE
   --enable-arm, --moons-arm   Enable optional physics arm (26582,26583) and tool_capabilities.arm=true
   --enable-gripper            Enable optional physics gripper (26584,26585) and tool_capabilities.gripper=true
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU)
@@ -222,6 +230,10 @@ parse_robot_args() {
             --enable-gpu-depth) ENABLE_GPU_DEPTH=1; ENABLE_DEPTH=1; shift ;;
             --depth-mode) require_val "$@"; DEPTH_MODE="${2,,}"; DEPTH_MODE_EXPLICIT=1; shift 2 ;;
             --enable-sim-clock) ENABLE_SIM_CLOCK=1; shift ;;
+            --clock-mode) require_val "$@"; CLOCK_MODE_ARG="${2,,}"; shift 2 ;;
+            --sim-speed) require_val "$@"; SIM_SPEED_ARG="$2"; shift 2 ;;
+            --max-proven-speed) require_val "$@"; MAX_PROVEN_SPEED_ARG="$2"; shift 2 ;;
+            --wait-for-unpause) WAIT_FOR_UNPAUSE=1; shift ;;
             --enable-worker-track) ENABLE_WORKER_TRACK=1; ENABLE_CAMERAS=1; shift ;;
             --worker-track-model) require_val "$@"; WORKER_TRACK_MODEL="$2"; shift 2 ;;
             --worker-track-camera) require_val "$@"; WORKER_TRACK_CAMERA="$2"; shift 2 ;;
@@ -265,9 +277,27 @@ validate_robot_args() {
     fi
     if [ -n "$REALISM_ARG" ]; then
         case "$REALISM_ARG" in
-            ideal|nominal|realistic|standard|harsh|field|high) ;;
-            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field)" >&2; exit 2 ;;
+            ideal|nominal|realistic|standard|harsh|field|high|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|cart_wall_texture_1228|trolley_cart_corridor_1228|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz) ;;
+            *) echo "[run_gazebo_robot] REFUSED: unsupported --realism '${REALISM_ARG}' (expected ideal|realistic|harsh|high|nominal|standard|field|lifter_rig_1224|lifter_tim571_edge_1225|tb3_lds01_loss_1225|cart_wall_texture_1228|trolley_cart_corridor_1228|lifter_rig_1229|lifter_rig_1230|lifter_rig_1231|lifter_rig_0102|smart_cart_1230|smart_cart_1231|smart_cart_0102|smart_cart_nov_15hz)" >&2; exit 2 ;;
         esac
+    fi
+    if [ -n "$CLOCK_MODE_ARG" ]; then
+        case "$CLOCK_MODE_ARG" in
+            wall|fast_forward|lockstep) ;;
+            *) echo "[run_gazebo_robot] REFUSED: unsupported --clock-mode '${CLOCK_MODE_ARG}' (expected wall|fast_forward|lockstep)" >&2; exit 2 ;;
+        esac
+        if [ "$CLOCK_MODE_ARG" != "wall" ]; then
+            ENABLE_SIM_CLOCK=1
+        fi
+    fi
+    if [ "$WAIT_FOR_UNPAUSE" -eq 1 ]; then
+        ENABLE_SIM_CLOCK=1
+    fi
+    if [ -n "$SIM_SPEED_ARG" ] && ! [[ "$SIM_SPEED_ARG" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+        echo "[run_gazebo_robot] REFUSED: --sim-speed must be a finite non-negative number (got '${SIM_SPEED_ARG}')" >&2; exit 2
+    fi
+    if [ -n "$MAX_PROVEN_SPEED_ARG" ] && ! [[ "$MAX_PROVEN_SPEED_ARG" =~ ^([0-9]+(\.[0-9]+)?|\.[0-9]+)$ ]]; then
+        echo "[run_gazebo_robot] REFUSED: --max-proven-speed must be a finite non-negative number (got '${MAX_PROVEN_SPEED_ARG}')" >&2; exit 2
     fi
     local _cam_kv _cam_k _cam_v
     for _cam_kv in "camera-width:${CAMERA_WIDTH}" "camera-height:${CAMERA_HEIGHT}" "camera-fps:${CAMERA_FPS}"; do

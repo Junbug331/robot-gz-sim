@@ -180,10 +180,11 @@ inline bool checkArmWorkspaceClearance(const std::array<double, 6> &q_rad, doubl
 
 struct ArmJointSensorConfig
 {
-    double   pos_noise_std_rad     = 0.0;  // Gaussian joint angle noise [rad]
-    double   vel_noise_std_rad_s   = 0.0;  // Gaussian joint velocity noise [rad/s]
-    double   backlash_half_rad     = 0.0;  // Half-width of directional gear play deadzone [rad]
-    uint32_t encoder_ticks_per_rev = 0u;   // 0 disables encoder tick quantization
+    double   pos_noise_std_rad        = 0.0;  // Gaussian joint angle noise [rad]
+    double   vel_noise_std_rad_s      = 0.0;  // Gaussian joint velocity noise [rad/s]
+    double   backlash_half_rad        = 0.0;  // Half-width of directional gear play deadzone [rad]
+    uint32_t encoder_ticks_per_rev    = 0u;   // 0 disables encoder tick quantization
+    double   stationary_vel_eps_rad_s = 0.0;  // Optional rest speed band [rad/s] holding latched encoder step (0 = off)
 };
 
 inline bool validateArmJointSensorConfig(const ArmJointSensorConfig &cfg, std::string &why)
@@ -201,6 +202,11 @@ inline bool validateArmJointSensorConfig(const ArmJointSensorConfig &cfg, std::s
     if (!std::isfinite(cfg.backlash_half_rad) || cfg.backlash_half_rad < 0.0)
     {
         why = "backlash_half_rad must be finite and >= 0";
+        return false;
+    }
+    if (!std::isfinite(cfg.stationary_vel_eps_rad_s) || cfg.stationary_vel_eps_rad_s < 0.0)
+    {
+        why = "stationary_vel_eps_rad_s must be finite and >= 0";
         return false;
     }
     return true;
@@ -222,6 +228,8 @@ public:
         normal_.reset();
         have_init_.assign(num_joints, false);
         backlash_out_.assign(num_joints, 0.0);
+        have_quant_hold_.assign(num_joints, false);
+        quant_hold_out_.assign(num_joints, 0.0);
         return true;
     }
 
@@ -231,6 +239,8 @@ public:
         normal_.reset();
         std::fill(have_init_.begin(), have_init_.end(), false);
         std::fill(backlash_out_.begin(), backlash_out_.end(), 0.0);
+        std::fill(have_quant_hold_.begin(), have_quant_hold_.end(), false);
+        std::fill(quant_hold_out_.begin(), quant_hold_out_.end(), 0.0);
     }
 
     // Apply gear-play hysteresis, tick quantization, and white Gaussian noise to raw joint state.
@@ -245,6 +255,8 @@ public:
         {
             have_init_.assign(n, false);
             backlash_out_.assign(n, 0.0);
+            have_quant_hold_.assign(n, false);
+            quant_hold_out_.assign(n, 0.0);
         }
         meas_pos_rad.resize(n);
         meas_vel_rad_s.resize(n);
@@ -269,16 +281,47 @@ public:
                 }
                 q = backlash_out_[i];
             }
-            if (cfg_.pos_noise_std_rad > 0.0) q += cfg_.pos_noise_std_rad * normal_(rng_);
-            if (cfg_.encoder_ticks_per_rev > 0u)
+            const double v_raw = (i < phys_vel_rad_s.size()) ? phys_vel_rad_s[i] : 0.0;
+            const bool   is_stationary =
+                (cfg_.stationary_vel_eps_rad_s > 0.0) && std::isfinite(q) && std::isfinite(v_raw) &&
+                (std::abs(v_raw) <= cfg_.stationary_vel_eps_rad_s);
+            if (is_stationary && cfg_.encoder_ticks_per_rev > 0u)
             {
                 const double step = kTwoPi / static_cast<double>(cfg_.encoder_ticks_per_rev);
-                q                 = std::round(q / step) * step;
+                if (!have_quant_hold_[i] || std::abs(q - quant_hold_out_[i]) >= 0.5 * step)
+                {
+                    quant_hold_out_[i]  = std::round(q / step) * step;
+                    have_quant_hold_[i] = true;
+                }
+                q = quant_hold_out_[i];
+            }
+            else if (is_stationary)
+            {
+                if (!have_quant_hold_[i])
+                {
+                    quant_hold_out_[i]  = q;
+                    have_quant_hold_[i] = true;
+                }
+                q = quant_hold_out_[i];
+            }
+            else
+            {
+                if (cfg_.pos_noise_std_rad > 0.0) q += cfg_.pos_noise_std_rad * normal_(rng_);
+                if (cfg_.encoder_ticks_per_rev > 0u)
+                {
+                    const double step = kTwoPi / static_cast<double>(cfg_.encoder_ticks_per_rev);
+                    q                 = std::round(q / step) * step;
+                }
+                if (std::isfinite(q))
+                {
+                    quant_hold_out_[i]  = q;
+                    have_quant_hold_[i] = true;
+                }
             }
             meas_pos_rad[i] = q;
 
-            double v = (i < phys_vel_rad_s.size()) ? phys_vel_rad_s[i] : 0.0;
-            if (cfg_.vel_noise_std_rad_s > 0.0) v += cfg_.vel_noise_std_rad_s * normal_(rng_);
+            double v = v_raw;
+            if (!is_stationary && cfg_.vel_noise_std_rad_s > 0.0) v += cfg_.vel_noise_std_rad_s * normal_(rng_);
             meas_vel_rad_s[i] = v;
         }
     }
@@ -287,6 +330,8 @@ private:
     ArmJointSensorConfig             cfg_{};
     std::vector<bool>                have_init_;
     std::vector<double>              backlash_out_;
+    std::vector<bool>                have_quant_hold_;
+    std::vector<double>              quant_hold_out_;
     std::mt19937                     rng_;
     std::normal_distribution<double> normal_{0.0, 1.0};
 };

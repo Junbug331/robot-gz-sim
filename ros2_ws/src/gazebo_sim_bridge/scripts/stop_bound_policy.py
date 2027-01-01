@@ -57,6 +57,11 @@ def parse_diff_drive_xacro(xacro_path: str) -> dict[str, float]:
         raise ValueError(f"expected exactly 1 DiffDriveFidelityPlugin block in '{xacro_path}', found {len(plugins)}")
     plugin_node = plugins[0]
 
+    xacro_arg_defaults: dict[str, str] = {}
+    for elem in root.iter():
+        if _local_tag(elem.tag) == "arg" and "name" in elem.attrib and "default" in elem.attrib:
+            xacro_arg_defaults[elem.attrib["name"]] = elem.attrib["default"]
+
     required = ("max_wheel_speed_rad_s", "decel_limit_rad_s2", "tau_motor_s")
     out: dict[str, float] = {}
     for child in plugin_node:
@@ -65,6 +70,10 @@ def parse_diff_drive_xacro(xacro_path: str) -> dict[str, float]:
             if tag in out:
                 raise ValueError(f"duplicate <{tag}> in DiffDriveFidelityPlugin block of '{xacro_path}'")
             text = (child.text or "").strip()
+            if text.startswith("$(arg ") and text.endswith(")"):
+                arg_name = text[len("$(arg ") : -1].strip()
+                if arg_name in xacro_arg_defaults:
+                    text = xacro_arg_defaults[arg_name].strip()
             try:
                 val = float(text)
             except ValueError as exc:

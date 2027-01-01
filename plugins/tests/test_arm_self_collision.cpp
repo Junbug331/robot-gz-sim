@@ -586,6 +586,201 @@ TEST(Gzs1ArmPluginSelfCollisionTest, MalformedJointZeroOffsetRefusesConfigure)
         EXPECT_EQ(ecm.Component<gz::sim::components::JointVelocityCmd>(j0), nullptr) << "bad_off=" << bad_off;
     }
 }
+
+TEST(Gzs1ArmPluginSelfCollisionTest, ReportedFrameLimitsWithJointZeroOffsetAllowCalibrationPose)
+{
+    using namespace std::chrono_literals;
+    gz::sim::EntityComponentManager ecm;
+    gz::sim::EventManager           event_mgr;
+
+    const auto world_ent = ecm.CreateEntity();
+    ecm.CreateComponent(world_ent, gz::sim::components::World());
+    const auto model_ent = ecm.CreateEntity();
+    ecm.CreateComponent(model_ent, gz::sim::components::Model());
+    ecm.CreateComponent(model_ent, gz::sim::components::Name("so101_rep_lim"));
+    ecm.CreateComponent(model_ent, gz::sim::components::ParentEntity(world_ent));
+
+    const std::vector<std::string> names = {"shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll"};
+    const std::vector<double>      init_phys = degVec({-24.2, -85.0, 0.0, 70.0, 0.0});
+    std::vector<gz::sim::Entity>   jents;
+    for (std::size_t i = 0; i < names.size(); ++i)
+    {
+        const auto je = ecm.CreateEntity();
+        ecm.CreateComponent(je, gz::sim::components::Joint());
+        ecm.CreateComponent(je, gz::sim::components::Name(names[i]));
+        ecm.CreateComponent(je, gz::sim::components::ParentEntity(model_ent));
+        ecm.CreateComponent(je, gz::sim::components::JointPosition({init_phys[i]}));
+        ecm.CreateComponent(je, gz::sim::components::JointVelocity({0.0}));
+        jents.push_back(je);
+    }
+
+    const std::string cmd_topic   = "/test/so101_rep_lim/cmd";
+    const std::string state_topic = "/test/so101_rep_lim/state";
+    const std::string doc =
+        "<sdf version='1.9'><world name='w'><model name='so101_rep_lim'><link name='base_link'/>"
+        "<plugin filename='libGzs1ArmPlugin.so' name='gazebo_sim::Gzs1ArmPlugin'>"
+        "  <model_id>so_arm101</model_id>"
+        "  <cmd_topic>" + cmd_topic + "</cmd_topic>"
+        "  <state_topic>" + state_topic + "</state_topic>"
+        "  <joint_names>shoulder_pan shoulder_lift elbow_flex wrist_flex wrist_roll</joint_names>"
+        "  <init_pos_deg>0 -85 0 70 0</init_pos_deg>"
+        "  <joint_zero_offset_deg>24.2 0 0 0 0</joint_zero_offset_deg>"
+        "  <joint_limits_in_reported_frame>true</joint_limits_in_reported_frame>"
+        "  <min_deg>-110 -100 -96.8 -95 -157.2</min_deg>"
+        "  <max_deg>110 100 96.8 95 162.8</max_deg>"
+        "  <overtravel_deg>6.0</overtravel_deg>"
+        "  <max_vel_deg_s>270 270 270 270 270</max_vel_deg_s>"
+        "  <max_accel_deg_s2>360 360 360 360 360</max_accel_deg_s2>"
+        "  <kp>25.0</kp>"
+        "  <state_rate_hz>50.0</state_rate_hz>"
+        "</plugin></model></world></sdf>";
+    sdf::Root root;
+    ASSERT_TRUE(root.LoadSdfString(doc).empty());
+    auto plugin_sdf = root.Element()->GetElement("world")->GetElement("model")->GetElement("plugin");
+
+    std::mutex                      mtx;
+    std::condition_variable         cv;
+    std::vector<PluginArmStatePacket> states;
+    gz::transport::Node             node;
+    ASSERT_TRUE(node.Subscribe(
+        state_topic, std::function<void(const gz::msgs::Bytes &)>([&](const gz::msgs::Bytes &msg) {
+            PluginArmStatePacket pkt;
+            if (decodePluginArmState(msg.data(), pkt))
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                states.push_back(pkt);
+                cv.notify_all();
+            }
+        })));
+    auto cmd_pub = node.Advertise<gz::msgs::Bytes>(cmd_topic);
+
+    Gzs1ArmPlugin plugin;
+    plugin.Configure(model_ent, plugin_sdf, ecm, event_mgr);
+    std::this_thread::sleep_for(60ms);
+
+    auto makeStep = [](int64_t sim_ms) {
+        gz::sim::UpdateInfo info;
+        info.dt      = std::chrono::milliseconds(1);
+        info.simTime = std::chrono::milliseconds(sim_ms);
+        info.paused  = false;
+        return info;
+    };
+    auto steadyNow = []() {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    };
+
+    PluginArmCmdPacket en_cmd;
+    en_cmd.kind          = kPluginArmCmdEnable;
+    en_cmd.stamp_mono_ns = steadyNow();
+    gz::msgs::Bytes msg;
+    msg.set_data(encodePluginArmCmd(en_cmd));
+    for (int i = 0; i < 4; ++i)
+    {
+        cmd_pub.Publish(msg);
+        std::this_thread::sleep_for(10ms);
+    }
+    plugin.PreUpdate(makeStep(20), ecm);
+    plugin.PostUpdate(makeStep(20), ecm);
+
+    // Command calibration pose q_wire = -89.8 deg (q_phys = -114.0 deg) -> MUST succeed with zero fault.
+    PluginArmCmdPacket cal_cmd;
+    cal_cmd.kind          = kPluginArmCmdMoveJoints;
+    cal_cmd.scalar        = 0.8;
+    cal_cmd.target_rad    = degVec({-89.8, -85.0, 0.0, 70.0, 0.0});
+    cal_cmd.stamp_mono_ns = steadyNow();
+    msg.set_data(encodePluginArmCmd(cal_cmd));
+    for (int i = 0; i < 4; ++i)
+    {
+        cmd_pub.Publish(msg);
+        std::this_thread::sleep_for(10ms);
+    }
+    int64_t t_ms = 21;
+    for (int step = 0; step < 2500; ++step, ++t_ms)
+    {
+        plugin.PreUpdate(makeStep(t_ms), ecm);
+        for (std::size_t j = 0; j < 5u; ++j)
+        {
+            const double q  = ecm.Component<gz::sim::components::JointPosition>(jents[j])->Data()[0];
+            const double vc = ecm.Component<gz::sim::components::JointVelocityCmd>(jents[j])->Data()[0];
+            ecm.SetComponentData<gz::sim::components::JointPosition>(jents[j], {q + vc * 0.001});
+            ecm.SetComponentData<gz::sim::components::JointVelocity>(jents[j], {vc});
+        }
+        plugin.PostUpdate(makeStep(t_ms), ecm);
+    }
+    const double phys_j0_after = ecm.Component<gz::sim::components::JointPosition>(jents[0])->Data()[0];
+    EXPECT_NEAR(phys_j0_after, -114.0 * kDeg, 3e-3);
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return !states.empty() && states.back().sim_ns >= (t_ms - 25) * 1000000LL; }));
+        EXPECT_NEAR(states.back().pos_rad[0], -89.8 * kDeg, 3e-3);
+        EXPECT_EQ(states.back().status_bits & kPluginArmStatusFault, 0u);
+    }
+
+    // Command q_wire = -117.0 deg (beyond -110 - 6 overtravel in reported frame) -> MUST latch FAULT.
+    PluginArmCmdPacket over_cmd;
+    over_cmd.kind          = kPluginArmCmdMoveJoints;
+    over_cmd.scalar        = 0.5;
+    over_cmd.target_rad    = degVec({-117.0, -85.0, 0.0, 70.0, 0.0});
+    over_cmd.stamp_mono_ns = steadyNow();
+    msg.set_data(encodePluginArmCmd(over_cmd));
+    for (int i = 0; i < 4; ++i)
+    {
+        cmd_pub.Publish(msg);
+        std::this_thread::sleep_for(10ms);
+    }
+    t_ms += 20;
+    plugin.PreUpdate(makeStep(t_ms), ecm);
+    plugin.PostUpdate(makeStep(t_ms), ecm);
+    {
+        std::unique_lock<std::mutex> lock(mtx);
+        ASSERT_TRUE(cv.wait_for(lock, 2s, [&] { return states.back().sim_ns >= t_ms * 1000000LL; }));
+        EXPECT_NE(states.back().status_bits & kPluginArmStatusFault, 0u);
+    }
+}
+
+TEST(Gzs1ArmPluginSelfCollisionTest, StationaryMagneticEncoderHoldsZeroFlickerAtRest)
+{
+    ArmJointSensorConfig cfg;
+    cfg.pos_noise_std_rad        = 0.0008;
+    cfg.vel_noise_std_rad_s      = 0.0050;
+    cfg.backlash_half_rad        = 0.0044;
+    cfg.encoder_ticks_per_rev    = 4096u;
+    cfg.stationary_vel_eps_rad_s = 0.005;
+
+    ArmJointSensorModel model;
+    std::string         why;
+    ASSERT_TRUE(model.configure(5u, cfg, why, 42u)) << why;
+
+    const std::vector<double> q_rest = degVec({12.34, -85.0, 0.0, 70.0, -45.0});
+    const std::vector<double> v_rest(5u, 0.001);
+    std::vector<double>       q_meas, v_meas;
+    model.measure(q_rest, v_rest, q_meas, v_meas);
+    const std::vector<double> first_q = q_meas;
+
+    // 200 consecutive standstill samples must hold exact latched magnetic encoder code (0 steps flicker).
+    for (int i = 0; i < 200; ++i)
+    {
+        model.measure(q_rest, v_rest, q_meas, v_meas);
+        for (std::size_t j = 0; j < 5u; ++j)
+        {
+            EXPECT_DOUBLE_EQ(q_meas[j], first_q[j]) << "flicker at sample " << i << " joint " << j;
+        }
+    }
+
+    // While moving (|v| > stationary_vel_eps_rad_s), normal encoder noise + quantization applies.
+    const std::vector<double> v_move(5u, 0.25);
+    bool                      saw_variation = false;
+    std::vector<double>       q_move_prev;
+    for (int i = 0; i < 40; ++i)
+    {
+        model.measure(q_rest, v_move, q_meas, v_meas);
+        if (!q_move_prev.empty() && q_meas[0] != q_move_prev[0]) saw_variation = true;
+        q_move_prev = q_meas;
+    }
+    EXPECT_TRUE(saw_variation);
+}
 #endif
 
 }  // namespace

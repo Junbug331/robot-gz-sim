@@ -370,7 +370,7 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
     if (unplugged) return;
     const auto now = steadyNowNs();
     const auto stamp = captureStamp(msg);
-    if (stamp < 0 || stamp > now || (!stamp && require_depth_stamp_))
+    if (stamp < 0 || (!use_sim_time_clock_ && stamp > now) || (!stamp && require_depth_stamp_))
     {
         const std::size_t slot = sensor_id == 0u ? 0u : 1u;
         int64_t prev = last_depth_err_ns_[slot].load(std::memory_order_relaxed);
@@ -406,6 +406,11 @@ void GazeboSimLinkBridge::onGzDepthImage(uint16_t sensor_id, const gz::msgs::Ima
                                      : now;
     const int64_t  capture_ns  = use_sim_time_clock_ ? origin_ns : (stamp > 0 ? stamp : now);
     const uint16_t hdr_flags   = use_sim_time_clock_ ? kGzs1HeaderFlagSimTime : 0u;
+    if (use_sim_time_clock_ && frame_sim_ns > 0)
+    {
+        std::lock_guard<std::mutex> hlock(health_mtx_);
+        run_health_.onDepthFrame(latest_sim_ns_.load(std::memory_order_acquire), frame_sim_ns, true);
+    }
     const Gzs1Origin origin{sensor_id, sensor_id == 0 ? ++depth0_seq_ : ++depth1_seq_, origin_ns, hdr_flags};
     const std::size_t slot      = sensor_id == 0u ? 0u : 1u;
     void            *&pub_sock  = sensor_id == 0u ? depth0_pub_ : depth1_pub_;

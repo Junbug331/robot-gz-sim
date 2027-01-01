@@ -430,6 +430,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         camera_ctrl_stop_.store(true, std::memory_order_release);
         if (camera_ctrl_thread_.joinable()) camera_ctrl_thread_.join();
         camera_encode_stop_.store(true, std::memory_order_release);
+        sim_clock_step_cv_.notify_all();
         for (std::size_t i = 0u; i < camera_mailboxes_.size(); ++i)
         {
             {
@@ -506,6 +507,7 @@ GazeboSimLinkBridge::~GazeboSimLinkBridge()
     camera_ctrl_stop_.store(true, std::memory_order_release);
     if (camera_ctrl_thread_.joinable()) camera_ctrl_thread_.join();
     camera_encode_stop_.store(true, std::memory_order_release);
+    sim_clock_step_cv_.notify_all();
     for (std::size_t i = 0u; i < camera_mailboxes_.size(); ++i)
     {
         {

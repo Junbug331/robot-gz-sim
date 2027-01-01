@@ -19,6 +19,10 @@
       gripper_actuated:=''
       arm_init_pos_deg:='0.0 -35.0 35.0 0.0 0.0'
       arm_joint_zero_offset_deg:=''
+      arm_limits_in_reported_frame:=false
+      arm_min_deg:='-110.0 -100.0 -96.8 -95.0 -157.2'
+      arm_max_deg:='110.0 100.0 96.8 95.0 162.8'
+      arm_joint_stationary_vel_eps_rad_s:=0.0
       arm_cmd_topic:=/gazebo_sim/arm_cmd
       arm_state_topic:=/gazebo_sim/arm_state
       gripper_cmd_topic:=/gazebo_sim/gripper_cmd
@@ -75,6 +79,8 @@
     <xacro:property name="_so_init_deg" value="${[float(v) for v in str(arm_init_pos_deg).split()]}"/>
     <xacro:property name="_so_zero_off_str" value="${str(arm_joint_zero_offset_deg).strip()}"/>
     <xacro:property name="_so_zero_off_deg" value="${[float(v) for v in _so_zero_off_str.split()] if _so_zero_off_str else [0.0, 0.0, 0.0, 0.0, 0.0]}"/>
+    <xacro:property name="_so_lim_rep" value="${str(arm_limits_in_reported_frame).strip().lower() == 'true'}"/>
+    <xacro:property name="_so_stat_vel_eps" value="${max(0.0, float(arm_joint_stationary_vel_eps_rad_s))}"/>
     <xacro:property name="_so_q0" value="${(_so_init_deg[0] - _so_zero_off_deg[0]) * pi / 180.0}"/>
     <xacro:property name="_so_q1" value="${(_so_init_deg[1] - _so_zero_off_deg[1]) * pi / 180.0}"/>
     <xacro:property name="_so_q2" value="${(_so_init_deg[2] - _so_zero_off_deg[2]) * pi / 180.0}"/>
@@ -176,7 +182,7 @@
         <child link="shoulder_link"/>
         <origin xyz="0.0388353 -8.97657e-09 0.0624" rpy="3.14159265359 0 -3.14159265359"/>
         <axis xyz="0 0 1"/>
-        <limit lower="-2.02458" upper="2.02458" effort="2.94" velocity="4.71"/>
+        <limit lower="${str(-2.02458 - _so_zero_off_deg[0] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[0] &gt; 1e-9 or _so_zero_off_deg[0] &lt; -1e-9)) else '-2.02458'}" upper="${str(2.02458 - _so_zero_off_deg[0] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[0] &gt; 1e-9 or _so_zero_off_deg[0] &lt; -1e-9)) else '2.02458'}" effort="2.94" velocity="4.71"/>
         <dynamics damping="0.15" friction="0.02"/>
       </joint>
     </xacro:if>
@@ -225,7 +231,7 @@
         <child link="upper_arm_link"/>
         <origin xyz="-0.0303992 -0.0182778 -0.0542" rpy="-1.57079632679 -1.57079632679 0"/>
         <axis xyz="0 0 1"/>
-        <limit lower="-1.85005" upper="1.85005" effort="2.94" velocity="4.71"/>
+        <limit lower="${str(-1.85005 - _so_zero_off_deg[1] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[1] &gt; 1e-9 or _so_zero_off_deg[1] &lt; -1e-9)) else '-1.85005'}" upper="${str(1.85005 - _so_zero_off_deg[1] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[1] &gt; 1e-9 or _so_zero_off_deg[1] &lt; -1e-9)) else '1.85005'}" effort="2.94" velocity="4.71"/>
         <dynamics damping="0.18" friction="0.02"/>
       </joint>
     </xacro:if>
@@ -274,7 +280,7 @@
         <child link="lower_arm_link"/>
         <origin xyz="-0.11257 -0.028 0.0" rpy="0 0 1.57079632679"/>
         <axis xyz="0 0 1"/>
-        <limit lower="-1.79420" upper="1.79420" effort="2.94" velocity="4.71"/>
+        <limit lower="${str(-1.79420 - _so_zero_off_deg[2] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[2] &gt; 1e-9 or _so_zero_off_deg[2] &lt; -1e-9)) else '-1.79420'}" upper="${str(1.79420 - _so_zero_off_deg[2] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[2] &gt; 1e-9 or _so_zero_off_deg[2] &lt; -1e-9)) else '1.79420'}" effort="2.94" velocity="4.71"/>
         <dynamics damping="0.15" friction="0.02"/>
       </joint>
     </xacro:if>
@@ -318,7 +324,7 @@
         <child link="wrist_link"/>
         <origin xyz="-0.1349 0.0052 0.0" rpy="0 0 -1.57079632679"/>
         <axis xyz="0 0 1"/>
-        <limit lower="-1.76278" upper="1.76278" effort="2.94" velocity="4.71"/>
+        <limit lower="${str(-1.76278 - _so_zero_off_deg[3] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[3] &gt; 1e-9 or _so_zero_off_deg[3] &lt; -1e-9)) else '-1.76278'}" upper="${str(1.76278 - _so_zero_off_deg[3] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[3] &gt; 1e-9 or _so_zero_off_deg[3] &lt; -1e-9)) else '1.76278'}" effort="2.94" velocity="4.71"/>
         <dynamics damping="0.12" friction="0.02"/>
       </joint>
     </xacro:if>
@@ -382,7 +388,7 @@
         <child link="gripper_link"/>
         <origin xyz="0.0 -0.0611 0.0181" rpy="1.57079632679 0.0486795 3.14159265359"/>
         <axis xyz="0 0 1"/>
-        <limit lower="-2.84857" upper="2.94593" effort="2.94" velocity="4.71"/>
+        <limit lower="${str(-2.84857 - _so_zero_off_deg[4] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[4] &gt; 1e-9 or _so_zero_off_deg[4] &lt; -1e-9)) else '-2.84857'}" upper="${str(2.94593 - _so_zero_off_deg[4] * pi / 180.0) if (_so_lim_rep and (_so_zero_off_deg[4] &gt; 1e-9 or _so_zero_off_deg[4] &lt; -1e-9)) else '2.94593'}" effort="2.94" velocity="4.71"/>
         <dynamics damping="0.10" friction="0.02"/>
       </joint>
     </xacro:if>
@@ -882,13 +888,19 @@
           <xacro:if value="${bool(_so_zero_off_str)}">
             <joint_zero_offset_deg>${_so_zero_off_str}</joint_zero_offset_deg>
           </xacro:if>
-          <min_deg>-110.0 -100.0 -96.8 -95.0 -157.2</min_deg>
-          <max_deg>110.0 100.0 96.8 95.0 162.8</max_deg>
+          <xacro:if value="${_so_lim_rep}">
+            <joint_limits_in_reported_frame>true</joint_limits_in_reported_frame>
+          </xacro:if>
+          <min_deg>${arm_min_deg}</min_deg>
+          <max_deg>${arm_max_deg}</max_deg>
           <overtravel_deg>6.0</overtravel_deg>
           <max_vel_deg_s>270.0 270.0 270.0 270.0 270.0</max_vel_deg_s>
           <max_accel_deg_s2>360.0 360.0 360.0 360.0 360.0</max_accel_deg_s2>
           <kp>25.0</kp>
           <joint_encoder_ticks_per_rev>4096</joint_encoder_ticks_per_rev>
+          <xacro:if value="${_so_stat_vel_eps &gt; 0.0}">
+            <joint_stationary_vel_eps_rad_s>${_so_stat_vel_eps}</joint_stationary_vel_eps_rad_s>
+          </xacro:if>
           <state_rate_hz>50.0</state_rate_hz>
         </plugin>
       </gazebo>

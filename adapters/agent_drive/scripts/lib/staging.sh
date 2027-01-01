@@ -506,6 +506,10 @@ assemble_sim_cmd() {
         SIM_CMD+=(--depth-mode "$DEPTH_MODE")
     fi
     if [ "$ENABLE_SIM_CLOCK" -eq 1 ]; then SIM_CMD+=(--enable-sim-clock); fi
+    if [ -n "${CLOCK_MODE_ARG:-}" ]; then SIM_CMD+=(--clock-mode "$CLOCK_MODE_ARG"); fi
+    if [ -n "${SIM_SPEED_ARG:-}" ]; then SIM_CMD+=(--sim-speed "$SIM_SPEED_ARG"); fi
+    if [ -n "${MAX_PROVEN_SPEED_ARG:-}" ]; then SIM_CMD+=(--max-proven-speed "$MAX_PROVEN_SPEED_ARG"); fi
+    if [ "${WAIT_FOR_UNPAUSE:-0}" -eq 1 ]; then SIM_CMD+=(--wait-for-unpause); fi
     if [ "$CAN_LIFT_DECK" -eq 1 ]; then
         SIM_CMD+=(--can-lift-deck)
         if [ "$NEED_WEB" -eq 1 ] || [ "$MANUAL_MODE" -eq 1 ]; then

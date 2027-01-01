@@ -265,6 +265,7 @@ private:
         std::condition_variable         cv;
         bool                            has_frame    = false;
         int64_t                         recv_mono_ns = 0;
+        std::atomic<uint64_t>           frame_gen{0u};
         std::array<gz::msgs::Image, 3>  slots;
         std::size_t                     write_idx    = 0u;
         std::size_t                     ready_idx    = 1u;

@@ -256,24 +256,51 @@ private:
         }
     }
 
-    static bool runLibjpegCompress(const LibjpegParams &p)
+    struct LibjpegSession
     {
         jpeg_compress_struct cinfo{};
         JpegErrorMgr         jerr{};
-        VectorDestMgr        dest{};
+        bool                 initialized = false;
 
-        cinfo.err                = jpeg_std_error(&jerr.pub);
-        jerr.pub.error_exit      = &JpegErrorMgr::onError;
-        jerr.pub.output_message  = &JpegErrorMgr::suppressMessage;
+        LibjpegSession() = default;
+        ~LibjpegSession() { destroy(); }
+        LibjpegSession(const LibjpegSession &)            = delete;
+        LibjpegSession &operator=(const LibjpegSession &) = delete;
 
-        if (setjmp(jerr.env) != 0)
+        void ensureInitialized()
         {
+            if (initialized) return;
+            cinfo.err               = jpeg_std_error(&jerr.pub);
+            jerr.pub.error_exit     = &JpegErrorMgr::onError;
+            jerr.pub.output_message = &JpegErrorMgr::suppressMessage;
+            jpeg_create_compress(&cinfo);
+            initialized = true;
+        }
+
+        void destroy()
+        {
+            if (!initialized) return;
             jpeg_destroy_compress(&cinfo);
+            cinfo       = jpeg_compress_struct{};
+            initialized = false;
+        }
+    };
+
+    static bool runLibjpegCompress(const LibjpegParams &p)
+    {
+        thread_local LibjpegSession session;
+        VectorDestMgr               dest{};
+
+        if (setjmp(session.jerr.env) != 0)
+        {
+            session.destroy();
             p.out->clear();
             return false;
         }
 
-        jpeg_create_compress(&cinfo);
+        session.ensureInitialized();
+        auto &cinfo = session.cinfo;
+
         dest.pub.init_destination    = &VectorDestMgr::initDestination;
         dest.pub.empty_output_buffer = &VectorDestMgr::emptyOutputBuffer;
         dest.pub.term_destination    = &VectorDestMgr::termDestination;
@@ -317,7 +344,7 @@ private:
         }
 
         jpeg_finish_compress(&cinfo);
-        jpeg_destroy_compress(&cinfo);
+        cinfo.dest = nullptr;
         return !p.out->empty();
     }
 

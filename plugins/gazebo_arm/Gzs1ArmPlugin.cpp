@@ -110,6 +110,7 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
     std::string torque_ki_str;
     std::string max_effort_str;
     std::string joint_zero_offset_deg_str;
+    bool        limits_in_reported_frame = false;
     if (sdf)
     {
         if (sdf->HasElement("model_id")) model_id_ = sdf->Get<std::string>("model_id");
@@ -123,6 +124,8 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
         if (sdf->HasElement("init_pos_deg")) init_deg_str = sdf->Get<std::string>("init_pos_deg");
         if (sdf->HasElement("joint_zero_offset_deg"))
             joint_zero_offset_deg_str = sdf->Get<std::string>("joint_zero_offset_deg");
+        if (sdf->HasElement("joint_limits_in_reported_frame"))
+            limits_in_reported_frame = sdf->Get<bool>("joint_limits_in_reported_frame");
         if (sdf->HasElement("min_deg")) min_deg_str = sdf->Get<std::string>("min_deg");
         if (sdf->HasElement("max_deg")) max_deg_str = sdf->Get<std::string>("max_deg");
         if (sdf->HasElement("max_vel_deg_s")) vel_deg_str = sdf->Get<std::string>("max_vel_deg_s");
@@ -152,6 +155,8 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
             sensor_cfg_.backlash_half_rad = std::max(0.0, sdf->Get<double>("joint_backlash_half_rad"));
         if (sdf->HasElement("joint_encoder_ticks_per_rev"))
             sensor_cfg_.encoder_ticks_per_rev = sdf->Get<unsigned int>("joint_encoder_ticks_per_rev");
+        if (sdf->HasElement("joint_stationary_vel_eps_rad_s"))
+            sensor_cfg_.stationary_vel_eps_rad_s = std::max(0.0, sdf->Get<double>("joint_stationary_vel_eps_rad_s"));
         if (sdf->HasElement("rng_seed")) rng_seed_ = sdf->Get<unsigned int>("rng_seed");
         if (sdf->HasElement("enable_self_collision_guard"))
             enable_self_collision_guard_ = sdf->Get<bool>("enable_self_collision_guard");
@@ -200,6 +205,12 @@ void Gzs1ArmPlugin::Configure(const gz::sim::Entity &entity, const std::shared_p
             const double over = std::max(0.0, cfg_.overtravel_rad);
             for (std::size_t i = 0; i < n; ++i)
             {
+                if (limits_in_reported_frame)
+                {
+                    // Shift soft stops with the zero offset so limits stay symmetric about reported zero.
+                    cfg_.min_rad[i] -= joint_zero_offset_rad_[i];
+                    cfg_.max_rad[i] -= joint_zero_offset_rad_[i];
+                }
                 cfg_.init_pos_rad[i] -= joint_zero_offset_rad_[i];
                 if (cfg_.init_pos_rad[i] < cfg_.min_rad[i] - over - 1e-6 ||
                     cfg_.init_pos_rad[i] > cfg_.max_rad[i] + over + 1e-6)

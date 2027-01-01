@@ -44,8 +44,15 @@ from launch_lib.model_loader import (
     load_robot_kinematics as _load_model_kinematics_from_root,
     xacro_declares_arg as _xacro_declares_arg,
 )
+from launch_lib.sensor_nodes import (
+    _resolve_realism_spec,
+    build_imu_params,
+)
 from launch_lib.transport_nodes import build_ros2_adapter_params
-from launch_lib.xacro_spawn import build_rsp_shutdown_handler
+from launch_lib.xacro_spawn import (
+    OPTIONAL_XACRO_ARGS,
+    build_rsp_shutdown_handler,
+)
 from launch_lib.world_setup import (
     ensure_world_plugins as _ensure_world_plugins,
     ensure_world_sensors_plugin as _ensure_world_sensors_plugin,
@@ -83,7 +90,9 @@ def _build_fleet_actions(context, *args, **kwargs):
     if not math.isfinite(max_allowed_rtf) or max_allowed_rtf < 0.0:
         raise RuntimeError(f"invalid max_allowed_rtf '{max_allowed_rtf_raw}' (must be >= 0)")
     wait_for_unpause = LaunchConfiguration("wait_for_unpause").perform(context).strip().lower() == "true"
+    realism_arg = LaunchConfiguration("realism").perform(context).strip().lower()
     use_sim_time_clock = clock_mode != "wall"
+    lockstep_enabled = clock_mode == "lockstep"
     target_rtf: float | None = None
     if use_sim_time_clock:
         target_rtf = float(sim_speed_raw) if sim_speed_raw else 0.0
@@ -126,8 +135,8 @@ def _build_fleet_actions(context, *args, **kwargs):
     use_ros2 = transport_mode in ("ros2", "both")
     sim_clock_cfg = fleet.get("sim_clock", {}) or {}
     sim_clock_enabled = bool(sim_clock_cfg.get("enabled", True)) or use_sim_time_clock or wait_for_unpause
-    sim_clock_rate_hz = float(sim_clock_cfg.get("rate_hz", 500.0 if (use_sim_time_clock and clock_mode == "fast_forward") else 100.0))
-    if use_sim_time_clock and clock_mode == "fast_forward" and "rate_hz" not in sim_clock_cfg:
+    sim_clock_rate_hz = float(sim_clock_cfg.get("rate_hz", 100.0))
+    if use_sim_time_clock and clock_mode == "fast_forward" and sim_clock_rate_hz < 500.0:
         sim_clock_rate_hz = 500.0
 
     start_paused = wait_for_unpause or (clock_mode == "lockstep")
@@ -140,6 +149,10 @@ def _build_fleet_actions(context, *args, **kwargs):
     gz_proc = ExecuteProcess(cmd=gz_cmd, output="screen")
 
     actions = []
+    if use_sim_time_clock:
+        actions.append(SetEnvironmentVariable("GAZEBO_SIM_USE_SIM_TIME_CLOCK", "1"))
+    if lockstep_enabled:
+        actions.append(SetEnvironmentVariable("GAZEBO_SIM_LOCKSTEP", "1"))
     if headless:
         actions.append(SetEnvironmentVariable("GAZEBO_SIM_HEADLESS", "1"))
     actions.append(gz_proc)
@@ -179,6 +192,13 @@ def _build_fleet_actions(context, *args, **kwargs):
         ns = f"/{rname}"
         defaults = _load_robot_defaults(model)
         kin = _load_robot_kinematics(model)
+        realism_canonical, realism_ov = _resolve_realism_spec(realism_arg, model) if realism_arg else ("ideal", {})
+        if realism_arg:
+            print(
+                f"[gazebo_sim_fleet] {rname} realism={realism_arg}"
+                f"(canonical={realism_canonical},overrides={len(realism_ov)})",
+                flush=True,
+            )
         xacro_path = os.path.join(MODELS_ROOT, model, f"{model}.urdf.xacro")
         robot_mount_raw = {
             k: v for k, v in raw_mount_overrides.items()
@@ -192,11 +212,12 @@ def _build_fleet_actions(context, *args, **kwargs):
         ports = robot["ports"]
         spawn = robot["spawn"]
 
+        eff_lidar_noise_std = str(realism_ov.get("lidar_noise_std_m") or defaults["lidar_noise_std_m"])
         xacro_args = [
             f"robot_ns:={rname}",
             f"slices_per_rev:={robot['slices_per_rev']}",
             f"watchdog_ms:={defaults['watchdog_ms']}",
-            f"lidar_noise_std_m:={defaults['lidar_noise_std_m']}",
+            f"lidar_noise_std_m:={eff_lidar_noise_std}",
             f"enable_lidar_1:={'true' if robot['enable_lidar_1'] else 'false'}",
             f"wheel_noise_seed:={seeds['wheel']}",
             f"lidar_0_noise_seed:={seeds['lidar_0']}",
@@ -208,6 +229,11 @@ def _build_fleet_actions(context, *args, **kwargs):
             f"camera_0_noise_seed:={seeds['camera_0']}",
             f"camera_1_noise_seed:={seeds['camera_1']}",
         ]
+        if realism_ov:
+            for opt_arg in OPTIONAL_XACRO_ARGS:
+                val = str(realism_ov.get(opt_arg, "") or "").strip()
+                if val and opt_arg not in applied_mounts and _xacro_declares_arg(xacro_path, opt_arg):
+                    xacro_args.append(f"{opt_arg}:={val}")
         robot_use_gpu_lidar = _robot_lidar_backend(robot) == "gpu_lidar"
         robot_gripper_on = bool(robot.get("enable_gripper", False))
         if robot["enable_arm"]:
@@ -331,46 +357,28 @@ def _build_fleet_actions(context, *args, **kwargs):
                     bridge_args.append(f"{info_t}@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo")
 
         imu_out_topic = f"{ns}/imu"
-        imu_params = {
-            "raw_topic": f"{ns}/imu_raw",
-            "out_topic": imu_out_topic,
-            "frame_prefix": f"{rname}/",
-            "fault_topic": f"{ns}/fault/imu",
-            "reset_topic": f"{ns}/reset",
-            "noise_seed": int(seeds["imu_model"]),
-            "jitter_seed": int(seeds["imu_jitter"]),
-            "stamp_latency_s": float(defaults["imu_latency_s"]),
-            "latency_jitter_s": defaults["imu_latency_jitter_s"],
-            "use_sim_time_stamp": use_ros2 or use_sim_time_clock,
-            "host_clock_rate_scale": not (use_ros2 or use_sim_time_clock),
-            "accel_noise_std_mps2": defaults["imu_accel_noise_std_mps2"],
-            "gyro_noise_std_rad_s": defaults["imu_gyro_noise_std_rad_s"],
-            "accel_bias_rw_std": defaults["imu_accel_bias_rw_std"],
-            "gyro_bias_rw_std": defaults["imu_gyro_bias_rw_std"],
-            "accel_bias_rw_bound_mps2": defaults["imu_accel_bias_rw_bound_mps2"],
-            "gyro_bias_rw_bound_rad_s": defaults["imu_gyro_bias_rw_bound_rad_s"],
-            "accel_bias_init_std_mps2": defaults["imu_accel_bias_init_std_mps2"],
-            "gyro_bias_init_std_rad_s": defaults["imu_gyro_bias_init_std_rad_s"],
-            "accel_bias_m_s2": list(defaults["imu_accel_bias_m_s2"]),
-            "gyro_bias_rad_s": list(defaults["imu_gyro_bias_rad_s"]),
-            "orient_rp_noise_std_rad": defaults["imu_orient_rp_noise_std_rad"],
-            "orient_yaw_noise_std_rad": defaults["imu_orient_yaw_noise_std_rad"],
-            "orient_yaw_bias_drift": defaults["imu_orient_yaw_bias_drift"],
-            "accel_quant_mps2": defaults["imu_accel_quant_mps2"],
-            "gyro_quant_rad_s": defaults["imu_gyro_quant_rad_s"],
-            "reports_orientation": defaults["imu_reports_orientation"],
-            "accel_scale": defaults["imu_accel_scale"],
-            "gyro_scale": defaults["imu_gyro_scale"],
-            "mount_rpy_rad": list(defaults["imu_mount_rpy_rad"]),
-            "vib_accel_per_mps": defaults["imu_vib_accel_per_mps"],
-            "vib_gyro_per_mps": defaults["imu_vib_gyro_per_mps"],
-            "vib_lift_accel_mps2": defaults["imu_vib_lift_accel_mps2"],
-            "vib_lift_accel_ar1_rho": defaults["imu_vib_lift_accel_ar1_rho"],
-            "gyro_bias_zupt_tau_s": defaults["imu_gyro_bias_zupt_tau_s"],
-            "wheel_state_gz_topic": f"{ns}/wheel_state",
-            "wheel_radius_m": kin["wheel_radius_m"],
-            "wheel_separation_m": kin["wheel_separation_m"],
-        }
+        imu_params = build_imu_params(
+            defaults,
+            seeds,
+            str(defaults["imu_latency_s"]),
+            use_sim_time_stamp=use_ros2 or use_sim_time_clock,
+            use_sim_time_clock=use_sim_time_clock,
+            frame_prefix=f"{rname}/",
+            robot=model,
+            kinematics=kin,
+            sensor_opts=realism_ov if realism_ov else None,
+        )
+        imu_params.update(
+            {
+                "raw_topic": f"{ns}/imu_raw",
+                "out_topic": imu_out_topic,
+                "fault_topic": f"{ns}/fault/imu",
+                "reset_topic": f"{ns}/reset",
+                "wheel_state_gz_topic": f"{ns}/wheel_state",
+            }
+        )
+        if kin.get("gz_lift_state_topic"):
+            imu_params["lift_state_gz_topic"] = f"/model/{rname}/lift_joint_state"
 
         group_nodes = [PushRosNamespace(rname), rsp_node, spawn_node]
         if bridge_args:
@@ -454,6 +462,8 @@ def _build_fleet_actions(context, *args, **kwargs):
                     cmd.append("--upside-down")
                 if lspec["sim_view_deg"]:
                     cmd.extend(["--sim-view-deg", lspec["sim_view_deg"]])
+                if use_sim_time_clock:
+                    cmd.append("--use-sim-time-clock")
                 if use_ros2:
                     cmd.extend(["--ros2-alias-topic", ros2_alias])
                 group_nodes.append(ExecuteProcess(cmd=cmd, output="screen"))
@@ -461,6 +471,12 @@ def _build_fleet_actions(context, *args, **kwargs):
         if use_gzs1:
             gripper_state_port = int(ports.get("gripper_state", int(ports["wheel_state"]) + 34))
             gripper_cmd_port = int(ports.get("gripper_cmd", int(ports["wheel_state"]) + 35))
+            lidar_rate_hz = float(
+                kin.get("lidar_scan_rate_hz")
+                or (kin.get("lidar_0") or {}).get("rate_hz")
+                or (15.0 if model == "lifter_amr" else (9.895 if model == "trolley_cart" else 5.0))
+            )
+            lidar_nom_period_s = 1.0 / max(1.0, lidar_rate_hz)
             link_params = {
                 "bind_host": "127.0.0.1",
                 "topic_prefix": ns,
@@ -483,10 +499,12 @@ def _build_fleet_actions(context, *args, **kwargs):
                 "imu_uses_sim_time_stamp": use_ros2 or use_sim_time_clock,
                 "imu_rate_scaled_upstream": not (use_ros2 or use_sim_time_clock),
                 "use_sim_time_clock": use_sim_time_clock,
-                "lockstep_enabled": (clock_mode == "lockstep") and (int(robot.get("index", 0)) == 0),
+                "lockstep_enabled": lockstep_enabled and (int(robot.get("index", 0)) == 0),
                 "wait_for_unpause": wait_for_unpause and (int(robot.get("index", 0)) == 0),
                 "target_real_time_factor": float(target_rtf) if target_rtf is not None else 1.0,
                 "max_allowed_rtf": max_allowed_rtf,
+                "lidar_nominal_period_s": lidar_nom_period_s,
+                "step_dt_ns": 1000000,
                 "world_name": world_name,
                 "enable_arm": bool(robot["enable_arm"]),
                 "enable_gripper": robot_gripper_on,
@@ -520,12 +538,23 @@ def _build_fleet_actions(context, *args, **kwargs):
                 link_params["camera0_topic"] = cam0.topic
                 link_params["camera0_nominal_exposure_absolute"] = int(nom_map.get(cam0.sensor_id, 157))
                 link_params["camera0_delivery_latency_s"] = float(lat_map.get(cam0.sensor_id, 0.0))
+                if realism_ov:
+                    link_params["camera0_rate_min_hz"] = float(realism_ov.get("camera0_rate_min_hz", 0.0) or 0.0)
+                    link_params["camera0_rate_max_hz"] = float(realism_ov.get("camera0_rate_max_hz", 0.0) or 0.0)
+                    link_params["camera0_extra_latency_min_s"] = float(realism_ov.get("camera0_extra_latency_min_s", 0.0) or 0.0)
+                    link_params["camera0_extra_latency_max_s"] = float(realism_ov.get("camera0_extra_latency_max_s", 0.0) or 0.0)
+                    link_params["camera_delivery_seed"] = int(seeds["camera_0"])
                 if len(kin["cameras"]) >= 2:
                     cam1 = kin["cameras"][1]
                     link_params["camera1_device_id"] = int(cam1.device_id)
                     link_params["camera1_topic"] = cam1.topic
                     link_params["camera1_nominal_exposure_absolute"] = int(nom_map.get(cam1.sensor_id, 157))
                     link_params["camera1_delivery_latency_s"] = float(lat_map.get(cam1.sensor_id, 0.0))
+                    if realism_ov:
+                        link_params["camera1_rate_min_hz"] = float(realism_ov.get("camera1_rate_min_hz", 0.0) or 0.0)
+                        link_params["camera1_rate_max_hz"] = float(realism_ov.get("camera1_rate_max_hz", 0.0) or 0.0)
+                        link_params["camera1_extra_latency_min_s"] = float(realism_ov.get("camera1_extra_latency_min_s", 0.0) or 0.0)
+                        link_params["camera1_extra_latency_max_s"] = float(realism_ov.get("camera1_extra_latency_max_s", 0.0) or 0.0)
             if embed_imu_in_bridge:
                 link_params["embed_imu"] = True
                 link_params.update(imu_params)
@@ -551,6 +580,7 @@ def _build_fleet_actions(context, *args, **kwargs):
                         publish_tf=True,
                         enable_arm=bool(robot["enable_arm"]),
                         enable_gripper=robot_gripper_on,
+                        use_sim_time_clock=use_sim_time_clock,
                         topic_prefix=ns,
                         frame_prefix=f"{rname}/",
                         odom_frame=f"{rname}/odom",

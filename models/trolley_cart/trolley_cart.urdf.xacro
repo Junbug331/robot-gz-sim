@@ -89,6 +89,7 @@
   <xacro:arg name="camera_width" default="1920"/>
   <xacro:arg name="camera_height" default="1080"/>
   <xacro:arg name="camera_fps" default="30"/>
+  <xacro:arg name="camera_4_fps" default=""/>
   <xacro:arg name="camera_env_texture_size" default="0"/>
   <xacro:arg name="camera_0_ir_background_gain" default="0.06"/>
   <xacro:arg name="camera_0_ir_chromatic_key" default="false"/>
@@ -493,6 +494,7 @@
       <xacro:property name="_c4_img_cy" value="${'579.0' if _c4_is_m1230 else '-1.0'}"/>
       <xacro:property name="_c4_rim_outer" value="${'0.0' if (_c4_is_m1230 and str('$(arg camera_4_barrel_rim_outer_px)') == '644.0') else '$(arg camera_4_barrel_rim_outer_px)'}"/>
       <xacro:property name="_c4_rim_gain" value="${'0.0' if (_c4_is_m1230 and str('$(arg camera_4_barrel_rim_gain)') == '0.28') else '$(arg camera_4_barrel_rim_gain)'}"/>
+      <xacro:property name="_c4_fps" value="${str('$(arg camera_4_fps)').strip() or '$(arg camera_fps)'}"/>
       <xacro:fisheye_camera
           name="camera_4"
           parent="base_link"
@@ -503,7 +505,7 @@
           raw_topic="${fleet_camera4_raw_topic}"
           width="$(arg camera_width)"
           height="$(arg camera_height)"
-          fps="$(arg camera_fps)"
+          fps="${_c4_fps}"
           calib_width="1920"
           calib_height="1080"
           fx="${_c4_fx}"

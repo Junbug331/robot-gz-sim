@@ -344,7 +344,8 @@ int64_t GazeboSimLinkBridge::mapSimStampToMonoNs(int64_t frame_sim_ns, int64_t n
 void GazeboSimLinkBridge::onGzWorldStats(const gz::msgs::WorldStatistics &msg)
 {
     if (shutting_down_.load(std::memory_order_acquire)) return;
-    world_paused_.store(msg.paused(), std::memory_order_release);
+    const bool prev = world_paused_.exchange(msg.paused(), std::memory_order_acq_rel);
+    if (msg.paused() && !prev) sim_clock_step_cv_.notify_all();
 }
 
 void GazeboSimLinkBridge::onGzClock(const gz::msgs::Clock &msg)

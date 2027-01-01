@@ -295,6 +295,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicit ROS 2 bridge node name (default: auto-discover gazebo_sim_link_bridge_node).",
     )
     parser.add_argument(
+        "--sim-clock-endpoint",
+        default=None,
+        help="Optional GZS1 SimClock host:port (e.g. 127.0.0.1:26549) so --duration waits in simulated time.",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emit machine-readable JSON output.",
@@ -366,7 +371,7 @@ def _reorder_global_flags(argv: Sequence[str]) -> list[str]:
     """Allow global options (--container/--robot/--node/--local/--json) before or after subcommand."""
     global_opts: list[str] = []
     rest: list[str] = []
-    vflags, bflags = {"--container", "--robot", "--node"}, {"--local", "--json"}
+    vflags, bflags = {"--container", "--robot", "--node", "--sim-clock-endpoint"}, {"--local", "--json"}
     i, items = 0, list(argv)
     while i < len(items):
         tok = items[i]
@@ -411,7 +416,16 @@ def main(
                         "(Ctrl+C to replug early)..."
                     )
                 try:
-                    sleep_fn(args.duration)
+                    if args.sim_clock_endpoint and sleep_fn is time.sleep:
+                        import os as _os
+                        _sdir = _os.path.dirname(_os.path.abspath(__file__))
+                        if _sdir not in sys.path:
+                            sys.path.insert(0, _sdir)
+                        from sim_clock_client import SimClockClient as _SimClockClient
+                        with _SimClockClient(args.sim_clock_endpoint) as _clk:
+                            _clk.sleep_s(args.duration)
+                    else:
+                        sleep_fn(args.duration)
                 except KeyboardInterrupt:
                     pass
                 finally:

@@ -426,6 +426,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Validate inputs and print planned commands without invoking Docker, ros2, or gz.",
     )
     parser.add_argument(
+        "--sim-clock-endpoint",
+        default=None,
+        help="Optional GZS1 SimClock host:port (e.g. 127.0.0.1:26549) so --duration waits in simulated time.",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emit machine-readable JSON output.",
@@ -456,7 +461,7 @@ def _reorder_global_flags(argv: Sequence[str]) -> list[str]:
     """Allow global options before or after the subcommand."""
     global_opts: list[str] = []
     rest: list[str] = []
-    vflags = {"--container", "--robot", "--node", "--mode", "--gz-topic", "--gz-voltage-sag-topic"}
+    vflags = {"--container", "--robot", "--node", "--mode", "--gz-topic", "--gz-voltage-sag-topic", "--sim-clock-endpoint"}
     bflags = {"--local", "--dry-run", "--json"}
     i, items = 0, list(argv)
     while i < len(items):
@@ -698,7 +703,16 @@ def main(
 
         if duration_s is not None and clear_updates:
             try:
-                sleep_fn(duration_s)
+                if args.sim_clock_endpoint and sleep_fn is time.sleep:
+                    import os as _os
+                    _sdir = _os.path.dirname(_os.path.abspath(__file__))
+                    if _sdir not in sys.path:
+                        sys.path.insert(0, _sdir)
+                    from sim_clock_client import SimClockClient as _SimClockClient
+                    with _SimClockClient(args.sim_clock_endpoint) as _clk:
+                        _clk.sleep_s(duration_s)
+                else:
+                    sleep_fn(duration_s)
             except KeyboardInterrupt:
                 pass
             finally:

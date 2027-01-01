@@ -306,6 +306,8 @@ COPY scripts/runtime/virtual_io_lib /opt/gazebo_sim/scripts/virtual_io_lib
 COPY scripts/runtime/fleet_allocator.py /opt/gazebo_sim/scripts/fleet_allocator.py
 COPY scripts/runtime/fleet_seed.py /opt/gazebo_sim/scripts/fleet_seed.py
 COPY scripts/runtime/fleet_ctl.py /opt/gazebo_sim/scripts/fleet_ctl.py
+COPY scripts/runtime/gzs1_edge_relay.py /opt/gazebo_sim/scripts/gzs1_edge_relay.py
+COPY scripts/runtime/sim_clock_client.py /opt/gazebo_sim/scripts/sim_clock_client.py
 COPY scripts/runtime/sensor_switch.py /opt/gazebo_sim/scripts/sensor_switch.py
 COPY scripts/runtime/drive_fault_switch.py /opt/gazebo_sim/scripts/drive_fault_switch.py
 COPY scripts/runtime/body_disturbance_ctl.py /opt/gazebo_sim/scripts/body_disturbance_ctl.py

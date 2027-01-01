@@ -216,18 +216,28 @@ def record_contacts_from_lines(
     return summary
 
 
-def _iter_gz_topic_lines(topic: str, duration_s: float) -> Iterable[str]:
+def _iter_gz_topic_lines(topic: str, duration_s: float, *, sim_time_duration: bool = False) -> Iterable[str]:
     proc = subprocess.Popen(
         ["gz", "topic", "-e", "--json-output", "-t", topic],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    deadline = time.monotonic() + duration_s if duration_s > 0.0 else None
+    wall_cap = max(30.0, duration_s * 20.0) if sim_time_duration else duration_s
+    deadline = time.monotonic() + wall_cap if duration_s > 0.0 else None
+    start_sim_ns: int | None = None
+    target_sim_ns = int(round(duration_s * 1e9)) if (sim_time_duration and duration_s > 0.0) else 0
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
             yield line
+            if target_sim_ns > 0:
+                env = parse_contact_message(line)
+                if env is not None and env["sim_ns"] > 0:
+                    if start_sim_ns is None or env["sim_ns"] < start_sim_ns:
+                        start_sim_ns = env["sim_ns"]
+                    elif env["sim_ns"] - start_sim_ns >= target_sim_ns:
+                        break
             if deadline is not None and time.monotonic() >= deadline:
                 break
     finally:
@@ -240,7 +250,7 @@ def _iter_gz_topic_lines(topic: str, duration_s: float) -> Iterable[str]:
                 proc.wait(timeout=2.0)
 
 
-def _iter_gt_zmq_lines(endpoint: str, duration_s: float) -> Iterable[str]:
+def _iter_gt_zmq_lines(endpoint: str, duration_s: float, *, sim_time_duration: bool = False) -> Iterable[str]:
     try:
         import zmq
     except ImportError as exc:
@@ -250,7 +260,10 @@ def _iter_gt_zmq_lines(endpoint: str, duration_s: float) -> Iterable[str]:
     sock.setsockopt(zmq.SUBSCRIBE, b"")
     sock.setsockopt(zmq.RCVTIMEO, 250)
     sock.connect(endpoint)
-    deadline = time.monotonic() + duration_s if duration_s > 0.0 else None
+    wall_cap = max(30.0, duration_s * 20.0) if sim_time_duration else duration_s
+    deadline = time.monotonic() + wall_cap if duration_s > 0.0 else None
+    start_sim_ns: int | None = None
+    target_sim_ns = int(round(duration_s * 1e9)) if (sim_time_duration and duration_s > 0.0) else 0
     try:
         while True:
             if deadline is not None and time.monotonic() >= deadline:
@@ -259,7 +272,15 @@ def _iter_gt_zmq_lines(endpoint: str, duration_s: float) -> Iterable[str]:
                 frame = sock.recv()
             except zmq.Again:
                 continue
-            yield frame.decode("utf-8", errors="ignore")
+            text = frame.decode("utf-8", errors="ignore")
+            yield text
+            if target_sim_ns > 0:
+                env = parse_contact_message(text)
+                if env is not None and env["sim_ns"] > 0:
+                    if start_sim_ns is None or env["sim_ns"] < start_sim_ns:
+                        start_sim_ns = env["sim_ns"]
+                    elif env["sim_ns"] - start_sim_ns >= target_sim_ns:
+                        break
     finally:
         sock.close(linger=0)
 
@@ -277,6 +298,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--robot", default="", help="Optional robot model name prefix filter (e.g. trolley_cart)")
     p.add_argument("--include-ground", action="store_true", help="Keep ground/wheel/caster contacts instead of filtering")
     p.add_argument("--duration-s", type=float, default=10.0, help="Capture duration in seconds for live topic/ZMQ sources")
+    p.add_argument("--sim-time-duration", action="store_true", help="Measure --duration-s in simulated time from envelope sim_ns (for fast-forward runs)")
     p.add_argument("--require-available", action="store_true", help="Exit 1 if contacts_available is false")
     return p
 
@@ -314,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
     elif args.gz_topic is not None:
         summary = record_contacts_from_lines(
-            _iter_gz_topic_lines(args.gz_topic, args.duration_s),
+            _iter_gz_topic_lines(args.gz_topic, args.duration_s, sim_time_duration=args.sim_time_duration),
             out_jsonl,
             summary_path=summary_path,
             robot_prefix=args.robot,
@@ -323,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         summary = record_contacts_from_lines(
-            _iter_gt_zmq_lines(args.gt_endpoint, args.duration_s),
+            _iter_gt_zmq_lines(args.gt_endpoint, args.duration_s, sim_time_duration=args.sim_time_duration),
             out_jsonl,
             summary_path=summary_path,
             robot_prefix=args.robot,
