@@ -359,8 +359,18 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
         self.assertEqual(c0102["max_brake_torque_nm"], "24.0")
         self.assertEqual(c0102["camera_4_fps"], "20")
         self.assertEqual(c0102["lidar_0_turn_seam_deg"], "0.0")
+        self.assertEqual(c0102["imu_dropout_rate_hz"], "0.0")
+        self.assertEqual(c0102["imu_dropout_min_s"], "0.0")
+        self.assertEqual(c0102["imu_dropout_max_s"], "0.0")
+        self.assertEqual(c1231["imu_dropout_rate_hz"], "0.025")
         for k, v in c1231.items():
-            if k in ("drive_wheel_mu1", "drive_wheel_mu2"):
+            if k in (
+                "drive_wheel_mu1",
+                "drive_wheel_mu2",
+                "imu_dropout_rate_hz",
+                "imu_dropout_min_s",
+                "imu_dropout_max_s",
+            ):
                 continue
             self.assertEqual(c0102[k], v, f"smart_cart_0102 drifted from smart_cart_1231 on {k}")
 

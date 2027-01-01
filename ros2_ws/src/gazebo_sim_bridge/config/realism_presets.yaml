@@ -1726,7 +1726,9 @@ presets:
   # - camera_4_fps=20 matching camera1_rate_max_hz=19.0,
   # - lidar_0_turn_seam_deg=0.0 matching real STL-27L on image 448/452 (turn closes at device zero 0 deg: newest
   #   kept return at +156 deg is ~57 ms old at hand-over, oldest at +2.8 deg ~100 ms; override with opt-in
-  #   --lidar-turn-seam view_end (159.35 deg) only when testing feat/scan-turn-from-view-end-0102).
+  #   --lidar-turn-seam view_end (159.35 deg) only when testing feat/scan-turn-from-view-end-0102),
+  # - imu_dropout_rate_hz=0.0 (removes the synthetic 0.025 Hz / 0.15..0.27 s IMU holes carried over from
+  #   smart_cart_1230; 42 real cart logs 12-27..12-31 / 51,716 running scans had zero mid-drive holes > 20 ms).
   smart_cart_0102:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1831,9 +1833,9 @@ presets:
         camera1_rate_max_hz: "19.0"
         camera1_extra_latency_min_s: "0.020"
         camera1_extra_latency_max_s: "0.050"
-        imu_dropout_rate_hz: "0.025"
-        imu_dropout_min_s: "0.15"
-        imu_dropout_max_s: "0.27"
+        imu_dropout_rate_hz: "0.0"
+        imu_dropout_min_s: "0.0"
+        imu_dropout_max_s: "0.0"
         wheel_dropout_rate_hz: "0.015"
         wheel_dropout_min_s: "0.17"
         wheel_dropout_max_s: "0.40"

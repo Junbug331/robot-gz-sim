@@ -490,44 +490,63 @@ void GazeboSimLinkBridge::handleImuSample(const sensor_msgs::msg::Imu &msg)
     origin.seq       = ++imu_seq_;
     origin.flags     = hdr_flags;
 
-    std::lock_guard<std::mutex> lock(imu_pub_mtx_);
-    if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    if (stamped_ns > 0 && last_imu_sim_ns_ > 0 && stamped_ns < last_imu_sim_ns_)
+    bool    sent_imu          = false;
+    int64_t recorded_stamp_ns = 0;
     {
-        last_imu_sim_ns_ = 0;
-        imu_ref_gravity_state_.reset();
-    }
-    if (!use_sim_time_clock_ && !imu_rate_scaled_upstream_)
-    {
-        const bool                  ori_ok         = (p.flags & kImuFlagOrientationValid) != 0u;
-        const int64_t               sample_time_ns = (stamped_ns > 0) ? stamped_ns : now_mono_ns;
-        const std::array<double, 3> ref_g_vec      = gazebo_sim::resolveRefGravityForRateScale(
-            p.accel_mps2, p.gyro_rad_s, p.quat_xyzw, ori_ok, sample_time_ns, imu_ref_gravity_state_);
-        const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
-        if (sim_rate != 1.0)
+        std::lock_guard<std::mutex> lock(imu_pub_mtx_);
+        if (!imu_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+        if (stamped_ns > 0 && last_imu_sim_ns_ > 0 && stamped_ns < last_imu_sim_ns_)
         {
-            p.gyro_rad_s = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
-            p.accel_mps2 =
-                gazebo_sim::scaleAccelForHostClockWithRefGravity(p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate, ref_g_vec);
+            last_imu_sim_ns_ = 0;
+            imu_ref_gravity_state_.reset();
+        }
+        if (!use_sim_time_clock_ && !imu_rate_scaled_upstream_)
+        {
+            const bool                  ori_ok         = (p.flags & kImuFlagOrientationValid) != 0u;
+            const int64_t               sample_time_ns = (stamped_ns > 0) ? stamped_ns : now_mono_ns;
+            const std::array<double, 3> ref_g_vec      = gazebo_sim::resolveRefGravityForRateScale(
+                p.accel_mps2, p.gyro_rad_s, p.quat_xyzw, ori_ok, sample_time_ns, imu_ref_gravity_state_);
+            const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+            if (sim_rate != 1.0)
+            {
+                p.gyro_rad_s = gazebo_sim::scaleGyroForHostClock(p.gyro_rad_s, sim_rate);
+                p.accel_mps2 = gazebo_sim::scaleAccelForHostClockWithRefGravity(
+                    p.accel_mps2, p.quat_xyzw, ori_ok, sim_rate, ref_g_vec);
+            }
+        }
+        if (!use_sim_time_clock_ && imu_uses_sim_time_stamp_)
+        {
+            const bool sim_advanced = (stamped_ns <= 0) || (stamped_ns > last_imu_sim_ns_);
+            if (sim_advanced && last_imu_mono_ns_ > 0 && stamp_mono_ns <= last_imu_mono_ns_)
+            {
+                stamp_mono_ns = (last_imu_mono_ns_ < now_mono_ns) ? (last_imu_mono_ns_ + 1) : now_mono_ns;
+            }
+            if (stamped_ns > last_imu_sim_ns_) last_imu_sim_ns_ = stamped_ns;
+            if (stamp_mono_ns > last_imu_mono_ns_) last_imu_mono_ns_ = stamp_mono_ns;
+        }
+        else if (stamped_ns > last_imu_sim_ns_)
+        {
+            last_imu_sim_ns_ = stamped_ns;
+        }
+        origin.stamp_mono_ns = stamp_mono_ns;
+        recorded_stamp_ns    = stamp_mono_ns;
+        encodeImuSampleInto(origin, p, imu_send_buf_);
+        if (!imu_send_buf_.empty())
+        {
+            zmq_send(imu_pub_, imu_send_buf_.data(), imu_send_buf_.size(), ZMQ_DONTWAIT);
+            sent_imu = true;
         }
     }
-    if (!use_sim_time_clock_ && imu_uses_sim_time_stamp_)
+    if (sent_imu && recorded_stamp_ns > 0)
     {
-        const bool sim_advanced = (stamped_ns <= 0) || (stamped_ns > last_imu_sim_ns_);
-        if (sim_advanced && last_imu_mono_ns_ > 0 && stamp_mono_ns <= last_imu_mono_ns_)
+        const int64_t eff_imu_recv_ns =
+            use_sim_time_clock_ ? latest_sim_ns_.load(std::memory_order_acquire) : now_mono_ns;
+        if (eff_imu_recv_ns > 0)
         {
-            stamp_mono_ns = (last_imu_mono_ns_ < now_mono_ns) ? (last_imu_mono_ns_ + 1) : now_mono_ns;
+            std::lock_guard<std::mutex> hlock(health_mtx_);
+            run_health_.onImuSample(recorded_stamp_ns, eff_imu_recv_ns);
         }
-        if (stamped_ns > last_imu_sim_ns_) last_imu_sim_ns_ = stamped_ns;
-        if (stamp_mono_ns > last_imu_mono_ns_) last_imu_mono_ns_ = stamp_mono_ns;
     }
-    else if (stamped_ns > last_imu_sim_ns_)
-    {
-        last_imu_sim_ns_ = stamped_ns;
-    }
-    origin.stamp_mono_ns = stamp_mono_ns;
-    encodeImuSampleInto(origin, p, imu_send_buf_);
-    if (!imu_send_buf_.empty()) zmq_send(imu_pub_, imu_send_buf_.data(), imu_send_buf_.size(), ZMQ_DONTWAIT);
 }
 
 gazebo_sim::SimStepReply GazeboSimLinkBridge::buildSimStepReply(uint32_t step_seq,

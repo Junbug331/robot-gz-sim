@@ -93,6 +93,7 @@ public:
     void onDirectImu(const sensor_msgs::msg::Imu &msg);
     void setDirectImuFaultCallback(std::function<void(const std::string &)> cb);
     void setDirectImuClockCallback(std::function<void(int64_t)> cb);
+    void freezeRunHealth();
 
 private:
     void *bindSocket(int zmq_type, const std::string &endpoint);

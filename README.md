@@ -122,7 +122,7 @@ Runs 1 ms physics and all CPU/GPU sensors on simulated time (`sim_time_ns`). For
 
 - **Clock stream (`26549`):** `500 Hz` in `fast_forward` (`100 Hz` in `wall`), `20 Hz` `paused=1` heartbeat while paused, and a clean shutdown flag (`1 << 2`) on exit.
 - **Zero-loss start (`--wait-for-unpause`):** Holds Gazebo at `t = 0.000 s` until the client sends `GZST_OP_UNPAUSE` on `26594`.
-- **Self-check (`SIM_RUN_HEALTH`):** Every run prints `OK` or `VOID` on exit (flags backward stamps, dropped LiDAR scans, unpaused stalls `> 0.50 s`, late GPU frames, 1x `wall` RTF `< 0.90`, or `fast_forward` speed above `--max-proven-speed`; in `fast_forward`, slower `achieved_rtf` is reported, not void).
+- **Self-check (`SIM_RUN_HEALTH`):** Every run prints `OK` or `VOID` on exit (flags backward stamps, dropped LiDAR scans, IMU silence `> 0.10 s` outside startup, unpaused stalls `> 0.50 s`, late GPU frames, 1x `wall` RTF `< 0.90`, or `fast_forward` speed above `--max-proven-speed`; in `fast_forward`, slower `achieved_rtf` is reported, not void).
 - **1x `wall` note:** Below `0.99` RTF, `wall` mode scales IMU turn rate and LiDAR sweep duration; `fast_forward` keeps exact sim-time rates.
 
 | Workload | Reliable Speed | Limiter | Parity vs 1x |

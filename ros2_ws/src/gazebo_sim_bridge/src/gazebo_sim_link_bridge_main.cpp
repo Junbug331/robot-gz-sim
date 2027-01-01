@@ -28,6 +28,7 @@ int main(int argc, char **argv)
     executor.add_node(bridge);
     if (imu_node) executor.add_node(imu_node);
     executor.spin();
+    bridge->freezeRunHealth();
     if (imu_node)
     {
         executor.remove_node(imu_node);
