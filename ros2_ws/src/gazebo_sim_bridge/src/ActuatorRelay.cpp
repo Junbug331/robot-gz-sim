@@ -24,22 +24,38 @@ void GazeboSimLinkBridge::onGzWheelState(const gz::msgs::Bytes &msg)
     gazebo_sim::PluginWheelStatePacket raw;
     if (!gazebo_sim::decodePluginWheelState(msg.data(), raw)) return;
 
-    std::lock_guard<std::mutex> lock(wheel_pub_mtx_);
-    if (!wheel_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
-    if (use_sim_time_clock_)
+    bool    sent              = false;
+    int64_t recorded_stamp_ns = 0;
+    int64_t eff_recv_ns       = 0;
     {
-        const int64_t stamp_ns = raw.sim_ns > 0 ? raw.sim_ns : latest_sim_ns_.load(std::memory_order_acquire);
-        wheel_forwarder_.forwardInto(raw, stamp_ns, wheel_send_buf_, 1.0, kGzs1HeaderFlagSimTime);
+        std::lock_guard<std::mutex> lock(wheel_pub_mtx_);
+        if (!wheel_pub_ || shutting_down_.load(std::memory_order_acquire)) return;
+        if (use_sim_time_clock_)
+        {
+            const int64_t latest_sim = latest_sim_ns_.load(std::memory_order_acquire);
+            recorded_stamp_ns        = raw.sim_ns > 0 ? raw.sim_ns : latest_sim;
+            eff_recv_ns              = latest_sim > 0 ? latest_sim : recorded_stamp_ns;
+            wheel_forwarder_.forwardInto(raw, recorded_stamp_ns, wheel_send_buf_, 1.0, kGzs1HeaderFlagSimTime);
+        }
+        else
+        {
+            const double  sim_rate = current_sim_rate_.load(std::memory_order_acquire);
+            const int64_t now_ns   = steadyNowNs();
+            recorded_stamp_ns      = now_ns;
+            eff_recv_ns            = now_ns;
+            wheel_forwarder_.forwardInto(raw, now_ns, wheel_send_buf_, sim_rate);
+        }
+        if (!wheel_send_buf_.empty())
+        {
+            zmq_send(wheel_pub_, wheel_send_buf_.data(), wheel_send_buf_.size(), ZMQ_DONTWAIT);
+            wheel_first_frame_ready_.store(true, std::memory_order_release);
+            sent = true;
+        }
     }
-    else
+    if (sent)
     {
-        const double sim_rate = current_sim_rate_.load(std::memory_order_acquire);
-        wheel_forwarder_.forwardInto(raw, steadyNowNs(), wheel_send_buf_, sim_rate);
-    }
-    if (!wheel_send_buf_.empty())
-    {
-        zmq_send(wheel_pub_, wheel_send_buf_.data(), wheel_send_buf_.size(), ZMQ_DONTWAIT);
-        wheel_first_frame_ready_.store(true, std::memory_order_release);
+        std::lock_guard<std::mutex> hlock(health_mtx_);
+        run_health_.onWheelSample(recorded_stamp_ns, eff_recv_ns);
     }
 }
 

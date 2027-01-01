@@ -460,5 +460,214 @@ TEST(SimRunHealthTest, ImuTrailingSilenceAndDeadAfterUnpauseAndNeverStartsTrigge
     }
 }
 
+TEST(SimRunHealthTest, CleanWheelsInWallAndFastForwardIncludingPauseIsOk)
+{
+    for (const bool sim_clock : {false, true})
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode = sim_clock;
+        cfg.target_rtf     = sim_clock ? 2.0 : 1.0;
+        cfg.expect_wheels  = true;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        tr.onPaused(wall_ns);
+        wall_ns += 3'000'000'000LL;
+
+        const int64_t wall_step_ns = sim_clock ? 1'000'000LL : 2'000'000LL;
+        for (int i = 0; i < 3000; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            if (i % 10 == 0)  // 50 Hz wheel state (20 ms sim period)
+            {
+                const int64_t t_ns = sim_clock ? sim_ns : wall_ns;
+                tr.onWheelSample(t_ns, t_ns);
+            }
+            sim_ns += 2'000'000LL;
+            wall_ns += wall_step_ns;
+        }
+        // Mid-run 4 s pause must not trigger false wheel silence.
+        tr.onPaused(wall_ns);
+        wall_ns += 4'000'000'000LL;
+        for (int i = 0; i < 500; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            if (i % 10 == 0)
+            {
+                const int64_t t_ns = sim_clock ? sim_ns : wall_ns;
+                tr.onWheelSample(t_ns, t_ns);
+            }
+            sim_ns += 2'000'000LL;
+            wall_ns += wall_step_ns;
+        }
+        tr.freeze();
+        // Post-freeze ticks during shutdown teardown must not alter health.
+        for (int i = 0; i < 200; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += wall_step_ns;
+        }
+
+        const auto rep = tr.evaluate();
+        EXPECT_TRUE(rep.ok) << "sim_clock=" << sim_clock << " " << rep.formatLine();
+        EXPECT_EQ(rep.wheel_dropped_gaps, 0u);
+        EXPECT_LT(rep.steady_max_wheel_gap_s, 0.03);
+        EXPECT_NE(rep.formatLine().find("wheel_drop=0 "), std::string::npos);
+    }
+}
+
+TEST(SimRunHealthTest, WheelSilenceOver100msOutsideStartTriggersVoid)
+{
+    for (const bool sim_clock : {false, true})
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode = sim_clock;
+        cfg.target_rtf     = sim_clock ? 2.0 : 1.0;
+        cfg.expect_wheels  = true;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        const int64_t wall_step_ns = sim_clock ? 1'000'000LL : 2'000'000LL;
+        for (int i = 0; i < 3000; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            // Plant a 0.18 s wheel silence at sim_t = 4.00..4.18 s (outside 2.0 s startup warmup).
+            const bool in_hole = (i >= 2000 && i < 2090);
+            if (!in_hole && i % 10 == 0)
+            {
+                const int64_t t_ns = sim_clock ? sim_ns : wall_ns;
+                tr.onWheelSample(t_ns, t_ns);
+            }
+            sim_ns += 2'000'000LL;
+            wall_ns += wall_step_ns;
+        }
+
+        const auto rep = tr.evaluate();
+        EXPECT_FALSE(rep.ok) << "sim_clock=" << sim_clock << " " << rep.formatLine();
+        EXPECT_EQ(rep.wheel_dropped_gaps, 1u);
+        EXPECT_GE(rep.steady_max_wheel_gap_s, 0.175);
+        EXPECT_EQ(rep.reasons, "wheel_dropped");
+        EXPECT_NE(rep.formatLine().find("SIM_RUN_HEALTH: VOID "), std::string::npos);
+        EXPECT_NE(rep.formatLine().find("wheel_drop=1 "), std::string::npos);
+    }
+}
+
+TEST(SimRunHealthTest, WheelSilenceDuringStartupWarmupDoesNotVoid)
+{
+    SimRunHealthConfig cfg{};
+    cfg.sim_clock_mode = false;
+    cfg.target_rtf     = 1.0;
+    cfg.expect_wheels  = true;
+    SimRunHealthTracker tr(cfg);
+
+    int64_t sim_ns  = 10'000'000LL;
+    int64_t wall_ns = 1'000'000'000LL;
+    for (int i = 0; i < 2500; ++i)
+    {
+        tr.onClockTick(sim_ns, wall_ns);
+        // 0.24 s wheel gap at sim_t = 0.20..0.44 s (inside 2.0 s startup warmup).
+        const bool in_startup_hole = (i >= 100 && i < 220);
+        if (!in_startup_hole && i % 10 == 0)
+        {
+            tr.onWheelSample(wall_ns, wall_ns);
+        }
+        sim_ns += 2'000'000LL;
+        wall_ns += 2'000'000LL;
+    }
+
+    const auto rep = tr.evaluate();
+    EXPECT_TRUE(rep.ok) << rep.formatLine();
+    EXPECT_EQ(rep.wheel_dropped_gaps, 0u);
+    EXPECT_GE(rep.startup_max_wheel_gap_s, 0.23);
+    EXPECT_LT(rep.steady_max_wheel_gap_s, 0.03);
+}
+
+TEST(SimRunHealthTest, WheelTrailingSilenceDeadAfterUnpauseNeverStartsAndCombinedImuVoid)
+{
+    // Case A: wheels stop mid-run and never send another sample before shutdown.
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode = false;
+        cfg.target_rtf     = 1.0;
+        cfg.expect_wheels  = true;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        for (int i = 0; i < 2500; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            if (i < 1500 && i % 10 == 0) tr.onWheelSample(wall_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += 2'000'000LL;
+        }
+        const auto rep = tr.evaluate();
+        EXPECT_FALSE(rep.ok);
+        EXPECT_EQ(rep.wheel_dropped_gaps, 1u);
+        EXPECT_GE(rep.steady_max_wheel_gap_s, 1.9);
+        EXPECT_EQ(rep.reasons, "wheel_dropped");
+    }
+
+    // Case B: wheels die during pause and never resume after unpause.
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode = false;
+        cfg.target_rtf     = 1.0;
+        cfg.expect_wheels  = true;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        for (int i = 0; i < 1500; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            if (i % 10 == 0) tr.onWheelSample(wall_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += 2'000'000LL;
+        }
+        tr.onPaused(wall_ns);
+        wall_ns += 2'000'000'000LL;
+        for (int i = 0; i < 200; ++i)  // 0.40 s unpaused with no wheels
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += 2'000'000LL;
+        }
+        const auto rep = tr.evaluate();
+        EXPECT_FALSE(rep.ok);
+        EXPECT_EQ(rep.wheel_dropped_gaps, 1u);
+        EXPECT_GE(rep.steady_max_wheel_gap_s, 0.35);
+        EXPECT_EQ(rep.reasons, "wheel_dropped");
+    }
+
+    // Case C: expect_wheels=true and expect_imu=true, neither emits across 3 s -> both reasons reported.
+    {
+        SimRunHealthConfig cfg{};
+        cfg.sim_clock_mode = false;
+        cfg.target_rtf     = 1.0;
+        cfg.expect_imu     = true;
+        cfg.expect_wheels  = true;
+        SimRunHealthTracker tr(cfg);
+
+        int64_t sim_ns  = 10'000'000LL;
+        int64_t wall_ns = 1'000'000'000LL;
+        for (int i = 0; i < 1500; ++i)
+        {
+            tr.onClockTick(sim_ns, wall_ns);
+            sim_ns += 2'000'000LL;
+            wall_ns += 2'000'000LL;
+        }
+        const auto rep = tr.evaluate();
+        EXPECT_FALSE(rep.ok);
+        EXPECT_EQ(rep.imu_dropped_gaps, 1u);
+        EXPECT_EQ(rep.wheel_dropped_gaps, 1u);
+        EXPECT_GE(rep.steady_max_wheel_gap_s, 0.9);
+        EXPECT_EQ(rep.reasons, "imu_dropped,wheel_dropped");
+    }
+}
+
 }  // namespace
 }  // namespace gazebo_sim

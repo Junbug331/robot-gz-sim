@@ -362,7 +362,21 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
         self.assertEqual(c0102["imu_dropout_rate_hz"], "0.0")
         self.assertEqual(c0102["imu_dropout_min_s"], "0.0")
         self.assertEqual(c0102["imu_dropout_max_s"], "0.0")
+        self.assertEqual(c0102["wheel_dropout_rate_hz"], "0.0")
+        self.assertEqual(c0102["wheel_dropout_min_s"], "0.0")
+        self.assertEqual(c0102["wheel_dropout_max_s"], "0.0")
         self.assertEqual(c1231["imu_dropout_rate_hz"], "0.025")
+        self.assertEqual(c1231["wheel_dropout_rate_hz"], "0.015")
+        self.assertEqual(c1231["wheel_dropout_min_s"], "0.17")
+        self.assertEqual(c1231["wheel_dropout_max_s"], "0.40")
+        c1230 = rp.resolve_realism_overrides("smart_cart_1230", "trolley_cart")
+        self.assertEqual(c1230["imu_dropout_rate_hz"], "0.025")
+        self.assertEqual(c1230["wheel_dropout_rate_hz"], "0.015")
+        presets_txt = (REPO_ROOT / "ros2_ws" / "src" / "gazebo_sim_bridge" / "config" / "realism_presets.yaml").read_text(
+            encoding="utf-8"
+        )
+        warn_line = "artificial IMU and wheel holes, seen on no real cart: not for a judgement on SLAM or a planner"
+        self.assertGreaterEqual(presets_txt.count(warn_line), 2)
         for k, v in c1231.items():
             if k in (
                 "drive_wheel_mu1",
@@ -370,6 +384,9 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
                 "imu_dropout_rate_hz",
                 "imu_dropout_min_s",
                 "imu_dropout_max_s",
+                "wheel_dropout_rate_hz",
+                "wheel_dropout_min_s",
+                "wheel_dropout_max_s",
             ):
                 continue
             self.assertEqual(c0102[k], v, f"smart_cart_0102 drifted from smart_cart_1231 on {k}")

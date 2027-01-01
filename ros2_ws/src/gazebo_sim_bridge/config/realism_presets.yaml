@@ -1260,6 +1260,7 @@ presets:
   #   - Chassis IMU tilt: 20261229T223251Z (resting 2.78 deg tilt, acc=(-0.427, -0.170, -9.475) m/s^2).
   #   - Camera 4 variable delivery cadence (demo logs: 12.5 Hz middle, 8.0 Hz worst tenth via NCO [6.0, 19.0] Hz,
   #     tau=0.6 s) & extra age (+20..50 ms) + slow gray-world AWB drift (1.8 s tau, fixed exposure, R/B span 0.27..0.38).
+  #   - artificial IMU and wheel holes, seen on no real cart: not for a judgement on SLAM or a planner
   smart_cart_1230:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1381,6 +1382,7 @@ presets:
   #     clip_near=0.25 m (strictly below the downstream tracker's 0.30 m min_z) so Vis2Robot mounts never
   #     self-occlude on trolley_cart's own front pod meshes (z_cam <= 0.11 m).
   #   - Measured 2026-12-31 drivetrain lag (cmd_delay_s=0.055 s) and effective wheelbase scale (1.058).
+  #   - artificial IMU and wheel holes, seen on no real cart: not for a judgement on SLAM or a planner
   smart_cart_1231:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1727,8 +1729,9 @@ presets:
   # - lidar_0_turn_seam_deg=0.0 matching real STL-27L on image 448/452 (turn closes at device zero 0 deg: newest
   #   kept return at +156 deg is ~57 ms old at hand-over, oldest at +2.8 deg ~100 ms; override with opt-in
   #   --lidar-turn-seam view_end (159.35 deg) only when testing feat/scan-turn-from-view-end-0102),
-  # - imu_dropout_rate_hz=0.0 (removes the synthetic 0.025 Hz / 0.15..0.27 s IMU holes carried over from
-  #   smart_cart_1230; 42 real cart logs 12-27..12-31 / 51,716 running scans had zero mid-drive holes > 20 ms).
+  # - imu_dropout_rate_hz=0.0 and wheel_dropout_rate_hz=0.0 (removes the synthetic IMU and wheel holes carried over
+  #   from smart_cart_1230; real cart drives show zero mid-drive IMU or CAN/wheel holes; explicit fault switches
+  #   remain available for dedicated fault-handling tests).
   smart_cart_0102:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1836,9 +1839,9 @@ presets:
         imu_dropout_rate_hz: "0.0"
         imu_dropout_min_s: "0.0"
         imu_dropout_max_s: "0.0"
-        wheel_dropout_rate_hz: "0.015"
-        wheel_dropout_min_s: "0.17"
-        wheel_dropout_max_s: "0.40"
+        wheel_dropout_rate_hz: "0.0"
+        wheel_dropout_min_s: "0.0"
+        wheel_dropout_max_s: "0.0"
         effective_wheelbase_scale: "1.058"
         cmd_delay_s: "0.055"
         vel_filter_tau_s: "0.018"

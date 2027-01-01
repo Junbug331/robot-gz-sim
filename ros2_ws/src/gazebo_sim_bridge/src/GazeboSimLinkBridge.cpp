@@ -127,6 +127,7 @@ GazeboSimLinkBridge::GazeboSimLinkBridge(const rclcpp::NodeOptions &options)
         hcfg.target_rtf      = (std::isfinite(target_rtf_p) && target_rtf_p >= 0.0) ? target_rtf_p : (use_sim_time_clock_ ? 0.0 : 1.0);
         hcfg.max_allowed_rtf = (std::isfinite(max_allowed_rtf_p) && max_allowed_rtf_p > 0.0) ? max_allowed_rtf_p : 0.0;
         hcfg.expect_imu      = declare_parameter<bool>("expect_imu", embed_imu_);
+        hcfg.expect_wheels   = declare_parameter<bool>("expect_wheels", embed_imu_);
         if (lockstep_enabled_) hcfg.target_rtf = 0.0;
         std::lock_guard<std::mutex> hlock(health_mtx_);
         run_health_.configure(hcfg);
