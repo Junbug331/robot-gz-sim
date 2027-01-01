@@ -1574,12 +1574,17 @@ presets:
         camera1_rate_max_hz: "15.3"
 
   # Opt-in Lifter 2027-01-02 hardware-fidelity preset (leaves lifter_rig_1230/1231 and standard untouched).
-  # Extends lifter_rig_1231 with a single physical VESC regen/braking torque ceiling (max_brake_torque_nm=1.75 N*m,
-  # decel_limit_rad_s2=20.0 rad/s^2) grounded across all 23 real lifter ADSR recordings (FIT 12-14..12-26:
-  # 30 empty straight stops median 0.522 m/s^2, 20 empty pure-turn stops median 0.760 rad/s^2; HOLDOUT
-  # 12-29..12-31 with real rolltainer: loaded straight 0.333 m/s^2, 14 loaded pure-turn stops median
-  # 0.470 rad/s^2 and 6.0..7.0 deg coast from 0.3 rad/s). Newton's 2nd law reproduces all 4 load/motion
-  # regimes from one physical brake torque limit without any load-detection heuristic or weakening dock hold.
+  # Extends lifter_rig_1231 with:
+  # - a single physical VESC regen/braking torque ceiling (max_brake_torque_nm=1.75 N*m,
+  #   decel_limit_rad_s2=20.0 rad/s^2) grounded across all 23 real lifter ADSR recordings (FIT 12-14..12-26:
+  #   30 empty straight stops median 0.522 m/s^2, 20 empty pure-turn stops median 0.760 rad/s^2; HOLDOUT
+  #   12-29..12-31 with real rolltainer: loaded straight 0.333 m/s^2, 14 loaded pure-turn stops median
+  #   0.470 rad/s^2 and 6.0..7.0 deg coast from 0.3 rad/s). Newton's 2nd law reproduces all 4 load/motion
+  #   regimes from one physical brake torque limit without any load-detection heuristic or weakening dock hold;
+  # - measured rear LiDAR mount offset (lidar_1_mount_offset_x_m=0.0135, y_m=0.0041, yaw=0.0): shifting
+  #   physical lidar_1 by +delta_b causes dual-LiDAR localization fit diagnostics to report -delta_b
+  #   (verified live: split +14.4 mm, offset fwd -14.0 mm / left -3.6 mm still, matching pooled real logs
+  #   split +14.25 mm, fwd -13.50 mm / left -4.10 mm across n=866 still mount windows).
   lifter_rig_0102:
     lidar:
       lidar_baseline_dropout_prob: "0.0003"
@@ -1715,8 +1720,9 @@ presets:
         payload_length_m: "0.600"
         payload_width_m: "1.400"
         payload_height_m: "0.900"
-        lidar_1_mount_offset_x_m: "0.0067"
-        lidar_1_mount_offset_y_m: "-0.0067"
+        # Mended from real dual-LiDAR still medians (fwd -13.50 mm, left -4.10 mm; physical shift = -reported offset).
+        lidar_1_mount_offset_x_m: "0.0135"
+        lidar_1_mount_offset_y_m: "0.0041"
         lidar_1_mount_offset_yaw_rad: "0.0"
 
   # Opt-in Smart-Cart 2027-01-02 glossy-floor sudden-stop traction + real STL-27L device-zero turn seam preset

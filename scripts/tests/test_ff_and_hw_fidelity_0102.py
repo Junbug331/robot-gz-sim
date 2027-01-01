@@ -345,7 +345,15 @@ class HardwareFidelityPresetsAndXacroTests(unittest.TestCase):
         self.assertEqual(l0102["payload_length_m"], "0.600")
         self.assertEqual(l0102["payload_width_m"], "1.400")
         self.assertEqual(l0102["payload_height_m"], "0.900")
+        self.assertEqual(l1231["lidar_1_mount_offset_x_m"], "0.0067")
+        self.assertEqual(l1231["lidar_1_mount_offset_y_m"], "-0.0067")
+        self.assertEqual(l1231["lidar_1_mount_offset_yaw_rad"], "0.0")
+        self.assertEqual(l0102["lidar_1_mount_offset_x_m"], "0.0135")
+        self.assertEqual(l0102["lidar_1_mount_offset_y_m"], "0.0041")
+        self.assertEqual(l0102["lidar_1_mount_offset_yaw_rad"], "0.0")
         for k, v in l1231.items():
+            if k in ("lidar_1_mount_offset_x_m", "lidar_1_mount_offset_y_m"):
+                continue
             self.assertEqual(l0102[k], v, f"lifter_rig_0102 drifted from lifter_rig_1231 on {k}")
 
         c1231 = rp.resolve_realism_overrides("smart_cart_1231", "trolley_cart")
