@@ -93,6 +93,15 @@ class TestCamera4LensMeasured1230(unittest.TestCase):
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertEqual(good.stdout.strip(), "measured_1230|36.0")
 
+        good1231 = subprocess.run(
+            ["bash", "-c", f'source "{args_sh}" && init_sim_defaults && parse_sim_args --camera-4-lens measured_1231 && validate_sim_args && echo "$CAMERA_4_LENS"'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(good1231.returncode, 0, good1231.stderr)
+        self.assertEqual(good1231.stdout.strip(), "measured_1231")
+
         bad = subprocess.run(
             ["bash", "-c", f'source "{args_sh}" && init_sim_defaults && parse_sim_args --camera-4-lens bad_lens && validate_sim_args'],
             capture_output=True,
@@ -234,6 +243,45 @@ class TestCamera4LensMeasured1230(unittest.TestCase):
             self.assertAlmostEqual(vf, exp_f, delta=1.5)
             self.assertGreater(vh, 0.0)
             self.assertLess(vf, 1080.0)
+
+        # measured_1231: 2026-12-31 calibrated 4-term fisheye lens + 49.09 deg up mount rotation
+        # at the unobstructed physical front pod xyz, 760 px circle at (1025, 579), no barrel rim.
+        c_1231 = read_cam4(expand(["camera_4_lens:=measured_1231"]))
+        self.assertEqual(c_1231["xyz"], c_def["xyz"])
+        self.assertAlmostEqual(c_1231["fx"], 560.677651, places=4)
+        self.assertAlmostEqual(c_1231["fy"], 560.567131, places=4)
+        self.assertAlmostEqual(c_1231["cx"], 1029.399085, places=4)
+        self.assertAlmostEqual(c_1231["cy"], 578.130109, places=4)
+        for got_k, exp_k in zip(c_1231["k"], (-0.04577724, 0.00890084, -0.01367271, 0.00444520)):
+            self.assertAlmostEqual(got_k, exp_k, places=6)
+        self.assertAlmostEqual(c_1231["img_r"], 760.0, places=3)
+        self.assertAlmostEqual(float(c_1231["img_cx"]), 1025.0, places=3)
+        self.assertAlmostEqual(float(c_1231["img_cy"]), 579.0, places=3)
+        self.assertAlmostEqual(c_1231["rim_outer"], 0.0, places=3)
+        self.assertAlmostEqual(c_1231["rim_gain"], 0.0, places=3)
+        self.assertGreaterEqual(c_1231["raw_cutoff_rad"], 1.65)
+        R_1231_opt = _rpy_mat(*c_1231["rpy"]) @ R_link_opt
+        R_1231_want = np.array([
+            [-0.02214975194116898,  0.755681943868799,    0.6545641207701641],
+            [-0.99971707712438,    -0.011064344489887253, -0.02105578274239577],
+            [-0.008669151909531467,-0.6548453099715092,   0.7557132166460286],
+        ])
+        self.assertLess(float(np.max(np.abs(R_1231_opt - R_1231_want))), 2e-6)
+        proof_1231 = [
+            ((1.0, 0.0, 0.5), (974.7, 766.4)),
+            ((2.0, 0.0, 0.5), (997.6, 935.0)),
+            ((3.0, 0.0, 0.5), (1004.3, 976.7)),
+            ((1.0, 0.0, 1.7), (1003.3, 383.6)),
+            ((2.0, 0.0, 1.7), (1004.6, 627.4)),
+            ((3.0, 0.0, 1.7), (1006.8, 757.4)),
+        ]
+        for pt, (eu, ev) in proof_1231:
+            u, v = _project_kb(
+                np.array(pt), t_cam, R_1231_opt,
+                c_1231["fx"], c_1231["fy"], c_1231["cx"], c_1231["cy"], c_1231["k"],
+            )
+            self.assertAlmostEqual(u, eu, delta=0.2, msg=f"u mismatch at {pt}")
+            self.assertAlmostEqual(v, ev, delta=0.2, msg=f"v mismatch at {pt}")
 
 
 if __name__ == "__main__":

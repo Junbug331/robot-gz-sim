@@ -138,7 +138,7 @@ Usage: run_gazebo_sim.sh [options] [-- <extra ros2 launch args>]
   --enable-gripper           Enable optional physics gripper and relay ports 26584/26585
   --enable-cameras           Enable optional robot RGB/fisheye cameras and relay GZS1 ports 26586/26587/26590 (requires GPU)
   --disable-camera-0         Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active (cuts CPU/GPU load on worker-follow runs)
-  --camera-4-lens <profile>  Opt-in Smart-Cart camera_4 lens/tilt profile: default (calibrated) or measured_1230 (post-upgrade 564.66 px / 50 deg pitch / 760 px circle)
+  --camera-4-lens <profile>  Opt-in Smart-Cart camera_4 lens/tilt profile: default (calibrated), measured_1230 (564.66 px / 50 deg up / 760 px circle), or measured_1231 (560.68x560.57 px / 49.09 deg up / 760 px circle)
   --camera-4-tilt-deg <deg>  Optional Smart-Cart camera_4 upward tilt override in degrees (finite float in [-10, 85], rotates camera_4 about cart +Y axis; e.g. 36.0 beside measured_1230)
   --caster-swivel-profile <p> Rolltainer caster swivel dynamics: fitted_uniform (default, 1cb7cee 0.018 Nm / 0.040 Nms), fitted_c_1229 (opt-in: one real rack C whose free wheels swing, not racks in general), or loose_spread_est (opt-in estimate)
   --payload-mass-kg <kg>     Optional static payload mass mounted on cargo deck in kg (default: 0 = disabled; finite float in 0..500)
@@ -481,9 +481,9 @@ validate_sim_args() {
         fi
     fi
     case "${CAMERA_4_LENS}" in
-        ""|default|measured_1230) ;;
+        ""|default|measured_1230|measured_1231) ;;
         *)
-            echo "[run_gazebo_sim] REFUSED: unsupported --camera-4-lens '${CAMERA_4_LENS}' (expected default|measured_1230)" >&2
+            echo "[run_gazebo_sim] REFUSED: unsupported --camera-4-lens '${CAMERA_4_LENS}' (expected default|measured_1230|measured_1231)" >&2
             exit 2
             ;;
     esac

@@ -260,8 +260,11 @@ def _build_fleet_actions(context, *args, **kwargs):
                 xacro_args.append("enable_camera_0:=false")
             c4_lens = str(robot.get("camera_4_lens", "")).strip()
             if c4_lens and _xacro_declares_arg(xacro_path, "camera_4_lens"):
-                if c4_lens.lower() not in ("default", "measured_1230"):
-                    raise ValueError(f"unsupported camera_4_lens {c4_lens!r} for robot {rname!r} (expected default|measured_1230)")
+                if c4_lens.lower() not in ("default", "measured_1230", "measured_1231"):
+                    raise ValueError(
+                        f"unsupported camera_4_lens {c4_lens!r} for robot {rname!r} "
+                        "(expected default|measured_1230|measured_1231)"
+                    )
                 xacro_args.append(f"camera_4_lens:={c4_lens.lower()}")
             c4_tilt = str(robot.get("camera_4_tilt_deg", "")).strip()
             if c4_tilt and _xacro_declares_arg(xacro_path, "camera_4_tilt_deg"):

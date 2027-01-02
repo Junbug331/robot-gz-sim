@@ -455,11 +455,13 @@
     </xacro:if>
 
     <xacro:if value="$(arg enable_camera_4)">
-      <!-- Opt-in camera_4_lens:=measured_1230 reproduces the upgraded physical cart's uncalibrated
-           camera_4 lens & tilt while leaving the client calibration profile unchanged. -->
+      <!-- Opt-in camera_4_lens:=measured_1230 (post-upgrade estimate) and measured_1231 (2026-12-31
+           calibrated 4-term fisheye lens and 49.09 deg up mount rotation at the physical front pod). -->
       <xacro:property name="_c4_lens_key" value="${str('$(arg camera_4_lens)').strip().lower()}"/>
       <xacro:property name="_c4_is_m1230" value="${_c4_lens_key == 'measured_1230'}"/>
-      <xacro:property name="_c4_rpy_base" value="${'0.032655 -0.872612 -0.034139' if _c4_is_m1230 else '-0.002689 -0.805118 0.001758'}"/>
+      <xacro:property name="_c4_is_m1231" value="${_c4_lens_key == 'measured_1231'}"/>
+      <xacro:property name="_c4_is_upgraded" value="${_c4_is_m1230 or _c4_is_m1231}"/>
+      <xacro:property name="_c4_rpy_base" value="${'0.013238 -0.856742 -0.032157' if _c4_is_m1231 else ('0.032655 -0.872612 -0.034139' if _c4_is_m1230 else '-0.002689 -0.805118 0.001758')}"/>
       <xacro:property name="_c4_tilt_str" value="${str('$(arg camera_4_tilt_deg)').strip()}"/>
       <xacro:property name="_c4_bparts" value="${_c4_rpy_base.split()}"/>
       <xacro:property name="_c4_r0" value="${float(_c4_bparts[0])}"/>
@@ -481,20 +483,20 @@
       <xacro:property name="_c4_r1_21" value="${-_c4_sd * (_c4_cy0 * _c4_sp0 * _c4_sr0 - _c4_sy0 * _c4_cr0) + _c4_cd * (_c4_cp0 * _c4_sr0)}"/>
       <xacro:property name="_c4_r1_22" value="${-_c4_sd * (_c4_cy0 * _c4_sp0 * _c4_cr0 + _c4_sy0 * _c4_sr0) + _c4_cd * (_c4_cp0 * _c4_cr0)}"/>
       <xacro:property name="_c4_rpy" value="${('%.6f %.6f %.6f' % (atan2(_c4_r1_21, _c4_r1_22), asin(max(-1.0, min(1.0, -_c4_r1_20))), atan2(_c4_r1_10, _c4_r1_00))) if _c4_tilt_str else _c4_rpy_base}"/>
-      <xacro:property name="_c4_fx" value="${'564.662' if _c4_is_m1230 else '450.014993'}"/>
-      <xacro:property name="_c4_fy" value="${'564.662' if _c4_is_m1230 else '450.201607'}"/>
-      <xacro:property name="_c4_cx" value="${'1032.432' if _c4_is_m1230 else '1003.160698'}"/>
-      <xacro:property name="_c4_cy" value="${'579.88' if _c4_is_m1230 else '595.683251'}"/>
-      <xacro:property name="_c4_k1" value="${'-0.056' if _c4_is_m1230 else '-0.02821158'}"/>
-      <xacro:property name="_c4_k2" value="${'0.0' if _c4_is_m1230 else '0.01052916'}"/>
-      <xacro:property name="_c4_k3" value="${'0.0' if _c4_is_m1230 else '-0.01658444'}"/>
-      <xacro:property name="_c4_k4" value="${'0.0' if _c4_is_m1230 else '0.00750827'}"/>
-      <xacro:property name="_c4_raw_cutoff" value="${'1.66' if _c4_is_m1230 else '1.56'}"/>
-      <xacro:property name="_c4_img_r" value="${'760.0' if (_c4_is_m1230 and str('$(arg camera_4_image_circle_radius_px)') == '558.0') else '$(arg camera_4_image_circle_radius_px)'}"/>
-      <xacro:property name="_c4_img_cx" value="${'1025.0' if _c4_is_m1230 else '-1.0'}"/>
-      <xacro:property name="_c4_img_cy" value="${'579.0' if _c4_is_m1230 else '-1.0'}"/>
-      <xacro:property name="_c4_rim_outer" value="${'0.0' if (_c4_is_m1230 and str('$(arg camera_4_barrel_rim_outer_px)') == '644.0') else '$(arg camera_4_barrel_rim_outer_px)'}"/>
-      <xacro:property name="_c4_rim_gain" value="${'0.0' if (_c4_is_m1230 and str('$(arg camera_4_barrel_rim_gain)') == '0.28') else '$(arg camera_4_barrel_rim_gain)'}"/>
+      <xacro:property name="_c4_fx" value="${'560.677651' if _c4_is_m1231 else ('564.662' if _c4_is_m1230 else '450.014993')}"/>
+      <xacro:property name="_c4_fy" value="${'560.567131' if _c4_is_m1231 else ('564.662' if _c4_is_m1230 else '450.201607')}"/>
+      <xacro:property name="_c4_cx" value="${'1029.399085' if _c4_is_m1231 else ('1032.432' if _c4_is_m1230 else '1003.160698')}"/>
+      <xacro:property name="_c4_cy" value="${'578.130109' if _c4_is_m1231 else ('579.88' if _c4_is_m1230 else '595.683251')}"/>
+      <xacro:property name="_c4_k1" value="${'-0.04577724' if _c4_is_m1231 else ('-0.056' if _c4_is_m1230 else '-0.02821158')}"/>
+      <xacro:property name="_c4_k2" value="${'0.00890084' if _c4_is_m1231 else ('0.0' if _c4_is_m1230 else '0.01052916')}"/>
+      <xacro:property name="_c4_k3" value="${'-0.01367271' if _c4_is_m1231 else ('0.0' if _c4_is_m1230 else '-0.01658444')}"/>
+      <xacro:property name="_c4_k4" value="${'0.00444520' if _c4_is_m1231 else ('0.0' if _c4_is_m1230 else '0.00750827')}"/>
+      <xacro:property name="_c4_raw_cutoff" value="${'1.66' if _c4_is_upgraded else '1.56'}"/>
+      <xacro:property name="_c4_img_r" value="${'760.0' if (_c4_is_upgraded and str('$(arg camera_4_image_circle_radius_px)') == '558.0') else '$(arg camera_4_image_circle_radius_px)'}"/>
+      <xacro:property name="_c4_img_cx" value="${'1025.0' if _c4_is_upgraded else '-1.0'}"/>
+      <xacro:property name="_c4_img_cy" value="${'579.0' if _c4_is_upgraded else '-1.0'}"/>
+      <xacro:property name="_c4_rim_outer" value="${'0.0' if (_c4_is_upgraded and str('$(arg camera_4_barrel_rim_outer_px)') == '644.0') else '$(arg camera_4_barrel_rim_outer_px)'}"/>
+      <xacro:property name="_c4_rim_gain" value="${'0.0' if (_c4_is_upgraded and str('$(arg camera_4_barrel_rim_gain)') == '0.28') else '$(arg camera_4_barrel_rim_gain)'}"/>
       <xacro:property name="_c4_fps" value="${str('$(arg camera_4_fps)').strip() or '$(arg camera_fps)'}"/>
       <xacro:fisheye_camera
           name="camera_4"

@@ -521,8 +521,10 @@ def build_xacro_and_spawn_actions(
                 raise RuntimeError(f"lidar_sweep_direction must be 1 or -1, got '{opt_val}'")
         if opt_arg == "camera_4_lens" and opt_val:
             opt_val = opt_val.lower()
-            if opt_val not in ("default", "measured_1230"):
-                raise RuntimeError(f"unsupported camera_4_lens '{opt_val}' (expected default|measured_1230)")
+            if opt_val not in ("default", "measured_1230", "measured_1231"):
+                raise RuntimeError(
+                    f"unsupported camera_4_lens '{opt_val}' (expected default|measured_1230|measured_1231)"
+                )
         if opt_arg == "camera_4_tilt_deg" and opt_val:
             try:
                 tilt_deg = float(opt_val)

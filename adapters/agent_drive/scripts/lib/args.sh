@@ -142,7 +142,7 @@ with a per-run deterministic 2D map, staged profile, and device-free tool seeds.
   --enable-gripper            Enable optional physics gripper (26584,26585) and tool_capabilities.gripper=true
   --enable-cameras            Enable RGB/fisheye cameras (26586,26587,26590; requires GPU)
   --disable-camera-0          Disable unused camera_0 (IR ceiling camera) while keeping camera_4 active
-  --camera-4-lens <profile>   Opt-in Smart-Cart camera_4 lens/tilt profile (default|measured_1230)
+  --camera-4-lens <profile>   Opt-in Smart-Cart camera_4 lens/tilt profile (default|measured_1230|measured_1231)
   --camera-4-tilt-deg <deg>   Optional Smart-Cart camera_4 upward tilt override in degrees (e.g. 36.0)
   --camera-width <W>          Override simulator RGB/fisheye camera width
   --camera-height <H>         Override simulator RGB/fisheye camera height
